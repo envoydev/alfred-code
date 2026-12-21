@@ -390,3 +390,19 @@ test('uninstall: a tracked copy at local scope is left and only its record goes'
     assert.deepStrictEqual(Object.keys(r.result.mdc), ['markdown-docs']);
     assert.strictEqual(r.result.mdc['markdown-docs'], (r.steps[0] as Seen).mdc['markdown-docs']);
 });
+
+test('uninstall: an unreadable recorded copy stays, is named with !!, and the stamp stays', POSIX_NOT_ROOT, () =>
+{
+    const r = run(['install', 'uninstall'], { args: [BOTH, (repo: string) =>
+    {
+        fs.chmodSync(mdcPath(repo, 'markdown-docs'), 0);
+        return [];
+    }], each: (repo, i) =>
+    {
+        if (i === 1) fs.chmodSync(mdcPath(repo, 'markdown-docs'), 0o644);
+        return seen(repo);
+    } });
+    assert.ok(r.out.includes('!! cursor rule left: .cursor/rules/markdown-docs.mdc - it could not be read'), r.out);
+    assert.match(r.out, /stamp kept - alfred-code\.stamp still lists what is left/);
+    assert.ok(r.result.stamp.includes('cursor-rules:'), 'the stamp still records the copies');
+});

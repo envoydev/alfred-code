@@ -278,9 +278,10 @@ export function sweepSessionStatus({ projectRoot, dataRoot, log = () => {}, note
 
 // D8: each agent folder's `.gitignore` while it holds one of the stack's texts byte for byte (anything else is the project's),
 // then `.cursor` itself when the stamp says the stack made it and nothing else is in it.
-export function removeAgentFolders({ projectRoot, claudeDir, created = [], log = () => {} }: { projectRoot: string; claudeDir: string; created?: string[]; log?: Log }): void
+// `folders`: the ones to take, every agent folder unless a caller (remove-nested, for `.cursor`) names fewer.
+export function removeAgentFolders({ projectRoot, claudeDir, created = [], log = () => {}, folders = FOLDERS }: { projectRoot: string; claudeDir: string; created?: string[]; log?: Log; folders?: readonly string[] }): void
 {
-    for (const folder of FOLDERS)
+    for (const folder of folders)
     {
         const dir = folderDir(projectRoot, claudeDir, folder);
         const file = path.join(dir, IGNORE_FILE);

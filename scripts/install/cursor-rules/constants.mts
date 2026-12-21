@@ -66,6 +66,7 @@ export const WHY_KEPT = {
     unmarked: 'it has no alfred-code marker, so it is yours',
     edited: 'its text was edited, so it is yours',
     unrecorded: 'the stamp does not record it, so it stays',
+    differs: 'its text differs from the stamp\'s recorded hash (an edit, or a record gone stale), so it stays',
     folderLink: 'it is a link, so nothing is removed through it',
     folderOutside: 'it resolves outside the project, so nothing is removed through it',
     folderOther: 'it is not a folder, so nothing is removed through it',

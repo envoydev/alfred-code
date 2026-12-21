@@ -212,23 +212,22 @@ function removeFile(file: string, log: Log): boolean
 
 const SETTINGS_FILES = Object.freeze(['settings.json', 'settings.local.json'] as const);
 
-// `.cursor` is the stack's to take only when the stamp says it made it, it is a real folder (not a link) and it is empty. The Cursor rule
-// removal has taken `.cursor/rules` already. A folder that still holds files, or is gone, is left without a word.
-function removeEmptyCursorFolder({ folder, created, canRemove, log, note }: { folder: string; created: string[]; canRemove: (target: string) => boolean; log: Log; note: (m: string) => number }): void
+// True when nothing is at the path: absent, or a folder on the way is a file (ENOTDIR). Any other failure (EACCES) cannot say it is gone.
+function fileIsGone(file: string): boolean
 {
-    if (!created.includes(FOLDER_CURSOR)) return;
-    try
-    {
-        const seen = fs.lstatSync(folder, { throwIfNoEntry: false });
-        if (seen === undefined || !seen.isDirectory()) return;
-        if (!canRemove(folder)) { log(CURSOR_LOG.keptOutside(FOLDER_CURSOR)); return; }
-        if (fs.readdirSync(folder).length === 0) fs.rmdirSync(folder);
-    }
-    catch (e)
-    {
-        const code = (e as NodeJS.ErrnoException).code;
-        if (code !== 'ENOTEMPTY' && code !== 'ENOENT') note(`${FOLDER_CURSOR} could not be removed (${code || (e as Error).message})`);
-    }
+    try { return fs.lstatSync(file, { throwIfNoEntry: false }) === undefined; }
+    catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOTDIR'; }
+}
+
+// The stack's own `.cursor/.gitignore` (byte for byte) and then `.cursor` itself, where the stamp says the stack made it and it is empty:
+// the uninstall's agent-folder removal, for `.cursor` only. A link at `.cursor`, or a path the guard refuses, is left. The Cursor rule
+// removal has taken `.cursor/rules` already; a folder that still holds files is left without a word.
+function removeCursorFolder({ nested, created, canRemove, log }: { nested: string; created: string[]; canRemove: (target: string) => boolean; log: Log }): void
+{
+    const folder = path.join(nested, FOLDER_CURSOR);
+    if (isLink(folder) || !isDir(folder)) return;
+    if (!canRemove(folder) || !canRemove(path.join(folder, '.gitignore'))) { log(CURSOR_LOG.keptOutside(FOLDER_CURSOR)); return; }
+    uninstall.removeAgentFolders({ projectRoot: nested, claudeDir: path.join(nested, '.claude'), created, log, folders: [FOLDER_CURSOR] });
 }
 
 // Steps a-g over `nested`; `out(line)` prints. Returns the exit code: 0, or 1 when a step reported a problem.
@@ -285,11 +284,11 @@ export function removeNested({ nested, file, rel, sourceDir, shippedDeny, out }:
     {
         const left = removeCursorRules({ projectRoot: nested, record: stampLayer.readCursorRules(file), created: stampLayer.readCreatedDirs(file), scope, rt: runtime, excludes: false, guard: guard.canRemove, log });
         if (left.failed) note('a Cursor rule file or its folder could not be removed');
-        removeEmptyCursorFolder({ folder: at(FOLDER_CURSOR), created: left.created, canRemove: guard.canRemove, log, note });
+        removeCursorFolder({ nested, created: left.created, canRemove: guard.canRemove, log });
         // Git's exclude file is the repository's, never this folder's: a local install's own lines are named, for the user to remove.
         if (scope !== 'local') return;
         for (const { name, line } of ownExcludeLines({ projectRoot: nested, rt: runtime }) ?? [])
-            if (!fs.lstatSync(path.join(nested, '.cursor', 'rules', `${name}.mdc`), { throwIfNoEntry: false })) excludeLeft.push(`${PREFIX}: ${rel} ${CURSOR_LOG.excludeLeft(line)}`);
+            if (fileIsGone(path.join(nested, '.cursor', 'rules', `${name}.mdc`))) excludeLeft.push(`${PREFIX}: ${rel} ${CURSOR_LOG.excludeLeft(line)}`);
     });
     let mcpRemoved: string[] = [];
     step('mcp file', () =>

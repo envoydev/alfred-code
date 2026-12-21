@@ -6,7 +6,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as realRuntime from '../scripts/install/runtime.mts';
-import { EXCLUDE_COMMENT } from '../scripts/install/cursor-rules/constants.mts';
+import { CURSOR_VERSIONING_IGNORE } from '../scripts/install/agent-folders/constants.mts';
+import { EXCLUDE_COMMENT, LOG, WHY_KEPT } from '../scripts/install/cursor-rules/constants.mts';
 import { removeCursorRules } from '../scripts/install/cursor-rules/effects.mts';
 import { sha256 } from '../scripts/install/cursor-rules/plan.mts';
 import { ownExcludes } from '../scripts/install/cursor-rules/exclude.mts';
@@ -246,4 +247,71 @@ test('remove: a name in the record that is no plain name is skipped and named', 
     const done = removal(env, { record: { ...record, '../x': sha256(WANT) }, created });
     assert.deepStrictEqual(done.removed.sort(), ['other', 'ts']);
     assert.ok(env.lines.some((l) => l.includes('is not a plain rule name')), env.lines.join('\n'));
+});
+
+// Fix round 1.
+test('remove: an unreadable recorded copy is left, named with !!, and sets failed so the stamp stays', POSIX_NOT_ROOT, (t) =>
+{
+    const { env, record, created } = installed(t);
+    fs.chmodSync(fileAt(env, 'ts'), 0);
+    let done: ReturnType<typeof removeCursorRules>;
+    try { done = removal(env, { record, created }); }
+    finally { fs.chmodSync(fileAt(env, 'ts'), 0o644); }
+    assert.strictEqual(done.failed, true);
+    assert.deepStrictEqual(done.removed, ['other']);
+    assert.ok(env.lines.some((l) => l === LOG.unread('ts')), env.lines.join('\n'));
+    assert.ok(LOG.unread('ts').includes('!!'));
+    assert.deepStrictEqual(rulesIn(env), ['ts.mdc']);
+});
+
+test('remove: a .cursor folder that cannot be looked at sets failed and removes nothing', POSIX_NOT_ROOT, (t) =>
+{
+    const { env, record, created } = installed(t);
+    fs.chmodSync(env.project, 0);
+    let done: ReturnType<typeof removeCursorRules>;
+    try { done = removal(env, { record, created }); }
+    finally { fs.chmodSync(env.project, 0o755); }
+    assert.strictEqual(done.failed, true);
+    assert.deepStrictEqual(done.removed, []);
+    assert.deepStrictEqual(rulesIn(env), ['other.mdc', 'ts.mdc']);
+});
+
+test('remove: a recorded copy with a stale hash is kept for its own reason, not as an edit', (t) =>
+{
+    const { env, record, created } = installed(t);
+    removal(env, { record: { ...record, ts: sha256(MOVED_RAW) }, created });
+    assert.ok(env.lines.includes(LOG.keptAt('ts', WHY_KEPT.differs)), env.lines.join('\n'));
+    assert.ok(!env.lines.some((l) => l.includes('was edited')), env.lines.join('\n'));
+    assert.ok(WHY_KEPT.differs.includes('record'));
+});
+
+test('sync unpicked: a .cursor left holding only the stack\'s own .gitignore is not called a folder of yours', (t) =>
+{
+    const { env, record, created } = installed(t);
+    fs.writeFileSync(path.join(env.project, '.cursor', '.gitignore'), CURSOR_VERSIONING_IGNORE);
+    env.lines.length = 0;
+    const done = env.run({ mode: 'unpicked', record, created });
+    assert.strictEqual(fs.existsSync(rulesDir(env)), false);
+    assert.ok(fs.existsSync(path.join(env.project, '.cursor', '.gitignore')));
+    assert.ok(!env.lines.some((l) => l.includes('stays - it holds files of yours')), env.lines.join('\n'));
+    assert.deepStrictEqual(done.told, []);
+});
+
+test('sync unpicked: a .cursor that holds a user file beside the stack\'s .gitignore is said once', (t) =>
+{
+    const { env, record, created } = installed(t);
+    fs.writeFileSync(path.join(env.project, '.cursor', '.gitignore'), CURSOR_VERSIONING_IGNORE);
+    fs.writeFileSync(path.join(env.project, '.cursor', 'mcp.json'), '{}\n');
+    env.lines.length = 0;
+    env.run({ mode: 'unpicked', record, created });
+    assert.strictEqual(env.lines.filter((l) => l.includes('stays - it holds files of yours')).length, 1, env.lines.join('\n'));
+});
+
+test('sync unpicked: a .cursor/.gitignore that is not the stack\'s text counts as a file of yours', (t) =>
+{
+    const { env, record, created } = installed(t);
+    fs.writeFileSync(path.join(env.project, '.cursor', '.gitignore'), 'mine\n');
+    env.lines.length = 0;
+    env.run({ mode: 'unpicked', record, created });
+    assert.strictEqual(env.lines.filter((l) => l.includes('stays - it holds files of yours')).length, 1, env.lines.join('\n'));
 });

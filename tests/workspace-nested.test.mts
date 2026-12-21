@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { POSIX_ONLY } from '../scripts/seed-sandbox.mts';
+import { CURSOR_VERSIONING_IGNORE } from '../scripts/install/agent-folders/constants.mts';
 import { SOURCE, WORKSPACE, SELECTION, COPY_ROUTE, PLUGINS, EXIT_REFUSED, hashOf, treeHash, layOutNested, sandboxEnv, withNested, seedRun } from '../scripts/nested-sandbox.mts';
 
 const require = createRequire(import.meta.url);
@@ -376,4 +377,60 @@ test('remove-nested: a local nested install names its exclude pairs and leaves t
     assert.ok(got.names.length >= 1);
     assert.ok(got.same, 'the exclude file is byte for byte as it was');
     for (const n of got.names) assert.ok(got.ran.out.includes(`exclude line left: /pkg/.cursor/rules/${n}.mdc in .git/info/exclude - the file is gone; remove the line by hand`), n);
+});
+
+// Fix round 1.
+test('remove-nested: the stack\'s own .cursor/.gitignore goes with the folder it made, a changed one stays', POSIX_ONLY, () =>
+{
+    const own = withNested((repo, run) =>
+    {
+        fs.writeFileSync(path.join(repo, 'pkg', '.cursor', '.gitignore'), CURSOR_VERSIONING_IGNORE);
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, cursor: fs.existsSync(path.join(repo, 'pkg', '.cursor')) };
+    }, CURSOR_AGENTS);
+    assert.strictEqual(own.ran.code, 0, own.ran.out);
+    assert.strictEqual(own.cursor, false, 'the stack\'s .gitignore and the folder are both gone');
+    const mine = withNested((repo, run) =>
+    {
+        fs.writeFileSync(path.join(repo, 'pkg', '.cursor', '.gitignore'), 'mine\n');
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, kept: fs.readFileSync(path.join(repo, 'pkg', '.cursor', '.gitignore'), 'utf8') };
+    }, CURSOR_AGENTS);
+    assert.strictEqual(mine.kept, 'mine\n');
+});
+
+test('remove-nested: a link at .cursor removes nothing behind it, not even a stack .gitignore', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run, work) =>
+    {
+        const cursor = path.join(repo, 'pkg', '.cursor');
+        const elsewhere = path.join(work, 'elsewhere');
+        fs.renameSync(cursor, elsewhere);
+        fs.writeFileSync(path.join(elsewhere, '.gitignore'), CURSOR_VERSIONING_IGNORE);
+        fs.symlinkSync(elsewhere, cursor);
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, behind: fs.readdirSync(elsewhere).sort(), linked: fs.lstatSync(cursor).isSymbolicLink() };
+    }, CURSOR_AGENTS);
+    assert.ok(got.behind.includes('.gitignore'), 'the file behind the link stays');
+    assert.ok(got.behind.includes('rules'), 'the folder behind the link keeps its rules folder');
+    assert.strictEqual(got.linked, true);
+});
+
+test('remove-nested: a .cursor/rules that is a file reads as not a folder, and a local install\'s lines are still named', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const stamp = path.join(repo, 'pkg', '.claude', 'alfred-code.stamp');
+        fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^scope: .*$/m, 'scope: local'));
+        const rules = path.join(repo, 'pkg', '.cursor', 'rules');
+        const names = mdcNames(rules).map((f) => f.slice(0, -'.mdc'.length));
+        fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), names.map((n) => `# alfred-code: a local install's Cursor rule file\n/pkg/.cursor/rules/${n}.mdc\n`).join(''));
+        fs.rmSync(rules, { recursive: true });
+        fs.writeFileSync(rules, 'a file\n');
+        return { ran: run(['remove-nested', '--root', '.', '--path', 'pkg']), names };
+    }, CURSOR_AGENTS);
+    assert.ok(got.names.length >= 1);
+    assert.doesNotMatch(got.ran.out, /cursor rules failed/);
+    assert.match(got.ran.out, /^remove-nested: pkg kept pkg\/\.cursor\/rules - it is not a folder/m);
+    for (const n of got.names) assert.ok(got.ran.out.includes(`exclude line left: /pkg/.cursor/rules/${n}.mdc`), n);
 });
