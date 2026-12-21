@@ -285,6 +285,10 @@ export function removeAgentFolders({ projectRoot, claudeDir, created = [], log =
     for (const folder of folders)
     {
         const dir = folderDir(projectRoot, claudeDir, folder);
+        // A link at the folder, or no folder, is left whole: nothing behind a link is read or removed. A look that fails reads as a no.
+        let seen: fs.Stats | undefined;
+        try { seen = fs.lstatSync(dir, { throwIfNoEntry: false }); } catch { continue; }
+        if (seen === undefined || !seen.isDirectory()) continue;
         const file = path.join(dir, IGNORE_FILE);
         let have = null;
         try { have = fs.readFileSync(file, 'utf8'); } catch { /* none */ }

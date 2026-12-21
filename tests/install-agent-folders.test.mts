@@ -563,6 +563,29 @@ test('uninstall: .cursor that cannot be removed (EACCES) is passed to note, a fo
     assert.strictEqual(read(mine, '.cursor', 'mine.txt'), 'yours\n');
 });
 
+// Task 8, carried item (b): a link at an agent folder, or a folder that is a file, is left whole - nothing behind it is read or removed.
+test('uninstall: a linked .cursor or .claude keeps the stack text behind the link, and a file in place of a folder is left', { skip: process.platform === 'win32' }, () =>
+{
+    const { removeAgentFolders } = require('../scripts/install/uninstall-command.mts') as typeof import('../scripts/install/uninstall-command.mts');
+    const root = project();
+    const behind = path.join(root, 'behind');
+    put(behind, 'cursor/.gitignore', CURSOR_VERSIONING_IGNORE);
+    put(behind, 'claude/.gitignore', CLAUDE_VERSIONING_IGNORE);
+    fs.symlinkSync(path.join(behind, 'cursor'), path.join(root, '.cursor'));
+    fs.symlinkSync(path.join(behind, 'claude'), path.join(root, '.claude'));
+    const lines: string[] = [];
+    removeAgentFolders({ projectRoot: root, claudeDir: path.join(root, '.claude'), created: ['.cursor'], log: (l) => lines.push(l) });
+    assert.strictEqual(read(behind, 'cursor', '.gitignore'), CURSOR_VERSIONING_IGNORE);
+    assert.strictEqual(read(behind, 'claude', '.gitignore'), CLAUDE_VERSIONING_IGNORE);
+    assert.ok(fs.lstatSync(path.join(root, '.cursor')).isSymbolicLink() && fs.lstatSync(path.join(root, '.claude')).isSymbolicLink());
+    assert.deepStrictEqual(lines, []);
+    const plain = project();
+    put(plain, '.cursor', 'a file\n');
+    put(plain, '.claude', 'a file\n');
+    assert.doesNotThrow(() => removeAgentFolders({ projectRoot: plain, claudeDir: path.join(plain, '.claude'), created: ['.cursor'] }));
+    assert.strictEqual(read(plain, '.cursor'), 'a file\n');
+});
+
 test('apply: adding Cursor back writes the file and records the folder again', () =>
 {
     const root = project();
