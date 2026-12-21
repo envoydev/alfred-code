@@ -11,7 +11,7 @@
 // This hook rides the core plugin (2.0.0 - no shell gate wrapper): the generated entry launches it
 // on matcher '.*' in exec form - `node` with `${CLAUDE_PLUGIN_ROOT}/stack/hooks/instrument-tool-usage.js`, no shell - so
 // when the switch is off the per-call cost is a node spawn that exits at the check below, not a
-// shell test. The switch is `ALFRED_CODE_INSTRUMENT` in the project's `<data root>/.variables`
+// shell test. The switch is `ALFRED_CODE_INSTRUMENT` in the project's `<data root>/variables.json`
 // (the prelude's loader sets it on the process env), seeded "0": flip it to "1" for a measured
 // benchmark / audit run (optionally ALFRED_CODE_INSTRUMENT_LOG=<path>), back to "0" after. The env
 // check below is what actually gates every call.
@@ -89,7 +89,7 @@ function stackVersion(fs: typeof import('fs'), path: typeof import('path')): str
 // The hook's run, under IS_MAIN only: off unless switched on, else one row for the call the payload on stdin names.
 function main(): void {
   // `1` only, as environment.json reads it: `true` once switched this hook on where the copy route's shell gate kept it
-  // off (audit 2026-10-08 row 29). The gate went in 3.0.0 - the switch lives in .variables, which no shell test reads.
+  // off (audit 2026-10-08 row 29). The gate went in 3.0.0 - the switch lives in variables.json, which no shell test reads.
   if (String(envOf(process.env, 'INSTRUMENT') || '').trim() !== '1') process.exit(0); // off unless explicitly switched on
   let raw = '';
   process.stdin.on('data', (chunk: Buffer | string) => (raw += chunk));

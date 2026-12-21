@@ -234,7 +234,7 @@ export function ensureRootIgnore({ projectDir, root, env = process.env }: { proj
     const file = path.join(base, '.gitignore');
     if (fs.existsSync(file)) return 'present';
     const docsPath = settingFrom({ env, projectDir, suffix: 'DOCS_PATH' }) || `${root}/docs`;
-    // The docs mode is one of the stack's variables (D4): the hooks' loader reads it, the project's .variables first.
+    // The docs mode is one of the stack's variables (D4): the hooks' loader reads it, the project's variables.json first (the old variables file is the fallback).
     let mode = '';
     try { mode = String(variablesOf(projectDir, { env }).values.ALFRED_CODE_DOCS_VERSIONING || '').trim().toLowerCase(); }
     catch { /* a variables read that throws: the committed shape */ }

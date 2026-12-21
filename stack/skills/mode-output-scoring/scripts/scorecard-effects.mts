@@ -43,8 +43,8 @@ export function projectRoot(flag: string | undefined, env: NodeJS.ProcessEnv = p
   if (env.CLAUDE_PROJECT_DIR) return env.CLAUDE_PROJECT_DIR;
   try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || cwd; } catch { return cwd; }
 }
-// The stack's setting as the hooks read it at `root`: the loader's winner (settings.local.json, the project's .variables,
-// settings.json, the account file, the env, then a linked workspace member's .variables - spec D4); without the loader,
+// The stack's setting as the hooks read it at `root`: the loader's winner (settings.local.json, the project's variables.json,
+// settings.json, the account file, the env, then a linked workspace member's variables.json - spec D4); without the loader,
 // the env as it stands.
 export function setting(suffix: string, env: NodeJS.ProcessEnv = process.env, root: string = projectRoot(undefined, env)): string | undefined {
   if (!loader) return envOf(env, suffix);
