@@ -78,7 +78,18 @@ export const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 // A character a gitignore pattern reads as a glob or an escape: it gets a backslash in the project's prefix.
 export const GLOB_CHARACTERS = /[\\*?[]/g;
 
+// The kind a report names these files by, and the run's `--agents` source that can fail to be saved.
+export const REPORT_KIND = 'cursor-rule';
+export const AGENTS_FLAG_SOURCE = '--agents';
+export const AGENTS_DEFAULT_SOURCE = 'default - both';
+// A git index lookup of one path: status 0 tracked, 1 untracked, any other answer is read as tracked.
+export const GIT_TRACKED_ARGS = (rel: string): readonly string[] => ['ls-files', '--error-unmatch', '--', rel];
+export const UNTRACKED_STATUS = 1;
+export const LOCAL_SCOPE = 'local';
+
 export const LOG = {
+    notSaved: 'cursor rules: --agents was not saved this run - the Cursor rule files stay as they are',
+    summary: (written: number, updated: number, removed: number): string => `cursor rules: .cursor/rules - written ${written}, updated ${updated}, removed ${removed}`,
     written: (name: string): string => `cursor rule written: ${FILE_PATH(name)}`,
     updated: (name: string): string => `cursor rule updated: ${FILE_PATH(name)}`,
     removed: (name: string, why: string): string => `cursor rule removed: ${FILE_PATH(name)} - ${why}`,

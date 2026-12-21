@@ -352,6 +352,6 @@ test('a whole run: Claude Code left out with a held-twice rule reports it once a
     assert.match(outAt(r.outs, 1), new RegExp(`!! rule kept, yours: \\.claude/rules/${name}\\.md`), 'served: writeNative names the file');
     assert.doesNotMatch(outAt(r.outs, 2), /is held in \.claude\/rules too/);
     const report = outAt(r.outs, 2).split('\n').find((l) => l.startsWith('==> report:')) || '';
-    assert.strictEqual(report.split(`rule ${name}`).length - 1, 1, report);
+    assert.strictEqual(report.match(new RegExp(`(?<![-\\w])rule ${name}(?![-\\w])`, 'g'))?.length, 1, report);   // not the `cursor-rule` item of the same name
     assert.strictEqual(stepAt(r.steps, 2), 'edited by the user\n', 'the user\'s file stays as it was');
 });

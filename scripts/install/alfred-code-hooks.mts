@@ -15,6 +15,9 @@ import * as library from './library.mts';
 import * as nativeRules from './native-rules.mts';
 import { CANARY_RULE } from './native-rules-constants.mts';
 import * as workspace from './workspace.mts';
+import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE, LOCAL_SCOPE, LOG as CURSOR_LOG, MODE as CURSOR_MODE, REPORT_KIND as CURSOR_KIND } from './cursor-rules/constants.mts';
+import { cursorTracked, heldRules, regularCopies, syncCursorRules } from './cursor-rules/effects.mts';
+import { ownExcludes, syncExcludes } from './cursor-rules/exclude.mts';
 import * as childKeep from './child-keep.mts';
 import * as links from './links.mts';
 import { readJson } from './json-file.mts';
@@ -75,6 +78,28 @@ function writeNativeRules(ctx: Ctx): void
     for (const name of twice) ctx.report.keep('rule', name);
     if (done.written.length || done.updated.length || done.removed.length)
         ctx.log(`native rules: .claude/rules - written ${done.written.length}, updated ${done.updated.length}, removed ${done.removed.length}`);
+}
+
+// Cursor rule files: where the saved Agents value names cursor, each rule the project holds is also a marked `.mdc` file in
+// `.cursor/rules`, which Cursor loads itself. Run after the settings write, since that is where `--agents` is saved. A key never
+// saved (`default - both`) is no pick. The stamp's record, told and created lists are written back whatever changed, and a record
+// with every copy gone is `{}`, so the stamp carry never keeps a stale one.
+function writeCursorRules(ctx: Ctx, refused: boolean): void
+{
+    if (ctx.args.printPlan || ctx.args.action === 'uninstall') return;
+    if (ctx.agents.source === AGENTS_FLAG_SOURCE && refused) return ctx.log(CURSOR_LOG.notSaved);
+    const picked = ctx.agents.cursor && ctx.agents.source !== AGENTS_DEFAULT_SOURCE;
+    const done = syncCursorRules({ projectRoot: ctx.projectRoot, mode: picked ? CURSOR_MODE.picked : CURSOR_MODE.unpicked, rules: heldRules(ctx.projectRoot, ctx.env),
+        record: ctx.cursorRules ?? stampLayer.readCursorRules(ctx.stampFile), told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs,
+        tracked: cursorTracked(ctx.projectRoot, ctx.rt, ctx.args.scope), log: ctx.log });
+    ctx.cursorRules = done.record;
+    ctx.agentRecord = { ...ctx.agentRecord, toldTracked: done.told.sort(), createdDirs: done.created.sort() };
+    const exclude = { projectRoot: ctx.projectRoot, rt: ctx.rt, log: ctx.log };
+    if (ctx.args.scope === LOCAL_SCOPE) syncExcludes({ ...exclude, want: regularCopies(ctx.projectRoot, Object.keys(done.record)) });
+    else if ((ownExcludes(exclude) ?? []).length) syncExcludes({ ...exclude, want: [] });
+    const outcomes: ['add' | 'update' | 'remove' | 'keep', string[]][] = [['add', done.written], ['update', done.updated], ['remove', done.removed], ['keep', done.kept]];
+    for (const [event, list] of outcomes) for (const name of list) ctx.report[event](CURSOR_KIND, name);
+    if (done.written.length || done.updated.length || done.removed.length) ctx.log(CURSOR_LOG.summary(done.written.length, done.updated.length, done.removed.length));
 }
 
 // A rule the last run held for a member or a keep that nothing holds now: its store copy goes, unless edited since the stack wrote
@@ -270,6 +295,7 @@ export function installHooksAndRules(ctx: Ctx): void
         variablesFile: ctx.variablesFile, childEnv: ctx.childEnv,
         log: ctx.log, note: ctx.note,
     });
+    writeCursorRules(ctx, Boolean(written.refused));
     if (!written.refused)
     {
         // The seats this run left in the agents folder (the store, linked, on the plugin routes), counted by real path.

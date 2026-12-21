@@ -20,7 +20,7 @@ const errReason = (err: unknown): string =>
     return ('code' in err && typeof err.code === 'string' && err.code) || err.message;
 };
 
-function insideRepo(projectRoot: string, rt: Runtime): boolean
+export function insideRepo(projectRoot: string, rt: Runtime): boolean
 {
     const run = rt.spawnCommand('git', ['rev-parse', '--is-inside-work-tree'], { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     return run.status === 0 && String(run.stdout).trim() === 'true';

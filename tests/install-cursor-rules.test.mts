@@ -1,0 +1,184 @@
+// Cursor rule files, Task 6: the installer calls the pass, gated on the saved Agents pick (alfred-code-hooks.mts writeCursorRules).
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { cursorTracked } from '../scripts/install/cursor-rules/effects.mts';
+import { sha256 } from '../scripts/install/cursor-rules/plan.mts';
+import { mdcText } from '../scripts/install/cursor-rules/text.mts';
+import type { Runtime } from '../scripts/install/cursor-rules/types.mts';
+import { POSIX_ONLY, seedRun, treeHash } from '../scripts/seed-sandbox.mts';
+import { RULE_SEL, lineOf } from './install-store-fixture.mts';
+
+const SEL = RULE_SEL;
+const BOTH = ['--agents', 'claude,cursor'];
+const STAMP = ['.claude', 'alfred-code.stamp'];
+const readOr = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const git = (repo: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+// git's view of `.cursor`; '' where the project is no repository.
+const porcelain = (repo: string): string => { try { return git(repo, 'status', '--porcelain', '-uall', '--', '.cursor'); } catch { return ''; } };
+
+// What a run left, read before the sandbox goes: the store's rules, the `.mdc` files, the stamp, the exclude file, git's view.
+interface Seen
+{
+    store: Record<string, string>;
+    mdc: Record<string, string>;
+    stamp: string;
+    exclude: string | null;
+    porcelain: string;
+    hasCursor: boolean;
+    tree: string;
+}
+function seen(repo: string): Seen
+{
+    const names = (dir: string, ext: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(ext)).map((f) => f.slice(0, -ext.length)) : []);
+    const store: Record<string, string> = {};
+    for (const n of names(path.join(repo, '.alfred', 'stack', 'rules'), '.md')) store[n] = fs.readFileSync(path.join(repo, '.alfred', 'stack', 'rules', `${n}.md`), 'utf8');
+    const mdc: Record<string, string> = {};
+    for (const n of names(path.join(repo, '.cursor', 'rules'), '.mdc')) mdc[n] = fs.readFileSync(path.join(repo, '.cursor', 'rules', `${n}.mdc`), 'utf8');
+    return { store, mdc, stamp: readOr(path.join(repo, ...STAMP)) ?? '', exclude: readOr(path.join(repo, '.git', 'info', 'exclude')),
+        porcelain: porcelain(repo), hasCursor: fs.existsSync(path.join(repo, '.cursor')), tree: treeHash(repo) };
+}
+const run = (steps: string[], options: Parameters<typeof seedRun<Seen, Seen>>[2] = {}) => seedRun<Seen, Seen>(steps, SEL, { inspect: seen, each: seen, ...options });
+// Every store rule's expected file: its text, or null where a comma in a pattern gives no file.
+const wanted = (s: Seen): Record<string, string | null> => Object.fromEntries(Object.entries(s.store).map(([n, raw]) => [n, mdcText(raw, n)]));
+const written = (s: Seen): string[] => Object.entries(wanted(s)).filter(([, text]) => text !== null).map(([n]) => n).sort();
+
+test('install: --agents claude,cursor writes one marked .mdc per held rule and records each', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { args: BOTH });
+    const s = r.result;
+    assert.ok(written(s).length >= 7);
+    assert.deepStrictEqual(Object.keys(s.mdc).sort(), written(s));
+    for (const [name, text] of Object.entries(wanted(s))) if (text !== null) assert.strictEqual(s.mdc[name], text, name);
+    const record = lineOf(s.stamp, 'cursor-rules') ?? '';
+    assert.deepStrictEqual(record.split(',').sort(), written(s).map((n) => `${n}=${sha256(s.mdc[n] as string)}`));
+    const created = (lineOf(s.stamp, 'created-dirs') ?? '').split(',');
+    assert.ok(created.includes('.cursor') && created.includes('.cursor/rules'), String(created));
+    for (const n of written(s)) assert.ok(r.out.includes(`cursor rule written: .cursor/rules/${n}.mdc`), n);
+    assert.match(r.out, /^==> cursor rules: \.cursor\/rules - written \d+, updated 0, removed 0$/m);
+});
+
+test('install: --agents cursor writes the same files', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { args: ['--agents', 'cursor'] });
+    assert.deepStrictEqual(Object.keys(r.result.mdc).sort(), written(r.result));
+    assert.ok(Object.keys(r.result.mdc).length >= 7);
+});
+
+test('install: --agents claude writes none and makes no .cursor folder', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { args: ['--agents', 'claude'] });
+    assert.strictEqual(r.result.hasCursor, false);
+    assert.strictEqual(lineOf(r.result.stamp, 'cursor-rules'), null);
+    assert.ok(!r.out.includes('cursor rule written'));
+});
+
+test('install: no --agents (key unset) writes none', POSIX_ONLY, () =>
+{
+    const r = run(['install']);
+    assert.match(r.out, /^agents: claude,cursor \(default - both\)$/m);
+    assert.strictEqual(r.result.hasCursor, false);
+    assert.strictEqual(lineOf(r.result.stamp, 'cursor-rules'), null);
+});
+
+test('install: a re-run changes nothing', POSIX_ONLY, () =>
+{
+    // The stamp's own action line differs between install and update, so the second update is held against the first.
+    const r = run(['install', 'update', 'update'], { args: [BOTH, ['--installed-only'], ['--installed-only']] });
+    const [, first, second] = r.steps as Seen[];
+    assert.ok(Object.keys((first as Seen).mdc).length >= 7);
+    assert.strictEqual((second as Seen).tree, (first as Seen).tree);
+    assert.ok(!(r.outs[1] as string).includes('cursor rule'), r.outs[1]);
+    assert.ok(!(r.outs[2] as string).includes('cursor rule'), r.outs[2]);
+});
+
+test('install: --print-plan writes nothing', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'update'], { args: [['--agents', 'claude'], ['--installed-only', '--print-plan', ...BOTH]] });
+    assert.strictEqual(r.result.hasCursor, false);
+    assert.ok(!(r.outs[1] as string).includes('cursor rule'));
+});
+
+test('install: a local install in a repo excludes each file', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { args: [...BOTH, '--scope', 'local'] });
+    const s = r.result;
+    const names = written(s);
+    assert.ok(names.length >= 7);
+    assert.strictEqual(s.porcelain, '');
+    const pairs = (s.exclude ?? '').split('\n').filter((l) => l.startsWith('/.cursor/rules/'));
+    assert.deepStrictEqual(pairs.sort(), names.map((n) => `/.cursor/rules/${n}.mdc`));
+});
+
+test('install: a tracked stack copy at local scope is left and not recorded', POSIX_ONLY, () =>
+{
+    let before = '';
+    const r = run(['install', 'update'], { args: [BOTH, (repo: string) =>
+    {
+        before = fs.readFileSync(path.join(repo, '.cursor', 'rules', 'markdown-docs.mdc'), 'utf8');
+        git(repo, 'add', '-f', '.cursor/rules/markdown-docs.mdc');
+        git(repo, 'commit', '-qm', 'tracked copy');
+        return ['--installed-only', '--scope', 'local'];
+    }] });
+    const s = r.result;
+    assert.ok(before.length > 0);
+    assert.strictEqual(s.mdc['markdown-docs'], before);
+    assert.ok(!(lineOf(s.stamp, 'cursor-rules') ?? '').split(',').some((e) => e.startsWith('markdown-docs=')));
+    assert.ok(!(s.exclude ?? '').includes('markdown-docs.mdc'));
+    assert.ok((lineOf(s.stamp, 'cursor-rules') ?? '').includes('alfred-security='));
+});
+
+test('install: every copy tracked at local scope drops the whole record, so the stamp carries none', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'update'], { args: [BOTH, (repo: string) =>
+    {
+        git(repo, 'add', '-f', '.cursor/rules');
+        git(repo, 'commit', '-qm', 'tracked copies');
+        return ['--installed-only', '--scope', 'local'];
+    }] });
+    assert.ok(Object.keys(r.result.mdc).length >= 7);
+    assert.strictEqual(lineOf(r.result.stamp, 'cursor-rules'), null);
+    assert.ok(!(r.result.exclude ?? '').includes('.cursor/rules'));
+});
+
+test('install: a local install outside a repo writes the files', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { args: [...BOTH, '--scope', 'local'], prepare: (repo) => fs.rmSync(path.join(repo, '.git'), { recursive: true, force: true }) });
+    const s = r.result;
+    assert.deepStrictEqual(Object.keys(s.mdc).sort(), written(s));
+    assert.ok(Object.keys(s.mdc).length >= 7);
+    assert.strictEqual(s.exclude, null);
+    assert.ok(!r.out.split('\n').some((l) => l.includes('!!') && l.includes('exclude')), r.out);
+});
+
+test('install: cursorTracked reads 1 as untracked and 128 as tracked inside a repo', () =>
+{
+    const calls: string[][] = [];
+    const rtOf = (status: number | null, inside = 'true\n'): Runtime => ({ spawnCommand: (_c, args) =>
+    {
+        calls.push([...args]);
+        return args[0] === 'rev-parse' ? { status: 0, stdout: inside } : { status, stdout: '' };
+    } });
+    const tracked = (status: number | null): boolean => cursorTracked('/p', rtOf(status), 'local')('.cursor/rules/a.mdc');
+    assert.deepStrictEqual([0, 1, 128, null].map(tracked), [true, false, true, true]);
+    const ls = calls.filter((a) => a[0] === 'ls-files');
+    assert.strictEqual(ls.length, 4);
+    assert.deepStrictEqual(ls[0], ['ls-files', '--error-unmatch', '--', '.cursor/rules/a.mdc']);
+    calls.length = 0;
+    assert.strictEqual(cursorTracked('/p', rtOf(0, 'false\n'), 'local')('.cursor/rules/a.mdc'), false);
+    assert.strictEqual(cursorTracked('/p', rtOf(0), 'project')('.cursor/rules/a.mdc'), false);
+    assert.strictEqual(calls.some((a) => a[0] === 'ls-files'), false);
+});
+
+test('install: an unreadable settings.local.json with --agents writes no file', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { args: BOTH, failOk: true, prepare: (repo) =>
+    {
+        fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), '{ not json');
+    } });
+    assert.match(r.out, /cursor rules: --agents was not saved this run - the Cursor rule files stay as they are/);
+    assert.strictEqual(r.result.hasCursor, false);
+});

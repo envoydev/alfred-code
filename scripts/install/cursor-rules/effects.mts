@@ -3,11 +3,14 @@
 // and a read that fails is never taken for an absent file.
 import fs from 'node:fs';
 import path from 'node:path';
+import * as rulesSession from '../../../stack/hooks/rules-session-command.mts';
 import { CURSOR_RULES_DIR, CURSOR_RULE_EXT, hasMarker } from '../../../stack/hooks/rules-session-read.mts';
-import { ABSENT_CODE, ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOG, NOT_EMPTY_CODES, REMOVED_WHY, TEMP_SUFFIX, TOLD, WHY_KEPT } from './constants.mts';
+import { insideRepo } from '../agent-folders/effects.mts';
+import { realKey, realOf } from '../workspace-record.mts';
+import { ABSENT_CODE, ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, GIT_TIMEOUT_MS, GIT_TRACKED_ARGS, LOCAL_SCOPE, LOG, NOT_EMPTY_CODES, REMOVED_WHY, TEMP_SUFFIX, TOLD, UNTRACKED_STATUS, WHY_KEPT } from './constants.mts';
 import { cursorRulePlan, isPlainName, isStackCopy, sha256 } from './plan.mts';
 import { mdcText } from './text.mts';
-import type { FileState, Look, Pass, SyncInput, SyncResult } from './types.mts';
+import type { FileState, Look, Pass, Runtime, SyncInput, SyncResult } from './types.mts';
 
 const errorCode = (err: unknown): string | undefined => (err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : undefined);
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -272,4 +275,55 @@ export function syncCursorRules(input: SyncInput): SyncResult
     }
     removeMadeFolders(pass);
     return out;
+}
+
+// The rules this project holds, as the Cursor session start reads them (the project's own store and its workspace members').
+// null: they could not be read, or the walk found another project or no store - the pass then changes nothing.
+export function heldRules(projectRoot: string, env: NodeJS.ProcessEnv): SyncInput['rules']
+{
+    try
+    {
+        const real = realOf(projectRoot);
+        const set = rulesSession.rulesFor(real, env, { host: 'cursor', prelude: { checkoutsOf: () => [real], INSTALL_RECORDS: [] } });
+        if (!set.project || realKey(set.project) !== realKey(real) || !set.hasStore) return null;
+        return [...set.always, ...set.scoped].map(({ name, file }) => ({ name, file }));
+    }
+    catch { return null; }
+}
+
+// Whether git tracks the file at `rel`, at local scope in a repository. Anywhere else nothing is tracked, since nothing is excluded
+// there. An answer that is not 0 or 1 (a failed git, a timeout) counts as tracked, so the file is left alone.
+export function cursorTracked(projectRoot: string, rt: Runtime, scope: string): (rel: string) => boolean
+{
+    if (scope !== LOCAL_SCOPE) return () => false;
+    let inside: boolean;
+    try { inside = insideRepo(projectRoot, rt); }
+    catch { return () => true; }
+    if (!inside) return () => false;
+    return (rel) =>
+    {
+        try { return rt.spawnCommand('git', GIT_TRACKED_ARGS(rel), { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: GIT_TIMEOUT_MS }).status !== UNTRACKED_STATUS; }
+        catch { return true; }
+    };
+}
+
+// The names whose `.mdc` is a regular file now, with no link on the way: the files an exclude line is for.
+export function regularCopies(projectRoot: string, names: readonly string[]): string[]
+{
+    let realRoot: string;
+    try { realRoot = fs.realpathSync.native(projectRoot); }
+    catch { return []; }
+    const cursorAt = path.join(realRoot, CURSOR_RULES_DIR[0]);
+    const rulesAt = path.join(cursorAt, CURSOR_RULES_DIR[1]);
+    for (const folder of [cursorAt, rulesAt])
+    {
+        const seen = look(folder);
+        if ('error' in seen || seen.stats === null || !seen.stats.isDirectory()) return [];
+    }
+    return names.filter((name) =>
+    {
+        if (!isPlainName(name)) return false;
+        const seen = look(path.join(rulesAt, `${name}${CURSOR_RULE_EXT}`));
+        return !('error' in seen) && seen.stats !== null && seen.stats.isFile();
+    });
 }
