@@ -144,16 +144,20 @@ export function offState(text: unknown): SettingsState | null {
   const coreKeys = Object.keys(plugins).filter(isCoreId);
   return { off: new Set(csv.split(',').map(offEntry).filter((n) => PROTECTIVE_GUARDS.includes(n))), all: data[DISABLE_ALL_KEY] === true, twins: wiredTwins(data),
     core: coreKeys.some((k) => plugins[k] === false), coreOn: new Set(coreKeys.filter((k) => plugins[k] === true)), coreOff: new Set(coreKeys.filter((k) => plugins[k] === false)),
-    autoRun: env[AUTO_RUN_KEY] != null && String(env[AUTO_RUN_KEY]).trim() === '1', allow: allowOf(data, env), allowNamed: false };
+    autoRun: env[AUTO_RUN_KEY] != null && String(env[AUTO_RUN_KEY]).trim() === '1', allow: keyAllowOf(data), allowEnv: envAllowOf(env), allowNamed: false };
 }
-// The outside allow list a parsed text holds: the env variable's entries (split on the path delimiter, as the guard reads it) and the key's array of strings, each trimmed.
-// A key whose value is no array holds nothing the reader would open.
-function allowOf(data: Record<string, unknown>, env: Record<string, unknown>): Set<string> {
+// The key's array of strings, each trimmed - what a variables.json lists. A value that is no array holds nothing the reader would open.
+function keyAllowOf(data: Record<string, unknown>): Set<string> {
+  const out = new Set<string>();
+  const listed = data[ALLOW_KEY];
+  if (Array.isArray(listed)) for (const e of listed) if (typeof e === 'string' && e.trim()) out.add(e.trim());
+  return out;
+}
+// The env variable's entries, split on the path delimiter as the guard reads it, each trimmed - what a settings file's env lists.
+function envAllowOf(env: Record<string, unknown>): Set<string> {
   const out = new Set<string>();
   const envKeys = Object.keys(env).filter((k) => (process.platform === 'win32' ? k.toUpperCase() === ALLOW_ENV : k === ALLOW_ENV));
   for (const k of envKeys) for (const e of String(env[k] == null ? '' : env[k]).split(path.delimiter)) if (e.trim()) out.add(e.trim());
-  const listed = data[ALLOW_KEY];
-  if (Array.isArray(listed)) for (const e of listed) if (typeof e === 'string' && e.trim()) out.add(e.trim());
   return out;
 }
 // A text that is no settings object (a fragment, a command, a script) by what it names: a guard's name as a word,
@@ -163,9 +167,9 @@ function namedState(text: unknown): State {
   const s = String(text || '');
   return { off: new Set(PROTECTIVE_GUARDS.filter((n) => new RegExp(`(?<![\\w-])${n}(?:\\.js)?(?![\\w-])`, 'i').test(s))),
     all: s.includes(DISABLE_ALL_KEY) && !new RegExp(`${DISABLE_ALL_KEY}["'\\\\\\s]*[:=]\\s*["']?false\\b`, 'i').test(s),
-    twins: twinNames(s), core: CORE_FALSE_RE.test(s), coreOn: undefined, autoRun: AUTO_RUN_RE.test(s), allow: new Set(), allowNamed: ALLOW_NAMED.test(s) };
+    twins: twinNames(s), core: CORE_FALSE_RE.test(s), coreOn: undefined, autoRun: AUTO_RUN_RE.test(s), allow: new Set(), allowEnv: new Set(), allowNamed: ALLOW_NAMED.test(s) };
 }
-export const NOTHING_OFF: State = { off: new Set(), all: false, twins: new Set(), core: false, coreOn: new Set(), autoRun: false, allow: new Set(), allowNamed: false };
+export const NOTHING_OFF: State = { off: new Set(), all: false, twins: new Set(), core: false, coreOn: new Set(), autoRun: false, allow: new Set(), allowEnv: new Set(), allowNamed: false };
 export const stateOf = (text: unknown): State => (text == null ? NOTHING_OFF : offState(text) || namedState(text));
 // The state of a file's WHOLE new text (a Write, an applied Edit, a copy's source): a text that is no settings object -
 // empty, or JSON Claude Code cannot load - enables no plugin, so a core key it held is dropped.
@@ -174,7 +178,7 @@ export const merged = (states: State[]): State => {
   const known = states.filter((s) => s.coreOn);
   return { off: new Set(states.flatMap((s) => [...s.off])), all: states.some((s) => s.all), twins: new Set(states.flatMap((s) => [...s.twins])),
     core: states.some((s) => s.core), coreOn: known.length ? new Set(known.flatMap((s) => [...(s.coreOn as Set<string>)])) : undefined,
-    autoRun: states.some((s) => s.autoRun), allow: new Set(states.flatMap((s) => [...s.allow])), allowNamed: states.some((s) => s.allowNamed) };
+    autoRun: states.some((s) => s.autoRun), allow: new Set(states.flatMap((s) => [...s.allow])), allowEnv: new Set(states.flatMap((s) => [...s.allowEnv])), allowNamed: states.some((s) => s.allowNamed) };
 };
 const switchOffOf = (file: WatchedFile, before: State, after: State): Hit | null => {
   const added = [...after.off].filter((n) => !before.off.has(n));
@@ -186,9 +190,11 @@ const switchOffOf = (file: WatchedFile, before: State, after: State): Hit | null
 // A write that grows the outside allow list: the entries it adds, or - where the text names the list and no parse says what it holds - an unread hit. An empty
 // `allowAdded` marks the unread hit for the denial's wording.
 const allowGrowth = (file: WatchedFile, before: State, after: State): Hit | null => {
-  const allowAdded = [...after.allow].filter((e) => !before.allow.has(e));
+  // each file kind is judged on the list its reader reads: the key in a variables.json, the env variable in a settings file
+  const [was, now] = file.kind === 'variables' ? [before.allow, after.allow] : [before.allowEnv, after.allowEnv];
+  const allowAdded = [...now].filter((e) => !was.has(e));
   if (allowAdded.length) return { ...file, added: [], twins: [], all: false, allowAdded };
-  if (after.allowNamed && after.allow.size === 0) return { ...file, added: [], twins: [], all: false, allowAdded: [], unread: `a write naming ${ALLOW_KEY} whose entries this hook cannot read` };
+  if (after.allowNamed && after.allow.size === 0 && after.allowEnv.size === 0) return { ...file, added: [], twins: [], all: false, allowAdded: [], unread: `a write naming ${ALLOW_KEY} whose entries this hook cannot read` };
   return null;
 };
 // A variables.json is judged on the allow list alone; a settings file on its switch-offs first, then the list.
@@ -330,15 +336,17 @@ function namedFile(ti: Record<string, unknown>): WatchedFile | null {
 // ask on every Write and shell command. The text of the call that cannot be read at all asks too.
 export function judgeSwitch(payload: Payload, judge: () => Hit | null): Hit | null {
   try { return judge(); } catch { /* fall through to the name check */ }
-  const unread = (shown: string, named: string): Hit => ({ abs: shown, shown, added: [], twins: [], all: false, unread: `a call this hook could not judge, which names ${named}` });
+  // `allowOnly`: the call names the outside allow list and nothing else, so the denial speaks of the list (an empty `allowAdded`, as an unread list write has) and not of a guard.
+  const unread = (shown: string, named: string, allowOnly = false): Hit => ({ abs: shown, shown, added: [], twins: [], all: false, ...(allowOnly ? { allowAdded: [] } : {}), unread: `a call this hook could not judge, which names ${named}` });
   try {
     const input = payload.tool_input && typeof payload.tool_input === 'object' ? payload.tool_input as Record<string, unknown> : {};
     // The text as written, and for a shell tool as the shell reads it: the quotes of `sett''ings.json` and `"dis"able` are gone there.
     const texts = [stringsOf(input).join('\n')];
     if (shell && shell.isShellTool(payload.tool_name) && typeof input.command === 'string') texts.push(reader().shellWords(input.command).join(' '));
     const file = namedFile(input);
-    const found = SWITCH_NAMES.map((re) => texts.map((text) => re.exec(text)).find((m) => m !== null)).find((m) => m);
-    if (file) return unread(file.shown, file.shown);
-    return found ? unread(found[0], found[0]) : null;
+    const named = SWITCH_NAMES.flatMap((re) => { const m = texts.map((text) => re.exec(text)).find((x) => x !== null); return m ? [{ re, text: m[0] }] : []; });
+    const allowOnly = named.every((n) => ALLOW_NAMES.includes(n.re)) && (!file || file.kind === 'variables');
+    if (file) return unread(file.shown, file.shown, allowOnly);
+    return named[0] ? unread('the call', named[0].text, allowOnly) : null;
   } catch { return unread('the call', 'text this hook could not read'); }
 }

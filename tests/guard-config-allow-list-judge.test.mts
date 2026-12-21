@@ -56,3 +56,19 @@ test('a judge that throws asks on a write to a watched file through a link', () 
     }
     finally { cell.watched = null; }
 });
+
+test('a throw hit names the file, or the call, and speaks of the list only when the list is all it names', () =>
+{
+    const at = path.join(TMP, 'judge-unit', 'src', 'a.ts');
+    const write = (content: string): Payload => ({ tool_name: 'Write', tool_input: { file_path: at, content } });
+    const off = judgeSwitch(write('ALFRED_CODE_HOOKS_OFF'), throws);
+    assert.strictEqual(off?.shown, 'the call', 'no watched file is named, so the hit says so and never a constant name');
+    assert.strictEqual(off?.allowAdded, undefined, 'a switch-off name keeps the guard-off text');
+    for (const [what, payload] of [['the key', write('AllowWriteOutside')], ['the env name', shell('echo ALLOW_WRITE_OUTSIDE')], ['the file', shell('cp x .alfred/variables.json')]] as Array<[string, Payload]>)
+    {
+        const hit = judgeSwitch(payload, throws);
+        assert.deepStrictEqual(hit?.allowAdded, [], `${what}: only list names matched, so the list's text is used`);
+        assert.strictEqual(hit?.shown, 'the call');
+    }
+    assert.strictEqual(judgeSwitch(write('AllowWriteOutside disableAllHooks'), throws)?.allowAdded, undefined, 'a list name beside a switch-off name keeps the guard-off text');
+});

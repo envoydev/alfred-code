@@ -128,7 +128,9 @@ test('every route', () =>
     asks('a runtime script naming the file and the key', configShell(p, `node -e "require('fs').writeFileSync('.alfred/variables.json', '{\\"${KEY}\\":[\\"/y\\"]}')"`));
     asks('write_file', hookX(p, 'guard-config-protection.js', { tool_name: 'mcp__fs__write_file', tool_input: { path: vars, content: list('/y') } }));
     asks('append_file', hookX(p, 'guard-config-protection.js', { tool_name: 'mcp__fs__append_file', tool_input: { path: vars, content: `{ "${KEY}": ["/y"] }` } }));
-    asks('a settings env copied in', configShell(p, `cp other.json .claude/settings.local.json`));
+    p.file('env.json', settings({ env: { [ENV_KEY]: '/y' } }));
+    asks('a settings env copied in', configShell(p, `cp env.json .claude/settings.local.json`));
+    assert.equal(configShell(p, `cp other.json .claude/settings.local.json`).status, 0, 'a key at the top of a settings file is read by nothing');
 });
 
 test('unread content asks', () =>

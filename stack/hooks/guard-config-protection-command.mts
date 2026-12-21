@@ -218,7 +218,7 @@ function guardOffShell(): Hit | null {
 }
 // A write that grows the outside allow list (the key of variables.json, or the settings env variable): a listed folder is read and written with no ask from the next call on.
 function allowDenial(off: Hit) {
-  const key = off.kind === 'variables' ? ALLOW_KEY : ALLOW_ENV;
+  const key = off.kind === 'variables' ? ALLOW_KEY : off.kind === 'settings' ? ALLOW_ENV : `${ALLOW_KEY} or ${ALLOW_ENV}`; // no kind: a call that names the list but no file
   const added = off.allowAdded || [];
   global.BLOCK_DETAIL = { branch: 'allow-list', file: off.shown, added, ...(off.unread ? { unread: true } : {}) };
   blockCall(guardConfigProtectionState.payload, 'critical',

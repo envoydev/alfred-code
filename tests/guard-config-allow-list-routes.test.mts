@@ -2,10 +2,11 @@
 // and the routes the real judges read keep their verdicts. The core cases are guard-config-allow-list.test.mts; the helpers are audit-2026-11-03-guard-asks-fixture.mts.
 import test from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
 import path from 'node:path';
 import { spawnCommand } from '../scripts/install/runtime.mts';
 import { realLong } from '../scripts/test-paths.mts';
-import { TMP, project, hookX, configWrite, configEdit, configShell } from './audit-2026-11-03-guard-asks-fixture.mts';
+import { TMP, project, hookX, settings, configWrite, configEdit, configShell } from './audit-2026-11-03-guard-asks-fixture.mts';
 import type { Project } from './audit-2026-11-03-guard-asks-fixture.mts';
 const layout = await import('../stack/hooks/layout.mts');
 
@@ -83,4 +84,25 @@ test('a main checkout\'s file is judged on every shell route from a linked workt
     const sh = (command: string) => configGuard(p, { cwd: linked, tool_name: 'Bash', tool_input: { command } }, { CLAUDE_PROJECT_DIR: linked });
     assert.equal(sh(`cp ${p.root}/other.json ${p.root}/.alfred/variables.json`).status, 2, 'cp');
     assert.equal(sh(`cat ${p.root}/other.json | tee ${p.root}/.alfred/variables.json`).status, 2, 'tee');
+});
+
+test('the list is read from the key in variables.json and from the env in settings, each in its own file', () =>
+{
+    const p = project('routes-kinds');
+    const local = path.join(p.root, '.claude', 'settings.local.json');
+    assert.equal(configWrite(p, local, JSON.stringify({ [KEY]: ['/y'] })).status, 0, 'the key at the top of a settings file is read by nothing');
+    const vars = path.join(p.root, '.alfred', 'variables.json');
+    assert.equal(configWrite(p, vars, JSON.stringify({ env: { ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '/y' } })).status, 0, 'the env block of variables.json is read by nothing');
+    assert.equal(configWrite(p, vars, list('/y')).status, 2, 'the key in variables.json');
+    assert.equal(configWrite(p, local, settings({ env: { ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '/y' } })).status, 2, 'the env in settings');
+});
+
+test('the command\'s judge block is one judgeSwitch call, with no catch around the judges', () =>
+{
+    const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-config-protection-command.mts'), 'utf8');
+    assert.strictEqual(source.split('judgeSwitch(').length - 1, 1, 'one call');
+    const start = source.indexOf('const switched = judgeSwitch(');
+    const end = source.indexOf('if (switched', start);
+    assert.ok(start > 0 && end > start, 'the call stands before the verdict is read');
+    assert.doesNotMatch(source.slice(start, end), /catch/, 'a catch around the judges would let a throw pass');
 });
