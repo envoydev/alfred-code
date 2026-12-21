@@ -3331,6 +3331,8 @@ test("guard-cross-project-write: a block asks each time, and a receipt, a typed 
   assert.match(blockText(first), /Write the task card at .+ instead: per task what changes where/, 'the model gets the card advice');
   assert.doesNotMatch(blockText(first), /AskUserQuestion|Allow writes into|CROSS-WRITE-ALLOW|receipt/, 'no receipt route and no ask of the model\'s');
   assert.match(blockText(first), /ALFRED_CODE_ALLOW_WRITE_OUTSIDE/, 'the permanent lever is still named');
+  assert.match(blockText(first), /AllowWriteOutside in an untracked variables\.json/, 'the key is named too');
+  assert.match(blockText(first), /permissions\.additionalDirectories/, 'and the lever for Claude Code\'s own prompt');
   assert.equal(go({ ...write, permission_mode: 'dontAsk' }), 'deny', 'dontAsk denies');
   assert.equal(go({ ...write, permission_mode: 'bypassPermissions' }), 'deny', 'bypassPermissions denies');
   assert.equal(go(write, { ALFRED_CODE_GUARD_ASK: '0' }), 'deny', 'the rollback switch denies');
@@ -3341,7 +3343,7 @@ test("guard-cross-project-write: a block asks each time, and a receipt, a typed 
     + `repo needs is handed off, not applied here.\n`
     + `Write the task card at ${path.join(rootLong, '.alfred', 'docs', 'work', 'cross-project-tasks', `${otherName}.md`)} instead: per task what changes where (file + symbol), why, the shared contract,\n`
     + `how ${otherName} verifies it; then finish your side, or say what is blocked until it lands.\n`
-    + `Reading ${otherName} may ask the user first (a read in the home folder's project area does). A tree this project owns belongs in ALFRED_CODE_ALLOW_WRITE_OUTSIDE.`, 'B27: a deny carries the full reason and nothing else');
+    + `Reading ${otherName} may ask the user first (a read in the home folder's project area does). A tree this project owns belongs in AllowWriteOutside in an untracked variables.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json; permissions.additionalDirectories there lifts Claude Code's own prompt.`, 'B27: a deny carries the full reason and nothing else');
   // the removed openers: a live receipt plus an answered 'Allow ... for this session' ask, and a typed path to the root
   fs.writeFileSync(tp, JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'a1', name: 'AskUserQuestion', input: { questions: [] } }] } }) + '\n'
     + JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a1', content: 'answered' }] },

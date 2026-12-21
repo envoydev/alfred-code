@@ -27,7 +27,8 @@ test('read of another project asks, naming the workspace end', withFixture((fx) 
   assert.ok(shown.includes(fx.proj.replace(fx.home, '~')) || shown.includes(fx.proj), `names where the workspace ends: ${shown}`);
   assert.ok(shown.includes('~'), 'the home folder is shown as ~');
   assert.match(blockText(r), /Stay inside the workspace, or ask the user in chat/, 'the model is told what to do after a No');
-  assert.match(blockText(r), /join that project to the workspace, or list it in ALFRED_CODE_ALLOW_WRITE_OUTSIDE/, 'the model is told the two levers');
+  assert.match(blockText(r), /join that project to the workspace, or list the folder in AllowWriteOutside in an untracked variables\.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings\.local\.json/, 'the model is told the levers');
+  assert.match(blockText(r), /permissions\.additionalDirectories/, 'and the lever for Claude Code\'s own prompt');
   assert.strictEqual(blockRows(fx, 'xr')[0]?.detail.branch, 'read-outside');
 }));
 
@@ -226,7 +227,8 @@ test('cross-read.mts: the pure parts of the read half', () => {
   const text = cross.readText(hits, { boundary: '/home/me/work/proj', homes: ['/home/me'], seat: false, platform: 'linux' });
   assert.ok(text.startsWith('Grep reads outside this workspace (it ends at ~/work/proj) - No keeps the work workspace only: ~/a, ~/b, ~/c and 2 more. Approve only if you meant to look there.\n'), text);
   assert.match(text, /Stay inside the workspace, or ask the user in chat/);
-  assert.match(text, /join that project to the workspace, or list it in ALFRED_CODE_ALLOW_WRITE_OUTSIDE/);
+  assert.match(text, /join that project to the workspace, or list the folder in AllowWriteOutside in an untracked variables\.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings\.local\.json/);
+  assert.match(text, /permissions\.additionalDirectories/);
   assert.match(cross.readText([hitAt('a')], { boundary: '/b', homes: [], seat: true, platform: 'linux' }), /A subagent does not read outside/);
 });
 

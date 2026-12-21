@@ -26,7 +26,8 @@
 // Everything else is asked about, through Claude Code's own permission prompt (hook-prelude.mts askOrBlock): a yes
 // runs that one call, a no refuses it and the model writes the task card here or drops the change. Where nobody can
 // answer (dontAsk, bypassPermissions, a print run, Cursor) the block is a deny with the same reason. A chat yes and a
-// path the user typed open nothing; ALFRED_CODE_ALLOW_WRITE_OUTSIDE is the lever for a tree the project owns.
+// path the user typed open nothing; `AllowWriteOutside` in an untracked variables.json, or `ALFRED_CODE_ALLOW_WRITE_OUTSIDE`
+// in settings.local.json, is the lever for a tree the project owns.
 // On Bash the write-shaped verbs are judged where they actually land: a `cd`/`pushd` earlier in
 // the same command moves the anchor for every relative path and every bare `git <mutating>` after
 // it (`cd ../other && git commit` is the same write as `git -C ../other commit` - reproduced
@@ -198,7 +199,7 @@ guardCrossProjectWriteState.ROOT = real(root);
 // (`pluginBlock`) - in EVERY project, under every stand-down (PLUGIN_ONLY, at the top), since every project runs the one
 // installed copy, and minus a plugin's own folder (`pluginsOwnFolder`, below). The project's own files pass first, so a
 // plugin developed in this project is untouched. What opens it:
-// an ALLOW_WRITE_OUTSIDE entry naming the tree or a folder in it - never a broader one (the whole account dir is the allowance this carve-out narrows).
+// an ALFRED_CODE_ALLOW_WRITE_OUTSIDE entry naming the tree or a folder in it - never a broader one (the whole account dir is the allowance this carve-out narrows).
 // Set here, before the allowances below: the AllowWriteOutside key's refusal rule (guard-cross-project-write-allow.mts) reads both, and the key's entries
 // never open a tree held here.
 guardCrossProjectWriteState.PLUGIN_TREES = [...new Set([HOME ? path.join(HOME, '.claude') : '', process.env.CLAUDE_CONFIG_DIR || '']
@@ -207,12 +208,13 @@ guardCrossProjectWriteState.PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT ? reali
 
 // Anything under one of these may be written even though it is outside the project: the
 // session's own scratch, the account-level Claude config (memory writes land here - blocking
-// them breaks the memory system), the hook log dir, and device files. ALFRED_CODE_ALLOW_WRITE_OUTSIDE
-// is the deliberate escape hatch: a list of extra roots (colon-separated, semicolon on Windows; a
-// leading ~ expands) for the rare project that really does own a second tree (a generated-output
-// dir, a deploy checkout). Each resolves with realish, not real: an allowance for a tree not created yet
-// resolves through its existing ancestor exactly as a target does - real() kept a missing path as written, so an
-// 8.3 short name or a link never met its target (measured on windows-latest).
+// them breaks the memory system), the hook log dir, and device files. This list holds only those built-in roots.
+// The user's own folders are not here: ALFRED_CODE_ALLOW_WRITE_OUTSIDE (colon-separated, semicolon on Windows; a
+// leading ~ expands) and the AllowWriteOutside key join them lazily, merged by guard-cross-project-write-allow.mts
+// into effectiveAllow and OWN_ALLOW (below), for the rare project that really does own a second tree (a
+// generated-output dir, a deploy checkout). Each entry resolves with realish, not real: an allowance for a tree not
+// created yet resolves through its existing ancestor exactly as a target does - real() kept a missing path as written,
+// so an 8.3 short name or a link never met its target (measured on windows-latest).
 // A relocated account dir (CLAUDE_CONFIG_DIR outside ~/.claude*) holds the same memory writes, and the harness's own
 // scratch root (/tmp/claude-<uid>) is listed on its own so a project kept under /tmp, which drops /tmp itself by the
 // containment rule below, can still write it (audit 2026-10-08 row 37).
@@ -239,7 +241,7 @@ lazyAllowances(builtInAllow, envOf(process.env, 'ALLOW_WRITE_OUTSIDE'));
 guardCrossProjectWriteState.SESSION_ID = typeof guardCrossProjectWriteState.payload.session_id === 'string' && /^[\w-]+$/.test(guardCrossProjectWriteState.payload.session_id) ? guardCrossProjectWriteState.payload.session_id : null;
 guardCrossProjectWriteState.droppedScratch = UID == null ? [] : [`/tmp/claude-${UID}`, `/private/tmp/claude-${UID}`].map(realish)
   .filter((s) => ![...builtInAllow, ...ENV_ALLOW].some((d) => fold(d) === fold(s)));
-// ALFRED_CODE_ALLOW_WRITE_OUTSIDE is the permanent lever for a tree the project owns. A block asks the user through the
+// `AllowWriteOutside` in an untracked variables.json, or `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in settings.local.json, is the permanent lever for a tree the project owns. A block asks the user through the
 // permission prompt each time it fires (hook-prelude.mts askOrBlock); nothing the user typed or answered opens it.
 // ~/.claude-<name> account dirs (a second account's CLAUDE_CONFIG_DIR) are siblings of ~/.claude, matched by prefix.
 // The prefix is dropped only when the project itself sits under such a dir (the containment rule above) -
@@ -318,7 +320,7 @@ function block(what: string, shown: string, abs: string = shown) {
     `repo needs is handed off, not applied here.\n` +
     `Write the task card at ${card} instead: per task what changes where (file + symbol), why, the shared contract,\n` +
     `how ${other} verifies it; then finish your side, or say what is blocked until it lands.\n` +
-    `Reading ${other} may ask the user first (a read in the home folder's project area does). A tree this project owns belongs in ALFRED_CODE_ALLOW_WRITE_OUTSIDE.`,
+    `Reading ${other} may ask the user first (a read in the home folder's project area does). A tree this project owns belongs in AllowWriteOutside in an untracked variables.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json; permissions.additionalDirectories there lifts Claude Code's own prompt.`,
   );
 }
 
@@ -331,7 +333,7 @@ guardCrossProjectWriteState.tool = guardCrossProjectWriteState.payload.tool_name
 // `Library` / `AppData` and not a toolchain folder, or another project's Claude Code memory folder under the account
 // dir's `projects/`. A search root that is HOME or an ancestor of it (`/Users`, `/`) reaches every project at once, so
 // it asks too. No project file opens a read - a sibling is inside only through a workspace join or
-// ALFRED_CODE_ALLOW_WRITE_OUTSIDE, both the user's. `guard-cross-project-write:read` in ALFRED_CODE_HOOKS_OFF turns
+// `AllowWriteOutside` in an untracked variables.json or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json, all the user's. `guard-cross-project-write:read` in ALFRED_CODE_HOOKS_OFF turns
 // this half off alone; every stand-down of the guard turns it off too.
 // The pure parts - the named values, the glob prefix, the first-segment test and the prompt text - are `cross-read.mts`
 // (HOOK_MODULES); a copy without it reads nothing past the boundary, as an older copy route did.

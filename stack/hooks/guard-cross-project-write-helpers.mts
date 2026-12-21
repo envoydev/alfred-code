@@ -35,7 +35,7 @@ export function nearestRepoRoot(dir: string): string | null {
   return null;
 }
 export const HOME = os.homedir() || '';
-// `~\\x` is the Windows spelling of the same thing, and ALFRED_CODE_ALLOW_WRITE_OUTSIDE is
+// `~\\x` is the Windows spelling of the same thing, and ALFRED_CODE_ALLOW_WRITE_OUTSIDE or the AllowWriteOutside key is
 // where a user writes one by hand - unexpanded, the allowance stays a literal `~...` string,
 // matches no path, and the tree the project genuinely owns is blocked (measured on windows-latest).
 export const expandTilde = (p: string): string => (p === '~' || p.startsWith('~/') || (process.platform === 'win32' && p.startsWith('~\\')))

@@ -32,7 +32,7 @@ type Dequote = (raw: string) => string;
 export const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);
 export const READ_PATHS_SHOWN = 3;
 export const READ_BRANCH = Object.freeze({ read: 'read-outside', search: 'search-outside' });
-const READ_NEXT_STEP = 'Stay inside the workspace, or ask the user in chat why the files past it are needed before trying again - do not reach them by another command. The user can join that project to the workspace, or list it in ALFRED_CODE_ALLOW_WRITE_OUTSIDE.';
+const READ_NEXT_STEP = 'Stay inside the workspace, or ask the user in chat why the files past it are needed before trying again - do not reach them by another command. The user can join that project to the workspace, or list the folder in AllowWriteOutside in an untracked variables.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json; permissions.additionalDirectories there lifts Claude Code\'s own prompt.';
 const READ_SEAT_STEP = "A subagent does not read outside its session's workspace: stop this step and say in your result which files past it you needed - the main session asks the user.";
 const READ_GLOB_CHAR = /[*?[{]/;
 const BARE_DRIVE = /^[A-Za-z]:$/;
