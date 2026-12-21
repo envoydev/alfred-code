@@ -332,14 +332,14 @@ function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'pr
 // An earlier git-hygiene line becomes its pair, with the re-include of the variables file(s) the root holds (git-hygiene-command.mts rewriteOwnLine).
 // Returns why it could not and the file that failed (spelled from the project root, null where the error names none), else null (a caller that
 // must not go on without the lines stops on it, and names that file).
-function rewriteOwnLines(ctx: Ctx, root: string): { why: string, file: string | null } | null
+function rewriteOwnLines(ctx: Ctx, root: string): { why: string, file: string | null, op: 'read' | 'write' } | null
 {
     try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - the /${root}/ lines now ignore /${root}/* and re-include the variables file, so git tracks the stack's variables`); }
     catch (err)
     {
         ctx.note(`the earlier ${root}/ ignore line could not be rewritten (${(err as Error).message})`);
         const file = (err as { file?: unknown }).file;
-        return { why: (err as Error).message, file: typeof file === 'string' ? path.relative(ctx.projectRoot, file).split(path.sep).join('/') : null };
+        return { why: (err as Error).message, file: typeof file === 'string' ? path.relative(ctx.projectRoot, file).split(path.sep).join('/') : null, op: (err as { op?: unknown }).op === 'read' ? 'read' : 'write' };
     }
     return null;
 }
@@ -407,10 +407,10 @@ function convertible(ctx: Ctx, root: string, pre: string[]): boolean
     let failed = rewriteOwnLines(ctx, root);
     ctx.childEnv = workspace.envPlan(ctx as unknown as CtxFor<typeof workspace.envPlan>);
     try { docs.ensureDataIgnore({ projectRoot: ctx.projectRoot, root, docsPath: ctx.docsRoot ?? copy.resolveDocsRoot(ctx.projectRoot, ctx.args.scope), mode: ctx.versioning.value as string, scope: ctx.args.scope, linkedChild: isLinkedChild(ctx), log: (line) => pre.push(line) }); }
-    catch (err) { ctx.note(`${root}/.gitignore could not be written (${(err as Error).message}) - add !/${layout.VARIABLES_FILE} to it`); failed ??= { why: (err as Error).message, file: `${root}/.gitignore` }; }
+    catch (err) { ctx.note(`${root}/.gitignore could not be written (${(err as Error).message}) - add !/${layout.VARIABLES_FILE} to it`); failed ??= { why: (err as Error).message, file: `${root}/.gitignore`, op: 'write' }; }
     if (failed !== null)
     {
-        say(`!! variables: ${failed.file ?? `${root}/.gitignore`} could not be written (${failed.why}) - ${layout.OLD_VARIABLES_FILE} left; the next update tries again`);
+        say(`!! variables: ${failed.file ?? 'the ignore lines'} could not be ${failed.op === 'read' ? 'read' : 'written'} (${failed.why}) - ${layout.OLD_VARIABLES_FILE} left; the next update tries again`);
         return false;
     }
     const verdict = variables.ignoreVerdict(ctx.projectRoot, root, target);

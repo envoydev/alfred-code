@@ -68,7 +68,8 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
     // compares the values 3.28.0 would have read, never the raw dotenv keys. Only `moveIn` is written, through `write` (held), and no key of
     // variables.json is ever removed, so the file keeps the user's own values and format. The read-back checks `moveIn` alone; a mismatch
     // leaves BOTH files (variables.json is the user's file here, never removed as a conversion's own new file is) and the next run tries again.
-    // A key variables.json holds that cannot stand as text (an object) is the user's own entry: it is kept, never replaced.
+    // A key variables.json holds under a spelling the writer would drop is the user's own entry: it is kept, named, never replaced - a value that cannot stand as
+    // text (an object), an off-case spelling (`caseOff`, never read, and `applyJson` drops it) and an env-named key (`envSpelled`, which `applyJson` drops too).
     const merge = (oldValues: Record<string, string>, comments: number): ConvertResult =>
     {
         const stop = (reason: string): ConvertResult => left(reason, comments);
@@ -77,7 +78,8 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
         const current = readVariables(json);
         if (!current) return stop(`${VARIABLES_FILE} cannot be read - both files left as they are`);
         if (current.malformed) return stop(`${VARIABLES_FILE} is not valid JSON (line ${current.malformed.line}, column ${current.malformed.column}) - both files left as they are; fix it and run the update again`);
-        const own = new Set(current.bad.map((key) => envNameOf(String(key)) ?? String(key)));
+        const own = new Set([...current.bad.map((key) => envNameOf(String(key)) ?? String(key)), ...current.envSpelled,
+            ...current.caseOff.map(([, right]) => envNameOf(right) ?? right)]);
         const plan = mergePlan(oldValues, current.values, ledgerRows);
         const kept = [...plan.kept];
         const moveIn: Record<string, string> = {};
@@ -86,6 +88,8 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
             if (own.has(key)) kept.push(key); else moveIn[key] = value;
         }
         const moved = Object.keys(moveIn);
+        // A stop after the write names the keys it left in variables.json, since no success line follows.
+        const movedNote = moved.length ? ` (moved in: ${moved.join(', ')})` : '';
         if (moved.length)
         {
             const done = write(json, moveIn, { ...timing, held: true });
@@ -94,14 +98,14 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
         afterWrite?.(json);
         const back = readVariables(json);
         const bad = !back || back.malformed ? VARIABLES_FILE : mismatch(moveIn, back.values);
-        if (bad !== null) return stop(`${VARIABLES_FILE} did not read back with the keys moved in from ${OLD_VARIABLES_FILE} (${bad}) - both files left as they are; the next update tries again`);
+        if (bad !== null) return stop(`${VARIABLES_FILE} did not read back with the keys moved in from ${OLD_VARIABLES_FILE} (${bad}) - both files left as they are${movedNote}; the next update tries again`);
         const bak = bakPath(dataDir, (p) => fs.existsSync(p));
         try { renameBusy(old, bak, { now, sleep, retryMs }); }
-        catch (e) { return stop(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${why(e)}) - ${VARIABLES_FILE} holds the keys moved in and ${OLD_VARIABLES_FILE} is left as it is; the next update tries again`); }
+        catch (e) { return stop(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${why(e)}) - ${VARIABLES_FILE} holds the keys moved in and ${OLD_VARIABLES_FILE} is left as it is${movedNote}; the next update tries again`); }
         const leftover = path.basename(bak);
         for (const key of moved) log(`variables: ${key} moved in from ${OLD_VARIABLES_FILE} - ${VARIABLES_FILE} ${Object.hasOwn(current.values, key) ? "held the stack's own seed" : 'did not hold it'}`);
         for (const key of kept) log(`variables: ${key} kept as ${VARIABLES_FILE} has it - ${OLD_VARIABLES_FILE} holds another value (see ${leftover})`);
-        log(`variables: ${OLD_VARIABLES_FILE} merged into ${VARIABLES_FILE} (${plural(moved.length, 'key')} moved in, ${kept.length} kept, ${plan.equal.length} equal) - ${OLD_VARIABLES_FILE} kept as ${leftover}`);
+        log(`variables: ${OLD_VARIABLES_FILE} merged into ${VARIABLES_FILE} (${plural(moved.length, 'key')} moved in, ${kept.length} kept, ${plan.equal.length} equal) - ${OLD_VARIABLES_FILE} kept as ${leftover}; ${scope === 'local' ? '' : `${SKEW}; `}${RESTART}`);
         return { state: 'merged', keys: moved.length, comments };
     };
     try

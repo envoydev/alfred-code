@@ -45,7 +45,9 @@ interface OfferOptions { projectRoot: string; localChild?: boolean }
 interface WantedLine { name: string; top: string | undefined; comment: string; shared?: boolean }
 
 const arg = (name: string): string | undefined => { const i = process.argv.indexOf(name); return i > -1 ? process.argv[i + 1] : ''; };
-const git = (args: string[], cwd: string): string => String(rt.execCommand('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+// A git that does not answer in 5 s is an error (ETIMEDOUT), never a hang: callers that must not go on without the answer let it throw.
+const git = (args: string[], cwd: string): string => String(rt.execCommand('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 })).trim();
+const timedOut = (err: unknown): boolean => (err as NodeJS.ErrnoException).code === 'ETIMEDOUT';
 const posix = (p: string): string => p.split(path.sep).join('/');
 
 // A workspace child installed at `local` scope: the stamp's `scope: local` and a `parent` line in its workspace file.
@@ -120,21 +122,26 @@ const rootLines = (line: string, shared: boolean | undefined, old: boolean): str
 // old variables file stands in the root. An own pair or block written earlier is brought to the same shape: the new re-include is
 // added, and the old one leaves once that file is gone. A line of the user's own is never touched.
 // `drop` (a local install, whose folder's own file hides it): this project's comment and line or pair leave the exclude file.
-// Returns the files rewritten; a file it cannot write throws, with that file's path on the error's `file`.
+// Returns the files rewritten; a file it cannot read (one that is there) or write throws, with that file's path on the error's `file` and `op`; a git that times out throws.
 export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoot: string; root: string; drop?: boolean }): string[]
 {
     const files = drop ? [] : [path.join(projectRoot, '.gitignore')];
     try { files.push(path.resolve(projectRoot, git(['rev-parse', '--git-path', 'info/exclude'], projectRoot))); }
-    catch { /* no repository: the .gitignore alone */ }
+    catch (err) { if (timedOut(err)) throw err; /* no repository: the .gitignore alone */ }
     const own = drop && files.length ? `/${git(['rev-parse', '--show-prefix'], projectRoot)}${root}/` : '';
     const old = reincludesOld(path.join(projectRoot, ...root.split('/')));
     let prefix = '';
-    try { prefix = git(['rev-parse', '--show-prefix'], projectRoot); } catch { prefix = ''; }
+    try { prefix = git(['rev-parse', '--show-prefix'], projectRoot); } catch (err) { if (timedOut(err)) throw err; prefix = ''; }
     const done: string[] = [];
     for (const file of files)
     {
         let text: string;
-        try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+        try { text = fs.readFileSync(file, 'utf8'); }
+        catch (err)
+        {
+            if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;   // no such file: nothing to rewrite
+            throw Object.assign(err as Error, { file, op: 'read' });   // there but unreadable: the caller stops and names it
+        }
         const anchor = file === path.join(projectRoot, '.gitignore') ? '/' : `/${prefix}`;   // the exclude file names paths from the top level
         const eol = text.includes('\r\n') ? '\r\n' : '\n';
         const lines = text.split(/\r?\n/);
@@ -165,7 +172,7 @@ export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoo
         }
         if (!changed) continue;
         try { fs.writeFileSync(file, lines.join(eol)); }
-        catch (err) { throw Object.assign(err as Error, { file }); }   // the caller names which of the files it could not write
+        catch (err) { throw Object.assign(err as Error, { file, op: 'write' }); }   // the caller names which of the files it could not write
         done.push(file);
     }
     return done;

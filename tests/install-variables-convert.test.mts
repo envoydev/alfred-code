@@ -472,6 +472,65 @@ test('a variables.json value of a key that cannot stand as text (an object) is n
     assert.ok(r.lines.some((l) => l.startsWith('variables: ALFRED_CODE_HISTORY kept as variables.json has it')), r.lines.join('\n'));
 });
 
+// ---- Task 15 fix round 1 ----
+// A spelling the user wrote in variables.json is never dropped: the writer replaces every other spelling of a key it updates, so a key held in an off-case,
+// an env-named or a non-text entry is the user's own and is kept, named, with the file byte for byte.
+for (const [label, text, ledger] of [
+    ['an off-case key', '{ "history": "5" }\n', {}],
+    ['an off-case key holding an object', '{ "history": { "mine": 1 } }\n', {}],
+    ['an off-case key, with the seed row matching', '{ "history": "5" }\n', { ALFRED_CODE_HISTORY: valueHash('5') }],
+    ['an env-spelled duplicate beside the PascalCase key, with the seed row matching', '{ "History": "3", "ALFRED_CODE_HISTORY": "9" }\n', { ALFRED_CODE_HISTORY: valueHash('3') }],
+    ['an env-spelled key alone', '{ "ALFRED_CODE_HISTORY": "9" }\n', {}],
+] as Array<[string, string, Record<string, string>]>)
+{
+    test(`a merge keeps ${label} as the user wrote it and names it`, () =>
+    {
+        const p = project('ALFRED_CODE_HISTORY=off\n');
+        fs.writeFileSync(p.file('variables.json'), text);
+        const r = run(p, { ledgerRows: ledger });
+        assert.strictEqual(r.state, 'merged');
+        assert.strictEqual(fs.readFileSync(p.file('variables.json'), 'utf8'), text, 'variables.json is byte for byte what the user wrote');
+        assert.ok(r.lines.some((l) => l.startsWith('variables: ALFRED_CODE_HISTORY kept as variables.json has it')), r.lines.join('\n'));
+        assert.ok(!r.lines.some((l) => l.includes('moved in from')), r.lines.join('\n'));
+    });
+}
+
+test('a merge that stops after its write names the keys it moved in', () =>
+{
+    for (const stopWith of ['mismatch', 'rename'])
+    {
+        const p = convertedProject();
+        fs.writeFileSync(p.file(OLD), RECREATED);
+        const real = fs.renameSync;
+        if (stopWith === 'rename') mock.method(fs, 'renameSync', (from: string, to: string) =>
+        {
+            if (String(from).endsWith(OLD) && String(to).includes(BAK)) throw Object.assign(new Error('disk says no'), { code: 'EIO' });
+            return real(from, to);
+        });
+        try
+        {
+            const r = run(p, stopWith === 'mismatch' ? { afterWrite: (json) => { fs.writeFileSync(json, '{ "ScoringRounds": "3" }\n'); } } : {});
+            assert.strictEqual(r.state, 'left', stopWith);
+            assert.ok(r.lines.some((l) => l.includes('moved in: ALFRED_CODE_HISTORY')), `${stopWith}: ${r.lines.join('\n')}`);
+        }
+        finally { mock.restoreAll(); }
+    }
+});
+
+test('the merge summary ends with the restart clause, and the skew clause at project and user scope', () =>
+{
+    for (const scope of ['project', 'user', 'local'] as const)
+    {
+        const p = convertedProject();
+        fs.writeFileSync(p.file(OLD), RECREATED);
+        assert.strictEqual(git(p.root, 'init', '-q').status, 0);
+        const r = run(p, { scope });
+        assert.strictEqual(r.state, 'merged', scope);
+        const line = r.lines.find((l) => l.includes('merged into variables.json')) as string;
+        assert.ok(line.endsWith(`${BAK}.1; ${scope === 'local' ? '' : `${SKEW}; `}${RESTART}`), `${scope}: ${line}`);
+    }
+});
+
 test('the merge\'s read-back: a mismatch leaves both files and names the key', () =>
 {
     const p = convertedProject();
@@ -1078,6 +1137,48 @@ test('a project .gitignore that cannot be written is named in the stop line, not
         assert.strictEqual(steps[2]!.heldName, 'variables.json', 'the next run converts');
     }
     finally { try { fs.chmodSync(projectIgnore, 0o644); } catch { /* the sandbox is gone */ } }
+});
+
+const asRoot = process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0);
+test('a project .gitignore that cannot be read stops the update, names the file, and the next run converts', { ...skipWithout('v3.28.0'), skip: asRoot ? 'chmod 000 does not hold as root or on Windows' : false }, () =>
+{
+    const own = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/\n';
+    let projectIgnore = '';
+    try
+    {
+        const { steps, outs } = seedRun(['install', 'update', 'update'], SEL, { ...over('project', 2),
+            prepare: (repo) => fs.writeFileSync(path.join(repo, '.gitignore'), `node_modules/\n${own}`),
+            each: (repo, i) =>
+            {
+                projectIgnore = path.join(repo, '.gitignore');
+                const state = stateOf(repo);
+                if (i === 0) fs.chmodSync(projectIgnore, 0o000);
+                if (i === 1) fs.chmodSync(projectIgnore, 0o644);
+                return state;
+            } });
+        assert.strictEqual(steps[1]!.heldName, OLD, String(outs[1]));
+        assert.match(String(outs[1]), /!! variables: \.gitignore could not be read \(.+\) - \.variables left; the next update tries again/, String(outs[1]));
+        assert.strictEqual(steps[2]!.heldName, 'variables.json', 'the next run converts');
+    }
+    finally { try { fs.chmodSync(projectIgnore, 0o644); } catch { /* the sandbox is gone */ } }
+});
+
+test('a git that times out while the own lines are rewritten stops the update and the next run converts', { ...skipWithout('v3.28.0'), timeout: 240000 }, () =>
+{
+    const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    const body = `case "$*" in *--git-path*) if [ -f "$HOME/slow-git" ]; then exec sleep 7; fi;; esac\nexec "${real}" "$@"`;
+    const { steps, outs } = seedRun(['install', 'update', 'update'], SEL, { ...over('project', 2), tools: { git: body },
+        each: (repo, i) =>
+        {
+            const flag = path.join(path.dirname(repo), 'slow-git');
+            if (i === 0) fs.writeFileSync(flag, '');
+            if (i === 1) fs.rmSync(flag, { force: true });
+            return stateOf(repo);
+        } });
+    assert.strictEqual(steps[1]!.heldName, OLD, String(outs[1]));
+    assert.strictEqual(steps[1]!.json, null, 'no variables.json this run');
+    assert.match(String(outs[1]), /!! variables: .+ could not be written \(.+\) - \.variables left; the next update tries again/, String(outs[1]));
+    assert.strictEqual(steps[2]!.heldName, 'variables.json', 'the next run converts');
 });
 
 test('reincludeAdvice asks git for the prefix with a 5 s timeout, and a failure gives no advice', async () =>
