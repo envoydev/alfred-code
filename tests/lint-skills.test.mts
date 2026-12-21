@@ -1669,11 +1669,60 @@ test('check 74b: a doc naming .variables fails; the records and the history entr
     assert.strictEqual(of('docs/x.md', '(.variables) and "[.variables]"\n').length, 1, 'one finding per line');
     assert.strictEqual(of('docs/x.md', 'the .variablesfile\n').length, 0, 'word boundary');
     // the history: every line before the 3.29.0 heading is a Record, and the entry's own lines pass
-    assert.deepStrictEqual(of(history, `## in 3.0.0\nvalues move to .variables\n\n${heading}\n\nThe old variables file (.variables) goes; mv .variables.bak .variables\n`), []);
+    const both = "- A `.variables` left beside `variables.json` (an open session on the old hooks wrote it, or a teammate on 3.28.0 or";
+    const mv = '- To go back to 3.28.0: `mv <data root>/.variables.bak <data root>/.variables`, then install 3.28.0.';
+    const lead = "**The stack's per-project values now live in `<data root>/variables.json`, not in the old variables file (.variables).**";
+    const backup = '  then renames the old file to `.variables.bak`. It never removes the backup. Comment lines cannot move into JSON: the';
+    assert.deepStrictEqual(of(history, `## in 3.0.0\nvalues move to .variables\n\n${heading}\n\n${lead}\n${backup}\n${both}\n${mv}\n`), [], 'the four own line shapes');
     assert.strictEqual(of(history, `## in 3.0.0\nok\n\n${heading}\n\nfine\n\n## after 3.29.0 - later\nreads .variables\n`).length, 1, 'a later entry is judged');
     assert.match(of(history, `${heading}\nx\n\n## after 3.29.0 - later\nok\nreads .variables\n`)[0] ?? '', /:6 /, 'the finding sits on the later line');
     assert.strictEqual(of(history, 'values move to .variables\n').length, 1, 'with no 3.29.0 heading nothing is exempt');
     assert.strictEqual(of('setup-plugin/references/other.md', `${heading}\nreads .variables\n`).length, 1, 'the history exemption holds for that file only');
+});
+
+test('check 74b: the 3.29.0 entry exempts only its own line shapes; a stray name inside it fails', () => {
+    const history = 'setup-plugin/references/update-history.md';
+    const heading = "## after 3.28.0 - the stack's variables move to variables.json";
+    const both = "- A `.variables` left beside `variables.json` (an open session on the old hooks wrote it, or a teammate on 3.28.0 or";
+    const mv = '- To go back to 3.28.0: `mv <data root>/.variables.bak <data root>/.variables`, then install 3.28.0.';
+    const inside = (...body: string[]) => lintOldVariablesDocs([{ file: history, text: `## in 3.0.0\nold .variables line\n\n${heading}\n${body.join('\n')}\n\n## after 3.29.0 - later\nok\n` }]);
+    assert.deepStrictEqual(inside(both, mv), []);
+    assert.strictEqual(inside(both, 'A new line that reads .variables again.').length, 1, 'a stray line inside the entry');
+    assert.match(inside(both, 'A new line that reads .variables again.')[0] ?? '', /:6 /);
+    assert.strictEqual(inside(`${both} and also .variables`).length, 1, 'a stray name on the both-files line');
+    assert.strictEqual(inside(`${mv} See .variables`).length, 1, 'a stray name on the rollback line');
+    assert.strictEqual(inside('- To go back: `mv <data root>/.variables.bak <data root>/.variables`').length, 1, 'a near copy of the rollback line');
+    assert.strictEqual(inside('- A `.variables` file is merged').length, 1, 'a near copy of the both-files line');
+    assert.strictEqual(inside(both.replace('- A', '* A')).length, 1, 'the shape is exact');
+    // the shapes hold with CRLF line ends, the heading included
+    const crlf = `## in 3.0.0\r\nold .variables line\r\n\r\n${heading}\r\n${both}\r\n${mv}\r\nstray .variables\r\n`;
+    assert.strictEqual(lintOldVariablesDocs([{ file: history, text: crlf }]).length, 1, 'a CRLF file: only the stray line');
+    assert.match(lintOldVariablesDocs([{ file: history, text: crlf }])[0] ?? '', /:7 /);
+    assert.deepStrictEqual(lintOldVariablesDocs([{ file: history, text: crlf.replace('stray .variables', 'fine') }]), []);
+});
+
+test('check 74b: a history with no 3.29.0 heading gives one finding that names the heading', () => {
+    const history = 'setup-plugin/references/update-history.md';
+    const text = Array.from({ length: 21 }, (_, i) => `line ${i} reads .variables`).join('\n') + '\n';
+    const found = lintOldVariablesDocs([{ file: history, text }]);
+    assert.strictEqual(found.length, 1, 'one finding, not one per line');
+    assert.match(found[0] ?? '', /after 3\.28\.0 - the stack's variables move to variables\.json/);
+    assert.match(found[0] ?? '', /^setup-plugin\/references\/update-history\.md /);
+    assert.strictEqual(lintOldVariablesDocs([{ file: history, text: 'no name here\n' }]).length, 1, 'the missing heading is a finding even with no name');
+    assert.strictEqual(lintOldVariablesDocs([{ file: history, text: `## after 3.28.0 - other\n.variables\n` }]).length, 1, 'a changed heading');
+});
+
+test('check 74b: a scaffold names the old file in one line shape only', () => {
+    const of = (file: string, text: string) => lintOldVariablesDocs([{ file, text }]);
+    const scaffold = 'meta/skill-comply/task-solve/scaffold.sh';
+    assert.deepStrictEqual(of(scaffold, 'OLD=.alfred/.variables\n'), []);
+    assert.deepStrictEqual(of(scaffold, 'OLD=.alfred/.variables\r\n'), [], 'a CRLF line end');
+    assert.deepStrictEqual(of('meta/skill-comply/task-solve-approve-fresh/scaffold.sh', 'OLD=.alfred/.variables\n'), []);
+    for (const line of ['V=.alfred/.variables', 'OLD=.alfred/.variables # x', ' OLD=.alfred/.variables', 'OLD=.alfred/.variables.x', 'OLD=other/.variables', 'echo .alfred/.variables', 'touch "$OLD" .variables'])
+        assert.strictEqual(of(scaffold, `${line}\n`).length, 1, line);
+    assert.strictEqual(of(scaffold, 'OLD=.alfred/.variables\nV=.alfred/.variables\n').length, 1, 'the second line is judged');
+    for (const file of ['scripts/x.sh', 'meta/skill-comply/task-solve/expect.json', 'meta/skill-comply/a/b/scaffold.sh', 'meta/skill-comply/scaffold.sh', 'meta/skill-comply/task-solve/scaffold.sh.md', 'xmeta/skill-comply/task-solve/scaffold.sh'])
+        assert.strictEqual(of(file, 'OLD=.alfred/.variables\n').length, 1, `${file}: the exemption is for the scaffolds only`);
 });
 
 test('check 74b: the exempt phrase and the backup name are stripped, a stray name on the same line still fails', () => {

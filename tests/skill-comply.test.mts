@@ -1713,6 +1713,81 @@ const PF_FIXTURES = ['task-solve', 'task-solve-auto-close', 'task-solve-approve-
 const PF_SCAFFOLDS = { 'task-solve-auto-close': 'order-validation', 'task-solve-approve-fresh': 'order-validation', 'task-solve-findings-ask': 'order-validation', 'task-verify-code-surface': 'order-total-dollar' };
 const fixtureFile = (name: string, file: string): string => fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'skill-comply', name, file), 'utf8');
 
+// The five task-solve scaffolds set the stack's variables after the install. skill-comply runs THIS tree's scaffold over an
+// install of each arm: the before arm is an old release that reads only the old dotenv file, the after arm reads
+// variables.json. A scaffold follows the held-file rule - it writes the file the install holds, and makes no
+// variables.json beside an unconverted old file.
+const VARIABLES_SCAFFOLDS: Readonly<Record<string, { patch: Record<string, string>; env: Record<string, string> }>> = {
+    'task-solve': { patch: { Scoring: '0' }, env: { ALFRED_CODE_SCORING: '0' } },
+    'task-solve-d7-closecheck-on': { patch: { Scoring: '0' }, env: { ALFRED_CODE_SCORING: '0' } },
+    'task-solve-d7-fallback-on': { patch: { Scoring: '0' }, env: { ALFRED_CODE_SCORING: '0' } },
+    'task-solve-d7-verbatim-on': { patch: { Scoring: '0' }, env: { ALFRED_CODE_SCORING: '0' } },
+    'task-solve-approve-fresh': {
+        patch: { ContextWindowFor1M: '30000', ContextWindowFor300K: '30000', ContextWindowFor200K: '30000', ContextWindowDefault: '30000', FreshSessionPayback: '1000' },
+        env: { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '30000', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '30000', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '30000', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '30000', ALFRED_CODE_FRESH_SESSION_PAYBACK: '1000' },
+    },
+};
+const runScaffold = (name: string, seed: (alfred: string) => void): string =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scaffold-vars-'));
+    try
+    {
+        execFileSync('git', ['init', '-q'], { cwd: dir });
+        const alfred = path.join(dir, '.alfred');
+        fs.mkdirSync(alfred);
+        seed(alfred);
+        // some scaffolds call the installed plan script; a stub that succeeds stands in for it
+        fs.mkdirSync(path.join(dir, '.claude', 'hooks'), { recursive: true });
+        fs.writeFileSync(path.join(dir, '.claude', 'hooks', 'plan-status.js'), 'process.exit(0);\n');
+        const res = spawnSync('bash', [path.join(import.meta.dirname, '..', 'meta', 'skill-comply', name, 'scaffold.sh')], { cwd: dir, env: { ...process.env, HOME: dir }, encoding: 'utf8' });
+        assert.strictEqual(res.status, 0, `${name}: ${res.stderr}`);
+        const listing = fs.readdirSync(alfred).filter((f) => /variables/.test(f)).sort();
+        return JSON.stringify({ listing, old: fs.existsSync(path.join(alfred, '.variables')) ? fs.readFileSync(path.join(alfred, '.variables'), 'utf8') : null, json: fs.existsSync(path.join(alfred, 'variables.json')) ? fs.readFileSync(path.join(alfred, 'variables.json'), 'utf8') : null });
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+
+test('the task-solve scaffolds write the old dotenv file where an old install holds it, and make no variables.json beside it', () => {
+    for (const [name, want] of Object.entries(VARIABLES_SCAFFOLDS))
+    {
+        const dropped = Object.keys(want.env).map((k) => `${k}=1\n`).join('');
+        const out = JSON.parse(runScaffold(name, (a) => fs.writeFileSync(path.join(a, '.variables'), `# team\nALFRED_CODE_AGENTS=claude\n${dropped}`)));
+        assert.deepStrictEqual(out.listing, ['.variables'], `${name}: no variables.json beside the old file`);
+        assert.strictEqual(out.json, null, name);
+        const lines = out.old.split('\n');
+        assert.ok(lines.includes('# team') && lines.includes('ALFRED_CODE_AGENTS=claude'), `${name}: the other lines stay`);
+        for (const [k, v] of Object.entries(want.env))
+        {
+            assert.deepStrictEqual(lines.filter((l: string) => l.startsWith(`${k}=`)), [`${k}=${v}`], `${name}: ${k} replaced once`);
+        }
+    }
+});
+
+test('the task-solve scaffolds merge into variables.json where the install holds it, and keep its other keys', () => {
+    for (const [name, want] of Object.entries(VARIABLES_SCAFFOLDS))
+    {
+        const seeded = JSON.parse(runScaffold(name, (a) => fs.writeFileSync(path.join(a, 'variables.json'), JSON.stringify({ Agents: ['claude'], Scoring: '1', ContextWindowDefault: '9' }, null, 2))));
+        assert.deepStrictEqual(seeded.listing, ['variables.json'], name);
+        assert.strictEqual(seeded.old, null, name);
+        assert.deepStrictEqual(JSON.parse(seeded.json), { Agents: ['claude'], Scoring: '1', ContextWindowDefault: '9', ...want.patch }, `${name}: the keys merged, the others kept`);
+        const bare = JSON.parse(runScaffold(name, () => undefined));
+        assert.deepStrictEqual(JSON.parse(bare.json), want.patch, `${name}: no file at all`);
+        for (const blank of ['', '  \n\n'])
+        {
+            const empty = JSON.parse(runScaffold(name, (a) => fs.writeFileSync(path.join(a, 'variables.json'), blank)));
+            assert.deepStrictEqual(JSON.parse(empty.json), want.patch, `${name}: an empty or blank file reads as no values`);
+        }
+        const both = JSON.parse(runScaffold(name, (a) => { fs.writeFileSync(path.join(a, 'variables.json'), '{}'); fs.writeFileSync(path.join(a, '.variables'), 'ALFRED_CODE_X=1\n'); }));
+        assert.deepStrictEqual(JSON.parse(both.json), want.patch, `${name}: variables.json wins where both exist`);
+        assert.strictEqual(both.old, 'ALFRED_CODE_X=1\n', `${name}: the old file is left alone`);
+    }
+});
+
+test('the task-solve scaffolds stop on a failed step', () => {
+    for (const name of Object.keys(VARIABLES_SCAFFOLDS))
+        assert.match(fixtureFile(name, 'scaffold.sh'), /^set -e$/m, name);
+});
+
 test('PF1: the seven plan fixtures carry the three steps and name their plan by id', () => {
     for (const name of PF_FIXTURES) {
         const e = JSON.parse(fixtureFile(name, 'expect.json'));

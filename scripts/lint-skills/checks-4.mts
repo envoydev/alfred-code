@@ -139,39 +139,56 @@ export function lintOldVariablesName(files: TextFile[]): string[]
 // reader to a file the update renamed. The same name pattern, built from DOT_OLD. Out of scope: tests/, the machine-local
 // docs/superpowers/ folder and the two old-state fixture folders (an old install's stub and the frozen command bodies,
 // which the goldens cite by line number). Records name the old file on purpose and pass: docs/*-evidence.md,
-// docs/workspace-layering-matrix.md, and in the update history every line before the 3.29.0 heading plus that entry's
-// own lines, up to the next heading. Two shapes are stripped from a line before it is matched, so a stray name on the
-// same line still fails: the phrase a walk uses where the update converts the file, and the backup name with its
-// optional number.
+// docs/workspace-layering-matrix.md, and in the update history every line before the 3.29.0 heading. Inside that entry
+// only its own line shapes pass (the both-files bullet's lead and the rollback command); any other line there is judged,
+// and a history with no such heading is one finding, since the Records could not be told from the entry. One more
+// exemption: a bench scaffold under meta/skill-comply/ names the old file in one line, OLD=<path>, because the before
+// arm of a bench is an older release that still reads it. Two shapes are stripped from every line before it is matched,
+// so a stray name on the same line still fails: the phrase a walk uses where the update converts the file, and the
+// backup name with its optional number.
 const OLD_VARIABLES_DOCS_SCOPE = /\.(?:md|json|html|sh)$/;
 const OLD_VARIABLES_DOCS_OUT = /^(?:tests|docs\/superpowers)\/|^scripts\/fixtures\/command-scripts\/(?:older-install|bodies)\//;
 const OLD_VARIABLES_DOCS_RECORD = /^docs\/(?:[^/]*-evidence|workspace-layering-matrix)\.md$/;
 const OLD_VARIABLES_PHRASE = new RegExp(`the old variables file \\(${DOT_OLD}\\)`, 'g');
 const OLD_VARIABLES_BACKUP_NAME = new RegExp(`${DOT_OLD}\\.bak(?:\\.\\d+)?(?!\\w)`, 'g');
+const OLD_VARIABLES_SCAFFOLD = /^meta\/skill-comply\/[^/]+\/scaffold\.sh$/;
+const OLD_VARIABLES_SCAFFOLD_LINE = new RegExp(`^OLD=\\.alfred/${DOT_OLD}$`);
 const UPDATE_HISTORY = 'setup-plugin/references/update-history.md';
 const UPDATE_HISTORY_ENTRY = "## after 3.28.0 - the stack's variables move to variables.json";
+// The 3.29.0 entry's own shapes, stripped inside the entry only: the lead of the bullet on a file left beside
+// variables.json, and the rollback command.
+const UPDATE_HISTORY_ENTRY_SHAPES = [
+    new RegExp(`^- A \`${DOT_OLD}\` left beside \`variables\\.json\` \\(`),
+    new RegExp(`^- To go back to 3\\.28\\.0: \`mv <data root>/${DOT_OLD}\\.bak <data root>/${DOT_OLD}\`, then install 3\\.28\\.0\\.$`),
+];
 export function lintOldVariablesDocs(files: TextFile[]): string[]
 {
     const out: string[] = [];
     for (const { file, text } of files)
     {
         if (!OLD_VARIABLES_DOCS_SCOPE.test(file) || OLD_VARIABLES_DOCS_OUT.test(file) || OLD_VARIABLES_DOCS_RECORD.test(file)) continue;
-        const lines = String(text).split('\n');
-        // the history: a line is a Record up to the end of the 3.29.0 entry; with no such heading nothing is exempt
-        let exemptTo = 0;
+        const lines = String(text).split('\n').map((l) => l.replace(/\r$/, ''));
+        // the history: a line before the 3.29.0 heading is a Record; inside the entry only its own shapes pass
+        let recordTo = 0;
+        let entryTo = 0;
         if (file === UPDATE_HISTORY)
         {
-            const at = lines.findIndex((l) => l.replace(/\r$/, '') === UPDATE_HISTORY_ENTRY);
-            if (at >= 0)
+            const at = lines.indexOf(UPDATE_HISTORY_ENTRY);
+            if (at < 0)
             {
-                const next = lines.findIndex((l, i) => i > at && /^## /.test(l));
-                exemptTo = next < 0 ? lines.length : next;
+                out.push(`${file} has no '${UPDATE_HISTORY_ENTRY}' heading - check 74b cannot tell the Records from the 3.29.0 entry`);
+                continue;
             }
+            const next = lines.findIndex((l, i) => i > at && /^## /.test(l));
+            recordTo = at;
+            entryTo = next < 0 ? lines.length : next;
         }
+        const scaffold = OLD_VARIABLES_SCAFFOLD.test(file);
         lines.forEach((line, i) =>
         {
-            if (i < exemptTo) return;
-            const bare = line.replace(OLD_VARIABLES_PHRASE, ' ').replace(OLD_VARIABLES_BACKUP_NAME, ' ');
+            if (i < recordTo || (scaffold && OLD_VARIABLES_SCAFFOLD_LINE.test(line))) return;
+            const own = i < entryTo ? UPDATE_HISTORY_ENTRY_SHAPES.reduce((l, re) => l.replace(re, ' '), line) : line;
+            const bare = own.replace(OLD_VARIABLES_PHRASE, ' ').replace(OLD_VARIABLES_BACKUP_NAME, ' ');
             if (OLD_VARIABLES_NAME.test(bare)) out.push(`${file}:${i + 1} names the old variables file - use variables.json (check 74b)`);
         });
     }
