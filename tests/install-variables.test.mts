@@ -918,3 +918,37 @@ test('fileOf in a linked worktree answers the held file of the place that has on
     fs.rmSync(jsonOf(main));
     assert.strictEqual(variables.fileOf(wt, { env }), jsonOf(wt), 'neither: the checkout\'s variables.json, which a write makes');
 });
+
+// trackedState asks git from the nearest folder that exists, with the path below it; a folder the tree lost is part of that
+// path, and a data root named with a glob character must be read as the exact name, not as a pattern over other folders.
+function trackedPair(t: TestContext, folder: string, lost: string): string
+{
+    const { dir } = sandbox(t);
+    const root = path.join(dir, 'repo');
+    fs.mkdirSync(root);
+    git(root, 'init', '-q');
+    put(path.join(root, folder, 'variables.json'), '{}\n');
+    git(root, 'add', '-f', '--', `${folder}/variables.json`);
+    git(root, 'commit', '-qm', 'values');
+    return path.join(root, lost, 'variables.json');
+}
+
+test('trackedState reads a lost data root named with [ as an exact path: a sibling it would match is not it', (t) =>
+{
+    const file = trackedPair(t, 'data', 'd[a]ta');
+    assert.strictEqual(variablesModule.trackedState(file), 'untracked', 'd[a]ta is no pattern over data');
+});
+
+test('trackedState finds a tracked file under a lost data root named with [', (t) =>
+{
+    const file = trackedPair(t, 'd[a]ta', 'd[a]ta');
+    fs.rmSync(path.dirname(file), { recursive: true });
+    assert.strictEqual(variablesModule.trackedState(file), 'tracked', 'the exact name is looked up');
+});
+
+const NO_STAR_NAMES = { skip: process.platform === 'win32' && 'Windows has no * or ? in a file name' };
+test('trackedState reads a lost data root named with * or ? as an exact path', NO_STAR_NAMES, (t) =>
+{
+    assert.strictEqual(variablesModule.trackedState(trackedPair(t, 'data', '*')), 'untracked', '* is no wildcard');
+    assert.strictEqual(variablesModule.trackedState(trackedPair(t, 'data', 'd?ta')), 'untracked', '? is no wildcard');
+});

@@ -1,10 +1,10 @@
-// THE STACK'S VARIABLES - the writer (workspace roles and variables, D3 / D5 / D6 / D7). `<data root>/.variables` holds
-// the stack's ALFRED_CODE_* values, one KEY=value per line, read by layout.mts's loader. Every write goes through here:
-// under `.variables.lock` (file-lock.mts, the workspace file's timings), read with the loader's own grammar, changed
-// line by line - comments, unknown lines and untouched values keep their bytes, a new key is appended in catalog order -
+// THE STACK'S VARIABLES - the writer (workspace roles and variables, D3 / D5 / D6 / D7). `<data root>/variables.json` holds
+// the stack's ALFRED_CODE_* values (the old variables file holds them as one KEY=value per line), read by layout.mts's loader.
+// Every write goes through here: under the file's own lock (file-lock.mts, the workspace file's timings), read with the
+// loader's own grammar, changed line by line - comments, unknown lines and untouched values keep their bytes, a new key is appended in catalog order -
 // then a temp file renamed into place, so no reader sees half a file. `set` routes each pair: a key the project's
 // settings.local.json holds is written there (D4 step 2 would beat the file), a local-scope run never edits a
-// .variables git tracks, and the two settings keys, a key outside the catalog, a credential-shaped value and a value on
+// variables.json git tracks, and the two settings keys, a key outside the catalog, a credential-shaped value and a value on
 // two lines are refused, the key named and never the value.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,7 +30,7 @@ export type WriteOptions = { order?: readonly string[] | undefined, now?: (() =>
 export type WriteWhy = 'unwritable' | 'locked' | 'malformed' | 'held-elsewhere' | 'tracked';
 
 const { OLD_VARIABLES_FILE, VARIABLES_FILE } = layout;
-// The file a fresh project's values are written to (`<data root>/variables.json`); an existing `.variables` stays the held file until the update step converts it.
+// The file a fresh project's values are written to (`<data root>/variables.json`); an existing old variables file stays the held file until the update step converts it.
 export const FILE = VARIABLES_FILE;
 // The folder a project's data sits in - `.alfred`, or an older install's folder until an update moves it.
 export const rootOf = (place: string): string => dataRootOf({ projectDir: place }).root;
@@ -41,7 +41,7 @@ const SETTINGS_KEYS: Record<string, (name: string) => string> = { ALFRED_CODE_HO
 const CATALOG = (): CatalogRow[] => (JSON.parse(fs.readFileSync(new URL('../../meta/environment.json', import.meta.url), 'utf8')) as { env?: CatalogRow[] }).env || [];
 const isFile = (file: string) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 
-// The project's file: the checkout's held file (variablesFileOf: variables.json, else an unconverted .variables), else the main
+// The project's file: the checkout's held file (variablesFileOf: variables.json, else an unconverted old variables file), else the main
 // worktree's held file when only that one exists (a gitignored file a new worktree lacks) - the loader's place. Where neither
 // holds one, the checkout's variables.json, which a write creates.
 export function fileOf(projectRoot: string, { env = process.env, dataRoot }: { env?: Env | undefined, dataRoot?: string | undefined } = {}): string
@@ -60,7 +60,7 @@ export function fileOf(projectRoot: string, { env = process.env, dataRoot }: { e
     return own;
 }
 
-// One variables file as read: `values` as the loader sees them. A dotenv file (`.variables`) fills `lines` (no line ending) and `eol`;
+// One variables file as read: `values` as the loader sees them. A dotenv file (the old variables file) fills `lines` (no line ending) and `eol`;
 // a variables.json fills `data` (its object, null when absent or malformed), `malformed` (the parse error's line and column) and
 // `text` (the file as written, its BOM kept, null when absent). `unreadable`: the file is there and its bytes cannot be read - a
 // writer must not start from nothing then. The file is read once, into one buffer.
@@ -118,17 +118,17 @@ const render = (lines: string[], eol: string): string => (lines.length ? `${line
 // start): those three codes are retried inside the lock's own budget, any other failure is not.
 // The lock's wait is three rename budgets (W1, burn-down 2026-11-04): a live holder may spend all of `retryMs` on its
 // rename before it lets go, so a waiter that gave up at that same budget read a live run as 'locked' (Windows CI).
-// `.variables` is written as dotenv lines, any other name as JSON in the file's own shape (BOM, line ends, indent); a malformed
+// The old variables file is written as dotenv lines, any other name as JSON in the file's own shape (BOM, line ends, indent); a malformed
 // JSON file is never written over ('malformed'). `held`: the caller holds the file's lock already (the update step's conversion),
 // so none is taken, and the held file is not looked up again. After its lock is taken, a write to either variables name resolves the
-// held file again: a `.variables` write that waited out a conversion lands in variables.json under that file's lock, and a
-// variables.json write while only `.variables` stands is refused ('held-elsewhere'), so no variables.json appears beside it.
+// held file again: a write to the old variables file that waited out a conversion lands in variables.json under that file's lock, and a
+// variables.json write while only the old variables file stands is refused ('held-elsewhere'), so no variables.json appears beside it.
 // `file` is the path written, present only when a re-route moved the write off the file asked for. `refuseTracked` (a local-scope caller):
 // a re-route whose target git tracks, or cannot say it does not, writes nothing and answers 'tracked' with that target as `file`.
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const isFileAt = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 /**
- * Whether the data root's .gitignore re-includes the old dotenv name: while a `.variables` stands. A fresh install writes
+ * Whether the data root's .gitignore re-includes the old dotenv name: while the old variables file stands. A fresh install writes
  * variables.json, so its first file is never the old name.
  */
 export const reincludesOld = (dataDir: string): boolean => isFileAt(path.join(dataDir, OLD_VARIABLES_FILE));
@@ -226,6 +226,7 @@ export function trackedState(file: string): TrackedState
 {
     // A folder the tree lost (`rm -rf .alfred`) still holds files git tracks: git is asked from the nearest folder that exists, with the
     // path below it. A spawn with a missing cwd would answer 'unknown' for every fresh project in a repository.
+    // GIT_LITERAL_PATHSPECS: a lost folder's name sits in that path, and one holding `*`, `?` or `[` is an exact name, not a pattern.
     let cwd = path.dirname(file);
     while (!fs.existsSync(cwd) && path.dirname(cwd) !== cwd) cwd = path.dirname(cwd);
     const rel = path.relative(cwd, file).split(path.sep).join('/');
@@ -233,7 +234,7 @@ export function trackedState(file: string): TrackedState
     try
     {
         status = rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--error-unmatch', '--', rel],
-            { cwd, stdio: 'ignore', timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).status;
+            { cwd, stdio: 'ignore', timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1' } }).status;
     }
     catch { status = null; }
     if (status === 0) return 'tracked';
@@ -280,9 +281,9 @@ function notIgnoredOrUnknown(projectRoot: string, asked: ReturnType<typeof rt.sp
         : `git exited ${asked.status}`;
     return { ignored: false, unknown: true, reason: why };
 }
-// D6's verdict on `<dataRoot>/.variables`: `git check-ignore -q` decides (exit 0: ignored) - `-v` exits 0 on a negated
+// D6's verdict on `<dataRoot>/variables.json`: `git check-ignore -q` decides (exit 0: ignored) - `-v` exits 0 on a negated
 // match too, so it only names the rule: { ignored: false } | { ignored: true, source?, line?, own? }. `own` says the rule
-// is the data root's own .gitignore AND the stack's text (its head), which the install re-includes `.variables` in - a
+// is the data root's own .gitignore AND the stack's text (its head), which the install re-includes `variables.json` in - a
 // file the user wrote there is kept as it is (docs.ensureDataIgnore), so it is not - or an agent folder's `.gitignore`
 // holding one of the stack's texts byte for byte (agent-folders: a docs root kept under `.claude` is no rule of the project's). No repository: not ignored. A check git
 // could not answer (git missing, a timeout, a fatal error) reads `ignored: false` too, with `unknown: true` and a `reason`
@@ -366,7 +367,7 @@ function pairsOf(input: Array<string | [string, unknown]> | Record<string, unkno
 // each way - `toSettings` at project or user scope where git ignores the file (D6): the key lands in settings.local.json,
 // the stack's file at every scope since mode v2 stage 2, in the same write as `toLocal`.
 // `team`: the value is the team's (the docs-versioning seed at project scope, C7) - a key settings.local.json holds is
-// still written to .variables, and the developer's own value is left as it is.
+// still written to variables.json, and the developer's own value is left as it is.
 export function set(projectRoot: string, pairs: Array<string | [string, unknown]> | Record<string, unknown> | null | undefined, { scope, env = process.env, log = console.log, team = false }: { scope?: string | undefined, env?: Env | undefined, log?: ((line: string) => void) | undefined, team?: boolean | undefined } = {}): { written: string[], toLocal: string[], toSettings: string[], refused: string[] }
 {
     const root = path.resolve(projectRoot);
