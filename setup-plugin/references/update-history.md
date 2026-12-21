@@ -1592,3 +1592,29 @@ key keep `ALFRED_CODE_*`.
 What you do after the update: at every scope, restart open sessions, since they read the old file until then. At project
 and user scope, commit `variables.json` and the removal of the old file. The backup stays on your machine (git ignores
 it). A teammate on 3.28.0 or older reads defaults until they update, because 3.28.0 does not read `variables.json`.
+
+## after 3.28.0 - Cursor reads the stack's rules from .cursor/rules
+
+**A project that serves Cursor now gets each stack rule as a Cursor rule file, `.cursor/rules/<name>.mdc`.** A rule with
+`paths:` becomes a file with `globs` and `alwaysApply: false`. A rule with no `paths:` becomes a file with
+`alwaysApply: true`. The file starts with the stack's marker line, so the stack can tell its own copy from yours.
+
+- Only a project whose saved `Agents` names `cursor` gets the files. The run reads that pick from its own choice, and
+  never from a default. A project with no saved `Agents` keeps today's behaviour: the session hook sends Cursor the
+  text of every rule at each session start, until someone picks Cursor once - in the update's agents ask, or in
+  `/alfred-code:configure`'s agents row.
+- The session hook stops sending Cursor the text of a rule whose marked file is there. The file must be a real regular
+  file of 65,536 bytes or less. A link, a larger file or a file you made without the marker does not count, and the hook
+  sends that rule's text as before.
+- The next update writes a copy you deleted again. To drop one rule's copy, put your own file of that name in
+  `.cursor/rules`: the stack keeps it and names it once. To drop all of them, set `Agents` to `["claude"]`: the next run
+  removes the stack's copies.
+- A file you edited is yours: the update keeps it and names it once. A link at `.cursor`, `.cursor/rules` or a rule file
+  is left alone, and nothing is written through it.
+- A local install keeps each file out of git through `.git/info/exclude`. A file the project's own tracked install wrote
+  is not excluded.
+- Grok Build's Terminal UI reads both `.claude/rules` and `.cursor/rules`. In a project that serves both agents it
+  reads each always-on rule twice.
+
+What you do after the update: nothing, where `Agents` is saved with `cursor`. Check once, by hand: open a project that
+serves both agents in the editor, and ask which rules apply to a `.ts` file. Report that check as left to you.
