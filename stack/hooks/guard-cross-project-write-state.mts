@@ -15,6 +15,7 @@ export type GuardCrossProjectWriteState = {
   realExisting: Map<string, string | null>;
   ROOT: string;
   effectiveAllow: string[];
+  keyResolved: boolean;
   SESSION_ID: string | null;
   droppedScratch: string[];
   spacePrefix: string | null;

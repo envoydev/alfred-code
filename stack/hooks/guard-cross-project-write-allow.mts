@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AllowRefusalContext } from './layout-variables-json.mts';
-import { fold, layoutReader, real } from './guard-cross-project-write-base.mts';
+import { fold, layout, layoutReader, real } from './guard-cross-project-write-base.mts';
 import { expandTilde, HOME } from './guard-cross-project-write-helpers.mts';
 import { inside, realish } from './guard-cross-project-write-roots.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
@@ -16,14 +16,16 @@ const A_RELATIVE_PATH = 'a relative path';
 export interface UserAllowances { opened: string[]; refused: Array<{ entry: string; why: string }>; ignored: VariablesTrust | null }
 
 // The env list, as the guard has always read it: split on the path delimiter, trimmed, `~` expanded, resolved to the real path.
-const envEntries = (value: string | undefined): string[] => (value || '').split(path.delimiter).map((s) => s.trim()).filter(Boolean).map(expandTilde).map(realish);
+export const envAllow = (envValue: string | undefined): string[] => (envValue || '').split(path.delimiter).map((s) => s.trim()).filter(Boolean).map(expandTilde).map(realish);
+const isFolder = (target: string): boolean => { try { return fs.statSync(target).isDirectory(); } catch { return false; } };
 // The real path of each `.claude` and `.claude-*` folder in the home folder, from one listing: a link to an inactive account elsewhere is then
-// known by where it leads, which the `~/.claude-` prefix cannot say. A listing that fails leaves the literal spellings alone.
+// known by where it leads, which the `~/.claude-` prefix cannot say. A `.claude-*` name that is no folder (a link to a file, a link that leads nowhere)
+// is no account. A listing that fails leaves the literal spellings alone.
 function homeAccountFolders(): string[]
 {
     try
     {
-        return fs.readdirSync(HOME).filter((name) => name === '.claude' || name.startsWith('.claude-')).map((name) => realish(path.join(HOME, name)));
+        return fs.readdirSync(HOME).filter((name) => name === '.claude' || (name.startsWith('.claude-') && isFolder(path.join(HOME, name)))).map((name) => realish(path.join(HOME, name)));
     }
     catch { return []; }
 }
@@ -37,7 +39,7 @@ function refusalContext(): AllowRefusalContext
         home: home === path.parse(home).root ? '' : home,
         accountDirs: [...[HOME ? path.join(HOME, '.claude') : '', process.env.CLAUDE_CONFIG_DIR || ''].filter(Boolean).map(expandTilde).map(realish), ...linked],
         accountPrefix: HOME ? real(HOME) + path.sep + '.claude-' : null,
-        pluginTrees: [...state.PLUGIN_TREES, ...linked.map((account) => path.join(account, 'plugins'))],
+        pluginTrees: [...state.PLUGIN_TREES, ...linked.map((account) => realish(path.join(account, 'plugins')))],
         pluginRoot: state.PLUGIN_ROOT,
         fold,
     };
@@ -55,7 +57,7 @@ function keyEntry(entry: string, ctx: AllowRefusalContext): { real: string } | {
 // gate (every sibling would sit inside it), so the merged list drops it, as the guard's lists always have.
 export function userAllowances(envValue: string | undefined, file: { entries: readonly string[]; file: string | null }, trust: (file: string) => VariablesTrust = variablesTrust): UserAllowances
 {
-    const merged = envEntries(envValue);
+    const merged = envAllow(envValue);
     const refused: UserAllowances['refused'] = [];
     let ignored: VariablesTrust | null = null;
     if (file.entries.length > 0 && file.file !== null)
@@ -83,4 +85,40 @@ export function userAllowances(envValue: string | undefined, file: { entries: re
     const seen = new Set<string>();
     const opened = merged.filter((d) => !inside(guardCrossProjectWriteState.ROOT, d) && !seen.has(fold(d)) && Boolean(seen.add(fold(d))));
     return { opened, refused, ignored };
+}
+
+const NO_KEY = { entries: [] as string[], file: null };
+// OWN_ALLOW (the user's folders: the env list, then the key's) and effectiveAllow (the built-in roots, then OWN_ALLOW) on the state cell, each resolved on its first
+// read: a call that stays in the project reads no variables.json and asks git nothing, and `keyResolved` says whether the key's part has been resolved.
+// A throw anywhere in the resolve leaves nothing open from it - the guard asks as it does with no list.
+export function lazyAllowances(builtIns: string[], envValue: string | undefined): void
+{
+    const cell = guardCrossProjectWriteState;
+    let own: string[] | null = null;
+    let effective: string[] | null = null;
+    const resolve = (): string[] =>
+    {
+        if (own !== null) return own;
+        cell.keyResolved = true;
+        try { own = ownAllowOf(envValue, () => (layout ? layout.allowOutsideOf(cell.ROOT) : NO_KEY)).filter((d) => !inside(cell.ROOT, d)); }
+        catch { own = []; }
+        return own;
+    };
+    const replaceable = (name: 'OWN_ALLOW' | 'effectiveAllow', get: () => string[]): void =>
+    {
+        // A set turns the field into a plain value, which is how a test hands in its own list.
+        const set = (value: string[]): void => { Object.defineProperty(cell, name, { value, writable: true, enumerable: true, configurable: true }); };
+        Object.defineProperty(cell, name, { get, set, enumerable: true, configurable: true });
+    };
+    cell.keyResolved = false;
+    replaceable('OWN_ALLOW', resolve);
+    replaceable('effectiveAllow', () => effective ??= [...builtIns, ...resolve()]);
+}
+
+// The folders the guard opens past the workspace: the env list, and the key's part where git leaves the file untracked. Any throw in the merge - the file read,
+// the git check, the env steps, the containment filter - opens nothing from the key and leaves the env list as it was before the key existed.
+export function ownAllowOf(envValue: string | undefined, readFile: () => { entries: readonly string[]; file: string | null }, merge: typeof userAllowances = userAllowances): string[]
+{
+    try { return merge(envValue, readFile()).opened; }
+    catch { return envAllow(envValue); }
 }

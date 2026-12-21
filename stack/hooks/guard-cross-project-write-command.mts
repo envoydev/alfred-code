@@ -54,6 +54,7 @@ import type { Prelude } from './guard-cross-project-write-types.mts';
 import { HOME, INTERPRETER_VALUE_OPTIONS, expandTilde, nearestRepoRoot, recordKind, sqliteTarget } from './guard-cross-project-write-helpers.mts';
 import { allowed, judgeRemoval, memoryBlock, otherProjectName, pluginBlock, pluginTree, recordAt, recordBlock, seatRefusal, staleLocalBlock } from './guard-cross-project-write-plugin.mts';
 import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterDenyWords, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath, workspaceRoots } from './guard-cross-project-write-reads.mts';
+import { envAllow, lazyAllowances } from './guard-cross-project-write-allow.mts';
 import { inside, memberMemory, memoryOf, realish, workspaceTop } from './guard-cross-project-write-roots.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-cross-project-write.js', import.meta.url));
@@ -188,6 +189,21 @@ guardCrossProjectWriteState.realishSeen = new Map();
 guardCrossProjectWriteState.linkHere = new Map(); // a link-only target's own place, for that target's judgement alone
 guardCrossProjectWriteState.realExisting = new Map(); // a folder -> its real path, or null when it does not exist
 guardCrossProjectWriteState.ROOT = real(root);
+// THE INSTALLED PLUGINS' OWN CODE (the ~/.claude gap; the user's design of 2026-11-03): the account dir is an allowance
+// because memory lands there - and so did `<account>/plugins/`, whose cache holds the very guards that judge this session,
+// beside the install and marketplace registries; an Edit of `.../stack/hooks/guard-catastrophic-rm.js` switched that guard
+// off unjudged. So `plugins/` under `~/.claude`, `CLAUDE_CONFIG_DIR` and every `~/.claude-<name>` - minus `plugins/data/`,
+// where a plugin keeps its own state (`${CLAUDE_PLUGIN_DATA}`) - and the running plugin's own root (`CLAUDE_PLUGIN_ROOT`,
+// wherever a `--plugin-dir` puts it) count as outside: a write there, or a removal of a folder holding one, is asked
+// (`pluginBlock`) - in EVERY project, under every stand-down (PLUGIN_ONLY, at the top), since every project runs the one
+// installed copy, and minus a plugin's own folder (`pluginsOwnFolder`, below). The project's own files pass first, so a
+// plugin developed in this project is untouched. What opens it:
+// an ALLOW_WRITE_OUTSIDE entry naming the tree or a folder in it - never a broader one (the whole account dir is the allowance this carve-out narrows).
+// Set here, before the allowances below: the AllowWriteOutside key's refusal rule (guard-cross-project-write-allow.mts) reads both, and the key's entries
+// never open a tree held here.
+guardCrossProjectWriteState.PLUGIN_TREES = [...new Set([HOME ? path.join(HOME, '.claude') : '', process.env.CLAUDE_CONFIG_DIR || '']
+  .filter(Boolean).map((d) => realish(path.join(expandTilde(d), 'plugins'))))];
+guardCrossProjectWriteState.PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT ? realish(guardCrossProjectWriteState.nativePath(expandTilde(process.env.CLAUDE_PLUGIN_ROOT))) : null;
 
 // Anything under one of these may be written even though it is outside the project: the
 // session's own scratch, the account-level Claude config (memory writes land here - blocking
@@ -207,19 +223,22 @@ const allowRoots = ([
   envOf(process.env, 'HOOK_LOG_DIR'),
   ...(HOME ? [path.join(HOME, '.claude')] : []),
   process.env.CLAUDE_CONFIG_DIR || '',
-  ...(envOf(process.env, 'ALLOW_WRITE_OUTSIDE') || '').split(path.delimiter).map((s) => s.trim()),
 ].filter(Boolean) as string[]).map(expandTilde).map(realish);
 
 // An allowance that CONTAINS the project root would swallow the whole gate - every sibling
 // repo would sit inside it too. On macOS os.tmpdir() is under /var/folders, so a project
 // worked on from a temp dir is exactly that case (it is how this hook's own tests run).
-guardCrossProjectWriteState.effectiveAllow = allowRoots.filter((d) => !inside(guardCrossProjectWriteState.ROOT, d));
+// The user's own folders (ALLOW_WRITE_OUTSIDE, then the AllowWriteOutside key of variables.json) join this list on its first read - the first target
+// outside the project - through lazyAllowances; a call that stays in the project reads no variables.json and asks git nothing.
+const builtInAllow = allowRoots.filter((d) => !inside(guardCrossProjectWriteState.ROOT, d));
+const ENV_ALLOW = envAllow(envOf(process.env, 'ALLOW_WRITE_OUTSIDE')).filter((d) => !inside(guardCrossProjectWriteState.ROOT, d));
+lazyAllowances(builtInAllow, envOf(process.env, 'ALLOW_WRITE_OUTSIDE'));
 // F14 (the 2026-10-28 workspace run): a project kept under the harness's scratch root drops that whole root by the rule
 // above, and with it this session's own scratchpad. Only <scratch root>/<one segment>/<session id> comes back - never
 // another session's folder, and never a folder that holds the project itself.
 guardCrossProjectWriteState.SESSION_ID = typeof guardCrossProjectWriteState.payload.session_id === 'string' && /^[\w-]+$/.test(guardCrossProjectWriteState.payload.session_id) ? guardCrossProjectWriteState.payload.session_id : null;
 guardCrossProjectWriteState.droppedScratch = UID == null ? [] : [`/tmp/claude-${UID}`, `/private/tmp/claude-${UID}`].map(realish)
-  .filter((s) => !guardCrossProjectWriteState.effectiveAllow.some((d) => fold(d) === fold(s)));
+  .filter((s) => ![...builtInAllow, ...ENV_ALLOW].some((d) => fold(d) === fold(s)));
 // ALFRED_CODE_ALLOW_WRITE_OUTSIDE is the permanent lever for a tree the project owns. A block asks the user through the
 // permission prompt each time it fires (hook-prelude.mts askOrBlock); nothing the user typed or answered opens it.
 // ~/.claude-<name> account dirs (a second account's CLAUDE_CONFIG_DIR) are siblings of ~/.claude, matched by prefix.
@@ -243,21 +262,6 @@ guardCrossProjectWriteState.SEAT = Boolean(guardCrossProjectWriteState.payload.a
 // The memory folder the user's own settings name (real path), asked once: the write half's ownMemory and the read half's
 // trustedReadMemory both read it, and each ask can start git.
 guardCrossProjectWriteState.memoryFolder = undefined;
-// THE INSTALLED PLUGINS' OWN CODE (the ~/.claude gap; the user's design of 2026-11-03): the account dir is an allowance
-// because memory lands there - and so did `<account>/plugins/`, whose cache holds the very guards that judge this session,
-// beside the install and marketplace registries; an Edit of `.../stack/hooks/guard-catastrophic-rm.js` switched that guard
-// off unjudged. So `plugins/` under `~/.claude`, `CLAUDE_CONFIG_DIR` and every `~/.claude-<name>` - minus `plugins/data/`,
-// where a plugin keeps its own state (`${CLAUDE_PLUGIN_DATA}`) - and the running plugin's own root (`CLAUDE_PLUGIN_ROOT`,
-// wherever a `--plugin-dir` puts it) count as outside: a write there, or a removal of a folder holding one, is asked
-// (`pluginBlock`) - in EVERY project, under every stand-down (PLUGIN_ONLY, at the top), since every project runs the one
-// installed copy, and minus a plugin's own folder (`pluginsOwnFolder`, below). The project's own files pass first, so a
-// plugin developed in this project is untouched. What opens it:
-// an ALLOW_WRITE_OUTSIDE entry naming the tree or a folder in it - never a broader one (the whole account dir is the allowance this carve-out narrows).
-guardCrossProjectWriteState.PLUGIN_TREES = [...new Set([HOME ? path.join(HOME, '.claude') : '', process.env.CLAUDE_CONFIG_DIR || '']
-  .filter(Boolean).map((d) => realish(path.join(expandTilde(d), 'plugins'))))];
-guardCrossProjectWriteState.PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT ? realish(guardCrossProjectWriteState.nativePath(expandTilde(process.env.CLAUDE_PLUGIN_ROOT))) : null;
-guardCrossProjectWriteState.OWN_ALLOW = (envOf(process.env, 'ALLOW_WRITE_OUTSIDE') || '').split(path.delimiter).map((s) => s.trim()).filter(Boolean)
-  .map(expandTilde).map(realish).filter((d) => !inside(guardCrossProjectWriteState.ROOT, d));
 // A PLUGIN'S OWN FOLDER passes (the user's ruling of 2026-11-03, 'Let a plugin's own folder pass'): a folder right under
 // `plugins/` named after a plugin that account's installed_plugins.json lists - claude-hud keeps its config in
 // `plugins/claude-hud/`, and its setup and /claude-hud:configure asked once per session. Never the core's own name, never

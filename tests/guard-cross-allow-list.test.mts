@@ -16,7 +16,7 @@ const PROJECT = path.join(HOME, 'work', 'proj');
 const SAVED = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
 for (const dir of [PROJECT, CONFIG, PLUGIN_ROOT]) fs.mkdirSync(dir, { recursive: true });
 Object.assign(process.env, { HOME, USERPROFILE: HOME, CLAUDE_CONFIG_DIR: CONFIG });
-const { userAllowances } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
+const { envAllow, ownAllowOf, userAllowances } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
 const { realish, inside } = await import('../stack/hooks/guard-cross-project-write-roots.mts');
 const { expandTilde } = await import('../stack/hooks/guard-cross-project-write-helpers.mts');
 const { guardCrossProjectWriteState: state } = await import('../stack/hooks/guard-cross-project-write-state.mts');
@@ -158,4 +158,74 @@ test('a home folder that cannot be listed keeps the other refusals', { skip: pro
         assert.strictEqual(got.ignored, null);
     }
     finally { fs.readdirSync = readdir; }
+});
+
+test('a link to a file in the home folder named like an account folder is no account folder', { skip: process.platform === 'win32' && 'links need rights on Windows' }, () =>
+{
+    const holder = path.join(TMP, 'filelink');
+    fs.mkdirSync(holder, { recursive: true });
+    const target = path.join(holder, 'notes.txt');
+    fs.writeFileSync(target, 'x\n');
+    fs.symlinkSync(target, path.join(HOME, '.claude-filelink'));
+    const got = userAllowances(undefined, file(holder), untracked);
+    assert.deepStrictEqual(got.refused, [], 'the folder that holds the linked file is not a folder that holds an account folder');
+    assert.deepStrictEqual(got.opened, [realish(holder)]);
+});
+
+test('a linked account folder\'s plugins path is judged by its real path', { skip: process.platform === 'win32' && 'links need rights on Windows' }, () =>
+{
+    const store = path.join(TMP, 'pluginstore');
+    fs.mkdirSync(path.join(store, 'cache'), { recursive: true });
+    fs.mkdirSync(path.join(HOME, '.claude-pl'), { recursive: true });
+    fs.symlinkSync(store, path.join(HOME, '.claude-pl', 'plugins'));
+    const cache = path.join(store, 'cache');
+    const got = userAllowances(undefined, file(cache), untracked);
+    assert.deepStrictEqual(got.refused, [{ entry: cache, why: layout.ALLOW_REFUSED_PLUGINS }]);
+    assert.deepStrictEqual(got.opened, []);
+});
+
+// A Map whose first read of one key throws, to make one realish call fail and no other.
+class ThrowOnce extends Map<string, string>
+{
+    #armed = true;
+    readonly #key: string;
+    constructor(key: string) { super(); this.#key = key; }
+    override get(key: string): string | undefined
+    {
+        if (this.#armed && key === this.#key) { this.#armed = false; throw new Error('one failed read'); }
+        return super.get(key);
+    }
+}
+const readsNothing = () => ({ entries: [] as string[], file: null });
+
+test('envAllow is today\'s env steps alone', () =>
+{
+    assert.deepStrictEqual(envAllow(undefined), []);
+    assert.deepStrictEqual(envAllow(` ${ext('a')}${path.delimiter}${path.delimiter}~/x `), [real('a'), realish(expandTilde('~/x'))]);
+});
+
+test('the key opens nothing when the merge throws', () =>
+{
+    const boom = () => { throw new Error('x'); };
+    assert.deepStrictEqual(ownAllowOf(ext('a'), () => ({ entries: [ext('c')], file: 'f' }), boom), [real('a')]);
+    assert.deepStrictEqual(ownAllowOf(ext('a'), boom), [real('a')], 'the file read throws');
+    const trees = state.PLUGIN_TREES;
+    Object.assign(state, { PLUGIN_TREES: undefined });
+    try { assert.deepStrictEqual(ownAllowOf(ext('a'), () => ({ entries: [ext('c')], file: 'f' })), [real('a')], 'the old order\'s state'); }
+    finally { Object.assign(state, { PLUGIN_TREES: trees }); }
+});
+
+test('a throw in the env steps or in the containment filter opens nothing from the key and keeps the env list', () =>
+{
+    const links = state.linkHere;
+    try
+    {
+        state.linkHere = new ThrowOnce(ext('a')) as typeof state.linkHere;
+        assert.deepStrictEqual(ownAllowOf(ext('a'), () => ({ entries: [ext('c')], file: 'f' }), (e, f) => userAllowances(e, f, untracked)), [real('a')], 'the env steps throw once');
+        state.linkHere = new ThrowOnce(PROJECT) as typeof state.linkHere;
+        const got = ownAllowOf(ext('a'), () => ({ entries: [ext('c')], file: 'f' }), (e, f) => userAllowances(e, f, untracked));
+        assert.deepStrictEqual(got, [real('a')], 'the containment filter throws once');
+    }
+    finally { state.linkHere = links; }
+    assert.deepStrictEqual(ownAllowOf(undefined, readsNothing, (e, f) => userAllowances(e, f, untracked)), []);
 });
