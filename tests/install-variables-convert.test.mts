@@ -498,6 +498,22 @@ for (const [label, text, ledger, line] of [
     });
 }
 
+// The off-case wording ('rename it to History') holds only where the PascalCase key is absent. Where it stands beside the off-case one, the file's value is read,
+// so the line says it is kept as the file has it and that the other spelling is not read.
+test('a kept key whose PascalCase twin stands beside the off-case spelling is kept as the file has it, not told to rename', () =>
+{
+    const p = project('ALFRED_CODE_HISTORY=off\n');
+    const text = '{ "History": "3", "history": "5" }\n';
+    fs.writeFileSync(p.file('variables.json'), text);
+    const r = run(p);
+    assert.strictEqual(r.state, 'merged');
+    assert.strictEqual(fs.readFileSync(p.file('variables.json'), 'utf8'), text, 'variables.json is byte for byte what the user wrote');
+    const line = r.lines.find((l) => l.startsWith(AS_IS)) as string;
+    assert.ok(line, r.lines.join('\n'));
+    assert.ok(line.includes('history') && line.includes('is not read'), line);
+    assert.ok(!r.lines.some((l) => l.includes('rename it to History')), r.lines.join('\n'));
+});
+
 test('a merge that stops after its write names the keys it moved in', () =>
 {
     for (const stopWith of ['mismatch', 'rename'])

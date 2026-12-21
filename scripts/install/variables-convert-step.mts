@@ -104,14 +104,17 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
         catch (e) { return stop(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${why(e)}) - ${VARIABLES_FILE} holds the keys moved in and ${OLD_VARIABLES_FILE} is left as it is${movedNote}; the next update tries again`); }
         const leftover = path.basename(bak);
         for (const key of moved) log(`variables: ${key} moved in from ${OLD_VARIABLES_FILE} - ${VARIABLES_FILE} ${Object.hasOwn(current.values, key) ? "held the stack's own seed" : 'did not hold it'}`);
-        // An off-case spelling is never read, so the effective value is the default: the line names the spelling and the fix.
+        // An off-case spelling is never read: with no PascalCase key beside it the effective value is the default, so the line names the spelling and the
+        // fix; with the PascalCase key beside it the file's value is read, so the line says it is kept as the file has it and that the other spelling is not read.
         const offCase = new Map(current.caseOff.map(([written, right]) => [envNameOf(right) ?? right, [written, right] as const]));
         for (const key of kept)
         {
             const spelled = offCase.get(key);
-            log(spelled
-                ? `variables: ${key} kept - ${VARIABLES_FILE} holds it as ${spelled[0]}, which is not read - rename it to ${spelled[1]} (${OLD_VARIABLES_FILE} holds another value, see ${leftover})`
-                : `variables: ${key} kept as ${VARIABLES_FILE} has it - ${OLD_VARIABLES_FILE} holds another value (see ${leftover})`);
+            const standing = Object.hasOwn(current.values, key);
+            if (spelled && !standing)
+                log(`variables: ${key} kept - ${VARIABLES_FILE} holds it as ${spelled[0]}, which is not read - rename it to ${spelled[1]} (${OLD_VARIABLES_FILE} holds another value, see ${leftover})`);
+            else
+                log(`variables: ${key} kept as ${VARIABLES_FILE} has it - ${OLD_VARIABLES_FILE} holds another value (see ${leftover})${spelled ? `; ${spelled[0]} in ${VARIABLES_FILE} is another spelling of ${spelled[1]} and is not read` : ''}`);
         }
         log(`variables: ${OLD_VARIABLES_FILE} merged into ${VARIABLES_FILE} (${plural(moved.length, 'key')} moved in, ${kept.length} kept, ${plan.equal.length} equal) - ${OLD_VARIABLES_FILE} kept as ${leftover}; ${scope === 'local' ? '' : `${SKEW}; `}${RESTART}`);
         return { state: 'merged', keys: moved.length, comments };
