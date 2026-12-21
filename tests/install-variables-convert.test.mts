@@ -660,16 +660,51 @@ test('the verify window: a write that targets the old file waits, then lands in 
     finally { await Promise.allSettled(writer ? [writer] : []); }
 });
 
-test('the rollback line restores 3.28.0\'s read', () =>
+// The documented rollback, taken from the 3.29.0 entry of the update history: the `mv` line, then the removal of variables.json.
+const documentedRollback = (): { mv: string, removal: string } =>
 {
+    const history = fs.readFileSync(path.join(ROOT, 'setup-plugin', 'references', 'update-history.md'), 'utf8');
+    const from = history.indexOf("## after 3.28.0 - the stack's variables move to variables.json");
+    assert.ok(from >= 0, 'the 3.29.0 entry is in the update history');
+    const rest = history.slice(from + 3);
+    const entry = rest.slice(0, rest.search(/^## /m) < 0 ? undefined : rest.search(/^## /m));
+    const mv = entry.split('\n').find((l) => l.includes('To go back to 3.28.0'));
+    const removal = entry.split('\n').find((l) => /delete `<data root>\/variables\.json`/.test(l));
+    assert.ok(mv, 'the entry gives the go-back line');
+    assert.ok(removal, 'the entry tells the user to delete <data root>/variables.json when going back');
+    return { mv, removal };
+};
+
+test('the documented rollback restores 3.28.0\'s read, and a re-upgrade after 3.28.0 changed a value keeps that value', () =>
+{
+    const { mv, removal } = documentedRollback();
+    assert.strictEqual(mv, `- To go back to 3.28.0: \`mv <data root>/${BAK} <data root>/${OLD}\`, then install 3.28.0.`);
+    assert.match(removal, /a later upgrade/);
+    // Each documented step, in order, as the user runs it.
+    const steps = (p: { file: (name: string) => string }, withRemoval: boolean): void =>
+    {
+        fs.renameSync(p.file(BAK), p.file(OLD));
+        if (withRemoval) fs.rmSync(p.file('variables.json'));
+    };
     const p = project();
     const wanted = readDotenv(p.file(OLD))?.values;
     assert.strictEqual(run(p).state, 'converted');
-    fs.renameSync(p.file(BAK), p.file(OLD));
-    fs.rmSync(p.file('variables.json'));
+    steps(p, true);
     assert.deepStrictEqual(readDotenv(p.file(OLD))?.values, wanted);
     assert.deepStrictEqual(readVariables(p.file(OLD))?.values, wanted);
     assert.strictEqual(fs.readFileSync(p.file(OLD), 'utf8'), FIXTURE);
+    // 3.28.0 runs and the user changes a value in its file; the re-upgrade carries that value over.
+    fs.appendFileSync(p.file(OLD), 'ALFRED_CODE_SCORER_ROUNDS=7\n');
+    assert.strictEqual(run(p).state, 'converted');
+    assert.strictEqual(jsonOf(p.file('variables.json')).ScoringRounds, '7', 'the value 3.28.0 held is the one the re-upgrade writes');
+    assert.strictEqual(fs.readFileSync(p.file(BAK), 'utf8').includes('ALFRED_CODE_SCORER_ROUNDS=7'), true, 'and the backup holds the file as 3.28.0 left it');
+    // Control: the same rollback without the removal keeps the older value in variables.json, which is why the entry says to delete it.
+    const stale = project();
+    assert.strictEqual(run(stale).state, 'converted');
+    steps(stale, false);
+    fs.appendFileSync(stale.file(OLD), 'ALFRED_CODE_SCORER_ROUNDS=7\n');
+    run(stale);
+    assert.strictEqual(jsonOf(stale.file('variables.json')).ScoringRounds, '3', 'left in place, variables.json keeps its older value');
 });
 
 test('the converted file reads as the 3.28.0 file did, for every key the loader reads', () =>

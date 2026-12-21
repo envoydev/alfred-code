@@ -1561,6 +1561,8 @@ that write. Nothing to do beyond the update.
 
 Before a flow asks you to approve a plan, Claude writes one HTML page that explains the plan: what changes, the steps, how each step is tested, and examples. The page sits beside the plan file as `<id>.page.html` and opens offline. Claude writes it again when the plan changes. To turn it off, set `ALFRED_CODE_PLAN_PAGE=0` in `.alfred/.variables`, a settings `env` or the launch environment.
 
+Since 3.29.0 the value lives in `<data root>/variables.json` as `PlanPage`: see the entry 'after 3.28.0 - the stack's variables move to variables.json' below.
+
 Nothing to do in an installed project beyond the update. Report the page and how to turn it off.
 
 ## after 3.28.0 - the stack's variables move to variables.json
@@ -1585,6 +1587,7 @@ key keep `ALFRED_CODE_*`.
   is taken. Each key it moves in is named. A key that differs keeps the `variables.json` value, unless that value is the
   stack's own seed; the run names it.
 - To go back to 3.28.0: `mv <data root>/.variables.bak <data root>/.variables`, then install 3.28.0.
+- Also delete `<data root>/variables.json` when you go back. 3.28.0 ignores it, but a later upgrade merges the old file into it and keeps its older values.
 
 What you do after the update: at every scope, restart open sessions, since they read the old file until then. At project
 and user scope, commit `variables.json` and the removal of the old file. The backup stays on your machine (git ignores
