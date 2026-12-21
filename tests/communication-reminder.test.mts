@@ -95,7 +95,7 @@ test('UserPromptSubmit injects the answer budget as additionalContext', () => {
     const rule = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'rules', 'alfred-interaction.md'), 'utf8');
     for (const clause of ['A question or a discussion (an idea, opinion, observation, thinking aloud) gets an answer, not the work**', 'Make no edit, commit, sync or push, and dispatch no agent that edits',
         'Start work only on the user\'s word', 'Name a fix in one line at most', 'Under auto-run, answer either mid-run, then go on with the work.',
-        'if unsure, it is a discussion.', 'A request names an act (\'add X\', \'can you fix X?\')'])
+        'if unsure, it is a discussion.', 'A request names an act in any form (\'add X\', \'can you fix X?\')'])
         assert.ok(rule.includes(clause), `the rule carries: ${clause}`);
     // Ruling S9 (the user's, 2026-10-20): 'step by step' lifts the budget like the other depth words.
     assert.match(ctx, /\(in detail \/ walk me through \/ step by step \/ teach me \/ ELI5 \/ write a plan, or the same ask in any language\)/, 'the lift list names step by step');
