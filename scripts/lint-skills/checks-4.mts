@@ -100,6 +100,28 @@ export function lintOldLocations(files: TextFile[]): string[]
     }
     return out;
 }
+// 74. The variables file is variables.json; its old name lives in layout-variables.mts as OLD_VARIABLES_FILE and
+// OLD_VARIABLES_LEDGER, and a string, template, regex or comment elsewhere in code that spells the old name sends a
+// reader to a file the update renamed. Exempt by line: a definition of either constant (stamp-ledger.mts defines the
+// ledger label itself, since the session hooks load it standalone), a line naming the backup, and the line holding
+// the pattern. A test is out of scope; the docs twin is check 74b.
+const OLD_VARIABLES_NAME = /(^|[^\w.])\.variables\b/;
+const OLD_VARIABLES_EXEMPT = /\bOLD_VARIABLES_(?:FILE|LEDGER)\b\s*=|\.variables\.bak|\bOLD_VARIABLES_(?:NAME|EXEMPT)\s*=/;
+export function lintOldVariablesName(files: TextFile[]): string[]
+{
+    const out: string[] = [];
+    for (const { file, text } of files)
+    {
+        if (!/^(?:stack|scripts|setup-plugin\/hooks)\//.test(file) || !/\.(?:mts|js)$/.test(file)) continue;
+        String(text).split('\n').forEach((line, i) =>
+        {
+            if (!OLD_VARIABLES_NAME.test(line)) return;
+            if (OLD_VARIABLES_EXEMPT.test(line)) return;
+            out.push(`${file}:${i + 1} names the old variables file - use VARIABLES_FILE / OLD_VARIABLES_FILE from layout-variables.mts (check 74)`);
+        });
+    }
+    return out;
+}
 // 72. A tracked comment never cites a spec, plan or ledger file under docs/superpowers/ (R167, burn-down 2026-11-04):
 // that folder is git-ignored and machine-local, so the pointer leads nowhere for any other reader of a public repo. The
 // comment states the rule it needs in place. Code comment lines only (a trimmed line opening with //, # or *) under

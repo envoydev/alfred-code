@@ -38,6 +38,7 @@ import {
     lintMcpToolNames,
     lintNoPluginBin,
     lintOldLocations,
+    lintOldVariablesName,
     lintOptionalCites,
     lintPageScripts,
     lintPluginCites,
@@ -1580,6 +1581,20 @@ test('check 65 passes layout.mts, the migration code, the tests, the history and
     assert.deepStrictEqual(of('scripts/h.js', '// the rows (`<docs-path>/hook-blocks/` before 2.8.0)\n'), [], 'a line that says before 2.8.0 is history');
     assert.strictEqual(of('docs/guide.md', 'writes .alfred/docs/plans/x.md\n').length, 1, 'an undated doc is checked');
     assert.strictEqual(of('stack/skills/x/SKILL.md', 'the legacy <docs-path>/flow/APPROVAL\n').length, 1, 'markdown gets no skew-window pass');
+});
+
+test('check 74: a stray .variables string fails; ctx.cache.variables and the constants pass', () => {
+    const of = (file: string, text: string) => lintOldVariablesName([{ file, text }]);
+    assert.strictEqual(of('scripts/install/x.mts', "const f = '.variables';\n").length, 1);
+    assert.strictEqual(of('scripts/install/x.mts', '// reads the .variables file\n').length, 1);
+    assert.strictEqual(of('scripts/install/x.mts', 'const re = /^!\\/\\.variables$/m;\n').length, 1);
+    assert.deepStrictEqual(of('scripts/collect-stores-context.mts', 'if (ctx.cache.variables) return;\n'), []);
+    assert.deepStrictEqual(of('stack/hooks/layout-variables.mts', "export const OLD_VARIABLES_FILE = '.variables';\n"), []);
+    assert.deepStrictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_LEDGER = '.variables';\n"), [], 'the standalone ledger label is exempt');
+    assert.deepStrictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n"), []);
+    assert.deepStrictEqual(of('tests/x.test.mts', "'.variables'\n"), [], 'tests are out of scope');
+    assert.deepStrictEqual(of('stack/skills/x/SKILL.md', '.variables\n'), [], 'docs are 74b');
+    assert.strictEqual(of('setup-plugin/hooks/x.js', "const f = '.variables';\n").length, 1, 'hook scripts are in scope');
 });
 
 test('check 65: the live tree is clean', () => {
