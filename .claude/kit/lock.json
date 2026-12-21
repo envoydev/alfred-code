@@ -1,5 +1,5 @@
 {
-  "kit": "claude-kit@a814a06",
+  "kit": "claude-kit@bf9a67a",
   "files": {
     ".claude/agents/audit-editor.md": "f0534debec1297a47109feca99a10f6167b2031264f3909875a6111cf9a8e4fe",
     ".claude/agents/audit-planner.md": "00d15258bb15bf0e4ae02397cb2cf5669f8b891470b768aaaa4240045a0dc6a9",
@@ -7,7 +7,7 @@
     ".claude/rules/auto-run.md": "a14b9daabf41b2b7e53fd400bbce184477c6aea40acf96025da6a3ebf2c5091d",
     ".claude/rules/cleanup.md": "3810aaa160b0f9f98b0df73565b3408ec5672e40c1ea4f414b365ef5c257c98e",
     ".claude/rules/commits.md": "c8da61a6def2fa013c60e95b94d2367a55046e8beee2ca6dd82117a7a017017c",
-    ".claude/rules/communication.md": "f4ea1e9aea03859735b23ac192b8ca71539b04fc347180e3f0e0bc686bc4c784",
+    ".claude/rules/communication.md": "e79f7287511b67ddda59e255b3894ce040bc3972bc6fb0320d533f107ecfc539",
     ".claude/rules/execution.md": "bbd50f1ab0d9cadc23312390579ef21e57735dc8286ff3b2b9595540c170cc4d",
     ".claude/rules/javascript.md": "8f4ff96fe8839fc542bb837913d5518147b497e76eb73b05e044bd6e8fd5ffb6",
     ".claude/rules/plan-approval.md": "914d2f3e7a9c077514ae274ec208baa5a81d476ec4e6873ca64888ef2bae1c38",
