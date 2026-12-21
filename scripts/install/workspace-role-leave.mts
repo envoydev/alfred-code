@@ -33,12 +33,12 @@ function editVariablesLedger(projectRoot: string, change: (rows: Record<string, 
     stamp.markLine(file, 'managed-env', (stamp.renderLedger({ env })[0] as string).slice('managed-env: '.length));
 }
 
-// A join's prune (D5): every stack seed (isSeed) in the joiner's `.variables` leaves (with its row) and the members'
+// A join's prune (D5): every stack seed (isSeed) in the joiner's `variables.json` leaves (with its row) and the members'
 // value reaches the project; a typed, changed or answered key, and DOCS_VERSIONING and WORKSPACE, stay as the project's
 // own. One line names the count kept. A joiner whose values still sit in settings (a 2.12 project the update walk joins
 // before the installer moves them) gets `join-prune: settings` in its stamp, so the next settings pass prunes them there
 // (envPlan) - a 2.12 child that never answered a join keeps every value (the spec's Migration).
-// W1: every run that writes a joined child's `.variables` calls it too, with no `seeds`: a value equal to the chain's leaves.
+// W1: every run that writes a joined child's `variables.json` calls it too, with no `seeds`: a value equal to the chain's leaves.
 // The layers the loader reads after the own file and before the members (layout-variables.mts ownLayers' order): the first holding a
 // value would answer once the own line left. Each is a [name, env object] pair; read through the loader's own `valueIn`.
 function heldLayers(projectRoot: string, env: Env): [string, Record<string, unknown>][]
@@ -109,7 +109,7 @@ export function pruneChained(projectRoot: string, { env = process.env, log = () 
     return { dropped, own };
 }
 
-// D3's one remover: the stack's own seed of the docs versioning leaves a linked child's `.variables` once the workspace
+// D3's one remover: the stack's own seed of the docs versioning leaves a linked child's `variables.json` once the workspace
 // answers it - the value at its ledger hash, no recorded answer, and either the seed rule's answer is not firm or the
 // chain holds the same value (versioning/rank.mts seedLeaves decides). `write: false` (a tracked file the run may not
 // write) names the line and removes nothing. Returns { dropped, kept }: `kept` is the value still in the file.
@@ -178,7 +178,7 @@ export function laggingLine(child: string, rel: string, childEnv: Env): string |
     return lagLine({ rel, text, value });
 }
 
-// Leaving a tree (D5): every value the project reads through the chain is written into its own `.variables` first, so
+// Leaving a tree (D5): every value the project reads through the chain is written into its own `variables.json` first, so
 // nothing changes - a member's seed (its value at the member's ledger hash) keeps a seed's ledger row here. With the
 // parent gone there is no chain to read: the keys the project does not hold read the stack's defaults now, named, and
 // the next update seeds them as a standalone's.
@@ -206,7 +206,7 @@ export function keepOnLeave(projectRoot: string, { env = process.env, log = () =
     {
         const member = byRel.get(from[key]);
         if (!member || values[key] === undefined) continue;
-        // A key a member's MODE FILE gave is one person's untracked choice: it never goes into the tracked `.variables`.
+        // A key a member's MODE FILE gave is one person's untracked choice: it never goes into the tracked `variables.json`.
         if (modeFrom.has(key)) { modeUpdates[key] = values[key]; continue; }
         // A stale stack seed in a member outside any git repository hands nothing on (holdsStaleSeed), here too.
         if (key === KEY && holdsStaleSeed(member, values[key])) continue;

@@ -20,9 +20,9 @@ import { BY_STACK_KEY, HOOKS_OFF_KEY } from './hooks-off-constants.mts';
 // stay in settings.local.json - its file at every scope since stage 2 - so nothing moves into settings.json. Only the
 // stack's VARIABLES are judged: at project and user scope a variable this file holds is the machine's override (Ruling 12),
 // so a seed the stack wrote here (the ledger exactly; with no ledger the seed match, any value it shipped - N2) goes and
-// .variables carries it; any other value stays, named by its length only (N3). A variable a local run kept in `.variables`
-// that is not the stack's seed is the user's and comes here, where it still reads over .variables (D4) - the team reads
-// `.variables` from here on. `renames` reads an older release's spelling as its new name. A file that cannot be read moves
+// variables.json carries it; any other value stays, named by its length only (N3). A variable a local run kept in `variables.json`
+// that is not the stack's seed is the user's and comes here, where it still reads over variables.json (D4) - the team reads
+// `variables.json` from here on. `renames` reads an older release's spelling as its new name. A file that cannot be read moves
 // nothing.
 const ENV_PREFIX = 'ALFRED_CODE_';
 export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv: recorded = null, variablesFile = null, ledgerVariables = null,

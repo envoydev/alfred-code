@@ -11,7 +11,7 @@ import { plain } from './settings-shape.mts';
 const sameValue = (key: string, a: unknown, b: unknown): boolean =>
     (layout.LIST_KEYS.includes(key) ? layout.splitList(a).join(',') === layout.splitList(b).join(',') : a === b);
 
-// The line for a variables.json asked while only an unconverted .variables stands: the wording `variables set` uses for the same refusal.
+// The line for a variables.json asked while only the old variables file stands: the wording `variables set` uses for the same refusal.
 const heldElsewhereLine = (rel: string): string => `  !! variables: ${rel} was not written - the values are in ${layout.OLD_VARIABLES_FILE} until the update converts it`;
 
 // The split (D5, the one-way gate): every moved key in `env` is written to variables.json - a key the file held that the env
@@ -76,8 +76,8 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
 }
 
 // The same for the project's variables file in `<data root>`, where the stack's variables sit since 3.0.0 (workspace roles and
-// variables, D5): the held file, `variables.json` or an unconverted `.variables`. Each ledgered row at its recorded value goes, a
-// changed one is the user's and stays; a file left empty goes (a variables.json once its object holds no key, a `.variables` once
+// variables, D5): the held file, `variables.json` or an unconverted old variables file. Each ledgered row at its recorded value goes, a
+// changed one is the user's and stays; a file left empty goes (a variables.json once its object holds no key, an old variables file once
 // its text is blank). At local scope a file git tracks is the team's and is never written.
 export function removeManagedVariables({ file, rows, scope, log, note }: { file: string | null | undefined, rows: Rows, scope: string, log: Log, note: Log }): void
 {

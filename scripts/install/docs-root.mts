@@ -305,7 +305,7 @@ export function ensureDataIgnore({ projectRoot, root, docsPath, mode, scope, lin
             return 'current';
         }
     }
-    // The old name is re-included while a .variables stands in the root or is the file a write makes next, and goes after.
+    // The old name is re-included while the old variables file stands in the root or is the file a write makes next, and goes after.
     const reinclude = variablesLib.reincludesOld(base) ? [VARIABLES_FILE, OLD_VARIABLES_FILE] : [VARIABLES_FILE];
     const want = dataIgnoreText({ root, docsPath, mode: shape, scope, linkedChild, reinclude });
     if (have === want) return 'current';

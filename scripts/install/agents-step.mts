@@ -41,7 +41,7 @@ export function malformedRefusal(o: { projectRoot: string; dataRoot: string; con
 }
 
 /**
- * The run's choice from the flag and the saved value. At `local` scope a `.variables` git tracks is the team's: a flag that
+ * The run's choice from the flag and the saved value. At `local` scope a `variables.json` git tracks is the team's: a flag that
  * differs from its value is dropped, the team's value holds, and the line says so (the same rule and words as the layers'
  * variables step); one equal to it is dropped without a line. `team` is the value the run would serve without the flag (the chain's read); an absent key is both agents and a malformed one always differs.
  */

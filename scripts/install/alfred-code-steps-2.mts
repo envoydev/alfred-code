@@ -408,7 +408,7 @@ export function layersAndStamp(ctx: InstallerContext): void
         createdDirs: layerCtx.agentRecord.createdDirs,
     });
     // W1: after the stamp, which this run writes whole from its own ledger - a row dropped before it would come back.
-    // A .variables git tracks that this run does not write (variablesStep: a local-scope run) is the team's: each equal
+    // A variables.json git tracks that this run does not write (variablesStep: a local-scope run) is the team's: each equal
     // value is named, none removed (3.12).
     const linkedChild = isLinkedChild(layerCtx);
     const noRepo = Boolean(layerCtx.versioning.advice && layerCtx.versioning.advice.noRepo);

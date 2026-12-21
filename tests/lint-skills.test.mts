@@ -1620,12 +1620,25 @@ test('check 74: each exemption holds only in its home file and full line shape',
     assert.deepStrictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n"), [], 'the backup name passes anywhere');
 });
 
-test('check 74: the check\'s own regex lines pass in checks-4.mts', () => {
+test('check 74: checks-4.mts holds no exemption - its own source lints clean and any stray name there is judged', () => {
     const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts/lint-skills/checks-4.mts'), 'utf8');
-    const own = src.split('\n').filter((l) => /^const OLD_VARIABLES_(?:NAME|BACKUP|EXEMPT)\b/.test(l));
-    assert.strictEqual(own.length, 3);
-    assert.deepStrictEqual(lintOldVariablesName([{ file: 'scripts/lint-skills/checks-4.mts', text: `${own.join('\n')}\n` }]), []);
-    assert.strictEqual(lintOldVariablesName([{ file: 'scripts/lint-skills/checks-4.mts', text: "const f = '.variables';\n" }]).length, 1, 'any other line there is judged');
+    assert.deepStrictEqual(lintOldVariablesName([{ file: 'scripts/lint-skills/checks-4.mts', text: src }]), [], 'no line of the check spells the old name');
+    const of = (text: string) => lintOldVariablesName([{ file: 'scripts/lint-skills/checks-4.mts', text }]).length;
+    assert.strictEqual(of("const f = '.variables';\n"), 1, 'any line there is judged');
+    assert.strictEqual(of("const OLD_VARIABLES_NAME = /x/; const f = '.variables';\n"), 1, 'a line that starts like an own line is judged');
+    assert.strictEqual(of("const OLD_VARIABLES_BACKUP = /x/; const f = '.variables';\n"), 1);
+    assert.strictEqual(of("const OLD_VARIABLES_EXEMPT = {}; const f = '.variables';\n"), 1);
+});
+
+test('check 74: the file-level exemption covers exactly stack/hooks/secret-chain.mts', () => {
+    const of = (file: string) => lintOldVariablesName([{ file, text: "const f = '.variables';\n// reads the .variables file\n" }]).length;
+    assert.strictEqual(of('stack/hooks/secret-chain.mts'), 0, 'the one exempt path');
+    for (const file of ['stack/hooks/secret-chain-x.mts', 'stack/hooks/secret-chain.mjs', 'stack/hooks/secret-chains.mts', 'scripts/secret-chain.mts', 'stack/secret-chain.mts', 'stack/hooks/other.mts', 'stack/hooks/Secret-Chain.mts', 'stack/hooks/secret-chain.mts/x.mts'])
+        assert.strictEqual(of(file), 2, `${file} is judged`);
+});
+
+test('check 74: the live tree is clean', () => {
+    assert.deepStrictEqual(lintOldVariablesName(repoTextFiles()), []);
 });
 
 test('check 74: .mjs and .cjs files are in scope', () => {

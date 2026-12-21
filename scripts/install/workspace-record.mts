@@ -115,7 +115,7 @@ export function removeIgnore(record: WorkspaceRecord, category: string, name: st
 
 // ALFRED_CODE_WORKSPACE, a catalog row the installers never write. On by default since 3.0.0 (D9): only a `0` turns it
 // off. The hooks' loader decides it (layout.mts workspaceOn): a launch `0` freezes it, else
-// settings.local.json, the project's .variables, then the settings env over the launch env.
+// settings.local.json, the project's variables.json, then the settings env over the launch env.
 export function workspaceOn({ env = {}, projectRoot }: { env?: Env, projectRoot: string }): boolean
 {
     return layout.workspaceOn({ env, projectRoot });

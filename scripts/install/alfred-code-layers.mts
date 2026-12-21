@@ -327,7 +327,7 @@ function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'pr
     if (names.length) log(`  state: scoring session entries from before the rename removed: ${names.length}`);
 }
 // THE STACK'S VARIABLES (workspace roles and variables, D5 / D6), before the settings pass: where this run keeps them.
-// At project and user scope git must track the variables file (`<data root>/variables.json`, or the `.variables` of an
+// At project and user scope git must track the variables file (`<data root>/variables.json`, or the old variables file of an
 // unconverted install): an earlier git-hygiene line becomes its pair, then
 // `git check-ignore -q` decides - ignored by any rule but the data root's own .gitignore (which ignoreStep re-includes
 // the file in), the keys stay in settings.json and one line names the rule. At local scope the file stays under the data root's ignore, and

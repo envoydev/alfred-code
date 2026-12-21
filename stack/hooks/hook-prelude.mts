@@ -64,7 +64,7 @@ declare global
   var BLOCK_VERDICT: { decision?: string, reason: string } | undefined;
   var BLOCK_DETAIL: Record<string, unknown> | undefined;
 }
-// The stack's variables (D4): each winner of `<data root>/variables.json`, the settings and the linked members' files set on
+// The stack's variables (D4): each winner of `<data root>/variables.json` (else the old variables file), the settings and the linked members' files set on
 // the process env once, before any hook reads one - for CLAUDE_PROJECT_DIR, else the project the cwd sits in.
 try { if (layout && layout.applyVariables) layout.applyVariables(process.env.CLAUDE_PROJECT_DIR || layout.projectRootOf(process.cwd()).checkout); }
 catch { /* the process env as it stands */ }

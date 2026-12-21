@@ -103,18 +103,27 @@ export function lintOldLocations(files: TextFile[]): string[]
 // 74. The variables file is variables.json; its old name is defined in layout-variables-json.mts as OLD_VARIABLES_FILE
 // and OLD_VARIABLES_LEDGER (layout-variables.mts re-exports them), and a string, template, regex or comment elsewhere
 // in code that spells the old name sends a reader to a file the update renamed. Each exemption holds for one file and one
-// full line shape: the two definitions in layout-variables-json.mts, the ledger label stamp-ledger.mts defines itself
-// (the session hooks load it standalone), and the check's own three regex lines here. A line naming the backup passes
-// anywhere. A test is out of scope; the docs twin is check 74b.
-const OLD_VARIABLES_NAME = /(^|[^\w.])\.variables\b/;
-const OLD_VARIABLES_EXEMPT: Readonly<Record<string, RegExp>> = { 'stack/hooks/layout-variables-json.mts': /^export const OLD_VARIABLES_(?:FILE|LEDGER) = '\.variables';$/, 'scripts/install/stamp-ledger.mts': /^const OLD_VARIABLES_LEDGER = '\.variables';$/, 'scripts/lint-skills/checks-4.mts': /^const OLD_VARIABLES_(?:NAME|BACKUP|EXEMPT)\b/ };
-const OLD_VARIABLES_BACKUP = /\.variables\.bak/;
+// full line shape: the two definitions in layout-variables-json.mts and the ledger label stamp-ledger.mts defines itself
+// (the session hooks load it standalone). A line naming the backup passes anywhere. A test is out of scope; the docs
+// twin is check 74b. This file spells the old name in no line (the regexes are built from DOT_OLD below), so it needs
+// no exemption of its own and a stray name here is judged like any other.
+const DOT_OLD = '\\.' + 'variables';
+const OLD_VARIABLES_NAME = new RegExp(`(^|[^\\w.])${DOT_OLD}\\b`);
+const OLD_VARIABLES_EXEMPT: Readonly<Record<string, RegExp>> = {
+    'stack/hooks/layout-variables-json.mts': new RegExp(`^export const OLD_VARIABLES_(?:FILE|LEDGER) = '${DOT_OLD}';$`),
+    'scripts/install/stamp-ledger.mts': new RegExp(`^const OLD_VARIABLES_LEDGER = '${DOT_OLD}';$`),
+};
+const OLD_VARIABLES_BACKUP = new RegExp(`${DOT_OLD}\\.bak`);
+// One file the check does not read at all, by exact path. stack/hooks/secret-chain.mts line 19 still names the old
+// file, and the house rule is that no run opens, reads or edits a secret file, so the user rewords that line. When
+// they have, drop this entry and the Set (and its test).
+const OLD_VARIABLES_FILES_SKIPPED: ReadonlySet<string> = new Set(['stack/hooks/secret-chain.mts']);
 export function lintOldVariablesName(files: TextFile[]): string[]
 {
     const out: string[] = [];
     for (const { file, text } of files)
     {
-        if (!/^(?:stack|scripts|setup-plugin\/hooks)\//.test(file) || !/\.(?:mts|[cm]?js)$/.test(file)) continue;
+        if (!/^(?:stack|scripts|setup-plugin\/hooks)\//.test(file) || !/\.(?:mts|[cm]?js)$/.test(file) || OLD_VARIABLES_FILES_SKIPPED.has(file)) continue;
         const exempt = Object.hasOwn(OLD_VARIABLES_EXEMPT, file) ? OLD_VARIABLES_EXEMPT[file] : undefined;
         String(text).split('\n').forEach((line, i) =>
         {

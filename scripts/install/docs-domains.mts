@@ -92,7 +92,7 @@ function hasBranchOverlay(dir: string): boolean
 }
 
 // Stage 1 I2 (3.12): a run that moves an install off `local` scope over the stack's own local docs seed reseeds the new
-// scope's default. `held`: { value, rows } per file that may hold the key (.variables, settings.local.json), `rows` that
+// scope's default. `held`: { value, rows } per file that may hold the key (variables.json, settings.local.json), `rows` that
 // file's ledger env (null: no ledger, an install from before it). Every value present must be `local` at its ledger hash -
 // any other, or `local` where the ledger holds no such row, is the user's. The answer is `git` in a repository whose own
 // rules do not keep the docs out: the data root's .gitignore still carries the local scope's text then, and casts no vote

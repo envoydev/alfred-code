@@ -177,7 +177,7 @@ export function resolveDocsRoot(projectRoot: string, scope?: string | null | und
 // The docs versioning DECLARED for this project - 'git', 'local', or null when the key is absent or holds anything else
 // (the four-home rule answers then). One of the stack's variables (D4), read through the hooks' loader from the project's
 // files: at local scope its three, else the two the team shares, so a personal settings.local.json value never answers
-// for the committed docs (C7). The loader reads .variables from disk, so an install reads the value its own settings
+// for the committed docs (C7). The loader reads variables.json from disk, so an install reads the value its own settings
 // pass just wrote. With `ranked`, a project with no value of its own answers the way the installer does (the firm layout,
 // the workspace's value, the seed rule: versioning/effects.mts). With `withSource` the answer is { value, source }, the source
 // a versioning/constants.mts RANK word ('own' for a value the project's files hold), so a caller can tell an inherited

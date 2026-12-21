@@ -77,7 +77,7 @@ export function dataRootOffer({ projectRoot, localChild: asked = false }: OfferO
     let versioning: string | null = null;
     let source: string | null = null;
     try { ({ value: versioning, source } = (require('./install/copy.mts') as typeof import('./install/copy.mts')).resolveDocsVersioning(projectRoot, undefined, { ranked: true, withSource: true })); } catch { versioning = null; }
-    // A value the workspace hands on is no choice of this project: hiding the root would hide `.variables` and pin the project to it.
+    // A value the workspace hands on is no choice of this project: hiding the root would hide `variables.json` and pin the project to it.
     if (source === RANK.chain) return none('the docs versioning comes from the workspace - the root stays as the install wrote it');
     const child = asked && docsInside && versioning !== 'local' && localChild(projectRoot);
     if (docsInside && versioning !== 'local' && !child)
@@ -116,9 +116,9 @@ const sharedScope = (projectRoot: string): boolean => ['project', 'user'].includ
 const rootLines = (line: string, shared: boolean | undefined, old: boolean): string[] => (shared ? [`${line}*`, `!${line}${VARIABLES_FILE}`, ...(old ? [`!${line}${OLD_VARIABLES_FILE}`] : [])] : [line]);
 
 // An earlier `/<root>/` line this script wrote (its comment right above it), in the project's .gitignore or the repo's
-// exclude file, becomes the `/<root>/*` and `!/<root>/variables.json` pair - with `!/<root>/.variables` beside it while a
-// `.variables` stands in the root. An own pair or block written earlier is brought to the same shape: the new re-include is
-// added, and the old one leaves once no `.variables` is left. A line of the user's own is never touched.
+// exclude file, becomes the `/<root>/*` and `!/<root>/variables.json` pair - with the old variables file's re-include beside it while the
+// old variables file stands in the root. An own pair or block written earlier is brought to the same shape: the new re-include is
+// added, and the old one leaves once that file is gone. A line of the user's own is never touched.
 // `drop` (a local install, whose folder's own file hides it): this project's comment and line or pair leave the exclude file.
 // Returns the files rewritten.
 export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoot: string; root: string; drop?: boolean }): string[]

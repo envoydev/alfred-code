@@ -432,8 +432,8 @@ function main(): void
     const localFile = path.join(claudeDir, 'settings.local.json');
     const localStack = settingsFile === localFile || arg('--settings') ? null
         : { env: Object.fromEntries(Object.entries((readJson<Settings>(localFile) || {}).env || {}).filter(([k]) => settingsLib.isStackKey(k))) };
-    // Since 3.0.0 the stack's variables sit in <data root>/.variables (spec D5): an env detect on one of them reads the
-    // project's own files through the hooks' loader too, so a key only .variables holds still fires its migration.
+    // Since 3.0.0 the stack's variables sit in <data root>/variables.json (spec D5; the old variables file before 3.29.0): an
+    // env detect on one of them reads the project's own files through the hooks' loader too, so a key only variables.json holds still fires its migration.
     const loaded = accountDir || arg('--settings') ? null
         : { env: variablesOf(path.resolve(root), { env: {}, layers: 'files', dataRoot: dataRootNow(root, stampFile) }).values };
     let fired = 0;

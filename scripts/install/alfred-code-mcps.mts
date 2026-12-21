@@ -232,7 +232,7 @@ export function liftMemorySwitchOff({ sourceDir, stampFile, legacyUnstamped = fa
     try { beside = envOf(settings.readSettings(path.join(claudeDir, scope === 'local' ? 'settings.json' : 'settings.local.json')).data); }
     catch { /* an unreadable sibling holds no choice the writer reads */ }
     const elsewhere = scope !== 'local' && Object.hasOwn(beside, 'ALFRED_CODE_MEMORY');
-    // The merged view (D4): settings.local.json over .variables over settings.json.
+    // The merged view (D4): settings.local.json over variables.json over settings.json.
     const own = variables.read(variables.fileOf(path.dirname(claudeDir), { env: {} })).values;
     const chosen = memory || (scope === 'local' ? { ...beside, ...own, ...envOf(data) } : { ...envOf(data), ...own, ...beside }).ALFRED_CODE_MEMORY;
     if (writerFollows && chosen === 'custom' && !elsewhere) return '';

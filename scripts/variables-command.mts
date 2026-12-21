@@ -193,7 +193,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
 
 // D3b: a docs versioning typed here is an answer the installer's remover never takes for a seed - read-merge-write of the
 // stamp's `answered-env:` line (markLine replaces the whole line); the key set to nothing leaves it. No stamp, no write. A stamp
-// that cannot be written is one `!!` line - the value already stands in `.variables`.
+// that cannot be written is one `!!` line - the value already stands in `variables.json`.
 function recordAnswer(args: Args, got: { refused: string[] })
 {
     const pair = args.pairs.find((p) => p.startsWith(`${DOCS_VERSIONING_KEY}=`));

@@ -18,7 +18,7 @@ export const readAgents = (projectRoot: string, o: { dataRoot?: string | undefin
 /**
  * The data folder the agents read looks in: `.alfred`, or the root the project's stamp names (an older install's folder until
  * an update moves it) - the same reader the status block and the update preflight use, so `variables.js agents`, the
- * configure view and the status line cannot read different `.variables` files.
+ * configure view and the status line cannot read different `variables.json` files.
  */
 export function agentsDataRoot(projectRoot: string): string
 {

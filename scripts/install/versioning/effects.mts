@@ -36,7 +36,7 @@ export function effectiveVersioning({ projectRoot, scope, docsPath, dataRoot, en
     return { value, source, advice, linked, chain, stale };
 }
 
-// The project's own `.variables` line for the key, as a value (undefined: no file, no line or a garbage one). The reader
+// The project's own `variables.json` entry for the key, as a value (undefined: no file, no line or a garbage one). The reader
 // answers a missing or unreadable file itself; any other failure is a defect and is thrown to the caller.
 export function ownVersioningLine({ projectRoot, dataRoot, readVariables }: { projectRoot: string, dataRoot?: string | undefined, readVariables?: ((file: string) => { values: Record<string, string> }) | undefined }): string | undefined
 {

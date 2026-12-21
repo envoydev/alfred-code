@@ -247,7 +247,7 @@ export function installHooksAndRules(ctx: Ctx): void
         dropEmptyApprovals: serversRetireDue(ctx),
         hooksOff, hooksAnswered, hooksOffInputs,
         // N6: settings.json still applies beneath the local file, so what it holds is no gap for a seed to fill - a local
-        // default would hide it. A .variables this run may not write applies over settings.json all the same (D4 step 3).
+        // default would hide it. A variables.json this run may not write applies over settings.json all the same (D4 step 3).
         inheritedEnv: { ...(shared().env || {}), ...(ctx.variablesHeld || {}) },
         // C3: at local scope an old skillOverrides key in settings.json is set under its new name here.
         inheritedOverrides: ctx.args.scope === 'local' ? shared().skillOverrides : null,
