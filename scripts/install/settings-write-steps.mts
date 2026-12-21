@@ -1,5 +1,6 @@
 // settings-write-steps.mts - the nested functions and the memory pass of writeSettings (settings-write.mts), lifted to module scope (Rule L of the file-splits plan, task H6).
 // Each takes the context of one writeSettings call first; this part holds no state of its own, and the context lives for one call.
+import path from 'node:path';
 import { valueHash } from './stamp-command.mts';
 import type { DenyRow } from './stamp-command.mts';
 import { stackSeat } from '../derive-state-command.mts';
@@ -53,7 +54,7 @@ export const stackWrote = (ctx: SettingsWriteContext, fileLabel: string, key: st
     return names.some((n) => rows[n] === valueHash(value));
 };
 export const childSeedsOf = (ctx: SettingsWriteContext, key: string): boolean => !ctx.MOVED.has(key) || ctx.NEVER_CHAINED.has(key) || (ctx.childEnv!.ignored || []).includes(key);
-export const overridden = (ctx: SettingsWriteContext, key: string): void => { if (!ctx.overrides.has(key)) { ctx.overrides.add(key); ctx.log(`  variables: ${key} set in .claude/settings.local.json (it overrides .variables here)`); } };
+export const overridden = (ctx: SettingsWriteContext, key: string, heldFile: string | null = null): void => { if (!ctx.overrides.has(key)) { ctx.overrides.add(key); ctx.log(`  variables: ${key} set in .claude/settings.local.json (it overrides ${heldFile ? path.basename(heldFile) : layout.VARIABLES_FILE} here)`); } };
 export const held = (ctx: SettingsWriteContext, models: NonNullable<Settings['modelSettings']>, id: string): boolean =>
 {
     const entry = models[id];

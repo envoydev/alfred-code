@@ -2053,6 +2053,14 @@ test('settings-writer: a flag\'s decision for a key the override holds lands in 
     assert.ok(r.logs.some((l) => l.includes('variables: ALFRED_CODE_MEMORY set in .claude/settings.local.json (it overrides .variables here)')), r.logs.join('\n'));
 });
 
+test('settings-writer: the override line names variables.json where that is the held file', () =>
+{
+    const p = pair(undefined, { env: { ALFRED_CODE_MEMORY: 'default' } });
+    const variablesFile = path.join(path.dirname(ownVars(p)), layout.VARIABLES_FILE);
+    const r = write(p.localFile, { keepOwn: true, variablesFile, memory: { value: 'custom' } });
+    assert.ok(r.logs.some((l) => l.includes('variables: ALFRED_CODE_MEMORY set in .claude/settings.local.json (it overrides variables.json here)')), r.logs.join('\n'));
+});
+
 test('settings-writer: --auto-compact on leaves the mode file\'s own 0 as typed and writes 1 into .variables (mode commands v2)', () =>
 {
     const p = pair(undefined, { env: { ALFRED_CODE_AUTO_COMPACT: '0' } });
