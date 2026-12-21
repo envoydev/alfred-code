@@ -151,7 +151,7 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
     const secretKey = new RegExp(catalogFile.secret_key_pattern ?? '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$', 'i');
 
     const claude = path.join(root, '.claude');
-    const own = layout.variablesFileOf(path.dirname(variables.fileOf(root, { env, dataRoot: variables.rootOf(root) })));
+    const own = variables.fileOf(root, { env, dataRoot: variables.rootOf(root) });
     const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
     const layers: Layer[] = [
         { label: 'settings.local.json', file: path.join(claude, 'settings.local.json'), values: settingsEnv(path.join(claude, 'settings.local.json')) ?? {} },

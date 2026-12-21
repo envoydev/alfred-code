@@ -15,6 +15,7 @@ import * as stampLib from '../scripts/install/stamp-command.mts';
 import * as wsLib from '../scripts/install/workspace.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import { heldValues } from './variables-fixture.mts';
 import { present as textHeld } from '../scripts/seed-sandbox.mts';
 
 isolateHookSuite();
@@ -199,7 +200,7 @@ test('a leave writes the team\'s values into .variables and the inherited mode k
     const child = at('root/child');
     const { got } = keep(child);
     assert.deepStrictEqual(got.written, [HISTORY]);
-    assert.strictEqual(varsTextOf(child), `${HISTORY}=5\n`, 'no mode key reaches the tracked file');
+    assert.deepStrictEqual(heldValues(path.join(child, '.alfred')), { [HISTORY]: '5' }, 'no mode key reaches the child\'s variables file');
     assert.deepStrictEqual(modeEnvOf(child), { [LEVEL]: '90', [COMPACT]: '0' });
 });
 

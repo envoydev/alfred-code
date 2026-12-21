@@ -200,7 +200,7 @@ test('a 2.12.0 tree with the switch at 1: own-env keys land in the child\'s file
     const api = (work: string) => ({
         effective: Object.fromEntries(variablesLib.show(at(work, 'api'), { env: on(work) }).map((r) => [r.key, r.value])),
         local: envOf(work, 'api', 'settings.local.json'),
-        vars: (layoutLib.readDotenv(path.join(at(work, 'api'), '.alfred', '.variables')) || {}).values || {},
+        vars: varsOf(work, 'api'),
         ownEnv: lineOf(stampOf(work, 'api'), 'own-env'),
         off: layoutLib.hooksOffOf(at(work, 'api'), { env: on(work) }).split(',').filter(Boolean).sort(),
     });
@@ -224,9 +224,9 @@ test('a 2.12.0 tree with the switch at 1: own-env keys land in the child\'s file
     assert.ok(present(before.ownEnv, 'the own-env line').split(',').includes(OLD_LEVEL), `v2.12.0 recorded the child's own value: ${before.ownEnv}`);
     assert.deepStrictEqual(after.effective, reseeded(before.effective), outAt(r.outs, 4));
     // mode commands v2 stage 3: the scoring keys are modes - each stays in the child's own settings.local.json under its new
-    // name (the mode file's block), never moved into .variables
+    // name (the mode file's block), never moved into the variables file
     assert.deepStrictEqual([after.local[LEVEL], after.local[SC]], ['95', '1'], `the modes stay in the mode file: ${JSON.stringify(after.local)}\n${outAt(r.outs, 4)}`);
-    assert.ok(!Object.hasOwn(after.vars, LEVEL) && !Object.hasOwn(after.vars, SC), `no mode in .variables: ${JSON.stringify(after.vars)}`);
+    assert.ok(!Object.hasOwn(after.vars, LEVEL) && !Object.hasOwn(after.vars, SC), `no mode in the variables file: ${JSON.stringify(after.vars)}`);
     // a mode the child's own settings.local.json holds stays there as v2.12.0 left it (mode commands v2: the mode file's block)
     assert.deepStrictEqual(Object.keys(after.local).filter((k) => k.startsWith('ALFRED_CODE_') && k !== OFF && !layoutLib.MODE_KEYS.includes(k)), [], JSON.stringify(after.local));
     assert.strictEqual(after.ownEnv, null, 'the own-env line went');
@@ -310,8 +310,8 @@ test('AC24: a 2.12.0 standalone joined at update and through configure reads SCO
         assert.deepStrictEqual(Object.keys(joined.vars).sort(), ['ALFRED_CODE_DOCS_VERSIONING'], `${when}: ${JSON.stringify(joined.vars)}`);
         assert.strictEqual(joined.settings[NUDGE], 'inject', `${when}: the typed value stays in settings.json`);
         assert.strictEqual(joined.effective[NUDGE], 'inject', `${when}: the typed value is still the one read`);
-        // the join's prune reads .variables alone, so the typed value settings.json keeps is not counted there
-        assert.match(outAt(r.outs, 4), /^workspace: \d+ stack seeds and values equal to the workspace's removed from \.alfred\/\.variables \(.*\) - 1 kept as this project's own \(ALFRED_CODE_DOCS_VERSIONING\)$/m, outAt(r.outs, 4));
+        // the join's prune reads the variables file alone, so the typed value settings.json keeps is not counted there
+        assert.match(outAt(r.outs, 4), /^workspace: \d+ stack seeds and values equal to the workspace's removed from \.alfred\/variables\.json \(.*\) - 1 kept as this project's own \(ALFRED_CODE_DOCS_VERSIONING\)$/m, outAt(r.outs, 4));
         assert.strictEqual(left.vars[LEVEL], '90', `${when}: leaving wrote the root's value back: ${outAt(r.outs, 5)}`);
         assert.deepStrictEqual(left.effective, joined.effective, when);
     }
@@ -350,7 +350,7 @@ test('AC24: answered before the update moves its values, a 2.12.0 standalone sti
 });
 
 // The spec's Migration: a 2.12.0 child registered while the switch was off (2.12's init joined unasked; no own-env line)
-// is a project 'with the switch never set' - its update moves every value into its own .variables, nothing pruned.
+// is a project 'with the switch never set' - its update moves every value into its own variables file, nothing pruned.
 test('a 2.12.0 child registered with the switch off keeps every value through the update - no join prune without a join', skipWithout('v2.12.0'), () =>
 {
     const old = releaseExport('v2.12.0');

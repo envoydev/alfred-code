@@ -73,7 +73,7 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
 export function removeManagedVariables({ file, rows, scope, log, note }: { file: string | null | undefined, rows: Rows, scope: string, log: Log, note: Log }): void
 {
     if (!file || !Object.keys(rows).length) return;
-    const held = layout.variablesFileOf(path.dirname(file));
+    const held = file; // the caller passes the held file (variables.fileOf)
     const name = path.basename(held);
     if (!fs.existsSync(held)) return;
     if (scope === 'local' && variables.heldByGit(held)) return; // git tracks it, or did not say it does not: the team's file is never written

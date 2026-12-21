@@ -9,6 +9,8 @@ import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import * as variablesModule from '../scripts/install/variables.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { heldValues, heldFile } from './variables-fixture.mts';
+import { seedRun, POSIX_ONLY } from '../scripts/seed-sandbox.mts';
+import { VARIABLE_JSON_NAMES, LIST_KEYS, jsonNameOf } from '../stack/hooks/layout-variables.mts';
 
 type Env = Record<string, string | undefined>;
 interface SetOptions
@@ -48,6 +50,7 @@ interface VariablesApi
 {
     set: (projectRoot: string, pairs: (string | string[])[], options: SetOptions) => SetResult;
     write: (file: string, updates: Record<string, string>, options?: WriteOptions) => WriteResult;
+    ignoreVerdict: (projectRoot: string, dataRoot: string, rel?: string | null) => { ignored: boolean };
     fileOf: (projectRoot: string, options: { env: Env }) => string;
     read: (file: string) => { values: Record<string, string> };
     show: (projectRoot: string, options: { env: Env }) => VariableRow[];
@@ -80,12 +83,13 @@ const put = (file: string, text: string): void => { fs.mkdirSync(path.dirname(fi
 const read = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 const dataOf = (root: string, data = '.alfred'): string => path.join(root, ...data.split('/'));
 const varsOf = (root: string, data = '.alfred'): string => path.join(root, ...data.split('/'), '.variables');
+const jsonOf = (root: string, data = '.alfred'): string => path.join(root, ...data.split('/'), 'variables.json');
 const localOf = (root: string): string => path.join(root, '.claude', 'settings.local.json');
 const cli = (args: string[], env?: Env) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } });
 const logger = () => { const lines: string[] = []; const log = (l: unknown) => lines.push(String(l)); log.lines = lines; return log; };
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@e', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe' });
 
-test('set writes a catalog key into .variables and reports it', (t) =>
+test('set writes a catalog key into variables.json and reports it', (t) =>
 {
     const { dir, env } = sandbox(t);
     const root = project(dir);
@@ -93,7 +97,20 @@ test('set writes a catalog key into .variables and reports it', (t) =>
     const got = variables.set(root, ['ALFRED_CODE_SCORING_LEVEL=80'], { env, log });
     assert.deepStrictEqual(got, { written: ['ALFRED_CODE_SCORING_LEVEL'], toLocal: [], toSettings: [], refused: [] });
     assert.deepStrictEqual(heldValues(dataOf(root)), { ALFRED_CODE_SCORING_LEVEL: '80' });
+    assert.ok(log.lines.some((l) => l.includes('ALFRED_CODE_SCORING_LEVEL') && l.includes('.alfred/variables.json')), log.lines.join('\n'));
+    assert.strictEqual(read(varsOf(root)), null, 'no .variables is made');
+});
+
+test('set writes a catalog key into an unconverted .variables and reports it', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(varsOf(root), '');
+    const log = logger();
+    variables.set(root, ['ALFRED_CODE_SCORING_LEVEL=80'], { env, log });
+    assert.strictEqual(read(varsOf(root)), 'ALFRED_CODE_SCORING_LEVEL=80\n');
     assert.ok(log.lines.some((l) => l.includes('ALFRED_CODE_SCORING_LEVEL') && l.includes('.alfred/.variables')), log.lines.join('\n'));
+    assert.strictEqual(read(jsonOf(root)), null, 'no variables.json beside it');
 });
 
 test('set names variables.json where the project holds it: the override line and the ignored line', (t) =>
@@ -127,12 +144,14 @@ test('set names .variables where only that stands', (t) =>
     assert.ok(log.lines.includes('variables: ALFRED_CODE_HISTORY set in .claude/settings.local.json (it overrides .variables here)'), log.lines.join('\n'));
 });
 
-test('ignoredLine names the file it is given and .variables where it is given none', () =>
+test('ignoredLine names the file it is given and variables.json where it is given none', () =>
 {
     const verdict = { ignored: true, source: '.gitignore', line: 2 };
     assert.strictEqual(variables.ignoredLine('.alfred', verdict, 'variables.json'),
         '!! variables: .alfred/variables.json is ignored by .gitignore:2 - the keys are kept in settings.local.json; ignore /.alfred/* and re-include !/.alfred/variables.json, then update');
-    assert.match(variables.ignoredLine('.alfred', verdict), /^!! variables: \.alfred\/\.variables is ignored by .*re-include !\/\.alfred\/\.variables, then update$/);
+    assert.strictEqual(variables.ignoredLine('.alfred', verdict, '.variables'),
+        '!! variables: .alfred/.variables is ignored by .gitignore:2 - the keys are kept in settings.local.json; ignore /.alfred/* and re-include !/.alfred/.variables, then update');
+    assert.match(variables.ignoredLine('.alfred', verdict), /^!! variables: \.alfred\/variables\.json is ignored by .*re-include !\/\.alfred\/variables\.json, then update$/);
 });
 
 test('set routes a key settings.local.json holds to that file and prints the variables: ... overrides line', (t) =>
@@ -183,7 +202,6 @@ test('a local-scope set on a git-tracked .variables writes nothing and prints th
     assert.deepStrictEqual(variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'project', log: () => {} }).written, ['ALFRED_CODE_HISTORY']);
 });
 
-const jsonOf = (root: string, data = '.alfred'): string => path.join(root, ...data.split('/'), 'variables.json');
 test('a local-scope set over a git-tracked variables.json with no .variables refuses, names variables.json and writes nothing', (t) =>
 {
     const { dir, env } = sandbox(t);
@@ -223,9 +241,14 @@ test('the settings-key refusal names the file the values are in', (t) =>
     const { dir, env } = sandbox(t);
     const root = project(dir);
     const say = (): string => { const log = logger(); variables.set(root, ['ALFRED_CODE_HOOKS_OFF=x'], { env, log }); return log.lines.join('\n'); };
-    assert.match(say(), /ALFRED_CODE_HOOKS_OFF lives in \.claude\/settings\.local\.json - not written to \.variables$/, 'no file yet: the name a write would make');
+    assert.match(say(), /ALFRED_CODE_HOOKS_OFF lives in \.claude\/settings\.local\.json - not written to variables\.json$/, 'no file yet: the name a write would make');
     put(jsonOf(root), '{}\n');
     assert.match(say(), /ALFRED_CODE_HOOKS_OFF lives in \.claude\/settings\.local\.json - not written to variables\.json$/);
+    const old = project(dir, 'old');
+    put(varsOf(old), '');
+    const log = logger();
+    variables.set(old, ['ALFRED_CODE_HOOKS_OFF=x'], { env, log });
+    assert.match(log.lines.join('\n'), /ALFRED_CODE_HOOKS_OFF lives in \.claude\/settings\.local\.json - not written to \.variables$/, 'an unconverted file is named as it is');
 });
 
 test('show prints the HOOKS_OFF line, the not-read line and the credential line for a hand-edited .variables, never a value (AC17)', (t) =>
@@ -488,7 +511,7 @@ test('fixed root: variables set over a custom root writes into it', (t) =>
     const root = project(dir);
     put(path.join(root, '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_DATA_PATH: 'data/al' } }));
     put(path.join(root, 'data', 'al', 'docs', 'x.md'), '# x\n');
-    assert.strictEqual(variables.fileOf(root, { env }), varsOf(root, 'data/al'));
+    assert.strictEqual(variables.fileOf(root, { env }), jsonOf(root, 'data/al'), 'no file yet: the one a write makes');
     variables.set(root, ['ALFRED_CODE_HISTORY=3'], { env, log: () => {} });
     assert.deepStrictEqual(heldValues(dataOf(root, 'data/al')), { ALFRED_CODE_HISTORY: '3' });
     assert.ok(!fs.existsSync(path.join(root, '.alfred')), 'no .alfred folder is made');
@@ -565,4 +588,203 @@ test('recommend: a folder with no repository, a local-scope child, a bad flag', 
         assert.strictEqual(cli(['recommend', '--bogus']).status, 2);
     }
     finally { fs.rmSync(bare, { recursive: true, force: true }); }
+});
+
+// Task 9, the flip: a fresh install writes variables.json, an unconverted .variables stays the held file, and a tracked file of
+// either name is the team's at local scope.
+const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'local', enabled: true }]);
+const SEL = 'skill markdown-style\n';
+const commitTracked = (repo: string, rel: string): void => { git(repo, 'add', '-f', rel); git(repo, 'commit', '-qm', 'team values'); };
+
+test('a fresh install writes variables.json with PascalCase keys and arrays', POSIX_ONLY, () =>
+{
+    const { result } = seedRun('install', SEL, {
+        plugins: PLUGINS, args: ['--scope', 'project'],
+        inspect: (repo) => ({ json: read(jsonOf(repo)), old: fs.existsSync(varsOf(repo)), held: path.basename(heldFile(dataOf(repo))) }),
+    });
+    assert.strictEqual(result.held, 'variables.json');
+    assert.strictEqual(result.old, false, 'no .variables is made');
+    const data = JSON.parse(result.json ?? 'null') as Record<string, unknown>;
+    const names = new Set(Object.values(VARIABLE_JSON_NAMES));
+    assert.ok(Object.keys(data).length > 0, 'the install seeded values');
+    for (const key of Object.keys(data)) assert.ok(names.has(key), `${key} is not a PascalCase catalog name`);
+    for (const list of LIST_KEYS) if (Object.hasOwn(data, jsonNameOf(list))) assert.ok(Array.isArray(data[jsonNameOf(list)]), `${list} is not an array`);
+    for (const [key, value] of Object.entries(data)) if (!LIST_KEYS.includes(Object.keys(VARIABLE_JSON_NAMES).find((e) => VARIABLE_JSON_NAMES[e] === key) ?? '')) assert.strictEqual(typeof value, 'string', `${key} is not a string`);
+});
+
+test('an unconverted .variables is the held file: set writes it and creates no variables.json', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(varsOf(root), '# mine\nALFRED_CODE_HISTORY=5\n');
+    assert.strictEqual(variables.fileOf(root, { env }), varsOf(root));
+    const got = variables.set(root, ['ALFRED_CODE_SCORING_LEVEL=80'], { env, log: () => {} });
+    assert.deepStrictEqual(got.written, ['ALFRED_CODE_SCORING_LEVEL']);
+    assert.strictEqual(read(varsOf(root)), '# mine\nALFRED_CODE_HISTORY=5\nALFRED_CODE_SCORING_LEVEL=80\n');
+    assert.strictEqual(read(jsonOf(root)), null, 'no variables.json beside it');
+});
+
+test('a fresh project writes variables.json from set, and an empty .variables that stands is written in place', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const fresh = project(dir, 'fresh');
+    variables.set(fresh, ['ALFRED_CODE_HISTORY=3'], { env, log: () => {} });
+    assert.strictEqual(read(varsOf(fresh)), null, 'no .variables is made');
+    assert.deepStrictEqual(JSON.parse(read(jsonOf(fresh)) ?? 'null'), { History: '3' });
+    const empty = project(dir, 'empty');
+    put(varsOf(empty), '');
+    variables.set(empty, ['ALFRED_CODE_HISTORY=3'], { env, log: () => {} });
+    assert.strictEqual(read(varsOf(empty)), 'ALFRED_CODE_HISTORY=3\n');
+    assert.strictEqual(read(jsonOf(empty)), null);
+    // A write asked of .variables with neither file present creates .variables (the caller named it); a fresh set never asks that.
+    const bare = project(dir, 'bare');
+    assert.deepStrictEqual(variables.write(varsOf(bare), { ALFRED_CODE_HISTORY: '4' }), { changed: true });
+    assert.strictEqual(read(varsOf(bare)), 'ALFRED_CODE_HISTORY=4\n');
+});
+
+test('a local-scope install over a tracked .variables writes no variables.json and seeds nothing beside it', POSIX_ONLY, () =>
+{
+    const { result } = seedRun('install', SEL, {
+        plugins: PLUGINS, args: ['--scope', 'local', '--memory', 'custom'],
+        prepare: (repo) => { put(varsOf(repo), 'ALFRED_CODE_HISTORY=5\n'); commitTracked(repo, '.alfred/.variables'); },
+        inspect: (repo) => ({ old: read(varsOf(repo)), json: read(jsonOf(repo)) }),
+    });
+    assert.strictEqual(result.old, 'ALFRED_CODE_HISTORY=5\n', 'byte-identical');
+    assert.strictEqual(result.json, null, 'no variables.json made');
+});
+
+test('a local-scope install over a tracked variables.json alone refuses in the layers step and the agents step, and writes nothing', POSIX_ONLY, () =>
+{
+    const team = '{\n  "History": "5",\n  "Agents": ["claude"]\n}\n';
+    const { out, result } = seedRun('install', SEL, {
+        plugins: PLUGINS, args: ['--scope', 'local', '--memory', 'custom', '--agents', 'cursor'],
+        prepare: (repo) => { put(jsonOf(repo), team); commitTracked(repo, '.alfred/variables.json'); },
+        inspect: (repo) => ({ old: read(varsOf(repo)), json: read(jsonOf(repo)), entries: fs.readdirSync(dataOf(repo)).filter((n) => /variables/.test(n)).sort() }),
+    });
+    assert.strictEqual(result.json, team, 'the team\'s file is byte-identical');
+    assert.strictEqual(result.old, null, 'no .variables made');
+    assert.deepStrictEqual(result.entries, ['variables.json'], 'nothing else of the file\'s kind appears beside it');
+    assert.match(out, /!! variables: ALFRED_CODE_MEMORY - variables\.json is tracked here; change it with the team \(no variables\.json\.local yet\)/, out);
+    assert.match(out, /!! variables: ALFRED_CODE_AGENTS - variables\.json is tracked here and the chain reads claude; change it with the team/, out);
+});
+
+test('ignoreVerdict\'s default file is the held one: a rule that ignores variables.json answers for it', (t) =>
+{
+    const { dir } = sandbox(t);
+    const root = project(dir);
+    git(root, 'init', '-q');
+    put(path.join(root, '.gitignore'), '.alfred/variables.json\n');
+    put(jsonOf(root), '{}\n');
+    assert.strictEqual(variables.ignoreVerdict(root, '.alfred').ignored, true);
+    const bare = project(dir, 'bare');
+    git(bare, 'init', '-q');
+    put(path.join(bare, '.gitignore'), '.alfred/.variables\n');
+    assert.strictEqual(variables.ignoreVerdict(bare, '.alfred').ignored, false, 'a fresh project is judged by the file a write makes next: variables.json');
+});
+
+test('set prints the file, line and column for a malformed variables.json and writes nothing', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    const broken = '{\n  "History": "5",\n  oops\n}\n';
+    put(jsonOf(root), broken);
+    const log = logger();
+    const got = variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, log });
+    assert.deepStrictEqual(got, { written: [], toLocal: [], toSettings: [], refused: ['ALFRED_CODE_HISTORY'] });
+    assert.strictEqual(read(jsonOf(root)), broken, 'byte-identical');
+    assert.deepStrictEqual(log.lines, ['!! variables: .alfred/variables.json is not valid JSON (line 3, column 3) - nothing was written']);
+    const shown = cli(['set', '--root', root, 'ALFRED_CODE_HISTORY=9'], env);
+    assert.strictEqual(shown.status, 1, shown.stderr);
+    assert.match(shown.stdout + shown.stderr, /!! variables: \.alfred\/variables\.json is not valid JSON \(line 3, column 3\) - nothing was written/);
+});
+
+test('the refusals keep their words on a JSON file: only the file name differs from a .variables', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const pairs = ['ALFRED_CODE_HOOKS_OFF=x', 'NOT_A_KEY=1', 'ALFRED_CODE_HISTORY=a\nb', `ALFRED_CODE_MEMORY=${TOKEN}`, 'word', 'ALFRED_CODE_SCORING_LEVEL=80'];
+    const linesFor = (rel: string, plant: (root: string) => void): { refused: string[], lines: string[] } =>
+    {
+        const root = project(dir, rel);
+        plant(root);
+        const log = logger();
+        const got = variables.set(root, pairs, { env, log });
+        assert.deepStrictEqual(got.written, ['ALFRED_CODE_SCORING_LEVEL']);
+        return { refused: got.refused, lines: log.lines };
+    };
+    const json = linesFor('json', (root) => put(jsonOf(root), '{}\n'));
+    const old = linesFor('old', (root) => put(varsOf(root), ''));
+    assert.deepStrictEqual(json.refused, ['ALFRED_CODE_HOOKS_OFF', 'NOT_A_KEY', 'ALFRED_CODE_HISTORY', 'ALFRED_CODE_MEMORY', '(a word)']);
+    assert.deepStrictEqual(json.refused, old.refused);
+    const same = (line: string): string => line.replace(/variables\.json|\.variables/g, '<file>');
+    assert.deepStrictEqual(json.lines.map(same), old.lines.map(same));
+    assert.ok(json.lines.includes('!! variables: ALFRED_CODE_HOOKS_OFF lives in .claude/settings.local.json - not written to variables.json'), json.lines.join('\n'));
+    assert.ok(json.lines.includes('!! variables: ALFRED_CODE_HISTORY - a value is one line - not written'), json.lines.join('\n'));
+    assert.ok(json.lines.includes('!! variables: ALFRED_CODE_MEMORY - the value has a credential\'s shape; a credential goes in the data root\'s .secrets - not written'), json.lines.join('\n'));
+    assert.ok(json.lines.includes('!! variables: (a word) is no KEY=value pair - not written'), json.lines.join('\n'));
+    assert.ok(json.lines.some((l) => /^!! variables: NOT_A_KEY is not one of the stack's variables - not written/.test(l)), json.lines.join('\n'));
+    assert.ok(!json.lines.join('\n').includes(TOKEN), 'the value is in no line');
+});
+
+// A write that lands in another file than the one set asked for - a conversion that ran, or a .variables that appeared - is worded from the file it wrote.
+// The log callback of an earlier pair runs before the write, so it stands for the other run that changes the folder in between.
+test('set words its lines from the file write returns after a re-route', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const routed = (rel: string, between: (root: string) => void): { got: SetResult, lines: string[], root: string } =>
+    {
+        const root = project(dir, rel);
+        put(localOf(root), `${JSON.stringify({ env: { ALFRED_CODE_HISTORY: '3' } }, null, 2)}\n`);
+        put(varsOf(root), 'ALFRED_CODE_MEMORY=custom\n'); // set asks for .variables: it is the held file when the pairs are read
+        const lines: string[] = [];
+        let done = false;
+        const log = (line: string): void => { lines.push(line); if (!done) { done = true; between(root); } };
+        const got = variables.set(root, ['ALFRED_CODE_HISTORY=9', 'ALFRED_CODE_SCORING_LEVEL=80'], { env, log });
+        return { got, lines, root };
+    };
+    // A variables.json appears beside the .variables: the write lands there, and the line names it.
+    const landed = routed('landed', (root) => put(jsonOf(root), '{}\n'));
+    assert.deepStrictEqual(landed.got.written, ['ALFRED_CODE_SCORING_LEVEL']);
+    assert.ok(landed.lines.includes('variables: ALFRED_CODE_SCORING_LEVEL written to .alfred/variables.json'), landed.lines.join('\n'));
+    assert.deepStrictEqual(heldValues(dataOf(landed.root)), { ALFRED_CODE_SCORING_LEVEL: '80' });
+    // The same, with a variables.json that is not valid: nothing is written, and the line names it with its position.
+    const bad = routed('bad', (root) => put(jsonOf(root), '{\n  "History": "5",\n  oops\n}\n'));
+    assert.deepStrictEqual(bad.got.refused, ['ALFRED_CODE_SCORING_LEVEL']);
+    assert.ok(bad.lines.includes('!! variables: .alfred/variables.json is not valid JSON (line 3, column 3) - nothing was written'), bad.lines.join('\n'));
+    assert.strictEqual(read(varsOf(bad.root)), 'ALFRED_CODE_MEMORY=custom\n', 'the .variables is untouched');
+});
+
+test('set refuses a write to variables.json while only .variables stands, and says the values are in .variables', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(localOf(root), `${JSON.stringify({ env: { ALFRED_CODE_HISTORY: '3' } }, null, 2)}\n`);
+    const lines: string[] = [];
+    let done = false;
+    // set asks for variables.json (neither file stands); a .variables appears before the write.
+    const log = (line: string): void => { lines.push(line); if (!done) { done = true; put(varsOf(root), 'ALFRED_CODE_MEMORY=custom\n'); } };
+    const got = variables.set(root, ['ALFRED_CODE_HISTORY=9', 'ALFRED_CODE_SCORING_LEVEL=80'], { env, log });
+    assert.deepStrictEqual(got.refused, ['ALFRED_CODE_SCORING_LEVEL']);
+    assert.ok(lines.includes('!! variables: .alfred/variables.json was not written - the values are in .variables until the update converts it'), lines.join('\n'));
+    assert.strictEqual(read(jsonOf(root)), null, 'no variables.json is made beside the .variables');
+    assert.strictEqual(read(varsOf(root)), 'ALFRED_CODE_MEMORY=custom\n');
+});
+
+test('fileOf in a linked worktree answers the held file of the place that has one: its own variables.json over the main worktree\'s .variables', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const main = project(dir, 'main');
+    git(main, 'init', '-q');
+    git(main, 'commit', '-q', '--allow-empty', '-m', 'base');
+    put(varsOf(main), 'ALFRED_CODE_HISTORY=5\n');
+    const wt = path.join(dir, 'wt');
+    git(main, 'worktree', 'add', '-q', '--detach', wt);
+    assert.strictEqual(variables.fileOf(wt, { env }), varsOf(main), 'no file of its own: the main worktree\'s held file');
+    put(jsonOf(wt), '{}\n');
+    assert.strictEqual(variables.fileOf(wt, { env }), jsonOf(wt), 'a variables.json of its own beats the main worktree\'s .variables');
+    fs.rmSync(jsonOf(wt));
+    fs.rmSync(varsOf(main));
+    put(jsonOf(main), '{ "History": "5" }\n');
+    assert.strictEqual(variables.fileOf(wt, { env }), jsonOf(main), 'the main worktree\'s variables.json');
+    fs.rmSync(jsonOf(main));
+    assert.strictEqual(variables.fileOf(wt, { env }), jsonOf(wt), 'neither: the checkout\'s variables.json, which a write makes');
 });

@@ -10,6 +10,7 @@ import { memberRow } from '../scripts/install/settings.mts';
 import * as stampLib from '../scripts/install/stamp-command.mts';
 import { POSIX_ONLY, plantOlderRoot, outAt, present, stepAt, treeHash } from '../scripts/seed-sandbox.mts';
 import { putWorkspace, readWorkspaceValues } from './workspace-fixture.mts';
+import { heldFile, heldValues } from './variables-fixture.mts';
 import { OWN, ROOT_SEL, X, acct, at, envOf, excludesOf, hasSkill, join, json, lineOf, planStep, plantGen, readOr, ruleGlobs, scenario, setEnv, stampOf, tree, update } from './install-workspace-fixture.mts';
 
 // ------------------------------------------------------------------ refreshBelow (2026-11-10, spec section 4)
@@ -183,7 +184,7 @@ test('install converts an old file before the workspace pass, and --print-plan d
 test('the run\'s own garbage record freezes the workspace part of an update', POSIX_ONLY, () =>
 {
     const snap = (work: string) => ({
-        env: envOf(work, 'api'), vars: readOr(path.join(at(work, 'api'), '.alfred', '.variables')),
+        env: envOf(work, 'api'), vars: fs.existsSync(heldFile(path.join(at(work, 'api'), '.alfred'))) ? heldValues(path.join(at(work, 'api'), '.alfred')) : null,
         own: lineOf(stampOf(work, 'api'), 'own-picks'), ownEnv: lineOf(stampOf(work, 'api'), 'own-env'), x: hasSkill(work, 'api', X),
     });
     const r = scenario([
@@ -199,7 +200,7 @@ test('the run\'s own garbage record freezes the workspace part of an update', PO
     assert.deepStrictEqual(after.env, before.env, outAt(r.outs, 3));
     // A frozen workspace reads no chain, so the child seeds its docs versioning as a standalone would (D3); the file held no line before.
     assert.strictEqual(before.vars, null);
-    assert.strictEqual(after.vars, 'ALFRED_CODE_DOCS_VERSIONING=git\n', outAt(r.outs, 3));
+    assert.deepStrictEqual(after.vars, { ALFRED_CODE_DOCS_VERSIONING: 'git' }, outAt(r.outs, 3));
     assert.strictEqual(after.own, before.own, outAt(r.outs, 3));
     assert.strictEqual(after.ownEnv, before.ownEnv, outAt(r.outs, 3));
     assert.strictEqual(outAt(r.outs, 3).split('\n').filter((l) => l.replace(/^==>\s*/, '').trim() === GARBAGE_LINE('.alfred/workspace.json')).length, 1, outAt(r.outs, 3));

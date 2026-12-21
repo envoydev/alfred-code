@@ -342,7 +342,7 @@ function variablesStep(ctx: Ctx): void
     const root = ctx.dataInfo.root;
     const file = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: root });
     const dataDir = path.dirname(file);
-    const heldName = variables.nameOf(dataDir); // the file the values are in, for each message
+    const heldName = layout.variablesName(dataDir); // the file the values are in, for each message
     if (ctx.args.scope === 'local')
     {
         // A git that does not answer holds the file as the team's: a write over it is never made on a guess.

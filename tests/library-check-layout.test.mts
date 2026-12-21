@@ -96,7 +96,14 @@ test('native-rule-unpicked: a marked file of a rule this level no longer picks f
 });
 
 // Agent targets, Task 8: with Claude Code left out the installer writes no native copy, so the check must not ask for one.
-const saveAgents = (repo: string, value: string): void => { fs.mkdirSync(at(repo, '.alfred'), { recursive: true }); fs.writeFileSync(at(repo, '.alfred', '.variables'), `ALFRED_CODE_AGENTS=${value}\n`); };
+// The saved choice goes into the file the install left (variables.json), where the reader looks first.
+const saveAgents = (repo: string, value: string): void =>
+{
+    const file = at(repo, '.alfred', 'variables.json');
+    const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> : {};
+    fs.mkdirSync(at(repo, '.alfred'), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ ...data, Agents: value }, null, 2)}\n`);
+};
 test('native-rule-missing: with ALFRED_CODE_AGENTS=cursor a picked rule with no native file is no finding', POSIX_ONLY, () =>
 {
     const r = broken((repo) => { for (const f of fs.readdirSync(at(repo, '.claude', 'rules'))) fs.rmSync(at(repo, '.claude', 'rules', f)); saveAgents(repo, 'cursor'); });

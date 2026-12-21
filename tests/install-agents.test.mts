@@ -32,6 +32,13 @@ const plant = (repo: string, value: string): void =>
     fs.mkdirSync(path.join(repo, '.alfred'), { recursive: true });
     fs.writeFileSync(path.join(repo, '.alfred', '.variables'), `ALFRED_CODE_AGENTS=${value}\n`);
 };
+// Sets the key in the file the run left (variables.json after an install): a `.variables` planted beside it would never be read.
+const plantHeld = (repo: string, value: string): void =>
+{
+    const held = path.join(repo, '.alfred', 'variables.json');
+    const data = JSON.parse(fs.readFileSync(held, 'utf8')) as Record<string, unknown>;
+    fs.writeFileSync(held, `${JSON.stringify({ ...data, Agents: value }, null, 2)}\n`);
+};
 const planted = (value: string) => (repo: string): void => plant(repo, value);
 const tracked = (value: string) => (repo: string): void =>
 {
@@ -106,7 +113,7 @@ test('agents: the refusal names .variables where only that stands', POSIX_ONLY, 
 test('agents: a garbage saved value does not stop --print-plan', POSIX_ONLY, () =>
 {
     // The value is planted between the two runs: an install over it would be refused.
-    const r = run(['install', 'update'], { args: [[], (repo: string) => { plant(repo, 'vscode'); return ['--installed-only', '--print-plan']; }] });
+    const r = run(['install', 'update'], { args: [[], (repo: string) => { plantHeld(repo, 'vscode'); return ['--installed-only', '--print-plan']; }] });
     assert.deepStrictEqual(r.codes, [0, 0]);
     assert.match(r.out, /!! ALFRED_CODE_AGENTS .*read as claude,cursor/);
 });
@@ -242,10 +249,11 @@ test('chooseAgents: the table', () =>
         if (line) assert.ok(lines.some((l) => l.includes(line)), line); else assert.deepStrictEqual(lines.filter((l) => l.includes('!! variables')), []);
     }
 });
-test('chooseAgents: the drop line names the file it is given, and .variables where it is given none', () =>
+test('chooseAgents: the drop line names the file it is given, and variables.json where it is given none', () =>
 {
     const read = parseAgents('claude');
     const line = (name?: string) => chooseAgents({ flag: 'cursor', saved: read, scope: 'local', tracked: true, team: read, ...(name ? { name } : {}) }).lines.join('\n');
     assert.match(line('variables.json'), /ALFRED_CODE_AGENTS - variables\.json is tracked here and the chain reads claude; change it with the team \(no variables\.json\.local yet\)/);
-    assert.match(line(), /ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team \(no \.variables\.local yet\)/);
+    assert.match(line('.variables'), /ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team \(no \.variables\.local yet\)/);
+    assert.match(line(), /ALFRED_CODE_AGENTS - variables\.json is tracked here and the chain reads claude; change it with the team \(no variables\.json\.local yet\)/);
 });

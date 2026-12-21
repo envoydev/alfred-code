@@ -43,7 +43,7 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
     const lifted: string[] = [];
     const vars = variablesFile ? variables : null;
     // The file the values are held in, for each message below: variables.json after the conversion, else the dotenv file.
-    const heldName = variablesFile ? variables.nameOf(path.dirname(variablesFile)) : variables.FILE;
+    const heldName = variablesFile ? layout.variablesName(path.dirname(variablesFile)) : variables.FILE;
     for (const [key, v] of Object.entries(variablesFile && vars && fs.existsSync(variablesFile) ? vars.read(variablesFile).values : {}))
     {
         if (!key.startsWith(ENV_PREFIX) || !isVar(key)) continue;

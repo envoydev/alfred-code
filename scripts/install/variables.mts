@@ -29,28 +29,34 @@ export type Updates = Record<string, string | null>;
 export type WriteOptions = { order?: readonly string[] | undefined, now?: (() => number) | undefined, sleep?: ((ms: number) => unknown) | undefined, retryMs?: number | undefined, staleMs?: number | undefined, rename?: ((from: string, to: string) => void) | undefined, held?: boolean | undefined };
 export type WriteWhy = 'unwritable' | 'locked' | 'malformed' | 'held-elsewhere';
 
-export const FILE = layout.OLD_VARIABLES_FILE; // the flip to VARIABLES_FILE is Task 9
 const { OLD_VARIABLES_FILE, VARIABLES_FILE } = layout;
+// The file a fresh project's values are written to (`<data root>/variables.json`); an existing `.variables` stays the held file until the update step converts it.
+export const FILE = VARIABLES_FILE;
 // The folder a project's data sits in - `.alfred`, or an older install's folder until an update moves it.
 export const rootOf = (place: string): string => dataRootOf({ projectDir: place }).root;
 const LOCAL = 'settings.local.json';
 const KEY_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-// The keys that live in settings.local.json, each with its refusal for the file the values are in (`name`, nameOf's answer).
+// The keys that live in settings.local.json, each with its refusal for the file the values are in (`name`, variablesName's answer).
 const SETTINGS_KEYS: Record<string, (name: string) => string> = { ALFRED_CODE_HOOKS_OFF: (name) => `lives in .claude/settings.local.json - not written to ${name}` };
 const CATALOG = (): CatalogRow[] => (JSON.parse(fs.readFileSync(new URL('../../meta/environment.json', import.meta.url), 'utf8')) as { env?: CatalogRow[] }).env || [];
 const isFile = (file: string) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 
-// The project's file: the checkout's, else the main worktree's when only that one exists (a gitignored file a new
-// worktree lacks) - the loader's place. Where neither exists, the checkout's, which a write creates.
+// The project's file: the checkout's held file (variablesFileOf: variables.json, else an unconverted .variables), else the main
+// worktree's held file when only that one exists (a gitignored file a new worktree lacks) - the loader's place. Where neither
+// holds one, the checkout's variables.json, which a write creates.
 export function fileOf(projectRoot: string, { env = process.env, dataRoot }: { env?: Env | undefined, dataRoot?: string | undefined } = {}): string
 {
     const checkout = path.resolve(projectRoot);
     // `dataRoot` is the checkout's root as a run decided it (the installer's, before its settings pass writes it).
-    const at = (place: string) => path.join(place, ...(dataRoot && place === checkout ? dataRoot : rootOf(place)).split('/'), FILE);
-    const own = at(checkout);
+    const dirAt = (place: string) => path.join(place, ...(dataRoot && place === checkout ? dataRoot : rootOf(place)).split('/'));
+    const own = layout.variablesFileOf(dirAt(checkout));
     if (isFile(own)) return own;
     const main = layout.mainCounterpart(checkout);
-    if (main && layout.dirKey(main) !== layout.dirKey(checkout) && isFile(at(main))) return at(main);
+    if (main && layout.dirKey(main) !== layout.dirKey(checkout))
+    {
+        const held = layout.variablesFileOf(dirAt(main));
+        if (isFile(held)) return held;
+    }
     return own;
 }
 
@@ -121,17 +127,12 @@ const render = (lines: string[], eol: string): string => (lines.length ? `${line
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const isFileAt = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 /**
- * The name of the file a data root's values are in, for a message: the held file (variablesFileOf) where one stands, else the file
- * a write would make, FILE. A folder with no file yet is never named variables.json before the run writes that name (Task 9).
+ * Whether the data root's .gitignore re-includes the old dotenv name: while a `.variables` stands. A fresh install writes
+ * variables.json, so its first file is never the old name.
  */
-export const nameOf = (dataDir: string): string => { const held = layout.variablesFileOf(dataDir); return isFileAt(held) ? path.basename(held) : FILE; };
+export const reincludesOld = (dataDir: string): boolean => isFileAt(path.join(dataDir, OLD_VARIABLES_FILE));
 /**
- * Whether the data root's .gitignore re-includes the old dotenv name: while a `.variables` stands, and while the file a write
- * makes next is that name (FILE, until the flip) - else a fresh install's first file would be ignored the moment it is written.
- */
-export const reincludesOld = (dataDir: string): boolean => isFileAt(path.join(dataDir, OLD_VARIABLES_FILE)) || nameOf(dataDir) === OLD_VARIABLES_FILE;
-/**
- * The variables file git holds in a data folder, by name, or null: the held file's own name first (`name`, nameOf's answer), then
+ * The variables file git holds in a data folder, by name, or null: the held file's own name first (`name`, variablesName's answer), then
  * either variables name - a file the team tracks that the working tree lost is still the team's, and a write must not re-create it.
  * Git is asked only where the folder exists, and an answer it cannot give counts as held (heldByGit).
  */
@@ -283,7 +284,7 @@ function notIgnoredOrUnknown(projectRoot: string, asked: ReturnType<typeof rt.sp
 export function ignoreVerdict(projectRoot: string, dataRoot: string, rel: string | null = null): IgnoreVerdict
 {
     const root = String(dataRoot).replace(/\\/g, '/').replace(/\/+$/, '');
-    rel ??= `${root}/${FILE}`;
+    rel ??= `${root}/${layout.variablesName(path.resolve(projectRoot, ...root.split('/')))}`; // the held file, else the file a write makes next
     const git = (args: string[]) => rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', ...args],
         { cwd: projectRoot, encoding: 'utf8', timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
     const asked = git(['check-ignore', '-q', '--', rel]);
@@ -366,7 +367,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     const file = fileOf(root, { env });
     const rel = path.relative(root, file).split(path.sep).join('/') || FILE;
     const dataDir = path.dirname(file);
-    const name = nameOf(dataDir); // the held file's name, for each message
+    const name = layout.variablesName(dataDir); // the held file's name, for each message
     let local = localSettings(root);
     const result: { written: string[], toLocal: string[], toSettings: string[], refused: string[] } = { written: [], toLocal: [], toSettings: [], refused: [] };
     const updates: Updates = {};

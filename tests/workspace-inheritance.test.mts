@@ -13,6 +13,7 @@ import path from 'node:path';
 import { cleanExport } from '../scripts/clean-export.mts';
 import { POSIX_ONLY, scrubStackEnv, layStubs } from '../scripts/seed-sandbox.mts';
 import { realLong } from '../scripts/test-paths.mts';
+import { jsonNameOf } from '../stack/hooks/layout-variables.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -219,7 +220,9 @@ test('variables: the root value reaches a hook started in the child, and the chi
     const layout = require(path.join(exportDir, 'stack', 'hooks', 'layout.mts')) as Layout;
     const valueIn = (rel: string) => layout.variablesOf(at(rel), { env: { ...env } }).values[VARIABLE_KEY];
     assert.strictEqual(valueIn('api'), '7', 'the root key reads 7 in api');
-    put(path.join(at('api'), '.alfred', '.variables'), `${VARIABLE_KEY}=3\n`);
+    // The child's own value goes into the file its install left: variables.json, which the loader reads before any .variables.
+    const own = path.join(at('api'), '.alfred', 'variables.json');
+    put(own, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(own, 'utf8')), [jsonNameOf(VARIABLE_KEY)]: '3' }, null, 2)}\n`);
     assert.strictEqual(valueIn('api'), '3', 'the child own key wins');
     assert.strictEqual(valueIn('web'), '7', 'a sibling still reads the root value');
     const applied = { ...env };

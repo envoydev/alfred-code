@@ -201,8 +201,13 @@ function setEnv(repo: string, env: Record<string, string>, extra: Record<string,
     fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
 }
 
-// The `.alfred/.variables` file the fixture holds: exactly the lines given.
-const setVariables = (repo: string, lines: string[]): void => write(path.join(repo, '.alfred', '.variables'), `${lines.join('\n')}\n`);
+// The `.alfred/.variables` file the fixture holds: exactly the lines given. The install left a variables.json, which would be the held file
+// and hide these lines, so it goes: the fixture stands for an install that still holds the dotenv file.
+const setVariables = (repo: string, lines: string[]): void =>
+{
+    fs.rmSync(path.join(repo, '.alfred', 'variables.json'), { force: true });
+    write(path.join(repo, '.alfred', '.variables'), `${lines.join('\n')}\n`);
+};
 
 // Lays one fixture out under `dir` and returns where its project and its plugin snapshot are.
 export function buildFixture(name: FixtureName, dir: string): Fixture

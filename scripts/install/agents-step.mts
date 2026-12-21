@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as stampLayer from './stamp-command.mts';
-import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED } from '../../stack/hooks/layout-variables.mts';
+import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED, variablesName } from '../../stack/hooks/layout-variables.mts';
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
 import { readAgents } from './agents-read.mts';
@@ -23,7 +23,7 @@ export const choiceLine = (c: AgentsChoice): string => `agents: ${c.value} (${c.
 // it holds; 'env' is a layer of settings.json files, since the installer's read holds no launch env; the other names are a workspace member's).
 const placeOf = (read: AgentsRead, projectRoot: string, dataRoot: string): string =>
 {
-    if (read.from === 'own') return `${dataRoot}/${variables.nameOf(path.resolve(projectRoot, dataRoot))}`;
+    if (read.from === 'own') return `${dataRoot}/${variablesName(path.resolve(projectRoot, dataRoot))}`;
     if (read.from === 'env') return '.claude/settings.json or the account settings.json (env)';
     if (read.from === 'settings.local.json') return '.claude/settings.local.json';
     return read.from;
@@ -74,7 +74,7 @@ export function agentsStep(ctx: InstallerContext): void
     // The team's file is held when git tracks it or does not say it does not (variables.heldByGit); the value it holds is what the
     // run serves - the whole chain's (a workspace root, settings.local.json), as the layers' variables step reads it.
     const held = ctx.args.scope === 'local' && ctx.args.agents !== '' && fs.existsSync(file) && variables.heldByGit(file);
-    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved, scope: ctx.args.scope, tracked: held, team: saved, name: variables.nameOf(path.resolve(ctx.projectRoot, ctx.dataInfo.root)) });
+    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved, scope: ctx.args.scope, tracked: held, team: saved, name: variablesName(path.resolve(ctx.projectRoot, ctx.dataInfo.root)) });
     for (const line of lines) log(ctx, line);
     ctx.agents = choice;
     // The mark: a team value held against a differing flag, so the guided update does not ask the project again.

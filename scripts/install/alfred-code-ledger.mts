@@ -327,7 +327,7 @@ export function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDi
     const memoryAt = path.resolve(projectRoot, docsPath, 'memory');
     const memoryKept = layout.memoryFiles(memoryAt).length ? `, the docs memory ${path.relative(projectRoot, memoryAt).split(path.sep).join('/')}/ (Claude Code reads its default place again)` : '';
     // R169 (burn-down 2026-11-04): a variables.json still holding the user's own values after the stack's rows went is named.
-    const heldVars = layout.variablesFileOf(path.dirname(variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot })));
+    const heldVars = variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot });
     const varsLeft = Object.keys((layout.readVariables(heldVars) || {}).values || {}).length;
     const varsKept = varsLeft ? `, ${keptRoot}/${path.basename(heldVars)} (${varsLeft} of your keys - nothing reads them once the stack is gone)` : '';
     log(`  kept, yours or your data: the instruction file (AGENTS.md or CLAUDE.md) if you filled it in or kept it, and the data root ${keptRoot}/ - the docs${memoryKept}${varsKept}, and whatever an earlier release's servers left there${stillOff.length ? `; autoMemoryEnabled: false stays in ${stillOff.join(' and ')} - yours, so Claude's own memory stays off until you remove it` : ''}`);
@@ -369,7 +369,7 @@ export function summarise(ctx: Ctx, failures: number): void
     ctx.log(line);
     // D5's skew line: a teammate's older core reads the settings env alone.
     if (ctx.variablesMoved && ctx.args.scope !== 'local')
-        ctx.log(`  variables: ${ctx.variablesMoved} keys moved to ${ctx.dataInfo.root}/${variables.nameOf(path.resolve(ctx.projectRoot, ctx.dataInfo.root))} - a teammate on 2.12.0 or older reads none of them until they update; a downgrade needs them put back in .claude/settings.json by hand`);
+        ctx.log(`  variables: ${ctx.variablesMoved} keys moved to ${ctx.dataInfo.root}/${layout.variablesName(path.resolve(ctx.projectRoot, ctx.dataInfo.root))} - a teammate on 2.12.0 or older reads none of them until they update; a downgrade needs them put back in .claude/settings.json by hand`);
     if (failures) ctx.log(`  ${failures} step(s) reported a failure above - the rest of the run completed`);
 }
 

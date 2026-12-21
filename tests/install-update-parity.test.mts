@@ -6,13 +6,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { realLong } from '../scripts/test-paths.mts';
+import { readVariables } from '../stack/hooks/layout.mts';
 import { present, releaseExport, seedRun, skipWithout, updateInstalled } from '../scripts/seed-sandbox.mts';
 
 const SELECTION = 'agent aspnet-implementer\nrule markdown-docs\n';
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
 const TAGS = ['v3.0.0', 'v3.14.2'];
 const SKIPPED_PATH = /(^|\/)(state|statistics)(\/|$)|\.stamp$|\.lock$/;
-const VARIABLES_FILE = '.alfred/.variables';
+// Until the update converts an older install's dotenv .variables (the conversion step), an update leaves it as the held file while a fresh install
+// writes variables.json: the two files are one entry here, compared by the values the hooks read from either, and the data root's .gitignore
+// is compared without the re-include of the old name that an unconverted install keeps.
+const VARIABLES_FILES = ['.alfred/.variables', '.alfred/variables.json'];
+const VARIABLES_ENTRY = '.alfred/<the variables file>';
+const OLD_REINCLUDE = '!/.variables';
+const DATA_IGNORE = '.alfred/.gitignore';
 const STAMP_FILE = '.claude/alfred-code.stamp';
 const STAMP_KEYS_IGNORED = new Set(['source', 'installed', 'installed-ms', 'version', 'initialised', 'commit', 'action']);
 
@@ -36,7 +43,8 @@ function snapshotOf(repo: string): Map<string, string>
             if (entry.isSymbolicLink()) { files.set(rel, `link -> ${neutral(fs.readlinkSync(at))}`); continue; }
             if (entry.isDirectory()) { walk(at); continue; }
             const text = neutral(fs.readFileSync(at, 'utf8'));
-            if (rel === VARIABLES_FILE) files.set(rel, JSON.stringify(text.split(/\r?\n/).filter(Boolean).sort()));
+            if (VARIABLES_FILES.includes(rel)) files.set(VARIABLES_ENTRY, JSON.stringify(sorted(readVariables(at)?.values ?? {})));
+            else if (rel === DATA_IGNORE) files.set(rel, text.split(/\r?\n/).filter((line) => line !== OLD_REINCLUDE).join('\n'));
             else if (rel.endsWith('.json')) { try { files.set(rel, JSON.stringify(sorted(JSON.parse(text)))); continue; } catch { /* compared as text */ } files.set(rel, text); }
             else files.set(rel, text);
         }
