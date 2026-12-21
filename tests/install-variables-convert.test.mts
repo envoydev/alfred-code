@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { readDotenv, readVariables, valueIn } from '../stack/hooks/layout.mts';
+import { readDotenv, readVariables, valueIn, variablesOf } from '../stack/hooks/layout.mts';
 import { OLD_KEYS } from '../stack/hooks/layout-variables.mts';
-import { buildJson, mismatch, commentCount, bakPath, collides, BACKUP_NAME } from '../scripts/install/variables-convert.mts';
+import { buildJson, mismatch, commentCount, bakPath, collides, renamedRows, BACKUP_NAME } from '../scripts/install/variables-convert.mts';
 import { convertVariables } from '../scripts/install/variables-convert-step.mts';
 import { releaseExport, seedRun, skipWithout } from '../scripts/seed-sandbox.mts';
 import { heldFile, heldValues } from './variables-fixture.mts';
@@ -552,9 +552,9 @@ test('a mismatch whose new file cannot be removed names it and the command to re
 const SEL = 'skill markdown-style\n';
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', version: '3.28.0', scope: 'project', enabled: true }]);
 const installerOf = (dir: string): string => path.join(dir, 'scripts', 'install', 'alfred-code.js');
-const over = (scope: string, updates = 1, more: string[][] = []) =>
+const over = (scope: string, updates = 1, more: string[][] = [], tag = 'v3.28.0') =>
 {
-    const old = releaseExport('v3.28.0') ?? ROOT;
+    const old = releaseExport(tag) ?? ROOT;
     return {
         plugins: PLUGINS, seed: [installerOf(old), ...Array<string>(updates).fill(installerOf(ROOT))], source: [old, ...Array<string>(updates).fill(ROOT)],
         args: [['--scope', scope], ...Array.from({ length: updates }, (_, i) => ['--scope', scope, '--installed-only', ...(more[i] ?? [])])],
@@ -592,6 +592,7 @@ for (const scope of ['project', 'user', 'local'])
             return;
         }
         assert.ok(SKEW_LINE.test(String(outs[1])), String(outs[1]));
+        assert.strictEqual(String(outs[1]).split('data root: .alfred/.gitignore rewritten').length - 1, 1, 'the data root .gitignore is rewritten once in the run');
         assert.ok(/^!\/variables\.json$/m.test(String(after.ignore)), String(after.ignore));
         assert.ok(!/^!\/\.variables$/m.test(String(after.ignore)), 'the old re-include is gone once no .variables stands');
         assert.strictEqual(after.ignored, 1, 'git does not ignore variables.json');
@@ -608,7 +609,8 @@ test('local scope, tracked .variables: left as it is, named, and still read', sk
                 git(repo, 'add', '-f', '.alfred/.variables');
                 assert.strictEqual(git(repo, 'commit', '-q', '-m', 'team variables').status, 0);
             }
-            return { ...stateOf(repo), read: layoutRead(repo) };
+            const state = stateOf(repo);
+            return { ...state, read: layoutRead(repo, Object.keys(heldValues(path.join(repo, '.alfred')))) };
         } });
     const before = run.steps[0]!;
     const after = run.steps[1]!;
@@ -616,9 +618,14 @@ test('local scope, tracked .variables: left as it is, named, and still read', sk
     assert.strictEqual(after.json, null, 'no variables.json is made');
     assert.strictEqual(after.bak, null);
     assert.ok(/variables: \.variables is tracked by git here - left for a project-scope run/.test(String(run.outs[1])), String(run.outs[1]));
-    assert.deepStrictEqual(after.read, before.values, 'the reader still reads the values');
+    assert.deepStrictEqual(after.read, before.values, 'layout.variablesOf still reads the values');
 });
-const layoutRead = (repo: string): Record<string, string> => readVariables(path.join(repo, '.alfred', OLD))?.values ?? {};
+// The values the hooks' own reader answers for the project (settings files included), for the keys the old file holds.
+const layoutRead = (repo: string, keys: string[]): Record<string, string> =>
+{
+    const read = variablesOf(repo, { env: { CLAUDE_CONFIG_DIR: path.join(path.dirname(repo), 'acct') }, dataRoot: '.alfred' }).values;
+    return Object.fromEntries(keys.map((k) => [k, read[k] as string]));
+};
 
 test('a 3.28.0 project .gitignore holding git-hygiene\'s own pair gains !/<root>/variables.json, and the converted file is trackable', skipWithout('v3.28.0'), () =>
 {
@@ -739,4 +746,94 @@ test('a logger that throws while a lock is released never leaves the second lock
         assert.ok(lines.some((l) => l.includes(`rm "${jsonLock}"`)), lines.join('\n'));
     }
     finally { mock.restoreAll(); fs.rmSync(jsonLock, { force: true }); }
+});
+
+// ---- Fix round 1 ----
+test('a data-root .gitignore that cannot be written leaves .variables, says so, and the next run converts', skipWithout('v3.28.0'), () =>
+{
+    let ignoreFile = '';
+    try
+    {
+        const { steps, outs } = seedRun(['install', 'update', 'update'], SEL, { ...over('project', 2),
+            each: (repo, i) =>
+            {
+                ignoreFile = path.join(repo, '.alfred', '.gitignore');
+                const state = stateOf(repo);
+                if (i === 0) fs.chmodSync(ignoreFile, 0o444);
+                if (i === 1) fs.chmodSync(ignoreFile, 0o644);
+                return state;
+            } });
+        assert.strictEqual(steps[1]!.heldName, OLD, String(outs[1]));
+        assert.strictEqual(steps[1]!.json, null, 'no variables.json');
+        assert.strictEqual(steps[1]!.bak, null, 'no backup');
+        assert.strictEqual(steps[1]!.old, steps[0]!.old, '.variables is unchanged');
+        assert.match(String(outs[1]), /!! variables: \.alfred\/\.gitignore could not be written \(.+\) - \.variables left; the next update tries again/);
+        assert.strictEqual(steps[2]!.heldName, 'variables.json', 'the next run converts');
+        assert.deepStrictEqual(steps[2]!.values, steps[0]!.values);
+        assert.strictEqual(steps[2]!.ignored, 1);
+    }
+    finally { try { fs.chmodSync(ignoreFile, 0o644); } catch { /* the sandbox is gone */ } }
+});
+
+test('renamedRows moves only a pair the file really renamed: it holds the new key and not the old one', () =>
+{
+    const renames = { ALFRED_CODE_SCORING_LEVEL: 'ALFRED_CODE_SCORER_LEVEL', ALFRED_CODE_SCORING_ROUNDS: 'ALFRED_CODE_SCORER_ROUNDS' };
+    const rows = { ALFRED_CODE_SCORER_LEVEL: 'h1', ALFRED_CODE_SCORER_ROUNDS: 'h2', ALFRED_CODE_HISTORY: 'h3' };
+    assert.deepStrictEqual(renamedRows(rows, { ALFRED_CODE_SCORING_LEVEL: '80', ALFRED_CODE_SCORING_ROUNDS: '3' }, renames), [['ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORER_LEVEL'], ['ALFRED_CODE_SCORING_ROUNDS', 'ALFRED_CODE_SCORER_ROUNDS']]);
+    assert.deepStrictEqual(renamedRows(rows, { ALFRED_CODE_SCORING_LEVEL: '70', ALFRED_CODE_SCORER_LEVEL: '80' }, renames), [], 'both keys kept: the stack\'s row stays with the old key');
+    assert.deepStrictEqual(renamedRows(rows, { ALFRED_CODE_SCORER_LEVEL: '80' }, renames), [], 'the file still holds the old key only');
+    assert.deepStrictEqual(renamedRows({ ALFRED_CODE_SCORER_LEVEL: 'h1', ALFRED_CODE_SCORING_LEVEL: 'h9' }, { ALFRED_CODE_SCORING_LEVEL: '80' }, renames), [], 'a row already under the new key is never replaced');
+    assert.deepStrictEqual(renamedRows({}, { ALFRED_CODE_SCORING_LEVEL: '80' }, renames), [], 'a second run finds nothing to move');
+});
+
+test('ledger rows under the old spelling move by the state on disk, on any later run, and a further run changes nothing', { ...skipWithout('v3.0.0'), timeout: 240000 }, () =>
+{
+    const stampLine = (repo: string): string => /^managed-env: ?(.*)$/m.exec(readOr(path.join(repo, '.claude', 'alfred-code.stamp')) ?? '')?.[1] ?? '';
+    const { steps } = seedRun(['install', 'update', 'update', 'update'], 'agent aspnet-implementer\nrule markdown-docs\n', { ...over('project', 3, [], 'v3.0.0'),
+        each: (repo, i) =>
+        {
+            const stamp = path.join(repo, '.claude', 'alfred-code.stamp');
+            const line = stampLine(repo);
+            if (i === 1)
+            {
+                // A run that converted, then a stamp that still holds the rows under the old spelling (a crash before the stamp was written).
+                const back = (text: string): string => text.replace('ALFRED_CODE_SCORING_LEVEL=', 'ALFRED_CODE_SCORER_LEVEL=').replace('ALFRED_CODE_SCORING_ROUNDS=', 'ALFRED_CODE_SCORER_ROUNDS=');
+                fs.writeFileSync(stamp, (readOr(stamp) ?? '').replace(/^managed-env: ?(.*)$/m, (_m, rest: string) => `managed-env: ${back(rest)}`));
+            }
+            return { line, held: path.basename(heldFile(path.join(repo, '.alfred'))) };
+        } });
+    assert.ok(steps[0]!.line.includes('ALFRED_CODE_SCORER_LEVEL='), '3.0.0 ledgered the old spelling');
+    assert.strictEqual(steps[1]!.held, 'variables.json');
+    assert.ok(steps[1]!.line.includes('ALFRED_CODE_SCORING_LEVEL=') && steps[1]!.line.includes('ALFRED_CODE_SCORING_ROUNDS='), 'the converting run moved the rows');
+    assert.ok(steps[2]!.line.includes('ALFRED_CODE_SCORING_LEVEL=') && steps[2]!.line.includes('ALFRED_CODE_SCORING_ROUNDS='), `a later run moves rows left under the old spelling: ${steps[2]!.line}`);
+    assert.ok(!steps[2]!.line.includes('ALFRED_CODE_SCORER_'));
+    assert.strictEqual(steps[3]!.line, steps[2]!.line, 'a further run changes nothing');
+});
+
+test('a project in a subfolder of its repo: the advice names the line relative to the rule\'s own folder', skipWithout('v3.28.0'), () =>
+{
+    // A repo at the home directory is no project's top (the installer's gitRoot seam): the project is the subfolder, the repo top is its parent.
+    const mine = '/*\n!/.gitignore\n!/.variables\n';
+    const { steps, outs } = seedRun(['install', 'update'], SEL, { ...over('project', 1), cwds: ['proj', 'proj'],
+        prepare: (_repo, work) => { fs.mkdirSync(path.join(work, 'proj')); assert.strictEqual(git(work, 'init', '-q').status, 0); },
+        each: (repo, i) =>
+        {
+            const dir = path.join(path.dirname(repo), 'proj', '.alfred');
+            const state = { old: readOr(path.join(dir, OLD)), json: readOr(path.join(dir, 'variables.json')) };
+            if (i === 0) fs.writeFileSync(path.join(dir, '.gitignore'), mine);
+            return state;
+        } });
+    assert.strictEqual(steps[1]!.json, null, String(outs[1]));
+    assert.strictEqual(steps[1]!.old, steps[0]!.old);
+    assert.match(String(outs[1]), /!! variables: \.alfred\/variables\.json is ignored by proj\/\.alfred\/\.gitignore:1 - add !\/variables\.json to proj\/\.alfred\/\.gitignore, then update/);
+});
+
+test('uninstall converts nothing', skipWithout('v3.28.0'), () =>
+{
+    const old = releaseExport('v3.28.0') ?? ROOT;
+    const { steps, outs } = seedRun(['install', 'uninstall'], SEL, { plugins: PLUGINS, seed: [installerOf(old), installerOf(ROOT)], source: [old, ROOT], args: [['--scope', 'project'], ['--scope', 'project']],
+        each: (repo) => ({ json: readOr(path.join(repo, '.alfred', 'variables.json')), bak: readOr(path.join(repo, '.alfred', BAK)) }) });
+    assert.strictEqual(steps[1]!.json, null, String(outs[1]));
+    assert.strictEqual(steps[1]!.bak, null);
+    assert.ok(!/moved to variables\.json/.test(String(outs[1])), String(outs[1]));
 });

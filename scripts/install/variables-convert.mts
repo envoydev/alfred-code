@@ -57,3 +57,11 @@ export function bakPath(dataDir: string, exists: (p: string) => boolean): string
     for (let i = 1; exists(candidate); i++) candidate = path.join(dataDir, `${BACKUP_NAME}.${i}`);
     return candidate;
 }
+
+// The ledger rows a conversion leaves under an old spelling, by the state of the held file: a `[next, old]` pair moves where the file holds
+// `next` and not `old` (it was really renamed - a file that keeps both keeps the stack's row with the old one) and the rows hold `old` and not
+// `next`. It reads state, never a run's result, so a run after a crash or a failed rename moves the rows too, and a second run finds nothing.
+export function renamedRows(rows: Readonly<Record<string, string>>, held: Readonly<Record<string, string>>, renames: Readonly<Record<string, string>>): [string, string][]
+{
+    return Object.entries(renames).filter(([next, old]) => Object.hasOwn(held, next) && !Object.hasOwn(held, old) && Object.hasOwn(rows, old) && !Object.hasOwn(rows, next));
+}
