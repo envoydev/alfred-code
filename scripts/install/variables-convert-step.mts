@@ -114,7 +114,7 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite 
                 wrote = false;
                 return left(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${why(e)}) - not converted: the new file is removed and ${OLD_VARIABLES_FILE} is left as it is`, comments);
             }
-            return left(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${why(e)}) and the verified ${VARIABLES_FILE} could not be removed (${stuck}) - both files stand and ${VARIABLES_FILE} is read; remove ${OLD_VARIABLES_FILE} by hand or run: rm "${json}"`, comments);
+            return left(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${why(e)}) and the verified ${VARIABLES_FILE} could not be removed (${stuck}) - both files stand and ${VARIABLES_FILE} is read; move ${OLD_VARIABLES_FILE} to ${BACKUP_NAME} by hand, or run: rm "${json}"`, comments);
         }
         wrote = false;
 
@@ -131,10 +131,13 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite 
     }
     finally
     {
+        // Every lock goes first, then each failure is said: a logger that throws must not leave the next lock held.
+        const stuck: string[] = [];
         for (const lock of locks.reverse())
         {
             try { fs.unlinkSync(lock); }
-            catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') log(`variables: ${path.basename(lock)} could not be removed (${why(e)}) - remove it by hand: rm "${lock}"`); }
+            catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') stuck.push(`variables: ${path.basename(lock)} could not be removed (${why(e)}) - remove it by hand: rm "${lock}"`); }
         }
+        for (const line of stuck) log(line);
     }
 }

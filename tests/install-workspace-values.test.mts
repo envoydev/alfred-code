@@ -293,7 +293,9 @@ test('plain-folder root: an older root\'s stack seed leaves on update, and the c
     assert.ok(stepAt(r.steps, 0).row.includes(`.variables:${DV}=`), stepAt(r.steps, 0).row);
     assert.strictEqual(stepAt(r.steps, 1).vars, undefined, outAt(r.outs, 1));
     assert.ok(!stepAt(r.steps, 1).row.includes(`.variables:${DV}`), stepAt(r.steps, 1).row);
-    assert.match(outAt(r.outs, 1), /removed from \.alfred\/\.variables - the stack's seed; a folder outside any git repository seeds none/);
+    // The update converts the planted .variables first, so the seed leaves variables.json - and its ledger row moved with it.
+    assert.match(outAt(r.outs, 1), /removed from \.alfred\/variables\.json - the stack's seed; a folder outside any git repository seeds none/);
+    assert.ok(!stepAt(r.steps, 1).row.includes(`variables.json:${DV}`), stepAt(r.steps, 1).row);
     assert.deepStrictEqual({ ...stepAt(r.steps, 3), vars: null }, { gitignore: null, cursor: false, copy: true, vars: null }, outAt(r.outs, 3));
 });
 

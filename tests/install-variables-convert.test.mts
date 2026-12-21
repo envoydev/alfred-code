@@ -12,6 +12,8 @@ import { readDotenv, readVariables, valueIn } from '../stack/hooks/layout.mts';
 import { OLD_KEYS } from '../stack/hooks/layout-variables.mts';
 import { buildJson, mismatch, commentCount, bakPath, collides, BACKUP_NAME } from '../scripts/install/variables-convert.mts';
 import { convertVariables } from '../scripts/install/variables-convert-step.mts';
+import { releaseExport, seedRun, skipWithout } from '../scripts/seed-sandbox.mts';
+import { heldFile, heldValues } from './variables-fixture.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'variables-convert-')));
@@ -543,4 +545,198 @@ test('a mismatch whose new file cannot be removed names it and the command to re
         assert.ok(fs.existsSync(json), 'the unverified file stays, as the line says');
     }
     finally { mock.restoreAll(); }
+});
+
+// ---- Installer level (Task 14): /alfred-code:update over a 3.28.0 install converts the project's .variables before the variables step. ----
+// The 3.28.0 install runs from its own release export and its own installer, then this tree's `update --installed-only`, as /alfred-code:update does.
+const SEL = 'skill markdown-style\n';
+const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', version: '3.28.0', scope: 'project', enabled: true }]);
+const installerOf = (dir: string): string => path.join(dir, 'scripts', 'install', 'alfred-code.js');
+const over = (scope: string, updates = 1, more: string[][] = []) =>
+{
+    const old = releaseExport('v3.28.0') ?? ROOT;
+    return {
+        plugins: PLUGINS, seed: [installerOf(old), ...Array<string>(updates).fill(installerOf(ROOT))], source: [old, ...Array<string>(updates).fill(ROOT)],
+        args: [['--scope', scope], ...Array.from({ length: updates }, (_, i) => ['--scope', scope, '--installed-only', ...(more[i] ?? [])])],
+    };
+};
+const readOr = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const ignoredExit = (repo: string, rel: string): number | null => spawnSync('git', ['check-ignore', '-q', '--', rel], { cwd: repo, stdio: 'ignore' }).status;
+// What a run left in the data folder.
+const stateOf = (repo: string) =>
+{
+    const dir = path.join(repo, '.alfred');
+    const held = heldFile(dir);
+    return { old: readOr(path.join(dir, OLD)), bak: readOr(path.join(dir, BAK)), json: readOr(path.join(dir, 'variables.json')), heldName: path.basename(held),
+        values: heldValues(dir), ignore: readOr(path.join(dir, '.gitignore')), ignored: ignoredExit(repo, '.alfred/variables.json') };
+};
+const SKEW_LINE = /a teammate on 3\.28\.0 or older reads none of them/;
+
+for (const scope of ['project', 'user', 'local'])
+{
+    test(`update over 3.28.0 converts at ${scope} scope`, skipWithout('v3.28.0'), () =>
+    {
+        const { steps, outs } = seedRun(['install', 'update'], SEL, { ...over(scope), each: (repo) => stateOf(repo) });
+        const before = steps[0]!;
+        const after = steps[1]!;
+        assert.strictEqual(before.heldName, OLD, 'the 3.28.0 install holds a .variables');
+        assert.strictEqual(after.heldName, 'variables.json', outs[1]);
+        assert.deepStrictEqual(after.values, before.values, 'no value is lost');
+        assert.strictEqual(after.old, null, '.variables is gone');
+        assert.strictEqual(after.bak, before.old, '.variables.bak is the 3.28.0 file byte for byte');
+        assert.ok(after.json !== null && after.json.endsWith('\n'));
+        assert.ok(/variables: \.variables moved to variables\.json \(\d+ keys?, \d+ comment lines? kept in \.variables\.bak\)/.test(String(outs[1])), String(outs[1]));
+        if (scope === 'local')
+        {
+            assert.ok(!SKEW_LINE.test(String(outs[1])), 'a local-scope line has no skew clause');
+            return;
+        }
+        assert.ok(SKEW_LINE.test(String(outs[1])), String(outs[1]));
+        assert.ok(/^!\/variables\.json$/m.test(String(after.ignore)), String(after.ignore));
+        assert.ok(!/^!\/\.variables$/m.test(String(after.ignore)), 'the old re-include is gone once no .variables stands');
+        assert.strictEqual(after.ignored, 1, 'git does not ignore variables.json');
+    });
+}
+
+test('local scope, tracked .variables: left as it is, named, and still read', skipWithout('v3.28.0'), () =>
+{
+    const run = seedRun(['install', 'update'], SEL, { ...over('local'),
+        each: (repo, i) =>
+        {
+            if (i === 0)
+            {
+                git(repo, 'add', '-f', '.alfred/.variables');
+                assert.strictEqual(git(repo, 'commit', '-q', '-m', 'team variables').status, 0);
+            }
+            return { ...stateOf(repo), read: layoutRead(repo) };
+        } });
+    const before = run.steps[0]!;
+    const after = run.steps[1]!;
+    assert.strictEqual(after.old, before.old, '.variables is unchanged');
+    assert.strictEqual(after.json, null, 'no variables.json is made');
+    assert.strictEqual(after.bak, null);
+    assert.ok(/variables: \.variables is tracked by git here - left for a project-scope run/.test(String(run.outs[1])), String(run.outs[1]));
+    assert.deepStrictEqual(after.read, before.values, 'the reader still reads the values');
+});
+const layoutRead = (repo: string): Record<string, string> => readVariables(path.join(repo, '.alfred', OLD))?.values ?? {};
+
+test('a 3.28.0 project .gitignore holding git-hygiene\'s own pair gains !/<root>/variables.json, and the converted file is trackable', skipWithout('v3.28.0'), () =>
+{
+    const own = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/\n';
+    const { steps } = seedRun(['install', 'update'], SEL, { ...over('project'),
+        prepare: (repo) => fs.writeFileSync(path.join(repo, '.gitignore'), `node_modules/\n${own}`),
+        each: (repo) => ({ ...stateOf(repo), project: readOr(path.join(repo, '.gitignore')), tracked: git(repo, 'add', '-n', '.alfred/variables.json').status }) });
+    assert.match(String(steps[0]!.project), /^!\/\.alfred\/\.variables$/m, 'the 3.28.0 pair re-includes .variables');
+    assert.doesNotMatch(String(steps[0]!.project), /variables\.json/);
+    const after = steps[1]!;
+    assert.match(String(after.project), /^\/\.alfred\/\*$/m);
+    assert.match(String(after.project), /^!\/\.alfred\/variables\.json$/m, String(after.project));
+    assert.doesNotMatch(String(after.project), /^!\/\.alfred\/\.variables$/m, 'the old re-include goes with the old file');
+    assert.match(String(after.project), /node_modules\//, 'the user\'s own line stays');
+    assert.strictEqual(after.heldName, 'variables.json');
+    assert.strictEqual(after.ignored, 1);
+    assert.strictEqual(after.tracked, 0, 'git add accepts the converted file');
+});
+
+test('a user\'s own data-root ignore that hides variables.json leaves .variables and names the line to add', skipWithout('v3.28.0'), () =>
+{
+    const mine = '/*\n!/.gitignore\n!/.variables\n';
+    const { steps, outs } = seedRun(['install', 'update', 'update'], SEL, { ...over('project', 2),
+        each: (repo, i) =>
+        {
+            const state = stateOf(repo);
+            if (i === 0) fs.writeFileSync(path.join(repo, '.alfred', '.gitignore'), mine);
+            if (i === 1) fs.appendFileSync(path.join(repo, '.alfred', '.gitignore'), '!/variables.json\n');
+            return state;
+        } });
+    assert.strictEqual(steps[1]!.heldName, OLD, String(outs[1]));
+    assert.strictEqual(steps[1]!.json, null);
+    assert.strictEqual(steps[1]!.old, steps[0]!.old, '.variables is unchanged');
+    assert.match(String(outs[1]), /!! variables: \.alfred\/variables\.json is ignored by \.alfred\/\.gitignore:1 - add !\/variables\.json to \.alfred\/\.gitignore, then update/);
+    assert.strictEqual(steps[1]!.ignore, mine, 'the user\'s file is not edited');
+    assert.strictEqual(steps[2]!.heldName, 'variables.json', 'the next run converts once the line is there');
+    assert.deepStrictEqual(steps[2]!.values, steps[0]!.values);
+});
+
+test('a git that times out leaves .variables, and the next run converts', { ...skipWithout('v3.28.0'), timeout: 240000 }, () =>
+{
+    const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    // `exec sleep` makes the 5 s timeout kill the sleeper itself, so nothing is left behind. The flag file lives in the sandbox's HOME.
+    const body = `case "$*" in *check-ignore*) if [ -f "$HOME/slow-git" ]; then exec sleep 7; fi;; esac\nexec "${real}" "$@"`;
+    const { steps, outs } = seedRun(['install', 'update', 'update'], SEL, { ...over('project', 2), tools: { git: body },
+        each: (repo, i) =>
+        {
+            const flag = path.join(path.dirname(repo), 'slow-git');
+            if (i === 0) fs.writeFileSync(flag, '');
+            if (i === 1) fs.rmSync(flag, { force: true });
+            return stateOf(repo);
+        } });
+    assert.strictEqual(steps[1]!.heldName, OLD, String(outs[1]));
+    assert.strictEqual(steps[1]!.json, null, 'no variables.json this run');
+    assert.strictEqual(steps[1]!.old, steps[0]!.old, '.variables is unchanged');
+    assert.match(String(outs[1]), /!! variables: git could not say whether \.alfred\/variables\.json would be ignored \(.+\) - \.variables left; the next update tries again/);
+    assert.strictEqual(steps[2]!.heldName, 'variables.json', 'the next run converts');
+    assert.deepStrictEqual(steps[2]!.values, steps[0]!.values);
+});
+
+test('--print-plan converts nothing', skipWithout('v3.28.0'), () =>
+{
+    const { steps, outs } = seedRun(['install', 'update'], SEL, { ...over('project', 1, [['--print-plan']]), each: (repo) => stateOf(repo) });
+    assert.strictEqual(steps[1]!.heldName, OLD, String(outs[1]));
+    assert.strictEqual(steps[1]!.json, null);
+    assert.strictEqual(steps[1]!.bak, null);
+    assert.strictEqual(steps[1]!.old, steps[0]!.old);
+});
+
+test('the override line names variables.json after the update converted the file', skipWithout('v3.28.0'), () =>
+{
+    const { outs } = seedRun(['install', 'update'], SEL, { ...over('project', 1, [['--memory', 'custom']]),
+        each: (repo, i) =>
+        {
+            if (i === 0)
+            {
+                const file = path.join(repo, '.claude', 'settings.local.json');
+                const data = JSON.parse(readOr(file) ?? '{}') as { env?: Record<string, string> };
+                data.env = { ...(data.env ?? {}), ALFRED_CODE_MEMORY: 'default' };
+                fs.writeFileSync(file, JSON.stringify(data, null, 2));
+            }
+            return null;
+        } });
+    assert.match(String(outs[1]), /variables: ALFRED_CODE_MEMORY set in \.claude\/settings\.local\.json \(it overrides variables\.json here\)/, String(outs[1]));
+});
+
+test('a rename that fails when the new file cannot be removed says to move the old file to its backup by hand', () =>
+{
+    const p = project();
+    const json = p.file('variables.json');
+    try
+    {
+        blockBackup('EACCES', Infinity);
+        const realRm = fs.rmSync;
+        mock.method(fs, 'rmSync', (target: fs.PathLike, options?: fs.RmOptions) => { if (String(target) === json) throw busy('EACCES'); return realRm(target, options); });
+        const r = run(p, { timing: fast });
+        const line = r.lines[0] as string;
+        assert.ok(line.includes(`move ${OLD} to ${BAK} by hand, or run: rm "${json}"`), line);
+        assert.ok(!line.includes(`remove ${OLD} by hand`), line);
+    }
+    finally { mock.restoreAll(); }
+});
+
+test('a logger that throws while a lock is released never leaves the second lock held', () =>
+{
+    const p = project();
+    const oldLock = p.file(`${OLD}.lock`);
+    const jsonLock = p.file('variables.json.lock');
+    try
+    {
+        // The unlink of the second lock fails, then the logger throws on the line that names it: the first lock must still go.
+        const realUnlink = fs.unlinkSync;
+        mock.method(fs, 'unlinkSync', (target: fs.PathLike) => { if (String(target) === jsonLock) throw busy('EACCES'); return realUnlink(target); });
+        const lines: string[] = [];
+        assert.throws(() => convertVariables({ dataDir: p.dir, scope: 'project', projectRoot: p.root, ledgerRows: {},
+            log: (l) => { lines.push(l); if (/could not be removed/.test(l)) throw new Error('the logger failed'); } }), /the logger failed/);
+        assert.ok(!fs.existsSync(oldLock), 'the first lock is released although the logger threw');
+        assert.ok(lines.some((l) => l.includes(`rm "${jsonLock}"`)), lines.join('\n'));
+    }
+    finally { mock.restoreAll(); fs.rmSync(jsonLock, { force: true }); }
 });

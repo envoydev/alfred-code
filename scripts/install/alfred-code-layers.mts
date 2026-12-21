@@ -15,6 +15,7 @@ import * as library from './library.mts';
 import * as uninstallLayer from './uninstall-command.mts';
 import * as workspace from './workspace.mts';
 import * as variables from './variables.mts';
+import { convertVariables } from './variables-convert-step.mts';
 import * as modes from './modes.mts';
 import * as memoryDir from './memory-dir.mts';
 import { effectiveVersioning, ownVersioningLine } from './versioning/effects.mts';
@@ -92,6 +93,7 @@ export function runLayers(ctx: Ctx): void
     // Memory P3: a `--memory docs` that cannot be written here is unset before the settings pass writes the mode.
     try { memoryDir.gate(ctx as unknown as CtxFor<typeof memoryDir.gate>); }
     catch (err) { ctx.note(`docs memory could not be checked (${(err as Error).message}) - --memory docs is not applied this run`); if (ctx.args.memory === 'docs') ctx.args.memory = undefined; ctx.args.memoryCopy = false; }
+    convertVariablesStep(ctx);
     variablesStep(ctx);
     dropOldScoringState(ctx);
     installHooksAndRules(ctx);
@@ -326,6 +328,66 @@ function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'pr
     for (const n of names) try { fs.rmSync(path.join(dir, n), { recursive: true, force: true }); } catch (e) { note(`state: ${n} could not be removed (${(e as Error).message})`); }
     if (names.length) log(`  state: scoring session entries from before the rename removed: ${names.length}`);
 }
+// An earlier git-hygiene line becomes its pair, with the re-include of the variables file(s) the root holds (git-hygiene-command.mts rewriteOwnLine).
+function rewriteOwnLines(ctx: Ctx, root: string): void
+{
+    try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - the /${root}/ lines now ignore /${root}/* and re-include the variables file, so git tracks the stack's variables`); }
+    catch (err) { ctx.note(`the earlier ${root}/ ignore line could not be rewritten (${(err as Error).message})`); }
+}
+
+// The line a user adds to let git see the new variables file: where the rule that hides it lives decides the file and the spelling.
+function reincludeAdvice(root: string, source: string | undefined): { line: string, file: string }
+{
+    const target = `${root}/${layout.VARIABLES_FILE}`;
+    const src = String(source || '').replace(/\\/g, '/');
+    const dir = src === '.gitignore' ? '' : src.endsWith('/.gitignore') ? src.slice(0, -'/.gitignore'.length) : null;
+    return { line: dir && target.startsWith(`${dir}/`) ? `!/${target.slice(dir.length + 1)}` : `!/${target}`, file: src || 'the .gitignore that holds the rule' };
+}
+
+// THE UPDATE STEP OF THE VARIABLES FILE'S MOVE (variables-json spec, 'The update step'), right before variablesStep: this checkout's old
+// dotenv file becomes variables.json (variables-convert-step.mts), so variablesStep and every later pass see the converted file. At project and
+// user scope git must see the new file, so the stack's re-include lines are written FIRST (rewriteOwnLine, then the data root's own
+// .gitignore with both names while the old file stands) and `git check-ignore` decides: a rule that is not the stack's own, or a git that
+// cannot answer, leaves the old file for this run (fail closed) and the next run tries again. A main worktree's file is converted only by
+// a run in that worktree: this looks at <project root>/<data root> alone. Skipped on --print-plan and uninstall.
+function convertVariablesStep(ctx: Ctx): void
+{
+    if (ctx.args.printPlan || ctx.args.action === 'uninstall') return;
+    const root = ctx.dataInfo.root;
+    const dataDir = path.join(ctx.projectRoot, ...root.split('/'));
+    const isFile = (name: string): boolean => { try { return fs.statSync(path.join(dataDir, name)).isFile(); } catch { return false; } };
+    if (!isFile(layout.OLD_VARIABLES_FILE) || isFile(layout.VARIABLES_FILE)) return;
+    const scope = ctx.args.scope as 'project' | 'user' | 'local';
+    const say = (line: string): void => ctx.log(`  ${line}`);
+    if (scope !== 'local')
+    {
+        rewriteOwnLines(ctx, root);
+        ctx.childEnv = workspace.envPlan(ctx as unknown as CtxFor<typeof workspace.envPlan>);
+        try { docs.ensureDataIgnore({ projectRoot: ctx.projectRoot, root, docsPath: copy.resolveDocsRoot(ctx.projectRoot, scope), mode: ctx.versioning.value as string, scope, linkedChild: isLinkedChild(ctx), log: ctx.log }); }
+        catch (err) { ctx.note(`${root}/.gitignore could not be written (${(err as Error).message}) - add !/${layout.VARIABLES_FILE} to it`); }
+        const target = `${root}/${layout.VARIABLES_FILE}`;
+        const verdict = variables.ignoreVerdict(ctx.projectRoot, root, target);
+        if (verdict.unknown)
+        {
+            say(`!! variables: git could not say whether ${target} would be ignored (${verdict.reason || 'no reason given'}) - ${layout.OLD_VARIABLES_FILE} left; the next update tries again`);
+            return;
+        }
+        if (verdict.ignored && !verdict.own)
+        {
+            const advice = reincludeAdvice(root, verdict.source);
+            say(`!! variables: ${target} is ignored by ${verdict.source ? `${verdict.source}:${verdict.line}` : 'a git rule'} - add ${advice.line} to ${advice.file}, then update`);
+            return;
+        }
+    }
+    const rows = ctx.ledger?.env?.[layout.VARIABLES_LEDGER] ?? {};
+    const done = convertVariables({ dataDir, scope, projectRoot: ctx.projectRoot, log: say, ledgerRows: rows });
+    // The conversion renamed each old key in memory (OLD_KEYS), so the settings pass finds the new spelling in the file: the ledger's rows move to the
+    // new spelling too, or a seed the stack wrote under the old name would read as the user's own (the ledger pass matches a row by its key).
+    if (done.state === 'converted')
+        for (const [next, old] of Object.entries(layout.OLD_KEYS))
+            if (Object.hasOwn(rows, old) && !Object.hasOwn(rows, next)) { rows[next] = rows[old] as string; delete rows[old]; }
+}
+
 // THE STACK'S VARIABLES (workspace roles and variables, D5 / D6), before the settings pass: where this run keeps them.
 // At project and user scope git must track the variables file (`<data root>/variables.json`, or the old variables file of an
 // unconverted install): an earlier git-hygiene line becomes its pair, then
@@ -367,8 +429,7 @@ function variablesStep(ctx: Ctx): void
         }
         return;
     }
-    try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - the /${root}/ lines now ignore /${root}/* and re-include the variables file, so git tracks the stack's variables`); }
-    catch (err) { ctx.note(`the earlier ${root}/ ignore line could not be rewritten (${(err as Error).message})`); }
+    rewriteOwnLines(ctx, root);
     // The data root's own .gitignore is the stack's: the ignore pass after the settings writes re-includes the file there.
     const verdict = variables.ignoreVerdict(ctx.projectRoot, root, `${root}/${heldName}`);
     // Ignored by another rule, the keys stay in (or are seeded into) settings.json for the team (D6); a file already

@@ -560,9 +560,10 @@ test('a pulled versioning line says D6b\'s second line once and stays', POSIX_ON
     const told = (work: string) => ({ told: stampLib.readToldTracked(stampAt(childAt(work))), line: look(work).own });
     const r = scenario([{}, { at: API, args: ['--scope', 'project'], before: pull, after: told }, { at: API, act: 'update', after: told }]);
     assert.ok(r.outs[1] !== undefined && r.outs[2] !== undefined);
-    assert.ok(r.outs[1].includes(PULLED_LINE), r.outs[1]);
+    // The planted old-state .variables is converted before the notices, so the line names the file the value is in now.
+    assert.ok(r.outs[1].includes(PULLED_LINE.replace('in .variables', 'in variables.json')), r.outs[1]);
     assert.deepStrictEqual(r.steps[1], { told: ['versioning-pulled:git'], line: 'git' });
-    assert.ok(!r.outs[2].includes(PULLED_LINE), r.outs[2]);
+    assert.ok(!r.outs[2].includes(PULLED_LINE.replace('in .variables', 'in variables.json')), r.outs[2]);
     assert.deepStrictEqual(r.steps[2], r.steps[1], 'the line and the record stay');
 });
 

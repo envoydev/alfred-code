@@ -154,19 +154,22 @@ for (const [label, answer] of [['no answer', []]] as [string, string[]][])
 // Task 6: the variables step judges the file the values are in (variablesFileOf), never the name an unconverted install used.
 const gitIn = (repo: string, ...args: string[]): void => { execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, stdio: 'ignore' }); };
 const OWN_PAIR = (name: string): string => `/.alfred/*\n!/.alfred/${name}\n`;
-for (const [name, text, hasMemory] of [['.variables', 'ALFRED_CODE_HISTORY=4\n', (t: string) => /^ALFRED_CODE_MEMORY=custom$/m.test(t)], ['variables.json', '{\n  "History": "4"\n}\n', (t: string) => (JSON.parse(t) as Record<string, unknown>).Memory === 'custom']] as const)
+// An old-state `.variables` is converted by the install (the conversion step, before the variables step), so the file the values end in is variables.json;
+// a variables.json that stands is the held file already. Either way the user's own pair is judged on that file and the values do not go to settings.local.json.
+for (const [name, text] of [['.variables', 'ALFRED_CODE_HISTORY=4\n'], ['variables.json', '{\n  "History": "4"\n}\n']] as const)
 {
-    test(`a project-scope install over a ${name} re-included by a user's own pair writes to ${name}, not to settings.local.json`, POSIX_ONLY, () =>
+    test(`a project-scope install over a ${name} re-included by a user's own pair writes to variables.json, not to settings.local.json`, POSIX_ONLY, () =>
     {
         const { result: r, out } = seedRun('install', SELECTION, {
             args: ['--scope', 'project', '--memory', 'custom'],
             prepare: (repo) => { put(path.join(repo, '.gitignore'), OWN_PAIR(name)); put(path.join(repo, '.alfred', name), text); },
-            inspect: (repo) => ({ ...look(repo), hidden: ignored(repo, `.alfred/${name}`) }),
+            inspect: (repo) => ({ ...look(repo), hidden: ignored(repo, '.alfred/variables.json') }),
         });
-        assert.strictEqual(r.hidden, false, 'the user\'s pair re-includes the held file');
-        assert.ok(hasMemory(present(r.text(`.alfred/${name}`))), `${name} holds the value:\n${r.text(`.alfred/${name}`)}\n${out}`);
+        assert.strictEqual(r.hidden, false, 'variables.json is re-included (the stack\'s data-root .gitignore, the user\'s pair beside it)');
+        assert.strictEqual((JSON.parse(present(r.text('.alfred/variables.json'))) as Record<string, unknown>).Memory, 'custom', `variables.json holds the value:\n${r.text('.alfred/variables.json')}\n${out}`);
         assert.strictEqual(r.local.ALFRED_CODE_MEMORY, undefined, 'the values are not pushed to settings.local.json');
-        assert.ok(!r.has(`.alfred/${name === 'variables.json' ? '.variables' : 'variables.json'}`), 'no second variables file appears');
+        assert.ok(!r.has('.alfred/.variables'), 'the old file is gone');
+        assert.strictEqual(r.has('.alfred/.variables.bak'), name === '.variables', 'the backup stands where there was an old file to move');
     });
 }
 

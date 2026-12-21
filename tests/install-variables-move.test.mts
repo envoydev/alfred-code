@@ -136,7 +136,7 @@ test('AC7: git-hygiene\'s own /.alfred/ line becomes /.alfred/* plus the variabl
     assert.deepStrictEqual(Object.keys(result.vars).sort(), [...SEEDED].sort(), 'the values are in the file, not pushed to settings.local.json');
 });
 
-test('AC7 (unconverted): over a .variables that stands, both re-includes are written and the old file stays tracked', POSIX_ONLY, () =>
+test('AC7 (old state): over a .variables that stands, the install converts it, keeps .variables.bak and leaves variables.json\'s re-include alone', POSIX_ONLY, () =>
 {
     const { result } = seedRun('install', SEL, {
         plugins: PLUGINS, args: ['--scope', 'project'],
@@ -144,14 +144,17 @@ test('AC7 (unconverted): over a .variables that stands, both re-includes are wri
         {
             fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/\n');
             fs.mkdirSync(path.join(repo, '.alfred'), { recursive: true });
-            fs.writeFileSync(path.join(repo, '.alfred', '.variables'), '');
+            fs.writeFileSync(path.join(repo, '.alfred', '.variables'), '# the team\'s variables\n');
         },
-        inspect: (repo) => ({ ignore: readOr(path.join(repo, '.gitignore')), vars: varsOf(repo), ignored: ignoredExit(repo, '.alfred/.variables'), other: ignoredExit(repo, '.alfred/state/x'), json: fs.existsSync(path.join(repo, '.alfred', 'variables.json')), old: readOr(path.join(repo, '.alfred', '.variables')) }),
+        inspect: (repo) => ({ ignore: readOr(path.join(repo, '.gitignore')), vars: varsOf(repo), ignored: ignoredExit(repo, '.alfred/variables.json'), other: ignoredExit(repo, '.alfred/state/x'), held: heldName(repo),
+            old: readOr(path.join(repo, '.alfred', '.variables')), bak: readOr(path.join(repo, '.alfred', '.variables.bak')) }),
     });
-    // The held-file rule: the empty .variables that stands is the file the seeds land in, and no variables.json appears beside it.
-    assert.strictEqual(result.json, false, 'a variables.json was made beside the unconverted .variables');
-    assert.match(result.old ?? '', /^ALFRED_CODE_SCORING_LEVEL=80$/m, 'the seeds were written into the .variables that stood');
-    assert.strictEqual(result.ignore, 'node_modules/\n# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/*\n!/.alfred/variables.json\n!/.alfred/.variables\n');
+    // The conversion runs before the variables step: the old file goes to its backup (comment kept), the seeds land in variables.json.
+    assert.strictEqual(result.held, 'variables.json');
+    assert.strictEqual(result.old, null, 'the old file moved');
+    assert.strictEqual(result.bak, '# the team\'s variables\n');
+    assert.strictEqual(result.vars.ALFRED_CODE_SCORING_LEVEL, '80', 'the seeds were written into variables.json');
+    assert.strictEqual(result.ignore, 'node_modules/\n# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/*\n!/.alfred/variables.json\n', 'the old re-include goes with the old file');
     assert.strictEqual(result.ignored, 1);
     assert.strictEqual(result.other, 0, 'the rest of the data root stays ignored');
     assert.deepStrictEqual(Object.keys(result.vars).sort(), [...SEEDED].sort());
