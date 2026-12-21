@@ -156,6 +156,63 @@ test('exclude: a write that fails gives one line, leaves the file and no temp fi
     assert.deepStrictEqual(fs.readdirSync(info).filter((name) => name.endsWith('.alfred-tmp')), []);
 });
 
+test('exclude: a read-only exclude file is named and left', POSIX_NOT_ROOT, () =>
+{
+    const root = make();
+    fs.writeFileSync(excludeFile(root), '# mine\n');
+    fs.chmodSync(excludeFile(root), 0o444);
+    try
+    {
+        const lines = sync(root, ['a']);
+        assert.strictEqual(lines.length, 1);
+        assert.ok(lines[0]?.startsWith('  !! ') && lines[0].includes('read-only'));
+        assert.strictEqual(readExclude(root), '# mine\n');
+        assert.deepStrictEqual(fs.readdirSync(path.dirname(excludeFile(root))).filter((name) => name.endsWith('.alfred-tmp')), []);
+        assert.deepStrictEqual(ownExcludes({ projectRoot: root, rt }), []);
+        assert.deepStrictEqual(sync(root, []), []);
+    }
+    finally { fs.chmodSync(excludeFile(root), 0o644); }
+});
+
+test('exclude: a file mode such as 0664 is kept through the rewrite', POSIX_NOT_ROOT, () =>
+{
+    const root = make();
+    fs.writeFileSync(excludeFile(root), '# mine\n');
+    fs.chmodSync(excludeFile(root), 0o664);
+    assert.deepStrictEqual(sync(root, ['a']), []);
+    assert.strictEqual(fs.statSync(excludeFile(root)).mode & 0o7777, 0o664);
+    assert.ok(readExclude(root).endsWith(pair('a')));
+});
+
+test('exclude: a hard-linked exclude file is named and left, with both names unchanged', POSIX_NOT_ROOT, () =>
+{
+    const root = make();
+    fs.writeFileSync(excludeFile(root), '# mine\n');
+    const other = path.join(TMP, `hard-${seq++}.txt`);
+    fs.linkSync(excludeFile(root), other);
+    const lines = sync(root, ['a']);
+    assert.strictEqual(lines.length, 1);
+    assert.ok(lines[0]?.startsWith('  !! ') && lines[0].includes('hard link'));
+    assert.strictEqual(readExclude(root), '# mine\n');
+    assert.strictEqual(fs.readFileSync(other, 'utf8'), '# mine\n');
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(excludeFile(root))).filter((name) => name.endsWith('.alfred-tmp')), []);
+});
+
+test('exclude: a linked info folder is not followed, and the folder it points to stays', POSIX_NOT_ROOT, () =>
+{
+    const root = make();
+    const info = path.dirname(excludeFile(root));
+    const outside = path.join(TMP, `info-${seq++}`);
+    fs.renameSync(info, outside);
+    fs.symlinkSync(outside, info);
+    const before = fs.readdirSync(outside).sort();
+    const lines = sync(root, ['a']);
+    assert.strictEqual(lines.length, 1);
+    assert.ok(lines[0]?.startsWith('  !! ') && lines[0].includes('link'));
+    assert.deepStrictEqual(fs.readdirSync(outside).sort(), before);
+    assert.strictEqual(fs.readFileSync(path.join(outside, 'exclude'), 'utf8').includes('.cursor'), false);
+});
+
 test('exclude: a failed rename keeps the original bytes and leaves no temp file', (t) =>
 {
     const root = make();

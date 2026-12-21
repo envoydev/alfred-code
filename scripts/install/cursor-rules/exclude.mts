@@ -51,7 +51,8 @@ function locate(projectRoot: string, rt: Runtime): Located
 // One line of the file: its text and the line ending it had ('' for a last line with none).
 interface Line { text: string; end: string }
 // What the file holds: its lines, the mode it has (undefined when absent) and the line ending the stack's own lines take.
-interface Held { lines: Line[]; mode: number | undefined; eol: string }
+// `mode` and `links`: undefined where the file is absent.
+interface Held { lines: Line[]; mode: number | undefined; links: number | undefined; eol: string }
 
 const lineEnd = /(\r?\n)$/;
 function splitLines(text: string): Line[]
@@ -64,15 +65,17 @@ function splitLines(text: string): Line[]
 function readExclude(file: string): Held | { fail: string }
 {
     let mode: number | undefined;
+    let links: number | undefined;
     try
     {
         const stats = fs.lstatSync(file);
         if (!stats.isFile()) return { fail: `the exclude file is ${stats.isSymbolicLink() ? 'a link' : 'not a regular file'}, so it is left as it is` };
         mode = stats.mode & 0o7777;
+        links = stats.nlink;
     }
     catch (err)
     {
-        if (err instanceof Error && 'code' in err && err.code === ABSENT_CODE) return { lines: [], mode: undefined, eol: '\n' };
+        if (err instanceof Error && 'code' in err && err.code === ABSENT_CODE) return { lines: [], mode: undefined, links: undefined, eol: '\n' };
         return { fail: `the exclude file could not be read: ${reasonOf(err)}` };
     }
     try
@@ -82,7 +85,7 @@ function readExclude(file: string): Held | { fail: string }
         if (!Buffer.from(text, 'utf8').equals(bytes)) return { fail: 'the exclude file is not UTF-8, so it is left as it is' };
         const lines = splitLines(text);
         const crlf = lines.filter((line) => line.end === '\r\n').length;
-        return { lines, mode, eol: crlf > lines.filter((line) => line.end === '\n').length ? '\r\n' : '\n' };
+        return { lines, mode, links, eol: crlf > lines.filter((line) => line.end === '\n').length ? '\r\n' : '\n' };
     }
     catch (err) { return { fail: `the exclude file could not be read: ${reasonOf(err)}` }; }
 }
@@ -110,6 +113,8 @@ function writeAtomically(file: string, text: string, mode: number | undefined): 
     {
         if (fs.lstatSync(temp, { throwIfNoEntry: false })?.isFile()) fs.unlinkSync(temp);
         fs.writeFileSync(temp, text, { flag: 'wx', ...(mode === undefined ? {} : { mode }) });
+        // The write takes the umask; the user's own mode (0664, say) is put back before the rename.
+        if (mode !== undefined) fs.chmodSync(temp, mode);
         fs.renameSync(temp, file);
     }
     catch (err)
@@ -117,6 +122,21 @@ function writeAtomically(file: string, text: string, mode: number | undefined): 
         try { if (fs.lstatSync(temp, { throwIfNoEntry: false })?.isFile()) fs.unlinkSync(temp); } catch { /* the first failure is the one reported */ }
         throw err;
     }
+}
+
+// Why a write must not happen: a rename would reach a file the user guarded or share a name's bytes with another name.
+// null: the write may go on.
+function writeBlocked(file: string, held: Held): string | null
+{
+    try
+    {
+        const folder = fs.lstatSync(path.dirname(file), { throwIfNoEntry: false });
+        if (folder !== undefined && !folder.isDirectory()) return `the folder of the exclude file is ${folder.isSymbolicLink() ? 'a link' : 'not a folder'}, so it is left as it is`;
+    }
+    catch (err) { return `the folder of the exclude file could not be read: ${reasonOf(err)}`; }
+    if (held.mode !== undefined && (held.mode & 0o222) === 0) return 'the exclude file is read-only, so it is left as it is';
+    if (held.links !== undefined && held.links > 1) return 'the exclude file is a hard link, so it is left as it is';
+    return null;
 }
 
 // The names of this project's own pairs; null where there is no repository or the file could not be read.
@@ -149,6 +169,8 @@ export function syncExcludes(o: { projectRoot: string; rt: Runtime; want: string
     const have = new Set(own.map((pair) => pair.name));
     const added = [...want].filter((name) => !have.has(name));
     if (!gone.size && !added.length) return;
+    const blocked = writeBlocked(file, read);
+    if (blocked !== null) { o.log(LOG.excludeFailed(blocked)); return; }
     const kept = read.lines.filter((_line, at) => !gone.has(at));
     const last = kept[kept.length - 1];
     if (added.length && last !== undefined && last.end === '') kept[kept.length - 1] = { text: last.text, end: read.eol };
