@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
 import { inProcess, runHook } from '../scripts/hook-inprocess.mts';
+import { realLong, samePath } from '../scripts/test-paths.mts';
 import { git, bash, envOf, blockRows, glob, grep, read, run, asks, passes, withFixture } from './cross-read-fixture.mts';
 import type { Fixture } from './cross-read-fixture.mts';
 isolateHookSuite({ ownTmp: true });
@@ -227,6 +228,24 @@ test('a checkout reached through a linked path still finds its own variables.jso
     link(fx.proj, viaLink);
     passes({ ...fx, proj: viaLink }, write(path.join(lib, 'a.ts')), {}, 'the key, through a linked project path');
     asks({ ...fx, proj: viaLink }, write(path.join(putFolder(fx, 'sharedx'), 'a.ts')), {}, 'a folder not listed, through a linked project path');
+}));
+
+// The two runs above pass whether the guard keys its root on the link or on the real path, since both spellings reach one file. The root the guard holds is
+// the real path (guard-cross-project-write-command.mts: ROOT = real(root)): a link-spelled root would make every `inside` test and the key's refusal rule
+// (a folder that holds the project) compare the wrong spelling, so the resolved root is pinned itself.
+test('a project dir given as a link keys the guard on its real path', withFixtureAsync(async (fx) =>
+{
+    const lib = putFolder(fx, 'shared');
+    listIn(fx, [lib]);
+    const viaLink = fx.at('work', 'proj-link');
+    link(fx.proj, viaLink);
+    const env = envOf({ ...fx, proj: viaLink }, {});
+    const answer = await inProcess('guard-cross-project-write.js', { cwd: viaLink, session_id: 'rl', hook_event_name: 'PreToolUse', ...write(path.join(lib, 'a.ts')) }, { env, cwd: viaLink });
+    assert.strictEqual(answer.stdout, '', 'the listed folder passes through the link');
+    assert.notStrictEqual(realLong(viaLink), viaLink, 'the fixture really holds a link');
+    assert.notStrictEqual(state.ROOT, viaLink, 'the guard never holds the link spelling');
+    assert.ok(samePath(state.ROOT, fx.proj), 'it holds the project\'s real path');
+    assert.strictEqual(state.keyResolved, true);
 }));
 
 test('a listed folder not made yet opens its own subtree only', withFixture((fx) =>
