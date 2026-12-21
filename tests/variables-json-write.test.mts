@@ -1,16 +1,21 @@
 // The writer's JSON path (spec 2026-12-21-variables-json-design.md): `write` to a variables.json keeps the file's own shape,
 // stores lists as arrays, never writes over a malformed file, and lands a waiting write in the held file. The dotenv path of an
 // unconverted `.variables` stays as it was. One temp dir per test, removed after.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import * as variablesModule from '../scripts/install/variables.mts';
+import { write as writeFile, type WriteOptions } from '../scripts/install/variables.mts';
 
-interface WriteOptions { now?: () => number; sleep?: (ms: number) => unknown; retryMs?: number; staleMs?: number; held?: boolean }
-interface WriteResult { changed: boolean; why?: string }
-const variables = variablesModule as unknown as { write: (file: string, updates: Record<string, string | null>, options?: WriteOptions) => WriteResult };
+// The result without `file` (the path written, held by its own test), so a case states { changed, why } alone.
+const write = (file: string, updates: Record<string, string | null>, options?: WriteOptions) =>
+{
+    const { file: _written, ...rest } = writeFile(file, updates, options);
+    return rest;
+};
+const variables = { write };
+const CANT_CHMOD = process.platform === 'win32' || process.getuid?.() === 0;
 
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'variables-json-write-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -154,4 +159,90 @@ test('a write that resolved .variables lands in variables.json after a conversio
     assert.ok(!exists(old), 'no .variables is made again');
     assert.deepStrictEqual(json(path.join(dir, 'variables.json')), { History: 'off', Agents: ['claude'] });
     assert.ok(!exists(`${old}.lock`) && !exists(path.join(dir, 'variables.json.lock')), 'both locks are released');
+});
+
+test('a write names the path it wrote only after a re-route, to variables.json', () =>
+{
+    const dir = dataDir({ '.variables': 'ALFRED_CODE_AGENTS=claude\n' });
+    const old = path.join(dir, '.variables');
+    assert.deepStrictEqual(writeFile(old, { [K('HISTORY')]: 'off' }), { changed: true }, 'the file asked for: no path named');
+    fs.writeFileSync(path.join(dir, 'variables.json'), '{"Agents":["claude"]}\n');
+    assert.strictEqual(writeFile(old, { [K('HISTORY')]: 'on' }).file, path.join(dir, 'variables.json'), 'a conversion happened: variables.json took the write');
+});
+
+test('an unreadable file is never written over, in either format', { skip: CANT_CHMOD }, () =>
+{
+    for (const [name, text, update] of [['variables.json', '{"Agents":["claude"],"History":"5"}\n', { [K('SCORING_ROUNDS')]: '3' }], ['.variables', 'ALFRED_CODE_HISTORY=5\n# mine\n', { [K('SCORING_ROUNDS')]: '3' }]] as const)
+    {
+        const file = path.join(dataDir({ [name]: text }), name);
+        fs.chmodSync(file, 0o000);
+        try { assert.deepStrictEqual(variables.write(file, update), { changed: false, why: 'unwritable' }, name); }
+        finally { fs.chmodSync(file, 0o600); }
+        assert.strictEqual(read(file), text, `${name} is kept byte for byte`);
+        assert.ok(!exists(`${file}.lock`), 'the lock is released');
+    }
+});
+
+test('a case-only spelling of an updated key is dropped with its value', () =>
+{
+    const file = path.join(dataDir({ 'variables.json': '{"agents":["cursor"],"HISTORY":"1","Scoringrounds":"9"}' }), 'variables.json');
+    variables.write(file, { [K('AGENTS')]: 'claude', [K('HISTORY')]: '5' });
+    assert.deepStrictEqual(json(file), { History: '5', Agents: ['claude'], Scoringrounds: '9' }, 'only the updated keys\' spellings go');
+});
+
+test('a write that changes no value but reorders the keys rewrites the file', () =>
+{
+    const file = path.join(dataDir({ 'variables.json': '{"Agents":["claude"],"DocsVersioning":"git"}' }), 'variables.json');
+    assert.deepStrictEqual(variables.write(file, { [K('DOCS_VERSIONING')]: 'git' }), { changed: true });
+    assert.deepStrictEqual(Object.keys(json(file) as object), ['DocsVersioning', 'Agents']);
+    assert.deepStrictEqual(variables.write(file, { [K('DOCS_VERSIONING')]: 'git' }), { changed: false }, 'then it stands in order');
+});
+
+test('an old lock that cannot be removed after a conversion stops the write', () =>
+{
+    const dir = dataDir({ '.variables': 'ALFRED_CODE_AGENTS=claude\n' });
+    const old = path.join(dir, '.variables');
+    fs.writeFileSync(`${old}.lock`, '');
+    const unlink = fs.unlinkSync;
+    let armed = false;
+    mock.method(fs, 'unlinkSync', (target: fs.PathLike) =>
+    {
+        if (armed && String(target).endsWith('.variables.lock')) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+        return unlink(target);
+    });
+    let ran = false;
+    const sleep = () =>
+    {
+        if (ran) return;
+        ran = true;
+        fs.writeFileSync(path.join(dir, 'variables.json'), '{"Agents":["claude"]}\n');
+        fs.renameSync(old, `${old}.bak`);
+        unlink(`${old}.lock`);
+        armed = true;
+    };
+    try { assert.deepStrictEqual(variables.write(old, { [K('HISTORY')]: 'off' }, { sleep }), { changed: false, why: 'unwritable' }); }
+    finally { mock.restoreAll(); fs.rmSync(`${old}.lock`, { force: true }); }
+    assert.deepStrictEqual(json(path.join(dir, 'variables.json')), { Agents: ['claude'] }, 'variables.json is untouched');
+});
+
+test('a re-route whose new lock is held returns locked and leaves both locks as they were', () =>
+{
+    const dir = dataDir({ '.variables': 'ALFRED_CODE_AGENTS=claude\n' });
+    const old = path.join(dir, '.variables');
+    const next = path.join(dir, 'variables.json');
+    fs.writeFileSync(`${old}.lock`, '');
+    let ran = false;
+    const sleep = () =>
+    {
+        if (ran) return;
+        ran = true;
+        fs.writeFileSync(next, '{"Agents":["claude"]}\n');
+        fs.renameSync(old, `${old}.bak`);
+        fs.unlinkSync(`${old}.lock`);
+        fs.writeFileSync(`${next}.lock`, ''); // another run holds the new file's lock
+    };
+    assert.deepStrictEqual(variables.write(old, { [K('HISTORY')]: 'off' }, { sleep, retryMs: 10 }), { changed: false, why: 'locked' });
+    assert.ok(!exists(`${old}.lock`), 'the old lock this write took is released');
+    assert.ok(exists(`${next}.lock`), 'the other run\'s lock stays');
+    assert.deepStrictEqual(json(next), { Agents: ['claude'] }, 'nothing was written');
 });

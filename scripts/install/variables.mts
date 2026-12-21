@@ -11,6 +11,7 @@ import path from 'node:path';
 import { SECRET_SHAPE, PEM_PRIVATE } from '../credential-shapes.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import { applyJson, orderJson } from './variables-json.mts';
+import { textOf, dotenvOfText, variablesOfParsed } from '../../stack/hooks/layout-variables-json.mts';
 import { DATA_IGNORE_HEAD, dataRootOf } from '../../stack/mcp/data-root.mts';
 import { isStackText } from './agent-folders/plan.mts';
 import { STEP_MS, sleepMs, takeLock } from './file-lock.mts';
@@ -54,31 +55,30 @@ export function fileOf(projectRoot: string, { env = process.env, dataRoot }: { e
 
 // One variables file as read: `values` as the loader sees them. A dotenv file (`.variables`) fills `lines` (no line ending) and `eol`;
 // a variables.json fills `data` (its object, null when absent or malformed), `malformed` (the parse error's line and column) and
-// `text` (the file as written, its BOM kept, null when absent).
-export type VariablesFile = { values: Record<string, string>, lines: string[], eol: string, data: Record<string, unknown> | null, malformed: layout.VariablesPos | null, text: string | null };
+// `text` (the file as written, its BOM kept, null when absent). `unreadable`: the file is there and its bytes cannot be read - a
+// writer must not start from nothing then. The file is read once, into one buffer.
+export type VariablesFile = { values: Record<string, string>, lines: string[], eol: string, data: Record<string, unknown> | null, malformed: layout.VariablesPos | null, text: string | null, unreadable: boolean };
 export function read(file: string): VariablesFile
 {
-    const none: VariablesFile = { values: {}, lines: [], eol: '\n', data: null, malformed: null, text: null };
+    const none: VariablesFile = { values: {}, lines: [], eol: '\n', data: null, malformed: null, text: null, unreadable: false };
+    let raw: Buffer;
+    try
+    {
+        const stat = fs.statSync(file, { throwIfNoEntry: false });
+        if (!stat || !stat.isFile()) return none; // no file, or a folder: nothing to read
+        raw = fs.readFileSync(file);
+    }
+    catch { return { ...none, unreadable: true }; }
+    const body = textOf(raw);
     if (path.basename(file) !== OLD_VARIABLES_FILE)
     {
-        const got = layout.readVariables(file);
-        if (!got) return none;
-        try
-        {
-            const raw = fs.readFileSync(file);
-            const bom = raw[0] === 0xEF && raw[1] === 0xBB && raw[2] === 0xBF;
-            const body = layout.readText(file);
-            const { data, malformed } = layout.parseVariablesJson(body);
-            return { ...none, values: got.values, data, malformed, text: `${bom ? '\uFEFF' : ''}${body}` };
-        }
-        catch { return none; }
+        const bom = raw[0] === 0xEF && raw[1] === 0xBB && raw[2] === 0xBF;
+        const { data, malformed } = layout.parseVariablesJson(body);
+        return { ...none, values: variablesOfParsed(data, malformed).values, data, malformed, text: `${bom ? '\uFEFF' : ''}${body}` };
     }
-    const got = layout.readDotenv(file);
-    if (!got) return none;
-    const text = layout.readText(file);
-    const lines = text.split(/\r?\n/);
+    const lines = body.split(/\r?\n/);
     if (lines[lines.length - 1] === '') lines.pop();
-    return { ...none, values: got.values, lines, eol: text.includes('\r\n') ? '\r\n' : '\n' };
+    return { ...none, values: dotenvOfText(body).values, lines, eol: body.includes('\r\n') ? '\r\n' : '\n' };
 }
 
 const keyOf = (line: string): string | null => (layout.COMMENT_LINE.test(line) ? null : (layout.DOTENV_LINE.exec(line) || [])[1] || null);
@@ -116,14 +116,16 @@ const render = (lines: string[], eol: string): string => (lines.length ? `${line
 // so none is taken, and the held file is not looked up again. After its lock is taken, a write to either variables name resolves the
 // held file again: a `.variables` write that waited out a conversion lands in variables.json under that file's lock, and a
 // variables.json write while only `.variables` stands is refused ('held-elsewhere'), so no variables.json appears beside it.
+// `file` is the path written, present only when a re-route moved the write off the file asked for.
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const isFileAt = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
-export function write(file: string, updates: Updates, { order = layout.VARIABLE_KEYS, now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000, rename = fs.renameSync, held = false }: WriteOptions = {}): { changed: boolean, why?: WriteWhy }
+export function write(file: string, updates: Updates, { order = layout.VARIABLE_KEYS, now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000, rename = fs.renameSync, held = false }: WriteOptions = {}): { changed: boolean, why?: WriteWhy, file?: string }
 {
-    try { fs.mkdirSync(path.dirname(file), { recursive: true }); }
-    catch { return { changed: false, why: 'unwritable' }; }
-    const lockOptions = { now, sleep, retryMs: retryMs * 3, staleMs };
     let target = file;
+    const done = (changed: boolean, why?: WriteWhy) => ({ changed, ...(why ? { why } : {}), ...(target !== file ? { file: target } : {}) });
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); }
+    catch { return done(false, 'unwritable'); }
+    const lockOptions = { now, sleep, retryMs: retryMs * 3, staleMs };
     let lock = `${file}.lock`;
     let have = false;
     try
@@ -131,34 +133,36 @@ export function write(file: string, updates: Updates, { order = layout.VARIABLE_
         if (!held)
         {
             have = takeLock(lock, lockOptions);
-            if (!have) return { changed: false, why: 'locked' };
+            if (!have) return done(false, 'locked');
             const dir = path.dirname(file);
             const name = path.basename(file);
-            if (name === VARIABLES_FILE && path.basename(layout.variablesFileOf(dir)) === OLD_VARIABLES_FILE) return { changed: false, why: 'held-elsewhere' };
+            if (name === VARIABLES_FILE && path.basename(layout.variablesFileOf(dir)) === OLD_VARIABLES_FILE) return done(false, 'held-elsewhere');
             if (name === OLD_VARIABLES_FILE && isFileAt(path.join(dir, VARIABLES_FILE)))
             {
                 // A conversion ran while this write waited: its values live in variables.json now, under that file's lock.
-                try { fs.unlinkSync(lock); } catch { /* already gone */ }
+                try { fs.unlinkSync(lock); }
+                catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return done(false, 'unwritable'); } // the old lock stays: this write stops, the lock goes stale
                 have = false;
                 target = path.join(dir, VARIABLES_FILE);
                 lock = `${target}.lock`;
                 have = takeLock(lock, lockOptions);
-                if (!have) return { changed: false, why: 'locked' };
+                if (!have) return done(false, 'locked');
             }
         }
         const current = read(target);
+        if (current.unreadable) return done(false, 'unwritable'); // there, and unreadable: never start from nothing
         let after: string;
         if (path.basename(target) === OLD_VARIABLES_FILE)
         {
             after = render(applied(current.lines, updates, order), current.eol);
-            if (after === render(current.lines, current.eol)) return { changed: false };
+            if (after === render(current.lines, current.eol)) return done(false);
         }
         else
         {
-            if (current.malformed) return { changed: false, why: 'malformed' };
+            if (current.malformed) return done(false, 'malformed');
             const before = current.data ?? {};
             const next = orderJson(applyJson(before, updates), order);
-            if (JSON.stringify(next) === JSON.stringify(before)) return { changed: false };
+            if (JSON.stringify(next) === JSON.stringify(before)) return done(false);
             after = stringifyLike(next, formatOf(current.text));
         }
         const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
@@ -175,13 +179,13 @@ export function write(file: string, updates: Updates, { order = layout.VARIABLE_
         catch
         {
             try { fs.rmSync(tmp, { force: true }); } catch { /* nothing left to clean */ }
-            return { changed: false, why: 'unwritable' };
+            return done(false, 'unwritable');
         }
-        return { changed: true };
+        return done(true);
     }
     catch
     {
-        return { changed: false, why: 'unwritable' };
+        return done(false, 'unwritable');
     }
     finally
     {
@@ -398,25 +402,27 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     if (keys.length)
     {
         const done = write(file, updates);
+        const wroteFile = done.file ?? file;
+        const wroteRel = path.relative(root, wroteFile).split(path.sep).join('/') || FILE; // after a re-route, not the file asked for
         if (done.why === 'malformed')
         {
-            const at = read(file).malformed;
+            const at = read(wroteFile).malformed;
             result.refused.push(...keys);
-            log(`!! variables: ${rel} is not valid JSON${at ? ` (line ${at.line}, column ${at.column})` : ''} - nothing was written`);
+            log(`!! variables: ${wroteRel} is not valid JSON${at ? ` (line ${at.line}, column ${at.column})` : ''} - nothing was written`);
         }
         else if (done.why === 'held-elsewhere')
         {
             result.refused.push(...keys);
-            log(`!! variables: ${rel} was not written - the values are in ${OLD_VARIABLES_FILE} until the update converts it`);
+            log(`!! variables: ${wroteRel} was not written - the values are in ${OLD_VARIABLES_FILE} until the update converts it`);
         }
         else if (done.why)
         {
-            for (const key of keys) refuse(key, `not written - ${rel} is ${done.why === 'locked' ? 'locked by another run' : 'not writable'}`);
+            for (const key of keys) refuse(key, `not written - ${wroteRel} is ${done.why === 'locked' ? 'locked by another run' : 'not writable'}`);
         }
         else
         {
             result.written.push(...keys);
-            log(`variables: ${keys.join(', ')} ${done.changed ? 'written to' : 'already so in'} ${rel}`);
+            log(`variables: ${keys.join(', ')} ${done.changed ? 'written to' : 'already so in'} ${wroteRel}`);
         }
     }
     return result;

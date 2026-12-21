@@ -53,9 +53,10 @@ export const COMMENT_LINE = /^\s*(?:[#;]|$)/;
 const swap16 = (buf: Buffer) => Buffer.from(buf.subarray(0, buf.length - (buf.length % 2))).swap16();
 // A file is text in the encoding its writer chose: a BOM decides it; without one, NUL bytes on every other position of
 // the first 64 bytes and none on the rest decide UTF-16.
-export function readText(file: string): string
+export const readText = (file: string): string => textOf(fs.readFileSync(file));
+// The text of a file's bytes, in the encoding its writer chose (readText's rule, for a caller that holds the bytes already).
+export function textOf(buf: Buffer): string
 {
-    const buf = fs.readFileSync(file);
     if (buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString('utf16le');
     if (buf[0] === 0xfe && buf[1] === 0xff) return swap16(buf.subarray(2)).toString('utf16le');
     const head = buf.subarray(0, 64);
@@ -82,6 +83,11 @@ export function readDotenv(file: string): Dotenv | null
         text = readText(file);
     }
     catch { return null; }
+    return dotenvOfText(text);
+}
+// The values and bad line numbers of dotenv text.
+export function dotenvOfText(text: string): Dotenv
+{
     const values: Record<string, string> = {};
     const bad: number[] = [];
     text.split(DOTENV_LINES).forEach((line, i) =>
@@ -147,8 +153,13 @@ export function readVariables(file: string): VariablesRead | null
         text = readText(file);
     }
     catch { return null; }
-    const out: VariablesRead = { values: {}, bad: [], malformed: null, envSpelled: [], caseOff: [] };
     const { data, malformed } = parseVariablesJson(text);
+    return variablesOfParsed(data, malformed);
+}
+// The reading of an already parsed variables.json (parseVariablesJson's answer): see readVariables.
+export function variablesOfParsed(data: Record<string, unknown> | null, malformed: VariablesPos | null): VariablesRead
+{
+    const out: VariablesRead = { values: {}, bad: [], malformed: null, envSpelled: [], caseOff: [] };
     if (!data) return { ...out, malformed };
     const settled = new Set<string>();
     for (const [key, value] of Object.entries(data))
@@ -177,6 +188,8 @@ export function readVariables(file: string): VariablesRead | null
     }
     return out;
 }
+// The PascalCase key a case-only spelling of a table key or env name stands for (the key itself too), else undefined.
+export const rightKeyOf = (key: string): string | undefined => CASE_OF.get(key.toLowerCase());
 // The file the project's values live in: variables.json where it exists, else an existing old dotenv file, else variables.json.
 // `dataDir` is the absolute data-root folder. Every reader and writer takes its path from here, so no run creates variables.json
 // beside an unconverted dotenv file (only the update step's conversion does).
