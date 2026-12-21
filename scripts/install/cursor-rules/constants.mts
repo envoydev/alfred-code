@@ -1,4 +1,5 @@
 // The named values of the Cursor rule files (install/cursor-rules/).
+import type { AgentsChoice } from '../agents-step.mts';
 
 // The description a rule gets when its own frontmatter has none.
 export const DESCRIPTION_FALLBACK = (name: string): string => `alfred-code rule ${name}`;
@@ -80,11 +81,14 @@ export const GLOB_CHARACTERS = /[\\*?[]/g;
 
 // The kind a report names these files by, and the run's `--agents` source that can fail to be saved.
 export const REPORT_KIND = 'cursor-rule';
-export const AGENTS_FLAG_SOURCE = '--agents';
-export const AGENTS_DEFAULT_SOURCE = 'default - both';
+export const AGENTS_FLAG_SOURCE = '--agents' satisfies AgentsChoice['source'];
+export const AGENTS_DEFAULT_SOURCE = 'default - both' satisfies AgentsChoice['source'];
 // A git index lookup of one path: status 0 tracked, 1 untracked, any other answer is read as tracked.
 export const GIT_TRACKED_ARGS = (rel: string): readonly string[] => ['ls-files', '--error-unmatch', '--', rel];
 export const UNTRACKED_STATUS = 1;
+// What git says, in the C locale, where the folder is no repository: the one failure of the repository probe read as 'not tracked'.
+export const NOT_A_REPOSITORY = /not a git repository/i;
+export const C_LOCALE = { LC_ALL: 'C', LANGUAGE: 'C' } as const;
 export const LOCAL_SCOPE = 'local';
 
 export const LOG = {

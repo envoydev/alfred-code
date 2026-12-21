@@ -83,5 +83,5 @@ export interface Pass
 // `error`: why a command did not start (a missing git has `code` ENOENT).
 export interface Runtime
 {
-    spawnCommand: (command: string, args: readonly string[], options: { cwd: string; encoding: 'utf8'; stdio: ('ignore' | 'pipe')[]; timeout?: number }) => { status: number | null; stdout: string; error?: Error | undefined };
+    spawnCommand: (command: string, args: readonly string[], options: { cwd: string; encoding: 'utf8'; stdio: ('ignore' | 'pipe')[]; timeout?: number; env?: NodeJS.ProcessEnv }) => { status: number | null; stdout: string; stderr?: string | undefined; error?: Error | undefined };
 }

@@ -2,12 +2,17 @@
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { cursorTracked } from '../scripts/install/cursor-rules/effects.mts';
+import { cursorTracked, regularCopies } from '../scripts/install/cursor-rules/effects.mts';
 import { sha256 } from '../scripts/install/cursor-rules/plan.mts';
 import { mdcText } from '../scripts/install/cursor-rules/text.mts';
 import type { Runtime } from '../scripts/install/cursor-rules/types.mts';
+import { createReport } from '../scripts/install/report.mts';
+import { NEW_CURSOR_SESSION_LINE, NEW_SESSION_LINE, SESSION_KINDS } from '../scripts/install/report-constants.mts';
+import { REPORT_KIND } from '../scripts/install/cursor-rules/constants.mts';
+import { POSIX_NOT_ROOT } from '../scripts/cursor-rules-sync-fixture.mts';
 import { POSIX_ONLY, seedRun, treeHash } from '../scripts/seed-sandbox.mts';
 import { RULE_SEL, lineOf } from './install-store-fixture.mts';
 
@@ -181,4 +186,95 @@ test('install: an unreadable settings.local.json with --agents writes no file', 
     } });
     assert.match(r.out, /cursor rules: --agents was not saved this run - the Cursor rule files stay as they are/);
     assert.strictEqual(r.result.hasCursor, false);
+});
+
+// Fix round 1. A probe that fails is never read as 'untracked': the file is left alone and its record dropped.
+test('install: cursorTracked reads a failed or unanswered git probe as tracked, and only \'not a git repository\' as untracked', () =>
+{
+    type Answer = { status: number | null; stdout?: string; stderr?: string; error?: Error } | 'throw';
+    const rtOf = (probe: Answer): Runtime => ({ spawnCommand: (_c, args) =>
+    {
+        if (args[0] !== 'rev-parse') return { status: 1, stdout: '' };
+        if (probe === 'throw') throw new Error('spawn failed');
+        return { stdout: '', ...probe };
+    } });
+    const tracked = (probe: Answer): boolean => cursorTracked('/p', rtOf(probe), 'local')('.cursor/rules/a.mdc');
+    assert.strictEqual(tracked({ status: null }), true, 'no status');
+    assert.strictEqual(tracked('throw'), true, 'a throw');
+    assert.strictEqual(tracked({ status: null, error: Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }) }), true, 'a timeout');
+    assert.strictEqual(tracked({ status: 128, stderr: 'fatal: detected dubious ownership in repository at \'/p\'' }), true, 'dubious ownership');
+    assert.strictEqual(tracked({ status: 128 }), true, '128 with no reason');
+    assert.strictEqual(tracked({ status: null, error: Object.assign(new Error('no git'), { code: 'ENOENT' }) }), true, 'no git');
+    assert.strictEqual(tracked({ status: 128, stderr: 'fatal: not a git repository (or any of the parent directories): .git' }), false, 'a real answer: no repository');
+    assert.strictEqual(tracked({ status: 0, stdout: 'false\n' }), false, 'git says it is not a work tree');
+});
+
+test('install: the tracked probe of a file is bounded by a timeout', () =>
+{
+    const seenTimeouts: (number | undefined)[] = [];
+    const rt: Runtime = { spawnCommand: (_c, args, options) => { seenTimeouts.push(options.timeout); return args[0] === 'rev-parse' ? { status: 0, stdout: 'true\n' } : { status: 1, stdout: '' }; } };
+    cursorTracked('/p', rt, 'local')('.cursor/rules/a.mdc');
+    assert.deepStrictEqual(seenTimeouts, [10000, 10000]);
+});
+
+test('install: regularCopies gives null for a folder it cannot look at, and [] for an absent one', POSIX_NOT_ROOT, (t) =>
+{
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cursor-copies-'));
+    t.after(() => { fs.chmodSync(path.join(root, '.cursor'), 0o755); fs.rmSync(root, { recursive: true, force: true }); });
+    assert.deepStrictEqual(regularCopies(root, ['a']), []);
+    fs.mkdirSync(path.join(root, '.cursor', 'rules'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.cursor', 'rules', 'a.mdc'), 'x');
+    assert.deepStrictEqual(regularCopies(root, ['a', 'b']), ['a']);
+    fs.chmodSync(path.join(root, '.cursor'), 0);
+    assert.strictEqual(regularCopies(root, ['a']), null);
+});
+
+test('install: a local run that cannot look at .cursor/rules keeps the exclude lines byte for byte', POSIX_NOT_ROOT, () =>
+{
+    let held = '';
+    let cursorDir = '';
+    const r = run(['install', 'update'], { args: [[...BOTH, '--scope', 'local'], (repo: string) =>
+    {
+        held = fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8');
+        cursorDir = path.join(repo, '.cursor');
+        fs.chmodSync(cursorDir, 0);
+        return ['--installed-only', '--scope', 'local'];
+    }], each: (repo, i) => { if (i === 1) fs.chmodSync(path.join(repo, '.cursor'), 0o755); return seen(repo); } });
+    assert.ok(held.includes('/.cursor/rules/markdown-docs.mdc'), held);
+    assert.strictEqual(r.result.exclude, held);
+});
+
+test('install: the report kind is the pass\'s own, and a run that changed only Cursor files names Cursor', () =>
+{
+    assert.ok(SESSION_KINDS.includes(REPORT_KIND));
+    const only = createReport();
+    only.add(REPORT_KIND, 'a');
+    only.remove(REPORT_KIND, 'b');
+    assert.strictEqual(only.changedSessionItems(), true);
+    assert.strictEqual(only.changedOnly(REPORT_KIND), true);
+    const both = createReport();
+    both.add(REPORT_KIND, 'a');
+    both.add('rule', 'b');
+    assert.strictEqual(both.changedOnly(REPORT_KIND), false);
+    const none = createReport();
+    none.keep(REPORT_KIND, 'a');
+    assert.strictEqual(none.changedOnly(REPORT_KIND), false);
+    assert.ok(NEW_CURSOR_SESSION_LINE.includes('Cursor') && !NEW_CURSOR_SESSION_LINE.includes('/clear'));
+    assert.ok(NEW_SESSION_LINE.includes('/clear'));
+});
+
+test('install: a run that changed only a Cursor file prints the Cursor new-session line, one that changed a Claude rule too keeps today\'s', POSIX_ONLY, () =>
+{
+    const lost = (...files: string[]) => (repo: string): string[] =>
+    {
+        for (const f of files) fs.rmSync(path.join(repo, f));
+        return ['--installed-only'];
+    };
+    const only = run(['install', 'update'], { args: [BOTH, lost('.cursor/rules/markdown-docs.mdc')] });
+    assert.ok((only.outs[1] as string).includes('cursor rule written: .cursor/rules/markdown-docs.mdc'));
+    assert.ok((only.outs[1] as string).includes(NEW_CURSOR_SESSION_LINE), 'cursor only');
+    assert.ok(!(only.outs[1] as string).includes(NEW_SESSION_LINE));
+    const both = run(['install', 'update'], { args: [BOTH, lost('.cursor/rules/markdown-docs.mdc', '.claude/rules/markdown-docs.md')] });
+    assert.ok((both.outs[1] as string).includes(NEW_SESSION_LINE), 'a Claude rule changed too');
+    assert.ok(!(both.outs[1] as string).includes(NEW_CURSOR_SESSION_LINE));
 });

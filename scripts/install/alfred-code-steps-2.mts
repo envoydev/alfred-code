@@ -19,7 +19,8 @@ import { recordView } from './records.mts';
 import * as nativeRules from './native-rules.mts';
 import { nvmPathWarning } from './node-path.mts';
 import { createReport } from './report.mts';
-import { NEW_SESSION_LINE, TOP_REL } from './report-constants.mts';
+import { NEW_CURSOR_SESSION_LINE, NEW_SESSION_LINE, TOP_REL } from './report-constants.mts';
+import { REPORT_KIND as CURSOR_REPORT_KIND } from './cursor-rules/constants.mts';
 import { installedPaths } from './old-name-hold/installed.mts';
 import * as workspace from './workspace.mts';
 import * as childKeep from './child-keep.mts';
@@ -454,5 +455,5 @@ export function layersAndStamp(ctx: InstallerContext): void
         const nvmLine = nvmPathWarning({ execPath: process.execPath, pathEnv: ctx.env.PATH, home: ctx.home, platform: process.platform, exists: fs.existsSync });
         if (nvmLine) log(ctx, `  ${nvmLine}`);
     }
-    if (ctx.args.action === 'install' || ctx.args.action === 'update') for (const line of [layerCtx.report.line(TOP_REL), ...(layerCtx.report.changedSessionItems() ? [NEW_SESSION_LINE] : [])]) log(ctx, line);
+    if (ctx.args.action === 'install' || ctx.args.action === 'update') for (const line of [layerCtx.report.line(TOP_REL), ...(layerCtx.report.changedSessionItems() ? [layerCtx.report.changedOnly(CURSOR_REPORT_KIND) ? NEW_CURSOR_SESSION_LINE : NEW_SESSION_LINE] : [])]) log(ctx, line);
 }

@@ -8,21 +8,24 @@ import type { Runtime } from './types.mts';
 
 interface Where { file: string; start: string }
 type Located = { where: Where } | { skip: true } | { fail: string };
-type GitAnswer = { ok: true; out: string } | { ok: false; why: string; answered: boolean };
+// A git call's answer: its output, or why it failed. `answered`: git ran and said no (an exit status, or no git at all); false for a
+// timeout, a kill or a throw. `status` and `stderr` are set only on a failure; `stderr` is read only when the caller asks for it.
+export type GitAnswer = { ok: true; out: string } | { ok: false; why: string; answered: boolean; status: number | null; stderr: string };
+interface GitOptions { timeout?: number; stderr?: boolean; env?: NodeJS.ProcessEnv }
 
 const reasonOf = (err: unknown): string => (err instanceof Error && 'code' in err && typeof err.code === 'string' && err.code) || (err instanceof Error ? err.message : String(err));
 
-function ask(rt: Runtime, cwd: string, args: readonly string[], timeout?: number): GitAnswer
+export function ask(rt: Runtime, cwd: string, args: readonly string[], options: GitOptions = {}): GitAnswer
 {
     const label = `git ${args.join(' ')}`;
     try
     {
-        const run = rt.spawnCommand('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], ...(timeout === undefined ? {} : { timeout }) });
+        const run = rt.spawnCommand('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', options.stderr ? 'pipe' : 'ignore'], ...(options.timeout === undefined ? {} : { timeout: options.timeout }), ...(options.env === undefined ? {} : { env: options.env }) });
         if (run.status === 0) return { ok: true, out: String(run.stdout) };
         const missing = run.status === null && run.error !== undefined && 'code' in run.error && run.error.code === ABSENT_CODE;
-        return { ok: false, why: run.status === null ? `${label} did not answer` : `${label} exited with status ${run.status}`, answered: run.status !== null || missing };
+        return { ok: false, why: run.status === null ? `${label} did not answer` : `${label} exited with status ${run.status}`, answered: run.status !== null || missing, status: run.status, stderr: String(run.stderr ?? '') };
     }
-    catch (err) { return { ok: false, why: `${label} failed: ${reasonOf(err)}`, answered: false }; }
+    catch (err) { return { ok: false, why: `${label} failed: ${reasonOf(err)}`, answered: false, status: null, stderr: '' }; }
 }
 
 // The project's folder gets a backslash before a character a pattern reads as a glob.
@@ -34,12 +37,12 @@ function locate(projectRoot: string, rt: Runtime): Located
     let root: string;
     try { root = fs.realpathSync.native(projectRoot); }
     catch (err) { return { fail: `the project folder could not be resolved: ${reasonOf(err)}` }; }
-    const inside = ask(rt, root, GIT_ARGS.inside, GIT_TIMEOUT_MS);
+    const inside = ask(rt, root, GIT_ARGS.inside, { timeout: GIT_TIMEOUT_MS });
     if (!inside.ok) return inside.answered ? { skip: true } : { fail: inside.why };
     if (inside.out.trim() !== 'true') return { skip: true };
-    const exclude = ask(rt, root, GIT_ARGS.exclude, GIT_TIMEOUT_MS);
+    const exclude = ask(rt, root, GIT_ARGS.exclude, { timeout: GIT_TIMEOUT_MS });
     if (!exclude.ok) return { fail: exclude.why };
-    const prefix = ask(rt, root, GIT_ARGS.prefix, GIT_TIMEOUT_MS);
+    const prefix = ask(rt, root, GIT_ARGS.prefix, { timeout: GIT_TIMEOUT_MS });
     if (!prefix.ok) return { fail: prefix.why };
     const given = exclude.out.replace(/\r?\n$/, '');
     const folder = prefix.out.replace(/\r?\n$/, '');

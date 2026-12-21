@@ -95,7 +95,12 @@ function writeCursorRules(ctx: Ctx, refused: boolean): void
     ctx.cursorRules = done.record;
     ctx.agentRecord = { ...ctx.agentRecord, toldTracked: done.told.sort(), createdDirs: done.created.sort() };
     const exclude = { projectRoot: ctx.projectRoot, rt: ctx.rt, log: ctx.log };
-    if (ctx.args.scope === LOCAL_SCOPE) syncExcludes({ ...exclude, want: regularCopies(ctx.projectRoot, Object.keys(done.record)) });
+    if (ctx.args.scope === LOCAL_SCOPE)
+    {
+        // A path that could not be looked at leaves the exclude lines as they are: the files may still be there.
+        const copies = regularCopies(ctx.projectRoot, Object.keys(done.record));
+        if (copies !== null) syncExcludes({ ...exclude, want: copies });
+    }
     else if ((ownExcludes(exclude) ?? []).length) syncExcludes({ ...exclude, want: [] });
     const outcomes: ['add' | 'update' | 'remove' | 'keep', string[]][] = [['add', done.written], ['update', done.updated], ['remove', done.removed], ['keep', done.kept]];
     for (const [event, list] of outcomes) for (const name of list) ctx.report[event](CURSOR_KIND, name);

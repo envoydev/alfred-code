@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as rulesSession from '../../../stack/hooks/rules-session-command.mts';
 import { CURSOR_RULES_DIR, CURSOR_RULE_EXT, hasMarker } from '../../../stack/hooks/rules-session-read.mts';
-import { insideRepo } from '../agent-folders/effects.mts';
 import { realKey, realOf } from '../workspace-record.mts';
-import { ABSENT_CODE, ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, GIT_TIMEOUT_MS, GIT_TRACKED_ARGS, LOCAL_SCOPE, LOG, NOT_EMPTY_CODES, REMOVED_WHY, TEMP_SUFFIX, TOLD, UNTRACKED_STATUS, WHY_KEPT } from './constants.mts';
+import { ask } from './exclude.mts';
+import { ABSENT_CODE, ACTION, C_LOCALE, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, GIT_ARGS, GIT_TIMEOUT_MS, GIT_TRACKED_ARGS, LOCAL_SCOPE, LOG, NOT_A_REPOSITORY, NOT_EMPTY_CODES, REMOVED_WHY, TEMP_SUFFIX, TOLD, UNTRACKED_STATUS, WHY_KEPT } from './constants.mts';
 import { cursorRulePlan, isPlainName, isStackCopy, sha256 } from './plan.mts';
 import { mdcText } from './text.mts';
 import type { FileState, Look, Pass, Runtime, SyncInput, SyncResult } from './types.mts';
@@ -291,39 +291,45 @@ export function heldRules(projectRoot: string, env: NodeJS.ProcessEnv): SyncInpu
     catch { return null; }
 }
 
-// Whether git tracks the file at `rel`, at local scope in a repository. Anywhere else nothing is tracked, since nothing is excluded
-// there. An answer that is not 0 or 1 (a failed git, a timeout) counts as tracked, so the file is left alone.
+// Whether git tracks the file at `rel`, at local scope in a repository. Not local, or git says the folder is no repository or no work tree:
+// nothing is tracked, since nothing is excluded there. Any other outcome of either git call (no answer, a timeout, a failure for another
+// reason such as an ownership refusal, a status other than 0 or 1) counts as tracked, so the file is left alone and its record dropped.
 export function cursorTracked(projectRoot: string, rt: Runtime, scope: string): (rel: string) => boolean
 {
     if (scope !== LOCAL_SCOPE) return () => false;
-    let inside: boolean;
-    try { inside = insideRepo(projectRoot, rt); }
-    catch { return () => true; }
-    if (!inside) return () => false;
+    const inside = ask(rt, projectRoot, GIT_ARGS.inside, { timeout: GIT_TIMEOUT_MS, stderr: true, env: { ...process.env, ...C_LOCALE } });
+    if (!inside.ok) return inside.answered && NOT_A_REPOSITORY.test(inside.stderr) ? () => false : () => true;
+    if (inside.out.trim() !== 'true') return () => false;
     return (rel) =>
     {
-        try { return rt.spawnCommand('git', GIT_TRACKED_ARGS(rel), { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: GIT_TIMEOUT_MS }).status !== UNTRACKED_STATUS; }
-        catch { return true; }
+        const probe = ask(rt, projectRoot, GIT_TRACKED_ARGS(rel), { timeout: GIT_TIMEOUT_MS });
+        return probe.ok || probe.status !== UNTRACKED_STATUS;
     };
 }
 
-// The names whose `.mdc` is a regular file now, with no link on the way: the files an exclude line is for.
-export function regularCopies(projectRoot: string, names: readonly string[]): string[]
+// The names whose `.mdc` is a regular file now, with no link on the way: the files an exclude line is for. [] where the folders are
+// absent or a link, so there is no such file. null where a path could not be looked at (not 'absent'): nothing is known, so the
+// caller leaves the exclude lines as they are.
+export function regularCopies(projectRoot: string, names: readonly string[]): string[] | null
 {
     let realRoot: string;
     try { realRoot = fs.realpathSync.native(projectRoot); }
-    catch { return []; }
+    catch { return null; }
     const cursorAt = path.join(realRoot, CURSOR_RULES_DIR[0]);
     const rulesAt = path.join(cursorAt, CURSOR_RULES_DIR[1]);
     for (const folder of [cursorAt, rulesAt])
     {
         const seen = look(folder);
-        if ('error' in seen || seen.stats === null || !seen.stats.isDirectory()) return [];
+        if ('error' in seen) return null;
+        if (seen.stats === null || !seen.stats.isDirectory()) return [];
     }
-    return names.filter((name) =>
+    const found: string[] = [];
+    for (const name of names)
     {
-        if (!isPlainName(name)) return false;
+        if (!isPlainName(name)) continue;
         const seen = look(path.join(rulesAt, `${name}${CURSOR_RULE_EXT}`));
-        return !('error' in seen) && seen.stats !== null && seen.stats.isFile();
-    });
+        if ('error' in seen) return null;
+        if (seen.stats !== null && seen.stats.isFile()) found.push(name);
+    }
+    return found;
 }
