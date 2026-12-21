@@ -34,5 +34,7 @@ export const ownNotice = (folder: string, text: string): string => `!! ${folder}
 // own `told-tracked:` entry, so an older `own:.cursor` cannot suppress the line.
 export const notServedEntry = (folder: string): string => `${ownEntry(folder)}:not-served`;
 export const notServedNotice = (folder: string): string => `!! ${folder}/.gitignore: not the stack's text, so it is yours and stays - ${CURSOR_NOT_SERVED}`;
+// The `told-tracked:` entry for a link the pass leaves alone and names once (`linked` is the folder, or `<folder>/.gitignore`).
+export const linkEntry = (linked: string): string => `link:${linked}`;
 // A recorded `.cursor` the stack could not take because it holds the project's files: said when the stack's file leaves.
 export const keptLine = (folder: string): string => `${folder} stays - it holds files of yours`;

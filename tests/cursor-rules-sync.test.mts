@@ -137,6 +137,24 @@ test('sync: a link at .cursor writes nothing through it', POSIX, (t) =>
     assert.deepStrictEqual(env.lines, []);
 });
 
+// With Cursor left out the 'session start sends the text' line is wrong, and the agent-folder pass names the link: this pass says nothing.
+test('sync unpicked: a link at .cursor or .cursor/rules is left quietly, with no line and no told entry', POSIX, (t) =>
+{
+    for (const at of ['.cursor', '.cursor/rules'])
+    {
+        const env = setup(t);
+        const target = path.join(env.dir, 'elsewhere');
+        fs.mkdirSync(target);
+        if (at === '.cursor/rules') fs.mkdirSync(path.join(env.project, '.cursor'));
+        fs.symlinkSync(target, path.join(env.project, ...at.split('/')));
+        const result = env.run({ mode: 'unpicked', record: { ts: OTHER_HASH } });
+        assert.deepStrictEqual(env.lines, [], at);
+        assert.deepStrictEqual(result.told, [], at);
+        assert.deepStrictEqual({ ...result.record }, { ts: OTHER_HASH }, at);
+        assert.deepStrictEqual(fs.readdirSync(target), [], at);
+    }
+});
+
 test('sync: a link at .cursor/rules writes nothing through it', POSIX, (t) =>
 {
     const env = setup(t);

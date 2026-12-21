@@ -1617,4 +1617,4 @@ it). A teammate on 3.28.0 or older reads defaults until they update, because 3.2
   reads each always-on rule twice.
 
 What you do after the update: nothing, where `Agents` is saved with `cursor`. Check once, by hand: open a project that
-serves both agents in the editor, and ask which rules apply to a `.ts` file. Report that check as left to you.
+serves both agents in the editor, and ask which rules apply to a `.ts` file. The update reports this check as left to you.

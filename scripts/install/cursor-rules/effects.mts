@@ -181,7 +181,8 @@ function checkFolders(pass: Pass): boolean
         const seen = look(at);
         if ('error' in seen) { input.log(LOG.badFolder(entry, seen.error)); return false; }
         if (seen.stats === null) break;
-        if (seen.stats.isSymbolicLink()) { tellOnce(out.told, TOLD.link, LOG.link(entry), input.log); return false; }
+        // Unpicked, the line would say the session start sends the text, which is wrong with Cursor left out; the agent-folder pass names the link.
+        if (seen.stats.isSymbolicLink()) { if (input.mode !== MODE.unpicked) tellOnce(out.told, TOLD.link, LOG.link(entry), input.log); return false; }
         if (!seen.stats.isDirectory()) { input.log(LOG.badFolder(entry, WHY_KEPT.other)); return false; }
         pass.have[key] = true;
     }

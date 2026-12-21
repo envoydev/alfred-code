@@ -501,7 +501,7 @@ test('apply: dropping Cursor over a .cursor symlink leaves the link and the file
     assert.ok(fs.lstatSync(path.join(root, '.cursor')).isSymbolicLink(), 'the link is as it was');
     // A link is no folder of the stack's: the record goes, quietly, and a next run finds nothing to do.
     assert.deepStrictEqual(off.createdDirs, []);
-    const next = run(root, { cursor: false, created: off.createdDirs });
+    const next = run(root, { cursor: false, created: off.createdDirs, told: off.toldTracked });
     assert.deepStrictEqual(next.createdDirs, []);
     assert.deepStrictEqual(next.lines.filter((l) => l.includes('.cursor')), [], 'the record is gone, so the next run is quiet');
 });
@@ -516,6 +516,32 @@ test('apply: dropping Cursor over a linked .cursor/.gitignore names the link and
     assert.strictEqual(said.length, 1, off.lines.join('\n'));
     assert.strictEqual(read(root, 'elsewhere', 'theirs'), CURSOR_VERSIONING_IGNORE);
     assert.ok(fs.lstatSync(path.join(root, '.cursor', '.gitignore')).isSymbolicLink());
+    // The real folder holds the link, so it stays recorded; the link is named on the first run only.
+    assert.deepStrictEqual(off.createdDirs, ['.cursor']);
+    const next = run(root, { cursor: false, created: off.createdDirs, told: off.toldTracked });
+    assert.deepStrictEqual(next.lines.filter((l) => l.includes('is a link')), [], 'a second run says nothing of the same link');
+    assert.deepStrictEqual(next.createdDirs, ['.cursor']);
+    // The link goes: the told entry goes with it, the empty folder the stack made is removed, and a link put back is named again.
+    fs.rmSync(path.join(root, '.cursor', '.gitignore'));
+    const gone = run(root, { cursor: false, created: next.createdDirs, told: next.toldTracked });
+    assert.deepStrictEqual(gone.createdDirs, []);
+    assert.deepStrictEqual(gone.toldTracked.filter((e) => e.startsWith('link:')), []);
+    fs.mkdirSync(path.join(root, '.cursor'));
+    fs.symlinkSync(path.join(root, 'elsewhere', 'theirs'), path.join(root, '.cursor', '.gitignore'));
+    const again = run(root, { cursor: false, created: ['.cursor'], told: gone.toldTracked });
+    assert.strictEqual(again.lines.filter((l) => l.includes('.cursor/.gitignore is a link - left alone')).length, 1, again.lines.join('\n'));
+});
+test('apply: the link line comes on the second pass when the first could not read the versioning, and only once', { skip: process.platform === 'win32' }, () =>
+{
+    const root = project();
+    fs.mkdirSync(path.join(root, 'elsewhere'));
+    fs.symlinkSync(path.join(root, 'elsewhere'), path.join(root, '.cursor'));
+    const first = run(root, { versioning: null, cursor: false, created: ['.cursor'] });
+    assert.deepStrictEqual(first.lines.filter((l) => l.includes('is a link')), [], 'an unread versioning decides nothing');
+    assert.deepStrictEqual(first.createdDirs, ['.cursor']);
+    const second = run(root, { second: true, cursor: false, created: first.createdDirs, told: first.toldTracked });
+    assert.strictEqual(second.lines.filter((l) => l.includes('.cursor is a link - left alone')).length, 1, second.lines.join('\n'));
+    assert.deepStrictEqual(second.createdDirs, []);
 });
 
 // A recorded .cursor whose .gitignore is already gone (a removal that failed on the run that took the file, or a hand delete) is

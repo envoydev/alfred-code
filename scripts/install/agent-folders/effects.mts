@@ -2,7 +2,7 @@
 // `.claude` and `.cursor` it asks plan.folderPlan what to do, does it, and hands back the two stamp records it keeps.
 import fs from 'node:fs';
 import path from 'node:path';
-import { FOLDER, FOLDERS, IGNORE_FILE, ACTION, ABSENT_CODES, ownEntry, notServedEntry, keptLine } from './constants.mts';
+import { FOLDER, FOLDERS, IGNORE_FILE, ACTION, ABSENT_CODES, ownEntry, notServedEntry, keptLine, linkEntry } from './constants.mts';
 import { linkHomesLine, removedWhy, writtenWhy } from './notices.mts';
 import { folderPlan, folderDir, wantedText, ownEntryGone } from './plan.mts';
 import type { ApplyContext, ApplyOptions, ApplyResult, FileRead, Runtime, TextRemove, TextWrite } from './types.mts';
@@ -112,6 +112,8 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
         const dir = folderDir(projectRoot, claudeDir, folder);
         const file = path.join(dir, IGNORE_FILE);
         const linked = linkedAt({ folder, dir, file });
+        // A link told once is forgotten when the link is gone, so a link put back is named again.
+        if (linked === null) { toldNow.delete(linkEntry(folder)); toldNow.delete(linkEntry(`${folder}/${IGNORE_FILE}`)); }
         const read = linked === null ? readText(file) : { ok: true as const, text: null };
         if (!read.ok)
         {
@@ -158,8 +160,14 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
         else if (plan.action === ACTION.keep && folder === FOLDER.cursor && have === null && createdNow.has(folder) && versioning !== null && versioning !== undefined
             && wantedText({ folder, scope, versioning, cursor }) === null)
         {
-            // A link reads as no file (`have` is null), so the removal arm is out of reach: name the link here, once, where the stack's record is about to drop.
-            if (linked !== null && !second) log(`  ${linked} is a link - left alone; nothing is written or removed through it`);
+            // A link reads as no file (`have` is null), so the removal arm is out of reach: name the link here, once (a told entry, so the
+            // second pass and later runs stay quiet), where the stack's record is about to drop. The first pass skips this branch while the
+            // versioning is unread, so the second pass names it then.
+            if (linked !== null && !toldNow.has(linkEntry(linked)))
+            {
+                toldNow.add(linkEntry(linked));
+                log(`  ${linked} is a link - left alone; nothing is written or removed through it`);
+            }
             if (retryRecordedDir({ dir, folder, log })) createdNow.delete(folder);
         }
         if (second && changed && folder === FOLDER.claude)
