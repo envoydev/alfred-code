@@ -258,6 +258,24 @@ test('guard-secret-value: .variables passes a Read and a cat, .secrets stays den
   assert.equal(bash(`cat ${vars}`, env), REFUSED, 'and a cat of it is refused where no masker runs');
 });
 
+// The D7 twin for `variables.json` (variables-json, 3.29.0): the update copies a hand-added key into the JSON file as it was
+// written, so a credential key there makes the file a credential file by content, as it did in `.variables`.
+test('guard-secret-value: variables.json passes a Read and a cat, and a hand-added credential key makes it a credential file (D7 twin)', () => {
+  const root = fs.mkdtempSync(path.join(TMP, 'varsjson-'));
+  fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
+  const vars = path.join(root, '.alfred', 'variables.json');
+  const values: Record<string, string> = { ScoringLevel: '90', CorrectionNudge: 'inject', DocsVersioning: 'git' };
+  fs.writeFileSync(vars, `${JSON.stringify(values, null, 2)}\n`);
+  const env = { CLAUDE_PROJECT_DIR: root };
+  assert.equal(read(vars, env), 0, 'a Read of variables.json');
+  assert.equal(bash(`cat ${vars}`, env), 0, 'a cat of variables.json');
+  fs.writeFileSync(vars, `${JSON.stringify({ ...values, DEPLOY_API_TOKEN: FAKE_TOKEN }, null, 2)}\n`);
+  assert.equal(read(vars, env), 2, 'a credential key makes variables.json a credential file');
+  assert.equal(bash(`cat ${vars}`, env), REFUSED, 'and a cat of it is refused where no masker runs');
+  fs.writeFileSync(vars, `${JSON.stringify({ ...values, DEPLOY_API_TOKEN: FAKE_TOKEN }, null, 2)}\n  "broken": `);
+  assert.equal(read(vars, env), 2, 'fail-closed: a variables.json that no longer parses is still denied');
+});
+
 test('guard-secret-value: a label, a template value and a public key are not live credentials', () => {
   const f = fixtures();
   assert.equal(bash(`cat ${f.i18n}`), 0, 'an i18n bundle whose value repeats its key');
