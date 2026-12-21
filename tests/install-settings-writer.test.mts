@@ -2100,6 +2100,48 @@ test('settings-writer: with keepOwn a .variables that cannot be written leaves n
         assert.ok(fs.existsSync(variablesFile) && fs.readFileSync(variablesFile, 'utf8').trim(), 'the next run seeds .variables');
     });
 
+// A variables.json asked while only an unconverted .variables stands is refused ('held-elsewhere'): the line says so in the words `set` uses,
+// the key stays in the local file and no variables.json is made.
+test('settings-writer: a variables.json refused while only .variables stands says the values are in .variables', () =>
+{
+    const p = pair(undefined, { env: { ALFRED_CODE_HISTORY: '7' } });
+    const old = ownVars(p, 'ALFRED_CODE_MEMORY=custom\n');
+    const asked = path.join(path.dirname(old), 'variables.json');
+    const r = write(p.localFile, { keepOwn: true, variablesFile: asked });
+    assert.ok(r.logs.includes('  !! variables: .alfred/variables.json was not written - the values are in .variables until the update converts it'), r.logs.join('\n'));
+    assert.ok(!r.logs.some((l) => /not writable/.test(l)), 'not worded as a permission problem');
+    assert.ok(!fs.existsSync(asked), 'no variables.json is made');
+    assert.strictEqual(r.data.env.ALFRED_CODE_HISTORY, '7', 'the key stays in the local file');
+    assert.strictEqual(fs.readFileSync(old, 'utf8'), 'ALFRED_CODE_MEMORY=custom\n');
+    // The same on the settings.json pass (no waiting): the keys stay in settings.json and the line is the same.
+    const q = pair({ env: { ALFRED_CODE_HISTORY: '7' } });
+    const oldQ = ownVars(q, 'ALFRED_CODE_MEMORY=custom\n');
+    const askedQ = path.join(path.dirname(oldQ), 'variables.json');
+    const t = write(q.sharedFile, { variablesFile: askedQ });
+    assert.ok(t.logs.some((l) => /^  !! variables: \.alfred\/variables\.json was not written - the values are in \.variables until the update converts it$/.test(l)), t.logs.join('\n'));
+    assert.ok(!fs.existsSync(askedQ));
+});
+
+// A local-scope run (no keepOwn) never writes a variables.json git tracks: where the write is re-routed onto one, the keys stay in the settings file.
+test('settings-writer: a local-scope move whose re-route lands on a tracked variables.json writes nothing there and keeps the keys', () =>
+{
+    const p = pair(undefined, { env: { ALFRED_CODE_HISTORY: '7' } });
+    const old = ownVars(p, 'ALFRED_CODE_MEMORY=custom\n');
+    const dir = path.dirname(old);
+    const json = path.join(dir, 'variables.json');
+    const team = '{\n  "Scoring": "1"\n}\n';
+    fs.writeFileSync(json, team);
+    const repo = path.dirname(dir);
+    const g = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@e', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, stdio: 'pipe' });
+    g('init', '-q');
+    g('add', '-f', '.alfred/variables.json');
+    g('commit', '-qm', 'team');
+    const r = write(p.localFile, { variablesFile: old });
+    assert.ok(r.logs.some((l) => /^  !! variables: \.alfred\/variables\.json is tracked here - the keys are kept in settings\.local\.json; change it with the team \(no variables\.json\.local yet\)$/.test(l)), r.logs.join('\n'));
+    assert.strictEqual(fs.readFileSync(json, 'utf8'), team, 'byte-identical');
+    assert.strictEqual(r.data.env.ALFRED_CODE_HISTORY, '7', 'the key stays in the local file');
+});
+
 // Final review finding 1: a decision the move carried out of settings.json is not lost when .variables cannot be written
 // on that run - it stays in the local file with its ledger row, so 'nothing moved' is true.
 test('settings-writer: with keepOwn a carried decision stays in the local file, ledgered, when .variables cannot be written',

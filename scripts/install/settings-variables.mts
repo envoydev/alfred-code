@@ -11,12 +11,15 @@ import { plain } from './settings-shape.mts';
 const sameValue = (key: string, a: unknown, b: unknown): boolean =>
     (layout.LIST_KEYS.includes(key) ? layout.splitList(a).join(',') === layout.splitList(b).join(',') : a === b);
 
+// The line for a variables.json asked while only an unconverted .variables stands: the wording `variables set` uses for the same refusal.
+const heldElsewhereLine = (rel: string): string => `  !! variables: ${rel} was not written - the values are in ${layout.OLD_VARIABLES_FILE} until the update converts it`;
+
 // The split (D5, the one-way gate): every moved key in `env` is written to variables.json - a key the file held that the env
 // pass renamed or retired leaves it - and read back; each key that reads back equal leaves `env`, its ledger row moving
 // under variables.json. A value variables.json cannot hold (it spans lines) or that reads back otherwise stays in the settings
 // file, out of variables.json (where it would win, D4 step 3), and so does every key when the file cannot be written; one
 // `!!` line names them. Returns the keys that left `env`.
-export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false }: { vars: typeof variables, file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean }): string[]
+export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false, refuseTracked = false }: { vars: typeof variables, file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean, refuseTracked?: boolean }): string[]
 {
     const want: Record<string, string> = {};
     for (const [key, value] of Object.entries(plain(env) ? env : {})) if (MOVED.has(key)) want[key] = String(value);
@@ -26,7 +29,7 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     for (const key of unfit) if (Object.hasOwn(fileValues, key)) updates[key] = null;
     for (const [key, value] of Object.entries(want)) if (!unfit.includes(key) && !(key in fileValues && sameValue(key, fileValues[key], value))) updates[key] = value;
     const order = catalog.map((r) => r.key);
-    const done = Object.keys(updates).length ? vars.write(file, updates, { order }) : { changed: false };
+    const done = Object.keys(updates).length ? vars.write(file, updates, { order, refuseTracked }) : { changed: false };
     // A write that waited out a conversion lands in the held file: that file is read back and named.
     const wrote = done.file ?? file;
     const rel = path.join(path.basename(path.dirname(wrote)), path.basename(wrote)).split(path.sep).join('/');
@@ -38,13 +41,19 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
         const waiting = Object.keys(want).filter((key) => !heldKeys.has(key));
         for (const key of waiting) { delete env[key]; if (managedEnv[label]) delete managedEnv[label][key]; }
         const kept = Object.keys(want).filter((key) => heldKeys.has(key));
-        log(`  !! variables: ${rel} is ${done.why === 'locked' ? 'locked by another run' : 'not writable'} - nothing moved; ${kept.length
+        if (done.why === 'held-elsewhere') log(heldElsewhereLine(rel));
+        else log(`  !! variables: ${rel} is ${done.why === 'locked' ? 'locked by another run' : 'not writable'} - nothing moved; ${kept.length
             ? `${kept.join(', ')} stay in ${label}, ` : ''}${waiting.length} key(s) wait for the next update - run it again`);
+        return [];
+    }
+    if (done.why === 'tracked')
+    {
+        log(`  !! variables: ${rel} is tracked here - the keys are kept in ${label}; change it with the team (no ${path.basename(wrote)}.local yet)`);
         return [];
     }
     if (done.why)
     {
-        log(`  !! variables: ${rel} is not writable - the keys are kept in ${label}; run the update again`);
+        log(done.why === 'held-elsewhere' ? heldElsewhereLine(rel) : `  !! variables: ${rel} is not writable - the keys are kept in ${label}; run the update again`);
         return [];
     }
     const back: Record<string, string> = (layout.readVariables(wrote) || {}).values || {};

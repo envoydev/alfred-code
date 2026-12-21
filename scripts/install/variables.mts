@@ -26,8 +26,8 @@ type LocalWithEnv = { file: string, data: { env: Record<string, unknown>, [key: 
 export type CatalogRow = { key: string, default?: unknown };
 export type IgnoreVerdict = { ignored: boolean, source?: string | undefined, line?: number | undefined, own?: boolean | undefined, unknown?: boolean | undefined, reason?: string | undefined };
 export type Updates = Record<string, string | null>;
-export type WriteOptions = { order?: readonly string[] | undefined, now?: (() => number) | undefined, sleep?: ((ms: number) => unknown) | undefined, retryMs?: number | undefined, staleMs?: number | undefined, rename?: ((from: string, to: string) => void) | undefined, held?: boolean | undefined };
-export type WriteWhy = 'unwritable' | 'locked' | 'malformed' | 'held-elsewhere';
+export type WriteOptions = { order?: readonly string[] | undefined, now?: (() => number) | undefined, sleep?: ((ms: number) => unknown) | undefined, retryMs?: number | undefined, staleMs?: number | undefined, rename?: ((from: string, to: string) => void) | undefined, held?: boolean | undefined, refuseTracked?: boolean | undefined };
+export type WriteWhy = 'unwritable' | 'locked' | 'malformed' | 'held-elsewhere' | 'tracked';
 
 const { OLD_VARIABLES_FILE, VARIABLES_FILE } = layout;
 // The file a fresh project's values are written to (`<data root>/variables.json`); an existing `.variables` stays the held file until the update step converts it.
@@ -123,7 +123,8 @@ const render = (lines: string[], eol: string): string => (lines.length ? `${line
 // so none is taken, and the held file is not looked up again. After its lock is taken, a write to either variables name resolves the
 // held file again: a `.variables` write that waited out a conversion lands in variables.json under that file's lock, and a
 // variables.json write while only `.variables` stands is refused ('held-elsewhere'), so no variables.json appears beside it.
-// `file` is the path written, present only when a re-route moved the write off the file asked for.
+// `file` is the path written, present only when a re-route moved the write off the file asked for. `refuseTracked` (a local-scope caller):
+// a re-route whose target git tracks, or cannot say it does not, writes nothing and answers 'tracked' with that target as `file`.
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const isFileAt = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 /**
@@ -142,7 +143,7 @@ export function heldNameByGit(dataDir: string, name: string): string | null
     for (const candidate of new Set([name, VARIABLES_FILE, OLD_VARIABLES_FILE])) if (heldByGit(path.join(dataDir, candidate))) return candidate;
     return null;
 }
-export function write(file: string, updates: Updates, { order = layout.VARIABLE_KEYS, now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000, rename = fs.renameSync, held = false }: WriteOptions = {}): { changed: boolean, why?: WriteWhy, file?: string }
+export function write(file: string, updates: Updates, { order = layout.VARIABLE_KEYS, now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000, rename = fs.renameSync, held = false, refuseTracked = false }: WriteOptions = {}): { changed: boolean, why?: WriteWhy, file?: string }
 {
     let target = file;
     const done = (changed: boolean, why?: WriteWhy) => ({ changed, ...(why ? { why } : {}), ...(target !== file ? { file: target } : {}) });
@@ -168,6 +169,8 @@ export function write(file: string, updates: Updates, { order = layout.VARIABLE_
                 have = false;
                 target = path.join(dir, VARIABLES_FILE);
                 lock = `${target}.lock`;
+                // A local-scope caller never writes the team's file: the conversion's target may be one git tracks (or git cannot say it does not).
+                if (refuseTracked && heldByGit(target)) return done(false, 'tracked');
                 have = takeLock(lock, lockOptions);
                 if (!have) return done(false, 'locked');
             }
@@ -426,7 +429,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     const keys = Object.keys(updates);
     if (keys.length)
     {
-        const done = write(file, updates);
+        const done = write(file, updates, { refuseTracked: runScope === 'local' });
         const wroteFile = done.file ?? file;
         const wroteRel = path.relative(root, wroteFile).split(path.sep).join('/') || FILE; // after a re-route, not the file asked for
         if (done.why === 'malformed')
@@ -439,6 +442,10 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
         {
             result.refused.push(...keys);
             log(`!! variables: ${wroteRel} was not written - the values are in ${OLD_VARIABLES_FILE} until the update converts it`);
+        }
+        else if (done.why === 'tracked')
+        {
+            for (const key of keys) refuse(key, `- ${path.basename(wroteFile)} is tracked here; change it with the team (no ${path.basename(wroteFile)}.local yet)`);
         }
         else if (done.why)
         {

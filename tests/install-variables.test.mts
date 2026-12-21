@@ -33,12 +33,14 @@ interface WriteOptions
     sleep?: (ms: number) => unknown;
     retryMs?: number;
     staleMs?: number;
+    refuseTracked?: boolean;
     rename?: (from: string, to: string) => void;
 }
 interface WriteResult
 {
     changed: boolean;
     why?: string;
+    file?: string;
 }
 interface VariableRow
 {
@@ -608,6 +610,8 @@ test('a fresh install writes variables.json with PascalCase keys and arrays', PO
     const names = new Set(Object.values(VARIABLE_JSON_NAMES));
     assert.ok(Object.keys(data).length > 0, 'the install seeded values');
     for (const key of Object.keys(data)) assert.ok(names.has(key), `${key} is not a PascalCase catalog name`);
+    assert.ok(LIST_KEYS.some((list) => Object.hasOwn(data, jsonNameOf(list))), `no list key is present, so the array check below would pass on nothing: ${Object.keys(data).join(', ')}`);
+    assert.ok(Array.isArray(data.ScoringOutputs), 'ScoringOutputs is an array');
     for (const list of LIST_KEYS) if (Object.hasOwn(data, jsonNameOf(list))) assert.ok(Array.isArray(data[jsonNameOf(list)]), `${list} is not an array`);
     for (const [key, value] of Object.entries(data)) if (!LIST_KEYS.includes(Object.keys(VARIABLE_JSON_NAMES).find((e) => VARIABLE_JSON_NAMES[e] === key) ?? '')) assert.strictEqual(typeof value, 'string', `${key} is not a string`);
 });
@@ -644,13 +648,16 @@ test('a fresh project writes variables.json from set, and an empty .variables th
 
 test('a local-scope install over a tracked .variables writes no variables.json and seeds nothing beside it', POSIX_ONLY, () =>
 {
-    const { result } = seedRun('install', SEL, {
+    const { out, result } = seedRun('install', SEL, {
         plugins: PLUGINS, args: ['--scope', 'local', '--memory', 'custom'],
         prepare: (repo) => { put(varsOf(repo), 'ALFRED_CODE_HISTORY=5\n'); commitTracked(repo, '.alfred/.variables'); },
-        inspect: (repo) => ({ old: read(varsOf(repo)), json: read(jsonOf(repo)) }),
+        inspect: (repo) => ({ old: read(varsOf(repo)), json: read(jsonOf(repo)), local: read(path.join(repo, '.claude', 'settings.local.json')) }),
     });
     assert.strictEqual(result.old, 'ALFRED_CODE_HISTORY=5\n', 'byte-identical');
     assert.strictEqual(result.json, null, 'no variables.json made');
+    assert.match(out, /!! variables: ALFRED_CODE_MEMORY - \.variables is tracked here; change it with the team \(no \.variables\.local yet\)/, out);
+    // The refused value (custom) goes nowhere; the layers step seeds the stack's own default for the key, as it does for every key the file does not hold.
+    assert.strictEqual((JSON.parse(result.local ?? '{}') as { env?: Record<string, string> }).env?.ALFRED_CODE_MEMORY, 'default', 'the refused value is not written to settings.local.json');
 });
 
 test('a local-scope install over a tracked variables.json alone refuses in the layers step and the agents step, and writes nothing', POSIX_ONLY, () =>
@@ -666,6 +673,67 @@ test('a local-scope install over a tracked variables.json alone refuses in the l
     assert.deepStrictEqual(result.entries, ['variables.json'], 'nothing else of the file\'s kind appears beside it');
     assert.match(out, /!! variables: ALFRED_CODE_MEMORY - variables\.json is tracked here; change it with the team \(no variables\.json\.local yet\)/, out);
     assert.match(out, /!! variables: ALFRED_CODE_AGENTS - variables\.json is tracked here and the chain reads claude; change it with the team/, out);
+});
+
+test('a local-scope install over a tracked variables.json the tree lost still refuses --agents, and makes no file', POSIX_ONLY, () =>
+{
+    const team = '{\n  "Agents": ["claude"]\n}\n';
+    const { out, result } = seedRun('install', SEL, {
+        plugins: PLUGINS, args: ['--scope', 'local', '--agents', 'cursor'],
+        prepare: (repo) => { put(jsonOf(repo), team); commitTracked(repo, '.alfred/variables.json'); fs.rmSync(jsonOf(repo)); },
+        inspect: (repo) => ({ json: read(jsonOf(repo)), old: read(varsOf(repo)) }),
+    });
+    assert.match(out, /!! variables: ALFRED_CODE_AGENTS - variables\.json is tracked here and the chain reads \w[^;]*; change it with the team/, out);
+    assert.strictEqual(result.json, null, 'the lost file is not re-created');
+    assert.strictEqual(result.old, null);
+});
+
+// A local-scope write never lands in a variables.json git tracks, even one that appears while the write waits (the re-route's target).
+test('write with refuseTracked: a re-route whose target git tracks is refused and leaves the file byte-identical', (t) =>
+{
+    const { dir } = sandbox(t);
+    const tracked = project(dir, 'tracked');
+    git(tracked, 'init', '-q');
+    const team = '{\n  "History": "5"\n}\n';
+    put(varsOf(tracked), 'ALFRED_CODE_HISTORY=1\n');
+    put(jsonOf(tracked), team);
+    commitTracked(tracked, '.alfred/variables.json');
+    const refused = variables.write(varsOf(tracked), { ALFRED_CODE_HISTORY: '9' }, { refuseTracked: true });
+    assert.deepStrictEqual(refused, { changed: false, why: 'tracked', file: jsonOf(tracked) });
+    assert.strictEqual(read(jsonOf(tracked)), team, 'byte-identical');
+    assert.strictEqual(read(varsOf(tracked)), 'ALFRED_CODE_HISTORY=1\n');
+    assert.strictEqual(fs.existsSync(`${jsonOf(tracked)}.lock`), false, 'no lock is left');
+    // The same call without the option follows the conversion (the project and user scopes), and an untracked target is written either way.
+    const free = project(dir, 'free');
+    git(free, 'init', '-q');
+    put(varsOf(free), 'ALFRED_CODE_HISTORY=1\n');
+    put(jsonOf(free), '{}\n');
+    assert.deepStrictEqual(variables.write(varsOf(free), { ALFRED_CODE_HISTORY: '9' }, { refuseTracked: true }), { changed: true, file: jsonOf(free) });
+    assert.deepStrictEqual(JSON.parse(read(jsonOf(free)) ?? 'null'), { History: '9' });
+    const plain = project(dir, 'plain');
+    git(plain, 'init', '-q');
+    put(varsOf(plain), '');
+    put(jsonOf(plain), team);
+    commitTracked(plain, '.alfred/variables.json');
+    assert.strictEqual(variables.write(varsOf(plain), { ALFRED_CODE_SCORING_LEVEL: '80' }).changed, true, 'no option: the write follows the re-route');
+});
+
+test('set at local scope refuses a variables.json that a re-route lands on and git tracks', POSIX_ONLY, (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    git(root, 'init', '-q');
+    put(varsOf(root), 'ALFRED_CODE_MEMORY=custom\n');
+    put(localOf(root), `${JSON.stringify({ env: { ALFRED_CODE_HISTORY: '3' } }, null, 2)}\n`);
+    const team = '{\n  "History": "5"\n}\n';
+    const lines: string[] = [];
+    let done = false;
+    // The first pair is judged (the held file: none, .variables untracked), then the local-held pair logs and the tracked file appears, before the write.
+    const log = (line: string): void => { lines.push(line); if (!done) { done = true; put(jsonOf(root), team); commitTracked(root, '.alfred/variables.json'); } };
+    const got = variables.set(root, ['ALFRED_CODE_SCORING_LEVEL=80', 'ALFRED_CODE_HISTORY=9'], { env, log, scope: 'local' });
+    assert.deepStrictEqual(got.refused, ['ALFRED_CODE_SCORING_LEVEL']);
+    assert.ok(lines.includes('!! variables: ALFRED_CODE_SCORING_LEVEL - variables.json is tracked here; change it with the team (no variables.json.local yet)'), lines.join('\n'));
+    assert.strictEqual(read(jsonOf(root)), team, 'byte-identical');
 });
 
 test('ignoreVerdict\'s default file is the held one: a rule that ignores variables.json answers for it', (t) =>

@@ -250,7 +250,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     // settings.json - those are in no other file now (final review finding 1).
     const heldKeys = new Set([...settingsHad].filter((k) => !own || !Object.hasOwn(own, k)).concat(Object.keys(take).filter((k) => movable(ctx, k))).map((k) => renamedTo(ctx, k)));
     const moved = ctx.vars && variablesFile ? moveVariables({ vars: ctx.vars, file: variablesFile, env: ctx.data.env, fileValues, MOVED: ctx.MOVED, catalog: ctx.catalog, managedEnv, label: ctx.label, log: ctx.log,
-        heldKeys, wait: keepOwn }) : [];
+        heldKeys, wait: keepOwn, refuseTracked: !keepOwn }) : [];
     // The override goes back as it was typed, in its place, with no ledger row; a key the env pass renamed goes last.
     const envNow = ctx.data.env ?? {};
     const placed = own && settingsEnvBefore !== null ? Object.keys(JSON.parse(settingsEnvBefore)).filter((k) => k in own || k in envNow) : [];

@@ -2,7 +2,6 @@
 // The flag (`--agents`) wins over the saved value; with neither the key is absent and both agents are served. The reader is
 // stack/hooks/layout-variables.mts (agentsOf); every gate of the spec's table reads `ctx.agents`, never the key itself.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import * as stampLayer from './stamp-command.mts';
 import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED, variablesName } from '../../stack/hooks/layout-variables.mts';
@@ -70,11 +69,11 @@ export function agentsStep(ctx: InstallerContext): void
     // A malformed saved value stops a writing run before it starts (malformedRefusal); a read-only run reads both agents and says so.
     if (saved.error !== '' && ctx.args.printPlan && !ctx.args.agents)
         plain(ctx, `  !! ${saved.error}${inPlace(saved, ctx.projectRoot, ctx.dataInfo.root)} - read as ${AGENTS_DEFAULT}; fix it before the next update`);
-    const file = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root });
-    // The team's file is held when git tracks it or does not say it does not (variables.heldByGit); the value it holds is what the
+    // The team's file is held when git tracks it or does not say it does not (variables.heldNameByGit); the value it holds is what the
     // run serves - the whole chain's (a workspace root, settings.local.json), as the layers' variables step reads it.
-    const held = ctx.args.scope === 'local' && ctx.args.agents !== '' && fs.existsSync(file) && variables.heldByGit(file);
-    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved, scope: ctx.args.scope, tracked: held, team: saved, name: variablesName(path.resolve(ctx.projectRoot, ctx.dataInfo.root)) });
+    const dataDir = path.resolve(ctx.projectRoot, ctx.dataInfo.root);
+    const heldName = ctx.args.scope === 'local' && ctx.args.agents !== '' ? variables.heldNameByGit(dataDir, variablesName(dataDir)) : null;
+    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved, scope: ctx.args.scope, tracked: heldName !== null, team: saved, name: heldName ?? variablesName(dataDir) });
     for (const line of lines) log(ctx, line);
     ctx.agents = choice;
     // The mark: a team value held against a differing flag, so the guided update does not ask the project again.
