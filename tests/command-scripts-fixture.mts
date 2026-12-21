@@ -14,10 +14,14 @@ import { putWorkspace } from './workspace-fixture.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { scrubStackEnv, seedRun } from '../scripts/seed-sandbox.mts';
 import type { Runner } from '../scripts/variables-env.mts';
+import { write as writeVariables } from '../scripts/install/variables.mts';
 
 export const FIXTURE_NAMES = ['plugin-route', 'copy-route', 'workspace-child', 'no-transcripts', 'older-install'] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
 export interface Fixture { root: string; pluginRoot: string }
+// The file format of the variables a fixture holds: the 3.28.0 dotenv file (an old-state fixture, the default) or the 3.29.0 variables.json.
+export const VARIABLE_FORMATS = ['dotenv', 'json'] as const;
+export type VariableFormat = (typeof VARIABLE_FORMATS)[number];
 
 const REPO = path.join(import.meta.dirname, '..');
 export const FIXTURES_DIR = path.join(import.meta.dirname, '..', 'scripts', 'fixtures', 'command-scripts');
@@ -203,14 +207,24 @@ function setEnv(repo: string, env: Record<string, string>, extra: Record<string,
 
 // The `.alfred/.variables` file the fixture holds: exactly the lines given. The install left a variables.json, which would be the held file
 // and hide these lines, so it goes: the fixture stands for an install that still holds the dotenv file.
-const setVariables = (repo: string, lines: string[]): void =>
+// `format` 'json' is its twin: the same lines as the installer's own writer lays them into a variables.json, with no `.variables` beside it, so the
+// readers answer from the 3.29.0 file. The goldens hold for both, except where one names the held file (`heldName`).
+const setVariables = (repo: string, lines: string[], format: VariableFormat = 'dotenv'): void =>
 {
-    fs.rmSync(path.join(repo, '.alfred', 'variables.json'), { force: true });
-    write(path.join(repo, '.alfred', '.variables'), `${lines.join('\n')}\n`);
+    const dir = path.join(repo, '.alfred');
+    fs.rmSync(path.join(dir, 'variables.json'), { force: true });
+    if (format === 'dotenv') { write(path.join(dir, '.variables'), `${lines.join('\n')}\n`); return; }
+    fs.rmSync(path.join(dir, '.variables'), { force: true });
+    const updates: Record<string, string> = {};
+    for (const line of lines) updates[line.slice(0, line.indexOf('='))] = line.slice(line.indexOf('=') + 1);
+    const done = writeVariables(path.join(dir, 'variables.json'), updates);
+    if (done.why) throw new Error(`the fixture's variables.json could not be written (${done.why})`);
 };
+// The name of the file a fixture of `format` holds its variables in, as a golden spells it.
+export const heldName = (format: VariableFormat): string => (format === 'json' ? 'variables.json' : '.variables');
 
 // Lays one fixture out under `dir` and returns where its project and its plugin snapshot are.
-export function buildFixture(name: FixtureName, dir: string): Fixture
+export function buildFixture(name: FixtureName, dir: string, format: VariableFormat = 'dotenv'): Fixture
 {
     const pluginRoot = source();
     const child = name === 'workspace-child';
@@ -237,29 +251,29 @@ export function buildFixture(name: FixtureName, dir: string): Fixture
         'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=400000', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K=280000'];
     if (name === 'plugin-route' || name === 'no-transcripts')
     {
-        setVariables(root, base);
+        setVariables(root, base, format);
         setEnv(root, { ALFRED_CODE_HOOKS_OFF: 'instrument-tool-usage', ALFRED_CODE_AUTO_RUN: '1' });
     }
     if (copy)
     {
         trimCopyHooks(root);
         setVariables(root, ['ALFRED_CODE_INSTRUMENT=0', 'ALFRED_CODE_SCORING=1', 'ALFRED_CODE_SCORING_LEVEL=80', 'ALFRED_CODE_HISTORY=3',
-            'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=0', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K=0']);
+            'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=0', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K=0'], format);
         setEnv(root, { ALFRED_CODE_HOOKS_OFF: '' });
     }
     if (child)
     {
         putWorkspace(top, { role: 'root', children: ['child'] });
         putWorkspace(root, { parent: '..', role: null });
-        setVariables(top, [...base, 'ALFRED_CODE_HISTORY=3']);
-        setVariables(root, ['ALFRED_CODE_DOCS_VERSIONING=git', 'ALFRED_CODE_SCORING=1', 'ALFRED_CODE_SCORING_LEVEL=80']);
+        setVariables(top, [...base, 'ALFRED_CODE_HISTORY=3'], format);
+        setVariables(root, ['ALFRED_CODE_DOCS_VERSIONING=git', 'ALFRED_CODE_SCORING=1', 'ALFRED_CODE_SCORING_LEVEL=80'], format);
         setEnv(root, { ALFRED_CODE_HOOKS_OFF: '' });
         setEnv(top, { ALFRED_CODE_HOOKS_OFF: '' });
         fs.appendFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'own-picks: skill/npm\n');
     }
     if (name === 'older-install')
     {
-        setVariables(root, ['ALFRED_CODE_DOCS_VERSIONING=git', 'ALFRED_CODE_INSTRUMENT=2', 'ALFRED_CODE_SCORING_LEVEL=150', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=400000', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K=280000']);
+        setVariables(root, ['ALFRED_CODE_DOCS_VERSIONING=git', 'ALFRED_CODE_INSTRUMENT=2', 'ALFRED_CODE_SCORING_LEVEL=150', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=400000', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K=280000'], format);
         setEnv(root, { ALFRED_CODE_SCORER: '1', ALFRED_CODE_MONITOR: 'log', ALFRED_CODE_PUSH_GATE: '0', ALFRED_CODE_DOCS_PATH: '.alfred/docs', ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '1', ALFRED_CODE_HOOKS_OFF: '' }, { enabledPlugins: { 'csharp-lsp@claude-plugins-official': true } });
     }
     if (name !== 'no-transcripts' && name !== 'older-install') layTranscript(dir, root);
