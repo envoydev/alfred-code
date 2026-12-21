@@ -208,7 +208,7 @@ test('exclude: a linked info folder is not followed, and the folder it points to
     const before = fs.readdirSync(outside).sort();
     const lines = sync(root, ['a']);
     assert.strictEqual(lines.length, 1);
-    assert.ok(lines[0]?.startsWith('  !! ') && lines[0].includes('link'));
+    assert.ok(lines[0]?.startsWith('  !! ') && lines[0].includes('the folder of the exclude file is a link'));
     assert.deepStrictEqual(fs.readdirSync(outside).sort(), before);
     assert.strictEqual(fs.readFileSync(path.join(outside, 'exclude'), 'utf8').includes('.cursor'), false);
 });
