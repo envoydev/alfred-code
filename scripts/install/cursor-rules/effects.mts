@@ -224,6 +224,9 @@ export function syncCursorRules(input: SyncInput): SyncResult
         if (!isPlainName(name)) { log(LOG.badName(name)); continue; }
         applyName(pass, name, held.get(name));
     }
+    // A kept-file entry of a name no rule holds and no record names has nothing left to say: a later rule of that name is told afresh.
+    const kept = TOLD.kept('');
+    for (const entry of [...out.told]) if (entry.startsWith(kept) && !held.has(entry.slice(kept.length)) && !Object.hasOwn(input.record, entry.slice(kept.length))) forget(out.told, entry);
     removeMadeFolders(pass);
     return out;
 }

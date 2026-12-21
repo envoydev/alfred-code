@@ -85,6 +85,21 @@ test('sync: marked, bytes differ from both the record and this run\'s text is ke
     assert.deepStrictEqual(env.lines, []);
 });
 
+// Review M3: a kept-file entry of a name no rule holds and no record names is dropped, so a later rule of that name is told again.
+test('sync: a cursor-rule told entry of a name that is neither held nor recorded is dropped, the others stay', (t) =>
+{
+    const env = setup(t);
+    seedFile(env, 'ts', 'my own rule\n');
+    const first = env.run();
+    assert.deepStrictEqual(first.told, ['cursor-rule:ts']);
+    const retired = env.run({ rules: [], told: [...first.told, 'link:.cursor'] });
+    assert.deepStrictEqual(retired.told, ['link:.cursor']);
+    env.lines.length = 0;
+    const back = env.run({ told: retired.told });
+    assert.strictEqual(env.lines.length, 1, env.lines.join('\n'));
+    assert.deepStrictEqual(back.told, ['link:.cursor', 'cursor-rule:ts']);
+});
+
 test('sync: a stale record with bytes equal to this run\'s text is claimed and re-recorded', (t) =>
 {
     const env = setup(t);
