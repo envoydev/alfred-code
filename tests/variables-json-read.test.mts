@@ -244,6 +244,21 @@ test('a credential-shaped key and a stray ALFRED_CODE_ key are named even when t
     assert.ok(!got.notes.some((l) => l.includes('Memory') && l.includes('credential')), 'a table key is no stray key');
 });
 
+// The hook switch-off lives in the settings env, so a HooksOff key in variables.json switches nothing off; the loader names it in any letter case.
+test('a HooksOff key is named beside the ALFRED_CODE_HOOKS_OFF note, in any letter case, and switches nothing off', () =>
+{
+    for (const key of ['HooksOff', 'hooksoff', 'HOOKSOFF', 'hooksOff'])
+    {
+        const root = project({ 'variables.json': JSON.stringify({ [key]: 'guard-catastrophic-rm', ScoringRounds: '3' }) });
+        const got = load(root);
+        assert.ok(got.notes.some((l) => l.includes(`${key} in variables.json is not read`) && l.includes('ALFRED_CODE_HOOKS_OFF') && l.includes('settings env')), `${key}: ${got.notes.join('\n')}`);
+        assert.strictEqual(layout.hooksOffOf(root, { env: { ...ENV } }), '', `${key} switches nothing off`);
+        assert.strictEqual(got.values[K('SCORING_ROUNDS')], '3');
+    }
+    const odd = load(project({ 'variables.json': '{"HooksOff":{"a":1},"Memory":"on"}' }));
+    assert.ok(!odd.notes.some((l) => l.includes('credential')), odd.notes.join('\n'));
+});
+
 test('an env spelling beside its PascalCase key is named by the loader', () =>
 {
     const got = load(project({ 'variables.json': '{"GuardLevel":"low","ALFRED_CODE_GUARD_LEVEL":"high"}' }));

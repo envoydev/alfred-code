@@ -109,6 +109,7 @@ export const MEMBER_NEVER = new Set(['ALFRED_CODE_WORKSPACE']);
 // whether the child's docs files are tracked, so only an `ignore env` line may take the inheritance away.
 export const CHAIN_PRUNE_NEVER = new Set(['ALFRED_CODE_DOCS_VERSIONING']);
 const HOOKS_OFF_KEY = 'ALFRED_CODE_HOOKS_OFF';
+const HOOKS_OFF_JSON_KEY = 'hooksoff';
 export const SWITCH_KEY = 'ALFRED_CODE_WORKSPACE';
 // The switch's value as read: off only at `0`, unset included as on (D9).
 const switchValueOn = (value: unknown) => String(value) !== '0';
@@ -163,6 +164,8 @@ function fileNotes(read: VariablesRead | null, label: string, secrets: string, l
     {
         if (VARIABLE_SET.has(key) || Object.values(OLD_KEYS).includes(key)) continue;
         if (SECRET_KEY_RE.test(key)) { notes.push(`!! variables: ${key} in ${label} looks like a credential - keep it in ${secrets}`); continue; }
+        // The switch-off has no variables.json key: HooksOff in any letter case is the JSON spelling of the settings env one.
+        if (key.toLowerCase() === HOOKS_OFF_JSON_KEY) { notes.push(`!! variables: ${key} in ${label} is not read - ${HOOKS_OFF_KEY} is a hook switch-off: it lives in the settings env (.claude/settings.local.json)`); continue; }
         if (!/^ALFRED_CODE_[A-Za-z0-9_]+$/.test(key)) continue;
         notes.push(key === HOOKS_OFF_KEY
             ? `!! variables: ${HOOKS_OFF_KEY} in ${label} is not read - it lives in .claude/settings.local.json`
