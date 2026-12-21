@@ -78,3 +78,10 @@ export interface Pass
     // undefined: not tried yet; null: the folders are there; a string: why they cannot be used ('' when the run already said so).
     folders: string | null | undefined;
 }
+
+// The git calls of the exclude lines take this much of a runtime; the installer's runtime module is one.
+// `error`: why a command did not start (a missing git has `code` ENOENT).
+export interface Runtime
+{
+    spawnCommand: (command: string, args: readonly string[], options: { cwd: string; encoding: 'utf8'; stdio: ('ignore' | 'pipe')[]; timeout?: number }) => { status: number | null; stdout: string; error?: Error | undefined };
+}

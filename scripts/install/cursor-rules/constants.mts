@@ -65,6 +65,19 @@ export const WHY_KEPT = {
 
 export const FILE_PATH = (name: string): string => `.cursor/rules/${name}.mdc`;
 
+// A local install's `.git/info/exclude` lines: the comment that marks a pair, and the git calls' time limit.
+export const EXCLUDE_COMMENT = '# alfred-code: a local install\'s Cursor rule file';
+export const GIT_TIMEOUT_MS = 10000;
+export const GIT_ARGS = {
+    inside: ['rev-parse', '--is-inside-work-tree'],
+    exclude: ['rev-parse', '--git-path', 'info/exclude'],
+    prefix: ['rev-parse', '--show-prefix'],
+} as const;
+// A character that cannot sit in one exclude line.
+export const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+// A character a gitignore pattern reads as a glob or an escape: it gets a backslash in the project's prefix.
+export const GLOB_CHARACTERS = /[\\*?[]/g;
+
 export const LOG = {
     written: (name: string): string => `cursor rule written: ${FILE_PATH(name)}`,
     updated: (name: string): string => `cursor rule updated: ${FILE_PATH(name)}`,
@@ -81,5 +94,6 @@ export const LOG = {
     noRules: '  !! the rules this project holds could not be read - the Cursor rule files stay as they are',
     noRoot: '  !! the project folder could not be resolved - the Cursor rule files stay as they are',
     badFolder: (at: string, reason: string): string => `  !! ${at} could not be used (${reason}) - the Cursor rule files stay as they are`,
+    excludeFailed: (reason: string): string => `  !! the exclude lines could not be written (${reason}) - git status may show .cursor/rules`,
     folderKept: (at: string, reason: string): string => `  !! ${at} could not be removed: ${reason}`,
 } as const;
