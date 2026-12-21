@@ -15,7 +15,7 @@ import { docsRootEnv, layout, prelude, reader, shell } from './guard-config-prot
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Hit, Payload, Prelude, Scan, ScanTarget, State } from './guard-config-protection-types.mts';
 import { COPY_FAMILY, DOWNLOADS, EXTRACTS, PS_EXPANDS, copyLanded, extractLanded, guardOffFs, judgeLanded, landedAt, pluginCliOff, removedCore } from './guard-config-protection-landed.mts';
-import { AUTO_RUN_DENY, AUTO_RUN_KEY, CORE_PLUGIN, FS_WRITE_TOOL, carriedState, fsPath, guardOffFile, isDirAt, merged, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
+import { ALLOW_ENV, ALLOW_KEY, AUTO_RUN_DENY, AUTO_RUN_KEY, CORE_PLUGIN, FS_WRITE_TOOL, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-config-protection.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -216,7 +216,17 @@ function guardOffShell(): Hit | null {
   }
   return null;
 }
+// A write that grows the outside allow list (the key of variables.json, or the settings env variable): a listed folder is read and written with no ask from the next call on.
+function allowDenial(off: Hit) {
+  const key = off.kind === 'variables' ? ALLOW_KEY : ALLOW_ENV;
+  const added = off.allowAdded || [];
+  global.BLOCK_DETAIL = { branch: 'allow-list', file: off.shown, added, ...(off.unread ? { unread: true } : {}) };
+  blockCall(guardConfigProtectionState.payload, 'critical',
+    `Asking: this write ${added.length ? `adds ${added.join(', ')} to ${key} in ${off.shown}` : `lands ${off.shown} by ${off.unread}, so what it adds to ${key} is unknown`} - ` +
+    `a listed folder outside the workspace is read and written with no ask from the next call on, so listing one is the user's call. Approve only if the user asked for it.\n`);
+}
 function guardOffDenial(off: Hit) {
+  if (off.allowAdded) return allowDenial(off);
   const twins = off.twins || [];
   const what = [...(off.added.length ? [`adds ${off.added.join(', ')} to ${HOOKS_OFF_KEY}`] : []), ...(off.all ? ['sets disableAllHooks: true'] : []),
     ...(off.core && !off.cli ? [`switches the ${CORE_PLUGIN} plugin off in enabledPlugins (false, or no longer true)`] : []),
@@ -238,11 +248,9 @@ function guardOffDenial(off: Hit) {
   );
 }
 {
-  let switched = null;
-  try {
-    switched = FS_WRITE_TOOL.test(String(guardConfigProtectionState.payload.tool_name || '')) ? guardOffFs()
-      : shell && shell.isShellTool(guardConfigProtectionState.payload.tool_name) ? guardOffShell() : guardOffFile();
-  } catch { switched = null; /* a judge that throws passes the call: the guard fails open */ }
+  // A judge that throws asks when the call names a switch-off, and passes one that names none (judgeSwitch, -switches.mts).
+  const switched = judgeSwitch(guardConfigProtectionState.payload, () => (FS_WRITE_TOOL.test(String(guardConfigProtectionState.payload.tool_name || '')) ? guardOffFs()
+    : shell && shell.isShellTool(guardConfigProtectionState.payload.tool_name) ? guardOffShell() : guardOffFile()));
   if (switched && switched.autoRun) { global.BLOCK_DETAIL = { branch: 'auto-run-write', file: switched.shown };   // no ask, no receipt
     blockCall(guardConfigProtectionState.payload, 'critical', `Blocked: this write leaves ${AUTO_RUN_KEY} at 1 in ${switched.shown} - ${AUTO_RUN_DENY}.\n`); }
   if (switched) guardOffDenial(switched);

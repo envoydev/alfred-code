@@ -1,11 +1,13 @@
 // guard-config-protection-types.mts - the shapes guard-config-protection-command.mts, its state cell and its parts share.
 import type { ToolInput } from './guard-config-protection-helpers.mts';
 export type Payload = { cwd?: string, session_id?: unknown, agent_id?: unknown, tool_use_id?: unknown, hook_event_name?: string, tool_name?: string, tool_input?: ToolInput, cursor_version?: unknown };
-export type WatchedFile = { abs: string, shown: string };
-export type Watched = { files: Map<string, string>, dropIns: string | null };
-export type State = { off: Set<string>, all: boolean, twins: Set<string>, core: boolean, coreOn: Set<string> | undefined, coreOff?: Set<string>, autoRun: boolean };
+export type WatchedFile = { abs: string, shown: string, kind?: 'settings' | 'variables' };
+// `listFiles`: the folded real paths in `files` that are a data root's variables.json (the rest are settings files).
+export type Watched = { files: Map<string, string>, listFiles: Set<string>, dropIns: string | null };
+// `allow`: the outside-workspace folders a text lists (the env value and the key's array); `allowNamed`: the text names the list without a parse that says what it holds.
+export type State = { off: Set<string>, all: boolean, twins: Set<string>, core: boolean, coreOn: Set<string> | undefined, coreOff?: Set<string>, autoRun: boolean, allow: Set<string>, allowNamed: boolean };
 export type SettingsState = State & { coreOn: Set<string>, coreOff: Set<string> };
-export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean, core?: boolean, autoRun?: boolean, twinFile?: string, unread?: string, removed?: boolean, cli?: boolean };
+export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean, core?: boolean, autoRun?: boolean, twinFile?: string, unread?: string, removed?: boolean, cli?: boolean, allowAdded?: string[] };
 export type Landing = { w: string, kind: string, from?: string | null, deep?: boolean, src?: string | null, text?: string | null };
 export type LandingContext = { how?: string, carried?: (src: string) => State | null };
 export type ArchiveEntry = { type: string, read: () => string | null };

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { reader, zlib } from './guard-config-protection-base.mts';
 import { ARCHIVE_MAX, archiveBytes, entryKey, foldCase, real, type Resolver, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
-import { NOTHING_OFF, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
+import { NOTHING_OFF, PLUGIN_OFF_VERBS, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
 import type { ArchiveEntry, CopyPlan, Hit, Landing, LandingContext, PluginAct, Watched } from './guard-config-protection-types.mts';
 
 export function guardOffFs(): Hit | null {
@@ -239,7 +239,6 @@ export const PS_EXPANDS = new Set(['expand-archive']);
 // same scope, is a reinstall and switches nothing off - `||`, `;` or a newline runs it whatever the removal did. Returns
 // the off record, its receipt line the act with its options dropped (`claude plugin disable alfred-code@envoydev`).
 const CLAUDE_BIN = /^claude(?:\.exe|\.cmd)?$/i;
-const PLUGIN_OFF_VERBS = new Set(['disable', 'uninstall', 'remove']);
 const PLUGIN_ON_VERBS = new Set(['install', 'i', 'enable']);
 // B1 (session audit 2026-11-27): a removal at one `--scope` leaves the core on when, with the act applied to the settings
 // files the guard already reads, the highest scope (local, then project, then user: Claude Code's precedence) that still

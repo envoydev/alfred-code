@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { layout, prelude, reader } from './guard-config-protection-base.mts';
-import { appliedChange, type Edit, foldCase, offListText, real, stripJsonc, type ToolInput } from './guard-config-protection-helpers.mts';
+import { appliedChange, type Edit, foldCase, HOOKS_OFF_SUFFIX, offListText, real, stripJsonc, type ToolInput } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
-import type { Hit, Prelude, Scan, SettingsState, State, Watched, WatchedFile } from './guard-config-protection-types.mts';
+import type { Hit, Payload, Prelude, Scan, SettingsState, State, Watched, WatchedFile } from './guard-config-protection-types.mts';
 const require = createRequire(import.meta.url);
 
 export const resolveIn = (p: unknown) => path.resolve(guardConfigProtectionState.CWD, guardConfigProtectionState.nativePath(p));
@@ -48,30 +48,47 @@ export const fsPath = (p: unknown): string | null => {
 // is live. Ceilings: a destination or a value the shell computes, a runtime script that builds the JSON, a git checkout or
 // clone laying a settings file down, and another extract tool. The core switched off in `enabledPlugins` or by the CLI is
 // THE PLUGIN SWITCH-OFF, below.
-const PROTECTIVE_GUARDS = (() => { try { return [...(prelude as Prelude).PROTECTIVE]; } catch { return ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-web-command']; } })();
+export const PROTECTIVE_GUARDS = (() => { try { return [...(prelude as Prelude).PROTECTIVE]; } catch { return ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-web-command']; } })();
 const RENAMED_HOOKS: Record<string, string> = (prelude && prelude.HOOK_RENAMED) || {};
 export const under = (dir: string, file: string): string | null => { const r = path.relative(dir, file); return r !== '' && !r.startsWith('..') && !path.isAbsolute(r) ? r.split(path.sep).join('/') : null; };
 export const shownAs = (file: string): string => { const r = real(file); const inRoot = under(real(guardConfigProtectionState.ROOT), r); if (inRoot) return inRoot; const inHome = guardConfigProtectionState.HOME_DIR ? under(real(guardConfigProtectionState.HOME_DIR), r) : null; return inHome ? `~/${inHome}` : r; };
 export const accountDir = () => process.env.CLAUDE_CONFIG_DIR || (guardConfigProtectionState.HOME_DIR ? path.join(guardConfigProtectionState.HOME_DIR, '.claude') : '');
-// The settings file `abs` is, as { abs, shown }, or null: the project's two, the repository root's local one Claude Code
-// reads for a sub-folder or a worktree (layout.mts localSettingsFile), the account's, the managed file and its drop-ins.
+// The names of the files settingsAt watches (judgeSwitch reads them too).
+export const WATCHED_NAMES = { settings: 'settings.json', local: 'settings.local.json', managed: 'managed-settings.json', dropIns: 'managed-settings.d' } as const;
+export const VARIABLES_NAME = layout?.VARIABLES_FILE ?? ''; // no layout engine, no variables file watched
+// The outside allow list: the key of variables.json and the settings env variable that extends it, as the layout engine spells them.
+export const ALLOW_KEY = layout?.ALLOW_OUTSIDE_KEY || 'AllowWriteOutside';
+export const ALLOW_ENV = layout?.ALLOW_OUTSIDE_ENV || 'ALFRED_CODE_ALLOW_WRITE_OUTSIDE';
+const ALLOW_NAMED = new RegExp(`${ALLOW_KEY}|${ALLOW_ENV.replace(/^ALFRED_CODE_/, '')}`, 'i');
+// The data-root variables.json of a checkout, or null when the layout engine is absent.
+const variablesOf = (checkout: string): string | null => { try { return layout ? path.join(checkout, ...layout.dataRootOf(checkout).split('/'), VARIABLES_NAME) : null; } catch { return null; } };
+// The settings file `abs` is, as { abs, shown, kind }, or null: the project's two, the repository root's local one Claude Code
+// reads for a sub-folder or a worktree (layout.mts localSettingsFile), the account's, the managed file and its drop-ins - and the
+// data root's variables.json, the checkout's and the main checkout's, which the outside allow list lives in.
 export function settingsAt(abs: string): WatchedFile | null {
   if (!guardConfigProtectionState.watched) {
-    guardConfigProtectionState.watched = { files: new Map(), dropIns: null };
+    guardConfigProtectionState.watched = { files: new Map(), listFiles: new Set(), dropIns: null };
     const add = (file: string | null | undefined) => { if (file) (guardConfigProtectionState.watched as Watched).files.set(foldCase(real(file)), shownAs(file)); };
-    add(path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.json'));
-    add(path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.local.json'));
+    const addVariables = (file: string | null) => { if (file) { add(file); (guardConfigProtectionState.watched as Watched).listFiles.add(foldCase(real(file))); } };
+    add(path.join(guardConfigProtectionState.ROOT, '.claude', WATCHED_NAMES.settings));
+    add(path.join(guardConfigProtectionState.ROOT, '.claude', WATCHED_NAMES.local));
     try { add(layout && layout.localSettingsFile(guardConfigProtectionState.ROOT)); } catch { /* no repository */ }
+    addVariables(variablesOf(guardConfigProtectionState.ROOT));
+    try {
+      const main = layout && layout.mainCounterpart(guardConfigProtectionState.ROOT);
+      if (main && main !== guardConfigProtectionState.ROOT) addVariables(variablesOf(main));
+    } catch { /* no linked checkout */ }
     const account = accountDir();
-    if (account) add(path.join(account, 'settings.json'));
+    if (account) add(path.join(account, WATCHED_NAMES.settings));
     try {
       const managed = layout && layout.managedSettingsFile(process.platform);
-      if (managed) { add(managed); guardConfigProtectionState.watched.dropIns = foldCase(real(path.join(path.dirname(managed), 'managed-settings.d'))); }
+      if (managed) { add(managed); guardConfigProtectionState.watched.dropIns = foldCase(real(path.join(path.dirname(managed), WATCHED_NAMES.dropIns))); }
     } catch { /* no managed path */ }
   }
   const r = real(abs);
-  const shown = guardConfigProtectionState.watched.files.get(foldCase(r));
-  if (shown) return { abs: r, shown };
+  const key = foldCase(r);
+  const shown = guardConfigProtectionState.watched.files.get(key);
+  if (shown) return { abs: r, shown, kind: guardConfigProtectionState.watched.listFiles.has(key) ? 'variables' : 'settings' };
   if (guardConfigProtectionState.watched.dropIns && /\.json$/i.test(r) && foldCase(path.dirname(r)) === guardConfigProtectionState.watched.dropIns) return { abs: r, shown: r };
   return null;
 }
@@ -84,7 +101,7 @@ const offEntry = (e: unknown): string => { const n = String(e).trim().toLowerCas
 // and the file stands it down once an entry names it. The installer writes both through its own process on the copy
 // route (`ALFRED_CODE_HOOKS_VIA_PLUGIN=false`), never through a tool this guard judges, so only the model's writes ask.
 const TWIN_GUARDED = [...new Set(['shell-guards', 'file-guards', ...PROTECTIVE_GUARDS, 'guard-cross-project-write'])];
-const TWIN_RE = new RegExp(`(?:^|[\\\\/"'\\s=])\\.claude[\\\\/]+hooks[\\\\/]+(${TWIN_GUARDED.join('|')})\\.js(?![\\w.-])`, 'gi');
+export const TWIN_RE = new RegExp(`(?:^|[\\\\/"'\\s=])\\.claude[\\\\/]+hooks[\\\\/]+(${TWIN_GUARDED.join('|')})\\.js(?![\\w.-])`, 'gi');
 const twinNames = (text: unknown): Set<string> => new Set([...String(text || '').matchAll(TWIN_RE)].map((m) => (m[1] as string).toLowerCase()));
 // Every hook command a settings object wires, whatever the event or matcher (the twin rule's own reading is narrower).
 function wiredTwins(data: { hooks?: unknown } | null | undefined): Set<string> {
@@ -102,9 +119,13 @@ function wiredTwins(data: { hooks?: unknown } | null | undefined): Set<string> {
 // update notes' same-version re-release). Ceilings: a scoped `claude plugin marketplace remove` of the core's marketplace,
 // and a dropped key on a route that cannot parse the file it leaves (a fragment, a shell write by name).
 export const CORE_PLUGIN = 'alfred-code';
+// The verbs of `claude plugin <verb>` that switch a plugin off (pluginCliOff, in -landed.mts, reads them).
+export const PLUGIN_OFF_VERBS = new Set(['disable', 'uninstall', 'remove']);
+export const DISABLE_ALL_KEY = 'disableAllHooks';
+export const ENABLED_PLUGINS_KEY = 'enabledPlugins';
 export const isCoreId = (k: unknown): boolean => (String(k).split('@')[0] as string).toLowerCase() === CORE_PLUGIN;
 // The core's key named `false`, by text: `"alfred-code@envoydev": false`, `["alfred-code@envoydev"] = false`.
-const CORE_FALSE_RE = new RegExp(`(?<![\\w-])${CORE_PLUGIN}(?:@[\\w.-]+)?["'\\]\\s]*[:=]\\s*["']?false\\b`, 'i');
+export const CORE_FALSE_RE = new RegExp(`(?<![\\w-])${CORE_PLUGIN}(?:@[\\w.-]+)?["'\\]\\s]*[:=]\\s*["']?false\\b`, 'i');
 // What a settings text switches off - { off: the protective guards its csv names, all: disableAllHooks is true, twins: the
 // guarded hooks it wires a copied twin of, core: enabledPlugins holds the core at false, coreOn: the core keys it holds at
 // true } - read as JSON (a BOM, comments and trailing commas forgiven), or null when it is no object.
@@ -118,11 +139,22 @@ export function offState(text: unknown): SettingsState | null {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   const env = data.env && typeof data.env === 'object' && !Array.isArray(data.env) ? data.env : {};
   const csv = offListText(env);
-  const plugins = data.enabledPlugins && typeof data.enabledPlugins === 'object' && !Array.isArray(data.enabledPlugins) ? data.enabledPlugins : {};
+  const enabled = data[ENABLED_PLUGINS_KEY];
+  const plugins = enabled && typeof enabled === 'object' && !Array.isArray(enabled) ? enabled : {};
   const coreKeys = Object.keys(plugins).filter(isCoreId);
-  return { off: new Set(csv.split(',').map(offEntry).filter((n) => PROTECTIVE_GUARDS.includes(n))), all: data.disableAllHooks === true, twins: wiredTwins(data),
+  return { off: new Set(csv.split(',').map(offEntry).filter((n) => PROTECTIVE_GUARDS.includes(n))), all: data[DISABLE_ALL_KEY] === true, twins: wiredTwins(data),
     core: coreKeys.some((k) => plugins[k] === false), coreOn: new Set(coreKeys.filter((k) => plugins[k] === true)), coreOff: new Set(coreKeys.filter((k) => plugins[k] === false)),
-    autoRun: env[AUTO_RUN_KEY] != null && String(env[AUTO_RUN_KEY]).trim() === '1' };
+    autoRun: env[AUTO_RUN_KEY] != null && String(env[AUTO_RUN_KEY]).trim() === '1', allow: allowOf(data, env), allowNamed: false };
+}
+// The outside allow list a parsed text holds: the env variable's entries (split on the path delimiter, as the guard reads it) and the key's array of strings, each trimmed.
+// A key whose value is no array holds nothing the reader would open.
+function allowOf(data: Record<string, unknown>, env: Record<string, unknown>): Set<string> {
+  const out = new Set<string>();
+  const envKeys = Object.keys(env).filter((k) => (process.platform === 'win32' ? k.toUpperCase() === ALLOW_ENV : k === ALLOW_ENV));
+  for (const k of envKeys) for (const e of String(env[k] == null ? '' : env[k]).split(path.delimiter)) if (e.trim()) out.add(e.trim());
+  const listed = data[ALLOW_KEY];
+  if (Array.isArray(listed)) for (const e of listed) if (typeof e === 'string' && e.trim()) out.add(e.trim());
+  return out;
 }
 // A text that is no settings object (a fragment, a command, a script) by what it names: a guard's name as a word,
 // `disableAllHooks` unless set false, a guarded hook's path under `.claude/hooks/`, and the core's key named false. What
@@ -130,10 +162,10 @@ export function offState(text: unknown): SettingsState | null {
 function namedState(text: unknown): State {
   const s = String(text || '');
   return { off: new Set(PROTECTIVE_GUARDS.filter((n) => new RegExp(`(?<![\\w-])${n}(?:\\.js)?(?![\\w-])`, 'i').test(s))),
-    all: /disableAllHooks/.test(s) && !/disableAllHooks["'\\\s]*[:=]\s*["']?false\b/i.test(s),
-    twins: twinNames(s), core: CORE_FALSE_RE.test(s), coreOn: undefined, autoRun: AUTO_RUN_RE.test(s) };
+    all: s.includes(DISABLE_ALL_KEY) && !new RegExp(`${DISABLE_ALL_KEY}["'\\\\\\s]*[:=]\\s*["']?false\\b`, 'i').test(s),
+    twins: twinNames(s), core: CORE_FALSE_RE.test(s), coreOn: undefined, autoRun: AUTO_RUN_RE.test(s), allow: new Set(), allowNamed: ALLOW_NAMED.test(s) };
 }
-export const NOTHING_OFF: State = { off: new Set(), all: false, twins: new Set(), core: false, coreOn: new Set(), autoRun: false };
+export const NOTHING_OFF: State = { off: new Set(), all: false, twins: new Set(), core: false, coreOn: new Set(), autoRun: false, allow: new Set(), allowNamed: false };
 export const stateOf = (text: unknown): State => (text == null ? NOTHING_OFF : offState(text) || namedState(text));
 // The state of a file's WHOLE new text (a Write, an applied Edit, a copy's source): a text that is no settings object -
 // empty, or JSON Claude Code cannot load - enables no plugin, so a core key it held is dropped.
@@ -142,15 +174,26 @@ export const merged = (states: State[]): State => {
   const known = states.filter((s) => s.coreOn);
   return { off: new Set(states.flatMap((s) => [...s.off])), all: states.some((s) => s.all), twins: new Set(states.flatMap((s) => [...s.twins])),
     core: states.some((s) => s.core), coreOn: known.length ? new Set(known.flatMap((s) => [...(s.coreOn as Set<string>)])) : undefined,
-    autoRun: states.some((s) => s.autoRun) };
+    autoRun: states.some((s) => s.autoRun), allow: new Set(states.flatMap((s) => [...s.allow])), allowNamed: states.some((s) => s.allowNamed) };
 };
-export const switchedOff = (file: WatchedFile, before: State, after: State): Hit | null => {
+const switchOffOf = (file: WatchedFile, before: State, after: State): Hit | null => {
   const added = [...after.off].filter((n) => !before.off.has(n));
   const twins = [...after.twins].filter((n) => !before.twins.has(n));
   const core = (after.core && !before.core) || Boolean(before.coreOn && before.coreOn.size && after.coreOn && !after.coreOn.size);
   if (after.autoRun && !before.autoRun) return { ...file, added, twins, all: false, core: false, autoRun: true };
   return added.length || twins.length || (after.all && !before.all) || core ? { ...file, added, twins, all: after.all && !before.all, core } : null;
 };
+// A write that grows the outside allow list: the entries it adds, or - where the text names the list and no parse says what it holds - an unread hit. An empty
+// `allowAdded` marks the unread hit for the denial's wording.
+const allowGrowth = (file: WatchedFile, before: State, after: State): Hit | null => {
+  const allowAdded = [...after.allow].filter((e) => !before.allow.has(e));
+  if (allowAdded.length) return { ...file, added: [], twins: [], all: false, allowAdded };
+  if (after.allowNamed && after.allow.size === 0) return { ...file, added: [], twins: [], all: false, allowAdded: [], unread: `a write naming ${ALLOW_KEY} whose entries this hook cannot read` };
+  return null;
+};
+// A variables.json is judged on the allow list alone; a settings file on its switch-offs first, then the list.
+export const switchedOff = (file: WatchedFile, before: State, after: State): Hit | null =>
+  (file.kind === 'variables' ? allowGrowth(file, before, after) : switchOffOf(file, before, after) || allowGrowth(file, before, after));
 // The plugin route is live when this run is the plugin's copy (Claude Code sets CLAUDE_PLUGIN_ROOT for a plugin hook) and
 // not the project's own copy under an inherited root - hook-prelude.mts yieldToCopiedTwin's test.
 const pluginLive = () => Boolean(process.env.CLAUDE_PLUGIN_ROOT) && foldCase(real(import.meta.dirname)) !== foldCase(real(guardConfigProtectionState.HOOKS_DIR));
@@ -242,7 +285,50 @@ export const isDirAt = (p: string): boolean => { try { return fs.statSync(p).isD
 // The watched paths a landing is compared with: [{ w (folded real path), kind: 'settings' | 'twin' }].
 export function watchList(): Array<{ w: string, kind: string }> {
   settingsAt(guardConfigProtectionState.ROOT);
-  const list: Array<{ w: string, kind: string }> = [...(guardConfigProtectionState.watched as Watched).files.keys()].map((w) => ({ w, kind: 'settings' }));
+  const watched = guardConfigProtectionState.watched as Watched;
+  const list: Array<{ w: string, kind: string }> = [...watched.files.keys()].map((w) => ({ w, kind: watched.listFiles.has(w) ? 'variables' : 'settings' }));
   if (pluginLive()) for (const n of TWIN_GUARDED) list.push({ w: foldCase(real(path.join(guardConfigProtectionState.HOOKS_DIR, `${n}.js`))), kind: 'twin' });
   return list;
+}
+// ---- A JUDGE THAT THROWS (fail closed) ------------------------------------------------------------------------------------------
+// Every name a judge above keys on, built from that judge's own constant: the off-list key (its bare suffix too), each protective guard as
+// namedState reads it, disableAllHooks, enabledPlugins, the core's key named false, the auto-run key, a copied twin's hook path,
+// `claude plugin disable|uninstall|remove`, the names of the files settingsAt watches, and the outside allow list's key, variable and file.
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const SWITCH_NAMES: readonly RegExp[] = [
+  new RegExp(HOOKS_OFF_SUFFIX, 'i'),
+  ...PROTECTIVE_GUARDS.map((n) => new RegExp(`(?<![\\w-])${escaped(n)}(?:\\.js)?(?![\\w-])`, 'i')),
+  new RegExp(DISABLE_ALL_KEY), new RegExp(ENABLED_PLUGINS_KEY), new RegExp(CORE_FALSE_RE.source, 'i'), new RegExp(AUTO_RUN_KEY),
+  new RegExp(TWIN_RE.source, 'i'),
+  new RegExp(`\\bplugin\\W+(?:${[...PLUGIN_OFF_VERBS].join('|')})\\b`, 'i'),
+  ...Object.values(WATCHED_NAMES).map((n) => new RegExp(`(?<![\\w-])${escaped(n)}`, 'i')),
+  ALLOW_NAMED, ...(VARIABLES_NAME ? [new RegExp(escaped(VARIABLES_NAME), 'i')] : []),
+];
+// Every string a tool input holds, keys included, as the text the judges' own patterns read.
+const stringsOf = (value: unknown, out: string[] = []): string[] => {
+  if (typeof value === 'string') out.push(value);
+  else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) { out.push(k); stringsOf(v, out); }
+  return out;
+};
+// The watched file a tool input names, as its shown spelling, or null.
+function namedFile(ti: Record<string, unknown>): string | null {
+  for (const field of ['file_path', 'notebook_path', 'path', 'destination']) {
+    const target = ti[field];
+    if (typeof target !== 'string' || !target) continue;
+    try { const file = settingsAt(resolveIn(target)); if (file) return file.shown; } catch { /* the state is not set */ }
+  }
+  return null;
+}
+// The one place a judge's failure is caught. A judge that throws leaves the call unjudged, so a call that names anything the judges watch asks, as a write whose
+// content this hook cannot read does (`unread`); one that names none of them passes, since no judge reads such a call as a switch-off and asking on every throw would
+// ask on every Write and shell command. The text of the call that cannot be read at all asks too.
+export function judgeSwitch(payload: Payload, judge: () => Hit | null): Hit | null {
+  try { return judge(); } catch { /* fall through to the name check */ }
+  const unread = (shown: string, named: string): Hit => ({ abs: shown, shown, added: [], twins: [], all: false, unread: `a call this hook could not judge, which names ${named}` });
+  try {
+    const input = payload.tool_input && typeof payload.tool_input === 'object' ? payload.tool_input as Record<string, unknown> : {};
+    const text = stringsOf(input).join('\n');
+    const found = SWITCH_NAMES.map((re) => re.exec(text)).find((m) => m !== null);
+    return found ? unread(namedFile(input) || found[0], found[0]) : null;
+  } catch { return unread('the call', 'text this hook could not read'); }
 }

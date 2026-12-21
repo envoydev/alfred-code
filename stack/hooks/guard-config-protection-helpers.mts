@@ -106,7 +106,7 @@ export const real = (p: string): string => {
   }
 };
 // The key as envOf spells every stack setting: the prefix, then the suffix.
-const HOOKS_OFF_SUFFIX = 'HOOKS_OFF';
+export const HOOKS_OFF_SUFFIX = 'HOOKS_OFF';
 export const HOOKS_OFF_KEY = `ALFRED_CODE_${HOOKS_OFF_SUFFIX}`;
 export const foldCase = (p: unknown): string => (process.platform === 'win32' ? String(p).toLowerCase() : String(p));
 // The off-list key as the hooks read it: on win32 the environment is case-insensitive, so `alfred_code_hooks_off` is the
