@@ -100,8 +100,13 @@ export function lazyAllowances(builtIns: string[], envValue: string | undefined)
     {
         if (own !== null) return own;
         cell.keyResolved = true;
+        // The list is read lazily, so it can be read while a link-only target holds its own place in `linkHere` (command.mts seedLinkAt). That place is for that
+        // target alone: held here, an allowance naming the link would resolve to the link and not to where it leads. The list resolves as it did at setup, with none held.
+        const held = cell.linkHere;
+        cell.linkHere = new Map();
         try { own = ownAllowOf(envValue, () => (layout ? layout.allowOutsideOf(cell.ROOT) : NO_KEY)).filter((d) => !inside(cell.ROOT, d)); }
         catch { own = []; }
+        finally { cell.linkHere = held; }
         return own;
     };
     const replaceable = (name: 'OWN_ALLOW' | 'effectiveAllow', get: () => string[]): void =>

@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
 import { inProcess, runHook } from '../scripts/hook-inprocess.mts';
-import { git, bash, envOf, glob, grep, read, run, asks, passes, withFixture } from './cross-read-fixture.mts';
+import { git, bash, envOf, blockRows, glob, grep, read, run, asks, passes, withFixture } from './cross-read-fixture.mts';
 import type { Fixture } from './cross-read-fixture.mts';
 isolateHookSuite({ ownTmp: true });
 const { guardCrossProjectWriteState: state } = await import('../stack/hooks/guard-cross-project-write-state.mts');
@@ -181,17 +181,52 @@ test('a key entry cannot open the guards\' own code', withFixture((fx) =>
     passes(fx, edit(rootGuard), { ...env, [ENV_KEY]: pluginRoot }, 'the env list opens the plugin root, as today');
 }));
 
-test('a link inside a listed folder that points outside it does not inherit the listing', { skip: process.platform === 'win32' && 'links need rights on Windows' }, withFixture((fx) =>
+// A junction on Windows (no rights needed); the type argument is ignored elsewhere.
+const link = (target: string, at: string): void => fs.symlinkSync(target, at, 'junction');
+
+test('a link inside a listed folder that points outside it does not inherit the listing', withFixture((fx) =>
 {
     const lib = putFolder(fx, 'shared');
     const libx = putFolder(fx, 'sharedx');
-    fs.symlinkSync(libx, path.join(lib, 'out'));
+    link(libx, path.join(lib, 'out'));
     listIn(fx, [lib]);
     asks(fx, write(path.join(lib, 'out', 'a.ts')), {}, 'write through the link');
     asks(fx, read(path.join(lib, 'out', 'a.ts')), {}, 'read through the link');
     const viaKey = verdictOf(run(fx, bash(`rm ${path.join(lib, 'out')}`)));
     fs.rmSync(path.dirname(variablesFile(fx)), { recursive: true });
-    assert.strictEqual(viaKey, verdictOf(run(fx, bash(`rm ${path.join(lib, 'out')}`), { [ENV_KEY]: lib })), 'removing the link is judged as the env list judges it');
+    const viaEnv = verdictOf(run(fx, bash(`rm ${path.join(lib, 'out')}`), { [ENV_KEY]: lib }));
+    assert.strictEqual(viaKey, 'ask', 'removing the link asks, as the env list does');
+    assert.strictEqual(viaEnv, 'ask');
+}));
+
+// The verdicts the env list gave before the key existed (measured on bbf50dd97, the list read eagerly): a LISTED link is judged by where it leads, and removing the
+// link itself, which lives outside the listed folder, asks. The key reads its list lazily, while a link-only target's own place is held, and must give the same.
+test('a listed link is judged as the env list judged it, in every order of the command', withFixture((fx) =>
+{
+    const real = path.join(fx.outer, 'ext', 'real');
+    fs.mkdirSync(real, { recursive: true });
+    fs.writeFileSync(path.join(real, 'a.ts'), 'x');
+    const at = path.join(fx.outer, 'ext', 'link');
+    link(real, at);
+    const commands: Array<[string, string | 0]> = [
+        [`rm ${at}`, 'ask'],
+        [`echo x > ${path.join(real, 'b.ts')} && rm ${at}`, 'ask'],
+        [`rm ${at} && echo x > ${path.join(real, 'b.ts')}`, 'ask'],
+        [`echo x > ${path.join(real, 'a.ts')}`, 0],
+    ];
+    for (const [command, expected] of commands) assert.strictEqual(verdictOf(run(fx, bash(command), { [ENV_KEY]: at })), expected, `env: ${command}`);
+    listIn(fx, [at]);
+    for (const [command, expected] of commands) assert.strictEqual(verdictOf(run(fx, bash(command))), expected, `key: ${command}`);
+}));
+
+test('a checkout reached through a linked path still finds its own variables.json', withFixture((fx) =>
+{
+    const lib = putFolder(fx, 'shared');
+    listIn(fx, [lib]);
+    const viaLink = fx.at('work', 'proj-link');
+    link(fx.proj, viaLink);
+    passes({ ...fx, proj: viaLink }, write(path.join(lib, 'a.ts')), {}, 'the key, through a linked project path');
+    asks({ ...fx, proj: viaLink }, write(path.join(putFolder(fx, 'sharedx'), 'a.ts')), {}, 'a folder not listed, through a linked project path');
 }));
 
 test('a listed folder not made yet opens its own subtree only', withFixture((fx) =>
@@ -205,6 +240,13 @@ test('a listed projects folder keeps its transcripts closed to writes', withFixt
 {
     const projects = path.dirname(fx.foreign);
     listIn(fx, [path.dirname(projects)]);
+    passes(fx, read(fx.foreign), {}, 'a read');
+    asks(fx, write(path.join(path.dirname(fx.foreign), 's.jsonl')), {}, 'a transcript write');
+}));
+
+test('a listed memory folder under projects keeps its transcripts closed to writes', withFixture((fx) =>
+{
+    listIn(fx, [path.dirname(fx.foreign)]);
     passes(fx, read(fx.foreign), {}, 'a read');
     asks(fx, write(path.join(path.dirname(fx.foreign), 's.jsonl')), {}, 'a transcript write');
 }));
@@ -255,6 +297,7 @@ test('ruling 3: the other guards still run on a listed folder', withFixture((fx)
     const commit = ask('shell-guards.js', bash(`git -C ${lib} commit -m x`));
     assert.match(commit, /^(?:ask|deny) .*(conflict|marker|staged)/is, commit);
     asks(fx, bash(`cp x ${path.join(lib, 'sub')}/`), {}, 'a deny rule on a listed folder');
+    assert.ok(blockRows(fx, 'xr').some((row) => row.detail.branch === 'deny-rule'), 'the ask is the deny rule\'s');
 }));
 
 test('an in-project call reads no variables.json and spawns no git', { skip: process.platform === 'win32' && 'a shell stub for git' }, withFixtureAsync(async (fx) =>

@@ -167,9 +167,13 @@ test('a link to a file in the home folder named like an account folder is no acc
     const target = path.join(holder, 'notes.txt');
     fs.writeFileSync(target, 'x\n');
     fs.symlinkSync(target, path.join(HOME, '.claude-filelink'));
-    const got = userAllowances(undefined, file(holder), untracked);
-    assert.deepStrictEqual(got.refused, [], 'the folder that holds the linked file is not a folder that holds an account folder');
-    assert.deepStrictEqual(got.opened, [realish(holder)]);
+    try
+    {
+        const got = userAllowances(undefined, file(holder), untracked);
+        assert.deepStrictEqual(got.refused, [], 'the folder that holds the linked file is not a folder that holds an account folder');
+        assert.deepStrictEqual(got.opened, [realish(holder)]);
+    }
+    finally { fs.rmSync(path.join(HOME, '.claude-filelink'), { force: true }); }
 });
 
 test('a linked account folder\'s plugins path is judged by its real path', { skip: process.platform === 'win32' && 'links need rights on Windows' }, () =>
@@ -179,9 +183,13 @@ test('a linked account folder\'s plugins path is judged by its real path', { ski
     fs.mkdirSync(path.join(HOME, '.claude-pl'), { recursive: true });
     fs.symlinkSync(store, path.join(HOME, '.claude-pl', 'plugins'));
     const cache = path.join(store, 'cache');
-    const got = userAllowances(undefined, file(cache), untracked);
-    assert.deepStrictEqual(got.refused, [{ entry: cache, why: layout.ALLOW_REFUSED_PLUGINS }]);
-    assert.deepStrictEqual(got.opened, []);
+    try
+    {
+        const got = userAllowances(undefined, file(cache), untracked);
+        assert.deepStrictEqual(got.refused, [{ entry: cache, why: layout.ALLOW_REFUSED_PLUGINS }]);
+        assert.deepStrictEqual(got.opened, []);
+    }
+    finally { fs.rmSync(path.join(HOME, '.claude-pl'), { recursive: true, force: true }); }
 });
 
 // A Map whose first read of one key throws, to make one realish call fail and no other.
@@ -211,7 +219,7 @@ test('the key opens nothing when the merge throws', () =>
     assert.deepStrictEqual(ownAllowOf(ext('a'), boom), [real('a')], 'the file read throws');
     const trees = state.PLUGIN_TREES;
     Object.assign(state, { PLUGIN_TREES: undefined });
-    try { assert.deepStrictEqual(ownAllowOf(ext('a'), () => ({ entries: [ext('c')], file: 'f' })), [real('a')], 'the old order\'s state'); }
+    try { assert.deepStrictEqual(ownAllowOf(ext('a'), () => ({ entries: [ext('c')], file: 'f' }), (e, f) => userAllowances(e, f, untracked)), [real('a')], 'the old order\'s state, on the path that builds the refusal context'); }
     finally { Object.assign(state, { PLUGIN_TREES: trees }); }
 });
 
