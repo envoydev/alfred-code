@@ -86,11 +86,20 @@ test('git missing, failing or slow is unknown while a .git exists', () =>
     const file = variables(dir);
     assert.strictEqual(variablesTrust(file, { run: () => null }), 'unknown', 'no answer');
     assert.strictEqual(variablesTrust(file, { run: () => 2 }), 'unknown', 'exit 2');
+});
+
+test('no git on PATH is unknown where a git that was found would say untracked', () =>
+{
+    const repo = folder('real-repo');
+    git(repo, 'init', '-q');
+    fs.mkdirSync(path.join(repo, '.alfred'));
+    const file = variables(path.join(repo, '.alfred'));
+    assert.strictEqual(variablesTrust(file), 'untracked', 'control: git is found and the file is not tracked');
     process.env.PATH = folder('empty-path');
     try { assert.strictEqual(variablesTrust(file), 'unknown', 'no git on PATH'); } finally { process.env.PATH = SAVED.PATH; }
 });
 
-test('a git that sleeps past the timeout is unknown inside 4 seconds', POSIX_ONLY, () =>
+test('a git that sleeps past the timeout is unknown, and the wait stops at the timeout', POSIX_ONLY, () =>
 {
     const dir = folder('proj', '.alfred');
     fs.mkdirSync(path.join(path.dirname(dir), '.git'));
@@ -100,22 +109,34 @@ test('a git that sleeps past the timeout is unknown inside 4 seconds', POSIX_ONL
     process.env.PATH = bin;
     const started = Date.now();
     try { assert.strictEqual(variablesTrust(file), 'unknown'); } finally { process.env.PATH = SAVED.PATH; }
-    assert.ok(Date.now() - started < 4000, `took ${Date.now() - started} ms`);
+    assert.ok(Date.now() - started < 5000, `the sleeper runs 5000 ms; took ${Date.now() - started} ms`);
 });
 
-test('a linked data folder is judged where the file really lives', POSIX_ONLY, () =>
-{
+// B commits .alfred/variables.json; project A holds only links to it, and its own repository never sees the file.
+function linkedPair(): { a: string; b: string } {
     const a = folder('a');
     const b = folder('b');
     git(a, 'init', '-q');
     git(b, 'init', '-q');
     fs.mkdirSync(path.join(b, '.alfred'));
-    const file = variables(path.join(b, '.alfred'));
+    variables(path.join(b, '.alfred'));
     git(b, 'add', '--', '.alfred/variables.json');
     git(b, 'commit', '-q', '-m', 'x');
+    return { a, b };
+}
+test('a linked data folder is judged where the file really lives', POSIX_ONLY, () =>
+{
+    const { a, b } = linkedPair();
     fs.symlinkSync(path.join(b, '.alfred'), path.join(a, '.alfred'));
     assert.strictEqual(variablesTrust(path.join(a, '.alfred', 'variables.json')), 'tracked', 'A asks where the file lives, in B\'s repository');
-    assert.strictEqual(variablesTrust(file), 'tracked');
+});
+
+test('a variables.json that is itself a link is judged where its target lives', POSIX_ONLY, () =>
+{
+    const { a, b } = linkedPair();
+    fs.mkdirSync(path.join(a, '.alfred'));
+    fs.symlinkSync(path.join(b, '.alfred', 'variables.json'), path.join(a, '.alfred', 'variables.json'));
+    assert.strictEqual(variablesTrust(path.join(a, '.alfred', 'variables.json')), 'tracked', 'A\'s repository does not hold the link; B\'s holds the target');
 });
 
 test('a .git file (a worktree or a submodule) counts as an entry', () =>
@@ -125,10 +146,48 @@ test('a .git file (a worktree or a submodule) counts as an entry', () =>
     assert.strictEqual(hasGitEntry(dir), true);
 });
 
-test('the folder name is literal: a name with a glob character is not a pattern', () =>
+test('the file name is literal: a name with a glob character is not a pattern', POSIX_ONLY, () =>
 {
-    const dir = folder('proj', '[x]');
-    git(path.dirname(dir), 'init', '-q');
-    const file = variables(dir);
-    assert.strictEqual(variablesTrust(file), 'untracked');
+    // The pathspec carries the REAL file's name. B tracks `v1.json` and holds `v[1].json` untracked: as a pattern, `v[1].json` would match the
+    // tracked `v1.json` and the verdict would read 'tracked'; as a literal name it matches nothing in the index.
+    const b = folder('b');
+    git(b, 'init', '-q');
+    fs.writeFileSync(path.join(b, 'v1.json'), '{}\n');
+    git(b, 'add', '--', 'v1.json');
+    git(b, 'commit', '-q', '-m', 'x');
+    fs.writeFileSync(path.join(b, 'v[1].json'), '{"AllowWriteOutside":["/x"]}\n');
+    const a = folder('a', '.alfred');
+    fs.symlinkSync(path.join(b, 'v[1].json'), path.join(a, 'variables.json'));
+    assert.strictEqual(variablesTrust(path.join(a, 'variables.json')), 'untracked');
+});
+
+// An inherited GIT_* variable steers git away from the file's own repository; the verdict drops every one of them.
+function withGitVariable(name: string, value: string, body: () => void): void
+{
+    const saved = process.env[name];
+    process.env[name] = value;
+    try { body(); } finally { if (saved === undefined) delete process.env[name]; else process.env[name] = saved; }
+}
+function committed(): { repo: string; file: string }
+{
+    const repo = folder('own');
+    git(repo, 'init', '-q');
+    fs.mkdirSync(path.join(repo, '.alfred'));
+    const file = variables(path.join(repo, '.alfred'));
+    git(repo, 'add', '--', '.alfred/variables.json');
+    git(repo, 'commit', '-q', '-m', 'x');
+    return { repo, file };
+}
+test('an inherited GIT_INDEX_FILE does not steer the verdict', () =>
+{
+    const { repo, file } = committed();
+    for (const index of [path.join(repo, 'no-such-index'), ''])
+        withGitVariable('GIT_INDEX_FILE', index, () => assert.strictEqual(variablesTrust(file), 'tracked', JSON.stringify(index)));
+});
+test('an inherited GIT_DIR pointing at another repository does not steer the verdict', () =>
+{
+    const { file } = committed();
+    const other = folder('other');
+    git(other, 'init', '-q');
+    withGitVariable('GIT_DIR', path.join(other, '.git'), () => assert.strictEqual(variablesTrust(file), 'tracked'));
 });

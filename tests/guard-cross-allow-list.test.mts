@@ -116,7 +116,7 @@ test('the env list keeps today\'s handling', () =>
     assert.deepStrictEqual(got.refused, []);
 });
 
-test('a relative entry and a entry in the other form are refused', { skip: process.platform === 'win32' && 'a drive letter is this host\'s own form' }, () =>
+test('a relative entry and an entry in the other form are refused', { skip: process.platform === 'win32' && 'a drive letter is this host\'s own form' }, () =>
 {
     const got = userAllowances(undefined, file('lib', 'C:\\data\\lib', ext('ok')), untracked);
     assert.deepStrictEqual(got.opened, [real('ok')]);
@@ -128,4 +128,34 @@ test('a throw in the git check opens nothing from the key and keeps the env list
     const got = userAllowances(ext('a'), file(ext('c')), () => { throw new Error('boom'); });
     assert.deepStrictEqual(got.opened, [real('a')]);
     assert.strictEqual(got.ignored, 'unknown');
+});
+
+test('an inactive account folder that is a link is refused by its real path, plugins included', { skip: process.platform === 'win32' && 'links need rights on Windows' }, () =>
+{
+    const elsewhere = path.join(TMP, 'elsewhere', 'work');
+    fs.mkdirSync(path.join(elsewhere, 'plugins', 'cache'), { recursive: true });
+    fs.mkdirSync(path.join(elsewhere, 'projects', 'p'), { recursive: true });
+    fs.symlinkSync(elsewhere, path.join(HOME, '.claude-linked'));
+    const got = userAllowances(undefined, file(elsewhere, path.join(elsewhere, 'plugins', 'cache'), path.join(elsewhere, 'projects', 'p'), path.dirname(elsewhere)), untracked);
+    assert.deepStrictEqual(got.refused, [
+        { entry: elsewhere, why: layout.ALLOW_REFUSED_ACCOUNT },
+        { entry: path.join(elsewhere, 'plugins', 'cache'), why: layout.ALLOW_REFUSED_PLUGINS },
+        { entry: path.dirname(elsewhere), why: layout.ALLOW_REFUSED_ACCOUNT },
+    ]);
+    assert.deepStrictEqual(got.opened, [realish(path.join(elsewhere, 'projects', 'p'))], 'elsewhere inside the account folder stands, as for ~/.claude/projects');
+});
+
+test('a home folder that cannot be listed keeps the other refusals', { skip: process.platform === 'win32' && 'links need rights on Windows' }, () =>
+{
+    const elsewhere = path.join(TMP, 'elsewhere', 'work');
+    const readdir = fs.readdirSync;
+    fs.readdirSync = ((...args: Parameters<typeof fs.readdirSync>) => { if (String(args[0]) === HOME) throw new Error('no listing'); return readdir(...args); }) as typeof fs.readdirSync;
+    try
+    {
+        const got = userAllowances(undefined, file('~/.claude', path.join(elsewhere, 'plugins', 'cache'), ext('ok')), untracked);
+        assert.deepStrictEqual(got.refused, [{ entry: '~/.claude', why: layout.ALLOW_REFUSED_ACCOUNT }], 'today\'s set: the literal spellings still refuse');
+        assert.deepStrictEqual(got.opened, [realish(path.join(elsewhere, 'plugins', 'cache')), real('ok')], 'the linked folder is the only gap, as before');
+        assert.strictEqual(got.ignored, null);
+    }
+    finally { fs.readdirSync = readdir; }
 });

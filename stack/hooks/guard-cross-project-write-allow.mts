@@ -2,6 +2,7 @@
 // project's own variables.json. The env list keeps today's handling exactly. The key opens folders only while git does not track the file, and each of its
 // entries passes the layout engine's refusal rule first (a root, the home folder, an account folder, the plugins' code, the project's own parent).
 // Every value it reads is a field of the per-run cell (guard-cross-project-write-state.mts); the part keeps no state of its own.
+import fs from 'node:fs';
 import path from 'node:path';
 import type { AllowRefusalContext } from './layout-variables-json.mts';
 import { fold, layoutReader, real } from './guard-cross-project-write-base.mts';
@@ -16,16 +17,27 @@ export interface UserAllowances { opened: string[]; refused: Array<{ entry: stri
 
 // The env list, as the guard has always read it: split on the path delimiter, trimmed, `~` expanded, resolved to the real path.
 const envEntries = (value: string | undefined): string[] => (value || '').split(path.delimiter).map((s) => s.trim()).filter(Boolean).map(expandTilde).map(realish);
+// The real path of each `.claude` and `.claude-*` folder in the home folder, from one listing: a link to an inactive account elsewhere is then
+// known by where it leads, which the `~/.claude-` prefix cannot say. A listing that fails leaves the literal spellings alone.
+function homeAccountFolders(): string[]
+{
+    try
+    {
+        return fs.readdirSync(HOME).filter((name) => name === '.claude' || name.startsWith('.claude-')).map((name) => realish(path.join(HOME, name)));
+    }
+    catch { return []; }
+}
 function refusalContext(): AllowRefusalContext
 {
     const state = guardCrossProjectWriteState;
     const home = HOME ? realish(HOME) : '';
+    const linked = HOME ? homeAccountFolders() : [];
     return {
         root: state.ROOT,
         home: home === path.parse(home).root ? '' : home,
-        accountDirs: [HOME ? path.join(HOME, '.claude') : '', process.env.CLAUDE_CONFIG_DIR || ''].filter(Boolean).map(expandTilde).map(realish),
+        accountDirs: [...[HOME ? path.join(HOME, '.claude') : '', process.env.CLAUDE_CONFIG_DIR || ''].filter(Boolean).map(expandTilde).map(realish), ...linked],
         accountPrefix: HOME ? real(HOME) + path.sep + '.claude-' : null,
-        pluginTrees: state.PLUGIN_TREES,
+        pluginTrees: [...state.PLUGIN_TREES, ...linked.map((account) => path.join(account, 'plugins'))],
         pluginRoot: state.PLUGIN_ROOT,
         fold,
     };

@@ -811,9 +811,10 @@ test('AllowWriteOutside: an item with a control or a Unicode line character drop
 
 test('AllowWriteOutside: the refusal reasons are exported through the layout engine', () =>
 {
-    assert.deepStrictEqual([layout.ALLOW_REFUSED_ROOT, layout.ALLOW_REFUSED_HOME, layout.ALLOW_REFUSED_ACCOUNT, layout.ALLOW_REFUSED_PLUGINS, layout.ALLOW_REFUSED_PROJECT], [
+    assert.deepStrictEqual([layout.ALLOW_REFUSED_ROOT, layout.ALLOW_REFUSED_HOME, layout.ALLOW_REFUSED_ACCOUNT, layout.ALLOW_REFUSED_PLUGINS, layout.ALLOW_REFUSED_PROJECT, layout.ALLOW_REFUSED_FORM], [
         'a filesystem root', 'the home folder or a folder above it', 'a Claude account folder or a folder that holds one',
-        'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)', 'a folder that holds this project']);
+        'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)', 'a folder that holds this project',
+        'a path in the other system\'s form (Windows or POSIX) than this project\'s']);
 });
 
 test('AllowWriteOutside: an entry in the other form than the project root is refused', () =>
