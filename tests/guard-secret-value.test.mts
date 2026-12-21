@@ -274,6 +274,14 @@ test('guard-secret-value: variables.json passes a Read and a cat, and a hand-add
   assert.equal(bash(`cat ${vars}`, env), REFUSED, 'and a cat of it is refused where no masker runs');
   fs.writeFileSync(vars, `${JSON.stringify({ ...values, DEPLOY_API_TOKEN: FAKE_TOKEN }, null, 2)}\n  "broken": `);
   assert.equal(read(vars, env), 2, 'fail-closed: a variables.json that no longer parses is still denied');
+  // The same verdicts as the old dotenv file gave for each shape (checked against `.variables`: a short value and a placeholder are denied, an empty value passes).
+  const verdict = (text: string) => { fs.writeFileSync(vars, text); return [read(vars, env), bash(`cat ${vars}`, env)]; };
+  assert.deepEqual(verdict(`{"A":"b","DEPLOY_API_TOKEN":"${FAKE_TOKEN}"}`), [2, REFUSED], 'a one-line file, no newline at all');
+  assert.deepEqual(verdict(`{"A":"b","DEPLOY_API_TOKEN":"${FAKE_TOKEN}"}\n`), [2, REFUSED], 'a one-line file with its final newline');
+  assert.deepEqual(verdict('{"A":"b","DEPLOY_API_TOKEN":"hunter2"}'), [2, REFUSED], 'a value that is not token-shaped');
+  assert.deepEqual(verdict('{\n  "DEPLOY_PASSWORD": "hunter2"\n}\n'), [2, REFUSED], 'a password key with a short value');
+  assert.deepEqual(verdict('{"Nested":{"DEPLOY_API_TOKEN":"hunter2"}}'), [2, REFUSED], 'a credential key one level down');
+  assert.deepEqual(verdict('{"A":"b","DEPLOY_API_TOKEN":""}'), [0, 0], 'control: an empty credential value holds nothing, as in the dotenv file');
 });
 
 test('guard-secret-value: a label, a template value and a public key are not live credentials', () => {
