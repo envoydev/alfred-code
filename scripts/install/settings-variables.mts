@@ -76,7 +76,7 @@ export function removeManagedVariables({ file, rows, scope, log, note }: { file:
     const held = layout.variablesFileOf(path.dirname(file));
     const name = path.basename(held);
     if (!fs.existsSync(held)) return;
-    if (scope === 'local' && variables.tracked(held)) return;
+    if (scope === 'local' && variables.heldByGit(held)) return; // git tracks it, or did not say it does not: the team's file is never written
     const before = variables.read(held).values;
     const drop: Record<string, null> = {};
     for (const [key, hash] of Object.entries(rows))

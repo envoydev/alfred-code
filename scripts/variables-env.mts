@@ -123,9 +123,17 @@ function probeVersioning(root: string, run: Runner): { state: EnvState; detail: 
     return value ? { state: 'probed', detail: `${value} - ${line?.[2] ?? ''}` } : { state: 'invalid', detail: 'probe failed - no readable mode line' };
 }
 
-// A secret key's presence through the secret guard's `--presence`: `set (N chars)`, `empty` or `absent`, never the value.
+// A secret key's presence: `set (N chars)`, `empty` or `absent`, never the value. A variables.json is read here (the secret guard's
+// `--presence` reads dotenv lines); any other file goes through the guard.
 function presenceOf(file: string, key: string, run: Runner): string
 {
+    if (path.basename(file) === layout.VARIABLES_FILE)
+    {
+        const got = layout.readVariables(file);
+        if (!got || got.malformed) return 'unknown (presence read failed)';
+        const held = got.values[key];
+        return held === undefined ? 'absent' : held === '' ? 'empty' : `set (${held.length} chars)`;
+    }
     const got = run([GUARD, '--presence', file, key], { timeoutMs: PROBE_MS });
     if (got.status !== 0) return got.status === null ? 'unknown (presence read timed out)' : 'unknown (presence read failed)';
     const found = new RegExp(`^${key}=(.*)$`, 'm').exec(got.stdout);

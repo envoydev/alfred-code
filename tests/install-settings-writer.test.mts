@@ -1905,8 +1905,37 @@ test('uninstall leaves no {} file behind', () =>
     fs.writeFileSync(variablesFile, `${JSON.stringify({ [history]: '7', MyOwn: 'x' })}\n`);
     removeManagedSettings({ claudeDir: dir, ledger: { env: rows }, variablesFile });
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(variablesFile, 'utf8')), { MyOwn: 'x' }, 'a key of the user\'s keeps the file');
+    // The caller names the `.variables` path (fileOf, until the flip) while only variables.json stands: the held file is the one edited.
+    fs.writeFileSync(variablesFile, `${JSON.stringify({ [history]: '7' })}\n`);
+    removeManagedSettings({ claudeDir: dir, ledger: { env: rows }, variablesFile: path.join(path.dirname(variablesFile), layout.OLD_VARIABLES_FILE) });
+    assert.ok(!fs.existsSync(variablesFile), 'a .variables path resolves to the held variables.json');
 });
 
+// A git that does not answer is no proof the file is untracked: at local scope the file may be the team's, committed one.
+const gitStub = (body: string): string =>
+{
+    const bin = path.join(TMP, `git-${seq++}`);
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return bin;
+};
+for (const [label, body, kept] of [['exits 128', 'exit 128', true], ['is stopped before it answers', 'kill -9 $$', true], ['says untracked', 'exit 1', false]] as [string, string, boolean][])
+    test(`uninstall at local scope: a git that ${label} ${kept ? 'leaves' : 'does not guard'} the variables file`, { skip: process.platform === 'win32' && 'a shell stub stands for git' }, () =>
+    {
+        const dir = path.join(TMP, `rm-${seq++}`, '.claude');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.mkdirSync(path.join(path.dirname(dir), '.git'));
+        const variablesFile = path.join(path.dirname(dir), '.alfred', layout.VARIABLES_FILE);
+        fs.mkdirSync(path.dirname(variablesFile), { recursive: true });
+        const text = `${JSON.stringify({ [layout.jsonNameOf('ALFRED_CODE_HISTORY')]: '7' })}\n`;
+        fs.writeFileSync(variablesFile, text);
+        const before = process.env.PATH;
+        process.env.PATH = `${gitStub(body)}${path.delimiter}${before}`;
+        try { removeManagedSettings({ claudeDir: dir, ledger: { env: { [layout.VARIABLES_LEDGER]: { ALFRED_CODE_HISTORY: valueHash('7') } } }, variablesFile, scope: 'local' }); }
+        finally { process.env.PATH = before; }
+        if (kept) assert.strictEqual(fs.readFileSync(variablesFile, 'utf8'), text, 'a file git did not clear was written or removed');
+        else assert.ok(!fs.existsSync(variablesFile), 'git cleared the file, so the stack\'s last key and the file go');
+    });
 
 test('settings-writer: with keepOwn a variable the file held stays there, in its place, unledgered, and .variables is unchanged', () =>
 {
