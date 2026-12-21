@@ -33,6 +33,9 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     // A write that waited out a conversion lands in the held file: that file is read back and named.
     const wrote = done.file ?? file;
     const rel = path.join(path.basename(path.dirname(wrote)), path.basename(wrote)).split(path.sep).join('/');
+    // A malformed variables.json is never written over: the line says what is wrong with it and where, never 'not writable'.
+    const at = done.why === 'malformed' ? vars.read(wrote).malformed : null;
+    const unwritable = done.why === 'malformed' ? `is not valid JSON${at ? ` (line ${at.line}, column ${at.column})` : ''} - nothing was written; fix it by hand` : 'is not writable';
     // R098 (burn-down 2026-11-04): a lock another run holds passes; only the keys this file already held stay in it, and the
     // rest wait for the next run - keeping every key had seeded all of them into the settings file. A file that cannot be
     // written keeps every key here, its one home - unless the run `wait`s (the local file at project and user scope, Ruling 12).
@@ -42,7 +45,7 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
         for (const key of waiting) { delete env[key]; if (managedEnv[label]) delete managedEnv[label][key]; }
         const kept = Object.keys(want).filter((key) => heldKeys.has(key));
         if (done.why === 'held-elsewhere') log(heldElsewhereLine(rel));
-        else log(`  !! variables: ${rel} is ${done.why === 'locked' ? 'locked by another run' : 'not writable'} - nothing moved; ${kept.length
+        else log(`  !! variables: ${rel} ${done.why === 'locked' ? 'is locked by another run' : unwritable} - nothing moved; ${kept.length
             ? `${kept.join(', ')} stay in ${label}, ` : ''}${waiting.length} key(s) wait for the next update - run it again`);
         return [];
     }
@@ -53,7 +56,7 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     }
     if (done.why)
     {
-        log(done.why === 'held-elsewhere' ? heldElsewhereLine(rel) : `  !! variables: ${rel} is not writable - the keys are kept in ${label}; run the update again`);
+        log(done.why === 'held-elsewhere' ? heldElsewhereLine(rel) : `  !! variables: ${rel} ${unwritable} - the keys are kept in ${label}; run the update again`);
         return [];
     }
     const back: Record<string, string> = (layout.readVariables(wrote) || {}).values || {};

@@ -879,3 +879,28 @@ test('a value .variables outranks keeps its place between the user\'s own keys: 
     assert.strictEqual(itemAt(steps, 1), typed, 'the first update leaves settings.json byte-identical');
     assert.strictEqual(itemAt(steps, 2), typed, 'and so does the second');
 });
+
+// Task 19 matrix M9: an update over a malformed variables.json says what is wrong with it - the file, the line and column, and that nothing was written -
+// never 'not writable'. The file stays byte for byte and the run still writes its other layers.
+for (const scope of ['project', 'local'])
+{
+    test(`a malformed variables.json is named with its line and column by the install pass at ${scope} scope, and left byte for byte`, POSIX_ONLY, () =>
+    {
+        const bad = '{ "Agents": [ "claude", }';
+        const { outs, steps, codes } = seedRun(['install', 'update'], SEL, {
+            plugins: PLUGINS, args: [['--scope', scope], ['--scope', scope, '--installed-only']],
+            each: (repo, i) =>
+            {
+                const file = path.join(repo, '.alfred', 'variables.json');
+                if (i === 0) fs.writeFileSync(file, bad);
+                return { text: fs.readFileSync(file, 'utf8'), stamp: fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8') };
+            },
+        });
+        const out = itemAt(outs, 1);
+        assert.strictEqual(itemAt(codes, 1), 0);
+        assert.strictEqual(itemAt(steps, 1).text, bad, 'variables.json is byte for byte what the user wrote');
+        assert.match(out, /!! variables: \.alfred\/variables\.json is not valid JSON \(line 1, column \d+\) - nothing was written/, out);
+        assert.doesNotMatch(out, /variables\.json is not writable/, out);
+        assert.match(itemAt(steps, 1).stamp, /^action: update$/m, 'the other layers are written');
+    });
+}
