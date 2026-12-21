@@ -16,6 +16,7 @@ export function isStackCopy(text: string, recorded: string | undefined, want: st
 function pickedPlan(f: Facts): Verdict
 {
     if (f.tracked) return { action: ACTION.drop };
+    if (f.held && f.want === undefined) return { action: ACTION.none };
     const { state, want, recorded } = f;
     if (state.kind === FILE_KIND.unreadable) return { action: ACTION.unread };
     if (state.kind === FILE_KIND.link || state.kind === FILE_KIND.other) return { action: ACTION.tell, dropRecord: true };
@@ -27,7 +28,8 @@ function pickedPlan(f: Facts): Verdict
     const { text } = state;
     if (!hasMarker(text)) return { action: ACTION.tell, dropRecord: true };
     if (!isStackCopy(text, recorded, want)) return { action: ACTION.tell, dropRecord: false };
-    if (!f.held || want === undefined) return { action: ACTION.remove, why: REMOVED_WHY.unpicked };
+    if (!f.held) return { action: ACTION.remove, why: REMOVED_WHY.unpicked };
+    if (want === undefined) return { action: ACTION.none };
     if (want === null) return { action: ACTION.remove, why: REMOVED_WHY.comma };
     if (text !== want) return { action: ACTION.write, text: want, fresh: false };
     return recorded === sha256(text) ? { action: ACTION.keep } : { action: ACTION.claim };

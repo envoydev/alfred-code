@@ -216,6 +216,7 @@ test('stamp: readCursorRules builds a record with no prototype', () =>
 // Task 3: the ownership plan, picked column (install/cursor-rules/plan.mts).
 const PLAN_RAW = '---\npaths: ["**/*.ts"]\n---\n\n# TS\n\nBody.\n';
 const WANT = mdcText(PLAN_RAW, 'ts') as string;
+const COMMA = mdcText('---\npaths: ["a,b"]\n---\n\nBody.\n', 'ts');
 const MOVED = mdcText(PLAN_RAW.replace('Body.', 'Moved body.'), 'ts') as string;
 const picked = (facts: Partial<Facts>): Verdict => cursorRulePlan({ mode: 'picked', state: { kind: 'absent' }, recorded: undefined, held: true, want: WANT, tracked: false, ...facts });
 const fileOf = (text: string): FileState => ({ kind: 'file', text });
@@ -247,13 +248,13 @@ test('plan picked: absent and held writes fresh', () =>
 test('plan picked: absent, recorded and not held drops the record', () =>
 {
     assert.deepStrictEqual(picked({ held: false, want: undefined, recorded: H1 }), { action: 'drop' });
-    assert.deepStrictEqual(picked({ want: null, recorded: H1 }), { action: 'drop' });
+    assert.deepStrictEqual(picked({ want: COMMA, recorded: H1 }), { action: 'drop' });
 });
 
 test('plan picked: absent with no record and nothing to write does nothing', () =>
 {
     assert.deepStrictEqual(picked({ held: false, want: undefined }), { action: 'none' });
-    assert.deepStrictEqual(picked({ want: null }), { action: 'none' });
+    assert.deepStrictEqual(picked({ want: COMMA }), { action: 'none' });
 });
 
 test('plan picked: an unmarked file is the user\'s own, told with its record dropped', () =>
@@ -276,7 +277,7 @@ test('plan picked: the stack\'s copy of a rule no longer held is removed', () =>
 
 test('plan picked: a comma pattern removes the stack\'s copy', () =>
 {
-    assert.deepStrictEqual(picked({ want: null, state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'remove', why: REMOVED_WHY.comma });
+    assert.deepStrictEqual(picked({ want: COMMA, state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'remove', why: REMOVED_WHY.comma });
 });
 
 test('plan picked: the same text with its record is kept', () =>
@@ -318,4 +319,10 @@ test('plan: unpicked and uninstall return none until Task 7', () =>
 {
     assert.deepStrictEqual(cursorRulePlan({ mode: 'unpicked', state: fileOf(WANT), recorded: sha256(WANT), held: true, want: WANT, tracked: false }), { action: 'none' });
     assert.deepStrictEqual(cursorRulePlan({ mode: 'uninstall', state: fileOf(WANT), recorded: sha256(WANT), held: false, want: undefined, tracked: false }), { action: 'none' });
+});
+
+test('plan picked: a held rule with no text (store unread) changes nothing', () =>
+{
+    assert.deepStrictEqual(picked({ want: undefined, recorded: H1 }), { action: 'none' });
+    assert.deepStrictEqual(picked({ want: undefined, state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'none' });
 });
