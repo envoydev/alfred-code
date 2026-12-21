@@ -1642,10 +1642,9 @@ test('check 74: checks-4.mts holds no exemption - its own source lints clean and
     assert.strictEqual(of("const OLD_VARIABLES_EXEMPT = {}; const f = '.variables';\n"), 1);
 });
 
-test('check 74: the file-level exemption covers exactly stack/hooks/secret-chain.mts', () => {
+test('check 74: no file is skipped - stack/hooks/secret-chain.mts is scanned like any other', () => {
     const of = (file: string) => lintOldVariablesName([{ file, text: "const f = '.variables';\n// reads the .variables file\n" }]).length;
-    assert.strictEqual(of('stack/hooks/secret-chain.mts'), 0, 'the one exempt path');
-    for (const file of ['stack/hooks/secret-chain-x.mts', 'stack/hooks/secret-chain.mjs', 'stack/hooks/secret-chains.mts', 'scripts/secret-chain.mts', 'stack/secret-chain.mts', 'stack/hooks/other.mts', 'stack/hooks/Secret-Chain.mts', 'stack/hooks/secret-chain.mts/x.mts'])
+    for (const file of ['stack/hooks/secret-chain.mts', 'stack/hooks/secret-chain-x.mts', 'stack/hooks/other.mts', 'scripts/secret-chain.mts'])
         assert.strictEqual(of(file), 2, `${file} is judged`);
 });
 

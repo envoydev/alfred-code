@@ -118,16 +118,12 @@ const OLD_VARIABLES_EXEMPT: Readonly<Record<string, RegExp>> = {
 };
 const OLD_VARIABLES_BACKUP = new RegExp(`${DOT_OLD}\\.bak(?:\\.\\d+)?(?!\\w)`, 'g');
 const OLD_VARIABLES_BACKUP_CUT = new RegExp(`${DOT_OLD}\\.bak(?:\\.\\d+)?['"\`)\\]]{0,3}\\.(?:slice|substring|substr|replace|replaceAll|split)\\(`);
-// One file the check does not read at all, by exact path. stack/hooks/secret-chain.mts line 19 still names the old
-// file, and the house rule is that no run opens, reads or edits a secret file, so the user rewords that line. When
-// they have, drop this entry and the Set (and its test).
-const OLD_VARIABLES_FILES_SKIPPED: ReadonlySet<string> = new Set(['stack/hooks/secret-chain.mts']);
 export function lintOldVariablesName(files: TextFile[]): string[]
 {
     const out: string[] = [];
     for (const { file, text } of files)
     {
-        if (!/^(?:stack|scripts|setup-plugin\/hooks)\//.test(file) || !/\.(?:mts|[cm]?js)$/.test(file) || OLD_VARIABLES_FILES_SKIPPED.has(file)) continue;
+        if (!/^(?:stack|scripts|setup-plugin\/hooks)\//.test(file) || !/\.(?:mts|[cm]?js)$/.test(file)) continue;
         const exempt = Object.hasOwn(OLD_VARIABLES_EXEMPT, file) ? OLD_VARIABLES_EXEMPT[file] : undefined;
         String(text).split('\n').forEach((line, i) =>
         {
