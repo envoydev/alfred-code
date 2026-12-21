@@ -87,6 +87,19 @@ test('agents: a garbage saved value is refused before any write', POSIX_ONLY, ()
     assert.match(r.err, /ALFRED_CODE_AGENTS .*claude, cursor or claude,cursor/);
     assert.strictEqual(r.result, before);
 });
+test('agents: the refusal names variables.json where the project holds it', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { failOk: true, prepare: (repo: string) => { fs.mkdirSync(path.join(repo, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(repo, '.alfred', 'variables.json'), '{ "Agents": "vscode" }\n'); } });
+    assert.strictEqual(r.code, 1);
+    assert.match(r.err, /ALFRED_CODE_AGENTS is 'vscode' .* \(in \.alfred\/variables\.json\);/);
+    assert.doesNotMatch(r.err, /\.alfred\/\.variables/);
+});
+test('agents: the refusal names .variables where only that stands', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { failOk: true, prepare: planted('vscode') });
+    assert.strictEqual(r.code, 1);
+    assert.match(r.err, /ALFRED_CODE_AGENTS is 'vscode' .* \(in \.alfred\/\.variables\);/);
+});
 test('agents: a garbage saved value does not stop --print-plan', POSIX_ONLY, () =>
 {
     // The value is planted between the two runs: an install over it would be refused.
@@ -224,4 +237,11 @@ test('chooseAgents: the table', () =>
         assert.deepStrictEqual([choice.value, choice.source, choice.dropped], [value, source, dropped], JSON.stringify([flag, team, isTracked, scope]));
         if (line) assert.ok(lines.some((l) => l.includes(line)), line); else assert.deepStrictEqual(lines.filter((l) => l.includes('!! variables')), []);
     }
+});
+test('chooseAgents: the drop line names the file it is given, and .variables where it is given none', () =>
+{
+    const read = parseAgents('claude');
+    const line = (name?: string) => chooseAgents({ flag: 'cursor', saved: read, scope: 'local', tracked: true, team: read, ...(name ? { name } : {}) }).lines.join('\n');
+    assert.match(line('variables.json'), /ALFRED_CODE_AGENTS - variables\.json is tracked here and the chain reads claude; change it with the team \(no variables\.json\.local yet\)/);
+    assert.match(line(), /ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team \(no \.variables\.local yet\)/);
 });

@@ -369,7 +369,7 @@ export function summarise(ctx: Ctx, failures: number): void
     ctx.log(line);
     // D5's skew line: a teammate's older core reads the settings env alone.
     if (ctx.variablesMoved && ctx.args.scope !== 'local')
-        ctx.log(`  variables: ${ctx.variablesMoved} keys moved to ${ctx.dataInfo.root}/.variables - a teammate on 2.12.0 or older reads none of them until they update; a downgrade needs them put back in .claude/settings.json by hand`);
+        ctx.log(`  variables: ${ctx.variablesMoved} keys moved to ${ctx.dataInfo.root}/${variables.nameOf(path.resolve(ctx.projectRoot, ctx.dataInfo.root))} - a teammate on 2.12.0 or older reads none of them until they update; a downgrade needs them put back in .claude/settings.json by hand`);
     if (failures) ctx.log(`  ${failures} step(s) reported a failure above - the rest of the run completed`);
 }
 

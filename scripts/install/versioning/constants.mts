@@ -19,6 +19,6 @@ export const SHARED_SCOPES = Object.freeze(['project', 'user']);
 export const TOLD = Object.freeze({ chained: 'versioning:', pulled: 'versioning-pulled:' });
 
 export const chainedNotice = (value: string, seed: string): string => `docs versioning ${value} comes from the workspace and changed .alfred/.gitignore, which git tracks - teammates without the workspace read ${seed}; set ${KEY} here to share it`;
-export const pulledNotice = (value: string, chain: string): string => `docs versioning ${value} in .variables came from another machine and outranks the workspace's ${chain} - remove the line to inherit, or keep it to share ${value}`;
+export const pulledNotice = (value: string, chain: string, file: string): string => `docs versioning ${value} in ${file} came from another machine and outranks the workspace's ${chain} - remove the line to inherit, or keep it to share ${value}`;
 export const staleSeedNotice = (rel: string): string => `workspace: ${rel} holds a docs versioning seed from an older release, so it hands none on - update ${rel} first`;
 export const lagNotice = (rel: string, value: string): string => `workspace: ${rel} reads versioning ${value} from here - its .gitignore files follow at its next update`;

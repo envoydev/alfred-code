@@ -3,6 +3,7 @@
 // stack/hooks/layout-variables.mts (agentsOf); every gate of the spec's table reads `ctx.agents`, never the key itself.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import * as stampLayer from './stamp-command.mts';
 import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED } from '../../stack/hooks/layout-variables.mts';
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
@@ -18,16 +19,16 @@ export const TUNING_LEFT = 'tuning-left:claude';
 
 export const choiceLine = (c: AgentsChoice): string => `agents: ${c.value} (${c.source})`;
 
-// The place a saved value was read from, as a reader of the refusal can open it ('own' is the project's .variables; 'env' is a
-// layer of settings.json files, since the installer's read holds no launch env; the other names are a workspace member's).
-const placeOf = (read: AgentsRead, dataRoot: string): string =>
+// The place a saved value was read from, as a reader of the refusal can open it ('own' is the project's variables file, the one
+// it holds; 'env' is a layer of settings.json files, since the installer's read holds no launch env; the other names are a workspace member's).
+const placeOf = (read: AgentsRead, projectRoot: string, dataRoot: string): string =>
 {
-    if (read.from === 'own') return `${dataRoot}/.variables`;
+    if (read.from === 'own') return `${dataRoot}/${variables.nameOf(path.resolve(projectRoot, dataRoot))}`;
     if (read.from === 'env') return '.claude/settings.json or the account settings.json (env)';
     if (read.from === 'settings.local.json') return '.claude/settings.local.json';
     return read.from;
 };
-const inPlace = (read: AgentsRead, dataRoot: string): string => (read.from === '' ? '' : ` (in ${placeOf(read, dataRoot)})`);
+const inPlace = (read: AgentsRead, projectRoot: string, dataRoot: string): string => (read.from === '' ? '' : ` (in ${placeOf(read, projectRoot, dataRoot)})`);
 
 /**
  * The one error line of a malformed saved value, before the run writes anything: '' for uninstall (it reads the stamp, not the
@@ -37,7 +38,7 @@ export function malformedRefusal(o: { projectRoot: string; dataRoot: string; con
 {
     if (o.args.action === 'uninstall' || o.args.printPlan || o.args.agents) return '';
     const read = readAgents(o.projectRoot, { configDir: o.configDir, dataRoot: o.dataRoot });
-    return read.error === '' ? '' : `error: ${read.error}${inPlace(read, o.dataRoot)}; fix that line or pass --agents claude|cursor|claude,cursor`;
+    return read.error === '' ? '' : `error: ${read.error}${inPlace(read, o.projectRoot, o.dataRoot)}; fix that line or pass --agents claude|cursor|claude,cursor`;
 }
 
 /**
@@ -45,17 +46,18 @@ export function malformedRefusal(o: { projectRoot: string; dataRoot: string; con
  * differs from its value is dropped, the team's value holds, and the line says so (the same rule and words as the layers'
  * variables step); one equal to it is dropped without a line. `team` is the value the run would serve without the flag (the chain's read); an absent key is both agents and a malformed one always differs.
  */
-export function chooseAgents(o: { flag: string; saved: AgentsRead; scope: string; tracked: boolean; team: AgentsRead }): { choice: AgentsChoice; lines: string[] }
+export function chooseAgents(o: { flag: string; saved: AgentsRead; scope: string; tracked: boolean; team: AgentsRead; name?: string }): { choice: AgentsChoice; lines: string[] }
 {
     const flag = o.flag ? parseAgents(o.flag) : null;
     const lines: string[] = [];
+    const name = o.name ?? variables.FILE;
     // A flag the team's file holds, equal or differing, is never written: a differing one is said, an equal one needs no line (the team's value already serves,
     // and a copy in settings.local.json would pin this developer to it). Both leave the mark, so the guided update does not ask again.
     const dropped = Boolean(flag) && o.scope === 'local' && o.tracked;
     if (dropped && (o.team.error !== '' || flag!.value !== o.team.value))
     {
         const reads = o.team.error !== '' ? `holds an invalid value (${o.team.error})` : `reads ${o.team.saved ? o.team.value : `nothing (read as ${AGENTS_DEFAULT})`}`;
-        lines.push(`  !! variables: ${AGENTS_KEY} - .variables is tracked here and the chain ${reads}; change it with the team (no .variables.local yet)`);
+        lines.push(`  !! variables: ${AGENTS_KEY} - ${name} is tracked here and the chain ${reads}; change it with the team (no ${name}.local yet)`);
     }
     const read = flag && !dropped ? flag : o.saved;
     const source: AgentsChoice['source'] = flag && !dropped ? '--agents' : o.saved.saved ? 'saved' : 'default - both';
@@ -67,12 +69,12 @@ export function agentsStep(ctx: InstallerContext): void
     const saved = readAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root });
     // A malformed saved value stops a writing run before it starts (malformedRefusal); a read-only run reads both agents and says so.
     if (saved.error !== '' && ctx.args.printPlan && !ctx.args.agents)
-        plain(ctx, `  !! ${saved.error}${inPlace(saved, ctx.dataInfo.root)} - read as ${AGENTS_DEFAULT}; fix it before the next update`);
+        plain(ctx, `  !! ${saved.error}${inPlace(saved, ctx.projectRoot, ctx.dataInfo.root)} - read as ${AGENTS_DEFAULT}; fix it before the next update`);
     const file = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root });
     // The team's file is held when git tracks it or does not say it does not (variables.heldByGit); the value it holds is what the
     // run serves - the whole chain's (a workspace root, settings.local.json), as the layers' variables step reads it.
     const held = ctx.args.scope === 'local' && ctx.args.agents !== '' && fs.existsSync(file) && variables.heldByGit(file);
-    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved, scope: ctx.args.scope, tracked: held, team: saved });
+    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved, scope: ctx.args.scope, tracked: held, team: saved, name: variables.nameOf(path.resolve(ctx.projectRoot, ctx.dataInfo.root)) });
     for (const line of lines) log(ctx, line);
     ctx.agents = choice;
     // The mark: a team value held against a differing flag, so the guided update does not ask the project again.

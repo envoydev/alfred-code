@@ -309,7 +309,7 @@ export function stopCheck(rawPayload: unknown): StopResult
     stderr: `This turn changed source files and the build check for them fails - ${commands.join('; ')}.\n` +
       `The first ${errors.length} error line(s):\n${errors.join('\n')}\n` +
       'Fix them, or say plainly why they stand, before ending the turn. The check runs once per turn;\n' +
-      'ALFRED_CODE_TURN_CHECK=0 in the data root\'s .variables switches it off.\n',
+      '"TurnCheck": "0" in the data root\'s variables.json switches it off.\n',
   };
 }
 

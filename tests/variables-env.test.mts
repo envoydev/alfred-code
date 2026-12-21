@@ -297,8 +297,10 @@ test('env: a credential-shaped key in variables.json shows its presence, read in
     assert.ok(!formatEnv(got).includes(SECRET) && !JSON.stringify(got).includes(SECRET), 'the value is nowhere in the output');
     assert.deepStrictEqual(calls.filter((argv) => argv[1] === '--presence'), [], 'a variables.json is read here, never handed to the dotenv guard');
     fs.writeFileSync(file, '{ "ALFRED_CODE_FETCH_TOKEN": ');
-    const bad = rowOf(read(p, run), 'ALFRED_CODE_FETCH_TOKEN');
+    const malformed = read(p, run);
+    const bad = rowOf(malformed, 'ALFRED_CODE_FETCH_TOKEN');
     assert.strictEqual(bad.value, 'absent', 'a malformed file holds no key to name');
+    assert.ok(formatEnv(malformed).includes('is not valid JSON'), 'the absent row stands with the loader\'s note');
 });
 
 // A value must never reach the output, in any state a credential-shaped key can hold.

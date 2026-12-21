@@ -340,6 +340,7 @@ function variablesStep(ctx: Ctx): void
     ctx.childEnv = workspace.envPlan(ctx as unknown as CtxFor<typeof workspace.envPlan>);
     const root = ctx.dataInfo.root;
     const file = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: root });
+    const heldName = variables.nameOf(path.resolve(ctx.projectRoot, root)); // the file the values are in, for each message
     if (ctx.args.scope === 'local')
     {
         // A git that does not answer holds the file as the team's: a write over it is never made on a guess.
@@ -357,7 +358,7 @@ function variablesStep(ctx: Ctx): void
         for (const [flag, key, value] of flagged)
         {
             if (!value || value === current(key)) continue;
-            ctx.log(`  !! variables: ${key} - .variables is tracked here; change it with the team (no .variables.local yet)`);
+            ctx.log(`  !! variables: ${key} - ${heldName} is tracked here; change it with the team (no ${heldName}.local yet)`);
             ctx.args[flag] = undefined;
             if (flag === 'autoCompact') ctx.compactHeld = true;   // the mode file is left as it is (modes.mts refresh)
         }
@@ -371,7 +372,7 @@ function variablesStep(ctx: Ctx): void
     // there is this machine's own and reads over them, as a local-scope run left it.
     if (verdict.ignored && !verdict.own)
     {
-        ctx.log(`  ${variables.ignoredLine(root, verdict)}`);
+        ctx.log(`  ${variables.ignoredLine(root, verdict, variables.nameOf(path.resolve(ctx.projectRoot, root)))}`);
         return;
     }
     ctx.variablesFile = file;

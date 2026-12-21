@@ -119,6 +119,11 @@ const render = (lines: string[], eol: string): string => (lines.length ? `${line
 // `file` is the path written, present only when a re-route moved the write off the file asked for.
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const isFileAt = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
+/**
+ * The name of the file a data root's values are in, for a message: the held file (variablesFileOf) where one stands, else the file
+ * a write would make, FILE. A folder with no file yet is never named variables.json before the run writes that name (Task 9).
+ */
+export const nameOf = (dataDir: string): string => { const held = layout.variablesFileOf(dataDir); return isFileAt(held) ? path.basename(held) : FILE; };
 export function write(file: string, updates: Updates, { order = layout.VARIABLE_KEYS, now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000, rename = fs.renameSync, held = false }: WriteOptions = {}): { changed: boolean, why?: WriteWhy, file?: string }
 {
     let target = file;
@@ -282,12 +287,12 @@ export function ignoreVerdict(projectRoot: string, dataRoot: string, rel: string
     return { ignored: true, source: m[1], line: Number(m[2]), own };
 }
 // The line D6 prints for an ignored file.
-export const ignoredLine = (dataRoot: string, verdict: IgnoreVerdict): string =>
+export const ignoredLine = (dataRoot: string, verdict: IgnoreVerdict, name: string = FILE): string =>
 {
     const src = String(verdict.source || '');
     const inRoot = src === `${dataRoot}/.gitignore` || src.endsWith(`/${dataRoot}/.gitignore`);
-    return `!! variables: ${dataRoot}/${FILE} is ignored by ${src ? `${src}:${verdict.line}` : 'a git rule'} - the keys are kept in settings.local.json; `
-        + (inRoot ? `add !/${FILE} to ${dataRoot}/.gitignore, then update` : `ignore /${dataRoot}/* and re-include !/${dataRoot}/${FILE}, then update`);
+    return `!! variables: ${dataRoot}/${name} is ignored by ${src ? `${src}:${verdict.line}` : 'a git rule'} - the keys are kept in settings.local.json; `
+        + (inRoot ? `add !/${name} to ${dataRoot}/.gitignore, then update` : `ignore /${dataRoot}/* and re-include !/${dataRoot}/${name}, then update`);
 };
 
 // The project's settings.local.json: its parsed object, or null when absent or unparseable (D4 step 2 skips it).
@@ -343,7 +348,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     const runScope = scope || stamp.installScope(root);
     const file = fileOf(root, { env });
     const rel = path.relative(root, file).split(path.sep).join('/') || FILE;
-    const name = path.basename(file); // the held file's name, for each message
+    const name = nameOf(path.dirname(file)); // the held file's name, for each message
     let local = localSettings(root);
     const result: { written: string[], toLocal: string[], toSettings: string[], refused: string[] } = { written: [], toLocal: [], toSettings: [], refused: [] };
     const updates: Updates = {};
@@ -396,7 +401,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
         fs.mkdirSync(path.dirname(local.file), { recursive: true });
         fs.writeFileSync(local.file, stringifyLike(local.data, formatOf(local.text)));
     }
-    if (verdict && result.toSettings.length) log(ignoredLine(rootOf(root), verdict));
+    if (verdict && result.toSettings.length) log(ignoredLine(rootOf(root), verdict, name));
     if (result.toSettings.length) log(`variables: ${result.toSettings.join(', ')} written to .claude/${LOCAL}`);
     const keys = Object.keys(updates);
     if (keys.length)

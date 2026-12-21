@@ -50,6 +50,7 @@ interface VariablesApi
     fileOf: (projectRoot: string, options: { env: Env }) => string;
     read: (file: string) => { values: Record<string, string> };
     show: (projectRoot: string, options: { env: Env }) => VariableRow[];
+    ignoredLine: (dataRoot: string, verdict: { ignored: boolean, source?: string, line?: number }, name?: string) => string;
 }
 const variables = variablesModule as unknown as VariablesApi;
 
@@ -91,6 +92,45 @@ test('set writes a catalog key into .variables and reports it', (t) =>
     assert.deepStrictEqual(got, { written: ['ALFRED_CODE_SCORING_LEVEL'], toLocal: [], toSettings: [], refused: [] });
     assert.strictEqual(read(varsOf(root)), 'ALFRED_CODE_SCORING_LEVEL=80\n');
     assert.ok(log.lines.some((l) => l.includes('ALFRED_CODE_SCORING_LEVEL') && l.includes('.alfred/.variables')), log.lines.join('\n'));
+});
+
+test('set names variables.json where the project holds it: the override line and the ignored line', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(localOf(root), `${JSON.stringify({ env: { ALFRED_CODE_HISTORY: '3' } }, null, 2)}\n`);
+    put(path.join(root, '.alfred', 'variables.json'), '{ "History": "5" }\n');
+    const log = logger();
+    variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, log });
+    assert.ok(log.lines.includes('variables: ALFRED_CODE_HISTORY set in .claude/settings.local.json (it overrides variables.json here)'), log.lines.join('\n'));
+    const removed = logger();
+    variables.set(root, ['ALFRED_CODE_HISTORY='], { env, log: removed });
+    assert.ok(removed.lines.includes('variables: ALFRED_CODE_HISTORY removed from .claude/settings.local.json - variables.json answers for it here'), removed.lines.join('\n'));
+    // An ignored data root: the line names the held file, and the re-include it asks for.
+    git(root, 'init', '-q');
+    put(path.join(root, '.gitignore'), '.alfred/*\n');
+    const ignored = logger();
+    variables.set(root, ['ALFRED_CODE_MEMORY=on'], { env, scope: 'project', log: ignored });
+    assert.ok(ignored.lines.some((l) => l.startsWith('!! variables: .alfred/variables.json is ignored by .gitignore:1') && l.endsWith('re-include !/.alfred/variables.json, then update')), ignored.lines.join('\n'));
+});
+
+test('set names .variables where only that stands', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(localOf(root), `${JSON.stringify({ env: { ALFRED_CODE_HISTORY: '3' } }, null, 2)}\n`);
+    put(varsOf(root), 'ALFRED_CODE_HISTORY=5\n');
+    const log = logger();
+    variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, log });
+    assert.ok(log.lines.includes('variables: ALFRED_CODE_HISTORY set in .claude/settings.local.json (it overrides .variables here)'), log.lines.join('\n'));
+});
+
+test('ignoredLine names the file it is given and .variables where it is given none', () =>
+{
+    const verdict = { ignored: true, source: '.gitignore', line: 2 };
+    assert.strictEqual(variables.ignoredLine('.alfred', verdict, 'variables.json'),
+        '!! variables: .alfred/variables.json is ignored by .gitignore:2 - the keys are kept in settings.local.json; ignore /.alfred/* and re-include !/.alfred/variables.json, then update');
+    assert.match(variables.ignoredLine('.alfred', verdict), /^!! variables: \.alfred\/\.variables is ignored by .*re-include !\/\.alfred\/\.variables, then update$/);
 });
 
 test('set routes a key settings.local.json holds to that file and prints the variables: ... overrides line', (t) =>

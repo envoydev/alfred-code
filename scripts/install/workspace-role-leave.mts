@@ -157,7 +157,8 @@ export function versioningNotices(projectRoot: string, { scope, dataRoot = dataR
     let tracked = false;
     try { tracked = String(exec('git', ['ls-files', '--', file], { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim() !== ''; }
     catch { tracked = false; }
-    const rows = noticeRows({ scope, tracked, before, after, value, source, seed, ownLine, ledgerRow, answered, chain: chained, said });
+    const variables = require('./variables.mts') as typeof import('./variables.mts');
+    const rows = noticeRows({ scope, tracked, before, after, value, source, seed, ownLine, ledgerRow, answered, chain: chained, said, file: variables.nameOf(path.resolve(projectRoot, dataRoot)) });
     for (const row of rows) said.push(row.key);
     return rows.map((row) => row.line);
 }

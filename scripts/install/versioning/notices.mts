@@ -14,6 +14,8 @@ interface NoticeInput {
     answered?: boolean | undefined;
     chain?: string | undefined;
     said?: string[];
+    /** The variables file the own line is in, as its notice names it. */
+    file: string;
 }
 
 // The versioning a data root `.gitignore` text names on its head line, or undefined (no text, no marker).
@@ -28,7 +30,7 @@ export function markerOf(text: unknown): string | undefined
 // The first line needs a shared scope and a tracked file whose marker became the chain's value this run. The second, at any
 // scope (a local-scope `.variables` is pulled only where git tracks it), needs a `.variables` line no ledger row or answer
 // owns that the ranking took over a different chain value.
-export function noticeRows({ scope, tracked, before, after, value, source, seed, ownLine, ledgerRow, answered, chain, said = [] }: NoticeInput): { key: string; line: string }[]
+export function noticeRows({ scope, tracked, before, after, value, source, seed, ownLine, ledgerRow, answered, chain, said = [], file }: NoticeInput): { key: string; line: string }[]
 {
     const rows: { key: string; line: string }[] = [];
     const sharedScope = SHARED_SCOPES.includes(scope);
@@ -37,7 +39,7 @@ export function noticeRows({ scope, tracked, before, after, value, source, seed,
         rows.push({ key: chainedKey, line: chainedNotice(value, seed) });
     const pulledKey = `${TOLD.pulled}${ownLine}`;
     if (ownLine !== undefined && chain !== undefined && ownLine !== chain && source === 'own' && ledgerRow === undefined && !answered && !said.includes(pulledKey))
-        rows.push({ key: pulledKey, line: pulledNotice(ownLine, chain) });
+        rows.push({ key: pulledKey, line: pulledNotice(ownLine, chain, file) });
     return rows;
 }
 
