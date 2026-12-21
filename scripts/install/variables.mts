@@ -1,11 +1,13 @@
 // THE STACK'S VARIABLES - the writer (workspace roles and variables, D3 / D5 / D6 / D7). `<data root>/variables.json` holds
 // the stack's ALFRED_CODE_* values (the old variables file holds them as one KEY=value per line), read by layout.mts's loader.
 // Every write goes through here: under the file's own lock (file-lock.mts, the workspace file's timings), read with the
-// loader's own grammar, changed line by line - comments, unknown lines and untouched values keep their bytes, a new key is appended in catalog order -
-// then a temp file renamed into place, so no reader sees half a file. `set` routes each pair: a key the project's
-// settings.local.json holds is written there (D4 step 2 would beat the file), a local-scope run never edits a
-// variables.json git tracks, and the two settings keys, a key outside the catalog, a credential-shaped value and a value on
-// two lines are refused, the key named and never the value.
+// loader's own grammar, then a temp file renamed into place, so no reader sees half a file. A variables.json is re-rendered
+// in the file's own shape (BOM, line ends, indent): a changed key takes its new value, a new key is added, and the catalog's keys
+// then stand first in catalog order, every other key after them in read order. The old variables file is changed line by line -
+// comments, unknown lines and untouched values keep their bytes, a new key is appended in catalog order. `set` routes each
+// pair: a key the project's settings.local.json holds is written there (D4 step 2 would beat the file), a local-scope run
+// never edits the held variables file git tracks, and the two settings keys, a key outside the catalog, a credential-shaped
+// value and a value on two lines are refused, the key named and never the value.
 import fs from 'node:fs';
 import path from 'node:path';
 import { SECRET_SHAPE, PEM_PRIVATE } from '../credential-shapes.mts';
@@ -281,9 +283,9 @@ function notIgnoredOrUnknown(projectRoot: string, asked: ReturnType<typeof rt.sp
         : `git exited ${asked.status}`;
     return { ignored: false, unknown: true, reason: why };
 }
-// D6's verdict on `<dataRoot>/variables.json`: `git check-ignore -q` decides (exit 0: ignored) - `-v` exits 0 on a negated
+// D6's verdict on the held variables file in `<dataRoot>` (variables.json, else an unconverted old one): `git check-ignore -q` decides (exit 0: ignored) - `-v` exits 0 on a negated
 // match too, so it only names the rule: { ignored: false } | { ignored: true, source?, line?, own? }. `own` says the rule
-// is the data root's own .gitignore AND the stack's text (its head), which the install re-includes `variables.json` in - a
+// is the data root's own .gitignore AND the stack's text (its head), which the install re-includes the held variables file in - a
 // file the user wrote there is kept as it is (docs.ensureDataIgnore), so it is not - or an agent folder's `.gitignore`
 // holding one of the stack's texts byte for byte (agent-folders: a docs root kept under `.claude` is no rule of the project's). No repository: not ignored. A check git
 // could not answer (git missing, a timeout, a fatal error) reads `ignored: false` too, with `unknown: true` and a `reason`

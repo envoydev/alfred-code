@@ -105,8 +105,9 @@ export function lintOldLocations(files: TextFile[]): string[]
 // in code that spells the old name sends a reader to a file the update renamed. Each exemption holds for one file and one
 // full line shape: the two definitions in layout-variables-json.mts and the ledger label stamp-ledger.mts defines itself
 // (the session hooks load it standalone). A line naming the backup passes anywhere. A test is out of scope; the docs
-// twin is check 74b. This file spells the old name in no line (the regexes are built from DOT_OLD below), so it needs
-// no exemption of its own and a stray name here is judged like any other.
+// twin is check 74b. This file spells the old name in no line, so it needs no exemption of its own and a stray name here
+// is judged like any other. The regexes are built from DOT_OLD, assembled from parts the way check 57 does for the 1.x
+// name (OLD below): the technique only keeps this file's own lines clean, it is no way past the check.
 const DOT_OLD = '\\.' + 'variables';
 const OLD_VARIABLES_NAME = new RegExp(`(^|[^\\w.])${DOT_OLD}\\b`);
 const OLD_VARIABLES_EXEMPT: Readonly<Record<string, RegExp>> = {
