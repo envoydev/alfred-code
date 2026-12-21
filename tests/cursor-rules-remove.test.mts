@@ -204,6 +204,22 @@ test('remove: a tracked copy at local scope is left and only its record goes', (
     assert.deepStrictEqual(rulesIn(env), ['ts.mdc']);
 });
 
+// Review M4: an install that never held copies has nothing to remove, so a `.cursor` link or file of the user's draws no line and no failure.
+test('remove: a .cursor link or file says nothing where the record is empty and the stack made no .cursor/rules', POSIX, (t) =>
+{
+    const env = setup(t);
+    const elsewhere = path.join(env.dir, 'elsewhere');
+    fs.mkdirSync(elsewhere);
+    fs.symlinkSync(elsewhere, path.join(env.project, '.cursor'));
+    assert.deepStrictEqual(removal(env, { record: {}, created: [] }), { created: [], removed: [], failed: false });
+    fs.rmSync(path.join(env.project, '.cursor'));
+    fs.writeFileSync(path.join(env.project, '.cursor'), 'mine');
+    assert.deepStrictEqual(removal(env, { record: {}, created: [] }), { created: [], removed: [], failed: false });
+    assert.strictEqual(env.lines.length, 0);
+    removal(env, { record: { ts: sha256(WANT) }, created: [] });
+    assert.ok(env.lines.some((l) => l.includes('cursor rule kept: .cursor')), 'a recorded copy keeps the line');
+});
+
 // Review M2: a git probe that does not answer is a failure to name, not 'tracked': the copies stay, each is named, and the stamp stays.
 test('remove: a git probe that fails keeps every copy, names each and sets failed', (t) =>
 {

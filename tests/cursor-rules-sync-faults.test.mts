@@ -90,6 +90,20 @@ test('sync: a comma pattern removes the stack\'s copy', (t) =>
     assert.strictEqual(Object.hasOwn(second.record, 'ts'), false);
 });
 
+// Review M4: where the stack made nothing in `.cursor/rules` (no record, no created entry), a `.cursor` of the user's is not its business.
+test('sync unpicked: a .cursor that is a file says nothing where the stack holds no record and made no folder, picked still says it', (t) =>
+{
+    const env = setup(t);
+    fs.writeFileSync(path.join(env.project, '.cursor'), 'mine');
+    env.run({ mode: 'unpicked' });
+    assert.strictEqual(env.lines.length, 0);
+    env.run({ mode: 'picked' });
+    assert.ok(env.lines.some((l) => l.includes('.cursor could not be used')), env.lines.join('\n'));
+    env.lines.length = 0;
+    env.run({ mode: 'unpicked', record: { ts: OTHER_HASH } });
+    assert.ok(env.lines.some((l) => l.includes('.cursor could not be used')), 'a recorded copy keeps the line');
+});
+
 test('sync: a bad name is skipped and named', (t) =>
 {
     const env = setup(t, {});

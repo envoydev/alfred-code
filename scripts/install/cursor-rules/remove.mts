@@ -13,18 +13,19 @@ import type { RemoveInput, RemoveResult } from './types.mts';
 // The folders a removal may go into: 'ok', 'absent' (nothing there), 'unread' (a path could not be looked at: the run failed to judge it)
 // or 'no' (a link, a file or a real path outside the project). One line says which, and nothing is removed through it.
 type Folders = 'ok' | 'absent' | 'unread' | 'no';
-function removalFolders(realRoot: string, cursorAt: string, rulesAt: string, log: (line: string) => void): Folders
+// `quiet`: the stack holds nothing here (no record, no `.cursor/rules` it made), so a folder of the user's is passed over unsaid.
+function removalFolders(realRoot: string, cursorAt: string, rulesAt: string, log: (line: string) => void, quiet: boolean): Folders
 {
     for (const [entry, at] of [[FOLDER_CURSOR, cursorAt], [FOLDER_RULES, rulesAt]] as const)
     {
         const seen = look(at);
-        if ('error' in seen) { log(LOG.keptFolder(entry, WHY_KEPT.folderUnread)); return 'unread'; }
+        if ('error' in seen) { if (quiet) return 'no'; log(LOG.keptFolder(entry, WHY_KEPT.folderUnread)); return 'unread'; }
         if (seen.stats === null) return 'absent';
-        if (seen.stats.isSymbolicLink()) { log(LOG.keptFolder(entry, WHY_KEPT.folderLink)); return 'no'; }
-        if (!seen.stats.isDirectory()) { log(LOG.keptFolder(entry, WHY_KEPT.folderOther)); return 'no'; }
+        if (seen.stats.isSymbolicLink()) { if (!quiet) log(LOG.keptFolder(entry, WHY_KEPT.folderLink)); return 'no'; }
+        if (!seen.stats.isDirectory()) { if (!quiet) log(LOG.keptFolder(entry, WHY_KEPT.folderOther)); return 'no'; }
     }
     if (rulesInsideProject({ realRoot, rulesAt })) return 'ok';
-    log(LOG.keptFolder(FOLDER_RULES, WHY_KEPT.folderOutside));
+    if (!quiet) log(LOG.keptFolder(FOLDER_RULES, WHY_KEPT.folderOutside));
     return 'no';
 }
 
@@ -78,7 +79,8 @@ export function removeCursorRules(o: RemoveInput): RemoveResult
     catch { o.log(LOG.noRoot); return out; }
     const cursorAt = path.join(realRoot, CURSOR_RULES_DIR[0]);
     const rulesAt = path.join(cursorAt, CURSOR_RULES_DIR[1]);
-    const folders = removalFolders(realRoot, cursorAt, rulesAt, o.log);
+    const quiet = Object.keys(o.record).length === 0 && !o.created.includes(FOLDER_RULES);
+    const folders = removalFolders(realRoot, cursorAt, rulesAt, o.log, quiet);
     if (folders === 'unread') { out.failed = true; return out; }
     if (folders === 'no') return out;
     if (folders === 'ok')

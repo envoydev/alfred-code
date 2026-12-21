@@ -187,13 +187,15 @@ function tellLink(pass: Pass, entry: string): void
 function checkFolders(pass: Pass): boolean
 {
     const { input, out } = pass;
+    // Not picked, no copy recorded and no `.cursor/rules` made by the stack: a `.cursor` the user holds is none of this pass's business.
+    const nothingHere = input.mode === MODE.unpicked && Object.keys(input.record).length === 0 && !input.created.includes(FOLDER_RULES);
     for (const [key, at, entry] of [['cursor', pass.cursorAt, FOLDER_CURSOR], ['rules', pass.rulesAt, FOLDER_RULES]] as const)
     {
         const seen = look(at);
-        if ('error' in seen) { input.log(LOG.badFolder(entry, seen.error)); return false; }
+        if ('error' in seen) { if (!nothingHere) input.log(LOG.badFolder(entry, seen.error)); return false; }
         if (seen.stats === null) break;
         if (seen.stats.isSymbolicLink()) { tellLink(pass, entry); return false; }
-        if (!seen.stats.isDirectory()) { input.log(LOG.badFolder(entry, WHY_KEPT.other)); return false; }
+        if (!seen.stats.isDirectory()) { if (!nothingHere) input.log(LOG.badFolder(entry, WHY_KEPT.other)); return false; }
         pass.have[key] = true;
     }
     forget(out.told, TOLD.link);
