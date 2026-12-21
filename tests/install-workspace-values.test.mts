@@ -23,6 +23,18 @@ const w1Read = (work: string) => ({
 });
 const w1Join = (work: string) => { setVar(work, '.', { [W1_EQ]: '7' }); setVar(work, 'api', { [W1_EQ]: '7', [W1_OWN]: '9' }); join(work, 'api'); return w1Read(work); };
 
+test('a member\'s values read from its variables.json', POSIX_ONLY, () =>
+{
+    const rootFile = (work: string) => path.join(at(work, '.'), '.alfred', layoutLib.VARIABLES_FILE);
+    const r = scenario([{ at: '.' }, { at: 'api', after: (work: string) =>
+    {
+        fs.writeFileSync(rootFile(work), `${JSON.stringify({ [layoutLib.jsonNameOf(W1_EQ)]: '7' })}\n`);
+        join(work, 'api');
+        return wsLib.chainValues(at(work, 'api'), { env: acct(work) });
+    } }]);
+    assert.deepStrictEqual(stepAt(r.steps, 1), { [W1_EQ]: '7' }, 'the chain hands on the variables.json alone, never the .variables beside it');
+});
+
 test('W1: an update in a joined child drops every value equal to the workspace\'s in that run, rows included, and the re-run changes nothing', POSIX_ONLY, () =>
 {
     const r = scenario([{ at: '.' }, { at: 'api', after: w1Join }, update('api', { after: w1Read }), update('api', { after: w1Read })]);

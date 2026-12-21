@@ -303,7 +303,7 @@ export function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDi
     fs.rmSync(path.join(projectRoot, ...keptRoot.split('/'), 'state', 'workspace-mcp.json'), { force: true });
     liftMemorySwitchOff({ sourceDir: path.join(import.meta.dirname, '..', '..'), stampFile: file, claudeDir, scope, ledger, log, note });
     // Workspace layering (spec 2.6): a parent's children read as standalone, each keeping the values it read from here
-    // (D5) - so before the settings pass below takes this project's seeds out of its `.variables`.
+    // (D5) - so before the settings pass below takes this project's seeds out of its `variables.json`.
     workspace.releaseChildren({ projectRoot, env, dataRoot: keptRoot, log: (m) => log(`  ${m}`), note });
     settings.removeManagedSettings({ claudeDir, ledger, shippedDeny: SHIPPED_DENY, mcpRemoved: removed, scope, log, note,
         variablesFile: variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot }) });
@@ -326,9 +326,10 @@ export function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDi
     // Docs memory (P3): the folder is the user's lessons, kept whole; with the row gone Claude Code reads its default place.
     const memoryAt = path.resolve(projectRoot, docsPath, 'memory');
     const memoryKept = layout.memoryFiles(memoryAt).length ? `, the docs memory ${path.relative(projectRoot, memoryAt).split(path.sep).join('/')}/ (Claude Code reads its default place again)` : '';
-    // R169 (burn-down 2026-11-04): a .variables still holding the user's own values after the stack's rows went is named.
-    const varsLeft = Object.keys((layout.readDotenv(variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot })) || {}).values || {}).length;
-    const varsKept = varsLeft ? `, ${keptRoot}/.variables (${varsLeft} of your keys - nothing reads them once the stack is gone)` : '';
+    // R169 (burn-down 2026-11-04): a variables.json still holding the user's own values after the stack's rows went is named.
+    const heldVars = layout.variablesFileOf(path.dirname(variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot })));
+    const varsLeft = Object.keys((layout.readVariables(heldVars) || {}).values || {}).length;
+    const varsKept = varsLeft ? `, ${keptRoot}/${path.basename(heldVars)} (${varsLeft} of your keys - nothing reads them once the stack is gone)` : '';
     log(`  kept, yours or your data: the instruction file (AGENTS.md or CLAUDE.md) if you filled it in or kept it, and the data root ${keptRoot}/ - the docs${memoryKept}${varsKept}, and whatever an earlier release's servers left there${stillOff.length ? `; autoMemoryEnabled: false stays in ${stillOff.join(' and ')} - yours, so Claude's own memory stays off until you remove it` : ''}`);
     if (failures()) { log(`  stamp kept - ${path.basename(file)} still lists what is left; run uninstall again to finish`); return 0; }
     fs.rmSync(file, { force: true });

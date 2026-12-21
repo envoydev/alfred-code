@@ -274,8 +274,9 @@ test('readLedger folds .variables rows into variables.json; the new label wins a
 
 test('the stamp ledger spells the two variables labels as the loader does', () => {
     const text = fs.readFileSync(path.join(ROOT, 'scripts', 'install', 'stamp-ledger.mts'), 'utf8');
-    assert.ok(text.includes(`const VARIABLES_LEDGER = '${ledgerLayout.VARIABLES_LEDGER}';`));
-    assert.ok(text.includes(`const OLD_VARIABLES_LEDGER = '${ledgerLayout.OLD_VARIABLES_LEDGER}';`));
+    const spelled = (name: string, value: string): RegExp => new RegExp(`const ${name} = ['"]${value.replace(/\./g, '\\.')}['"];`);
+    assert.match(text, spelled('VARIABLES_LEDGER', ledgerLayout.VARIABLES_LEDGER));
+    assert.match(text, spelled('OLD_VARIABLES_LEDGER', ledgerLayout.OLD_VARIABLES_LEDGER));
 });
 
 test('a ledger with rows under the old label alone reads them under the new one and renders the new label', () => {

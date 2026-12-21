@@ -141,7 +141,7 @@ test('a join keeps an answered git', () =>
     assert.ok(got.own.includes(KEY), JSON.stringify(got));
     assert.ok(!got.dropped.includes(KEY));
     assert.strictEqual(varsText(at.child), `${KEY}=git\n`);
-    assert.strictEqual(stampLib.readLedger(path.join(at.child, '.claude', 'alfred-code.stamp'))?.env?.['variables.json']?.[KEY], hashOf('git'), 'its ledger row stays');
+    assert.strictEqual(stampLib.readLedger(path.join(at.child, '.claude', 'alfred-code.stamp'))?.env?.[layoutModule.VARIABLES_LEDGER]?.[KEY], hashOf('git'), 'its ledger row stays');
 });
 
 test('envPlan never copies or seeds the key', () =>
@@ -176,7 +176,7 @@ test('keepOnLeave writes the inherited value and its ledger row', () =>
     const got = ws.keepOnLeave(at.child, { env: ON, log: () => {} });
     assert.ok(got.written.includes(KEY), JSON.stringify(got));
     assert.match(varsText(at.child), new RegExp(`^${KEY}=local$`, 'm'));
-    assert.strictEqual(stampLib.readLedger(path.join(at.child, '.claude', 'alfred-code.stamp'))?.env?.['variables.json']?.[KEY], hashOf('local'), 'the seed keeps its ledger row');
+    assert.strictEqual(stampLib.readLedger(path.join(at.child, '.claude', 'alfred-code.stamp'))?.env?.[layoutModule.VARIABLES_LEDGER]?.[KEY], hashOf('local'), 'the seed keeps its ledger row');
 });
 
 // P3 (parked fixes): A1's rule holds on the way out too - a plain folder's stale stack seed is no chosen value to copy.
@@ -239,7 +239,7 @@ const setRoot = (work: string, value: string) => assert.deepStrictEqual(variable
 const look = (work: string): Look => ({
     own: (layout.readDotenv(path.join(childAt(work), '.alfred', '.variables')) || { values: {} }).values[KEY],
     read: layout.variablesOf(childAt(work), { env: acct(work) }).values[KEY],
-    row: (((stampLib.readLedger(stampAt(childAt(work))) || {}).env || {})['variables.json'] || {})[KEY],
+    row: (((stampLib.readLedger(stampAt(childAt(work))) || {}).env || {})[layoutModule.VARIABLES_LEDGER] || {})[KEY],
     answered: stampLib.readAnsweredEnv(stampAt(childAt(work))),
 });
 

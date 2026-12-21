@@ -1,4 +1,4 @@
-// The stack's variables in .variables: the split out of env and the uninstall's removal.
+// The stack's variables in variables.json: the split out of env and the uninstall's removal.
 import fs from 'node:fs';
 import path from 'node:path';
 import { valueHash } from './stamp-command.mts';
@@ -7,10 +7,14 @@ import * as variables from './variables.mts';
 import type { Env, CatalogRow, Rows, Log } from './settings-types.mts';
 import { plain } from './settings-shape.mts';
 
-// The split (D5, the one-way gate): every moved key in `env` is written to .variables - a key the file held that the env
+// Two values of one key read the same: a list key by its items (`designer-plan, root-cause` is `designer-plan,root-cause`), any other by its text.
+const sameValue = (key: string, a: unknown, b: unknown): boolean =>
+    (layout.LIST_KEYS.includes(key) ? layout.splitList(a).join(',') === layout.splitList(b).join(',') : a === b);
+
+// The split (D5, the one-way gate): every moved key in `env` is written to variables.json - a key the file held that the env
 // pass renamed or retired leaves it - and read back; each key that reads back equal leaves `env`, its ledger row moving
-// under .variables. A value .variables cannot hold (it spans lines) or that reads back otherwise stays in the settings
-// file, out of .variables (where it would win, D4 step 3), and so does every key when the file cannot be written; one
+// under variables.json. A value variables.json cannot hold (it spans lines) or that reads back otherwise stays in the settings
+// file, out of variables.json (where it would win, D4 step 3), and so does every key when the file cannot be written; one
 // `!!` line names them. Returns the keys that left `env`.
 export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false }: { vars: typeof variables, file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean }): string[]
 {
@@ -20,10 +24,12 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     const updates: Record<string, string | null> = {};
     for (const key of Object.keys(fileValues)) if (!Object.hasOwn(want, key)) updates[key] = null;
     for (const key of unfit) if (Object.hasOwn(fileValues, key)) updates[key] = null;
-    for (const [key, value] of Object.entries(want)) if (!unfit.includes(key) && fileValues[key] !== value) updates[key] = value;
+    for (const [key, value] of Object.entries(want)) if (!unfit.includes(key) && !(key in fileValues && sameValue(key, fileValues[key], value))) updates[key] = value;
     const order = catalog.map((r) => r.key);
     const done = Object.keys(updates).length ? vars.write(file, updates, { order }) : { changed: false };
-    const rel = path.join(path.basename(path.dirname(file)), path.basename(file)).split(path.sep).join('/');
+    // A write that waited out a conversion lands in the held file: that file is read back and named.
+    const wrote = done.file ?? file;
+    const rel = path.join(path.basename(path.dirname(wrote)), path.basename(wrote)).split(path.sep).join('/');
     // R098 (burn-down 2026-11-04): a lock another run holds passes; only the keys this file already held stay in it, and the
     // rest wait for the next run - keeping every key had seeded all of them into the settings file. A file that cannot be
     // written keeps every key here, its one home - unless the run `wait`s (the local file at project and user scope, Ruling 12).
@@ -41,9 +47,9 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
         log(`  !! variables: ${rel} is not writable - the keys are kept in ${label}; run the update again`);
         return [];
     }
-    const back: Record<string, string> = (layout.readDotenv(file) || {}).values || {};
-    const off = Object.keys(want).filter((key) => !unfit.includes(key) && back[key] !== want[key]);
-    if (off.length) vars.write(file, Object.fromEntries(off.map((key) => [key, null])), { order });
+    const back: Record<string, string> = (layout.readVariables(wrote) || {}).values || {};
+    const off = Object.keys(want).filter((key) => !unfit.includes(key) && !(key in back && sameValue(key, back[key], want[key])));
+    if (off.length) vars.write(wrote, Object.fromEntries(off.map((key) => [key, null])), { order });
     const keep = [...unfit, ...off];
     if (keep.length) log(`  !! variables: ${keep.join(', ')} kept in ${label} - ${rel} could not hold ${keep.length === 1 ? 'its value' : 'their values'} as written (one line, read back equal)`);
     const rows = managedEnv[label] || {};
@@ -60,23 +66,29 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     return moved;
 }
 
-// The same for `<data root>/.variables`, where the stack's variables sit since 3.0.0 (workspace roles and variables, D5):
-// each ledgered row at its recorded value goes, a changed one is the user's and stays; a file left empty goes. At local
-// scope a file git tracks is the team's and is never written.
+// The same for the project's variables file in `<data root>`, where the stack's variables sit since 3.0.0 (workspace roles and
+// variables, D5): the held file, `variables.json` or an unconverted `.variables`. Each ledgered row at its recorded value goes, a
+// changed one is the user's and stays; a file left empty goes (a variables.json once its object holds no key, a `.variables` once
+// its text is blank). At local scope a file git tracks is the team's and is never written.
 export function removeManagedVariables({ file, rows, scope, log, note }: { file: string | null | undefined, rows: Rows, scope: string, log: Log, note: Log }): void
 {
-    if (!file || !Object.keys(rows).length || !fs.existsSync(file)) return;
-    if (scope === 'local' && variables.tracked(file)) return;
-    const held = variables.read(file).values;
+    if (!file || !Object.keys(rows).length) return;
+    const held = layout.variablesFileOf(path.dirname(file));
+    const name = path.basename(held);
+    if (!fs.existsSync(held)) return;
+    if (scope === 'local' && variables.tracked(held)) return;
+    const before = variables.read(held).values;
     const drop: Record<string, null> = {};
     for (const [key, hash] of Object.entries(rows))
     {
-        if (!Object.hasOwn(held, key)) continue;
-        if (valueHash(held[key]) !== hash) { log(`  .variables env: ${key} kept - changed since the stack wrote it, so it is yours (${String(held[key]).length} chars)`); continue; }
+        if (!Object.hasOwn(before, key)) continue;
+        if (valueHash(before[key]) !== hash) { log(`  ${name} env: ${key} kept - changed since the stack wrote it, so it is yours (${String(before[key]).length} chars)`); continue; }
         drop[key] = null;
     }
     if (!Object.keys(drop).length) return;
-    const done = variables.write(file, drop);
-    if (done.why) { note(`.variables could not be written (${done.why}) - the stack's keys stay in it`); return; }
-    if (!fs.readFileSync(file, 'utf8').trim()) fs.rmSync(file);
+    const done = variables.write(held, drop);
+    if (done.why) { note(`${name} could not be written (${done.why}) - the stack's keys stay in it`); return; }
+    const left = variables.read(held);
+    const empty = name === layout.OLD_VARIABLES_FILE ? !fs.readFileSync(held, 'utf8').trim() : left.data !== null && !Object.keys(left.data).length;
+    if (empty) fs.rmSync(held);
 }

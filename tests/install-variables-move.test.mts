@@ -637,8 +637,16 @@ test('a move off local keeps the user\'s own .variables values local: they go to
         plugins: PLUGINS, args: [['--scope', 'local'], ['--scope', 'project', '--installed-only'], ['--scope', 'project', '--installed-only']],
         each: (repo, i) =>
         {
-            if (i === 0) variables.set(repo, ['ALFRED_CODE_HISTORY=7'], { env: acctEnv(repo), log: () => {} });
-            return { effective: effective(repo).ALFRED_CODE_HISTORY, file: varsOf(repo).ALFRED_CODE_HISTORY, local: envIn(repo, 'settings.local.json').ALFRED_CODE_HISTORY, seed: varsOf(repo).ALFRED_CODE_SCORING_LEVEL, tree: treeHash(repo) };
+            if (i === 0)
+            {
+                variables.set(repo, ['ALFRED_CODE_HISTORY=7'], { env: acctEnv(repo), log: () => {} });
+                // A 3.28 stamp names the variables rows `.variables:`: the leave-local pass reads the seeds' hashes through the old label.
+                const stampFile = path.join(repo, '.claude', 'alfred-code.stamp');
+                const text = fs.readFileSync(stampFile, 'utf8');
+                assert.ok(text.includes(`${layout.VARIABLES_LEDGER}:ALFRED_CODE_`), 'the local install ledgers the variables rows under the new label');
+                fs.writeFileSync(stampFile, text.replaceAll(`${layout.VARIABLES_LEDGER}:ALFRED_CODE_`, `${layout.OLD_VARIABLES_LEDGER}:ALFRED_CODE_`));
+            }
+            return { effective: effective(repo).ALFRED_CODE_HISTORY, file: varsOf(repo).ALFRED_CODE_HISTORY, local: envIn(repo, 'settings.local.json').ALFRED_CODE_HISTORY, seed: varsOf(repo).ALFRED_CODE_SCORING_LEVEL, localSeed: envIn(repo, 'settings.local.json').ALFRED_CODE_SCORING_LEVEL, tree: treeHash(repo) };
         },
     });
     assert.deepStrictEqual([itemAt(steps, 0).effective, itemAt(steps, 0).file], ['7', '7']);
@@ -646,6 +654,7 @@ test('a move off local keeps the user\'s own .variables values local: they go to
     assert.strictEqual(itemAt(steps, 1).local, '7', 'the user\'s value stays this machine\'s own');
     assert.notStrictEqual(itemAt(steps, 1).file, '7', 'a personal value reached the file the team tracks');
     assert.strictEqual(itemAt(steps, 1).seed, '80', 'the seeds stay in the file');
+    assert.strictEqual(itemAt(steps, 1).localSeed, undefined, 'a seed the old-label ledger rows name is the stack\'s: it is not lifted into the local file');
     assert.match(itemAt(outs, 1), /ALFRED_CODE_HISTORY/);
     assert.doesNotMatch(itemAt(outs, 1), /HISTORY[^\n]*\b7\b/, 'a kept value reached the log');
     assert.strictEqual(itemAt(steps, 2).tree, itemAt(steps, 1).tree, 'a re-run changed a file');

@@ -10,6 +10,7 @@ import { envRows, formatEnv, invalidReason, spawnRunner, type EnvRow, type Runne
 import { configureView, validateView } from '../scripts/variables-env-view.mts';
 import { realLong, samePath } from '../scripts/test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import * as layout from '../stack/hooks/layout.mts';
 
 const CATALOG = {
     secret_key_pattern: '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$',
@@ -83,6 +84,17 @@ test('env: a value that passes the catalog check is ok, with its source and the 
     const row = rowOf(read(project(FULL)), 'ALFRED_CODE_INSTRUMENT');
     assert.deepStrictEqual([row.state, row.detail, row.value, row.source, row.ridesWith, row.what], ['ok', '', '0', 'own', '-', 'the instrumentation switch']);
     assert.strictEqual(rowOf(read(project(FULL)), 'ALFRED_CODE_DOCS_VERSIONING').what, 'how the docs are versioned');
+});
+
+test('the env view reads the own variables.json', () =>
+{
+    const p = project(null);
+    fs.mkdirSync(path.join(p.root, '.alfred'));
+    fs.writeFileSync(path.join(p.root, '.alfred', 'variables.json'), `${JSON.stringify({ [layout.jsonNameOf('ALFRED_CODE_HISTORY')]: '7', ALFRED_CODE_ZED: '1' })}\n`);
+    const got = read(p);
+    const row = rowOf(got, 'ALFRED_CODE_HISTORY');
+    assert.deepStrictEqual([row.state, row.value, row.source], ['ok', '7', 'own']);
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_ZED')?.source], ['own'], 'a key the catalog does not list is read from the same file');
 });
 
 test('env: a row no file holds is introduced, and its value is the catalog default', () =>

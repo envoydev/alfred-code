@@ -35,7 +35,7 @@ const HISTORY = K('HISTORY');
 
 // `spec` maps a folder to { stamp, git, ws, local, vars } - `ws` its workspace record, `vars` its .variables text, `local`
 // an object (or text) written as .claude/settings.local.json. The same shape as layout-mode-inheritance.test.mts's tree.
-interface TreeEntry { stamp?: boolean; git?: boolean; ws?: Record<string, unknown>; local?: unknown; vars?: string }
+interface TreeEntry { stamp?: boolean; git?: boolean; ws?: Record<string, unknown>; local?: unknown; vars?: string; json?: string }
 function tree(spec: Record<string, TreeEntry>): (rel?: string) => string
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));
@@ -50,6 +50,7 @@ function tree(spec: Record<string, TreeEntry>): (rel?: string) => string
         if (o.local !== undefined) { fs.mkdirSync(claude, { recursive: true }); fs.writeFileSync(path.join(claude, 'settings.local.json'), json(o.local)); }
         if (o.ws !== undefined) putWorkspace(dir, o.ws);
         if (o.vars !== undefined) { fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(dir, '.alfred', '.variables'), o.vars); }
+        if (o.json !== undefined) { fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(dir, '.alfred', layout.VARIABLES_FILE), o.json); }
     }
     return (rel = '.') => fs.realpathSync.native(path.join(top, ...rel.split('/')));
 }
@@ -108,6 +109,20 @@ test('chainModes: a nearer member\'s .variables decides the key before a farther
         'root/mid/child': { stamp: true, git: true, ws: { parent: '..' } },
     });
     assert.deepStrictEqual([...wsLib.chainModes(at('root/mid/child'), { env: ON })], [SCORING]);
+});
+
+test('a member\'s modes read from its variables.json', () =>
+{
+    const key = layout.jsonNameOf(LEVEL);
+    const at = tree({
+        'root': { stamp: true, git: true, ws: { children: ['mid'] }, ...modeEnv({ [LEVEL]: '95', [SCORING]: '1' }) },
+        'root/mid': { stamp: true, git: true, ws: { parent: '..', children: ['child'] }, json: `{ "${key}": "80" }\n` },
+        'root/mid/child': { stamp: true, git: true, ws: { parent: '..' } },
+    });
+    assert.deepStrictEqual([...wsLib.chainModes(at('root/mid/child'), { env: ON })], [SCORING], 'the nearer member\'s variables.json decides the level');
+    const home = rootAndChild({ json: `{ "${layout.jsonNameOf(COMPACT)}": "1" }\n` });
+    modes.refresh({ projectRoot: home('root/child'), configDir: ACCT, log: () => {} });
+    assert.strictEqual(modeEnvOf(home('root/child'))?.[COMPACT], '1', 'a compact 1 its member\'s variables.json holds is copied');
 });
 
 test('chainModes: an ignore env line and the switch at 0 stop it', () =>

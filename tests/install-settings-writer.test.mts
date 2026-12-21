@@ -1489,7 +1489,7 @@ test('settings-writer: the scoring reseed moves the old seed where .variables ho
     ] as [string, Hashes, string[]][])
     {
         fs.writeFileSync(varsAt, 'ALFRED_CODE_SCORING=0\nALFRED_CODE_SCORING_OUTPUTS=\n');
-        const prior = { env: { 'settings.json': { ALFRED_CODE_HOOKS_OFF: valueHash('') }, 'variables.json': held }, deny: [], hooks: [] };
+        const prior = { env: { 'settings.json': { ALFRED_CODE_HOOKS_OFF: valueHash('') }, [layout.VARIABLES_LEDGER]: held }, deny: [], hooks: [] };
         const { logs } = write(file, { migrations: REAL_MIGRATIONS, variablesFile: varsAt, ledger: { prior, releaseHooks: [] } });
         const values = (require('../scripts/install/variables.mts') as typeof import('../scripts/install/variables.mts')).read(varsAt).values as Hashes;
         assert.deepStrictEqual([values.ALFRED_CODE_SCORING, values.ALFRED_CODE_SCORING_OUTPUTS], want, `${label}: ${logs.filter((m: string) => /SCORING/.test(m)).join(' | ')}`);
@@ -1877,6 +1877,36 @@ const ownVars = (p: { dir: string }, text?: string) =>
     return variablesFile;
 };
 const VAR_KEYS = layout.VARIABLE_KEYS;
+
+test('a spaced list moves out of settings env as its clean array', () =>
+{
+    const outputs = 'ALFRED_CODE_SCORING_OUTPUTS';
+    const file = settingsFile({ env: { [outputs]: 'designer-plan, root-cause', ALFRED_CODE_HOOKS_OFF: '' } });
+    const variablesFile = path.join(path.dirname(path.dirname(file)), '.alfred', layout.VARIABLES_FILE);
+    fs.mkdirSync(path.dirname(variablesFile), { recursive: true });
+    fs.writeFileSync(variablesFile, '{}\n');
+    const { data, logs } = write(file, { variablesFile });
+    assert.ok(!Object.hasOwn(data.env ?? {}, outputs), `the key left settings.json: ${JSON.stringify(data.env)}\n${logs.join('\n')}`);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(variablesFile, 'utf8'))[layout.jsonNameOf(outputs)], ['designer-plan', 'root-cause']);
+    assert.ok(!logs.some((m) => /could not hold/.test(m)), logs.join('\n'));
+});
+
+test('uninstall leaves no {} file behind', () =>
+{
+    const dir = path.join(TMP, `rm-${seq++}`, '.claude');
+    fs.mkdirSync(dir, { recursive: true });
+    const variablesFile = path.join(path.dirname(dir), '.alfred', layout.VARIABLES_FILE);
+    fs.mkdirSync(path.dirname(variablesFile), { recursive: true });
+    const history = layout.jsonNameOf('ALFRED_CODE_HISTORY');
+    const rows = { [layout.VARIABLES_LEDGER]: { ALFRED_CODE_HISTORY: valueHash('7') } };
+    fs.writeFileSync(variablesFile, `${JSON.stringify({ [history]: '7' })}\n`);
+    removeManagedSettings({ claudeDir: dir, ledger: { env: rows }, variablesFile });
+    assert.ok(!fs.existsSync(variablesFile), 'the stack\'s last key went, so the file goes');
+    fs.writeFileSync(variablesFile, `${JSON.stringify({ [history]: '7', MyOwn: 'x' })}\n`);
+    removeManagedSettings({ claudeDir: dir, ledger: { env: rows }, variablesFile });
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(variablesFile, 'utf8')), { MyOwn: 'x' }, 'a key of the user\'s keeps the file');
+});
+
 
 test('settings-writer: with keepOwn a variable the file held stays there, in its place, unledgered, and .variables is unchanged', () =>
 {

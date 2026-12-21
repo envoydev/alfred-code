@@ -249,7 +249,7 @@ export function chainValues(projectRoot: string, { env = process.env, stale }: {
     const skip = new Set((readWorkspace(realOf(projectRoot)).view.ignores || []).filter((i) => i.category === 'env').map((i) => i.name));
     for (const member of members)
     {
-        const read = layout.readDotenv(path.join(member.root, ...member.dataRoot.split('/'), '.variables'));
+        const read = layout.readVariables(layout.variablesFileOf(path.join(member.root, ...member.dataRoot.split('/'))));
         // The loader's own `valueIn`: an empty line is unset and a 3.10 name answers for its new one (until 4.0.0).
         for (const key of layout.VARIABLE_KEYS)
         {
@@ -276,7 +276,7 @@ export function chainValues(projectRoot: string, { env = process.env, stale }: {
 // HOOKS_OFF loses the part entries a member's settings hold (`hooksOffDrop`), which the loader merges back at load.
 // A project the role answer joined while its 2.12 values still sat in settings (pruneChained's `join-prune: settings`
 // stamp line - the update walk answers BEFORE the installer): each stack seed (isSeed) goes from settings as the prune
-// drops it from `.variables` (`seeds`) - never DOCS_VERSIONING or an `ignore env` key - and the workspace's value
+// drops it from `variables.json` (`seeds`) - never DOCS_VERSIONING or an `ignore env` key - and the workspace's value
 // reaches it. The stamp the run writes carries no such line, so it prunes once.
 // A project whose own file names a parent it cannot reach - the switch at 0 (frozen) or a link that does not hold - gets
 // the same plan with nothing to drop: a default seeded now would shadow the chain once it reads again.
@@ -291,7 +291,7 @@ export function envPlan(ctx: Ctx): EnvPlan | null
     {
         const read = readWorkspace(ctx.projectRoot, { env: ctx.env, dataRoot });
         // A garbage record: the plan of a project whose parent cannot be reached - no chained key seeded, so no default lands
-        // in `.variables` to shadow the chain once the record is fixed by hand.
+        // in `variables.json` to shadow the chain once the record is fixed by hand.
         if (read.state === 'garbage') return { linked: false, ignored: [], copies: [], seeds: [], hooksOffDrop: [], memberEnv: {} };
         view = read.view;
     }
