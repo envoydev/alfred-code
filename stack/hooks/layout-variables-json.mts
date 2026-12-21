@@ -1,0 +1,191 @@
+// layout-variables-json.mts - the stack's variables file, either format: the file names, the env-name to PascalCase key table, the list
+// keys, splitList, the dotenv reader (readText, readDotenv) and the variables.json reader with its held-file rule. Part of the layout
+// engine, copied beside layout.mts (HOOK_ENGINES); layout-variables.mts re-exports every name and layout.mts re-exports them in turn.
+// A hook cannot import the installer, so the installer imports these names from here.
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Env } from './layout-plans.mts';
+import { isPlainObject } from './layout-chain.mts';
+
+interface Dotenv { values: Record<string, string>; bad: number[] }
+// A position in a file's text, 1-based.
+export interface VariablesPos { line: number; column: number }
+// One variables file as read, either format. `bad`: a dotenv line number or a JSON key; `caseOff`: [written, right].
+export interface VariablesRead { values: Record<string, string>; bad: Array<number | string>; malformed: VariablesPos | null; envSpelled: string[]; caseOff: Array<[string, string]> }
+// The two files and the ledger's two labels. The old names are read only by the reader fallback, variablesFileOf and the update step.
+export const VARIABLES_FILE = 'variables.json';
+export const OLD_VARIABLES_FILE = '.variables';
+export const VARIABLES_LEDGER = 'variables.json';
+export const OLD_VARIABLES_LEDGER = '.variables';
+// Env name -> JSON key, written out. The rule: drop ALFRED_CODE_, split at `_`, capitalise each part's first letter and lower the
+// rest; a part that starts with a digit stays as written (`1M`, `300K`). layout-variables.test.mts holds this to jsonNameOf and the catalog.
+export const VARIABLE_JSON_NAMES: Readonly<Record<string, string>> = Object.freeze({
+    ALFRED_CODE_AGENTS: 'Agents', ALFRED_CODE_SCORING_OUTPUTS: 'ScoringOutputs', ALFRED_CODE_DOCS_VERSIONING: 'DocsVersioning',
+    ALFRED_CODE_INSTRUMENT: 'Instrument', ALFRED_CODE_CORRECTION_NUDGE: 'CorrectionNudge', ALFRED_CODE_TURN_CHECK: 'TurnCheck',
+    ALFRED_CODE_SCORING: 'Scoring', ALFRED_CODE_SCORING_LEVEL: 'ScoringLevel', ALFRED_CODE_SCORING_ROUNDS: 'ScoringRounds',
+    ALFRED_CODE_SCORING_END: 'ScoringEnd', ALFRED_CODE_SCORING_STALL: 'ScoringStall', ALFRED_CODE_SCORING_FLOOR: 'ScoringFloor',
+    ALFRED_CODE_HISTORY: 'History', ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: 'ContextWindowFor1M',
+    ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: 'ContextWindowFor300K', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: 'ContextWindowFor200K',
+    ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: 'ContextWindowDefault', ALFRED_CODE_AUTO_COMPACT: 'AutoCompact',
+    ALFRED_CODE_MAXIMUM_RUN_AGENTS: 'MaximumRunAgents', ALFRED_CODE_MEMORY: 'Memory',
+    ALFRED_CODE_FRESH_SESSION_AFTER_HOURS: 'FreshSessionAfterHours', ALFRED_CODE_FRESH_SESSION_PAYBACK: 'FreshSessionPayback',
+    ALFRED_CODE_WORKSPACE: 'Workspace', ALFRED_CODE_ROOT_SKILLS: 'RootSkills', ALFRED_CODE_GUARD_ASK: 'GuardAsk',
+    ALFRED_CODE_GUARD_LEVEL: 'GuardLevel', ALFRED_CODE_PLAN_PAGE: 'PlanPage',
+});
+export function jsonNameOf(envName: string): string
+{
+    return envName.replace(/^ALFRED_CODE_/, '').split('_').map((part) => (/^\d/.test(part) ? part : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())).join('');
+}
+const ENV_OF_JSON: ReadonlyMap<string, string> = new Map(Object.entries(VARIABLE_JSON_NAMES).map(([env, json]) => [json, env]));
+export const envNameOf = (jsonKey: string): string | undefined => ENV_OF_JSON.get(jsonKey);
+// The keys stored as arrays; layout-variables.test.mts holds them to the `"list": true` rows of meta/environment.json.
+export const LIST_KEYS: readonly string[] = Object.freeze(['ALFRED_CODE_AGENTS', 'ALFRED_CODE_SCORING_OUTPUTS']);
+// A csv as items: split at `,`, trim each, drop the empty ones. The one list rule for the writer, listOf and the update step.
+export const splitList = (text: unknown): string[] => String(text ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+// The items of a list key as the loader leaves it in `env` (an array's text form is its items joined with a comma).
+export const listOf = (envName: string, env: Env = process.env): string[] => splitList(env[envName]);
+// The dotenv reader of the `.secrets` grammar (secret-chain.mts reads its stores through it; guard-sensitive-data.test.mts
+// holds the guard, data-root.mts and this to one fixture): optional `export`, quotes stripped, `#` / `;` comments.
+export const DOTENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
+export const unquote = (v: string): string => v.trim().replace(/^(["'])(.*)\1$/, '$2');
+const DOTENV_LINES = /\r?\n/;
+export const COMMENT_LINE = /^\s*(?:[#;]|$)/;
+const swap16 = (buf: Buffer) => Buffer.from(buf.subarray(0, buf.length - (buf.length % 2))).swap16();
+// A file is text in the encoding its writer chose: a BOM decides it; without one, NUL bytes on every other position of
+// the first 64 bytes and none on the rest decide UTF-16.
+export function readText(file: string): string
+{
+    const buf = fs.readFileSync(file);
+    if (buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString('utf16le');
+    if (buf[0] === 0xfe && buf[1] === 0xff) return swap16(buf.subarray(2)).toString('utf16le');
+    const head = buf.subarray(0, 64);
+    if (head.length >= 4)
+    {
+        let even = 0;
+        let odd = 0;
+        for (let i = 0; i < head.length; i++) if (head[i] === 0) { if (i % 2) odd++; else even++; }
+        const half = head.length >> 1;
+        if (even === 0 && odd >= half * 0.9) return buf.toString('utf16le');
+        if (odd === 0 && even >= half * 0.9) return swap16(buf).toString('utf16le');
+    }
+    return buf.toString('utf8').replace(/^\uFEFF/, '');
+}
+// { values, bad } of one dotenv file - `bad` the line numbers that are no KEY=value line; null for no file, a folder or
+// a file that cannot be read.
+export function readDotenv(file: string): Dotenv | null
+{
+    let text = '';
+    try
+    {
+        const stat = fs.statSync(file, { throwIfNoEntry: false });
+        if (!stat || !stat.isFile()) return null;
+        text = readText(file);
+    }
+    catch { return null; }
+    const values: Record<string, string> = {};
+    const bad: number[] = [];
+    text.split(DOTENV_LINES).forEach((line, i) =>
+    {
+        if (COMMENT_LINE.test(line)) return;
+        const m = line.match(DOTENV_LINE);
+        if (m) values[(m[1] as string)] = unquote((m[2] as string));
+        else bad.push(i + 1);
+    });
+    return { values, bad };
+}
+// The position of a JSON.parse failure: V8's own '(line N column M)', else its 'position N' counted in the text, else 1:1.
+export function jsonPosition(text: string, message: string): VariablesPos
+{
+    const at = message.match(/\(line (\d+) column (\d+)\)/);
+    if (at) return { line: Number(at[1]), column: Number(at[2]) };
+    const pos = message.match(/position (\d+)/);
+    if (!pos) return { line: 1, column: 1 };
+    const before = text.slice(0, Number(pos[1])).split(/\r\n|\r|\n/);
+    return { line: before.length, column: (before[before.length - 1] as string).length + 1 };
+}
+// The text of a variables.json as an object: empty or whitespace-only text is no values (a user cleared the file); text that is not
+// a JSON object is malformed at the parse error's line and column (a non-object root at 1:1).
+export function parseVariablesJson(text: string): { data: Record<string, unknown> | null; malformed: VariablesPos | null }
+{
+    if (text.trim() === '') return { data: {}, malformed: null };
+    let data: unknown;
+    try { data = JSON.parse(text); }
+    catch (e) { return { data: null, malformed: jsonPosition(text, e instanceof Error ? e.message : '') }; }
+    return isPlainObject(data) ? { data, malformed: null } : { data: null, malformed: { line: 1, column: 1 } };
+}
+// A JSON value as the text of a variable, or null when it cannot stand as one: a string without a line break, a number or a boolean
+// as its text, an array of such strings joined with `,`. An object, a null and a nested array are none of these.
+function textOfJson(value: unknown): string | null
+{
+    if (typeof value === 'string') return /[\r\n]/.test(value) ? null : value;
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+    if (!Array.isArray(value)) return null;
+    const items = value.filter((item): item is string => typeof item === 'string' && !/[\r\n]/.test(item));
+    return items.length === value.length ? items.join(',') : null;
+}
+// Any case-only spelling of a table key or env name -> the key as written in the table (the PascalCase key), for `caseOff`.
+const CASE_OF: ReadonlyMap<string, string> = new Map(Object.entries(VARIABLE_JSON_NAMES).flatMap(([env, json]) => [[json.toLowerCase(), json], [env.toLowerCase(), json]] as Array<[string, string]>));
+// One variables file, either format; null for no file, a folder or a file that cannot be read. A file named OLD_VARIABLES_FILE is the
+// older dotenv one (readDotenv). In a variables.json a PascalCase key of the table reads as its env name; an env name written as the
+// key reads too and loses to the PascalCase key beside it, and either way it is named in `envSpelled`; a key that differs from a table
+// key or env name only by case is named in `caseOff` with the PascalCase key and never read; any other key is kept under its own name, so fileNotes can still name a credential or a stray ALFRED_CODE_ key.
+export function readVariables(file: string): VariablesRead | null
+{
+    if (path.basename(file) === OLD_VARIABLES_FILE)
+    {
+        const dotenv = readDotenv(file);
+        return dotenv && { values: dotenv.values, bad: dotenv.bad, malformed: null, envSpelled: [], caseOff: [] };
+    }
+    let text = '';
+    try
+    {
+        const stat = fs.statSync(file, { throwIfNoEntry: false });
+        if (!stat || !stat.isFile()) return null;
+        text = readText(file);
+    }
+    catch { return null; }
+    const out: VariablesRead = { values: {}, bad: [], malformed: null, envSpelled: [], caseOff: [] };
+    const { data, malformed } = parseVariablesJson(text);
+    if (!data) return { ...out, malformed };
+    const settled = new Set<string>();
+    for (const [key, value] of Object.entries(data))
+    {
+        const env = envNameOf(key);
+        if (env === undefined) continue;
+        settled.add(env);
+        const as = textOfJson(value);
+        if (as === null) out.bad.push(key); else out.values[env] = as;
+    }
+    for (const [key, value] of Object.entries(data))
+    {
+        if (envNameOf(key) !== undefined) continue;
+        if (Object.hasOwn(VARIABLE_JSON_NAMES, key))
+        {
+            out.envSpelled.push(key);
+            if (settled.has(key)) continue;
+        }
+        else
+        {
+            const right = CASE_OF.get(key.toLowerCase());
+            if (right !== undefined) { out.caseOff.push([key, right]); continue; }
+        }
+        const as = textOfJson(value);
+        if (as === null) out.bad.push(key); else out.values[key] = as;
+    }
+    return out;
+}
+// The file the project's values live in: variables.json where it exists, else an existing old dotenv file, else variables.json.
+// `dataDir` is the absolute data-root folder. Every reader and writer takes its path from here, so no run creates variables.json
+// beside an unconverted dotenv file (only the update step's conversion does).
+export function variablesFileOf(dataDir: string): string
+{
+    const there = (file: string): boolean => { try { return fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true; } catch { return false; } };
+    const json = path.join(dataDir, VARIABLES_FILE);
+    const old = path.join(dataDir, OLD_VARIABLES_FILE);
+    return there(json) || !there(old) ? json : old;
+}
+// The held file's name, for a message.
+export const variablesName = (dataDir: string): string => path.basename(variablesFileOf(dataDir));
+// Whether an old dotenv file stands beside a variables.json that is the held file (`held` is variablesFileOf's answer, already resolved).
+export const leftoverIn = (dataDir: string, held: string): boolean =>
+    path.basename(held) === VARIABLES_FILE && fs.statSync(path.join(dataDir, OLD_VARIABLES_FILE), { throwIfNoEntry: false })?.isFile() === true;

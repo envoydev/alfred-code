@@ -10,7 +10,7 @@
 // the move map the installer applies (scripts/install/docs.mts migrateLayout). Only Node's own modules are imported (fs,
 // path, os) plus the sibling parts below, which reach ./workspace-file.mts, the workspace record's one reader - itself an engine: the engines copy
 // all of them beside themselves (HOOK_ENGINES) and load them with no prelude.
-// The code sits in the sibling parts layout-plans.mts, layout-chain.mts, layout-variables.mts, layout-memory.mts and layout-docs-memory.mts
+// The code sits in the sibling parts layout-plans.mts, layout-chain.mts, layout-variables.mts, layout-variables-json.mts, layout-memory.mts and layout-docs-memory.mts
 // (the 350-line cap), copied with it as engines too; this file keeps the state paths and settingFrom and re-exports every name.
 import fs, { type Dirent } from 'node:fs';
 import os from 'node:os';

@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import * as layout from '../stack/hooks/layout.mts';
+import * as variablesPart from '../stack/hooks/layout-variables.mts';
+import { HOOK_ENGINES } from '../scripts/install/alfred-code-lists.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { heldFile, heldValues } from './variables-fixture.mts';
 
@@ -64,8 +66,12 @@ test('an env-name spelling reads as its key; both spellings - PascalCase wins', 
     assert.deepStrictEqual(only.envSpelled, [K('GUARD_LEVEL')]);
     const both = readJson({ ALFRED_CODE_GUARD_LEVEL: 'high', GuardLevel: 'low' });
     assert.strictEqual(both.values[K('GUARD_LEVEL')], 'low');
+    assert.deepStrictEqual(both.envSpelled, [K('GUARD_LEVEL')], 'the env spelling beside its PascalCase key is still named');
     const reversed = readJson({ GuardLevel: 'low', ALFRED_CODE_GUARD_LEVEL: 'high' });
     assert.strictEqual(reversed.values[K('GUARD_LEVEL')], 'low');
+    assert.deepStrictEqual(reversed.envSpelled, [K('GUARD_LEVEL')]);
+    const bad = readJson({ GuardLevel: { a: 1 }, ALFRED_CODE_GUARD_LEVEL: 'high' });
+    assert.deepStrictEqual([bad.bad, bad.envSpelled, bad.values[K('GUARD_LEVEL')]], [['GuardLevel'], [K('GUARD_LEVEL')], undefined], 'a bad PascalCase value still wins');
 });
 
 test('malformed text names the line and column', () =>
@@ -99,12 +105,24 @@ test('an empty or whitespace-only file is no values and not malformed', () =>
     assert.deepStrictEqual(layout.parseVariablesJson('  '), { data: {}, malformed: null });
 });
 
-test('an absent file, a folder and a file that is not there are null', () =>
+test('an absent file, a folder and an unreadable file are null', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () =>
 {
     const dir = dataDir();
-    assert.strictEqual(layout.readVariables(path.join(dir, 'variables.json')), null);
+    assert.strictEqual(layout.readVariables(path.join(dir, 'variables.json')), null, 'absent');
     fs.mkdirSync(path.join(dir, 'variables.json'));
-    assert.strictEqual(layout.readVariables(path.join(dir, 'variables.json')), null);
+    assert.strictEqual(layout.readVariables(path.join(dir, 'variables.json')), null, 'a folder');
+    const locked = path.join(dataDir({ 'variables.json': '{"History":"3"}' }), 'variables.json');
+    fs.chmodSync(locked, 0o000);
+    try { assert.strictEqual(layout.readVariables(locked), null, 'an unreadable file'); }
+    finally { fs.chmodSync(locked, 0o600); }
+});
+
+test('jsonPosition reads V8\'s line and column, else counts to its position, else 1:1', () =>
+{
+    assert.deepStrictEqual(variablesPart.jsonPosition('x', 'Expected a name in JSON at position 1 (line 4 column 7)'), { line: 4, column: 7 });
+    assert.deepStrictEqual(variablesPart.jsonPosition('ab\ncd\r\nef', 'Unexpected token in JSON at position 8'), { line: 3, column: 2 });
+    assert.deepStrictEqual(variablesPart.jsonPosition('abc', 'Unexpected token in JSON at position 0'), { line: 1, column: 1 });
+    assert.deepStrictEqual(variablesPart.jsonPosition('abc', 'something else'), { line: 1, column: 1 });
 });
 
 test('an old .variables reads through the dotenv reader', () =>
@@ -128,6 +146,14 @@ test('a key off the table by case is named in caseOff and never read', () =>
     assert.deepStrictEqual(read.values, {});
 });
 
+test('an env spelling in the wrong case is named in caseOff with the PascalCase key and never read', () =>
+{
+    const read = readJson({ alfred_code_guard_level: 'high', Alfred_Code_History: '3' });
+    assert.deepStrictEqual(read.caseOff, [['alfred_code_guard_level', 'GuardLevel'], ['Alfred_Code_History', 'History']]);
+    assert.deepStrictEqual(read.values, {});
+    assert.deepStrictEqual(read.envSpelled, []);
+});
+
 test('a key the table does not know is kept under its own name', () =>
 {
     assert.deepStrictEqual(readJson({ ALFRED_CODE_HOOKS_OFF: 'x', Whatever: 'y' }).values, { ALFRED_CODE_HOOKS_OFF: 'x', Whatever: 'y' });
@@ -144,6 +170,17 @@ test('variablesFileOf: json, else an existing .variables, else json', () =>
     assert.strictEqual(layout.variablesName(old), '.variables');
     assert.strictEqual(layout.variablesName(both), 'variables.json');
     assert.strictEqual(path.dirname(layout.variablesFileOf(none)), none);
+});
+
+test('variablesFileOf: a folder named variables.json is no held file - an existing .variables stands', () =>
+{
+    const dir = dataDir({ '.variables': `${K('HISTORY')}=7\n` });
+    fs.mkdirSync(path.join(dir, 'variables.json'));
+    assert.strictEqual(path.basename(layout.variablesFileOf(dir)), '.variables');
+    assert.deepStrictEqual(heldValues(dir), { [K('HISTORY')]: '7' });
+    const lone = dataDir();
+    fs.mkdirSync(path.join(lone, 'variables.json'));
+    assert.strictEqual(path.basename(layout.variablesFileOf(lone)), 'variables.json');
 });
 
 test('the fixture reads whichever file a run left', () =>
@@ -185,6 +222,22 @@ test('the loader names malformed json, a bad value and an env spelling', () =>
     assert.strictEqual(odd.values[K('HISTORY')], '3');
 });
 
+test('a credential-shaped key and a stray ALFRED_CODE_ key are named even when their value is bad', () =>
+{
+    const got = load(project({ 'variables.json': '{"ApiKey":{"a":1},"ALFRED_CODE_FOO":null,"Memory":{"a":1}}' }));
+    assert.ok(got.notes.some((l) => l.includes('ApiKey in variables.json looks like a credential')), got.notes.join('\n'));
+    assert.ok(got.notes.some((l) => l.includes('ALFRED_CODE_FOO in variables.json is not read')), got.notes.join('\n'));
+    assert.ok(got.notes.some((l) => l.includes('Memory in variables.json holds a value that is not a string')), got.notes.join('\n'));
+    assert.ok(!got.notes.some((l) => l.includes('Memory') && l.includes('credential')), 'a table key is no stray key');
+});
+
+test('a leftover note and an env spelling beside its PascalCase key are named by the loader', () =>
+{
+    const got = load(project({ 'variables.json': '{"GuardLevel":"low","ALFRED_CODE_GUARD_LEVEL":"high"}' }));
+    assert.strictEqual(got.values[K('GUARD_LEVEL')], 'low');
+    assert.ok(got.notes.some((l) => l.includes('ALFRED_CODE_GUARD_LEVEL') && l.includes('GuardLevel')), got.notes.join('\n'));
+});
+
 test('a linked member\'s variables.json is read', () =>
 {
     const top = fs.realpathSync.native(fs.mkdtempSync(path.join(TMP, 'ws-')));
@@ -199,8 +252,7 @@ test('a linked member\'s variables.json is read', () =>
     fs.writeFileSync(path.join(top, '.alfred', 'variables.json'), '{"DocsVersioning":"local"}');
     const got = layout.variablesOf(path.join(top, 'api'), { env: { ...ENV, ALFRED_CODE_WORKSPACE: '1' } });
     assert.strictEqual(got.values[K('DOCS_VERSIONING')], 'local');
-    assert.notStrictEqual(got.from[K('DOCS_VERSIONING')], 'own');
-    assert.ok(String(got.from[K('DOCS_VERSIONING')]).length > 0);
+    assert.strictEqual(got.from[K('DOCS_VERSIONING')], '..', 'from names the member (its path from the child)');
 });
 
 test('each layer still wins over the next with the own file as JSON', () =>
@@ -227,4 +279,13 @@ test('the file names and ledger labels', () =>
 {
     assert.deepStrictEqual([layout.VARIABLES_FILE, layout.OLD_VARIABLES_FILE, layout.VARIABLES_LEDGER, layout.OLD_VARIABLES_LEDGER],
         ['variables.json', '.variables', 'variables.json', '.variables']);
+});
+
+test('every sibling the layout engine imports is copied with it', () =>
+{
+    const hooks = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+    assert.ok(HOOK_ENGINES.includes('layout-variables-json.mts'));
+    for (const file of fs.readdirSync(hooks).filter((f) => /^layout.*\.mts$/.test(f)))
+        for (const m of fs.readFileSync(path.join(hooks, file), 'utf8').matchAll(/from '\.\/(layout[\w-]*\.mts)'/g))
+            assert.ok(HOOK_ENGINES.includes(m[1] as string), `${file} imports ${m[1]}, which HOOK_ENGINES does not copy`);
 });
