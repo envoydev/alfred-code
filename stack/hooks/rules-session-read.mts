@@ -97,11 +97,15 @@ export function descriptionOf(raw: string): string | null
     if (double)
     {
         const inner = double[1] ?? '';
-        if (!inner) return null;
+        if (!inner.trim()) return null;
         try { return JSON.parse(`"${inner}"`) as string; } catch { return inner; }
     }
     const single = /^'((?:[^']|'')*)'([ \t]*(?:#.*)?)$/.exec(value);
-    if (single) return (single[1] ?? '').replace(/''/g, '\'') || null;
+    if (single)
+    {
+        const text = (single[1] ?? '').replace(/''/g, '\'');
+        return text.trim() ? text : null;
+    }
     if (/^["']/.test(value)) return value;
     return value.replace(/[ \t]#.*$/, '').trimEnd();
 }

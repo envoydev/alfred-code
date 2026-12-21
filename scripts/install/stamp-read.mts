@@ -235,7 +235,7 @@ export const readCreatedDirs = recordReader('created-dirs');
 export function readCursorRules(file: string | null): Record<string, string>
 {
     const text = stampText(file);
-    const found: Record<string, string> = {};
+    const found: Record<string, string> = Object.create(null) as Record<string, string>; // no prototype: a rule named `constructor` is only a key
     if (text === null) return found;
     const m = /^cursor-rules: *(.*?) *$/m.exec(text);
     for (const entry of m ? (m[1] ?? '').split(',') : [])

@@ -6,7 +6,7 @@ import type { StampFields, WriteStampOptions } from './stamp-types.mts';
 import { MEMORY_LIFT_FILES, linksValue } from './stamp-read.mts';
 import { renderLedger } from './stamp-ledger.mts';
 import { initialisedValue, isoSeconds } from './stamp-install.mts';
-import { installedAlways, shippedHooks } from './stamp-items.mts';
+import { installedAlways, shippedHooks, validItemName } from './stamp-items.mts';
 
 // Item 3's phased rename, `secrets: dual <by>`: the run that first wrote it, kept as recorded by every later run - `by`
 // null is this run, named by its session id where the caller had one, else by its install time.
@@ -17,11 +17,11 @@ const recordLine = (key: string, values: unknown) =>
     const kept = Array.isArray(values) ? [...new Set(values)].filter((v) => v && !/[,\r\n]/.test(v)).sort() : [];
     return kept.length ? [`${key}: ${kept.join(',')}`] : [];
 };
-// `cursor-rules: <name>=<sha256 hex>,...` - the `.mdc` files the stack wrote, names sorted; none when empty. The key is a literal, as the
+// `cursor-rules: <name>=<sha256 hex>,...` - the `.mdc` files the stack wrote, names sorted; none when empty. It writes only what readCursorRules reads. The key is a literal, as the
 // other record keys are: the hook loads the stamp files standalone, so they import nothing from cursor-rules/ (RECORD_KEY there is the same text).
 const cursorRulesLine = (rules: Record<string, string> | undefined) =>
 {
-    const kept = Object.entries(rules ?? {}).filter(([n, h]) => n && h && !/[,=\r\n]/.test(n) && !/[,\r\n]/.test(h)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const kept = Object.entries(rules ?? {}).filter(([n, h]) => validItemName(n) && /^[0-9a-f]{64}$/.test(h)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return kept.length ? [`cursor-rules: ${kept.map(([n, h]) => `${n}=${h}`).join(',')}`] : [];
 };
 export function renderStamp(fields: StampFields)

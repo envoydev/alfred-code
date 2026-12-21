@@ -111,6 +111,12 @@ test('descriptionOf: an empty quoted value is no description', () =>
     assert.strictEqual(descriptionOf('---\ndescription: \'\'\n---\nB'), null);
 });
 
+test('descriptionOf: a whitespace-only quoted value is no description', () =>
+{
+    assert.strictEqual(descriptionOf('---\ndescription: "  "\n---\nB'), null);
+    assert.strictEqual(descriptionOf('---\ndescription: \'  \'\n---\nB'), null);
+});
+
 test('descriptionOf: text after a closing quote leaves the raw value', () =>
 {
     assert.strictEqual(descriptionOf('---\ndescription: "a" tail\n---\nB'), '"a" tail');
@@ -159,13 +165,47 @@ test('stamp: readCursorRules drops a bad name and a bad hash', () =>
     {
         const file = path.join(dir, 'stamp');
         fs.writeFileSync(file, `source: x\ncursor-rules: ok=${H2},../x=${H2},y=zz,Up=${H1.toUpperCase()}\n`);
-        assert.deepStrictEqual(readCursorRules(file), { ok: H2 });
-        assert.deepStrictEqual(readCursorRules(path.join(dir, 'absent')), {});
+        assert.deepStrictEqual({ ...readCursorRules(file) }, { ok: H2 });
+        assert.deepStrictEqual({ ...readCursorRules(path.join(dir, 'absent')) }, {});
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('stamp: readCursorRules of no stamp is {}', () =>
 {
-    assert.deepStrictEqual(readCursorRules(null), {});
+    assert.deepStrictEqual({ ...readCursorRules(null) }, {});
+});
+
+test('stamp: a bad entry is not written', () =>
+{
+    const line = (rules: Record<string, string>) => renderStamp(stampFields({ cursorRules: rules })).split('\n').find((l) => l.startsWith('cursor-rules:'));
+    assert.strictEqual(line({ ok: H1, '../x': H1, Up: H1, y: 'zz', z: H1.toUpperCase(), 'a,b': H1 }), `cursor-rules: ok=${H1}`);
+    assert.strictEqual(line({ '../x': H1, y: 'zz' }), undefined);
+});
+
+test('stamp: a record written by renderStamp reads back the same', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cursor-stamp-'));
+    try
+    {
+        const file = path.join(dir, 'stamp');
+        fs.writeFileSync(file, renderStamp(stampFields({ cursorRules: { 'b-rule': H1, a_rule: H2, 'c.rule': H1 } })));
+        assert.deepStrictEqual({ ...readCursorRules(file) }, { 'b-rule': H1, a_rule: H2, 'c.rule': H1 });
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('stamp: readCursorRules builds a record with no prototype', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cursor-stamp-'));
+    try
+    {
+        const file = path.join(dir, 'stamp');
+        fs.writeFileSync(file, `source: x\ncursor-rules: ok=${H2}\n`);
+        const record = readCursorRules(file);
+        assert.strictEqual((record as Record<string, unknown>).constructor, undefined);
+        assert.strictEqual(Object.getPrototypeOf(record), null);
+        assert.strictEqual(Object.getPrototypeOf(readCursorRules(null)), null);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
