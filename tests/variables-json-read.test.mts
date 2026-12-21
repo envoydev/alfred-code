@@ -106,7 +106,7 @@ test('an empty or whitespace-only file is no values and not malformed', () =>
     assert.deepStrictEqual(layout.parseVariablesJson('  '), { data: {}, malformed: null });
 });
 
-test('an absent file, a folder and an unreadable file are null', () =>
+test('an absent file and a folder are null', () =>
 {
     const dir = dataDir();
     assert.strictEqual(layout.readVariables(path.join(dir, 'variables.json')), null, 'absent');
