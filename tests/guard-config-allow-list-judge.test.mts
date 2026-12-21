@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { TMP, project, settings } from './audit-2026-11-03-guard-asks-fixture.mts';
 import type { Hit, Payload } from '../stack/hooks/guard-config-protection-types.mts';
-const { judgeSwitch } = await import('../stack/hooks/guard-config-protection-switches.mts');
+const { judgeSwitch, allowAskLine } = await import('../stack/hooks/guard-config-protection-switches.mts');
 const { guardConfigProtectionState: cell } = await import('../stack/hooks/guard-config-protection-state.mts');
 
 const throws = (): Hit | null => { throw new Error('x'); };
@@ -71,4 +71,26 @@ test('a throw hit names the file, or the call, and speaks of the list only when 
         assert.strictEqual(hit?.shown, 'the call');
     }
     assert.strictEqual(judgeSwitch(write('AllowWriteOutside disableAllHooks'), throws)?.allowAdded, undefined, 'a list name beside a switch-off name keeps the guard-off text');
+});
+
+test('a throw hit on a watched file carries its kind, and the call case is worded on its own', () =>
+{
+    const p = project('judge-kind');
+    const vars = p.file('.alfred/variables.json', '{}');
+    const local = p.file('.claude/settings.local.json', '{}');
+    Object.assign(cell, { ROOT: p.root, CWD: p.root, HOME_DIR: p.home, HOOKS_DIR: path.join(p.root, '.claude', 'hooks'), watched: null, nativePath: (x: unknown) => String(x) });
+    try
+    {
+        const onVars = judgeSwitch({ tool_name: 'Write', tool_input: { file_path: vars, content: '{' } }, throws);
+        assert.strictEqual(onVars?.kind, 'variables', 'a throw on variables.json says which list file it is');
+        assert.strictEqual(judgeSwitch({ tool_name: 'Write', tool_input: { file_path: local, content: '{' } }, throws)?.kind, 'settings');
+        const onCall = judgeSwitch({ tool_name: 'Write', tool_input: { file_path: path.join(p.root, 'src', 'a.ts'), content: 'AllowWriteOutside' } }, throws);
+        assert.strictEqual(onCall?.kind, undefined, 'a call that names no file has no kind');
+        const file = allowAskLine(onVars as Hit);
+        assert.match(file, /^lands \.alfred\/variables\.json by a call this hook could not judge, which names \.alfred\/variables\.json, so what it adds to AllowWriteOutside is unknown$/);
+        const call = allowAskLine(onCall as Hit);
+        assert.match(call, /^is a call this hook could not judge, which names AllowWriteOutside, so what it adds to AllowWriteOutside or ALFRED_CODE_ALLOW_WRITE_OUTSIDE is unknown$/);
+        assert.doesNotMatch(call, /lands the call/, 'never "lands the call by a call"');
+    }
+    finally { cell.watched = null; }
 });

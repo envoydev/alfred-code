@@ -15,7 +15,7 @@ import { docsRootEnv, layout, prelude, reader, shell } from './guard-config-prot
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Hit, Payload, Prelude, Scan, ScanTarget, State } from './guard-config-protection-types.mts';
 import { COPY_FAMILY, DOWNLOADS, EXTRACTS, PS_EXPANDS, copyLanded, extractLanded, guardOffFs, judgeLanded, landedAt, pluginCliOff, removedCore } from './guard-config-protection-landed.mts';
-import { ALLOW_ENV, ALLOW_KEY, AUTO_RUN_DENY, AUTO_RUN_KEY, CORE_PLUGIN, FS_WRITE_TOOL, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
+import { AUTO_RUN_DENY, AUTO_RUN_KEY, CORE_PLUGIN, FS_WRITE_TOOL, allowAskLine, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-config-protection.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -218,11 +218,9 @@ function guardOffShell(): Hit | null {
 }
 // A write that grows the outside allow list (the key of variables.json, or the settings env variable): a listed folder is read and written with no ask from the next call on.
 function allowDenial(off: Hit) {
-  const key = off.kind === 'variables' ? ALLOW_KEY : off.kind === 'settings' ? ALLOW_ENV : `${ALLOW_KEY} or ${ALLOW_ENV}`; // no kind: a call that names the list but no file
-  const added = off.allowAdded || [];
-  global.BLOCK_DETAIL = { branch: 'allow-list', file: off.shown, added, ...(off.unread ? { unread: true } : {}) };
+  global.BLOCK_DETAIL = { branch: 'allow-list', file: off.shown, added: off.allowAdded || [], ...(off.unread ? { unread: true } : {}) };
   blockCall(guardConfigProtectionState.payload, 'critical',
-    `Asking: this write ${added.length ? `adds ${added.join(', ')} to ${key} in ${off.shown}` : `lands ${off.shown} by ${off.unread}, so what it adds to ${key} is unknown`} - ` +
+    `Asking: this write ${allowAskLine(off)} - ` +
     `a listed folder outside the workspace is read and written with no ask from the next call on, so listing one is the user's call. Approve only if the user asked for it.\n`);
 }
 function guardOffDenial(off: Hit) {

@@ -76,7 +76,8 @@ export function settingsAt(abs: string): WatchedFile | null {
     try { add(layout && layout.localSettingsFile(guardConfigProtectionState.ROOT)); } catch { /* no repository */ }
     // The files the reader reads, from the one layout function that names them (a session in a sub-folder reads its owning project's file). A list that comes back empty
     // (the function failed) falls back to the session folder's own file, so a failure never leaves the list unwatched.
-    const read = layout ? layout.ownVariablesFiles(guardConfigProtectionState.ROOT) : [];
+    let read: string[] = [];
+    try { read = layout ? layout.ownVariablesFiles(guardConfigProtectionState.ROOT) : []; } catch { /* the fallback below watches the session folder's own file */ }
     for (const file of read.length ? read : [variablesOf(guardConfigProtectionState.ROOT)]) addVariables(file);
     const account = accountDir();
     if (account) add(path.join(account, WATCHED_NAMES.settings));
@@ -337,7 +338,7 @@ function namedFile(ti: Record<string, unknown>): WatchedFile | null {
 export function judgeSwitch(payload: Payload, judge: () => Hit | null): Hit | null {
   try { return judge(); } catch { /* fall through to the name check */ }
   // `allowOnly`: the call names the outside allow list and nothing else, so the denial speaks of the list (an empty `allowAdded`, as an unread list write has) and not of a guard.
-  const unread = (shown: string, named: string, allowOnly = false): Hit => ({ abs: shown, shown, added: [], twins: [], all: false, ...(allowOnly ? { allowAdded: [] } : {}), unread: `a call this hook could not judge, which names ${named}` });
+  const unread = (shown: string, named: string, allowOnly = false, kind?: WatchedFile['kind']): Hit => ({ abs: shown, shown, added: [], twins: [], all: false, ...(kind ? { kind } : {}), ...(allowOnly ? { allowAdded: [] } : {}), unread: `a call this hook could not judge, which names ${named}` });
   try {
     const input = payload.tool_input && typeof payload.tool_input === 'object' ? payload.tool_input as Record<string, unknown> : {};
     // The text as written, and for a shell tool as the shell reads it: the quotes of `sett''ings.json` and `"dis"able` are gone there.
@@ -346,7 +347,15 @@ export function judgeSwitch(payload: Payload, judge: () => Hit | null): Hit | nu
     const file = namedFile(input);
     const named = SWITCH_NAMES.flatMap((re) => { const m = texts.map((text) => re.exec(text)).find((x) => x !== null); return m ? [{ re, text: m[0] }] : []; });
     const allowOnly = named.every((n) => ALLOW_NAMES.includes(n.re)) && (!file || file.kind === 'variables');
-    if (file) return unread(file.shown, file.shown, allowOnly);
+    if (file) return unread(file.shown, file.shown, allowOnly, file.kind);
     return named[0] ? unread('the call', named[0].text, allowOnly) : null;
   } catch { return unread('the call', 'text this hook could not read'); }
+}
+// What an allow-list hit says the write does, after 'this write': it adds folders to the list its file kind names (both lists where the call names no file), or it is a
+// call this hook could not judge - which lands a named file, or is itself the whole of what the hit names ('the call'), and is never said to land 'the call'.
+export function allowAskLine(off: Hit): string {
+  const key = off.kind === 'variables' ? ALLOW_KEY : off.kind === 'settings' ? ALLOW_ENV : `${ALLOW_KEY} or ${ALLOW_ENV}`;
+  const added = off.allowAdded || [];
+  if (added.length) return `adds ${added.join(', ')} to ${key} in ${off.shown}`;
+  return `${off.shown === 'the call' ? 'is' : `lands ${off.shown} by`} ${off.unread}, so what it adds to ${key} is unknown`;
 }
