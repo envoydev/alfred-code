@@ -304,3 +304,19 @@ test('sync: a bad name is printed quoted, so a control character cannot reach th
     assert.ok(!env.lines[0]?.includes('\u001b'));
     assert.ok(env.lines[0]?.includes('\\u001b'));
 });
+
+test('sync: a name outside the stamp\'s item shape gets one badName line and no file', (t) =>
+{
+    const bad = ['conin$', 'conout$', 'com\u00b9', 'lpt\u00b2', 'con ', 'a\u202eb', 'a\u009bb', 'Upper', ' lead', 'tail\n'];
+    for (const name of bad)
+    {
+        const env = setup(t, {});
+        const { file } = env.addStore('plain', RAW);
+        const result = env.run({ rules: [{ name, file }] });
+        assert.strictEqual(isPlainName(name), false, JSON.stringify(name));
+        assert.strictEqual(env.lines.filter((line) => line.includes('not a plain rule name')).length, 1, JSON.stringify(name));
+        assert.deepStrictEqual(result.written, []);
+        assert.strictEqual(fs.existsSync(path.join(env.project, '.cursor')), false);
+    }
+    for (const name of ['ts-style', 'a', 'x.y_z', '9lives']) assert.strictEqual(isPlainName(name), true, name);
+});

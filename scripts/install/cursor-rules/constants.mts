@@ -45,8 +45,12 @@ export const TEMP_SUFFIX = '.alfred-tmp';
 // A name joins a path only when none of these is in it: a separator, a comma, an equals sign, a colon, a control character, '..', a leading dot.
 export const UNSAFE_NAME = /[/\\,=:\u0000-\u001f\u007f]|\.\.|^\./;
 
+// The shape of an item name in the stamp (ITEM_NAME in install/stamp-items.mts, kept here because that module reads the disk): lowercase
+// letters, digits, dot, underscore and hyphen, starting with a letter or digit. A name outside it is never joined to a path.
+export const ITEM_NAME = /^[a-z0-9][a-z0-9._-]*$/;
+
 // A Windows device name, with or without an extension, in any case: a file of that name opens the device.
-export const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+export const WINDOWS_DEVICE = /^(con|conin\$|conout\$|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
 export const ABSENT_CODE = 'ENOENT';
 // A folder that still holds a file: left in place without a word.

@@ -1,7 +1,7 @@
 // The ownership plan of the Cursor rule files: one file's facts in, one verdict out - pure.
 import { createHash } from 'node:crypto';
 import { hasMarker } from '../../../stack/hooks/rules-session-read.mts';
-import { ACTION, FILE_KIND, HASH_ALGORITHM, HASH_ENCODING, MODE, REMOVED_WHY, UNSAFE_NAME, WINDOWS_DEVICE } from './constants.mts';
+import { ACTION, FILE_KIND, HASH_ALGORITHM, HASH_ENCODING, ITEM_NAME, MODE, REMOVED_WHY, UNSAFE_NAME, WINDOWS_DEVICE } from './constants.mts';
 import type { Facts, Verdict } from './types.mts';
 
 export const sha256 = (text: string): string => createHash(HASH_ALGORITHM).update(text, 'utf8').digest(HASH_ENCODING);
@@ -42,4 +42,4 @@ export function cursorRulePlan(f: Facts): Verdict
 }
 
 // A name joins a path only when it is a plain file name.
-export const isPlainName = (name: string): boolean => name.length > 0 && !UNSAFE_NAME.test(name) && !WINDOWS_DEVICE.test(name);
+export const isPlainName = (name: string): boolean => ITEM_NAME.test(name) && !UNSAFE_NAME.test(name) && !WINDOWS_DEVICE.test(name);
