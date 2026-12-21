@@ -123,6 +123,9 @@ function textOfJson(value: unknown): string | null
     const items = value.filter((item): item is string => typeof item === 'string' && !/[\r\n]/.test(item));
     return items.length === value.length ? items.join(',') : null;
 }
+// Whether a path is a file. Never throws: a stat that fails for any reason (a symlink loop, a permission error, a path through a
+// file) is no file, so nothing in this reader can throw out of a hook.
+const isFileAt = (file: string): boolean => { try { return fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true; } catch { return false; } };
 // Any case-only spelling of a table key or env name -> the key as written in the table (the PascalCase key), for `caseOff`.
 const CASE_OF: ReadonlyMap<string, string> = new Map(Object.entries(VARIABLE_JSON_NAMES).flatMap(([env, json]) => [[json.toLowerCase(), json], [env.toLowerCase(), json]] as Array<[string, string]>));
 // One variables file, either format; null for no file, a folder or a file that cannot be read. A file named OLD_VARIABLES_FILE is the
@@ -179,13 +182,12 @@ export function readVariables(file: string): VariablesRead | null
 // beside an unconverted dotenv file (only the update step's conversion does).
 export function variablesFileOf(dataDir: string): string
 {
-    const there = (file: string): boolean => { try { return fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true; } catch { return false; } };
     const json = path.join(dataDir, VARIABLES_FILE);
     const old = path.join(dataDir, OLD_VARIABLES_FILE);
-    return there(json) || !there(old) ? json : old;
+    return isFileAt(json) || !isFileAt(old) ? json : old;
 }
 // The held file's name, for a message.
 export const variablesName = (dataDir: string): string => path.basename(variablesFileOf(dataDir));
 // Whether an old dotenv file stands beside a variables.json that is the held file (`held` is variablesFileOf's answer, already resolved).
 export const leftoverIn = (dataDir: string, held: string): boolean =>
-    path.basename(held) === VARIABLES_FILE && fs.statSync(path.join(dataDir, OLD_VARIABLES_FILE), { throwIfNoEntry: false })?.isFile() === true;
+    path.basename(held) === VARIABLES_FILE && isFileAt(path.join(dataDir, OLD_VARIABLES_FILE));

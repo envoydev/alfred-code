@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import * as layout from '../stack/hooks/layout.mts';
+import { leftoverIn } from '../stack/hooks/layout-variables-json.mts';
 import * as variablesPart from '../stack/hooks/layout-variables.mts';
 import { HOOK_ENGINES } from '../scripts/install/alfred-code-lists.mts';
 import { putWorkspace } from './workspace-fixture.mts';
@@ -105,15 +106,19 @@ test('an empty or whitespace-only file is no values and not malformed', () =>
     assert.deepStrictEqual(layout.parseVariablesJson('  '), { data: {}, malformed: null });
 });
 
-test('an absent file, a folder and an unreadable file are null', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () =>
+test('an absent file, a folder and an unreadable file are null', () =>
 {
     const dir = dataDir();
     assert.strictEqual(layout.readVariables(path.join(dir, 'variables.json')), null, 'absent');
     fs.mkdirSync(path.join(dir, 'variables.json'));
     assert.strictEqual(layout.readVariables(path.join(dir, 'variables.json')), null, 'a folder');
+});
+
+test('an unreadable file is null', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () =>
+{
     const locked = path.join(dataDir({ 'variables.json': '{"History":"3"}' }), 'variables.json');
     fs.chmodSync(locked, 0o000);
-    try { assert.strictEqual(layout.readVariables(locked), null, 'an unreadable file'); }
+    try { assert.strictEqual(layout.readVariables(locked), null); }
     finally { fs.chmodSync(locked, 0o600); }
 });
 
@@ -231,11 +236,47 @@ test('a credential-shaped key and a stray ALFRED_CODE_ key are named even when t
     assert.ok(!got.notes.some((l) => l.includes('Memory') && l.includes('credential')), 'a table key is no stray key');
 });
 
-test('a leftover note and an env spelling beside its PascalCase key are named by the loader', () =>
+test('an env spelling beside its PascalCase key is named by the loader', () =>
 {
     const got = load(project({ 'variables.json': '{"GuardLevel":"low","ALFRED_CODE_GUARD_LEVEL":"high"}' }));
     assert.strictEqual(got.values[K('GUARD_LEVEL')], 'low');
     assert.ok(got.notes.some((l) => l.includes('ALFRED_CODE_GUARD_LEVEL') && l.includes('GuardLevel')), got.notes.join('\n'));
+});
+
+test('a .variables beside variables.json is named as left over, once, and json still wins', () =>
+{
+    const got = load(project({ 'variables.json': '{"GuardLevel":"low"}', '.variables': `${K('GUARD_LEVEL')}=high\n` }));
+    assert.strictEqual(got.values[K('GUARD_LEVEL')], 'low');
+    assert.strictEqual(got.notes.filter((l) => l.includes('is left beside variables.json')).length, 1, got.notes.join('\n'));
+});
+
+// A `.variables` that is a symlink to itself: stat fails with ELOOP, which must never throw out of the reader (a throw there
+// makes the hook prelude run with no file values, a fail-open).
+function loopLink(dir: string): boolean
+{
+    try { fs.symlinkSync('.variables', path.join(dir, '.variables')); return true; }
+    catch { return false; }
+}
+test('a symlink-loop .variables beside variables.json throws nowhere and the JSON values stand', (t) =>
+{
+    const root = project({ 'variables.json': '{"GuardLevel":"low"}' });
+    if (!loopLink(path.join(root, '.alfred'))) { t.skip('symlinks cannot be made here'); return; }
+    const dir = path.join(root, '.alfred');
+    assert.strictEqual(path.basename(layout.variablesFileOf(dir)), 'variables.json');
+    assert.strictEqual(leftoverIn(dir, layout.variablesFileOf(dir)), false);
+    const got = load(root);
+    assert.strictEqual(got.values[K('GUARD_LEVEL')], 'low');
+    assert.ok(!got.notes.some((l) => l.includes('left beside')), got.notes.join('\n'));
+    const env: Record<string, string | undefined> = { ...ENV };
+    layout.applyVariables(root, env);
+    assert.strictEqual(env[K('GUARD_LEVEL')], 'low');
+});
+test('a symlink-loop .variables alone is no held file; json is named', (t) =>
+{
+    const root = project();
+    if (!loopLink(path.join(root, '.alfred'))) { t.skip('symlinks cannot be made here'); return; }
+    assert.strictEqual(path.basename(layout.variablesFileOf(path.join(root, '.alfred'))), 'variables.json');
+    assert.doesNotThrow(() => load(root));
 });
 
 test('a linked member\'s variables.json is read', () =>
