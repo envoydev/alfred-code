@@ -314,8 +314,16 @@ function ignoreStep(ctx: Ctx, docsPath: string): void
     try { own = docs.ensureDocsIgnore({ projectRoot, docsPath, mode, covered: dataCovered && Boolean(dataRoot.docsInsideRoot({ root, docsPath })), log }); }
     catch (err) { note(`${docsPath}/.gitignore could not be written (${(err as Error).message}) - add the docs root's machine state to the repo's own .gitignore`); }
     // A local install whose folder's own file now hides it whole needs no line in the clone's exclude file (git-hygiene.js).
+    // The drop is a tidy-up: a file git cannot be asked about, or the exclude file unreadable, leaves the line in place and says so.
     if (ctx.args.scope === 'local' && dataCovered && !/^!\//m.test(readOrNull(path.join(projectRoot, ...root.split('/'), '.gitignore')) || '!/'))
-        for (const f of rewriteOwnLine({ projectRoot, root, drop: true })) log(`  ${path.basename(f)}: the data root's line removed - ${root}/.gitignore hides the folder now`);
+    {
+        try { for (const f of rewriteOwnLine({ projectRoot, root, drop: true })) log(`  ${path.basename(f)}: the data root's line removed - ${root}/.gitignore hides the folder now`); }
+        catch (err)
+        {
+            const file = (err as { file?: unknown }).file;
+            note(`${typeof file === 'string' ? path.relative(projectRoot, file).split(path.sep).join('/') : 'the exclude file'}: the data root's line could not be ${(err as { op?: unknown }).op === 'read' ? 'read' : 'removed'} (${(err as Error).message}) - it stays`);
+        }
+    }
     const docsCovered = (dataCovered && Boolean(dataRoot.docsInsideRoot({ root, docsPath }))) || STACK_IGNORE.includes(own);
     try { docs.pruneNestedIgnores({ projectRoot, root, docsPath, docsCovered, dataCovered, log }); }
     catch (err) { note(`the nested .gitignore files could not be checked (${(err as Error).message}) - they stay as they are`); }

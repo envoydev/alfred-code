@@ -48,6 +48,8 @@ const arg = (name: string): string | undefined => { const i = process.argv.index
 // A git that does not answer in 5 s is an error (ETIMEDOUT), never a hang: callers that must not go on without the answer let it throw.
 const git = (args: string[], cwd: string): string => String(rt.execCommand('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 })).trim();
 const timedOut = (err: unknown): boolean => (err as NodeJS.ErrnoException).code === 'ETIMEDOUT';
+// A git that timed out neither ignores nor tracks anything: no offer is made on a guess.
+const NO_ANSWER = 'git did not answer';
 const posix = (p: string): string => p.split(path.sep).join('/');
 
 // A workspace child installed at `local` scope: the stamp's `scope: local` and a `parent` line in its workspace file.
@@ -69,9 +71,9 @@ export function dataRootOffer({ projectRoot, localChild: asked = false }: OfferO
     // Probe the root's own .gitignore, which that file re-includes: only a rule OUTSIDE the root ignores it. Asking
     // about `<root>/` itself matched the root's own `/*` (measured, git 2.x) and read every root as ignored.
     try { git(['check-ignore', '-q', '--', `${root}/.gitignore`], projectRoot); return none(`${root}/ is already ignored`); }
-    catch { /* not ignored: read on */ }
+    catch (err) { if (timedOut(err)) return none(NO_ANSWER); /* not ignored: read on */ }
     let tracked = '';
-    try { tracked = git(['ls-files', '--', root], projectRoot); } catch { tracked = ''; }
+    try { tracked = git(['ls-files', '--', root], projectRoot); } catch (err) { if (timedOut(err)) return none(NO_ANSWER); tracked = ''; }
     if (tracked) return none(`git tracks files under ${root}/ - committed docs stay committed`);
     const docsPath = dataRoot.settingFrom({ env: {}, projectDir: projectRoot, suffix: 'DOCS_PATH' }) || `${root}/docs`;
     const rel = path.posix.relative(root, docsPath.replace(/\\/g, '/').replace(/^\.\//, ''));
@@ -102,9 +104,9 @@ export function toolIgnoreOffer({ projectRoot, localChild: asked = false }: Offe
     try { top = git(['rev-parse', '--show-toplevel'], projectRoot); }
     catch { return none('not a git repository'); }
     try { git(['check-ignore', '-q', '--', file], projectRoot); return none(`${file} is already ignored`); }
-    catch { /* not ignored: read on */ }
+    catch (err) { if (timedOut(err)) return none(NO_ANSWER); /* not ignored: read on */ }
     let tracked = '';
-    try { tracked = git(['ls-files', '--', file], projectRoot); } catch { tracked = ''; }
+    try { tracked = git(['ls-files', '--', file], projectRoot); } catch (err) { if (timedOut(err)) return none(NO_ANSWER); tracked = ''; }
     if (tracked) return none(`git tracks ${file}`);
     return { state: 'offer', file, why: 'the install created it for Prettier in a local install in a workspace', top };
 }

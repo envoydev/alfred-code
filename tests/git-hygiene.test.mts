@@ -306,3 +306,39 @@ test('stage 1: drop removes this project\'s own comment and lines from the exclu
     assert.deepStrictEqual(rewriteOwnLine({ projectRoot: crlf, root: '.alfred', drop: true }), []);
     assert.deepStrictEqual(rewriteOwnLine({ projectRoot: repo({ init: false, files: { '.gitignore': `${OWN_COMMENT}\n/.alfred/\n` } }), root: '.alfred', drop: true }), []);
 });
+
+// A git that does not answer in 5 s is no answer, never 'not ignored' or 'not tracked': no offer is made on a guess.
+function withSlowGit<T>(subcommand: string, body: () => T): T
+{
+    const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const bin = path.join(TMP, `slow-${n += 1}`);
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *${subcommand}*) exec sleep 7;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    const before = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${before ?? ''}`;
+    try { return body(); }
+    finally { process.env.PATH = before; }
+}
+const POSIX = { skip: process.platform === 'win32' ? 'the stub git is a shell script' : false };
+
+test('a git that times out on check-ignore or ls-files gives no data-root offer', POSIX, () =>
+{
+    const root = repo({ env: { ALFRED_CODE_DOCS_VERSIONING: 'local' }, files: { '.alfred/docs/a.md': 'x', '.alfred/.gitignore': DATA_IGNORE } });
+    assert.strictEqual(dataRootOffer({ projectRoot: root }).state, 'offer', 'the same repo offers with a git that answers');
+    for (const sub of ['check-ignore', 'ls-files'])
+    {
+        const o = withSlowGit(sub, () => dataRootOffer({ projectRoot: root }));
+        assert.deepStrictEqual([sub, o.state, o.why], [sub, 'none', 'git did not answer']);
+    }
+});
+
+test('a git that times out on check-ignore or ls-files gives no .prettierignore offer', POSIX, () =>
+{
+    const root = repo({ env: { ALFRED_CODE_DOCS_VERSIONING: 'git' }, files: CHILD, workspace: CHILD_WS });
+    assert.strictEqual(toolIgnoreOffer({ projectRoot: root, localChild: true }).state, 'offer');
+    for (const sub of ['check-ignore', 'ls-files'])
+    {
+        const t = withSlowGit(sub, () => toolIgnoreOffer({ projectRoot: root, localChild: true }));
+        assert.deepStrictEqual([sub, t.state, t.why], [sub, 'none', 'git did not answer']);
+    }
+});

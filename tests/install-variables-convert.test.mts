@@ -475,13 +475,16 @@ test('a variables.json value of a key that cannot stand as text (an object) is n
 // ---- Task 15 fix round 1 ----
 // A spelling the user wrote in variables.json is never dropped: the writer replaces every other spelling of a key it updates, so a key held in an off-case,
 // an env-named or a non-text entry is the user's own and is kept, named, with the file byte for byte.
-for (const [label, text, ledger] of [
-    ['an off-case key', '{ "history": "5" }\n', {}],
-    ['an off-case key holding an object', '{ "history": { "mine": 1 } }\n', {}],
-    ['an off-case key, with the seed row matching', '{ "history": "5" }\n', { ALFRED_CODE_HISTORY: valueHash('5') }],
-    ['an env-spelled duplicate beside the PascalCase key, with the seed row matching', '{ "History": "3", "ALFRED_CODE_HISTORY": "9" }\n', { ALFRED_CODE_HISTORY: valueHash('3') }],
-    ['an env-spelled key alone', '{ "ALFRED_CODE_HISTORY": "9" }\n', {}],
-] as Array<[string, string, Record<string, string>]>)
+// An off-case spelling is never read, so its line says so and names the rename; the others are read and kept as they stand.
+const NOT_READ = 'variables: ALFRED_CODE_HISTORY kept - variables.json holds it as history, which is not read - rename it to History';
+const AS_IS = 'variables: ALFRED_CODE_HISTORY kept as variables.json has it';
+for (const [label, text, ledger, line] of [
+    ['an off-case key', '{ "history": "5" }\n', {}, NOT_READ],
+    ['an off-case key holding an object', '{ "history": { "mine": 1 } }\n', {}, NOT_READ],
+    ['an off-case key, with the seed row matching', '{ "history": "5" }\n', { ALFRED_CODE_HISTORY: valueHash('5') }, NOT_READ],
+    ['an env-spelled duplicate beside the PascalCase key, with the seed row matching', '{ "History": "3", "ALFRED_CODE_HISTORY": "9" }\n', { ALFRED_CODE_HISTORY: valueHash('3') }, AS_IS],
+    ['an env-spelled key alone', '{ "ALFRED_CODE_HISTORY": "9" }\n', {}, AS_IS],
+] as Array<[string, string, Record<string, string>, string]>)
 {
     test(`a merge keeps ${label} as the user wrote it and names it`, () =>
     {
@@ -490,7 +493,7 @@ for (const [label, text, ledger] of [
         const r = run(p, { ledgerRows: ledger });
         assert.strictEqual(r.state, 'merged');
         assert.strictEqual(fs.readFileSync(p.file('variables.json'), 'utf8'), text, 'variables.json is byte for byte what the user wrote');
-        assert.ok(r.lines.some((l) => l.startsWith('variables: ALFRED_CODE_HISTORY kept as variables.json has it')), r.lines.join('\n'));
+        assert.ok(r.lines.some((l) => l.startsWith(line)), r.lines.join('\n'));
         assert.ok(!r.lines.some((l) => l.includes('moved in from')), r.lines.join('\n'));
     });
 }
@@ -1179,6 +1182,18 @@ test('a git that times out while the own lines are rewritten stops the update an
     assert.strictEqual(steps[1]!.json, null, 'no variables.json this run');
     assert.match(String(outs[1]), /!! variables: .+ could not be written \(.+\) - \.variables left; the next update tries again/, String(outs[1]));
     assert.strictEqual(steps[2]!.heldName, 'variables.json', 'the next run converts');
+});
+
+test('a local install whose .git/info/exclude cannot be read completes, and the note names the file', { ...skipWithout('v3.28.0'), skip: asRoot ? 'chmod 000 does not hold as root or on Windows' : false }, () =>
+{
+    let exclude = '';
+    try
+    {
+        const { outs } = seedRun(['install', 'update'], SEL, { ...over('local'),
+            each: (repo, i) => { exclude = path.join(repo, '.git', 'info', 'exclude'); if (i === 0) fs.chmodSync(exclude, 0o000); return null; } });
+        assert.match(String(outs[1]), /\.git\/info\/exclude.*could not be (read|removed).*\(.+\)/, String(outs[1]));
+    }
+    finally { try { fs.chmodSync(exclude, 0o644); } catch { /* the sandbox is gone */ } }
 });
 
 test('reincludeAdvice asks git for the prefix with a 5 s timeout, and a failure gives no advice', async () =>
