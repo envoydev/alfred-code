@@ -8,7 +8,7 @@ import { seedSkillBudget } from './skill-budget.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import * as modes from './modes.mts';
 import * as variables from './variables.mts';
-import type { WriteOptions, Managed, Rows, Env, Decision } from './settings-types.mts';
+import type { WriteOptions, Managed, Rows, Env, Decision, Log } from './settings-types.mts';
 import { readSettings, putFile } from './settings-files.mts';
 import { plain } from './settings-shape.mts';
 import { applyEnv, ROUTE_KEY, renameEnv, retireAndReseed, respellHooksOff } from './settings-env.mts';
@@ -194,8 +194,12 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     // A mode is never seeded into the file it is typed in: with no variables.json to take a seed, the mode keys get none here.
     const childSeeds: ((key: string) => boolean) | null = ctx.childEnv ? (key) => childSeedsOf(ctx, key) : null;
     const noModeSeed = ctx.label === 'settings.local.json' && !ctx.vars;
+    // The lines naming variables.json (a key seeded, renamed or moved into it) are held until the write is known: a write that did not happen draws none.
+    const heldLines: string[] = [];
+    const varsLine = ctx.vars && variablesFile ? `  ${path.basename(variablesFile)} env:` : null;
+    const envLog: Log = varsLine ? (line: string) => { if (line.startsWith(varsLine)) heldLines.push(line); else ctx.log(line); } : ctx.log;
     if (applyEnv((ctx.data.env ??= {}), { catalog: ctx.catalog, migrations: ctx.migrations, docsVersioning: ctx.docsVersioning, docsPath, autoCompact, memory: ctx.memory, agents: ctx.agents, hooksOff, hooksAnswered, hooksOffInputs: hooksOffInputs ? { ...hooksOffInputs, hashOf: valueHash } : null,
-        renamedHooks: (renamed && renamed.hooks) || {}, inherited: ctx.inheritedEnv, overlay: ctx.overlay, log: ctx.log, label: ctx.label, overlayLabel: ctx.label, stackWrote: (fileLabel: string, key: string, value: unknown) => stackWrote(ctx, fileLabel, key, value),
+        renamedHooks: (renamed && renamed.hooks) || {}, inherited: ctx.inheritedEnv, overlay: ctx.overlay, log: envLog, label: ctx.label, overlayLabel: ctx.label, stackWrote: (fileLabel: string, key: string, value: unknown) => stackWrote(ctx, fileLabel, key, value),
         seeds: childSeeds || noModeSeed ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) : null, seedLabel: ctx.vars ? (key) => (ctx.MOVED.has(key) || Object.hasOwn(fileValues, key) ? path.basename(variablesFile!) : ctx.label) : null,
         chain: ctx.childEnv && ctx.childEnv.linked ? { values: ctx.memberEnv, ignored: ctx.childEnv.ignored || [] } : null }) && !ctx.vars) ctx.changed = true;
     // The seats route (`--seats-route`): written into this file's env, never removed, and ledgered by `writtenNow` below.
@@ -249,8 +253,10 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     // What a failed variables.json write keeps in this file: the stack's rows it held, and the rows the move carried out of
     // settings.json - those are in no other file now (final review finding 1).
     const heldKeys = new Set([...settingsHad].filter((k) => !own || !Object.hasOwn(own, k)).concat(Object.keys(take).filter((k) => movable(ctx, k))).map((k) => renamedTo(ctx, k)));
+    const outcome = { unwritten: false };
     const moved = ctx.vars && variablesFile ? moveVariables({ vars: ctx.vars, file: variablesFile, env: ctx.data.env, fileValues, MOVED: ctx.MOVED, catalog: ctx.catalog, managedEnv, label: ctx.label, log: ctx.log,
-        heldKeys, wait: keepOwn, refuseTracked: !keepOwn }) : [];
+        heldKeys, wait: keepOwn, refuseTracked: !keepOwn, outcome }) : [];
+    if (!outcome.unwritten) for (const line of heldLines) ctx.log(line);
     // The override goes back as it was typed, in its place, with no ledger row; a key the env pass renamed goes last.
     const envNow = ctx.data.env ?? {};
     const placed = own && settingsEnvBefore !== null ? Object.keys(JSON.parse(settingsEnvBefore)).filter((k) => k in own || k in envNow) : [];

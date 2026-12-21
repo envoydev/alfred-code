@@ -880,11 +880,11 @@ test('a value .variables outranks keeps its place between the user\'s own keys: 
     assert.strictEqual(itemAt(steps, 2), typed, 'and so does the second');
 });
 
-// Task 19 matrix M9: an update over a malformed variables.json says what is wrong with it - the file, the line and column, and that nothing was written -
-// never 'not writable'. The file stays byte for byte and the run still writes its other layers.
+// Task 19 matrix M9: an update over a malformed variables.json says what is wrong with it in one sentence - the file, the line and column, and that nothing
+// was changed - never 'not writable'. The file stays byte for byte, the run still writes its other layers, and no line claims a seed or a move that did not happen.
 for (const scope of ['project', 'local'])
 {
-    test(`a malformed variables.json is named with its line and column by the install pass at ${scope} scope, and left byte for byte`, POSIX_ONLY, () =>
+    test(`a malformed variables.json is named with its line and column by the install pass at ${scope} scope, left byte for byte, with no seeded line`, POSIX_ONLY, () =>
     {
         const bad = '{ "Agents": [ "claude", }';
         const { outs, steps, codes } = seedRun(['install', 'update'], SEL, {
@@ -899,8 +899,29 @@ for (const scope of ['project', 'local'])
         const out = itemAt(outs, 1);
         assert.strictEqual(itemAt(codes, 1), 0);
         assert.strictEqual(itemAt(steps, 1).text, bad, 'variables.json is byte for byte what the user wrote');
-        assert.match(out, /!! variables: \.alfred\/variables\.json is not valid JSON \(line 1, column \d+\) - nothing was written/, out);
-        assert.doesNotMatch(out, /variables\.json is not writable/, out);
+        assert.match(out, /^ *(==> +)?!! variables: \.alfred\/variables\.json is not valid JSON \(line 1, column 25\) - fix it; nothing was changed\.$/m, out);
+        assert.doesNotMatch(out, /variables\.json is not writable|nothing was written|nothing moved/, out);
+        assert.doesNotMatch(out, /variables\.json env:/, `no seeded or moved line for a file that was not written:\n${out}`);
         assert.match(itemAt(steps, 1).stamp, /^action: update$/m, 'the other layers are written');
     });
 }
+
+// An unreadable variables.json cannot be written either: its one line names the file and the reason, and no seeded line follows.
+test('an unwritable variables.json draws one line and no seeded line', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () =>
+{
+    const { outs, steps, codes } = seedRun(['install', 'update'], SEL, {
+        plugins: PLUGINS, args: [['--scope', 'project'], ['--scope', 'project', '--installed-only']],
+        each: (repo, i) =>
+        {
+            const file = path.join(repo, '.alfred', 'variables.json');
+            if (i === 0) fs.chmodSync(file, 0o000);
+            const text = i === 0 ? '' : (fs.chmodSync(file, 0o600), fs.readFileSync(file, 'utf8'));
+            return { text };
+        },
+    });
+    const out = itemAt(outs, 1);
+    assert.strictEqual(itemAt(codes, 1), 0);
+    assert.match(out, /!! variables: \.alfred\/variables\.json is not writable/, out);
+    assert.doesNotMatch(out, /variables\.json env:/, `no seeded or moved line for a file that was not written:\n${out}`);
+    assert.ok(itemAt(steps, 1).text.includes('"History"'), 'the file is the one the install wrote');
+});

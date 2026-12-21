@@ -19,7 +19,7 @@ const heldElsewhereLine = (rel: string): string => `  !! variables: ${rel} was n
 // under variables.json. A value variables.json cannot hold (it spans lines) or that reads back otherwise stays in the settings
 // file, out of variables.json (where it would win, D4 step 3), and so does every key when the file cannot be written; one
 // `!!` line names them. Returns the keys that left `env`.
-export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false, refuseTracked = false }: { vars: typeof variables, file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean, refuseTracked?: boolean }): string[]
+export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false, refuseTracked = false, outcome }: { vars: typeof variables, file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean, refuseTracked?: boolean, outcome?: { unwritten: boolean } }): string[]
 {
     const want: Record<string, string> = {};
     for (const [key, value] of Object.entries(plain(env) ? env : {})) if (MOVED.has(key)) want[key] = String(value);
@@ -33,9 +33,12 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     // A write that waited out a conversion lands in the held file: that file is read back and named.
     const wrote = done.file ?? file;
     const rel = path.join(path.basename(path.dirname(wrote)), path.basename(wrote)).split(path.sep).join('/');
-    // A malformed variables.json is never written over: the line says what is wrong with it and where, never 'not writable'.
+    // A write that did not happen is said to the caller, which then holds back every seeded or moved line it kept for this file.
+    if (done.why && outcome) outcome.unwritten = true;
+    // A malformed variables.json is never written over: one sentence says what is wrong with it and where, never 'not writable'.
     const at = done.why === 'malformed' ? vars.read(wrote).malformed : null;
-    const unwritable = done.why === 'malformed' ? `is not valid JSON${at ? ` (line ${at.line}, column ${at.column})` : ''} - nothing was written; fix it by hand` : 'is not writable';
+    const malformed = `  !! variables: ${rel} is not valid JSON${at ? ` (line ${at.line}, column ${at.column})` : ''} - fix it; nothing was changed.`;
+    const unwritable = (rest: string): string => (done.why === 'malformed' ? malformed : `  !! variables: ${rel} ${done.why === 'locked' ? 'is locked by another run' : 'is not writable'} - ${rest}`);
     // R098 (burn-down 2026-11-04): a lock another run holds passes; only the keys this file already held stay in it, and the
     // rest wait for the next run - keeping every key had seeded all of them into the settings file. A file that cannot be
     // written keeps every key here, its one home - unless the run `wait`s (the local file at project and user scope, Ruling 12).
@@ -45,8 +48,8 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
         for (const key of waiting) { delete env[key]; if (managedEnv[label]) delete managedEnv[label][key]; }
         const kept = Object.keys(want).filter((key) => heldKeys.has(key));
         if (done.why === 'held-elsewhere') log(heldElsewhereLine(rel));
-        else log(`  !! variables: ${rel} ${done.why === 'locked' ? 'is locked by another run' : unwritable} - nothing moved; ${kept.length
-            ? `${kept.join(', ')} stay in ${label}, ` : ''}${waiting.length} key(s) wait for the next update - run it again`);
+        else log(unwritable(`nothing moved; ${kept.length
+            ? `${kept.join(', ')} stay in ${label}, ` : ''}${waiting.length} key(s) wait for the next update - run it again`));
         return [];
     }
     if (done.why === 'tracked')
@@ -56,7 +59,7 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     }
     if (done.why)
     {
-        log(done.why === 'held-elsewhere' ? heldElsewhereLine(rel) : `  !! variables: ${rel} ${unwritable} - the keys are kept in ${label}; run the update again`);
+        log(done.why === 'held-elsewhere' ? heldElsewhereLine(rel) : unwritable(`the keys are kept in ${label}; run the update again`));
         return [];
     }
     const back: Record<string, string> = (layout.readVariables(wrote) || {}).values || {};
