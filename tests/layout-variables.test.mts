@@ -815,3 +815,16 @@ test('AllowWriteOutside: the refusal reasons are exported through the layout eng
         'a filesystem root', 'the home folder or a folder above it', 'a Claude account folder or a folder that holds one',
         'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)', 'a folder that holds this project']);
 });
+
+test('AllowWriteOutside: an entry in the other form than the project root is refused', () =>
+{
+    const posix = { root: '/h/work/proj', home: '/h', accountDirs: [], accountPrefix: null, pluginTrees: [], pluginRoot: null, fold: (p: string) => p };
+    const windows = { ...posix, root: 'C:\\work\\proj', home: 'C:\\Users\\Me' };
+    assert.strictEqual(layout.allowOutsideRefusal('C:\\data\\lib', posix), layout.ALLOW_REFUSED_FORM, 'a Windows entry, a POSIX project');
+    assert.strictEqual(layout.allowOutsideRefusal('\\\\srv\\share\\lib', posix), layout.ALLOW_REFUSED_FORM, 'a UNC entry, a POSIX project');
+    assert.strictEqual(layout.allowOutsideRefusal('/data/lib', windows), layout.ALLOW_REFUSED_FORM, 'a POSIX entry, a Windows project');
+    assert.strictEqual(layout.allowOutsideRefusal('D:/data/lib', windows), null, 'the same form stands');
+    assert.strictEqual(layout.allowOutsideRefusal('/data/lib', posix), null, 'the same form stands');
+    assert.strictEqual(layout.allowOutsideRefusal('C:\\', posix), layout.ALLOW_REFUSED_ROOT, 'a root is named a root first');
+    assert.match(layout.ALLOW_REFUSED_FORM, /form/);
+});

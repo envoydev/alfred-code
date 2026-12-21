@@ -333,6 +333,7 @@ export const ALLOW_REFUSED_HOME = 'the home folder or a folder above it';
 export const ALLOW_REFUSED_ACCOUNT = 'a Claude account folder or a folder that holds one';
 export const ALLOW_REFUSED_PLUGINS = 'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)';
 export const ALLOW_REFUSED_PROJECT = 'a folder that holds this project';
+export const ALLOW_REFUSED_FORM = 'a path in the other system\'s form (Windows or POSIX) than this project\'s';
 // An entry in the Windows form (a drive letter or a leading `\\`) is judged as a Windows path on any host: both separators, case folded.
 const WINDOWS_FORM = /^(?:[A-Za-z]:|\\\\)/;
 // Whether a path is a filesystem root in the POSIX or the Windows form (`/`, `C:\`, `C:/`, a UNC share), a trailing separator aside.
@@ -351,6 +352,8 @@ export function allowOutsideRefusal(entry: string, ctx: AllowRefusalContext): st
     // `inner` is `outer` or a folder below it.
     const within = (inner: string, outer: string): boolean => `${inner}${sep}`.startsWith(`${outer}${sep}`);
     if (isRootPath(entry)) return ALLOW_REFUSED_ROOT;
+    // The project root's own form decides what a listed folder can be: a path of the other form never names a folder this guard compares with.
+    if (windows !== WINDOWS_FORM.test(ctx.root)) return ALLOW_REFUSED_FORM;
     const e = norm(entry);
     if (ctx.home !== '' && within(norm(ctx.home), e)) return ALLOW_REFUSED_HOME;
     const prefix = ctx.accountPrefix === null ? null : norm(ctx.accountPrefix);
