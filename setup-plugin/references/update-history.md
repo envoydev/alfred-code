@@ -1565,13 +1565,27 @@ Nothing to do in an installed project beyond the update. Report the page and how
 
 ## after 3.28.0 - the stack's variables move to variables.json
 
-**The stack's per-project values now live in `<data root>/variables.json`, not in the old variables file (.variables).** The data root is `.alfred/` unless you moved it. Each key is its env name without `ALFRED_CODE_`, in PascalCase, and the file is JSON. The env names do not change: a settings `env` block, the launch environment and the docs that name an env key keep `ALFRED_CODE_*`.
+**The stack's per-project values now live in `<data root>/variables.json`, not in the old variables file (.variables).**
+The data root is `.alfred/` unless you moved it. Each key is its env name without `ALFRED_CODE_`, in PascalCase, and the
+file is JSON. The env names do not change: a settings `env` block, the launch environment and the docs that name an env
+key keep `ALFRED_CODE_*`.
 
-- The key rule: drop `ALFRED_CODE_`, split at `_`, capitalise each part. `ALFRED_CODE_PLAN_PAGE` is `PlanPage`, `ALFRED_CODE_DOCS_VERSIONING` is `DocsVersioning`, and `ALFRED_CODE_SCORING_ROUNDS` is `ScoringRounds`. A part that starts with a digit stays as written.
-- A list is a JSON array: `ALFRED_CODE_AGENTS=claude,cursor` becomes `"Agents": ["claude", "cursor"]`. `Agents` and `ScoringOutputs` are the list keys. Every other value is a string, as before: `"ScoringRounds": "3"`.
-- `/alfred-code:update` converts the old file. It writes `variables.json`, reads it back and compares each key, and only then renames the old file to `.variables.bak`. It never removes the backup. Comment lines cannot move into JSON: the run counts them, and the backup keeps them. A line it cannot read, or a mismatch, leaves the old file in place and names the problem.
+- The key rule: drop `ALFRED_CODE_`, split at `_`, capitalise each part and lower the rest. `ALFRED_CODE_PLAN_PAGE` is
+  `PlanPage`, `ALFRED_CODE_DOCS_VERSIONING` is `DocsVersioning`, and `ALFRED_CODE_SCORING_ROUNDS` is `ScoringRounds`. A
+  part that starts with a digit stays as written.
+- A list is a JSON array: `ALFRED_CODE_AGENTS=claude,cursor` becomes `"Agents": ["claude", "cursor"]`. `Agents` and
+  `ScoringOutputs` are the list keys. Every other value is a string, as before: `"ScoringRounds": "3"`.
+- `/alfred-code:update` converts the old file. It writes `variables.json`, reads it back and compares each key, and only
+  then renames the old file to `.variables.bak`. It never removes the backup. Comment lines cannot move into JSON: the
+  run counts them, and the backup keeps them. A line it cannot read, or a mismatch, leaves the old file in place and
+  names the problem.
 - A project that skips the update keeps working: 3.29.0 reads the old file until the update converts it.
-- A `.variables` left beside `variables.json` (an open session on the old hooks wrote it, or a teammate on 3.28.0 did) merges into it on the next update and is kept as `.variables.bak.<n>`. Each key it moves in is named. A key that differs keeps the `variables.json` value, unless that value is the stack's own seed; the run names it.
+- A `.variables` left beside `variables.json` (an open session on the old hooks wrote it, or a teammate on 3.28.0 or
+  older did) merges into it on the next update and is kept as `.variables.bak`, or `.variables.bak.<n>` where that name
+  is taken. Each key it moves in is named. A key that differs keeps the `variables.json` value, unless that value is the
+  stack's own seed; the run names it.
 - To go back to 3.28.0: `mv <data root>/.variables.bak <data root>/.variables`, then install 3.28.0.
 
-What you do after the update, at project and user scope: commit `variables.json` and the removal of the old file, and restart open sessions, since they read the old file until then. The backup stays on your machine (git ignores it). A teammate on 3.28.0 reads defaults until they update, because 3.28.0 does not read `variables.json`.
+What you do after the update: at every scope, restart open sessions, since they read the old file until then. At project
+and user scope, commit `variables.json` and the removal of the old file. The backup stays on your machine (git ignores
+it). A teammate on 3.28.0 or older reads defaults until they update, because 3.28.0 does not read `variables.json`.

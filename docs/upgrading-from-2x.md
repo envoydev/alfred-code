@@ -242,6 +242,8 @@ the children read them through the workspace unless they set their own:
 | `ALFRED_CODE_SCORING_END` | `rounds` | `rounds` stops at the rounds above; `level` grades until the output reaches the level and stops after the stall below with no progress. Typed: `/alfred-code:mode:scoring on 90 level 3` |
 | `ALFRED_CODE_SCORING_STALL` | `3` | Rounds with no progress that end a `level` run, 1-10 |
 
+In `variables.json` each key is its PascalCase name, for example `Scoring`, and `ScoringOutputs` is an array.
+
 3.11.0 renamed these four from `ALFRED_CODE_SCORER`, `_SCORER_LEVEL`, `_SCORER_OUTPUTS` and `_SCORER_ROUNDS`; an update
 renames them in place.
 
