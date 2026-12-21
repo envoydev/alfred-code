@@ -774,3 +774,44 @@ test('AllowWriteOutside: fileNotes names the env spelling in a variables.json an
     assert.ok(notes.includes(`!! variables: ${K('ALLOW_WRITE_OUTSIDE')} in variables.json is not read - list the folders as "AllowWriteOutside": [...]`), notes.join('\n'));
     assert.ok(!notes.some((n) => /AllowWriteOutside in variables\.json/.test(n)), `the key draws no note: ${notes.join('\n')}`);
 });
+
+// ---- AllowWriteOutside: fix round 1 -----------------------------------------------------------------------------------
+test('AllowWriteOutside: the refusal rule reads a Windows entry as Windows on any host - drive letter, case and mixed separators', () =>
+{
+    const ctx = { root: 'C:\\work\\proj', home: 'C:\\Users\\Me', accountDirs: ['C:\\Users\\Me\\.claude'], accountPrefix: 'C:\\Users\\Me\\.claude-',
+        pluginTrees: ['C:\\Users\\Me\\.claude\\plugins'], pluginRoot: null, fold: (p: string) => p };
+    const PLUGINS = 'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)';
+    assert.strictEqual(layout.allowOutsideRefusal('C:\\Users\\Me\\.claude\\Plugins\\x', ctx), PLUGINS, 'mixed case below a plugins folder');
+    assert.strictEqual(layout.allowOutsideRefusal('c:/users/me/.CLAUDE/plugins/cache', ctx), PLUGINS, 'forward slashes');
+    assert.strictEqual(layout.allowOutsideRefusal('C:/Users\\Me/.claude-work\\Plugins', ctx), PLUGINS, 'a prefixed account\'s plugins, mixed separators');
+    assert.strictEqual(layout.allowOutsideRefusal('C:\\USERS\\me\\', ctx), 'the home folder or a folder above it', 'home, a trailing separator');
+    assert.strictEqual(layout.allowOutsideRefusal('c:\\users\\ME\\.Claude', ctx), 'a Claude account folder or a folder that holds one');
+    assert.strictEqual(layout.allowOutsideRefusal('C:/Users/Me/.claude-work', ctx), 'a Claude account folder or a folder that holds one', 'the prefix');
+    assert.strictEqual(layout.allowOutsideRefusal('C:/WORK', ctx), 'a folder that holds this project');
+    assert.strictEqual(layout.allowOutsideRefusal('\\\\srv\\share', ctx), 'a filesystem root', 'a UNC share');
+    for (const fine of ['C:\\work\\lib', 'c:/work/library', 'C:\\work\\proj2', 'D:\\Users\\Me\\data', 'C:\\Users\\Me\\.claude\\Projects\\p', 'C:\\Users\\Me\\.claude\\pluginsx', 'C:\\Users\\Me\\.claude-work\\x'])
+        assert.strictEqual(layout.allowOutsideRefusal(fine, ctx), null, fine);
+    // A POSIX entry stays case-sensitive and never reads a backslash as a separator.
+    const posix = { root: '/h/work/proj', home: '/h', accountDirs: ['/h/.claude'], accountPrefix: null, pluginTrees: ['/h/.claude/plugins'], pluginRoot: null, fold: (p: string) => p };
+    assert.strictEqual(layout.allowOutsideRefusal('/h/.claude/Plugins/x', posix), null, 'case matters on POSIX');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/a\\b', posix), null, 'a backslash is a name character');
+});
+
+test('AllowWriteOutside: an item with a control or a Unicode line character drops the key', () =>
+{
+    for (const bad of ['/b\u2028c', '/b\u2029c', '/b\u0085c', '/b\0c', '/b\tc', '/b\x7fc', '/b\x1bc'])
+    {
+        const read = layout.allowOutsideOfParsed({ AllowWriteOutside: ['/a', bad] });
+        assert.deepStrictEqual(read.entries, [], JSON.stringify(bad));
+        assert.match(String(read.problem), /item 2 holds a control or line-break character/, JSON.stringify(bad));
+        assert.ok(!/[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(String(read.problem)), `the problem echoes none: ${JSON.stringify(bad)}`);
+    }
+    assert.strictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: ['/a b', '/caf\u00e9'] }).entries.length, 2, 'a space and a letter pass');
+});
+
+test('AllowWriteOutside: the refusal reasons are exported through the layout engine', () =>
+{
+    assert.deepStrictEqual([layout.ALLOW_REFUSED_ROOT, layout.ALLOW_REFUSED_HOME, layout.ALLOW_REFUSED_ACCOUNT, layout.ALLOW_REFUSED_PLUGINS, layout.ALLOW_REFUSED_PROJECT], [
+        'a filesystem root', 'the home folder or a folder above it', 'a Claude account folder or a folder that holds one',
+        'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)', 'a folder that holds this project']);
+});

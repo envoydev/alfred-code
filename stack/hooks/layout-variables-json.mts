@@ -296,6 +296,8 @@ export const ALLOW_OUTSIDE_NOREPO_NOTE = 'AllowWriteOutside is ignored: the proj
 // An item is absolute or `~`-rooted on some platform: a `~`, `/`, a drive letter or a UNC prefix. The guard narrows it by platform.
 const ALLOW_OUTSIDE_ITEM = /^(?:~(?:[\\/]|$)|\/|[A-Za-z]:[\\/]|\\\\)/;
 const ALLOW_OUTSIDE_SHOWN = 80;
+// A control character (NUL and a tab included), DEL, and the Unicode line breaks NEL, LS and PS: none stands in a one-line folder path.
+const CONTROL_CHAR = /[\x00-\x1f\x7f\u0085\u2028\u2029]/;
 // The folders of the key and why the key is not read: `problem` is null for a key that reads (empty and absent included) and for a
 // file that is no object (fileNotes names a malformed file). One bad item drops every item.
 export interface AllowOutsideRead { entries: string[]; problem: string | null }
@@ -316,7 +318,7 @@ export function allowOutsideOfParsed(data: Record<string, unknown> | null): Allo
     {
         if (typeof item !== 'string') return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} is not a folder path`);
         if (item.trim() === '') return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} is empty`);
-        if (/[\r\n]/.test(item)) return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} holds a line break`);
+        if (CONTROL_CHAR.test(item)) return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} holds a control or line-break character`);
         if (!ALLOW_OUTSIDE_ITEM.test(item)) return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} is a relative path '${item.slice(0, ALLOW_OUTSIDE_SHOWN)}' - write the whole path or start it with ~`);
         entries.push(item);
     }
@@ -331,7 +333,8 @@ export const ALLOW_REFUSED_HOME = 'the home folder or a folder above it';
 export const ALLOW_REFUSED_ACCOUNT = 'a Claude account folder or a folder that holds one';
 export const ALLOW_REFUSED_PLUGINS = 'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)';
 export const ALLOW_REFUSED_PROJECT = 'a folder that holds this project';
-const TRAILING_SEPS = path.sep === '\\' ? /\\+$/ : /\/+$/;
+// An entry in the Windows form (a drive letter or a leading `\\`) is judged as a Windows path on any host: both separators, case folded.
+const WINDOWS_FORM = /^(?:[A-Za-z]:|\\\\)/;
 // Whether a path is a filesystem root in the POSIX or the Windows form (`/`, `C:\`, `C:/`, a UNC share), a trailing separator aside.
 function isRootPath(entry: string): boolean
 {
@@ -342,18 +345,20 @@ function isRootPath(entry: string): boolean
 // folder boundary, so `/a/b` never covers `/a/bc`. First match in the order: root, home or above, account, plugin code, project.
 export function allowOutsideRefusal(entry: string, ctx: AllowRefusalContext): string | null
 {
-    const norm = (p: string): string => (path.sep === '\\' ? ctx.fold(p).replace(/\//g, '\\') : ctx.fold(p)).replace(TRAILING_SEPS, '');
+    const windows = WINDOWS_FORM.test(entry);
+    const sep = windows ? '\\' : '/';
+    const norm = (p: string): string => (windows ? ctx.fold(p).replace(/\//g, '\\').toLowerCase() : ctx.fold(p)).replace(windows ? /\\+$/ : /\/+$/, '');
     // `inner` is `outer` or a folder below it.
-    const within = (inner: string, outer: string): boolean => `${inner}${path.sep}`.startsWith(`${outer}${path.sep}`);
+    const within = (inner: string, outer: string): boolean => `${inner}${sep}`.startsWith(`${outer}${sep}`);
     if (isRootPath(entry)) return ALLOW_REFUSED_ROOT;
     const e = norm(entry);
     if (ctx.home !== '' && within(norm(ctx.home), e)) return ALLOW_REFUSED_HOME;
     const prefix = ctx.accountPrefix === null ? null : norm(ctx.accountPrefix);
     // What follows the `~/.claude-` prefix: `work` for an account folder, `work/plugins/...` below one.
     const rest = prefix !== null && e.startsWith(prefix) ? e.slice(prefix.length) : null;
-    if (ctx.accountDirs.some((dir) => dir !== '' && within(norm(dir), e)) || (rest !== null && !rest.includes(path.sep))) return ALLOW_REFUSED_ACCOUNT;
+    if (ctx.accountDirs.some((dir) => dir !== '' && within(norm(dir), e)) || (rest !== null && !rest.includes(sep))) return ALLOW_REFUSED_ACCOUNT;
     const trees = [...ctx.pluginTrees, ...(ctx.pluginRoot === null ? [] : [ctx.pluginRoot])].filter((tree) => tree !== '');
-    if (trees.some((tree) => within(e, norm(tree))) || (rest !== null && rest.split(path.sep)[1] === 'plugins')) return ALLOW_REFUSED_PLUGINS;
+    if (trees.some((tree) => within(e, norm(tree))) || (rest !== null && rest.split(sep)[1] === 'plugins')) return ALLOW_REFUSED_PLUGINS;
     if (within(norm(ctx.root), e)) return ALLOW_REFUSED_PROJECT;
     return null;
 }
