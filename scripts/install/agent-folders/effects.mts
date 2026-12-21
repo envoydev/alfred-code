@@ -89,7 +89,7 @@ function retryRecordedDir({ dir, folder, log }: { dir: string; folder: string; l
 // ignore step: a change to `.claude` there moves the link homes, which happens at the next run. `skip` (the first pass's
 // `failedWant`) leaves a folder alone while this pass wants the same text, so a failure is said once per run; a changed
 // wanted text is tried again.
-export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], created = [] }: ApplyContext, { versioning, second = false, skip = {}, cursor }: ApplyOptions): ApplyResult
+export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], created = [] }: ApplyContext, { versioning, second = false, skip = {}, cursor, cursorDirLater = false }: ApplyOptions): ApplyResult
 {
     const toldNow = new Set(told);
     const createdNow = new Set(created);
@@ -127,7 +127,7 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
         {
             changed = removeText({ folder, file, have, cursor, log });
             if (!changed) { failed.push(folder); failedWant[folder] = null; }
-            if (changed && plan.dir)
+            if (changed && plan.dir && !(folder === FOLDER.cursor && cursorDirLater))
             {
                 try { fs.rmdirSync(dir); createdNow.delete(folder); log(`  ${folder} removed - the stack made it and it is empty`); }
                 catch (err)

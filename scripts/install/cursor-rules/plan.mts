@@ -35,10 +35,24 @@ function pickedPlan(f: Facts): Verdict
     return recorded === sha256(text) ? { action: ACTION.keep } : { action: ACTION.claim };
 }
 
-// The unpicked and uninstall columns answer 'none' until Task 7.
+// The two removal columns. Only the stack's own copy goes: marked, with the recorded hash or - where the run knows the text
+// (`want`, unpicked only) - this run's bytes. A marked file that is neither is the user's edit: named, kept, its record kept.
+// Any other state is not a file of the stack's, so its record goes; an unreadable file is kept with its record for the next run.
+function removalPlan(f: Facts): Verdict
+{
+    if (f.tracked) return { action: ACTION.drop };
+    const { state, recorded } = f;
+    if (state.kind === FILE_KIND.unreadable) return { action: ACTION.unread };
+    const dropped: Verdict = recorded === undefined ? { action: ACTION.none } : { action: ACTION.drop };
+    if (state.kind !== FILE_KIND.file || !hasMarker(state.text)) return dropped;
+    const uninstalling = f.mode === MODE.uninstall;
+    if (!isStackCopy(state.text, recorded, uninstalling ? undefined : f.want)) return { action: ACTION.tell, dropRecord: false };
+    return { action: ACTION.remove, why: uninstalling ? REMOVED_WHY.uninstall : REMOVED_WHY.notPicked };
+}
+
 export function cursorRulePlan(f: Facts): Verdict
 {
-    return f.mode === MODE.picked ? pickedPlan(f) : { action: ACTION.none };
+    return f.mode === MODE.picked ? pickedPlan(f) : removalPlan(f);
 }
 
 // A name joins a path only when it is a plain file name.

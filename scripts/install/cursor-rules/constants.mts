@@ -1,5 +1,6 @@
 // The named values of the Cursor rule files (install/cursor-rules/).
 import type { AgentsChoice } from '../agents-step.mts';
+import { OUTSIDE_WHY } from '../nested-constants.mts';
 
 // The description a rule gets when its own frontmatter has none.
 export const DESCRIPTION_FALLBACK = (name: string): string => `alfred-code rule ${name}`;
@@ -28,6 +29,7 @@ export const REMOVED_WHY = {
     comma: 'a paths pattern holds a comma, so the session start sends its text',
     notPicked: 'Cursor is not picked here (Agents)',
     rewriteFailed: 'its rewrite failed, so the session start sends the rule\'s text',
+    uninstall: 'the install is removed',
 } as const;
 
 export const HASH_ALGORITHM = 'sha256';
@@ -38,7 +40,8 @@ export const FOLDER_CURSOR = '.cursor';
 export const FOLDER_RULES = '.cursor/rules';
 
 // The `told-tracked` entries of this pass: a rule file kept as the user's, and a link on the way to the folder.
-export const TOLD = { kept: (name: string): string => `cursor-rule:${name}`, link: 'cursor-rules:link' } as const;
+// `dir`: the `.cursor` folder that stays because it holds the user's files, said once.
+export const TOLD = { kept: (name: string): string => `cursor-rule:${name}`, link: 'cursor-rules:link', dir: 'cursor-rules:dir' } as const;
 
 // A temp file of a write sits beside its target and takes this suffix, so a killed run leaves no half file at the target.
 export const TEMP_SUFFIX = '.alfred-tmp';
@@ -62,6 +65,11 @@ export const WHY_KEPT = {
     other: 'it is not a regular file',
     unmarked: 'it has no alfred-code marker, so it is yours',
     edited: 'its text was edited, so it is yours',
+    unrecorded: 'the stamp does not record it, so it stays',
+    folderLink: 'it is a link, so nothing is removed through it',
+    folderOutside: 'it resolves outside the project, so nothing is removed through it',
+    folderOther: 'it is not a folder, so nothing is removed through it',
+    folderUnread: 'it could not be looked at, so nothing is removed through it',
 } as const;
 
 export const FILE_PATH = (name: string): string => `.cursor/rules/${name}.mdc`;
@@ -111,4 +119,10 @@ export const LOG = {
     badFolder: (at: string, reason: string): string => `  !! ${at} could not be used (${reason}) - the Cursor rule files stay as they are`,
     excludeFailed: (reason: string): string => `  !! the exclude lines could not be written (${reason}) - git status may show .cursor/rules`,
     folderKept: (at: string, reason: string): string => `  !! ${at} could not be removed: ${reason}`,
+    // The lines of uninstall and remove-nested: a kept copy or folder is a plain line, not a `!!` problem.
+    keptAt: (name: string, why: string): string => `cursor rule kept: ${FILE_PATH(name)} - ${why}`,
+    keptFolder: (at: string, why: string): string => `cursor rule kept: ${at} - ${why}`,
+    keptOutside: (at: string): string => `  kept: ${at} - ${OUTSIDE_WHY}`,
+    // remove-nested names a local install's exclude line it does not remove (the file is the repository's).
+    excludeLeft: (line: string): string => `exclude line left: ${line} in .git/info/exclude - the file is gone; remove the line by hand`,
 } as const;

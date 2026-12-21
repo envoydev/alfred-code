@@ -63,6 +63,24 @@ export interface SyncResult
     changed: boolean;
 }
 
+// The removal at uninstall and remove-nested: the stamp's record and created-dirs in, the folders left to the caller out.
+// `excludes`: also take this project's `.git/info/exclude` lines for the files it removed (local scope only).
+// `guard`: asked before each removal and each rmdir, with the absolute path; false keeps it.
+export interface RemoveInput
+{
+    projectRoot: string;
+    record: Record<string, string>;
+    created: string[];
+    scope: string;
+    rt: Runtime;
+    excludes: boolean;
+    guard?: ((at: string) => boolean) | undefined;
+    log: (line: string) => void;
+}
+
+// `failed`: an unlink or rmdir threw.
+export interface RemoveResult { created: string[]; removed: string[]; failed: boolean }
+
 // What one look at a path found: its lstat, null where nothing is there, or the reason it could not be looked at.
 export type Look = { stats: import('node:fs').Stats | null } | { error: string };
 

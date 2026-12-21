@@ -142,14 +142,26 @@ function writeBlocked(file: string, held: Held): string | null
     return null;
 }
 
-// The names of this project's own pairs; null where there is no repository or the file could not be read.
-export function ownExcludes(o: { projectRoot: string; rt: Runtime }): string[] | null
+// The names of this project's own pairs and the start of their lines; null where there is no repository or the file could not be read.
+function ownNames(o: { projectRoot: string; rt: Runtime }): { names: string[]; start: string } | null
 {
     const found = locate(o.projectRoot, o.rt);
     if (!('where' in found)) return null;
     const read = readExclude(found.where.file);
     if ('fail' in read) return null;
-    return ownPairs(read.lines, found.where.start).map((pair) => pair.name);
+    return { names: ownPairs(read.lines, found.where.start).map((pair) => pair.name), start: found.where.start };
+}
+
+export function ownExcludes(o: { projectRoot: string; rt: Runtime }): string[] | null
+{
+    return ownNames(o)?.names ?? null;
+}
+
+// The same pairs with the line each has in the exclude file, `/<prefix>.cursor/rules/<name>.mdc`. Read only.
+export function ownExcludeLines(o: { projectRoot: string; rt: Runtime }): { name: string; line: string }[] | null
+{
+    const own = ownNames(o);
+    return own === null ? null : own.names.map((name) => ({ name, line: `${own.start}${name}.mdc` }));
 }
 
 // Brings this project's own pairs to `want`: a pair whose name left goes, a name with no pair gets one.

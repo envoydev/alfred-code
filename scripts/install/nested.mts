@@ -29,6 +29,10 @@ import { OUTSIDE_WHY } from './nested-constants.mts';
 import * as modes from './modes.mts';
 import * as toolIgnores from './tool-ignores.mts';
 import * as uninstall from './uninstall-command.mts';
+import * as runtime from './runtime.mts';
+import { FOLDER_CURSOR, LOG as CURSOR_LOG } from './cursor-rules/constants.mts';
+import { removeCursorRules } from './cursor-rules/effects.mts';
+import { ownExcludeLines } from './cursor-rules/exclude.mts';
 
 type Log = (line: string) => void;
 type Exec = (bin: string, argv: string[], options: Record<string, unknown>) => string | Buffer;
@@ -50,6 +54,8 @@ interface StampApi
     readLibrary(file: string): LibraryRead | null;
     readLinks(file: string): LinkRow[];
     readToolIgnores(file: string): Record<string, string>;
+    readCursorRules(file: string): Record<string, string>;
+    readCreatedDirs(file: string): string[];
     readInstructionsFile(file: string): string;
     readStampScope(file: string): string;
     readMcpDenied(file: string): { scope: string; name: string }[];
@@ -86,6 +92,8 @@ const LINE = Object.freeze({
     markerKept: /^\s+hooks marker kept: (\S+) - (.+)$/,
     settingsKept: /^\s+(settings(?:\.local)?\.json)(?: env)?: (\S+) kept - (.+)$/,
     removed: /^\s+(?:skill|agent|rule|file|hook|mcp) removed: /,
+    cursorRemoved: /^\s*cursor rule removed: /,
+    cursorKept: /^\s*cursor rule kept: (\S+) - (.+)$/,
     problem: /^\s+!! /,
 });
 
@@ -147,7 +155,8 @@ function collector({ nested, rel }: { nested: string; rel: string }): { state: {
         const line = String(raw);
         let m: RegExpExecArray | null;
         if (LINE.problem.test(line)) state.problems.push(line.replace(/^\s+!! /, ''));
-        else if (LINE.removed.test(line)) state.removed += 1;
+        else if (LINE.removed.test(line) || LINE.cursorRemoved.test(line)) state.removed += 1;
+        else if ((m = LINE.cursorKept.exec(line))) keep(m[1] ?? '', m[2] ?? '');
         else if ((m = LINE.settingsKept.exec(line))) keep(claude(m[1] ?? ''), `${m[2] ?? ''}: ${m[3] ?? ''}`);
         else if ((m = LINE.markerKept.exec(line))) keep(claude(`hooks/${m[1] ?? ''}`), m[2] ?? '');
         else if ((m = LINE.linkKept.exec(line))) keep(m[1] ?? '', m[2] ?? '');
@@ -203,6 +212,25 @@ function removeFile(file: string, log: Log): boolean
 
 const SETTINGS_FILES = Object.freeze(['settings.json', 'settings.local.json'] as const);
 
+// `.cursor` is the stack's to take only when the stamp says it made it, it is a real folder (not a link) and it is empty. The Cursor rule
+// removal has taken `.cursor/rules` already. A folder that still holds files, or is gone, is left without a word.
+function removeEmptyCursorFolder({ folder, created, canRemove, log, note }: { folder: string; created: string[]; canRemove: (target: string) => boolean; log: Log; note: (m: string) => number }): void
+{
+    if (!created.includes(FOLDER_CURSOR)) return;
+    try
+    {
+        const seen = fs.lstatSync(folder, { throwIfNoEntry: false });
+        if (seen === undefined || !seen.isDirectory()) return;
+        if (!canRemove(folder)) { log(CURSOR_LOG.keptOutside(FOLDER_CURSOR)); return; }
+        if (fs.readdirSync(folder).length === 0) fs.rmdirSync(folder);
+    }
+    catch (e)
+    {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code !== 'ENOTEMPTY' && code !== 'ENOENT') note(`${FOLDER_CURSOR} could not be removed (${code || (e as Error).message})`);
+    }
+}
+
 // Steps a-g over `nested`; `out(line)` prints. Returns the exit code: 0, or 1 when a step reported a problem.
 export function removeNested({ nested, file, rel, sourceDir, shippedDeny, out }: RemoveOptions): number
 {
@@ -252,6 +280,17 @@ export function removeNested({ nested, file, rel, sourceDir, shippedDeny, out }:
         if (!guard.canEnter(path.join(claudeDir, 'rules'))) { log(`  kept: .claude/rules - ${OUTSIDE_WHY}`); return; }
         uninstall.removeGeneratedRules({ claudeDir, projectRoot: nested, sourceDir, docsPath, log });
     });
+    const excludeLeft: string[] = [];
+    step('cursor rules', () =>
+    {
+        const left = removeCursorRules({ projectRoot: nested, record: stampLayer.readCursorRules(file), created: stampLayer.readCreatedDirs(file), scope, rt: runtime, excludes: false, guard: guard.canRemove, log });
+        if (left.failed) note('a Cursor rule file or its folder could not be removed');
+        removeEmptyCursorFolder({ folder: at(FOLDER_CURSOR), created: left.created, canRemove: guard.canRemove, log, note });
+        // Git's exclude file is the repository's, never this folder's: a local install's own lines are named, for the user to remove.
+        if (scope !== 'local') return;
+        for (const { name, line } of ownExcludeLines({ projectRoot: nested, rt: runtime }) ?? [])
+            if (!fs.lstatSync(path.join(nested, '.cursor', 'rules', `${name}.mdc`), { throwIfNoEntry: false })) excludeLeft.push(`${PREFIX}: ${rel} ${CURSOR_LOG.excludeLeft(line)}`);
+    });
     let mcpRemoved: string[] = [];
     step('mcp file', () =>
     {
@@ -295,6 +334,7 @@ export function removeNested({ nested, file, rel, sourceDir, shippedDeny, out }:
     }
     out(`${PREFIX}: ${rel} - ${state.removed + linksRemoved} stack file(s) removed`);
     state.kept.forEach((l) => out(l));
+    excludeLeft.forEach((l) => out(l));
     const extra = [...(Object.keys(ledger.mcp || {}).length ? ['.mcp.json'] : []), ...Object.keys(toolRecord)];
     leftoverLines({ nested, rel, known: state.kept, extra }).forEach((l) => out(l));
     if (skipped) out(`${PREFIX}: not done ${rel} - ${skipped} path(s) ${OUTSIDE_WHY} were left; the stamp stays so a re-run finds them`);

@@ -298,3 +298,82 @@ test('a joined child that lost its .git is no project row: plan prints it only a
     assert.match(got.cascade.out, /^cascade: done 0 updated, 0 failed, 0 skipped, 1 nested$/m);
     assert.ok(got.stampSame, 'no installer ran in the folder');
 });
+
+// Cursor rule files (Task 7): the nested install's `.mdc` copies go with it, and nothing outside its folder is touched.
+const CURSOR_AGENTS = ['--agents', 'claude,cursor'];
+const mdcNames = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.mdc')).sort() : []);
+
+test('remove-nested: the nested install\'s recorded .mdc copies and its .cursor/rules folder go, a user file stays', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const rules = path.join(repo, 'pkg', '.cursor', 'rules');
+        const copies = mdcNames(rules);
+        fs.writeFileSync(path.join(rules, 'mine.mdc'), '# mine\n');
+        const rootCursor = treeHash(path.join(repo, '.cursor'), repo);
+        const exclude = hashOf(path.join(repo, '.git', 'info', 'exclude'));
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return {
+            ran, copies, left: mdcNames(rules),
+            rootSame: JSON.stringify(treeHash(path.join(repo, '.cursor'), repo)) === JSON.stringify(rootCursor),
+            rootHadCopies: mdcNames(path.join(repo, '.cursor', 'rules')).length,
+            excludeSame: hashOf(path.join(repo, '.git', 'info', 'exclude')) === exclude,
+            stampGone: !fs.existsSync(path.join(repo, 'pkg', '.claude', 'alfred-code.stamp')),
+        };
+    }, CURSOR_AGENTS);
+    assert.ok(got.copies.length >= 1, 'the nested install wrote copies');
+    assert.deepStrictEqual(got.left, ['mine.mdc']);
+    assert.strictEqual(got.ran.code, 0, got.ran.out);
+    assert.match(got.ran.out, /^remove-nested: done pkg$/m);
+    assert.ok(got.stampGone);
+    assert.ok(got.rootHadCopies >= 1 && got.rootSame, 'the root\'s own .cursor/rules is unchanged');
+    assert.ok(got.excludeSame, 'the repository\'s exclude file is unchanged');
+});
+
+test('remove-nested: with no user file the .cursor/rules and .cursor folders the install made are gone too', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, rules: fs.existsSync(path.join(repo, 'pkg', '.cursor', 'rules')), cursor: fs.existsSync(path.join(repo, 'pkg', '.cursor')), root: mdcNames(path.join(repo, '.cursor', 'rules')).length };
+    }, CURSOR_AGENTS);
+    assert.strictEqual(got.ran.code, 0, got.ran.out);
+    assert.strictEqual(got.rules, false);
+    assert.strictEqual(got.cursor, false);
+    assert.ok(got.root >= 1, 'the root keeps its own');
+    assert.match(got.ran.out, /^remove-nested: done pkg$/m);
+});
+
+test('remove-nested: a link at the nested .cursor/rules removes nothing behind it', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run, work) =>
+    {
+        const rules = path.join(repo, 'pkg', '.cursor', 'rules');
+        const elsewhere = path.join(work, 'elsewhere');
+        fs.renameSync(rules, elsewhere);
+        fs.symlinkSync(elsewhere, rules);
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, behind: mdcNames(elsewhere).length };
+    }, CURSOR_AGENTS);
+    assert.ok(got.behind >= 1, 'the files behind the link stay');
+    assert.match(got.ran.out, /^remove-nested: pkg kept pkg\/\.cursor\/rules - it is a link/m);
+});
+
+test('remove-nested: a local nested install names its exclude pairs and leaves the file', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const stamp = path.join(repo, 'pkg', '.claude', 'alfred-code.stamp');
+        fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^scope: .*$/m, 'scope: local'));
+        const names = mdcNames(path.join(repo, 'pkg', '.cursor', 'rules')).map((f) => f.slice(0, -'.mdc'.length));
+        const file = path.join(repo, '.git', 'info', 'exclude');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.appendFileSync(file, names.map((n) => `# alfred-code: a local install's Cursor rule file\n/pkg/.cursor/rules/${n}.mdc\n`).join(''));
+        const before = hashOf(file);
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, names, same: hashOf(file) === before };
+    }, CURSOR_AGENTS);
+    assert.ok(got.names.length >= 1);
+    assert.ok(got.same, 'the exclude file is byte for byte as it was');
+    for (const n of got.names) assert.ok(got.ran.out.includes(`exclude line left: /pkg/.cursor/rules/${n}.mdc in .git/info/exclude - the file is gone; remove the line by hand`), n);
+});

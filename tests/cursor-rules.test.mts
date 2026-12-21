@@ -315,10 +315,103 @@ test('plan: isStackCopy needs the marker, then the record or the new text', () =
     assert.strictEqual(sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });
 
-test('plan: unpicked and uninstall return none until Task 7', () =>
+const unpicked = (facts: Partial<Facts>): Verdict => cursorRulePlan({ mode: 'unpicked', state: { kind: 'absent' }, recorded: undefined, held: true, want: WANT, tracked: false, ...facts });
+const uninstall = (facts: Partial<Facts>): Verdict => cursorRulePlan({ mode: 'uninstall', state: { kind: 'absent' }, recorded: undefined, held: false, want: undefined, tracked: false, ...facts });
+
+test('plan unpicked: a tracked file drops the record and is left', () =>
 {
-    assert.deepStrictEqual(cursorRulePlan({ mode: 'unpicked', state: fileOf(WANT), recorded: sha256(WANT), held: true, want: WANT, tracked: false }), { action: 'none' });
-    assert.deepStrictEqual(cursorRulePlan({ mode: 'uninstall', state: fileOf(WANT), recorded: sha256(WANT), held: false, want: undefined, tracked: false }), { action: 'none' });
+    assert.deepStrictEqual(unpicked({ tracked: true, state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'drop' });
+    assert.deepStrictEqual(unpicked({ tracked: true }), { action: 'drop' });
+});
+
+test('plan unpicked: absent, no record does nothing', () =>
+{
+    assert.deepStrictEqual(unpicked({}), { action: 'none' });
+    assert.deepStrictEqual(unpicked({ held: false, want: undefined }), { action: 'none' });
+});
+
+test('plan unpicked: absent, recorded drops the record', () =>
+{
+    assert.deepStrictEqual(unpicked({ recorded: H1 }), { action: 'drop' });
+});
+
+test('plan unpicked: the stack\'s copy by its hash is removed', () =>
+{
+    assert.deepStrictEqual(unpicked({ state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'remove', why: REMOVED_WHY.notPicked });
+    assert.deepStrictEqual(unpicked({ state: fileOf(MOVED), recorded: sha256(MOVED) }), { action: 'remove', why: REMOVED_WHY.notPicked });
+    assert.deepStrictEqual(unpicked({ held: false, want: undefined, state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'remove', why: REMOVED_WHY.notPicked });
+});
+
+test('plan unpicked: marked, bytes equal this run\'s text, no record removes', () =>
+{
+    assert.deepStrictEqual(unpicked({ state: fileOf(WANT), recorded: undefined }), { action: 'remove', why: REMOVED_WHY.notPicked });
+});
+
+test('plan unpicked: recorded hash stale, bytes equal this run\'s text removes', () =>
+{
+    assert.deepStrictEqual(unpicked({ state: fileOf(WANT), recorded: sha256(MOVED) }), { action: 'remove', why: REMOVED_WHY.notPicked });
+});
+
+test('plan unpicked: marked, bytes differ from the record and this run\'s text is told and the record kept', () =>
+{
+    assert.deepStrictEqual(unpicked({ state: fileOf(`${WANT}x`), recorded: sha256(WANT) }), { action: 'tell', dropRecord: false });
+    assert.deepStrictEqual(unpicked({ state: fileOf(`${WANT}x`), recorded: undefined }), { action: 'tell', dropRecord: false });
+    assert.deepStrictEqual(unpicked({ held: false, want: undefined, state: fileOf(`${WANT}x`), recorded: sha256(WANT) }), { action: 'tell', dropRecord: false });
+});
+
+test('plan unpicked: an unmarked file, a link or another kind is left and its record dropped', () =>
+{
+    assert.deepStrictEqual(unpicked({ state: fileOf('# mine\n'), recorded: H1 }), { action: 'drop' });
+    assert.deepStrictEqual(unpicked({ state: { kind: 'link' }, recorded: H1 }), { action: 'drop' });
+    assert.deepStrictEqual(unpicked({ state: { kind: 'other' }, recorded: H1 }), { action: 'drop' });
+    assert.deepStrictEqual(unpicked({ state: fileOf('# mine\n') }), { action: 'none' });
+    assert.deepStrictEqual(unpicked({ state: { kind: 'link' } }), { action: 'none' });
+});
+
+test('plan unpicked: an unreadable file is left, its record kept and the run says so', () =>
+{
+    assert.deepStrictEqual(unpicked({ state: { kind: 'unreadable' }, recorded: H1 }), { action: 'unread' });
+});
+
+test('plan unpicked: a comma pattern (want null) removes the stack\'s copy by its hash only', () =>
+{
+    assert.deepStrictEqual(unpicked({ want: null, state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'remove', why: REMOVED_WHY.notPicked });
+    assert.deepStrictEqual(unpicked({ want: null, state: fileOf(WANT), recorded: undefined }), { action: 'tell', dropRecord: false });
+});
+
+test('plan uninstall: a tracked file drops the record and is left', () =>
+{
+    assert.deepStrictEqual(uninstall({ tracked: true, state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'drop' });
+});
+
+test('plan uninstall: absent with no record does nothing, absent and recorded drops', () =>
+{
+    assert.deepStrictEqual(uninstall({}), { action: 'none' });
+    assert.deepStrictEqual(uninstall({ recorded: H1 }), { action: 'drop' });
+});
+
+test('plan uninstall: the stack\'s copy by its recorded hash is removed', () =>
+{
+    assert.deepStrictEqual(uninstall({ state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'remove', why: REMOVED_WHY.uninstall });
+});
+
+test('plan uninstall: recorded hash stale, bytes equal the store text is told and kept', () =>
+{
+    assert.deepStrictEqual(uninstall({ state: fileOf(WANT), recorded: sha256(MOVED) }), { action: 'tell', dropRecord: false });
+    assert.deepStrictEqual(uninstall({ state: fileOf(WANT), recorded: undefined }), { action: 'tell', dropRecord: false });
+});
+
+test('plan uninstall: a user edit is told and kept', () =>
+{
+    assert.deepStrictEqual(uninstall({ state: fileOf(`${WANT}x`), recorded: sha256(WANT) }), { action: 'tell', dropRecord: false });
+});
+
+test('plan uninstall: an unmarked file, a link or another kind is left and its record dropped', () =>
+{
+    assert.deepStrictEqual(uninstall({ state: fileOf('# mine\n'), recorded: H1 }), { action: 'drop' });
+    assert.deepStrictEqual(uninstall({ state: { kind: 'link' }, recorded: H1 }), { action: 'drop' });
+    assert.deepStrictEqual(uninstall({ state: { kind: 'other' }, recorded: H1 }), { action: 'drop' });
+    assert.deepStrictEqual(uninstall({ state: { kind: 'unreadable' }, recorded: H1 }), { action: 'unread' });
 });
 
 test('plan picked: a held rule with no text (store unread) changes nothing', () =>

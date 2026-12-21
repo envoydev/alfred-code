@@ -54,10 +54,11 @@ export function sandboxEnv(work: string): NodeJS.ProcessEnv
 
 // The two installs, `repo` and `repo/pkg`; `inspect(repo, run)` sees them with pkg's `.git` gone, `run(args)` being
 // workspace.js in the repo with the sandbox's environment: { code, out }.
-export function withNested<Result>(inspect: (repo: string, run: (args: string[], cwd?: string) => { code: number | null; out: string; err: string }, work: string) => Result): Result
+// `args`: flags added to both installs (`--agents claude,cursor`, say).
+export function withNested<Result>(inspect: (repo: string, run: (args: string[], cwd?: string) => { code: number | null; out: string; err: string }, work: string) => Result, args: string[] = []): Result
 {
     return seedRun(['install', 'install'], SELECTION, {
-        plugins: PLUGINS, env: COPY_ROUTE, source: SOURCE, cwds: ['repo', 'repo/pkg'], prepare: layOutNested,
+        plugins: PLUGINS, env: COPY_ROUTE, source: SOURCE, cwds: ['repo', 'repo/pkg'], prepare: layOutNested, args,
         inspect(repo)
         {
             const work = path.dirname(repo);

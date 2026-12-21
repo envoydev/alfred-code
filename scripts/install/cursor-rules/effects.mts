@@ -6,11 +6,12 @@ import path from 'node:path';
 import * as rulesSession from '../../../stack/hooks/rules-session-command.mts';
 import { CURSOR_RULES_DIR, CURSOR_RULE_EXT, hasMarker } from '../../../stack/hooks/rules-session-read.mts';
 import { realKey, realOf } from '../workspace-record.mts';
-import { ask } from './exclude.mts';
-import { ABSENT_CODE, ACTION, C_LOCALE, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, GIT_ARGS, GIT_TIMEOUT_MS, GIT_TRACKED_ARGS, LOCAL_SCOPE, LOG, NOT_A_REPOSITORY, NOT_EMPTY_CODES, REMOVED_WHY, TEMP_SUFFIX, TOLD, UNTRACKED_STATUS, WHY_KEPT } from './constants.mts';
+import { keptLine } from '../agent-folders/constants.mts';
+import { ask, ownExcludes, syncExcludes } from './exclude.mts';
+import { ABSENT_CODE, ACTION, C_LOCALE, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, GIT_ARGS, GIT_TIMEOUT_MS, GIT_TRACKED_ARGS, LOCAL_SCOPE, LOG, MODE, NOT_A_REPOSITORY, NOT_EMPTY_CODES, REMOVED_WHY, TEMP_SUFFIX, TOLD, UNTRACKED_STATUS, WHY_KEPT } from './constants.mts';
 import { cursorRulePlan, isPlainName, isStackCopy, sha256 } from './plan.mts';
 import { mdcText } from './text.mts';
-import type { FileState, Look, Pass, Runtime, SyncInput, SyncResult } from './types.mts';
+import type { FileState, Look, Pass, RemoveInput, RemoveResult, Runtime, SyncInput, SyncResult } from './types.mts';
 
 const errorCode = (err: unknown): string | undefined => (err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : undefined);
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -51,9 +52,9 @@ function parentInsideProject(pass: Pass, folder: string): boolean
 }
 
 // A real path that cannot be resolved is not inside.
-function rulesInsideProject(pass: Pass): boolean
+function rulesInsideProject({ realRoot, rulesAt }: { realRoot: string; rulesAt: string }): boolean
 {
-    try { return isInside(pass.realRoot, fs.realpathSync.native(pass.rulesAt)); }
+    try { return isInside(realRoot, fs.realpathSync.native(rulesAt)); }
     catch { return false; }
 }
 
@@ -65,9 +66,9 @@ const recordOf = (source: Record<string, string>): Record<string, string> =>
 };
 
 // A git lookup that throws counts as tracked, so the file is left as it is.
-function isTracked(input: SyncInput, rel: string): boolean
+function isTracked(probe: (rel: string) => boolean, rel: string): boolean
 {
-    try { return input.tracked(rel); }
+    try { return probe(rel); }
     catch { return true; }
 }
 
@@ -191,7 +192,7 @@ function applyName(pass: Pass, name: string, file: string | undefined): void
     const target = path.join(pass.rulesAt, `${name}${CURSOR_RULE_EXT}`);
     const state = stateOf(target);
     const recorded = Object.hasOwn(out.record, name) ? out.record[name] : undefined;
-    const verdict = cursorRulePlan({ mode: input.mode, state, held: file !== undefined, want, tracked: isTracked(input, FILE_PATH(name)), recorded });
+    const verdict = cursorRulePlan({ mode: input.mode, state, held: file !== undefined, want, tracked: isTracked(input.tracked, FILE_PATH(name)), recorded });
     const toldEntry = TOLD.kept(name);
     if (verdict.action === ACTION.tell)
     {
@@ -211,24 +212,45 @@ function applyName(pass: Pass, name: string, file: string | undefined): void
     }
 }
 
-// Removes `.cursor/rules` then `.cursor` where the stamp says the stack made them and they are empty.
+// One folder the stamp says the stack made: removed when empty, and its entry leaves `created` once it is gone (or was never
+// there). A link, a file or a path that cannot be looked at is skipped. `guard` refuses a path the caller may not touch.
+// 'full': it still holds files, left without a word. 'failed': another error, named.
+type FolderOutcome = 'gone' | 'skipped' | 'full' | 'failed';
+function removeMadeFolder(o: { entry: string; at: string; created: string[]; log: (line: string) => void; guard?: ((at: string) => boolean) | undefined }): FolderOutcome
+{
+    if (!o.created.includes(o.entry)) return 'skipped';
+    const seen = look(o.at);
+    if ('error' in seen || (seen.stats !== null && !seen.stats.isDirectory())) return 'skipped';
+    if (seen.stats !== null && o.guard !== undefined && !o.guard(o.at))
+    {
+        o.log(LOG.keptOutside(o.entry));
+        return 'skipped';
+    }
+    try
+    {
+        if (seen.stats !== null) fs.rmdirSync(o.at);
+        forget(o.created, o.entry);
+        return 'gone';
+    }
+    catch (err)
+    {
+        if (NOT_EMPTY_CODES.includes(errorCode(err) ?? '')) return 'full';
+        o.log(LOG.folderKept(o.entry, reasonOf(err)));
+        return 'failed';
+    }
+}
+
+// Removes `.cursor/rules` then `.cursor` where the stamp says the stack made them and they are empty. Where Cursor is not picked
+// and the first agent-folder pass left `.cursor` to this one (the record was not empty), a `.cursor` that still holds files says so.
 function removeMadeFolders(pass: Pass): void
 {
     const { out, input } = pass;
     for (const [entry, at] of [[FOLDER_RULES, pass.rulesAt], [FOLDER_CURSOR, pass.cursorAt]] as const)
     {
-        if (!out.created.includes(entry)) continue;
-        const seen = look(at);
-        if ('error' in seen || (seen.stats !== null && !seen.stats.isDirectory())) continue;
-        try
-        {
-            if (seen.stats !== null) fs.rmdirSync(at);
-            forget(out.created, entry);
-        }
-        catch (err)
-        {
-            if (!NOT_EMPTY_CODES.includes(errorCode(err) ?? '')) input.log(LOG.folderKept(entry, reasonOf(err)));
-        }
+        const outcome = removeMadeFolder({ entry, at, created: out.created, log: input.log });
+        if (entry !== FOLDER_CURSOR || outcome === 'skipped') continue;
+        if (outcome === 'full' && input.mode === MODE.unpicked && Object.keys(input.record).length > 0) tellOnce(out.told, TOLD.dir, `  ${keptLine(entry)}`, input.log);
+        else forget(out.told, TOLD.dir);
     }
 }
 
@@ -274,6 +296,93 @@ export function syncCursorRules(input: SyncInput): SyncResult
         applyName(pass, name, held.get(name));
     }
     removeMadeFolders(pass);
+    return out;
+}
+
+// The folders a removal may go into: 'ok', 'absent' (nothing there) or 'no' (a link, a file, an unreadable path or a real path outside
+// the project - one line says which, and nothing is removed through it).
+function removalFolders(realRoot: string, cursorAt: string, rulesAt: string, log: (line: string) => void): 'ok' | 'absent' | 'no'
+{
+    for (const [entry, at] of [[FOLDER_CURSOR, cursorAt], [FOLDER_RULES, rulesAt]] as const)
+    {
+        const seen = look(at);
+        if ('error' in seen) { log(LOG.keptFolder(entry, WHY_KEPT.folderUnread)); return 'no'; }
+        if (seen.stats === null) return 'absent';
+        if (seen.stats.isSymbolicLink()) { log(LOG.keptFolder(entry, WHY_KEPT.folderLink)); return 'no'; }
+        if (!seen.stats.isDirectory()) { log(LOG.keptFolder(entry, WHY_KEPT.folderOther)); return 'no'; }
+    }
+    if (rulesInsideProject({ realRoot, rulesAt })) return 'ok';
+    log(LOG.keptFolder(FOLDER_RULES, WHY_KEPT.folderOutside));
+    return 'no';
+}
+
+// One recorded name through the `uninstall` column: the stack's copy goes (past the guard), anything else is named or left.
+function removeRecorded(o: RemoveInput, rulesAt: string, out: RemoveResult): void
+{
+    const names = Object.keys(o.record);
+    const probe = names.length ? cursorTracked(o.projectRoot, o.rt, o.scope) : () => false;
+    for (const name of names)
+    {
+        if (!isPlainName(name)) { o.log(LOG.badName(name)); continue; }
+        const target = path.join(rulesAt, `${name}${CURSOR_RULE_EXT}`);
+        const state = stateOf(target);
+        const verdict = cursorRulePlan({ mode: MODE.uninstall, state, held: false, want: undefined, tracked: isTracked(probe, FILE_PATH(name)), recorded: o.record[name] });
+        if (verdict.action === ACTION.tell) o.log(LOG.keptAt(name, whyKept(state)));
+        else if (verdict.action === ACTION.unread) o.log(LOG.unread(name));
+        else if (verdict.action !== ACTION.remove) continue;
+        else if (o.guard !== undefined && !o.guard(target)) o.log(LOG.keptOutside(FILE_PATH(name)));
+        else if (unlinkCopy(target, name, o.log)) { o.log(LOG.removed(name, verdict.why)); out.removed.push(name); }
+        else out.failed = true;
+    }
+}
+
+function unlinkCopy(target: string, name: string, log: (line: string) => void): boolean
+{
+    try { fs.unlinkSync(target); }
+    catch (err) { log(LOG.removeFailed(name, reasonOf(err))); return false; }
+    return true;
+}
+
+// A marked regular file the record does not name stays, and is said once: uninstall removes only what the stamp records.
+function nameUnrecorded(o: RemoveInput, rulesAt: string): void
+{
+    let listed: string[] = [];
+    try { listed = fs.readdirSync(rulesAt).sort(); }
+    catch { listed = []; }
+    for (const file of listed)
+    {
+        const name = file.endsWith(CURSOR_RULE_EXT) ? file.slice(0, -CURSOR_RULE_EXT.length) : '';
+        if (!isPlainName(name) || Object.hasOwn(o.record, name)) continue;
+        const state = stateOf(path.join(rulesAt, file));
+        if (state.kind === FILE_KIND.file && hasMarker(state.text)) o.log(LOG.keptAt(name, WHY_KEPT.unrecorded));
+    }
+}
+
+// Removes the stack's recorded copies (the `uninstall` column), names a marked copy the stamp does not record, and takes `.cursor/rules` where
+// the stack made it and it is empty. `.cursor` is the caller's (`removeAgentFolders`). Nothing is removed through a link or past `guard`.
+export function removeCursorRules(o: RemoveInput): RemoveResult
+{
+    const out: RemoveResult = { created: [...o.created], removed: [], failed: false };
+    let realRoot: string;
+    try { realRoot = fs.realpathSync.native(o.projectRoot); }
+    catch { o.log(LOG.noRoot); return out; }
+    const cursorAt = path.join(realRoot, CURSOR_RULES_DIR[0]);
+    const rulesAt = path.join(cursorAt, CURSOR_RULES_DIR[1]);
+    const folders = removalFolders(realRoot, cursorAt, rulesAt, o.log);
+    if (folders === 'no') return out;
+    if (folders === 'ok')
+    {
+        removeRecorded(o, rulesAt, out);
+        nameUnrecorded(o, rulesAt);
+    }
+    if (removeMadeFolder({ entry: FOLDER_RULES, at: rulesAt, created: out.created, log: o.log, guard: o.guard }) === 'failed') out.failed = true;
+    if (o.excludes && o.scope === LOCAL_SCOPE)
+    {
+        // A copy that is still a regular file keeps its pair; a path that could not be looked at leaves every pair as it is.
+        const own = ownExcludes({ projectRoot: o.projectRoot, rt: o.rt }) ?? [];
+        const present = own.length ? regularCopies(o.projectRoot, own) : null;
+        if (present !== null) syncExcludes({ projectRoot: o.projectRoot, rt: o.rt, want: present.filter((name) => !out.removed.includes(name)), log: o.log });
+    }
     return out;
 }
 

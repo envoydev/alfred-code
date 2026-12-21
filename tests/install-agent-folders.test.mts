@@ -25,7 +25,7 @@ type FolderFacts = Parameters<typeof folderPlan>[0];
 // The JavaScript modules whose inferred types do not hold here (a `null` default reads as the only value): the members this file uses.
 interface VariablesApi { ignoreVerdict(projectRoot: string, dataRoot: string, rel?: string | null): { ignored: boolean; source?: string; line?: number; own?: boolean } }
 interface DocsApi { docsVersioningAdvice(options: { projectRoot: string; docsPath: string; scope: string; dataRoot: string }): { value: string; firm: boolean } }
-interface RunOptions { cursor?: boolean; scope?: string; versioning?: string | null; told?: string[]; created?: string[]; second?: boolean; skip?: Record<string, string | null> }
+interface RunOptions { cursor?: boolean; cursorDirLater?: boolean; scope?: string; versioning?: string | null; told?: string[]; created?: string[]; second?: boolean; skip?: Record<string, string | null> }
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-folders-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -41,10 +41,10 @@ const project = ({ repo = true }: { repo?: boolean } = {}): string =>
 };
 const read = (root: string, ...rel: string[]): string | null => { try { return fs.readFileSync(path.join(root, ...rel), 'utf8'); } catch { return null; } };
 const put = (root: string, rel: string, text: string): void => { const f = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
-const run = (root: string, { scope = 'project', versioning = 'local', told = [], created = [], second = false, skip, cursor }: RunOptions = {}) =>
+const run = (root: string, { scope = 'project', versioning = 'local', told = [], created = [], second = false, skip, cursor, cursorDirLater }: RunOptions = {}) =>
 {
     const lines: string[] = [];
-    const record = apply({ projectRoot: root, claudeDir: path.join(root, '.claude'), scope, log: (l) => lines.push(l), rt, told, created }, { versioning, second, ...(skip === undefined ? {} : { skip }), ...(cursor === undefined ? {} : { cursor }) });
+    const record = apply({ projectRoot: root, claudeDir: path.join(root, '.claude'), scope, log: (l) => lines.push(l), rt, told, created }, { versioning, second, ...(skip === undefined ? {} : { skip }), ...(cursor === undefined ? {} : { cursor }), ...(cursorDirLater === undefined ? {} : { cursorDirLater }) });
     return { lines, ...record };
 };
 
@@ -408,6 +408,29 @@ test('apply: dropping Cursor keeps a .cursor holding files of yours and says so 
     const again = run(root, { cursor: false, created: off.createdDirs, told: off.toldTracked });
     assert.deepStrictEqual(again.lines, [], 'the next run has nothing to remove and says nothing');
     assert.strictEqual(read(root, '.cursor', 'mine.json'), '{}\n');
+});
+
+test('agent folders: cursorDirLater removes the stack\'s .cursor/.gitignore and leaves the folder silently', () =>
+{
+    const root = project();
+    const on = run(root);
+    put(root, '.cursor/rules/ts.mdc', 'x\n');
+    const later = run(root, { cursor: false, cursorDirLater: true, created: on.createdDirs, told: on.toldTracked });
+    assert.strictEqual(read(root, '.cursor', '.gitignore'), null);
+    assert.strictEqual(read(root, '.cursor', 'rules', 'ts.mdc'), 'x\n');
+    assert.deepStrictEqual(later.createdDirs, ['.cursor']);
+    assert.ok(later.lines.some((l) => l.includes('.cursor/.gitignore removed')), 'the file removal is still said');
+    assert.ok(!later.lines.some((l) => l.includes(keptLine('.cursor')) || l.includes('.cursor removed')), later.lines.join('\n'));
+});
+
+test('agent folders: without cursorDirLater the same call logs the kept line, as before', () =>
+{
+    const root = project();
+    const on = run(root);
+    put(root, '.cursor/rules/ts.mdc', 'x\n');
+    const now = run(root, { cursor: false, created: on.createdDirs, told: on.toldTracked });
+    assert.strictEqual(now.lines.filter((l) => l.includes(keptLine('.cursor'))).length, 1);
+    assert.deepStrictEqual(now.createdDirs, ['.cursor']);
 });
 
 test('apply: dropping Cursor keeps a .cursor/.gitignore of the user\'s, names it once under its own entry', () =>

@@ -35,13 +35,13 @@ export function createReport()
         // An own copy the run moved aside is no longer kept as the user's: the stack's copy took its place.
         unkeep: (kind: string, name: unknown): void => { events[EVENT.kept].delete(itemName(kind, name)); },
         names,
-        // True when the run added, updated or removed an item a session loads at its start (a rule or an agent).
         // True when the run changed at least one item a session loads and every such item is of `kind`.
         changedOnly: (kind: string): boolean =>
         {
             const kinds = [EVENT.added, EVENT.updated, EVENT.removed].flatMap((event) => [...events[event]].map((item) => item.split(' ')[0] ?? '')).filter((k) => SESSION_KINDS.includes(k));
             return kinds.length > 0 && kinds.every((k) => k === kind);
         },
+        // True when the run added, updated or removed an item a session loads at its start (a rule or an agent).
         changedSessionItems: (): boolean => [EVENT.added, EVENT.updated, EVENT.removed].some((event) => [...events[event]].some((item) => SESSION_KINDS.includes(item.split(' ')[0] ?? ''))),
         // `rel` is the level's path below the run's top, `.` for the top itself.
         line: (rel: string): string => `${REPORT_PREFIX} ${rel}: added ${names(EVENT.added).length}${listed(EVENT.added)}, updated ${names(EVENT.updated).length}, removed ${names(EVENT.removed).length}${listed(EVENT.removed)}, kept, yours ${names(EVENT.kept).length}${listed(EVENT.kept)}`,

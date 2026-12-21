@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as realRuntime from '../scripts/install/runtime.mts';
 import { EXCLUDE_COMMENT } from '../scripts/install/cursor-rules/constants.mts';
-import { ownExcludes, syncExcludes } from '../scripts/install/cursor-rules/exclude.mts';
+import { ownExcludeLines, ownExcludes, syncExcludes } from '../scripts/install/cursor-rules/exclude.mts';
 import type { Runtime } from '../scripts/install/cursor-rules/types.mts';
 import { POSIX_NOT_ROOT } from '../scripts/cursor-rules-sync-fixture.mts';
 
@@ -90,6 +90,19 @@ test('exclude: a nested project\'s line carries its prefix', () =>
     assert.deepStrictEqual(ownExcludes({ projectRoot: repo, rt }), ['top']);
     sync(sub, []);
     assert.ok(readExclude(repo).endsWith(pair('top')));
+});
+
+test('exclude: ownExcludeLines gives each pair its name and its line, and writes nothing', () =>
+{
+    const repo = make();
+    const sub = path.join(repo, 'sub');
+    fs.mkdirSync(sub);
+    sync(sub, ['a', 'b']);
+    const before = readExclude(repo);
+    assert.deepStrictEqual(ownExcludeLines({ projectRoot: sub, rt }), [{ name: 'a', line: '/sub/.cursor/rules/a.mdc' }, { name: 'b', line: '/sub/.cursor/rules/b.mdc' }]);
+    assert.deepStrictEqual(ownExcludeLines({ projectRoot: repo, rt }), []);
+    assert.strictEqual(ownExcludeLines({ projectRoot: make(false), rt }), null);
+    assert.strictEqual(readExclude(repo), before);
 });
 
 test('exclude: a prefix with a glob character is escaped so the line matches only that folder', () =>

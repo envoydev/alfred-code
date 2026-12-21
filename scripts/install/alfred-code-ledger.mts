@@ -18,6 +18,8 @@ import * as stampLayer from './stamp-command.mts';
 import * as library from './library.mts';
 import { carriedRows } from './records.mts';
 import * as nativeRules from './native-rules.mts';
+import * as runtime from './runtime.mts';
+import { removeCursorRules } from './cursor-rules/effects.mts';
 import * as uninstallLayer from './uninstall-command.mts';
 import * as toolIgnoresLayer from './tool-ignores.mts';
 import * as workspace from './workspace.mts';
@@ -314,7 +316,10 @@ export function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDi
     const homeDir = (k: Kind) => links.homeOf(projectRoot, k, { write: false }).dir;
     links.removeLinks({ projectRoot, record: stampLayer.readLinks(file), log });
     uninstallLayer.removeManagedFiles({ claudeDir, skillsDir: homeDir('skills'), agentsDir: homeDir('agents'), library: stampLayer.readLibrary(file) || {}, files: ledger.files || {}, instructionsKind: stampLayer.readInstructionsFile(file), seed: instructionsSeed, log });
-    uninstallLayer.removeAgentFolders({ projectRoot, claudeDir, created: stampLayer.readCreatedDirs(file), log });
+    // The stack's `.mdc` copies go before `.cursor`, which the agent-folder removal takes once it is empty.
+    const left = removeCursorRules({ projectRoot, record: stampLayer.readCursorRules(file), created: stampLayer.readCreatedDirs(file), scope, rt: runtime, excludes: true, log });
+    if (left.failed) note('a Cursor rule file or its folder could not be removed - the stamp stays; run uninstall again to finish');
+    uninstallLayer.removeAgentFolders({ projectRoot, claudeDir, created: left.created, log });
     nativeRules.removeNative({ projectRoot, log });
     uninstallLayer.removeGeneratedRules({ claudeDir, projectRoot, sourceDir: path.join(import.meta.dirname, '..', '..'), docsPath, log });
     toolIgnoresLayer.removeToolIgnores({ projectRoot, record: stampLayer.readToolIgnores(file), log, note });

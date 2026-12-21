@@ -21,7 +21,8 @@ export interface Runtime
     spawnCommand: (command: string, args: readonly string[], options: { cwd: string; encoding: 'utf8'; stdio: ('ignore' | 'pipe')[] }) => { status: number | null; stdout: string };
 }
 export interface ApplyContext { projectRoot: string; claudeDir: string; scope: string; log: Log; rt: Runtime; told?: string[]; created?: string[] }
-export interface ApplyOptions { versioning: string | null; second?: boolean; skip?: Record<string, string | null>; cursor?: boolean }
+// `cursorDirLater`: the Cursor rule pass removes `.cursor` itself (it still holds the stack's `.mdc` copies here), so the remove branch leaves the folder and says nothing.
+export interface ApplyOptions { versioning: string | null; second?: boolean; skip?: Record<string, string | null>; cursor?: boolean; cursorDirLater?: boolean }
 export interface ApplyResult { toldTracked: string[]; createdDirs: string[]; failed: string[]; failedWant: Record<string, string | null> }
 export interface TextWrite { folder: string; dir: string; file: string; have: string | null; text: string; log: Log }
 export interface TextRemove { folder: string; file: string; have: string | null; cursor?: boolean | undefined; log: Log }

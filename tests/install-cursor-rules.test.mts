@@ -278,3 +278,115 @@ test('install: a run that changed only a Cursor file prints the Cursor new-sessi
     assert.ok((both.outs[1] as string).includes(NEW_SESSION_LINE), 'a Claude rule changed too');
     assert.ok(!(both.outs[1] as string).includes(NEW_CURSOR_SESSION_LINE));
 });
+
+// Task 7: removal where Agents leaves Cursor out, and at uninstall.
+const CLAUDE_ONLY = ['--installed-only', '--agents', 'claude'];
+const mdcPath = (repo: string, name: string): string => path.join(repo, '.cursor', 'rules', `${name}.mdc`);
+const cursorLines = (out: string): string[] => out.split('\n').filter((l) => l.includes('cursor rule'));
+
+test('install: switching Agents to claude removes only the stack\'s copies', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'update', 'update'], { args: [BOTH, (repo: string) =>
+    {
+        fs.writeFileSync(mdcPath(repo, 'mine'), '# mine\n');
+        fs.appendFileSync(mdcPath(repo, 'markdown-docs'), 'my edit\n');
+        return CLAUDE_ONLY;
+    }, CLAUDE_ONLY] });
+    const s = r.result;
+    assert.deepStrictEqual(Object.keys(s.mdc).sort(), ['markdown-docs', 'mine']);
+    assert.strictEqual(s.mdc.mine, '# mine\n');
+    assert.ok(s.mdc['markdown-docs']?.endsWith('my edit\n'));
+    const record = (lineOf(s.stamp, 'cursor-rules') ?? '').split(',');
+    assert.strictEqual(record.length, 1);
+    assert.ok(record[0]?.startsWith('markdown-docs='));
+    const first = r.outs[1] as string;
+    assert.strictEqual(cursorLines(first).filter((l) => l.includes('cursor rule kept') && l.includes('markdown-docs.mdc')).length, 1, first);
+    assert.ok(cursorLines(first).some((l) => l.includes('cursor rule removed: .cursor/rules/alfred-security.mdc - Cursor is not picked here (Agents)')), first);
+    assert.ok(!cursorLines(first).some((l) => l.includes('mine.mdc')));
+    assert.deepStrictEqual(cursorLines(r.outs[2] as string), [], 'a second update names nothing');
+});
+
+test('install: switching Agents to claude with local docs versioning leaves no .cursor and no contradiction', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'update'], { args: [[...BOTH, '--docs-versioning', 'local'], CLAUDE_ONLY] });
+    assert.ok(Object.keys((r.steps[0] as Seen).mdc).length >= 7);
+    assert.strictEqual(r.result.hasCursor, false);
+    assert.strictEqual(lineOf(r.result.stamp, 'cursor-rules'), null);
+    assert.ok(!(r.outs[1] as string).includes('stays - it holds files of yours'), r.outs[1]);
+});
+
+test('install: switching Agents to claude with local docs versioning and a user file keeps .cursor and says so once', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'update', 'update'], { args: [[...BOTH, '--docs-versioning', 'local'], (repo: string) =>
+    {
+        fs.writeFileSync(mdcPath(repo, 'mine'), '# mine\n');
+        return CLAUDE_ONLY;
+    }, CLAUDE_ONLY] });
+    assert.deepStrictEqual(Object.keys(r.result.mdc), ['mine']);
+    const said = (out: string): number => out.split('\n').filter((l) => l.includes('.cursor stays - it holds files of yours')).length;
+    assert.strictEqual(said(r.outs[1] as string), 1, r.outs[1]);
+    assert.strictEqual(said(r.outs[2] as string), 0, r.outs[2]);
+});
+
+test('install: switching back to claude,cursor writes them again', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'update', 'update'], { args: [BOTH, CLAUDE_ONLY, ['--installed-only', ...BOTH]] });
+    const [, off, on] = r.steps as Seen[];
+    assert.deepStrictEqual(Object.keys((off as Seen).mdc), []);
+    assert.deepStrictEqual(Object.keys((on as Seen).mdc).sort(), written(on as Seen));
+    assert.ok(Object.keys((on as Seen).mdc).length >= 7);
+});
+
+test('uninstall: the recorded copies and their folders go, an unrecorded marked copy stays and is named', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'uninstall'], { args: [BOTH, (repo: string) =>
+    {
+        fs.writeFileSync(mdcPath(repo, 'late'), fs.readFileSync(mdcPath(repo, 'markdown-docs'), 'utf8'));
+        return [];
+    }] });
+    assert.deepStrictEqual(Object.keys(r.result.mdc), ['late']);
+    assert.ok(r.out.includes('cursor rule kept: .cursor/rules/late.mdc - the stamp does not record it, so it stays'), r.out);
+    assert.strictEqual(r.result.hasCursor, true);
+});
+
+test('uninstall: with every copy recorded, .cursor/rules and .cursor are both gone', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'uninstall'], { args: [BOTH, []] });
+    assert.strictEqual(r.result.hasCursor, false);
+    assert.ok(cursorLines(r.out).some((l) => l.includes('cursor rule removed: .cursor/rules/markdown-docs.mdc - the install is removed')), r.out);
+});
+
+test('uninstall: a local install\'s exclude pairs go with the files', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'uninstall'], { args: [[...BOTH, '--scope', 'local'], []] });
+    assert.ok(((r.steps[0] as Seen).exclude ?? '').includes('/.cursor/rules/markdown-docs.mdc'));
+    assert.ok(!(r.result.exclude ?? '').includes('.cursor/rules'), r.result.exclude ?? '');
+    assert.strictEqual(r.result.hasCursor, false);
+    assert.strictEqual(r.result.porcelain, '');
+});
+
+test('uninstall: a link at .cursor/rules removes nothing behind it', POSIX_ONLY, () =>
+{
+    let behind = '';
+    let left = 0;
+    run(['install', 'uninstall'], { args: [BOTH, (repo: string, work: string) =>
+    {
+        behind = path.join(work, 'elsewhere');
+        fs.renameSync(path.join(repo, '.cursor', 'rules'), behind);
+        fs.symlinkSync(behind, path.join(repo, '.cursor', 'rules'));
+        return [];
+    }], inspect: (repo) => { left = fs.readdirSync(behind).length; return seen(repo); } });
+    assert.ok(left >= 7, String(left));
+});
+
+test('uninstall: a tracked copy at local scope is left and only its record goes', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'uninstall'], { args: [[...BOTH, '--scope', 'local'], (repo: string) =>
+    {
+        git(repo, 'add', '-f', '.cursor/rules/markdown-docs.mdc');
+        git(repo, 'commit', '-qm', 'tracked copy');
+        return [];
+    }] });
+    assert.deepStrictEqual(Object.keys(r.result.mdc), ['markdown-docs']);
+    assert.strictEqual(r.result.mdc['markdown-docs'], (r.steps[0] as Seen).mdc['markdown-docs']);
+});
