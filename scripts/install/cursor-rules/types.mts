@@ -11,7 +11,8 @@ export type FileState =
     | { kind: typeof FILE_KIND.unreadable }
     | { kind: typeof FILE_KIND.file; text: string };
 
-// `want`: the `.mdc` text of a held rule, null when a pattern holds a comma, undefined for a name no rule holds.
+// `want`: the `.mdc` text of a held rule, null when a pattern holds a comma, undefined for a name no rule holds
+// and for a name held, but the store read failed (the plan then keeps the file and its record).
 // `tracked`: true only at local scope, when git tracks the file.
 export interface Facts
 {
@@ -32,3 +33,48 @@ export type Verdict =
     | { action: typeof ACTION.drop }
     | { action: typeof ACTION.tell; dropRecord: boolean }
     | { action: typeof ACTION.unread };
+
+// The pass on disk: what it is given and what it hands back.
+export interface SyncInput
+{
+    projectRoot: string;
+    mode: typeof MODE.picked | typeof MODE.unpicked;
+    // null: the held set could not be read.
+    rules: { name: string; file: string }[] | null;
+    // The stamp's `cursor-rules` record, name -> sha256.
+    record: Record<string, string>;
+    // The stamp's told-tracked and created-dirs, as the run holds them.
+    told: string[];
+    created: string[];
+    // Local scope only: git tracks the file at `rel`. `() => false` elsewhere.
+    tracked: (rel: string) => boolean;
+    log: (line: string) => void;
+}
+
+export interface SyncResult
+{
+    record: Record<string, string>;
+    told: string[];
+    created: string[];
+    written: string[];
+    updated: string[];
+    removed: string[];
+    kept: string[];
+    changed: boolean;
+}
+
+// What one look at a path found: its lstat, null where nothing is there, or the reason it could not be looked at.
+export type Look = { stats: import('node:fs').Stats | null } | { error: string };
+
+// The state one pass carries: the folders' paths and whether they exist, and the answer of the first folder make.
+export interface Pass
+{
+    input: SyncInput;
+    out: SyncResult;
+    realRoot: string;
+    cursorAt: string;
+    rulesAt: string;
+    have: { cursor: boolean; rules: boolean };
+    // undefined: not tried yet; null: the folders are there; a string: why they cannot be used ('' when the run already said so).
+    folders: string | null | undefined;
+}

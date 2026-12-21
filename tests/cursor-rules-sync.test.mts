@@ -1,0 +1,195 @@
+// Cursor rule files, Task 4: the pass on disk (install/cursor-rules/effects.mts) - the rows of the picked column and the links.
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { mdcText } from '../scripts/install/cursor-rules/text.mts';
+import { sha256 } from '../scripts/install/cursor-rules/plan.mts';
+import { OTHER_HASH, POSIX, WANT, MOVED_RAW, RAW, fileAt, read, rulesDir, rulesIn, seedFile, setup } from '../scripts/cursor-rules-sync-fixture.mts';
+
+test('sync: absent, no record writes the file and records its hash', (t) =>
+{
+    const env = setup(t);
+    const result = env.run();
+    assert.strictEqual(read(fileAt(env)), WANT);
+    assert.deepStrictEqual(result.written, ['ts']);
+    assert.strictEqual(result.record.ts, sha256(WANT));
+    assert.strictEqual(result.changed, true);
+    assert.deepStrictEqual(env.lines, ['cursor rule written: .cursor/rules/ts.mdc']);
+    assert.deepStrictEqual(rulesIn(env), ['ts.mdc']);
+});
+
+test('sync: absent, recorded writes it again', (t) =>
+{
+    const env = setup(t);
+    const first = env.run();
+    fs.rmSync(fileAt(env));
+    const second = env.run({ record: first.record, created: first.created });
+    assert.strictEqual(read(fileAt(env)), WANT);
+    assert.deepStrictEqual(second.written, ['ts']);
+    assert.strictEqual(second.record.ts, sha256(WANT));
+});
+
+test('sync: the stack\'s copy unchanged is kept and nothing is logged', (t) =>
+{
+    const env = setup(t);
+    const first = env.run();
+    env.lines.length = 0;
+    const second = env.run({ record: first.record, created: first.created });
+    assert.deepStrictEqual(env.lines, []);
+    assert.strictEqual(second.changed, false);
+    assert.deepStrictEqual(second.written, []);
+    assert.deepStrictEqual({ ...second.record }, { ts: sha256(WANT) });
+});
+
+test('sync: the stack\'s copy, store text moved, is rewritten and re-recorded', (t) =>
+{
+    const env = setup(t);
+    const first = env.run();
+    const held = [env.addStore('ts', MOVED_RAW)];
+    const second = env.run({ rules: held, record: first.record, created: first.created });
+    const moved = mdcText(MOVED_RAW, 'ts') as string;
+    assert.strictEqual(read(fileAt(env)), moved);
+    assert.deepStrictEqual(second.updated, ['ts']);
+    assert.strictEqual(second.record.ts, sha256(moved));
+    assert.ok(env.lines.includes('cursor rule updated: .cursor/rules/ts.mdc'));
+    assert.deepStrictEqual(rulesIn(env), ['ts.mdc']);
+});
+
+test('sync: marked, no record, bytes equal is claimed', (t) =>
+{
+    const env = setup(t);
+    seedFile(env, 'ts', WANT);
+    const result = env.run();
+    assert.strictEqual(result.record.ts, sha256(WANT));
+    assert.strictEqual(result.changed, true);
+    assert.deepStrictEqual(result.written, []);
+    assert.strictEqual(read(fileAt(env)), WANT);
+    assert.deepStrictEqual(env.lines, []);
+});
+
+test('sync: marked, bytes differ from both the record and this run\'s text is kept and named once', (t) =>
+{
+    const env = setup(t);
+    const edited = `${WANT}My own line.\n`;
+    seedFile(env, 'ts', edited);
+    const first = env.run({ record: { ts: sha256(WANT) } });
+    assert.strictEqual(read(fileAt(env)), edited);
+    assert.strictEqual(env.lines.length, 1);
+    assert.ok(env.lines[0]?.startsWith('  !! cursor rule kept, yours: .cursor/rules/ts.mdc'));
+    assert.deepStrictEqual(first.told, ['cursor-rule:ts']);
+    assert.deepStrictEqual(first.kept, ['ts']);
+    assert.strictEqual(first.record.ts, sha256(WANT));
+    env.lines.length = 0;
+    env.run({ record: first.record, told: first.told });
+    assert.deepStrictEqual(env.lines, []);
+});
+
+test('sync: a stale record with bytes equal to this run\'s text is claimed and re-recorded', (t) =>
+{
+    const env = setup(t);
+    const first = env.run();
+    env.lines.length = 0;
+    const second = env.run({ record: { ts: OTHER_HASH }, created: first.created });
+    assert.strictEqual(second.record.ts, sha256(read(fileAt(env))));
+    assert.strictEqual(second.changed, true);
+    assert.deepStrictEqual(env.lines, []);
+});
+
+test('sync: an unmarked file of the name is kept and named once, the record dropped', (t) =>
+{
+    const env = setup(t);
+    seedFile(env, 'ts', 'my own rule\n');
+    const result = env.run({ record: { ts: OTHER_HASH } });
+    assert.strictEqual(read(fileAt(env)), 'my own rule\n');
+    assert.strictEqual(Object.hasOwn(result.record, 'ts'), false);
+    assert.deepStrictEqual(result.told, ['cursor-rule:ts']);
+    assert.strictEqual(env.lines.length, 1);
+    env.lines.length = 0;
+    env.run({ told: result.told });
+    assert.deepStrictEqual(env.lines, []);
+});
+
+test('sync: a tracked file drops the record and is left alone', (t) =>
+{
+    const env = setup(t);
+    seedFile(env, 'ts', WANT);
+    const result = env.run({ record: { ts: sha256(WANT) }, tracked: (rel) => rel === '.cursor/rules/ts.mdc' });
+    assert.strictEqual(Object.hasOwn(result.record, 'ts'), false);
+    assert.strictEqual(read(fileAt(env)), WANT);
+    assert.deepStrictEqual(env.lines, []);
+});
+
+test('sync: a link at .cursor writes nothing through it', POSIX, (t) =>
+{
+    const env = setup(t);
+    const target = path.join(env.dir, 'elsewhere');
+    fs.mkdirSync(target);
+    fs.symlinkSync(target, path.join(env.project, '.cursor'));
+    const result = env.run({ record: { ts: OTHER_HASH } });
+    assert.deepStrictEqual(fs.readdirSync(target), []);
+    assert.deepStrictEqual(result.told, ['cursor-rules:link']);
+    assert.deepStrictEqual({ ...result.record }, { ts: OTHER_HASH });
+    assert.strictEqual(result.changed, false);
+    assert.strictEqual(env.lines.length, 1);
+    env.lines.length = 0;
+    env.run({ told: result.told });
+    assert.deepStrictEqual(env.lines, []);
+});
+
+test('sync: a link at .cursor/rules writes nothing through it', POSIX, (t) =>
+{
+    const env = setup(t);
+    const target = path.join(env.dir, 'elsewhere');
+    fs.mkdirSync(target);
+    fs.mkdirSync(path.join(env.project, '.cursor'));
+    fs.symlinkSync(target, rulesDir(env));
+    const result = env.run();
+    assert.deepStrictEqual(fs.readdirSync(target), []);
+    assert.deepStrictEqual(result.told, ['cursor-rules:link']);
+    assert.strictEqual(env.lines.length, 1);
+});
+
+test('sync: a link at <name>.mdc writes nothing through it', POSIX, (t) =>
+{
+    const env = setup(t);
+    const target = path.join(env.dir, 'user-file.mdc');
+    fs.writeFileSync(target, 'user text\n');
+    fs.mkdirSync(rulesDir(env), { recursive: true });
+    fs.symlinkSync(target, fileAt(env));
+    const result = env.run();
+    assert.strictEqual(read(target), 'user text\n');
+    assert.strictEqual(fs.lstatSync(fileAt(env)).isSymbolicLink(), true);
+    assert.deepStrictEqual(result.told, ['cursor-rule:ts']);
+    assert.strictEqual(env.lines.length, 1);
+});
+
+test('sync: a link that was told about is forgotten once it is gone', (t) =>
+{
+    const env = setup(t);
+    assert.deepStrictEqual(env.run({ told: ['cursor-rules:link'] }).told, []);
+});
+
+test('sync: a recorded name no rule holds is removed', (t) =>
+{
+    const env = setup(t, { ts: RAW, old: RAW });
+    const first = env.run();
+    assert.deepStrictEqual(rulesIn(env), ['old.mdc', 'ts.mdc']);
+    env.lines.length = 0;
+    const second = env.run({ rules: env.held.filter((rule) => rule.name === 'ts'), record: first.record, created: first.created });
+    assert.deepStrictEqual(rulesIn(env), ['ts.mdc']);
+    assert.deepStrictEqual(second.removed, ['old']);
+    assert.strictEqual(Object.hasOwn(second.record, 'old'), false);
+    assert.strictEqual(second.changed, true);
+    assert.ok(env.lines[0]?.startsWith('cursor rule removed: .cursor/rules/old.mdc - '));
+});
+
+test('sync: a user file at a dropped name stays', (t) =>
+{
+    const env = setup(t);
+    seedFile(env, 'old', 'user text\n');
+    const result = env.run({ record: { old: OTHER_HASH } });
+    assert.strictEqual(read(fileAt(env, 'old')), 'user text\n');
+    assert.strictEqual(Object.hasOwn(result.record, 'old'), false);
+    assert.deepStrictEqual(result.removed, []);
+});

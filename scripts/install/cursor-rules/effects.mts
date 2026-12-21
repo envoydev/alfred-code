@@ -1,0 +1,262 @@
+// The Cursor rule pass on disk: the one place that reads or writes `<project>/.cursor/rules`. It reads each file's state,
+// asks `cursorRulePlan` for a verdict, applies it, and hands back the stamp's records. Nothing is written through a link,
+// and a read that fails is never taken for an absent file.
+import fs from 'node:fs';
+import path from 'node:path';
+import { CURSOR_RULES_DIR, CURSOR_RULE_EXT, hasMarker } from '../../../stack/hooks/rules-session-read.mts';
+import { ABSENT_CODE, ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOG, NOT_EMPTY_CODES, REMOVED_WHY, TEMP_SUFFIX, TOLD, WHY_KEPT } from './constants.mts';
+import { cursorRulePlan, isPlainName, sha256 } from './plan.mts';
+import { mdcText } from './text.mts';
+import type { FileState, Look, Pass, SyncInput, SyncResult } from './types.mts';
+
+const errorCode = (err: unknown): string | undefined => (err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : undefined);
+const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+// Only ENOENT means nothing is there; any other failure is a path that cannot be judged.
+function look(file: string): Look
+{
+    try { return { stats: fs.lstatSync(file) }; }
+    catch (err) { return errorCode(err) === ABSENT_CODE ? { stats: null } : { error: reasonOf(err) }; }
+}
+
+function stateOf(file: string): FileState
+{
+    const seen = look(file);
+    if ('error' in seen) return { kind: FILE_KIND.unreadable };
+    if (seen.stats === null) return { kind: FILE_KIND.absent };
+    if (seen.stats.isSymbolicLink()) return { kind: FILE_KIND.link };
+    if (!seen.stats.isFile()) return { kind: FILE_KIND.other };
+    try { return { kind: FILE_KIND.file, text: fs.readFileSync(file, 'utf8') }; }
+    catch (err) { return { kind: errorCode(err) === ABSENT_CODE ? FILE_KIND.absent : FILE_KIND.unreadable }; }
+}
+
+function isInside(root: string, inner: string): boolean
+{
+    const relative = path.relative(root, inner);
+    return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+// A real path that cannot be resolved is not inside.
+function rulesInsideProject(pass: Pass): boolean
+{
+    try { return isInside(pass.realRoot, fs.realpathSync.native(pass.rulesAt)); }
+    catch { return false; }
+}
+
+const recordOf = (source: Record<string, string>): Record<string, string> =>
+{
+    const copy = Object.create(null) as Record<string, string>;
+    for (const [name, hash] of Object.entries(source)) copy[name] = hash;
+    return copy;
+};
+
+// A git lookup that throws counts as tracked, so the file is left as it is.
+function isTracked(input: SyncInput, rel: string): boolean
+{
+    try { return input.tracked(rel); }
+    catch { return true; }
+}
+
+function tellOnce(told: string[], entry: string, line: string, log: (line: string) => void): void
+{
+    if (told.includes(entry)) return;
+    told.push(entry);
+    log(line);
+}
+
+const forget = (told: string[], entry: string): void =>
+{
+    const at = told.indexOf(entry);
+    if (at !== -1) told.splice(at, 1);
+};
+
+// The folders `.cursor` and `.cursor/rules`, made when missing. null: they are there and inside the project.
+function makeFolders(pass: Pass): string | null
+{
+    if (pass.folders !== undefined) return pass.folders;
+    try
+    {
+        for (const [key, at, entry] of [['cursor', pass.cursorAt, FOLDER_CURSOR], ['rules', pass.rulesAt, FOLDER_RULES]] as const)
+        {
+            if (pass.have[key]) continue;
+            fs.mkdirSync(at);
+            pass.have[key] = true;
+            if (!pass.out.created.includes(entry)) pass.out.created.push(entry);
+        }
+    }
+    catch (err) { return (pass.folders = reasonOf(err)); }
+    if (rulesInsideProject(pass)) return (pass.folders = null);
+    pass.input.log(LOG.outside(FOLDER_RULES));
+    return (pass.folders = '');
+}
+
+// Writes `text` to a temp file beside `target` and renames it over, so a killed run leaves no half file at the target.
+function writeAtomically(target: string, text: string): void
+{
+    const temp = path.join(path.dirname(target), `.${path.basename(target)}${TEMP_SUFFIX}`);
+    try
+    {
+        const leftover = look(temp);
+        if ('stats' in leftover && leftover.stats?.isFile()) fs.unlinkSync(temp);
+        fs.writeFileSync(temp, text, { flag: 'wx' });
+        fs.renameSync(temp, target);
+    }
+    catch (err)
+    {
+        const left = look(temp);
+        if ('stats' in left && left.stats?.isFile()) { try { fs.unlinkSync(temp); } catch { /* the original failure is the one reported */ } }
+        throw err;
+    }
+}
+
+function whyKept(state: FileState): string
+{
+    if (state.kind === FILE_KIND.link) return WHY_KEPT.link;
+    if (state.kind !== FILE_KIND.file) return WHY_KEPT.other;
+    return hasMarker(state.text) ? WHY_KEPT.edited : WHY_KEPT.unmarked;
+}
+
+function removeFile(pass: Pass, name: string, target: string, why: string): boolean
+{
+    try { fs.unlinkSync(target); }
+    catch (err) { pass.input.log(LOG.removeFailed(name, reasonOf(err))); return false; }
+    pass.input.log(LOG.removed(name, why));
+    pass.out.removed.push(name);
+    delete pass.out.record[name];
+    pass.out.changed = true;
+    return true;
+}
+
+function writeFile(pass: Pass, name: string, target: string, text: string, fresh: boolean): void
+{
+    const { out, input } = pass;
+    const folderError = fresh ? makeFolders(pass) : null;
+    try
+    {
+        if (folderError !== null) throw new Error(folderError);
+        writeAtomically(target, text);
+    }
+    catch (err)
+    {
+        if (fresh)
+        {
+            if (folderError !== '') input.log(LOG.writeFailed(name, reasonOf(err)));
+            return;
+        }
+        input.log(LOG.rewriteFailed(name, reasonOf(err)));
+        removeFile(pass, name, target, REMOVED_WHY.rewriteFailed);
+        return;
+    }
+    out.record[name] = sha256(text);
+    out.changed = true;
+    (fresh ? out.written : out.updated).push(name);
+    input.log(fresh ? LOG.written(name) : LOG.updated(name));
+}
+
+// Asks the plan about one name and applies its verdict.
+function applyName(pass: Pass, name: string, file: string | undefined): void
+{
+    const { input, out } = pass;
+    const target = path.join(pass.rulesAt, `${name}${CURSOR_RULE_EXT}`);
+    const state = stateOf(target);
+    let want: string | null | undefined;
+    let storeUnread = false;
+    if (file !== undefined)
+    {
+        try { want = mdcText(fs.readFileSync(file, 'utf8'), name); }
+        catch { storeUnread = true; }
+    }
+    const verdict = cursorRulePlan({
+        mode: input.mode, state, held: file !== undefined, want, tracked: isTracked(input, FILE_PATH(name)),
+        recorded: Object.hasOwn(out.record, name) ? out.record[name] : undefined,
+    });
+    if (verdict.action === ACTION.none && storeUnread)
+    {
+        input.log(LOG.storeUnread(name));
+        return;
+    }
+    const toldEntry = TOLD.kept(name);
+    if (verdict.action === ACTION.tell)
+    {
+        out.kept.push(name);
+        tellOnce(out.told, toldEntry, LOG.kept(name, whyKept(state)), input.log);
+        if (verdict.dropRecord) delete out.record[name];
+        return;
+    }
+    forget(out.told, toldEntry);
+    if (verdict.action === ACTION.write) writeFile(pass, name, target, verdict.text, verdict.fresh);
+    else if (verdict.action === ACTION.remove) removeFile(pass, name, target, verdict.why);
+    else if (verdict.action === ACTION.drop) delete out.record[name];
+    else if (verdict.action === ACTION.unread) input.log(LOG.unread(name));
+    else if (verdict.action === ACTION.claim && state.kind === FILE_KIND.file)
+    {
+        out.record[name] = sha256(state.text);
+        out.changed = true;
+    }
+}
+
+// Removes `.cursor/rules` then `.cursor` where the stamp says the stack made them and they are empty.
+function removeMadeFolders(pass: Pass): void
+{
+    const { out, input } = pass;
+    for (const [entry, at] of [[FOLDER_RULES, pass.rulesAt], [FOLDER_CURSOR, pass.cursorAt]] as const)
+    {
+        if (!out.created.includes(entry)) continue;
+        const seen = look(at);
+        if ('error' in seen || (seen.stats !== null && !seen.stats.isDirectory())) continue;
+        try
+        {
+            if (seen.stats !== null) fs.rmdirSync(at);
+            forget(out.created, entry);
+        }
+        catch (err)
+        {
+            if (!NOT_EMPTY_CODES.includes(errorCode(err) ?? '')) input.log(LOG.folderKept(entry, reasonOf(err)));
+        }
+    }
+}
+
+// The folders on the way: ok, a link (told once, nothing changes), or unusable (one line, nothing changes).
+function checkFolders(pass: Pass): boolean
+{
+    const { input, out } = pass;
+    for (const [key, at, entry] of [['cursor', pass.cursorAt, FOLDER_CURSOR], ['rules', pass.rulesAt, FOLDER_RULES]] as const)
+    {
+        const seen = look(at);
+        if ('error' in seen) { input.log(LOG.badFolder(entry, seen.error)); return false; }
+        if (seen.stats === null) break;
+        if (seen.stats.isSymbolicLink()) { tellOnce(out.told, TOLD.link, LOG.link(entry), input.log); return false; }
+        if (!seen.stats.isDirectory()) { input.log(LOG.badFolder(entry, WHY_KEPT.other)); return false; }
+        pass.have[key] = true;
+    }
+    forget(out.told, TOLD.link);
+    return true;
+}
+
+export function syncCursorRules(input: SyncInput): SyncResult
+{
+    const out: SyncResult = { record: recordOf(input.record), told: [...input.told], created: [...input.created], written: [], updated: [], removed: [], kept: [], changed: false };
+    const { rules, log } = input;
+    if (rules === null) { log(LOG.noRules); return out; }
+    let realRoot: string;
+    try { realRoot = fs.realpathSync.native(input.projectRoot); }
+    catch { log(LOG.noRoot); return out; }
+    const cursorAt = path.join(input.projectRoot, CURSOR_RULES_DIR[0]);
+    const rulesAt = path.join(cursorAt, CURSOR_RULES_DIR[1]);
+    const pass: Pass = { input, out, realRoot, cursorAt, rulesAt, have: { cursor: false, rules: false }, folders: undefined };
+    if (!checkFolders(pass)) return out;
+    if (pass.have.rules)
+    {
+        pass.folders = rulesInsideProject(pass) ? null : '';
+        if (pass.folders === '') { log(LOG.outside(FOLDER_RULES)); return out; }
+    }
+    const held = new Map<string, string>();
+    for (const rule of rules) if (!held.has(rule.name)) held.set(rule.name, rule.file);
+    for (const name of new Set([...held.keys(), ...Object.keys(out.record)]))
+    {
+        if (!isPlainName(name)) { log(LOG.badName(name)); continue; }
+        applyName(pass, name, held.get(name));
+    }
+    removeMadeFolders(pass);
+    return out;
+}
