@@ -30,6 +30,9 @@ export type IgnoreVerdict = { ignored: boolean, source?: string | undefined, lin
 export type Updates = Record<string, string | null>;
 export type WriteOptions = { order?: readonly string[] | undefined, now?: (() => number) | undefined, sleep?: ((ms: number) => unknown) | undefined, retryMs?: number | undefined, staleMs?: number | undefined, rename?: ((from: string, to: string) => void) | undefined, held?: boolean | undefined, refuseTracked?: boolean | undefined };
 export type WriteWhy = 'unwritable' | 'unreadable' | 'locked' | 'malformed' | 'held-elsewhere' | 'tracked';
+// A refused write in words: an unreadable file says it cannot be read, as `set` does, never 'could not be written (unreadable)'.
+export const whyWords = (why: WriteWhy): string => (why === 'unreadable' ? 'cannot be read' : why);
+export const writeFailure = (rel: string, why: WriteWhy): string => (why === 'unreadable' ? `${rel} cannot be read` : `${rel} could not be written (${why})`);
 
 const { OLD_VARIABLES_FILE, VARIABLES_FILE } = layout;
 // The file a fresh project's values are written to (`<data root>/variables.json`); an existing old variables file stays the held file until the update step converts it.

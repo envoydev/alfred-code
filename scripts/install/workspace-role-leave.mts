@@ -100,7 +100,7 @@ export function pruneChained(projectRoot: string, { env = process.env, log = () 
     if (dropped.length)
     {
         const done = variables.write(file, Object.fromEntries(dropped.map((k) => [k, null])), { refuseTracked });
-        if (done.why) { log(`!! workspace: ${rel} could not be written (${done.why}) - nothing was removed from it`); return { dropped: [], own }; }
+        if (done.why) { log(`!! workspace: ${variables.writeFailure(rel, done.why)} - nothing was removed from it`); return { dropped: [], own }; }
         editVariablesLedger(projectRoot, (r) => { for (const k of dropped) delete r[k]; return r; });
     }
     if (dropped.length || (seeds && own.length) || stays.length)
@@ -140,7 +140,7 @@ export function pruneVersioningSeed(projectRoot: string, { env = process.env, ad
         return { dropped: false, kept: value };
     }
     const done = variables.write(file, { [KEY]: null }, { refuseTracked });
-    if (done.why) { log(`!! workspace: ${rel} could not be written (${done.why}) - ${KEY} stays`); return { dropped: false, kept: value }; }
+    if (done.why) { log(`!! workspace: ${variables.writeFailure(rel, done.why)} - ${KEY} stays`); return { dropped: false, kept: value }; }
     editVariablesLedger(projectRoot, (r) => { delete r[KEY]; return r; });
     log(input.noRepo ? `workspace: ${KEY} '${value}' removed from ${rel} - the stack's seed; a folder outside any git repository seeds none`
         : `workspace: ${KEY} '${value}' removed from ${rel} - the stack's seed; the workspace answers '${chain}'`);
@@ -220,7 +220,7 @@ export function keepOnLeave(projectRoot: string, { env = process.env, log = () =
     const carry = modeCarryOf(root, { env, values, from, modeUpdates });
     if (!written.length) return { written, carry, defaults: [] };
     const done = variables.write(file, updates);
-    if (done.why) { log(`!! workspace: ${path.relative(root, file)} could not be written (${done.why}) - nothing was left; the values would change`); return { written: [], carry, defaults: [], why: done.why }; }
+    if (done.why) { log(`!! workspace: ${variables.writeFailure(path.relative(root, file), done.why)} - nothing was left; the values would change`); return { written: [], carry, defaults: [], why: done.why }; }
     if (Object.keys(seeds).length) editVariablesLedger(root, (r) => ({ ...r, ...seeds }));
     log(`workspace: ${written.length} values this project read from the workspace written into ${path.relative(root, file).split(path.sep).join('/')} (${written.join(', ')}) - each reads the same after it leaves`);
     return { written, carry, defaults: [] };

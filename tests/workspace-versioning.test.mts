@@ -393,6 +393,24 @@ test('variables.js set with a read-only stamp still writes the value and prints 
     assert.deepStrictEqual(stampLib.readAnsweredEnv(stamp), []);
 });
 
+test('the remover whose write finds an unreadable file says it cannot be read, not that it could not be written', () =>
+{
+    const plain = fs.mkdtempSync(path.join(TMP, 'unreadable-'));
+    fs.mkdirSync(path.join(plain, '.claude'));
+    fs.mkdirSync(path.join(plain, '.alfred'));
+    fs.writeFileSync(path.join(plain, '.claude', 'alfred-code.stamp'), `sha: x\nmanaged-env: .variables:${KEY}=${hashOf('local')}\n`);
+    fs.writeFileSync(path.join(plain, '.alfred', '.variables'), `${KEY}=local\n`);
+    const call = (why: string): string[] =>
+    {
+        const appended = `\n;write = () => ({ changed: false, why: ${JSON.stringify(why)} });\n`;
+        const script = path.join(TMP, `unreadable-stand-in-${why}.mjs`);
+        fs.writeFileSync(script, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/variables.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\nconst ws = await import(process.argv[2]);\nconst lines = [];\nws.pruneVersioningSeed(process.argv[3], { env: JSON.parse(process.argv[4]), advice: { value: 'local', firm: true, noRepo: true }, answeredEnv: [], log: (l) => lines.push(l), write: true });\nconsole.log(JSON.stringify(lines));\n`);
+        return JSON.parse(execFileSync(process.execPath, [script, pathToFileURL(path.join(import.meta.dirname, '..', 'scripts', 'install', 'workspace.mts')).href, plain, JSON.stringify(ON)], { encoding: 'utf8' })) as string[];
+    };
+    assert.deepStrictEqual(call('unreadable'), [`!! workspace: .alfred/.variables cannot be read - ${KEY} stays`]);
+    assert.deepStrictEqual(call('locked'), [`!! workspace: .alfred/.variables could not be written (locked) - ${KEY} stays`], 'another reason keeps its wording');
+});
+
 test('the remover that may not write names the true cause, never "git tracks the file", outside a repository', () =>
 {
     const plain = fs.mkdtempSync(path.join(TMP, 'noway-'));

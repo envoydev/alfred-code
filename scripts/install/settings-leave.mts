@@ -72,7 +72,7 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
     if (lifted.length && vars && variablesFile)
     {
         const done = vars.write(variablesFile, Object.fromEntries(lifted.map((key) => [key, null])));
-        if (done.why) say(`!! ${lifted.join(', ')} still in ${heldName} too (${done.why}) - settings.local.json reads over it; run the update again`);
+        if (done.why) say(`!! ${lifted.join(', ')} still in ${heldName} too (${variables.whyWords(done.why)}) - settings.local.json reads over it; run the update again`);
     }
     return { moved: true };
 }

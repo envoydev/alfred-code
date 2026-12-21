@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
+import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert';
@@ -810,6 +811,30 @@ test('leaveLocalScope: an old-name seed in .variables is the stack\'s and stays 
         ledgerVariables: { ALFRED_CODE_SCORER_LEVEL: valueHash('80'), ALFRED_CODE_SCORER_ROUNDS: valueHash('3') } });
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'settings.local.json'), 'utf8')), { env: { ALFRED_CODE_SCORER_ROUNDS: '9' } });
     assert.strictEqual(fs.readFileSync(variablesFile, 'utf8').trim(), 'ALFRED_CODE_SCORER_LEVEL=80');
+});
+
+// An ES module's exports cannot be replaced from outside: a load hook appends the stand-in to the module's own source, so its
+// importers see it. The call runs in a child that registers the hook before it loads the library.
+test('leaveLocalScope: a lifted value whose file cannot be written back says it cannot be read, as set does', () =>
+{
+    const dir = path.join(TMP, `leave-${seq++}`, '.claude');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'settings.local.json'), '{}');
+    const variablesFile = path.join(path.dirname(dir), '.alfred', '.variables');
+    fs.mkdirSync(path.dirname(variablesFile), { recursive: true });
+    fs.writeFileSync(variablesFile, 'ALFRED_CODE_HISTORY=9\n');
+    const run = (why: string): string[] =>
+    {
+        const appended = `\n;write = () => ({ changed: false, why: ${JSON.stringify(why)} });\n`;
+        const hook = `registerHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/variables.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`;
+        const script = path.join(TMP, `leave-stand-in-${seq++}.mjs`);
+        fs.writeFileSync(script, `import { registerHooks } from 'node:module';\n${hook}const { leaveLocalScope } = await import(process.argv[2]);\nconst lines = [];\nleaveLocalScope({ claudeDir: process.argv[3], variablesFile: process.argv[4], log: (l) => lines.push(l) });\nconsole.log(JSON.stringify(lines));\n`);
+        fs.writeFileSync(path.join(dir, 'settings.local.json'), '{}');
+        return JSON.parse(execFileSync(process.execPath, [script, pathToFileURL(path.join(import.meta.dirname, '..', 'scripts', 'install', 'settings-leave.mts')).href, dir, variablesFile], { encoding: 'utf8' })) as string[];
+    };
+    const still = (lines: string[]) => lines.find((l) => /still in/.test(l));
+    assert.match(still(run('unreadable')) ?? '', /ALFRED_CODE_HISTORY still in \.?variables\S* too \(cannot be read\) - settings\.local\.json reads over it/);
+    assert.match(still(run('locked')) ?? '', /still in \S+ too \(locked\) - /, 'another reason keeps its word');
 });
 
 // Mode v2 stage 2 (Task 6): settings.json is not read, so a malformed one stops nothing; a malformed local file moves nothing.
