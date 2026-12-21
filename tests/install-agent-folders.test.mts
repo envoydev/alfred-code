@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import * as docsModule from '../scripts/install/docs.mts';
 import { CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE, keptLine, notServedEntry, notServedNotice, ownNotice, trackedNotice } from '../scripts/install/agent-folders/constants.mts';
 import { apply } from '../scripts/install/agent-folders/effects.mts';
@@ -299,6 +299,36 @@ test('apply: a wanted text replaces the other stack text in place', () =>
     assert.match(firstLine, /^ {2}\.claude\/\.gitignore rewritten - versioning local keeps \.claude out of git$/);
 });
 
+// Review fix round 1: the install never writes through a link at an agent folder or at its `.gitignore`.
+test('apply: a linked .cursor or .claude, or a link in place of the .gitignore, is left whole and nothing is written behind it', { skip: process.platform === 'win32' }, () =>
+{
+    const root = project();
+    const behind = path.join(root, 'behind');
+    fs.mkdirSync(path.join(behind, 'cursor'), { recursive: true });
+    fs.mkdirSync(path.join(behind, 'claude'), { recursive: true });
+    fs.symlinkSync(path.join(behind, 'cursor'), path.join(root, '.cursor'));
+    fs.symlinkSync(path.join(behind, 'claude'), path.join(root, '.claude'));
+    const linked = run(root);
+    assert.deepStrictEqual([fs.readdirSync(path.join(behind, 'cursor')), fs.readdirSync(path.join(behind, 'claude'))], [[], []]);
+    assert.deepStrictEqual([linked.createdDirs, linked.failed], [[], []]);
+    assert.ok(linked.lines.some((l) => l.includes('.cursor is a link - left alone')), linked.lines.join('\n'));
+    assert.ok(linked.lines.some((l) => l.includes('.claude is a link - left alone')), linked.lines.join('\n'));
+    const file = project();
+    put(file, '.cursor', 'a file\n');
+    put(file, '.claude', 'a file\n');
+    assert.doesNotThrow(() => run(file));
+    assert.deepStrictEqual([read(file, '.cursor'), read(file, '.claude')], ['a file\n', 'a file\n']);
+    const own = project();
+    put(own, 'behind/theirs', 'theirs\n');
+    fs.mkdirSync(path.join(own, '.cursor'));
+    fs.mkdirSync(path.join(own, '.claude'));
+    fs.symlinkSync(path.join(own, 'behind', 'theirs'), path.join(own, '.cursor', '.gitignore'));
+    fs.symlinkSync(path.join(own, 'behind', 'theirs'), path.join(own, '.claude', '.gitignore'));
+    run(own);
+    assert.strictEqual(read(own, 'behind', 'theirs'), 'theirs\n');
+    assert.ok(fs.lstatSync(path.join(own, '.cursor', '.gitignore')).isSymbolicLink() && fs.lstatSync(path.join(own, '.claude', '.gitignore')).isSymbolicLink());
+});
+
 const ROOT_FREE = { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) };
 
 test('apply: the second pass skips a folder the first pass failed on only while the wanted text is the same', ROOT_FREE, () =>
@@ -457,7 +487,7 @@ test('apply: a .cursor that is a file is left and the run does not throw', () =>
     assert.deepStrictEqual(off.failed, []);
 });
 
-test('apply: dropping Cursor over a .cursor symlink (ENOTDIR) names the error, not files of yours', () =>
+test('apply: dropping Cursor over a .cursor symlink leaves the link and the file behind it, and says nothing of yours', () =>
 {
     const root = project();
     const target = path.join(root, 'elsewhere');
@@ -465,11 +495,11 @@ test('apply: dropping Cursor over a .cursor symlink (ENOTDIR) names the error, n
     fs.symlinkSync(target, path.join(root, '.cursor'));
     const off = run(root, { cursor: false, created: ['.cursor'] });
     const said = off.lines.join('\n');
-    assert.match(said, /!! \.cursor could not be removed \(ENOTDIR\) - the next run tries again/);
-    assert.doesNotMatch(said, /holds files of yours/);
-    assert.deepStrictEqual(off.createdDirs, ['.cursor'], 'the folder stays recorded');
+    assert.doesNotMatch(said, /!! \.cursor|holds files of yours/);
+    assert.strictEqual(read(root, 'elsewhere', '.gitignore'), CURSOR_VERSIONING_IGNORE, 'the file behind the link is not removed');
     assert.ok(fs.lstatSync(path.join(root, '.cursor')).isSymbolicLink(), 'the link is as it was');
-    // The next run finds no file to take and the link no folder of the stack's: the record goes, quietly.
+    // A link is no folder of the stack's: the record goes, quietly, and a next run finds nothing to do.
+    assert.deepStrictEqual(off.createdDirs, []);
     const next = run(root, { cursor: false, created: off.createdDirs });
     assert.deepStrictEqual(next.createdDirs, []);
     assert.deepStrictEqual(next.lines.filter((l) => l.includes('.cursor')), []);
@@ -584,6 +614,42 @@ test('uninstall: a linked .cursor or .claude keeps the stack text behind the lin
     put(plain, '.claude', 'a file\n');
     assert.doesNotThrow(() => removeAgentFolders({ projectRoot: plain, claudeDir: path.join(plain, '.claude'), created: ['.cursor'] }));
     assert.strictEqual(read(plain, '.cursor'), 'a file\n');
+    assert.strictEqual(read(plain, '.claude'), 'a file\n');
+});
+
+// Review fix round 1: the `.gitignore` itself may be a link; the stack's text behind it is not the stack's file to remove.
+test('uninstall: a .gitignore that is a link, in .cursor or .claude, stays and so does its target', { skip: process.platform === 'win32' }, () =>
+{
+    const { removeAgentFolders } = require('../scripts/install/uninstall-command.mts') as typeof import('../scripts/install/uninstall-command.mts');
+    const root = project();
+    const behind = path.join(root, 'behind');
+    put(behind, 'cursor.ignore', CURSOR_VERSIONING_IGNORE);
+    put(behind, 'claude.ignore', CLAUDE_VERSIONING_IGNORE);
+    fs.mkdirSync(path.join(root, '.cursor'));
+    fs.mkdirSync(path.join(root, '.claude'));
+    fs.symlinkSync(path.join(behind, 'cursor.ignore'), path.join(root, '.cursor', '.gitignore'));
+    fs.symlinkSync(path.join(behind, 'claude.ignore'), path.join(root, '.claude', '.gitignore'));
+    const lines: string[] = [];
+    const notes: string[] = [];
+    removeAgentFolders({ projectRoot: root, claudeDir: path.join(root, '.claude'), created: ['.cursor'], log: (l) => lines.push(l), note: (m) => notes.push(m) });
+    for (const dir of ['.cursor', '.claude']) assert.ok(fs.lstatSync(path.join(root, dir, '.gitignore')).isSymbolicLink(), `${dir}/.gitignore is still a link`);
+    assert.strictEqual(read(behind, 'cursor.ignore'), CURSOR_VERSIONING_IGNORE);
+    assert.strictEqual(read(behind, 'claude.ignore'), CLAUDE_VERSIONING_IGNORE);
+    assert.deepStrictEqual([lines, notes], [[], []]);
+});
+
+// Review fix round 1: EEXIST is how some platforms say 'not empty' (agent-folders/effects.mts retryRecordedDir): the folder is the project's, no note.
+test('uninstall: an rmdir that says EEXIST reads as a folder that holds your files', () =>
+{
+    const { removeAgentFolders } = require('../scripts/install/uninstall-command.mts') as typeof import('../scripts/install/uninstall-command.mts');
+    const root = project();
+    fs.mkdirSync(path.join(root, '.cursor'));
+    const notes: string[] = [];
+    const rmdir = mock.method(fs, 'rmdirSync', () => { throw Object.assign(new Error('exists'), { code: 'EEXIST' }); });
+    try { removeAgentFolders({ projectRoot: root, claudeDir: path.join(root, '.claude'), created: ['.cursor'], note: (m) => notes.push(m) }); }
+    finally { rmdir.mock.restore(); }
+    assert.strictEqual(rmdir.mock.callCount(), 1, 'the removal was tried');
+    assert.deepStrictEqual(notes, []);
 });
 
 test('apply: adding Cursor back writes the file and records the folder again', () =>
@@ -711,7 +777,7 @@ test('uninstall: a .claude/.gitignore the user wrote stays', POSIX_ONLY, () =>
     assert.strictEqual(result, `${CLAUDE_VERSIONING_IGNORE}!keep\n`);
 });
 
-test('uninstall: a folder that cannot be written keeps the stack text, with one !! line and no throw', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
+test('uninstall: a folder that cannot be written keeps the stack text, with one note and no throw', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
 {
     const { removeAgentFolders } = require('../scripts/install/uninstall-command.mts') as typeof import('../scripts/install/uninstall-command.mts');
     const root = project();
@@ -720,13 +786,15 @@ test('uninstall: a folder that cannot be written keeps the stack text, with one 
     const cursor = path.join(root, '.cursor');
     fs.chmodSync(cursor, 0o555);
     const lines: string[] = [];
+    const notes: string[] = [];
     try
     {
-        assert.doesNotThrow(() => removeAgentFolders({ projectRoot: root, claudeDir: path.join(root, '.claude'), created: ['.cursor'], log: (l) => lines.push(l) }));
+        assert.doesNotThrow(() => removeAgentFolders({ projectRoot: root, claudeDir: path.join(root, '.claude'), created: ['.cursor'], log: (l) => lines.push(l), note: (m) => notes.push(m) }));
     }
     finally { fs.chmodSync(cursor, 0o755); }
     assert.strictEqual(read(root, '.cursor', '.gitignore'), CURSOR_VERSIONING_IGNORE);
-    assert.deepStrictEqual(lines.filter((l) => l.includes('!!')), ['  !! .cursor/.gitignore could not be removed (EACCES) - remove it by hand']);
+    assert.deepStrictEqual(notes, ['.cursor/.gitignore could not be removed (EACCES) - remove it by hand']);
+    assert.deepStrictEqual(lines.filter((l) => l.includes('!!')), [], 'a failure is a note, not a log line the stamp ignores');
     assert.strictEqual(read(root, '.claude', '.gitignore'), null, 'the writable folder is still cleaned');
 });
 

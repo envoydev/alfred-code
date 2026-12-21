@@ -182,7 +182,7 @@ export function memberIndex(project: string, env: NodeJS.ProcessEnv = process.en
 }
 
 // Each child's own store rules, always-on and path rules both, named from the project's folder, each under the binding line
-// and, where the workspace holds a rule of the name (`held`), the replaces note: what a Cursor start sends of a member,
+// and, where the project holds a rule of the name (`held`, sent or stood down for its .mdc copy), the replaces note: what a Cursor start sends of a member,
 // since Cursor has no touch event to carry it.
 function memberRules(project: string, env: NodeJS.ProcessEnv = process.env, held: string[] = []): Rule[]
 {
@@ -317,9 +317,10 @@ export function main(argv: string[] = process.argv, env: NodeJS.ProcessEnv = pro
     const moved = sessionStart && !cursor && seatsMoved(rules.project);
     if (!rules.hasStore && !moved) return;
     // Claude Code loads a rule written to .claude/rules itself; the store text is the fallback for one not written yet.
-    // Cursor reads no .claude/rules and sends no touch event, so it gets every rule, the members' included, here.
+    // Cursor reads no .claude/rules and sends no touch event, so it gets here every rule that has no marked .mdc copy in the
+    // project (the installer writes one where Cursor is picked, and Cursor loads it itself), and the members' rules.
     const held = [...rules.always, ...rules.scoped];
-    // Cursor drops a rule whose marked .mdc copy is in the project: it loads that copy itself.
+    // A rule whose marked .mdc copy is in the project stands down; `held` keeps every name for the members' replaces note.
     const sent = cursor ? held.filter((r) => !cursorCopyHeld(rules.project as string, r.name)) : held;
     const fallback = cursor ? [...sent, ...(sessionStart ? memberRules(rules.project, env, held.map((r) => r.name)) : [])] : rules.always;
     const index = sessionStart && rules.hasStore ? memberIndex(rules.project, env) : '';

@@ -100,7 +100,15 @@ export function cursorCopyHeld(project: string, name: string): boolean
         const file = path.join(project, ...CURSOR_RULES_DIR, `${name}${CURSOR_RULE_EXT}`);
         const stat = fs.lstatSync(file, { throwIfNoEntry: false });
         if (!stat || !stat.isFile() || stat.size > CURSOR_COPY_MAX) return false;
-        return hasMarker(fs.readFileSync(file, 'utf8'));
+        // Open once and judge the open descriptor: a swap after the lstat is seen here. O_NOFOLLOW (absent on Windows) refuses a link.
+        const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+        try
+        {
+            const opened = fs.fstatSync(fd);
+            if (!opened.isFile() || opened.size > CURSOR_COPY_MAX) return false;
+            return hasMarker(fs.readFileSync(fd, 'utf8'));
+        }
+        finally { fs.closeSync(fd); }
     }
     catch { return false; }
 }

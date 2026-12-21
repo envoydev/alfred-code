@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import { isolateHookSuite, scrubbed } from '../scripts/hook-test-env.mts';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -10,6 +10,7 @@ import * as rulesSession from '../stack/hooks/rules-session-command.mts';
 import { injectedRuleText } from '../scripts/always-on-surface.mts';
 import { MARKER as NATIVE_MARKER } from '../scripts/install/native-rules-constants.mts';
 import { mdcText } from '../scripts/install/cursor-rules/text.mts';
+import { cursorCopyHeld } from '../stack/hooks/rules-session-read.mts';
 
 // No inherited stack env, entrypoint or project dir, and the suite fails on a stray write (hook-test-env.mts).
 isolateHookSuite();
@@ -1277,8 +1278,7 @@ test('part 1 at its room: at the room it fits, one over leaves the rule out whol
 });
 
 // Task 8 of the cursor-rules plan: the Cursor start stands down for a rule whose marked .mdc copy is in the project.
-const copyOf = (dir: string, name: string, text: string = `---\nalwaysApply: true\n---\n${NATIVE_MARKER}\nbody of ${name}\n`) =>
-    put(path.join(dir, '.cursor', 'rules', `${name}.mdc`), text);
+const copyOf = (dir: string, name: string, text: string) => put(path.join(dir, '.cursor', 'rules', `${name}.mdc`), text);
 const mdc = (name: string, raw: string): string => { const text = mdcText(raw, name); assert.ok(text !== null, name); return text; };
 
 test('hook: a marked .mdc copy stands the Cursor text of that rule down', () =>
@@ -1331,11 +1331,41 @@ test('hook: an unreadable .mdc keeps the text', { skip: process.platform === 'wi
     finally { fs.chmodSync(file, 0o600); }
 });
 
-test('hook: an .mdc over 65536 bytes keeps the text', () =>
+test('hook: an .mdc of 65536 bytes stands the text down, one of 65537 keeps it', () =>
 {
-    const p = project({ a: 'M-A' });
-    copyOf(p, 'a', `${mdc('a', 'M-A')}${'x'.repeat(65536)}`);
-    assert.ok(part(p, 1, CURSOR_START).includes('## a (.alfred/stack/rules/a.md)\nM-A'));
+    const base = mdc('a', 'M-A');
+    const sized = (bytes: number) => `${base}${'x'.repeat(bytes - Buffer.byteLength(base))}`;
+    for (const [bytes, stands] of [[65536, true], [65537, false]] as const)
+    {
+        const p = project({ a: 'M-A' });
+        copyOf(p, 'a', sized(bytes));
+        assert.strictEqual(fs.statSync(path.join(p, '.cursor', 'rules', 'a.mdc')).size, bytes);
+        assert.strictEqual(part(p, 1, CURSOR_START).includes('## a (.alfred/stack/rules/a.md)\nM-A'), !stands, `${bytes} bytes`);
+    }
+});
+
+// The file is opened once and the open descriptor judged, so a swap after the lstat reads as no copy.
+test('cursorCopyHeld: a file swapped for a link, or grown past the cap, after the lstat keeps the text', { skip: process.platform === 'win32' }, () =>
+{
+    const lstat = fs.lstatSync;
+    const lie = (file: string, size: number) => mock.method(fs, 'lstatSync', (p: fs.PathLike, o?: fs.StatSyncOptions) =>
+    {
+        const real = lstat(p, o as fs.StatSyncOptions & { throwIfNoEntry: false });
+        return String(p) === file && real ? { ...real, isFile: () => true, isSymbolicLink: () => false, size } : real;
+    });
+    const linked = project({ a: 'M-A' });
+    put(path.join(linked, 'behind', 'a.mdc'), mdc('a', 'M-A'));
+    fs.mkdirSync(path.join(linked, '.cursor', 'rules'), { recursive: true });
+    const link = path.join(linked, '.cursor', 'rules', 'a.mdc');
+    fs.symlinkSync(path.join(linked, 'behind', 'a.mdc'), link);
+    const grown = project({ a: 'M-A' });
+    copyOf(grown, 'a', `${mdc('a', 'M-A')}${'x'.repeat(70000)}`);
+    for (const [dir, file] of [[linked, link], [grown, path.join(grown, '.cursor', 'rules', 'a.mdc')]] as const)
+    {
+        const spy = lie(file, 10);
+        try { assert.strictEqual(cursorCopyHeld(dir, 'a'), false, file); }
+        finally { spy.mock.restore(); }
+    }
 });
 
 test('hook: a Claude Code start is unchanged by a marked .mdc', () =>

@@ -279,7 +279,7 @@ export function sweepSessionStatus({ projectRoot, dataRoot, log = () => {}, note
 // D8: each agent folder's `.gitignore` while it holds one of the stack's texts byte for byte (anything else is the project's),
 // then `.cursor` itself when the stamp says the stack made it and nothing else is in it.
 // `folders`: the ones to take, every agent folder unless a caller (remove-nested, for `.cursor`) names fewer.
-// A `.cursor` that cannot be removed for a reason other than 'not empty' or 'gone' goes to `note`, so the caller keeps its stamp.
+// A `.gitignore`, or a `.cursor`, that cannot be removed (for `.cursor`, a reason other than 'not empty' or 'gone') goes to `note`, so the caller keeps its stamp.
 export function removeAgentFolders({ projectRoot, claudeDir, created = [], log = () => {}, note = () => {}, folders = FOLDERS }: { projectRoot: string; claudeDir: string; created?: string[]; log?: Log; note?: Log; folders?: readonly string[] }): void
 {
     for (const folder of folders)
@@ -290,24 +290,25 @@ export function removeAgentFolders({ projectRoot, claudeDir, created = [], log =
         try { seen = fs.lstatSync(dir, { throwIfNoEntry: false }); } catch { continue; }
         if (seen === undefined || !seen.isDirectory()) continue;
         const file = path.join(dir, IGNORE_FILE);
+        // The `.gitignore` is read only where it is a regular file: a link there is the project's, and so is what it points at.
         let have = null;
-        try { have = fs.readFileSync(file, 'utf8'); } catch { /* none */ }
+        try { if (fs.lstatSync(file).isFile()) have = fs.readFileSync(file, 'utf8'); } catch { /* none */ }
         if (isStackTextIn(folder, have))
         {
-            // A folder that cannot be written keeps the file with one `!!` line, as the install's removeText does.
+            // A folder that cannot be written keeps the file and reaches `note`, so the caller keeps its stamp.
             try
             {
                 fs.rmSync(file, { force: true });
                 log(`  ${folder}/${IGNORE_FILE} removed`);
             }
-            catch (err) { log(`  !! ${folder}/${IGNORE_FILE} could not be removed (${(err as NodeJS.ErrnoException).code || (err as Error).message}) - remove it by hand`); }
+            catch (err) { note(`${folder}/${IGNORE_FILE} could not be removed (${(err as NodeJS.ErrnoException).code || (err as Error).message}) - remove it by hand`); }
         }
         if (folder === FOLDER.cursor && created.includes(folder))
             try { fs.rmdirSync(dir); log(`  ${folder} removed - the stack made it and it is empty`); }
             catch (err)
             {
                 const code = (err as NodeJS.ErrnoException).code;
-                if (code !== 'ENOTEMPTY' && code !== 'ENOENT') note(`${folder} could not be removed (${code || (err as Error).message})`);   // ENOTEMPTY: holds your files; ENOENT: gone
+                if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'ENOENT') note(`${folder} could not be removed (${code || (err as Error).message})`);   // ENOTEMPTY, EEXIST: holds your files; ENOENT: gone
             }
     }
 }

@@ -33,6 +33,16 @@ function tracksFiles(projectRoot: string, folder: string, rt: Runtime): boolean
     return run.status === 0 && String(run.stdout || '').length > 0;
 }
 
+// What the project links, or null: the folder, or its `.gitignore`, is a link. Nothing is read or written through a link, so a
+// target the project made is never touched; a plain file in place of the folder fails on its own (ENOTDIR). A look that fails
+// is no verdict: the read that follows reports it.
+function linkedAt({ folder, dir, file }: { folder: string; dir: string; file: string }): string | null
+{
+    const link = (at: string): boolean => { try { return fs.lstatSync(at).isSymbolicLink(); } catch { return false; } };
+    if (link(dir)) return folder;
+    return link(file) ? `${folder}/${IGNORE_FILE}` : null;
+}
+
 // { wrote, made }: whether this call wrote the file, and whether it made the folder.
 function writeText({ folder, dir, file, have, text, log }: TextWrite): { wrote: boolean; made: boolean }
 {
@@ -101,7 +111,8 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
         if (Object.hasOwn(skip, folder) && skip[folder] === wantedText({ folder, scope, versioning, cursor })) continue;
         const dir = folderDir(projectRoot, claudeDir, folder);
         const file = path.join(dir, IGNORE_FILE);
-        const read = readText(file);
+        const linked = linkedAt({ folder, dir, file });
+        const read = linked === null ? readText(file) : { ok: true as const, text: null };
         if (!read.ok)
         {
             log(`  !! ${folder}/${IGNORE_FILE} could not be read (${read.reason}) - it stays as it is; the next run tries again`);
@@ -114,6 +125,11 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
         const tracked = inRepo && have === null && wantedText({ folder, scope, versioning, cursor }) !== null && tracksFiles(projectRoot, folder, rt);
         const plan = folderPlan({ folder, scope, versioning, cursor, have, tracked, inRepo, told: [...toldNow], created: [...createdNow] });
         let changed = false;
+        if (linked !== null && (plan.action === ACTION.write || plan.action === ACTION.remove))
+        {
+            if (!second) log(`  ${linked} is a link - left alone; nothing is written or removed through it`);
+            continue;
+        }
         if (plan.action === ACTION.tell) { log(`  ${plan.line}`); toldNow.add(plan.entry); }
         else if (plan.action === ACTION.write)
         {
