@@ -85,6 +85,32 @@ test('descriptionOf: a doubled single quote, escapes in double quotes, a trailin
     assert.strictEqual(mdcText('---\ndescription: >\n  folded\n---\nBody.\n', 'blocky')?.split('\n')[1], 'description: "alfred-code rule blocky"');
 });
 
+test('descriptionOf: a long run of spaces is read in linear time', () =>
+{
+    const started = performance.now();
+    assert.strictEqual(descriptionOf(`---\ndescription: word${' '.repeat(50000)}\n---\nB`), 'word');
+    assert.strictEqual(descriptionOf(`---\ndescription: a${' '.repeat(50000)}!\n---\nB`), `a${' '.repeat(50000)}!`);
+    assert.ok(performance.now() - started < 500);
+});
+
+test('descriptionOf: a comment-only value is no description', () =>
+{
+    assert.strictEqual(descriptionOf('---\ndescription: # only a comment\n---\nB'), null);
+    assert.strictEqual(mdcText('---\ndescription: # only a comment\n---\nBody.\n', 'quiet')?.split('\n')[1], 'description: "alfred-code rule quiet"');
+});
+
+test('descriptionOf: text after a closing quote leaves the raw value', () =>
+{
+    assert.strictEqual(descriptionOf('---\ndescription: "a" tail\n---\nB'), '"a" tail');
+    assert.strictEqual(descriptionOf('---\ndescription: \'a\' tail\n---\nB'), '\'a\' tail');
+});
+
+test('descriptionOf: a double-quoted value reads every JSON escape, and a bad one stays raw', () =>
+{
+    assert.strictEqual(descriptionOf('---\ndescription: "t\\tx \\u00e9"\n---\nB'), 't\tx \u00e9');
+    assert.strictEqual(descriptionOf('---\ndescription: "bad \\q esc"\n---\nB'), 'bad \\q esc');
+});
+
 test('marker: native-rules-constants still exports the same marker and fence', () =>
 {
     assert.strictEqual(nativeConstants.MARKER, RULE_MARKER);

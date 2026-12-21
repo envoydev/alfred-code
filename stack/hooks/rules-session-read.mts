@@ -83,21 +83,26 @@ export function hasMarker(text: unknown): boolean
     return text.startsWith(`${RULE_MARKER}${eol}`, start) || text.slice(start) === RULE_MARKER;
 }
 
-// The frontmatter's `description:` scalar as YAML reads it: a double-quoted one with `\\`, `\"` and `\n` unescaped, a
-// single-quoted one with `''` read as `'`, a plain one without a trailing ` # comment`; null with no frontmatter, no key
-// or a block scalar (`>` or `|`). CRLF reads like LF.
+// The frontmatter's `description:` scalar as YAML reads it: a double-quoted one with its JSON escapes read (a bad escape
+// leaves the inner text raw), a single-quoted one with `''` read as `'`, a plain one without a trailing ` # comment`; a
+// quoted value with text after its closing quote stays raw. Null with no frontmatter, no key, an empty or comment-only
+// value, or a block scalar (`>` or `|`). CRLF reads like LF.
 export function descriptionOf(raw: string): string | null
 {
     const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
-    const line = fm && /^description:[ \t]*(.*?)[ \t]*$/m.exec((fm[1] ?? '').replace(/\r\n/g, '\n'));
-    if (!line) return null;
-    const value = line[1] ?? '';
-    if (/^[>|]/.test(value)) return null;
-    const double = /^"((?:[^"\\]|\\.)*)"/.exec(value);
-    if (double) return (double[1] ?? '').replace(/\\(["\\n])/g, (_all, c: string) => (c === 'n' ? '\n' : c));
-    const single = /^'((?:[^']|'')*)'/.exec(value);
+    const line = fm && /^description:[ \t]*(.*)$/m.exec((fm[1] ?? '').replace(/\r\n/g, '\n'));
+    const value = line ? (line[1] ?? '').trimEnd() : '';
+    if (!value || /^[>|#]/.test(value)) return null;
+    const double = /^"((?:[^"\\]|\\.)*)"([ \t]*(?:#.*)?)$/.exec(value);
+    if (double)
+    {
+        const inner = double[1] ?? '';
+        try { return JSON.parse(`"${inner}"`) as string; } catch { return inner; }
+    }
+    const single = /^'((?:[^']|'')*)'([ \t]*(?:#.*)?)$/.exec(value);
     if (single) return (single[1] ?? '').replace(/''/g, '\'');
-    return value.replace(/[ \t]+#.*$/, '');
+    if (/^["']/.test(value)) return value;
+    return value.replace(/[ \t]#.*$/, '').trimEnd();
 }
 
 // The frontmatter's `paths:` as a list: an inline `["a", "b"]`, a scalar or `- item` lines; [] when there is none.
