@@ -1592,7 +1592,8 @@ test('check 74: a stray .variables string fails; ctx.cache.variables and the con
     assert.deepStrictEqual(of('scripts/collect-stores-context.mts', 'if (ctx.cache.variables) return;\n'), []);
     assert.deepStrictEqual(of('stack/hooks/layout-variables-json.mts', "export const OLD_VARIABLES_FILE = '.variables';\n"), []);
     assert.deepStrictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_LEDGER = '.variables';\n"), [], 'the standalone ledger label is exempt');
-    assert.deepStrictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n"), []);
+    assert.strictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n").length, 1, 'a backup literal outside its homes is judged');
+    assert.deepStrictEqual(of('scripts/install/variables-convert.mts', "export const BACKUP_NAME = '.variables.bak';\n"), [], 'the backup constant is at home in variables-convert.mts');
     assert.deepStrictEqual(of('tests/x.test.mts', "'.variables'\n"), [], 'tests are out of scope');
     assert.deepStrictEqual(of('stack/skills/x/SKILL.md', '.variables\n'), [], 'docs are 74b');
     assert.strictEqual(of('setup-plugin/hooks/x.js', "const f = '.variables';\n").length, 1, 'hook scripts are in scope');
@@ -1618,18 +1619,30 @@ test('check 74: each exemption holds only in its home file and full line shape',
     assert.strictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_LEDGER = '.variables'; x('.variables');\n").length, 1, 'the full line shape');
     assert.strictEqual(of(home, "export const OLD_VARIABLES_FILE == '.variables';\n").length, 1, 'a comparison is no definition');
     assert.strictEqual(of('scripts/install/x.mts', "const OLD_VARIABLES_NAME = /(^|[^\\w.])\\.variables\\b/;\n").length, 1, 'the own-pattern lines belong to checks-4.mts');
-    assert.deepStrictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n"), [], 'the backup name passes anywhere');
+    assert.strictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n").length, 1, 'the backup literal is judged away from its homes');
+    const entries = "export const ROOT_ENTRIES = Object.freeze(['docs', VARIABLES_FILE, OLD_VARIABLES_FILE, '.variables.bak', 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);\n";
+    assert.deepStrictEqual(of('stack/mcp/data-root.mts', entries), [], 'ROOT_ENTRIES is at home in data-root.mts');
+    assert.strictEqual(of('scripts/install/x.mts', entries).length, 1, 'and nowhere else');
+    assert.strictEqual(of('stack/mcp/data-root.mts', entries.replace("'workspace.json'", "'workspace.json', '.variables'")).length, 1, 'the full line shape: a stray name on the home line is judged');
+    assert.strictEqual(of('scripts/install/variables-convert.mts', "export const BACKUP_NAME = '.variables.bak'; const f = '.variables';\n").length, 1, 'the constant line shape is exact');
+    assert.strictEqual(of('scripts/install/variables-convert.mts', "const other = '.variables.bak';\n").length, 1, 'any other backup line of the home file is judged');
 });
 
-test('check 74: a backup name on a line does not hide the old name beside it or one derived from it', () => {
+test('check 74: a backup name hides nothing on a code line, and a comment line may name it', () => {
     const of = (text: string) => lintOldVariablesName([{ file: 'scripts/install/x.mts', text }]).length;
+    // the hole: a stray old name beside a backup name, or one cut out of it
     assert.strictEqual(of("path.join(d,'.variables'); path.join(d,'.variables.bak')\n"), 1, 'the old name beside a backup name');
     assert.strictEqual(of("path.join(d,'.variables.bak'); path.join(d,'.variables')\n"), 1, 'the same, backup first');
     assert.strictEqual(of("'.variables.bak'.slice(0,-4)\n"), 1, 'the old name cut out of the backup name');
-    assert.strictEqual(of('`${d}/.variables.bak`.replace(/\\.bak$/, \'\')\n'), 1, 'a replace on the backup name');
-    assert.strictEqual(of("path.join(d,'.variables.bak.1')\n"), 0, 'a numbered backup alone');
-    assert.strictEqual(of("const bak = path.join(d, '.variables.bak'); if (fs.existsSync(bak)) fs.copyFileSync(bak, out);\n"), 0, 'a backup-only line');
-    assert.strictEqual(of("// the update keeps .variables.bak and .variables.bak.1 beside the file\n"), 0, 'a backup-only comment');
+    // the false positives of the earlier cut check: a backup literal on a code line is judged as it stands - once, never twice
+    assert.strictEqual(of('`${root}/.variables.bak`.replace(/x/, \'y\')\n'), 1, 'a replace on a backup template is one finding');
+    assert.strictEqual(of("path.join(d,'.variables.bak').split(path.sep)\n"), 1, 'a split on a backup path is one finding');
+    assert.strictEqual(of("path.join(d,'.variables.bak.1')\n"), 1, 'a numbered backup literal on a code line');
+    // a comment line names the backup freely, and only the backup
+    assert.strictEqual(of('// the update keeps .variables.bak and .variables.bak.1 beside the file\n'), 0, 'a backup-only comment');
+    assert.strictEqual(of(' * the first of .variables.bak, .variables.bak.1 that does not exist\n'), 0, 'a backup-only block comment line');
+    assert.strictEqual(of('// the update renames .variables to .variables.bak\n'), 1, 'a comment that also names the old file');
+    assert.strictEqual(of("const f = 1; // keeps .variables.bak\n"), 1, 'a trailing comment on a code line is code');
 });
 
 test('check 74: checks-4.mts holds no exemption - its own source lints clean and any stray name there is judged', () => {
