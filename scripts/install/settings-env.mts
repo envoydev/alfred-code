@@ -43,7 +43,7 @@ export const ROUTE_KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
 
 // Steps 2 and 3 of the env pass, in place, over the keys `only` admits. `stackWrote(label, key, value)` answers from the
 // install ledger whether the stack wrote that value there; with none given (no ledger) the value match alone decides.
-// `labelOf(key)` names the file a line is said of - the one the value lands in (a moved key's is .variables, applyEnv's
+// `labelOf(key)` names the file a line is said of - the one the value lands in (a moved key's is variables.json, applyEnv's
 // seedAt); the ledger is still asked by `label`, the file the pass reads.
 export function retireAndReseed(env: Env, migrations: Migrations, log: Log, label: string, only: (key: string) => boolean = () => true, stackWrote: ((label: string, key: string, value: unknown) => boolean) | null = null, labelOf: (key: string) => string = () => label): boolean
 {
@@ -176,11 +176,11 @@ function applyHooksOffMerge(env: Env, beneath: Env, { rows, hashOf, ...rest }: H
 // file beneath), because it is what every teammate reads; the runner's own value still wins over it.
 // `seeds` (a joined child, workspace.mts envPlan): the keys a seed may fill - the workspace hands a child the rest (D4 step
 // 5), and a decision this run took (a flag, the hooks walk's answer) is written whatever it says. `seedLabel` names the
-// file a seed is said to land in (writeSettings moves the stack's variables into .variables).
+// file a seed is said to land in (writeSettings moves the stack's variables into variables.json).
 export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPath, autoCompact = null, memory = null, agents = null, hooksOff, hooksAnswered, hooksOffInputs = null, renamedHooks = {},
     inherited, overlay, log, label = 'settings.json', overlayLabel = 'settings.local.json', stackWrote = null, seeds = null, seedLabel = null, chain = null }: { catalog: CatalogRow[], migrations: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, agents?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean | undefined, hooksOffInputs?: HooksOffMergeInputs | null | undefined, renamedHooks?: Record<string, string> | undefined, inherited?: Env | null | undefined, overlay?: Env | null | undefined, log: Log, label?: string | undefined, overlayLabel?: string | undefined, stackWrote?: ((label: string, key: string, value: unknown) => boolean) | null | undefined, seeds?: ((key: string) => boolean) | null | undefined, seedLabel?: ((key: string) => string) | null | undefined, chain?: Chain | null | undefined }): boolean
 {
-    // Where a seed is said to land: a moved key goes to .variables (writeSettings' split), the rest to this file.
+    // Where a seed is said to land: a moved key goes to variables.json (writeSettings' split), the rest to this file.
     const seedAt = (key: string): string => (seedLabel ? seedLabel(key) : label);
     let changed = renameEnv(env, migrations, log, label);
     const beneath = inherited && typeof inherited === 'object' && !Array.isArray(inherited) ? { ...inherited } : {};
@@ -196,13 +196,13 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
     const heldHere = (key: string): boolean => held !== null && isStackKey(key) && key in held;
     const present = (key: string): boolean => key in env || key in beneath;
     // Where a decision about `key` lands: the overlay when it holds the key, else this file.
-    // A decision's line names the file the value lands in: a moved key's is .variables (seedLabel), as its seed line says.
+    // A decision's line names the file the value lands in: a moved key's is variables.json (seedLabel), as its seed line says.
     const at = (key: string): Landing => (held !== null && isStackKey(key) && key in held ? { into: held, lab: overlayLabel, mine: false } : { into: env, lab: seedAt(key), mine: true });
     // This file and the overlay, each with its label and whether a change here marks this file changed.
     const files: [Env, string, boolean][] = held ? [[env, label, true], [held, overlayLabel, false]] : [[env, label, true]];
 
     if (foldEnv(env, migrations, log, label, { alsoInto: held, alsoLabel: overlayLabel })) changed = true;
-    // A line names the file the value lands in (seedAt): a moved key's is .variables, the settings file only reads it.
+    // A line names the file the value lands in (seedAt): a moved key's is variables.json, the settings file only reads it.
     if (offWithTiers(env, migrations, log, label, { stackWrote, absentOk: (key) => !present(key) && !(held && key in held), labelOf: seedAt })) changed = true;
     if (retireAndReseed(env, migrations, log, label, undefined, stackWrote, seedAt)) changed = true;
 

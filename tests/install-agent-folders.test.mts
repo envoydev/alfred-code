@@ -15,6 +15,7 @@ import { folderPlan } from '../scripts/install/agent-folders/plan.mts';
 import * as rt from '../scripts/install/runtime.mts';
 import * as variablesModule from '../scripts/install/variables.mts';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
+import { heldFile } from './variables-fixture.mts';
 
 const require = createRequire(import.meta.url);
 const variables = variablesModule as unknown as VariablesApi;
@@ -551,7 +552,7 @@ const LOCAL_VERSIONING = ['--scope', 'project', '--docs-versioning', 'local'];
 const stampLines = (repo: string): string => (read(repo, '.claude', 'alfred-code.stamp') || '').split('\n').filter((l) => !/^installed(-ms)?:/.test(l)).join('\n');
 const snapshot = (repo: string) => ({
     claude: read(repo, '.claude', '.gitignore'), cursor: read(repo, '.cursor', '.gitignore'), data: read(repo, '.alfred', '.gitignore'),
-    variables: read(repo, '.alfred', '.variables'), stamp: stampLines(repo),
+    variables: read(repo, '.alfred', path.basename(heldFile(path.join(repo, '.alfred')))), stamp: stampLines(repo),
 });
 const isLink = (repo: string, ...rel: string[]): boolean => { try { return fs.lstatSync(path.join(repo, ...rel)).isSymbolicLink(); } catch { return false; } };
 const isDir = (repo: string, ...rel: string[]): boolean => { try { return fs.lstatSync(path.join(repo, ...rel)).isDirectory(); } catch { return false; } };

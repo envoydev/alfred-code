@@ -1,5 +1,5 @@
-// layout-variables.mts - the stack's variables (workspace roles and variables, D3 / D4): the key tables, the dotenv and settings readers,
-// the loader and applyVariables. Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports every name.
+// layout-variables.mts - the stack's variables (workspace roles and variables, D3 / D4): the key tables, the variables.json, dotenv and
+// settings readers, the loader and applyVariables (the file names, key table and both readers sit in layout-variables-json.mts). Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports every name.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,11 +7,21 @@ import { dirKey, gitTopOf, holdsRecord, projectRootOf, worktreeMain } from './la
 import type { Env } from './layout-plans.mts';
 import { dataRootOf, isPlainObject, pathKey, workspaceChain } from './layout-chain.mts';
 import { modeFile } from './layout-memory.mts';
+import {
+    COMMENT_LINE, DOTENV_LINE, LIST_KEYS, OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, VARIABLE_JSON_NAMES,
+    envNameOf, jsonNameOf, jsonPosition, leftoverIn, listOf, parseVariablesJson, readDotenv, readText, readVariables, splitList, unquote,
+    variablesFileOf, variablesName,
+} from './layout-variables-json.mts';
+import type { VariablesPos, VariablesRead } from './layout-variables-json.mts';
+// The file names, the key table, the list keys and both readers live in layout-variables-json.mts; every name stays importable from here.
+export { COMMENT_LINE, DOTENV_LINE, LIST_KEYS, OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, VARIABLE_JSON_NAMES,
+    envNameOf, jsonNameOf, jsonPosition, listOf, parseVariablesJson, readDotenv, readText, readVariables, splitList, unquote,
+    variablesFileOf, variablesName };
+export type { VariablesPos, VariablesRead };
 
 interface InheritedMode { value: string; from: string; file: string }
-interface Dotenv { values: Record<string, string>; bad: number[] }
 // The switch, ALFRED_CODE_WORKSPACE: on by default since 3.0.0, off only at `0` - a launch `0` freezes it, else the
-// loader's steps 2 to 4 (settings.local.json, the project's .variables, the settings env over the launch env), so a file
+// loader's steps 2 to 4 (settings.local.json, the project's variables file, the settings env over the launch env), so a file
 // `0` beats a launch `1`; never a member's file.
 // install/workspace.mts workspaceOn calls this one.
 export function workspaceOn({ env = {}, projectRoot }: { env?: Env | undefined, projectRoot: string }): boolean
@@ -20,23 +30,24 @@ export function workspaceOn({ env = {}, projectRoot }: { env?: Env | undefined, 
     return switchValueOn(ownLayers(projectRoot, env).values[SWITCH_KEY]);
 }
 // ---- the stack's variables (workspace roles and variables, D3 / D4) --------------------------------------------------
-// `<data root>/.variables` holds the stack's ALFRED_CODE_* values, one KEY=value per line, read in ONE nearest-wins order:
+// `<data root>/variables.json` holds the stack's values - PascalCase keys from VARIABLE_JSON_NAMES, a list as an array, any other
+// value as a string - read in ONE nearest-wins order (an unconverted dotenv file of the older installs is read the same way):
 // a launch `0` of the switch, the project's settings.local.json (a machine-local value kept from 2.x), the project's own
 // file, the process env, then each linked member's file while the switch is on. applyVariables sets each winner on the
 // process env once, so every envOf copy reads it unchanged.
 
-// The catalog keys a `.variables` line may set: meta/environment.json's rows but the hook switch-offs (D7: they stay in
+// The catalog keys the variables file may set: meta/environment.json's rows but the hook switch-offs (D7: they stay in
 // the settings Claude Code protects). Inline because meta/ never ships into a project; layout-variables.test.mts holds
-// it to the catalog.
+// it to the catalog, in the catalog's order (the writer's default order, so a converted file reads like a fresh one).
 export const VARIABLE_KEYS = Object.freeze([
     'ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_INSTRUMENT', 'ALFRED_CODE_CORRECTION_NUDGE', 'ALFRED_CODE_TURN_CHECK',
-    'ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_OUTPUTS', 'ALFRED_CODE_SCORING_ROUNDS',
+    'ALFRED_CODE_SCORING', 'ALFRED_CODE_GUARD_LEVEL', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_OUTPUTS', 'ALFRED_CODE_SCORING_ROUNDS',
     'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL', 'ALFRED_CODE_SCORING_FLOOR',
     'ALFRED_CODE_HISTORY', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K',
     'ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', 'ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', 'ALFRED_CODE_AUTO_COMPACT',
-    'ALFRED_CODE_MAXIMUM_RUN_AGENTS', 'ALFRED_CODE_MEMORY', 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS',
+    'ALFRED_CODE_MAXIMUM_RUN_AGENTS', 'ALFRED_CODE_MEMORY', 'ALFRED_CODE_AGENTS', 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS',
     'ALFRED_CODE_FRESH_SESSION_PAYBACK', 'ALFRED_CODE_WORKSPACE', 'ALFRED_CODE_ROOT_SKILLS', 'ALFRED_CODE_GUARD_ASK',
-    'ALFRED_CODE_GUARD_LEVEL', 'ALFRED_CODE_PLAN_PAGE', 'ALFRED_CODE_AGENTS',
+    'ALFRED_CODE_PLAN_PAGE',
 ]);
 const VARIABLE_SET = new Set(VARIABLE_KEYS);
 // ---- the agents the stack serves (agent targets) ---------------------------------------------------------------------
@@ -98,60 +109,12 @@ export const MEMBER_NEVER = new Set(['ALFRED_CODE_WORKSPACE']);
 // whether the child's docs files are tracked, so only an `ignore env` line may take the inheritance away.
 export const CHAIN_PRUNE_NEVER = new Set(['ALFRED_CODE_DOCS_VERSIONING']);
 const HOOKS_OFF_KEY = 'ALFRED_CODE_HOOKS_OFF';
+const HOOKS_OFF_JSON_KEY = 'hooksoff';
 export const SWITCH_KEY = 'ALFRED_CODE_WORKSPACE';
 // The switch's value as read: off only at `0`, unset included as on (D9).
 const switchValueOn = (value: unknown) => String(value) !== '0';
 // The plan page switch: off only at `0` after a trim (spec D1).
 export const planPageOn = (env: Record<string, string | undefined>): boolean => String(env.ALFRED_CODE_PLAN_PAGE ?? '').trim() !== '0';
-// The dotenv reader of the `.secrets` grammar (secret-chain.mts reads its stores through it; guard-sensitive-data.test.mts
-// holds the guard, data-root.mts and this to one fixture): optional `export`, quotes stripped, `#` / `;` comments.
-export const DOTENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
-export const unquote = (v: string): string => v.trim().replace(/^(["'])(.*)\1$/, '$2');
-const DOTENV_LINES = /\r?\n/;
-export const COMMENT_LINE = /^\s*(?:[#;]|$)/;
-const swap16 = (buf: Buffer) => Buffer.from(buf.subarray(0, buf.length - (buf.length % 2))).swap16();
-// A file is text in the encoding its writer chose: a BOM decides it; without one, NUL bytes on every other position of
-// the first 64 bytes and none on the rest decide UTF-16.
-export function readText(file: string): string
-{
-    const buf = fs.readFileSync(file);
-    if (buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString('utf16le');
-    if (buf[0] === 0xfe && buf[1] === 0xff) return swap16(buf.subarray(2)).toString('utf16le');
-    const head = buf.subarray(0, 64);
-    if (head.length >= 4)
-    {
-        let even = 0;
-        let odd = 0;
-        for (let i = 0; i < head.length; i++) if (head[i] === 0) { if (i % 2) odd++; else even++; }
-        const half = head.length >> 1;
-        if (even === 0 && odd >= half * 0.9) return buf.toString('utf16le');
-        if (odd === 0 && even >= half * 0.9) return swap16(buf).toString('utf16le');
-    }
-    return buf.toString('utf8').replace(/^\uFEFF/, '');
-}
-// { values, bad } of one dotenv file - `bad` the line numbers that are no KEY=value line; null for no file, a folder or
-// a file that cannot be read.
-export function readDotenv(file: string): Dotenv | null
-{
-    let text = '';
-    try
-    {
-        const stat = fs.statSync(file, { throwIfNoEntry: false });
-        if (!stat || !stat.isFile()) return null;
-        text = readText(file);
-    }
-    catch { return null; }
-    const values: Record<string, string> = {};
-    const bad: number[] = [];
-    text.split(DOTENV_LINES).forEach((line, i) =>
-    {
-        if (COMMENT_LINE.test(line)) return;
-        const m = line.match(DOTENV_LINE);
-        if (m) values[(m[1] as string)] = unquote((m[2] as string));
-        else bad.push(i + 1);
-    });
-    return { values, bad };
-}
 // A settings file's `env` object, or null when it is absent, unparseable or holds none.
 function settingsEnv(file: string): Record<string, unknown> | null
 {
@@ -172,21 +135,37 @@ export const valueIn = (from: Record<string, unknown> | null | undefined, key: s
     if ((value === '' || value === null || value === undefined) && OLD_KEYS[key]) return valueIn(from, OLD_KEYS[key]);
     return value === '' || value === null || value === undefined ? undefined : String(value);
 };
-export const csvOf = (v: unknown): string[] => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+// The csv readers' name for splitList (the hook switch-off lists).
+export const csvOf = splitList;
 // Keys whose value is a credential - the SAME string as meta/environment.json `secret_key_pattern` (lint check 31 holds
 // the copies equal): a file holding one is a credential file to the secret guard, so its note points to the store.
 const SECRET_KEY_SOURCE = '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$';
 const SECRET_KEY_RE = new RegExp(SECRET_KEY_SOURCE, 'i');
-// What one `.variables` file says beyond its values: each line that is no pair, each key named like a credential (with
-// the `.secrets` beside it), and each other ALFRED_CODE_ key the loader never reads from a file (D7). Never a value.
-function fileNotes(read: Dotenv | null, label: string, secrets: string): string[]
+// What one variables file says beyond its values: each line or key that cannot be read, a malformed file with its position, each key
+// spelled off the table, each key named like a credential (with the `.secrets` beside it), and each other ALFRED_CODE_ key the loader
+// never reads from a file (D7). `leftover`: an old dotenv file still stands beside variables.json. Never a value.
+function fileNotes(read: VariablesRead | null, label: string, secrets: string, leftover: boolean = false): string[]
 {
     if (!read) return [];
-    const notes = read.bad.map((n) => `!! variables: ${label} line ${n} is not a KEY=value line - not read`);
-    for (const key of Object.keys(read.values))
+    const notes: string[] = [];
+    if (read.malformed) notes.push(`!! variables: ${label} is not valid JSON (line ${read.malformed.line}, column ${read.malformed.column}) - not read; fix it by hand`);
+    for (const bad of read.bad)
+    {
+        notes.push(typeof bad === 'number'
+            ? `!! variables: ${label} line ${bad} is not a KEY=value line - not read`
+            : `!! variables: ${bad} in ${label} holds a value that is not a string or a list of strings - not read`);
+    }
+    for (const key of read.envSpelled) notes.push(`!! variables: ${key} in ${label} is the environment name - write it as ${VARIABLE_JSON_NAMES[key]}`);
+    for (const [written, right] of read.caseOff) notes.push(`!! variables: ${written} in ${label} is not read - the key is ${right}`);
+    if (leftover) notes.push(`!! variables: ${OLD_VARIABLES_FILE} is left beside ${VARIABLES_FILE} - the next update merges it`);
+    // A key whose value was bad is judged by its name as well: a credential-shaped key with an object value is still a credential.
+    const strays = read.bad.filter((key): key is string => typeof key === 'string' && envNameOf(key) === undefined && !VARIABLE_SET.has(key));
+    for (const key of [...Object.keys(read.values), ...strays])
     {
         if (VARIABLE_SET.has(key) || Object.values(OLD_KEYS).includes(key)) continue;
         if (SECRET_KEY_RE.test(key)) { notes.push(`!! variables: ${key} in ${label} looks like a credential - keep it in ${secrets}`); continue; }
+        // The switch-off has no variables.json key: HooksOff in any letter case is the JSON spelling of the settings env one.
+        if (key.toLowerCase() === HOOKS_OFF_JSON_KEY) { notes.push(`!! variables: ${key} in ${label} is not read - ${HOOKS_OFF_KEY} is a hook switch-off: it lives in the settings env (.claude/settings.local.json)`); continue; }
         if (!/^ALFRED_CODE_[A-Za-z0-9_]+$/.test(key)) continue;
         notes.push(key === HOOKS_OFF_KEY
             ? `!! variables: ${HOOKS_OFF_KEY} in ${label} is not read - it lives in .claude/settings.local.json`
@@ -205,21 +184,24 @@ export function mainCounterpart(checkout: string): string | null
     }
     catch { return null; }
 }
-// The project's own file: the checkout's, else the main worktree's (a gitignored file a new worktree lacks).
+// The project's own file: the checkout's, else the main worktree's (a gitignored file a new worktree lacks). `dir` is the data-root folder
+// holding it, `leftover` whether an old dotenv file stands beside a variables.json there.
 function ownVariables(checkout: string, env: Env, mainOf: () => string | null, checkoutData: string | undefined)
 {
-    const fileAt = (place: string, data: string = dataRootOf(place, { env })) => path.join(place, ...data.split('/'), '.variables');
-    const file = fileAt(checkout, checkoutData);
-    const read = readDotenv(file);
-    if (read) return { file, read, place: checkout };
+    const dirAt = (place: string, data: string = dataRootOf(place, { env })) => path.join(place, ...data.split('/'));
+    const dir = dirAt(checkout, checkoutData);
+    const file = variablesFileOf(dir);
+    const read = readVariables(file);
+    if (read) return { file, dir, read, place: checkout, leftover: leftoverIn(dir, file) };
     const main = mainOf();
     if (main && dirKey(main) !== dirKey(checkout))
     {
-        const other = fileAt(main);
-        const otherRead = readDotenv(other);
-        if (otherRead) return { file: other, read: otherRead, place: main };
+        const otherDir = dirAt(main);
+        const other = variablesFileOf(otherDir);
+        const otherRead = readVariables(other);
+        if (otherRead) return { file: other, dir: otherDir, read: otherRead, place: main, leftover: leftoverIn(otherDir, other) };
     }
-    return { file, read: null, place: checkout };
+    return { file, dir, read: null, place: checkout, leftover: false };
 }
 // The account folder, the installer's own rule (scripts/install/stamp-install.mts accountDir): CLAUDE_CONFIG_DIR, else HOME, else USERPROFILE,
 // else the OS home - never `os.homedir()` first, which reads USERPROFILE on Windows and the passwd entry with HOME unset. A reader handed only
@@ -251,7 +233,8 @@ function ownLayers(projectRoot: string, env: Env, layers: string = 'all', dataRo
     const own = ownVariables(checkout, env, mainOf, dataRoot);
     const values: Record<string, string> = {};
     const from: Record<string, string> = {};
-    const notes = fileNotes(own.read, own.place === checkout ? '.variables' : '.variables of the main worktree', `${dataRoot}/.secrets`);
+    const ownName = path.basename(own.file);
+    const notes = fileNotes(own.read, own.place === checkout ? ownName : `${ownName} of the main worktree`, `${dataRoot}/.secrets`, own.leftover);
     for (const key of VARIABLE_KEYS)
     {
         if (all && key === SWITCH_KEY && String(env[key]) === '0') { values[key] = '0'; from[key] = 'env'; continue; }
@@ -260,7 +243,7 @@ function ownLayers(projectRoot: string, env: Env, layers: string = 'all', dataRo
         {
             values[key] = value;
             from[key] = 'settings.local.json';
-            notes.push(`variables: ${key} set in .claude/settings.local.json (it overrides .variables here)`);
+            notes.push(`variables: ${key} set in .claude/settings.local.json (it overrides ${ownName} here)`);
             continue;
         }
         value = own.read ? valueIn(own.read.values, key) : undefined;
@@ -291,10 +274,11 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
             && valueIn(layers.local, AUTO_RUN_KEY) === undefined;
         for (const member of chain.members)
         {
-            const file = path.join(member.root, ...member.dataRoot.split('/'), '.variables');
-            const read = readDotenv(file);
-            notes.push(...fileNotes(read, `.variables of ${member.rel}`, `${member.rel}/${member.dataRoot}/.secrets`));
-            // A member's mode file (the local file Claude Code reads there) is read once, ahead of its .variables, for the
+            const memberDir = path.join(member.root, ...member.dataRoot.split('/'));
+            const memberFile = variablesFileOf(memberDir);
+            const read = readVariables(memberFile);
+            notes.push(...fileNotes(read, `${path.basename(memberFile)} of ${member.rel}`, `${member.rel}/${member.dataRoot}/.secrets`, leftoverIn(memberDir, memberFile)));
+            // A member's mode file (the local file Claude Code reads there) is read once, ahead of its variables file, for the
             // mode keys - only when the member owns it. One inside a repository above it (or a linked worktree) reads that
             // other file, which the member holding it hands on instead.
             const modeAt = modeFile(member.root);
@@ -326,7 +310,7 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
     }
     return { values, from, notes, hooksOff: [...new Set(hooksOff)].join(','), modeFrom, inherited, root: layers.checkout };
 }
-// `layers`: 'all' (the D4 order, what a hook reads), 'files' (the project's settings.local.json, .variables and
+// `layers`: 'all' (the D4 order, what a hook reads), 'files' (the project's settings.local.json, variables file and
 // settings.json - no account file, process env or member: a session's env carries settings.local.json's values, so a
 // script deciding what a file holds reads the files) or 'team' (the two files a teammate shares, no settings.local.json).
 // `dataRoot`: the checkout's data folder in place of .alfred - the installer side's way to read an older install's

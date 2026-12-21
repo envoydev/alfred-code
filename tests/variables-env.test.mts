@@ -10,6 +10,7 @@ import { envRows, formatEnv, invalidReason, spawnRunner, type EnvRow, type Runne
 import { configureView, validateView } from '../scripts/variables-env-view.mts';
 import { realLong, samePath } from '../scripts/test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import * as layout from '../stack/hooks/layout.mts';
 
 const CATALOG = {
     secret_key_pattern: '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$',
@@ -83,6 +84,17 @@ test('env: a value that passes the catalog check is ok, with its source and the 
     const row = rowOf(read(project(FULL)), 'ALFRED_CODE_INSTRUMENT');
     assert.deepStrictEqual([row.state, row.detail, row.value, row.source, row.ridesWith, row.what], ['ok', '', '0', 'own', '-', 'the instrumentation switch']);
     assert.strictEqual(rowOf(read(project(FULL)), 'ALFRED_CODE_DOCS_VERSIONING').what, 'how the docs are versioned');
+});
+
+test('the env view reads the own variables.json', () =>
+{
+    const p = project(null);
+    fs.mkdirSync(path.join(p.root, '.alfred'));
+    fs.writeFileSync(path.join(p.root, '.alfred', layout.VARIABLES_FILE), `${JSON.stringify({ [layout.jsonNameOf('ALFRED_CODE_HISTORY')]: '7', ALFRED_CODE_ZED: '1' })}\n`);
+    const got = read(p);
+    const row = rowOf(got, 'ALFRED_CODE_HISTORY');
+    assert.deepStrictEqual([row.state, row.value, row.source], ['ok', '7', 'own']);
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_ZED')?.source], ['own'], 'a key the catalog does not list is read from the same file');
 });
 
 test('env: a row no file holds is introduced, and its value is the catalog default', () =>
@@ -267,6 +279,28 @@ test('env: a secret row prints presence, never the value', () =>
     assert.ok(calls.every((argv) => argv[1] === '--presence'), 'each read goes through --presence');
     const absent = rowOf(read(project(FULL), noRun), 'ALFRED_CODE_FETCH_TOKEN');
     assert.deepStrictEqual([absent.state, absent.value], ['secret', 'absent']);
+});
+
+test('env: a credential-shaped key in variables.json shows its presence, read in this process, and the guard is not asked', () =>
+{
+    const SECRET = 'sk-live-do-not-print-0123456789';
+    const p = project(null);
+    fs.mkdirSync(path.join(p.root, '.alfred'));
+    const file = path.join(p.root, '.alfred', layout.VARIABLES_FILE);
+    const calls: string[][] = [];
+    const run: Runner = (argv) => { calls.push(argv); return { status: 1, stdout: '', stderr: 'no guard expected' }; };
+    fs.writeFileSync(file, `${JSON.stringify({ ALFRED_CODE_FETCH_TOKEN: SECRET, ALFRED_CODE_OTHER_SECRET: '' })}\n`);
+    const got = read(p, run);
+    const row = rowOf(got, 'ALFRED_CODE_FETCH_TOKEN');
+    assert.deepStrictEqual([row.state, row.value, row.source], ['secret', `set (${SECRET.length} chars)`, 'own']);
+    assert.strictEqual(rowOf(got, 'ALFRED_CODE_OTHER_SECRET').value, 'empty');
+    assert.ok(!formatEnv(got).includes(SECRET) && !JSON.stringify(got).includes(SECRET), 'the value is nowhere in the output');
+    assert.deepStrictEqual(calls.filter((argv) => argv[1] === '--presence'), [], 'a variables.json is read here, never handed to the dotenv guard');
+    fs.writeFileSync(file, '{ "ALFRED_CODE_FETCH_TOKEN": ');
+    const malformed = read(p, run);
+    const bad = rowOf(malformed, 'ALFRED_CODE_FETCH_TOKEN');
+    assert.strictEqual(bad.value, 'absent', 'a malformed file holds no key to name');
+    assert.ok(formatEnv(malformed).includes('is not valid JSON'), 'the absent row stands with the loader\'s note');
 });
 
 // A value must never reach the output, in any state a credential-shaped key can hold.

@@ -91,10 +91,10 @@ The stores and what each holds, where the docs root and the data root live, and 
   it reads no env and finds a folder an EARLIER release left elsewhere - named by the key in either settings file or
   the stamp's `data-root:` line, and holding a stack entry (`ROOT_ENTRIES`) - so the mover can bring it in (THE MOVE
   below). The root holds the docs (`<root>/docs`), the hooks' state and ledgers (`<root>/state`, `<root>/statistics`,
-  `stack/hooks/layout.mts`), the stack's variables (`<root>/.variables`, 3.0.0: every catalog `ALFRED_CODE_*` key but
+  `stack/hooks/layout.mts`), the stack's variables (`<root>/variables.json`, 3.29.0 - before it the old variables file, a dotenv, which the update converts and keeps as `.variables.bak`: every catalog `ALFRED_CODE_*` key but
   the guard key `HOOKS_OFF`, which stays in the settings files; written by the installer and
-  `scripts/variables.js set`, ledgered as `.variables` rows; tracked by git at project and user scope, whose
-  `<root>/.gitignore` carries `!/.variables` - D6, `data-root.mts dataIgnoreText` - and kept out at local scope; the
+  `scripts/variables.js set`, ledgered as `variables.json` rows; tracked by git at project and user scope, whose
+  `<root>/.gitignore` carries `!/variables.json` (and the old file's line where the project still keeps one) - D6, `data-root.mts dataIgnoreText` - and kept out at local scope; the
   hooks' loader `layout.variablesOf` reads it) and the project's sensitive data (`<root>/.secrets`, a dotenv the user fills by hand -
   2026-10-13; every install writes it absent-only with one comment line and no key, only where git keeps it out,
   `data-root.mts ensureSensitiveFile`; the secret guard keeps its values out of the chat, and `Read(.secrets)` and
@@ -133,7 +133,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   `CURSOR_VERSIONING_IGNORE` (`*` under a head line; `.cursor` at every scope) inside a git repository only, and takes
   each back at `git`. A file of the project's own stays, and a folder git tracks files in gets one `!!` line (stamp
   `told-tracked:`); a `.cursor` the run made is on `created-dirs:` and goes with its file. A moved link home follows at
-  the next run. `.alfred` is as before: at `project` / `user` scope `/.gitignore` and `/.variables` stay committed (D6),
+  the next run. `.alfred` is as before: at `project` / `user` scope `/.gitignore` and `/variables.json` stay committed (D6),
   and a linked child's `git` text also ignores `/<docs>/.branches/` (D5, `linkedChild`). A root's update names each
   lagging child (D7). The installer keeps it current (`docs.ensureDataIgnore`). THE MOVE
   (`scripts/install/fixed-root.mts`, deleted whole at the support floor): every installer run but `--print-plan` and
@@ -186,7 +186,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   sits beside the record and is the user's alone: hand-edited, read by `stack/hooks/agent-models.mts` (the model a seat
   runs on, `repo-hooks.md`), never written, moved or removed by the installer. Uninstall takes out the
   `parent` and the `children` entry on both sides (`leaveParent`, `releaseChildren`, which first writes each child's
-  inherited values into its own `.variables`) and leaves the rest of the file, as it leaves the data root.
+  inherited values into its own `variables.json`) and leaves the rest of the file, as it leaves the data root.
 - **A child reads its ancestors' docs and memory, never writes them** (workspace layering, release 3, 2026-10-27). An
   ancestor's docs root is `layout.docsRootOf` - its own settings' leftover `ALFRED_CODE_DOCS_PATH`, else `<its data
   root>/docs`, never the child's env. Its memory folder is `layout.memoryDirsOf`, Claude Code's own rule: the first

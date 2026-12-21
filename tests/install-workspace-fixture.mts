@@ -9,6 +9,7 @@ import * as selectionLib from '../scripts/install/selection.mts';
 import * as stampLib from '../scripts/install/stamp-command.mts';
 import * as variablesLib from '../scripts/install/variables.mts';
 import * as wsLib from '../scripts/install/workspace.mts';
+import { heldValues } from './variables-fixture.mts';
 import { seedRun, present, treeHash } from '../scripts/seed-sandbox.mts';
 
 export type EnvVars = Record<string, string | undefined>;
@@ -44,8 +45,19 @@ export const stampOf = (work: string, rel?: string) => readOr(path.join(at(work,
 export const lineOf = (text: string, key: string): string | null => { const m = new RegExp(`^${key}: ?(.*)$`, 'm').exec(text); return m ? (m[1] ?? null) : null; };
 export const hasSkill = (work: string, rel: string, name: string) => fs.existsSync(path.join(at(work, rel), '.claude', 'skills', name, 'SKILL.md'));
 export const envOf = (work: string, rel: string, file = 'settings.json'): Record<string, string> => ((json(path.join(at(work, rel), '.claude', file)) || {}).env || {});
-// The stack's variables (D5): a project's own `.variables`, a value set through the CLI's library, and what a project reads.
-export const varsOf = (work: string, rel: string): Record<string, string> => ((layoutLib.readDotenv(path.join(at(work, rel), '.alfred', '.variables')) || {}).values || {});
+// The stack's variables (D5): a project's own held file (variables.json, or an unconverted .variables), a value set through the CLI's library, and what a project reads.
+export const varsOf = (work: string, rel: string): Record<string, string> => heldValues(path.join(at(work, rel), '.alfred'));
+// The file an older install held: this tree's install writes variables.json, so an old-state case turns it into the dotenv `.variables` of 3.28.0 and
+// earlier, holding the same values, and returns its path.
+export const asOldFile = (work: string, rel: string): string =>
+{
+    const dir = path.join(at(work, rel), '.alfred');
+    const values = heldValues(dir);
+    const old = path.join(dir, '.variables');
+    fs.rmSync(path.join(dir, 'variables.json'), { force: true });
+    fs.writeFileSync(old, Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(''));
+    return old;
+};
 export const setVar = (work: string, rel: string, values: Record<string, string>) => assert.deepStrictEqual(variablesLib.set(at(work, rel), Object.entries(values).map(([k, v]) => `${k}=${v}`), { env: acct(work), log: () => {} }).refused, []);
 export const effectiveOf = (work: string, rel: string): Record<string, unknown> => Object.fromEntries(variablesLib.show(at(work, rel), { env: acct(work) }).map((r) => [r.key, r.value]));
 export const excludesOf = (work: string, rel: string): string[] => (json(path.join(at(work, rel), '.claude', 'settings.local.json')) || {}).claudeMdExcludes || [];

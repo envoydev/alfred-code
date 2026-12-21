@@ -19,7 +19,7 @@ export const wholeRow = (id: string, source: (ctx: Ctx) => string, to: string, i
 });
 const realProject = (ctx: Ctx): string => realOrSelf(ctx.fs, ctx.project);
 // context.json: the catalog variables the project's own files set and where each came from (layout.variablesOf, files
-// only), plus each key those leave unanswered that a workspace member's .variables answers (W2, `from` the member's
+// only), plus each key those leave unanswered that a workspace member's variables.json answers (W2, `from` the member's
 // rel - the loader's own walk, so an ignored key, a never-member key and the switch off add nothing), the
 // instrumentation switch they resolve, and the plugins installed for this session - user scope or naming this
 // project - from the session's own account. No other key of any settings file is read.

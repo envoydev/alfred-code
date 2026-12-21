@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildFixture, fixtureEnv, goldenPath, normalize, stripCitations, stubRunner, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
+import { buildFixture, fixtureEnv, goldenPath, heldName, normalize, stripCitations, stubRunner, type Fixture, type FixtureName, type VariableFormat } from './command-scripts-fixture.mts';
 import { POSIX_ONLY } from '../scripts/seed-sandbox.mts';
 import { parseAreas, renderAreas } from '../scripts/status-tables-command.mts';
 import { makeCtx } from '../scripts/status-tables-context.mts';
@@ -20,11 +20,11 @@ const ALL = [1, 2, 3, 4, 5, 6, 7, 8];
 const sandboxes: string[] = [];
 test.after(() => { for (const dir of sandboxes) fs.rmSync(dir, { recursive: true, force: true }); });
 
-function build(name: FixtureName): { dir: string; fixture: Fixture; run: Runner }
+function build(name: FixtureName, format: VariableFormat = 'dotenv'): { dir: string; fixture: Fixture; run: Runner }
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), `status-tables-${name}-`));
     sandboxes.push(dir);
-    const fixture = buildFixture(name, dir);
+    const fixture = buildFixture(name, dir, format);
     return { dir, fixture, run: stubRunner(name, fixture, dir) };
 }
 const render = (b: { dir: string; fixture: Fixture }, run: Runner, areas = ALL, now?: () => number): string =>
@@ -110,6 +110,14 @@ test('status-tables: a docs probe past its bound leaves the env area\'s other ro
     const out = render(b, slow, [6]);
     assert.strictEqual(out, goldenOf('copy-route', 'status-environment'), 'every row the golden holds');
     assert.deepStrictEqual(bounds, [20000]);
+});
+
+// The same row on the 3.29.0 file: the fixture's variables live in a variables.json, and the golden's held-file name is spelled to match.
+test('status-tables: a docs probe past its bound leaves the env area\'s other rows (variables.json twin)', POSIX_ONLY, () =>
+{
+    const b = build('copy-route', 'json');
+    const slow = answering(b.run, (argv) => (argv.some((a) => a.endsWith('docs.js')) ? { status: null, stdout: '', stderr: '' } : undefined));
+    assert.strictEqual(render(b, slow, [6]), goldenOf('copy-route', 'status-environment').replaceAll(heldName('dotenv'), heldName('json')), 'every row the golden holds');
 });
 
 test('status-tables: past the 100 s deadline the later areas print unavailable - timed out', POSIX_ONLY, () =>

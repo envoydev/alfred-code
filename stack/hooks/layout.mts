@@ -10,7 +10,7 @@
 // the move map the installer applies (scripts/install/docs.mts migrateLayout). Only Node's own modules are imported (fs,
 // path, os) plus the sibling parts below, which reach ./workspace-file.mts, the workspace record's one reader - itself an engine: the engines copy
 // all of them beside themselves (HOOK_ENGINES) and load them with no prelude.
-// The code sits in the sibling parts layout-plans.mts, layout-chain.mts, layout-variables.mts, layout-memory.mts and layout-docs-memory.mts
+// The code sits in the sibling parts layout-plans.mts, layout-chain.mts, layout-variables.mts, layout-variables-json.mts, layout-memory.mts and layout-docs-memory.mts
 // (the 350-line cap), copied with it as engines too; this file keeps the state paths and settingFrom and re-exports every name.
 import fs, { type Dirent } from 'node:fs';
 import os from 'node:os';
@@ -95,10 +95,11 @@ export { dataRoot, docsRoot, flowKind, underDataRoot, underStateOnly, statsPath,
     dirKey, worktreeMain, gitTopOf, projectRootOf } from './layout-plans.mts';
 export type { FlowMove, FolderMove, EmptyMove, LayoutMove } from './layout-plans.mts';
 export { dataRootOf, pathKey, ownWorkspace, workspaceChain } from './layout-chain.mts';
-export { workspaceOn, VARIABLE_KEYS, AUTO_RUN_KEY, MODE_KEYS, OLD_KEYS, MEMBER_NEVER, CHAIN_PRUNE_NEVER, DOTENV_LINE, unquote,
+export { workspaceOn, VARIABLE_KEYS, VARIABLES_FILE, OLD_VARIABLES_FILE, VARIABLES_LEDGER, OLD_VARIABLES_LEDGER, VARIABLE_JSON_NAMES,
+    jsonNameOf, envNameOf, LIST_KEYS, splitList, listOf, parseVariablesJson, readVariables, variablesFileOf, variablesName, AUTO_RUN_KEY, MODE_KEYS, OLD_KEYS, MEMBER_NEVER, CHAIN_PRUNE_NEVER, DOTENV_LINE, unquote,
     COMMENT_LINE, readText, readDotenv, valueIn, mainCounterpart, variablesOf, hooksOffOf, inheritedModes, launchEnv,
     applyVariables, planPageOn, AGENTS_KEY, AGENTS_DEFAULT, CLAUDE_NOT_SERVED, CURSOR_NOT_SERVED, parseAgents, shownAgents, agentsOf, agentsLine, claudeServed } from './layout-variables.mts';
-export type { AgentsRead } from './layout-variables.mts';
+export type { AgentsRead, VariablesPos, VariablesRead } from './layout-variables.mts';
 export { managedSettingsFile, MEMORY_NAME_MAX, memoryDirSetting, memoryDirsOf, unsafeLinkPath, unsafeLinkWalk, defaultMemoryDirs,
     localSettingsFile, modeFile, staleLocalMemory, staleLocalMemoryFiles, trustedMemoryDir, trustedAdditionalDirs, docsRootOf } from './layout-memory.mts';
 export { docsMemoryDir, DOCS_MEMORY_REFUSAL, docsMemoryRefusal, memoryRowHash, memoryRowMatches, memoryFiles, docsMemoryShare,

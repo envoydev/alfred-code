@@ -20,9 +20,9 @@ import { BY_STACK_KEY, HOOKS_OFF_KEY } from './hooks-off-constants.mts';
 // stay in settings.local.json - its file at every scope since stage 2 - so nothing moves into settings.json. Only the
 // stack's VARIABLES are judged: at project and user scope a variable this file holds is the machine's override (Ruling 12),
 // so a seed the stack wrote here (the ledger exactly; with no ledger the seed match, any value it shipped - N2) goes and
-// .variables carries it; any other value stays, named by its length only (N3). A variable a local run kept in `.variables`
-// that is not the stack's seed is the user's and comes here, where it still reads over .variables (D4) - the team reads
-// `.variables` from here on. `renames` reads an older release's spelling as its new name. A file that cannot be read moves
+// variables.json carries it; any other value stays, named by its length only (N3). A variable a local run kept in `variables.json`
+// that is not the stack's seed is the user's and comes here, where it still reads over variables.json (D4) - the team reads
+// `variables.json` from here on. `renames` reads an older release's spelling as its new name. A file that cannot be read moves
 // nothing.
 const ENV_PREFIX = 'ALFRED_CODE_';
 export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv: recorded = null, variablesFile = null, ledgerVariables = null,
@@ -42,6 +42,8 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
     let changed = false;
     const lifted: string[] = [];
     const vars = variablesFile ? variables : null;
+    // The file the values are held in, for each message below: variables.json after the conversion, else the dotenv file.
+    const heldName = variablesFile ? layout.variablesName(path.dirname(variablesFile)) : variables.FILE;
     for (const [key, v] of Object.entries(variablesFile && vars && fs.existsSync(variablesFile) ? vars.read(variablesFile).values : {}))
     {
         if (!key.startsWith(ENV_PREFIX) || !isVar(key)) continue;
@@ -51,7 +53,7 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
         lifted.push(key);
         changed = true;
     }
-    if (lifted.length && variablesFile) say(`${lifted.join(', ')} moved here from ${path.basename(path.dirname(variablesFile))}/.variables - git tracks that file from here on, and a value of yours stays this machine's own`);
+    if (lifted.length && variablesFile) say(`${lifted.join(', ')} moved here from ${path.basename(path.dirname(variablesFile))}/${heldName} - git tracks that file from here on, and a value of yours stays this machine's own`);
     const env = plain(local.env) ? local.env : null;
     // C18 (R98): the seeds leave as ONE line - a count and the keys - not a line per key.
     const seedsGone = [];
@@ -59,18 +61,18 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
     {
         // R10: a stale seed is one the stack WROTE here (the ledger, exact - a seed value the user typed is theirs).
         if (seeded(key, env[key]) && (!recorded || recorded[key] === valueHash(env[key]))) { seedsGone.push(key); delete env[key]; changed = true; }
-        else say(`${key} stays here (your value, ${String(env[key]).length} chars) - it applies over .variables, and later runs leave it here`);
+        else say(`${key} stays here (your value, ${String(env[key]).length} chars) - it applies over ${heldName}, and later runs leave it here`);
     }
     if (env && !Object.keys(env).length) delete local.env;
     if (seedsGone.length)
         say(`${seedsGone.length} stack variable${seedsGone.length === 1 ? '' : 's'} removed - each held the stack's own seed, `
-            + `so .variables' value or its seed applies from here on: ${seedsGone.join(', ')}`);
+            + `so ${heldName.endsWith('s') ? `${heldName}'` : `${heldName}'s`} value or its seed applies from here on: ${seedsGone.join(', ')}`);
     if (!changed) return { moved: false };
     putFile(localFile, stringifyLike(local, formatOf(localText)));
     if (lifted.length && vars && variablesFile)
     {
         const done = vars.write(variablesFile, Object.fromEntries(lifted.map((key) => [key, null])));
-        if (done.why) say(`!! ${lifted.join(', ')} still in .variables too (${done.why}) - settings.local.json reads over it; run the update again`);
+        if (done.why) say(`!! ${lifted.join(', ')} still in ${heldName} too (${variables.whyWords(done.why)}) - settings.local.json reads over it; run the update again`);
     }
     return { moved: true };
 }
@@ -200,7 +202,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
         if (named && !Object.keys(data).length) { fs.rmSync(file, { force: true }); log(`  ${name} removed - it held nothing but the stack's entries`); }
         else { putFile(file, stringifyLike(data, formatOf(fileText))); log(`  ${name}: the stack's env keys, deny entries, hook wirings and attribution / worktree / auto-compact / memory keys removed`); }
     }
-    if (!only) removeManagedVariables({ file: variablesFile, rows: (ledger.env || {})['.variables'] || {}, scope, log, note });
+    if (!only) removeManagedVariables({ file: variablesFile, rows: (ledger.env || {})[layout.VARIABLES_LEDGER] || {}, scope, log, note });
     if (keptOff.length)
         log(`  kept at user scope: ${keptOff.join(', ')} - the user-scope core stays loaded for this account, so these keep what you switched off here off; remove them once it is uninstalled`);
     return removed;

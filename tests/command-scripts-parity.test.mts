@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, normalize, stampLine, stripCitations, stubKey, stubListing, stubRunner, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
+import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, heldName, normalize, stampLine, stripCitations, stubKey, stubListing, stubRunner, type Fixture, type FixtureName, type VariableFormat } from './command-scripts-fixture.mts';
 import { check, parseArgs, plan, report } from '../scripts/apply-plan-command.mts';
 import { renderAreas } from '../scripts/status-tables-command.mts';
 import { envRows, formatEnv } from '../scripts/variables-env.mts';
@@ -20,16 +20,16 @@ const PARTS = [...AREAS.map((area) => `status-${area}`), 'env', 'check', 'plan',
 const groupOf = (part: string): string => part.split('-')[0] as string;
 
 const sandboxes: string[] = [];
-const built = new Map<FixtureName, { dir: string; fixture: Fixture }>();
+const built = new Map<string, { dir: string; fixture: Fixture }>();
 test.after(() => { for (const dir of sandboxes) fs.rmSync(dir, { recursive: true, force: true }); });
-function fixtureOf(name: FixtureName): { dir: string; fixture: Fixture }
+function fixtureOf(name: FixtureName, format: VariableFormat = 'dotenv'): { dir: string; fixture: Fixture }
 {
-    const have = built.get(name);
+    const have = built.get(`${name}/${format}`);
     if (have) return have;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `command-scripts-${name}-`));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `command-scripts-${name}-${format}-`));
     sandboxes.push(dir);
-    const made = { dir, fixture: buildFixture(name, dir) };
-    built.set(name, made);
+    const made = { dir, fixture: buildFixture(name, dir, format) };
+    built.set(`${name}/${format}`, made);
     return made;
 }
 
@@ -55,9 +55,9 @@ function applyPlanOutput(part: 'check' | 'plan', name: FixtureName): string
 }
 
 // What a part's script prints for a fixture, with every absolute path spelled as the goldens spell it.
-function outputOf(part: string, name: FixtureName): string
+function outputOf(part: string, name: FixtureName, format: VariableFormat = 'dotenv'): string
 {
-    const { dir, fixture } = fixtureOf(name);
+    const { dir, fixture } = fixtureOf(name, format);
     if (part === 'env')
     {
         const got = envRows({ root: fixture.root, catalog: path.join(FIXTURES_DIR, 'catalog', 'environment.json'), migrations: path.join(FIXTURES_DIR, 'catalog', 'migrations.json'),
@@ -161,6 +161,18 @@ for (const name of FIXTURE_NAMES)
             const golden = stripCitations(fs.readFileSync(goldenPath(name, part), 'utf8'));
             assert.ok(golden.length > 0, 'the golden holds text');
             assert.strictEqual(outputOf(part, name).trimEnd(), golden.trimEnd());
+        });
+    }
+
+    // The json twin (3.29.0): the same fixture with its variables in a variables.json. The two rows that read the variables print the same golden, with the held
+    // file's name spelled as the fixture's format holds it.
+    for (const part of ['env', 'status-environment'])
+    {
+        test(`parity ${name} ${part} (variables.json twin)`, () =>
+        {
+            const golden = stripCitations(fs.readFileSync(goldenPath(name, part), 'utf8')).replaceAll(heldName('dotenv'), heldName('json'));
+            assert.ok(golden.length > 0, 'the golden holds text');
+            assert.strictEqual(outputOf(part, name, 'json').trimEnd(), golden.trimEnd());
         });
     }
 }

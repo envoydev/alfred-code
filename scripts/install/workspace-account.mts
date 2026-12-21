@@ -213,7 +213,7 @@ export function lastHolder({ accountFile, projectRoot }: { accountFile: string, 
 // ------------------------------------------------------------------ uninstall (spec 2.6)
 
 // A parent's uninstall: each direct child that names it first gets every value it read through the chain written into
-// its own `.variables` (D5's keep, so nothing changes), then loses its `parent` line and its stamp's `own-picks:` /
+// its own `variables.json` (D5's keep, so nothing changes), then loses its `parent` line and its stamp's `own-picks:` /
 // `own-env:` lines, so it reads as standalone and every item it holds is its own; the parent's `child` lines go
 // with them. A gone child has nothing to release. Returns the released children's lines.
 // W3: `only` (one project's path) releases that project alone, whichever parent its record names, from its own run - the

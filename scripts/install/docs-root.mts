@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parseJson } from './json-file.mts';
 import * as rt from './runtime.mts';  // R105: every external command through the one Windows-safe spawn
 import { DATA_IGNORE_HEAD, dataIgnoreText, docsInsideRoot } from '../../stack/mcp/data-root.mts';
-import { LAYOUT_MOVES } from '../../stack/hooks/layout.mts';
+import { LAYOUT_MOVES, VARIABLES_FILE, OLD_VARIABLES_FILE } from '../../stack/hooks/layout.mts';
 import type { Log, EnvValues, DocsKey, DocsMovePlan } from './docs-types.mts';
 import { USAGE_REPORT_OLD, OS_LITTER } from './docs-plans.mts';
 import { DOCS_IGNORE, DOCS_IGNORE_FORMER, filesUnder } from './docs-layout.mts';
@@ -293,14 +293,21 @@ export function ensureDataIgnore({ projectRoot, root, docsPath, mode, scope, lin
     }
     let have = null;
     try { have = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'); } catch { have = null; }
-    // A local-scope run never drops the `.variables` re-include from a file git tracks: the team committed it with theirs.
-    let keepVariables = false;
-    if (scope === 'local' && have !== null && /^!\/\.variables$/m.test(have))
+    // A local-scope run never edits a data-root .gitignore git tracks that re-includes a variables file: the team committed it
+    // with theirs, whatever else the file says. A git that does not answer holds it as the team's (trackedState 'unknown').
+    const variablesLib = require('./variables.mts') as typeof import('./variables.mts');
+    if (scope === 'local' && have !== null)
     {
-        try { keepVariables = String(rt.execCommand('git', ['ls-files', '--', `${normRoot(root)}/.gitignore`], { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim() !== ''; }
-        catch { keepVariables = false; }
+        const lines = have.split('\n');
+        if ([VARIABLES_FILE, OLD_VARIABLES_FILE].some((name) => lines.includes(`!/${name}`)) && variablesLib.trackedState(file) !== 'untracked')
+        {
+            log(`  data root: ${normRoot(root)}/.gitignore is tracked by the team - left as it is`);
+            return 'current';
+        }
     }
-    const want = dataIgnoreText({ root, docsPath, mode: shape, scope: keepVariables ? 'project' : scope, linkedChild });
+    // The old name is re-included while the old variables file stands in the root or is the file a write makes next, and goes after.
+    const reinclude = variablesLib.reincludesOld(base) ? [VARIABLES_FILE, OLD_VARIABLES_FILE] : [VARIABLES_FILE];
+    const want = dataIgnoreText({ root, docsPath, mode: shape, scope, linkedChild, reinclude });
     if (have === want) return 'current';
     if (have !== null && !have.startsWith(DATA_IGNORE_HEAD))
     {
@@ -371,7 +378,7 @@ export function trackDocsOnly({ projectRoot, docsRoot, dataRoot, scope }: { proj
     try
     {
         ensureDataIgnore({ projectRoot, root: dataRoot, docsPath: docsRoot, mode: 'git',
-            scope: scope || (/^!\/\.variables$/m.test(present) ? 'project' : undefined), linkedChild: /\/\.branches\/\r?$/m.test(present) });
+            scope: scope || (present.split('\n').some((l) => [VARIABLES_FILE, OLD_VARIABLES_FILE].some((name) => l.trim() === `!/${name}`)) ? 'project' : undefined), linkedChild: /\/\.branches\/\r?$/m.test(present) });
     }
     catch { return cannot(); }
     const after = ignoreVerdict(projectRoot, dataRoot, docsRel);

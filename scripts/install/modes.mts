@@ -81,7 +81,7 @@ export const ownsModeFile = (projectRoot: string): boolean => path.resolve(layou
 const modeEnv = (file: string): Plain => { const d = readJson(file); return plain(d) && plain(d.env) ? d.env : {}; };
 
 // After the settings pass: one writeModes call. `autoCompact` is the run's --auto-compact answer ('on', 'off' or none);
-// `held` says the flag was refused (a tracked .variables at local scope), so nothing is copied from the team's value.
+// `held` says the flag was refused (a tracked variables.json at local scope), so nothing is copied from the team's value.
 export function refresh({ projectRoot, configDir, dataRoot, autoCompact, held = false, log }: { projectRoot: string; configDir: string; dataRoot?: string | undefined; autoCompact?: string | undefined; held?: boolean | undefined; log: (line: string) => void }): WriteResult | null
 {
     if (!ownsModeFile(projectRoot)) return null;

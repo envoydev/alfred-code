@@ -258,6 +258,32 @@ test('guard-secret-value: .variables passes a Read and a cat, .secrets stays den
   assert.equal(bash(`cat ${vars}`, env), REFUSED, 'and a cat of it is refused where no masker runs');
 });
 
+// The D7 twin for `variables.json` (variables-json, 3.29.0): the update copies a hand-added key into the JSON file as it was
+// written, so a credential key there makes the file a credential file by content, as it did in `.variables`.
+test('guard-secret-value: variables.json passes a Read and a cat, and a hand-added credential key makes it a credential file (D7 twin)', () => {
+  const root = fs.mkdtempSync(path.join(TMP, 'varsjson-'));
+  fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
+  const vars = path.join(root, '.alfred', 'variables.json');
+  const values: Record<string, string> = { ScoringLevel: '90', CorrectionNudge: 'inject', DocsVersioning: 'git' };
+  fs.writeFileSync(vars, `${JSON.stringify(values, null, 2)}\n`);
+  const env = { CLAUDE_PROJECT_DIR: root };
+  assert.equal(read(vars, env), 0, 'a Read of variables.json');
+  assert.equal(bash(`cat ${vars}`, env), 0, 'a cat of variables.json');
+  fs.writeFileSync(vars, `${JSON.stringify({ ...values, DEPLOY_API_TOKEN: FAKE_TOKEN }, null, 2)}\n`);
+  assert.equal(read(vars, env), 2, 'a credential key makes variables.json a credential file');
+  assert.equal(bash(`cat ${vars}`, env), REFUSED, 'and a cat of it is refused where no masker runs');
+  fs.writeFileSync(vars, `${JSON.stringify({ ...values, DEPLOY_API_TOKEN: FAKE_TOKEN }, null, 2)}\n  "broken": `);
+  assert.equal(read(vars, env), 2, 'fail-closed: a variables.json that no longer parses is still denied');
+  // The same verdicts as the old dotenv file gave for each shape (checked against `.variables`: a short value and a placeholder are denied, an empty value passes).
+  const verdict = (text: string) => { fs.writeFileSync(vars, text); return [read(vars, env), bash(`cat ${vars}`, env)]; };
+  assert.deepEqual(verdict(`{"A":"b","DEPLOY_API_TOKEN":"${FAKE_TOKEN}"}`), [2, REFUSED], 'a one-line file, no newline at all');
+  assert.deepEqual(verdict(`{"A":"b","DEPLOY_API_TOKEN":"${FAKE_TOKEN}"}\n`), [2, REFUSED], 'a one-line file with its final newline');
+  assert.deepEqual(verdict('{"A":"b","DEPLOY_API_TOKEN":"hunter2"}'), [2, REFUSED], 'a value that is not token-shaped');
+  assert.deepEqual(verdict('{\n  "DEPLOY_PASSWORD": "hunter2"\n}\n'), [2, REFUSED], 'a password key with a short value');
+  assert.deepEqual(verdict('{"Nested":{"DEPLOY_API_TOKEN":"hunter2"}}'), [2, REFUSED], 'a credential key one level down');
+  assert.deepEqual(verdict('{"A":"b","DEPLOY_API_TOKEN":""}'), [0, 0], 'control: an empty credential value holds nothing, as in the dotenv file');
+});
+
 test('guard-secret-value: a label, a template value and a public key are not live credentials', () => {
   const f = fixtures();
   assert.equal(bash(`cat ${f.i18n}`), 0, 'an i18n bundle whose value repeats its key');

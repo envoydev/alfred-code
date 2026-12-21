@@ -7,7 +7,7 @@ import { loader, readText } from './tools-base.mts';
 import { readJsonFile } from './tools-registrations.mts';
 
 // The memory mode (ALFRED_CODE_MEMORY), one of the stack's variables: the loader's winner (settings.local.json, the
-// project's .variables, settings.json, the account file, the process env, a linked member - spec D4). Anything but
+// project's variables.json, settings.json, the account file, the process env, a linked member - spec D4). Anything but
 // exactly `custom` or `docs` is the default, so a typo never leaves a project without Claude's own memory.
 // `layers` as the loader takes it: 'team' is the value under a developer's own settings.local.json. The choice is
 // { name, value } - `name` the layer it came from ('settings.local.json', 'own', 'env' or a member) - or null.
@@ -45,7 +45,7 @@ export function memoryOffIn(opts: { projectRoot: string; env?: Env; home?: strin
     return s && s.value === false ? [s.file] : [];
 }
 // The team's custom switch-off kept for a developer whose settings.local.json answers default: the team's files (the
-// project's .variables, settings.json beneath it) still say custom, so every update keeps its false (settings.mts, fix-pass
+// project's variables.json, settings.json beneath it) still say custom, so every update keeps its false (settings.mts, fix-pass
 // review I1) and only this developer's file can turn Claude's own memory back on.
 export function teamSwitchOff(projectRoot: string, setting: MemorySetting | null, env: Env = process.env): boolean
 {

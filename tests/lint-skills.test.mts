@@ -38,6 +38,8 @@ import {
     lintMcpToolNames,
     lintNoPluginBin,
     lintOldLocations,
+    lintOldVariablesName,
+    lintOldVariablesDocs,
     lintOptionalCites,
     lintPageScripts,
     lintPluginCites,
@@ -1580,6 +1582,194 @@ test('check 65 passes layout.mts, the migration code, the tests, the history and
     assert.deepStrictEqual(of('scripts/h.js', '// the rows (`<docs-path>/hook-blocks/` before 2.8.0)\n'), [], 'a line that says before 2.8.0 is history');
     assert.strictEqual(of('docs/guide.md', 'writes .alfred/docs/plans/x.md\n').length, 1, 'an undated doc is checked');
     assert.strictEqual(of('stack/skills/x/SKILL.md', 'the legacy <docs-path>/flow/APPROVAL\n').length, 1, 'markdown gets no skew-window pass');
+});
+
+test('check 74: a stray .variables string fails; ctx.cache.variables and the constants pass', () => {
+    const of = (file: string, text: string) => lintOldVariablesName([{ file, text }]);
+    assert.strictEqual(of('scripts/install/x.mts', "const f = '.variables';\n").length, 1);
+    assert.strictEqual(of('scripts/install/x.mts', '// reads the .variables file\n').length, 1);
+    assert.strictEqual(of('scripts/install/x.mts', 'const re = /^!\\/\\.variables$/m;\n').length, 1);
+    assert.deepStrictEqual(of('scripts/collect-stores-context.mts', 'if (ctx.cache.variables) return;\n'), []);
+    assert.deepStrictEqual(of('stack/hooks/layout-variables-json.mts', "export const OLD_VARIABLES_FILE = '.variables';\n"), []);
+    assert.deepStrictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_LEDGER = '.variables';\n"), [], 'the standalone ledger label is exempt');
+    assert.strictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n").length, 1, 'a backup literal outside its homes is judged');
+    assert.deepStrictEqual(of('scripts/install/variables-convert.mts', "export const BACKUP_NAME = '.variables.bak';\n"), [], 'the backup constant is at home in variables-convert.mts');
+    assert.deepStrictEqual(of('tests/x.test.mts', "'.variables'\n"), [], 'tests are out of scope');
+    assert.deepStrictEqual(of('stack/skills/x/SKILL.md', '.variables\n'), [], 'docs are 74b');
+    assert.strictEqual(of('setup-plugin/hooks/x.js', "const f = '.variables';\n").length, 1, 'hook scripts are in scope');
+});
+
+test('check 74: each exemption holds only in its home file and full line shape', () => {
+    const of = (file: string, text: string) => lintOldVariablesName([{ file, text }]);
+    const home = 'stack/hooks/layout-variables-json.mts';
+    assert.deepStrictEqual(of(home, "export const OLD_VARIABLES_FILE = '.variables';\n"), []);
+    assert.deepStrictEqual(of(home, "export const OLD_VARIABLES_LEDGER = '.variables';\n"), []);
+    assert.deepStrictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_LEDGER = '.variables';\n"), []);
+    const probes = [
+        "const OLD_VARIABLES_FILE = '.variables';\n",
+        "export const OLD_VARIABLES_FILE = '.variables';\n",
+        "const { OLD_VARIABLES_FILE = '.variables' } = mod;\n",
+        "OLD_VARIABLES_FILE == base ? x : path.join(d, '.variables')\n",
+        "const OLD_VARIABLES_NAME = path.join(dir, '.variables');\n",
+        "let OLD_VARIABLES_EXEMPT = '.variables';\n",
+        "const OLD_VARIABLES_LEDGER = '.variables';\n",
+    ];
+    for (const line of probes) assert.strictEqual(of('scripts/install/x.mts', line).length, 1, `another file is judged: ${line.trim()}`);
+    assert.strictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_FILE = '.variables';\n").length, 1, 'stamp-ledger holds the ledger label only');
+    assert.strictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_LEDGER = '.variables'; x('.variables');\n").length, 1, 'the full line shape');
+    assert.strictEqual(of(home, "export const OLD_VARIABLES_FILE == '.variables';\n").length, 1, 'a comparison is no definition');
+    assert.strictEqual(of('scripts/install/x.mts', "const OLD_VARIABLES_NAME = /(^|[^\\w.])\\.variables\\b/;\n").length, 1, 'the own-pattern lines belong to checks-4.mts');
+    assert.strictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n").length, 1, 'the backup literal is judged away from its homes');
+    const entries = "export const ROOT_ENTRIES = Object.freeze(['docs', VARIABLES_FILE, OLD_VARIABLES_FILE, '.variables.bak', 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);\n";
+    assert.strictEqual(of('stack/mcp/data-root.mts', entries).length, 1, 'data-root.mts has no home exemption: it reads BACKUP_NAME');
+    assert.deepStrictEqual(of('stack/mcp/data-root.mts', entries.replace("'.variables.bak'", 'BACKUP_NAME')), [], 'the constant, not the literal, stands there');
+    assert.strictEqual(of('scripts/install/variables-convert.mts', "export const BACKUP_NAME = '.variables.bak'; const f = '.variables';\n").length, 1, 'the constant line shape is exact');
+    assert.strictEqual(of('scripts/install/variables-convert.mts', "const other = '.variables.bak';\n").length, 1, 'any other backup line of the home file is judged');
+});
+
+test('check 74: a backup name hides nothing on a code line, and a comment line may name it', () => {
+    const of = (text: string) => lintOldVariablesName([{ file: 'scripts/install/x.mts', text }]).length;
+    // the hole: a stray old name beside a backup name, or one cut out of it
+    assert.strictEqual(of("path.join(d,'.variables'); path.join(d,'.variables.bak')\n"), 1, 'the old name beside a backup name');
+    assert.strictEqual(of("path.join(d,'.variables.bak'); path.join(d,'.variables')\n"), 1, 'the same, backup first');
+    assert.strictEqual(of("'.variables.bak'.slice(0,-4)\n"), 1, 'the old name cut out of the backup name');
+    // the false positives of the earlier cut check: a backup literal on a code line is judged as it stands - once, never twice
+    assert.strictEqual(of('`${root}/.variables.bak`.replace(/x/, \'y\')\n'), 1, 'a replace on a backup template is one finding');
+    assert.strictEqual(of("path.join(d,'.variables.bak').split(path.sep)\n"), 1, 'a split on a backup path is one finding');
+    assert.strictEqual(of("path.join(d,'.variables.bak.1')\n"), 1, 'a numbered backup literal on a code line');
+    // a comment line names the backup freely, and only the backup
+    assert.strictEqual(of('// the update keeps .variables.bak and .variables.bak.1 beside the file\n'), 0, 'a backup-only comment');
+    assert.strictEqual(of(' * the first of .variables.bak, .variables.bak.1 that does not exist\n'), 0, 'a backup-only block comment line');
+    assert.strictEqual(of('// the update renames .variables to .variables.bak\n'), 1, 'a comment that also names the old file');
+    assert.strictEqual(of("const f = 1; // keeps .variables.bak\n"), 1, 'a trailing comment on a code line is code');
+    assert.strictEqual(of("class A { #bak = '.variables.bak'; }\n"), 1, 'a private field on a class line is code');
+    assert.strictEqual(of("  #bak = '.variables.bak';\n"), 1, 'a line that opens with # is a private field in these file kinds, not a comment');
+    assert.strictEqual(of('/* keeps .variables.bak */\n'), 0, 'a block comment opener is a comment');
+    assert.strictEqual(of('  /** the .variables.bak name */\n'), 0, 'a doc comment opener is a comment');
+});
+
+test('check 74: checks-4.mts holds no exemption - its own source lints clean and any stray name there is judged', () => {
+    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts/lint-skills/checks-4.mts'), 'utf8');
+    assert.deepStrictEqual(lintOldVariablesName([{ file: 'scripts/lint-skills/checks-4.mts', text: src }]), [], 'no line of the check spells the old name');
+    const of = (text: string) => lintOldVariablesName([{ file: 'scripts/lint-skills/checks-4.mts', text }]).length;
+    assert.strictEqual(of("const f = '.variables';\n"), 1, 'any line there is judged');
+    assert.strictEqual(of("const OLD_VARIABLES_NAME = /x/; const f = '.variables';\n"), 1, 'a line that starts like an own line is judged');
+    assert.strictEqual(of("const OLD_VARIABLES_BACKUP = /x/; const f = '.variables';\n"), 1);
+    assert.strictEqual(of("const OLD_VARIABLES_EXEMPT = {}; const f = '.variables';\n"), 1);
+});
+
+test('check 74: no file is skipped - stack/hooks/secret-chain.mts is scanned like any other', () => {
+    const of = (file: string) => lintOldVariablesName([{ file, text: "const f = '.variables';\n// reads the .variables file\n" }]).length;
+    for (const file of ['stack/hooks/secret-chain.mts', 'stack/hooks/secret-chain-x.mts', 'stack/hooks/other.mts', 'scripts/secret-chain.mts'])
+        assert.strictEqual(of(file), 2, `${file} is judged`);
+});
+
+test('check 74: the live tree is clean', () => {
+    assert.deepStrictEqual(lintOldVariablesName(repoTextFiles()), []);
+});
+
+test('check 74: .mjs and .cjs files are in scope', () => {
+    for (const ext of ['mjs', 'cjs'])
+        assert.strictEqual(lintOldVariablesName([{ file: `scripts/x.${ext}`, text: "const f = '.variables';\n" }]).length, 1, ext);
+});
+
+test('check 74b: a doc naming .variables fails; the records and the history entry pass', () => {
+    const of = (file: string, text: string) => lintOldVariablesDocs([{ file, text }]);
+    const heading = "## after 3.28.0 - the stack's variables move to variables.json";
+    const history = 'setup-plugin/references/update-history.md';
+    assert.strictEqual(of('README.md', 'The file is `.alfred/.variables`.\n').length, 1, 'a README line');
+    assert.match(of('README.md', 'ok\nThe file is .variables.\n')[0] ?? '', /^README\.md:2 /, 'the finding names the line');
+    for (const file of ['docs/x.html', 'meta/x.json', 'scripts/x.sh', 'stack/skills/x/SKILL.md', '.claude/rules/x.md'])
+        assert.strictEqual(of(file, 'reads .variables\n').length, 1, file);
+    assert.deepStrictEqual(of('docs/x-evidence.md', 'reads .variables\n'), [], 'an evidence file is a Record');
+    assert.deepStrictEqual(of('docs/workspace-layering-matrix.md', 'reads .variables\n'), [], 'the layering matrix is a Record');
+    assert.strictEqual(of('docs/x-evidence.txt', 'reads .variables\n').length, 0, 'a .txt is out of scope');
+    assert.strictEqual(of('docs/notes.md', 'reads .variables\n').length, 1, 'any other doc is judged');
+    assert.strictEqual(of('xdocs/x-evidence.md', 'reads .variables\n').length, 1, 'the evidence pattern is anchored under docs/');
+    assert.deepStrictEqual(of('docs/superpowers/specs/x.md', 'reads .variables\n'), [], 'superpowers files are machine-local');
+    assert.deepStrictEqual(of('tests/x.md', 'reads .variables\n'), [], 'tests are out of scope');
+    assert.deepStrictEqual(of('scripts/fixtures/command-scripts/older-install/stub.json', '".variables"\n'), [], 'an old-state fixture');
+    assert.deepStrictEqual(of('scripts/fixtures/command-scripts/bodies/x.sh', 'cat .variables\n'), [], 'a frozen body is a Record');
+    assert.strictEqual(of('scripts/fixtures/command-scripts/other/x.sh', 'cat .variables\n').length, 1, 'only the two named fixture folders pass');
+    assert.deepStrictEqual(of('docs/x.md', 'see ctx.cache.variables and my.variables\n'), [], 'a member access is no file name');
+    assert.strictEqual(of('docs/x.md', '(.variables) and "[.variables]"\n').length, 1, 'one finding per line');
+    assert.strictEqual(of('docs/x.md', 'the .variablesfile\n').length, 0, 'word boundary');
+    // the history: every line before the 3.29.0 heading is a Record, and the entry's own lines pass
+    const both = "- A `.variables` left beside `variables.json` (an open session on the old hooks wrote it, or a teammate on 3.28.0 or";
+    const mv = '- To go back to 3.28.0: `mv <data root>/.variables.bak <data root>/.variables`, then install 3.28.0.';
+    const lead = "**The stack's per-project values now live in `<data root>/variables.json`, not in the old variables file (.variables).**";
+    const backup = '  then renames the old file to `.variables.bak`. It never removes the backup. Comment lines cannot move into JSON: the';
+    assert.deepStrictEqual(of(history, `## in 3.0.0\nvalues move to .variables\n\n${heading}\n\n${lead}\n${backup}\n${both}\n${mv}\n`), [], 'the four own line shapes');
+    assert.strictEqual(of(history, `## in 3.0.0\nok\n\n${heading}\n\nfine\n\n## after 3.29.0 - later\nreads .variables\n`).length, 1, 'a later entry is judged');
+    assert.match(of(history, `${heading}\nx\n\n## after 3.29.0 - later\nok\nreads .variables\n`)[0] ?? '', /:6 /, 'the finding sits on the later line');
+    assert.strictEqual(of(history, 'values move to .variables\n').length, 1, 'with no 3.29.0 heading nothing is exempt');
+    assert.strictEqual(of('setup-plugin/references/other.md', `${heading}\nreads .variables\n`).length, 1, 'the history exemption holds for that file only');
+});
+
+test('check 74b: the 3.29.0 entry exempts only its own line shapes; a stray name inside it fails', () => {
+    const history = 'setup-plugin/references/update-history.md';
+    const heading = "## after 3.28.0 - the stack's variables move to variables.json";
+    const both = "- A `.variables` left beside `variables.json` (an open session on the old hooks wrote it, or a teammate on 3.28.0 or";
+    const mv = '- To go back to 3.28.0: `mv <data root>/.variables.bak <data root>/.variables`, then install 3.28.0.';
+    const inside = (...body: string[]) => lintOldVariablesDocs([{ file: history, text: `## in 3.0.0\nold .variables line\n\n${heading}\n${body.join('\n')}\n\n## after 3.29.0 - later\nok\n` }]);
+    assert.deepStrictEqual(inside(both, mv), []);
+    assert.strictEqual(inside(both, 'A new line that reads .variables again.').length, 1, 'a stray line inside the entry');
+    assert.match(inside(both, 'A new line that reads .variables again.')[0] ?? '', /:6 /);
+    assert.strictEqual(inside(`${both} and also .variables`).length, 1, 'a stray name on the both-files line');
+    assert.strictEqual(inside(`${mv} See .variables`).length, 1, 'a stray name on the rollback line');
+    assert.strictEqual(inside('- To go back: `mv <data root>/.variables.bak <data root>/.variables`').length, 1, 'a near copy of the rollback line');
+    assert.strictEqual(inside('- A `.variables` file is merged').length, 1, 'a near copy of the both-files line');
+    assert.strictEqual(inside(both.replace('- A', '* A')).length, 1, 'the shape is exact');
+    // the shapes hold with CRLF line ends, the heading included
+    const crlf = `## in 3.0.0\r\nold .variables line\r\n\r\n${heading}\r\n${both}\r\n${mv}\r\nstray .variables\r\n`;
+    assert.strictEqual(lintOldVariablesDocs([{ file: history, text: crlf }]).length, 1, 'a CRLF file: only the stray line');
+    assert.match(lintOldVariablesDocs([{ file: history, text: crlf }])[0] ?? '', /:7 /);
+    assert.deepStrictEqual(lintOldVariablesDocs([{ file: history, text: crlf.replace('stray .variables', 'fine') }]), []);
+});
+
+test('check 74b: a history with no 3.29.0 heading gives one finding that names the heading', () => {
+    const history = 'setup-plugin/references/update-history.md';
+    const text = Array.from({ length: 21 }, (_, i) => `line ${i} reads .variables`).join('\n') + '\n';
+    const found = lintOldVariablesDocs([{ file: history, text }]);
+    assert.strictEqual(found.length, 1, 'one finding, not one per line');
+    assert.match(found[0] ?? '', /after 3\.28\.0 - the stack's variables move to variables\.json/);
+    assert.match(found[0] ?? '', /^setup-plugin\/references\/update-history\.md /);
+    assert.strictEqual(lintOldVariablesDocs([{ file: history, text: 'no name here\n' }]).length, 1, 'the missing heading is a finding even with no name');
+    assert.strictEqual(lintOldVariablesDocs([{ file: history, text: `## after 3.28.0 - other\n.variables\n` }]).length, 1, 'a changed heading');
+});
+
+test('check 74b: a scaffold names the old file in one line shape only', () => {
+    const of = (file: string, text: string) => lintOldVariablesDocs([{ file, text }]);
+    const scaffold = 'meta/skill-comply/task-solve/scaffold.sh';
+    assert.deepStrictEqual(of(scaffold, 'OLD=.alfred/.variables\n'), []);
+    assert.deepStrictEqual(of(scaffold, 'OLD=.alfred/.variables\r\n'), [], 'a CRLF line end');
+    assert.deepStrictEqual(of('meta/skill-comply/task-solve-approve-fresh/scaffold.sh', 'OLD=.alfred/.variables\n'), []);
+    for (const line of ['V=.alfred/.variables', 'OLD=.alfred/.variables # x', ' OLD=.alfred/.variables', 'OLD=.alfred/.variables.x', 'OLD=other/.variables', 'echo .alfred/.variables', 'touch "$OLD" .variables'])
+        assert.strictEqual(of(scaffold, `${line}\n`).length, 1, line);
+    assert.strictEqual(of(scaffold, 'OLD=.alfred/.variables\nV=.alfred/.variables\n').length, 1, 'the second line is judged');
+    for (const file of ['scripts/x.sh', 'meta/skill-comply/task-solve/expect.json', 'meta/skill-comply/a/b/scaffold.sh', 'meta/skill-comply/scaffold.sh', 'meta/skill-comply/task-solve/scaffold.sh.md', 'xmeta/skill-comply/task-solve/scaffold.sh'])
+        assert.strictEqual(of(file, 'OLD=.alfred/.variables\n').length, 1, `${file}: the exemption is for the scaffolds only`);
+});
+
+test('check 74b: the exempt phrase and the backup name are stripped, a stray name on the same line still fails', () => {
+    const of = (text: string) => lintOldVariablesDocs([{ file: 'setup-plugin/references/init-install.md', text }]).length;
+    assert.strictEqual(of('the old variables file (.variables) holds the values\n'), 0, 'the Task 16 phrase');
+    assert.strictEqual(of('the old variables file (.variables) and also .variables\n'), 1, 'a stray name beside the phrase');
+    assert.strictEqual(of('the old variables file (.variables) the old variables file (.variables)\n'), 0, 'the phrase twice');
+    assert.strictEqual(of('the old variables file .variables\n'), 1, 'a near copy of the phrase is judged');
+    assert.strictEqual(of('The Old Variables File (.variables)\n'), 1, 'the phrase is exact');
+    assert.strictEqual(of('mv .variables.bak back\n'), 0, 'the backup');
+    assert.strictEqual(of('mv .variables.bak.2 back\n'), 0, 'the numbered backup');
+    assert.strictEqual(of('mv .variables.bak.12 .variables\n'), 1, 'a stray name beside a numbered backup');
+    assert.strictEqual(of('mv .variables.bak .variables\n'), 1, 'a stray name beside the backup');
+    assert.strictEqual(of('a.variables.bak.variables\n'), 1, 'stripping leaves a boundary, so a name after the backup is judged');
+    assert.strictEqual(of('.variables.bakx\n'), 1, 'a longer name is no backup');
+    assert.strictEqual(of('.variables.backup\n'), 1, 'a longer name is no backup');
+});
+
+test('check 74b: the live tree is clean', () => {
+    assert.deepStrictEqual(lintOldVariablesDocs(repoTextFiles()), []);
+    assert.deepStrictEqual(lintOldVariablesName(repoTextFiles()), []);
 });
 
 test('check 65: the live tree is clean', () => {

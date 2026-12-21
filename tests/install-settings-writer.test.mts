@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
+import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert';
@@ -22,6 +23,7 @@ import * as layout from '../stack/hooks/layout.mts';
 import { envMigrations } from '../scripts/install/env-migrations.mts';
 import * as stamp from '../scripts/install/stamp-command.mts';
 import { must } from '../scripts/test-assert.mts';
+import { heldValues } from './variables-fixture.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -783,10 +785,10 @@ test('leaveLocalScope: variable seeds leave, a value the user set stays, every o
     assert.deepStrictEqual(local, { env: kept, ...rest }, 'only the variable seeds left; every other row stays');
     assert.strictEqual(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'), team, 'settings.json changed');
     const text = logs.join('\n');
-    assert.match(text, /settings\.local\.json: ALFRED_CODE_TURN_CHECK stays here \(your value, 1 chars\) - it applies over \.variables/);
+    assert.match(text, /settings\.local\.json: ALFRED_CODE_TURN_CHECK stays here \(your value, 1 chars\) - it applies over variables\.json/);
     assert.match(text, /settings\.local\.json: ALFRED_CODE_SCORING_OUTPUTS stays here \(your value, 5 chars\)/);
     assert.doesNotMatch(text, /HOOKS_OFF|PUSH_GATE|MEMORY_DB|ALLOW_WRITE|tok3n|communication-reminder/, 'a non-variable key or a kept value reached the log');
-    assert.match(text, /^  settings\.local\.json: 4 stack variables removed - each held the stack's own seed, so \.variables' value or its seed applies from here on: ALFRED_CODE_INSTRUMENT, ALFRED_CODE_CORRECTION_NUDGE, ALFRED_CODE_CONTEXT_WINDOW_FOR_200K, ALFRED_CODE_SCORER_LEVEL$/m);
+    assert.match(text, /^  settings\.local\.json: 4 stack variables removed - each held the stack's own seed, so variables\.json's value or its seed applies from here on: ALFRED_CODE_INSTRUMENT, ALFRED_CODE_CORRECTION_NUDGE, ALFRED_CODE_CONTEXT_WINDOW_FOR_200K, ALFRED_CODE_SCORER_LEVEL$/m);
 
     // Idempotent: a second move finds nothing and writes nothing.
     const before = fs.readFileSync(path.join(dir, 'settings.local.json'), 'utf8');
@@ -809,6 +811,30 @@ test('leaveLocalScope: an old-name seed in .variables is the stack\'s and stays 
         ledgerVariables: { ALFRED_CODE_SCORER_LEVEL: valueHash('80'), ALFRED_CODE_SCORER_ROUNDS: valueHash('3') } });
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'settings.local.json'), 'utf8')), { env: { ALFRED_CODE_SCORER_ROUNDS: '9' } });
     assert.strictEqual(fs.readFileSync(variablesFile, 'utf8').trim(), 'ALFRED_CODE_SCORER_LEVEL=80');
+});
+
+// An ES module's exports cannot be replaced from outside: a load hook appends the stand-in to the module's own source, so its
+// importers see it. The call runs in a child that registers the hook before it loads the library.
+test('leaveLocalScope: a lifted value whose file cannot be written back says it cannot be read, as set does', () =>
+{
+    const dir = path.join(TMP, `leave-${seq++}`, '.claude');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'settings.local.json'), '{}');
+    const variablesFile = path.join(path.dirname(dir), '.alfred', '.variables');
+    fs.mkdirSync(path.dirname(variablesFile), { recursive: true });
+    fs.writeFileSync(variablesFile, 'ALFRED_CODE_HISTORY=9\n');
+    const run = (why: string): string[] =>
+    {
+        const appended = `\n;write = () => ({ changed: false, why: ${JSON.stringify(why)} });\n`;
+        const hook = `registerHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/variables.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`;
+        const script = path.join(TMP, `leave-stand-in-${seq++}.mjs`);
+        fs.writeFileSync(script, `import { registerHooks } from 'node:module';\n${hook}const { leaveLocalScope } = await import(process.argv[2]);\nconst lines = [];\nleaveLocalScope({ claudeDir: process.argv[3], variablesFile: process.argv[4], log: (l) => lines.push(l) });\nconsole.log(JSON.stringify(lines));\n`);
+        fs.writeFileSync(path.join(dir, 'settings.local.json'), '{}');
+        return JSON.parse(execFileSync(process.execPath, [script, pathToFileURL(path.join(import.meta.dirname, '..', 'scripts', 'install', 'settings-leave.mts')).href, dir, variablesFile], { encoding: 'utf8' })) as string[];
+    };
+    const still = (lines: string[]) => lines.find((l) => /still in/.test(l));
+    assert.match(still(run('unreadable')) ?? '', /ALFRED_CODE_HISTORY still in \.?variables\S* too \(cannot be read\) - settings\.local\.json reads over it/);
+    assert.match(still(run('locked')) ?? '', /still in \S+ too \(locked\) - /, 'another reason keeps its word');
 });
 
 // Mode v2 stage 2 (Task 6): settings.json is not read, so a malformed one stops nothing; a malformed local file moves nothing.
@@ -1273,7 +1299,7 @@ test('settings-writer: --memory lands in settings.local.json when that file hold
     const sharedBefore = fs.readFileSync(p.sharedFile, 'utf8');
     write(p.localFile, { keepOwn: true, variablesFile, sharedFile: p.sharedFile, memory: { value: 'custom' } });
     assert.strictEqual(p.local().env.ALFRED_CODE_MEMORY, 'custom', 'the override holds the answer');
-    assert.doesNotMatch(fs.existsSync(variablesFile) ? fs.readFileSync(variablesFile, 'utf8') : '', /^ALFRED_CODE_MEMORY=custom$/m, '.variables never takes it');
+    assert.notStrictEqual(heldValues(path.dirname(variablesFile)).ALFRED_CODE_MEMORY, 'custom', 'the variables file never takes it');
     assert.strictEqual(fs.readFileSync(p.sharedFile, 'utf8'), sharedBefore, 'settings.json is not written');
 });
 
@@ -1489,9 +1515,9 @@ test('settings-writer: the scoring reseed moves the old seed where .variables ho
     ] as [string, Hashes, string[]][])
     {
         fs.writeFileSync(varsAt, 'ALFRED_CODE_SCORING=0\nALFRED_CODE_SCORING_OUTPUTS=\n');
-        const prior = { env: { 'settings.json': { ALFRED_CODE_HOOKS_OFF: valueHash('') }, '.variables': held }, deny: [], hooks: [] };
+        const prior = { env: { 'settings.json': { ALFRED_CODE_HOOKS_OFF: valueHash('') }, [layout.VARIABLES_LEDGER]: held }, deny: [], hooks: [] };
         const { logs } = write(file, { migrations: REAL_MIGRATIONS, variablesFile: varsAt, ledger: { prior, releaseHooks: [] } });
-        const values = (require('../scripts/install/variables.mts') as typeof import('../scripts/install/variables.mts')).read(varsAt).values as Hashes;
+        const values = heldValues(path.dirname(varsAt));
         assert.deepStrictEqual([values.ALFRED_CODE_SCORING, values.ALFRED_CODE_SCORING_OUTPUTS], want, `${label}: ${logs.filter((m: string) => /SCORING/.test(m)).join(' | ')}`);
         // the reseed line names the file the value lands in - .variables, never the settings file the pass reads it through
         const reset = logs.filter((m: string) => / reset to /.test(m));
@@ -1510,12 +1536,58 @@ test('stage 1 B9: a retired key in .variables leaves it, named, and other lines 
     fs.mkdirSync(path.dirname(varsAt), { recursive: true });
     fs.writeFileSync(varsAt, 'ALFRED_CODE_FORGE_WATCH=all\nALFRED_CODE_SCORING=1\n');
     const { data, logs } = write(file, { migrations: REAL_MIGRATIONS, variablesFile: varsAt, ledger: { prior: null, releaseHooks: [] } });
-    const values = (require('../scripts/install/variables.mts') as typeof import('../scripts/install/variables.mts')).read(varsAt).values as Hashes;
+    const values = heldValues(path.dirname(varsAt));
     assert.ok(!Object.hasOwn(values, 'ALFRED_CODE_FORGE_WATCH'), logs.join('\n'));
     assert.strictEqual(values.ALFRED_CODE_SCORING, '1');
     assert.ok(logs.includes('  .variables env: ALFRED_CODE_FORGE_WATCH removed (retired - nothing reads it)'), logs.join('\n'));
     assert.ok(!logs.some((m: string) => /FORGE_WATCH/.test(m) && /\bmoved\b/.test(m)), logs.join('\n'));
     assert.ok(!Object.hasOwn((data && data.env) || {}, 'ALFRED_CODE_FORGE_WATCH'));
+});
+// The same two passes over a held variables.json: a retired key leaves it named after that file, and the reseed moves the old seed there.
+test('stage 1 B9 over a held variables.json: a retired key leaves it, named, and the reseed moves the old scoring seed', () =>
+{
+    const file = settingsFile({ env: { ALFRED_CODE_HOOKS_OFF: '' } });
+    const varsAt = path.join(path.dirname(path.dirname(file)), '.alfred', 'variables.json');
+    fs.mkdirSync(path.dirname(varsAt), { recursive: true });
+    fs.writeFileSync(varsAt, `${JSON.stringify({ ALFRED_CODE_FORGE_WATCH: 'all', [layout.jsonNameOf('ALFRED_CODE_SCORING')]: '0', [layout.jsonNameOf('ALFRED_CODE_HISTORY')]: '5' }, null, 2)}\n`);
+    const prior = { env: { 'settings.json': { ALFRED_CODE_HOOKS_OFF: valueHash('') }, [layout.VARIABLES_LEDGER]: { ALFRED_CODE_SCORING: valueHash('0') } }, deny: [], hooks: [] };
+    const { logs } = write(file, { migrations: REAL_MIGRATIONS, variablesFile: varsAt, ledger: { prior, releaseHooks: [] } });
+    const values = heldValues(path.dirname(varsAt));
+    assert.ok(!Object.hasOwn(values, 'ALFRED_CODE_FORGE_WATCH'), logs.join('\n'));
+    assert.strictEqual(values.ALFRED_CODE_SCORING, '1', logs.join('\n'));
+    assert.strictEqual(values.ALFRED_CODE_HISTORY, '5', 'the user\'s own key stays');
+    assert.ok(logs.includes('  variables.json env: ALFRED_CODE_FORGE_WATCH removed (retired - nothing reads it)'), logs.join('\n'));
+    assert.ok(logs.some((m: string) => m === '  variables.json env: ALFRED_CODE_SCORING reset to 1 (the old stack seed 0)'), logs.join('\n'));
+    assert.ok(!fs.existsSync(path.join(path.dirname(varsAt), layout.OLD_VARIABLES_FILE)), 'no .variables is made beside it');
+});
+// leaveLocalScope over a held variables.json: the four lines name it.
+test('leaveLocalScope: over a held variables.json the moved, stays, removed and still-in lines name it', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
+{
+    const dir = path.join(TMP, `leave-json-${seq++}`, '.claude');
+    fs.mkdirSync(dir, { recursive: true });
+    const variablesFile = path.join(path.dirname(dir), '.alfred', 'variables.json');
+    fs.mkdirSync(path.dirname(variablesFile), { recursive: true });
+    const name = layout.jsonNameOf;
+    const own = { ALFRED_CODE_HISTORY: '9', ALFRED_CODE_MAXIMUM_RUN_AGENTS: '7' };
+    fs.writeFileSync(variablesFile, `${JSON.stringify({ [name('ALFRED_CODE_HISTORY')]: own.ALFRED_CODE_HISTORY, [name('ALFRED_CODE_MAXIMUM_RUN_AGENTS')]: '5' }, null, 2)}\n`);
+    fs.writeFileSync(path.join(dir, 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_INSTRUMENT: '0', ALFRED_CODE_TURN_CHECK: 0 } }));
+    const seeds = { ALFRED_CODE_INSTRUMENT: '0', ALFRED_CODE_TURN_CHECK: '0', ALFRED_CODE_MAXIMUM_RUN_AGENTS: '5' };
+    const logs: string[] = [];
+    assert.strictEqual(leaveLocalScope({ claudeDir: dir, seeds, variablesFile, log: (m: string) => logs.push(m) }).moved, true);
+    const text = logs.join('\n');
+    assert.match(text, /^  settings\.local\.json: ALFRED_CODE_HISTORY moved here from \.alfred\/variables\.json - git tracks that file from here on, and a value of yours stays this machine's own$/m);
+    assert.match(text, /^  settings\.local\.json: ALFRED_CODE_TURN_CHECK stays here \(your value, 1 chars\) - it applies over variables\.json, and later runs leave it here$/m);
+    assert.match(text, /^  settings\.local\.json: 1 stack variable removed - each held the stack's own seed, so variables\.json's value or its seed applies from here on: ALFRED_CODE_INSTRUMENT$/m);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'settings.local.json'), 'utf8')).env.ALFRED_CODE_HISTORY, own.ALFRED_CODE_HISTORY, 'the user\'s value is lifted into the local file');
+    assert.ok(!Object.hasOwn(heldValues(path.dirname(variablesFile)), 'ALFRED_CODE_HISTORY'), 'and leaves the file git tracks');
+    // A file that cannot be written keeps the lifted key in it, and the line says so.
+    fs.writeFileSync(variablesFile, `${JSON.stringify({ [name('ALFRED_CODE_HISTORY')]: '4' }, null, 2)}\n`);
+    fs.writeFileSync(path.join(dir, 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_INSTRUMENT: '0' } }));
+    fs.chmodSync(path.dirname(variablesFile), 0o555);
+    const stuck: string[] = [];
+    try { leaveLocalScope({ claudeDir: dir, seeds, variablesFile, log: (m: string) => stuck.push(m) }); }
+    finally { fs.chmodSync(path.dirname(variablesFile), 0o755); }
+    assert.ok(stuck.some((m) => /^  settings\.local\.json: !! ALFRED_CODE_HISTORY still in variables\.json too \((locked|unwritable)\) - settings\.local\.json reads over it; run the update again$/.test(m)), stuck.join('\n'));
 });
 test('the scoring catalog rows: seed 1 and designer-plan; the old seeds are reseeds, not former_defaults', () =>
 {
@@ -1878,6 +1950,91 @@ const ownVars = (p: { dir: string }, text?: string) =>
 };
 const VAR_KEYS = layout.VARIABLE_KEYS;
 
+test('a spaced list moves out of settings env as its clean array', () =>
+{
+    const outputs = 'ALFRED_CODE_SCORING_OUTPUTS';
+    const file = settingsFile({ env: { [outputs]: 'designer-plan, root-cause', ALFRED_CODE_HOOKS_OFF: '' } });
+    const variablesFile = path.join(path.dirname(path.dirname(file)), '.alfred', layout.VARIABLES_FILE);
+    fs.mkdirSync(path.dirname(variablesFile), { recursive: true });
+    fs.writeFileSync(variablesFile, '{}\n');
+    const { data, logs } = write(file, { variablesFile });
+    assert.ok(!Object.hasOwn(data.env ?? {}, outputs), `the key left settings.json: ${JSON.stringify(data.env)}\n${logs.join('\n')}`);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(variablesFile, 'utf8'))[layout.jsonNameOf(outputs)], ['designer-plan', 'root-cause']);
+    assert.ok(!logs.some((m) => /could not hold/.test(m)), logs.join('\n'));
+});
+
+test('uninstall leaves no {} file behind', () =>
+{
+    const dir = path.join(TMP, `rm-${seq++}`, '.claude');
+    fs.mkdirSync(dir, { recursive: true });
+    const variablesFile = path.join(path.dirname(dir), '.alfred', layout.VARIABLES_FILE);
+    fs.mkdirSync(path.dirname(variablesFile), { recursive: true });
+    const history = layout.jsonNameOf('ALFRED_CODE_HISTORY');
+    const rows = { [layout.VARIABLES_LEDGER]: { ALFRED_CODE_HISTORY: valueHash('7') } };
+    fs.writeFileSync(variablesFile, `${JSON.stringify({ [history]: '7' })}\n`);
+    removeManagedSettings({ claudeDir: dir, ledger: { env: rows }, variablesFile });
+    assert.ok(!fs.existsSync(variablesFile), 'the stack\'s last key went, so the file goes');
+    fs.writeFileSync(variablesFile, `${JSON.stringify({ [history]: '7', MyOwn: 'x' })}\n`);
+    removeManagedSettings({ claudeDir: dir, ledger: { env: rows }, variablesFile });
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(variablesFile, 'utf8')), { MyOwn: 'x' }, 'a key of the user\'s keeps the file');
+});
+
+// A git that does not answer is no proof the file is untracked: at local scope the file may be the team's, committed one.
+const gitStub = (body: string): string =>
+{
+    const bin = path.join(TMP, `git-${seq++}`);
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return bin;
+};
+for (const [label, body, kept] of [['exits 128', 'exit 128', true], ['is stopped before it answers', 'kill -9 $$', true], ['says untracked', 'exit 1', false]] as [string, string, boolean][])
+    test(`uninstall at local scope: a git that ${label} ${kept ? 'leaves' : 'does not guard'} the variables file`, { skip: process.platform === 'win32' && 'a shell stub stands for git' }, () =>
+    {
+        const dir = path.join(TMP, `rm-${seq++}`, '.claude');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.mkdirSync(path.join(path.dirname(dir), '.git'));
+        const variablesFile = path.join(path.dirname(dir), '.alfred', layout.VARIABLES_FILE);
+        fs.mkdirSync(path.dirname(variablesFile), { recursive: true });
+        const text = `${JSON.stringify({ [layout.jsonNameOf('ALFRED_CODE_HISTORY')]: '7' })}\n`;
+        fs.writeFileSync(variablesFile, text);
+        const before = process.env.PATH;
+        process.env.PATH = `${gitStub(body)}${path.delimiter}${before}`;
+        try { removeManagedSettings({ claudeDir: dir, ledger: { env: { [layout.VARIABLES_LEDGER]: { ALFRED_CODE_HISTORY: valueHash('7') } } }, variablesFile, scope: 'local' }); }
+        finally { process.env.PATH = before; }
+        if (kept) assert.strictEqual(fs.readFileSync(variablesFile, 'utf8'), text, 'a file git did not clear was written or removed');
+        else assert.ok(!fs.existsSync(variablesFile), 'git cleared the file, so the stack\'s last key and the file go');
+    });
+
+// The uninstall's write at local scope never lands in a variables.json git tracks, even one the write is re-routed onto.
+test('uninstall at local scope: a re-route onto a tracked variables.json is refused and noted; at project scope it follows the conversion', () =>
+{
+    const run = (scope: string) =>
+    {
+        const dir = path.join(TMP, `rm-${seq++}`, '.claude');
+        fs.mkdirSync(dir, { recursive: true });
+        const repo = path.dirname(dir);
+        const old = path.join(repo, '.alfred', layout.OLD_VARIABLES_FILE);
+        const json = path.join(repo, '.alfred', layout.VARIABLES_FILE);
+        fs.mkdirSync(path.dirname(old), { recursive: true });
+        const text = `${JSON.stringify({ [layout.jsonNameOf('ALFRED_CODE_HISTORY')]: '7' })}\n`;
+        fs.writeFileSync(old, 'ALFRED_CODE_HISTORY=7\n');
+        fs.writeFileSync(json, text);
+        const g = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@e', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, stdio: 'pipe' });
+        g('init', '-q');
+        g('add', '-f', '.alfred/variables.json');
+        g('commit', '-qm', 'team');
+        const notes: string[] = [];
+        removeManagedSettings({ claudeDir: dir, ledger: { env: { [layout.VARIABLES_LEDGER]: { ALFRED_CODE_HISTORY: valueHash('7') } } }, variablesFile: old, scope, note: (m: string) => notes.push(m) });
+        return { notes, text, json, old };
+    };
+    const local = run('local');
+    assert.deepStrictEqual(local.notes, ['variables.json could not be written (tracked) - the stack\'s keys stay in it']);
+    assert.strictEqual(fs.readFileSync(local.json, 'utf8'), local.text, 'byte-identical');
+    const project = run('project');
+    assert.deepStrictEqual(project.notes, []);
+    assert.ok(!fs.existsSync(project.json) || !/History/.test(fs.readFileSync(project.json, 'utf8')), 'the stack\'s key left the re-routed file');
+});
+
 test('settings-writer: with keepOwn a variable the file held stays there, in its place, unledgered, and .variables is unchanged', () =>
 {
     const p = pair(undefined, { env: { FIRST: 'a', ALFRED_CODE_HISTORY: '7', LAST: 'z' } });
@@ -1909,7 +2066,7 @@ test('settings-writer: a rename reaches an override, and the new name never reac
     write(p.localFile, { keepOwn: true, variablesFile, migrations });
     assert.strictEqual(p.local().env.ALFRED_CODE_SCORING_LEVEL, '85');
     assert.ok(!Object.hasOwn(p.local().env, 'ALFRED_CODE_SCORER_LEVEL'));
-    assert.doesNotMatch(fs.existsSync(variablesFile) ? fs.readFileSync(variablesFile, 'utf8') : '', /=85$/m);
+    assert.ok(!Object.values(heldValues(path.dirname(variablesFile))).includes('85'), 'the renamed override reached the variables file');
 });
 
 test('settings-writer: a flag\'s decision for a key the override holds lands in the override', () =>
@@ -1921,13 +2078,21 @@ test('settings-writer: a flag\'s decision for a key the override holds lands in 
     assert.ok(r.logs.some((l) => l.includes('variables: ALFRED_CODE_MEMORY set in .claude/settings.local.json (it overrides .variables here)')), r.logs.join('\n'));
 });
 
+test('settings-writer: the override line names variables.json where that is the held file', () =>
+{
+    const p = pair(undefined, { env: { ALFRED_CODE_MEMORY: 'default' } });
+    const variablesFile = path.join(path.dirname(ownVars(p)), layout.VARIABLES_FILE);
+    const r = write(p.localFile, { keepOwn: true, variablesFile, memory: { value: 'custom' } });
+    assert.ok(r.logs.some((l) => l.includes('variables: ALFRED_CODE_MEMORY set in .claude/settings.local.json (it overrides variables.json here)')), r.logs.join('\n'));
+});
+
 test('settings-writer: --auto-compact on leaves the mode file\'s own 0 as typed and writes 1 into .variables (mode commands v2)', () =>
 {
     const p = pair(undefined, { env: { ALFRED_CODE_AUTO_COMPACT: '0' } });
     const variablesFile = ownVars(p);
     write(p.localFile, { keepOwn: true, variablesFile, autoCompact: { value: '1' } });
     assert.strictEqual(p.local().env.ALFRED_CODE_AUTO_COMPACT, '0', 'the mode file is writeModes\'s (modes.mts refresh)');
-    assert.match(fs.readFileSync(variablesFile, 'utf8'), /^ALFRED_CODE_AUTO_COMPACT=1$/m);
+    assert.strictEqual(heldValues(path.dirname(variablesFile)).ALFRED_CODE_AUTO_COMPACT, '1');
 });
 
 test('settings-writer: carried keys land in the env and keep their ledger row; a key the file holds wins', () =>
@@ -1998,6 +2163,48 @@ test('settings-writer: with keepOwn a .variables that cannot be written leaves n
         assert.ok(fs.existsSync(variablesFile) && fs.readFileSync(variablesFile, 'utf8').trim(), 'the next run seeds .variables');
     });
 
+// A variables.json asked while only an unconverted .variables stands is refused ('held-elsewhere'): the line says so in the words `set` uses,
+// the key stays in the local file and no variables.json is made.
+test('settings-writer: a variables.json refused while only .variables stands says the values are in .variables', () =>
+{
+    const p = pair(undefined, { env: { ALFRED_CODE_HISTORY: '7' } });
+    const old = ownVars(p, 'ALFRED_CODE_MEMORY=custom\n');
+    const asked = path.join(path.dirname(old), 'variables.json');
+    const r = write(p.localFile, { keepOwn: true, variablesFile: asked });
+    assert.ok(r.logs.includes('  !! variables: .alfred/variables.json was not written - the values are in .variables until the update converts it'), r.logs.join('\n'));
+    assert.ok(!r.logs.some((l) => /not writable/.test(l)), 'not worded as a permission problem');
+    assert.ok(!fs.existsSync(asked), 'no variables.json is made');
+    assert.strictEqual(r.data.env.ALFRED_CODE_HISTORY, '7', 'the key stays in the local file');
+    assert.strictEqual(fs.readFileSync(old, 'utf8'), 'ALFRED_CODE_MEMORY=custom\n');
+    // The same on the settings.json pass (no waiting): the keys stay in settings.json and the line is the same.
+    const q = pair({ env: { ALFRED_CODE_HISTORY: '7' } });
+    const oldQ = ownVars(q, 'ALFRED_CODE_MEMORY=custom\n');
+    const askedQ = path.join(path.dirname(oldQ), 'variables.json');
+    const t = write(q.sharedFile, { variablesFile: askedQ });
+    assert.ok(t.logs.some((l) => /^  !! variables: \.alfred\/variables\.json was not written - the values are in \.variables until the update converts it$/.test(l)), t.logs.join('\n'));
+    assert.ok(!fs.existsSync(askedQ));
+});
+
+// A local-scope run (no keepOwn) never writes a variables.json git tracks: where the write is re-routed onto one, the keys stay in the settings file.
+test('settings-writer: a local-scope move whose re-route lands on a tracked variables.json writes nothing there and keeps the keys', () =>
+{
+    const p = pair(undefined, { env: { ALFRED_CODE_HISTORY: '7' } });
+    const old = ownVars(p, 'ALFRED_CODE_MEMORY=custom\n');
+    const dir = path.dirname(old);
+    const json = path.join(dir, 'variables.json');
+    const team = '{\n  "Scoring": "1"\n}\n';
+    fs.writeFileSync(json, team);
+    const repo = path.dirname(dir);
+    const g = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@e', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, stdio: 'pipe' });
+    g('init', '-q');
+    g('add', '-f', '.alfred/variables.json');
+    g('commit', '-qm', 'team');
+    const r = write(p.localFile, { variablesFile: old });
+    assert.ok(r.logs.some((l) => /^  !! variables: \.alfred\/variables\.json is tracked here - the keys are kept in settings\.local\.json; change it with the team \(no variables\.json\.local yet\)$/.test(l)), r.logs.join('\n'));
+    assert.strictEqual(fs.readFileSync(json, 'utf8'), team, 'byte-identical');
+    assert.strictEqual(r.data.env.ALFRED_CODE_HISTORY, '7', 'the key stays in the local file');
+});
+
 // Final review finding 1: a decision the move carried out of settings.json is not lost when .variables cannot be written
 // on that run - it stays in the local file with its ledger row, so 'nothing moved' is true.
 test('settings-writer: with keepOwn a carried decision stays in the local file, ledgered, when .variables cannot be written',
@@ -2062,4 +2269,73 @@ test('settings-writer: at project scope the stale-row pass drops a cleared docs 
     const bytes = fs.readFileSync(q.sharedFile, 'utf8');
     write(q.localFile, opts(q, false));
     assert.strictEqual(fs.readFileSync(q.sharedFile, 'utf8'), bytes, 'a local-scope run leaves the team file as it was');
+});
+
+// Task 19 fix round 4: the lines the run holds back until the variables.json write is known are printed even when something throws in between, except the ones
+// that name variables.json (their write never happened).
+test('settings-writer: a throw between the env pass and the move still prints the held lines that do not name variables.json', () =>
+{
+    const p = pair({}, { env: {} });
+    const logs: string[] = [];
+    const prior = { get settings(): never { throw new Error('boom'); } };
+    assert.throws(() => writeSettings({ file: p.localFile, catalog: CATALOG, migrations: MIGRATIONS, variablesFile: path.join(p.dir, '..', '.alfred', 'variables.json'),
+        ledger: { prior, releaseHooks: [] }, log: (m: string) => logs.push(m) } as never), /boom/);
+    const text = logs.join('\n');
+    assert.match(text, /settings\.local\.json env: ALFRED_CODE_HOOKS_OFF seeded/, text);
+    assert.doesNotMatch(text, /variables\.json env:/, text);
+});
+
+// An uninstall over a variables.json it cannot use says so: the stack's keys stayed, and why. A write it is refused says it in the
+// one wording every other step uses.
+const removeVariables = (file: string, rows: Record<string, string>) =>
+{
+    const notes: string[] = [];
+    const logs: string[] = [];
+    (require('../scripts/install/settings-variables.mts') as { removeManagedVariables: (o: Opts) => void }).removeManagedVariables({ file, rows, scope: 'project', log: (m: string) => logs.push(m), note: (m: string) => notes.push(m) });
+    return { notes, logs };
+};
+test('removeManagedVariables: an unreadable variables.json is named, not skipped in silence, and the file is left as it is', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
+{
+    const dir = fs.mkdtempSync(path.join(TMP, 'rm-unreadable-'));
+    const file = path.join(dir, 'variables.json');
+    fs.writeFileSync(file, '{ "History": "9" }\n');
+    const rows = { ALFRED_CODE_HISTORY: valueHash('9') };
+    fs.chmodSync(file, 0o000);
+    try
+    {
+        const got = removeVariables(file, rows);
+        assert.deepStrictEqual(got.notes, ["variables.json cannot be read - the stack's keys stay in it; fix the file and uninstall again"]);
+        assert.deepStrictEqual(got.logs, []);
+    }
+    finally { fs.chmodSync(file, 0o600); }
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ "History": "9" }\n', 'the file is as it was');
+    assert.deepStrictEqual(removeVariables(file, rows).notes, [], 'a file that reads again draws no note');
+    assert.deepStrictEqual(removeVariables(file, {}).notes, [], 'no row, no note');
+});
+
+test('removeManagedVariables: a malformed variables.json is named with its position, not skipped in silence', () =>
+{
+    const dir = fs.mkdtempSync(path.join(TMP, 'rm-malformed-'));
+    const file = path.join(dir, 'variables.json');
+    fs.writeFileSync(file, '{ "History": "9",, }\n');
+    const got = removeVariables(file, { ALFRED_CODE_HISTORY: valueHash('9') });
+    assert.strictEqual(got.notes.length, 1, got.notes.join('\n'));
+    assert.match(got.notes[0] ?? '', /^variables\.json is not valid JSON \(line 1, column \d+\) - the stack's keys stay in it; fix the file and uninstall again$/);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ "History": "9",, }\n');
+});
+
+test('removeManagedVariables: a refused write uses the one wording, "cannot be read" for an unreadable file', () =>
+{
+    const dir = fs.mkdtempSync(path.join(TMP, 'rm-refused-'));
+    const file = path.join(dir, 'variables.json');
+    fs.writeFileSync(file, '{ "History": "9" }\n');
+    const run = (why: string): string[] =>
+    {
+        const appended = `\n;write = () => ({ changed: false, why: ${JSON.stringify(why)} });\n`;
+        const script = path.join(TMP, `rm-stand-in-${why}.mjs`);
+        fs.writeFileSync(script, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/variables.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\nconst { removeManagedVariables } = await import(process.argv[2]);\nconst notes = [];\nremoveManagedVariables({ file: process.argv[3], rows: JSON.parse(process.argv[4]), scope: 'project', log: () => {}, note: (m) => notes.push(m) });\nconsole.log(JSON.stringify(notes));\n`);
+        return JSON.parse(execFileSync(process.execPath, [script, pathToFileURL(path.join(import.meta.dirname, '..', 'scripts', 'install', 'settings-variables.mts')).href, file, JSON.stringify({ ALFRED_CODE_HISTORY: valueHash('9') })], { encoding: 'utf8' })) as string[];
+    };
+    assert.deepStrictEqual(run('unreadable'), ["variables.json cannot be read - the stack's keys stay in it"]);
+    assert.deepStrictEqual(run('locked'), ["variables.json could not be written (locked) - the stack's keys stay in it"]);
 });

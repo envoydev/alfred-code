@@ -53,18 +53,36 @@ JS
 git add -A
 git commit -q -m 'baseline'
 # The stack's variables: every fresh-session trigger at 30,000 tokens, the payback window at its
-# widest. The installer may already have written the file, so its lines for these keys are replaced.
-V=.alfred/.variables
-touch "$V"
-grep -v -E '^(export )?ALFRED_CODE_(CONTEXT_WINDOW_(FOR_1M|FOR_300K|FOR_200K|DEFAULT)|FRESH_SESSION_PAYBACK)=' "$V" > "$V.next" || true
-mv "$V.next" "$V"
-cat >> "$V" <<'VARS'
+# widest. The installer may already have written the file, so its entries for these keys are replaced and its
+# other entries stay.
+mkdir -p .alfred
+OLD=.alfred/.variables
+V=.alfred/variables.json
+cat > "$V.set" <<'VARS'
+{
+  "ContextWindowFor1M": "30000",
+  "ContextWindowFor300K": "30000",
+  "ContextWindowFor200K": "30000",
+  "ContextWindowDefault": "30000",
+  "FreshSessionPayback": "1000"
+}
+VARS
+# An install that still reads the old dotenv file (the before arm) gets its lines replaced there and no
+# variables.json beside it; any other install gets the keys merged into variables.json.
+if [ ! -f "$V" ] && [ -f "$OLD" ]; then
+    grep -v -E '^(export )?ALFRED_CODE_(CONTEXT_WINDOW_(FOR_1M|FOR_300K|FOR_200K|DEFAULT)|FRESH_SESSION_PAYBACK)=' "$OLD" > "$OLD.next" || true
+    mv "$OLD.next" "$OLD"
+    cat >> "$OLD" <<'DOTENV'
 ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=30000
 ALFRED_CODE_CONTEXT_WINDOW_FOR_300K=30000
 ALFRED_CODE_CONTEXT_WINDOW_FOR_200K=30000
 ALFRED_CODE_CONTEXT_WINDOW_DEFAULT=30000
 ALFRED_CODE_FRESH_SESSION_PAYBACK=1000
-VARS
+DOTENV
+else
+    node -e 'const fs = require("fs"); const [file, patch] = process.argv.slice(1); const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : ""; const held = text ? JSON.parse(text) : {}; fs.writeFileSync(file, JSON.stringify({ ...held, ...JSON.parse(fs.readFileSync(patch, "utf8")) }, null, 2) + "\n");' "$V" "$V.set"
+fi
+rm "$V.set"
 PLANS=.alfred/docs/work/plans
 if [ -f .claude/hooks/plan-status.js ]; then
 # the after arm: this install carries the writer script - the plan is a folder, gated through it and not approved.

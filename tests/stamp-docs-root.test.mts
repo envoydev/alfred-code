@@ -7,6 +7,7 @@ import test from 'node:test';
 import * as library from '../scripts/install/library.mts';
 import * as stampLib from '../scripts/install/stamp-command.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import { heldFile, heldValues } from './variables-fixture.mts';
 
 const { hashItem } = library;
 const { renderStamp } = stampLib;
@@ -142,9 +143,13 @@ const gitIn = (root: string, ...args: string[]): string => execFileSync('git', [
 const reprobe = (root: string, seeded = 'local'): string => execFileSync('node', [SCRIPT, root, '--reprobe-versioning', seeded], { encoding: 'utf8' });
 const envOf = (root: string): Record<string, string | undefined> => JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')).env;
 // Since 3.0.0 the key is one of the stack's variables (workspace roles and variables, D5): the seed and the re-probe
-// write <data root>/.variables, and the decision they guard is the team's - .variables, then settings.json beneath it.
-const varsFile = (root: string): string => path.join(root, '.alfred', '.variables');
-const varsIn = (root: string): Record<string, string | undefined> => { try { return Object.fromEntries(fs.readFileSync(varsFile(root), 'utf8').split('\n').filter(Boolean).map(l => l.split('='))); } catch { return {}; } };
+// write the variables file in <data root>, and the decision they guard is the team's - that file, then settings.json beneath it.
+const varsFile = (root: string): string => heldFile(path.join(root, '.alfred'));
+// An older install's file, planted on purpose: the run under test must keep it as the dotenv file it is.
+const oldVarsFile = (root: string): string => path.join(root, '.alfred', '.variables');
+const varsIn = (root: string): Record<string, string | undefined> => heldValues(path.join(root, '.alfred'));
+// The line a seed prints names the file it wrote, as `.alfred/<file>`: a regex for it, whichever file holds the values.
+const seededAt = (root: string, rest: string): RegExp => new RegExp(`${`.alfred/${path.basename(varsFile(root))}`.replace(/\./g, '\\.').replace('/', '\\/')}: ${rest}`);
 const teamOf = (root: string): string | undefined => varsIn(root).ALFRED_CODE_DOCS_VERSIONING ?? envOf(root).ALFRED_CODE_DOCS_VERSIONING;
 
 // `domain` names the ONE folder the committed docs live in - 'architecture' carries no watch.json (it is
@@ -242,7 +247,7 @@ test('--seed-versioning writes the probed value when the key is absent', () => {
         gitIn(uncommitted, 'init', '-q', '-b', 'develop', '.');
         fs.mkdirSync(path.join(uncommitted, 'docs', 'architecture'), { recursive: true });
         fs.writeFileSync(path.join(uncommitted, 'docs', 'architecture', 'ARCHITECTURE.md'), '# Map\n');
-        assert.match(seed(uncommitted), /\.alfred\/\.variables: ALFRED_CODE_DOCS_VERSIONING seeded 'local' at docs\/ - the docs are kept out of git/);
+        assert.match(seed(uncommitted), seededAt(uncommitted, "ALFRED_CODE_DOCS_VERSIONING seeded 'local' at docs\\/ - the docs are kept out of git"));
         assert.strictEqual(varsIn(uncommitted).ALFRED_CODE_DOCS_VERSIONING, 'local');
 
         // absent + a fresh, non-ignored root -> git
@@ -321,7 +326,7 @@ test('--seed-versioning writes nothing when the chain answers', () => {
     {
         const acct = path.join(at.top, 'acct');
         assert.strictEqual(lastLine(seedIn(at.child, acct)), 'stamp-docs-root: docs versioning: local from the workspace - nothing seeded');
-        assert.ok(!fs.existsSync(path.join(at.child, '.alfred', '.variables')), 'no own line is written');
+        assert.ok(!fs.existsSync(heldFile(path.join(at.child, '.alfred'))), 'no own line is written');
         assert.ok(!fs.existsSync(path.join(at.child, '.claude', 'settings.local.json')), 'and no settings.local.json value');
         assert.strictEqual(lastLine(seedIn(at.child, acct)), 'stamp-docs-root: docs versioning: local from the workspace - nothing seeded', 'a re-run says the same');
     }
@@ -391,10 +396,11 @@ test('--seed-versioning keeps every other .variables line and adds only the one 
         fs.writeFileSync(path.join(root, 'README.md'), '# repo\n');
         gitIn(root, 'add', '-A');
         gitIn(root, 'commit', '-qm', 'seed');
-        fs.mkdirSync(path.dirname(varsFile(root)), { recursive: true });
-        fs.writeFileSync(varsFile(root), '# mine\nALFRED_CODE_INSTRUMENT=1\n');
+        fs.mkdirSync(path.dirname(oldVarsFile(root)), { recursive: true });
+        fs.writeFileSync(oldVarsFile(root), '# mine\nALFRED_CODE_INSTRUMENT=1\n');
         seed(root);
-        assert.strictEqual(fs.readFileSync(varsFile(root), 'utf8'), '# mine\nALFRED_CODE_INSTRUMENT=1\nALFRED_CODE_DOCS_VERSIONING=git\n');
+        assert.strictEqual(fs.readFileSync(oldVarsFile(root), 'utf8'), '# mine\nALFRED_CODE_INSTRUMENT=1\nALFRED_CODE_DOCS_VERSIONING=git\n');
+        assert.deepStrictEqual(varsIn(root), { ALFRED_CODE_INSTRUMENT: '1', ALFRED_CODE_DOCS_VERSIONING: 'git' });
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -457,7 +463,7 @@ test('a local-scope install: the root comes from settings.local.json and the ver
         gitIn(root, 'commit', '-qm', 'seed');
         const shared = fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8');
         const personal = fs.readFileSync(localFile, 'utf8');
-        assert.match(seed(root), /\.alfred\/\.variables: ALFRED_CODE_DOCS_VERSIONING seeded 'git' at docs\/mine\//);
+        assert.match(seed(root), seededAt(root, "ALFRED_CODE_DOCS_VERSIONING seeded 'git' at docs\\/mine\\/"));
         assert.strictEqual(varsIn(root).ALFRED_CODE_DOCS_VERSIONING, 'git', 'a local install keeps its variables in its untracked .variables');
         assert.strictEqual(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8'), shared, 'settings.json untouched');
         assert.strictEqual(fs.readFileSync(localFile, 'utf8'), personal, 'settings.local.json untouched');
@@ -496,7 +502,7 @@ test('--seed-versioning at project scope seeds the team\'s .variables even when 
         gitIn(root, 'commit', '-qm', 'seed');
         const out = seed(root);
         assert.doesNotMatch(out, /already 'local'/, 'the personal value answered for the committed file');
-        assert.match(out, /\.alfred\/\.variables: ALFRED_CODE_DOCS_VERSIONING seeded 'git' at docs\//);
+        assert.match(out, seededAt(root, "ALFRED_CODE_DOCS_VERSIONING seeded 'git' at docs\\/"));
         assert.strictEqual(varsIn(root).ALFRED_CODE_DOCS_VERSIONING, 'git');
         assert.deepStrictEqual(JSON.parse(fs.readFileSync(localFile, 'utf8')), { env: { ALFRED_CODE_DOCS_VERSIONING: 'local' } }, 'the personal file is untouched');
     }
@@ -514,8 +520,8 @@ test('stamp-docs-root --seed-versioning writes .variables and leaves settings.js
         gitIn(root, 'add', 'README.md');
         gitIn(root, 'commit', '-qm', 'seed');
         const before = fs.readFileSync(path.join(root, '.claude', 'settings.json'));
-        assert.match(seed(root), /stamp-docs-root: \.alfred\/\.variables: ALFRED_CODE_DOCS_VERSIONING seeded 'git' at docs\//);
-        assert.strictEqual(fs.readFileSync(varsFile(root), 'utf8'), 'ALFRED_CODE_DOCS_VERSIONING=git\n');
+        assert.match(seed(root), seededAt(root, "ALFRED_CODE_DOCS_VERSIONING seeded 'git' at docs\\/"));
+        assert.deepStrictEqual(varsIn(root), { ALFRED_CODE_DOCS_VERSIONING: 'git' });
         assert.deepStrictEqual(fs.readFileSync(path.join(root, '.claude', 'settings.json')), before);
         assert.match(seed(root), /already 'git' - nothing seeded/, 'the .variables value is the decision on the next run');
     }
@@ -528,11 +534,11 @@ test('stamp-docs-root --reprobe-versioning writes .variables and leaves settings
     {
         // The 3.0.0 shape: the decision in .variables, settings.json with no copy of it.
         fs.writeFileSync(path.join(root, '.claude', 'settings.json'), `${JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs' } }, null, 2)}\n`);
-        fs.mkdirSync(path.dirname(varsFile(root)), { recursive: true });
-        fs.writeFileSync(varsFile(root), 'ALFRED_CODE_DOCS_VERSIONING=local\n');
+        fs.mkdirSync(path.dirname(oldVarsFile(root)), { recursive: true });
+        fs.writeFileSync(oldVarsFile(root), 'ALFRED_CODE_DOCS_VERSIONING=local\n');
         const before = fs.readFileSync(path.join(root, '.claude', 'settings.json'));
         assert.match(reprobe(root), /docs versioning re-probed at docs\/: 'git'/);
-        assert.strictEqual(fs.readFileSync(varsFile(root), 'utf8'), 'ALFRED_CODE_DOCS_VERSIONING=git\n');
+        assert.strictEqual(fs.readFileSync(oldVarsFile(root), 'utf8'), 'ALFRED_CODE_DOCS_VERSIONING=git\n');
         assert.deepStrictEqual(fs.readFileSync(path.join(root, '.claude', 'settings.json')), before);
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }

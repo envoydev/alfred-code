@@ -18,7 +18,7 @@ export function hookCommand(file: string, args?: string): HookCommandText
     const quoted = `"$CLAUDE_PROJECT_DIR/.claude/hooks/${file}"${tail}`;
     const legacy = `$CLAUDE_PROJECT_DIR/.claude/hooks/${file}${tail}`;
     // The instrumentation hook was wired behind a shell test of ALFRED_CODE_INSTRUMENT until 3.0.0: the switch moved into
-    // .variables (workspace roles and variables, D5), which no shell test reads, so the hook decides for itself as it does
+    // variables.json (workspace roles and variables, D5), which no shell test reads, so the hook decides for itself as it does
     // on the plugin route, and an update migrates the gated text in place (`older`).
     if (file === 'instrument-tool-usage.js')
     {

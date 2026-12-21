@@ -12,7 +12,7 @@ const SELECTION = 'agent aspnet-implementer\nrule markdown-docs\n';
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
 const TAGS = ['v3.0.0', 'v3.14.2'];
 const SKIPPED_PATH = /(^|\/)(state|statistics)(\/|$)|\.stamp$|\.lock$/;
-const VARIABLES_FILE = '.alfred/.variables';
+const BACKUP = '.alfred/.variables.bak';
 const STAMP_FILE = '.claude/alfred-code.stamp';
 const STAMP_KEYS_IGNORED = new Set(['source', 'installed', 'installed-ms', 'version', 'initialised', 'commit', 'action']);
 
@@ -36,12 +36,16 @@ function snapshotOf(repo: string): Map<string, string>
             if (entry.isSymbolicLink()) { files.set(rel, `link -> ${neutral(fs.readlinkSync(at))}`); continue; }
             if (entry.isDirectory()) { walk(at); continue; }
             const text = neutral(fs.readFileSync(at, 'utf8'));
-            if (rel === VARIABLES_FILE) files.set(rel, JSON.stringify(text.split(/\r?\n/).filter(Boolean).sort()));
-            else if (rel.endsWith('.json')) { try { files.set(rel, JSON.stringify(sorted(JSON.parse(text)))); continue; } catch { /* compared as text */ } files.set(rel, text); }
+            if (rel.endsWith('.json')) { try { files.set(rel, JSON.stringify(sorted(JSON.parse(text)))); continue; } catch { /* compared as text */ } files.set(rel, text); }
             else files.set(rel, text);
         }
     };
     for (const top of ['.claude', '.alfred']) walk(path.join(repo, top));
+    return withStamp(files, repo);
+}
+// The stamp's lines, one entry each, bar the ones that name this run.
+function withStamp(files: Map<string, string>, repo: string): Map<string, string>
+{
     const stamp = fs.existsSync(path.join(repo, STAMP_FILE)) ? fs.readFileSync(path.join(repo, STAMP_FILE), 'utf8') : '';
     for (const line of stamp.split(/\r?\n/))
     {
@@ -74,6 +78,11 @@ for (const tag of TAGS)
         const old = present(releaseExport(tag), `the ${tag} export`);
         const { result } = seedRun(['install'], SELECTION, { plugins: PLUGINS, source: old, seed: path.join(old, 'scripts', 'install', 'alfred-code.js'),
             inspect: (repo) => { updateInstalled(repo); return snapshotOf(repo); } });
+        // The one file an update keeps and a fresh install never makes: the conversion's backup of the old dotenv file (the rollback path). It is
+        // asserted here, then taken out - nothing reads it, and the compare below stays exact for every other file.
+        assert.ok(result.has(BACKUP), `${tag} installed a .variables, so the update leaves ${BACKUP}`);
+        assert.ok(!fresh().has(BACKUP), 'a fresh install makes no backup');
+        result.delete(BACKUP);
         const found = differences(fresh(), result);
         assert.deepStrictEqual(found, [], `${found.length} differences between an update from ${tag} and a fresh install:\n${found.join('\n')}`);
     });

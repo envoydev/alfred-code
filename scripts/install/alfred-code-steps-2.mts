@@ -48,6 +48,7 @@ import { close, copied, flatHere, KINDS, lineOfLink, log, note, plain, readMarke
 import type { InstallerContext } from './alfred-code-context.mts';
 import { moveAside } from './move-aside.mts';
 import { AGENTS_ASKED } from './agents-read.mts';
+import * as layout from '../../stack/hooks/layout.mts';
 
 // the six lists, the selection answers, the workspace and link homes, the rules store and the default-selection inputs.
 export function listsStep(ctx: InstallerContext): void
@@ -101,7 +102,7 @@ export function listsStep(ctx: InstallerContext): void
         try
         {
             early = effectiveVersioning({ projectRoot: ctx.projectRoot, scope: ctx.args.scope, docsPath: copy.resolveDocsRoot(ctx.projectRoot, ctx.args.scope), dataRoot: ctx.dataInfo.root, env: ctx.env, flag: ctx.args.docsVersioning,
-                reseed: ctx.docsReseed, ledgerRows: ((ctx.priorLedger || {}).env || {})['.variables'] || {}, answeredEnv: null }).value;
+                reseed: ctx.docsReseed, ledgerRows: ((ctx.priorLedger || {}).env || {})[layout.VARIABLES_LEDGER] || {}, answeredEnv: null }).value;
         }
         catch (err) { note(ctx, `the docs versioning could not be read for the agent folders (${(err as Error).message}) - they stay as they are`); }
         ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: (m: string) => log(ctx, m), rt: ctx.rt,
@@ -407,7 +408,7 @@ export function layersAndStamp(ctx: InstallerContext): void
         createdDirs: layerCtx.agentRecord.createdDirs,
     });
     // W1: after the stamp, which this run writes whole from its own ledger - a row dropped before it would come back.
-    // A .variables git tracks that this run does not write (variablesStep: a local-scope run) is the team's: each equal
+    // A variables.json git tracks that this run does not write (variablesStep: a local-scope run) is the team's: each equal
     // value is named, none removed (3.12).
     const linkedChild = isLinkedChild(layerCtx);
     const noRepo = Boolean(layerCtx.versioning.advice && layerCtx.versioning.advice.noRepo);
@@ -415,11 +416,11 @@ export function layersAndStamp(ctx: InstallerContext): void
     {
         const own = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: layerCtx.dataInfo.root });
         if (linkedChild && (layerCtx.variablesFile || (fs.existsSync(own) && variables.tracked(own))))
-            workspace.pruneChained(ctx.projectRoot, { env: ctx.env, log: (l) => log(ctx, `  ${l}`), write: Boolean(layerCtx.variablesFile) });
+            workspace.pruneChained(ctx.projectRoot, { env: ctx.env, log: (l) => log(ctx, `  ${l}`), write: Boolean(layerCtx.variablesFile), refuseTracked: ctx.args.scope === 'local' });
         // D3: the stack's own seed of the docs versioning, once the workspace answers it - or, outside any git repository, never
         // seeded (only a chosen value chains) - the same write rule.
         // No advice (the read failed) has no firm mark to judge the seed by: the remover waits for the next run.
-        if (layerCtx.versioning.advice) workspace.pruneVersioningSeed(ctx.projectRoot, { env: ctx.env, advice: layerCtx.versioning.advice, log: (l) => log(ctx, `  ${l}`), write: Boolean(layerCtx.variablesFile),
+        if (layerCtx.versioning.advice) workspace.pruneVersioningSeed(ctx.projectRoot, { env: ctx.env, advice: layerCtx.versioning.advice, log: (l) => log(ctx, `  ${l}`), write: Boolean(layerCtx.variablesFile), refuseTracked: ctx.args.scope === 'local',
             answeredEnv: Array.isArray(layerCtx.answeredEnv) ? layerCtx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile) });
         else if (variables.read(own).values[DOCS_VERSIONING_KEY] !== undefined) log(ctx, `  workspace: ${DOCS_VERSIONING_KEY} in ${path.relative(ctx.projectRoot, own).split(path.sep).join('/')} is left as it is - the docs versioning advice could not be read this run`);
     }

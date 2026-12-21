@@ -17,9 +17,9 @@ const FOREIGN_FILE = 'the mode file is another checkout\'s';
 const plain = (o: unknown): o is Record<string, unknown> => o !== null && typeof o === 'object' && !Array.isArray(o);
 
 // chainValues' sibling for the mode keys: the keys a member's MODE FILE wins in the loader, with the loader's own order -
-// nearest member first, a member's mode file ahead of its `.variables`, `ignore env K` lines stopping K from that member
+// nearest member first, a member's mode file ahead of its `variables.json`, `ignore env K` lines stopping K from that member
 // on - and a mode file read only where the member owns it. Only pruneChained reads it: chainValues stays on the members'
-// `.variables`, which envPlan and settings.mts applyEnv compare an answer with, and neither may read one person's
+// `variables.json`, which envPlan and settings.mts applyEnv compare an answer with, and neither may read one person's
 // untracked file.
 export function chainModes(projectRoot: string, { env = process.env }: { env?: Env } = {}): Set<string>
 {
@@ -32,7 +32,7 @@ export function chainModes(projectRoot: string, { env = process.env }: { env?: E
     const skip = new Set((readWorkspace(realOf(projectRoot)).view.ignores || []).filter((i) => i.category === 'env').map((i) => i.name));
     for (const member of members)
     {
-        const read = layout.readDotenv(path.join(member.root, ...member.dataRoot.split('/'), '.variables'));
+        const read = layout.readVariables(layout.variablesFileOf(path.join(member.root, ...member.dataRoot.split('/'))));
         const modeFile = layout.modeFile(member.root);
         const owned = layout.pathKey(path.dirname(modeFile)) === layout.pathKey(path.join(member.root, '.claude'));
         const data = owned ? readJson(modeFile) : null;
@@ -62,7 +62,7 @@ export function modeCarryOf(root: string, { env, values, from, modeUpdates }: { 
 }
 
 // The carry's write, run only after the child is unlinked: the keys go into the child's OWN mode file through the one
-// writer, never into the tracked `.variables`. A refused write (git tracks the file, or it cannot be read) keeps nothing
+// writer, never into the tracked `variables.json`. A refused write (git tracks the file, or it cannot be read) keeps nothing
 // and says so; the leave goes on. Returns the keys written.
 export function carryModes(root: string, carry: ReturnType<typeof modeCarryOf> | undefined, { log = () => {} }: { log?: (line: string) => void } = {}): string[]
 {

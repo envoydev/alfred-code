@@ -82,7 +82,21 @@ test('turn-build: history-session\'s Stop runs the check with its own gates; eit
     const first = viaHistory();
     assert.strictEqual(first.status, 2, first.stderr);
     assert.match(first.stderr, /^This turn changed source files and the build check for them fails - tsc --noEmit -p tsconfig\.json \(in \.\)\.\nThe first 3 error line\(s\):/);
-    assert.match(first.stderr, /ALFRED_CODE_TURN_CHECK=0 in the data root's \.variables switches it off/, 'the switch lives in .variables since 3.0.0, not the settings env');
+    assert.match(first.stderr, /"TurnCheck": "0" in the data root's variables\.json switches it off\./, 'the switch lives in variables.json, under its PascalCase name, not the settings env');
+    assert.doesNotMatch(first.stderr, /\.variables/);
+    // An unconverted project holds .variables: the hint names that file and its env spelling, never variables.json.
+    const old = project();
+    old.file('tsconfig.json', '{}');
+    old.tsc('.', 1);
+    old.file('.alfred/.variables', 'ALFRED_CODE_HISTORY=4\n');
+    old.write('src/a.ts');
+    const unconverted = spawnSync(process.execPath, [HISTORY_HOOK], {
+        input: JSON.stringify({ hook_event_name: 'Stop', session_id: 'sess', cwd: old.root, transcript_path: old.transcript }),
+        encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_PROJECT_DIR: old.root, ALFRED_CODE_TURN_CHECK: '1', ALFRED_CODE_HOOK_LOG_DIR: old.root },
+    });
+    assert.strictEqual(unconverted.status, 2, unconverted.stderr);
+    assert.match(unconverted.stderr, /ALFRED_CODE_TURN_CHECK=0 in the data root's \.variables switches it off\./);
+    assert.doesNotMatch(unconverted.stderr, /variables\.json/);
     for (const env of [{ ALFRED_CODE_HISTORY: '0' }, { ALFRED_CODE_HOOKS_OFF: 'history-session' }])
     {
         p.write('src/a.ts');

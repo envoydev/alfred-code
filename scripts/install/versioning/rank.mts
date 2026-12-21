@@ -61,7 +61,7 @@ export function rankVersioning({ flag, carry, reseed, own, firm, chain, linked }
 // answer, and either the seed rule's answer is not firm or equals the chain's. A project outside any git repository
 // (`noRepo`) holds no stack seed at all - only a chosen value chains - so its seed leaves under the same conditions with
 // no chain needed. `answeredEnv` is the stamp's answered
-// keys (a list or a set), or a plain flag for this key. `heldElsewhere`: a layer the loader reads between `.variables` and
+// keys (a list or a set), or a plain flag for this key. `heldElsewhere`: a layer the loader reads between `variables.json` and
 // the members (settings.json, the account's, the launch env) holds a value - it would answer once the line left, so it stays.
 export function seedLeaves({ value, atLedgerHash, answeredEnv, firm, chain, linked, heldElsewhere = false, noRepo = false }: SeedInput): boolean
 {

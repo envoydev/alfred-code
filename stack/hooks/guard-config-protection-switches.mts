@@ -40,7 +40,7 @@ export const fsPath = (p: unknown): string | null => {
 // file) and by name for the rest, an in-place sed applied in memory - and no receipt and no chat yes opens it: the
 // permission prompt asks each time. It runs before every stand-down - the csv (naming this guard first would open the protective
 // ones), `minimal`, a repo never set up (no block row there, R86), a Cursor payload, the old CONFIG_PROTECT=0. Removing a
-// guard from the list, or any other key, passes. Not read: `.variables` (layout.mts never reads HOOKS_OFF there, D7) and a
+// guard from the list, or any other key, passes. Not read: the variables file (variables.json or the old one - layout.mts never reads HOOKS_OFF there, D7) and a
 // workspace member's files (they hand a child `<hook>:<part>` entries only, and no protective guard has a part). Review fix
 // pass run B: a copy, move, link, install, rsync, Copy-Item or tar / unzip extract is judged by the watched files it LANDS
 // (landedAt below; a folder destination takes the source's last name), content it cannot read asks, `sponge` writes, a

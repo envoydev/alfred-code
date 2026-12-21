@@ -4,7 +4,7 @@ import { type SkillBudgetHolders } from './skill-budget.mts';
 import type { HooksOffInputs } from './hooks-off-types.mts';
 
 export type Log = (line: string) => void;
-/** an `env` block, or the values of a .variables file */
+/** an `env` block, or the values of a variables.json file */
 export type Env = Record<string, unknown>;
 export type HookCommand = { type?: string, command?: string, timeout?: number, async?: boolean | undefined, onFailure?: string | undefined, [key: string]: unknown };
 export type HookGroup = { matcher?: string, hooks?: HookCommand[], [key: string]: unknown };

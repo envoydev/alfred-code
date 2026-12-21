@@ -80,7 +80,7 @@ function renamedFrom(key: string, value: unknown, before: Env, migrations: Migra
 // The env half, for one file: the drop, then the managed map. `release` is every key the catalog ships;
 // `seedsOf(key)` what the stack ever seeded it with (the fallback's evidence); `written` the keys this
 // run overwrites by contract, with the value it wrote.
-export function ledgerEnv({ name, env, before, prior, release, seedsOf, written, kept = [], migrations, log }: { name: string, env: Env, before: Env, prior: Rows | null, release: Set<string>, seedsOf: (key: string) => string[], written: Env, kept?: string[], migrations: Migrations, log: Log }): { managed: Rows, changed: boolean }
+export function ledgerEnv({ name, env, before, prior, release, seedsOf, written, kept = [], migrations, log, labelOf = () => name }: { name: string, env: Env, before: Env, prior: Rows | null, release: Set<string>, seedsOf: (key: string) => string[], written: Env, kept?: string[], migrations: Migrations, log: Log, labelOf?: (key: string) => string }): { managed: Rows, changed: boolean }
 {
     let changed = false;
     if (prior)
@@ -111,7 +111,7 @@ export function ledgerEnv({ name, env, before, prior, release, seedsOf, written,
         const was = from || key;
         if (!prior) { if (seedsOf(key).includes(String(v))) managed[key] = hash; continue; }
         if (prior[was] === hash) managed[key] = hash;
-        else if (Object.hasOwn(prior, was)) log(`  ${name} env: ${key} changed since the stack wrote it - yours from here on, kept (${String(v).length} chars)`);
+        else if (Object.hasOwn(prior, was)) log(`  ${labelOf(key)} env: ${key} changed since the stack wrote it - yours from here on, kept (${String(v).length} chars)`);
     }
     return { managed, changed };
 }

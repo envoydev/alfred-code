@@ -16,7 +16,7 @@ import { lintRealpathPins } from './pins.mts';
 import { errorMessage, localSkillDirs, lintSharedRules } from './checks-1.mts';
 import { lintWorkflows, workflowFiles, lintReferencePointers, lintSkillHeadings, checkSkillScriptMarkers, lintSeatRowsServerFree, lintReferenceContents } from './checks-2.mts';
 import { setupAskFiles, lintSetupAskPresence, lintAskTemplates, lintFlowAskPresence, lintPageScripts, lintHtmlSeatPins } from './checks-3.mts';
-import { lintRetiredNames, stackTextFiles, lintLegacyNames, lintOldLocations, lintSuperpowersCites, lintRetiredQuality, lintUmbrellaTopics, repoTextFiles } from './checks-4.mts';
+import { lintRetiredNames, stackTextFiles, lintLegacyNames, lintOldLocations, lintOldVariablesName, lintOldVariablesDocs, lintSuperpowersCites, lintRetiredQuality, lintUmbrellaTopics, repoTextFiles } from './checks-4.mts';
 import { flag } from './findings.mts';
 import type { LintContext } from './context.mts';
 
@@ -24,7 +24,7 @@ import type { LintContext } from './context.mts';
 export function secretWordsStampAndRegistry(ctx: LintContext): void
 {
     // 31. guard-secret-value-words.mts (a part of guard-secret-value-command.mts) judges a key by meta/environment.json's `secret_key_pattern`, and layout-variables.mts names a
-    //     `.variables` key by it (D7); both ship into projects without meta/, so each carries a copy - and the copy
+    //     `variables.json` key by it (D7); both ship into projects without meta/, so each carries a copy - and the copy
     //     must be byte-identical, or a key the catalog calls secret is one the guard lets through.
     try
     {
@@ -260,6 +260,10 @@ export function tailChecks(): void
     for (const finding of lintLegacyNames(repoTextFiles())) flag(finding);
     // 65. No text names a home the 2.8.0 layout moved (stack/hooks/layout.mts LAYOUT_MOVES).
     for (const finding of lintOldLocations(repoTextFiles())) flag(finding);
+    // 74. No code or comment under stack/, scripts/ or setup-plugin/hooks/ names the old variables file.
+    for (const finding of lintOldVariablesName(repoTextFiles())) flag(finding);
+    // 74b. No tracked doc, JSON, HTML or shell file names it either, outside the Records.
+    for (const finding of lintOldVariablesDocs(repoTextFiles())) flag(finding);
     // 70. No tracked text names a retired quality name.
     for (const finding of lintRetiredQuality(repoTextFiles())) flag(finding);
     // 70b. Each umbrella's parts have one home.

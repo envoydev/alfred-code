@@ -28,6 +28,8 @@ import { RANK } from './install/versioning/constants.mts';
 import * as stamp from './install/stamp-command.mts';
 import { readWorkspace } from './install/workspace.mts';
 import * as dataRoot from '../stack/mcp/data-root.mts';
+import { VARIABLES_FILE, OLD_VARIABLES_FILE } from '../stack/hooks/layout-variables.mts';
+import { reincludesOld } from './install/variables.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./git-hygiene.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 
@@ -43,7 +45,11 @@ interface OfferOptions { projectRoot: string; localChild?: boolean }
 interface WantedLine { name: string; top: string | undefined; comment: string; shared?: boolean }
 
 const arg = (name: string): string | undefined => { const i = process.argv.indexOf(name); return i > -1 ? process.argv[i + 1] : ''; };
-const git = (args: string[], cwd: string): string => String(rt.execCommand('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+// A git that does not answer in 5 s is an error (ETIMEDOUT), never a hang: callers that must not go on without the answer let it throw.
+const git = (args: string[], cwd: string): string => String(rt.execCommand('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 })).trim();
+const timedOut = (err: unknown): boolean => (err as NodeJS.ErrnoException).code === 'ETIMEDOUT';
+// A git that timed out neither ignores nor tracks anything: no offer is made on a guess.
+const NO_ANSWER = 'git did not answer';
 const posix = (p: string): string => p.split(path.sep).join('/');
 
 // A workspace child installed at `local` scope: the stamp's `scope: local` and a `parent` line in its workspace file.
@@ -65,9 +71,9 @@ export function dataRootOffer({ projectRoot, localChild: asked = false }: OfferO
     // Probe the root's own .gitignore, which that file re-includes: only a rule OUTSIDE the root ignores it. Asking
     // about `<root>/` itself matched the root's own `/*` (measured, git 2.x) and read every root as ignored.
     try { git(['check-ignore', '-q', '--', `${root}/.gitignore`], projectRoot); return none(`${root}/ is already ignored`); }
-    catch { /* not ignored: read on */ }
+    catch (err) { if (timedOut(err)) return none(NO_ANSWER); /* not ignored: read on */ }
     let tracked = '';
-    try { tracked = git(['ls-files', '--', root], projectRoot); } catch { tracked = ''; }
+    try { tracked = git(['ls-files', '--', root], projectRoot); } catch (err) { if (timedOut(err)) return none(NO_ANSWER); tracked = ''; }
     if (tracked) return none(`git tracks files under ${root}/ - committed docs stay committed`);
     const docsPath = dataRoot.settingFrom({ env: {}, projectDir: projectRoot, suffix: 'DOCS_PATH' }) || `${root}/docs`;
     const rel = path.posix.relative(root, docsPath.replace(/\\/g, '/').replace(/^\.\//, ''));
@@ -75,7 +81,7 @@ export function dataRootOffer({ projectRoot, localChild: asked = false }: OfferO
     let versioning: string | null = null;
     let source: string | null = null;
     try { ({ value: versioning, source } = (require('./install/copy.mts') as typeof import('./install/copy.mts')).resolveDocsVersioning(projectRoot, undefined, { ranked: true, withSource: true })); } catch { versioning = null; }
-    // A value the workspace hands on is no choice of this project: hiding the root would hide `.variables` and pin the project to it.
+    // A value the workspace hands on is no choice of this project: hiding the root would hide `variables.json` and pin the project to it.
     if (source === RANK.chain) return none('the docs versioning comes from the workspace - the root stays as the install wrote it');
     const child = asked && docsInside && versioning !== 'local' && localChild(projectRoot);
     if (docsInside && versioning !== 'local' && !child)
@@ -98,35 +104,47 @@ export function toolIgnoreOffer({ projectRoot, localChild: asked = false }: Offe
     try { top = git(['rev-parse', '--show-toplevel'], projectRoot); }
     catch { return none('not a git repository'); }
     try { git(['check-ignore', '-q', '--', file], projectRoot); return none(`${file} is already ignored`); }
-    catch { /* not ignored: read on */ }
+    catch (err) { if (timedOut(err)) return none(NO_ANSWER); /* not ignored: read on */ }
     let tracked = '';
-    try { tracked = git(['ls-files', '--', file], projectRoot); } catch { tracked = ''; }
+    try { tracked = git(['ls-files', '--', file], projectRoot); } catch (err) { if (timedOut(err)) return none(NO_ANSWER); tracked = ''; }
     if (tracked) return none(`git tracks ${file}`);
     return { state: 'offer', file, why: 'the install created it for Prettier in a local install in a workspace', top };
 }
 
 // git-hygiene's own comment above the data root's line - the mark that the line is the stack's, so an update may rewrite it.
 export const OWN_COMMENT = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local';
-// At project and user scope the stack's variables are committed (workspace roles and variables, D6), and git cannot
+// At project and user scope the stack's variables file is committed (workspace roles and variables, D6), and git cannot
 // re-include a file under an ignored folder: the root's contents are ignored instead, the file re-included.
 const sharedScope = (projectRoot: string): boolean => ['project', 'user'].includes(stamp.readStampScope(stamp.stampFiles({ projectRoot }).read));
-const rootLines = (line: string, shared: boolean | undefined): string[] => (shared ? [`${line}*`, `!${line}.variables`] : [line]);
+// `old`: the root's re-include of the old dotenv name stays beside variables.json's (variables.reincludesOld).
+const rootLines = (line: string, shared: boolean | undefined, old: boolean): string[] => (shared ? [`${line}*`, `!${line}${VARIABLES_FILE}`, ...(old ? [`!${line}${OLD_VARIABLES_FILE}`] : [])] : [line]);
 
 // An earlier `/<root>/` line this script wrote (its comment right above it), in the project's .gitignore or the repo's
-// exclude file, becomes the `/<root>/*` and `!/<root>/.variables` pair. A line of the user's own is never touched.
+// exclude file, becomes the `/<root>/*` and `!/<root>/variables.json` pair - with the old variables file's re-include beside it while the
+// old variables file stands in the root. An own pair or block written earlier is brought to the same shape: the new re-include is
+// added, and the old one leaves once that file is gone. A line of the user's own is never touched.
 // `drop` (a local install, whose folder's own file hides it): this project's comment and line or pair leave the exclude file.
-// Returns the files rewritten.
+// Returns the files rewritten; a file it cannot read (one that is there) or write throws, with that file's path on the error's `file` and `op`; a git that times out throws.
 export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoot: string; root: string; drop?: boolean }): string[]
 {
     const files = drop ? [] : [path.join(projectRoot, '.gitignore')];
     try { files.push(path.resolve(projectRoot, git(['rev-parse', '--git-path', 'info/exclude'], projectRoot))); }
-    catch { /* no repository: the .gitignore alone */ }
+    catch (err) { if (timedOut(err)) throw err; /* no repository: the .gitignore alone */ }
     const own = drop && files.length ? `/${git(['rev-parse', '--show-prefix'], projectRoot)}${root}/` : '';
+    const old = reincludesOld(path.join(projectRoot, ...root.split('/')));
+    let prefix = '';
+    try { prefix = git(['rev-parse', '--show-prefix'], projectRoot); } catch (err) { if (timedOut(err)) throw err; prefix = ''; }
     const done: string[] = [];
     for (const file of files)
     {
         let text: string;
-        try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+        try { text = fs.readFileSync(file, 'utf8'); }
+        catch (err)
+        {
+            if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;   // no such file: nothing to rewrite
+            throw Object.assign(err as Error, { file, op: 'read' });   // there but unreadable: the caller stops and names it
+        }
+        const anchor = file === path.join(projectRoot, '.gitignore') ? '/' : `/${prefix}`;   // the exclude file names paths from the top level
         const eol = text.includes('\r\n') ? '\r\n' : '\n';
         const lines = text.split(/\r?\n/);
         let changed = false;
@@ -134,14 +152,29 @@ export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoo
         for (let i = lines.length - 1; i > 0; i--)
         {
             const line = trimmedAt(i);
-            const gone = !drop || trimmedAt(i - 1) !== OWN_COMMENT ? 0 : line === own ? 2 : line === `${own}*` && trimmedAt(i + 1) === `!${own}.variables` ? 3 : 0;
-            if (gone) { lines.splice(i - 1, gone); changed = true; i--; continue; }   // the next line to read is the one above the comment
-            if (drop || trimmedAt(i - 1) !== OWN_COMMENT || !line.startsWith('/') || !line.endsWith(`/${root}/`)) continue;
-            lines.splice(i, 1, ...rootLines(line, true));
+            const mine = trimmedAt(i - 1) === OWN_COMMENT;
+            // The own re-include lines right below a `/<root>/*` line, either name, in either order: how many there are.
+            const reincludes = new Set(line.endsWith('*') ? [OLD_VARIABLES_FILE, VARIABLES_FILE].map((name) => `!${line.slice(0, -1)}${name}`) : []);
+            let below = 0;
+            while (reincludes.has(trimmedAt(i + 1 + below))) below++;
+            if (drop)
+            {
+                const gone = !mine ? 0 : line === own ? 2 : line === `${own}*` && below ? 2 + below : 0;
+                if (gone) { lines.splice(i - 1, gone); changed = true; i--; continue; }   // the next line to read is the one above the comment
+                continue;
+            }
+            if (!mine || !line.startsWith('/')) continue;
+            if (line.endsWith(`/${root}/`)) { lines.splice(i, 1, ...rootLines(line, true, old)); changed = true; continue; }
+            if (line !== `${anchor}${root}/*`) continue;   // this project's block: a sibling's re-includes are its own
+            // An own pair or block takes the shape rootLines gives; the user's own lines beside it stay.
+            const want = rootLines(line.slice(0, -1), true, old).slice(1);
+            if (below === want.length && want.every((l, k) => trimmedAt(i + 1 + k) === l)) continue;
+            lines.splice(i + 1, below, ...want);
             changed = true;
         }
         if (!changed) continue;
-        fs.writeFileSync(file, lines.join(eol));
+        try { fs.writeFileSync(file, lines.join(eol)); }
+        catch (err) { throw Object.assign(err as Error, { file, op: 'write' }); }   // the caller names which of the files it could not write
         done.push(file);
     }
     return done;
@@ -175,7 +208,8 @@ export function applyIgnore({ projectRoot, home, localChild: asked = false }: Of
     let text = '';
     try { text = fs.readFileSync(file, 'utf8'); } catch { text = ''; }
     const have = new Set(text.split(/\r?\n/).map((l) => l.trim()));
-    const add = wanted.map((w) => ({ ...w, lines: rootLines(`${anchor(w.top)}${w.name}`, w.shared) })).filter((w) => !w.lines.every((l) => have.has(l)));
+    const oldStands = (name: string): boolean => reincludesOld(path.join(projectRoot, name));
+    const add = wanted.map((w) => ({ ...w, lines: rootLines(`${anchor(w.top)}${w.name}`, w.shared, oldStands(w.name)) })).filter((w) => !w.lines.every((l) => have.has(l)));
     if (!add.length) return { state: 'current', file };
     const eol = text.includes('\r\n') ? '\r\n' : '\n';
     const lead = text && !/\r?\n$/.test(text) ? eol : '';

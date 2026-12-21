@@ -36,7 +36,7 @@ export type EnvState = 'ok' | 'introduced' | 'probed' | 'workspace' | 'no-seed' 
 export interface EnvRow { key: string; state: EnvState; detail: string; value: string; source: string; ridesWith: string; what: string; notServed?: string; old?: { key: string; value: string; source: string }; extra?: true; fix?: string; groupOff?: string }
 
 interface Validate { type?: string; values?: string[]; min?: number; max?: number; off?: string; follow?: string }
-interface CatalogRow { key: string; default?: unknown; renamed_from?: string; seed?: boolean; group_off?: string; asked_with?: string; secret?: boolean; what?: string; validate?: Validate }
+interface CatalogRow { key: string; default?: unknown; renamed_from?: string; seed?: boolean; list?: boolean; group_off?: string; asked_with?: string; secret?: boolean; what?: string; validate?: Validate }
 interface Migration { why?: string; remove_settings_env?: { key: string }; fold_settings_env?: { key: string; when_value?: string; into?: string; entry?: string } }
 type Env = NodeJS.ProcessEnv;
 
@@ -123,9 +123,17 @@ function probeVersioning(root: string, run: Runner): { state: EnvState; detail: 
     return value ? { state: 'probed', detail: `${value} - ${line?.[2] ?? ''}` } : { state: 'invalid', detail: 'probe failed - no readable mode line' };
 }
 
-// A secret key's presence through the secret guard's `--presence`: `set (N chars)`, `empty` or `absent`, never the value.
+// A secret key's presence: `set (N chars)`, `empty` or `absent`, never the value. A variables.json is read here (the secret guard's
+// `--presence` reads dotenv lines); any other file goes through the guard.
 function presenceOf(file: string, key: string, run: Runner): string
 {
+    if (path.basename(file) === layout.VARIABLES_FILE)
+    {
+        const got = layout.readVariables(file);
+        if (!got || got.malformed) return 'unknown (presence read failed)';
+        const held = got.values[key];
+        return held === undefined ? 'absent' : held === '' ? 'empty' : `set (${held.length} chars)`;
+    }
     const got = run([GUARD, '--presence', file, key], { timeoutMs: PROBE_MS });
     if (got.status !== 0) return got.status === null ? 'unknown (presence read timed out)' : 'unknown (presence read failed)';
     const found = new RegExp(`^${key}=(.*)$`, 'm').exec(got.stdout);
@@ -147,7 +155,7 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
     const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
     const layers: Layer[] = [
         { label: 'settings.local.json', file: path.join(claude, 'settings.local.json'), values: settingsEnv(path.join(claude, 'settings.local.json')) ?? {} },
-        { label: 'own', file: own, values: layout.readDotenv(own)?.values ?? {} },
+        { label: 'own', file: own, values: layout.readVariables(own)?.values ?? {} },
         { label: 'settings.json', file: path.join(claude, 'settings.json'), values: settingsEnv(path.join(claude, 'settings.json')) ?? {} },
         { label: 'account', file: account, values: settingsEnv(account) ?? {} },
     ];

@@ -8,7 +8,7 @@ import { seedSkillBudget } from './skill-budget.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import * as modes from './modes.mts';
 import * as variables from './variables.mts';
-import type { WriteOptions, Managed, Rows, Env, Decision } from './settings-types.mts';
+import type { WriteOptions, Managed, Rows, Env, Decision, Log } from './settings-types.mts';
 import { readSettings, putFile } from './settings-files.mts';
 import { plain } from './settings-shape.mts';
 import { applyEnv, ROUTE_KEY, renameEnv, retireAndReseed, respellHooksOff } from './settings-env.mts';
@@ -17,12 +17,20 @@ import { foldDispatchers, ATTRIBUTION_OFF } from './settings-hook-table.mts';
 import { hookCommand, wireHooks } from './settings-hooks.mts';
 import { removeSeatDenies } from './settings-deny.mts';
 import { rekeyOverrides, mergedOverride, noPartSwitch, plainSpelling, quoted, partsWord } from './settings-overrides.mts';
-import { moveVariables } from './settings-variables.mts';
+import { moveVariables, unfitValue } from './settings-variables.mts';
 import { BY_STACK_KEY } from './hooks-off-constants.mts';
 import type { SettingsWriteContext } from './settings-write-context.mts';
 import { movable, seedsOf, stackSeed, renamedTo, approvals, stackWrote, childSeedsOf, overridden, held, memoryPass, priorEnv, shippedGone } from './settings-write-steps.mts';
 
+// The lines held between the env pass and the variables.json move (see writeSettingsRun) are printed even when something throws in between.
 export function writeSettings(opts: WriteOptions): { written: boolean, refused: boolean, managed?: Managed, variablesMoved?: string[] }
+{
+    const hold: { flush: (() => void) | null } = { flush: null };
+    try { return writeSettingsRun(opts, hold); }
+    finally { hold.flush?.(); }
+}
+
+function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null }): { written: boolean, refused: boolean, managed?: Managed, variablesMoved?: string[] }
 {
     const ctx = {} as SettingsWriteContext;
     const {
@@ -55,17 +63,17 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
         ctx.log(`  ${ctx.label} env: ${key} reset to ${row[2]} (the stack's old seed)`);
         return row[2];
     });
-    // THE MOVE (workspace roles and variables, D5): `variablesFile` is the project's .variables where this run keeps the
+    // THE MOVE (workspace roles and variables, D5): `variablesFile` is the project's variables.json where this run keeps the
     // stack's variables - null keeps them in this file, as before 3.0.0 (git ignores the data root, a local-scope run over
     // a tracked file, a caller that names none). The file's values join the env every pass below reads, the file winning
     // (D4 step 3 over 4), so the seeds, the migrations and the window and memory passes see one view; after them the
-    // moved keys leave this file for .variables, each only once it reads back equal (the one-way gate).
+    // moved keys leave this file for variables.json, each only once it reads back equal (the one-way gate).
     ctx.vars = variablesFile ? variables : null;
     const { VARIABLE_KEYS, MODE_KEYS } = layout;
     ctx.NEVER_CHAINED = layout.MEMBER_NEVER;
     ctx.MOVED = new Set(VARIABLE_KEYS);
     ctx.renameFrom = new Set((ctx.migrations.renames || []).filter(([, to]) => ctx.MOVED.has(to)).map(([from]) => from));
-    // A key retired whatever its value is read from .variables too, so the retire pass drops it and the move writes the line
+    // A key retired whatever its value is read from variables.json too, so the retire pass drops it and the move writes the line
     // out (complexity stage 1 B9: ALFRED_CODE_FORGE_WATCH, seeded there since 3.0.0).
     const retiredAny = new Set((ctx.migrations.retired || []).filter(([, onlyWhen]) => onlyWhen === null || onlyWhen === undefined).map(([key]) => key));
     const settingsEnvBefore = ctx.data.env === undefined ? null : JSON.stringify(ctx.data.env);
@@ -73,7 +81,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     const settingsHad = new Set(Object.keys(ctx.settingsEnv).filter((k) => movable(ctx, k)));
     // Ruling 12: at project and user scope a variable this file held is this machine's own override - set aside, it rides
     // the env pass as its overlay and goes back in place below, never ledgered and never moved. A seed still at the row the
-    // stack ledgered here (a .variables the run could not use) is the stack's own and moves - final review finding 2. A key
+    // stack ledgered here (a variables.json the run could not use) is the stack's own and moves - final review finding 2. A key
     // the move carried is not: its row was settings.json's until this run, and the value this file holds is the user's.
     ctx.hereRows = (ctx.prior && ctx.prior.env && ctx.prior.env[ctx.label]) || {};
     const mine = [...settingsHad].filter((k) => !stackSeed(ctx, k));
@@ -83,11 +91,11 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     if (ctx.vars && variablesFile && (ctx.data.env === undefined || plain(ctx.data.env)))
     {
         for (const [key, value] of Object.entries(ctx.vars.read(variablesFile).values)) if (movable(ctx, key) || retiredAny.has(key)) fileValues[key] = value;
-        // The loader's order (D4): settings.local.json over .variables - so a local-scope run's own file keeps a value
+        // The loader's order (D4): settings.local.json over variables.json - so a local-scope run's own file keeps a value
         // typed there, and the move carries the value every reader already saw.
         if (Object.keys(fileValues).length) ctx.data.env = { ...fileValues, ...(ctx.data.env || {}) };
     }
-    // The env rows the move took out of settings.json (moveToLocal), under the file's own and .variables' values - but not a
+    // The env rows the move took out of settings.json (moveToLocal), under the file's own and variables.json's values - but not a
     // row whose name, or the name a rename gives it, settings.json still holds: that value is the user's and applies.
     ctx.renameTo = new Map((ctx.migrations.renames || []).map(([from, to]) => [from, to]));
     const typed = plain(ctx.inheritedEnv) ? ctx.inheritedEnv : {};
@@ -191,12 +199,21 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     }
     // Ruling 10: the override rides applyEnv's overlay, so a rename or a retire reaches it and a flag's decision lands in it.
     ctx.overlay = own;
-    // A mode is never seeded into the file it is typed in: with no .variables to take a seed, the mode keys get none here.
+    // A mode is never seeded into the file it is typed in: with no variables.json to take a seed, the mode keys get none here.
     const childSeeds: ((key: string) => boolean) | null = ctx.childEnv ? (key) => childSeedsOf(ctx, key) : null;
     const noModeSeed = ctx.label === 'settings.local.json' && !ctx.vars;
+    // Every line from here to the move is held, in order, and printed after the move: the lines naming variables.json (a key seeded, renamed or moved into it) are
+    // dropped when the write did not happen, and every other line keeps the place it always had.
+    const realLog = ctx.log;
+    const heldOut: Array<[string, boolean]> = [];
+    const varsLine = ctx.vars && variablesFile ? `  ${path.basename(variablesFile)} env:` : null;
+    // Where the move did not happen (a throw before it, or a write that did not land) the lines naming variables.json are dropped; every other line is printed in its place.
+    let moveWrote = false;
+    const flush = (): void => { ctx.log = realLog; hold.flush = null; for (const [line, named] of heldOut.splice(0)) if (!named || moveWrote) realLog(line); };
+    if (varsLine) { ctx.log = (line: string) => { heldOut.push([line, line.startsWith(varsLine)]); }; hold.flush = flush; }
     if (applyEnv((ctx.data.env ??= {}), { catalog: ctx.catalog, migrations: ctx.migrations, docsVersioning: ctx.docsVersioning, docsPath, autoCompact, memory: ctx.memory, agents: ctx.agents, hooksOff, hooksAnswered, hooksOffInputs: hooksOffInputs ? { ...hooksOffInputs, hashOf: valueHash } : null,
         renamedHooks: (renamed && renamed.hooks) || {}, inherited: ctx.inheritedEnv, overlay: ctx.overlay, log: ctx.log, label: ctx.label, overlayLabel: ctx.label, stackWrote: (fileLabel: string, key: string, value: unknown) => stackWrote(ctx, fileLabel, key, value),
-        seeds: childSeeds || noModeSeed ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) : null, seedLabel: ctx.vars ? (key) => (ctx.MOVED.has(key) || Object.hasOwn(fileValues, key) ? '.variables' : ctx.label) : null,
+        seeds: childSeeds || noModeSeed ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) : null, seedLabel: ctx.vars ? (key) => (ctx.MOVED.has(key) || Object.hasOwn(fileValues, key) ? path.basename(variablesFile!) : ctx.label) : null,
         chain: ctx.childEnv && ctx.childEnv.linked ? { values: ctx.memberEnv, ignored: ctx.childEnv.ignored || [] } : null }) && !ctx.vars) ctx.changed = true;
     // The seats route (`--seats-route`): written into this file's env, never removed, and ledgered by `writtenNow` below.
     if (routeKey && plain(ctx.data.env) && ctx.data.env[ROUTE_KEY] !== routeKey)
@@ -205,13 +222,13 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
         ctx.data.env[ROUTE_KEY] = routeKey;
         ctx.changed = true;
     }
-    // D5: a decision for a key settings.local.json holds lands there, where it takes effect over .variables - said so.
+    // D5: a decision for a key settings.local.json holds lands there, where it takes effect over variables.json - said so.
     ctx.overrides = new Set();
     if (ctx.vars && ctx.overlay)
     {
         const decided: [string, Decision | null | undefined][] = [['ALFRED_CODE_AUTO_COMPACT', autoCompact], ['ALFRED_CODE_MEMORY', ctx.memory], ['ALFRED_CODE_AGENTS', ctx.agents], ['ALFRED_CODE_DOCS_VERSIONING', ctx.docsVersioning]];
         for (const [key, flag] of decided)
-            if (flag && flag.value && Object.hasOwn(ctx.overlay, key)) overridden(ctx, key);
+            if (flag && flag.value && Object.hasOwn(ctx.overlay, key)) overridden(ctx, key, variablesFile);
     }
     // The auto-compact window per model: since mode commands v2 the windows are writeModes's alone (modes.mts refresh, after
     // this pass, from the mode file's ALFRED_CODE_AUTO_COMPACT). This pass only takes back a row an earlier release seeded and
@@ -240,17 +257,20 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     const writtenNow = routeKey ? { [ROUTE_KEY]: routeKey } : {};
     const managedEnv: Record<string, Rows> = {};
     const kept = docsPath && docsPath.keep ? ['ALFRED_CODE_DOCS_PATH'] : [];
-    // The moved keys' rows sit under .variables since the move: read with this file's, written back there below.
-    const priorHere = ctx.vars && priorEnv(ctx, ctx.label) ? { ...priorEnv(ctx, ctx.label), ...priorEnv(ctx, '.variables') } : priorEnv(ctx, ctx.label);
-    const envShared = ledgerEnv({ name: ctx.label, env: ctx.data.env, before: envBefore, prior: priorHere, release: releaseEnv, seedsOf: (key: string) => seedsOf(ctx, key), written: writtenNow, kept, migrations: ctx.migrations, log: ctx.log });
+    // The moved keys' rows sit under the variables ledger label since the move: read with this file's, written back there below.
+    const priorHere = ctx.vars && priorEnv(ctx, ctx.label) ? { ...priorEnv(ctx, ctx.label), ...priorEnv(ctx, layout.VARIABLES_LEDGER) } : priorEnv(ctx, ctx.label);
+    const envShared = ledgerEnv({ name: ctx.label, env: ctx.data.env, before: envBefore, prior: priorHere, release: releaseEnv, seedsOf: (key: string) => seedsOf(ctx, key), written: writtenNow, kept, migrations: ctx.migrations, log: ctx.log, labelOf: (key: string) => (ctx.vars && variablesFile && ctx.MOVED.has(key) && !unfitValue(ctx.data.env?.[key]) ? path.basename(variablesFile) : ctx.label) });
     if (envShared.changed && !ctx.vars) ctx.changed = true;
     managedEnv[ctx.label] = envShared.managed;
     // R098: the keys this file held before the run, under the names the env pass renamed them to
-    // What a failed .variables write keeps in this file: the stack's rows it held, and the rows the move carried out of
+    // What a failed variables.json write keeps in this file: the stack's rows it held, and the rows the move carried out of
     // settings.json - those are in no other file now (final review finding 1).
     const heldKeys = new Set([...settingsHad].filter((k) => !own || !Object.hasOwn(own, k)).concat(Object.keys(take).filter((k) => movable(ctx, k))).map((k) => renamedTo(ctx, k)));
+    const outcome = { unwritten: false };
     const moved = ctx.vars && variablesFile ? moveVariables({ vars: ctx.vars, file: variablesFile, env: ctx.data.env, fileValues, MOVED: ctx.MOVED, catalog: ctx.catalog, managedEnv, label: ctx.label, log: ctx.log,
-        heldKeys, wait: keepOwn }) : [];
+        heldKeys, wait: keepOwn, refuseTracked: !keepOwn, outcome }) : [];
+    moveWrote = !outcome.unwritten;
+    flush();
     // The override goes back as it was typed, in its place, with no ledger row; a key the env pass renamed goes last.
     const envNow = ctx.data.env ?? {};
     const placed = own && settingsEnvBefore !== null ? Object.keys(JSON.parse(settingsEnvBefore)).filter((k) => k in own || k in envNow) : [];
@@ -398,11 +418,11 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
         }
     }
 
-    // The keys this file held before the run and no longer holds - each now in .variables (a renamed one under its new name).
-    // What left a settings file for .variables: this file's own variables (at local scope) and the rows the move carried.
+    // The keys this file held before the run and no longer holds - each now in variables.json (a renamed one under its new name).
+    // What left a settings file for variables.json: this file's own variables (at local scope) and the rows the move carried.
     if (putModesBack(ctx.data, managedEnv[ctx.label])) ctx.changed = true;
     const fromSettings = new Set([...[...settingsHad].filter((k) => !own || !Object.hasOwn(own, k)), ...Object.keys(take).filter((k) => movable(ctx, k))]);
-    // A key a migration retired on the way (3.11.0: ALFRED_CODE_AUTO_COMPACT=0) left the file but never reached .variables.
+    // A key a migration retired on the way (3.11.0: ALFRED_CODE_AUTO_COMPACT=0) left the file but never reached variables.json.
     const variablesMoved = moved.length ? [...fromSettings].filter((k) => !(plain(ctx.data.env) && Object.hasOwn(ctx.data.env, k)) && moved.includes(renamedTo(ctx, k))) : [];
     if (!ctx.changed) return { written: false, refused: false, managed, variablesMoved };
     fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -15,6 +15,7 @@ import * as workspace from '../scripts/install/workspace.mts';
 import { seedRun, POSIX_ONLY, plantOlderRoot, stepAt as nth, stepAt } from '../scripts/seed-sandbox.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
+import { heldValues } from './variables-fixture.mts';
 
 // What settings.local.json holds that these tests read.
 interface LocalSettings { autoMemoryDirectory?: string; autoMemoryEnabled?: boolean; [key: string]: unknown }
@@ -26,7 +27,7 @@ const json = (f: string): LocalSettings | null => { const t = readOr(f); return 
 const localOf = (repo: string) => json(path.join(repo, '.claude', 'settings.local.json'));
 const settingsOf = (repo: string): LocalSettings => json(path.join(repo, '.claude', 'settings.json')) || {};
 const stampOf = (repo: string): string => readOr(path.join(repo, '.claude', 'alfred-code.stamp')) || '';
-const modeOf = (repo: string): string | undefined => layout.readDotenv(path.join(repo, '.alfred', '.variables'))?.values.ALFRED_CODE_MEMORY;
+const modeOf = (repo: string): string | undefined => heldValues(path.join(repo, '.alfred')).ALFRED_CODE_MEMORY;
 // The stamp's row names the docs memory by its place under the project - `<project>/<data>/docs/memory` - the same on every
 // machine (P3 review finding 1), never this machine's absolute path.
 const rowHash = (want: string): string => crypto.createHash('sha256').update(JSON.stringify(`<project>/${want.split(path.sep).slice(-3).join('/')}`)).digest('hex');

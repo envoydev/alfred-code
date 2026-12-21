@@ -92,8 +92,8 @@ function decided(root: string, scope: string)
     return envOf(variablesOf(root, { env: {}, layers: scope === 'local' ? 'files' : 'team', dataRoot }).values, 'DOCS_VERSIONING');
 }
 
-// Writes the decision through the variables writer: the project's .variables (settings.local.json where a local-scope
-// install holds the key there, or where git ignores the data root), .variables at project scope even where
+// Writes the decision through the variables writer: the project's variables.json (settings.local.json where a local-scope
+// install holds the key there, or where git ignores the data root), variables.json at project scope even where
 // settings.local.json holds the key (C7). Returns where it landed, or null when it was refused (the writer's `!!` line
 // says why).
 function writeDecision(root: string, scope: string, value: string): string | null

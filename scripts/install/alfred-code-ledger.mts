@@ -45,14 +45,17 @@ export function ledgerOf(ctx: Ctx)
     // run recorded there still stands - read as {} it would drop every entry, and nothing restores them
     // once the file is fixed.
     const unreadable = (name: string) => { try { settings.readSettings(path.join(ctx.claudeDir, name)); return false; } catch { return true; } };
-    // A .variables row the writer did not carry this run (no move: an ignored data root) is checked against the file.
+    // A variables-file row the writer did not carry this run (no move: an ignored data root) is checked against the file.
     const envNow = (name: string) =>
     {
-        if (name === variables.FILE) return variables.read(variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root })).values;
+        if (name === layout.VARIABLES_LEDGER) return variables.read(variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root })).values;
         const env = (readJson(path.join(ctx.claudeDir, name)) || {}).env;
         return env && typeof env === 'object' ? env : {};
     };
-    const still = (name: string, keys: Record<string, string> | null | undefined) => (name !== variables.FILE && unreadable(name) ? { ...keys }
+    // A variables.json that is not valid JSON, or that cannot be read, reads as no values and is never written over, so what the last run recorded there still stands, as for
+    // a settings file that cannot be read: read as {} it would drop every row, and nothing restores them once the file is fixed.
+    const heldUnusable = (): boolean => { const held = variables.read(variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root })); return held.malformed !== null || held.unreadable; };
+    const still = (name: string, keys: Record<string, string> | null | undefined) => ((name === layout.VARIABLES_LEDGER ? heldUnusable() : unreadable(name)) ? { ...keys }
         : Object.fromEntries(Object.entries(keys || {}).filter(([k, h]) => Object.hasOwn(envNow(name), k) && stampLayer.valueHash(envNow(name)[k]) === h)));
     const part: Omit<ManagedRows, 'file'> & { file?: string | undefined } = ctx.managedSettings || { env: {}, deny: prior.deny || [], hooks: prior.hooks || [], settings: {} };
     // A deny row or hook wiring the last run recorded in a file this run did not write (settings.json, whose rows the
@@ -303,7 +306,7 @@ export function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDi
     fs.rmSync(path.join(projectRoot, ...keptRoot.split('/'), 'state', 'workspace-mcp.json'), { force: true });
     liftMemorySwitchOff({ sourceDir: path.join(import.meta.dirname, '..', '..'), stampFile: file, claudeDir, scope, ledger, log, note });
     // Workspace layering (spec 2.6): a parent's children read as standalone, each keeping the values it read from here
-    // (D5) - so before the settings pass below takes this project's seeds out of its `.variables`.
+    // (D5) - so before the settings pass below takes this project's seeds out of its `variables.json`.
     workspace.releaseChildren({ projectRoot, env, dataRoot: keptRoot, log: (m) => log(`  ${m}`), note });
     settings.removeManagedSettings({ claudeDir, ledger, shippedDeny: SHIPPED_DENY, mcpRemoved: removed, scope, log, note,
         variablesFile: variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot }) });
@@ -326,9 +329,10 @@ export function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDi
     // Docs memory (P3): the folder is the user's lessons, kept whole; with the row gone Claude Code reads its default place.
     const memoryAt = path.resolve(projectRoot, docsPath, 'memory');
     const memoryKept = layout.memoryFiles(memoryAt).length ? `, the docs memory ${path.relative(projectRoot, memoryAt).split(path.sep).join('/')}/ (Claude Code reads its default place again)` : '';
-    // R169 (burn-down 2026-11-04): a .variables still holding the user's own values after the stack's rows went is named.
-    const varsLeft = Object.keys((layout.readDotenv(variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot })) || {}).values || {}).length;
-    const varsKept = varsLeft ? `, ${keptRoot}/.variables (${varsLeft} of your keys - nothing reads them once the stack is gone)` : '';
+    // R169 (burn-down 2026-11-04): a variables.json still holding the user's own values after the stack's rows went is named.
+    const heldVars = variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot });
+    const varsLeft = Object.keys((layout.readVariables(heldVars) || {}).values || {}).length;
+    const varsKept = varsLeft ? `, ${keptRoot}/${path.basename(heldVars)} (${varsLeft} of your keys - nothing reads them once the stack is gone)` : '';
     log(`  kept, yours or your data: the instruction file (AGENTS.md or CLAUDE.md) if you filled it in or kept it, and the data root ${keptRoot}/ - the docs${memoryKept}${varsKept}, and whatever an earlier release's servers left there${stillOff.length ? `; autoMemoryEnabled: false stays in ${stillOff.join(' and ')} - yours, so Claude's own memory stays off until you remove it` : ''}`);
     if (failures()) { log(`  stamp kept - ${path.basename(file)} still lists what is left; run uninstall again to finish`); return 0; }
     fs.rmSync(file, { force: true });
@@ -368,7 +372,7 @@ export function summarise(ctx: Ctx, failures: number): void
     ctx.log(line);
     // D5's skew line: a teammate's older core reads the settings env alone.
     if (ctx.variablesMoved && ctx.args.scope !== 'local')
-        ctx.log(`  variables: ${ctx.variablesMoved} keys moved to ${ctx.dataInfo.root}/.variables - a teammate on 2.12.0 or older reads none of them until they update; a downgrade needs them put back in .claude/settings.json by hand`);
+        ctx.log(`  variables: ${ctx.variablesMoved} keys moved to ${ctx.dataInfo.root}/${layout.variablesName(path.resolve(ctx.projectRoot, ctx.dataInfo.root))} - a teammate on 2.12.0 or older reads none of them until they update; a downgrade needs them put back in .claude/settings.json by hand`);
     if (failures) ctx.log(`  ${failures} step(s) reported a failure above - the rest of the run completed`);
 }
 

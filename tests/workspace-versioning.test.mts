@@ -14,6 +14,7 @@ import * as stampModule from '../scripts/install/stamp-command.mts';
 import * as variablesModule from '../scripts/install/variables.mts';
 import * as selection from '../scripts/install/selection.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import { heldFile, heldValues } from './variables-fixture.mts';
 import { seedRun, POSIX_ONLY } from '../scripts/seed-sandbox.mts';
 
 type Env = Record<string, string>;
@@ -104,7 +105,8 @@ const joined = ({ root = `${KEY}=local\n`, child, childStamp = 'sha: x\nmanaged-
     if (child !== undefined) fs.writeFileSync(path.join(dirs.child, '.alfred', '.variables'), child);
     return { root: fs.realpathSync.native(dirs.root), child: fs.realpathSync.native(dirs.child) };
 };
-const varsText = (dir: string) => fs.readFileSync(path.join(dir, '.alfred', '.variables'), 'utf8');
+// The held file's text, whichever name holds it (a planted .variables, or the variables.json a run wrote).
+const varsText = (dir: string) => fs.readFileSync(heldFile(path.join(dir, '.alfred')), 'utf8');
 
 test('a child reads the root\'s versioning through the loader', () =>
 {
@@ -141,7 +143,7 @@ test('a join keeps an answered git', () =>
     assert.ok(got.own.includes(KEY), JSON.stringify(got));
     assert.ok(!got.dropped.includes(KEY));
     assert.strictEqual(varsText(at.child), `${KEY}=git\n`);
-    assert.strictEqual(stampLib.readLedger(path.join(at.child, '.claude', 'alfred-code.stamp'))?.env?.['.variables']?.[KEY], hashOf('git'), 'its ledger row stays');
+    assert.strictEqual(stampLib.readLedger(path.join(at.child, '.claude', 'alfred-code.stamp'))?.env?.[layoutModule.VARIABLES_LEDGER]?.[KEY], hashOf('git'), 'its ledger row stays');
 });
 
 test('envPlan never copies or seeds the key', () =>
@@ -175,8 +177,8 @@ test('keepOnLeave writes the inherited value and its ledger row', () =>
     execFileSync('git', ['init', '-q'], { cwd: at.root });
     const got = ws.keepOnLeave(at.child, { env: ON, log: () => {} });
     assert.ok(got.written.includes(KEY), JSON.stringify(got));
-    assert.match(varsText(at.child), new RegExp(`^${KEY}=local$`, 'm'));
-    assert.strictEqual(stampLib.readLedger(path.join(at.child, '.claude', 'alfred-code.stamp'))?.env?.['.variables']?.[KEY], hashOf('local'), 'the seed keeps its ledger row');
+    assert.strictEqual(heldValues(path.join(at.child, '.alfred'))[KEY], 'local');
+    assert.strictEqual(stampLib.readLedger(path.join(at.child, '.claude', 'alfred-code.stamp'))?.env?.[layoutModule.VARIABLES_LEDGER]?.[KEY], hashOf('local'), 'the seed keeps its ledger row');
 });
 
 // P3 (parked fixes): A1's rule holds on the way out too - a plain folder's stale stack seed is no chosen value to copy.
@@ -185,7 +187,7 @@ test('keepOnLeave copies no stale stack seed of a root outside any git repositor
     const seed = joined({ rootStamp: `sha: x\nmanaged-env: .variables:${KEY}=${hashOf('local')}\n` });
     const dropped = ws.keepOnLeave(seed.child, { env: ON, log: () => {} });
     assert.ok(!dropped.written.includes(KEY), JSON.stringify(dropped));
-    assert.doesNotMatch(fs.existsSync(path.join(seed.child, '.alfred', '.variables')) ? varsText(seed.child) : '', new RegExp(KEY));
+    assert.ok(!Object.hasOwn(heldValues(path.join(seed.child, '.alfred')), KEY), 'no stale seed was copied');
     const chosen = joined({ rootStamp: `sha: x\nmanaged-env: .variables:${KEY}=${hashOf('local')}\nanswered-env: ${KEY}\n` });
     assert.ok(ws.keepOnLeave(chosen.child, { env: ON, log: () => {} }).written.includes(KEY), 'a value the root chose is kept');
 });
@@ -237,9 +239,9 @@ const join = (work: string) =>
 };
 const setRoot = (work: string, value: string) => assert.deepStrictEqual(variablesLib.set(rootAt(work), [`${KEY}=${value}`], { env: acct(work), log: () => {} }).refused, []);
 const look = (work: string): Look => ({
-    own: (layout.readDotenv(path.join(childAt(work), '.alfred', '.variables')) || { values: {} }).values[KEY],
+    own: heldValues(path.join(childAt(work), '.alfred'))[KEY],
     read: layout.variablesOf(childAt(work), { env: acct(work) }).values[KEY],
-    row: (((stampLib.readLedger(stampAt(childAt(work))) || {}).env || {})['.variables'] || {})[KEY],
+    row: (((stampLib.readLedger(stampAt(childAt(work))) || {}).env || {})[layoutModule.VARIABLES_LEDGER] || {})[KEY],
     answered: stampLib.readAnsweredEnv(stampAt(childAt(work))),
 });
 
@@ -278,7 +280,7 @@ test('an older child\'s git seed stays while its settings.json holds a versionin
     const r = scenario([{}, { at: API, after: look }, { at: API, act: 'update', before: (work: string) => { hold(work); join(work); }, after: look }]);
     assert.deepStrictEqual(r.steps[2], { own: 'git', read: 'git', row: hashOf('git'), answered: [] }, r.outs[2]);
     assert.ok(r.outs[2] !== undefined);
-    assert.match(r.outs[2], /workspace: ALFRED_CODE_DOCS_VERSIONING 'git' stays in \.alfred\/\.variables: settings\.json holds a value for it/, r.outs[2]);
+    assert.match(r.outs[2], /workspace: ALFRED_CODE_DOCS_VERSIONING 'git' stays in \.alfred\/variables\.json: settings\.json holds a value for it/, r.outs[2]);
 });
 
 test('--docs-versioning git stays after a second run', POSIX_ONLY, () =>
@@ -387,8 +389,26 @@ test('variables.js set with a read-only stamp still writes the value and prints 
     const run = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), 'set', '--root', bare, `${KEY}=git`], { env: { ...process.env, ...ON }, encoding: 'utf8' });
     assert.strictEqual(run.status, 0, run.stderr);
     assert.match(run.stderr, /^!! \.claude\/alfred-code\.stamp could not be written \(EACCES\)/m);
-    assert.strictEqual(varsText(bare), `${KEY}=git\n`);
+    assert.deepStrictEqual(heldValues(path.join(bare, '.alfred')), { [KEY]: 'git' });
     assert.deepStrictEqual(stampLib.readAnsweredEnv(stamp), []);
+});
+
+test('the remover whose write finds an unreadable file says it cannot be read, not that it could not be written', () =>
+{
+    const plain = fs.mkdtempSync(path.join(TMP, 'unreadable-'));
+    fs.mkdirSync(path.join(plain, '.claude'));
+    fs.mkdirSync(path.join(plain, '.alfred'));
+    fs.writeFileSync(path.join(plain, '.claude', 'alfred-code.stamp'), `sha: x\nmanaged-env: .variables:${KEY}=${hashOf('local')}\n`);
+    fs.writeFileSync(path.join(plain, '.alfred', '.variables'), `${KEY}=local\n`);
+    const call = (why: string): string[] =>
+    {
+        const appended = `\n;write = () => ({ changed: false, why: ${JSON.stringify(why)} });\n`;
+        const script = path.join(TMP, `unreadable-stand-in-${why}.mjs`);
+        fs.writeFileSync(script, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/variables.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\nconst ws = await import(process.argv[2]);\nconst lines = [];\nws.pruneVersioningSeed(process.argv[3], { env: JSON.parse(process.argv[4]), advice: { value: 'local', firm: true, noRepo: true }, answeredEnv: [], log: (l) => lines.push(l), write: true });\nconsole.log(JSON.stringify(lines));\n`);
+        return JSON.parse(execFileSync(process.execPath, [script, pathToFileURL(path.join(import.meta.dirname, '..', 'scripts', 'install', 'workspace.mts')).href, plain, JSON.stringify(ON)], { encoding: 'utf8' })) as string[];
+    };
+    assert.deepStrictEqual(call('unreadable'), [`!! workspace: .alfred/.variables cannot be read - ${KEY} stays`]);
+    assert.deepStrictEqual(call('locked'), [`!! workspace: .alfred/.variables could not be written (locked) - ${KEY} stays`], 'another reason keeps its wording');
 });
 
 test('the remover that may not write names the true cause, never "git tracks the file", outside a repository', () =>
@@ -411,21 +431,21 @@ test('local scope names the seed and removes nothing', POSIX_ONLY, () =>
 {
     const tracked = (work: string) =>
     {
-        execFileSync('git', ['add', '-f', '.alfred/.variables'], { cwd: childAt(work) });
+        execFileSync('git', ['add', '-f', path.relative(childAt(work), heldFile(path.join(childAt(work), '.alfred'))).split(path.sep).join('/')], { cwd: childAt(work) });
         join(work);
     };
     const r = scenario([{}, { at: API, args: ['--scope', 'local'], after: look }, { at: API, act: 'update', before: tracked, after: look }]);
     assert.ok(r.steps[1] !== undefined && r.outs[2] !== undefined);
     assert.strictEqual(r.steps[1].own, 'local', 'the local install seeded local');
     assert.deepStrictEqual(r.steps[2], r.steps[1], r.outs[2]);
-    assert.match(r.outs[2], /workspace: ALFRED_CODE_DOCS_VERSIONING 'local' in \.alfred\/\.variables is the stack's seed .* leaves it as it is/, r.outs[2]);
+    assert.match(r.outs[2], /workspace: ALFRED_CODE_DOCS_VERSIONING 'local' in \.alfred\/variables\.json is the stack's seed .* leaves it as it is/, r.outs[2]);
 });
 
 // ------------------------------------------------------------------ task 7: the notices (D6b, D7)
 
 const TRACKED_HEAD = (value: string | null) => `# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local; the docs under it are too (ALFRED_CODE_DOCS_VERSIONING=${value})\n/*\n!/.gitignore\n`;
 const CHAINED_LINE = 'docs versioning local comes from the workspace and changed .alfred/.gitignore, which git tracks - teammates without the workspace read git; set ALFRED_CODE_DOCS_VERSIONING here to share it';
-const PULLED_LINE = 'docs versioning git in .variables came from another machine and outranks the workspace\'s local - remove the line to inherit, or keep it to share git';
+const PULLED_LINE = 'docs versioning git in .variables came from another machine and outranks the workspace\'s local - remove the entry to inherit, or keep it to share git';
 
 // A child whose `.alfred/.gitignore` holds `before` and is tracked (or not) by git.
 const trackedChild = ({ tracked = true, before = TRACKED_HEAD('git') } = {}) =>
@@ -479,6 +499,20 @@ test('a line with no ledger row says the pulled-seed line once, removes nothing'
     const variants: [string, NoticeInput][] = [['a ledger row', { ledgerRow: hashOf('git') }], ['an answer', { answered: true }], ['the chain\'s own value', { chain: 'git' }], ['no chain', { chain: undefined }]];
     for (const [why, over] of variants)
         assert.deepStrictEqual(ws.versioningNotices(at.child, { ...input, said: [], ...over }), [], why);
+});
+
+test('a line with no ledger row in a held variables.json says the pulled-seed line naming variables.json, once, and removes nothing', () =>
+{
+    const at = joined();
+    const file = path.join(at.child, '.alfred', 'variables.json');
+    fs.writeFileSync(file, `${JSON.stringify({ [layoutModule.jsonNameOf(KEY)]: 'git' }, null, 2)}\n`);
+    const before = fs.readFileSync(file, 'utf8');
+    const said: string[] = [];
+    const input: NoticeInput = { scope: 'project', before: null, after: null, value: 'git', source: 'own', seed: 'git', ownLine: 'git', ledgerRow: undefined, answered: false, chain: 'local', said };
+    assert.deepStrictEqual(ws.versioningNotices(at.child, input), [PULLED_LINE.replace('in .variables', 'in variables.json')]);
+    assert.deepStrictEqual(said, ['versioning-pulled:git']);
+    assert.deepStrictEqual(ws.versioningNotices(at.child, input), [], 'said once per value');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'the entry stays');
 });
 
 const lagging = (marker: string | null, { text }: { text?: string } = {}) =>
@@ -544,9 +578,10 @@ test('a pulled versioning line says D6b\'s second line once and stays', POSIX_ON
     const told = (work: string) => ({ told: stampLib.readToldTracked(stampAt(childAt(work))), line: look(work).own });
     const r = scenario([{}, { at: API, args: ['--scope', 'project'], before: pull, after: told }, { at: API, act: 'update', after: told }]);
     assert.ok(r.outs[1] !== undefined && r.outs[2] !== undefined);
-    assert.ok(r.outs[1].includes(PULLED_LINE), r.outs[1]);
+    // The planted old-state .variables is converted before the notices, so the line names the file the value is in now.
+    assert.ok(r.outs[1].includes(PULLED_LINE.replace('in .variables', 'in variables.json')), r.outs[1]);
     assert.deepStrictEqual(r.steps[1], { told: ['versioning-pulled:git'], line: 'git' });
-    assert.ok(!r.outs[2].includes(PULLED_LINE), r.outs[2]);
+    assert.ok(!r.outs[2].includes(PULLED_LINE.replace('in .variables', 'in variables.json')), r.outs[2]);
     assert.deepStrictEqual(r.steps[2], r.steps[1], 'the line and the record stay');
 });
 
@@ -606,6 +641,6 @@ test('a linked child whose advice read failed keeps its stack seed this run and 
     const r = scenario([{}, { at: API, after: look }, { at: API, act: 'update', before: join, env: { NODE_OPTIONS: `--import ${pathToFileURL(spy).href}` }, after: look }]);
     assert.deepStrictEqual(r.steps[2], { own: 'git', read: 'git', row: hashOf('git'), answered: [] }, r.outs[2]);
     assert.ok(r.outs[2] !== undefined);
-    assert.match(r.outs[2], /workspace: ALFRED_CODE_DOCS_VERSIONING in \.alfred\/\.variables is left as it is - the docs versioning advice could not be read this run/, r.outs[2]);
+    assert.match(r.outs[2], /workspace: ALFRED_CODE_DOCS_VERSIONING in \.alfred\/variables\.json is left as it is - the docs versioning advice could not be read this run/, r.outs[2]);
     assert.doesNotMatch(r.outs[2], /ALFRED_CODE_DOCS_VERSIONING 'git' removed from/);
 });

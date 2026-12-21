@@ -253,3 +253,43 @@ test('variables.js agents: the value and the cursor-folder fact', () =>
     }
     finally { fs.rmSync(top, { recursive: true, force: true }); }
 });
+
+// Task 3 (variables.json): the ledger names the variables rows under one label and reads the old label too.
+const ledgerStamp = createRequire(import.meta.url)('../scripts/install/stamp-command.mts') as typeof import('../scripts/install/stamp-command.mts');
+const ledgerLayout = createRequire(import.meta.url)('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
+const hashOf = (v: string) => ledgerStamp.valueHash(v);
+
+test('readLedger folds .variables rows into variables.json; the new label wins a shared key', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-fold-'));
+    try {
+        const file = path.join(dir, 'alfred-code.stamp');
+        const [h1, h2, h3] = [hashOf('1'), hashOf('2'), hashOf('3')];
+        fs.writeFileSync(file, `sha: x\nmanaged-env: .variables:ALFRED_CODE_HISTORY=${h1},.variables:ALFRED_CODE_MEMORY=${h2},variables.json:ALFRED_CODE_MEMORY=${h3}\n`);
+        const env = ledgerStamp.readLedger(file)!.env!;
+        assert.deepStrictEqual(env[ledgerLayout.VARIABLES_LEDGER], { ALFRED_CODE_HISTORY: h1, ALFRED_CODE_MEMORY: h3 });
+        assert.strictEqual(env[ledgerLayout.OLD_VARIABLES_LEDGER], undefined);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the stamp ledger spells the two variables labels as the loader does', () => {
+    const text = fs.readFileSync(path.join(ROOT, 'scripts', 'install', 'stamp-ledger.mts'), 'utf8');
+    const spelled = (name: string, value: string): RegExp => new RegExp(`const ${name} = ['"]${value.replace(/\./g, '\\.')}['"];`);
+    assert.match(text, spelled('VARIABLES_LEDGER', ledgerLayout.VARIABLES_LEDGER));
+    assert.match(text, spelled('OLD_VARIABLES_LEDGER', ledgerLayout.OLD_VARIABLES_LEDGER));
+});
+
+test('a ledger with rows under the old label alone reads them under the new one and renders the new label', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-fold-'));
+    try {
+        const file = path.join(dir, 'alfred-code.stamp');
+        const h = hashOf('5');
+        fs.writeFileSync(file, `sha: x\nmanaged-env: .variables:ALFRED_CODE_HISTORY=${h}\n`);
+        const read = ledgerStamp.readLedger(file)!;
+        assert.deepStrictEqual(read.env![ledgerLayout.VARIABLES_LEDGER], { ALFRED_CODE_HISTORY: h });
+        const text = ledgerStamp.renderLedger({ env: read.env ?? {} }).join('\n');
+        assert.match(text, new RegExp(`variables\\.json:ALFRED_CODE_HISTORY=${h}`));
+        assert.doesNotMatch(text, /\.variables:/);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
