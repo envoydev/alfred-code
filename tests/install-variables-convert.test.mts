@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { readDotenv, readVariables, valueIn, variablesOf } from '../stack/hooks/layout.mts';
-import { OLD_KEYS } from '../stack/hooks/layout-variables.mts';
+import { OLD_KEYS, jsonNameOf } from '../stack/hooks/layout-variables.mts';
 import { buildJson, mergePlan, mismatch, commentCount, bakPath, collides, renamedRows, BACKUP_NAME } from '../scripts/install/variables-convert.mts';
 import { valueHash } from '../scripts/install/stamp-ledger.mts';
 import { convertVariables } from '../scripts/install/variables-convert-step.mts';
@@ -943,6 +943,23 @@ const layoutRead = (repo: string, keys: string[]): Record<string, string> =>
     const read = variablesOf(repo, { env: { CLAUDE_CONFIG_DIR: path.join(path.dirname(repo), 'acct') }, dataRoot: '.alfred' }).values;
     return Object.fromEntries(keys.map((k) => [k, read[k] as string]));
 };
+
+// Task 19 matrix M13b: a 3.28.0 install whose user wrote ALFRED_CODE_AGENTS=claude,cursor at the end of .variables (3.28.0 has no such row). The update converts it
+// to the file a fresh install writes: Agents an array of both values, every key in the catalog's order - a key written last in the old file is no reason to read last.
+test('update over a 3.28.0 .variables holding ALFRED_CODE_AGENTS writes Agents as an array, with the keys in the catalog order', skipWithout('v3.28.0'), () =>
+{
+    const catalog = (JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'environment.json'), 'utf8')) as { env: { key: string }[] }).env.map((r) => r.key);
+    const { steps } = seedRun(['install', 'update'], SEL, { ...over('project'),
+        each: (repo, i) =>
+        {
+            if (i === 0) fs.appendFileSync(path.join(repo, '.alfred', OLD), 'ALFRED_CODE_AGENTS=claude,cursor\n');
+            return readOr(path.join(repo, '.alfred', 'variables.json'));
+        } });
+    const data = JSON.parse(String(steps[1])) as Record<string, unknown>;
+    assert.deepStrictEqual(data.Agents, ['claude', 'cursor']);
+    const wanted = catalog.map((k) => jsonNameOf(k)).filter((k) => k in data);
+    assert.deepStrictEqual(Object.keys(data), wanted, 'the catalog keys stand in the catalog order');
+});
 
 test('a 3.28.0 project .gitignore holding git-hygiene\'s own pair gains !/<root>/variables.json, and the converted file is trackable', skipWithout('v3.28.0'), () =>
 {

@@ -109,10 +109,10 @@ test('the scoring rounds: the mode file outranks a child\'s own .variables, and 
     assert.deepStrictEqual([old.values[K('SCORING_ROUNDS')], old.from[K('SCORING_ROUNDS')]], ['4', 'own'], 'an install with no mode-file rounds reads .variables');
 });
 
-test('VARIABLE_KEYS equals the catalog minus the hook switch-offs and the auto-run mode key', () =>
+test('VARIABLE_KEYS equals the catalog minus the hook switch-offs and the auto-run mode key, in the catalog\'s order', () =>
 {
     const catalog = (JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] }).env.map((r) => r.key).filter((k) => k !== K('HOOKS_OFF') && k !== K('AUTO_RUN'));
-    assert.deepStrictEqual([...layout.VARIABLE_KEYS].sort(), catalog.sort());
+    assert.deepStrictEqual([...layout.VARIABLE_KEYS], catalog, 'the writer\'s default order is the catalog\'s: a converted file reads in the same order as a fresh one');
 });
 
 const environment = JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] };
