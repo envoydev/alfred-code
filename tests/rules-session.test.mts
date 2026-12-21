@@ -1368,6 +1368,26 @@ test('cursorCopyHeld: a file swapped for a link, or grown past the cap, after th
     }
 });
 
+// A FIFO swapped in after the lstat must not block the open: it runs in a child with a timeout, so a regression fails and does not hang.
+test('cursorCopyHeld: a FIFO swapped in after the lstat does not block the hook', { skip: process.platform === 'win32' }, () =>
+{
+    const p = project({ a: 'M-A' });
+    const rules = path.join(p, '.cursor', 'rules');
+    fs.mkdirSync(rules, { recursive: true });
+    const fifo = path.join(rules, 'a.mdc');
+    execFileSync('mkfifo', [fifo]);
+    const script = [
+        `import fs from 'node:fs';`,
+        `import { cursorCopyHeld } from ${JSON.stringify(path.join(ROOT, 'stack', 'hooks', 'rules-session-read.mts'))};`,
+        `const lstat = fs.lstatSync;`,
+        `fs.lstatSync = (p, o) => { const real = lstat(p, o); return String(p) === ${JSON.stringify(fifo)} && real ? { ...real, isFile: () => true, isSymbolicLink: () => false, size: 10 } : real; };`,
+        `console.log(String(cursorCopyHeld(${JSON.stringify(p)}, 'a')));`,
+    ].join('\n');
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 8000 });
+    assert.strictEqual(run.error, undefined, `the open blocked: ${String(run.error)}`);
+    assert.strictEqual(run.stdout.trim(), 'false', run.stderr);
+});
+
 test('hook: a Claude Code start is unchanged by a marked .mdc', () =>
 {
     const p = project({ a: 'M-A' });
