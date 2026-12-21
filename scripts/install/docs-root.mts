@@ -299,7 +299,11 @@ export function ensureDataIgnore({ projectRoot, root, docsPath, mode, scope, lin
     if (scope === 'local' && have !== null)
     {
         const lines = have.split('\n');
-        if ([VARIABLES_FILE, OLD_VARIABLES_FILE].some((name) => lines.includes(`!/${name}`)) && variablesLib.trackedState(file) !== 'untracked') return 'current';
+        if ([VARIABLES_FILE, OLD_VARIABLES_FILE].some((name) => lines.includes(`!/${name}`)) && variablesLib.trackedState(file) !== 'untracked')
+        {
+            log(`  data root: ${normRoot(root)}/.gitignore is tracked by the team - left as it is`);
+            return 'current';
+        }
     }
     // The old name is re-included while a .variables stands in the root or is the file a write makes next, and goes after.
     const reinclude = variablesLib.reincludesOld(base) ? [VARIABLES_FILE, OLD_VARIABLES_FILE] : [VARIABLES_FILE];

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import * as variablesModule from '../scripts/install/variables.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import { heldValues, heldFile } from './variables-fixture.mts';
 
 type Env = Record<string, string | undefined>;
 interface SetOptions
@@ -77,6 +78,7 @@ function project(dir: string, rel = 'p', { stamp = true }: { stamp?: boolean } =
 }
 const put = (file: string, text: string): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const read = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const dataOf = (root: string, data = '.alfred'): string => path.join(root, ...data.split('/'));
 const varsOf = (root: string, data = '.alfred'): string => path.join(root, ...data.split('/'), '.variables');
 const localOf = (root: string): string => path.join(root, '.claude', 'settings.local.json');
 const cli = (args: string[], env?: Env) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } });
@@ -90,7 +92,7 @@ test('set writes a catalog key into .variables and reports it', (t) =>
     const log = logger();
     const got = variables.set(root, ['ALFRED_CODE_SCORING_LEVEL=80'], { env, log });
     assert.deepStrictEqual(got, { written: ['ALFRED_CODE_SCORING_LEVEL'], toLocal: [], toSettings: [], refused: [] });
-    assert.strictEqual(read(varsOf(root)), 'ALFRED_CODE_SCORING_LEVEL=80\n');
+    assert.deepStrictEqual(heldValues(dataOf(root)), { ALFRED_CODE_SCORING_LEVEL: '80' });
     assert.ok(log.lines.some((l) => l.includes('ALFRED_CODE_SCORING_LEVEL') && l.includes('.alfred/.variables')), log.lines.join('\n'));
 });
 
@@ -160,7 +162,7 @@ test('set with team: true writes .variables where settings.local.json holds the 
     const before = read(localOf(root));
     const got = variables.set(root, ['ALFRED_CODE_DOCS_VERSIONING=git'], { env, log: logger(), team: true });
     assert.deepStrictEqual(got, { written: ['ALFRED_CODE_DOCS_VERSIONING'], toLocal: [], toSettings: [], refused: [] });
-    assert.strictEqual(read(varsOf(root)), 'ALFRED_CODE_DOCS_VERSIONING=git\n');
+    assert.deepStrictEqual(heldValues(dataOf(root)), { ALFRED_CODE_DOCS_VERSIONING: 'git' });
     assert.strictEqual(read(localOf(root)), before);
 });
 
@@ -248,11 +250,11 @@ test('set ALFRED_CODE_HOOKS_OFF=x exits 1 naming settings.local.json', (t) =>
     const run = cli(['set', '--root', root, 'ALFRED_CODE_HOOKS_OFF=guard-secret-value'], env);
     assert.strictEqual(run.status, 1, run.stdout + run.stderr);
     assert.match(run.stdout + run.stderr, /ALFRED_CODE_HOOKS_OFF.*\.claude\/settings\.local\.json/);
-    assert.strictEqual(read(varsOf(root)), null, 'no file written');
+    assert.strictEqual(fs.existsSync(heldFile(dataOf(root))), false, 'no file written');
     // The data root and a key outside the catalog are refused the same way, each named.
     const other = variables.set(root, ['ALFRED_CODE_DATA_PATH=x', 'ALFRED_CODE_PUSH_GATE=0', 'ALFRED_CODE_HISTORY=4'], { env, log: () => {} });
     assert.deepStrictEqual(other, { written: ['ALFRED_CODE_HISTORY'], toLocal: [], toSettings: [], refused: ['ALFRED_CODE_DATA_PATH', 'ALFRED_CODE_PUSH_GATE'] });
-    assert.strictEqual(read(varsOf(root)), 'ALFRED_CODE_HISTORY=4\n');
+    assert.deepStrictEqual(heldValues(dataOf(root)), { ALFRED_CODE_HISTORY: '4' });
 });
 
 test('set refuses a mode key: exit 1, the command named, nothing written - another pair in the call included', (t) =>
@@ -296,7 +298,7 @@ test('set ALFRED_CODE_AGENTS takes the canonical values only: a malformed one ex
     {
         const run = cli(['set', '--root', root, `ALFRED_CODE_AGENTS=${good}`], env);
         assert.strictEqual(run.status, 0, `${good}: ${run.stdout}${run.stderr}`);
-        assert.match(read(varsOf(root)) as string, new RegExp(`^ALFRED_CODE_AGENTS=${good}$`, 'm'));
+        assert.strictEqual(heldValues(dataOf(root)).ALFRED_CODE_AGENTS, good);
     }
     assert.strictEqual(cli(['set', '--root', root, 'ALFRED_CODE_AGENTS='], env).status, 0, 'an empty value removes the key');
 });
@@ -488,7 +490,7 @@ test('fixed root: variables set over a custom root writes into it', (t) =>
     put(path.join(root, 'data', 'al', 'docs', 'x.md'), '# x\n');
     assert.strictEqual(variables.fileOf(root, { env }), varsOf(root, 'data/al'));
     variables.set(root, ['ALFRED_CODE_HISTORY=3'], { env, log: () => {} });
-    assert.strictEqual(read(varsOf(root, 'data/al')), 'ALFRED_CODE_HISTORY=3\n');
+    assert.deepStrictEqual(heldValues(dataOf(root, 'data/al')), { ALFRED_CODE_HISTORY: '3' });
     assert.ok(!fs.existsSync(path.join(root, '.alfred')), 'no .alfred folder is made');
 });
 

@@ -10,6 +10,7 @@ import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import * as layoutModule from '../stack/hooks/layout.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { realLong } from '../scripts/test-paths.mts';
+import { heldFile } from './variables-fixture.mts';
 
 type Env = Record<string, string | undefined>;
 type ModeRow = { value: string; from: string; file: string };
@@ -126,7 +127,7 @@ test('a member with a mode file and no .variables still hands on its keys throug
         'root/mid': { stamp: true, git: true, ws: { parent: '..', children: ['leaf'] } },
         'root/mid/leaf': { stamp: true, git: true, ws: { parent: '..' } },
     });
-    assert.ok(!fs.existsSync(path.join(at('root'), '.alfred', '.variables')), 'the fixture holds no .variables');
+    assert.ok(!fs.existsSync(heldFile(path.join(at('root'), '.alfred'))), 'the fixture holds no variables file');
     const { values, from } = varsOf(at('root/mid/leaf'));
     assert.deepStrictEqual([values[K('SCORING')], from[K('SCORING')]], ['1', '../..']);
 });

@@ -366,6 +366,26 @@ for (const [held, others] of [['variables.json', ['.variables']], ['.variables',
     });
 }
 
+// The local-scope early return says what it did: one line names the file as the team's and left as it is.
+test('a local-scope run that leaves a tracked team .gitignore alone logs that, once', () =>
+{
+    const root = repo();
+    put(root, '.alfred/.gitignore', dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project', reinclude: ['variables.json'] }));
+    put(root, '.alfred/variables.json', '{}\n');
+    const git = (...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
+    git('add', '.alfred/.gitignore', '.alfred/variables.json');
+    git('commit', '-q', '-m', 'team');
+    const logs: string[] = [];
+    assert.strictEqual(docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'local', log: (m) => logs.push(m) }), 'current');
+    assert.deepStrictEqual(logs, ['  data root: .alfred/.gitignore is tracked by the team - left as it is']);
+    // An untracked file is this machine's: no such line.
+    const solo = repo();
+    const soloLogs: string[] = [];
+    docs.ensureDataIgnore({ projectRoot: solo, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project' });
+    docs.ensureDataIgnore({ projectRoot: solo, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'local', log: (m) => soloLogs.push(m) });
+    assert.ok(!soloLogs.some((m) => m.includes('tracked by the team')), soloLogs.join(' | '));
+});
+
 // A git that does not answer is the team's file: a local run never writes over a tracked data-root .gitignore on a guess.
 test('a tracked team .gitignore stays byte for byte at local scope when git does not answer', POSIX_ONLY, () =>
 {
