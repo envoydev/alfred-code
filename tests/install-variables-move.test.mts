@@ -1037,3 +1037,33 @@ test('the ledger line for a key the user changed names variables.json, where the
     assert.match(out, /^ *(==> +)?variables\.json env: ALFRED_CODE_HISTORY changed since the stack wrote it - yours from here on, kept \(1 chars\)$/m, out);
     assert.doesNotMatch(out, /settings\.local\.json env: ALFRED_CODE_HISTORY changed/, out);
 });
+
+// The ledger's 'changed since the stack wrote it' line names the file the value ends in. A value of two lines cannot be held by
+// variables.json, so it stays in settings.local.json and the line names that file; a one-line value the user changed moves, and
+// the line names variables.json.
+const CHANGED_LINE = (file: string): RegExp => new RegExp(`^ *(==> +)?${file.replaceAll('.', '\\.')} env: ALFRED_CODE_HISTORY changed since the stack wrote it - yours from here on, kept \\(\\d+ chars\\)$`, 'm');
+for (const { value, home, other } of [{ value: '9\n9', home: 'settings.local.json', other: 'variables.json' }, { value: '9', home: 'variables.json', other: 'settings.local.json' }])
+{
+    test(`the ledger line for a changed value names the file it ends in: ${JSON.stringify(value)} is in ${home}`, POSIX_ONLY, () =>
+    {
+        const { outs, steps } = seedRun(['install', 'update'], SEL, {
+            plugins: PLUGINS, args: [['--scope', 'local'], ['--scope', 'local', '--installed-only']],
+            each: (repo, i) =>
+            {
+                if (i === 0)
+                {
+                    const file = path.join(repo, '.claude', 'settings.local.json');
+                    const data = (json(file) || {}) as SettingsFile;
+                    data.env = { ...(data.env || {}), ALFRED_CODE_HISTORY: value };
+                    fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
+                }
+                return i === 1 ? { local: envIn(repo, 'settings.local.json').ALFRED_CODE_HISTORY ?? null, held: varsOf(repo).ALFRED_CODE_HISTORY ?? null } : null;
+            },
+        });
+        const out = itemAt(outs, 1);
+        const after = itemAt(steps, 1) as { local: string | null, held: string | null };
+        assert.strictEqual(home === 'settings.local.json' ? after.local : after.held, value, `the value is in ${home}: ${JSON.stringify(after)}`);
+        assert.match(out, CHANGED_LINE(home), out);
+        assert.doesNotMatch(out, CHANGED_LINE(other), out);
+    });
+}

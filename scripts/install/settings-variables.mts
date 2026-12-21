@@ -11,6 +11,9 @@ import { plain } from './settings-shape.mts';
 const sameValue = (key: string, a: unknown, b: unknown): boolean =>
     (layout.LIST_KEYS.includes(key) ? layout.splitList(a).join(',') === layout.splitList(b).join(',') : a === b);
 
+// A value variables.json cannot hold as one line: it stays in the settings file, so a line about it names that file.
+export const unfitValue = (value: unknown): boolean => value !== undefined && /[\r\n]/.test(String(value));
+
 // The line for a variables.json asked while only the old variables file stands: the wording `variables set` uses for the same refusal.
 const heldElsewhereLine = (rel: string): string => `  !! variables: ${rel} was not written - the values are in ${layout.OLD_VARIABLES_FILE} until the update converts it`;
 
@@ -23,7 +26,7 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
 {
     const want: Record<string, string> = {};
     for (const [key, value] of Object.entries(plain(env) ? env : {})) if (MOVED.has(key)) want[key] = String(value);
-    const unfit = Object.entries(want).filter(([, text]) => /[\r\n]/.test(text)).map(([key]) => key);
+    const unfit = Object.entries(want).filter(([, text]) => unfitValue(text)).map(([key]) => key);
     const updates: Record<string, string | null> = {};
     for (const key of Object.keys(fileValues)) if (!Object.hasOwn(want, key)) updates[key] = null;
     for (const key of unfit) if (Object.hasOwn(fileValues, key)) updates[key] = null;

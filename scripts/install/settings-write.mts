@@ -17,7 +17,7 @@ import { foldDispatchers, ATTRIBUTION_OFF } from './settings-hook-table.mts';
 import { hookCommand, wireHooks } from './settings-hooks.mts';
 import { removeSeatDenies } from './settings-deny.mts';
 import { rekeyOverrides, mergedOverride, noPartSwitch, plainSpelling, quoted, partsWord } from './settings-overrides.mts';
-import { moveVariables } from './settings-variables.mts';
+import { moveVariables, unfitValue } from './settings-variables.mts';
 import { BY_STACK_KEY } from './hooks-off-constants.mts';
 import type { SettingsWriteContext } from './settings-write-context.mts';
 import { movable, seedsOf, stackSeed, renamedTo, approvals, stackWrote, childSeedsOf, overridden, held, memoryPass, priorEnv, shippedGone } from './settings-write-steps.mts';
@@ -259,7 +259,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     const kept = docsPath && docsPath.keep ? ['ALFRED_CODE_DOCS_PATH'] : [];
     // The moved keys' rows sit under the variables ledger label since the move: read with this file's, written back there below.
     const priorHere = ctx.vars && priorEnv(ctx, ctx.label) ? { ...priorEnv(ctx, ctx.label), ...priorEnv(ctx, layout.VARIABLES_LEDGER) } : priorEnv(ctx, ctx.label);
-    const envShared = ledgerEnv({ name: ctx.label, env: ctx.data.env, before: envBefore, prior: priorHere, release: releaseEnv, seedsOf: (key: string) => seedsOf(ctx, key), written: writtenNow, kept, migrations: ctx.migrations, log: ctx.log, labelOf: (key: string) => (ctx.vars && variablesFile && ctx.MOVED.has(key) ? path.basename(variablesFile) : ctx.label) });
+    const envShared = ledgerEnv({ name: ctx.label, env: ctx.data.env, before: envBefore, prior: priorHere, release: releaseEnv, seedsOf: (key: string) => seedsOf(ctx, key), written: writtenNow, kept, migrations: ctx.migrations, log: ctx.log, labelOf: (key: string) => (ctx.vars && variablesFile && ctx.MOVED.has(key) && !unfitValue(ctx.data.env?.[key]) ? path.basename(variablesFile) : ctx.label) });
     if (envShared.changed && !ctx.vars) ctx.changed = true;
     managedEnv[ctx.label] = envShared.managed;
     // R098: the keys this file held before the run, under the names the env pass renamed them to
