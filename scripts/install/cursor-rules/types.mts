@@ -11,7 +11,7 @@ export type FileState =
     | { kind: typeof FILE_KIND.unreadable }
     | { kind: typeof FILE_KIND.file; text: string };
 
-// `want`: the `.mdc` text of a held rule, null when a pattern holds a comma, undefined for a name no rule holds
+// `want`: the `.mdc` text of a held rule, null when a pattern holds a comma or the text is over 64 KiB, undefined for a name no rule holds
 // and for a name held, but the store read failed (the plan then keeps the file and its record).
 // `tracked`: true when git tracks the file - at local scope in the picked column, at every scope in the two removal columns.
 export interface Facts

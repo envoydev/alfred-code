@@ -23,6 +23,15 @@ test('text: a path rule maps paths to comma globs and alwaysApply false', () =>
     assert.strictEqual(mdcText(PATH_RAW, 'typescript-conventions'), PATH_MDC);
 });
 
+// Review M1: the hook counts a copy only up to 65,536 bytes, so a longer file would reach Cursor twice - it gets no file.
+test('text: a file of 65536 bytes is written, one of 65537 gets no file', () =>
+{
+    const fixed = Buffer.byteLength(mdcText('x', 'big') as string) - 1;
+    const at = (bytes: number) => mdcText('x'.repeat(bytes - fixed), 'big');
+    assert.strictEqual(Buffer.byteLength(at(65536) as string), 65536);
+    assert.strictEqual(at(65537), null);
+});
+
 test('text: an always-on rule gets alwaysApply true and no globs line', () =>
 {
     const raw = '---\ndescription: House baseline - security. Always-on rules.\n---\n\n# Security\n\nBody.\n';

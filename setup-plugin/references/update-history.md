@@ -1611,6 +1611,8 @@ it). A teammate on 3.28.0 or older reads defaults until they update, because 3.2
   `.cursor/rules`: the stack keeps it and names it once. To drop all of them, set `Agents` to `["claude"]`: the next run
   removes the stack's copies, and so does an uninstall. A copy that git tracks stays where it is at every scope, and its
   record goes.
+- A rule whose `paths:` pattern holds a comma, or whose file would pass 65,536 bytes, gets no file: the stack removes its
+  own copy of it, and the session hook sends the rule's text.
 - A file you edited is yours: the update keeps it and names it once. A link at `.cursor`, `.cursor/rules` or a rule file
   is left alone, and nothing is written through it.
 - A local install keeps each file out of git through `.git/info/exclude`. A file the project's own tracked install wrote

@@ -26,7 +26,7 @@ export const FILE_KIND = { absent: 'absent', link: 'link', other: 'other', unrea
 // The reason a removal gives in the run's log.
 export const REMOVED_WHY = {
     unpicked: 'this project no longer holds the rule',
-    comma: 'a paths pattern holds a comma, so the session start sends its text',
+    comma: 'a paths pattern holds a comma or the text is over 64 KiB, so no file can carry it and the session start sends its text',
     notPicked: 'Cursor is not picked here (Agents)',
     rewriteFailed: 'its rewrite failed, so the session start sends the rule\'s text',
     uninstall: 'the install is removed',

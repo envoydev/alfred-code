@@ -83,7 +83,8 @@ export function hasMarker(text: unknown): boolean
     return text.startsWith(`${RULE_MARKER}${eol}`, start) || text.slice(start) === RULE_MARKER;
 }
 
-const CURSOR_COPY_MAX = 65536;
+// The most a marked copy may hold and still stand the hook's text down; the installer writes no file past it.
+export const CURSOR_COPY_MAX = 65536;
 
 // Whether `<project>/.cursor/rules/<name>.mdc` is the stack's marked copy: a regular file with no link at any of the three
 // levels, at most 65,536 bytes, carrying the marker. Any failure reads as 'no copy', so the rule's text is still sent.
