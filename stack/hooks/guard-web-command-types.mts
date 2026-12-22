@@ -82,10 +82,19 @@ export interface ScreenVerdict
     marks: MarkKind[];
 }
 
+// Whether a note path, as a command writes it, is inert: nothing runs or loads what is there. It reads the disk.
+export type NoteCheck = (target: string) => boolean;
+
+// The note reader's shapes: one simple command of its text, and a heredoc a note write opens.
+export interface Statement { words: string[], redirects: Array<{ op: string, word: string }> }
+export interface NoteHeredoc { tag: string, strip: boolean }
+
 // The shell row's options: `unread` says the call's text was cut short, so the reader has not seen all of it.
 export interface ShellOptions
 {
     unread?: boolean;
+    // The call is the Bash tool's own, so a command that only writes a note may be read as one.
+    notes?: boolean;
     // The command is AppleScript (macos-mcp's `Shell` in `osascript` mode): its string bodies are judged, not the text itself.
     appleScript?: boolean;
 }
