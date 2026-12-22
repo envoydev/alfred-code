@@ -73,9 +73,13 @@ function commonGitDir(dir: string): string | null {
     return fold(real(common));
   } catch { return null; }
 }
+// The home folder is never a repository top for this check, as layout's gitTopOf and projectRootOf read it: a dotfiles repository in HOME would make every folder under
+// HOME 'the same repository' as the project, and a write or read to any of them would pass.
 function gitTopOf(p: string): string | null {
   let dir = p;
+  const home = HOME ? fold(real(HOME)) : null;
   for (let i = 0; i < 64; i++) {
+    if (home !== null && fold(real(dir)) === home) return null;
     if (holdsGit(dir)) return dir;
     const up = path.dirname(dir);
     if (up === dir) return null;
