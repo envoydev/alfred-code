@@ -15,6 +15,9 @@ export const RM = path.join(HOOKS, 'guard-catastrophic-rm.js');
 const STRIPPED = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_PROJECT_DIR_NAME', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE'];
 const MINUTE_MS = 60 * 1000;
 
+// More changed lines than the guard's own-lines route takes with no auto-run (40): only the run-made route passes these.
+export const MANY = Array.from({ length: 50 }, (_v, i) => `const v${i} = ${i};\n`).join('');
+
 export type Row = Record<string, unknown>;
 export interface Fixture
 {
@@ -70,11 +73,15 @@ export function call(cwd: string, name: string, input: Row, { isError = false, r
 }
 export const bashCall = (cwd: string, command: string, opts: CallOptions = {}): Row[] => call(cwd, 'Bash', { command }, opts);
 // A file tool's call over a file that is there: the file's time is set inside the call, as the tool's own write sets it.
+// A Write carries the text the file holds; an Edit turns the seed's line into that text.
 export function fileCall(cwd: string, name: string, file: string, type: string, opts: CallOptions = {}): Row[]
 {
     const now = Date.now();
-    if (fs.existsSync(file)) fs.utimesSync(file, now / 1000, now / 1000);
-    return call(cwd, name, { file_path: file, content: 'x' }, { result: { type }, at: now - 1000, done: now + 100, ...opts });
+    const there = fs.existsSync(file);
+    if (there) fs.utimesSync(file, now / 1000, now / 1000);
+    const text = there ? fs.readFileSync(file, 'utf8') : 'x';
+    const input = name === 'Write' ? { content: text } : { old_string: 'const a = 1;\n', new_string: text };
+    return call(cwd, name, { file_path: file, ...input }, { result: { type }, at: now - 1000, done: now + 100, ...opts });
 }
 export const writeCall = (cwd: string, file: string, type = 'create', opts: CallOptions = {}): Row[] => fileCall(cwd, 'Write', file, type, opts);
 export const editCall = (cwd: string, file: string, opts: CallOptions = {}): Row[] => fileCall(cwd, 'Edit', file, 'update', opts);
@@ -120,7 +127,9 @@ export function envOf(fx: Fixture, extra: Record<string, string> = {}): NodeJS.P
 
 export interface RunOptions { env?: Record<string, string>; cwd?: string; payload?: Row }
 // The entry a call really goes through: the shell dispatcher or the file one, beside the guard the case names.
-const entryOf = (hook: string, tool: Row): string => path.join(path.dirname(hook), tool['tool_name'] === 'Bash' ? 'shell-guards.js' : 'file-guards.js');
+// A filesystem server's tool reaches the guard itself: neither dispatcher is wired to it.
+const entryOf = (hook: string, tool: Row): string => (String(tool['tool_name']).startsWith('mcp__') ? hook
+    : path.join(path.dirname(hook), tool['tool_name'] === 'Bash' ? 'shell-guards.js' : 'file-guards.js'));
 export function verdict(fx: Fixture, hook: string, s: Session, tool: Row, { env = {}, cwd = fx.proj, payload = {} }: RunOptions = {}): string
 {
     const r = spawnSync(process.execPath, [entryOf(hook, tool)], {

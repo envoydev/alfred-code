@@ -356,11 +356,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   takes old `.seen` files and never the parked list). A routine act whose key was parked before the user's newest plain
   typed or queued message (`lastSaidAt`), with the user present, asks instead of parking; an unreadable list parks.
   **Two pass routes under auto-run**, main session only, each switched off alone: `run-made.mts` (`guard-run-made`) lets
-  a write go on in a worktree this session added or onto a file its Write created, and a discard only where every file it
-  loses carries the time of the run's own Write or Edit; `prompt-asked.mts` (`guard-prompt-asked`) lets an outside act go on
-  where a plain typed message asks it in a narrow form. Both stand on `run-messages.mts`: a refusal word anywhere or a row
-  it cannot read ends them. Any doubt or missing module asks, all are `HOOK_MODULES` modules, and neither is consulted by the secret, web-code,
-  force-push or commit guards. No shipped text hands the user a `!` command (lint check 75).
+  a write go on in a worktree this session added (a new file, or one nobody changed since the run's own Write or Edit) or
+  onto a file its Write created, and a discard or a forced removal only where every file it loses is the run's own work,
+  newer than the user's newest message; `guard-catastrophic-rm-trees.mts` asks for a removal over uncommitted work, with
+  or without auto-run. `prompt-asked.mts` (`guard-prompt-asked`) lets an outside act go on where the NEWEST typed message
+  asks it in one whole sentence: `Update ~/notes/plan.md`, `Read ~/notes/plan.md` or `` Run `npm run build` ``. Both stand
+  on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain asks, a refusal in any message holds
+  what it names, or all. Any doubt or missing module asks (a missing removal check judges no removal), all are
+  `HOOK_MODULES` modules, and neither route is consulted by the secret, web-code, force-push or commit guards. No shipped text hands the user a `!` command (lint check 75).
   `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `variables.json`;
   any other value asks) brings the plain block back everywhere, a route site with its route lead; under auto-run a critical or routine act still parks (level `high` aside). The helper never answers `allow`: a call no guard judged harmful gets
   no output, as before, and a failure inside it writes a `deny`, never nothing. It sets `global.BLOCK_VERDICT`, so the block row each

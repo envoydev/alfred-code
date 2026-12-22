@@ -21,10 +21,12 @@ act for the user in the close.
 
 Two kinds of act go on alone, so run them and do not park them yourself:
 
-- what this run made: a discard in a worktree it added, of files its Write or Edit alone changed; a write into that
-  worktree; a write onto a file it created that nobody has changed since;
-- what a typed message plainly asks: a write verb that opens a sentence before one file, the code after `run`, or a
-  named file or folder to read. A refusal or stop word in any message ends both.
+- what this run made: a discard or a removal of a worktree it added, losing only what its Write or Edit changed since
+  the user's newest message; a write there, or onto a file it created, that nobody changed since. A refusal or stop word
+  in any message ends this for the file or folder it names, or for all;
+- what the newest typed message asks in one whole sentence of these forms: `Update ~/notes/plan.md`,
+  `Read ~/notes/plan.md`, or `` Run `npm run build` `` from the project root. A bare 'go on' keeps it; any other newer
+  message ends it.
 
 Always an ask, whatever the prompt says: a discard of uncommitted work the run did not make, a stash, a delete outside
 the project, a secret, a guard switched off, remote or encoded code, a force push, the commit gate, a recursive delete

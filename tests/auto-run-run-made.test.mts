@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { git } from './cross-read-fixture.mts';
-import { OUTSIDE, RM, bash, bashCall, edit, editCall, fixture, gitDid, holds, passes, repo, session, verdict, write, writeCall } from './auto-run-acts-fixture.mts';
+import { MANY, OUTSIDE, RM, bash, bashCall, edit, editCall, fixture, gitDid, holds, passes, repo, session, verdict, write, writeCall } from './auto-run-acts-fixture.mts';
 import type { Fixture, Row } from './auto-run-acts-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -25,7 +25,7 @@ function beside(fx: Fixture): { dir: string; made: Row[] }
     const dir = fx.at(`wt-${++trees}`);
     return { dir, made: gitDid(fx.other, ['worktree', 'add', '-b', `run-${trees}`, dir]) };
 }
-const dirty = (dir: string): void => fs.writeFileSync(path.join(dir, 'app.js'), 'const a = 2;\n');
+const dirty = (dir: string): void => fs.writeFileSync(path.join(dir, 'app.js'), MANY);
 
 test('a discard in a worktree the run added goes on unasked', () =>
 {

@@ -1,50 +1,35 @@
 // THE USER'S PROMPT ASKED FOR IT (the user's rule of 2026-12-22): under auto-run an outside read, create or edit goes on
-// unasked where a message the user TYPED or queued since the run started plainly asks for it. The forms are few: a write
-// verb that opens the sentence and reaches one file, the code after 'run', a named file or folder to read. Read by the
-// outside guard only, main session only. Every other form asks; a refusal anywhere ends every grant (run-messages.mts).
+// unasked where the newest message the user typed or queued asks for it in one whole sentence: a verb and the file,
+// or 'run' and the command, with nothing before or after. Anything else asks. Read by the outside guard only, main
+// session only.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { HELD_RE, runOf, sentencesOf } from './run-messages.mts';
-import type { GuardPayload, Run } from './run-messages.mts';
+import { HELD_RE, PUSH_ONLY_RE, runOf, sentencesOf } from './run-messages.mts';
+import type { GuardPayload } from './run-messages.mts';
 import { CD_LEAD_RE, alwaysAsks, plainWriteCall, realOf, within } from './run-made.mts';
 
 export const PROMPT_ASKED_OFF = 'guard-prompt-asked';
-// Never by a grant, whatever the words: hooks, agents' and editors' folders, workflows, shell start files, schedulers.
-const NEVER_GRANTED_RE = /(?:^|\/)(?:(?:\.git|\.husky|\.claude|\.cursor|\.github\/workflows|\.config\/(?:fish|autostart|systemd)|LaunchAgents|LaunchDaemons|cron[^/]*|systemd)(?:\/|$)|(?:\.mcp\.json|\.(?:bashrc|bash_profile|bash_login|bash_logout|bash_aliases|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|login)|config\.fish|[\w.]*profile\.ps1|crontab)$)/i;
-// The text of a message the user did not write: a paste or a reminder, cut as a whole pair by its own id.
+// A paste or a reminder, cut as a whole pair by its own id; then a code block and a command's own tags.
 const BLOCK_TAG_RE = /<(\/?)(pasted_content|system-reminder)\b([^>]*)>/g;
-const NOT_THEIR_TEXT_RE = [/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, /^[ \t]*>.*$/gm, /<(command-name|command-message)>[\s\S]*?<\/\1>/g, /<\/?command-args>/g];
+const NOT_THEIR_TEXT_RE = [/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, /<(command-name|command-message)>[\s\S]*?<\/\1>/g, /<\/?command-args>/g];
+// A line that is part of a list, a quote or a table, or is indented; and one that hands on to the next.
+const NOT_A_PLAIN_LINE_RE = /^(?:\s|[-*+•>|]|\d+[.)])/;
+const HANDS_ON_RE = /[:;?]\s*$/;
 
-const VERBS = 'write|save|create|add|edit|update|change|fix|copy|move|put|sync';
-// A word between the verb and the path is an article, an adjective or a noun: never one that points at another thing.
-const NOT_BETWEEN = `of|from|on|like|with|about|in|to|into|at|for|by|as|and|or|then|after|before|if|when|while|so|that|which|who|than|via|per|using|use|uses|read|reads|writes|match|matches|see|follow|compare|mirror|check|${VERBS}`;
-// The path: in a code span or quotes, else bare and ending its sentence - a path with a space is otherwise cut short.
-const BARE_PATH = String.raw`~?\/[^\s\`'"<>|;,()[\]{}*?]*?(?=[.!?:]*\s*$)`;
-const PATH = `(?:\`(~?/[^\`]+)\`|'(~?/[^']+)'|"(~?/[^"]+)"|(${BARE_PATH}))`;
-const LEAD = String.raw`^\s*(?:(?:[-*]|\d+\.)\s+)?`;
-const WRITE_RE = new RegExp(`${LEAD}((?:(?:please|then|also|and|can you|could you),?\\s+)*)(?:${VERBS})\\s+(?:(?!(?:${NOT_BETWEEN})(?![\\w'-]))[a-z][a-z'-]*\\s+){0,4}(?:(?:in|to|into|at)\\s+)?${PATH}`, 'i');
-const POLITE_RE = /\b(?:please|can you|could you)\b/i;
-const QUESTION_RE = /\?\s*$/;
-// A path that goes on to another one is where the text comes from, not what is written.
-const SOURCE_RE = /^\s*(?:to|into)\b/i;
-const RUN_RE = new RegExp(`${LEAD}(?:run|execute)\\s+\`([^\`]+)\`([^\`]*)$`, 'i');
-const NAMED_PATH_RE = new RegExp(String.raw`\`(~?\/[^\`]+)\`|'(~?\/[^']+)'|"(~?\/[^"]+)"|(?<![\w.~:\/\\-])(${BARE_PATH})`, 'g');
-const GLOB_RE = /[*?[{]/;
+const PATH = String.raw`(?:\x60([^\x60]+)\x60|'([^']+)'|"([^"]+)"|(~?\/[^\s\x60'"<>|;,()[\]{}*?]*[^\s\x60'"<>|;,()[\]{}*?.!?:]))`;
+const ASK = String.raw`^(?:(can|could) you\s+(?:please\s+)?|please\s+)?`;
+const FILE_RE = new RegExp(String.raw`${ASK}(update|edit|fix|change|rewrite|write|create|read|open)\s+${PATH}(?:(?:\s*,\s*|\s+and\s+)${PATH})?\s*([.!?]*)$`, 'i');
+const RUN_RE = new RegExp(String.raw`${ASK}run\s+\x60([^\x60]+)\x60\s*([.!?]*)$`, 'i');
+const READ_VERB_RE = /^(?:read|open)$/i;
 const MIN_PATH_FOLDERS = 2;
+// Never by a grant, beside the dot names a named path may not hold: what a scheduler or a shell runs by itself.
+const NEVER_GRANTED_RE = /(?:^|\/)(?:(?:LaunchAgents|LaunchDaemons|cron[^/]*|systemd)(?:\/|$)|(?:\.git|\.husky|\.claude|\.cursor|\.github\/workflows)(?:\/|$)|(?:\.mcp\.json|\.(?:bashrc|bash_profile|bash_login|bash_logout|bash_aliases|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|login)|config\.fish|[\w.]*profile\.ps1|crontab)$)/i;
+// A shell read of one file: a printer or a lister, its flags and numbers, and the file.
+const ONE_FILE_READ_RE = /^(?:cat|head|tail|wc|stat|ls)(?:[ \t]+-[a-qs-zA-QS-Z0-9]+|[ \t]+\d+)*[ \t]+(?:'[^']*'|"[^"$\x60\\]*"|[^\s;&|<>$\x60*?[\]{}()'"\\-][^\s;&|<>$\x60*?[\]{}()'"\\]*)$/;
 
-// The reads a named folder or file covers through the shell: names and sizes of anything named, the contents of one file.
-const NOT_A_PLAIN_READ_RE = /[;&\n\r`$()<>]/;
-const TOKEN_RE = /'[^']*'|"[^"]*"|[^\s'"]+/g;
-const FLAG_RE = /^-[a-zA-Z0-9]+$/;
-// No flag that recurses, follows or reads names from a file.
-const PRINT_FLAG_RE = /^-[a-eg-qs-zA-EG-QS-Z0-9]+$/;
-const LISTERS: Record<string, RegExp> = { ls: FLAG_RE, stat: FLAG_RE, wc: FLAG_RE, du: /^-[a-wyzA-WYZ0-9]+$/, file: /^-[a-eg-ln-zA-EG-LN-Z0-9]+$/ };
-// The operands a printer takes beside its flags and numbers: one file, or a pattern and one file.
-const PRINTERS: Record<string, number> = { cat: 1, head: 1, tail: 1, grep: 2 };
-const PIPED: Record<string, number> = { head: 0, tail: 0, wc: 0, grep: 1 };
-const FIND_TEST_RE = /^(?:(?:-i?name) (?:'[^']*'|"[^"]*"|[\w.-]+)|-type [fdl]|-(?:maxdepth|mindepth) \d+)(?: |$)/;
+interface Asked { writes: string[]; reads: string[]; commands: string[] }
 
 // What a message says in its own words: '' where a block tag does not pair by id or stands inside another block.
 function ownText(text: string): string
@@ -57,63 +42,108 @@ function ownText(text: string): string
         const tag = `${m[2]} ${/\bid="([^"]*)"/.exec(m[3] ?? '')?.[1] ?? ''}`;
         if (m[1] ? open !== tag : open !== null) return '';
         if (m[1]) from = m.index + m[0].length;
-        else own += `${text.slice(from, m.index)} `;
+        else own += text.slice(from, m.index);
         open = m[1] ? null : tag;
     }
-    return open === null ? NOT_THEIR_TEXT_RE.reduce((left, re) => left.replace(re, ' '), own + text.slice(from)) : '';
-}
-const sentencesGranting = (run: Run): string[] => run.grants.flatMap((text) => sentencesOf(ownText(text)));
-
-// The real path of one the message names: absolute or `~/`, no `..` or glob, and deep enough to mean one tree - never
-// the root, a folder under it, the home folder, another user's, or anything above home.
-function namedPath(written: string): string | null
-{
-    if (written.split('/').includes('..') || GLOB_RE.test(written)) return null;
-    const home = realOf(os.homedir());
-    const full = written.startsWith('~/') ? path.join(os.homedir(), written.slice(2)) : written;
-    if (!path.isAbsolute(full) || home === null) return null;
-    const deep = (at: string): boolean => at.slice(path.parse(at).root.length).split(path.sep).filter(Boolean).length >= MIN_PATH_FOLDERS
-        && !within(home, at) && path.dirname(at) !== path.dirname(home);
-    const real = realOf(path.resolve(full));
-    return real !== null && deep(path.resolve(full)) && deep(real) ? real : null;
+    return open === null ? NOT_THEIR_TEXT_RE.reduce((left, re) => left.replace(re, ''), own + text.slice(from)) : '';
 }
 
-const isFile = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
-// A file a write may name: one that is there, or a new one in a folder that is.
-const writable = (file: string): boolean => (fs.existsSync(file) ? isFile(file) : fs.existsSync(path.dirname(file)));
-
-// Whether one sentence asks for a write of exactly this file.
-function asksWrite(sentence: string, target: string): boolean
+// The sentences that may ask: on a plain line that follows no hand-on, first on it or after a full stop. A quote, and
+// the text a hand-on opens, run to the next empty line.
+function askingSentences(text: string): string[]
 {
-    const found = WRITE_RE.exec(sentence);
-    if (!found) return false;
-    const [all, opener = '', spanned, single, double, bare] = found;
-    if (QUESTION_RE.test(sentence) && !POLITE_RE.test(opener)) return false;
-    if (bare === undefined && SOURCE_RE.test(sentence.slice(all.length))) return false;
-    const named = namedPath(spanned ?? single ?? double ?? bare ?? '');
-    return named !== null && named === target && writable(named);
+    const out: string[] = [];
+    let before = '';
+    let quoting = false;
+    for (const line of ownText(text).split(/\r?\n/))
+    {
+        if (!line.trim()) { quoting = false; continue; }
+        quoting = quoting || line.trimStart().startsWith('>') || HANDS_ON_RE.test(before);
+        if (!quoting && !NOT_A_PLAIN_LINE_RE.test(line) && !HANDS_ON_RE.test(before))
+        {
+            const parts = sentencesOf(line);
+            out.push(...parts.filter((_part, i) => i === 0 || /\.\s*$/.test(parts[i - 1] ?? '')));
+        }
+        before = line;
+    }
+    return out;
 }
 
-// The files and folders the messages name, by their real paths.
-const namedToRead = (run: Run): string[] => sentencesGranting(run).flatMap((sentence) =>
-    [...sentence.matchAll(NAMED_PATH_RE)].map((m) => namedPath((m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').replace(/(?<=.)\/+$/, ''))).filter((real): real is string => real !== null));
-
-// Whether a message gives this command, to the character, as the code after 'run' or 'execute'.
-const asksRun = (run: Run, command: string): boolean => sentencesGranting(run).some((sentence) =>
+// A sentence in one of the forms: a question is asked with 'can you' or 'could you' alone.
+function formOf(sentence: string): { verb: string; paths: string[]; command: string | null } | null
 {
-    const found = RUN_RE.exec(sentence);
-    return found !== null && found[1] === command && !QUESTION_RE.test(found[2] ?? '');
-});
+    const file = FILE_RE.exec(sentence.trim());
+    const run = file ? null : RUN_RE.exec(sentence.trim());
+    const found = file ?? run;
+    if (!found || (String(found[found.length - 1]).includes('?') && !found[1])) return null;
+    if (run) return { verb: 'run', paths: [], command: run[2] ?? '' };
+    const paths = [found.slice(3, 7), found.slice(7, 11)].map((four) => four.find(Boolean)).filter((p): p is string => p !== undefined);
+    return { verb: found[2] ?? '', paths, command: null };
+}
 
-// The run where a grant may be read, else null: the message that started it takes nothing back.
-function granting(payload: GuardPayload): Run | null
+// What the newest message asks for; nothing where any other sentence of it refuses something but a push.
+function askedBy(payload: GuardPayload): Asked
 {
+    const asked: Asked = { writes: [], reads: [], commands: [] };
     const run = runOf(payload, 'guard-cross-project-write', PROMPT_ASKED_OFF, 'prompt-asked');
-    return run && !run.starts.some((text) => HELD_RE.test(text)) ? run : null;
+    if (!run?.grant || sentencesOf(run.grant).some((s) => !formOf(s) && HELD_RE.test(s) && !PUSH_ONLY_RE.test(s))) return asked;
+    for (const form of askingSentences(run.grant).map(formOf))
+    {
+        if (!form) continue;
+        if (form.command !== null) asked.commands.push(form.command);
+        else (READ_VERB_RE.test(form.verb) ? asked.reads : asked.writes).push(...form.paths);
+    }
+    return asked;
+}
+
+// Whether any part of the path below the home folder or the project is a link or a dot name.
+function linkedOrHidden(full: string): boolean
+{
+    const roots = [os.homedir(), process.env.CLAUDE_PROJECT_DIR ?? ''].filter(Boolean).flatMap((root) => [root, realOf(root) ?? root]);
+    const root = roots.filter((r) => within(full, r)).sort((a, b) => b.length - a.length)[0];
+    if (root === undefined) return realOf(full) !== full || full.split(path.sep).some((part) => part.startsWith('.'));
+    let at = root;
+    for (const part of path.relative(root, full).split(path.sep).filter(Boolean))
+    {
+        if (part.startsWith('.')) return true;
+        at = path.join(at, part);
+        try { if (fs.lstatSync(at).isSymbolicLink()) return true; }
+        catch { return false; }
+    }
+    return false;
+}
+
+// The real path of a file the message names: absolute or `~/`, no `..` or glob, deep enough, with no link, dot name,
+// second name or credential in it.
+function namedFile(written: string): string | null
+{
+    if (written.split('/').includes('..') || /[*?[{]/.test(written)) return null;
+    const home = realOf(os.homedir());
+    const full = path.resolve(written.startsWith('~/') ? path.join(os.homedir(), written.slice(2)) : written);
+    if (!(written.startsWith('~/') || path.isAbsolute(written)) || home === null || linkedOrHidden(full)) return null;
+    const real = realOf(full);
+    if (real === null || guarded(full)) return null;
+    if (real.slice(path.parse(real).root.length).split(path.sep).filter(Boolean).length < MIN_PATH_FOLDERS || within(home, real)) return null;
+    try
+    {
+        const found = fs.lstatSync(real);
+        return found.isFile() && found.nlink === 1 ? real : null;
+    }
+    catch { return fs.existsSync(path.dirname(real)) ? real : null; }
 }
 
 const commandOf = (payload: GuardPayload): string | null =>
     (payload.tool_name === 'Bash' ? String((payload.tool_input as { command?: unknown } | null | undefined)?.command ?? '') : null);
+// Whether this call is a command the message gives, to the character, run from the project root.
+function asksRun(payload: GuardPayload, asked: Asked): boolean
+{
+    const command = commandOf(payload);
+    const root = process.env.CLAUDE_PROJECT_DIR;
+    if (command === null || !root) return false;
+    const here = realOf(String(payload.cwd ?? '')) === realOf(root);
+    return asked.commands.some((code) => (here && command === code)
+        || [root, `'${root}'`, `"${root}"`].some((dir) => command === `cd ${dir} && ${code}`));
+}
 function guarded(file: string): boolean
 {
     const real = realOf(file);
@@ -125,63 +155,33 @@ export function promptWrite(payload: GuardPayload, abs: string): boolean
 {
     try
     {
-        const run = guarded(abs) ? null : granting(payload);
-        if (!run) return false;
-        const command = commandOf(payload);
-        if (command !== null && asksRun(run, command)) return true;
+        if (guarded(abs) || String(payload.tool_name).endsWith('create_directory')) return false;
+        const asked = askedBy(payload);
+        if (asksRun(payload, asked)) return true;
         const target = realOf(abs);
-        return target !== null && plainWriteCall(payload, abs) && sentencesGranting(run).some((sentence) => asksWrite(sentence, target));
+        return target !== null && !/^mkdir\b/.test((commandOf(payload) ?? '').trim().replace(CD_LEAD_RE, '')) && plainWriteCall(payload, abs)
+            && asked.writes.some((written) => namedFile(written) === target);
     }
     catch { return false; }
 }
 
-// A find of names alone: its folders, then name, type and depth tests.
-function plainFind(args: string[]): boolean
-{
-    let tests = args.slice(args.findIndex((arg) => arg.startsWith('-'))).join(' ');
-    if (!args.some((arg) => arg.startsWith('-'))) return true;
-    for (let found = FIND_TEST_RE.exec(tests); found; found = FIND_TEST_RE.exec(tests)) tests = tests.slice(found[0].length);
-    return !tests;
-}
-
-// Whether a shell command only lists what was named, or prints the contents of the one file it reaches.
-function plainRead(command: string, hits: { path: string }[]): boolean
-{
-    const rest = command.trim().replace(CD_LEAD_RE, '');
-    if (NOT_A_PLAIN_READ_RE.test(rest)) return false;
-    const parts = rest.split('|').map((part) => part.match(TOKEN_RE) ?? []);
-    if (parts.flat().some((word) => !/^['"]/.test(word) && /[*?[{\\]/.test(word))) return false;
-    const [[program = '', ...args] = [], ...piped] = parts;
-    const flags = args.filter((arg) => arg.startsWith('-'));
-    const operands = args.filter((arg) => !arg.startsWith('-') && !/^\d+$/.test(arg));
-    const filters = piped.every(([name = '', ...more]) =>
-    {
-        const words = more.filter((arg) => !arg.startsWith('-') && !/^\d+$/.test(arg));
-        return words.length === PIPED[name] && !words.some((word) => /[/~]/.test(word)) && more.filter((arg) => arg.startsWith('-')).every((arg) => PRINT_FLAG_RE.test(arg));
-    });
-    if (!filters) return false;
-    if (program === 'find') return plainFind(args);
-    const lister = LISTERS[program];
-    if (lister) return flags.every((flag) => lister.test(flag));
-    return operands.length === PRINTERS[program] && flags.every((flag) => PRINT_FLAG_RE.test(flag)) && hits.length === 1 && isFile(hits[0]?.path ?? '');
-}
-
-// The read hits the user's messages did not ask for. Never throws: a failure keeps every hit.
+// The read hits the user's message did not ask for. Never throws: a failure keeps every hit.
 export function readsNotAsked<Hit extends { path: string }>(payload: GuardPayload, hits: Hit[]): Hit[]
 {
     try
     {
-        const run = hits.length ? granting(payload) : null;
-        if (!run) return hits;
+        if (!hits.length) return hits;
+        const asked = askedBy(payload);
+        const ran = asksRun(payload, asked);
+        // A file a write form names is read before it is written.
+        const named = new Set([...asked.reads, ...asked.writes].map(namedFile).filter((real): real is string => real !== null));
         const command = commandOf(payload);
-        const ran = command !== null && asksRun(run, command);
-        const readable = (hit: Hit): boolean => payload.tool_name === 'Read' || (payload.tool_name === 'Grep' && isFile(hit.path))
-            || (command !== null && plainRead(command, hits));
-        const named = namedToRead(run);
+        const one = payload.tool_name === 'Read' || payload.tool_name === 'Grep'
+            || (command !== null && hits.length === 1 && ONE_FILE_READ_RE.test(command.trim().replace(CD_LEAD_RE, '')));
         return hits.filter((hit) =>
         {
             const real = realOf(hit.path);
-            return guarded(hit.path) || !(ran || (readable(hit) && real !== null && named.some((root) => within(real, root))));
+            return guarded(hit.path) || !(ran || (one && real !== null && named.has(real)));
         });
     }
     catch { return hits; }

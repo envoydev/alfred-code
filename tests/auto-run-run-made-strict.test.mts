@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { git } from './cross-read-fixture.mts';
-import { OUTSIDE, RM, bash, bashCall, call, edit, editCall, fixture, gitDid, holds, passes, session, verdict, write, writeCall } from './auto-run-acts-fixture.mts';
+import { MANY, OUTSIDE, RM, bash, bashCall, call, edit, editCall, fixture, gitDid, holds, passes, session, verdict, write, writeCall } from './auto-run-acts-fixture.mts';
 import type { Fixture, Row } from './auto-run-acts-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -19,7 +19,7 @@ function tree(fx: Fixture): { dir: string; app: string; made: Row[] }
     const made = gitDid(fx.proj, ['worktree', 'add', '-b', `run-${trees}`, dir]);
     return { dir, app: path.join(dir, 'app.js'), made };
 }
-const change = (file: string, text = 'const a = 2;\n'): void => fs.writeFileSync(file, text);
+const change = (file: string, text = MANY): void => fs.writeFileSync(file, text);
 // A change nobody's call covers: the time of the file is past every call of the run.
 const theirs = (file: string): void => { change(file, 'mine\n'); const t = (Date.now() + 60 * 1000) / 1000; fs.utimesSync(file, t, t); };
 const DISCARDS = (dir: string): string[] => [`git -C ${dir} checkout -- app.js`, `git -C ${dir} restore .`, `cd ${dir} && git reset --hard`];
