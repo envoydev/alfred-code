@@ -576,29 +576,48 @@ test('env: no repository is ignored, with the route', () =>
     assert.deepStrictEqual([row.state, row.detail], ['invalid', layout.ALLOW_OUTSIDE_NOREPO_NOTE]);
 });
 
-test('env: status and the guard agree on whether the key is honoured', async () =>
+test('env: status and the guard agree on whether the key is honoured, and on each entry it refuses', async () =>
 {
-    const { userAllowances } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
-    const { guardCrossProjectWriteState: state } = await import('../stack/hooks/guard-cross-project-write-state.mts');
-    const saved = { ...state };
-    try
+    const { userAllowances, withGuardFacts } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
+    // `~\foo` is a relative path off win32 (the guard expands `~\` there only); `/` is a root; `/a` stands.
+    const entries = ['/a', '~\\foo', '/'];
+    const noted = (notes: string[]): string[] => notes.filter((n) => n.startsWith(`!! variables: ${KEY} entry `));
+    for (const held of ['untracked', 'tracked', 'norepo', 'git-missing'] as const)
     {
-        for (const held of ['untracked', 'tracked', 'norepo', 'git-missing'] as const)
+        const p = allowProject({ [KEY]: entries }, held === 'git-missing' ? 'untracked' : held);
+        const check = (): void =>
         {
-            const p = allowProject({ [KEY]: ['/a'] }, held === 'git-missing' ? 'untracked' : held);
-            Object.assign(state, { ROOT: p.root, realishSeen: new Map(), realExisting: new Map(), linkHere: new Map(), resolveOn: null, nativePath: (x: unknown) => String(x), PLUGIN_TREES: [], PLUGIN_ROOT: null });
-            const check = (): void =>
-            {
-                const key = layout.allowOutsideOf(p.root, { env: p.env });
-                const verdict = userAllowances(undefined, { entries: key.entries, file: key.file }).ignored;
-                assert.strictEqual(rowOf(read(p), KEY).state, verdict === null ? 'other' : 'invalid', held);
-                if (held === 'untracked') assert.strictEqual(verdict, null);
-                else assert.notStrictEqual(verdict, null, held);
-            };
-            if (held === 'git-missing') withoutGit(check); else check();
-        }
+            const key = layout.allowOutsideOf(p.root, { env: p.env });
+            const guard = withGuardFacts(p.root, () => userAllowances(undefined, { entries: key.entries, file: key.file }));
+            const got = read(p);
+            assert.strictEqual(rowOf(got, KEY).state, guard.ignored === null ? 'other' : 'invalid', held);
+            if (held !== 'untracked') { assert.notStrictEqual(guard.ignored, null, held); return; }
+            assert.strictEqual(guard.ignored, null);
+            assert.ok(guard.refused.length >= 2, 'the guard refuses the relative form and the root');
+            assert.deepStrictEqual(noted(got.notes), guard.refused.map((r) => `!! variables: ${KEY} entry ${r.entry} is not used - ${r.why}`), 'the same entries, the same reasons');
+        };
+        if (held === 'git-missing') withoutGit(check); else check();
     }
-    finally { Object.assign(state, saved); }
+});
+
+test('configure asks nothing about AllowWriteOutside, in any state', () =>
+{
+    for (const held of ['untracked', 'tracked', 'norepo'] as const)
+    {
+        const got = read(allowProject({ [KEY]: ['/a'] }, held));
+        const view = configureView(got);
+        assert.doesNotMatch(view.split('no question:')[0] ?? '', new RegExp(KEY), `${held}: no ask row names the key`);
+        assert.doesNotMatch(view, /\bchange - the new value\b.*\/a/, held);
+    }
+    const bad = configureView(read(allowProject({ [KEY]: 'x' })));
+    assert.doesNotMatch(bad.split('no question:')[0] ?? '', new RegExp(KEY), 'a malformed key asks nothing either');
+    // validate still shows it, with the reason
+    const tracked = allowProject({ [KEY]: ['/a'] }, 'tracked');
+    assert.match(validateView(read(tracked)), new RegExp(`${KEY}\\s+\\| INVALID`));
+    // the CLI the walk runs
+    const got = spawnVariables(tracked, ['env', '--root', tracked.root, '--catalog', tracked.catalog, '--migrations', tracked.migrations, '--for', 'configure'], { timeoutMs: 30000 });
+    assert.strictEqual(got.status, 0, got.stderr);
+    assert.doesNotMatch(got.stdout.split('no question:')[0] ?? '', new RegExp(KEY));
 });
 
 test('env: a malformed AllowWriteOutside is invalid with the reason', () =>
@@ -626,6 +645,10 @@ test('env: an entry Claude Code may still ask about', () =>
     fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), '{}');
     fs.writeFileSync(path.join(p.root, '.claude', 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: ['/'] } }));
     assert.ok(!read(p).notes.some((n) => n.includes('additionalDirectories')), 'a folder above it in the shared file covers it');
+    // both sides resolve through one root: a `~` form covers a folder below it
+    const home = allowProject({ [KEY]: ['~/zz-allow-probe/y'] });
+    fs.writeFileSync(path.join(home.root, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['~/zz-allow-probe'] } }));
+    assert.ok(!read(home).notes.some((n) => n.includes('additionalDirectories')), 'a ~ folder covers the entry below it');
     // an ignored key opens nothing, so it has no hint to give
     assert.ok(!read(allowProject({ [KEY]: ['/a'] }, 'tracked')).notes.some((n) => n.includes('additionalDirectories')));
 });

@@ -55,7 +55,7 @@ import type { Prelude } from './guard-cross-project-write-types.mts';
 import { HOME, INTERPRETER_VALUE_OPTIONS, expandTilde, nearestRepoRoot, recordKind, sqliteTarget } from './guard-cross-project-write-helpers.mts';
 import { allowed, judgeRemoval, memoryBlock, otherProjectName, pluginBlock, pluginTree, recordAt, recordBlock, seatRefusal, staleLocalBlock } from './guard-cross-project-write-plugin.mts';
 import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterDenyWords, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath, workspaceRoots } from './guard-cross-project-write-reads.mts';
-import { envAllow, lazyAllowances } from './guard-cross-project-write-allow.mts';
+import { envAllow, lazyAllowances, pluginFacts } from './guard-cross-project-write-allow.mts';
 import { inside, memberMemory, memoryOf, realish, workspaceTop } from './guard-cross-project-write-roots.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-cross-project-write.js', import.meta.url));
@@ -207,9 +207,7 @@ guardCrossProjectWriteState.ROOT = real(root);
 // an ALFRED_CODE_ALLOW_WRITE_OUTSIDE entry naming the tree or a folder in it - never a broader one (the whole account dir is
 // the allowance this carve-out narrows). Set here, before the allowances below: the AllowWriteOutside key's refusal rule
 // (guard-cross-project-write-allow.mts) reads both, and the key's entries never open a tree held here.
-guardCrossProjectWriteState.PLUGIN_TREES = [...new Set([HOME ? path.join(HOME, '.claude') : '', process.env.CLAUDE_CONFIG_DIR || '']
-  .filter(Boolean).map((d) => realish(path.join(expandTilde(d), 'plugins'))))];
-guardCrossProjectWriteState.PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT ? realish(guardCrossProjectWriteState.nativePath(expandTilde(process.env.CLAUDE_PLUGIN_ROOT))) : null;
+({ trees: guardCrossProjectWriteState.PLUGIN_TREES, root: guardCrossProjectWriteState.PLUGIN_ROOT } = pluginFacts());
 
 // Anything under one of these may be written even though it is outside the project: the
 // session's own scratch, the account-level Claude config (memory writes land here - blocking

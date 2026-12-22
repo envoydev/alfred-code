@@ -82,7 +82,8 @@ interface Ask { owner: EnvRow; members: EnvRow[] }
 function asksOf(rows: EnvRow[]): Ask[]
 {
     const byKey = new Map(rows.map((r) => [r.key, r]));
-    const askable = (r: EnvRow): boolean => !r.notServed && (ASKABLE_STATES as readonly string[]).includes(r.state) && !isProbeFailure(r) && !modeOf(r.detail);
+    // A key the catalog does not list (`extra`) is never asked: configure writes no AllowWriteOutside, and the key's `invalid` state is for the status and validate views.
+    const askable = (r: EnvRow): boolean => !r.extra && !r.notServed && (ASKABLE_STATES as readonly string[]).includes(r.state) && !isProbeFailure(r) && !modeOf(r.detail);
     const rides = (r: EnvRow): boolean => r.ridesWith !== NONE && byKey.has(r.ridesWith) && r.state !== 'mode';
     const out: Ask[] = [];
     for (const row of rows)

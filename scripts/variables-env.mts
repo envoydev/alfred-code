@@ -11,6 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layout from '../stack/hooks/layout.mts';
+import { keyEntry, refusalContext, withGuardFacts } from '../stack/hooks/guard-cross-project-write-allow.mts';
+import { expandTilde } from '../stack/hooks/guard-cross-project-write-helpers.mts';
+import { inside, realish } from '../stack/hooks/guard-cross-project-write-roots.mts';
+import { nativePath } from '../stack/hooks/shell-writes-constants.mts';
 import { variablesTrust } from '../stack/hooks/variables-trust.mts';
 import { AGENTS_KEY, CURSOR_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
 import { agentsDataRoot, readAgents } from './install/agents-read.mts';
@@ -145,34 +149,9 @@ function presenceOf(file: string, key: string, run: Runner): string
 // The one clause both rows carry: the env key and the variables.json key are one merged list.
 const ALLOW_WHAT = `folders outside the workspace opened without an ask - merged with ${layout.ALLOW_OUTSIDE_KEY} in variables.json`;
 const ALLOW_GIT_UNKNOWN = `${layout.ALLOW_OUTSIDE_KEY} is ignored: git cannot say variables.json is untracked`;
-const ALLOW_RELATIVE = 'a relative path';
-const foldPath = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p);
-const inFolder = (target: string, folder: string): boolean => { const rel = path.relative(foldPath(folder), foldPath(target)); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
-const expandHome = (p: string, home: string): string => (p === '~' || /^~[\\/]/.test(p) ? path.join(home, p.slice(1)) : p);
-const isFolder = (p: string): boolean => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-
-// What the refusal rule needs, built as the guard builds it (guard-cross-project-write-allow.mts): real paths, the home folder and the account folders
-// (`~/.claude`, CLAUDE_CONFIG_DIR, each `~/.claude-<name>` folder), the plugin trees below them and CLAUDE_PLUGIN_ROOT.
-function refusalContext(root: string, env: Env, home: string): layout.AllowRefusalContext
-{
-    const real = layout.realpathOrSelf;
-    const homeReal = home ? real(home) : '';
-    let linked: string[] = [];
-    try { linked = home ? fs.readdirSync(home).filter((name) => name === '.claude' || (name.startsWith('.claude-') && isFolder(path.join(home, name)))).map((name) => real(path.join(home, name))) : []; }
-    catch { /* a listing that fails leaves the literal spellings alone */ }
-    const named = [home ? path.join(home, '.claude') : '', env.CLAUDE_CONFIG_DIR || ''].filter(Boolean).map((dir) => real(expandHome(dir, home)));
-    return {
-        root: real(root),
-        home: homeReal === path.parse(homeReal).root ? '' : homeReal,
-        accountDirs: [...named, ...linked],
-        accountPrefix: home ? `${real(home)}${path.sep}.claude-` : null,
-        pluginTrees: [...named, ...linked].map((dir) => real(path.join(dir, 'plugins'))),
-        pluginRoot: env.CLAUDE_PLUGIN_ROOT ? real(expandHome(env.CLAUDE_PLUGIN_ROOT, home)) : null,
-        fold: foldPath,
-    };
-}
-// The real path of each `permissions.additionalDirectories` entry of the given settings files, a relative one taken from the project root.
-function additionalFolders(files: string[], root: string, home: string): string[]
+// The real path of each `permissions.additionalDirectories` entry of the given settings files, resolved as the guard resolves an allowance (the cell holds
+// the facts - call it inside withGuardFacts); a relative one is taken from the project root.
+function additionalFolders(files: string[], root: string): string[]
 {
     return files.flatMap((file) =>
     {
@@ -180,7 +159,7 @@ function additionalFolders(files: string[], root: string, home: string): string[
         {
             const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\u{FEFF}/u, ''));
             const held = ((data as { permissions?: { additionalDirectories?: unknown } } | null)?.permissions?.additionalDirectories);
-            return Array.isArray(held) ? held.filter((item): item is string => typeof item === 'string').map((item) => layout.realpathOrSelf(path.resolve(root, expandHome(item, home)))) : [];
+            return Array.isArray(held) ? held.filter((item): item is string => typeof item === 'string').map((item) => { const native = nativePath(expandTilde(item)); return realish(path.isAbsolute(native) ? native : path.resolve(root, native)); }) : [];
         }
         catch { return []; }
     });
@@ -195,19 +174,20 @@ function allowRow(root: string, env: Env, accountSettings: string): { row: EnvRo
     const trust = variablesTrust(key.file);
     const ignored = { tracked: layout.ALLOW_OUTSIDE_TRACKED_NOTE, norepo: layout.ALLOW_OUTSIDE_NOREPO_NOTE, unknown: ALLOW_GIT_UNKNOWN, untracked: '' }[trust];
     const row: EnvRow = ignored ? { ...base, state: 'invalid', detail: ignored } : { ...base, state: 'other', detail: '' };
-    const home = env.HOME || env.USERPROFILE || os.homedir();
-    const ctx = refusalContext(root, env, home);
-    const notes: string[] = [];
-    const covered = trust === 'untracked'
-        ? additionalFolders([path.join(root, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.json'), accountSettings], root, home) : [];
-    for (const entry of key.entries)
+    // The guard's own resolve-and-refuse step (keyEntry), on the facts the guard's setup gives the cell: status can never call used an entry the guard refuses.
+    const notes = withGuardFacts(root, () =>
     {
-        const native = expandHome(entry, home);
-        const why = path.isAbsolute(native) ? layout.allowOutsideRefusal(layout.realpathOrSelf(native), ctx) : (layout.allowOutsideRefusal(native, ctx) ?? ALLOW_RELATIVE);
-        if (why !== null) notes.push(`!! variables: ${layout.ALLOW_OUTSIDE_KEY} entry ${entry} is not used - ${why}`);
-        else if (trust === 'untracked' && !covered.some((dir) => inFolder(layout.realpathOrSelf(native), dir)))
-            notes.push(`-- variables: ${layout.ALLOW_OUTSIDE_KEY} entry ${entry} is not in permissions.additionalDirectories - Claude Code may still ask; add it in .claude/settings.local.json`);
-    }
+        const ctx = refusalContext();
+        const covered = trust === 'untracked'
+            ? additionalFolders([path.join(root, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.json'), accountSettings], root) : [];
+        return key.entries.flatMap((entry) =>
+        {
+            const one = keyEntry(entry, ctx);
+            if ('why' in one) return [`!! variables: ${layout.ALLOW_OUTSIDE_KEY} entry ${entry} is not used - ${one.why}`];
+            const hint = trust === 'untracked' && !covered.some((dir) => inside(one.real, dir));
+            return hint ? [`-- variables: ${layout.ALLOW_OUTSIDE_KEY} entry ${entry} is not in permissions.additionalDirectories - Claude Code may still ask; add it in .claude/settings.local.json`] : [];
+        });
+    });
     return { row, notes };
 }
 

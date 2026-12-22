@@ -8,6 +8,7 @@ import type { AllowRefusalContext } from './layout-variables-json.mts';
 import { fold, layout, layoutReader, real } from './guard-cross-project-write-base.mts';
 import { expandTilde, HOME } from './guard-cross-project-write-helpers.mts';
 import { inside, realish } from './guard-cross-project-write-roots.mts';
+import { nativePath, resolveOn } from './shell-writes-constants.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import { variablesTrust } from './variables-trust.mts';
 import type { VariablesTrust } from './variables-trust.mts';
@@ -29,7 +30,7 @@ function homeAccountFolders(): string[]
     }
     catch { return []; }
 }
-function refusalContext(): AllowRefusalContext
+export function refusalContext(): AllowRefusalContext
 {
     const state = guardCrossProjectWriteState;
     const home = HOME ? realish(HOME) : '';
@@ -45,7 +46,8 @@ function refusalContext(): AllowRefusalContext
     };
 }
 // One key entry: its real path, or the reason it is refused. An entry that is no absolute path here is judged as written, so the form rule can name it.
-function keyEntry(entry: string, ctx: AllowRefusalContext): { real: string } | { why: string }
+// The one resolve-and-refuse step: the guard's merge below and status (scripts/variables-env.mts, through withGuardFacts) both call it, so they never disagree.
+export function keyEntry(entry: string, ctx: AllowRefusalContext): { real: string } | { why: string }
 {
     const native = guardCrossProjectWriteState.nativePath(expandTilde(entry));
     if (!path.isAbsolute(native)) return { why: layoutReader().allowOutsideRefusal(native, ctx) ?? A_RELATIVE_PATH };
@@ -53,6 +55,32 @@ function keyEntry(entry: string, ctx: AllowRefusalContext): { real: string } | {
     const why = layoutReader().allowOutsideRefusal(resolved, ctx);
     return why === null ? { real: resolved } : { why };
 }
+// THE INSTALLED PLUGINS' OWN CODE, as the guard's setup sets it on the cell (command.mts): each account's `plugins` folder and the running plugin's root.
+// One home, so the setup and status hold the same facts. Reads `nativePath` and the real-path memo of the cell.
+export function pluginFacts(): { trees: string[]; root: string | null }
+{
+    const trees = [...new Set([HOME ? path.join(HOME, '.claude') : '', process.env.CLAUDE_CONFIG_DIR || '']
+        .filter(Boolean).map((d) => realish(path.join(expandTilde(d), 'plugins'))))];
+    const root = process.env.CLAUDE_PLUGIN_ROOT ? realish(guardCrossProjectWriteState.nativePath(expandTilde(process.env.CLAUDE_PLUGIN_ROOT))) : null;
+    return { trees, root };
+}
+// Runs `body` with the cell holding what the guard's setup gives it for a session in `root` - the native-path and drive-anchor steps shell-writes.mts gives
+// it, empty path memos, the root's real path, the plugin facts - and puts the cell back after. Status uses it to call keyEntry and refusalContext as the guard does.
+const FACT_FIELDS = ['ROOT', 'nativePath', 'resolveOn', 'realishSeen', 'realExisting', 'linkHere', 'PLUGIN_TREES', 'PLUGIN_ROOT'] as const;
+export function withGuardFacts<T>(root: string, body: () => T): T
+{
+    const cell = guardCrossProjectWriteState;
+    const saved = FACT_FIELDS.map((field) => [field, cell[field]] as const);
+    try
+    {
+        Object.assign(cell, { nativePath, resolveOn, realishSeen: new Map(), linkHere: new Map(), realExisting: new Map(), ROOT: real(root), PLUGIN_TREES: [], PLUGIN_ROOT: null });
+        const facts = pluginFacts();
+        Object.assign(cell, { PLUGIN_TREES: facts.trees, PLUGIN_ROOT: facts.root });
+        return body();
+    }
+    finally { for (const [field, value] of saved) (cell as Record<string, unknown>)[field] = value; }
+}
+
 // `opened` holds real paths, the env entries first in their order and then the key's, each folder once. A folder that holds the project would swallow the
 // gate (every sibling would sit inside it), so the merged list drops it, as the guard's lists always have.
 export function userAllowances(envValue: string | undefined, file: { entries: readonly string[]; file: string | null }, trust: (file: string) => VariablesTrust = variablesTrust): UserAllowances
