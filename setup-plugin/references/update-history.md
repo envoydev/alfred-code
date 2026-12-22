@@ -1665,13 +1665,15 @@ Nothing to do in an installed project beyond the update.
 
 ## after 3.28.0 - a commit your prompt asked for no longer stops on what it told the run to leave out
 
-- A message that asks for commits and also says 'do not commit <path>' or 'don't commit <path>' now keeps its consent. A
-  commit that takes in that path still asks. So do 'do not commit secrets' (also credentials, keys, tokens, passwords,
-  generated files, build output, node_modules) and a rule about the message's text ('no attribution in commits'). Every
-  other refusal cancels, and so does a rule about what the commit holds ('do not include the migration in the commit').
-- A small commit (2 files and 15 lines or fewer) now also passes on a COMMIT-GATE receipt that quotes an earlier
-  message of yours, where the quote or the picked label is found in the session.
+- A message that asks for commits now keeps its consent beside 'do not commit <path>', 'no <path> in the commit' or 'do not
+  include <path> in commits'. A commit that takes in that path still asks. The same forms with secrets, credentials, keys,
+  tokens, passwords, generated files, build output or node_modules, and rules about the message's text ('no attribution in
+  commits'), keep the consent too.
+- A small commit (2 files and 15 lines or fewer) now also passes on a COMMIT-GATE receipt that quotes an earlier message
+  of yours, where the quote or the picked label is found in the session. A receipt written inside the commit command needs
+  the same proof on a small commit.
 - Your newest message now binds a large commit too. A receipt no longer opens it where that message refuses the commit or
   leaves out a file it takes in.
+- A message of 256 KB or more, such as one with a pasted screenshot, is not read. A small commit after it asks.
 
 Nothing to do in an installed project beyond the update.
