@@ -1,12 +1,13 @@
 // The PowerShell forms of a critical command. PowerShell's `( ... )` is no POSIX frame, so the text is read as lower-case
 // tokens, one statement at a time, with every quoted string blanked first: a quoted `iex` is an example or an argument,
 // and a script handed to `powershell -Command` is read on its own through `powerShellScripts`.
-import { parseShell } from './shell-writes.mts';
-import type { CommandWord } from './shell-writes.mts';
+import { blankComments, blankHeredocs, heredocOwners, heredocsOf, heredocVerbatim, parseShell } from './shell-writes.mts';
+import type { Cmd, CommandWord } from './shell-writes.mts';
 import type { CriticalKind } from './guard-web-command-types.mts';
 import {
-    CRITICAL_KIND, POWERSHELL, PS_CLIPBOARD_WORDS, PS_COMMAND_BEFORE, PS_COMMAND_FLAG, PS_DECODE_WORDS, PS_DOWNLOAD_WORDS, PS_ENCODED_FLAG,
-    PS_ENCODED_SHORT, PS_FLAG_SPAN, PS_FLAG_VALUES, PS_RUNNERS, PS_SCRIPT_FILE_TOKEN, PS_SCRIPT_FLAGS, PS_SCRIPTBLOCK, PS_SCRIPTBLOCK_CREATE, PS_STATEMENT_BREAK,
+    CRITICAL_KIND, HEREDOC_OPS, INTERPRETER_PREFIXES, NOTE_ASSIGNMENT, NOTE_DOUBT, NOTE_ENDING, NOTE_GIT, NOTE_GIT_VERBS, NOTE_RUNNER_WORDS,
+    NOTE_WRITE_OPS, PLAIN_CAT, POWERSHELL, PS_CLIPBOARD_WORDS, PS_COMMAND_BEFORE, PS_COMMAND_FLAG, PS_DECODE_WORDS, PS_DOWNLOAD_WORDS, PS_ENCODED_FLAG,
+    PS_ENCODED_SHORT,PS_FLAG_SPAN, PS_FLAG_VALUES, PS_RUNNERS, PS_SCRIPT_FILE_TOKEN, PS_SCRIPT_FLAGS, PS_SCRIPTBLOCK, PS_SCRIPTBLOCK_CREATE, PS_STATEMENT_BREAK,
     PS_TOKEN, RUNNER_COMMANDS,
 } from './guard-web-command-constants.mts';
 
@@ -23,6 +24,81 @@ function blankQuoted(command: string): string
         from = Math.max(from, end);
     }
     return out + command.slice(from);
+}
+
+const fileName = (word: string): string => (word.split(/[\\/]/).pop() ?? '').toLowerCase().replace(/\.exe$/, '');
+
+const unquoted = (word: string): string => word.replace(/^(['"])(.*)\1$/, '$2');
+
+// The note file a command writes its own heredoc to, or null: a plain `cat` with one `>` or `>>` to a literal note name.
+function noteWrittenBy(cmd: Cmd | undefined): string | null
+{
+    if (!cmd || cmd.words.length !== 1 || cmd.words[0]?.raw !== PLAIN_CAT || cmd.redirs.length !== 2)
+    {
+        return null;
+    }
+    const target = unquoted(cmd.redirs.find((redir) => NOTE_WRITE_OPS.has(redir.op))?.target?.raw ?? '');
+    const fed = cmd.redirs.some((redir) => HEREDOC_OPS.has(redir.op));
+    return fed && NOTE_ENDING.test(target) && !NOTE_DOUBT.test(target) ? target : null;
+}
+
+// Whether nothing else in the command could run a note: no assignment, no interpreter, shell or sourcing word, and no word
+// that names a written file. A `git add` or `git diff` with no redirect only reads the file.
+function noteStaysUnread(cmds: readonly Cmd[], writers: ReadonlySet<Cmd>, names: readonly string[]): boolean
+{
+    return cmds.every((cmd) =>
+    {
+        const [first, second] = cmd.words.map((word) => word.raw);
+        if (writers.has(cmd) || (first === NOTE_GIT && NOTE_GIT_VERBS.has(second ?? '') && cmd.redirs.length === 0))
+        {
+            return true;
+        }
+        const words = [...cmd.words, ...cmd.redirs.flatMap((redir) => (redir.target ? [redir.target] : []))].map((word) => unquoted(word.raw).toLowerCase());
+        return !words.some((word) => NOTE_ASSIGNMENT.test(word) || NOTE_RUNNER_WORDS.has(fileName(word)) || INTERPRETER_PREFIXES.some((prefix) => fileName(word).startsWith(prefix))
+            || names.some((name) => word.includes(name)));
+    });
+}
+
+// The command with each heredoc body blanked where all of them are only written to a note: the tag is quoted, the owner is a
+// plain `cat` into a note file, and nothing else in the command could run it. Any doubt, a throw included, returns the
+// command as written, so the PowerShell reader judges the body.
+export function withoutUnreadNotes(command: string): string
+{
+    try
+    {
+        const docs = heredocsOf(command);
+        if (docs.length === 0 || docs.some((doc) => !heredocVerbatim(command, doc)))
+        {
+            return command;
+        }
+        const blanked = blankHeredocs(command, docs);
+        if (NOTE_DOUBT.test(blanked))
+        {
+            return command;
+        }
+        const parsed = parseShell(blankComments(blanked));
+        const owners = heredocOwners(parsed, docs);
+        const writers = new Set<Cmd>();
+        const names: string[] = [];
+        for (const doc of docs)
+        {
+            const owner = owners.get(doc.index);
+            const target = noteWrittenBy(owner);
+            if (!owner || target === null)
+            {
+                return command;
+            }
+            writers.add(owner);
+            names.push(fileName(target));
+        }
+        // a second write to one note is another command that names it
+        const once = new Set(names).size === names.length;
+        return once && !parsed.tooDeep && noteStaysUnread(parsed.cmds, writers, names) ? blanked : command;
+    }
+    catch
+    {
+        return command;
+    }
 }
 
 const tokensOf = (statement: string): Token[] => [...statement.matchAll(PS_TOKEN)].map((match) => ({ text: match[0], at: match.index }));

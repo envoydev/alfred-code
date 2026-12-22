@@ -113,6 +113,22 @@ export const PS_FLAG_VALUES: ReadonlySet<string> = new Set(['bypass', 'unrestric
 // Commands that run text given as an argument, each argument judged again: a quoted script, a remote command.
 export const RUNNER_COMMANDS: ReadonlySet<string> = new Set(['powershell', 'pwsh', 'cmd', 'start-process', 'saps', 'start', 'ssh', 'wsl', 'invoke-command', 'icm']);
 
+// A note that only quotes a command (`withoutUnreadNotes`): a plain `cat` writes its quoted-tag heredoc to a note file.
+export const PLAIN_CAT = 'cat';
+export const HEREDOC_OPS: ReadonlySet<string> = new Set(['<<', '<<-']);
+export const NOTE_WRITE_OPS: ReadonlySet<string> = new Set(['>', '>>']);
+// A file with any other ending, or none, is no note: a later call can run it, and no guard reads it then.
+export const NOTE_ENDING = /\.(?:md|markdown|txt|rst|adoc)$/i;
+// Outside the bodies, what keeps the reader from being sure: a pipe, a group, an expansion, a glob, an escape, and what
+// PowerShell reads another way than a POSIX shell (a block comment, a here-string, a curly quote).
+export const NOTE_DOUBT = /[|(){}$`\\*?[\]]|<#|#>|@['"]|(?!['"])\p{Quotation_Mark}/u;
+// An assignment word: it can name what a later command runs where no word check reads it.
+export const NOTE_ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
+// The words that could run a note without naming it, or hand it to something that does.
+export const NOTE_RUNNER_WORDS: ReadonlySet<string> = new Set([...INTERPRETERS, ...SOURCERS, ...POWERSHELL, ...RUNNER_COMMANDS, 'xargs', 'alias', 'trap', 'function']);
+export const NOTE_GIT = 'git';
+export const NOTE_GIT_VERBS: ReadonlySet<string> = new Set(['add', 'diff']);
+
 // Persistence steps.
 export const LAUNCHCTL_VERBS: ReadonlySet<string> = new Set(['load', 'bootstrap', 'submit']);
 export const CRONTAB_USER_FLAG = '-u';

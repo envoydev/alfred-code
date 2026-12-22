@@ -7,7 +7,7 @@ import { carriedScripts, commandWords, parseShell } from './shell-writes.mts';
 import type { CommandWord } from './shell-writes.mts';
 import type { CriticalKind, RiskKind } from './guard-web-command-types.mts';
 import { isInterpreter, pipelineKind, substitutionKind } from './guard-web-command-forms.mts';
-import { powerShellKind, runnerScripts } from './guard-web-command-powershell.mts';
+import { powerShellKind, runnerScripts, withoutUnreadNotes } from './guard-web-command-powershell.mts';
 import {
     APPLESCRIPT_ESCAPE, APPLESCRIPT_RUN, BRACE_SEPARATOR, BRACE_WORD, CARRY_DEPTH, CERTUTIL_FETCH, CHMOD_FLAG, CHMOD_OCTAL, CHMOD_SYMBOLIC_EXEC, CRITICAL_KIND, CRON_READ_FLAGS, CRONTAB_USER_FLAG, HAS_URL, LAUNCHCTL_VERBS,
     LINE_BREAK, ODD_DIGIT, OSASCRIPT_DANGER, OSASCRIPT_SCRIPT_FLAG, OSASCRIPT_VALUE_FLAGS, PERSISTENCE_CMDLETS, QUOTES, REG_PROGRAMS, REGISTRY_WRITERS, REGSVR_REMOTE, REGSVR_SCRIPTLET,
@@ -98,7 +98,7 @@ function kindAt(command: string, depth: number): CriticalKind | null
         ?? carriedKind(command, words, depth)
         ?? words.map(standaloneKind).find((kind) => kind !== null)
         ?? stdinAppleScriptKind(words, command)
-        ?? powerShellKind(command);
+        ?? powerShellKind(withoutUnreadNotes(command));
 }
 
 // The critical kind of a command, or null. A throw of the reader reaches the caller: a throw is no 'nothing found', and the shell
