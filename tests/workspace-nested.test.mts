@@ -102,10 +102,10 @@ for (const [value, left] of [['cursor', undefined], ['Cursor', 'Cursor']] as con
 const realGit = execFileSync('/bin/sh', ['-c', 'command -v git || true'], { encoding: 'utf8' }).trim();
 const HELD_FILES: [string, RegExp, (local: string, repo: string, work: string) => void][] = [
     ['tracked by git', /is tracked by git/, (local, repo) => void execFileSync('git', ['add', '-f', '--', local], { cwd: repo })],
-    ['unanswered by git', /git could not say whether \.claude\/settings\.local\.json is tracked - to take it out by hand/,(_local, _repo, work) =>
+    ['unanswered by git', /git could not say whether \.claude\/settings\.local\.json is tracked - to take it out by hand/, (_local, _repo, work) =>
         fs.writeFileSync(path.join(work, 'bin', 'git'),
             `#!/bin/sh\ncase "$*" in *ls-files*--error-unmatch*settings.local.json*) exit 128;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 })],
-    ['not writable', /is not writable - to take it out by hand/,(local) => fs.chmodSync(local, 0o400)],
+    ['not writable', /is not writable - to take it out by hand/, (local) => fs.chmodSync(local, 0o400)],
 ];
 for (const [what, why, hold] of HELD_FILES)
     test(`remove-nested finishes where the file holding the own agents value is ${what}`, POSIX_ONLY, () =>
