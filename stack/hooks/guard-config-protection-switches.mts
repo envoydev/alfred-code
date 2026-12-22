@@ -79,6 +79,16 @@ export function settingsAt(abs: string): WatchedFile | null {
     let read: string[] = [];
     try { read = layout ? layout.ownVariablesFiles(guardConfigProtectionState.ROOT) : []; } catch { /* the fallback below watches the session folder's own file */ }
     for (const file of read.length ? read : [variablesOf(guardConfigProtectionState.ROOT)]) addVariables(file);
+    // The folder the cross-project guard roots on (layout.sessionRoot: the repository top for a session in a sub-folder) is watched too, with its own settings and its reader's
+    // files, so the guard that opens the list and the guard that watches it never name different files. The set only grows: the folder above is never dropped for it.
+    try {
+      const top = layout ? layout.sessionRoot(guardConfigProtectionState.CWD || guardConfigProtectionState.ROOT) : '';
+      if (top && foldCase(real(top)) !== foldCase(real(guardConfigProtectionState.ROOT))) {
+        add(path.join(top, CLAUDE_DIR, WATCHED_NAMES.settings));
+        add(path.join(top, CLAUDE_DIR, WATCHED_NAMES.local));
+        for (const file of layout!.ownVariablesFiles(top)) addVariables(file);
+      }
+    } catch { /* no layout engine, or a folder that cannot be resolved: the root's own files are watched above */ }
     const account = accountDir();
     if (account) add(path.join(account, WATCHED_NAMES.settings));
     try {

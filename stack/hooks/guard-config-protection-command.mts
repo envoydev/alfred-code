@@ -108,13 +108,9 @@ function blockCall(input: Payload, cls: string, text: string, route?: unknown) {
   process.exit(code); // guard-ask: blockCall exit
 }
 
-// The root is the cross-project guard's too (layout.sessionRoot): the two guards must name the one folder whose variables.json holds the allow list.
-// A copy without the layout engine keeps the project dir, else the session folder.
-guardConfigProtectionState.ROOT = (() => {
-  const cwd = guardConfigProtectionState.payload.cwd || process.cwd();
-  try { if (layout) return layout.sessionRoot(cwd); } catch { /* the fallback below */ }
-  return process.env.CLAUDE_PROJECT_DIR || cwd;
-})();
+// The root stays the project dir, else the session folder: a sub-folder or a dotfiles home must not move it to a repository the folder is not the project of. The folder the
+// cross-project guard roots on (layout.sessionRoot) is watched as well, in settingsAt, so the two guards never name different files for the allow list.
+guardConfigProtectionState.ROOT = process.env.CLAUDE_PROJECT_DIR || guardConfigProtectionState.payload.cwd || process.cwd();
 guardConfigProtectionState.CWD = guardConfigProtectionState.payload.cwd || guardConfigProtectionState.ROOT;
 
 guardConfigProtectionState.HOME_DIR = (() => { try { return (require('os') as typeof import('os')).homedir() || ''; } catch { return process.env.HOME || ''; } })();

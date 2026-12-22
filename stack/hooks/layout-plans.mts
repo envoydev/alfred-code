@@ -171,13 +171,15 @@ const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];
 export const holdsRecord = (dir: string): boolean => INSTALL_RECORDS.some((r) => fs.existsSync(path.join(dir, '.claude', ...r)));
 // THE SESSION'S ROOT, one answer for the guards that must agree on it (the cross-project guard and the config guard): CLAUDE_PROJECT_DIR, which the harness
 // sets for every hook; else the nearest folder at or above `cwd` holding a `.git` entry, since `cwd` may be a sub-folder the session moved into; else `cwd` itself.
-// A guard that took the session folder as the root watched a file the other guard's root never named.
+// The climb stops at the home folder, as gitTopOf's does: a `.git` in the home (a dotfiles repository) makes no project of every folder under it, and a home is never a root.
 export function sessionRoot(cwd: string, env: Env = process.env): string
 {
     if (env.CLAUDE_PROJECT_DIR) return env.CLAUDE_PROJECT_DIR;
+    const home = dirKey(os.homedir());
     let dir = path.resolve(cwd);
     for (let i = 0; i < 64; i++)
     {
+        if (dirKey(dir) === home) break;
         if (fs.existsSync(path.join(dir, '.git'))) return dir;
         const parent = path.dirname(dir);
         if (parent === dir) break;
