@@ -16,7 +16,7 @@ const PROJECT = path.join(HOME, 'work', 'proj');
 const SAVED = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
 for (const dir of [PROJECT, CONFIG, PLUGIN_ROOT]) fs.mkdirSync(dir, { recursive: true });
 Object.assign(process.env, { HOME, USERPROFILE: HOME, CLAUDE_CONFIG_DIR: CONFIG });
-const { envAllow, ownAllowOf, userAllowances } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
+const { envAllow, ownAllowOf, trustOf, userAllowances } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
 const { realish, inside } = await import('../stack/hooks/guard-cross-project-write-roots.mts');
 const { expandTilde } = await import('../stack/hooks/guard-cross-project-write-helpers.mts');
 const { guardCrossProjectWriteState: state } = await import('../stack/hooks/guard-cross-project-write-state.mts');
@@ -62,6 +62,14 @@ test('a tracked, unknown or no-repository file opens only the env list', () =>
     assert.strictEqual(none.ignored, null);
     userAllowances(ext('a'), { entries: [ext('c')], file: null }, () => { asked++; return 'untracked'; });
     assert.strictEqual(asked, 0, 'no file, no git question');
+});
+
+test('a variables-trust.mts that fails to load, or to answer, is trust unknown', () =>
+{
+    const broken = (): never => { throw new Error('the module did not load'); };
+    assert.strictEqual(trustOf(path.join(TMP, 'variables.json'), broken), 'unknown', 'a load that throws');
+    assert.strictEqual(trustOf(path.join(TMP, 'variables.json'), () => ({ variablesTrust: broken })), 'unknown', 'an answer that throws');
+    assert.strictEqual(trustOf(path.join(TMP, 'variables.json'), () => ({ variablesTrust: () => 'untracked' as const })), 'untracked', 'a verdict the module gives passes through');
 });
 
 test('duplicates and a trailing separator merge into one entry', () =>

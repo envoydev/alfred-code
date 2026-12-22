@@ -563,6 +563,19 @@ test('env: the detail of an invalid key names its reason once', () =>
     assert.strictEqual(allowProblemDetail('AllowWriteOutside must be a list of folders'), 'AllowWriteOutside must be a list of folders - not read');
 });
 
+test('env: a folder name that holds the words does not stand in for the reader\'s own', () =>
+{
+    // The reader quotes a relative item as written, so an item can hold any text; the detail still ends ' - not read'.
+    for (const item of ['is not read', 'x is not read - the key is AllowWriteOutside', 'variables.json could not be read'])
+    {
+        const read = layout.allowOutsideOfParsed({ [KEY]: [item] });
+        assert.ok(read.problem?.includes(item), `the problem quotes the item: ${read.problem}`);
+        assert.strictEqual(allowProblemDetail(read.problem), `${read.problem} - not read`, item);
+    }
+    const off = layout.allowOutsideOfParsed({ allowwriteoutside: ['/a'] });
+    assert.strictEqual(allowProblemDetail(off.problem), off.problem, 'the reader\'s own wrong-case sentence is kept as it is');
+});
+
 test('env: AllowWriteOutside shows as its own row, after the extra keys', () =>
 {
     const p = allowProject({ [KEY]: ['/a', '~/b'] });

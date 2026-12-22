@@ -6,9 +6,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { verdictOf } from '../scripts/hook-test-env.mts';
+import { isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
 import { envOf, withFixture } from './cross-read-fixture.mts';
 import type { Fixture } from './cross-read-fixture.mts';
+isolateHookSuite({ ownTmp: true });
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const KEY = 'AllowWriteOutside';
@@ -51,6 +52,14 @@ for (const missing of ['shell-writes-constants.mts', 'shell-writes.mts', 'variab
         assert.strictEqual(outsideWrite(fx, hooksWithout(fx, missing)), 'ask');
     }));
 }
+
+test('variables-trust.mts present but broken: a listed folder is ignored and the write asks', withFixture((fx) =>
+{
+    listShared(fx);
+    const copy = hooksWithout(fx, null);
+    fs.writeFileSync(path.join(copy, 'variables-trust.mts'), "throw new Error('broken module');\n");
+    assert.strictEqual(outsideWrite(fx, copy), 'ask', 'a module that throws gives no verdict');
+}));
 
 test('variables-trust.mts missing: a listed folder is ignored and the write asks', withFixture((fx) =>
 {

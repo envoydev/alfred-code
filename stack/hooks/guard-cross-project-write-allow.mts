@@ -16,9 +16,11 @@ const require = createRequire(import.meta.url);
 const A_RELATIVE_PATH = 'a relative path';
 // The tracked-file verdict, from variables-trust.mts loaded on use: an install without that file gives 'unknown' (the key opens nothing, the guard asks as it does
 // with no key), where a static import would end the guard at load with exit 1 - which Claude Code treats as non-blocking.
-function trustOf(file: string): VariablesTrust
+// `load` is the seam a test hands a module that throws.
+type TrustModule = Pick<typeof import('./variables-trust.mts'), 'variablesTrust'>;
+export function trustOf(file: string, load: () => TrustModule = () => require('./variables-trust.mts') as TrustModule): VariablesTrust
 {
-    try { return (require('./variables-trust.mts') as typeof import('./variables-trust.mts')).variablesTrust(file); }
+    try { return load().variablesTrust(file); }
     catch { return 'unknown'; }
 }
 export interface UserAllowances { opened: string[]; refused: Array<{ entry: string; why: string }>; ignored: VariablesTrust | null }

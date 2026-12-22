@@ -154,7 +154,9 @@ const ALLOW_WHAT = `folders outside the workspace opened without an ask - merged
 export function allowProblemDetail(problem: string | null): string
 {
     if (problem === null) return 'variables.json could not be read';
-    return /\b(?:is not|could not be) read\b/.test(problem) ? problem : `${problem} - not read`;
+    // Only the reader's two whole sentences stand as they are. A match anywhere else can sit inside a quoted item, which is the user's text.
+    const own = problem === 'variables.json could not be read' || problem.endsWith(` is not read - the key is ${layout.ALLOW_OUTSIDE_KEY}`);
+    return own ? problem : `${problem} - not read`;
 }
 // The real path of each `permissions.additionalDirectories` entry of the given settings files, resolved as the guard resolves an allowance (the cell holds
 // the facts - call it inside withGuardFacts); a relative one is taken from the project root.
