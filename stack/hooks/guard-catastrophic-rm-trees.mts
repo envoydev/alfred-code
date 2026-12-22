@@ -1,9 +1,10 @@
 // A WORKTREE REMOVED WITH UNCOMMITTED WORK: a forced `git worktree remove` and a recursive `rm` of a linked worktree throw
 // that work away as surely as a discard does. A worktree whose `git status --porcelain` lists anything but an untracked
 // link, or gives no answer, asks; a clean one passes, ignored files and all. Under auto-run the run's own work goes
-// (run-made.mts). An `rm` of a word nobody can read judges the linked worktrees whose folder, or folder above, the
-// command names. A removal by `xargs` or `find -exec` names no folder here and is not read, and neither is another
-// repository's worktree deeper than one level under the target.
+// (run-made.mts). A glob takes a tree only where it can match it or a folder above it. An `rm` of a word nobody can read
+// judges the linked worktrees whose folder, or folder above, the command names, and every one where the command lists
+// them. A removal by `xargs` or `find -exec` names no folder here and is not read, and neither is another repository's
+// worktree deeper than one level under the target.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,6 +21,13 @@ const RECURSIVE_RE = /^(?:--r(?:e(?:c(?:u(?:r(?:s(?:i(?:ve?)?)?)?)?)?)?)?$|-[a-z
 const UNREADABLE_RE = /[$`]/;
 const SPECIAL_RE = /[*?[{]/;
 const NOT_AN_OPERAND_RE = /^(?:-.*|\{\}|\+|;|\\;)$/;
+// What a glob matcher may read wrong: a negated class, an extended glob, an escape and a step up out of the folder.
+const UNJUDGED_RE = /\[[!^]|[()\\]|(?:^|\/)\.\.(?:\/|$)/;
+// A last part that names every entry of its folder: `*`, `.*`, `{*,.*}`.
+const EVERY_ENTRY_RE = /^(?:\*+|\.\*|\{[*?.,]+\})$/;
+const LISTING_RE = /\bworktree[ \t]+list\b/;
+// The file systems that take a name in either case.
+const CASELESS = process.platform === 'darwin' || process.platform === 'win32';
 const UNREAD_ROW = 'git cannot say what this worktree holds';
 const DEADLINE_MS = 10000;
 const CALL_MS = 5000;
@@ -49,7 +57,12 @@ function allIn(dir: string, known: Map<string, string[] | null>): string[] | nul
     let found = known.get(dir);
     if (found === undefined)
     {
-        try { found = gitAt(dir)(['worktree', 'list', '--porcelain']).split(/\r?\n/).filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length)); }
+        try
+        {
+            const rows = gitAt(dir)(['worktree', 'list', '--porcelain']).split(/\r?\n/).filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length));
+            // git always lists the main worktree: nothing at all is no answer.
+            found = rows.length ? rows : null;
+        }
         catch { found = null; }
         known.set(dir, found);
     }
@@ -62,12 +75,30 @@ const listedIn = (dir: string, known: Map<string, string[] | null>): string[] | 
 const stands = (name: string, command: string): boolean =>
     name !== '' && new RegExp(String.raw`(?<![\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\w-])`).test(command);
 // The linked worktrees a word nobody can read may name: by their own folder, or by the folder above where that is not
-// the repository itself.
+// the repository itself, never the one the `rm` runs in. A command that lists the worktrees may name every one.
 function namedIn(base: string, known: Map<string, string[] | null>, command: string): string[]
 {
     const [main = '', ...linked] = allIn(base, known) ?? [];
-    return linked.filter((tree) => stands(path.basename(tree), command)
-        || (realOf(path.dirname(tree)) !== realOf(main) && stands(path.basename(path.dirname(tree)), command)));
+    if (LISTING_RE.test(command)) return linked;
+    return linked.filter((tree) => !within(realOf(base), realOf(tree)) && (stands(path.basename(tree), command)
+        || (realOf(path.dirname(tree)) !== realOf(main) && stands(path.basename(path.dirname(tree)), command))));
+}
+// Whether a glob, read from the folder before its first special character, can take the tree at `rel` below that folder:
+// it matches the tree or a folder above it, or it names every entry of the tree. A pattern nobody can judge takes it.
+function globTakes(rel: string, rest: string): boolean
+{
+    if (UNJUDGED_RE.test(rest)) return true;
+    const fold = (text: string): string => (CASELESS ? text.toLowerCase() : text);
+    const names = rel.split(path.sep).filter(Boolean);
+    const parts = rest.split('/').filter(Boolean);
+    const matches = (depth: number, count: number): boolean => path.posix.matchesGlob(fold(names.slice(0, depth).join('/')), fold(parts.slice(0, count).join('/')));
+    try
+    {
+        if (names.some((_name, i) => matches(i + 1, parts.length))) return true;
+        if (!EVERY_ENTRY_RE.test(parts.at(-1) ?? '')) return false;
+        return names.length === 0 ? parts.length === 1 : parts.length > 1 && matches(names.length, parts.length - 1);
+    }
+    catch { return true; }
 }
 // The target where it is a linked worktree, else the linked worktrees right under it, listed or not.
 function treesAt(dir: string): string[]
@@ -81,15 +112,20 @@ function treesAt(dir: string): string[]
 function takenBy(written: string, base: string, known: Map<string, string[] | null>, command: string): string[]
 {
     if (UNREADABLE_RE.test(written)) return namedIn(base, known, command);
-    const word = homed(written);
+    const word = process.platform === 'win32' ? homed(written).replace(/\\/g, '/') : homed(written);
     const special = word.search(SPECIAL_RE);
-    const plain = special < 0 ? word : word.slice(0, special);
-    const target = path.resolve(base, special < 0 || /[\\/]$/.test(plain) ? plain || '.' : path.dirname(plain));
+    // Where the folder before the first special character ends: the glob is read from there.
+    const cut = special < 0 ? word.length : word.slice(0, special).search(/[^\\/]*$/);
+    const target = path.resolve(base, word.slice(0, cut) || '.');
     // `rm` of a link takes the link alone.
     if (special < 0 && !/[\\/]$/.test(word) && isLinked(target)) return [];
     const under = realOf(target);
-    const listed = [...listedIn(base, known) ?? [], ...listedIn(nearest(target), known) ?? []];
-    return [...listed.filter((tree) => within(realOf(tree), under)), ...(special < 0 ? treesAt(target) : [])];
+    const answers = [listedIn(base, known), listedIn(nearest(target), known)];
+    const listed = answers.flatMap((trees) => trees ?? []).filter((tree) => within(realOf(tree), under));
+    if (special < 0) return [...listed, ...treesAt(target)];
+    // With no list, the worktrees right there are read from the folder itself.
+    const found = answers.every((trees) => trees === null) ? treesAt(target).filter((tree) => within(realOf(tree), under)) : listed;
+    return found.filter((tree) => globTakes(path.relative(under, realOf(tree)), word.slice(cut)));
 }
 
 function removedByRm(read: GitRead, cwd: string, known: Map<string, string[] | null>): string[]

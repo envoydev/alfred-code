@@ -363,11 +363,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   replaying the run's calls over `HEAD:<file>` (or over its creating Write) gives the text on disk to the character. Its
   git calls share one 10 s deadline. `guard-catastrophic-rm-trees.mts` asks for a removal over uncommitted work, with
   or without auto-run. It reads a forced `git worktree remove` (any prefix of `--force`; a name, variable or glob judges
-  every linked worktree of the repository) and a recursive `rm` (each linked worktree at or under the target, or under
-  the folder before a glob; a variable or substitution judges each one whose folder name, or parent folder's name where
-  that is not the repository, stands in the command), with one 10 s deadline for its git calls. It does not read
-  `xargs rm -rf`, `find -exec` or `-delete`, PowerShell `Remove-Item`, a removal inside a script or another repository's
-  worktree deeper than one level under the target; an untracked link is no work. A missing or broken module judges no
+  every linked worktree of the repository) and a recursive `rm` (each linked worktree at or under the target; a glob only
+  where it can match the worktree or a folder above it, `<tree>/*` counting as the tree; a variable or substitution each
+  one whose folder name, or parent folder's name where that is not the repository, stands in the command, the one the
+  `rm` runs in aside, and every one where the command lists the worktrees), with one 10 s deadline for its git calls. Its
+  limits: it does not read `xargs rm -rf`, `find -exec` or `-delete`, `trash`, an interpreter's delete, PowerShell
+  `Remove-Item`, a removal inside a script, `rm -rf <tree>/src`, `rm -rf "$DIR"` with `DIR` set before the command, another
+  repository's worktree deeper than one level under the target, or a `chmod` where `core.fileMode` is false; an untracked
+  link is no work. A missing or broken module judges no
   removal, but for a forced `git worktree remove`, which then asks. It stands on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain
   asks (so the route ends at a compaction), and a refusal in the words the guard knows, in any message but a push-only
   one, holds everything. No word of

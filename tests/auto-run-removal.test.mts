@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { MANY, RM, bash, fixture, gitDid, holds, passes, repo, session, verdict, type Fixture } from './auto-run-acts-fixture.mts';
 import { git } from './cross-read-fixture.mts';
@@ -82,6 +83,40 @@ test('an rm of a word that cannot be read judges only the worktrees the command 
     holds(judged(fx, 'rm -rf "$BUILD/inside"'), 'the folder name stands');
 });
 
+test('a glob asks only where it can match a worktree or a folder above it', () =>
+{
+    const fx = fixture();
+    const t = tree(fx);
+    change(t.app);
+    const n = t.name;
+    for (const command of ['rm -rf *.egg-info', 'rm -rf dist*', 'rm -rf {dist,build}', 'rm -rf */node_modules', 'rm -rf **/dist', 'rm -rf [Bb]in [Oo]bj',
+        'rm -rf .worktrees/*/node_modules', `rm -rf .worktrees/${n}/dist*`, `rm -rf .worktrees/${n}/*.log`, 'rm -rf src/*', 'rm -rf .cache*'])
+        passes(judged(fx, command), command);
+    for (const command of ['rm -rf .w*', `rm -rf .work*/${n}`, 'rm -rf .worktrees/*', `rm -rf .worktrees/${n}/*`, `rm -rf .worktrees/${n}/{*,.*}`, `rm -rf ${fx.proj}/.w*`,
+        'rm -rf .*', 'rm -rf [!x]*', 'rm -rf .worktrees/[^x]*', 'cd .worktrees && rm -rf w*'])
+        holds(judged(fx, command), command);
+    if (process.platform === 'darwin' || process.platform === 'win32') holds(judged(fx, 'rm -rf .Work*'), 'the file system takes either case');
+});
+
+test('matching a glob prints nothing on this Node', () =>
+{
+    const run = spawnSync(process.execPath, ['-e', 'require("node:path").matchesGlob("a/b", "a/*")'], { encoding: 'utf8' });
+    assert.deepStrictEqual([run.status, run.stderr], [0, '']);
+});
+
+test('a worktree the rm runs in is left out of an unread word, and a listing of the worktrees judges every one', () =>
+{
+    const fx = fixture();
+    const t = tree(fx);
+    change(t.app);
+    const scratch = `cd ${t.dir} && T=$(mktemp -d) && cp app.js "$T" && rm -rf "$T"`;
+    passes(judged(fx, scratch), scratch);
+    passes(verdict(fx, RM, off(fx), bash('T=$(mktemp -d) && rm -rf "$T"'), { cwd: t.dir }), 'the shell stands in the worktree');
+    for (const command of ['for w in $(git worktree list --porcelain | cut -c10-); do rm -rf "$w"; done',
+        'git worktree list | while read w rest; do rm -rf "$w"; done', `cd ${t.dir} && for w in $(git -C ${fx.proj} worktree list); do rm -rf "$w"; done`])
+        holds(judged(fx, command), command);
+});
+
 // A `git` on PATH that fails, or sleeps before `status`.
 function fakeGit(fx: Fixture, body: string): Record<string, string>
 {
@@ -101,6 +136,10 @@ test('a broken git asks only for a removal of a worktree, and a hanging one is b
     passes(judged(fx, 'rm -rf dist', broken), 'no worktree named');
     holds(judged(fx, `git worktree remove --force .worktrees/${t.name}`, broken), 'a worktree removal');
     holds(judged(fx, `rm -rf .worktrees/${t.name}`, broken), 'a target with a .git file');
+    holds(judged(fx, 'rm -rf .worktrees/*', broken), 'the folder of worktrees by a glob');
+    const silent = fakeGit(fx, 'case "$*" in *"worktree list"*) exit 0;; esac\nexec REAL "$@"');
+    holds(judged(fx, `git worktree remove --force ${t.name}`, silent), 'a listing that prints nothing, by name');
+    holds(judged(fx, 'rm -rf .worktrees/*', silent), 'a listing that prints nothing, by a glob');
     for (let i = 0; i < 4; i++) tree(fx);
     const slow = fakeGit(fx, 'case "$*" in *status*) sleep 4;; esac\nexec REAL "$@"');
     const started = Date.now();

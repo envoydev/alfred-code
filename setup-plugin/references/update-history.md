@@ -1691,8 +1691,9 @@ Nothing to do in an installed project beyond the update.
 - No word of a prompt opens an act. An outside read, create or edit is set aside and listed at the end, and the run goes
   on with the rest. A folder you name in `AllowWriteOutside` needs no ask.
 - With or without auto-run: a forced `git worktree remove` and a recursive `rm` of a worktree that holds uncommitted work
-  now ask. An `rm` of a variable asks only about a worktree whose folder, or folder above, the command names. A removal by
-  `xargs`, `find`, PowerShell `Remove-Item` or a script is not read, nor another repository's worktree deeper than one
-  level under the target.
+  now ask. A glob asks only where it can match a worktree or a folder above it. An `rm` of a variable asks about a
+  worktree whose folder, or folder above, the command names, or about every one where the command lists them. Not read:
+  `xargs`, `find`, `trash`, an interpreter's delete, PowerShell `Remove-Item`, a script, `rm -rf <tree>/src`, a `$DIR` set
+  before the command, another repository's worktree deeper than one level, and a `chmod` where `core.fileMode` is false.
 
 Nothing to do in an installed project beyond the update.
