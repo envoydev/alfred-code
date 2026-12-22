@@ -28,17 +28,22 @@ interface Case {
   files?: string[]; rows?: string[]; command?: string; stage?: boolean; folder?: string; env?: Record<string, string>;
   // the session's project folder is the folder above `folder`, not the repo itself
   above?: boolean;
+  // the commit runs in a linked worktree at this path of the repo, and the session's project folder is the main checkout
+  worktree?: string;
   // a receipt: the helper's VERIFIED one quoting the given words, or its own text
   quote?: string; text?: string;
 }
-function run({ files = ['a.txt'], rows = [], command = 'git commit -m x', stage = true, folder = '', env: extra = {}, above = false, quote, text }: Case) {
+function run({ files = ['a.txt'], rows = [], command = 'git commit -m x', stage = true, folder = '', env: extra = {}, above = false, worktree, quote, text }: Case) {
   const root = fs.mkdtempSync(path.join(TMP, 'r-'));
-  const dir = path.join(root, folder);
-  fs.mkdirSync(dir, { recursive: true });
+  const main = path.join(root, folder);
+  fs.mkdirSync(main, { recursive: true });
+  const dir = worktree ? path.join(main, worktree) : main;
   const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
-  git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
-  fs.writeFileSync(path.join(dir, 'seed.txt'), 'seed\n');
-  git('add', '-A'); git('commit', '-qm', 'seed');
+  const first = (...a: string[]) => spawnSync('git', ['-C', main, ...a], { encoding: 'utf8' });
+  first('init', '-q'); first('config', 'user.email', 't@example.com'); first('config', 'user.name', 'test');
+  fs.writeFileSync(path.join(main, 'seed.txt'), 'seed\n');
+  first('add', '-A'); first('commit', '-qm', 'seed');
+  if (worktree) assert.equal(first('worktree', 'add', '-q', '-b', 'side', worktree).status, 0);
   for (const f of files) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.writeFileSync(path.join(dir, f), 'one\n');
@@ -46,7 +51,7 @@ function run({ files = ['a.txt'], rows = [], command = 'git commit -m x', stage 
   if (stage) git('add', '-f', '--', ...files);
   const tp = path.join(TMP, `t-${++n}.jsonl`);
   fs.writeFileSync(tp, `${[REVIEW_ROW, ...rows].join('\n')}\n`);
-  const env = { ...process.env, CLAUDE_PROJECT_DIR: above ? root : dir };
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: above ? root : main };
   const gate = path.join(dir, '.alfred', 'state', 'approvals', 'COMMIT-GATE');
   if (text !== undefined) {
     fs.mkdirSync(path.dirname(gate), { recursive: true });
@@ -130,11 +135,22 @@ test('I1 + N3: an exclusion names a path from the repo top or from the workspace
   const each = (path_: string, files: string[], folder: string): Case => ({ ...said(`Commit each project. Do not commit ${path_}`, files), folder, above: true });
   asks(each('api/config.yml', ['config.yml'], 'api'));
   asks(each('projects/api/local/', ['local/a.txt'], 'projects/api'));
+  asks(each('api/', ['config.yml'], 'api'));
   passes(each('api/config.yml', ['other.yml'], 'api'));
   const inside: [string, string][] = [['No .claude/ in the commit', '.claude/worktrees/w'], ['do not commit .claude/', '.claude/worktrees/w'], ['Do not include docs/ in the commit', 'docs/app']];
   for (const [form, folder] of inside) {
     passes({ ...said(`commit it. ${form}`), folder }, form);
   }
+});
+
+// A linked worktree is the same project at another place: where it sits says nothing about what the user left out
+const WORKTREE = '.claude/worktrees/w';
+test('a commit in a linked worktree is named from its own top alone', () => {
+  for (const form of ['do not commit .claude/', 'No .claude/ in the commit']) {
+    passes({ ...said(`commit it. ${form}`), worktree: WORKTREE }, form);
+    asks({ ...said(`commit it. ${form}`, ['.claude/settings.json']), worktree: WORKTREE }, form);
+  }
+  passes({ files: four.slice(1), rows: [typed(EARLIER), newestRow('now fix it. do not commit .claude/')], quote: EARLIER, worktree: WORKTREE });
 });
 
 for (const form of [

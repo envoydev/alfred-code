@@ -1138,7 +1138,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     A commit taking in a file at or under an excluded path (node_modules too) is not covered (`takenExcluded`: every file
     git would take, the docs and data roots and the untracked-at-start files included). A file is matched by its path from
     the repo top and, where the repo sits below the session's project folder, by its path from that folder - never by its
-    absolute path; where the set cannot be listed - an unread call, a chained
+    absolute path, and not from that folder for a linked worktree of its own repo (`mainCounterpart`; a failed read keeps
+    the name); where the set cannot be listed - an unread call, a chained
     index mover, a forced add, a second commit - it is not covered either, and the refusal says to run one plain `git add`
     and one commit per call. `git stage` reads as `git add`. The other listed words name no path, so they exclude none; the
     staged scan still reads credential literals. An exclusion gives no consent, and the stop hook, with no file set, does
