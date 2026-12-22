@@ -36,7 +36,7 @@ const OUT = shellPath(at('home/.sample-tool/data'));
 const MEM = shellPath(mem);
 const SIBLING = shellPath(at('home/other-app'));
 
-function run(command: string, session = 'xf'): SpawnSyncReturns<string> {
+function run(command: string, session = 'xf', hook = GUARD): SpawnSyncReturns<string> {
   const env: NodeJS.ProcessEnv = {
     ...process.env, HOME: at('home'), USERPROFILE: at('home'), CLAUDE_PROJECT_DIR: at('ws/api'), CLAUDE_CONFIG_DIR: acct,
     TMPDIR: at('tmp-area'), TEMP: at('tmp-area'), TMP: at('tmp-area'), ALFRED_CODE_ALLOW_WRITE_OUTSIDE: at('home/allowed-area'),
@@ -45,7 +45,7 @@ function run(command: string, session = 'xf'): SpawnSyncReturns<string> {
   delete env.ALFRED_CODE_WORKSPACE;
   delete env.UNSET;
   const input = JSON.stringify({ cwd: at('ws/api'), session_id: session, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
-  return spawnSync(process.execPath, [GUARD], { cwd: at('ws/api'), input, encoding: 'utf8', env });
+  return spawnSync(process.execPath, [hook], { cwd: at('ws/api'), input, encoding: 'utf8', env });
 }
 const asked = (command: string, session?: string): string => {
   const r = run(command, session);
@@ -102,6 +102,75 @@ test('pin: a find in the project, one that only reads, and what rm leaves unjudg
     'find "$UNSET" -delete',
     'find lnk -delete',
   ]) passes(command);
+});
+
+// The same question through the dispatcher a plugin install runs.
+const DISPATCHER = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'shell-guards.js');
+const askedBoth = (command: string): void => {
+  asked(command);
+  const r = run(command, 'xf-dispatch', DISPATCHER);
+  assert.strictEqual(verdictOf(r), 'ask', `dispatcher: ${command}: ${r.stdout}${r.stderr}`);
+};
+
+test("a find from '.' in a folder reached through a project link is the folder, not the link", () => {
+  for (const command of [
+    'cd lnk && find . -name a.txt -exec rm {} +',
+    'cd lnk && find . -name a.txt -execdir unlink {} \\;',
+    'cd lnk && find -name a.txt -exec rm {} \\;',
+    'cd lnk && find . -delete',
+  ]) askedBoth(command);
+});
+
+test('a start point the scan cannot read keeps the {} where the shell stands', () => {
+  for (const command of [
+    `cd ${OUT} && find "$D" -exec rm {} +`,
+    `cd ${OUT} && for d in a b; do find "$d" -exec rm -f {} \\; ; done`,
+    `cd ${OUT} && find $1 -exec rm {} +`,
+  ]) askedBoth(command);
+});
+
+test('a wrapped command of an exec action is judged as the command', () => {
+  for (const command of [
+    `find ${OUT} -exec sudo rm {} +`,
+    `find ${OUT} -exec env A=1 rm {} \\;`,
+    `find ${OUT} -execdir nice -n 5 unlink {} \\;`,
+    `find ${OUT} -ok command rm {} \\;`,
+    `find ${OUT} -exec nohup rm -f {} +`,
+    `find ${OUT} -exec time -p rm {} \\;`,
+    `find ${OUT} -exec sh -c 'rm {}' \\;`,
+    `find ${OUT} -exec sh -c 'rm "$1"' _ {} \\;`,
+    `find ${OUT} -exec sudo bash -c 'rm -f "$@"' _ {} +`,
+    `find ${OUT} -exec sh -c 'echo x > "$0"' {} \\;`,
+  ]) asked(command);
+  for (const command of ['find build -exec sudo rm {} +', "find build -exec sh -c 'rm \"$1\"' _ {} \\;", `find ${OUT} -exec sh -c 'grep x "$1"' _ {} \\;`]) passes(command);
+});
+
+test('grouped BSD options are options, and a group with L or H follows links', () => {
+  for (const command of [`find -EX ${OUT} -delete`, 'find -sL lnk -delete', 'find -Hx lnk -delete']) asked(command);
+  passes('find -EX lnk -delete');
+});
+
+test('a target under a project link that leads outside is judged where it lands', () => {
+  fs.mkdirSync(at('home/.sample-tool/data/sub'), { recursive: true });
+  put('ws/api/shared/a.txt');
+  fs.symlinkSync(at('ws/api/shared'), at('ws/api/inner'), process.platform === 'win32' ? 'junction' : 'dir');
+  for (const command of ['find lnk/sub -delete', 'find lnk/* -delete', 'rm -r lnk/sub', 'rm lnk/a.txt', 'rm -r lnk/', 'rm -r ./lnk/']) asked(command);
+  for (const command of ['rm lnk', 'rm inner/a.txt', 'rm -r inner/', 'find inner/ -delete']) passes(command);
+});
+
+test('1,000 start points with 1,000 {} are judged once each, fast', () => {
+  const starts = Array.from({ length: 1000 }, (_, i) => `d${i}`).join(' ');
+  const began = Date.now();
+  passes(`find ${starts} -exec rm ${'{} '.repeat(1000)}+`);
+  assert.ok(Date.now() - began < 2000, `${Date.now() - began} ms`);
+  const each = Date.now();
+  passes(`find ${starts} ${'-exec rm {} + '.repeat(1000)}`);
+  assert.ok(Date.now() - each < 2000, `${Date.now() - each} ms`);
+});
+
+test("a -delete that is a test's value deletes nothing", () => {
+  for (const test_ of ['-name', '-iname', '-path', '-ipath', '-wholename', '-regex', '-iregex', '-newer']) passes(`find ${OUT} ${test_} -delete`);
+  asked(`find ${OUT} -name x -delete`);
 });
 
 test('pin: a scan that does not ask for finds reads what it read before', () => {

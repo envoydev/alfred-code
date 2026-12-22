@@ -43,8 +43,9 @@
 // command assigned and `$(echo ...)`; and the write verbs include `curl -o`, `wget -O` / `-P`, `tar -C` / `tar cf`,
 // `unzip -d`, `dd of=`, `patch`, `git init` / `clone` / `apply --directory` and .NET's `[IO.File]::` writes (HK-14).
 // Out of model (audit 2026-10-20 refreshed this list): a path the shell COMPUTES (`$(...)`, a loop
-// variable), `xargs rm` fed a listing and a script a `find` hands each path as `$1` - the rm guard judges what the listing
-// destroys. A `find`'s own `-delete` and the `{}` of its exec actions are judged under each start point.
+// variable) and `xargs rm` fed a listing - the rm guard judges what it destroys. A `find`'s own `-delete`, the `{}` of its
+// exec actions (past a wrapper such as `sudo`) and the writes of a `sh -c` script they run on a `{}` or a variable are
+// judged under each start point (shell-writes-find.mts). A link of the project's that leads outside takes a write with it.
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -490,10 +491,10 @@ function seedLinkAt(abs: string): void {
   guardCrossProjectWriteState.linkHere.set(abs, at);
   guardCrossProjectWriteState.linkHere.set(at, at);
 }
-function judge(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false, found = false) {
-  try { judgeTarget(rawIn, index, what, verb, argv, covers, found); } finally { guardCrossProjectWriteState.linkHere.clear(); }
+function judge(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false) {
+  try { judgeTarget(rawIn, index, what, verb, argv, covers); } finally { guardCrossProjectWriteState.linkHere.clear(); }
 }
-function judgeTarget(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false, found = false) {
+function judgeTarget(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false) {
   const raw = guardCrossProjectWriteState.scan.expandVars(rawIn, index);
   if (guardCrossProjectWriteState.isVar(raw)) return; // an unexpanded variable - cannot judge, don't guess
   const base = guardCrossProjectWriteState.anchorAt(index);
@@ -504,12 +505,16 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
   const WIN_ABS = /^(?:[A-Za-z]:[\\/]|\\\\)/;
   const explicit = /^([~/]|\.\.[/\\])/.test(raw) || (process.platform === 'win32' && WIN_ABS.test(raw))
     || raw.includes('/../') || raw === '..';
-  // A path a `find` walks (`found`) follows a link of the project's that leads out of it: `find lnk/ -delete` deletes there.
-  const walksOut = (): boolean => {
-    if (!found || (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw))) return false;
-    return !inside(realish(resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT)), realish(guardCrossProjectWriteState.ROOT));
+  // A link of the project's that leads out of it takes the write with it: a trailing slash follows the target itself,
+  // anything else its folder only (`rm lnk` removes the link, `rm lnk/a.txt` the file it leads to).
+  const leavesByLink = (): boolean => {
+    if (!/[\\/]/.test(raw)) return false; // a plain name: its folder is the project
+    const target = resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT);
+    if (target === guardCrossProjectWriteState.ROOT) return false;
+    const lands = TRAILING_SLASH.test(raw) ? realish(target) : path.join(realish(path.dirname(target)), path.basename(target));
+    return !inside(lands, realish(guardCrossProjectWriteState.ROOT));
   };
-  if (!explicit && base === guardCrossProjectWriteState.ROOT && !walksOut()) {
+  if (!explicit && base === guardCrossProjectWriteState.ROOT && !leavesByLink()) {
     // this project's own file - unless a transcript sits in the project, or the project in the config dir's records
     if (!guardCrossProjectWriteState.PLUGIN_ONLY && RECORDS_NEAR_ROOT && recordAt(resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT), recordKind(what, verb))) recordBlock(what, raw);
     // ...but a link of the project's own can lead into a member's store or memory: judged by its real path (a plain file in the project reads no file).
@@ -602,7 +607,7 @@ function judgeDatabaseAndInterpreterCalls() {
 // that resolves inside the project - the overwhelming majority, relative paths included - never
 // reaches the check, so the false-positive surface is limited to commands genuinely writing out
 // of tree. The interpreter-script writes come last, as a literal path only.
-for (const t of guardCrossProjectWriteState.scan.targets) judge(t.raw, t.index, t.what, t.verb, t.argv, t.covers, t.found);
+for (const t of guardCrossProjectWriteState.scan.targets) judge(t.raw, t.index, t.what, t.verb, t.argv, t.covers);
 
 // A bare `git <mutating>` after a `cd` out of tree writes THAT checkout - the same event as
 // `git -C <dir>`, spelled the way a session actually spells it (reproduced: passed).
