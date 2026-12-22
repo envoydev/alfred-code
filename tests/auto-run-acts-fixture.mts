@@ -81,7 +81,9 @@ export function fileCall(cwd: string, name: string, file: string, type: string, 
     if (there) fs.utimesSync(file, now / 1000, now / 1000);
     const text = there ? fs.readFileSync(file, 'utf8') : 'x';
     const input = name === 'Write' ? { content: text } : { old_string: 'const a = 1;\n', new_string: text };
-    return call(cwd, name, { file_path: file, ...input }, { result: { type }, at: now - 1000, done: now + 100, ...opts });
+    // A Write over a file shows what it replaced, here the same text.
+    const result = name === 'Write' && type !== 'create' ? { type, originalFile: text } : { type };
+    return call(cwd, name, { file_path: file, ...input }, { result, at: now - 1000, done: now + 100, ...opts });
 }
 export const writeCall = (cwd: string, file: string, type = 'create', opts: CallOptions = {}): Row[] => fileCall(cwd, 'Write', file, type, opts);
 export const editCall = (cwd: string, file: string, opts: CallOptions = {}): Row[] => fileCall(cwd, 'Edit', file, 'update', opts);

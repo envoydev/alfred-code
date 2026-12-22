@@ -197,7 +197,7 @@ test('a write over a file of a run worktree asks where somebody else wrote it, f
     change(t.app);
 });
 
-test('a refusal in any message of the session holds what it names, or everything', () =>
+test('a refusal in any message of the session holds everything, a push-only one nothing', () =>
 {
     const fx = fixture();
     const beside = fx.at('wt-ban');
@@ -212,7 +212,7 @@ test('a refusal in any message of the session holds what it names, or everything
     for (const prompt of ['Never discard uncommitted work', 'leave my edits alone', 'never run git checkout', 'do not touch APP.JS', 'do not discard and/or reset'])
         holds(verdict(fx, RM, session(fx, own, { prompt }), discard), prompt);
     passes(verdict(fx, OUTSIDE, session(fx, rows, { prompt: 'Fix it. Do not push or merge.' }), fresh), 'push only');
-    passes(verdict(fx, OUTSIDE, session(fx, rows, { prompt: 'never touch ~/elsewhere/data' }), fresh), 'another folder');
+    holds(verdict(fx, OUTSIDE, session(fx, rows, { prompt: 'never touch ~/elsewhere/data' }), fresh), 'a named folder holds everything too');
 });
 
 test('hook, agent and workflow folders of a run worktree ask', () =>

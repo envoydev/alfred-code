@@ -1,5 +1,5 @@
 // WHAT THE TRANSCRIPT SAYS THE RUN MADE - the reader under run-made.mts: each linked worktree the session added, each
-// file its Write created, the last Write or Edit of each, and the text its calls leave in a file it created.
+// file its Write created, the last Write or Edit of each, and every such call on a file, to replay its text from.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,9 @@ import type { TranscriptRow } from './discard-consent.mts';
 
 // One call's time: its own row's, and its result row's.
 export interface Span { from: number; to: number }
-export interface Made { trees: Map<string, Span>; created: Set<string>; wrote: Map<string, Span>; texts: Map<string, string> }
+// One Write or Edit of a file; `tool` '' is a call whose outcome is not known.
+export interface Op { tool: string; input: Input; created: boolean; original: unknown }
+export interface Made { trees: Map<string, Span>; created: Set<string>; wrote: Map<string, Span>; ops: Map<string, Op[]> }
 interface Input { command?: string; file_path?: string; content?: unknown; old_string?: unknown; new_string?: unknown; replace_all?: unknown; edits?: unknown; run_in_background?: boolean }
 
 // One literal shell word: single quoted, double quoted with nothing the shell expands, or bare with no operator, glob,
@@ -64,27 +66,31 @@ function unmake(made: Made, command: string, cwd: string | null): void
     else made.trees.delete(named);
 }
 
-// The text one Edit leaves; null where its old text is not there.
+// The text one Edit leaves; null where its old text is not there, or is there twice with no replace_all.
 function edited(text: string, edit: Input): string | null
 {
     const before = String(edit.old_string ?? '');
     const after = String(edit.new_string ?? '');
-    if (!before || !text.includes(before)) return null;
-    return edit.replace_all === true ? text.split(before).join(after) : text.replace(before, () => after);
+    const parts = before ? text.split(before) : [text];
+    if (parts.length < 2 || (parts.length > 2 && edit.replace_all !== true)) return null;
+    return parts.join(after);
 }
-// A created file's text after one more call, else no text: only a text built from the Write that made it is known.
-function textAfter(made: Made, real: string, tool: string, input: Input, created: boolean): void
+// The text the calls on one file leave, from the Write that created it or else from `base` (git's own copy); null where
+// one cannot be replayed. A Write over a file counts only where its result shows it replaced the text replayed so far.
+export function replayed(ops: Op[], base: () => string | null): string | null
 {
-    let text: string | null = null;
-    const known = made.texts.get(real);
-    if (tool === 'Write') text = typeof input.content === 'string' && (created || known !== undefined) ? input.content : null;
-    else if (known !== undefined && tool !== 'NotebookEdit')
+    let text: string | null | undefined;
+    for (const op of ops)
     {
-        const edits = tool === 'Edit' ? [input] : Array.isArray(input.edits) ? input.edits as Input[] : [];
-        text = edits.reduce<string | null>((now, edit) => (now === null ? null : edited(now, edit)), known);
+        if (op.tool === 'Write' && op.created) { text = typeof op.input.content === 'string' ? op.input.content : null; continue; }
+        if (text === undefined) text = base();
+        if (text === null) continue;
+        if (op.tool === 'Write') text = op.original === text && typeof op.input.content === 'string' ? op.input.content : null;
+        else if (op.tool === 'Edit') text = edited(text, op.input);
+        else if (op.tool === 'MultiEdit' && Array.isArray(op.input.edits)) text = (op.input.edits as Input[]).reduce<string | null>((now, edit) => (now === null ? null : edited(now, edit)), text);
+        else text = null;
     }
-    if (text === null) made.texts.delete(real);
-    else made.texts.set(real, text);
+    return text === undefined ? base() : text;
 }
 
 // One read of the rows for one call, whatever the number of files judged. The call being judged is left out.
@@ -94,7 +100,7 @@ export function madeBy(rows: TranscriptRow[], judged: unknown): Made
     const known = mades.get(rows);
     if (known) return known;
     const results = resultsOf(rows);
-    const made: Made = { trees: new Map(), created: new Set(), wrote: new Map(), texts: new Map() };
+    const made: Made = { trees: new Map(), created: new Set(), wrote: new Map(), ops: new Map() };
     for (const row of rows)
     {
         const content = row && row.type === 'assistant' && row.message && row.message.content;
@@ -108,19 +114,20 @@ export function madeBy(rows: TranscriptRow[], judged: unknown): Made
             if (command) unmake(made, command, cwd);
             if (TAKER_RE.test(command)) for (const file of made.created) if (command.includes(path.basename(file))) made.created.delete(file);
             const done = block.id === undefined ? undefined : results.get(block.id);
-            if (row.isSidechain || !done || done.isError) continue;
-            const span = { from: Date.parse(String(row.timestamp)), to: done.at };
+            if (row.isSidechain || done?.isError) continue;
             const file = input.file_path;
             if (WRITER_TOOL_RE.test(String(block.name)) && file && path.isAbsolute(file) && !isLink(file))
             {
                 const real = realOf(file);
                 if (real === null) continue;
-                const created = block.name === 'Write' && done.result?.type === 'create';
-                made.wrote.set(real, span);
+                const created = block.name === 'Write' && done?.result?.type === 'create';
+                const original = (done?.result as { originalFile?: unknown } | undefined)?.originalFile;
+                made.ops.set(real, [...made.ops.get(real) ?? [], { tool: done ? String(block.name) : '', input, created, original }]);
+                if (done) made.wrote.set(real, { from: Date.parse(String(row.timestamp)), to: done.at });
                 if (created) made.created.add(real);
-                textAfter(made, real, String(block.name), input, created);
             }
-            if (block.name !== 'Bash' || input.run_in_background) continue;
+            if (!done || block.name !== 'Bash' || input.run_in_background) continue;
+            const span = { from: Date.parse(String(row.timestamp)), to: done.at };
             const add = TREE_ADD_RE.exec(command);
             const dir = add ? folderOf(folderOf(cwd, add[1]), add[2]) : null;
             if (dir !== null) made.trees.set(dir, span);

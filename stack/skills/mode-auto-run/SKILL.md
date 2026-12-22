@@ -22,8 +22,9 @@ act for the user in the close.
 Two kinds of act go on alone, so run them and do not park them yourself:
 
 - what this run made: a discard or a removal of a worktree it added, losing only what its Write or Edit changed since
-  the user's newest message; a write there, or onto a file it created, that nobody changed since. A refusal or stop word
-  in any message ends this for the file or folder it names, or for all;
+  the user's newest message, to the character; a write into a worktree it added after that message, or onto a file it
+  created, that holds nothing else. A refusal or stop word in any message ends all of it, one about pushing alone aside,
+  and so does a compaction;
 - what the newest typed message asks in one whole sentence of these forms: `Update ~/notes/plan.md`,
   `Read ~/notes/plan.md`, or `` Run `npm run build` `` from the project root. A bare 'go on' keeps it; any other newer
   message ends it.

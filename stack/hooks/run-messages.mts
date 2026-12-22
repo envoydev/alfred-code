@@ -11,9 +11,9 @@ const require = createRequire(import.meta.url);
 type Prelude = typeof import('./hook-prelude.mts');
 
 export interface GuardPayload { tool_name?: unknown; tool_input?: unknown; transcript_path?: unknown; cwd?: unknown; agent_id?: unknown; session_id?: unknown; permission_mode?: unknown; tool_use_id?: unknown }
-// The rows; when the newest message that is no bare go-ahead was written; its text where it may grant; and what the
-// session's refusals hold - everything, or the files and folders they name.
-export interface Run { rows: TranscriptRow[]; lastAt: number; grant: string | null; banAll: boolean; banned: string[] }
+// The rows; when the newest message that is no bare go-ahead was written; its text where it may grant; and whether a
+// message of the session refused anything, which holds everything.
+export interface Run { rows: TranscriptRow[]; lastAt: number; grant: string | null; banAll: boolean }
 // A message of a person's, or one that could be. `text` null holds everything (a declined prompt, an ask with no answer).
 interface Said { text: string | null; grants: boolean }
 interface Block { type?: string; text?: string; is_error?: boolean; content?: unknown }
@@ -42,9 +42,8 @@ const NOT_A_PERSON = new Set(['task-notification', 'peer', 'coordinator']);
 const CODE_SPAN_RE = /`[^`\n]+`/g;
 const SPAN_MARK_RE = /\u0000(\d+)\u0000/g;
 const SENTENCE_RE = /(?<=[.!?;])[ \t]+|\n+/;
-// A file or folder a sentence names by a path from the root or the home folder.
-const NAMED_RE = /(?<![^\s`'"(])~?\/[^\s`'",;()]*/g;
-const UNREADABLE_PATH_RE = /[*?[{$]/;
+// A question is no go-ahead, in any script's mark.
+const QUESTION_RE = /[?？¿؟]/;
 
 // The sentences of one message; a code span is never cut.
 export function sentencesOf(text: string): string[]
@@ -122,20 +121,10 @@ function liveChain(rows: AnyRow[]): Set<string> | null
     return live;
 }
 
-const isGoAhead = (text: string): boolean => GO_AHEADS.has(text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
+const isGoAhead = (text: string): boolean => !QUESTION_RE.test(text) && GO_AHEADS.has(text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
 
-// What one message's refusals hold: everything, or the paths its refusing sentences name.
-function banOf(text: string, run: Run): void
-{
-    if (OTHER_SCRIPT_RE.test(text)) run.banAll = true;
-    for (const sentence of sentencesOf(text))
-    {
-        if (!HELD_RE.test(sentence) || PUSH_ONLY_RE.test(sentence)) continue;
-        const named = (sentence.match(NAMED_RE) ?? []).map((word) => word.replace(/[.!?:]+$/, ''));
-        if (!named.length || named.some((word) => UNREADABLE_PATH_RE.test(word))) run.banAll = true;
-        else run.banned.push(...named);
-    }
-}
+// Whether one message refuses anything but a push.
+const refuses = (text: string): boolean => OTHER_SCRIPT_RE.test(text) || sentencesOf(text).some((sentence) => HELD_RE.test(sentence) && !PUSH_ONLY_RE.test(sentence));
 
 // The run the whole transcript tells, or null where it cannot be read whole: cut, torn, compacted or with a broken chain.
 function readRun(file: string): Run | null
@@ -152,7 +141,7 @@ function readRun(file: string): Run | null
     }
     const live = liveChain(rows);
     if (!live) return null;
-    const run: Run = { rows, lastAt: 0, grant: null, banAll: false, banned: [] };
+    const run: Run = { rows, lastAt: 0, grant: null, banAll: false };
     for (const row of rows)
     {
         const words = saidIn(row);
@@ -164,8 +153,7 @@ function readRun(file: string): Run | null
             if (!Number.isFinite(at)) return null;
             run.lastAt = Math.max(run.lastAt, at);
             run.grant = word.grants && (!row.uuid || live.has(row.uuid)) ? word.text : null;
-            if (word.text === null) run.banAll = true;
-            else banOf(word.text, run);
+            run.banAll ||= word.text === null || refuses(word.text);
         }
     }
     return run;

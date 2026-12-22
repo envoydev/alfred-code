@@ -4,14 +4,12 @@
 // run-messages.mts reads; every doubt asks.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { TREE_ROW_RE } from './discard-consent.mts';
-import { diffLines, diffOwnLines, ownEditsOf } from './own-lines.mts';
 import { isSecretName } from './plan-status-wip.mts';
-import { CD_LEAD_RE, isLink, madeBy, realOf, within } from './run-made-rows.mts';
+import { CD_LEAD_RE, isLink, madeBy, realOf, replayed, within } from './run-made-rows.mts';
 import type { Made, Span } from './run-made-rows.mts';
 import { runOf } from './run-messages.mts';
 import type { GuardPayload, Run } from './run-messages.mts';
@@ -52,7 +50,7 @@ const ALWAYS_ASK_RE = /(?:^|\/)(?:\.git(?:\/|$)|\.husky(?:\/|$)|\.mcp\.json$|\.c
 // A file name that carries a key, a token, a password or a history.
 const CREDENTIAL_NAME_RE = /(?:(?:^|[._-])(?:tokens?|passwords?|passwd)(?:[._-]|$)|^auth\.json$|^hosts\.ya?ml$|\.tfstate(?:\.backup)?$|kubeconfig|keychain|history$|\.(?:pem|key|p12|pfx|jks|keystore|ppk)$|^id_(?:rsa|dsa|ecdsa|ed25519))/i;
 // In a run worktree: the folders whose files run by themselves or steer an agent.
-const TREE_ALWAYS_ASK_RE = /(?:^|\/)(?:\.git|\.cursor|\.claude|\.github\/workflows)(?:\/|$)/i;
+const TREE_ALWAYS_ASK_RE = /(?:^|\/)(?:\.git|\.cursor|\.claude|\.vscode|\.github\/workflows)(?:\/|$)/i;
 export const RUN_MADE_OFF = 'guard-run-made';
 
 export function alwaysAsks(file: string): boolean
@@ -112,25 +110,40 @@ function inRunTree(real: string, made: Made): { tree: string; span: Span } | nul
     return null;
 }
 
-// Whether a refusal of the session holds this path: one that names nothing holds all, a named one what lies in it.
-function heldBy(run: Run, real: string): boolean
+// git's own copy of a file of the worktree, else null.
+function committed(tree: string, real: string, gitAt: (cwd: string) => (argv: string[]) => string): string | null
 {
-    return run.banAll || run.banned.some((word) =>
-    {
-        const named = realOf(path.resolve(word.startsWith('~/') ? path.join(os.homedir(), word.slice(2)) : word));
-        return named === null || within(real.toLowerCase(), named.toLowerCase());
-    });
+    try { return gitAt(tree)(['cat-file', 'blob', `HEAD:${path.relative(tree, real).replace(/\\/g, '/')}`]); }
+    catch { return null; }
 }
 
-// Whether a create or an edit of this path is the run's: a new file or one nobody else has written since, in a worktree
-// it added, or a file it created and alone changed.
+// Whether the file holds, to the character, what the run's own calls leave: replayed over git's copy in a run worktree,
+// or over the Write that created it.
+function onlyTheRuns(real: string, made: Made, tree: string | null, gitAt: (cwd: string) => (argv: string[]) => string): boolean
+{
+    const text = replayed(made.ops.get(real) ?? [], () => (tree === null ? null : committed(tree, real, gitAt)));
+    return text !== null && fs.readFileSync(real).equals(Buffer.from(text, 'utf8'));
+}
+
+const plainGit = (cwd: string) => (argv: string[]): string =>
+{
+    const prelude = require('./hook-prelude.mts') as Prelude;
+    return execFileSync(...prelude.gitSafe(argv, { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: DIFF_MAX_BYTES, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })).toString();
+};
+
+// Whether a create or an edit of this path is the run's. In a worktree it added after the user's newest message: a new
+// file, or one that holds only what git and the run's own calls put there. Outside: a file it created and alone changed.
 function runsWrite(run: Run, real: string, judged: unknown): boolean
 {
-    if (heldBy(run, real)) return false;
+    if (run.banAll) return false;
     const made = madeBy(run.rows, judged);
     const found = inRunTree(real, made);
-    if (found) return !fs.existsSync(real) || inSpan(real, made.wrote.get(real)) || inSpan(real, found.span);
-    return made.created.has(real) && inSpan(real, made.wrote.get(real));
+    if (found)
+    {
+        return found.span.from > run.lastAt && (!fs.existsSync(real)
+            || ((inSpan(real, made.wrote.get(real)) || inSpan(real, found.span)) && onlyTheRuns(real, made, found.tree, plainGit)));
+    }
+    return made.created.has(real) && inSpan(real, made.wrote.get(real)) && onlyTheRuns(real, made, null, plainGit);
 }
 
 // Every file the losses name, a folder by the files in it; null where there is no list or it runs past LOST_MAX.
@@ -158,12 +171,11 @@ function lostFiles(losses: TreeLoss[], topOf: (cwd: string) => string): Lost[] |
     return files.length ? files : null;
 }
 
-// Whether every line the tracked files of one worktree lose is the session's own.
-function ownLinesOnly(run: Run, tree: string, names: string[], gitIn: GitIn): boolean
+// Whether the tracked files of one worktree kept their mode: a `chmod` is the user's as much as a line is.
+function modesKept(tree: string, names: string[], gitIn: GitIn): boolean
 {
-    const diff = gitIn(tree)(['diff', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', ...names.map((name) => `:(top)${name}`)]);
-    const own = new Map([...ownEditsOf(run.rows)].map(([file, net]) => [realOf(file) ?? file, net]));
-    return diff.length <= DIFF_MAX_BYTES && diffLines(diff)?.size === names.length && diffOwnLines(diff, tree, own, Infinity) >= 0;
+    const rows = gitIn(tree)(['diff', '--raw', '--no-renames', '--no-ext-diff', 'HEAD', '--', ...names.map((name) => `:(top)${name}`)]).split('\n').filter(Boolean);
+    return rows.length === names.length && rows.every((row) => { const [was, is] = row.slice(1).split(' '); return was === is; });
 }
 
 // Whether a plain call discards only the run's own work in worktrees it added: each lost file written by the run's last
@@ -177,7 +189,7 @@ export function runMadeDiscard(payload: GuardPayload, losses: TreeLoss[], single
         if (!single || payload.tool_name !== 'Bash' || !PLAIN_DISCARD_RE.test(bare) || MORE_THAN_ONE_RE.test(bare) || MOVED_TREE_RE.test(command) || DOUBLE_FORCE_RE.test(bare)) return false;
         const run = runOf(payload, 'guard-catastrophic-rm', RUN_MADE_OFF, 'run-made');
         const files = run && lostFiles(losses.filter((loss) => loss.rows.length), (cwd) => gitIn(cwd)(['rev-parse', '--show-toplevel']).trim());
-        if (!run || !files) return false;
+        if (!run || run.banAll || !files) return false;
         const made = madeBy(run.rows, payload.tool_use_id);
         const tracked = new Map<string, string[]>();
         for (const lost of files)
@@ -185,11 +197,11 @@ export function runMadeDiscard(payload: GuardPayload, losses: TreeLoss[], single
             const real = isLink(lost.file) ? null : realOf(lost.file);
             const found = real === null ? null : inRunTree(real, made);
             const wrote = real === null ? undefined : made.wrote.get(real);
-            if (real === null || !found || !wrote || !(wrote.from > run.lastAt) || !inSpan(real, wrote) || heldBy(run, real)) return false;
+            if (real === null || !found || !wrote || !(wrote.from > run.lastAt) || !inSpan(real, wrote)) return false;
+            if (!onlyTheRuns(real, made, lost.tracked ? found.tree : null, gitIn)) return false;
             if (lost.tracked) tracked.set(found.tree, [...tracked.get(found.tree) ?? [], path.relative(found.tree, real).replace(/\\/g, '/')]);
-            else if (made.texts.get(real) !== fs.readFileSync(real, 'utf8')) return false;
         }
-        return [...tracked].every(([tree, names]) => ownLinesOnly(run, tree, names, gitIn));
+        return [...tracked].every(([tree, names]) => modesKept(tree, names, gitIn));
     }
     catch { return false; }
 }
