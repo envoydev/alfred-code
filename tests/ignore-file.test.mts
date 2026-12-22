@@ -35,6 +35,23 @@ test('appendSafely refuses a link at the last name and writes nothing to its tar
     assert.ok(!fs.existsSync(at('nowhere')), 'a dangling link is not made good');
 });
 
+// With a reader on the pipe the open succeeds, so only the check on the open file stops the write.
+test('appendSafely refuses a pipe that has a reader, and writes nothing into it', POSIX_NOT_ROOT, () =>
+{
+    const fifo = at('fifo');
+    execFileSync('mkfifo', [fifo]);
+    const reader = fs.openSync(fifo, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    try
+    {
+        assert.match(appendSafely(fifo, 'x\n', 'the exclude file') ?? '', /the exclude file is not a regular file/);
+        const probe = Buffer.alloc(8);
+        let got = 0;
+        try { got = fs.readSync(reader, probe, 0, 8, null); } catch { got = 0; }   // EAGAIN: nothing in the pipe
+        assert.strictEqual(got, 0, 'nothing was written into the pipe');
+    }
+    finally { fs.closeSync(reader); }
+});
+
 test('appendSafely refuses a folder where the file should be', () =>
 {
     const folder = at('folder');
