@@ -524,3 +524,124 @@ test('env --for configure: ALFRED_CODE_AGENTS is no ask row - the agents row own
     // validate still shows the row as the catalog's own
     assert.strictEqual(rowOf(read(p), 'ALFRED_CODE_AGENTS').state, 'ok');
 });
+
+// ---- AllowWriteOutside: status and validate show the key, why it is ignored, and what it merges with ----
+const ALLOW_CLAUSE = 'folders outside the workspace opened without an ask - merged with AllowWriteOutside in variables.json';
+type Held = 'untracked' | 'tracked' | 'norepo';
+// A project whose own variables.json holds `data`; `held` says whether git tracks it, leaves it untracked, or finds no repository at all.
+function allowProject(data: unknown, held: Held = 'untracked'): Project
+{
+    const p = project(null);
+    fs.mkdirSync(path.join(p.root, '.alfred'));
+    const file = path.join(p.root, '.alfred', layout.VARIABLES_FILE);
+    fs.writeFileSync(file, typeof data === 'string' ? data : `${JSON.stringify(data)}\n`);
+    if (held !== 'norepo') execFileSync('git', ['init', '-q', p.root]);
+    if (held === 'tracked') execFileSync('git', ['add', '--', file], { cwd: p.root });
+    return p;
+}
+// `git` missing from the PATH of the call: a repository whose `.git` stands, with a git that cannot answer.
+function withoutGit<T>(body: () => T): T
+{
+    const before = process.env.PATH;
+    process.env.PATH = path.join(os.tmpdir(), 'no-git-here');
+    try { return body(); }
+    finally { if (before === undefined) delete process.env.PATH; else process.env.PATH = before; }
+}
+const KEY = layout.ALLOW_OUTSIDE_KEY;
+const GIT_UNKNOWN_NOTE = 'AllowWriteOutside is ignored: git cannot say variables.json is untracked';
+
+test('env: AllowWriteOutside shows as its own row, after the extra keys', () =>
+{
+    const p = allowProject({ [KEY]: ['/a', '~/b'] });
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_ZED: '1' } }));
+    const got = read(p);
+    assert.deepStrictEqual(got.rows.slice(-2).map((r) => r.key), ['ALFRED_CODE_ZED', KEY]);
+    const row = rowOf(got, KEY);
+    assert.deepStrictEqual([row.state, row.detail, row.value, row.source, row.ridesWith, row.what, row.extra], ['other', '', '/a, ~/b', 'own', '-', ALLOW_CLAUSE, true]);
+    assert.ok(formatEnv(got).split('\n').includes(`${KEY}\tother\t/a, ~/b\town\t-\t${ALLOW_CLAUSE}`));
+});
+
+test('env: a tracked file is ignored, with the route', () =>
+{
+    const tracked = rowOf(read(allowProject({ [KEY]: ['/a'] }, 'tracked')), KEY);
+    assert.deepStrictEqual([tracked.state, tracked.detail, tracked.value], ['invalid', layout.ALLOW_OUTSIDE_TRACKED_NOTE, '/a']);
+    const p = allowProject({ [KEY]: ['/a'] });
+    const unknown = withoutGit(() => rowOf(read(p), KEY));
+    assert.deepStrictEqual([unknown.state, unknown.detail], ['invalid', GIT_UNKNOWN_NOTE]);
+});
+
+test('env: no repository is ignored, with the route', () =>
+{
+    const row = rowOf(read(allowProject({ [KEY]: ['/a'] }, 'norepo')), KEY);
+    assert.deepStrictEqual([row.state, row.detail], ['invalid', layout.ALLOW_OUTSIDE_NOREPO_NOTE]);
+});
+
+test('env: status and the guard agree on whether the key is honoured', async () =>
+{
+    const { userAllowances } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
+    const { guardCrossProjectWriteState: state } = await import('../stack/hooks/guard-cross-project-write-state.mts');
+    const saved = { ...state };
+    try
+    {
+        for (const held of ['untracked', 'tracked', 'norepo', 'git-missing'] as const)
+        {
+            const p = allowProject({ [KEY]: ['/a'] }, held === 'git-missing' ? 'untracked' : held);
+            Object.assign(state, { ROOT: p.root, realishSeen: new Map(), realExisting: new Map(), linkHere: new Map(), resolveOn: null, nativePath: (x: unknown) => String(x), PLUGIN_TREES: [], PLUGIN_ROOT: null });
+            const check = (): void =>
+            {
+                const key = layout.allowOutsideOf(p.root, { env: p.env });
+                const verdict = userAllowances(undefined, { entries: key.entries, file: key.file }).ignored;
+                assert.strictEqual(rowOf(read(p), KEY).state, verdict === null ? 'other' : 'invalid', held);
+                if (held === 'untracked') assert.strictEqual(verdict, null);
+                else assert.notStrictEqual(verdict, null, held);
+            };
+            if (held === 'git-missing') withoutGit(check); else check();
+        }
+    }
+    finally { Object.assign(state, saved); }
+});
+
+test('env: a malformed AllowWriteOutside is invalid with the reason', () =>
+{
+    const row = rowOf(read(allowProject({ [KEY]: 'x' })), KEY);
+    assert.deepStrictEqual([row.state, row.detail], ['invalid', 'AllowWriteOutside must be a list of folders - not read']);
+});
+
+test('env: a refused entry is a note', () =>
+{
+    const got = read(allowProject({ [KEY]: ['/'] }));
+    assert.ok(rowOf(got, KEY), 'the key still has its row');
+    assert.ok(got.notes.includes('!! variables: AllowWriteOutside entry / is not used - a filesystem root'), got.notes.join('\n'));
+});
+
+test('env: an entry Claude Code may still ask about', () =>
+{
+    const p = allowProject({ [KEY]: ['/a'] });
+    const NOTE = '-- variables: AllowWriteOutside entry /a is not in permissions.additionalDirectories - Claude Code may still ask; add it in .claude/settings.local.json';
+    assert.ok(read(p).notes.includes(NOTE));
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['/a'] } }));
+    assert.ok(!read(p).notes.some((n) => n.includes('additionalDirectories')), 'listed there, no note');
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['/elsewhere'] } }));
+    assert.ok(read(p).notes.includes(NOTE), 'another folder there, the note stays');
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), '{}');
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: ['/'] } }));
+    assert.ok(!read(p).notes.some((n) => n.includes('additionalDirectories')), 'a folder above it in the shared file covers it');
+    // an ignored key opens nothing, so it has no hint to give
+    assert.ok(!read(allowProject({ [KEY]: ['/a'] }, 'tracked')).notes.some((n) => n.includes('additionalDirectories')));
+});
+
+test('env: the env key names the key it merges with', () =>
+{
+    const p = project(null, { ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '/x' });
+    assert.strictEqual(rowOf(read(p), 'ALFRED_CODE_ALLOW_WRITE_OUTSIDE').what, ALLOW_CLAUSE);
+});
+
+test('env: no key, no row', () =>
+{
+    for (const data of [{ ALFRED_CODE_HISTORY: '3' }, { [KEY]: [] }])
+    {
+        const got = read(allowProject(data));
+        assert.ok(!got.rows.some((r) => r.key === KEY), JSON.stringify(data));
+    }
+    assert.ok(!read(project(FULL)).rows.some((r) => r.key === KEY), 'a project with no variables.json');
+});
