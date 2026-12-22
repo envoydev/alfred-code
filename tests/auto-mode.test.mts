@@ -2640,7 +2640,7 @@ test('mode command: anything but on or off changes nothing', () =>
 
 // R7: a scoring command with a bad end - a missing number after round(s), an unknown word, a word where a number goes - says what the command takes
 const SCORING_CMD = '/alfred-code:mode:scoring';
-const SCORING_GRAMMAR = '[mode] scoring takes on or off, then a level from 60 to 100, then level [stall], rounds <n> or <n>, then floor last after on - nothing changed';
+const SCORING_GRAMMAR = '[mode] scoring takes on or off, then a level from 60 to 100, then level [stall], stall <n>, rounds <n> or <n>, then floor last after on - nothing changed';
 test('mode command: a scoring line with a bad end says the grammar and changes nothing', () =>
 {
     const p = project();

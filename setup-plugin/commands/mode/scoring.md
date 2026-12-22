@@ -1,6 +1,6 @@
 ---
-description: "Turn output scoring on or off - on lasts until off, new sessions included - /alfred-code:mode:scoring on|off [level] [level [stall] | rounds <n> | <n>] [floor], typed alone on its line. Level grades until the output passes; floor makes the level a minimum."
-argument-hint: on|off [level] [level [stall] | rounds <n> | <n>] [floor]
+description: "Turn output scoring on or off - on lasts until off, new sessions included - /alfred-code:mode:scoring on|off [level] [level [stall] | stall <n> | rounds <n> | <n>] [floor], typed alone on its line. Level grades until the output passes; floor makes the level a minimum."
+argument-hint: on|off [level] [level [stall] | stall <n> | rounds <n> | <n>] [floor]
 disable-model-invocation: true
 ---
 

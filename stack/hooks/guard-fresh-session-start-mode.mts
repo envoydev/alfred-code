@@ -52,7 +52,7 @@ function modeTypoWord(prompt: string) {
   return word && !more.length && MODE_TYPO_RE.test(word) ? word : '';
 }
 // The scoring command's own grammar (R7): said when `on` or `off` is followed by something that is no level or end.
-const SCORING_GRAMMAR = '[mode] scoring takes on or off, then a level from 60 to 100, then level [stall], rounds <n> or <n>, then floor last after on - nothing changed';
+const SCORING_GRAMMAR = '[mode] scoring takes on or off, then a level from 60 to 100, then level [stall], stall <n>, rounds <n> or <n>, then floor last after on - nothing changed';
 const scoringBadEnd = (prompt: string): boolean => /^\s*(?:on|off)[ \t]+\S/i.test(modeArgs(prompt)) && !/[\r\n]/.test(modeArgs(prompt).trim());
 function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: ApprovalStamp | null, markerFile: string | null) {
   if (flags.mode === 'guard-level') return '';   // communication-reminder.js saves it and says the line, a wrong word included
