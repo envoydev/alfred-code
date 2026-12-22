@@ -355,10 +355,12 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
       const place = verbatim ? (i: number) => sc.at + i : (i: number) => sc.at + (i + 1) / (inner.command.length + 2);
       const closes = sc.sourced ? enclosingEnd(P, sc.at, closesOf) : sc.end;
       for (const t of inner.targets) { // the inner scan's own objects
-        // a name the script itself set is read with the script's own reader, before the target leaves it
-        if (opts.finds && t.raw.includes('$')) t.raw = inner.expandVars(t.raw, t.index);
+        // a name the script itself set is read with the script's own reader, before the target leaves it - as a second
+        // target, since the script may set it only where the outer command did not
+        const own = opts.finds && t.raw.includes('$') ? inner.expandVars(t.raw, t.index) : t.raw;
         t.index = place(t.index);
         targets.push(t);
+        if (own !== t.raw) targets.push({ ...t, raw: own });
       }
       for (const c of inner.cds) cds.push({ 0: c[0], 1: c[1], index: place(c.index), end: c.end === undefined ? closes : place(c.end), pushd: c.pushd, popd: c.popd });
       gitWrites.push(...inner.gitWrites.map(place));
