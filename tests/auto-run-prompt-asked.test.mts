@@ -18,21 +18,22 @@ const ask = (fx: Fixture, prompt: unknown, tool: Row, rows: Row[] = [], opts: Se
 test('an outside read of a path the prompt names goes on unasked', () =>
 {
     const { fx, notes } = made();
-    passes(ask(fx, `summarise ${notes} for me`, readTool(notes)), 'the absolute path');
-    passes(ask(fx, 'look in ~/shared/data and report', readTool(notes)), 'a folder, spelled from home');
+    passes(ask(fx, `summarise ${notes}`, readTool(notes)), 'the absolute path');
+    passes(ask(fx, 'look in ~/shared/data', readTool(notes)), 'a folder, spelled from home');
     passes(ask(fx, 'what does `~/shared/data/notes.md` say?', readTool(notes)), 'in a code span');
     passes(ask(fx, 'go on', readTool(notes), [typed('also read ~/shared/data/notes.md')]), 'a later typed message');
     passes(ask(fx, 'go on', readTool(notes), [{ type: 'attachment', timestamp: new Date().toISOString(), attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt: 'also read ~/shared/data/notes.md' } }]), 'a queued message');
     passes(ask(fx, `summarise ${notes}`, bash(`cat ${notes} | head -5`)), 'a shell read');
 });
 
-test('a create or an edit needs a write verb before the path', () =>
+test('a create or an edit needs a write verb that opens the sentence', () =>
 {
     const { fx, notes } = made();
     const fresh = fx.at('shared', 'data', 'new.md');
-    passes(ask(fx, 'update ~/shared/data/notes.md with the date', edit(notes)), 'an edit');
-    passes(ask(fx, 'create the report in ~/shared/data', write(fresh)), 'a create in a named folder');
+    passes(ask(fx, 'update `~/shared/data/notes.md` with the date', edit(notes)), 'an edit');
+    passes(ask(fx, 'create the report in `~/shared/data/new.md`', write(fresh)), 'a create');
     passes(ask(fx, `please fix ${notes}`, bash(`echo done > ${notes}`)), 'a shell redirection');
+    holds(ask(fx, 'create the report in ~/shared/data', write(fresh)), 'a named folder is no file to write');
     holds(ask(fx, 'summarise ~/shared/data/notes.md', edit(notes)), 'a read prompt asks no write');
     holds(ask(fx, 'look at ~/shared/data/notes.md, then update it', edit(notes)), 'the verb stands after the path');
     holds(ask(fx, 'The addendum is in ~/shared/data/notes.md', edit(notes)), 'no verb as a word');
@@ -48,7 +49,8 @@ test('a named command runs from one code span after run or execute', () =>
     const { fx, notes } = made();
     const command = `cp ${fx.proj}/app.js ${fx.at('shared', 'data', 'app.js')}`;
     passes(ask(fx, `Run \`${command}\``, bash(command)), 'the exact command');
-    passes(ask(fx, `Execute \`cat   ${notes}\`. Then report.`, bash(`cat ${notes}`)), 'white space joined, a read');
+    passes(ask(fx, `Execute \`cat ${notes}\`. Then report.`, bash(`cat ${notes}`)), 'a read');
+    holds(ask(fx, `Execute \`cat   ${notes}\``, bash(`cat ${notes}`)), 'not to the character');
     holds(ask(fx, `Run \`${command}\``, bash(`${command} && rm x`)), 'more than the span');
     holds(ask(fx, `What does \`${command}\` do?`, bash(command)), 'no run or execute');
     holds(ask(fx, `Run it without \`${command}\``, bash(command)), 'negated');
@@ -89,7 +91,7 @@ test('a secret, a guard file, a seat, auto-run off and the switch still ask', ()
     const { fx, notes } = made();
     const prompt = 'update ~/shared/data/notes.md';
     for (const rel of ['shared/data/.env', 'shared/data/.ssh/config', 'shared/data/.claude/settings.json', 'shared/data/.git/hooks/pre-commit'])
-        holds(ask(fx, 'update ~/shared/data', write(fx.at(...rel.split('/')))), rel);
+        holds(ask(fx, `update \`~/${rel}\``, write(fx.put(rel))), rel);
     holds(verdict(fx, OUTSIDE, session(fx, [], { auto: false, prompt }), edit(notes)), 'auto-run off');
     holds(verdict(fx, OUTSIDE, session(fx, [], { prompt }), edit(notes), { payload: { agent_id: 'seat-1' } }), 'a seat');
     const s = session(fx, [], { prompt });
@@ -100,5 +102,5 @@ test('a secret, a guard file, a seat, auto-run off and the switch still ask', ()
     fs.symlinkSync(fx.at('shared', 'data'), fx.at('shared', 'link'), 'dir');
     passes(verdict(fx, OUTSIDE, s, edit(fx.at('shared', 'link', 'notes.md'))), 'a link is judged by its real path');
     fs.symlinkSync(fx.put('elsewhere/more/x.md'), fx.at('shared', 'data', 'out.md'), 'file');
-    holds(ask(fx, 'update ~/shared/data', edit(fx.at('shared', 'data', 'out.md'))), 'a link out of the named folder');
+    holds(ask(fx, 'look in ~/shared/data', readTool(fx.at('shared', 'data', 'out.md'))), 'a link out of the named folder');
 });
