@@ -25,8 +25,10 @@ const spellings = (name: string): string[] => [
     `git worktree remove --force ${name}`, `git worktree remove --forc .worktrees/${name}`, `git worktree remove --f .worktrees/${name}`,
     'for w in .worktrees/*; do git worktree remove --force $w; done', 'for w in .worktrees/*; do rm -rf "$w"; done',
     'rm -rf .worktrees/w*', `rm -rf .worktrees/{${name},none}`, `rm --recur .worktrees/${name}`, 'rm -rf .worktrees', 'rm -rf .worktrees/*',
-    'rm -rf "$SOMEWHERE/x"', 'git worktree remove --force "$(cat list)"',
+    `rm -rf "$SOMEWHERE/${name}"`, 'git worktree remove --force "$(cat list)"', 'for w in $LIST; do git worktree remove --force "$w"; done',
 ];
+// An `rm` with a word that cannot be read, in a command that names no worktree's folder.
+const UNNAMED = ['rm -rf "$BUILD_DIR"', 'rm -rf "$TMP/x"', 'rm -rf $(mktemp -d)', 'd=$(mktemp -d); rm -rf "$d"', 'rm -rf "$SOMEWHERE/x"'];
 
 test('a dirty worktree asks in every everyday spelling', () =>
 {
@@ -59,6 +61,25 @@ test('a clean worktree stays quiet in every spelling, and so does what loses no 
     change(dirty.app);
     passes(judged(fx, `rm -rf .worktrees/${t.name}`), 'only another worktree is dirty');
     passes(judged(fx, `git worktree remove --force .worktrees/${t.name}`), 'the clean one named');
+});
+
+test('an rm of a word that cannot be read judges only the worktrees the command names', () =>
+{
+    const fx = fixture();
+    const t = tree(fx);
+    change(t.app);
+    for (const command of UNNAMED) passes(judged(fx, command), command);
+    for (const command of [`rm -rf "$ROOT/${t.name}"`, 'cd .worktrees && rm -rf "$w"']) holds(judged(fx, command), command);
+    // A worktree beside the repository: its parent folder's name counts, the repository's own does not.
+    const beside = fx.at('trees', 'feature');
+    gitDid(fx.proj, ['worktree', 'add', '-b', 'beside', beside]);
+    change(path.join(beside, 'app.js'));
+    holds(judged(fx, 'rm -rf "$HOME/trees/$b"'), 'the parent folder stands');
+    const top = path.join(fx.proj, 'inside');
+    gitDid(fx.proj, ['worktree', 'add', '-b', 'inside', top]);
+    change(path.join(top, 'app.js'));
+    passes(judged(fx, 'rm -rf "$BUILD/proj/out"'), 'the repository\'s own name counts for nothing');
+    holds(judged(fx, 'rm -rf "$BUILD/inside"'), 'the folder name stands');
 });
 
 // A `git` on PATH that fails, or sleeps before `status`.

@@ -1,7 +1,9 @@
 // A WORKTREE REMOVED WITH UNCOMMITTED WORK: a forced `git worktree remove` and a recursive `rm` of a linked worktree throw
 // that work away as surely as a discard does. A worktree whose `git status --porcelain` lists anything but an untracked
 // link, or gives no answer, asks; a clean one passes, ignored files and all. Under auto-run the run's own work goes
-// (run-made.mts). A removal by `xargs` or `find -exec` names no folder here and is not read.
+// (run-made.mts). An `rm` of a word nobody can read judges the linked worktrees whose folder, or folder above, the
+// command names. A removal by `xargs` or `find -exec` names no folder here and is not read, and neither is another
+// repository's worktree deeper than one level under the target.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -41,17 +43,31 @@ const within = (target: string, dir: string): boolean => target === dir || targe
 const nearest = (file: string): string => { let at = file; while (path.dirname(at) !== at && !(fs.existsSync(at) && fs.statSync(at).isDirectory())) at = path.dirname(at); return at; };
 const homed = (word: string): string => (word === '~' || word.startsWith('~/') ? path.join(os.homedir(), word.slice(2)) : word);
 
-// The linked worktrees of the repository a folder is in, never the main one; null where git does not say.
-function listedIn(dir: string, known: Map<string, string[] | null>): string[] | null
+// The worktrees of the repository a folder is in, the main one first; null where git does not say.
+function allIn(dir: string, known: Map<string, string[] | null>): string[] | null
 {
     let found = known.get(dir);
     if (found === undefined)
     {
-        try { found = gitAt(dir)(['worktree', 'list', '--porcelain']).split(/\r?\n/).filter((line) => line.startsWith('worktree ')).slice(1).map((line) => line.slice('worktree '.length)); }
+        try { found = gitAt(dir)(['worktree', 'list', '--porcelain']).split(/\r?\n/).filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length)); }
         catch { found = null; }
         known.set(dir, found);
     }
     return found;
+}
+// The linked ones, never the main one.
+const listedIn = (dir: string, known: Map<string, string[] | null>): string[] | null => allIn(dir, known)?.slice(1) ?? null;
+
+// Whether a folder's name stands as a whole name in the command's text.
+const stands = (name: string, command: string): boolean =>
+    name !== '' && new RegExp(String.raw`(?<![\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\w-])`).test(command);
+// The linked worktrees a word nobody can read may name: by their own folder, or by the folder above where that is not
+// the repository itself.
+function namedIn(base: string, known: Map<string, string[] | null>, command: string): string[]
+{
+    const [main = '', ...linked] = allIn(base, known) ?? [];
+    return linked.filter((tree) => stands(path.basename(tree), command)
+        || (realOf(path.dirname(tree)) !== realOf(main) && stands(path.basename(path.dirname(tree)), command)));
 }
 // The target where it is a linked worktree, else the linked worktrees right under it, listed or not.
 function treesAt(dir: string): string[]
@@ -62,9 +78,9 @@ function treesAt(dir: string): string[]
 }
 
 // The worktrees one operand of a recursive `rm` takes away.
-function takenBy(written: string, base: string, known: Map<string, string[] | null>): string[]
+function takenBy(written: string, base: string, known: Map<string, string[] | null>, command: string): string[]
 {
-    if (UNREADABLE_RE.test(written)) return listedIn(base, known) ?? [];
+    if (UNREADABLE_RE.test(written)) return namedIn(base, known, command);
     const word = homed(written);
     const special = word.search(SPECIAL_RE);
     const plain = special < 0 ? word : word.slice(0, special);
@@ -90,7 +106,7 @@ function removedByRm(read: GitRead, cwd: string, known: Map<string, string[] | n
                 if (NOT_AN_OPERAND_RE.test(word) || (i === 0 && word === c.name)) continue;
                 const at = (c.args[i] as { s: number }).s;
                 const written = String(read.vars?.expand(word, at) ?? word);
-                if (written) out.push(...takenBy(written, read.vars?.pwdAt(at) ?? cwd, known));
+                if (written) out.push(...takenBy(written, read.vars?.pwdAt(at) ?? cwd, known, read.command));
             }
         }
     }

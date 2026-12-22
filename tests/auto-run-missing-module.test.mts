@@ -13,11 +13,12 @@ isolateHookSuite({ ownTmp: true });
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const MODULES = ['run-made.mts', 'prompt-asked.mts', 'discard-consent.mts', 'run-messages.mts', 'run-made-rows.mts', 'own-lines.mts'];
 
-// The worktree-removal check is no unasked route: without its module a removal gets the verdict of before it came, and
-// the guard judges every other command as ever.
+// The worktree-removal check is no unasked route: without its module a forced `git worktree remove` asks, since nothing
+// else judges it, every other removal gets the verdict of before the check came, and the guard judges every other command
+// as ever.
 const BROKEN: Record<string, string> = { broken: 'export const = ;\n', empty: '', throwing: 'throw new Error("x");\n', 'throwing when called': 'export function removalLosses() { throw new Error("x"); }\nexport function removalCleared() { throw new Error("x"); }\n' };
 for (const how of ['absent', ...Object.keys(BROKEN)])
-    test(`guard-catastrophic-rm-trees.mts ${how}: the guard still judges, a removal passes as before`, () =>
+    test(`guard-catastrophic-rm-trees.mts ${how}: a forced worktree removal asks, every other removal passes as before`, () =>
     {
         const tree = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-')));
         const hooks = path.join(tree, 'stack', 'hooks');
@@ -31,7 +32,11 @@ for (const how of ['absent', ...Object.keys(BROKEN)])
         fs.writeFileSync(path.join(dir, 'app.js'), 'const a = 2;\n');
         const s = session(fx, [], { prompt: 'go on' });
         const shell = path.join(hooks, 'shell-guards.js');
-        assert.strictEqual(verdict(fx, shell, s, bash(`git worktree remove --force ${dir}`)), '0');
+        for (const command of [`git worktree remove --force ${dir}`, `git worktree remove -f ${dir}`, `git -C ${fx.proj} worktree remove --f ${dir}`, 'for w in .worktrees/*; do git worktree remove --forc "$w"; done'])
+            for (const auto of [true, false])
+                assert.ok(['ask', 'deny'].includes(verdict(fx, shell, session(fx, [], { auto, prompt: 'go on' }), bash(command))), `auto ${auto}: ${command}`);
+        for (const command of [`git worktree remove ${dir}`, `rm -rf ${dir}`, 'git worktree list', 'git worktree prune --force'])
+            assert.strictEqual(verdict(fx, shell, s, bash(command)), '0', command);
         assert.ok(['ask', 'deny'].includes(verdict(fx, shell, s, bash(`git -C ${dir} checkout -- app.js`))), 'a discard still asks');
     });
 

@@ -390,7 +390,8 @@ function main()
     }
 
     // A worktree removed over uncommitted work is that work discarded (guard-catastrophic-rm-trees.mts). A module that is
-    // missing, broken, empty or throwing judges none, as before it came.
+    // missing, broken, empty or throwing judges none, as before it came, but for a forced `git worktree remove`: that one
+    // asks, since nothing else speaks for it.
     let trees: typeof import('./guard-catastrophic-rm-trees.mts') | null = null;
     let removals: Loss[] = [];
     try
@@ -398,7 +399,13 @@ function main()
         trees = require('./guard-catastrophic-rm-trees.mts') as typeof import('./guard-catastrophic-rm-trees.mts');
         removals = trees.removalLosses(read, argvOf, path.resolve(payload.cwd || root));
     }
-    catch { removals = []; }
+    catch
+    {
+        trees = null;
+        // git takes any prefix of `--force`.
+        const forced = read.calls.some((c) => c.sub === 'worktree' && argvOf(c)[0] === 'remove' && argvOf(c).some((w) => /^(?:-f+|--f(?:o(?:r(?:ce?)?)?)?)$/.test(w)));
+        removals = forced ? [{ kind: 'tree', rows: ['a forced worktree removal, and what it holds cannot be checked'], named: true }] : [];
+    }
     // ONE block for the whole command: the losses grouped by what they destroy, every row named.
     const groupsOf = (list: Loss[]): Map<string, Group> =>
     {

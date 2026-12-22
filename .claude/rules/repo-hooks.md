@@ -362,13 +362,15 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   the text on disk to the character; `guard-catastrophic-rm-trees.mts` asks for a removal over uncommitted work, with
   or without auto-run. It reads a forced `git worktree remove` (any prefix of `--force`; a name, variable or glob judges
   every linked worktree of the repository) and a recursive `rm` (each linked worktree at or under the target, or under
-  the folder before a glob; a variable or substitution judges every one), with one 10 s deadline for its git calls. It
-  does not read `xargs rm -rf`, `find -exec` or `-delete`, PowerShell `Remove-Item` or a removal inside a script; an
-  untracked link is no work. It stands on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain
+  the folder before a glob; a variable or substitution judges each one whose folder name, or parent folder's name where
+  that is not the repository, stands in the command), with one 10 s deadline for its git calls. It does not read
+  `xargs rm -rf`, `find -exec` or `-delete`, PowerShell `Remove-Item`, a removal inside a script or another repository's
+  worktree deeper than one level under the target; an untracked link is no work. A missing or broken module judges no
+  removal, but for a forced `git worktree remove`, which then asks. It stands on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain
   asks (so the route ends at a compaction), and a refusal in any message but a push-only one holds everything. No word of
   a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
   and a folder named in `AllowWriteOutside` needs no ask. `prompt-asked.mts` is a stub that says no, kept for the one call
-  left in the outside guard's write half. Any doubt or missing module asks (a missing removal check judges no removal), all
+  left in the outside guard's write half. Any doubt or missing module of the route asks, all
   are `HOOK_MODULES` modules, and the route is not consulted by the secret, web-code, force-push or commit guards. No
   shipped text hands the user a `!` command (lint check 75).
   `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `variables.json`;
