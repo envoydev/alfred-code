@@ -14,6 +14,10 @@ test('a hand-off of a bang command fails, in a shipped doc and in hook text', ()
         `Type ${tick}! git push origin main${tick} to publish.`,
         `Ask the user to paste ${tick}! npm publish${tick}.`,
         `They can prefix it with ${tick}!${tick} in this session.`,
+        `Tell the user to run ${tick}! npm publish${tick}.`,
+        `Give the user ${tick}! git push${tick} to run.`,
+        `Ask them to put ${tick}!${tick} before the command.`,
+        `Ask the user to type\n${tick}! npm publish${tick}.`,
     ]) for (const file of ['setup-plugin/references/x.md', 'stack/skills/x/SKILL.md', 'stack/hooks/x-command.mts']) assert.strictEqual(hits(file, `'${line}'`), 1, `${file}: ${line}`);
 });
 

@@ -30,7 +30,7 @@ export interface SnapshotLimits { files: number; bytes: number; total: number; k
 export interface SnapshotOptions { env?: Env | undefined; now?: number | undefined; toolUseId?: string | null | undefined; targets?: readonly string[] | null | undefined; limits?: SnapshotLimits | undefined }
 export interface SnapshotWhere { dir: string; prefix: string }
 export interface Review { ts?: unknown; id?: unknown; files: Record<string, string> }
-export interface SweepOptions { now?: number | undefined; maxAgeMs?: number | undefined; everyMs?: number | undefined; project?: string | undefined }
+export interface SweepOptions { now?: number | undefined; maxAgeMs?: number | undefined; everyMs?: number | undefined; project?: string | undefined; suffix?: string | undefined }
 // What the dispatchers and guards leave on the process: the block verdict, and the acts a dispatcher lists once per call.
 export const hookGlobal = globalThis as unknown as { PARK_ONCE?: unknown; BLOCK_VERDICT?: BlockRecord | undefined };
 export interface ApprovalStamp { file: string; first: string; session: string; skill: string; live: boolean; mtimeMs: number }

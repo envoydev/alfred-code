@@ -87,6 +87,37 @@ test('a critical act asks a present user at once, and the list holds at most 200
     assert.strictEqual((rows[0] as { key: string }).key, '1', 'the oldest row goes');
 });
 
+test('a queued message counts as the next one, a teammate\'s or a hook\'s row does not', () =>
+{
+    const { fx, notes } = made();
+    const after = (row: Row): string =>
+    {
+        const s = session(fx);
+        assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'deny', 'parked');
+        fs.appendFileSync(s.file, `${JSON.stringify(row)}\n`);
+        return verdict(fx, OUTSIDE, s, readTool(notes));
+    };
+    const at = () => new Date(Date.now() + 1000).toISOString();
+    assert.strictEqual(after({ type: 'attachment', timestamp: at(), attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt: 'go on with it' } }), 'ask', 'queued');
+    for (const text of ['<teammate-message teammate_id="x">go on</teammate-message>', '<user-prompt-submit-hook>go on</user-prompt-submit-hook>'])
+        assert.strictEqual(after(typed(text, Date.now() + 1000)), 'deny', text);
+});
+
+test('the sweep takes an old seen list and never the parked list', () =>
+{
+    const { fx } = made();
+    const s = session(fx);
+    const dir = path.join(fx.proj, '.alfred', 'state', 'sessions');
+    fs.mkdirSync(dir, { recursive: true });
+    const past = (Date.now() - 30 * 24 * 60 * MINUTE_MS) / 1000;
+    const files = ['PARKED-old.jsonl', 'PARKED-old.jsonl.seen'].map((name) => path.join(dir, name));
+    for (const file of files) { fs.writeFileSync(file, '{}\n'); fs.utimesSync(file, past, past); }
+    const r = spawnSync(process.execPath, [path.join(path.dirname(OUTSIDE), 'guard-fresh-session-start.js')], { cwd: fx.proj, encoding: 'utf8', env: envOf(fx),
+        input: JSON.stringify({ cwd: fx.proj, session_id: s.sid, transcript_path: s.file, hook_event_name: 'UserPromptSubmit', prompt: 'go on' }) });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(files.map((file) => fs.existsSync(file)), [true, false]);
+});
+
 test('the park says who runs the act again, and hands the user no command', () =>
 {
     const { fx, notes } = made();

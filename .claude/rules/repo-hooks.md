@@ -352,13 +352,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   in `guardMode` (at level `high` nothing parks): under auto-run a routine act parks always,
   and a critical act parks when the user is away (10 minutes with no typed message) or at level `low`.
   **A parked act is asked again** (2026-12-22): `parkAct` also appends `{ ts, key }` to `<parked file>.seen` (the key a
-  sha256 of the tool name and the whole command or path, at most 200 rows, never cleared by `clearParked`, swept by
-  `sweepStale`'s `PARKED-` prefix). A routine act whose key was parked before the user's newest typed message, with the
-  user present, asks instead of parking; an unreadable list parks.
+  sha256 of the tool name and the whole command or path, at most 200 rows, never cleared by `clearParked`; the sweep
+  takes old `.seen` files and never the parked list). A routine act whose key was parked before the user's newest plain
+  typed or queued message (`lastSaidAt`), with the user present, asks instead of parking; an unreadable list parks.
   **Two pass routes under auto-run**, main session only, each switched off alone: `run-made.mts` (`guard-run-made`) lets
-  a discard or a write go on in a worktree this session added, or onto a file its Write call created; `prompt-asked.mts`
-  (`guard-prompt-asked`) lets an outside read, write or command go on where the user's typed message named it. Both
-  answer 'ask or park' on any doubt, both are `HOOK_MODULES` modules, and neither is consulted by the secret, web-code,
+  a write go on in a worktree this session added or onto a file its Write created, and a discard only where every file it
+  loses carries the time of the run's own Write or Edit; `prompt-asked.mts` (`guard-prompt-asked`) lets an outside act go on
+  where a plain typed message asks it in a narrow form. Both stand on `run-messages.mts`: a refusal word anywhere or a row
+  it cannot read ends them. Any doubt or missing module asks, all are `HOOK_MODULES` modules, and neither is consulted by the secret, web-code,
   force-push or commit guards. No shipped text hands the user a `!` command (lint check 75).
   `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `variables.json`;
   any other value asks) brings the plain block back everywhere, a route site with its route lead; under auto-run a critical or routine act still parks (level `high` aside). The helper never answers `allow`: a call no guard judged harmful gets

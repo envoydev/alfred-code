@@ -21,9 +21,10 @@ act for the user in the close.
 
 Two kinds of act go on alone, so run them and do not park them yourself:
 
-- an act that touches only what this run made: a discard inside a worktree the run added, a write into it or onto a
-  file the run created outside the project;
-- an act the user's prompt asked for: a path or a command their typed message names.
+- what this run made: a discard in a worktree it added, of files its Write or Edit alone changed; a write into that
+  worktree; a write onto a file it created that nobody has changed since;
+- what a typed message plainly asks: a write verb that opens a sentence before one file, the code after `run`, or a
+  named file or folder to read. A refusal or stop word in any message ends both.
 
 Always an ask, whatever the prompt says: a discard of uncommitted work the run did not make, a stash, a delete outside
 the project, a secret, a guard switched off, remote or encoded code, a force push, the commit gate, a recursive delete

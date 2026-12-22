@@ -220,8 +220,10 @@ export function lintSuperpowersCites(files: TextFile[]): string[]
 }
 
 // 75. No shipped text hands the user a `!` command (the user's rule of 2026-12-22: they may be on a phone, where they
-// cannot type one). Read: every shipped `.md`, and a hook's code lines. A prohibition and shell negation do not match.
-const BANG_HANDOFF = [/`! <[^`]*>`/, /\b(?:type|types|paste|pastes|enter|send)\b[^.\n]{0,80}`!(?:`| [^`]+`)/i, /`!`[^.\n]{0,20}\bprefix\b[^.\n]{0,30}\b(?:runs|session)/i, /\bprefix\w*\s+(?:it|them|the command)\s+with\s+`!/i];
+// cannot type one). Read: every shipped `.md`, and a hook's code lines, each alone and with the next. A prohibition and
+// shell negation do not match.
+const BANG_HANDOFF = [/`! <[^`]*>`/, /\b(?:type|types|paste|pastes|enter|send)\b[^.\n]{0,80}`!(?:`| [^`]+`)/i, /`!`[^.\n]{0,20}\bprefix\b[^.\n]{0,30}\b(?:runs|session)/i, /\bprefix\w*\s+(?:it|them|the command)\s+with\s+`!/i,
+    /\b(?:run|give|tell|ask)\b[^.\n]{0,80}`! (?!-)[^`]+`/i, /`!`[^.\n]{0,20}\bbefore\b[^.\n]{0,20}\bcommand\b/i];
 export function lintBangHandoff(files: TextFile[]): string[]
 {
     const out: string[] = [];
@@ -229,9 +231,12 @@ export function lintBangHandoff(files: TextFile[]): string[]
     {
         const doc = /^(?:stack|setup-plugin)\/.*\.md$/.test(file);
         if (!doc && !/^(?:stack|setup-plugin)\/hooks\/.*\.(?:mts|js)$/.test(file)) continue;
-        String(text).split('\n').forEach((line, i) =>
+        const lines = String(text).split('\n').map((line) => (doc || !/^\s*(?:\/\/|\*)/.test(line) ? line : ''));
+        const hands = (line: string): boolean => BANG_HANDOFF.some((re) => re.test(line));
+        lines.forEach((line, i) =>
         {
-            if ((doc || !/^\s*(?:\/\/|\*)/.test(line)) && BANG_HANDOFF.some((re) => re.test(line)))
+            const next = lines[i + 1] ?? '';
+            if (hands(line) || (!hands(next) && hands(`${line} ${next}`)))
                 out.push(`${file}:${i + 1} hands the user a \`!\` command - name the permission rule, or run the act again after their next message (check 75)`);
         });
     }

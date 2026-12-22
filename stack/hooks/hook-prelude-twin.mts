@@ -13,7 +13,7 @@ import { awayNow, classOf, cursorHost, guardLevel, printMode } from './hook-prel
 import { autoRunFor } from './hook-prelude-modes.mts';
 import { pluginWalkNow } from './hook-prelude-flow.mts';
 import { parkedBefore } from './hook-prelude-park.mts';
-import { lastTypedAt } from './hook-prelude-transcript.mts';
+import { lastSaidAt } from './hook-prelude-transcript.mts';
 import { sweepStale } from './hook-prelude-stop.mts';
 
 const require = createRequire(import.meta.url);
@@ -211,7 +211,7 @@ export function guardMode(input?: Payload | null, env?: Env, cls?: unknown): str
         if (input && input.agent_id) return parkOrDeny;
         if (!auto) return 'ask';
         // A routine act parked before the user's newest typed message is asked while they are here: the run tries it again.
-        if (kind === 'routine') return !awayNow(input, env) && parkedBefore(input || {}, env || process.env, lastTypedAt(String(input?.transcript_path || ''))) ? 'ask' : 'park';
+        if (kind === 'routine') return !awayNow(input, env) && parkedBefore(input || {}, env || process.env, lastSaidAt(String(input?.transcript_path || ''))) ? 'ask' : 'park';
         return awayNow(input, env) ? 'park' : 'ask';
     }
     catch { return askable ? 'ask' : 'deny'; }

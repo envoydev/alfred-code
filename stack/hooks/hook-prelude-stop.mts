@@ -121,7 +121,7 @@ export function leavesProject(dir: string, project: string | undefined = process
     }
     catch { return true; }
 }
-export function sweepStale(dir: string, prefix: string, { now = Date.now(), maxAgeMs = STALE_MS, everyMs = SWEEP_EVERY_MS, project = process.env.CLAUDE_PROJECT_DIR }: SweepOptions = {}): number
+export function sweepStale(dir: string, prefix: string, { now = Date.now(), maxAgeMs = STALE_MS, everyMs = SWEEP_EVERY_MS, project = process.env.CLAUDE_PROJECT_DIR, suffix = '' }: SweepOptions = {}): number
 {
     const key = `${dir}\u0000${prefix}`;
     if (!dir || !prefix || sweptStale.has(key)) return 0;
@@ -137,7 +137,7 @@ export function sweepStale(dir: string, prefix: string, { now = Date.now(), maxA
     {
         for (const name of fs.readdirSync(dir))
         {
-            if (!name.startsWith(prefix)) continue;
+            if (!name.startsWith(prefix) || !name.endsWith(suffix)) continue;
             if (Date.now() > deadline) break;
             const file = path.join(dir, name);
             try
