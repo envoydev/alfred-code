@@ -172,6 +172,41 @@ test('still asks: every tool but Bash, since the exemption reads POSIX shell tex
     assert.deepStrictEqual(passed, []);
 });
 
+// The letters that fold to plain ones: a long s and the Kelvin sign. A file system or a tool that folds case reads them as
+// the refused name.
+const LONG_S = '\u017F';
+const KELVIN = '\u212A';
+test('still asks: a refused name or folder spelled in another Unicode case', () =>
+{
+    const names = [`s/${LONG_S}kill.md`, `s/S${KELVIN}ILL.md`, `AGENT${LONG_S}.md`, `hook${LONG_S}/n.md`];
+    assert.deepStrictEqual(names.filter((name) => decide(into(name)) !== 'ask'), []);
+});
+
+test("still asks: pip's other requirement files", () =>
+{
+    const names = ['constraints.txt', 'constraints-dev.txt', 'requirements/base.txt', 'Requirements/dev.txt'];
+    assert.deepStrictEqual(names.filter((name) => decide(into(name)) !== 'ask'), []);
+    const cwd = project();
+    fs.mkdirSync(path.join(cwd, 'requirements'));
+    assert.strictEqual(decide(into('base.txt'), 'Bash', ENTRY, path.join(cwd, 'requirements')), 'ask', 'from inside the folder');
+    assert.strictEqual(decide(into('requirements/base.md'), 'Bash', ENTRY, cwd), 'none', 'a markdown file there is a note');
+});
+
+test('the edges that pass: a quoted glob or dollar in a name, a link to a plain folder, a cwd in a subfolder', () =>
+{
+    const cwd = project();
+    fs.mkdirSync(path.join(cwd, 'sub'));
+    assert.strictEqual(decide(into('"n*.md"'), 'Bash', ENTRY, cwd), 'none');
+    assert.strictEqual(decide(into("'$X.md'"), 'Bash', ENTRY, cwd), 'none');
+    assert.strictEqual(decide(into('n.md'), 'Bash', ENTRY, path.join(cwd, 'sub')), 'none');
+    // Windows: a symlink needs a right a runner may lack
+    if (process.platform !== 'win32')
+    {
+        fs.symlinkSync(path.join(cwd, 'sub'), path.join(cwd, 'linked'));
+        assert.strictEqual(decide(into('linked/n.md'), 'Bash', ENTRY, cwd), 'none');
+    }
+});
+
 test('the screen reader gets no exemption: a note on the clipboard or typed', () =>
 {
     for (const [tool, input] of [['write_clipboard', { text: into('notes.md') }], ['type', { text: into('notes.md') }]] as const)

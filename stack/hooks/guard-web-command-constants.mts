@@ -129,7 +129,10 @@ export const NOTE_GIT_VERB = 'add';
 // A file with any other ending, or none, is no note: a later call can run it, and no guard reads it then.
 export const NOTE_ENDING = /\.(?:md|markdown|txt|rst|adoc)$/i;
 // Note endings on files that a build tool runs or an agent takes its orders from.
-export const NOTE_REFUSED_NAME = /(?:^|\/)(?:cmakelists\.txt|requirements[^/]*\.txt|claude\.md|claude\.local\.md|agents\.md|skill\.md)$/i;
+export const NOTE_REFUSED_NAME = /(?:^|\/)(?:cmakelists\.txt|(?:requirements|constraints)[^/]*\.txt|claude\.md|claude\.local\.md|agents\.md|skill\.md)$/i;
+// pip reads every `.txt` of a folder with this name as a list to install.
+export const NOTE_LIST_FOLDER = 'requirements';
+export const NOTE_LIST_ENDING = '.txt';
 // Folders whose files something runs or loads by itself, beside every dot folder.
 export const NOTE_REFUSED_PARTS: ReadonlySet<string> = new Set(['hooks', 'cron.d', 'profile.d', 'launchagents', 'launchdaemons']);
 // A body that opens this way is a script, whatever its file is called.

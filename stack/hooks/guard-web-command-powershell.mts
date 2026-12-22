@@ -28,6 +28,9 @@ function blankQuoted(command: string): string
 
 const unquoted = (word: string): string => word.replace(/^(['"])([^]*)\1$/, '$2');
 
+// A name as a reader that folds case takes it: a long s is an s, a Kelvin sign a k.
+export const foldName = (name: string): string => name.normalize('NFKC').toUpperCase().toLowerCase();
+
 // The note one `cat` statement writes and the heredoc it opens, or null where the statement is not that.
 function catNote({ words, redirects }: Statement): { target: string, heredoc: NoteHeredoc } | null
 {
@@ -40,7 +43,7 @@ function catNote({ words, redirects }: Statement): { target: string, heredoc: No
     }
     const target = unquoted(output.word);
     // `~` and `=` at the start expand, to a path this reader cannot resolve
-    if (!NOTE_ENDING.test(target) || NOTE_REFUSED_NAME.test(target) || /^[~=]/.test(target))
+    if (!NOTE_ENDING.test(target) || NOTE_REFUSED_NAME.test(foldName(target)) || /^[~=]/.test(target))
     {
         return null;
     }

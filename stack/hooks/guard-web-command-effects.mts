@@ -6,8 +6,9 @@ import path from 'node:path';
 import { neverSetUp, sweepStale, verdictFields } from './hook-prelude.mts';
 import { statePath, statsPath } from './layout.mts';
 import { nativePath } from './shell-writes.mts';
+import { foldName } from './guard-web-command-powershell.mts';
 import {
-    FILE_EXTENSION, FILE_TAIL, HEX_BYTES, HOOK, HOOK_BLOCKS, LEDGER_REASON_MAX, MARK_INFIX, MARK_REFRESH_MS, MAX_FILES, NAME_RETRIES, NO_SESSION, NOTE_REFUSED_PARTS, PREFIX, PRUNE_MS, SESSION_UNSAFE, SESSIONS_KIND,
+    FILE_EXTENSION, FILE_TAIL, HEX_BYTES, HOOK, HOOK_BLOCKS, LEDGER_REASON_MAX, MARK_INFIX, MARK_REFRESH_MS, MAX_FILES, NAME_RETRIES, NO_SESSION, NOTE_LIST_ENDING, NOTE_LIST_FOLDER, NOTE_REFUSED_PARTS, PREFIX, PRUNE_MS, SESSION_UNSAFE, SESSIONS_KIND,
     STATE_VERSION,
 } from './guard-web-command-constants.mts';
 import type { Env, MarkKind, Payload, WebIo, WebMark, WebRecord, WebState } from './guard-web-command-types.mts';
@@ -82,7 +83,9 @@ export function inertNote(target: string, cwd: string): boolean
         // `..` is resolved by the disk after a link, never by the text; on Windows a `/` path no mount names is not found here
         if (!path.isAbsolute(cwd) || native.split(/[\\/]/).includes('..') || (process.platform === 'win32' && native.startsWith('/'))) return false;
         const file = landing(path.resolve(cwd, native));
-        if (file.split(/[\\/]/).some((part) => part.startsWith('.') || NOTE_REFUSED_PARTS.has(part.toLowerCase().replace(/[. ]+$/, '')))) return false;   // Windows drops a trailing dot or space
+        const parts = file.split(/[\\/]/).map((part) => foldName(part).replace(/(?<=[^. ])[. ]+$/, ''));   // Windows drops a trailing dot or space
+        if (parts.some((part) => part.startsWith('.') || NOTE_REFUSED_PARTS.has(part))) return false;
+        if (parts.at(-1)?.endsWith(NOTE_LIST_ENDING) && parts.at(-2) === NOTE_LIST_FOLDER) return false;
         const found = lookAt(file);
         return found === null || (found.isFile() && (found.mode & 0o111) === 0 && found.nlink === 1);
     }
