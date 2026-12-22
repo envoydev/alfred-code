@@ -74,6 +74,18 @@ Named flags (any order, each optional): ${FLAG_LIST}
 What each flag does is documented where it is set: the guided /alfred-code:init, :update,
 :configure and :validate commands (setup-plugin/commands/) name every flag they pass inline, and
 the repo's AGENTS.md covers the install surface end to end.`;
+// A stamp's `scope:` line as the CLI names scopes (a 1.x `global` is `user`), not yet checked against them.
+const stampedScope = (raw: string): string => (raw.toLowerCase() === 'global' ? 'user' : raw.toLowerCase());
+/**
+ * The scope a run takes: the flag, else the stamp's when it is one of the three, else `local` for an install with nothing before
+ * it and `project` otherwise. The one rule for the run itself and for the check that runs before the scope is settled.
+ */
+function runScope(args: { scope: string; action: string }, stampScope: string, firstInstall: boolean): string
+{
+    if (args.scope) return args.scope;
+    const stamped = stampedScope(stampScope);
+    return stamped && ENUMS.scope.values.includes(stamped) ? stamped : args.action === 'install' && firstInstall ? 'local' : 'project';
+}
 // D1: the frozen twins are gone; the setting that chose them refuses.
 const SHELL_SEED_RETIRED = 'the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer';
 
@@ -167,7 +179,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
     // A saved ALFRED_CODE_AGENTS the reader cannot take stops the run here, before its first write (the account-file recovery
     // and the core plugin refresh below); a flag that writes over it lifts that, and a read-only run reads both agents (agentsStep).
     // The scope is not settled yet, so the line takes it as the run will: the flag, else the stamp's, else `local` for a first install.
-    const scopeSoFar = ctx.args.scope || (dataStamp ? stampLayer.readStampScope(dataStamp).toLowerCase() : ctx.args.action === 'install' ? 'local' : 'project');
+    const scopeSoFar = runScope(ctx.args, dataStamp ? stampLayer.readStampScope(dataStamp) : '', !dataStamp);
     const agentsRefusal = malformedRefusal({ projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, configDir: ctx.configDir, args: { ...ctx.args, scope: scopeSoFar } });
     if (agentsRefusal) { err(`${agentsRefusal}\n`); return 1; }
     // F1 (matrix 2.1.5 7e): the claude CLI replaces an account file it cannot parse (a 0-byte one too) at its first plugin
@@ -273,14 +285,14 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
         if (!ctx.args.scope)
         {
             const rawStamped = ctx.stampFile ? stampLayer.readStampScope(ctx.stampFile) : '';
-            const stamped = rawStamped.toLowerCase() === 'global' ? 'user' : rawStamped.toLowerCase();
+            const stamped = stampedScope(rawStamped);
             // m2 (I3 minor): the stamp's `scope:` line reaches the CLI unvalidated otherwise - a
             // hand-edited or corrupted stamp (`scope: bogus`, or un-lowercased `scope: Global`) must
             // never flow straight into `claude plugin install ... --scope <value>`. m3: nor into this
             // log, which the model reads as tool output - named by its length only, the N1 rule.
             if (stamped && !ENUMS.scope.values.includes(stamped))
             { log(ctx, `  scope: the stamp's scope line (${rawStamped.length} chars) is not project|user|local - falling back to project`); }
-            ctx.args.scope = stamped && ENUMS.scope.values.includes(stamped) ? stamped : ctx.args.action === 'install' && !ctx.stampFile && !ctx.legacyUnstamped ? 'local' : 'project';
+            ctx.args.scope = runScope(ctx.args, rawStamped, !ctx.stampFile && !ctx.legacyUnstamped);
         }
         ctx.cliScope = ctx.args.scope;
         // THE ONE-TIME MOVE (fixed-root.mts), before the run's first write into the project and AFTER the scope is

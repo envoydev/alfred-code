@@ -742,6 +742,41 @@ test('variablesUnread: a member\'s broken file counts only where no nearer file 
     }
 });
 
+test('variablesUnread: an agents value of the wrong type is unknown, named by its key and never the value', () =>
+{
+    for (const [key, value] of [['Agents', null], ['Agents', { a: 'zzz' }], ['Agents', [['zzz']]], [layout.AGENTS_KEY, null]] as const)
+    {
+        const p = projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), JSON.stringify({ [key]: value })));
+        assert.deepStrictEqual(unreadOf(p), { name: 'variables.json', why: `${key} holds a value that is not a string or a list of strings` });
+    }
+    assert.strictEqual(unreadOf(projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), JSON.stringify({ Memory: null })))), null);
+    const member = three({ ws: { vars: '' } });
+    fs.rmSync(path.join(member('ws'), '.alfred', '.variables'));
+    fs.writeFileSync(path.join(member('ws'), '.alfred', 'variables.json'), '{ "Agents": null }');
+    assert.match(unreadOf(member('ws/api'))!.name, /^variables\.json of /);
+});
+test('variablesUnread: a bad line of the agents key in an old .variables is unknown, one of another key is not', () =>
+{
+    const dotenv = (text: string) => unreadOf(projectWith((d) => fs.writeFileSync(path.join(d, '.variables'), text)));
+    for (const line of [`${layout.AGENTS_KEY} claude`, `  export ${layout.AGENTS_KEY}: claude`])
+        assert.deepStrictEqual(dotenv(`# c\n${line}\n`), { name: '.variables', why: 'line 2 is not a KEY=value line' }, line);
+    assert.strictEqual(dotenv(`${K('MEMORY')} docs\n${layout.AGENTS_KEY}=claude\n`), null);
+    assert.strictEqual(dotenv(`${layout.AGENTS_KEY}_OLD claude\n`), null);
+    assert.strictEqual(dotenv(`${layout.AGENTS_KEY} claude\n${layout.AGENTS_KEY}=claude\n`), null);
+});
+test('the full read does no extra check of a member\'s file - only variablesUnread asks', (t) =>
+{
+    const at = three({ ws: { vars: '' } });
+    fs.rmSync(path.join(at('ws'), '.alfred', '.variables'));
+    const file = path.join(at('ws'), '.alfred', 'variables.json');
+    fs.writeFileSync(file, '{ oops\n');
+    const root = at('ws/api');
+    const read = t.mock.method(fs, 'readFileSync');
+    const times = () => read.mock.calls.filter((c) => String(c.arguments[0]) === file).length;
+    layout.variablesOf(root, { env: { ...ON } });
+    assert.strictEqual(times(), 1);
+});
+
 test('team layers still read no member', () =>
 {
     const at = three({ ws: { vars: `${layout.AGENTS_KEY}=cursor\n` } });

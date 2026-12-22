@@ -5,10 +5,10 @@
 import path from 'node:path';
 import * as stampLayer from './stamp-command.mts';
 import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED, variablesName } from '../../stack/hooks/layout-variables.mts';
-import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
+import type { AgentsRead, UnreadVariables } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
 import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
-import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, ignoreExit, mineRefusal, servedAgents, teamState, teamTracked } from './agents-mine.mts';
+import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, ignoreExit, mineRefusal, servedAgents, teamState } from './agents-mine.mts';
 import { localUnusable } from './settings-targets.mts';
 import { log, plain } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
@@ -31,25 +31,56 @@ const placeOf = (read: AgentsRead, projectRoot: string, dataRoot: string): strin
 };
 const inPlace = (read: AgentsRead, projectRoot: string, dataRoot: string): string => (read.from === '' ? '' : ` (in ${placeOf(read, projectRoot, dataRoot)})`);
 
+// In a team project the two settings files the 'env' place stands for are told apart: the team read holds the project's and never
+// the account's, so a value it cannot take is the former, and one the full read alone cannot take is the latter.
+const teamPlace = (read: AgentsRead, projectRoot: string, dataRoot: string): string =>
+    (read.from === 'env' ? ' (in .claude/settings.json)' : inPlace(read, projectRoot, dataRoot));
+const ownPlace = (read: AgentsRead, projectRoot: string, dataRoot: string): string =>
+    (read.from === 'env' ? ' (in the account settings.json)' : inPlace(read, projectRoot, dataRoot));
+// The developer's own places in a team project: settings.local.json, and the account file.
+const isOwn = (full: AgentsRead, team: AgentsRead): boolean => full.from === 'settings.local.json' || (full.from === 'env' && team.error === '');
+
+// The one line that says why this run writes no developer value, or ''. One home, so the refusal of a malformed value and the step
+// that takes --agents-mine can never disagree on whether the write happens.
+const mineBlocked = (projectRoot: string, state: variables.TrackedState, unread: UnreadVariables | null): string =>
+    (unread ? `!! agents: ${unread.name} cannot be read - your own choice is not written`
+        : mineRefusal({ team: state, ignored: ignoreExit(projectRoot), unusable: localUnusable(path.join(projectRoot, '.claude', 'settings.local.json')) }));
+
+const HINT_TEAM = 'fix that line or pass --agents claude|cursor|claude,cursor';
+const HINT_MINE = 'fix that line or pass --agents-mine claude|cursor|claude,cursor';
+
 /**
- * The one error line of a malformed saved value, before the run writes anything: '' for uninstall (it reads the stamp, not the
- * key), for --print-plan (read-only; agentsStep says it and reads the default) and when the run's flag writes over the value:
- * --agents-mine over settings.local.json, --agents over any other place, and over settings.local.json too outside a team project.
- * In a team project --agents writes the team's file, so a developer's bad value would stay and be read first. git is asked only
- * where a value is bad.
+ * The error of a malformed saved value, before the run writes anything: '' for uninstall (it reads the stamp, not the key), for
+ * --print-plan (read-only; agentsStep says it) and when the run's flag writes over the value. Outside a team project the whole
+ * chain's read decides, and --agents writes over it. In a team project the team's files are judged apart from a developer's own
+ * value, which may hide theirs: --agents writes over theirs where it is not dropped (any scope but local), and --agents-mine over
+ * the developer's own only where its write will happen, else the D3 line goes first. git is asked only where a value is bad.
  */
 export function malformedRefusal(o: { projectRoot: string; dataRoot: string; configDir: string; args: Pick<ParsedArgs, 'action' | 'printPlan' | 'agents' | 'agentsMine' | 'scope'> }): string
 {
     if (o.args.action === 'uninstall' || o.args.printPlan) return '';
-    const read = readAgents(o.projectRoot, { configDir: o.configDir, dataRoot: o.dataRoot });
-    if (read.error === '') return '';
-    const local = read.from === 'settings.local.json';
-    if (local && o.args.agentsMine) return '';
-    const team = teamTracked(o.projectRoot, o.dataRoot);
-    if (o.args.agents && !(team && local)) return '';
-    const hint = team && local ? 'fix that line or pass --agents-mine claude|cursor|claude,cursor'
-        : team && o.args.scope === 'local' ? 'fix that line with the team' : 'fix that line or pass --agents claude|cursor|claude,cursor';
-    return `error: ${read.error}${inPlace(read, o.projectRoot, o.dataRoot)}; ${hint}`;
+    const where = { configDir: o.configDir, dataRoot: o.dataRoot };
+    const full = readAgents(o.projectRoot, where);
+    const team = teamAgents(o.projectRoot, where);
+    if (full.error === '' && team.error === '') return '';
+    const state = teamState(o.projectRoot, o.dataRoot);
+    const line = (read: AgentsRead, place: string, hint: string): string => `error: ${read.error}${place}; ${hint}`;
+    if (state !== 'tracked') return full.error === '' || o.args.agents ? '' : line(full, inPlace(full, o.projectRoot, o.dataRoot), HINT_TEAM);
+    const local = o.args.scope === 'local';
+    if (team.error !== '' && (!o.args.agents || local))
+        return line(team, teamPlace(team, o.projectRoot, o.dataRoot), local ? 'fix that line with the team' : HINT_TEAM);
+    if (full.error === '' || !isOwn(full, team)) return '';
+    // The team file --agents writes outranks the account file, never settings.local.json.
+    if (o.args.agents && !local && full.from === 'env') return '';
+    let why = '';
+    // `team` removes only one of the three literals, so it writes over no malformed value.
+    if (o.args.agentsMine && o.args.agentsMine !== AGENTS_MINE_TEAM)
+    {
+        const blocked = mineBlocked(o.projectRoot, state, unreadAgents(o.projectRoot, { ...where, team: true }));
+        if (blocked === '') return '';
+        why = `${blocked}\n`;
+    }
+    return why + line(full, ownPlace(full, o.projectRoot, o.dataRoot), HINT_MINE);
 }
 
 /**
@@ -78,9 +109,6 @@ export function chooseAgents(o: { flag: string; saved: AgentsRead; scope: string
 export function agentsStep(ctx: InstallerContext): void
 {
     const saved = readAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root });
-    // A malformed saved value stops a writing run before it starts (malformedRefusal); a read-only run reads both agents and says so.
-    if (saved.error !== '' && ctx.args.printPlan && !ctx.args.agents)
-        plain(ctx, `  !! ${saved.error}${inPlace(saved, ctx.projectRoot, ctx.dataInfo.root)} - read as ${AGENTS_DEFAULT}; fix it before the next update`);
     // A team project (git answers 'tracked'): the team's own files decide `ctx.agents`, never a developer's settings.local.json or
     // account file. Elsewhere the whole chain's read does.
     const state = teamState(ctx.projectRoot, ctx.dataInfo.root);
@@ -91,6 +119,16 @@ export function agentsStep(ctx: InstallerContext): void
     const heldName = ctx.args.scope === 'local' && ctx.args.agents !== '' ? variables.heldNameByGit(dataDir, variablesName(dataDir)) : null;
     // A variables file that is there and gives no values: its choice is unknown, not absent. Both agents are served, so no prune follows,
     // and no developer value is written. A --agents that holds (not dropped above) is the run's own answer and needs no read.
+    // A malformed saved value stops a writing run before it starts (malformedRefusal); a read-only run reads both agents and says so,
+    // of the team's value too where a developer's own hides it.
+    if (ctx.args.printPlan)
+    {
+        const say = (read: AgentsRead, place: string): void => { plain(ctx, `  !! ${read.error}${place} - read as ${AGENTS_DEFAULT}; fix it before the next update`); };
+        const teamBad = ctx.agentsTeam && team.error !== '';
+        if (teamBad && (!ctx.args.agents || heldName !== null)) say(team, teamPlace(team, ctx.projectRoot, ctx.dataInfo.root));
+        if (saved.error !== '' && !ctx.args.agents && !(teamBad && !isOwn(saved, team)))
+            say(saved, (ctx.agentsTeam ? ownPlace : inPlace)(saved, ctx.projectRoot, ctx.dataInfo.root));
+    }
     const found = unreadAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, team: ctx.agentsTeam });
     const unread = ctx.args.agents === '' || heldName !== null ? found : null;
     ctx.agentsUnread = unread !== null;
@@ -98,18 +136,19 @@ export function agentsStep(ctx: InstallerContext): void
         log(ctx, `  !! agents: ${unread.name} cannot be read (${unread.why}) - the saved choice is unknown, so this run serves both agents and removes nothing for either`);
     const held = unread ? parseAgents(undefined) : team;
     const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved: held, scope: ctx.args.scope, tracked: heldName !== null, team: held, name: heldName ?? variablesName(dataDir) });
-    for (const line of lines) log(ctx, line);
+    // Over an unread file a dropped flag has no team value to compare with, and no --agents-mine to offer.
+    if (unread && choice.dropped) log(ctx, `  !! agents: --agents ${ctx.args.agents} dropped - ${unread.name} cannot be read`);
+    else for (const line of lines) log(ctx, line);
     ctx.agents = choice;
     // The mark: a team value held against a differing flag, so the guided update does not ask the project again.
-    ctx.agentsAsked = choice.dropped;
+    ctx.agentsAsked = choice.dropped && !unread;
     if (choice.dropped) ctx.args.agents = '';
     // An answer is recorded from the stamp's own list first, so an earlier answered key (the docs versioning) survives.
     if (ctx.args.agents) ctx.answeredEnv = [...new Set([...stampLayer.readAnsweredEnv(ctx.stampFile), AGENTS_KEY])];
     ctx.agentsMine = null;
     if (ctx.args.agentsMine)
     {
-        const refusal = unread ? `!! agents: ${unread.name} cannot be read - your own choice is not written`
-            : mineRefusal({ team: state, ignored: ignoreExit(ctx.projectRoot), unusable: localUnusable(path.join(ctx.claudeDir, 'settings.local.json')) });
+        const refusal = mineBlocked(ctx.projectRoot, state, unread);
         if (refusal) log(ctx, `  ${refusal}`);
         else ctx.agentsMine = ctx.args.agentsMine === AGENTS_MINE_TEAM ? AGENTS_MINE_REMOVE : ctx.args.agentsMine;
     }

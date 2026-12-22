@@ -24,7 +24,7 @@ const stampLine = (repo: string, key: string): string =>
 interface Seen { vars: Record<string, string>; file: string; answered: string; told: string; managed: string; local: string }
 // A case that breaks the file has no values to read back.
 const varsOrNone = (repo: string): Record<string, string> => { try { return vars(repo); } catch { return {}; } };
-const seen = (repo: string): Seen => ({ vars: varsOrNone(repo),file: file(repo), answered: stampLine(repo, 'answered-env'), told: stampLine(repo, 'told-tracked'), managed: stampLine(repo, 'managed-env'), local:readOr(path.join(repo, '.claude', 'settings.local.json')) });
+const seen = (repo: string): Seen => ({ vars: varsOrNone(repo), file:file(repo), answered: stampLine(repo, 'answered-env'), told: stampLine(repo, 'told-tracked'), managed: stampLine(repo, 'managed-env'), local: readOr(path.join(repo, '.claude', 'settings.local.json')) });
 // `inspect` reads a Seen unless a case passes its own reader (then R is what it returns).
 const run = <R = Seen,>(steps: string[], opts: SeedRunOptions<R, Seen> = {}) =>
     seedRun<R, Seen>(steps, SEL, { inspect: seen as unknown as (repo: string) => R, each: seen, ...opts });
@@ -147,12 +147,12 @@ test('agents: a later flagless update keeps the agents-asked mark, and so does t
     for (const [i, step] of r.steps.entries()) assert.match(step.told, /\bagents-asked\b/, `step ${i}: ${step.told}`);
     assert.doesNotMatch(r.steps[2]!.file, /cursor/, 'the team file stays as it was');
 });
-test('agents: a garbage team value at local scope is named by its error in the drop line', POSIX_ONLY, () =>
+test('agents: a garbage team value at local scope is refused though --agents is given - the flag is dropped there', POSIX_ONLY, () =>
 {
-    const r = run(['install'], { prepare: tracked('vscode'), args: ['--scope', 'local', '--agents', 'cursor'] });
-    assert.match(r.result.told, /\bagents-asked\b/);
-    assert.match(r.out + r.err, /!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain holds an invalid value \(ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor\); change it with the team/);
-    assert.doesNotMatch(r.out + r.err, /the chain reads claude,cursor/);
+    const r = run(['install'], { failOk: true, prepare: tracked('vscode'), args: ['--scope', 'local', '--agents', 'cursor'] });
+    assert.strictEqual(r.code, 1);
+    assert.match(r.err, /ALFRED_CODE_AGENTS is 'vscode' .* \(in \.alfred\/\.variables\); fix that line with the team$/m);
+    assert.strictEqual(r.result.told, '');
 });
 test('agents: the same value at local scope with a tracked .variables writes nothing - no line, no per-developer pin - and the mark', POSIX_ONLY, () =>
 {
@@ -439,6 +439,154 @@ test('agents: a readable team file says nothing of it, and an --agents that hold
     assert.doesNotMatch(flagged.out, /removes nothing for either/);
     assert.match(flagged.out, /^agents: cursor \(--agents\)$/m);
 });
+// Cursor's rule files, by name ('' for none).
+const cursorFiles = (repo: string): string => { try { return fs.readdirSync(path.join(repo, '.cursor', 'rules')).sort().join(','); } catch { return ''; } };
+const cursorAlso = (repo: string): Extra => ({ rules: cursorFiles(repo), shared: '' });
+for (const [what, , lay] of BROKEN)
+    for (const commit of [true, false])
+        test(`agents: a team file ${what} with Cursor files and an own claude, ${commit ? 'tracked' : 'untracked'} - none removed or added`, { skip: POSIX_ONLY.skip || (root && what === 'unreadable' && 'root reads it anyway') }, () =>
+        {
+            let found = '';
+            const r = teamRun({ team: 'claude,cursor', commit, local: 'claude', args: [], lay: (repo) => { lay(repo); found = cursorFiles(repo); }, also: cursorAlso });
+            assert.strictEqual(r.code, 0, r.err);
+            assert.notStrictEqual(found, '');
+            assert.strictEqual(r.after!.rules, found);
+        });
+
+// A team value that is malformed stays the run's to refuse, whatever the developer's own value says.
+const badTeam = (repo: string): void => { plantHeld(repo, 'vscode'); gitIn(repo, 'commit', '-qam', 'bad'); };
+for (const scope of ['project', 'user', 'local'])
+    test(`agents: a malformed team value hidden by a valid developer value is refused, ${scope} scope`, POSIX_ONLY, () =>
+    {
+        const hint = scope === 'local' ? 'fix that line with the team' : HINT_TEAM;
+        for (const args of [[], ['--agents-mine', 'cursor'], ['--agents-mine', 'team']])
+        {
+            const r = teamRun({ scope, local: 'claude', args, lay: badTeam, also: cursorAlso });
+            assert.strictEqual(r.code, 1, `${args.join(' ')}: ${r.out}`);
+            assert.ok(r.err.trim().endsWith(`ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor (in .alfred/variables.json); ${hint}`), r.err);
+            assert.strictEqual(r.after!.rules, '');
+            assert.strictEqual(r.result.file, r.before.file);
+            assert.strictEqual(r.result.local, r.before.local);
+        }
+        const flagged = teamRun({ scope, local: 'claude', args: ['--agents', 'claude'], lay: badTeam });
+        assert.strictEqual(flagged.code, scope === 'local' ? 1 : 0, flagged.err);
+    });
+test('agents: an update with no --scope takes the stamp\'s local scope for the refusal', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'update'], { failOk: true, args: [['--scope', 'local', '--agents', 'claude'], (repo: string) =>
+    {
+        gitIn(repo, 'add', '-f', '.alfred/variables.json');
+        badTeam(repo);
+        return ['--installed-only', '--agents', 'claude'];
+    }] });
+    assert.strictEqual(r.code, 1);
+    assert.ok(r.err.trim().endsWith('(in .alfred/variables.json); fix that line with the team'), r.err);
+});
+test('agents: --print-plan names a malformed team value hidden by a developer value', POSIX_ONLY, () =>
+{
+    const r = teamRun({ local: 'claude', args: ['--print-plan'], lay: badTeam });
+    assert.strictEqual(r.code, 0, r.err);
+    assert.strictEqual(count(r.out, "!! ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor (in .alfred/variables.json) - read as claude,cursor"), 1);
+});
+
+// --agents-mine lifts a malformed own value only where the choice will be written.
+const NOT_IGNORED = '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore';
+const errLines = (err: string): string[] => err.trim().split('\n');
+test('agents: --agents-mine lifts no malformed own value where D3 would refuse the write', POSIX_ONLY, () =>
+{
+    const unignored = teamRun({ local: 'Cursor', args: ['--agents-mine', 'cursor'], lay: (repo) => fs.writeFileSync(path.join(repo, '.git', 'info', 'exclude'), '') });
+    assert.strictEqual(unignored.code, 1, unignored.out);
+    assert.deepStrictEqual([errLines(unignored.err).length, errLines(unignored.err)[0]], [2, NOT_IGNORED]);
+    assert.ok(errLines(unignored.err)[1]!.endsWith(HINT_MINE), unignored.err);
+    assert.strictEqual(unignored.result.local, unignored.before.local);
+    if (!root)
+    {
+        const locked = teamRun({ local: 'Cursor', args: ['--agents-mine', 'cursor'], lay: (repo) => fs.chmodSync(path.join(repo, ...LOCAL_FILE), 0o444) });
+        assert.strictEqual(locked.code, 1, locked.out);
+        assert.strictEqual(errLines(locked.err)[0], '!! agents: .claude/settings.local.json is not writable - your own choice is not written');
+    }
+    const alone = teamRun({ commit: false, local: 'Cursor', args: ['--agents-mine', 'cursor'] });
+    assert.strictEqual(alone.code, 1, alone.out);
+    assert.strictEqual(errLines(alone.err).length, 1);
+    assert.ok(alone.err.trim().endsWith(HINT_TEAM), alone.err);
+    const removal = teamRun({ local: 'Cursor', args: ['--agents-mine', 'team'] });
+    assert.strictEqual(removal.code, 1, removal.out);
+    assert.strictEqual(errLines(removal.err).length, 1);
+    assert.ok(removal.err.trim().endsWith(HINT_MINE), removal.err);
+    const unread = teamRun({ local: 'Cursor', args: ['--agents-mine', 'cursor'], lay: (repo) => fs.writeFileSync(HELD_AT(repo), '{ oops\n') });
+    assert.strictEqual(unread.code, 1, unread.out);
+    assert.strictEqual(errLines(unread.err)[0], '!! agents: variables.json cannot be read - your own choice is not written');
+});
+
+// A team file with no agents key: the account file and the team's settings.json are reached.
+const noTeamKey = (repo: string): void =>
+{
+    const data = JSON.parse(fs.readFileSync(HELD_AT(repo), 'utf8')) as Record<string, unknown>;
+    delete data.Agents;
+    fs.writeFileSync(HELD_AT(repo), `${JSON.stringify(data, null, 2)}\n`);
+    gitIn(repo, 'commit', '-qam', 'no key');
+};
+const badIn = (file: string): void =>
+{
+    const data = JSON.parse(readOr(file) || '{}') as { env?: Record<string, string> };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ ...data, env: { ...data.env, ALFRED_CODE_AGENTS: 'Cursor' } }, null, 2)}\n`);
+};
+test('agents: a malformed account value in a team project is the developer\'s own - --agents-mine is named and lifts it', POSIX_ONLY, () =>
+{
+    const lay = (repo: string): void => { noTeamKey(repo); badIn(path.join(repo, '..', 'acct', 'settings.json')); };
+    for (const scope of ['project', 'local'])
+    {
+        const plain = teamRun({ scope, args: [], lay });
+        assert.strictEqual(plain.code, 1, scope);
+        assert.ok(plain.err.trim().endsWith(`(in the account settings.json); ${HINT_MINE}`), plain.err);
+        const mine = teamRun({ scope, args: ['--agents-mine', 'cursor'], lay });
+        assert.strictEqual(mine.code, 0, mine.err);
+        const removal = teamRun({ scope, args: ['--agents-mine', 'team'], lay });
+        assert.strictEqual(removal.code, 1, scope);
+        const flagged = teamRun({ scope, args: ['--agents', 'claude'], lay });
+        assert.strictEqual(flagged.code, scope === 'local' ? 1 : 0, flagged.err);
+    }
+});
+test('agents: a malformed value in the team\'s .claude/settings.json hints as the team\'s file does', POSIX_ONLY, () =>
+{
+    const lay = (repo: string): void => { noTeamKey(repo); badIn(path.join(repo, '.claude', 'settings.json')); };
+    for (const [scope, hint] of [['project', HINT_TEAM], ['local', 'fix that line with the team']] as const)
+        for (const args of [[], ['--agents-mine', 'cursor']])
+        {
+            const r = teamRun({ scope, args, lay });
+            assert.strictEqual(r.code, 1, scope);
+            assert.ok(r.err.trim().endsWith(`(in .claude/settings.json); ${hint}`), r.err);
+        }
+});
+
+test('agents: a --agents dropped over an unread file is named without the chain or --agents-mine, and leaves no mark', POSIX_ONLY, () =>
+{
+    for (const flag of ['cursor', 'claude,cursor'])
+    {
+        const r = teamRun({ scope: 'local', args: ['--agents', flag], lay: (repo) => fs.writeFileSync(HELD_AT(repo), '{ oops\n') });
+        assert.strictEqual(r.code, 0, r.err);
+        assert.strictEqual(count(r.out, `!! agents: --agents ${flag} dropped - variables.json cannot be read\n`), 1, r.out);
+        assert.doesNotMatch(r.out, /--agents-mine|is tracked here and the chain/);
+        assert.doesNotMatch(r.result.told, /\bagents-asked\b/);
+    }
+});
+test('agents: a team Agents of the wrong type is unknown, named by its key', POSIX_ONLY, () =>
+{
+    let found = '';
+    const r = teamRun({ team: 'claude,cursor', commit: false, local: 'claude', args: [], lay: (repo) =>
+    {
+        const data = JSON.parse(fs.readFileSync(HELD_AT(repo), 'utf8')) as Record<string, unknown>;
+        fs.writeFileSync(HELD_AT(repo), JSON.stringify({ ...data, Agents: { private: 'zzz' } }));
+        found = cursorFiles(repo);
+    }, also: cursorAlso });
+    assert.strictEqual(r.code, 0, r.err);
+    assert.strictEqual(count(r.out, `!! agents: variables.json cannot be read (Agents holds a value that is not a string or a list of strings) - ${UNKNOWN}`), 1, r.out);
+    assert.doesNotMatch(r.out, /zzz/);
+    assert.notStrictEqual(found, '');
+    assert.strictEqual(r.after!.rules, found);
+});
+
 test('agents: --agents does not lift a malformed settings.local.json value in a team project', POSIX_ONLY, () =>
 {
     for (const scope of ['project', 'local'])

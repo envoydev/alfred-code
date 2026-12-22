@@ -166,10 +166,26 @@ function unreadAt(dataDir: string): UnreadVariables | null
             if (code === 'ENOTDIR' || (code === 'ENOENT' && !fs.lstatSync(file, { throwIfNoEntry: false }))) continue;
             return { name, why: code };
         }
-        const bad = readVariables(file)?.malformed;
-        return bad ? { name, why: `not valid JSON, line ${bad.line}, column ${bad.column}` } : null;
+        const read = readVariables(file);
+        if (read?.malformed) return { name, why: `not valid JSON, line ${read.malformed.line}, column ${read.malformed.column}` };
+        const why = read && read.values[AGENTS_KEY] === undefined ? badAgents(file, read.bad) : '';
+        return why === '' ? null : { name, why };
     }
     return null;
+}
+// An old dotenv line that sets the agents key and is no KEY=value line.
+const AGENTS_LINE = new RegExp(`^\\s*(?:export\\s+)?${AGENTS_KEY}(?![A-Za-z0-9_])`);
+// Why a file that reads still hides its agents value, in fileNotes' own words, or '': the key holds a value of the wrong type
+// (`bad` names it), or the old file's line for it is no KEY=value line (`bad` numbers it).
+function badAgents(file: string, bad: VariablesRead['bad']): string
+{
+    const key = bad.find((b): b is string => typeof b === 'string' && (b === AGENTS_KEY || envNameOf(b) === AGENTS_KEY));
+    if (key !== undefined) return `${key} holds a value that is not a string or a list of strings`;
+    const numbers = bad.filter((b): b is number => typeof b === 'number');
+    if (!numbers.length) return '';
+    const lines = readText(file).split('\n');
+    const at = numbers.find((n) => AGENTS_LINE.test(lines[n - 1] ?? ''));
+    return at === undefined ? '' : `line ${at} is not a KEY=value line`;
 }
 // What one variables file says beyond its values: each line or key that cannot be read, a malformed file with its position, each key
 // spelled off the table, each key named like a credential (with the `.secrets` beside it), and each other ALFRED_CODE_ key the loader
@@ -289,7 +305,7 @@ function ownLayers(projectRoot: string, env: Env, layers: string = 'all', dataRo
 // The whole read: every key's winner, where it came from, the notes, and the merged HOOKS_OFF csv (D4): the project's
 // entries (settings.local.json over settings.json, R99) plus each member's `<hook>:<part>` entries - a member's
 // whole-hook entry never reaches a child (release 1) - up to an `ignore env ALFRED_CODE_HOOKS_OFF`.
-function resolveVariables(projectRoot: string, env: Env, which: string = 'all', dataRoot: string | undefined = undefined, launchRoot: string = projectRoot)
+function resolveVariables(projectRoot: string, env: Env, which: string = 'all', dataRoot: string | undefined = undefined, launchRoot: string = projectRoot, wantUnread: boolean = false)
 {
     const layers = ownLayers(projectRoot, env, which, dataRoot, launchRoot);
     const { values, from, notes } = layers;
@@ -314,7 +330,7 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
             const memberDir = path.join(member.root, ...member.dataRoot.split('/'));
             const memberFile = variablesFileOf(memberDir);
             const read = readVariables(memberFile);
-            if ((!read || read.malformed) && !memberUnread && values[AGENTS_KEY] === undefined && !skip.has(AGENTS_KEY))
+            if (wantUnread && !memberUnread && values[AGENTS_KEY] === undefined && !skip.has(AGENTS_KEY))
             {
                 const broken = unreadAt(memberDir);
                 if (broken) memberUnread = { name: `${broken.name} of ${member.rel}`, why: broken.why };
@@ -369,7 +385,7 @@ export function variablesUnread(projectRoot: string, { env = process.env, layers
         const other = unreadAt(dataDirAt(main, env));
         if (other) return { name: `${other.name} of the main worktree`, why: other.why };
     }
-    return resolveVariables(projectRoot, env, layers, dataRoot).memberUnread;
+    return resolveVariables(projectRoot, env, layers, dataRoot, undefined, true).memberUnread;
 }
 // `layers`: 'all' (the D4 order, what a hook reads), 'files' (the project's settings.local.json, variables file and
 // settings.json - no account file, process env or member: a session's env carries settings.local.json's values, so a
