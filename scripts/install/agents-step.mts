@@ -125,6 +125,8 @@ export function agentsStep(ctx: InstallerContext): void
         if (teamBad && (!ctx.args.agents || heldName !== null)) say(team, teamPlace(team, ctx.projectRoot, ctx.dataInfo.root));
         if (saved.error !== '' && !ctx.args.agents && !(teamBad && !isOwn(saved, team)))
             say(saved, (ctx.agentsTeam ? ownPlace : inPlace)(saved, ctx.projectRoot, ctx.dataInfo.root));
+        const broken = ctx.agentsTeam ? settingsUnread(path.join(ctx.projectRoot, '.claude', 'settings.local.json')) : '';
+        if (broken) plain(ctx, `  !! agents: .claude/settings.local.json cannot be read (${broken}) - fix it before the next update`);
     }
     // Whether --agents-mine writes is settled first: a refused flag counts for nothing, so what the developer holds decides.
     const where = { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, team: ctx.agentsTeam, from: team.from };
@@ -174,4 +176,7 @@ export function agentsStep(ctx: InstallerContext): void
     }
     plain(ctx, choiceLine(choice));
     if (ctx.agentsServed.source === 'yours') plain(ctx, `agents: ${ctx.agentsServed.value} (yours, .claude/settings.local.json)`);
+    // An account value serves a team project's developer only over no team key.
+    else if (ctx.agentsTeam && !unread && saved.from === 'env' && ctx.agentsServed.value !== choice.value)
+        plain(ctx, `agents: ${ctx.agentsServed.value} (yours, the account settings.json)`);
 }

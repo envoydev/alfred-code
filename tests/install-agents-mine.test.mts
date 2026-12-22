@@ -794,6 +794,71 @@ test('a broken account file changes nothing for a developer with a value of thei
     assert.doesNotMatch(r.out, /removes nothing for either/);
 });
 
+const UNROOTED = { ...POSIX_ONLY, ...(process.getuid?.() === 0 ? { skip: 'root writes anyway' } : {}) };
+const TEAM = ['--agents-mine', 'team'];
+const dataDir = (repo: string): string => path.join(repo, '.alfred');
+
+test('a removal takes the own value whether variables.json is locked, its folder closed or neither', UNROOTED, () =>
+{
+    const rows: [string, (repo: string) => void][] = [
+        ['a normal removal', () => {}],
+        ['variables.json locked', (repo) => fs.chmodSync(heldFile(repo), 0o444)],
+        ['the folder not writable', (repo) => fs.chmodSync(dataDir(repo), 0o555)],
+    ];
+    for (const [what, lay] of rows)
+    {
+        const r = ok(team({ inspect: (repo) => { fs.chmodSync(dataDir(repo), 0o755); return ''; }, lay: (repo) => { setLocal(repo, 'cursor'); lay(repo); }, runs: [TEAM] }));
+        assert.ok(!(KEY in envOf(r.after.local)), `${what}: ${r.after.local}\n${r.out}`);
+        if (what === 'a normal removal') assert.doesNotMatch(r.out, /\d+ keys moved/, r.out);
+    }
+});
+
+// The copies on disk and the exclude pairs that hide them.
+const excluded = (text: string): string[] => [...text.matchAll(/\.cursor\/rules\/(.+)\.mdc$/gm)].map((m) => `${m[1]}.mdc`);
+const editOne = (repo: string): void => fs.appendFileSync(path.join(repo, '.cursor', 'rules', 'markdown-docs.mdc'), 'mine\n');
+
+test('M2: a copy the removal leaves keeps its exclude pair', POSIX_ONLY, () =>
+{
+    const r = ok(team({ later: editOne, runs: [MINE, TEAM] }));
+    assert.deepStrictEqual(r.after.mdc, ['markdown-docs.mdc'], r.out);
+    assert.deepStrictEqual(excluded(r.after.exclude), ['markdown-docs.mdc'], r.out);
+    assert.strictEqual(r.after.status, r.before.status);
+});
+
+test('M3: removing the own value takes its .mdc files where the team names no agents', POSIX_ONLY, () =>
+{
+    const r = ok(team({ lay: noTeamKey, runs: [MINE, TEAM] }));
+    assert.notDeepStrictEqual(r.first.mdc, []);
+    assert.deepStrictEqual(r.after.mdc, [], r.out);
+    assert.deepStrictEqual(excluded(r.after.exclude), [], r.out);
+});
+
+test('M1: a served account value that differs from the team\'s is printed', POSIX_ONLY, () =>
+{
+    const r = ok(team({ lay: (repo) => { noTeamKey(repo); accountFile(repo, `{ "env": { "${KEY}": "cursor" } }\n`); }, runs: [[]] }));
+    assert.match(r.out, /^agents: cursor \(yours, the account settings\.json\)$/m);
+});
+
+test('M4: --print-plan names a settings.local.json it cannot read', POSIX_ONLY, () =>
+{
+    const r = ok(team({ lay: breakOwn, runs: [['--print-plan']] }));
+    assert.match(r.out, /!! agents: \.claude\/settings\.local\.json cannot be read \(not valid JSON\) - fix it before the next update/);
+});
+
+test('uninstall over a settings.local.json it cannot read exits 1 before any change', UNROOTED, () =>
+{
+    let held = '';
+    const r = seedRun<boolean, Seen>(['install', 'uninstall'], SEL, {
+        failOk: true, each: seen, prepare: ignoreLocal,
+        inspect: (repo) => { fs.chmodSync(localFile(repo), 0o644); return readOr(localFile(repo)) === held && fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')); },
+        args: [['--scope', 'local'], (repo: string): string[] => { held = readOr(localFile(repo)); fs.chmodSync(localFile(repo), 0o000); return ['--scope', 'local']; }],
+    });
+    assert.notStrictEqual(held, '');
+    assert.strictEqual(r.codes[1], 1, r.out);
+    assert.match(`${r.out}\n${r.errs[1] ?? ''}`, /\.claude\/settings\.local\.json cannot be read - nothing was removed and the stamp stays/);
+    assert.strictEqual(r.result, true, 'the file and the stamp stay');
+});
+
 test('--agents-mine writes and removes over a broken account file, and says it cannot be read', POSIX_ONLY, () =>
 {
     const written = ok(team({ lay: (repo) => { noTeamKey(repo); accountFile(repo, BROKEN_ACCOUNT); }, runs: [MINE] }));

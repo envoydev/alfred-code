@@ -148,10 +148,11 @@ export function final(opts: FinalOptions): { notes: string[]; added: number; rem
 }
 
 // The two pattern sets of the report's lines: the installer-run lines validate's and configure's reports keep (`report --for`).
+// Both keep the lines that say the Cursor rule files were left alone, which a one-line run summary would hide.
 const REPORT_PATTERNS = {
-    validate: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy/,
-    // Configure's last two: the installer's refusal of an agents answer the walk took, which its one-line run summary would hide.
-    configure: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|plugin moved|plugin move failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy|!! agents: |!! variables: ALFRED_CODE_AGENTS/,
+    validate: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy|agents: .*Cursor rule files? /,
+    // Configure's last two: the installer's refusal of an agents answer the walk took.
+    configure: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|plugin moved|plugin move failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy|agents: .*Cursor rule files? |!! agents: |!! variables: ALFRED_CODE_AGENTS/,
 };
 const REFRESHED = /installed\/refreshed this run/;
 const readLines = (what: string, file: string): string[] =>

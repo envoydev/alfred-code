@@ -11,6 +11,7 @@ import test from 'node:test';
 import { check, final, parseArgs, plan, quoteForBash, report, type Answers } from '../scripts/apply-plan-command.mts';
 import { buildFixture, FIXTURES_DIR, fixtureEnv } from './command-scripts-fixture.mts';
 import { stampFile } from '../scripts/install/brand.mts';
+import { DOUBT_LINE, TRACKED_STAMP } from '../scripts/install/cursor-rules/constants.mts';
 import { renderStamp } from '../scripts/install/stamp-command.mts';
 
 const REPO = path.join(import.meta.dirname, '..');
@@ -209,6 +210,20 @@ test('report: configure keeps the installer\'s agents refusals, which no other l
     const out = report({ for: 'configure', log: at('log', `==>   ${refused}\n==>   ${dropped}\n==>   agents: claude (saved)\n`), delta: at('delta', 'none\n') });
     fs.rmSync(dir, { recursive: true, force: true });
     assert.deepStrictEqual(out.map((line) => line.replace(/^==>\s*/, '')), [refused, dropped]);
+});
+
+test('report: both reports keep the lines that say the Cursor rule files were left alone', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-plan-report-'));
+    const at = (name: string, text: string): string => { const file = path.join(dir, name); fs.writeFileSync(file, text); return file; };
+    const lines = [...Object.values(TRACKED_STAMP), ...Object.values(DOUBT_LINE)];
+    const log = at('log', `${lines.map((l) => `==>   ${l}`).join('\n')}\n==>   agents: claude (saved)\n`);
+    for (const kind of ['configure', 'validate'] as const)
+    {
+        const out = report({ for: kind, log, delta: at('delta', 'none\n') });
+        assert.deepStrictEqual(out.map((line) => line.replace(/^==>\s*/, '')), lines, kind);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('plan: kept-for-child removes that --drop', () =>

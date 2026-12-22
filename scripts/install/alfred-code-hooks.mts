@@ -14,7 +14,7 @@ import type { HooksOffInputs } from './hooks-off-types.mts';
 import * as library from './library.mts';
 import * as nativeRules from './native-rules.mts';
 import { CANARY_RULE, LOG as NATIVE_LOG, ruleRel } from './native-rules-constants.mts';
-import { passDiffers, unsavedFlag } from './agents-mine.mts';
+import { AGENTS_MINE_REMOVE, passDiffers, unsavedFlag } from './agents-mine.mts';
 import * as variables from './variables.mts';
 import * as workspace from './workspace.mts';
 import { AGENTS_DEFAULT_SOURCE, DOUBT_LINE, GIT_TIMEOUT_MS, LOCAL_SCOPE, LOG as CURSOR_LOG, MODE as CURSOR_MODE, REPORT_KIND as CURSOR_KIND, TRACKED_STAMP } from './cursor-rules/constants.mts';
@@ -112,8 +112,10 @@ function writeCursorRules(ctx: Ctx, refused: boolean): void
     // Unknown, not absent: no file, stamp record, told entry, created folder or exclude pair changes.
     if (ctx.agentsDoubt !== '') return ctx.log(DOUBT_LINE[ctx.agentsDoubt]);
     // A key never saved is no pick and no un-pick: the pass is skipped, the stamp's record and the told entries are carried as they are.
-    if (ctx.agentsServed.source === AGENTS_DEFAULT_SOURCE) return;
-    const picked = ctx.agentsServed.cursor;
+    // The removal of the developer's own value is an un-pick even so: the files their value wrote go with it.
+    const unnamed = ctx.agentsServed.source === AGENTS_DEFAULT_SOURCE;
+    if (unnamed && ctx.agentsMine !== AGENTS_MINE_REMOVE) return;
+    const picked = !unnamed && ctx.agentsServed.cursor;
     const differ = passDiffers(ctx).cursor;
     // What a developer's own value writes is recorded in the stamp; a stamp git may track takes no such record, so nothing is written.
     if (differ && variables.heldByGit(path.join(ctx.claudeDir, 'alfred-code.stamp'))) return ctx.log(picked ? TRACKED_STAMP.written : TRACKED_STAMP.removed);
@@ -129,14 +131,15 @@ function writeCursorRules(ctx: Ctx, refused: boolean): void
     ctx.cursorRules = done.record;
     ctx.agentRecord = { ...ctx.agentRecord, toldTracked: done.told.sort(), createdDirs: done.created.sort() };
     const exclude = { projectRoot: ctx.projectRoot, rt: ctx.rt, log: ctx.log };
-    // A developer's own copies are excluded at every scope: they are on this machine only.
-    if (differ || ctx.args.scope === LOCAL_SCOPE)
+    // A developer's own copies are excluded at every scope: they are on this machine only. A copy a removal leaves keeps its pair.
+    const excluded = ownExcludes(exclude) ?? [];
+    const want = [...new Set([...(differ || ctx.args.scope === LOCAL_SCOPE ? Object.keys(done.record) : []), ...(picked ? [] : excluded)])];
+    if (want.length || excluded.length)
     {
         // A path that could not be looked at leaves the exclude lines as they are: the files may still be there.
-        const copies = regularCopies(ctx.projectRoot, Object.keys(done.record));
+        const copies = regularCopies(ctx.projectRoot, want);
         if (copies !== null) syncExcludes({ ...exclude, want: copies });
     }
-    else if ((ownExcludes(exclude) ?? []).length) syncExcludes({ ...exclude, want: [] });
     const outcomes: ['add' | 'update' | 'remove' | 'keep', string[]][] = [['add', done.written], ['update', done.updated], ['remove', done.removed], ['keep', done.kept]];
     for (const [event, list] of outcomes) for (const name of list) ctx.report[event](CURSOR_KIND, name);
     if (done.written.length || done.updated.length || done.removed.length) ctx.log(CURSOR_LOG.summary(done.written.length, done.updated.length, done.removed.length));

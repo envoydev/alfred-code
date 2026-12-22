@@ -9,6 +9,7 @@ import * as layout from '../../stack/hooks/layout.mts';
 import * as modes from './modes.mts';
 import * as variables from './variables.mts';
 import { AGENTS_KEY } from '../../stack/hooks/layout-variables.mts';
+import { AGENTS_MINE_REMOVE } from './agents-mine.mts';
 import type { WriteOptions, Managed, Rows, Env, Decision, Log } from './settings-types.mts';
 import { readSettings, putFile } from './settings-files.mts';
 import { plain } from './settings-shape.mts';
@@ -82,6 +83,8 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     const settingsEnvBefore = ctx.data.env === undefined ? null : JSON.stringify(ctx.data.env);
     ctx.settingsEnv = plain(ctx.data.env) ? ctx.data.env : {};
     const settingsHad = new Set(Object.keys(ctx.settingsEnv).filter((k) => movable(ctx, k)));
+    // The developer's own value this run removes has not moved anywhere, and a write that fails must not keep it.
+    const removedMine = (k: string): boolean => agentsMine === AGENTS_MINE_REMOVE && k === AGENTS_KEY;
     // Ruling 12: at project and user scope a variable this file held is this machine's own override - set aside, it rides
     // the env pass as its overlay and goes back in place below, never ledgered and never moved. A seed still at the row the
     // stack ledgered here (a variables.json the run could not use) is the stack's own and moves - final review finding 2. A key
@@ -275,7 +278,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     // R098: the keys this file held before the run, under the names the env pass renamed them to
     // What a failed variables.json write keeps in this file: the stack's rows it held, and the rows the move carried out of
     // settings.json - those are in no other file now (final review finding 1).
-    const heldKeys = new Set([...settingsHad].filter((k) => !own || !Object.hasOwn(own, k)).concat(Object.keys(take).filter((k) => movable(ctx, k))).map((k) => renamedTo(ctx, k)));
+    const heldKeys = new Set([...settingsHad].filter((k) => !removedMine(k) && (!own || !Object.hasOwn(own, k))).concat(Object.keys(take).filter((k) => movable(ctx, k))).map((k) => renamedTo(ctx, k)));
     const outcome = { unwritten: false };
     const moved = ctx.vars && variablesFile ? moveVariables({ vars: ctx.vars, file: variablesFile, env: ctx.data.env, fileValues, MOVED: ctx.MOVED, catalog: ctx.catalog, managedEnv, label: ctx.label, log: ctx.log,
         heldKeys, wait: keepOwn, refuseTracked: !keepOwn, unread: heldUnread, outcome }) : [];
@@ -431,7 +434,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     // The keys this file held before the run and no longer holds - each now in variables.json (a renamed one under its new name).
     // What left a settings file for variables.json: this file's own variables (at local scope) and the rows the move carried.
     if (putModesBack(ctx.data, managedEnv[ctx.label])) ctx.changed = true;
-    const fromSettings = new Set([...[...settingsHad].filter((k) => !own || !Object.hasOwn(own, k)), ...Object.keys(take).filter((k) => movable(ctx, k))]);
+    const fromSettings = new Set([...[...settingsHad].filter((k) => !removedMine(k) && (!own || !Object.hasOwn(own, k))),...Object.keys(take).filter((k) => movable(ctx, k))]);
     // A key a migration retired on the way (3.11.0: ALFRED_CODE_AUTO_COMPACT=0) left the file but never reached variables.json.
     const variablesMoved = moved.length ? [...fromSettings].filter((k) => !(plain(ctx.data.env) && Object.hasOwn(ctx.data.env, k)) && moved.includes(renamedTo(ctx, k))) : [];
     if (!ctx.changed) return { written: false, refused: false, managed, variablesMoved };

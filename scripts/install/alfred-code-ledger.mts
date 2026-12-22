@@ -271,6 +271,13 @@ export function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDi
         for (const rel of garbled) err(`error: ${rel} is not valid JSON - the workspace links it records cannot be released; nothing was removed - fix it by hand, then run uninstall again\n`);
         return 1;
     }
+    // A settings file that cannot be read may hold anything of the stack's, so it holds uninstall back before any change.
+    const closed = ['settings.json', 'settings.local.json'].filter((name) => unreadableFile(path.join(claudeDir, name)));
+    if (closed.length)
+    {
+        for (const name of closed) err(`error: .claude/${name} cannot be read - nothing was removed and the stamp stays; make it readable and writable, then run uninstall again\n`);
+        return 1;
+    }
     // A settings file the ledger has rows in and no write can reach holds uninstall back before any change too.
     const locked = ['settings.json', 'settings.local.json'].filter((name) => lockedRows(path.join(claudeDir, name), ledger, name));
     if (locked.length)
@@ -351,6 +358,13 @@ export function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDi
     log(`  stamp removed: ${path.basename(file)} - every item the ledger listed is gone, or named above as kept`);
     try { if (!fs.readdirSync(claudeDir).length) fs.rmdirSync(claudeDir); } catch { /* the project's own .claude stays */ }
     return 0;
+}
+
+// There, and closed to a read. An absent file is not closed, and one that does not parse reads.
+function unreadableFile(file: string): boolean
+{
+    try { fs.readFileSync(file); return false; }
+    catch (err) { return ['EACCES', 'EPERM'].includes((err as NodeJS.ErrnoException).code ?? ''); }
 }
 
 // A settings file closed to a write that still holds something a ledger row names: an env key, a deny entry, a hook wiring or

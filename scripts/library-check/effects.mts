@@ -14,6 +14,9 @@ import { loadManifest } from '../install/manifest.mts';
 import * as jsonFile from '../install/json-file.mts';
 import { stampFile } from '../install/brand.mts';
 import { agentsDataRoot, claudeServedAt } from '../install/agents-read.mts';
+import { cursorTracked } from '../install/cursor-rules/disk.mts';
+import type { Runtime } from '../install/cursor-rules/types.mts';
+import { spawnCommand } from '../install/runtime.mts';
 import { layoutRows } from './layout-rows.mts';
 import type { DenyFact, ExcludeFacts, LayoutRow, LinkFacts, RuleFacts } from './layout-rows.mts';
 import { KIND, FILE, EXCLUDES_KEY, MARKDOWN_EXTENSION } from './constants.mts';
@@ -100,6 +103,12 @@ function ruleFacts({ project, library, picks, recorded, roots, switchedOn, claud
     {
         const at = path.join(rulesDir, entry.name);
         onDisk[bare(entry.name)] = lstatOf(at)?.isFile() && nativeRules.hasMarker(readText(at)) ? 'marked' : 'unmarked';
+    }
+    // Left out, an update removes a marked copy only where git says it does not track it, so no other copy is a finding.
+    if (!claudeServed)
+    {
+        const tracked = cursorTracked(project, { spawnCommand } as Runtime, 'project', true);
+        for (const name of Object.keys(onDisk)) if (onDisk[name] === 'marked' && tracked(`.claude/rules/${name}.md`)) delete onDisk[name];
     }
     return { picked, hasText, onDisk, exempt: [...selection.GENERATED_FILES, CANARY_RULE], claudeServed };
 }
