@@ -12,7 +12,7 @@ import { RULE_SEL } from './install-store-fixture.mts';
 
 // The members of ./install/native-rules.mts this file uses, typed by hand: the module is plain JavaScript whose inferred
 // types do not hold in a test that feeds it hostile and partial input.
-interface NativeResult { written: string[]; updated: string[]; kept: string[]; skipped: string[] }
+interface NativeResult { written: string[]; updated: string[]; kept: string[]; skipped: string[]; stale: string[] }
 interface PruneResult { removed: string[]; kept: string[] }
 type SourceOf = (name: string) => string | null;
 interface NativeRules
@@ -72,13 +72,13 @@ test('writeNative writes a picked rule with the marker and rewrites nothing on a
     const logs: string[] = [];
     const names = ['typescript-conventions', 'alfred-security'];
     const first = native.writeNative({ projectRoot: root, names, sourceOf, log: (l: string) => logs.push(l) });
-    assert.deepStrictEqual(first, { written: names, updated: [], kept: [], skipped: [] });
+    assert.deepStrictEqual(first, { written: names, updated: [], kept: [], skipped: [], stale: [] });
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'alfred-security.md'), 'utf8'), `${MARKER}\nBe safe.\n`);
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'typescript-conventions.md'), 'utf8'),
         `---\npaths: ["**/*.ts"]\n---\n${MARKER}\nUse strict.\n`);
     const before = fs.statSync(rulesAt(root, 'alfred-security.md')).mtimeMs;
     const second = native.writeNative({ projectRoot: root, names, sourceOf, log: (l: string) => logs.push(l) });
-    assert.deepStrictEqual(second, { written: [], updated: [], kept: [], skipped: [] });
+    assert.deepStrictEqual(second, { written: [], updated: [], kept: [], skipped: [], stale: [] });
     assert.strictEqual(fs.statSync(rulesAt(root, 'alfred-security.md')).mtimeMs, before, 'the file is not rewritten');
     assert.deepStrictEqual(logs, []);
 });
@@ -92,7 +92,7 @@ test('writeNative rewrites a marked file whose store text moved on and says upda
     assert.ok(source !== null);
     fs.writeFileSync(source, 'two\n');
     const result = native.writeNative({ projectRoot: root, names: ['a'], sourceOf, log: () => {} });
-    assert.deepStrictEqual(result, { written: [], updated: ['a'], kept: [], skipped: [] });
+    assert.deepStrictEqual(result, { written: [], updated: ['a'], kept: [], skipped: [], stale: [] });
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'a.md'), 'utf8'), `${MARKER}\ntwo\n`);
 });
 
@@ -103,7 +103,7 @@ test('a rule file without the marker is the user\'s: kept and named', () =>
     put(rulesAt(root, 'typescript-conventions.md'), 'mine');
     const logs: string[] = [];
     const result = native.writeNative({ projectRoot: root, names: ['typescript-conventions'], sourceOf, log: (l: string) => logs.push(l) });
-    assert.deepStrictEqual(result, { written: [], updated: [], kept: ['typescript-conventions'], skipped: [] });
+    assert.deepStrictEqual(result, { written: [], updated: [], kept: ['typescript-conventions'], skipped: [], stale: [] });
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'typescript-conventions.md'), 'utf8'), 'mine');
     assert.strictEqual(logs.length, 1);
     const [logged] = logs;
@@ -116,7 +116,7 @@ test('writeNative skips a name the store has no file for', () =>
 {
     const root = project();
     const result = native.writeNative({ projectRoot: root, names: ['ghost'], sourceOf: () => null, log: () => {} });
-    assert.deepStrictEqual(result, { written: [], updated: [], kept: [], skipped: [] });
+    assert.deepStrictEqual(result, { written: [], updated: [], kept: [], skipped: [], stale: [] });
     assert.ok(!fs.existsSync(rulesAt(root, 'ghost.md')));
 });
 

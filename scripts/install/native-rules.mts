@@ -9,7 +9,7 @@ import { bodyStart, eolOf, hasMarker } from '../../stack/hooks/rules-session-rea
 
 export type Stats = import('node:fs').Stats;
 export type Log = (line: string) => void;
-type NativeWrite = { written: string[], updated: string[], kept: string[], skipped: string[] };
+type NativeWrite = { written: string[], updated: string[], kept: string[], skipped: string[], stale: string[] };
 type RuleLibrary = { rules?: Record<string, unknown> } | null | undefined;
 
 const rulesDirOf = (projectRoot: string) => path.join(projectRoot, ...RULES_DIR_PARTS);
@@ -44,11 +44,11 @@ export function nativeNames({ projectRoot, library, ownPicks = [], memberPicks =
 }
 
 // Writes `.claude/rules/<name>.md` = withMarker(store text), only when the bytes differ. A target without the marker, or a
-// link, is the user's: kept and named. A name with no store text is skipped, and one `writable` refuses is left as it is and
-// returned in `skipped`.
+// link, is the user's: kept and named. A name with no store text is skipped. One `writable` refuses is left as it is: in `skipped`
+// where there is no file, in `stale` where a copy differs from the store text.
 export function writeNative({ projectRoot, names, sourceOf, writable = () => true, log = () => {} }: { projectRoot: string, names: string[], sourceOf: (name: string) => string | null, writable?: ((rel: string) => boolean) | undefined, log?: Log }): NativeWrite
 {
-    const out: NativeWrite = { written: [], updated: [], kept: [], skipped: [] };
+    const out: NativeWrite = { written: [], updated: [], kept: [], skipped: [], stale: [] };
     for (const name of names)
     {
         const source = sourceOf(name);
@@ -64,7 +64,7 @@ export function writeNative({ projectRoot, names, sourceOf, writable = () => tru
             continue;
         }
         if (at && readText(target) === want) continue;
-        if (!writable(ruleRel(name))) { out.skipped.push(name); continue; }
+        if (!writable(ruleRel(name))) { (at ? out.stale : out.skipped).push(name); continue; }
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, want);
         (at ? out.updated : out.written).push(name);
@@ -159,7 +159,7 @@ function pruneUnserved({ projectRoot, rulesDir, child, shippedRules, generated, 
     const sourceOf = (name: string) => stores.map((dir) => path.join(dir, `${name}.md`)).find((file) => fs.existsSync(file)) || null;
     const own: string[] = [];
     const pruned = pruneNative({ projectRoot, keep: [], childName: child ? path.basename(projectRoot) : null, shipped: shippedRules, sourceOf, generated, own, markedWhy: REMOVED_WHY.notServed, tracked, childTracked, keepAll, log });
-    return { written: [], updated: [], skipped: [] as string[], kept: [...pruned.kept, ...own], removed: pruned.removed, names: [] as string[] };
+    return { written: [], updated: [], skipped: [] as string[], stale: [] as string[], kept: [...pruned.kept, ...own], removed: pruned.removed, names: [] as string[] };
 }
 
 // One run's pass over a project: the child-wins line, then the native files of the rules this project picks, then the prune.
@@ -168,7 +168,7 @@ export function syncNative({ projectRoot, rulesDir, child, listedRules, heldRule
 {
     ensureChildWins({ projectRoot, hasChildren });
     if (!serve) return pruneUnserved({ projectRoot, rulesDir, child, shippedRules, generated, tracked, childTracked, keepAll, log });
-    if (rulesDir !== links.storeOf(projectRoot, 'rules')) return { written: [], updated: [], skipped: [], kept: [], removed: [], names: [] };   // the store was not made: rules stay in .claude
+    if (rulesDir !== links.storeOf(projectRoot, 'rules')) return { written: [], updated: [], skipped: [], stale: [], kept: [], removed: [], names: [] };   // the store was not made: rules stay in .claude
     const chainRoots = child ? child.holders : [];
     const inherited = new Set(child ? child.parentLines.filter((l) => l.startsWith('rule ')).map((l) => l.slice(5)) : []);
     const stores = [rulesDir, ...chainRoots.map((root) => links.storeOf(root, 'rules'))];

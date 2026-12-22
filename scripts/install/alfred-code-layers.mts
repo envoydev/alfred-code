@@ -115,8 +115,9 @@ export function runLayers(ctx: Ctx): void
     // After the settings pass, so `docsPath` is the docs root that pass wrote; the versioning is the run's one ranked answer (`ctx.versioning`).
     ignoreStep(ctx, docsPath);
     // D4: the agent folders again with the final answer; it writes only on a change, and a link-home change waits for the next run.
+    // Where git cannot say whose value `ctx.agents` holds, the folders are left as they are.
     if (!ctx.args.printPlan) ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: ctx.log, rt: ctx.rt,
-        told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs }, { versioning: ctx.versioning.value, second: true, skip: ctx.agentRecord.failedWant, cursor: ctx.agents.cursor });
+        told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs }, { versioning: ctx.agentsDoubt === 'git' ? null : ctx.versioning.value, second: true, skip: ctx.agentRecord.failedWant, cursor: ctx.agents.cursor });
     if (!ctx.args.printPlan)
     {
         try { versioningNoticeStep(ctx, dataIgnoreBefore); }
@@ -177,8 +178,9 @@ export function runLayers(ctx: Ctx): void
     if (args.instructionsFile)
     {
         const renamed = seeds.renameInstructionFiles({
-            // Over an unread team file Claude Code may be left out, so no CLAUDE.md moves.
-            projectRoot: ctx.projectRoot, kind: args.instructionsFile, keepClaude: ctx.agentsUnread || !ctx.agents.claude, seedClaude: !ctx.agentsUnread && isSeededClaudeMd(ctx),
+            // Over an unread team file, or one git cannot speak for, Claude Code may be left out, so no CLAUDE.md moves.
+            projectRoot: ctx.projectRoot, kind: args.instructionsFile, keepClaude: ctx.agentsUnread || ctx.agentsDoubt === 'git' || !ctx.agents.claude,
+            seedClaude: !ctx.agentsUnread && ctx.agentsDoubt !== 'git' && isSeededClaudeMd(ctx),
             tracked: (at) => gitTracks(ctx, at), ignoreFiles: excludeFileOf(ctx), parts: instructionParts(ctx),
             gitMv: (from, to) => ctx.rt.execCommand('git', ['mv', '--', from, to], { cwd: path.dirname(from), stdio: 'ignore' }),
             log: ctx.log, note: ctx.note,

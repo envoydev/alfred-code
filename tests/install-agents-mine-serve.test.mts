@@ -274,15 +274,121 @@ const breakHeld: Lay = (repo) => fs.writeFileSync(heldFile(repo), '{');
 const GIT_DOUBT = 'agents: git could not say whether variables.json is the team\'s here, so the Cursor rule files stay as they are';
 const healGit: Lay = (_repo, work) => fs.rmSync(path.join(work, 'broken'));
 const statusAll = (repo: string): string => gitIn(repo, 'status', '--porcelain', '--untracked-files=all').split('\n').filter((l) => !l.endsWith('alfred-code.stamp')).join('\n');
-// The developer's run, a plain run while `git ls-files` fails, and a healed one. `all` holds each update's full git status.
-const doubted = (o: Case & { flags: string[] }) =>
+// The developer's run, a run while `git ls-files` fails, and a healed one. `all` holds the full git status after the first two.
+// `hurt` and `mend` change files around the broken run; `brokenFlags` are that run's own.
+const doubted = (o: Case & { flags: string[]; brokenFlags?: string[]; hurt?: Lay; mend?: Lay }) =>
 {
     const all: string[] = [];
     const note: Lay = (repo) => { all.push(statusAll(repo)); };
-    const r = team({ ...o, tools: { git: laterStub('*ls-files*') }, runs: [o.flags, [], []],
-        between: [(repo, work) => { note(repo, work); breakGit(repo, work); }, (repo, work) => { note(repo, work); healGit(repo, work); }] });
+    const r = team({ ...o, tools: { git: laterStub('*ls-files*') }, runs: [o.flags, o.brokenFlags ?? [], []],
+        between: [(repo, work) => { note(repo, work); o.hurt?.(repo, work); breakGit(repo, work); }, (repo, work) => { note(repo, work); o.mend?.(repo, work); healGit(repo, work); }] });
     return { ...r, mineRun: r.first, broken: r.steps[2]!, healed: r.after, all };
 };
+// The developer's run left the tree as the broken and the healed runs found it.
+const cleanAfter = (repo: Seen[], all: string[]): void =>
+{
+    assert.strictEqual(all[1], all[0], 'git status is as the developer\'s run left it');
+    for (const step of repo.slice(1)) assert.strictEqual(step.status, repo[0]!.status, 'no tracked file changes');
+};
+
+const VERSIONING = ['--docs-versioning', 'local'];
+
+test('unknown git: the folder pass keeps a tracked .cursor/.gitignore a developer without Cursor would drop', POSIX_ONLY, () =>
+{
+    const r = doubted({ value: 'claude,cursor', install: VERSIONING, lay: (repo) => commitPaths(repo, '.claude/alfred-code.stamp', '.cursor/.gitignore'),
+        runs: [], flags: mine('claude') });
+    assert.notStrictEqual(r.mineRun.cursorIgnore, '');
+    for (const step of [r.broken, r.healed])
+    {
+        assert.strictEqual(step.cursorIgnore, r.mineRun.cursorIgnore, r.outs[2]);
+        assert.strictEqual(step.stamp['created-dirs'], r.mineRun.stamp['created-dirs']);
+    }
+    cleanAfter([r.mineRun, r.broken, r.healed], r.all);
+});
+
+test('unknown git: the folder pass makes no .cursor/.gitignore for a developer who adds Cursor', POSIX_ONLY, () =>
+{
+    const r = doubted({ install: VERSIONING, runs: [], flags: mine('claude,cursor') });
+    assert.strictEqual(r.mineRun.cursorIgnore, '');
+    for (const step of [r.broken, r.healed])
+    {
+        assert.strictEqual(step.cursorIgnore, '', r.outs[2]);
+        assert.strictEqual(step.stamp['created-dirs'], r.mineRun.stamp['created-dirs']);
+    }
+    cleanAfter([r.mineRun, r.broken, r.healed], r.all);
+});
+
+const SEEDED = ['--instructions-file', 'claude'];
+const RENAME = ['--instructions-file', 'agents'];
+
+test('unknown git: --instructions-file agents keeps the seeded CLAUDE.md of a team that leaves Claude Code out', POSIX_ONLY, () =>
+{
+    const r = doubted({ value: 'cursor', install: SEEDED, runs: [], flags: mine('claude'), brokenFlags: RENAME });
+    // The healed run applies the saved answer, as with git working (the pin below).
+    assert.deepStrictEqual([r.mineRun.seed, r.broken.seed, r.healed.seed], [['CLAUDE.md'], ['CLAUDE.md'], ['AGENTS.md']], r.outs[2]);
+    cleanAfter([r.mineRun, r.broken, r.healed], r.all);
+});
+
+test('pin: with git working the team\'s value decides the seeded CLAUDE.md as today', POSIX_ONLY, () =>
+{
+    // A team that leaves Claude Code out keeps the seed on the answering run; the saved answer moves it on the next plain update.
+    for (const [value, seed] of [['cursor', 'CLAUDE.md'], ['claude', 'AGENTS.md']] as const)
+    {
+        const r = team({ value, install: SEEDED, runs: [mine('claude'), RENAME, []] });
+        assert.deepStrictEqual([r.steps[2]!.seed, r.after.seed], [[seed], ['AGENTS.md']], r.out);
+    }
+});
+
+const accountValue = (value: string): Lay => (_repo, work) =>
+{
+    const file = path.join(work, 'acct', 'settings.json');
+    const data = JSON.parse(readOr(file) || '{}') as { env?: Record<string, string> };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ ...data, env: { ...data.env, [KEY]: value } }, null, 2)}\n`);
+};
+
+test('unknown git: a developer value in the account settings.json is their own', POSIX_ONLY, () =>
+{
+    const r = doubted({ value: null, lay: (repo, work) => { commitPaths(repo, '.claude/alfred-code.stamp'); accountValue('claude,cursor')(repo, work); }, runs: [], flags: [] });
+    assert.ok(r.outs[2]!.includes(GIT_DOUBT), r.outs[2]);
+    assert.deepStrictEqual([r.mineRun.mdc, r.broken.mdc, r.healed.mdc], [[], [], []]);
+    assert.strictEqual(r.broken.stamp['cursor-rules'], r.mineRun.stamp['cursor-rules']);
+    cleanAfter([r.mineRun, r.broken, r.healed], r.all);
+});
+
+test('unknown git with a broken settings.local.json keeps the .mdc files and their exclude pairs', POSIX_ONLY, () =>
+{
+    let text = '';
+    const local = (repo: string): string => path.join(repo, '.claude', 'settings.local.json');
+    const r = doubted({ runs: [], flags: mine('claude,cursor'), hurt: (repo) => { text = readOr(local(repo)); fs.writeFileSync(local(repo), '{'); },
+        mend: (repo) => fs.writeFileSync(local(repo), text) });
+    assert.ok(r.outs[2]!.includes(GIT_DOUBT), r.outs[2]);
+    assert.match(r.outs[2]!, /\.claude\/settings\.local\.json is not valid JSON/, 'the broken file is named beside git');
+    pairsFor(r.mineRun);
+    for (const step of [r.broken, r.healed])
+    {
+        assert.deepStrictEqual(step.mdc, r.mineRun.mdc);
+        assert.strictEqual(step.exclude, r.mineRun.exclude);
+    }
+    cleanAfter([r.mineRun, r.broken, r.healed], r.all);
+});
+
+test('a marked copy git does not ignore is counted apart from a missing one', POSIX_ONLY, () =>
+{
+    let older = '';
+    let missing = '';
+    const r = team({ value: 'cursor', runs: [mine('claude')],
+        lay: (repo) =>
+        {
+            [older, missing] = markedIn(repo) as [string, string];
+            fs.appendFileSync(path.join(nativeDir(repo), older), 'older\n');
+            fs.rmSync(path.join(nativeDir(repo), missing));
+            commitPaths(repo, '.claude/rules');
+        } });
+    assert.ok(older !== '' && missing !== '');
+    assert.match(r.out, /native rules: 1 not written - git does not ignore/);
+    assert.match(r.out, /native rules: 1 not updated - git does not ignore \.claude\/rules here, or could not say; Claude Code keeps loading the copies there, which differ from the stack's text$/m);
+});
 
 test('unknown git with a stored developer value over a tracked stamp writes no Cursor file and no record', POSIX_ONLY, () =>
 {

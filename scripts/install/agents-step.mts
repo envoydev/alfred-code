@@ -41,8 +41,6 @@ const ownPlace = (read: AgentsRead, projectRoot: string, dataRoot: string): stri
 // The developer's own places in a team project: settings.local.json, and the account file.
 const isOwn = (full: AgentsRead, team: AgentsRead): boolean => full.from === 'settings.local.json' || (full.from === 'env' && team.error === '');
 
-// The one line that says why this run writes no developer value, or ''. One home, so the refusal of a malformed value and the step
-// that takes --agents-mine can never disagree on whether the write happens.
 // There and unreadable, or not the JSON object the settings writer takes.
 const broken = (file: string): boolean =>
 {
@@ -50,6 +48,8 @@ const broken = (file: string): boolean =>
     catch { return true; }
 };
 
+// The one line that says why this run writes no developer value, or ''. One home, so the refusal of a malformed value and the step
+// that takes --agents-mine can never disagree on whether the write happens.
 const mineBlocked = (projectRoot: string, state: variables.TrackedState, unread: UnreadVariables | null): string =>
     (unread ? `!! agents: ${unread.name} cannot be read - your own choice is not written`
         : mineRefusal({ team: state, ignored: ignoreExit(projectRoot), unusable: localUnusable(path.join(projectRoot, '.claude', 'settings.local.json')) }));
@@ -161,7 +161,9 @@ export function agentsStep(ctx: InstallerContext): void
         else ctx.agentsMine = ctx.args.agentsMine === AGENTS_MINE_TEAM ? AGENTS_MINE_REMOVE : ctx.args.agentsMine;
     }
     ctx.agentsServed = ctx.agentsTeam && !unread ? servedAgents({ mine: ctx.agentsMine, full: saved, choice }) : choice;
-    ctx.agentsDoubt = agentsDoubt({ state, own: ctx.args.agentsMine !== '' || saved.from === 'settings.local.json', localBroken: broken(path.join(ctx.projectRoot, '.claude', 'settings.local.json')) });
+    // Under an unknown git answer an account value is the developer's own where the team's files would not give the same read.
+    const account = state === 'unknown' && saved.from === 'env' && teamAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root }).from !== 'env';
+    ctx.agentsDoubt = agentsDoubt({ state, own: ctx.args.agentsMine !== '' || saved.from === 'settings.local.json' || account, localBroken: broken(path.join(ctx.projectRoot, '.claude', 'settings.local.json')) });
     if (!ctx.agentsServed.claude && ctx.args.autoCompact)
     {
         plain(ctx, `auto-compact: ${CLAUDE_NOT_SERVED} - --auto-compact not applied`);

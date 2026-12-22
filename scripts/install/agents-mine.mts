@@ -72,13 +72,13 @@ export function bitsDiffer(team: AgentsChoice, served: AgentsChoice): { claude: 
 export type AgentsDoubt = '' | 'git' | 'local';
 
 /**
- * 'git' where git could not say whether the variables file is the team's and the developer has a value of their own (`own`): read
- * as theirs or as the team's, a wrong guess writes over one side. 'local' where a team project's settings.local.json cannot be
- * read: the value in it is unknown, not absent. A developer with no value of their own is never in doubt over git's answer.
+ * 'git' where git could not say whether the variables file is the team's and the developer has, or may have, a value of their
+ * own (`own`, or a settings.local.json that cannot be read): read as theirs or as the team's, a wrong guess writes over one side.
+ * 'local' where a team project's settings.local.json cannot be read: the value in it is unknown, not absent.
  */
 export function agentsDoubt(o: { state: variables.TrackedState; own: boolean; localBroken: boolean }): AgentsDoubt
 {
-    if (o.state === 'unknown') return o.own ? 'git' : '';
+    if (o.state === 'unknown') return o.own || o.localBroken ? 'git' : '';
     return o.state === 'tracked' && o.localBroken ? 'local' : '';
 }
 

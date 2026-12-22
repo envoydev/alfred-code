@@ -88,6 +88,7 @@ function writeNativeRules(ctx: Ctx): void
         generated: [...selection.GENERATED_FILES, CANARY_RULE], serve, tracked, writable: ignored ? (rel) => ignored.has(rel) : undefined, childTracked: ctx.agentsDoubt === 'git' ? tracked : undefined,
         keepAll: ctx.agentsDoubt === 'local', log: ctx.log });
     if (done.skipped.length) ctx.log(NATIVE_LOG.notIgnored(done.skipped.length));
+    if (done.stale.length) ctx.log(NATIVE_LOG.notUpdated(done.stale.length));
     // writeNative names a file it keeps; one it never writes (a member's pick at a root, a rule a chain root holds) is named here.
     // Left out of the agents, Claude Code loads no second copy: the unmarked file is the user's only, and the prune already counted it kept.
     const twice = serve ? ctx.heldTwice.filter((n) => heldHere.has(n) && !done.names.includes(n)) : [];

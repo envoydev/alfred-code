@@ -109,7 +109,7 @@ export function listsStep(ctx: InstallerContext): void
         }
         catch (err) { note(ctx, `the docs versioning could not be read for the agent folders (${(err as Error).message}) - they stay as they are`); }
         ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: (m: string) => log(ctx, m), rt: ctx.rt,
-            told: ctx.stampFile ? stampLayer.readToldTracked(ctx.stampFile) : [], created: ctx.stampFile ? stampLayer.readCreatedDirs(ctx.stampFile) : [] }, { versioning: early, cursor: ctx.agents.cursor,
+            told: ctx.stampFile ? stampLayer.readToldTracked(ctx.stampFile) : [], created: ctx.stampFile ? stampLayer.readCreatedDirs(ctx.stampFile) : [] }, { versioning: ctx.agentsDoubt === 'git' ? null : early, cursor: ctx.agents.cursor,
             cursorDirLater: Object.keys(stampLayer.readCursorRules(ctx.stampFile || null)).length > 0 });
     }
     ctx.homes = { skills: links.homeOf(ctx.projectRoot, 'skills', { rt: ctx.rt, write: writes }), agents: links.homeOf(ctx.projectRoot, 'agents', { rt: ctx.rt, write: writes }) };
