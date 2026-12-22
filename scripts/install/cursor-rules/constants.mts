@@ -129,5 +129,7 @@ export const LOG = {
     keptFolder: (at: string, why: string): string => `cursor rule kept: ${at} - ${why}`,
     keptOutside: (at: string): string => `  kept: ${at} - ${OUTSIDE_WHY}`,
     // remove-nested names a local install's exclude line it does not remove (the file is the repository's).
+    // An uninstall in a linked worktree: its exclude file is the main checkout's, so the pairs of the copies it removed stay there.
+    excludeShared: (lines: string[]): string => `exclude lines left: ${lines.join(', ')} in .git/info/exclude - a linked worktree shares the main checkout's file, so none is taken out; remove them by hand where the main checkout holds no such copy`,
     excludeLeft: (line: string): string => `exclude line left: ${line} in .git/info/exclude - the file is gone; remove the line by hand`,
 } as const;

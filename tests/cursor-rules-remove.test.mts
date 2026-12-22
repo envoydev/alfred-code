@@ -245,6 +245,42 @@ test('remove: an untracked copy at local scope goes, with its exclude pair', (t)
     assert.deepStrictEqual(ownExcludes({ projectRoot: env.project, rt }), []);
 });
 
+// Task 11, R2: in a linked worktree the exclude file is the main checkout's, so the uninstall takes none of its pairs out. It names
+// the pairs it leaves, once, so the user can take them out by hand.
+test('remove: an uninstall in a linked worktree removes the copies, leaves the shared pairs and names them once', (t) =>
+{
+    const env = setup(t, { ts: RAW, other: MOVED_RAW });
+    const main = path.join(env.dir, 'main');
+    fs.mkdirSync(main);
+    git(main, 'init', '-q');
+    git(main, 'commit', '-q', '--allow-empty', '-m', 'x');
+    git(main, 'worktree', 'add', '-q', env.project);
+    const first = env.run();
+    const exclude = path.join(main, '.git', 'info', 'exclude');
+    const pairs = ['ts', 'other'].map((n) => `${EXCLUDE_COMMENT}\n/.cursor/rules/${n}.mdc\n`).join('');
+    fs.appendFileSync(exclude, pairs);
+    const before = read(exclude);
+    const done = removal(env, { record: first.record, created: first.created, scope: 'local', excludes: true });
+    assert.deepStrictEqual(done.removed.sort(), ['other', 'ts']);
+    assert.deepStrictEqual(rulesIn(env), []);
+    assert.strictEqual(read(exclude), before);
+    const said = env.lines.filter((l) => l.includes('exclude lines left'));
+    assert.strictEqual(said.length, 1, env.lines.join('\n'));
+    for (const name of ['ts', 'other']) assert.ok((said[0] ?? '').includes(`/.cursor/rules/${name}.mdc`), said.join('\n'));
+    assert.match(said[0] ?? '', /linked worktree/);
+});
+
+test('remove: an uninstall in a plain checkout takes its pairs out and says nothing about left lines', (t) =>
+{
+    const { env, record, created } = installed(t);
+    git(env.project, 'init', '-q');
+    const exclude = path.join(env.project, '.git', 'info', 'exclude');
+    fs.mkdirSync(path.dirname(exclude), { recursive: true });
+    fs.writeFileSync(exclude, ['ts', 'other'].map((n) => `${EXCLUDE_COMMENT}\n/.cursor/rules/${n}.mdc\n`).join(''));
+    removal(env, { record, created, scope: 'local', excludes: true });
+    assert.strictEqual(env.lines.some((l) => l.includes('exclude lines left')), false, env.lines.join('\n'));
+});
+
 test('remove: an exclude pair of a copy that stays is kept', (t) =>
 {
     const { env, record, created } = installed(t);

@@ -94,7 +94,7 @@ export function removeCursorRules(o: RemoveInput): RemoveResult
         // A copy that is still a regular file keeps its pair; a path that could not be looked at leaves every pair as it is.
         const own = ownExcludes({ projectRoot: o.projectRoot, rt: o.rt }) ?? [];
         const present = own.length ? regularCopies(o.projectRoot, own) : null;
-        if (present !== null) syncExcludes({ projectRoot: o.projectRoot, rt: o.rt, want: present.filter((name) => !out.removed.includes(name)), log: o.log });
+        if (present !== null) syncExcludes({ projectRoot: o.projectRoot, rt: o.rt, want: present.filter((name) => !out.removed.includes(name)), log: o.log, nameLeft: true });
     }
     return out;
 }

@@ -175,7 +175,8 @@ export function ownExcludeLines(o: { projectRoot: string; rt: Runtime }): { name
 }
 
 // Brings this project's own pairs to `want`: a pair whose name left goes, a name with no pair gets one.
-export function syncExcludes(o: { projectRoot: string; rt: Runtime; want: string[]; log: (line: string) => void }): void
+// `nameLeft`: in a linked worktree, the pairs this run leaves are named once (the uninstall asks for it).
+export function syncExcludes(o: { projectRoot: string; rt: Runtime; want: string[]; log: (line: string) => void; nameLeft?: boolean }): void
 {
     const found = locate(o.projectRoot, o.rt);
     if ('skip' in found) return;
@@ -192,6 +193,8 @@ export function syncExcludes(o: { projectRoot: string; rt: Runtime; want: string
     const own = ownPairs(read.lines, start);
     // In a linked worktree the pairs are the main checkout's too, so none is taken out here.
     const gone = new Set(linked ? [] : own.filter((pair) => !want.has(pair.name)).flatMap((pair) => [pair.at, pair.at + 1]));
+    const left = linked && o.nameLeft === true ? own.filter((pair) => !want.has(pair.name)) : [];
+    if (left.length) o.log(LOG.excludeShared(left.map((pair) => `${start}${pair.name}.mdc`)));
     const have = new Set(own.map((pair) => pair.name));
     const added = [...want].filter((name) => !have.has(name));
     if (!gone.size && !added.length) return;
