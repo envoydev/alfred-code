@@ -302,6 +302,13 @@ const docsRoot = docsRootEnv();
 // Name the other PROJECT, not the file: its repo root when one is findable (the nearest
 // ancestor holding a .git), else the first path segment that diverges from this project.
 guardCrossProjectWriteState.gitAt = new Map(); // a folder -> whether it holds a .git, for the run
+// A module that is missing or broken passes nothing.
+function goesOnAlone(abs: string): boolean {
+  try {
+    return (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeWrite(guardCrossProjectWriteState.payload, abs)
+      || (require('./prompt-asked.mts') as typeof import('./prompt-asked.mts')).promptWrite(guardCrossProjectWriteState.payload, abs);
+  } catch { return false; }
+}
 function block(what: string, shown: string, abs: string = shown, verb?: string) {
   staleLocalBlock(what, shown, abs);
   const hit = memberMemory(realish(abs));
@@ -309,8 +316,7 @@ function block(what: string, shown: string, abs: string = shown, verb?: string) 
   const tree = pluginTree(realish(abs));
   if (tree) pluginBlock(what, shown, tree);
   // Under auto-run a create or an edit goes on alone where the run made the folder or the user's prompt asked for it.
-  if (writesContent(what, verb) && ((require('./run-made.mts') as typeof import('./run-made.mts')).runMadeWrite(guardCrossProjectWriteState.payload, abs)
-    || (require('./prompt-asked.mts') as typeof import('./prompt-asked.mts')).promptWrite(guardCrossProjectWriteState.payload, abs))) return;
+  if (writesContent(what, verb) && goesOnAlone(abs)) return;
   const other = otherProjectName(abs);
   // The main block names its branch like the unread one below (audit 2026-10-20, the hooks track's minor list: every
   // other row of this guard carried none, so the ledger could not split a file-tool write from a shell one).

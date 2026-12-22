@@ -219,8 +219,13 @@ export function readHitsOf(): ReadHit[] {
   }
   return unasked(hits);
 }
-// Under auto-run a read the user's own prompt asked for raises no ask (prompt-asked.mts).
-const unasked = (hits: ReadHit[]): ReadHit[] => (hits.length ? (require('./prompt-asked.mts') as typeof import('./prompt-asked.mts')).readsNotAsked(guardCrossProjectWriteState.payload, hits) : hits);
+// Under auto-run a read the user's own prompt asked for raises no ask (prompt-asked.mts). A module that is missing or
+// broken keeps every hit.
+function unasked(hits: ReadHit[]): ReadHit[] {
+  if (!hits.length) return hits;
+  try { return (require('./prompt-asked.mts') as typeof import('./prompt-asked.mts')).readsNotAsked(guardCrossProjectWriteState.payload, hits); }
+  catch { return hits; }
+}
 // The prompt for what was read: the verdict of the read half, for the user and the model.
 const readPrompt = (hits: ReadHitList): string => crossReader().readText(hits, { boundary: readBoundary(), homes: [HOME, guardCrossProjectWriteState.HOME_REAL], seat: guardCrossProjectWriteState.SEAT, platform: process.platform });
 // One ask for the hits: the block row names the branch and the basenames, never a content.

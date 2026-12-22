@@ -1,0 +1,47 @@
+// A missing or broken module of the unasked routes means 'not passed': the guards give their verdict of before, through
+// both dispatchers, with auto-run on and off (T13 fix pass 1, D).
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { isolateHookSuite } from '../scripts/hook-test-env.mts';
+import { bash, edit, fixture, gitDid, readTool, session, verdict, write } from './auto-run-acts-fixture.mts';
+
+isolateHookSuite({ ownTmp: true });
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+const MODULES = ['run-made.mts', 'prompt-asked.mts', 'discard-consent.mts', 'run-messages.mts'];
+
+for (const module of MODULES)
+    for (const how of ['absent', 'broken'])
+        test(`${module} ${how}: each act still holds`, () =>
+        {
+            const tree = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-')));
+            const hooks = path.join(tree, 'stack', 'hooks');
+            fs.cpSync(HOOKS, hooks, { recursive: true });
+            fs.cpSync(path.join(HOOKS, '..', '..', 'package.json'), path.join(tree, 'package.json'));
+            if (how === 'absent') fs.rmSync(path.join(hooks, module));
+            else fs.writeFileSync(path.join(hooks, module), 'export const = ;\n');
+            const fx = fixture();
+            const dir = fx.at('wt');
+            const added = gitDid(fx.other, ['worktree', 'add', '-b', 'run', dir]);
+            fs.writeFileSync(path.join(dir, 'app.js'), 'const a = 2;\n');
+            const notes = fx.put('shared/data/notes.md');
+            for (const auto of [true, false])
+            {
+                const s = session(fx, added, { auto, prompt: 'go on' });
+                const shell = path.join(hooks, 'shell-guards.js');
+                const file = path.join(hooks, 'file-guards.js');
+                const got = [
+                    verdict(fx, shell, s, bash(`git -C ${dir} checkout -- app.js`)),
+                    verdict(fx, shell, s, bash(`cat ${notes}`)),
+                    verdict(fx, shell, s, bash(`echo x > ${notes}`)),
+                    verdict(fx, file, s, readTool(notes)),
+                    verdict(fx, file, s, write(path.join(dir, 'fresh.txt'))),
+                    verdict(fx, file, s, edit(notes)),
+                ];
+                // The write into the run's worktree stands on run-made alone: without the prompt route it still passes.
+                got.forEach((one, i) => assert.ok(auto && i === 4 && module === 'prompt-asked.mts' ? one === '0' : one === 'ask' || one === 'deny', `auto ${auto}, act ${i}: ${one}`));
+            }
+        });
