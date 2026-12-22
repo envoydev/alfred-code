@@ -203,9 +203,9 @@ guardCrossProjectWriteState.ROOT = real(root);
 // (`pluginBlock`) - in EVERY project, under every stand-down (PLUGIN_ONLY, at the top), since every project runs the one
 // installed copy, and minus a plugin's own folder (`pluginsOwnFolder`, below). The project's own files pass first, so a
 // plugin developed in this project is untouched. What opens it:
-// an ALFRED_CODE_ALLOW_WRITE_OUTSIDE entry naming the tree or a folder in it - never a broader one (the whole account dir is the allowance this carve-out narrows).
-// Set here, before the allowances below: the AllowWriteOutside key's refusal rule (guard-cross-project-write-allow.mts) reads both, and the key's entries
-// never open a tree held here.
+// an ALFRED_CODE_ALLOW_WRITE_OUTSIDE entry naming the tree or a folder in it - never a broader one (the whole account dir is
+// the allowance this carve-out narrows). Set here, before the allowances below: the AllowWriteOutside key's refusal rule
+// (guard-cross-project-write-allow.mts) reads both, and the key's entries never open a tree held here.
 guardCrossProjectWriteState.PLUGIN_TREES = [...new Set([HOME ? path.join(HOME, '.claude') : '', process.env.CLAUDE_CONFIG_DIR || '']
   .filter(Boolean).map((d) => realish(path.join(expandTilde(d), 'plugins'))))];
 guardCrossProjectWriteState.PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT ? realish(guardCrossProjectWriteState.nativePath(expandTilde(process.env.CLAUDE_PLUGIN_ROOT))) : null;
@@ -245,8 +245,9 @@ lazyAllowances(builtInAllow, envOf(process.env, 'ALLOW_WRITE_OUTSIDE'));
 guardCrossProjectWriteState.SESSION_ID = typeof guardCrossProjectWriteState.payload.session_id === 'string' && /^[\w-]+$/.test(guardCrossProjectWriteState.payload.session_id) ? guardCrossProjectWriteState.payload.session_id : null;
 guardCrossProjectWriteState.droppedScratch = UID == null ? [] : [`/tmp/claude-${UID}`, `/private/tmp/claude-${UID}`].map(realish)
   .filter((s) => ![...builtInAllow, ...ENV_ALLOW].some((d) => fold(d) === fold(s)));
-// `AllowWriteOutside` in an untracked variables.json, or `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in settings.local.json, is the permanent lever for a tree the project owns. A block asks the user through the
-// permission prompt each time it fires (hook-prelude.mts askOrBlock); nothing the user typed or answered opens it.
+// `AllowWriteOutside` in an untracked variables.json, or `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in settings.local.json, is the permanent
+// lever for a tree the project owns. A block asks the user through the permission prompt each time it fires (hook-prelude.mts
+// askOrBlock); nothing the user typed or answered opens it.
 // ~/.claude-<name> account dirs (a second account's CLAUDE_CONFIG_DIR) are siblings of ~/.claude, matched by prefix.
 // The prefix is dropped only when the project itself sits under such a dir (the containment rule above) -
 // checking whether the project sat under HOME instead disabled it for every real project, and a
@@ -337,8 +338,8 @@ guardCrossProjectWriteState.tool = guardCrossProjectWriteState.payload.tool_name
 // `Library` / `AppData` and not a toolchain folder, or another project's Claude Code memory folder under the account
 // dir's `projects/`. A search root that is HOME or an ancestor of it (`/Users`, `/`) reaches every project at once, so
 // it asks too. No project file opens a read - a sibling is inside only through a workspace join or
-// `AllowWriteOutside` in an untracked variables.json or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json, all the user's. `guard-cross-project-write:read` in ALFRED_CODE_HOOKS_OFF turns
-// this half off alone; every stand-down of the guard turns it off too.
+// `AllowWriteOutside` in an untracked variables.json or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json, all the user's.
+// `guard-cross-project-write:read` in ALFRED_CODE_HOOKS_OFF turns this half off alone; every stand-down of the guard turns it off too.
 // The pure parts - the named values, the glob prefix, the first-segment test and the prompt text - are `cross-read.mts`
 // (HOOK_MODULES); a copy without it reads nothing past the boundary, as an older copy route did.
 // HOME as a real path; a filesystem root (HOME=/) is no home, since every system path would be in the zone.
