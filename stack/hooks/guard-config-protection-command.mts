@@ -138,7 +138,12 @@ function wordAt(scan: Scan, t: ScanTarget, word: string | undefined): string | n
 // THE INDEX ROUTES (whole-branch review I1). A list that git tracks is closed, and one it does not track opens folders, so a git call that changes only the index flips
 // the verdict with no write the scan above sees: `git mv <src> <variables.json>` lays the source down at the file (judged as the `mv` it is), and `git rm --cached
 // <variables.json>` leaves a list the file holds untracked, and so do `restore --staged` and `reset` naming it (a bare `reset` names no path: the ceiling). The paths are the call's own words, resolved as the shell would (`-C` folders first); a word the shell
-// computes is the same ceiling the copy routes keep.
+// computes is the same ceiling the copy routes keep. A list git does not track has no index entry to lose, so the verbs that only change the index ask where the
+// trust verdict is not 'untracked'. No verdict (the module missing or throwing) is 'unknown', which asks.
+function listTrust(file: string): string {
+  try { return (require('./variables-trust.mts') as typeof import('./variables-trust.mts')).variablesTrust(file, { root: guardConfigProtectionState.ROOT }); }
+  catch { return 'unknown'; }
+}
 function gitIndexHit(scan: Scan, command: string): Hit | null {
   for (const call of reader().gitCalls(command)) {
     const sub = String(call.sub || '');
@@ -161,7 +166,7 @@ function gitIndexHit(scan: Scan, command: string): Hit | null {
       for (const l of landedAt(abs, abs)) {
         const file = settingsAt(l.at);
         const hit = file && file.kind === 'variables' ? switchedOff(file, NOTHING_OFF, stateOf(readOr(file.abs))) : null;
-        if (hit) return hit;
+        if (hit && listTrust((file as { abs: string }).abs) !== 'untracked') return { ...hit, untracks: true };
       }
     }
   }
@@ -256,7 +261,7 @@ function guardOffShell(): Hit | null {
 function allowDenial(off: Hit) {
   global.BLOCK_DETAIL = { branch: 'allow-list', file: off.shown, added: off.allowAdded || [], ...(off.unread ? { unread: true } : {}) };
   blockCall(guardConfigProtectionState.payload, 'critical',
-    `Asking: this write ${allowAskLine(off)} - ` +
+    `Asking: this ${off.untracks ? 'command' : 'write'} ${allowAskLine(off)} - ` +
     `a listed folder outside the workspace is read and written with no ask from the next call on, so listing one is the user's call. Approve only if the user asked for it.\n`);
 }
 function guardOffDenial(off: Hit) {

@@ -205,6 +205,7 @@ test('git mv onto variables.json and git rm --cached of it ask when the list hol
     p.file('empty.json', '{}\n');
     assert.equal(configShell(p, 'git mv empty.json .alfred/variables.json').status, 0, 'a file that holds no key');
     const vars = p.file('.alfred/variables.json', list('/y'));
+    git(p.root, 'add', '-f', '.alfred/variables.json');
     assert.equal(configShell(p, 'git rm --cached -q .alfred/variables.json').status, 2, 'a list taken out of the index');
     assert.equal(configShell(p, 'git rm --cached -r -q -- .alfred').status, 2, 'the data folder holds the file');
     fs.writeFileSync(vars, '{}\n');
@@ -218,6 +219,7 @@ test('git restore --staged and git reset of variables.json ask when the list hol
     const p = project('routes-gitindex2');
     git(p.root, 'init', '-q');
     const vars = p.file('.alfred/variables.json', list('/y'));
+    git(p.root, 'add', '-f', '.alfred/variables.json');
     const asks = [
         'git restore --staged .alfred/variables.json', 'git restore -S -- .alfred/variables.json', 'git restore --staged --worktree .alfred/variables.json',
         'git restore -s HEAD --staged .alfred',
@@ -228,4 +230,25 @@ test('git restore --staged and git reset of variables.json ask when the list hol
     for (const command of passes) assert.equal(configShell(p, command).status, 0, command);
     fs.writeFileSync(vars, '{}\n');
     for (const command of asks) assert.equal(configShell(p, command).status, 0, `a file that holds no key: ${command}`);
+});
+
+// N2 of the re-review: an untracked file has no index entry to lose, so these commands change nothing for it. Tracked, or a verdict git cannot give, asks.
+test('an index-only verb asks only where the list is tracked or unknown (re-review N2)', () =>
+{
+    const commands = ['git restore --staged .', 'git reset .', 'git reset HEAD -- .', 'git rm -r --cached .'];
+    const p = project('routes-n2');
+    p.file('.gitignore', '.alfred/\n');
+    p.file('.alfred/variables.json', list('/y'));
+    for (const command of commands) assert.equal(configShell(p, command).status, 0, `ignored and untracked: ${command}`);
+    // a `.git` file that points nowhere: git gives no answer from the data folder, so the verdict is unknown
+    const broken = p.file('.alfred/.git', `gitdir: ${path.join(p.root, 'nowhere')}\n`);
+    for (const command of commands) assert.equal(configShell(p, command).status, 2, `unknown: ${command}`);
+    fs.rmSync(broken);
+    git(p.root, 'add', '-f', '.alfred/variables.json');
+    for (const command of commands)
+    {
+        const r = configShell(p, command);
+        assert.equal(r.status, 2, `tracked: ${command}`);
+        assert.match(r.stderr, /this command stops git tracking \.alfred\/variables\.json, which would let the folders it lists in AllowWriteOutside open: \/y/, command);
+    }
 });

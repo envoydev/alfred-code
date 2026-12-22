@@ -375,6 +375,7 @@ export function judgeSwitch(payload: Payload, judge: () => Hit | null): Hit | nu
 export function allowAskLine(off: Hit): string {
   const key = off.kind === 'variables' ? ALLOW_KEY : off.kind === 'settings' ? ALLOW_ENV : `${ALLOW_KEY} or ${ALLOW_ENV}`;
   const added = off.allowAdded || [];
+  if (off.untracks) return `stops git tracking ${off.shown}, which would let the folders it lists in ${key} open${added.length ? `: ${added.join(', ')}` : ', and this hook cannot read them'}`;
   if (added.length) return `adds ${added.join(', ')} to ${key} in ${off.shown}`;
   return `${off.shown === 'the call' ? 'is' : `lands ${off.shown} by`} ${off.unread}, so what it adds to ${key} is unknown`;
 }

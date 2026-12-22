@@ -8,7 +8,7 @@ export type Watched = { files: Map<string, string>, reals: Map<string, string>, 
 // `allow`: the folders the key of a variables.json lists; `allowEnv`: the folders the env variable of a settings file lists; `allowNamed`: the text names the list without a parse that says what it holds.
 export type State = { off: Set<string>, all: boolean, twins: Set<string>, core: boolean, coreOn: Set<string> | undefined, coreOff?: Set<string>, autoRun: boolean, allow: Set<string>, allowEnv: Set<string>, allowNamed: boolean };
 export type SettingsState = State & { coreOn: Set<string>, coreOff: Set<string> };
-export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean, core?: boolean, autoRun?: boolean, twinFile?: string, unread?: string, removed?: boolean, cli?: boolean, allowAdded?: string[] };
+export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean, core?: boolean, autoRun?: boolean, twinFile?: string, unread?: string, removed?: boolean, cli?: boolean, allowAdded?: string[], untracks?: boolean };
 // `w`: the folded key of the watched path; `at`: the path itself, the one that is read.
 export type Landing = { w: string, at: string, kind: string, from?: string | null, deep?: boolean, src?: string | null, text?: string | null };
 export type LandingContext = { how?: string, carried?: (src: string) => State | null };
