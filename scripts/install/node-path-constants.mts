@@ -9,4 +9,14 @@ export const NODE_BIN = 'node';
 // One folder of nvm's versions directory, as nvm names it ('v24.11.0'); the folder name is echoed into the session.
 export const VERSION_FOLDER = /^[\w.-]+$/;
 export const NVM_HOME_BASE = '~/.nvm';
-export const WARNING = (version: string, base: string = NVM_HOME_BASE): string => `node comes from one nvm version folder (${base}/versions/node/${version}). Removing that version stops every alfred-code hook, and every shell and file call is then refused. The fix, in your shell profile (zsh: ~/.zprofile): export NVM_SYMLINK_CURRENT=true, then run 'nvm alias default ${version}' and 'nvm use default', and put ${base}/current/bin on the PATH, after the line that loads nvm, in every profile that loads it (zsh: ~/.zshrc too). nvm makes the 'current' link only on 'nvm use' with NVM_SYMLINK_CURRENT=true.`;
+// nvm's alias files: `<nvm dir>/alias/<name>`, followed from 'default'. 'node' names the newest installed version.
+export const NVM_ALIAS_REL = 'alias';
+export const NVM_DEFAULT_ALIAS = 'default';
+export const NVM_NEWEST_ALIAS = 'node';
+export const NVM_ALIAS_STEPS = 10;
+export const NO_SUCH_FILE = 'ENOENT';
+export const INSTALLED_VERSION = /^v(\d+)\.(\d+)\.(\d+)$/;
+export const VERSION_PREFIX = /^v?(\d+(?:\.\d+){0,2})$/;
+const bare = (version: string): string => version.replace(/^v/, '');
+export const WARNING = (version: string, base: string = NVM_HOME_BASE): string => `node comes from one nvm version folder (${base}/versions/node/${version}). Removing that version stops every alfred-code hook, and every shell and file call is then refused. The fix: run 'nvm alias default ${bare(version)}', and keep that version until a newer Node 26 is the default.`;
+export const CURRENT_LINK_WARNING = (version: string, base: string = NVM_HOME_BASE): string => `node comes from nvm's current link (${base}/current/bin). Each 'nvm use' moves that link for every shell, so a switch to an older Node in one terminal stops every alfred-code hook. The fix, in your shell profile: take out NVM_SYMLINK_CURRENT and ${base}/current/bin, then run 'nvm alias default ${bare(version)}'.`;

@@ -143,9 +143,9 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   `mcp data:` line. No block: say nothing.
 - **RESTART / WARN** - the `--log` call's `restart: yes|no` (a report LINE, not a question) and every `warn: <line>` (a
   fail-soft that fell back and continued - not a re-run trigger), verbatim.
-- **FOLLOW-UPS** - the `context7-local removed`, `node comes from one nvm version folder`
-  (the Node-pin warning, with its whole fix text), `claude-hud has no status line yet` and `!! <spec> <version> is under its
-  safe floor` lines (a plugin the pass left under its manifest row's `floor` - claude-hud below 0.15.0 carries two HIGH
+- **FOLLOW-UPS** - the `context7-local removed`, `node comes from one nvm version folder`,
+  `node comes from nvm's current link` (the two Node-pin warnings, each with its whole fix text),
+  `claude-hud has no status line yet` and `!! <spec> <version> is under its safe floor` lines (a plugin the pass left under its manifest row's `floor` - claude-hud below 0.15.0 carries two HIGH
   advisories; its update command is in the line), verbatim when caught, once each here (the last two also arrive as `warn:` lines).
 - **VALIDATE** - step 2's `validate: yes` (the version delta spans more than one release) or
   `policy-rev: stale ...` (the installed usage-policy rule's stamped revision is behind the shipped

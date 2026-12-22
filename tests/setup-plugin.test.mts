@@ -7,7 +7,7 @@ import path from 'node:path';
 import graph from '../meta/stack-graph.json' with { type: 'json' };
 import { MODE_KEYS, VARIABLE_KEYS } from '../stack/hooks/layout.mts';
 import { isolateHookSuite, legacyBlock } from '../scripts/hook-test-env.mts';
-import { WARNING } from '../scripts/install/node-path-constants.mts';
+import { WARNING, CURRENT_LINK_WARNING } from '../scripts/install/node-path-constants.mts';
 import * as plugins from '../scripts/install/plugins-command.mts';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
@@ -2461,9 +2461,10 @@ test('update-close names /capture-awareness for a `changed-here: not counted` li
 test('the update walk grep keeps the Node-pin warning line, and the close lists it as a follow-up', () => {
     const grep = /grep -E '([^']*)' "\$TMP\/install\.log"/.exec(refBody('update-walk'));
     assert.ok(grep, 'the post-install grep');
-    const line = `==>   ${WARNING('v1.0.0')}`;
-    assert.match(line, new RegExp(grep[1] ?? ''), 'the grep matches the warning line');
+    for (const line of [`==>   ${WARNING('v1.0.0')}`, `==>   ${CURRENT_LINK_WARNING('v1.0.0')}`])
+        assert.match(line, new RegExp(grep[1] ?? ''), 'the grep matches the warning line');
     assert.match(flat(refBody('update-close')), /\*\*FOLLOW-UPS\*\*[^*]*`node comes from one nvm version folder`/, 'the FOLLOW-UPS list names the warning');
+    assert.match(flat(refBody('update-close')), /\*\*FOLLOW-UPS\*\*[^*]*`node comes from nvm's current link`/, 'and its current-link twin');
 });
 
 // Triage D 13c: every `claude plugin` call of the resolve step is bounded, and the bound's `!!` line shows past a call's own redirect.

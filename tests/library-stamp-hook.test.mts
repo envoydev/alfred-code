@@ -289,7 +289,8 @@ test('a startup on node from one nvm version folder warns once, to the user and 
 {
     const out = JSON.parse(runNvm(fx({}), { home: '/Users/x' }));
     assert.match(out.systemMessage, /one nvm version folder/);
-    assert.match(out.systemMessage, /NVM_SYMLINK_CURRENT=true/);
+    assert.match(out.systemMessage, /nvm alias default 24\.11\.0/);
+    assert.doesNotMatch(out.systemMessage, /NVM_SYMLINK_CURRENT/);
     assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
     assert.equal(out.hookSpecificOutput.additionalContext, out.systemMessage);
 });
@@ -312,7 +313,18 @@ test('a node outside the nvm versions folder carries no nvm line (A1)', { skip: 
     assert.equal(runNvm(fx({}), { home: '/Users/x', execPath: '/opt/homebrew/bin/node' }), '');
 });
 
-test('a current link with a node on PATH carries no nvm line, a dangling one does (A1)', { skip: nvmSkip }, () =>
+test('a default alias that starts the running node carries no nvm line (A1)', { skip: nvmSkip }, () =>
+{
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'libstamp-home-'));
+    roots.push(home);
+    const execPath = path.join(home, '.nvm', 'versions', 'node', 'v24.11.0', 'bin', 'node');
+    fs.mkdirSync(path.dirname(execPath), { recursive: true });
+    fs.mkdirSync(path.join(home, '.nvm', 'alias'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.nvm', 'alias', 'default'), '24\n');
+    assert.equal(runNvm(fx({}), { home, execPath, pathEnv: '/usr/bin' }), '');
+});
+
+test('a current link with a node on PATH carries the current-link line, a dangling one the folder line (A1)', { skip: nvmSkip }, () =>
 {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'libstamp-home-'));
     roots.push(home);
@@ -324,7 +336,7 @@ test('a current link with a node on PATH carries no nvm line, a dangling one doe
     assert.match(JSON.parse(runNvm(fx({}), { home, execPath, pathEnv })).systemMessage, /one nvm version folder/, 'dangling');
     fs.rmSync(path.join(currentBin, 'node'));
     fs.writeFileSync(path.join(currentBin, 'node'), '');
-    assert.equal(runNvm(fx({}), { home, execPath, pathEnv }), '', 'present');
+    assert.match(JSON.parse(runNvm(fx({}), { home, execPath, pathEnv })).systemMessage, /^node comes from nvm's current link/, 'present');
 });
 
 test('a hook copy with no node-path module beside it fails open: no line, no throw (A1)', { skip: nvmSkip }, () =>
