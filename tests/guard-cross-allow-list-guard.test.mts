@@ -399,6 +399,6 @@ test('an in-project call reads no variables.json and spawns no git', { skip: pro
     }
     const answer = await call(write(path.join(lib, 'a.ts')));
     assert.strictEqual(answer.stdout, '', answer.stdout);
-    assert.strictEqual(keyQuestions(), 1, 'one question on the first target outside the project');
+    assert.strictEqual(keyQuestions(), 2, 'one check on the first target outside the project: the data folder, then the repository above it');
     assert.strictEqual(state.keyResolved, true);
 }));
