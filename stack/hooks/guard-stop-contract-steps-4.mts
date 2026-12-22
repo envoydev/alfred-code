@@ -8,7 +8,7 @@ import type { AskOption, Edit, MessageRow, Payload, Prelude, Row, Run, ShellStep
 import { readTail } from './guard-stop-contract-io.mts';
 import { DISPATCH_TOOL_RE, DONE_GATE_SKILL_RE, EDIT_TOOL_RE, GIT_OWN_RE, MAKES_WHAT_RE, NAV_EDIT_RE, NG_RED_RE, NOT_A_RUN_CMD_RE, NO_CONTENT_VERB_RE, RED_SUMMARY_RE, RUN_OUTPUT_RE, RUN_WRAPPER_RE, SHELL_TOOL_RE, SKIPPED_RE, SKIP_MARKER_RE, buildTestKind, buildTestRun, ignoredEdits, stripWrappers } from './guard-stop-contract-runs.mts';
 import { stopsRun } from './guard-stop-contract-credentials.mts';
-import { DECIDE_HOLD_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, HOLD_ALONE_RE, MARK_TAIL_RE, PROSE_FILE_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_WHY_MAX, actsOnQuestion, approvalClause, autoBilled, cutAtDeferral, gradeUnderPass, isPlanApproval, isTypedTurn, mtimeOf, rowText, waitsForUser } from './guard-stop-contract-patterns.mts';
+import { DECIDE_HOLD_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, HOLD_ALONE_RE, MARK_TAIL_RE, PROSE_FILE_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_DESIGN_RE, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_REASON_END_RE, WAIT_UNDO_OBJECT_RE, WAIT_UNDO_RE, WAIT_WHY_MAX, actsOnQuestion, approvalClause, autoBilled, cutAtDeferral, gradeUnderPass, isPlanApproval, isTypedTurn, mtimeOf, rowText, waitsForUser } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { walkBack } from './guard-stop-contract-steps-2.mts';
 import { ledgerRow } from './guard-stop-contract-steps-1.mts';
@@ -389,14 +389,18 @@ export function commitConsentPick(rawQuestion: string, label: string): boolean {
   return (joined && PASSIVE_COMMIT_AHEAD_RE.test(question)) || commitConsentLabel(joined ? `${question} ${plain}` : plain);
 }
 
-// Whether a parked wait may say how a design choice is asked: every question of the ask that waits names no held word and no fact only the user
-// holds, and the decide gate holds nothing in it. It changes no verdict, and a read that fails gives no hint.
+// Whether a parked wait may say how a design choice is asked: every question of the ask that waits states a design or product reason, names no held
+// act and no fact only the user holds, and the decide gate holds nothing in it. It changes no verdict, and a read that fails gives no hint.
 export function waitHint(ctx: StopContractContext, questions: unknown[], covers: () => boolean): boolean {
   try {
     if (ctx.partOff('guard-stop-contract', 'wait-hint')) return false;
     return (questions as Array<{ question: string, options: Array<AskOption | null> } | null>).every((q) => {
       if (!q || !waitsForUser(q.question)) return true;
+      const [stated = ''] = q.question.replace(WAIT_LEAD_RE, '').split(WAIT_REASON_END_RE);
+      if (!WAIT_DESIGN_RE.test(stated)) return false;
       const texts = [q.question, ...q.options.flatMap((o) => (o ? [String(o.label || ''), String(o.description || '')] : []))];
+      const whole = texts.join('\n');
+      if (WAIT_UNDO_RE.test(whole) && WAIT_UNDO_OBJECT_RE.test(whole)) return false;
       return !texts.some((text) => WAIT_HELD_RE.test(text) || USER_FACT_RE.test(text)) && !decideGate(ctx, q, covers);
     });
   } catch { return false; }

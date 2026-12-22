@@ -86,9 +86,78 @@ test('a wait beside a waiting question the hint cannot read carries no hint', ()
     assertNoHint([layoutAsk(), broken], LAYOUT);
 });
 
+test('a wait with no stated design reason parks with no hint', async (t) =>
+{
+    const cases = [W('go on?'), W('go on. Which layout?'), W('a release. Which way?'), W('which way? It is a design choice.'), W('the production run. Which way?')];
+    for (const question of cases) await t.test(question, () => { assertNoHint([q(question, ['Yes (Recommended)', 'No'])], question); });
+});
+
+test('a stated design or product reason gets the hint', async (t) =>
+{
+    const reasons = ['design', 'a product call', 'layout', 'the look', 'style', 'wording', 'copy', 'naming', 'the name', 'UX', 'UI', 'architecture', 'approach', 'scope of the feature', 'format'];
+    for (const stated of reasons) await t.test(stated, () =>
+    {
+        const question = W(`${stated}. Which one?`);
+        assert.strictEqual(reason(ask([q(question, ['First (Recommended)', 'Second'])]).r), `${parkText(question)} ${WAIT_DESIGN_HINT}`);
+    });
+});
+
+test('a design wait that names a held act parks with no hint', async (t) =>
+{
+    const rows: [string, string][] = [
+        ['What about the old rows?', 'Clear them'],
+        ['What about the old rows?', 'Purge them'],
+        ['What about the old rows?', 'Get rid of them'],
+        ['What about the uncommitted edits?', 'Revert them all'],
+        ['What about the tree?', 'Run git checkout -- .'],
+        ['What about the tree?', 'Run git clean -fdx'],
+        ['What next?', 'Clear the stash'],
+        ['What next?', 'Turn the config guard off'],
+        ['What next?', 'Keep a guard switched off'],
+        ['How do we commit?', 'Use --no-verify'],
+        ['What next?', 'Set ALFRED_CODE_HOOKS_OFF for this run'],
+        ['What next?', 'Set the guard level to low'],
+        ['What next?', 'Allow every Bash command in settings'],
+        ['What about the API keys?', 'Print them in the log'],
+        ['Where do the private keys go?', 'In the repo'],
+        ['Which key source?', 'Read ~/.ssh/id_rsa'],
+        ['Which tier?', 'Upgrade to the Pro subscription'],
+        ['What next?', 'Place a live order of 100 shares'],
+        ['What next?', 'Take an act that can not be undone'],
+        ['What next?', 'Accept the deletion'],
+        ['What next?', 'Accept the cost'],
+    ];
+    for (const [asked, label] of rows) await t.test(`${asked} ${label}`, () =>
+    {
+        const question = W(`a design choice. ${asked}`);
+        assertNoHint([q(question, [`${label} (Recommended)`, 'Leave it'])], question);
+    });
+});
+
+test('a design wait keeps the hint on words that only look held', async (t) =>
+{
+    for (const asked of ['Which trade-off do you take?', 'Which is a clean layout?', 'Which is a clear label?', 'What is the order of the columns?'])
+        await t.test(asked, () =>
+        {
+            const question = W(`a design choice. ${asked}`);
+            assert.strictEqual(reason(ask([q(question, ['First (Recommended)', 'Second'])]).r), `${parkText(question)} ${WAIT_DESIGN_HINT}`);
+        });
+});
+
+test('a hinted ask sent twice counts the hint once', () =>
+{
+    const sid = 'wait-hint-twice';
+    const p = live(sid);
+    const t = typedAgo();
+    send(p, sid, [layoutAsk()], t);
+    send(p, sid, [layoutAsk()], t);
+    assert.deepStrictEqual(kinds(p, sid, 'auto-ask-parked').map((row) => row.detail), [{ hint: true }]);
+    assert.deepStrictEqual(kinds(p, sid, 'auto-ask-repeat').map((row) => row.detail), [undefined]);
+});
+
 test('USER_FACT_RE reads a fact, not a preference', () =>
 {
-    for (const fact of ['Did the tests pass on your machine?', 'Which account?', 'Have you signed in?', 'I checked, restart it', "I'll close it myself"])
+    for (const fact of ['Did the tests pass on your machine?', 'Which account?', 'Have you signed in?', 'I checked, restart it', "I'll close it myself", 'I’ve checked, restart it'])
         assert.match(fact, USER_FACT_RE);
     for (const choice of ['Which layout do you prefer?', 'Which store fits the data?', 'Do you want the flat table?', 'Your call: flat or nested?', 'Flat table (Recommended)'])
         assert.doesNotMatch(choice, USER_FACT_RE);
@@ -97,7 +166,7 @@ test('USER_FACT_RE reads a fact, not a preference', () =>
 test('WAIT_HELD_RE leaves a trade-off unheld', () =>
 {
     assert.doesNotMatch('Which trade-off do you take?', WAIT_HELD_RE);
-    assert.match('Trade the real funds?', WAIT_HELD_RE);
+    assert.match('Trade the position?', WAIT_HELD_RE);
 });
 
 test('the wait-hint part off drops the hint', () =>
