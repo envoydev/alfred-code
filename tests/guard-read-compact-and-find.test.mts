@@ -126,6 +126,45 @@ test('pin: every other listing substitution stays a sweep', () => {
   }
 });
 
+const denied = (command: string) => assert.equal(shell(command).status, 2, command);
+
+test("the find of a substitution is searched from where the shell stands at it, not where the line's cd leads", () => {
+  fs.mkdirSync(path.join(ROOT, 'tests'), { recursive: true });
+  put('src/small.ts', 20);
+  for (const command of [
+    'cat $(find . -name Ledger.cs); cd tests',
+    'cat $(find . -name Ledger.cs) && cd tests',
+    '(cd tests); cat $(find . -name Ledger.cs)',
+    'echo "$(cd tests && pwd)"; cat $(find . -name Ledger.cs)',
+    'grep "cd tests" src/NOTES.md; cat $(find . -name Ledger.cs)',
+    // a cd that may not have run, one in a pipeline or in the background, and one the guard only reads as text
+    'false && cd tests; cat $(find . -name Ledger.cs)',
+    'cd tests | cat; cat $(find . -name Ledger.cs)',
+    'cd tests & cat $(find . -name Ledger.cs)',
+    "bash -c 'cd tests; cat $(find . -name Ledger.cs)'",
+    'bash <<EOF\ncd tests\nEOF\ncat $(find . -name Ledger.cs)',
+    'true || cd tests; cat $(find . -name Ledger.cs)',
+    'if x; then cd tests; fi; cat $(find . -name Ledger.cs)',
+    'cd && cat $(find . -name small.ts)',
+    'eval \'cd ..\'; cat $(find . -name small.ts)',
+    'cd "$X" && cat $(find . -name small.ts)',
+  ]) denied(command);
+  for (const command of ['cd src && cat $(find . -name small.ts)', 'cd src; cat $(find . -name small.ts)', 'cat $(find src -name small.ts); cd tests']) {
+    const run = shell(command);
+    assert.equal(run.status, 0, `${command}\n${run.stderr}`);
+  }
+});
+
+test('the substitution walks node_modules too, and is blocked where its matches together pass the cap', () => {
+  put('node_modules/pkg/Huge.ts', 5000);
+  for (let i = 0; i < 60; i++) put(`many/m${i}/Part.ts`, 300);
+  denied('cat $(find . -name Huge.ts)');
+  denied('cat $(find many -name Part.ts)');
+  put('two/a/Pair.ts', 20);
+  put('two/b/Pair.ts', 20);
+  assert.equal(shell('cat $(find two -name Pair.ts)').status, 0, 'two small matches');
+});
+
 test('pin: a walk that cannot finish leaves the substitution a sweep', () => {
   const wide = path.join(ROOT, 'wide');
   fs.mkdirSync(wide);

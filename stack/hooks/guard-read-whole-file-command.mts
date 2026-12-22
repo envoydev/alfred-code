@@ -18,7 +18,7 @@ import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import { CAP, escapeRe, rangeCap } from './guard-read-whole-file-rules.mts';
 import type { SpanFile } from './guard-read-whole-file-types.mts';
 import { JudgeBudget, navHint, stripHeredocsOf, treeState } from './guard-read-whole-file-heredoc.mts';
-import { assignsOf, expandWith, globFiles, lineCountOf, namedFindOverCap, resolveLineCount, sizeOf, smallFiles, soleNamedFind, walkNamed } from './guard-read-whole-file-size.mts';
+import { assignsOf, baseAt, expandWith, globFiles, lineCountOf, namedFindOverCap, resolveLineCount, sizeOf, smallFiles, soleNamedFind, walkNamed } from './guard-read-whole-file-size.mts';
 import { lineHolding, quoteFilled, redirectedGroups, unquotedMatch, wholeFiles } from './guard-read-whole-file-verbs.mts';
 import { BIG_BYTES, GATED_EXT, LOAD_NAV, SWEEP_EXT_ANY, THRESHOLD } from './guard-read-whole-file-constants.mts';
 import { segmentSpan, spanFiles } from './guard-read-whole-file-spans.mts';
@@ -356,8 +356,9 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
     const subSweep = unquotedMatch(seg, hseg, SUBST_SWEEP);
     // ... unless it is a find that names one file: that file is sized, as `-exec cat` sizes it. A find the guard cannot
     // size whole stays the sweep.
-    const sole = subSweep ? soleNamedFind(seg, subSweep[0], command, guardReadWholeFileState.payload.cwd || guardReadWholeFileState.anchorDirs[0] || process.cwd()) : null;
-    const named = sole ? walkNamed(sole.roots, sole.name, sole.folded) : 'unsure';
+    const stands = subSweep ? baseAt(String(input.command || ''), at + subSweep.index, guardReadWholeFileState.payload.cwd || guardReadWholeFileState.anchorDirs[0] || process.cwd()) : null;
+    const sole = subSweep ? soleNamedFind(seg, subSweep[0], stands) : null;
+    const named = sole ? walkNamed(sole.roots, sole.name, sole.folded, true) : 'unsure';
     if (named && named !== 'unsure') blockNamedFind('a listing substitution', named);
     if (subSweep && named === 'unsure' && SWEEP_EXT_ANY.test(subSweep[0])) {
       global.BLOCK_DETAIL = { branch: 'sweep', shape: 'substitution' };
