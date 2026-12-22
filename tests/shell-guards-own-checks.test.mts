@@ -35,7 +35,7 @@ for (const [label, command, quoted] of AUTO_QUOTED) {
   test(`in auto permission mode ${label} is given back quoted, not rewritten`, () => {
     const dir = project('zshauto-');
     const res = own(dir, command, { ...ZSH, mode: 'auto' });
-    assert.ok(res.verdict === 'ask' || res.verdict === 'deny', `blocked (${res.verdict})`);
+    assert.equal(res.verdict, 'deny');
     assert.equal(res.command, null, 'no updatedInput');
     assert.ok(res.text.split('\n').includes(quoted), `the quoted command on its own line: ${res.text}`);
     const rows = rowsIn(dir).filter((x) => x.detail?.branch === 'zsh-quote');
@@ -58,9 +58,28 @@ test('in auto permission mode the quoted command is given beside the commit gate
   const reason = /Blocked: git commit[^\n]*/.exec(gate.text)?.[0];
   assert.ok(reason, `the gate blocks the quoted command alone: ${gate.text}`);
   const res = own(dir, 'echo ===== && git commit -am x', { ...ZSH, mode: 'auto' });
+  assert.equal(res.verdict, 'deny');
   assert.ok(res.text.split('\n').includes("echo '=====' && git commit -am x"), res.text);
   assert.ok(res.text.includes(reason), res.text);
+  assert.ok(res.text.indexOf(reason) < res.text.indexOf("echo '=====' && git"), `the gate's reason first: ${res.text}`);
+  assert.doesNotMatch(res.text, /Run it quoted|run the command with the bare pattern quoted/, 'nothing recommends running what another guard refuses');
   assert.equal(res.command, null);
+});
+test('in auto permission mode a poll loop beside a bare glob is not recommended to run either', () => {
+  const dir = project('zshauto-');
+  const res = own(dir, 'until grep -q READY run.log; do sleep 5; done; echo =====', { ...ZSH, mode: 'auto' });
+  assert.equal(res.verdict, 'deny');
+  assert.ok(res.text.indexOf('FOREGROUND wait') >= 0 && res.text.indexOf('FOREGROUND wait') < res.text.indexOf("echo '====='"), res.text);
+  assert.doesNotMatch(res.text, /Run it quoted|run the command with the bare pattern quoted/);
+});
+test('in auto permission mode the bare glob is a deny at every guard level', () => {
+  for (const level of ['high', 'medium', 'low']) {
+    const dir = project('zshauto-');
+    const res = own(dir, 'echo =====', { env: { ...ZSH.env, ALFRED_CODE_GUARD_LEVEL: level }, mode: 'auto' });
+    assert.equal(res.verdict, 'deny', level);
+    assert.ok(res.text.split('\n').includes("echo '====='"), `${level}: ${res.text}`);
+    assert.doesNotMatch(res.text, /credential is masked/);
+  }
 });
 test('in auto permission mode a credential shape in the quoted command is masked', () => {
   const dir = project('zshauto-');
@@ -68,6 +87,7 @@ test('in auto permission mode a credential shape in the quoted command is masked
   const res = own(dir, `echo ===== ${made}`, { ...ZSH, mode: 'auto' });
   assert.ok(!res.text.includes(made) && !res.asked.includes(made), res.text);
   assert.match(res.text, /echo '=====' <redacted>/);
+  assert.match(res.text, /A credential is masked here: put your own value back before you run it\./);
 });
 test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is blocked, naming the background routes', () => {
   const dir = project('poll-');

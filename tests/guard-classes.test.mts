@@ -43,7 +43,7 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   // The dispatcher's block sites moved to its parts with the file-splits cut: the command holds none. The one critical site (merge) is a protective guard that gave no answer (its entry missing, a throw): an ask, never a pass.
   'stack/hooks/shell-guards-command.mts': { route: 0, critical: 0, routine: 0 },
   'stack/hooks/shell-guards-merge.mts': { route: 0, critical: 1, routine: 0 },
-  'stack/hooks/shell-guards-checks.mts': { route: 4, critical: 0, routine: 0 },
+  'stack/hooks/shell-guards-checks.mts': { route: 5, critical: 0, routine: 0 },
   'stack/hooks/shell-guards-runner-line.mts': { route: 1, critical: 0, routine: 0 },
   // The ask of a protective entry whose command file did not load, and of the file dispatcher whose runtime did not.
   'stack/hooks/guard-catastrophic-rm.js': { route: 0, critical: 1, routine: 0 },

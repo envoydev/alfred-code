@@ -32,12 +32,12 @@ const joinBlocks = (texts: string[]): string => (texts.length === 1 ? (texts[0] 
 // without it) the block is today's exit 2. `guard` is the result's guard file name; the prompt names it without `.js`.
 // `cls` and `route` are the block's class and route (guard prompt classes), which decide ask, deny or park; with no class the
 // prelude asks or denies and never parks (hook-prelude.mts deliverVerdict).
-export function blockResult(payload: Payload, text: string, guard: string, cls?: string, route?: string)
+export function blockResult(payload: Payload, text: string, guard: string, cls?: string, route?: string, forceDeny?: boolean)
 {
     try
     {
         const prelude = require('./hook-prelude.mts') as Prelude;
-        const verdict = prelude.blockVerdict(payload, text, { guard: String(guard).replace(/\.js$/, ''), cls, route });
+        const verdict = prelude.blockVerdict(payload, text, { guard: String(guard).replace(/\.js$/, ''), cls, route, forceDeny });
         const code = prelude.blockExitCode(payload, verdict.decision);
         return { guard, code, stdout: JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }), stderr: code === 2 ? text : '' };
     }
@@ -67,6 +67,13 @@ export function isDenied(result: GuardResult | null | undefined): boolean
     const { json } = parseOut(result.stdout);
     const hso: Hso = json && json.hookSpecificOutput && typeof json.hookSpecificOutput === 'object' ? json.hookSpecificOutput : {};
     return hso.permissionDecision === 'deny';
+}
+
+// Whether a guard's answer holds the call back at all: a deny, an ask or a `decision: block`.
+export function refuses(result: GuardResult): boolean
+{
+    const { json } = parseOut(result.stdout);
+    return isDenied(result) || json?.hookSpecificOutput?.permissionDecision === 'ask' || json?.decision === 'block';
 }
 
 // The prelude beside this file, or null where a copy set has none (a block ask then reads as any other context).
@@ -99,6 +106,9 @@ export function combine(results: GuardResult[]): Combined
     const notes: string[] = [];
     const inputs: Array<Record<string, unknown>> = [];
     const asks: string[] = [];
+    // texts of an `after` result: a block that is read behind every other guard's reason, asks included
+    const last: string[] = [];
+    let lastExits = false;
     let decision: { value: string | undefined; reason: string | undefined; reasons: Array<string | undefined> } | null = null;
     for (const r of results)
     {
@@ -110,6 +120,12 @@ export function combine(results: GuardResult[]): Combined
         if (json && typeof json.systemMessage === 'string' && json.systemMessage) notes.push(json.systemMessage);
         const reason = hso.permissionDecision === 'deny' ? String(hso.permissionDecisionReason || '')
             : json && json.decision === 'block' ? String(json.reason || '') : null;
+        if (r.after)
+        {
+            last.push(reason || r.stderr);
+            lastExits ||= r.code === 2;
+            continue;
+        }
         // Exit 2 blocks whatever the JSON says; its message is the JSON's blocking reason, else stderr.
         if (r.code === 2) { blocks.push({ text: reason || r.stderr, exit: true }); continue; }
         if (invalid || (!json && r.code !== 0))
@@ -144,19 +160,23 @@ export function combine(results: GuardResult[]): Combined
     const contextOf = (list: Context[]) => (list.length
         ? { additionalContext: list.reduce((all, c, k) => (k ? `${all}${c.asked || list[k - 1]?.asked ? '\n\n' : '\n'}${c.text}` : c.text), '') }
         : {});
-    const context = blocks.length ? contextOf(contexts.filter((c) => !c.asked)) : contextOf(contexts);
+    const blocked = blocks.length > 0 || last.length > 0;
+    const context = blocked ? contextOf(contexts.filter((c) => !c.asked)) : contextOf(contexts);
     // A block ends the call, so an ask beside it would be lost: its reason rides after the block's (2026-11-21).
     const withAsks = (text: string) => (asks.length
         ? `${text.replace(/\s+$/, '')}\n\n${asks.map((a) => `Also: ${a}`).join('\n\n')}${/\n$/.test(text) ? '\n' : ''}`
         : text);
-    if (blocks.length)
+    const behind = (text: string) => (last.length ? [text.replace(/\s+$/, ''), ...last].filter(Boolean).join('\n\n') : text);
+    if (blocked)
     {
+        // with no block of their own the other guards' asks lead, in full
+        const led = (text: string) => behind(blocks.length ? withAsks(text) : asks.join('\n\n'));
         // Every block an exit-2 guard would have raised stays an exit 2, so the model reads it the way it
         // read that guard; a set of JSON denies alone stays one JSON deny (measured on CLI 2.1.283: an
         // exit 2 beside a JSON deny shows the exit-2 text, bracketed with the command; a JSON deny, without).
-        if (blocks.some((b) => b.exit))
-            return out(2, context, withAsks(blocks.length === 1 ? (blocks[0]?.text ?? '') : `${joinBlocks(blocks.map((b) => b.text))}\n`));
-        return out(0, { permissionDecision: 'deny', permissionDecisionReason: withAsks(joinBlocks(blocks.map((b) => b.text))), ...context }); // guard-ask: combine re-emits a deny
+        if (lastExits || blocks.some((b) => b.exit))
+            return out(2, context, led(blocks.length === 1 ? (blocks[0]?.text ?? '') : `${joinBlocks(blocks.map((b) => b.text))}\n`));
+        return out(0, { permissionDecision: 'deny', permissionDecisionReason: led(joinBlocks(blocks.map((b) => b.text))), ...context }); // guard-ask: combine re-emits a deny
     }
     const hso: Hso = {};
     if (decision)

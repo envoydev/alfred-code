@@ -3,8 +3,9 @@
 
 
 export interface Verdict { decision: string; cls?: string | undefined; route: string }
-export interface GuardResult { guard: string; code: number; stdout: string; stderr: string; missing?: boolean; swallowed?: boolean; error?: unknown; verdict?: Verdict | null }
-export interface OwnChecks { stdin: Buffer; results: GuardResult[] }
+export interface GuardResult { guard: string; code: number; stdout: string; stderr: string; missing?: boolean; swallowed?: boolean; error?: unknown; verdict?: Verdict | null; after?: boolean }
+// `quoting`: the block of a bare pattern, and what it says instead where another result refuses the call too.
+export interface OwnChecks { stdin: Buffer; results: GuardResult[]; quoting?: { alone: GuardResult; beside: GuardResult } }
 export interface Payload { tool_name?: string; tool_input?: Record<string, unknown> | null; cwd?: string; session_id?: string; hook_event_name?: string; agent_id?: string; agent_type?: string; tool_use_id?: string; permission_mode?: string; cursor_version?: string; [key: string]: unknown }
 export interface WiringRow { file?: unknown; matcher?: unknown; args?: unknown }
 export interface LedgerFields { mode?: string; kind?: string; reason?: string; agent?: string | null; tool_use_id?: string | null; detail?: Record<string, unknown> }

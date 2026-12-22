@@ -311,10 +311,16 @@ export function ownChecks(stdin: Buffer): OwnChecks
         // command is given back instead, and every guard judges it as written.
         if (payload.permission_mode === 'auto')
         {
-            // with no prelude there is no mask, so the command is not repeated
-            const shown = prelude ? `Run it quoted:\n${prelude.redactShapes(fixed)}` : 'Quote the pattern and run it again.';
-            const text = `Blocked: zsh expands a bare pattern in this command, and aborts the whole command when it matches nothing - nothing ran.\n${shown}`;
-            out.results.push(blockResult(payload, text, `${SELF}.js`, 'route', ZSH_QUOTE_ROUTE));
+            // the prelude is loaded here: shell-writes.mts, required above, imports it
+            const shown = (require('./hook-prelude.mts') as Prelude).redactShapes(fixed);
+            const given = shown === fixed ? shown : `${shown}\n${CREDENTIAL_MASKED}`;
+            const text = `Blocked: ${ZSH_ABORTS} - nothing ran.\nRun it quoted:\n${given}`;
+            // A deny at every guard level: an approved ask would run the bare pattern, so neither answer could work. Where
+            // another guard refuses the command too, the dispatcher takes the second text, which recommends no run.
+            const beside = { ...blockResult(payload, `${ZSH_ABORTS}. Quoted, it reads:\n${given}`, `${SELF}.js`, 'route', undefined, true), after: true };
+            const alone = blockResult(payload, text, `${SELF}.js`, 'route', ZSH_QUOTE_ROUTE, true);
+            out.results.push(alone);
+            out.quoting = { alone, beside };
             row({ reason: firstLine(text).slice(0, 200), detail });
         }
         else
@@ -393,3 +399,5 @@ export function ownChecks(stdin: Buffer): OwnChecks
 const SEAT_WRITE_ROUTE = 'run the read form of the command (git diff, git status, a dry run), or put the change in your report for the caller to apply';
 const FOREGROUND_WAIT_ROUTE = 'run the same command with run_in_background: true, or watch the condition with the Monitor tool';
 const ZSH_QUOTE_ROUTE = 'run the command with the bare pattern quoted, as the text gives it';
+const ZSH_ABORTS = 'zsh expands a bare pattern in this command, and aborts the whole command when it matches nothing';
+const CREDENTIAL_MASKED = 'A credential is masked here: put your own value back before you run it.';

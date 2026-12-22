@@ -43,7 +43,7 @@ import { PROTECTIVE, globals, runGuard } from './shell-guards-runner.mts';
 import type { Combined, LedgerFields, OwnChecks, Payload, Prelude, WiringRow } from './shell-guards-types.mts';
 import { SELF } from './shell-guards-base.mts';
 import { ownChecks } from './shell-guards-checks.mts';
-import { combine, isDenied, ledgerRow, unjudged } from './shell-guards-merge.mts';
+import { combine, isDenied, ledgerRow, refuses, unjudged } from './shell-guards-merge.mts';
 import { runnerResults } from './shell-guards-runner-line.mts';
 export { SELF } from './shell-guards-base.mts';
 export { PROTECTIVE, trustedCacheEntry, runGuard } from './shell-guards-runner.mts';
@@ -173,6 +173,9 @@ async function main(): Promise<void>
         catch { /* a runner read that fails leaves the guards' own verdicts */ }
         spent['sensitive-runner'] = Math.round(performance.now() - at);
     }
+    // a bare pattern beside a command something else refuses: its block stops recommending the run
+    const quoting = own.quoting;
+    if (quoting && results.some((r) => r !== quoting.alone && refuses(r))) results[results.indexOf(quoting.alone)] = quoting.beside;
     try
     {
         const slow = slowProbe({ startup_ms: Math.round(started), own_ms: Math.round(ownMs), guards: spent }, Math.round(performance.now()));
