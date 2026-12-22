@@ -61,7 +61,7 @@ export const AGENTS_KEY = 'ALFRED_CODE_AGENTS';
 export const AGENTS_DEFAULT = 'claude,cursor';
 export const CLAUDE_NOT_SERVED = 'Claude Code is not served here (ALFRED_CODE_AGENTS)';
 export const CURSOR_NOT_SERVED = 'Cursor is not served here (ALFRED_CODE_AGENTS)';
-const AGENTS_VALUES = Object.freeze(['claude', 'cursor', AGENTS_DEFAULT]);
+export const AGENTS_VALUES = Object.freeze(['claude', 'cursor', AGENTS_DEFAULT]);
 const AGENTS_SHOWN = /^[A-Za-z, ]{0,40}$/;
 // A value is named in an error only when it is letters, commas and spaces up to 40 characters; any other shows by its length, so no
 // free text, newline or secret is echoed. The one form for the reader, the installer's flag, the plan command and `variables.js set`.

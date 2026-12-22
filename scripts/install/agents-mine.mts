@@ -1,0 +1,71 @@
+// agents-mine.mts - one developer's own agents choice in a team project (--agents-mine): the one team-project test, the
+// checks before the choice may be written, and which value serves this developer. No installer step module is imported.
+
+import path from 'node:path';
+import { OLD_VARIABLES_FILE, VARIABLES_FILE, parseAgents, variablesName } from '../../stack/hooks/layout-variables.mts';
+import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
+import * as variables from './variables.mts';
+import { spawnCommand } from './runtime.mts';
+import type { AgentsChoice } from './agents-step.mts';
+
+/** `ctx.agentsMine` for `--agents-mine team`: the developer's own value is to be removed. */
+export const AGENTS_MINE_REMOVE = 'remove';
+/** The flag's spelling of that removal. */
+export const AGENTS_MINE_TEAM = 'team';
+
+/** git's answer for the variables file the project holds: 'tracked' for any candidate wins, else 'unknown' for any, else 'untracked'. */
+export function teamState(projectRoot: string, dataRoot: string, state: (file: string) => variables.TrackedState = variables.trackedState): variables.TrackedState
+{
+    const dir = path.resolve(projectRoot, dataRoot);
+    let answer: variables.TrackedState = 'untracked';
+    for (const name of new Set([variablesName(dir), VARIABLES_FILE, OLD_VARIABLES_FILE]))
+    {
+        const seen = state(path.join(dir, name));
+        if (seen === 'tracked') return seen;
+        if (seen === 'unknown') answer = seen;
+    }
+    return answer;
+}
+
+/**
+ * The one team-project test, for the read side and the write gate alike. 'unknown' is false: counted as a team project, a broken
+ * git would hide every checkout's own settings.local.json value.
+ */
+export const teamTracked = (projectRoot: string, dataRoot: string, state: (file: string) => variables.TrackedState = variables.trackedState): boolean =>
+    teamState(projectRoot, dataRoot, state) === 'tracked';
+
+/** `git check-ignore`'s exit for the developer's settings file; null when git did not start or did not answer in time. */
+export function ignoreExit(projectRoot: string, spawn: typeof spawnCommand = spawnCommand): number | null
+{
+    try
+    {
+        return spawn('git', ['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', '.claude/settings.local.json'],
+            { cwd: projectRoot, stdio: 'ignore', windowsHide: true, timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).status;
+    }
+    catch { return null; }
+}
+
+/** '' when the developer's choice may be written, else the first line that applies. `unusable` is settings-targets' localUnusable. */
+export function mineRefusal(o: { team: variables.TrackedState; ignored: number | null; unusable: string }): string
+{
+    if (o.team === 'untracked') return "!! agents: variables.json is not the team's here - pass --agents";
+    if (o.team !== 'tracked') return "!! agents: git could not say whether variables.json is the team's here - your own choice is not written";
+    if (o.ignored === 1) return '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore';
+    if (o.ignored !== 0) return '!! agents: git could not say whether .claude/settings.local.json is ignored - your own choice is not written';
+    return o.unusable === '' ? '' : `!! agents: .claude/settings.local.json is ${o.unusable} - your own choice is not written`;
+}
+
+/**
+ * What the session's hooks will serve this developer after the run. `mine` is the run's --agents-mine answer, `full` the read of
+ * every layer before the run, `choice` the team's side of it. A plain --agents beats a full read taken before the team file changed.
+ */
+export function servedAgents(o: { mine: string | null; full: AgentsRead; choice: AgentsChoice }): AgentsChoice
+{
+    const of = (read: AgentsRead, source: AgentsChoice['source']): AgentsChoice =>
+        ({ value: read.value, claude: read.claude, cursor: read.cursor, source, dropped: o.choice.dropped });
+    if (o.mine === AGENTS_MINE_REMOVE) return o.choice;
+    if (o.mine !== null) return of(parseAgents(o.mine), 'yours');
+    if (o.full.from === 'settings.local.json' && o.full.error === '') return of(o.full, 'yours');
+    if (o.choice.source === '--agents') return o.choice;
+    return of(o.full, o.full.saved ? 'saved' : 'default - both');
+}

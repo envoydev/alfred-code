@@ -76,6 +76,12 @@ export type InstallerContext = {
     /** The run's choice of agents (agents-step.mts) and whether its mark is owed to the stamp. */
     agents: AgentsChoice;
     agentsAsked: boolean;
+    /** git tracks the project's variables file, so `agents` is the team's read and a developer's own value serves beside it. */
+    agentsTeam: boolean;
+    /** This run's --agents-mine answer once it passed its checks: a literal, 'remove', or null. */
+    agentsMine: string | null;
+    /** What serves this developer: `agents`, or their own choice in a team project. */
+    agentsServed: AgentsChoice;
     /** Set when --auto-compact is held back (agents-step.mts, or the layers' variables step): the mode file is left as it is. */
     compactHeld?: boolean | undefined;
     answeredEnv?: string[] | undefined;

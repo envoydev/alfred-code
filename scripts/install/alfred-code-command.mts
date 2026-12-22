@@ -165,8 +165,10 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
     };
     for (const r of ctx.dataInfo.refused) log(ctx, `data root: ALFRED_CODE_DATA_PATH '${r.raw}' in ${r.file} refused (${r.why}) - not read; remove the value`);
     // A saved ALFRED_CODE_AGENTS the reader cannot take stops the run here, before its first write (the account-file recovery
-    // and the core plugin refresh below); --agents writes over it, and a read-only run reads both agents (agentsStep).
-    const agentsRefusal = malformedRefusal({ projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, configDir: ctx.configDir, args: ctx.args });
+    // and the core plugin refresh below); a flag that writes over it lifts that, and a read-only run reads both agents (agentsStep).
+    // The scope is not settled yet, so the line takes it as the run will: the flag, else the stamp's, else `local` for a first install.
+    const scopeSoFar = ctx.args.scope || (dataStamp ? stampLayer.readStampScope(dataStamp).toLowerCase() : ctx.args.action === 'install' ? 'local' : 'project');
+    const agentsRefusal = malformedRefusal({ projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, configDir: ctx.configDir, args: { ...ctx.args, scope: scopeSoFar } });
     if (agentsRefusal) { err(`${agentsRefusal}\n`); return 1; }
     // F1 (matrix 2.1.5 7e): the claude CLI replaces an account file it cannot parse (a 0-byte one too) at its first plugin
     // or mcp call and keeps the old one under backups/ in its config folder (measured on 2.1.284; `--version` leaves it

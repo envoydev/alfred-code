@@ -7,12 +7,14 @@ import * as stampLayer from './stamp-command.mts';
 import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED, variablesName } from '../../stack/hooks/layout-variables.mts';
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
-import { readAgents } from './agents-read.mts';
+import { readAgents, teamAgents } from './agents-read.mts';
+import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, ignoreExit, mineRefusal, servedAgents, teamState, teamTracked } from './agents-mine.mts';
+import { localUnusable } from './settings-targets.mts';
 import { log, plain } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
 import type { ParsedArgs } from './args.mts';
 
-export interface AgentsChoice { value: string; claude: boolean; cursor: boolean; source: 'saved' | '--agents' | 'default - both'; dropped: boolean }
+export interface AgentsChoice { value: string; claude: boolean; cursor: boolean; source: 'saved' | '--agents' | 'default - both' | 'yours'; dropped: boolean }
 /** The stamp's `told-tracked` entry for the line that says the tuning keys of a Claude Code left out stay. */
 export const TUNING_LEFT = 'tuning-left:claude';
 
@@ -31,13 +33,23 @@ const inPlace = (read: AgentsRead, projectRoot: string, dataRoot: string): strin
 
 /**
  * The one error line of a malformed saved value, before the run writes anything: '' for uninstall (it reads the stamp, not the
- * key), for --print-plan (read-only; agentsStep says it and reads the default) and when --agents is given (the flag writes over it).
+ * key), for --print-plan (read-only; agentsStep says it and reads the default) and when the run's flag writes over the value:
+ * --agents-mine over settings.local.json, --agents over any other place, and over settings.local.json too outside a team project.
+ * In a team project --agents writes the team's file, so a developer's bad value would stay and be read first. git is asked only
+ * where a value is bad.
  */
-export function malformedRefusal(o: { projectRoot: string; dataRoot: string; configDir: string; args: Pick<ParsedArgs, 'action' | 'printPlan' | 'agents'> }): string
+export function malformedRefusal(o: { projectRoot: string; dataRoot: string; configDir: string; args: Pick<ParsedArgs, 'action' | 'printPlan' | 'agents' | 'agentsMine' | 'scope'> }): string
 {
-    if (o.args.action === 'uninstall' || o.args.printPlan || o.args.agents) return '';
+    if (o.args.action === 'uninstall' || o.args.printPlan) return '';
     const read = readAgents(o.projectRoot, { configDir: o.configDir, dataRoot: o.dataRoot });
-    return read.error === '' ? '' : `error: ${read.error}${inPlace(read, o.projectRoot, o.dataRoot)}; fix that line or pass --agents claude|cursor|claude,cursor`;
+    if (read.error === '') return '';
+    const local = read.from === 'settings.local.json';
+    if (local && o.args.agentsMine) return '';
+    const team = teamTracked(o.projectRoot, o.dataRoot);
+    if (o.args.agents && !(team && local)) return '';
+    const hint = team && local ? 'fix that line or pass --agents-mine claude|cursor|claude,cursor'
+        : team && o.args.scope === 'local' ? 'fix that line with the team' : 'fix that line or pass --agents claude|cursor|claude,cursor';
+    return `error: ${read.error}${inPlace(read, o.projectRoot, o.dataRoot)}; ${hint}`;
 }
 
 /**
@@ -69,11 +81,15 @@ export function agentsStep(ctx: InstallerContext): void
     // A malformed saved value stops a writing run before it starts (malformedRefusal); a read-only run reads both agents and says so.
     if (saved.error !== '' && ctx.args.printPlan && !ctx.args.agents)
         plain(ctx, `  !! ${saved.error}${inPlace(saved, ctx.projectRoot, ctx.dataInfo.root)} - read as ${AGENTS_DEFAULT}; fix it before the next update`);
-    // The team's file is held when git tracks it or does not say it does not (variables.heldNameByGit); the value it holds is what the
-    // run serves - the whole chain's (a workspace root, settings.local.json), as the layers' variables step reads it.
+    // A team project (git answers 'tracked'): the team's own files decide `ctx.agents`, never a developer's settings.local.json or
+    // account file. Elsewhere the whole chain's read does.
+    const state = teamState(ctx.projectRoot, ctx.dataInfo.root);
+    ctx.agentsTeam = state === 'tracked';
+    const team = ctx.agentsTeam ? teamAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root }) : saved;
+    // A --agents at local scope is dropped where git tracks the file or does not say it does not (variables.heldNameByGit).
     const dataDir = path.resolve(ctx.projectRoot, ctx.dataInfo.root);
     const heldName = ctx.args.scope === 'local' && ctx.args.agents !== '' ? variables.heldNameByGit(dataDir, variablesName(dataDir)) : null;
-    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved, scope: ctx.args.scope, tracked: heldName !== null, team: saved, name: heldName ?? variablesName(dataDir) });
+    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved: team, scope: ctx.args.scope, tracked: heldName !== null, team, name: heldName ?? variablesName(dataDir) });
     for (const line of lines) log(ctx, line);
     ctx.agents = choice;
     // The mark: a team value held against a differing flag, so the guided update does not ask the project again.
@@ -81,11 +97,20 @@ export function agentsStep(ctx: InstallerContext): void
     if (choice.dropped) ctx.args.agents = '';
     // An answer is recorded from the stamp's own list first, so an earlier answered key (the docs versioning) survives.
     if (ctx.args.agents) ctx.answeredEnv = [...new Set([...stampLayer.readAnsweredEnv(ctx.stampFile), AGENTS_KEY])];
-    if (!choice.claude && ctx.args.autoCompact)
+    ctx.agentsMine = null;
+    if (ctx.args.agentsMine)
+    {
+        const refusal = mineRefusal({ team: state, ignored: ignoreExit(ctx.projectRoot), unusable: localUnusable(path.join(ctx.claudeDir, 'settings.local.json')) });
+        if (refusal) log(ctx, refusal);
+        else ctx.agentsMine = ctx.args.agentsMine === AGENTS_MINE_TEAM ? AGENTS_MINE_REMOVE : ctx.args.agentsMine;
+    }
+    ctx.agentsServed = ctx.agentsTeam ? servedAgents({ mine: ctx.agentsMine, full: saved, choice }) : choice;
+    if (!ctx.agentsServed.claude && ctx.args.autoCompact)
     {
         plain(ctx, `auto-compact: ${CLAUDE_NOT_SERVED} - --auto-compact not applied`);
         ctx.args.autoCompact = '';
         ctx.compactHeld = true;
     }
     plain(ctx, choiceLine(choice));
+    if (ctx.agentsServed.source === 'yours') plain(ctx, `agents: ${ctx.agentsServed.value} (yours, .claude/settings.local.json)`);
 }

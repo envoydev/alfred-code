@@ -21,8 +21,8 @@ const stampLine = (repo: string, key: string): string =>
     const line = readOr(path.join(repo, '.claude', 'alfred-code.stamp')).split('\n').find((l) => l.startsWith(`${key}:`));
     return line ? line.slice(key.length + 1).trim() : '';
 };
-interface Seen { vars: Record<string, string>; file: string; answered: string; told: string; local: string }
-const seen = (repo: string): Seen => ({ vars: vars(repo), file: file(repo), answered: stampLine(repo, 'answered-env'), told: stampLine(repo, 'told-tracked'), local: readOr(path.join(repo, '.claude', 'settings.local.json')) });
+interface Seen { vars: Record<string, string>; file: string; answered: string; told: string; managed: string; local: string }
+const seen = (repo: string): Seen => ({ vars: vars(repo), file: file(repo), answered: stampLine(repo, 'answered-env'), told: stampLine(repo, 'told-tracked'), managed: stampLine(repo, 'managed-env'), local:readOr(path.join(repo, '.claude', 'settings.local.json')) });
 // `inspect` reads a Seen unless a case passes its own reader (then R is what it returns).
 const run = <R = Seen,>(steps: string[], opts: SeedRunOptions<R, Seen> = {}) =>
     seedRun<R, Seen>(steps, SEL, { inspect: seen as unknown as (repo: string) => R, each: seen, ...opts });
@@ -211,18 +211,18 @@ test('variables: a git that cannot answer holds the tracked .variables as the te
     assert.match(r.out, /!! variables: ALFRED_CODE_AUTO_COMPACT - \.variables is tracked here/);
     assert.strictEqual(r.result.vars.ALFRED_CODE_AUTO_COMPACT, '1');
 });
-test('agents: a tracked .variables with no key keeps a chain value - the same flag writes nothing and leaves the mark, with no line', POSIX_ONLY, () =>
+test('agents: a tracked .variables with no key - a settings.local.json value is the developer\'s; the same flag is dropped and named', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: (repo: string) => { tracked('claude')(repo); settingsLocal('cursor')(repo); fs.writeFileSync(path.join(repo, '.alfred', '.variables'), '# team\n'); }, args: ['--scope', 'local', '--agents', 'cursor'] });
-    assert.doesNotMatch(r.out, /!! variables: ALFRED_CODE_AGENTS/);
+    assert.match(r.out, /the chain reads nothing \(read as claude,cursor\); change it with the team - to choose for yourself alone, pass --agents-mine cursor$/m);
+    assert.match(r.out, /^agents: claude,cursor \(default - both\)\nagents: cursor \(yours, \.claude\/settings\.local\.json\)$/m);
     assert.match(r.result.told, /\bagents-asked\b/);
-    assert.match(r.out, /^agents: cursor \(saved\)$/m);
 });
-test('agents: a tracked .variables with no key and a differing chain value names the chain value in the drop line', POSIX_ONLY, () =>
+test('agents: a tracked .variables with no key and settings.local.json claude - the drop line names the team read, and claude is yours', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: (repo: string) => { tracked('claude')(repo); settingsLocal('claude')(repo); fs.writeFileSync(path.join(repo, '.alfred', '.variables'), '# team\n'); }, args: ['--scope', 'local', '--agents', 'cursor'] });
-    assert.match(r.out, /^==> {3}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team/m);
-    assert.match(r.out, /^agents: claude \(saved\)$/m);
+    assert.match(r.out, /the chain reads nothing \(read as claude,cursor\); change it with the team - to choose for yourself alone, pass --agents-mine cursor$/m);
+    assert.match(r.out, /^agents: claude,cursor \(default - both\)\nagents: claude \(yours, \.claude\/settings\.local\.json\)$/m);
     assert.match(r.result.told, /\bagents-asked\b/);
 });
 // chooseAgents: [flag, team, tracked, scope] -> [value, source, dropped, line?]. `team` is the tracked file's read
@@ -263,4 +263,123 @@ test('chooseAgents: the drop line names the team read, not a developer value', (
     const team = parseAgents('claude');
     const { lines } = chooseAgents({ flag: 'cursor', saved: parseAgents('claude,cursor'), scope: 'local', tracked: true, team });
     assert.match(lines.join('\n'), /the chain reads claude; change it with the team - to choose for yourself alone, pass --agents-mine cursor$/);
+});
+
+// A team project: an install that writes the team's value, variables.json committed, then the developer's own value (when given) in
+// settings.local.json, then a run with `args`. `before` holds both files' bytes as the second run found them.
+const LOCAL_FILE = ['.claude', 'settings.local.json'];
+const setLocal = (repo: string, value: string): void =>
+{
+    const at = path.join(repo, ...LOCAL_FILE);
+    const data = JSON.parse(readOr(at) || '{}') as { env?: Record<string, string> };
+    fs.writeFileSync(at, `${JSON.stringify({ ...data, env: { ...data.env, ALFRED_CODE_AGENTS: value } }, null, 2)}\n`);
+};
+const gitIn = (repo: string, ...a: string[]): void => { execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-C', repo, ...a], { stdio: 'ignore' }); };
+interface TeamCase { team?: string; scope?: string; local?: string; commit?: boolean; args: string[]; tools?: Record<string, string>; lay?: (repo: string) => void }
+const teamRun = ({ team = 'claude', scope = 'project', local, commit = true, args, tools = {}, lay }: TeamCase) =>
+{
+    const before = { local: '', file: '' };
+    const r = run(['install', 'update'], { failOk: true, tools, prepare: (repo: string) =>
+    {
+        fs.writeFileSync(path.join(repo, '.git', 'info', 'exclude'), '.claude/settings.local.json\n');
+    }, args: [['--scope', scope, '--agents', team], (repo: string) =>
+    {
+        if (commit) { gitIn(repo, 'add', '-f', '.alfred/variables.json'); gitIn(repo, 'commit', '-qm', 'team values'); }
+        if (local !== undefined) setLocal(repo, local);
+        lay?.(repo);
+        Object.assign(before, { local: readOr(path.join(repo, ...LOCAL_FILE)), file: file(repo) });
+        return ['--scope', scope, '--installed-only', ...args];
+    }] });
+    assert.strictEqual(r.codes[0], 0, r.errs[0]);
+    return { ...r, before };
+};
+const count = (text: string, part: string): number => text.split(part).length - 1;
+// The unsure git from the second run on: the first install must still write the team's file. HOME is the folder above the project.
+const GIT_UNSURE_LATER = `if [ -f "$HOME/unsure" ]; then\n${GIT_UNSURE}\nfi\nexec ${GIT_REAL} "$@"`;
+const unsureNow = (repo: string): void => fs.writeFileSync(path.join(repo, '..', 'unsure'), '');
+
+test('agents: a developer\'s settings.local.json value serves beside the team\'s, each named', POSIX_ONLY, () =>
+{
+    const r = teamRun({ local: 'cursor', args: ['--auto-compact', 'on'] });
+    assert.strictEqual(r.code, 0, r.err);
+    assert.match(r.out, /^agents: claude \(saved\)\nagents: cursor \(yours, \.claude\/settings\.local\.json\)$/m);
+    assert.match(r.out, /^auto-compact: Claude Code is not served here \(ALFRED_CODE_AGENTS\) - --auto-compact not applied$/m);
+    assert.strictEqual(r.result.file, r.before.file);
+});
+test('agents: --agents in a team project with no developer value adds no yours line', POSIX_ONLY, () =>
+{
+    const r = teamRun({ args: ['--agents', 'cursor'] });
+    assert.strictEqual(r.code, 0, r.err);
+    assert.match(r.out, /^agents: cursor \(--agents\)$/m);
+    assert.doesNotMatch(r.out, /\(yours, /);
+});
+test('agents: --agents-mine in a team project names the choice as yours', POSIX_ONLY, () =>
+{
+    const r = teamRun({ args: ['--agents-mine', 'cursor'] });
+    assert.strictEqual(r.code, 0, r.err);
+    assert.match(r.out, /^agents: claude \(saved\)\nagents: cursor \(yours, \.claude\/settings\.local\.json\)$/m);
+    assert.doesNotMatch(r.out, /!! agents:/);
+});
+test('agents: --agents-mine outside a team project is refused and the run goes on', POSIX_ONLY, () =>
+{
+    const r = teamRun({ commit: false, args: ['--agents-mine', 'cursor'] });
+    assert.strictEqual(r.code, 0, r.err);
+    assert.strictEqual(count(r.out, "!! agents: variables.json is not the team's here - pass --agents"), 1);
+    assert.doesNotMatch(r.out, /\(yours, /);
+    assert.strictEqual(r.result.file, r.before.file);
+});
+test('agents: a git that answers 128 for ls-files is no team project on the read side', POSIX_ONLY, () =>
+{
+    const r = teamRun({ local: 'cursor', args: [], tools: { git: GIT_UNSURE_LATER }, lay: unsureNow });
+    assert.strictEqual(r.code, 0, r.err);
+    assert.match(r.out, /^agents: cursor \(saved\)$/m);
+    assert.doesNotMatch(r.out, /\(yours, /);
+    assert.strictEqual(r.result.file, r.before.file);
+});
+test('agents: --agents-mine where ls-files exits 128 and check-ignore exits 0 is refused - git could not say', POSIX_ONLY, () =>
+{
+    const r = teamRun({ scope: 'local', local: 'cursor', args: ['--agents-mine', 'claude'], tools: { git: GIT_UNSURE_LATER }, lay: unsureNow });
+    assert.strictEqual(r.code, 0, r.err);
+    assert.strictEqual(count(r.out, "!! agents: git could not say whether variables.json is the team's here - your own choice is not written"), 1);
+    assert.strictEqual(r.result.local, r.before.local);
+    assert.match(r.result.local, /"ALFRED_CODE_AGENTS": "cursor"/);
+    assert.match(r.result.managed, /settings\.local\.json:/);
+    assert.doesNotMatch(r.result.managed, /settings\.local\.json:ALFRED_CODE_AGENTS=/);
+    assert.strictEqual(r.result.file, r.before.file);
+});
+const HINT_MINE = 'fix that line or pass --agents-mine claude|cursor|claude,cursor';
+const HINT_TEAM = 'fix that line or pass --agents claude|cursor|claude,cursor';
+test('agents: a malformed settings.local.json value in a team project names --agents-mine', POSIX_ONLY, () =>
+{
+    const r = teamRun({ scope: 'local', local: 'Cursor', args: [] });
+    assert.strictEqual(r.code, 1);
+    assert.ok(r.err.trim().endsWith(`(in .claude/settings.local.json); ${HINT_MINE}`), r.err);
+    const mine = teamRun({ scope: 'local', local: 'Cursor', args: ['--agents-mine', 'cursor'] });
+    assert.strictEqual(mine.code, 0, mine.err);
+    assert.doesNotMatch(mine.err, /ALFRED_CODE_AGENTS is/);
+});
+test('agents: a malformed team-file value at local scope ends fix that line with the team; outside a team project the hint names --agents', POSIX_ONLY, () =>
+{
+    const bad = teamRun({ scope: 'local', lay: (repo) => { plantHeld(repo, 'vscode'); gitIn(repo, 'commit', '-qam', 'bad'); }, args: [] });
+    assert.strictEqual(bad.code, 1);
+    assert.ok(bad.err.trim().endsWith('(in .alfred/variables.json); fix that line with the team'), bad.err);
+    const project = teamRun({ lay: (repo) => plantHeld(repo, 'vscode'), args: [] });
+    assert.ok(project.err.trim().endsWith(`(in .alfred/variables.json); ${HINT_TEAM}`), project.err);
+    const alone = teamRun({ commit: false, local: 'Cursor', args: [] });
+    assert.strictEqual(alone.code, 1);
+    assert.ok(alone.err.trim().endsWith(`(in .claude/settings.local.json); ${HINT_TEAM}`), alone.err);
+});
+test('agents: --agents does not lift a malformed settings.local.json value in a team project', POSIX_ONLY, () =>
+{
+    for (const scope of ['project', 'local'])
+    {
+        const r = teamRun({ scope, local: 'Cursor', args: ['--agents', 'claude'] });
+        assert.strictEqual(r.code, 1, scope);
+        assert.strictEqual(r.err.trim().split('\n').length, 1, r.err);
+        assert.ok(r.err.trim().endsWith(HINT_MINE), r.err);
+        assert.strictEqual(r.result.local, r.before.local);
+        assert.strictEqual(r.result.file, r.before.file);
+        const alone = teamRun({ scope, commit: false, local: 'Cursor', args: ['--agents', 'claude'] });
+        assert.strictEqual(alone.code, 0, `${scope}: ${alone.err}`);
+    }
 });

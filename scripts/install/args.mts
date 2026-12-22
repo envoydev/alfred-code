@@ -12,7 +12,9 @@
 // answer on every update.
 
 import { parseAgents, shownAgents } from '../../stack/hooks/layout.mts';
+import { AGENTS_VALUES } from '../../stack/hooks/layout-variables.mts';
 import { ASIDE_LINE } from './move-aside-constants.mts';
+import { AGENTS_MINE_TEAM } from './agents-mine.mts';
 
 interface EnumSpec { values: string[]; text: string }
 
@@ -46,7 +48,7 @@ export const ENUMS = {
 } satisfies Record<string, EnumSpec>;
 
 type EnumKey = keyof typeof ENUMS;
-type StringFlag = EnumKey | 'agents' | 'docsRootLeaveRaw' | 'selection' | 'source' | 'planOut' | 'parentPlan';
+type StringFlag = EnumKey | 'agents' | 'agentsMine' |'docsRootLeaveRaw' | 'selection' | 'source' | 'planOut' | 'parentPlan';
 type BooleanFlag = 'forgeCli' | 'keepPins' | 'installedOnly' | 'printPlan' | 'skillsOnly' | 'memoryCopy' | 'all';
 export interface ParsedArgs extends Record<StringFlag, string>, Record<BooleanFlag, boolean>
 {
@@ -65,7 +67,7 @@ const VALUED = new Map<string, StringFlag>([
     ['--docs-versioning', 'docsVersioning'],
     ['--docs-root-move', 'docsRootMove'], ['--docs-root-leave', 'docsRootLeaveRaw'], ['--auto-compact', 'autoCompact'], ['--memory', 'memory'],
     ['--instructions-at', 'instructionsAt'], ['--instructions-file', 'instructionsFile'], ['--instructions-seed', 'instructionsSeed'], ['--seats-route', 'seatsRoute'],
-    ['--agents', 'agents'],
+    ['--agents', 'agents'], ['--agents-mine', 'agentsMine'],
     ['--selection', 'selection'], ['--source', 'source'], ['--plan-out', 'planOut'], ['--parent-plan', 'parentPlan'],
 ]);
 
@@ -114,7 +116,7 @@ const SCOPE_OF = /^([a-z0-9-]+)=(global|user|project|local)$/;
 const ALIASES = new Map([['--github-cli', '--forge-cli']]);
 const NOTED_ALIASES = new Set(['--github-cli']);
 
-export const FLAG_LIST = '--scope, --docs-versioning, --docs-root-move, --docs-root-leave, --auto-compact, --memory, --memory-copy, --instructions-at, --instructions-file, --instructions-seed, --seats-route, --agents, --forge-cli, --keep-pins, --selection, --all, --installed-only, --add, --drop, --scope-of, --move-aside, --print-plan, --plan-out, --parent-plan, --skills-only, --source';
+export const FLAG_LIST = '--scope, --docs-versioning, --docs-root-move, --docs-root-leave, --auto-compact, --memory, --memory-copy, --instructions-at, --instructions-file, --instructions-seed, --seats-route, --agents, --agents-mine, --forge-cli, --keep-pins, --selection, --all, --installed-only, --add, --drop, --scope-of, --move-aside, --print-plan, --plan-out, --parent-plan, --skills-only, --source';
 
 // One selection line, the shape the walks write: `<category> <name>`.
 const ADD_LINE = /^(skill|agent|rule|hook|mcp|plugin) [A-Za-z0-9._-]+$/;
@@ -132,7 +134,7 @@ export function parseArgs(argv: string[]): ParsedArgs
 {
     const out: ParsedArgs = {
         action: '', scope: '',
-        docsVersioning: '', docsRootMove: '', docsRootLeaveRaw: '', autoCompact: '', memory: '', instructionsAt: '', instructionsFile: '', instructionsSeed: '', seatsRoute: '', agents: '',
+        docsVersioning: '', docsRootMove: '', docsRootLeaveRaw: '', autoCompact: '', memory: '', instructionsAt: '', instructionsFile: '', instructionsSeed: '', seatsRoute: '', agents: '', agentsMine: '',
         selection: '', source: '', planOut: '', parentPlan: '',
         forgeCli: false, keepPins: false, installedOnly: false, printPlan: false, skillsOnly: false, memoryCopy: false, all: false,
         add: [], drop: [], moveAside: [], scopeOf: {}, ignored: [], notes: [], docsRootLeave: [],
@@ -256,6 +258,14 @@ export function parseArgs(argv: string[]): ParsedArgs
         if (out.action === 'uninstall') fail('--agents is install\'s and update\'s answer - uninstall removes what the stamp records whatever the value');
         const read = parseAgents(out.agents);
         if (read.error !== '' || !read.saved) fail(`--agents takes claude, cursor or claude,cursor (got ${shownAgents(out.agents)})`);
+    }
+    // One developer's own choice in a team project: the same three literals as kept, or 'team' to remove it.
+    if (out.agentsMine)
+    {
+        if (out.action === 'uninstall') fail('--agents-mine is install\'s and update\'s answer - uninstall removes the key where it holds one of the three values');
+        if (out.agentsMine !== AGENTS_MINE_TEAM && !AGENTS_VALUES.includes(out.agentsMine))
+            fail(`--agents-mine takes claude, cursor, claude,cursor or team (got ${shownAgents(out.agentsMine)})`);
+        if (out.agents) fail('--agents-mine and --agents cannot be given together - --agents is the team\'s value, --agents-mine your own');
     }
     if (out.memoryCopy && !out.memory) fail('--memory-copy goes with --memory - it copies the old memory files into the place that answer picks');
     // The entries update's docs-root ask named as the team's own (docs.docsMovePlan `leave`): top-level names, a folder's

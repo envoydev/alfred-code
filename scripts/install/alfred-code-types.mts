@@ -88,7 +88,7 @@ export type Ctx = {
     localBad?: string | undefined, managedSettings?: ReturnType<typeof settings.writeSettings>['managed'] | null | undefined, mcpIdentities?: ReturnType<typeof mcp.stackIdentities> | undefined,
     pluginsAfter?: Listing | undefined, readPlugins?: (() => Listing) | undefined, respelledSeeds: Set<string>, rewrittenRows?: Set<string> | undefined,
     ruleOpenings?: ReturnType<typeof ruleOpenings.pastOpenings> | undefined, seedFile?: string | undefined, stackAgentsMd?: boolean | undefined, stackEntries?: string[] | undefined,
-    agents: AgentsChoice, cursorRules?: Record<string, string> | undefined,
+    agents: AgentsChoice, agentsTeam: boolean, agentsMine: string | null, agentsServed: AgentsChoice, cursorRules?: Record<string, string> | undefined,
     variablesMoved?: number | undefined, memoryDirRow?: string | null | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined, workspaceRows?: Record<string, string> | undefined,
 };
 export type MainIo = { out: (s: string) => unknown, err: (s: string) => unknown, nodeVersion?: string | undefined, cwd?: string | undefined, runtime?: Rt | undefined };
