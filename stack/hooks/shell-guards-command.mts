@@ -149,7 +149,8 @@ async function main(): Promise<void>
     stdin = own.stdin;
     const ownMs = performance.now() - started;
     const named = process.argv.slice(2).filter((a) => GUARDS.includes(a));
-    const guards = named.length ? RUN_ORDER.filter((g) => named.includes(g)) : RUN_ORDER;
+    // a command too long to read is refused at once: a guard that reads it would outlast the hook, and the refusal with it
+    const guards = own.unreadable ? [] : named.length ? RUN_ORDER.filter((g) => named.includes(g)) : RUN_ORDER;
     const results = [...own.results];
     const spent: Record<string, number> = {};
     let protectiveBlock = false;
@@ -166,7 +167,7 @@ async function main(): Promise<void>
         if (PROTECTIVE.has(g) && isDenied(r)) { protectiveBlock = true; break; }
     }
     // the sensitive runner's line, judged by the guards with a reader of their own (HK-01)
-    if (!protectiveBlock && stdin.includes('with-sensitive'))
+    if (!protectiveBlock && !own.unreadable && stdin.includes('with-sensitive'))
     {
         const at = performance.now();
         try { results.push(...await runnerResults(stdin, guards)); }

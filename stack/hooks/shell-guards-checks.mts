@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 // the stack runs its non-protective hooks (hook-prelude.mts standDown: the csv, `minimal`, a repo never set up, a Cursor
 // payload):
 //   - zsh (the Bash tool's shell, as bashToolShell reads it) aborts the WHOLE command on a bare glob it cannot match and on a bare
-//     word opening with `=` (`=====` looks up a command `====`); a tool-owned glob (`--include=*.ts`, `-name *.md`) and
+//     word opening with `=` that no command name follows (`=====` looks up a command `====`); a tool-owned glob (`--include=*.ts`, `-name *.md`) and
 //     a `=word` are quoted before any guard reads the command, so every guard judges what runs (sessions 5e550118: 25
 //     aborted steps; 5e550039: 44; 5e550032, 5e550034, 5e550137: `echo =====`). A brace list after `--include=` is
 //     expanded the way the shell would have, one quoted word per alternative. In `auto` permission mode the call is
@@ -140,6 +140,41 @@ function bashToolShell(env: NodeJS.ProcessEnv): string
     return '';
 }
 
+// The shell text the guards read: past this a guard's work can outlast the hook (`rm` of 100,000 names ran 190 s).
+const PARSED_MAX_CHARS = 256 * 1024;
+const LENGTH_GUARDS = ['guard-catastrophic-rm', 'guard-cross-project-write'];
+// An opener line that only writes its quoted-tag heredoc to a file: `cat > f <<'TAG'`, either order, `mkdir -p d &&` first.
+const DATA_WORD = `"[^"$\`\\\\]*"|'[^']*'|[\\w./-]+`;
+const DATA_OPENER = new RegExp(`^[ \\t]*(?:mkdir -p [\\w./ -]+&&[ \\t]*)?cat(?:[ \\t]*>>?[ \\t]*(${DATA_WORD}))?[ \\t]*<<-?[ \\t]*(['"])[\\w.-]+\\2(?:[ \\t]*>>?[ \\t]*(${DATA_WORD}))?[ \\t]*$`);
+
+// The command's length without the heredoc bodies no parse reads: one written to a file that the command names nowhere
+// else (`git add` aside). A body fed to a shell or a runtime, one the shell expands and one a later word may run all count.
+function parsedLength(command: string): number
+{
+    try
+    {
+        const sw = require('./shell-writes.mts') as ShellWrites;
+        const docs = sw.heredocsOf(command);
+        const outside = sw.blankHeredocs(command, docs).replace(/\bgit[ \t]+add\b[^;&|\n]*/g, '');
+        let data = 0;
+        for (const doc of docs)
+        {
+            const found = DATA_OPENER.exec(command.slice(command.lastIndexOf('\n', doc.index) + 1, doc.lineEnd).replace(/\n$/, ''));
+            const targets = found ? [found[1], found[3]].filter(Boolean) : [];
+            const name = targets.length === 1 ? path.basename(sw.unquote(targets[0] as string)) : '';
+            if (name && outside.split(name).length === 2) data += doc.end - doc.lineEnd;
+        }
+        return command.length - data;
+    }
+    catch { return command.length; }
+}
+// Whether a guard runs here; one the prelude cannot say for counts as on.
+function isOn(prelude: Prelude | null, guard: string): boolean
+{
+    try { return !prelude || !prelude.standDown(guard); }
+    catch { return true; }
+}
+
 export function ownChecks(stdin: Buffer): OwnChecks
 {
     const out: OwnChecks = { stdin, results: [] };
@@ -155,6 +190,19 @@ export function ownChecks(stdin: Buffer): OwnChecks
     let prelude: Prelude | null = null;
     try { prelude = require('./hook-prelude.mts') as Prelude; }
     catch { prelude = null; }
+    const row = (fields: LedgerFields) => ledgerRow(payload, prelude, fields);
+
+    // -- a command the guards cannot read in the hook's time: a hook that times out lets the call through --
+    // Ahead of the dispatcher's own stand-down: the guards it protects stay on where that one steps aside.
+    if (command.length > PARSED_MAX_CHARS && parsedLength(command) > PARSED_MAX_CHARS && LENGTH_GUARDS.some((g) => isOn(prelude, g)))
+    {
+        const text = `Blocked: this command is too long to read in the hook's time (over ${PARSED_MAX_CHARS} characters of shell text), so nothing can say what it writes or deletes - nothing ran.\n`
+            + 'Run a smaller piece the guards can read instead.';
+        out.results.push(blockResult(payload, text, `${SELF}.js`, 'route', TOO_LONG_ROUTE, true));
+        out.unreadable = true;
+        row({ reason: firstLine(text).slice(0, 200), detail: { branch: 'too-long' } });
+        return out;
+    }
     try { if (prelude && (prelude.standDown(SELF) || prelude.cursorStandDown(payload, path.join(import.meta.dirname, 'shell-guards-command.mts')))) return out; }
     catch { /* gates unreadable: judged */ }
     let sw: ShellWrites;
@@ -162,7 +210,6 @@ export function ownChecks(stdin: Buffer): OwnChecks
     catch { return out; }
     const root = process.env.CLAUDE_PROJECT_DIR || (typeof payload.cwd === 'string' && payload.cwd) || process.cwd();
     const cwd = typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : root;
-    const row = (fields: LedgerFields) => ledgerRow(payload, prelude, fields);
 
     // -- a read-only seat's shell write (audit 2026-10-20 A-T1) --
     const seatWrite = readOnlySeatWrite(payload, command, cwd, sw);
@@ -297,7 +344,8 @@ export function ownChecks(stdin: Buffer): OwnChecks
         {
             const [, lead = '', word = ''] = m;
             const at = m.index + lead.length;
-            if (word.length < 2 || quoted(at) || inTest(at)) continue;
+            // `=ls` is the path of ls; only a word no command name follows (`=====`, `==x`) aborts the line
+            if (word.length < 2 || /^=[\p{L}\p{N}_/.]/u.test(word) || quoted(at) || inTest(at)) continue;
             edits.push([at, at + word.length, `'${word}'`]);
         }
     }
@@ -313,11 +361,11 @@ export function ownChecks(stdin: Buffer): OwnChecks
         {
             // the prelude is loaded here: shell-writes.mts, required above, imports it
             const shown = (require('./hook-prelude.mts') as Prelude).redactShapes(fixed);
-            const given = shown === fixed ? shown : `${shown}\n${CREDENTIAL_MASKED}`;
-            const text = `Blocked: ${ZSH_ABORTS} - nothing ran.\nRun it quoted:\n${given}`;
+            const masked = shown !== fixed;
+            const text = `Blocked: ${ZSH_ABORTS} - nothing ran.\nRun it quoted:\n${shown}${masked ? `\n${CREDENTIAL_MASKED}: put your own value back before you run it.` : ''}`;
             // A deny at every guard level: an approved ask would run the bare pattern, so neither answer could work. Where
             // another guard refuses the command too, the dispatcher takes the second text, which recommends no run.
-            const beside = { ...blockResult(payload, `${ZSH_ABORTS}. Quoted, it reads:\n${given}`, `${SELF}.js`, 'route', undefined, true), after: true };
+            const beside = { ...blockResult(payload, `${ZSH_ABORTS}. Quoted, it reads:\n${shown}${masked ? `\n${CREDENTIAL_MASKED}.` : ''}`, `${SELF}.js`, 'route', undefined, true), after: true };
             const alone = blockResult(payload, text, `${SELF}.js`, 'route', ZSH_QUOTE_ROUTE, true);
             out.results.push(alone);
             out.quoting = { alone, beside };
@@ -399,5 +447,6 @@ export function ownChecks(stdin: Buffer): OwnChecks
 const SEAT_WRITE_ROUTE = 'run the read form of the command (git diff, git status, a dry run), or put the change in your report for the caller to apply';
 const FOREGROUND_WAIT_ROUTE = 'run the same command with run_in_background: true, or watch the condition with the Monitor tool';
 const ZSH_QUOTE_ROUTE = 'run the command with the bare pattern quoted, as the text gives it';
+const TOO_LONG_ROUTE = 'run a smaller piece of the command that the guards can read';
 const ZSH_ABORTS = 'zsh expands a bare pattern in this command, and aborts the whole command when it matches nothing';
-const CREDENTIAL_MASKED = 'A credential is masked here: put your own value back before you run it.';
+const CREDENTIAL_MASKED = 'A credential is masked here';
