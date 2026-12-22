@@ -38,6 +38,7 @@
 //                                           answer, a CLAUDE.local.md, and what the update does - seeds.mts
 //                                           instructionsFileLine; a project install only)
 //   agents: <claude|cursor|claude,cursor> (saved) | absent, not asked | absent, asked | invalid, not asked | invalid, asked
+//           | invalid, account (a team project with no team key: the bad value is in the account file, nothing is asked)
 //           | unknown - <file> cannot be read (<reason>)
 //            (the ALFRED_CODE_AGENTS value as the installer reads it - the workspace chain and the account settings.json too;
 //            `asked` once the stamp's told-tracked lists `agents-asked`; a malformed value reads `invalid` and a
@@ -313,6 +314,8 @@ function agentsLines({ root, stampFile }: { root: string; stampFile: string }): 
     if (shown.unread) return `agents: ${shown.unread}${after}${notes}`;
     if (read.saved && read.error === '') return `agents: ${read.value} (saved${yours === '' ? '' : `; ${yours}`})${notes}`;
     const state = read.error === '' ? 'absent' : 'invalid';
+    // An invalid account value in a team project with no team key: the walk asks nothing about the team over it.
+    if (shown.team && read.error !== '' && agentsPlace(at, o.dataRoot, read) === 'the account settings.json') return `agents: invalid, account${after}${notes}`;
     return `agents: ${state}, ${stampLib.readToldTracked(stampFile).includes(AGENTS_ASKED) ? 'asked' : 'not asked'}${after}${notes}`;
 }
 

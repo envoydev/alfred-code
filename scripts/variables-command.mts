@@ -148,8 +148,14 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
     if (args.cmd === 'agents')
     {
         // Read-only: the one read the installer makes (`readAgents`), so a walk shows what an install or an update will read.
-        const { agentsView } = require('./install/agents-mine.mts') as typeof import('./install/agents-mine.mts');
-        const { shown, lines } = agentsView(args.root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(args.root) });
+        const { agentsPlace, agentsView } = require('./install/agents-mine.mts') as typeof import('./install/agents-mine.mts');
+        const dataRoot = agentsDataRoot(args.root);
+        const { shown, lines } = agentsView(args.root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot });
+        // The file of each invalid value, as the preflight names it; the unread notes stay last.
+        const read = shown.team && (shown.mine || shown.mineUnread) ? shown.team : shown.full;
+        const bad = [read, shown.mine].flatMap((r) => (r && r.error !== '' ? [`!! ${r.error} (in ${agentsPlace(path.resolve(args.root), dataRoot, r)})`] : []));
+        const notes = lines.findIndex((line) => line.startsWith('variables:'));
+        lines.splice(notes < 0 ? lines.length : notes, 0, ...new Set(bad));
         for (const line of lines) console.log(line);
         console.log(`cursor-folder: ${isDirectory(path.join(args.root, '.cursor')) ? 'yes' : 'no'}`);
         // Configure's ask keys on this: the plain line can show an account value while the team key is absent.

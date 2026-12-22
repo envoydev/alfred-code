@@ -90,6 +90,28 @@ test('4, 5: the preflight says invalid over a malformed team value and names the
     assert.match(preflight(lay({ team: teamText(), shared: localText('Cursor') }))[1] as string, /\(in \.claude\/settings\.json\)$/);
 });
 
+const badAccount = (o: Parameters<typeof lay>[0]): Laid =>
+{
+    const at = lay(o);
+    fs.mkdirSync(path.join(at.root, 'no-account'), { recursive: true });
+    fs.writeFileSync(path.join(at.root, 'no-account', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_AGENTS: 'Cursor' } }));
+    return at;
+};
+
+test('variables.js agents names the file of an invalid value, own or account', () =>
+{
+    const said = "!! ALFRED_CODE_AGENTS is 'Cursor' - it takes claude, cursor or claude,cursor";
+    assert.ok(variablesAgents(lay({ team: teamText('claude'), local: localText('Cursor') })).includes(`${said} (in .claude/settings.local.json)`));
+    assert.ok(variablesAgents(badAccount({ team: teamText() })).includes(`${said} (in the account settings.json)`));
+});
+
+test('the preflight asks nothing about the team over an invalid account value and no team key', () =>
+{
+    assert.strictEqual(preflight(badAccount({ team: teamText() }))[0], 'agents: invalid, account');
+    // Outside a team project the answer writes the project's own key, which outranks the account: asked as before.
+    assert.strictEqual(preflight(badAccount({ team: teamText(), tracked: false }))[0], 'agents: invalid, not asked');
+});
+
 // A git that answers 128 for every ls-files and records each call.
 function failingGit(): { bin: string; calls: () => number }
 {
