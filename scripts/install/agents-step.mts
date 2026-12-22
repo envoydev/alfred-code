@@ -56,7 +56,7 @@ export function chooseAgents(o: { flag: string; saved: AgentsRead; scope: string
     if (dropped && (o.team.error !== '' || flag!.value !== o.team.value))
     {
         const reads = o.team.error !== '' ? `holds an invalid value (${o.team.error})` : `reads ${o.team.saved ? o.team.value : `nothing (read as ${AGENTS_DEFAULT})`}`;
-        lines.push(`  !! variables: ${AGENTS_KEY} - ${name} is tracked here and the chain ${reads}; change it with the team (no ${name}.local yet)`);
+        lines.push(`  !! variables: ${AGENTS_KEY} - ${name} is tracked here and the chain ${reads}; change it with the team - to choose for yourself alone, pass --agents-mine ${flag!.value}`);
     }
     const read = flag && !dropped ? flag : o.saved;
     const source: AgentsChoice['source'] = flag && !dropped ? '--agents' : o.saved.saved ? 'saved' : 'default - both';

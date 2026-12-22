@@ -2200,7 +2200,7 @@ test('settings-writer: a local-scope move whose re-route lands on a tracked vari
     g('add', '-f', '.alfred/variables.json');
     g('commit', '-qm', 'team');
     const r = write(p.localFile, { variablesFile: old });
-    assert.ok(r.logs.some((l) => /^  !! variables: \.alfred\/variables\.json is tracked here - the keys are kept in settings\.local\.json; change it with the team \(no variables\.json\.local yet\)$/.test(l)), r.logs.join('\n'));
+    assert.ok(r.logs.some((l) => /^  !! variables: \.alfred\/variables\.json is tracked here - the keys are kept in settings\.local\.json; change it with the team$/.test(l)), r.logs.join('\n'));
     assert.strictEqual(fs.readFileSync(json, 'utf8'), team, 'byte-identical');
     assert.strictEqual(r.data.env.ALFRED_CODE_HISTORY, '7', 'the key stays in the local file');
 });

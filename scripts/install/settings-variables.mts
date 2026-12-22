@@ -62,7 +62,7 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     }
     if (done.why === 'tracked')
     {
-        log(`  !! variables: ${rel} is tracked here - the keys are kept in ${label}; change it with the team (no ${path.basename(wrote)}.local yet)`);
+        log(`  !! variables: ${rel} is tracked here - the keys are kept in ${label}; change it with the team`);
         return [];
     }
     if (done.why)

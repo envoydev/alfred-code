@@ -134,7 +134,7 @@ test('agents: a garbage --agents is refused and writes nothing', POSIX_ONLY, () 
 test('agents: local scope with a tracked .variables drops a differing --agents and writes the mark', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: tracked('claude'), args: ['--scope', 'local', '--agents', 'cursor'] });
-    assert.match(r.out, /^==> {3}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team \(no \.variables\.local yet\)$/m);
+    assert.match(r.out, /^==> {3}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team - to choose for yourself alone, pass --agents-mine cursor$/m);
     assert.strictEqual(r.result.vars.ALFRED_CODE_AGENTS, 'claude');
     assert.match(r.out, /^agents: claude \(saved\)$/m);
     assert.match(r.result.told, /\bagents-asked\b/);
@@ -253,7 +253,14 @@ test('chooseAgents: the drop line names the file it is given, and variables.json
 {
     const read = parseAgents('claude');
     const line = (name?: string) => chooseAgents({ flag: 'cursor', saved: read, scope: 'local', tracked: true, team: read, ...(name ? { name } : {}) }).lines.join('\n');
-    assert.match(line('variables.json'), /ALFRED_CODE_AGENTS - variables\.json is tracked here and the chain reads claude; change it with the team \(no variables\.json\.local yet\)/);
-    assert.match(line('.variables'), /ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team \(no \.variables\.local yet\)/);
-    assert.match(line(), /ALFRED_CODE_AGENTS - variables\.json is tracked here and the chain reads claude; change it with the team \(no variables\.json\.local yet\)/);
+    const end = 'change it with the team - to choose for yourself alone, pass --agents-mine cursor';
+    assert.ok(line('variables.json').endsWith(`ALFRED_CODE_AGENTS - variables.json is tracked here and the chain reads claude; ${end}`), line('variables.json'));
+    assert.ok(line('.variables').endsWith(`ALFRED_CODE_AGENTS - .variables is tracked here and the chain reads claude; ${end}`), line('.variables'));
+    assert.ok(line().endsWith(`ALFRED_CODE_AGENTS - variables.json is tracked here and the chain reads claude; ${end}`), line());
+});
+test('chooseAgents: the drop line names the team read, not a developer value', () =>
+{
+    const team = parseAgents('claude');
+    const { lines } = chooseAgents({ flag: 'cursor', saved: team, scope: 'local', tracked: true, team });
+    assert.match(lines.join('\n'), /the chain reads claude; change it with the team - to choose for yourself alone, pass --agents-mine cursor$/);
 });

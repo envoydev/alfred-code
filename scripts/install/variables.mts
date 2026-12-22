@@ -393,6 +393,8 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     const result: { written: string[], toLocal: string[], toSettings: string[], refused: string[] } = { written: [], toLocal: [], toSettings: [], refused: [] };
     const updates: Updates = {};
     const refuse = (key: string, why: string) => { result.refused.push(key); log(`!! variables: ${key} ${why}`); };
+    // A tracked file is the team's; the agents key alone also has a developer's own choice to name.
+    const refuseTeamFile = (key: string, file: string) => refuse(key, `- ${file} is tracked here; change it with the team${key === layout.AGENTS_KEY ? ' - to choose for yourself alone, add --mine' : ''}`);
     let localChanged = false;
     let heldName: string | null | undefined; // the file git holds (undefined: not asked yet)
     let verdict: IgnoreVerdict | undefined;
@@ -422,7 +424,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
         }
         if (runScope === 'local' && (heldName === undefined ? (heldName = heldNameByGit(dataDir, name)) : heldName))
         {
-            refuse(key, `- ${heldName} is tracked here; change it with the team (no ${heldName}.local yet)`);
+            refuseTeamFile(key, heldName!);
             continue;
         }
         if (runScope !== 'local' && (verdict ??= ignoreVerdict(root, rootOf(root), `${rootOf(root)}/${name}`)).ignored)
@@ -463,7 +465,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
         }
         else if (done.why === 'tracked')
         {
-            for (const key of keys) refuse(key, `- ${path.basename(wroteFile)} is tracked here; change it with the team (no ${path.basename(wroteFile)}.local yet)`);
+            for (const key of keys) refuseTeamFile(key, path.basename(wroteFile));
         }
         else if (done.why)
         {

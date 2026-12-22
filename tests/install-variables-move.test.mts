@@ -437,7 +437,7 @@ test('AC16 (installer half): a local-scope run over a tracked variables.json wri
     assert.ok(typeof second === 'object' && second !== null, 'the update read .variables and the local settings');
     assert.strictEqual(second.text, first, itemAt(outs, 1));
     assert.ok(!Object.hasOwn(second.local, 'ALFRED_CODE_MEMORY'), JSON.stringify(second.local));
-    assert.match(itemAt(outs, 1), /!! variables: ALFRED_CODE_MEMORY - variables\.json is tracked here; change it with the team \(no variables\.json\.local yet\)/, itemAt(outs, 1));
+    assert.match(itemAt(outs, 1), /!! variables: ALFRED_CODE_MEMORY - variables\.json is tracked here; change it with the team$/m, itemAt(outs, 1));
 });
 
 for (const scope of ['project', 'local'])

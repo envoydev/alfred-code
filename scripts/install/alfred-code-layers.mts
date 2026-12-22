@@ -486,7 +486,7 @@ function variablesStep(ctx: Ctx): void
         for (const [flag, key, value] of flagged)
         {
             if (!value || value === current(key)) continue;
-            ctx.log(`  !! variables: ${key} - ${gitName} is tracked here; change it with the team (no ${gitName}.local yet)`);
+            ctx.log(`  !! variables: ${key} - ${gitName} is tracked here; change it with the team`);
             ctx.args[flag] = undefined;
             if (flag === 'autoCompact') ctx.compactHeld = true;   // the mode file is left as it is (modes.mts refresh)
         }

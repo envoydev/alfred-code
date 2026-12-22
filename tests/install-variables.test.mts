@@ -200,7 +200,7 @@ test('a local-scope set on a git-tracked .variables writes nothing and prints th
     const got = variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'local', log });
     assert.deepStrictEqual(got, { written: [], toLocal: [], toSettings: [], refused: ['ALFRED_CODE_HISTORY'] });
     assert.strictEqual(read(varsOf(root)), 'ALFRED_CODE_HISTORY=5\n', 'byte-identical');
-    assert.ok(log.lines.includes('!! variables: ALFRED_CODE_HISTORY - .variables is tracked here; change it with the team (no .variables.local yet)'), log.lines.join('\n'));
+    assert.ok(log.lines.includes('!! variables: ALFRED_CODE_HISTORY - .variables is tracked here; change it with the team'), log.lines.join('\n'));
     // The same set at project scope writes: the team's file is the place.
     assert.deepStrictEqual(variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'project', log: () => {} }).written, ['ALFRED_CODE_HISTORY']);
 });
@@ -218,9 +218,23 @@ test('a local-scope set over a git-tracked variables.json with no .variables ref
     assert.deepStrictEqual(got, { written: [], toLocal: [], toSettings: [], refused: ['ALFRED_CODE_HISTORY'] });
     assert.strictEqual(read(jsonOf(root)), '{\n  "History": "5"\n}\n', 'byte-identical');
     assert.strictEqual(read(varsOf(root)), null, 'no .variables made');
-    assert.ok(log.lines.includes('!! variables: ALFRED_CODE_HISTORY - variables.json is tracked here; change it with the team (no variables.json.local yet)'), log.lines.join('\n'));
+    assert.ok(log.lines.includes('!! variables: ALFRED_CODE_HISTORY - variables.json is tracked here; change it with the team'), log.lines.join('\n'));
     // Project scope writes: the team's file is the place.
     assert.deepStrictEqual(variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'project', log: () => {} }).written, ['ALFRED_CODE_HISTORY']);
+});
+
+test('set: the agents key refused at local scope with a tracked file names --mine', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(jsonOf(root), '{\n  "Agents": ["claude"]\n}\n');
+    git(root, 'init', '-q');
+    commitTracked(root, '.alfred/variables.json');
+    const log = logger();
+    const got = variables.set(root, ['ALFRED_CODE_AGENTS=cursor'], { env, scope: 'local', log });
+    assert.deepStrictEqual(got.refused, ['ALFRED_CODE_AGENTS']);
+    assert.strictEqual(read(jsonOf(root)), '{\n  "Agents": ["claude"]\n}\n', 'byte-identical');
+    assert.ok(log.lines.includes('!! variables: ALFRED_CODE_AGENTS - variables.json is tracked here; change it with the team - to choose for yourself alone, add --mine'), log.lines.join('\n'));
 });
 
 test('a local-scope set over a tracked variables.json deleted from the working tree refuses and does not re-create it', (t) =>
@@ -656,7 +670,7 @@ test('a local-scope install over a tracked .variables writes no variables.json a
     });
     assert.strictEqual(result.old, 'ALFRED_CODE_HISTORY=5\n', 'byte-identical');
     assert.strictEqual(result.json, null, 'no variables.json made');
-    assert.match(out, /!! variables: ALFRED_CODE_MEMORY - \.variables is tracked here; change it with the team \(no \.variables\.local yet\)/, out);
+    assert.match(out, /!! variables: ALFRED_CODE_MEMORY - \.variables is tracked here; change it with the team$/m, out);
     // The refused value (custom) goes nowhere; the layers step seeds the stack's own default for the key, as it does for every key the file does not hold.
     assert.strictEqual((JSON.parse(result.local ?? '{}') as { env?: Record<string, string> }).env?.ALFRED_CODE_MEMORY, 'default', 'the refused value is not written to settings.local.json');
 });
@@ -672,7 +686,7 @@ test('a local-scope install over a tracked variables.json alone refuses in the l
     assert.strictEqual(result.json, team, 'the team\'s file is byte-identical');
     assert.strictEqual(result.old, null, 'no .variables made');
     assert.deepStrictEqual(result.entries, ['variables.json'], 'nothing else of the file\'s kind appears beside it');
-    assert.match(out, /!! variables: ALFRED_CODE_MEMORY - variables\.json is tracked here; change it with the team \(no variables\.json\.local yet\)/, out);
+    assert.match(out, /!! variables: ALFRED_CODE_MEMORY - variables\.json is tracked here; change it with the team$/m, out);
     assert.match(out, /!! variables: ALFRED_CODE_AGENTS - variables\.json is tracked here and the chain reads claude; change it with the team/, out);
 });
 
@@ -733,7 +747,24 @@ test('set at local scope refuses a variables.json that a re-route lands on and g
     const log = (line: string): void => { lines.push(line); if (!done) { done = true; put(jsonOf(root), team); commitTracked(root, '.alfred/variables.json'); } };
     const got = variables.set(root, ['ALFRED_CODE_SCORING_LEVEL=80', 'ALFRED_CODE_HISTORY=9'], { env, log, scope: 'local' });
     assert.deepStrictEqual(got.refused, ['ALFRED_CODE_SCORING_LEVEL']);
-    assert.ok(lines.includes('!! variables: ALFRED_CODE_SCORING_LEVEL - variables.json is tracked here; change it with the team (no variables.json.local yet)'), lines.join('\n'));
+    assert.ok(lines.includes('!! variables: ALFRED_CODE_SCORING_LEVEL - variables.json is tracked here; change it with the team'), lines.join('\n'));
+    assert.strictEqual(read(jsonOf(root)), team, 'byte-identical');
+});
+
+test('set: the agents key refused by a re-route onto a tracked variables.json names --mine too', POSIX_ONLY, (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    git(root, 'init', '-q');
+    put(varsOf(root), 'ALFRED_CODE_MEMORY=custom\n');
+    put(localOf(root), `${JSON.stringify({ env: { ALFRED_CODE_HISTORY: '3' } }, null, 2)}\n`);
+    const team = '{\n  "Agents": ["claude"]\n}\n';
+    const lines: string[] = [];
+    let done = false;
+    const log = (line: string): void => { lines.push(line); if (!done) { done = true; put(jsonOf(root), team); commitTracked(root, '.alfred/variables.json'); } };
+    const got = variables.set(root, ['ALFRED_CODE_AGENTS=cursor', 'ALFRED_CODE_HISTORY=9'], { env, log, scope: 'local' });
+    assert.deepStrictEqual(got.refused, ['ALFRED_CODE_AGENTS']);
+    assert.ok(lines.includes('!! variables: ALFRED_CODE_AGENTS - variables.json is tracked here; change it with the team - to choose for yourself alone, add --mine'), lines.join('\n'));
     assert.strictEqual(read(jsonOf(root)), team, 'byte-identical');
 });
 
@@ -768,7 +799,7 @@ test('set at local scope refuses a tracked variables.json whose folder the tree 
     const log = logger();
     const got = variables.set(root, ['ALFRED_CODE_SCORING_LEVEL=80'], { env, log, scope: 'local' });
     assert.deepStrictEqual(got.refused, ['ALFRED_CODE_SCORING_LEVEL']);
-    assert.deepStrictEqual(log.lines, ['!! variables: ALFRED_CODE_SCORING_LEVEL - variables.json is tracked here; change it with the team (no variables.json.local yet)']);
+    assert.deepStrictEqual(log.lines, ['!! variables: ALFRED_CODE_SCORING_LEVEL - variables.json is tracked here; change it with the team']);
     assert.strictEqual(fs.existsSync(dataOf(root)), false, 'the folder is not re-created');
     // The negative: a repository that tracks nothing there takes a local write.
     const free = project(dir, 'free');
