@@ -30,7 +30,7 @@ import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISS
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { COMMIT_HARM, runsFirst, publishVerb, receiptRead } from './guard-ungated-commit-steps-1.mts';
 import { transcriptScan } from './guard-ungated-commit-steps-2.mts';
-import { budgetSpent, receiptOpts, sessionStartMs } from './guard-ungated-commit-steps-3.mts';
+import { budgetSpent, receiptOpts, sessionStartMs, takenExcluded } from './guard-ungated-commit-steps-3.mts';
 import { judgeReceipt, readReceipt, recordTrivial } from './guard-ungated-commit-steps-4.mts';
 import { sameBlockSeen, stagedFindings } from './guard-ungated-commit-steps-5.mts';
 import { entryRun1, entryRun2, entryRun3, entryRun4, entryRun5, entryRun6, entryRun7, entryRun8, entryRun9 } from './guard-ungated-commit-runs-1.mts';
@@ -469,8 +469,11 @@ entryRun7(ctx);
 try {
   entryRun8(ctx);
   if (ctx.files <= 2 && ctx.lines <= 15) {
-    if (!trivialConsent(transcriptScan(ctx))) {
+    let left = '';   // a file this commit takes in that the latest message leaves out
+    const takesExcluded = (excluded: string[]) => (left = takenExcluded(ctx, excluded)) !== '';
+    if (!trivialConsent(transcriptScan(ctx), takesExcluded)) {
       blockCall(ctx.payload, 'route',
+        (left ? `Blocked: git commit - the latest message leaves a path out of the commit, and this commit takes in ${left === '(unlisted)' ? 'a file list the gate cannot read' : left}. Commit without it, naming the paths literally.\n` : '') +
         'Blocked: git commit - no word from the user asks for this commit since the user\'s latest message. A small change skips the gate receipt, not the user\'s consent.\n' +
           'Ask the user with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\'. A typed \'commit it\' or a picked \'Commit now\' lets it through; an answered commit ask counts only when it comes after the latest message. ' +
           'The gate reads English only: a word in another language gives no consent, so ask with English labels.',

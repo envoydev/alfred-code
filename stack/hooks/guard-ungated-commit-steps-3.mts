@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Call, CommitMatch, CommitSet, ReceiptOpts, Scope } from './guard-ungated-commit-types.mts';
-import { INDEX_MOVER, PUSH_SET_FLAG, PUSH_VALUE_OPT, TEST_FILE, commitArgs, proseOnly, specPaths } from './guard-ungated-commit-receipts.mts';
+import { INDEX_MOVER, PUSH_SET_FLAG, PUSH_VALUE_OPT, TEST_FILE, commitArgs, proseOnly, specPaths, underExcluded } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { transcriptScan, timedCodeReviews } from './guard-ungated-commit-steps-2.mts';
 import { git, preExisting, pushTouchedProjects, ownPrefixes } from './guard-ungated-commit-steps-1.mts';
@@ -375,7 +375,9 @@ export function commitScope(ctx: UngatedCommitContext) {
 // whole tree, else the index plus what `-a`, a chained `git add` or the named paths (`--only` / `--include`) take in.
 // Left out: the docs root, the data root's state/ (the receipt lives there) and statistics/, and what was untracked when
 // the change began.
-export function measure(ctx: UngatedCommitContext, scope: Scope | null, base = 'HEAD'): CommitSet {
+// `every` lists what git would take in, the docs root, the data root and the files untracked at the start included
+// (takenExcluded): the size bar leaves those out, an exclusion the user named does not.
+export function measure(ctx: UngatedCommitContext, scope: Scope | null, base = 'HEAD', every = false): CommitSet {
   const top = ctx.gitTop || ctx.root;
   const real = (p: string) => { try { return fs.realpathSync.native(p); } catch { return p; } };
   const realRoot = real(ctx.root);
@@ -383,12 +385,12 @@ export function measure(ctx: UngatedCommitContext, scope: Scope | null, base = '
   const rootRel = path.relative(top, realRoot).split(path.sep).join('/');
   const before = new Set([...preExisting(ctx)].map((f) => (inTop(rootRel) ? `${rootRel}/${f}` : f)));
   const own = ownPrefixes(ctx, top);
-  const keep = (f: string) => f && !own.some((p) => f.startsWith(p));
+  const keep = (f: string) => f && (every || !own.some((p) => f.startsWith(p)));
   const run = (args: string[]) => execFileSync(...ctx.gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: top, timeout: ctx.gitTimeout(), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
   const tracked: Map<string, number> = new Map();
   if (scope && scope.messageOnly) return { top, tracked, untracked: [], count: 0 }; // U26a: the message alone
   const numstat = (base: string[], paths: string[]) => {
-    const f = run([...base, '--numstat', '-z', ...(paths.length ? ['--', ...paths] : [])]).split('\0');
+    const f = run([...base, '--numstat', '-z', ...(every ? ['--no-renames'] : []), ...(paths.length ? ['--', ...paths] : [])]).split('\0');
     for (let i = 0; i < f.length; i++) {
       const m = /^(-|\d+)\t(-|\d+)\t([\s\S]*)$/.exec((f[i] as string));
       if (!m) continue;
@@ -399,7 +401,7 @@ export function measure(ctx: UngatedCommitContext, scope: Scope | null, base = '
   const untracked: Set<string> = new Set();
   const others = (paths: string[]) => {
     for (const f of run(['ls-files', '-z', '--full-name', '--others', '--exclude-standard', ...(paths.length ? ['--', ...paths] : [])]).split('\0')) {
-      if (keep(f) && !before.has(f)) untracked.add(f);
+      if (keep(f) && (every || !before.has(f))) untracked.add(f);
     }
   };
   if (!scope) {
@@ -473,4 +475,20 @@ export function commitSetOn(ctx: UngatedCommitContext, base: string): CommitSet 
   }
   set.opaqueWord = scope && scope.unknown && scope.opaqueWord ? scope.opaqueWord : '';
   return set;
+}
+
+// The first file this commit takes in that sits at or under a path the user's turn leaves out, '' for none. Where the
+// command does not let the set be listed - an unread call, a chained index mover, a forced add (an ignored file is in no
+// list), a second commit - it is `(unlisted)`: the exclusion cannot be checked, so the commit is not covered.
+export function takenExcluded(ctx: UngatedCommitContext, excluded: string[]): string {
+  const match = ctx.commitMatch as CommitMatch;
+  const scope = match.opaque ? null : commitScope(ctx);
+  if (!scope || scope.unknown || ctx.calls.some((c) => (c.at < match.index && INDEX_MOVER.has(c.sub)) || (c.sub === 'commit' && c.at > match.index))
+    || ctx.addCalls.some((c) => c.argv.some((a) => /^(?:--forc?e?$|-[A-Za-z]*f)/.test(a)))) return '(unlisted)';
+  const base = barBase(ctx);
+  const set = measure(ctx, scope, base, true);
+  const named = [...scope.paths, ...scope.commitPaths];
+  const sets = !set.count && !scope.messageOnly && named.length ? [set, measure(ctx, null, base, true)] : [set];
+  const files = [...sets.flatMap((s) => [...s.tracked.keys(), ...s.untracked]), ...named.map((p) => p.replace(/^:\(top\)/, ''))];
+  return files.find((f) => underExcluded(f, excluded)) || '';
 }
