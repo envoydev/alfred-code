@@ -8,8 +8,7 @@ import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED, variablesNa
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
 import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
-import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, mineBlocked, servedAgents, teamState } from './agents-mine.mts';
-import { readSettings } from './settings-files.mts';
+import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, mineBlocked, servedAgents, settingsUnread, teamState } from './agents-mine.mts';
 import { log, plain } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
 import type { ParsedArgs } from './args.mts';
@@ -39,13 +38,6 @@ const ownPlace = (read: AgentsRead, projectRoot: string, dataRoot: string): stri
     (read.from === 'env' ? ' (in the account settings.json)' : inPlace(read, projectRoot, dataRoot));
 // The developer's own places in a team project: settings.local.json, and the account file.
 const isOwn = (full: AgentsRead, team: AgentsRead): boolean => full.from === 'settings.local.json' || (full.from === 'env' && team.error === '');
-
-// There and unreadable, or not the JSON object the settings writer takes.
-const broken = (file: string): boolean =>
-{
-    try { readSettings(file); return false; }
-    catch { return true; }
-};
 
 const HINT_TEAM = 'fix that line or pass --agents claude|cursor|claude,cursor';
 const HINT_MINE = 'fix that line or pass --agents-mine claude|cursor|claude,cursor';
@@ -156,7 +148,7 @@ export function agentsStep(ctx: InstallerContext): void
     ctx.agentsServed = ctx.agentsTeam && !unread ? servedAgents({ mine: ctx.agentsMine, full: saved, choice }) : choice;
     // Under an unknown git answer an account value is the developer's own where the team's files would not give the same read.
     const account = state === 'unknown' && saved.from === 'env' && teamAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root }).from !== 'env';
-    ctx.agentsDoubt = agentsDoubt({ state, own: ctx.args.agentsMine !== '' || saved.from === 'settings.local.json' || account, localBroken: broken(path.join(ctx.projectRoot, '.claude', 'settings.local.json')) });
+    ctx.agentsDoubt = agentsDoubt({ state, own: ctx.args.agentsMine !== '' || saved.from === 'settings.local.json' || account, localBroken: settingsUnread(path.join(ctx.projectRoot, '.claude', 'settings.local.json')) !== '' });
     if (!ctx.agentsServed.claude && ctx.args.autoCompact)
     {
         plain(ctx, `auto-compact: ${CLAUDE_NOT_SERVED} - --auto-compact not applied`);

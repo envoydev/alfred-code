@@ -6,7 +6,8 @@
 //   node scripts/variables.js set --root <dir> ALFRED_CODE_AGENTS=value --mine   (one developer's own value, in settings.local.json)
 //   node scripts/variables.js show --root <dir>
 //   node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]   (the docs-versioning answer)
-//   node scripts/variables.js agents --root <dir>   (the saved agents choice as the installer reads it, then whether a .cursor folder is there)
+//   node scripts/variables.js agents --root <dir>   (the saved agents choice as the installer reads it - yours and the team's where both
+//                                                    exist - then whether a .cursor folder is there and whether the variables file is the team's)
 //   node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json> [--for validate|configure]   (each catalog row's state; --for prints a walk's rows)
 //
 // set exits 1 when a pair is refused (the key is named, never the value - a bad ALFRED_CODE_AGENTS shows as layout-variables.mts shownAgents
@@ -17,8 +18,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layoutLib from '../stack/hooks/layout.mts';
-import { AGENTS_KEY, agentsLine, parseAgents } from '../stack/hooks/layout-variables.mts';
-import { agentsDataRoot, readAgents, unreadAgents } from './install/agents-read.mts';
+import { AGENTS_KEY, parseAgents } from '../stack/hooks/layout-variables.mts';
+import { agentsDataRoot, unreadAgents } from './install/agents-read.mts';
 import * as variablesLib from './install/variables.mts';
 import * as stamp from './install/stamp-command.mts';
 import { envRows, formatEnv } from './variables-env.mts';
@@ -147,8 +148,13 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
     if (args.cmd === 'agents')
     {
         // Read-only: the one read the installer makes (`readAgents`), so a walk shows what an install or an update will read.
-        console.log(agentsLine(readAgents(args.root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(args.root) })));
+        const { agentsView } = require('./install/agents-mine.mts') as typeof import('./install/agents-mine.mts');
+        const { shown, lines } = agentsView(args.root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(args.root) });
+        for (const line of lines) console.log(line);
         console.log(`cursor-folder: ${isDirectory(path.join(args.root, '.cursor')) ? 'yes' : 'no'}`);
+        // Configure's ask keys on this: the plain line can show an account value while the team key is absent.
+        const key = shown.unread ? 'unknown' : shown.team?.saved ? 'set' : 'absent';
+        console.log(`team-file: ${shown.team ? `yes - key ${key}` : 'no'}`);
         return 0;
     }
     if (args.cmd === 'env')

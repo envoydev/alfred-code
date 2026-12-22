@@ -94,6 +94,18 @@ export function agentsLine(read: AgentsRead): string
     if (read.error !== '') return `agents: invalid - ${read.error}; read as ${AGENTS_DEFAULT} until fixed`;
     return read.saved ? `agents: ${read.value} (saved)` : `agents: ${AGENTS_DEFAULT} (default - both)`;
 }
+/**
+ * The two lines of a team project where the developer holds a value of their own: theirs, then the team's. `ownFile` names the
+ * checkout's variables file; settings.json reads as 'env', and any other place is a workspace member.
+ */
+export function agentsBothLines(mine: AgentsRead, team: AgentsRead, o: { ownFile?: string } = {}): string[]
+{
+    const first = mine.error !== '' ? agentsLine(mine) : `agents: ${mine.value} (yours, .claude/settings.local.json)`;
+    if (team.error !== '') return [first, agentsLine(team).replace(/^agents:/, 'team:')];
+    if (!team.saved) return [first, `team: absent - read as ${AGENTS_DEFAULT}`];
+    const place = team.from === 'own' ? o.ownFile ?? `.alfred/${VARIABLES_FILE}` : team.from === 'env' ? '.claude/settings.json' : team.from;
+    return [first, `team: ${team.value} (${place})`];
+}
 // The auto-run mode key, no variable (the loader never reads it) - the one home of its name in this file and in mode-settings.mts.
 export const AUTO_RUN_KEY = 'ALFRED_CODE_AUTO_RUN';
 // The nine keys the mode commands switch, kept in the mode file (modeFile).

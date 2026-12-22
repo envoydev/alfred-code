@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { parseAgents } from '../stack/hooks/layout-variables.mts';
+import { agentsBothLines, parseAgents } from '../stack/hooks/layout-variables.mts';
 import type { AgentsRead } from '../stack/hooks/layout-variables.mts';
 import type { AgentsChoice } from '../scripts/install/agents-step.mts';
-import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, ignoreExit, mineRefusal, servedAgents, teamState, teamTracked } from '../scripts/install/agents-mine.mts';
+import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsBoth, ignoreExit, mineRefusal, servedAgents, teamState, teamTracked } from '../scripts/install/agents-mine.mts';
+import { BROKEN_LOCAL, UNREAD_TEAM, YOURS_UNKNOWN, layTeam, localText, teamText } from './agents-mine-fixture.mts';
 
 const temp = (t: test.TestContext): string =>
 {
@@ -84,4 +85,85 @@ test('ignoreExit: git\'s own answer - ignored 0, not ignored 1', (t) =>
     assert.strictEqual(ignoreExit(root), 1);
     fs.writeFileSync(path.join(root, '.git', 'info', 'exclude'), '.claude/settings.local.json\n');
     assert.strictEqual(ignoreExit(root), 0);
+});
+
+test('agentsBothLines: yours, then the team\'s - saved, absent, a member, invalid', () =>
+{
+    const mine = fullOf('cursor', 'settings.local.json');
+    assert.deepStrictEqual(agentsBothLines(mine, fullOf('claude,cursor', 'own')),
+        ['agents: cursor (yours, .claude/settings.local.json)', 'team: claude,cursor (.alfred/variables.json)']);
+    assert.strictEqual(agentsBothLines(mine, parseAgents(undefined))[1], 'team: absent - read as claude,cursor');
+    assert.strictEqual(agentsBothLines(mine, fullOf('claude', '..'))[1], 'team: claude (..)');
+    assert.strictEqual(agentsBothLines(mine, fullOf('claude', 'env'))[1], 'team: claude (.claude/settings.json)');
+    assert.strictEqual(agentsBothLines(mine, fullOf('claude', 'own'), { ownFile: 'data/.variables' })[1], 'team: claude (data/.variables)');
+    assert.match(agentsBothLines(mine, fullOf('Claude', 'own'))[1] as string, /^team: invalid - /);
+    assert.match(agentsBothLines(fullOf('Cursor', 'settings.local.json'), fullOf('claude', 'own'))[0] as string, /^agents: invalid - /);
+});
+
+test('agentsBoth: a team project with a held value only - never the project\'s own answer', (t) =>
+{
+    const o = { dataRoot: '.alfred', configDir: path.join(temp(t), 'acct') };
+    const both = (lay: { local?: string; tracked?: boolean }) =>
+    {
+        const root = temp(t);
+        layTeam(root, { team: teamText('claude'), ...lay });
+        return agentsBoth(root, o);
+    };
+    const held = both({ local: localText('cursor') });
+    assert.deepStrictEqual([held?.mine.value, held?.team.value], ['cursor', 'claude']);
+    assert.strictEqual(both({ local: localText('cursor'), tracked: false }), null);
+    assert.strictEqual(both({ local: localText('  ') }), null);
+    assert.strictEqual(both({}), null);
+    assert.strictEqual(both({ local: BROKEN_LOCAL }), null);
+});
+
+// `variables.js agents`, as a walk runs it: no stack env, an empty account folder.
+const shownBy = (root: string, o: { account?: string; path?: string } = {}): string =>
+{
+    const acct = path.join(root, 'acct');
+    if (o.account) { fs.mkdirSync(acct, { recursive: true }); fs.writeFileSync(path.join(acct, 'settings.json'), localText(o.account)); }
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: acct };
+    for (const key of Object.keys(env)) if (key.startsWith('ALFRED_CODE_')) delete env[key];
+    if (o.path) env.PATH = `${o.path}${path.delimiter}${env.PATH}`;
+    return execFileSync(process.execPath, [path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), 'agents', '--root', root], { encoding: 'utf8', env });
+};
+const laid = (t: test.TestContext, lay: Parameters<typeof layTeam>[1]): string => { const root = temp(t); layTeam(root, lay); return root; };
+const lines = (...all: string[]): string => `${all.join('\n')}\n`;
+const YOURS = 'agents: cursor (yours, .claude/settings.local.json)';
+const TEAM = 'team: claude (.alfred/variables.json)';
+
+test('variables.js agents: both values, then the team-file line', (t) =>
+{
+    assert.strictEqual(shownBy(laid(t, { team: teamText('claude'), local: localText('cursor') })), lines(YOURS, TEAM, 'cursor-folder: no', 'team-file: yes - key set'));
+    assert.strictEqual(shownBy(laid(t, { team: teamText() })), lines('agents: claude,cursor (default - both)', 'cursor-folder: no', 'team-file: yes - key absent'));
+    assert.strictEqual(shownBy(laid(t, { team: teamText() }), { account: 'cursor' }), lines('agents: cursor (saved)', 'cursor-folder: no', 'team-file: yes - key absent'));
+    assert.strictEqual(shownBy(laid(t, { team: teamText('claude'), local: localText('cursor'), tracked: false })),
+        lines('agents: cursor (saved)', 'cursor-folder: no', 'team-file: no'));
+});
+
+test('variables.js agents: a git that exits 128 for ls-files is no team project', { skip: process.platform === 'win32' }, (t) =>
+{
+    const root = laid(t, { team: teamText('claude'), local: localText('cursor') });
+    const stubs = temp(t);
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    fs.writeFileSync(path.join(stubs, 'git'), `#!/bin/sh\ncase "$*" in *ls-files*) exit 128;; esac\nexec ${real} "$@"\n`, { mode: 0o755 });
+    assert.strictEqual(shownBy(root, { path: stubs }), lines('agents: cursor (saved)', 'cursor-folder: no', 'team-file: no'));
+});
+
+test('variables.js agents: a team file that gives no value is unknown, never absent or the default', (t) =>
+{
+    for (const [text, why] of UNREAD_TEAM)
+    {
+        const unread = `unknown - variables\\.json cannot be read \\(${why}\\)`;
+        assert.match(shownBy(laid(t, { team: text })), new RegExp(`^agents: ${unread}\ncursor-folder: no\nteam-file: yes - key unknown\n$`), text);
+        assert.match(shownBy(laid(t, { team: text, tracked: false })), new RegExp(`^agents: ${unread}\ncursor-folder: no\nteam-file: no\n$`), text);
+        assert.match(shownBy(laid(t, { team: text, local: localText('cursor') })),
+            new RegExp(`^agents: cursor \\(yours, \\.claude/settings\\.local\\.json\\)\nteam: ${unread}\ncursor-folder: no\nteam-file: yes - key unknown\n$`), text);
+    }
+});
+
+test('variables.js agents: an unreadable settings.local.json in a team project is not no value of yours', (t) =>
+{
+    assert.strictEqual(shownBy(laid(t, { team: teamText('claude'), local: BROKEN_LOCAL })), lines(`agents: ${YOURS_UNKNOWN}`, TEAM, 'cursor-folder: no', 'team-file: yes - key set'));
+    assert.strictEqual(shownBy(laid(t, { team: teamText('claude'), local: BROKEN_LOCAL, tracked: false })), lines('agents: claude (saved)', 'cursor-folder: no', 'team-file: no'));
 });

@@ -11,6 +11,7 @@ import type { GeneralInput, PlansRead, WorkspaceRead } from '../scripts/status-t
 import type { Runner } from '../scripts/variables-env.mts';
 import { agentsRow } from '../scripts/status-tables-general.mts';
 import type { Ctx } from '../scripts/status-tables-context.mts';
+import { BROKEN_LOCAL, UNREAD_TEAM, YOURS_UNKNOWN, layTeam, localText, teamText } from './agents-mine-fixture.mts';
 
 const REPO = path.join(import.meta.dirname, '..');
 const STAMP = 'source: https://example.test/repo\nsha: 0123456789abcdef0123456789abcdef01234567\nversion: 3.25.0\nscope: project\ninitialised: 2026-09-24T10:00:00Z\n';
@@ -232,4 +233,32 @@ test('general: the agents line under the table', () =>
     assert.strictEqual(first(at('claude,cursor')), 'agents: claude,cursor (saved)');
     assert.strictEqual(first(at('Cursor')), "agents: invalid - ALFRED_CODE_AGENTS is 'Cursor' - it takes claude, cursor or claude,cursor; read as claude,cursor until fixed");
     assert.strictEqual(at('cursor').filter((l) => l.startsWith('agents: ')).length, 1, 'one line, never repeated');
+});
+
+// The agents lines under the table of a team project.
+function teamRows(o: Parameters<typeof layTeam>[1]): string[]
+{
+    const p = project();
+    layTeam(p.root, o);
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: acct(p) }).split('\n');
+    return out.filter((l) => l.startsWith('agents:') || l.startsWith('team:'));
+}
+
+test('general: the agents rows show both values where a developer value exists (D15)', () =>
+{
+    assert.deepStrictEqual(teamRows({ team: teamText('claude'), local: localText('cursor') }),
+        ['agents: cursor (yours, .claude/settings.local.json)', 'team: claude (.alfred/variables.json)']);
+    assert.deepStrictEqual(teamRows({ team: teamText('claude'), local: localText('cursor'), tracked: false }), ['agents: cursor (saved)']);
+});
+
+test('general: a file that gives no value is unknown in the agents rows, never the default', () =>
+{
+    for (const [text, why] of UNREAD_TEAM)
+    {
+        const rows = teamRows({ team: text });
+        assert.strictEqual(rows.length, 1, text);
+        assert.match(rows[0] as string, new RegExp(`^agents: unknown - variables\\.json cannot be read \\(${why}\\)$`), text);
+        assert.match(teamRows({ team: text, local: localText('cursor') })[1] as string, new RegExp(`^team: unknown - variables\\.json cannot be read \\(${why}\\)$`), text);
+    }
+    assert.deepStrictEqual(teamRows({ team: teamText('claude'), local: BROKEN_LOCAL }), [`agents: ${YOURS_UNKNOWN}`, 'team: claude (.alfred/variables.json)']);
 });

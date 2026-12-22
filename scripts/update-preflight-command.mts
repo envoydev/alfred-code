@@ -110,6 +110,7 @@ import * as settingsLib from './install/settings.mts';
 import { versionTag } from './install/source.mts';
 import * as stampLib from './install/stamp-command.mts';
 import { AGENTS_ASKED, claudeServedAt, readAgents } from './install/agents-read.mts';
+import { agentsShown } from './install/agents-mine.mts';
 import * as ws from './install/workspace.mts';
 import type { Migration, Settings, Renamed, Inventory } from './update-preflight-types.mts';
 import { arg, readJson } from './update-preflight-io.mts';
@@ -280,13 +281,23 @@ function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir:
     return `docs-move: none (${p.state === 'none' && !p.keys.length ? 'no leftover ALFRED_CODE_DOCS_PATH' : p.why})`;
 }
 
-/** The `agents:` line of the full read: the saved value, or whether the guided ask has been put to this project (the stamp's `agents-asked` mark). */
+/**
+ * The `agents:` line: the saved value, or whether the guided ask has been put to this project (the stamp's `agents-asked` mark). In a
+ * team project where the developer holds a value, or may (their file cannot be read), the line is the team's with `yours` added.
+ */
 function agentsLines({ root, stampFile }: { root: string; stampFile: string }): string
 {
-    const read = readAgents(path.resolve(root), { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) });
-    if (read.saved && read.error === '') return `agents: ${read.value} (saved)`;
-    const line = `agents: absent, ${stampLib.readToldTracked(stampFile).includes(AGENTS_ASKED) ? 'asked' : 'not asked'}`;
-    return read.error === '' ? line : `${line}\n!! ${read.error}`;
+    const at = path.resolve(root);
+    const o = { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) };
+    const shown = agentsShown(at, o);
+    const read = shown.team && (shown.mine || shown.mineUnread) ? shown.team : readAgents(at, o);
+    const mine = shown.mineUnread || (shown.mine ? (shown.mine.error === '' ? shown.mine.value : 'invalid') : '');
+    const yours = mine === '' ? '' : `yours ${mine}`;
+    const after = yours === '' ? '' : ` (${yours})`;
+    const notes = [read.error, shown.mine?.error ?? ''].filter((error) => error !== '').map((error) => `\n!! ${error}`).join('');
+    if (shown.unread) return `agents: ${shown.unread}${after}${notes}`;
+    if (read.saved && read.error === '') return `agents: ${read.value} (saved${yours === '' ? '' : `; ${yours}`})${notes}`;
+    return `agents: absent, ${stampLib.readToldTracked(stampFile).includes(AGENTS_ASKED) ? 'asked' : 'not asked'}${after}${notes}`;
 }
 
 function runRespellMode(): void

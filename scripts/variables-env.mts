@@ -20,6 +20,7 @@ import { nativePath, resolveOn } from '../stack/hooks/shell-writes-constants.mts
 import { variablesTrust } from '../stack/hooks/variables-trust.mts';
 import { AGENTS_KEY, CURSOR_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
 import { agentsDataRoot, readAgents } from './install/agents-read.mts';
+import { agentsView } from './install/agents-mine.mts';
 import { FOLDER, IGNORE_FILE } from './install/agent-folders/constants.mts';
 import { isStackTextIn } from './install/agent-folders/plan.mts';
 import * as variables from './install/variables.mts';
@@ -337,6 +338,9 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
     const allow = allowRow(root, env, account);
     if (allow.row) out.push(allow.row);
     notes.push(...allow.notes);
+    // Validate shows the notes: the two agents lines, or a choice that cannot be known. The one line of a plain read is no note.
+    const view = agentsView(root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(root) });
+    if (!view.asBefore) notes.push(...view.lines);
     return { rows: out, notes };
 }
 

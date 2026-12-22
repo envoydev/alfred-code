@@ -1,11 +1,14 @@
 // agents-mine.mts - one developer's own agents choice in a team project (--agents-mine): the one team-project test, the
-// checks before the choice may be written, and which value serves this developer. No installer step module is imported.
+// checks before the choice may be written, which value serves this developer, and what the walks show of both. No installer
+// step module is imported.
 
 import path from 'node:path';
-import { OLD_VARIABLES_FILE, VARIABLES_FILE, parseAgents, variablesName } from '../../stack/hooks/layout-variables.mts';
+import { AGENTS_KEY, OLD_VARIABLES_FILE, VARIABLES_FILE, agentsBothLines, agentsLine, parseAgents, valueIn, variablesName } from '../../stack/hooks/layout-variables.mts';
 import type { AgentsRead, UnreadVariables } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
 import { localUnusable } from './settings-targets.mts';
+import { readSettings } from './settings-files.mts';
+import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
 import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE } from './cursor-rules/constants.mts';
 import { spawnCommand } from './runtime.mts';
 import type { AgentsChoice } from './agents-step.mts';
@@ -119,4 +122,66 @@ export function servedAgents(o: { mine: string | null; full: AgentsRead; choice:
     if (o.full.from === 'settings.local.json' && o.full.error === '') return of(o.full, 'yours');
     if (o.choice.source === '--agents') return o.choice;
     return of(o.full, o.full.saved ? 'saved' : 'default - both');
+}
+
+// ---- what the walks show ------------------------------------------------------------------------------------------------
+
+/** Why a settings file is there and gives no settings, with no byte of it (the reader's own message may quote one), or ''. */
+export function settingsUnread(file: string): string
+{
+    try { readSettings(file); return ''; }
+    catch (err)
+    {
+        const said = (err as Error).message;
+        return /could not be read/.test(said) ? 'not readable' : /not valid JSON/.test(said) ? 'not valid JSON' : 'not a settings object';
+    }
+}
+
+/** What a walk may say of the agents choice: a value it cannot know is 'unknown - ...', never absent and never the default. */
+export interface AgentsShown
+{
+    /** The team's read, in a team project only. */
+    team: AgentsRead | null;
+    /** The developer's own value, in a team project only. */
+    mine: AgentsRead | null;
+    /** A team project's settings.local.json that cannot be read, or ''. */
+    mineUnread: string;
+    /** The variables file whose choice this read cannot take, or ''. */
+    unread: string;
+}
+
+export function agentsShown(projectRoot: string, o: { dataRoot: string; configDir?: string | undefined }): AgentsShown
+{
+    const teamProject = teamTracked(projectRoot, o.dataRoot);
+    const file = path.join(projectRoot, '.claude', 'settings.local.json');
+    const why = teamProject ? settingsUnread(file) : '';
+    const held = teamProject && why === '' ? valueIn(readSettings(file).data.env, AGENTS_KEY) : undefined;
+    const found = unreadAgents(projectRoot, { ...o, team: teamProject });
+    return {
+        team: teamProject ? teamAgents(projectRoot, o) : null,
+        mine: held === undefined || held.trim() === '' ? null : { ...parseAgents(held), from: 'settings.local.json' },
+        mineUnread: why === '' ? '' : `unknown - .claude/settings.local.json cannot be read (${why})`,
+        unread: found ? `unknown - ${found.name} cannot be read (${found.why})` : '',
+    };
+}
+
+/** The developer's value beside the team's, or null: only a team project whose settings.local.json holds the key has both. */
+export function agentsBoth(projectRoot: string, o: { dataRoot: string; configDir?: string | undefined }): { mine: AgentsRead; team: AgentsRead } | null
+{
+    const { mine, team } = agentsShown(projectRoot, o);
+    return mine && team ? { mine, team } : null;
+}
+
+/** The agents lines of `variables.js agents`, status and validate; `asBefore` where they are the one line of the full read. */
+export function agentsView(projectRoot: string, o: { dataRoot: string; configDir?: string | undefined }): { shown: AgentsShown; lines: string[]; asBefore: boolean }
+{
+    const shown = agentsShown(projectRoot, o);
+    if (shown.team && (shown.mine || shown.mineUnread))
+    {
+        const ownFile = `${o.dataRoot}/${variablesName(path.resolve(projectRoot, o.dataRoot))}`;
+        const [mine, team] = agentsBothLines(shown.mine ?? shown.team, shown.team, { ownFile }) as [string, string];
+        return { shown, lines: [shown.mineUnread ? `agents: ${shown.mineUnread}` : mine, shown.unread ? `team: ${shown.unread}` : team], asBefore: false };
+    }
+    if (shown.unread) return { shown, lines: [`agents: ${shown.unread}`], asBefore: false };
+    return { shown, lines: [agentsLine(readAgents(projectRoot, o))], asBefore: true };
 }

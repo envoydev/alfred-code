@@ -8,6 +8,7 @@ import { putWorkspace } from './workspace-fixture.mts';
 import { run, scaffold } from './update-preflight-fixture.mts';
 import { agentsNoteAt, claudeServedAt, readAgents, teamAgents } from '../scripts/install/agents-read.mts';
 import { claudeServed } from '../stack/hooks/layout-variables.mts';
+import { BROKEN_LOCAL, UNREAD_TEAM, YOURS_UNKNOWN, layTeam, localText, teamText } from './agents-mine-fixture.mts';
 
 // `preflight({ variables, told })` lays a stamped project - `variables` the ALFRED_CODE_AGENTS value or null, `told` the
 // stamp's told-tracked entries - runs --snapshot with no stack env, and returns stdout.
@@ -205,4 +206,51 @@ test('agents readers: with no configDir they read the account folder the preflig
         assert.strictEqual(readAgents(s.install, { configDir: path.join(profile, '.claude') }).value, 'claude');
     }
     finally { for (const name of Object.keys(keep) as (keyof typeof keep)[]) set(name, keep[name]); }
+});
+
+// The preflight's agents lines over a team project: the team file and the developer's own settings.local.json as file texts.
+function teamPreflight(o: Parameters<typeof layTeam>[1] & { told?: string[] }): string[]
+{
+    const stamp = `sha: aaa111\nversion: 0.2.60\n${o.told ? `told-tracked: ${o.told.join(',')}\n` : ''}`;
+    const s = scaffold({ settings: { env: {} }, stamp });
+    layTeam(s.install, o);
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: path.join(s.install, 'no-account') };
+    for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_')) delete env[k];
+    const out = run(['--snapshot', s.snap, '--root', s.install, '--fixture', s.fixtureFile], env).out;
+    return out.split('\n').filter((l) => l.startsWith('agents:') || l.startsWith('!! ALFRED_CODE_AGENTS'));
+}
+
+test('preflight: the agents line adds yours in a team project (D12)', () =>
+{
+    const local = localText('cursor');
+    assert.deepStrictEqual(teamPreflight({ team: teamText('claude', 'cursor'), local }), ['agents: claude,cursor (saved; yours cursor)']);
+    assert.deepStrictEqual(teamPreflight({ team: teamText(), local }), ['agents: absent, not asked (yours cursor)']);
+    assert.deepStrictEqual(teamPreflight({ team: teamText(), local, told: ['agents-asked'] }), ['agents: absent, asked (yours cursor)']);
+    const bad = teamPreflight({ team: teamText('claude'), local: localText('Cursor') });
+    assert.strictEqual(bad[0], 'agents: claude (saved; yours invalid)');
+    assert.match(bad[1] as string, /^!! ALFRED_CODE_AGENTS is 'Cursor'/);
+});
+
+test('preflight: a project-scope answer in settings.local.json outside a team project is not yours', () =>
+{
+    assert.deepStrictEqual(teamPreflight({ team: teamText('claude'), local: localText('cursor'), tracked: false }), ['agents: cursor (saved)']);
+});
+
+test('preflight: a team file that gives no value is unknown, never absent', () =>
+{
+    for (const [text, why] of UNREAD_TEAM)
+    {
+        const unread = `^agents: unknown - variables\\.json cannot be read \\(${why}\\)`;
+        const alone = teamPreflight({ team: text });
+        assert.match(alone[0] as string, new RegExp(`${unread}$`), text);
+        assert.strictEqual(alone.length, 1, text);
+        assert.match(teamPreflight({ team: text, tracked: false })[0] as string, new RegExp(`${unread}$`), text);
+        assert.match(teamPreflight({ team: text, local: localText('cursor') })[0] as string, new RegExp(`${unread} \\(yours cursor\\)$`), text);
+    }
+});
+
+test('preflight: an unreadable settings.local.json in a team project is not no value of yours', () =>
+{
+    assert.deepStrictEqual(teamPreflight({ team: teamText('claude'), local: BROKEN_LOCAL }), [`agents: claude (saved; yours ${YOURS_UNKNOWN})`]);
+    assert.deepStrictEqual(teamPreflight({ team: teamText(), local: BROKEN_LOCAL }), [`agents: absent, not asked (yours ${YOURS_UNKNOWN})`]);
 });
