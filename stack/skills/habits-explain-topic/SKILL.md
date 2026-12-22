@@ -171,7 +171,7 @@ Build the page from `references/page-template.md`: Check yourself becomes radio 
 1. Re-read the file: every tag closed, every `id` unique, every `aria-labelledby` id present; in a diagram, every element inside the viewBox and no two boxes or labels overlapping (compare x, y, width, height).
 2. Each diagram label fits its box (about 0.6 x the font size per character), and the step numbers and words match the text.
 3. Each question has exactly one option marked `data-right`, and every `label for=` names an input `id` that exists.
-4. Render it where the run can - open it in a browser, or screenshot it with a headless browser - and look at it. An animated page is screenshot with reduced motion emulated, or after its run's length, so every step shows. Where nothing can render it, say it was checked by reading the code and ask the user to open it.
+4. Render it where the run can: take a screenshot with a headless browser first. A browser tool can refuse a `file:` page. Look at it, then close each browser this run opened. An animated page is screenshot with reduced motion emulated, or after its run's length, so every step shows. Where nothing can render it, say it was checked by reading the code and ask the user to open it.
 5. Fix what failed, then check again.
 
 ## Depth

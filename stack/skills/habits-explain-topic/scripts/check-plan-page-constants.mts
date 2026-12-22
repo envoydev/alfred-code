@@ -19,6 +19,8 @@ export const REFERENCE_ATTRIBUTES: readonly string[] = ['href', 'xlink:href'];
 export const REFERENCE_ELEMENTS: ReadonlySet<string> = new Set(['link', 'use', 'image']);
 
 export const LIMIT_WORDS = { step: 20, page: 25 } as const;
+// The label that marks a line as the page's own explanation: no part of the sentence's word count.
+export const EXAMPLE_LABEL = 'Example (explanation, not part of the plan):';
 export const FIRST_WORDS = 6;
 export const EXIT = { pass: 0, fail: 1 } as const;
 export const MESSAGE = {
