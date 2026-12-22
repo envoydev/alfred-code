@@ -56,7 +56,7 @@ export type Homes = { skills: Home, agents: Home } & Record<string, Home | undef
 /** What the plugin layer calls the CLI with: the runtime's runner takes a narrower `expect`, so the one cast is where the runner is made. */
 export type Cli = (argv: string[], options?: { quiet?: boolean, expect?: string | RegExp } | undefined) => boolean;
 type Library = ReturnType<typeof library.copyLibrary>;
-type Versioning = (Omit<ReturnType<typeof effectiveVersioning>, 'value'> & { value: string | null }) |{ value: null, source: string, advice: null, linked: false, chain: undefined };
+type Versioning = (Omit<ReturnType<typeof effectiveVersioning>, 'value'> & { value: string | null }) | { value: null, source: string, advice: null, linked: false, chain: undefined };
 export type Held = { skills: string[], agents: string[], rules: string[], lines: string[], keepOnly: string[], keptRules: string[], rewrite: Parameters<typeof childKeep.writeBack>[0], was: { lines: string[], rules: Record<string, string> } | null };
 type Child = { top: string | null, holders: string[], parentLines: string[], linked: Record<string, boolean | undefined> };
 export type ForgeCtx = Pick<Ctx, 'projectRoot' | 'env' | 'log' | 'note'> & { args: { forgeCli?: boolean }, rt: { platform?: string | undefined, which: (command: string, options: { env: Env }) => unknown, execCommand: (bin: string, argv: string[], options: { cwd: string, env: Env, stdio: 'ignore' }) => unknown } };

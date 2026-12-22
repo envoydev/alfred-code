@@ -23,7 +23,7 @@ import { effectiveVersioning, ownVersioningLine } from './versioning/effects.mts
 import { normaliseValue } from './versioning/rank.mts';
 import * as agentFolders from './agent-folders/effects.mts';
 import { TUNING_LEFT } from './agents-step.mts';
-import { KEY as DOCS_VERSIONING_KEY, staleSeedNotice } from './versioning/constants.mts';
+import { HELD_SOURCES, KEY as DOCS_VERSIONING_KEY, staleSeedNotice } from './versioning/constants.mts';
 import { readJson } from './json-file.mts';
 import { BRAND } from './brand.mts';
 import * as layout from '../../stack/hooks/layout.mts';
@@ -266,7 +266,7 @@ function versioningStep(ctx: Ctx): void
         });
         for (const rel of ctx.versioning.stale) ctx.log(`  ${staleSeedNotice(rel)}`);
         // Unread, the project's own answer is unknown: only one the run holds itself stands, and no consumer takes a default.
-        if (ctx.heldUnread && !(['flag', 'carry', 'own'] as string[]).includes(ctx.versioning.source)) ctx.versioning = { ...ctx.versioning, value: null };
+        if (ctx.heldUnread && !HELD_SOURCES.includes(ctx.versioning.source)) ctx.versioning = { ...ctx.versioning, value: null };
     }
     catch (err)
     {
@@ -295,6 +295,23 @@ function versioningNoticeStep(ctx: Ctx, dataIgnoreBefore: string | null): void
     ctx.agentRecord = { ...ctx.agentRecord, toldTracked: [...new Set(told)].sort() };
 }
 
+/** Whether what lands at `rel` stays out of git: git says 'ignored', or there is no repository. Anything else is no. */
+export function dataKeptOut(projectRoot: string, rel: string, ignores: (projectRoot: string, rel: string) => boolean | null = dataRoot.gitIgnores): boolean
+{
+    try { return !variables.hasGitEntry(projectRoot) || ignores(projectRoot, rel) === true; }
+    catch { return false; }
+}
+
+// The unread run leaves the data root's ignore file as it is, so git says whether the credentials file may be made; a no is said.
+function secretsKeptOut({ projectRoot, dataInfo, log }: Pick<Ctx, 'projectRoot' | 'dataInfo' | 'log'>): boolean
+{
+    const rel = `${dataInfo.root}/${dataRoot.SECRETS_FILE}`;
+    if (dataKeptOut(projectRoot, rel)) return true;
+    if (!fs.existsSync(path.join(projectRoot, ...rel.split('/'))))
+        log(`  !! sensitive data: ${rel} not written - git would not ignore it, or did not say; ignore it, then run /alfred-code:update`);
+    return false;
+}
+
 // THE ONE .gitignore (the user's ruling of 2026-10-13): the data root's file carries the docs rules too
 // (docs.ensureDataIgnore), so the docs root's own file goes when it is the stack's text, and so do the nested ones an
 // earlier release wrote (docs.pruneNestedIgnores). A docs root outside the data root, or a data root whose file is the
@@ -309,7 +326,7 @@ function ignoreStep(ctx: Ctx, docsPath: string): void
     // The docs memory's union-merge attributes follow the versioning (memory-dir.mts, R10).
     ctx.docsVersioningMode = mode;
     // With no answer to shape them (the held file is unread), the ignore files already there stay as they are.
-    if (ctx.heldUnread && !mode && readOrNull(path.join(projectRoot, ...root.split('/'), '.gitignore')) !== null) { ctx.dataIgnoreOk = true; return; }
+    if (ctx.heldUnread && !mode && readOrNull(path.join(projectRoot, ...root.split('/'), '.gitignore')) !== null) { ctx.dataIgnoreOk = secretsKeptOut(ctx); return; }
     let data: ReturnType<typeof docs.ensureDataIgnore> | null = null;
     try { data = docs.ensureDataIgnore({ projectRoot, root, docsPath, mode, scope: ctx.args.scope, linkedChild: isLinkedChild(ctx), log }); }
     catch (err) { note(`${root}/.gitignore could not be written (${(err as Error).message}) - add ${root}/ to the repo's own .gitignore, keeping its docs/ folder visible`); }
@@ -412,7 +429,9 @@ function convertVariablesStep(ctx: Ctx): void
     const json = path.join(dataDir, layout.VARIABLES_FILE);
     // An old file with no variables.json beside it converts; one with a variables.json beside it (a teammate on 3.28.0 re-created it, or a crash fell
     // between the write and the rename) merges into it. Both run under the same guards, so a merge never moves the team's values into a file git hides.
-    if (isFile(layout.OLD_VARIABLES_FILE))
+    // A held file that gives no values: nothing converts into or out of it, and the ignore pre-write below would shape the
+    // data root's file from a default.
+    if (isFile(layout.OLD_VARIABLES_FILE) && !ctx.heldUnread)
     {
         // The pre-write's own lines wait: after a conversion or a merge the ignore pass rewrites the data root's file once more (the old re-include goes) and says it, so
         // a run that moved the file says it once; a run that did not says what the pre-write did.

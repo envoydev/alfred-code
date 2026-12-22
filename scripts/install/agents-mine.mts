@@ -35,11 +35,11 @@ export const teamTracked = (projectRoot: string, dataRoot: string, state: (file:
     teamState(projectRoot, dataRoot, state) === 'tracked';
 
 /** `git check-ignore`'s exit for the developer's settings file; null when git did not start or did not answer in time. */
-export function ignoreExit(projectRoot: string, spawn: typeof spawnCommand = spawnCommand): number | null
+export function ignoreExit(projectRoot: string, run: typeof spawnCommand = spawnCommand): number | null
 {
     try
     {
-        return spawn('git', ['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', '.claude/settings.local.json'],
+        return run('git',['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', '.claude/settings.local.json'],
             { cwd: projectRoot, stdio: 'ignore', windowsHide: true, timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).status;
     }
     catch { return null; }

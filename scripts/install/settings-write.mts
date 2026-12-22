@@ -88,7 +88,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     // the move carried is not: its row was settings.json's until this run, and the value this file holds is the user's.
     ctx.hereRows = (ctx.prior && ctx.prior.env && ctx.prior.env[ctx.label]) || {};
     const mine = [...settingsHad].filter((k) => !stackSeed(ctx, k));
-    let own = keepOwn && ctx.vars && mine.length ?Object.fromEntries(mine.map((k) => [k, ctx.settingsEnv[k]])) : null;
+    let own = keepOwn && ctx.vars && mine.length ? Object.fromEntries(mine.map((k) => [k, ctx.settingsEnv[k]])) : null;
     for (const key of own ? mine : []) delete ctx.settingsEnv[key];
     const fileValues: Env = {};
     if (ctx.vars && variablesFile && (ctx.data.env === undefined || plain(ctx.data.env)))
@@ -235,7 +235,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     {
         const decided: [string, Decision | null | undefined][] = [['ALFRED_CODE_AUTO_COMPACT', autoCompact], ['ALFRED_CODE_MEMORY', ctx.memory], ['ALFRED_CODE_AGENTS', ctx.agents], ['ALFRED_CODE_DOCS_VERSIONING', ctx.docsVersioning]];
         for (const [key, flag] of decided)
-            if (flag && flag.value && Object.hasOwn(ctx.overlay, key)) overridden(ctx, key, variablesFile);
+            if (flag && flag.value && Object.hasOwn(ctx.overlay, key) && !(agentsTeam && key === AGENTS_KEY)) overridden(ctx, key, variablesFile);
     }
     // The auto-compact window per model: since mode commands v2 the windows are writeModes's alone (modes.mts refresh, after
     // this pass, from the mode file's ALFRED_CODE_AUTO_COMPACT). This pass only takes back a row an earlier release seeded and

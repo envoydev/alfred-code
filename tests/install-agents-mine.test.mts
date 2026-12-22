@@ -113,6 +113,7 @@ for (const [what, line, c] of REFUSED)
         const r = ok(team({ ...c, runs: [MINE] }));
         assert.ok(r.out.includes(line), r.out);
         assert.notStrictEqual(envOf(r.after.local)[KEY], 'cursor', r.after.local);
+        assert.strictEqual(r.after.local, r.before.local, r.out);
         assert.doesNotMatch(r.out, /\(--agents-mine\)/);
         assert.deepStrictEqual(r.after.mdc, r.before.mdc);
         assert.strictEqual(r.after.exclude, r.before.exclude);
@@ -192,6 +193,8 @@ test('T7: a plain --agents after a developer value writes the team key at projec
     assert.strictEqual((JSON.parse(r.after.held) as { Agents?: unknown }).Agents?.toString(), 'claude,cursor', r.out);
     assert.strictEqual(envOf(r.after.local)[KEY], 'cursor');
     assert.match(r.after.managed, /variables\.json:ALFRED_CODE_AGENTS/);
+    // The developer value over the team's is what a team project is for: the run does not report it as an override.
+    assert.doesNotMatch(r.out, /variables: ALFRED_CODE_AGENTS set in \.claude\/settings\.local\.json/);
 });
 
 test('T7: a plain --agents after a developer value is dropped at local scope', POSIX_ONLY, () =>

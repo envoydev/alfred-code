@@ -278,7 +278,7 @@ function entryAtOrAbove(start: string): boolean
 }
 // Git runs in the project folder and finds its repository from the REAL path, so a root that is a link is walked both ways:
 // a `.git` on either path means a repository.
-function hasGitEntry(from: string): boolean
+export function hasGitEntry(from: string): boolean
 {
     const given = path.resolve(from);
     if (entryAtOrAbove(given)) return true;

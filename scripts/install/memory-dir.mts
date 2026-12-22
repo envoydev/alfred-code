@@ -27,7 +27,7 @@ interface Share { member: string; dir: string }
 
 type RowCtx = Pick<MemoryCtx, 'configDir' | 'projectRoot'>;
 
-interface RowDecision { skip?: true; unread?: string;mode?: string; share?: Share | null; refusal?: Refusal }
+interface RowDecision { skip?: true; unread?: string; mode?: string; share?: Share | null; refusal?: Refusal }
 type WarnUnignored = (ctx: MemoryCtx, file: string) => void;
 
 const LOCAL = 'settings.local.json';
@@ -256,7 +256,7 @@ export function step(ctx: MemoryCtx, docsPath: string, { warnUnignoredLocal = ()
     if (done.skip)
     {
         if (ctx.memoryFrom) say(done.unread ? `memory: copy not made - ${done.unread} cannot be read; once it is fixed, an update with --memory-copy makes the copy` : ctx.docsRootPending
-            ?'memory: copy not made - the docs root waits on /alfred-code:update\'s ask; an update with --memory-copy after it makes the copy'
+            ? 'memory: copy not made - the docs root waits on /alfred-code:update\'s ask; an update with --memory-copy after it makes the copy'
             : 'memory: copy not made - the data root is not valid; once it is fixed, an update with --memory-copy makes the copy');
         return;
     }

@@ -29,7 +29,7 @@ import * as links from './links.mts';
 import * as variables from './variables.mts';
 import { chainValueOf, effectiveVersioning } from './versioning/effects.mts';
 import * as agentFolders from './agent-folders/effects.mts';
-import { KEY as DOCS_VERSIONING_KEY } from './versioning/constants.mts';
+import { HELD_SOURCES, KEY as DOCS_VERSIONING_KEY } from './versioning/constants.mts';
 import { readJson } from './json-file.mts';
 import { BRAND } from './brand.mts';
 import { envOf, hookDisabled } from '../../stack/hooks/hook-prelude.mts';
@@ -102,8 +102,10 @@ export function listsStep(ctx: InstallerContext): void
         let early = null;
         try
         {
-            early = effectiveVersioning({ projectRoot: ctx.projectRoot, scope: ctx.args.scope, docsPath: copy.resolveDocsRoot(ctx.projectRoot, ctx.args.scope), dataRoot: ctx.dataInfo.root, env: ctx.env, flag: ctx.args.docsVersioning,
-                reseed: ctx.docsReseed, ledgerRows: ((ctx.priorLedger || {}).env || {})[layout.VARIABLES_LEDGER] || {}, answeredEnv: null }).value;
+            const got = effectiveVersioning({ projectRoot: ctx.projectRoot, scope: ctx.args.scope, docsPath: copy.resolveDocsRoot(ctx.projectRoot, ctx.args.scope), dataRoot: ctx.dataInfo.root, env: ctx.env, flag: ctx.args.docsVersioning,
+                reseed: ctx.docsReseed, ledgerRows: ((ctx.priorLedger || {}).env || {})[layout.VARIABLES_LEDGER] || {}, answeredEnv: null });
+            // Unread, only an answer the run holds itself stands, as in the second pass (versioningStep).
+            early = ctx.heldUnread && !HELD_SOURCES.includes(got.source) ? null : got.value;
         }
         catch (err) { note(ctx, `the docs versioning could not be read for the agent folders (${(err as Error).message}) - they stay as they are`); }
         ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: (m: string) => log(ctx, m), rt: ctx.rt,
