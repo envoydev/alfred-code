@@ -281,6 +281,33 @@ test('a listed folder that becomes a link opens nothing (whole-branch review I3)
     assert.deepStrictEqual(userAllowances(undefined, file(entry), untracked).opened, [realish(entry)], 'a real folder there stands again');
 });
 
+// I3 variant of the re-review: a link to a path that does not exist yet has no real path, and `echo x > <entry>` creates its target.
+const LINKS_NEED_RIGHTS = process.platform === 'win32' && 'links need rights on Windows';
+const fresh = (): void => { state.realishSeen = new Map(); state.realExisting = new Map(); };
+const viaKey = (entry: string) => { fresh(); return userAllowances(undefined, file(entry), untracked); };
+test('a dangling link at the entry, or above it, opens nothing (re-review I3 variant)', { skip: LINKS_NEED_RIGHTS }, () =>
+{
+    const out = ext('out');
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    const profile = path.join(HOME, '.zshenv');
+    assert.ok(!fs.existsSync(profile), 'the target is not made yet');
+    fs.symlinkSync(profile, out);
+    const got = viaKey(out);
+    assert.deepStrictEqual(got.opened, []);
+    assert.match(got.refused[0]!.why, /link/);
+    const behind = ext('dangling-dir');
+    fs.symlinkSync(path.join(TMP, 'nowhere'), behind);
+    assert.deepStrictEqual(viaKey(path.join(behind, 'sub')).opened, [], 'a link above the entry');
+    const absent = ext(path.join('not-made', 'sub'));
+    assert.deepStrictEqual(viaKey(absent).opened, [realish(absent)], 'an entry that is not there, with no link above it, stands');
+});
+test('an entry lstat cannot read opens nothing (re-review I3 variant)', { skip: process.platform === 'win32' && 'Windows reports a name that long as not there' }, () =>
+{
+    const got = viaKey(ext(path.join('x'.repeat(300), 'sub')));
+    assert.deepStrictEqual(got.opened, []);
+    assert.strictEqual(got.refused.length, 1);
+});
+
 // M1 of the whole-branch review: a home folder that cannot be listed gave no linked-account refusals, and the key's entries were then judged without them.
 test('a home folder that cannot be listed opens nothing from the key, and the env list stands (whole-branch review M1)', () =>
 {

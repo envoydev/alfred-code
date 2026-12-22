@@ -65,6 +65,24 @@ export function refusalContext(list: (dir: string) => string[] = (dir) => fs.rea
 // Whole-branch review I3: a listed folder that does not exist yet, or one the session removed, can be made a link to another folder, and the entry then resolves there on
 // every call. An entry whose real path on disk is another spelling than its own opens nothing; a folder that is not there has no real path and is no verdict.
 export const ALLOW_REFUSED_LINK = 'a path that is, or sits behind, a link - list the folder\'s real path';
+// The entry and every folder above it, by lstat: a link to a path that does not exist yet has no real path, and a write to the entry creates its target.
+// 'Not there' is no verdict; any other failure throws, since a name that cannot be judged may be a link.
+function linkAtOrAbove(native: string): boolean
+{
+    for (let dir = path.resolve(native); ; dir = path.dirname(dir))
+    {
+        try { if (fs.lstatSync(dir).isSymbolicLink()) return true; }
+        catch (error) { if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error; }
+        if (path.dirname(dir) === dir) return false;
+    }
+}
+export const ALLOW_REFUSED_UNREAD = 'a path that cannot be read, so it cannot be judged';
+// Why an entry's spelling opens nothing, or null.
+function spellingRefusal(native: string): string | null
+{
+    try { return linkAtOrAbove(native) || leadsElsewhere(native) ? ALLOW_REFUSED_LINK : null; }
+    catch { return ALLOW_REFUSED_UNREAD; }
+}
 function leadsElsewhere(native: string): boolean
 {
     let onDisk: string;
@@ -78,8 +96,9 @@ export function keyEntry(entry: string, ctx: AllowRefusalContext): { real: strin
 {
     const native = guardCrossProjectWriteState.nativePath(expandTilde(entry));
     if (!path.isAbsolute(native)) return { why: layoutReader().allowOutsideRefusal(native, ctx) ?? A_RELATIVE_PATH };
+    const spelled = spellingRefusal(native);
+    if (spelled !== null) return { why: spelled };
     const resolved = withoutDataAlias(realish(native));
-    if (leadsElsewhere(native)) return { why: ALLOW_REFUSED_LINK };
     const why = layoutReader().allowOutsideRefusal(resolved, ctx);
     return why === null ? { real: resolved } : { why };
 }
