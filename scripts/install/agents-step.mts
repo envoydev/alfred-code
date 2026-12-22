@@ -5,12 +5,11 @@
 import path from 'node:path';
 import * as stampLayer from './stamp-command.mts';
 import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED, variablesName } from '../../stack/hooks/layout-variables.mts';
-import type { AgentsRead, UnreadVariables } from '../../stack/hooks/layout-variables.mts';
+import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
 import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
-import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, ignoreExit, mineRefusal, servedAgents, teamState } from './agents-mine.mts';
+import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, mineBlocked, servedAgents, teamState } from './agents-mine.mts';
 import { readSettings } from './settings-files.mts';
-import { localUnusable } from './settings-targets.mts';
 import { log, plain } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
 import type { ParsedArgs } from './args.mts';
@@ -47,12 +46,6 @@ const broken = (file: string): boolean =>
     try { readSettings(file); return false; }
     catch { return true; }
 };
-
-// The one line that says why this run writes no developer value, or ''. One home, so the refusal of a malformed value and the step
-// that takes --agents-mine can never disagree on whether the write happens.
-const mineBlocked = (projectRoot: string, state: variables.TrackedState, unread: UnreadVariables | null): string =>
-    (unread ? `!! agents: ${unread.name} cannot be read - your own choice is not written`
-        : mineRefusal({ team: state, ignored: ignoreExit(projectRoot), unusable: localUnusable(path.join(projectRoot, '.claude', 'settings.local.json')) }));
 
 const HINT_TEAM = 'fix that line or pass --agents claude|cursor|claude,cursor';
 const HINT_MINE = 'fix that line or pass --agents-mine claude|cursor|claude,cursor';

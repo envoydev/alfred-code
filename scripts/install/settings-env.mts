@@ -7,6 +7,7 @@ import { BY_STACK_KEY, HOOKS_OFF_KEY, REMOVED_LINE } from './hooks-off-constants
 import type { FileState } from './hooks-off-types.mts';
 import { AGENTS_KEY, AGENTS_VALUES, shownAgents } from '../../stack/hooks/layout-variables.mts';
 import { AGENTS_MINE_REMOVE } from './agents-mine.mts';
+import { keptMineLine } from './variables.mts';
 
 const RENAME_CHAIN_MAX = 8;
 // The name a key ends on after every rename in `renameTo`.
@@ -299,7 +300,7 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
             changed = true;
             log(`  ${where} '${old}' removed (--agents-mine team) - the team's value serves you again`);
         }
-        else log(`  !! ${where} kept - (${String(old).length} chars) is not one of claude, cursor, claude,cursor, so it is yours`);
+        else log(keptMineLine(where, old));
     }
 
     // 4. SEEDS - absent-only, from the catalog, which is the one list. `seeds` narrows them: a joined child seeds only what

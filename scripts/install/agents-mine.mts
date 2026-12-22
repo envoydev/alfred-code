@@ -3,8 +3,9 @@
 
 import path from 'node:path';
 import { OLD_VARIABLES_FILE, VARIABLES_FILE, parseAgents, variablesName } from '../../stack/hooks/layout-variables.mts';
-import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
+import type { AgentsRead, UnreadVariables } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
+import { localUnusable } from './settings-targets.mts';
 import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE } from './cursor-rules/constants.mts';
 import { spawnCommand } from './runtime.mts';
 import type { AgentsChoice } from './agents-step.mts';
@@ -55,6 +56,14 @@ export function mineRefusal(o: { team: variables.TrackedState; ignored: number |
     if (o.ignored !== 0) return '!! agents: git could not say whether .claude/settings.local.json is ignored - your own choice is not written';
     return o.unusable === '' ? '' : `!! agents: .claude/settings.local.json is ${o.unusable} - your own choice is not written`;
 }
+
+/**
+ * The one line that says why this run writes no developer value, or ''. One home, so the installer's refusal of a malformed value,
+ * the step that takes --agents-mine and `variables.js set --mine` never disagree on whether the write happens.
+ */
+export const mineBlocked = (projectRoot: string, state: variables.TrackedState, unread: UnreadVariables | null): string =>
+    (unread ? `!! agents: ${unread.name} cannot be read - your own choice is not written`
+        : mineRefusal({ team: state, ignored: ignoreExit(projectRoot), unusable: localUnusable(path.join(projectRoot, '.claude', 'settings.local.json')) }));
 
 /**
  * Which passes a served value changes from what the team's read alone does, judged on each pass's effective pick. An absent team

@@ -13,6 +13,7 @@ import path from 'node:path';
 import { SECRET_SHAPE, PEM_PRIVATE } from '../credential-shapes.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import { applyJson, orderJson } from './variables-json.mts';
+import { AGENTS_VALUES } from '../../stack/hooks/layout-variables.mts';
 import { textOf, dotenvOfText, variablesOfParsed } from '../../stack/hooks/layout-variables-json.mts';
 import { DATA_IGNORE_HEAD, dataRootOf } from '../../stack/mcp/data-root.mts';
 import { isStackText } from './agent-folders/plan.mts';
@@ -376,12 +377,18 @@ function pairsOf(input: Array<string | [string, unknown]> | Record<string, unkno
     });
 }
 
+/** The line for a developer's agents value that is none of the three literals: the stack wrote none such, so it stays. */
+export const keptMineLine = (where: string, held: unknown): string =>
+    `  !! ${where} kept - (${String(held).length} chars) is not one of claude, cursor, claude,cursor, so it is yours`;
+
 // D5's routing for each pair. An empty value (`KEY=`) removes the key. { written, toLocal, toSettings, refused }: the keys
 // each way - `toSettings` at project or user scope where git ignores the file (D6): the key lands in settings.local.json,
 // the stack's file at every scope since mode v2 stage 2, in the same write as `toLocal`.
 // `team`: the value is the team's (the docs-versioning seed at project scope, C7) - a key settings.local.json holds is
-// still written to variables.json, and the developer's own value is left as it is.
-export function set(projectRoot: string, pairs: Array<string | [string, unknown]> | Record<string, unknown> | null | undefined, { scope, env = process.env, log = console.log, team = false }: { scope?: string | undefined, env?: Env | undefined, log?: ((line: string) => void) | undefined, team?: boolean | undefined } = {}): { written: string[], toLocal: string[], toSettings: string[], refused: string[] }
+// still written to variables.json, and the developer's own value is left as it is. `teamKeys` says the same of the keys it
+// names alone. `mine`: ALFRED_CODE_AGENTS alone, into settings.local.json whether or not it holds the key; the caller has
+// run agents-mine's mineBlocked first.
+export function set(projectRoot: string, pairs: Array<string | [string, unknown]> | Record<string, unknown> | null | undefined, { scope, env = process.env, log = console.log, team = false, teamKeys = [], mine = false }: { scope?: string | undefined, env?: Env | undefined, log?: ((line: string) => void) | undefined, team?: boolean | undefined, teamKeys?: string[] | undefined, mine?: boolean | undefined } = {}): { written: string[], toLocal: string[], toSettings: string[], refused: string[] }
 {
     const root = path.resolve(projectRoot);
     const runScope = scope || stamp.installScope(root);
@@ -398,7 +405,11 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     let localChanged = false;
     let heldName: string | null | undefined; // the file git holds (undefined: not asked yet)
     let verdict: IgnoreVerdict | undefined;
-    for (const [key, raw] of pairsOf(pairs))
+    const words = pairsOf(pairs);
+    // A --mine call that names another key is refused whole.
+    const others = mine ? words.filter(([key]) => key !== layout.AGENTS_KEY) : [];
+    for (const [key] of others) refuse(key || '(a word)', `- --mine takes ${layout.AGENTS_KEY} alone - not written`);
+    for (const [key, raw] of others.length ? [] : words)
     {
         if (!key || !KEY_NAME.test(key)) { refuse('(a word)', 'is no KEY=value pair - not written'); continue; }
         const value = raw === null || raw === undefined || raw === '' ? null : String(raw);
@@ -411,7 +422,36 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
             refuse(key, '- the value has a credential\'s shape; a credential goes in the data root\'s .secrets - not written');
             continue;
         }
-        if (!team && heldLocally(local, key))
+        if (mine)
+        {
+            if (value !== null && !AGENTS_VALUES.includes(value)) { refuse(key, `- ${layout.parseAgents(value).error} - not written`); continue; }
+            const writable = localForWrite(root, local);
+            local = writable;
+            const held = writable.data.env[key];
+            if (value !== null)
+            {
+                const same = held === value;
+                writable.data.env[key] = value;
+                localChanged ||= !same;
+                result.toLocal.push(key);
+                log(same ? `variables: ${key} already so in .claude/${LOCAL}` : `variables: ${key} set in .claude/${LOCAL} (it overrides ${name} here)`);
+            }
+            else if (!heldLocally(writable, key)) log('agents: no choice of yours is held here - nothing removed');
+            else if (AGENTS_VALUES.includes(String(held)))
+            {
+                delete writable.data.env[key];
+                localChanged = true;
+                result.toLocal.push(key);
+                log(`variables: ${key} removed from .claude/${LOCAL} - ${name} answers for it here`);
+            }
+            else
+            {
+                result.refused.push(key);
+                log(keptMineLine(`${LOCAL} env: ${key}`, held));
+            }
+            continue;
+        }
+        if (!team && !teamKeys.includes(key) && heldLocally(local, key))
         {
             if (value === null) delete local.data.env[key];
             else local.data.env[key] = value;

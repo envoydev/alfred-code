@@ -3,6 +3,7 @@
 // in place of a hand merge into settings, and show what each key reads as.
 //
 //   node scripts/variables.js set --root <dir> [--scope project|user|local] [--track-docs | --anyway] KEY=value ...   (KEY= removes the key)
+//   node scripts/variables.js set --root <dir> ALFRED_CODE_AGENTS=value --mine   (one developer's own value, in settings.local.json)
 //   node scripts/variables.js show --root <dir>
 //   node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]   (the docs-versioning answer)
 //   node scripts/variables.js agents --root <dir>   (the saved agents choice as the installer reads it, then whether a .cursor folder is there)
@@ -17,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import { AGENTS_KEY, agentsLine, parseAgents } from '../stack/hooks/layout-variables.mts';
-import { agentsDataRoot, readAgents } from './install/agents-read.mts';
+import { agentsDataRoot, readAgents, unreadAgents } from './install/agents-read.mts';
 import * as variablesLib from './install/variables.mts';
 import * as stamp from './install/stamp-command.mts';
 import { envRows, formatEnv } from './variables-env.mts';
@@ -32,7 +33,7 @@ const require = createRequire(import.meta.url);
 interface VariablesApi
 {
     show(projectRoot: string, options?: { env?: NodeJS.ProcessEnv }): { key: string; value: string; source: string }[];
-    set(projectRoot: string, pairs: string[], options?: { scope?: string | undefined; env?: NodeJS.ProcessEnv }): { refused: string[] };
+    set(projectRoot: string, pairs: string[], options?: { scope?: string | undefined; env?: NodeJS.ProcessEnv; teamKeys?: string[]; mine?: boolean }): { refused: string[] };
     rootOf(place: string): string;
 }
 interface LayoutApi
@@ -61,6 +62,7 @@ const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && 
 
 const USAGE = [
     'usage: node scripts/variables.js set --root <dir> [--scope project|user|local] [--track-docs | --anyway] KEY=value ...',
+    `       node scripts/variables.js set --root <dir> ${AGENTS_KEY}=value --mine`,
     '       node scripts/variables.js show --root <dir>',
     '       node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]',
     '       node scripts/variables.js agents --root <dir>',
@@ -78,6 +80,7 @@ interface Args
     child: boolean;
     trackDocs: boolean;
     anyway: boolean;
+    mine: boolean;
     catalog: string;
     migrations: string;
     view: View | '';
@@ -87,7 +90,7 @@ export function parse(argv: string[]): Args | null
 {
     const [cmd, ...rest] = argv;
     if (cmd === undefined || !['set', 'show', 'recommend', 'agents', 'env'].includes(cmd)) return null;
-    const out: Args = { cmd, root: process.cwd(), scope: '', pairs: [], child: false, trackDocs: false, anyway: false, catalog: '', migrations: '', view: '' };
+    const out: Args = { cmd, root: process.cwd(), scope: '', pairs: [], child: false, trackDocs: false, anyway: false, mine: false, catalog: '', migrations: '', view: '' };
     for (let i = 0; i < rest.length; i++)
     {
         const word = rest[i] as string;
@@ -106,6 +109,7 @@ export function parse(argv: string[]): Args | null
         else if (cmd === 'recommend' && word === '--child') out.child = true;
         else if (cmd === 'set' && word === '--track-docs') out.trackDocs = true;
         else if (cmd === 'set' && word === '--anyway') out.anyway = true;
+        else if (cmd === 'set' && word === '--mine') out.mine = true;
         else return null;
     }
     if (cmd === 'env' && (!out.catalog || !out.migrations)) return null;
@@ -182,11 +186,27 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
         const { error } = parseAgents(pair.slice(AGENTS_KEY.length + 1));
         if (error) { console.error(error); return 1; }
     }
+    const root = path.resolve(args.root);
+    const dataRoot = variablesLib.rootOf(root);
+    const mineLib = require('./install/agents-mine.mts') as typeof import('./install/agents-mine.mts');
+    if (args.mine)
+    {
+        // A call that names another key is set()'s refusal, whole, with its own line.
+        if (args.pairs.every((p) => p.startsWith(`${AGENTS_KEY}=`)))
+        {
+            const unread = unreadAgents(root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot, team: true });
+            const blocked = mineLib.mineBlocked(root, mineLib.teamState(root, dataRoot), unread);
+            if (blocked) { console.error(blocked); return 1; }
+        }
+        return variables.set(args.root, args.pairs, { env, mine: true }).refused.length ? 1 : 0;
+    }
     // Loaded here, never at the top: the gate's imports pull in hook-prelude, which applies the variable chain to process.env at load,
     // and `show` must read the launch env as it was before that (a static import made every inherited value read as `env`).
     const gated = (require('./variables-docs-versioning.mts') as typeof import('./variables-docs-versioning.mts')).gateDocsVersioning(args);
     if (gated !== null) return gated;
-    const got = variables.set(args.root, args.pairs, { scope: args.scope || undefined, env });
+    // In a team project a plain set of the agents key is the team's value, held developer value or not; every other key routes as before.
+    const teamKeys = mineLib.teamTracked(root, dataRoot) ? [AGENTS_KEY] : [];
+    const got = variables.set(args.root, args.pairs, { scope: args.scope || undefined, env, teamKeys });
     recordAnswer(args, got);
     return got.refused.length ? 1 : 0;
 }
