@@ -6,7 +6,7 @@
 interface ShellWord { raw: string; s: number }
 interface ShellRedirect { op: string; target: ShellWord }
 interface ShellCandidateWord { name: string; at: number; chain: readonly string[] }
-interface ShellCommand { redirs: readonly ShellRedirect[]; cands: readonly ShellCandidateWord[]; words: readonly ShellWord[] }
+interface ShellCommand { redirs: readonly ShellRedirect[]; cands: readonly ShellCandidateWord[]; words: readonly ShellWord[]; end?: number | undefined }
 interface ArgEntry { word: ShellWord; text: string; search: boolean }
 interface PathCandidate { text: string; index: number; search: boolean; scanned: boolean; moves?: boolean }
 interface FlagSpec { pattern: RegExp; file: RegExp | null; none: RegExp | null; values: Set<string> }
@@ -50,6 +50,16 @@ const PROSE_VERBS = new Set(['echo', 'printf']);
 // The verbs that move the shell's folder (shell-writes.mts CD_VERBS). Their operand is judged at the verb's own index, so it
 // resolves from the folder before that move: `cd sub; cd ..` reads `..` from `sub`, once.
 const CD_VERBS = new Set(['cd', 'pushd', 'chdir', 'sl', 'set-location', 'push-location']);
+// A step back up from a folder the guard does not know (stepsBack): the whole word of a `cd` into a plain variable, the
+// variables that name a known place, what counts as giving a variable a value, and the commands that may follow the step.
+const PLAIN_VAR = /^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1$/;
+const KNOWN_PLACE_VARS = ['PWD', 'OLDPWD', 'HOME', 'CLAUDE_PROJECT_DIR'];
+const STEP_UP = /^\.\.\/?$/;
+const ASSIGNS_NAME = /^([A-Za-z_]\w*)\+?=/;
+const ASSIGNING_VERBS = new Set(['read', 'mapfile', 'readarray', 'getopts']);
+const LOOPS_OUT = /\.\.|^["']?[/~$`]/;
+const QUIET_VERBS = new Set(['echo', 'printf', 'pwd', 'true', ':']);
+const QUOTED_WORD = /^(?:'[^']*'|"[^"]*")$/;
 // `-F<file>`, the file attached to the flag, of `git commit` and `git tag`: only the boolean short flags of those verbs may stand
 // before the `F` in a cluster (`-aF<file>`), so `-mFoo` stays a message. `-F-` is stdin, and a `~` right after the flag is no home
 // (see LONG_FLAG_TILDE for `--file=~`).
@@ -206,6 +216,60 @@ function argEntries(name: string, words: readonly ShellWord[], dequote: Dequote,
   return out;
 }
 
+// The variables a command gives a value to, which a `cd` into them therefore does not leave unknown in the same way: an
+// assignment, `read` and its like, `printf -v`, and a loop over words that can leave the folder (`for r in ..`).
+function assignedNames(cmds: readonly ShellCommand[], dequote: Dequote): Set<string> {
+  const names = new Set(KNOWN_PLACE_VARS);
+  for (const cmd of cmds) {
+    for (const word of cmd.words) { const found = ASSIGNS_NAME.exec(word.raw); if (found) names.add(found[1] as string); }
+    for (const cand of cmd.cands) {
+      const own = cmd.words.slice(cand.at + 1).map((w) => w.raw);
+      if (ASSIGNING_VERBS.has(cand.name)) for (const raw of own) names.add(dequote(raw));
+      if (cand.name === 'printf' && own[0] === '-v' && own[1]) names.add(dequote(own[1]));
+      if (cand.name === 'for' && own[1] === 'in' && own.slice(2).some((raw) => LOOPS_OUT.test(raw))) names.add(dequote(own[0] as string));
+    }
+  }
+  return names;
+}
+// Where each `cd ..` that only steps back out stands (the position of its verb): it undoes one earlier `cd` into a plain
+// variable in the same subshell, and after it the unit holds nothing that could use the folder it lands in - loop words,
+// further such pairs, `echo` and its like with options and quoted text, `ls` with options alone, and no redirect.
+function stepsBack(cmds: readonly ShellCommand[], dequote: Dequote): Set<number> {
+  const assigned = assignedNames(cmds, dequote);
+  const entries: Array<{ at: number; name: string | null; operands: string[]; end: number | undefined }> = [];
+  for (const cmd of cmds) {
+    for (const redir of cmd.redirs) entries.push({ at: redir.target.s, name: null, operands: [], end: cmd.end });
+    for (const [k, cand] of cmd.cands.entries()) {
+      const next = cmd.cands[k + 1];
+      const operands = cmd.words.slice(cand.at + 1, next ? next.at : cmd.words.length).map((w) => w.raw);
+      entries.push({ at: (cmd.words[cand.at] as ShellWord).s, name: cand.name.toLowerCase(), operands, end: cmd.end });
+    }
+  }
+  entries.sort((a, b) => a.at - b.at);
+  const open: Array<{ at: number; end: number | undefined }> = [];
+  const steps: number[] = [];
+  // the position of the last thing a step may not come before: any command that could use the folder, and a `cd` into a
+  // variable that is never stepped back out of
+  let last = -1;
+  for (const { at, name, operands, end } of entries) {
+    while (open.length && open[open.length - 1]?.end !== undefined && (open[open.length - 1]?.end as number) < at) last = Math.max(last, (open.pop() as { at: number }).at);
+    if (name !== null && CD_VERBS.has(name)) {
+      const only = operands.length === 1 ? (operands[0] as string) : '';
+      const variable = name === 'cd' ? PLAIN_VAR.exec(only) : null;
+      if (variable && !assigned.has((variable[2] || variable[3]) as string)) { open.push({ at, end }); continue; }
+      if (name === 'cd' && STEP_UP.test(only) && open.length && open[open.length - 1]?.end === end) { open.pop(); steps.push(at); continue; }
+      for (const left of open.splice(0)) last = Math.max(last, left.at);
+      last = Math.max(last, at);
+      continue;
+    }
+    const quiet = name === 'for' || (name === 'ls' && operands.every((raw) => raw.startsWith('-')))
+      || (name !== null && QUIET_VERBS.has(name) && operands.every((raw) => raw.startsWith('-') || QUOTED_WORD.test(raw)));
+    if (!quiet) last = Math.max(last, at);
+  }
+  for (const left of open) last = Math.max(last, left.at);
+  return new Set(steps.filter((at) => at > last));
+}
+
 // The words of a parsed shell command (shell-writes.mts parseShell's `cmds`) that can name a path to read, in order, each
 // { text, index, search, scanned }: the arguments of every command word - a wrapper's own options left out, so find's roots
 // count when it runs another command with `-exec` - an input redirect's target, a here-string's text and each absolute,
@@ -250,13 +314,14 @@ export function shellReadHits(units: readonly ScanUnit[], env: ReadEnv): ReadHit
   for (const unit of units) {
     const cands: PathCandidate[] = shellCandidates(unit.cmds, env.dequote, POWERSHELL_TOOL.test(String(env.tool || '')));
     for (const body of unit.texts || []) for (const found of body.text.match(PATH_IN_TEXT) || []) cands.push({ text: found, index: body.index, search: false, scanned: true });
+    const back = stepsBack(unit.cmds, env.dequote);
     for (const cand of cands) {
       if (existing >= SHELL_PATHS_MAX) return hits;
       const word = unit.expandVars(cand.text, cand.index);
       if (env.isVar(word)) continue;
       const base = unit.anchorAt(cand.index);
       // A step back up from a folder nobody knows (`cd $r; ls; cd ..`) moves the shell and reads nothing.
-      if (!base && cand.moves && (word === '..' || word === '../')) continue;
+      if (!base && cand.moves && back.has(cand.index)) continue;
       if (!cand.scanned && !isExplicitPath(word, env.platform) && (!base || base === env.root)) continue;
       const fixed = READ_GLOB_CHAR.test(word) ? globPrefix(word) || '.' : word;
       const abs = env.resolve(fixed, base || env.cwd);

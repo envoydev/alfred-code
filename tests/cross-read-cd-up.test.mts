@@ -25,6 +25,42 @@ test('pin: a cd up from a known folder, and every read past the workspace, still
   }
 }));
 
+test('a step back out of a cd into a plain variable passes, with nothing but quiet commands after it', withFixture((fx) => {
+  for (const command of [
+    'for r in api web; do (cd $r; npm test); done',
+    'for r in api web; do cd $r; npm test; cd ..; done',
+    'for r in api web; do cd "$r"; cd ..; echo "done one"; pwd; ls -la; done',
+    'cd $a; cd ..; cd ${b}; cd ..; true',
+  ]) passes(fx, bash(command), {}, command);
+}));
+
+test('every other cd up from an unknown folder keeps the ask', withFixture((fx) => {
+  fx.put('work/other-app/notes.md');
+  for (const command of [
+    'cd $X && cd .. && rm -rf other-app',
+    'cd "$CLAUDE_PROJECT_DIR" && cd .. && rm -rf other-app',
+    'cd "$CLAUDE_PROJECT_DIR"; cd ..; echo x > other-app/notes.md',
+    'cd $X; cd ..; cd other-app; git commit -am x',
+    "cd $X; cd ..; sed -i '' s/a/b/ other-app/notes.md",
+    'cd "$PWD"; cd ..; cat other-app/notes.md',
+    'cd -; cd ..; rm -rf other-app',
+    'D=src; cd $D; cd ..; cd ..; ls',
+    // no earlier cd for this `..`, a variable the line reads or loops over a way out, an operand, a redirect, a subshell's cd
+    'cd $r; cd ..; cd ..; ls',
+    'cd $r; cd sub; cd ..; ls',
+    'read r; cd $r; cd ..; ls',
+    'for r in ..; do cd $r; cd ..; ls; done',
+    'cd $r; cd ..; ls "other-app"',
+    'cd $r; cd ..; echo *',
+    'cd $r; cd ..; ls > out.txt',
+    'cd $r; cd ..; ls | xargs cat',
+    'cd $a; (cd $b); cd ..; cd ..; ls',
+    'cd $r; cd ..; cd $s; ls',
+    'cd "$OLDPWD"; cd ..; ls',
+    'cd "$HOME"; cd ..; ls',
+  ]) asks(fx, bash(command), {}, command);
+}));
+
 test('the read ask says that /add-dir does not open this guard', withFixture((fx) => {
   assert.match(blockText(asks(fx, read(fx.other), {}, 'a sibling project')), /`\/add-dir` does not open this guard/);
 }));
