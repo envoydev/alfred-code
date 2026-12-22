@@ -408,13 +408,16 @@ test('set --mine refuses outside a team project with the D3.1 line', (t) =>
     assert.deepStrictEqual(p.bytes(), before);
 });
 
-const MINE_REFUSED: { what: string; line: string; lay?: Parameters<typeof teamProject>[1]; git?: string; words?: string[] }[] = [
+const MINE_REFUSED: { what: string; line: string; lay?: Parameters<typeof teamProject>[1]; git?: string; words?: string[]; broken?: 'project' | 'account' }[] = [
     { what: 'a git that cannot say whose the file is', line: "!! agents: git could not say whether variables.json is the team's here - your own choice is not written", git: '*ls-files*' },
     { what: 'a git that cannot say whether it is tracked', line: '!! agents: git could not say whether .claude/settings.local.json is tracked - your own choice is not written', git: '*ls-files*icase*' },
     { what: 'no ignore rule', line: '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore', lay: { ignored: false } },
     { what: 'a git that cannot say whether it is ignored', line: '!! agents: git could not say whether .claude/settings.local.json is ignored - your own choice is not written', git: '*check-ignore*settings.local.json*' },
     { what: 'a settings.local.json that is not JSON', line: '!! agents: .claude/settings.local.json is not valid JSON - your own choice is not written', lay: { local: '{' } },
     { what: 'a team file that cannot be read', line: '!! agents: variables.json cannot be read - your own choice is not written', lay: { held: '{' } },
+    // With no team key, a settings.json that does not parse may hold the value: the installer refuses there, and so does this verb.
+    { what: 'a broken .claude/settings.json over no team key', line: '!! agents: .claude/settings.json cannot be read - your own choice is not written', lay: { held: '{}\n' }, broken: 'project' },
+    { what: 'a broken account settings.json over no team key', line: '!! agents: the account settings.json cannot be read - your own choice is not written', lay: { held: '{}\n' }, broken: 'account' },
     { what: 'a value that is none of the three', line: "ALFRED_CODE_AGENTS is 'Cursor' - it takes claude, cursor or claude,cursor", words: ['ALFRED_CODE_AGENTS=Cursor', '--mine'] },
     { what: 'another key beside it', line: '!! variables: ALFRED_CODE_MEMORY - --mine takes ALFRED_CODE_AGENTS alone - not written', words: ['ALFRED_CODE_AGENTS=cursor', 'ALFRED_CODE_MEMORY=docs', '--mine'] },
     { what: 'docs versioning alone', line: '!! variables: ALFRED_CODE_DOCS_VERSIONING - --mine takes ALFRED_CODE_AGENTS alone - not written', words: ['ALFRED_CODE_DOCS_VERSIONING=git', '--mine'] },
@@ -423,6 +426,8 @@ for (const c of MINE_REFUSED)
     test(`set --mine with ${c.what} exits 1 and writes nothing`, c.git ? POSIX_ONLY : {}, (t) =>
     {
         const p = teamProject(t, { local: { MY_KEY: 'a' }, ...c.lay });
+        const accountDir = p.env.CLAUDE_CONFIG_DIR ?? path.join(p.dir, '.claude');
+        if (c.broken) put(path.join(c.broken === 'account' ? accountDir : path.join(p.root, '.claude'), 'settings.json'), '{');
         const before = p.bytes();
         for (const words of [c.words ?? ['ALFRED_CODE_AGENTS=cursor', '--mine'], ...(c.words ? [] : [['ALFRED_CODE_AGENTS=', '--mine']])])
         {

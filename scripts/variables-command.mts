@@ -19,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import { AGENTS_KEY, parseAgents } from '../stack/hooks/layout-variables.mts';
-import { agentsDataRoot, unreadAgents } from './install/agents-read.mts';
+import { agentsDataRoot, teamAgents } from './install/agents-read.mts';
 import * as variablesLib from './install/variables.mts';
 import * as stamp from './install/stamp-command.mts';
 import { envRows, formatEnv } from './variables-env.mts';
@@ -200,7 +200,8 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
         // A call that names another key is set()'s refusal, whole, with its own line.
         if (args.pairs.every((p) => p.startsWith(`${AGENTS_KEY}=`)))
         {
-            const unread = unreadAgents(root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot, team: true });
+            const where = { configDir: env.CLAUDE_CONFIG_DIR, dataRoot };
+            const unread = mineLib.unreadChoice(root, { ...where, team: true, from: teamAgents(root, where).from });
             const blocked = mineLib.mineBlocked(root, mineLib.teamState(root, dataRoot), unread);
             if (blocked) { console.error(blocked); return 1; }
         }
