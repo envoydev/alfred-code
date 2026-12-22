@@ -10,12 +10,14 @@ The user typed `/mode-auto-run <request>` and walked away. Typing it is the waiv
 this session (its `AUTO` stamp) and opened this run's marker. Every ask that marks one (Recommended) option is answered
 with it; a question opening 'waits for you:' is parked - left undone and listed under Left for you; a pick with no
 single mark is the run's own, logged as `auto:` - and the run goes on until its close. A design or product choice is
-asked without the 'waits for you:' prefix, so the run takes its Recommended option - only when it asks no fact only the
-user knows (which account, did it pass on their machine) and no skill or rule makes it wait. The asks of
-`/alfred-code:init`, `update`, `configure` and `validate` are never auto-run's: they go to the user. Auto-run outlives the run: it stays on for the session until the user
-types `/alfred-code:mode:auto-run off`. The limits stay where they are - nothing outward, nothing paid. A guard's
-security ask - a credential shown, work discarded, a write outside the project, a protective guard switched off - is
-never auto-run's to allow: take its safe option and list the act for the user in the close. A guard block goes by its class:
+asked without the 'waits for you:' prefix, so the run takes its Recommended option. Keep the prefix when an option
+deletes or overwrites data, shows a secret, spends money or switches a guard off, when it asks a fact only the user knows
+(which account, did it pass on their machine), or when a skill or rule makes it wait: auto-run answers an ask without it.
+The asks of `/alfred-code:init`, `update`, `configure` and `validate` are never auto-run's: they go to the user. Auto-run
+outlives the run: it stays on for the session until the user types `/alfred-code:mode:auto-run off`. The limits stay
+where they are - nothing outward, nothing paid. A guard's security ask - a credential shown, work discarded, a write
+outside the project, a protective guard switched off - is never auto-run's to allow: take its safe option and list the
+act for the user in the close. A guard block goes by its class:
 
 - A block that leads 'Not asked - take this route instead: <route>' is a deny: take the route.
 - A critical act (a credential shown, work discarded, a write outside the project, a protective guard switched off, a

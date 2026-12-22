@@ -602,6 +602,8 @@ test('D1.4: mode-auto-run and task-solve name no presence test for asks', () =>
     assert.ok(description.length > 0 && !description.includes('while the user is away'), `mode-auto-run description: ${description}`);
     assert.ok(mode.includes("a question opening 'waits for you:' is parked"), 'the waits-for-you ask is parked');
     assert.ok(mode.includes("A design or product choice is asked without the 'waits for you:' prefix"), 'a design ask is answered');
+    assert.ok(mode.includes('Keep the prefix when an option deletes or overwrites data, shows a secret, spends money or switches a guard off'), 'a harmful option keeps the prefix');
+    assert.ok(mode.includes('when it asks a fact only the user knows'), 'a fact only the user knows keeps the prefix');
     assert.ok(!flat(skill('task-solve')).includes('Auto-run, away:'), 'task-solve: no away-only no-ask line');
     assert.ok(!flat(read('stack/skills/task-solve/references/step-mechanics.md')).includes('with the user away'), 'step-mechanics: no away-only line');
     const quality = flat(read('stack/skills/capture-quality/SKILL.md'));
