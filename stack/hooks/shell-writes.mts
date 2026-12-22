@@ -31,6 +31,7 @@ import { shellVars } from './shell-writes-vars.mts';
 import { expandGitAliases } from './shell-writes-alias.mts';
 import { enclosingEnd, failedRead, NAMES_GIT, namesGit } from './shell-writes-git.mts';
 import { carriedOf } from './shell-writes-carried-of.mts';
+import { followFeeds } from './shell-writes-find.mts';
 export { SHELL_TOOLS, isShellTool, MOUNT_RE, nativePath, resolveOn, homeDir, TOO_MANY_TARGETS, FOLLOWS_AND_WRITES } from './shell-writes-constants.mts';
 export type { Span, Heredoc, Pending, Sub, LexResult, LexSnap, LexFrame, LexMemo, Redir, PFrame, Elem, Cmd, PatternState, Ctx, StackEntry, AssignEvent, Cd, Parsed, WrapperFlags, Pushed, AnchorFrame, AnchorState, NormFn, Anchor, WriteTarget, WritesOpts, PsRow, GitCall, FlagValue, TarPlan, UnzipPlan, CopyPlan, CommandWord, RuntimeScript, Budget, Unread, ScriptText, UnreadFile, ScriptRead, Run, RunOpts, EscapeRead, PrintRead, PackageRead, PackageUnread, PackageInfo, MakeRule, MakefileRead, MakefileUnread, MakefileInfo, ScriptCwd, ScanOpts, RunnerLine, SensitiveRun, SensitiveRuns, BlockMaps, LoopHead, Carried, CarriedList, Fetched, PosArgs, SetEntry, NameUnknown, NameKnown, NameValue, ElementsRead, Expanded, ExpPart, PutOpts, VarRegion, VarOpts, Pwd, ShellVars, PrintSpec, AliasErr, AliasOk, AliasTable, AliasPass, GitRegion, GitText, ScannedScript, ShellScan } from './shell-writes-constants.mts';
 export { heredocsOf, heredocBody, heredocVerbatim, heredocSubstitutions, blankHeredocs, blankComments, quotedSpans, unquote, isVar, shellWords, dequote } from './shell-writes-quote.mts';
@@ -353,12 +354,18 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
       const verbatim = sc.mapped && inner.command.length === sc.text.length;
       const place = verbatim ? (i: number) => sc.at + i : (i: number) => sc.at + (i + 1) / (inner.command.length + 2);
       const closes = sc.sourced ? enclosingEnd(P, sc.at, closesOf) : sc.end;
-      for (const t of inner.targets) { t.index = place(t.index); targets.push(t); } // the inner scan's own objects
+      for (const t of inner.targets) { // the inner scan's own objects
+        // a name the script itself set is read with the script's own reader, before the target leaves it
+        if (opts.finds && t.raw.includes('$')) t.raw = inner.expandVars(t.raw, t.index);
+        t.index = place(t.index);
+        targets.push(t);
+      }
       for (const c of inner.cds) cds.push({ 0: c[0], 1: c[1], index: place(c.index), end: c.end === undefined ? closes : place(c.end), pushd: c.pushd, popd: c.popd });
       gitWrites.push(...inner.gitWrites.map(place));
     }
   }
   if (cds !== P.cds) cds.sort((a, b) => a.index - b.index);
+  if (opts.finds) followFeeds(P.cmds, command, targets, assigns);
   targets.sort((a, b) => a.index - b.index);
   if (opts.finds) capTargets(targets, MAX_ALL_TARGETS, run.unread, opts.path || null);
   if (depth === 0 && cds.length && !run.budget.over()) {

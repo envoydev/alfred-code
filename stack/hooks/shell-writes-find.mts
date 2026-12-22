@@ -1,7 +1,8 @@
-// shell-writes-find.mts - what a `find` deletes or edits under its start points, for the scan that asks for it (`finds`).
-// A part of shell-writes.mts, loaded once beside it: `writesOf` (shell-writes-rules.mts) calls `findTargets` after its own
-// rules and hands itself in, so the two files import each other in one direction.
-import { type Cmd, FOLLOWS_AND_WRITES, MAX_TARGETS, TOO_MANY_TARGETS, type WritesOpts, type WriteTarget } from './shell-writes-constants.mts';
+// shell-writes-find.mts - what a `find` deletes or edits under its start points, what a script it runs writes, and what
+// a loop or a pipe hands a write, for the scan that asks for it (`finds`). A part of shell-writes.mts, loaded once beside
+// it: `writesOf` (shell-writes-rules.mts) calls `findTargets` after its own rules and hands itself in, so the two files
+// import each other in one direction.
+import { type Cmd, FOLLOWS_AND_WRITES, MAX_ALL_TARGETS, MAX_TARGETS, TOO_MANY_TARGETS, type WritesOpts, type WriteTarget } from './shell-writes-constants.mts';
 import { SHELLS } from './shell-writes-carried.mts';
 import { dequote } from './shell-writes-quote.mts';
 import { normCmd, parseShell, type Tok, WRAPPERS } from './shell-writes-walk.mts';
@@ -21,15 +22,22 @@ const IN_FOLDER = /^-(?:execdir|okdir)$/;
 // A start point the reader cannot know: a variable or a substitution.
 const UNREADABLE = /[$`]/;
 const SCRIPT_FLAG = /^-[a-zA-Z]*c$/;
-const SPLIT_FLAG = /^(?:-[A-Za-z0-9]*S|--split-string)/;
 const WRITE_OPERATORS = new Set(['>', '>>', '>|', '&>', '&>>', '<>']);
-// A word of a script that starts with what `find` hands it: the path (`{}`, `$0`, `$1`, `$@`, `$*`, `${1...}`, fish's
-// `$argv`) or its folder.
-const HANDED = /^(?:\{\}|\$(?:[@*]|[01](?!\d)|argv\b)|\$\{(?:[@*]|[01](?!\d))|(?:\$\(|`)\s*dirname\s+(?:--\s+)?"?\$\{?[01@])/;
-const VARIABLE = /^\$\{?([A-Za-z_]\w*)/;
 const ASSIGNMENT = /^([A-Za-z_]\w*)=([\s\S]*)$/;
-const RELATIVE = /^[^/~$`{]/;
+const IDENTIFIER = /^[A-Za-z_]\w*$/;
+const VARIABLE = /^\$\{?([A-Za-z_]\w*)\}?/;
+// A word that starts with a positional parameter: whole (`$1`, `${1}`, `$@`, fish's `$argv`), or opening an expansion (`${1%.md}`).
+const POSITION = /^\$(?:\{(\d+|[@*])\}|(\d)|([@*]|argv\b))/;
+const PARTIAL = /^\$\{(\d+|[@*])/;
+const SUBSTITUTION = /^(?:\$\(|`)\s*([\w.-]*)/;
+// What a match stands as, and what its `basename` does: a name in the folder the script runs in.
+const MATCH = '{}';
+const NAME = 'matched-name';
 const CD_NAMES = new Set(['cd', 'pushd']);
+// The verbs that take away or change what a pipe feeds them, and those that write it anywhere (read inside a find's script).
+const REMOVES = new Set(['rm', 'rmdir', 'unlink', 'shred', 'truncate', 'chmod', 'chown', 'trash', 'trash-put', 'rimraf', 'mv']);
+const FED_WRITES = new Set([...REMOVES, 'cp', 'ln', 'tee', 'touch', 'dd', 'install', 'rsync']);
+const PIPED = /^[ \t]*(?:\d?>[ \t]*\/dev\/null[ \t]*)?\|&?[ \t\n]*$/;
 const SPLIT_STRING = 'an `env -S` string inside a find action';
 const TOO_DEEP = 'a script nested too deep inside a find action';
 
@@ -91,19 +99,23 @@ function full(out: WriteTarget[], index: number): boolean {
   out.push(unreadMark(index, TOO_MANY_TARGETS));
   return true;
 }
-function deleteTargets(cmd: Cmd, c: Cand, out: WriteTarget[]): void {
+// Pushed as they are, never once per command: the caller of an inner `find` takes these back out and judges them again.
+function deleteTargets(c: Cand, index: number, out: WriteTarget[]): void {
   if (!FIND_VERBS.has(c.name) || !expression(c.argv).includes('-delete')) return;
-  const index = (cmd.words[c.at] as Tok).s;
   const { starts, follows } = findStarts(c);
-  if (follows) pushOnce(cmd, out, unreadMark(index, FOLLOWS_AND_WRITES));
-  for (const raw of starts) pushOnce(cmd, out, { raw, index, what: 'a filesystem change', verb: 'rm', argv: c.argv });
+  if (follows) out.push(unreadMark(index, FOLLOWS_AND_WRITES));
+  for (const raw of starts) out.push({ raw, index, what: 'a filesystem change', verb: 'rm', argv: c.argv });
 }
+// Whether the words run `env` with `-S`, or with any spelling of `--split-string` GNU env takes (`--s` on).
+const splitFlag = (word: string): boolean => /^-[A-Za-z0-9]*S/.test(word) || (word.startsWith('--s') && '--split-string'.startsWith(word.split('=')[0] as string));
+const splitsString = (words: string[]): boolean => words.some((w) => normCmd(w) === 'env') && words.some(splitFlag);
 // The command an exec action runs, past its wrappers, and what that command writes.
 function unwrapped(cmd: Cmd, c: Cand, writes: Writes, out: WriteTarget[]): Cand {
   if (!WRAPPERS.has(c.name)) return c;
   const words = [c.word, ...c.argv];
-  if (words.some((w) => normCmd(w) === 'env') && words.some((w) => SPLIT_FLAG.test(w))) {
-    out.push(unreadMark((cmd.words[c.at] as Tok).s, SPLIT_STRING));
+  const index = (cmd.words[c.at] as Tok).s;
+  if (splitsString(words)) {
+    out.push(unreadMark(index, SPLIT_STRING));
     return c;
   }
   const at = commandIndex(words);
@@ -112,53 +124,136 @@ function unwrapped(cmd: Cmd, c: Cand, writes: Writes, out: WriteTarget[]): Cand 
   const inner = new Cand(cmd, c.at + at, word, normCmd(word), 'find', c.chain);
   inner.args = c.args.slice(at);
   writes(cmd, inner, out, {});
-  deleteTargets(cmd, inner, out);
+  deleteTargets(inner, index, out);
   return inner;
 }
-// The script of a shell's `-c`, or none.
-function scriptOf(c: Cand): string | undefined {
+// The script of a shell's `-c` and the words after it (`$0` on, fish's from `$argv[1]`), or none.
+function scriptOf(c: Cand): { script: string; params: string[] } | undefined {
   if (!SHELLS.has(c.name)) return undefined;
   const flag = c.argv.findIndex((a) => SCRIPT_FLAG.test(a));
-  return flag < 0 ? undefined : c.argv[flag + 1];
+  const script = flag < 0 ? undefined : c.argv[flag + 1];
+  if (script === undefined) return undefined;
+  const params = c.argv.slice(flag + 2).filter((a) => a !== ';' && a !== '+');
+  return { script, params: c.name === 'fish' ? ['_', ...params] : params };
 }
-// What a script run for a `find`'s matches writes. A target that starts with what `find` hands over (HANDED, a name bound
-// to it by an assignment or a loop, or any relative path after a `cd` into it) is `{}`; every other is judged as written.
-// A script inside it is read once more (`nest`); deeper is unread.
-function scriptTargets(script: string, writes: Writes, index: number, nest: number): WriteTarget[] {
+
+// What a script of a find knows: its parameters, and what each name it sets stands for (null: a `mktemp` file).
+interface Script { params: string[]; names: Map<string, string | null>; shifted: boolean }
+// What `word` stands for as a target: `{}` where it is the match under another name - a parameter that holds one, a name
+// set from anything that is no literal and no `mktemp`, a substitution - else the word the normal rule judges. A name the
+// script never sets is the environment's and stays as written.
+function standsFor(word: string, s: Script): string {
+  if (word.includes(MATCH)) return word;
+  const sub = SUBSTITUTION.exec(word);
+  if (sub) return sub[1] === 'mktemp' ? word : sub[1] === 'basename' ? NAME : MATCH;
+  const whole = POSITION.exec(word);
+  const part = whole ? null : PARTIAL.exec(word);
+  if (whole || part) {
+    const key = (whole ? whole[1] ?? whole[2] ?? whole[3] : part?.[1]) as string;
+    const matched = s.params.slice(1).some((p) => p.includes(MATCH));
+    if (!/^\d+$/.test(key)) return matched ? MATCH : word;
+    const value = s.shifted && matched ? MATCH : s.params[Number(key)];
+    if (value === undefined) return word;
+    if (value.includes(MATCH)) return MATCH;
+    return whole ? value + word.slice(whole[0].length) : word;
+  }
+  const named = VARIABLE.exec(word);
+  const value = named ? s.names.get(named[1] as string) : undefined;
+  if (!named || value === undefined || value === null) return word;
+  return value === MATCH ? MATCH : value + word.slice(named[0].length);
+}
+// Whether any part of a word is the match.
+const refers = (word: string, s: Script): boolean => word.includes(MATCH) || word.split(/(?=\$|`)/).some((piece) => standsFor(piece, s).startsWith(MATCH));
+// What a name set to `value` stands for.
+function valueOf(value: string, s: Script): string | null {
+  if (SUBSTITUTION.exec(value)?.[1] === 'mktemp') return null;
+  const stands = standsFor(value, s);
+  // an environment name in front of the match (`"$PWD/$1"`)
+  return stands.startsWith(MATCH) || (stands.startsWith('$') && refers(value, s)) ? MATCH : stands;
+}
+// A name that was the match anywhere in the script stays it.
+const bind = (s: Script, name: string, value: string | null): void => { if (s.names.get(name) !== MATCH) s.names.set(name, value); };
+// What a command word of the script binds, before its writes are read.
+function bindings(inner: Cand, s: Script): void {
+  const argv = inner.argv;
+  if (inner.name === 'for') { if (argv[1] !== 'in' || argv.slice(2).some((a) => refers(a, s))) bind(s, argv[0] ?? '', MATCH); }
+  else if (inner.name === 'read') { for (const word of argv) if (IDENTIFIER.test(word)) bind(s, word, MATCH); }
+  else if (inner.name === 'printf' && argv[0] === '-v') bind(s, argv[1] ?? '', MATCH);
+  else if (inner.name === 'shift' || (inner.name === 'set' && argv.includes('--'))) s.shifted = true;
+}
+// What a script run for a `find`'s matches writes. A target that is the match under any name (`standsFor`), or any
+// relative path after a `cd` into it, is `{}`; every other is judged as written. `eval` and `xargs` handed the match are a
+// delete of it. A script inside it is read once more (`nest`); deeper is unread.
+function scriptTargets(run: { script: string; params: string[] }, writes: Writes, index: number, nest: number): WriteTarget[] {
   if (nest > 1) return [unreadMark(index, TOO_DEEP)];
   const out: WriteTarget[] = [];
-  const bound = new Set<string>();
-  const handed = (word: string): boolean => HANDED.test(word) || bound.has(VARIABLE.exec(word)?.[1] ?? '');
+  const s: Script = { params: run.params, names: new Map(), shifted: false };
+  const fed: WriteTarget = { raw: MATCH, index, what: 'a filesystem change', verb: 'rm' };
   let moved = false;
-  for (const cmd of parseShell(script).cmds) {
+  for (const cmd of parseShell(run.script).cmds) {
+    if (splitsString(cmd.words.map((w) => dequote(w.raw)))) out.push(unreadMark(index, SPLIT_STRING));
     for (const word of cmd.words) {
       const set = ASSIGNMENT.exec(word.raw);
-      if (set && handed(dequote(set[2] as string))) bound.add(set[1] as string);
+      if (set) bind(s, set[1] as string, valueOf(dequote(set[2] as string), s));
     }
     const found: WriteTarget[] = [];
     for (const r of cmd.redirs) if (r.target && WRITE_OPERATORS.has(r.op)) found.push({ raw: dequote(r.target.raw), index, what: 'a shell redirection', verb: '>' });
     for (const inner of cmd.cands) {
       const argv = inner.argv;
-      if (inner.name === 'for' && (argv[1] !== 'in' || argv.slice(2).some(handed))) bound.add(argv[0] ?? '');
+      bindings(inner, s);
       if (CD_NAMES.has(inner.name)) {
         const to = argv.find((a) => !a.startsWith('-')) ?? '';
-        if (handed(to)) moved = true; else if (/^[/~]/.test(to)) moved = false;
+        if (standsFor(to, s).startsWith(MATCH)) moved = true; else if (/^[/~]/.test(to)) moved = false;
       }
+      if (inner.name === 'eval' && argv.some((a) => refers(a, s))) found.push(fed);
+      if (inner.chain.includes('xargs') && (FED_WRITES.has(inner.name) || (inner.name === 'sed' && argv.some((a) => a.startsWith('-i'))))) found.push(fed);
       writes(cmd, inner, found, { finds: true, nest: nest + 1 });
       const nested = inner.via === 'find' ? undefined : scriptOf(inner);
-      if (nested !== undefined) found.push(...scriptTargets(nested, writes, index, nest + 1));
+      if (nested) found.push(...scriptTargets({ script: nested.script, params: nested.params.map((p) => standsFor(p, s)) }, writes, index, nest + 1));
     }
-    for (const t of found) out.push(t.unread ? { ...t, index } : { ...t, index, raw: handed(t.raw) || (moved && RELATIVE.test(t.raw)) ? '{}' : t.raw });
+    for (const t of found) {
+      if (t.unread) { out.push({ ...t, index }); continue; }
+      const temporary = s.names.get(VARIABLE.exec(t.raw)?.[1] ?? '') === null || SUBSTITUTION.exec(t.raw)?.[1] === 'mktemp';
+      out.push({ ...t, index, raw: moved && !temporary && !/^[/~]/.test(t.raw) ? MATCH : standsFor(t.raw, s) });
+    }
     if (full(out, index)) break;
   }
   return out;
+}
+// The actions of a `find` that another `find` runs: they are no command words of their own, so each is read here. `{}`
+// there is the inner find's match, or the outer one's where the shell's `find` put it first, so both stand.
+function innerActions(cmd: Cmd, c: Cand, writes: Writes, out: WriteTarget[], index: number, depth: number): void {
+  if (!FIND_VERBS.has(c.name)) return;
+  for (let i = 0; i < c.argv.length; i++) {
+    if (!ACTION.test(c.argv[i] as string)) continue;
+    let end = i + 1;
+    while (end < c.argv.length && c.argv[end] !== ';' && c.argv[end] !== '+') end++;
+    const word = c.argv[i + 1];
+    if (word === undefined || end === i + 1) continue;
+    if (depth > 1) { out.push(unreadMark(index, TOO_DEEP)); return; }
+    const inner = new Cand(cmd, c.at + i + 2, word, normCmd(word), 'find', c.chain);
+    inner.args = c.args.slice(i + 2, end);
+    const got: WriteTarget[] = [];
+    writes(cmd, inner, got, {});
+    const run = unwrapped(cmd, inner, writes, got);
+    innerActions(cmd, run, writes, got, index, depth + 1);
+    const script = run.argv.some((a) => a.includes(MATCH)) ? scriptOf(run) : undefined;
+    if (script) for (const t of scriptTargets(script, writes, index, 1)) got.push(t);
+    for (const t of got) {
+      if (full(out, index)) return;
+      out.push(t);
+      if (t.raw.includes(MATCH)) for (const start of findStarts(c).starts) out.push({ ...t, raw: t.raw.split(MATCH).join(start) });
+    }
+    i = end;
+  }
 }
 // What a `find` writes that its command words do not name: `-delete` removes under each start point, and a `{}` in the
 // targets of an exec action's command (from `first` on) is a path under one, so it is judged once per start point. Under
 // `-execdir` a relative target is under one too. Where a start point cannot be read, the `{}` target stays beside them,
 // judged where the shell stands.
 export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number, writes: Writes, nest = 0): void {
-  deleteTargets(cmd, c, out);
+  const index = (cmd.words[c.at] as Tok).s;
+  deleteTargets(c, index, out);
   if (c.via !== 'find') return;
   let owner: Cand | undefined;
   for (const other of cmd.cands) {
@@ -167,24 +262,77 @@ export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number
   }
   if (!owner) return;
   const { starts, follows } = findStarts(owner);
-  const index = (cmd.words[c.at] as Tok).s;
   const mine = out.splice(first);
   const run = unwrapped(cmd, c, writes, mine);
-  // only a script that was handed a match: `{}` among its words
-  const script = run.argv.some((a) => a.includes('{}')) ? scriptOf(run) : undefined;
-  if (script !== undefined) for (const t of scriptTargets(script, writes, index, nest)) mine.push(t);
+  innerActions(cmd, run, writes, mine, index, 0);
   const inFolder = IN_FOLDER.test(dequote(cmd.words[c.at - 1]?.raw ?? ''));
+  // only a script that was handed a match, or that runs in the match's folder
+  const script = inFolder || run.argv.some((a) => a.includes(MATCH)) ? scriptOf(run) : undefined;
+  if (script) for (const t of scriptTargets(script, writes, index, nest)) mine.push(t);
   const unknown = starts.some((start) => UNREADABLE.test(start));
   for (const each of mine) {
     if (full(out, index)) return;
-    const target = inFolder && !each.unread && RELATIVE.test(each.raw) ? { ...each, raw: `{}/${each.raw}` } : each;
-    if (!target.raw.includes('{}')) { pushOnce(cmd, out, target); continue; }
+    const target = inFolder && !each.unread && /^[^/~$`{]/.test(each.raw) ? { ...each, raw: `{}/${each.raw}` } : each;
+    if (!target.raw.includes(MATCH)) { pushOnce(cmd, out, target); continue; }
     if (seenIn(cmd, `template\0${owner.at}\0${keyOf(target)}`)) continue;
     if (follows) pushOnce(cmd, out, unreadMark(index, FOLLOWS_AND_WRITES));
     if (unknown) pushOnce(cmd, out, target);
     for (const start of starts) {
       if (full(out, index)) return;
-      pushOnce(cmd, out, { ...target, raw: target.raw.split('{}').join(start) });
+      pushOnce(cmd, out, { ...target, raw: target.raw.split(MATCH).join(start) });
     }
   }
+}
+
+// What a name holds once a loop or a pipe has set it: the words of `for d in a b`, the start points of a `find` piped
+// into `read`.
+interface Feed { name: string; words: string[]; at: number }
+// Whether a command fed by a pipe takes away what it is fed, and names nothing of its own.
+function takesAway(w: Cand): boolean {
+  if (w.name === 'sed') return w.argv.some((a) => a.startsWith('-i'));
+  if (!REMOVES.has(w.name)) return false;
+  const operands = w.argv.filter((a) => !a.startsWith('-'));
+  if (w.name === 'mv') return operands.length === 0 || operands[0] === MATCH;
+  return operands.slice(w.name === 'chmod' || w.name === 'chown' ? 1 : 0).every((a) => a === MATCH);
+}
+// The loops and pipes of a command: each name they set, and the start points a `find` pipes into a command that takes
+// them away (`find x | xargs rm`), which are targets of their own.
+function feedsOf(cmds: Cmd[], command: string, targets: WriteTarget[]): Feed[] {
+  const feeds: Feed[] = [];
+  for (let i = 0; i < cmds.length; i++) {
+    const cmd = cmds[i] as Cmd;
+    for (const c of cmd.cands) {
+      const argv = c.name === 'for' ? c.argv : [];
+      const words = argv.slice(2);
+      if (argv[1] === 'in' && words.every((w) => !UNREADABLE.test(w))) feeds.push({ name: argv[0] as string, words, at: (cmd.words[c.at] as Tok).s });
+    }
+    const find = cmd.cands.find((c) => FIND_VERBS.has(c.name));
+    const next = cmds[i + 1];
+    if (!find || !next?.words.length || !PIPED.test(command.slice((cmd.words[cmd.words.length - 1] as Tok).e, (next.words[0] as Tok).s))) continue;
+    const { starts, follows } = findStarts(find);
+    for (const w of next.cands) {
+      const index = (next.words[w.at] as Tok).s;
+      if (w.name === 'read') for (const name of w.argv) if (IDENTIFIER.test(name)) feeds.push({ name, words: starts, at: index });
+      if (!w.chain.includes('xargs') || !takesAway(w)) continue;
+      if (follows) targets.push(unreadMark(index, FOLLOWS_AND_WRITES));
+      for (const raw of starts) targets.push({ raw, index, what: 'a filesystem change', verb: 'rm', argv: w.argv });
+    }
+  }
+  return feeds;
+}
+// Every target that starts with a name a loop or a pipe set before it is judged once for each word the name can hold. A
+// name the command also assigns is left to the variable reader.
+export function followFeeds(cmds: Cmd[], command: string, targets: WriteTarget[], assigns: Map<string, string>): void {
+  const feeds = feedsOf(cmds, command, targets);
+  if (!feeds.length) return;
+  const out: WriteTarget[] = [];
+  for (const t of targets) {
+    const named = VARIABLE.exec(t.raw);
+    const feed = named && !assigns.has(named[1] as string) ? feeds.findLast((f) => f.name === named[1] && f.at < t.index) : undefined;
+    if (!named || !feed) out.push(t);
+    else for (const word of feed.words) { if (out.length > MAX_ALL_TARGETS) break; out.push({ ...t, raw: word + t.raw.slice(named[0].length) }); }
+    if (out.length > MAX_ALL_TARGETS) break;
+  }
+  targets.length = 0;
+  for (const t of out) targets.push(t);
 }

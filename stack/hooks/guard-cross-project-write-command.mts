@@ -495,6 +495,21 @@ function seedDangling(abs: string): void {
   if (fs.existsSync(abs)) return;
   try { guardCrossProjectWriteState.linkHere.set(abs, realish(path.resolve(path.dirname(abs), fs.readlinkSync(abs)))); } catch { /* no link: the path as it stands */ }
 }
+// What acts on a link itself: a removal; the source of a move; a git path, which git replaces; a link or a move put over a
+// link to anything but a folder; and `rm lnk && ln -s build lnk`, whose `ln` runs only once the link is gone.
+const removedAt = new Map<string, number>();
+function isFolder(abs: string): boolean {
+  try { return fs.statSync(abs).isDirectory(); } catch { return false; }
+}
+function replacesLink(abs: string, index: number, what: string, verb?: string, argv?: string[], covers = false): boolean {
+  if (linkOnly(verb, argv)) { if (verb !== 'ln') removedAt.set(abs, index); return true; }
+  if (verb === 'git') return covers;
+  if (verb !== 'mv' && verb !== 'ln') return false;
+  if (what !== 'a copy/move destination') return verb === 'mv';
+  const gone = removedAt.get(abs);
+  if (verb === 'ln' && gone !== undefined && /^[^;&|\n]*&&[ \t]*$/.test(guardCrossProjectWriteState.scan.command.slice(gone, index))) return true;
+  return !isFolder(abs);
+}
 function judge(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false) {
   try { judgeTarget(rawIn, index, what, verb, argv, covers); } finally { guardCrossProjectWriteState.linkHere.clear(); }
 }
@@ -509,12 +524,13 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
   const WIN_ABS = /^(?:[A-Za-z]:[\\/]|\\\\)/;
   const explicit = /^([~/]|\.\.[/\\])/.test(raw) || (process.platform === 'win32' && WIN_ABS.test(raw))
     || raw.includes('/../') || raw === '..';
-  // A link of the project's that leads out of it takes the write with it. A removal, or the source of a move, takes the
-  // link itself (`rm lnk`), so only its folder counts (`rm lnk/a.txt`); a trailing slash, or any other write, follows it.
+  // A link of the project's that leads out of it takes the write with it. What replaces the link itself (`replacesLink`)
+  // counts its folder alone (`rm lnk`, `rm lnk/a.txt`); a trailing slash, or any other write, follows it.
+  const onLink = (abs: string): boolean => !TRAILING_SLASH.test(raw) && replacesLink(abs, index, what, verb, argv, covers);
   const leavesByLink = (): boolean => {
     const target = resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT);
     if (target === guardCrossProjectWriteState.ROOT) return false;
-    const itself = !TRAILING_SLASH.test(raw) && (linkOnly(verb, argv) || (verb === 'mv' && argv?.filter((word) => !word.startsWith('-')).at(-1) !== rawIn));
+    const itself = onLink(target);
     if (!itself) seedDangling(target);
     const lands = realish(itself ? path.dirname(target) : target);
     return !inside(lands, realish(guardCrossProjectWriteState.ROOT));
@@ -524,7 +540,7 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
     if (!guardCrossProjectWriteState.PLUGIN_ONLY && RECORDS_NEAR_ROOT && recordAt(resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT), recordKind(what, verb))) recordBlock(what, raw);
     // ...but a link of the project's own can lead into a member's store or memory: judged by its real path (a plain file in the project reads no file).
     const target = resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT);
-    if (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw)) seedLinkAt(target);
+    if (onLink(target)) seedLinkAt(target);
     denyAsk(target, what, covers);
     if (!guardCrossProjectWriteState.PLUGIN_ONLY && memberMemory(realish(target))) block(what, raw, target, verb);
     return;
@@ -536,7 +552,7 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
   // of the session's own scratch link to a sibling repo was blocked as a write into that repo, and the denial offered to
   // open the sibling). The link is judged where it LIVES - its folder resolved, its own name kept - unless a trailing
   // slash makes the shell follow it. Seeded into realish's cache, so the verdict and a denial's names read the same path.
-  if (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw)) seedLinkAt(abs);
+  if (onLink(abs)) seedLinkAt(abs);
   else seedDangling(abs);
   // A target whose own leading segment is a GLOB names no project, and the denial then built its
   // remedy out of the fabricated name - 'finish YOUR side against the current behaviour of `*`'.

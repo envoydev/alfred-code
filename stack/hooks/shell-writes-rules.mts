@@ -120,6 +120,7 @@ function psOutTargets(row: PsRow, words: string[]): string[] {
 const FS_CHANGE = new Set(['rm', 'rmdir', 'mkdir', 'touch', 'truncate', 'chmod', 'chown', 'rimraf', 'unlink', 'shred', 'trash', 'trash-put']);
 const SHRED_VALUE = new Set(['-n', '--iterations', '-s', '--size']);
 const COPY_VERBS = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
+const TRAILING_SWITCH = /^(?:-[vfinrRpaudl]+|--(?:verbose|force|interactive|no-clobber|recursive|update|archive))$/;
 const IN_PLACE = /^-[A-Za-z]*i(?![A-Za-z0-9_])/;
 // sed's own argument grammar (GNU and BSD): which words are its in-place TARGETS. The script is the first operand unless
 // -e / -f (or --expression / --file) name it, so every other operand is a file, whatever its text looks like - reading
@@ -196,8 +197,10 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     }
   } else if (COPY_VERBS.has(name)) {
     const args = c.argv;
-    // the destination ends the argument list; with `-t <dir>` / `--target-directory` it is named first (review M3)
-    if (args.length >= 2 && plain(args[args.length - 1] as string)) push((args[args.length - 1] as string), 'a copy/move destination');
+    // the destination ends the argument list, any switch written after it aside (GNU reads `mv a dir -v` so); with
+    // `-t <dir>` / `--target-directory` it is named first (review M3)
+    const last = args.findLastIndex((a) => !TRAILING_SWITCH.test(a));
+    if (last >= 1 && plain(args[last] as string)) push((args[last] as string), 'a copy/move destination');
     if (name !== 'rsync') {
       for (let i = 0; i < args.length; i++) {
         const a = args[i] as string;
