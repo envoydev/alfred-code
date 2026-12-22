@@ -207,7 +207,8 @@ export const guardLabel = (guard: unknown): string =>
     catch { return 'alfred-code'; }
 };
 // The three classes a guard block carries (guard prompt classes, 2026-12-03): a route has a safe way round and is never
-// asked, a critical act cannot be undone, a routine act can.
+// asked, a critical act is a security act (the user's ruling of 2026-12-21: a secret, a discard of work, a push, money, a
+// guard switched off) and asks while the user is present under auto-run; a routine act parks there.
 export const GUARD_CLASSES: readonly string[] = Object.freeze(['route', 'critical', 'routine']);
 const GUARD_LEVELS: readonly string[] = Object.freeze(['high', 'low']);
 // The class a block site names; a missing or unknown one reads as routine.

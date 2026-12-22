@@ -14,8 +14,8 @@ export function memoryBlock(what: string, shown: string, hit: MemberMemory) {
   const { own } = memoryOf();
   const mine = own.length === 1 ? `This project's own memory is ${own[0]}.`
     : own.length ? `This project's own memory: ${own.join(', ')}.` : 'This project has no memory folder of its own yet.';
-  blockCall(guardCrossProjectWriteState.payload, 'critical',
-    `Blocked: ${what} targets '${shown}', the memory of ${hit.root} - a workspace member's memory is read-only from a\n` +
+  blockCall(guardCrossProjectWriteState.payload, 'routine',
+    `Blocked: ${what} targets '${shown}', the memory of${hit.root} - a workspace member's memory is read-only from a\n` +
     `project below it. ${mine} A note that member should keep is written from its own session.`,
   );
 }

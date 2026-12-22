@@ -313,7 +313,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `askOrBlock(input, reason, { env, guard })` in `hook-prelude.mts`, the one place a block decides - with `canAsk(input, env)`,
   `blockVerdict` and `blockExitCode` beside it - and each guard's own `blockCall` is one call to it. A block that names a safe route is a deny with the route, never an ask;
   an act with no route asks without auto-run, and under auto-run is parked (`guardMode`: a routine act always, a critical one
-  when the user is away or the level is `low`); a subagent never prompts. Guard level `high` aside, which asks wherever a
+  when the user is away or the level is `low`). `critical` is the security class (the user's ruling, 2026-12-21): a
+  secret, a discard of work, a push, money or a guard switched off; any other act carries `routine`, and
+  `tests/guard-critical-sites.test.mts` pins every site. A subagent never prompts. Guard level `high` aside, which asks wherever a
   person can answer, route sites and seats included. Where the hook asks it writes `permissionDecision: 'ask'`: Claude Code's prompt shows the user text (`alfred-code <guard>: <first sentence of the
   reason>` and a fixed line that recommends No unless the call was meant), Yes runs that one call, and No refuses it and ends the turn:
   the model writes nothing until the user does (measured live 2026-11-27, Claude Code 2.1.332, auto mode - the prompt shown,
