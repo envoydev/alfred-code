@@ -354,7 +354,13 @@ if (ctx.payload.hook_event_name === 'Stop') {
     stopRun6(ctx, autoStamp, markerStat, autoMarker);
     process.exit(2); // guard-ask: Stop hold
   }
-  stopRun7(ctx);
+  // read for every close now, an away one included: a failed read is no live stamp
+  const awayAuto = (() => { try { return autoHolds(); } catch { return false; } })();
+  if (stopRun7(ctx, awayAuto)) {
+    if (ctx.doneClose && !proseAsk(ctx, ctx.tail)) stopRun12(ctx, true);
+    else stopRun13(ctx, true);
+    process.exit(2); // guard-ask: Stop hold
+  }
   if ((ctx.pointsAbove || resumePickedThisTurn(ctx)) && !fencedPasteShown(ctx.text)) {
     stopRun8(ctx);
     process.exit(2); // guard-ask: Stop hold

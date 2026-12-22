@@ -7,24 +7,36 @@ import path from 'node:path';
 import type { AskOption, ToolInput, Why } from './guard-stop-contract-types.mts';
 import type { Scan } from './guard-ungated-commit-types.mts';
 import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
-import { DONE_RE, FRESH_RE, PENDING_RE, handBackText, proseAskMatch } from './guard-stop-contract-runs.mts';
+import { DONE_RE, FRESH_RE, PENDING_RE, handBackText, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
 import { ASK_ABOVE_RE, RESUME_ABOVE_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
 import { AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk } from './guard-stop-contract-patterns.mts';
 import type { AskQ } from './guard-stop-contract-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
-import { lastAssistantMessage, shownSinceTyped, approvalOverNothingShown, redactShapes, blockDetail, breadcrumb } from './guard-stop-contract-steps-3.mts';
-import { userQuestion, askJustAnswered, askRefusedThisTurn, freshAskAnsweredThisTurn } from './guard-stop-contract-steps-2.mts';
+import { lastAssistantMessage, shownSinceTyped, approvalOverNothingShown, redactShapes, blockDetail, breadcrumb, closesRun } from './guard-stop-contract-steps-3.mts';
+import { userQuestion, askJustAnswered, askRefusedThisTurn, freshAskAnsweredThisTurn, readOnlyTurn } from './guard-stop-contract-steps-2.mts';
 import { lastBlockCtx, recordBlockCtx, typedStopSinceStamp, stampCutoffMs, autoAnswers, commitConsentPick, commitGateReader, COMMIT_CONSENT_WHY } from './guard-stop-contract-steps-4.mts';
 import { postCycleReoffer, markCycleOffered, flowFieldNotes, flowState } from './guard-stop-contract-steps-6.mts';
 import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt, newestConsentText } from './guard-stop-contract-steps-5.mts';
 
-export function stopRun7(ctx: StopContractContext): void {
+// The away hold's own exemptions: a printed run close already lists what waits for the user, and a read-only answer to a typed
+// question starts no work ('decide it and go on' would). A throw reads as no hold: the close is logged and passes, as before.
+function awayHolds(ctx: StopContractContext): boolean {
+  try {
+    if (ctx.partOff('guard-stop-contract', 'away-hold') || closesRun(ctx, ctx.prose)) return false;
+    return !(!ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx));
+  } catch { return false; }
+}
+
+// True where the caller puts the auto hold on an away user's asking close; every other unattended close exits here.
+export function stopRun7(ctx: StopContractContext, autoOn: boolean): boolean {
   // Every branch below asks a PERSON something - a decision, a pending step, a fresh session - and
   // with nobody at the terminal (hook-prelude.mts unattended) the block only buys another turn. The
   // probes above still log, and so does the credential branch - its row is the record of the exposure.
   if (ctx.unattended(ctx.payload)) {
     if (proseAsk(ctx, ctx.tail) || ctx.doneClose || ctx.endsOnQuestion) {
+      // Under auto-run the hold asks no person - it tells the model to decide or park (D1.3), so an away user gets it too.
+      if (autoOn && awayHolds(ctx)) return true;
       ledgerRow(ctx, { tool: '', mode: 'unattended', kind: proseAsk(ctx, ctx.tail) ? 'prose-ask' : ctx.doneClose ? 'done-close' : 'ends-on-question',
         reason: 'skip: auto-run is on, or this is a print-mode run - no person is asked, logged, not held' });
     }
@@ -32,6 +44,7 @@ export function stopRun7(ctx: StopContractContext): void {
   }
   // The fresh-session pick's close carries the paste text in a fenced block (RESUME_PICK_RE above) - held once per cycle.
   ctx.pointsAbove = !fencedPasteShown(ctx.text) && RESUME_ABOVE_RE.test(ctx.text.replace(/```[\s\S]*?```/g, ' ')) && !fencedPasteShown(shownSinceTyped(ctx));
+  return false;
 }
 
 export function stopRun8(ctx: StopContractContext): void {

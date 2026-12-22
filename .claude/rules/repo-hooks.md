@@ -94,7 +94,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   row carrying an `entrypoint` (`sdk-cli` for `claude -p`, `cli` interactive; bookkeeping rows carry none). A
   suite that drives these hooks deletes the runner's own `CLAUDE_CODE_ENTRYPOINT` first. Then the hooks that ASK a person stay quiet: no docs hold or Stop FINISH ask, no
   stop-contract prose-question, pending-close or fresh-session block (a `mode: unattended` row
-  instead), no fresh-session offer, and the credential rotation ask becomes one
+  instead - except under a live auto-run stamp of this session, where the prose-ask and done-close holds still fire with their auto-run texts (decide or park, never an ask; the user's ruling, 2026-12-21; part `guard-stop-contract:away-hold`). A printed run close and a read-only answer to a typed question stay unheld there), no fresh-session offer, and the credential rotation ask becomes one
   `mode: unattended` row per exposure (it replaced 2 of 12 pilot-3 finals). Every protective denial is
   unchanged; a missing, empty or torn-last-row transcript reads as a person.
   **auto-run** (the mode commands, the owner's request of 2026-11-12; before them the stack-modes spec of 2026-10-27 and
