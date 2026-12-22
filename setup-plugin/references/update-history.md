@@ -1662,3 +1662,13 @@ status and validate name the item.
 - To turn it off, remove the key. `guard-cross-project-write` in `ALFRED_CODE_HOOKS_OFF` stands the guard down; a write into the installed plugins' code still asks.
 
 Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - a commit your prompt asked for no longer stops on what it told the run to leave out
+
+- A message that asks for commits and also says 'do not commit <path>' now keeps its consent. A commit that takes in
+  that path still asks. So do 'do not commit secrets' (also credentials, keys, tokens, passwords, generated files, build
+  output, node_modules) and 'commits' as a noun ('no attribution in commits'). Every other refusal cancels as before.
+- A small commit (2 files and 15 lines or fewer) now also passes on a COMMIT-GATE receipt that quotes an earlier
+  message of yours. A newest message that refuses the commit keeps it shut.
+
+Nothing to do in an installed project beyond the update.

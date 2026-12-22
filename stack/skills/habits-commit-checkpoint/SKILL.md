@@ -158,7 +158,14 @@ The `guard-ungated-commit` hook blocks a non-trivial `git commit` without a fres
 judges 'trivial' mechanically - at most 2 files and 15 changed lines across the session's change - this
 commit plus the session's earlier commits that passed without a receipt - so a diff above that bar
 needs a review whatever it changes, a formatting-only sweep included (spacing inside a string, or one
-that splits a shell word, is code). Never split a real change into small commits to slip under it. What counts as a review of the committed files, and how one receipt covers a reviewed batch, is `references/evidence.md` `## What counts as a review` - read it before a receipt that rests on a seat's review or covers more than one commit. The hook's staged-diff scan (a conflict marker, a
+that splits a shell word, is code). Never split a real change into small commits to slip under it.
+
+A commit under that bar skips the review, not the user's word. A word in their newest message, or a commit ask they
+answered after it, lets it through. 'Do not commit <path>' beside that word leaves only that path out: commit without
+it. Where the word is in an earlier message ('commit each step'), write the receipt quoting it - it opens the small
+commit unless their newest message refuses the commit.
+
+What counts as a review of the committed files, and how one receipt covers a reviewed batch, is `references/evidence.md` `## What counts as a review` - read it before a receipt that rests on a seat's review or covers more than one commit. The hook's staged-diff scan (a conflict marker, a
 debugger, a focused test, a credential-shaped literal, a hidden character) is a fact check this receipt
 never opens: remove the hit and stage again. The scan asks the user through the permission prompt, and no receipt
 or chat answer opens it - a hit meant to land (a test fixture, a documented sample) lands only when the user approves that call.
