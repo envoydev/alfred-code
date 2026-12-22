@@ -45,7 +45,8 @@ export const FOLDER_RULES = '.cursor/rules';
 export const TOLD = { kept: (name: string): string => `cursor-rule:${name}`, link: 'cursor-rules:link', linkUnpicked: 'cursor-rules:link-unpicked', dir: 'cursor-rules:dir' } as const;
 
 // A temp file of a write sits beside its target and takes this suffix, so a killed run leaves no half file at the target.
-export const TEMP_SUFFIX = '.alfred-tmp';
+// One value for every writer: the shared ignore-file module's.
+export { TEMP_SUFFIX, ABSENT_CODE } from '../../core/ignore-file-constants.mts';
 
 // A name joins a path only when none of these is in it: a separator, a comma, an equals sign, a colon, a control character, '..', a leading dot.
 export const UNSAFE_NAME = /[/\\,=:\u0000-\u001f\u007f]|\.\.|^\./;
@@ -57,7 +58,6 @@ export const ITEM_NAME = /^[a-z0-9][a-z0-9._-]*$/;
 // A Windows device name, with or without an extension, in any case: a file of that name opens the device.
 export const WINDOWS_DEVICE = /^(con|conin\$|conout\$|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
-export const ABSENT_CODE = 'ENOENT';
 // A folder that still holds a file: left in place without a word.
 export const NOT_EMPTY_CODES: readonly string[] = ['ENOTEMPTY', 'EEXIST'];
 

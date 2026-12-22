@@ -2,7 +2,10 @@
 // stays clean. Only an exact pair is the stack's. Every failure names itself and changes nothing; nothing here throws.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ABSENT_CODE, CONTROL_CHARACTER, EXCLUDE_COMMENT, GIT_ARGS, GIT_TIMEOUT_MS, GLOB_CHARACTERS, LOG, TEMP_SUFFIX } from './constants.mts';
+import { readIgnoreFile, writeAtomically, writeBlocked, reasonOf } from '../../core/ignore-file.mts';
+import { joinLines } from '../../core/ignore-lines.mts';
+import type { Line } from '../../core/ignore-file-types.mts';
+import { ABSENT_CODE, CONTROL_CHARACTER, EXCLUDE_COMMENT, GIT_ARGS, GIT_TIMEOUT_MS, GLOB_CHARACTERS, LOG } from './constants.mts';
 import { isPlainName } from './plan.mts';
 import type { Runtime } from './types.mts';
 
@@ -13,8 +16,6 @@ type Located = { where: Where } | { skip: true } | { fail: string };
 // timeout, a kill or a throw. `status` and `stderr` are set only on a failure; `stderr` is read only when the caller asks for it.
 export type GitAnswer = { ok: true; out: string } | { ok: false; why: string; answered: boolean; status: number | null; stderr: string };
 interface GitOptions { timeout?: number; stderr?: boolean; env?: NodeJS.ProcessEnv }
-
-const reasonOf = (err: unknown): string => (err instanceof Error && 'code' in err && typeof err.code === 'string' && err.code) || (err instanceof Error ? err.message : String(err));
 
 export function ask(rt: Runtime, cwd: string, args: readonly string[], options: GitOptions = {}): GitAnswer
 {
@@ -61,48 +62,6 @@ function locate(projectRoot: string, rt: Runtime): Located
     return { where: { file: path.resolve(root, given), start: startOf(folder), linked } };
 }
 
-// One line of the file: its text and the line ending it had ('' for a last line with none).
-interface Line { text: string; end: string }
-// What the file holds: its lines, the mode it has (undefined when absent) and the line ending the stack's own lines take.
-// `mode` and `links`: undefined where the file is absent.
-interface Held { lines: Line[]; mode: number | undefined; links: number | undefined; eol: string }
-
-const lineEnd = /(\r?\n)$/;
-function splitLines(text: string): Line[]
-{
-    return (text.match(/[^\n]*\n|[^\n]+$/g) ?? []).map((raw) => ({ text: raw.replace(lineEnd, ''), end: lineEnd.exec(raw)?.[1] ?? '' }));
-}
-
-// The file, never followed through a link and never decoded lossily. Absent is empty; anything else that cannot be
-// held byte for byte (a link, a folder, an unreadable file, bytes that are not UTF-8) gives its reason.
-function readExclude(file: string): Held | { fail: string }
-{
-    let mode: number | undefined;
-    let links: number | undefined;
-    try
-    {
-        const stats = fs.lstatSync(file);
-        if (!stats.isFile()) return { fail: `the exclude file is ${stats.isSymbolicLink() ? 'a link' : 'not a regular file'}, so it is left as it is` };
-        mode = stats.mode & 0o7777;
-        links = stats.nlink;
-    }
-    catch (err)
-    {
-        if (err instanceof Error && 'code' in err && err.code === ABSENT_CODE) return { lines: [], mode: undefined, links: undefined, eol: '\n' };
-        return { fail: `the exclude file could not be read: ${reasonOf(err)}` };
-    }
-    try
-    {
-        const bytes = fs.readFileSync(file);
-        const text = bytes.toString('utf8');
-        if (!Buffer.from(text, 'utf8').equals(bytes)) return { fail: 'the exclude file is not UTF-8, so it is left as it is' };
-        const lines = splitLines(text);
-        const crlf = lines.filter((line) => line.end === '\r\n').length;
-        return { lines, mode, links, eol: crlf > lines.filter((line) => line.end === '\n').length ? '\r\n' : '\n' };
-    }
-    catch (err) { return { fail: `the exclude file could not be read: ${reasonOf(err)}` }; }
-}
-
 // The pairs of this project: the index of the comment line and the rule name. The pattern line is the next one.
 function ownPairs(lines: readonly Line[], start: string): { at: number; name: string }[]
 {
@@ -117,47 +76,12 @@ function ownPairs(lines: readonly Line[], start: string): { at: number; name: st
     return pairs;
 }
 
-// A temp file beside the target, then a rename over it: a failed write keeps the old file. The temp file goes on any failure.
-function writeAtomically(file: string, text: string, mode: number | undefined): void
-{
-    const temp = path.join(path.dirname(file), `.${path.basename(file)}${TEMP_SUFFIX}`);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    try
-    {
-        if (fs.lstatSync(temp, { throwIfNoEntry: false })?.isFile()) fs.unlinkSync(temp);
-        fs.writeFileSync(temp, text, { flag: 'wx', ...(mode === undefined ? {} : { mode }) });
-        // The write takes the umask; the user's own mode (0664, say) is put back before the rename.
-        if (mode !== undefined) fs.chmodSync(temp, mode);
-        fs.renameSync(temp, file);
-    }
-    catch (err)
-    {
-        try { if (fs.lstatSync(temp, { throwIfNoEntry: false })?.isFile()) fs.unlinkSync(temp); } catch { /* the first failure is the one reported */ }
-        throw err;
-    }
-}
-
-// Why a write must not happen: a rename would reach a file the user guarded or share a name's bytes with another name.
-// null: the write may go on.
-function writeBlocked(file: string, held: Held): string | null
-{
-    try
-    {
-        const folder = fs.lstatSync(path.dirname(file), { throwIfNoEntry: false });
-        if (folder !== undefined && !folder.isDirectory()) return `the folder of the exclude file is ${folder.isSymbolicLink() ? 'a link' : 'not a folder'}, so it is left as it is`;
-    }
-    catch (err) { return `the folder of the exclude file could not be read: ${reasonOf(err)}`; }
-    if (held.mode !== undefined && (held.mode & 0o222) === 0) return 'the exclude file is read-only, so it is left as it is';
-    if (held.links !== undefined && held.links > 1) return 'the exclude file is a hard link, so it is left as it is';
-    return null;
-}
-
 // The names of this project's own pairs and the start of their lines; null where there is no repository or the file could not be read.
 function ownNames(o: { projectRoot: string; rt: Runtime }): { names: string[]; start: string } | null
 {
     const found = locate(o.projectRoot, o.rt);
     if (!('where' in found)) return null;
-    const read = readExclude(found.where.file);
+    const read = readIgnoreFile(found.where.file);
     if ('fail' in read) return null;
     return { names: ownPairs(read.lines, found.where.start).map((pair) => pair.name), start: found.where.start };
 }
@@ -182,7 +106,7 @@ export function syncExcludes(o: { projectRoot: string; rt: Runtime; want: string
     if ('skip' in found) return;
     if ('fail' in found) { o.log(LOG.excludeFailed(found.fail)); return; }
     const { file, start, linked } = found.where;
-    const read = readExclude(file);
+    const read = readIgnoreFile(file);
     if ('fail' in read) { o.log(LOG.excludeFailed(read.fail)); return; }
     const want = new Set<string>();
     for (const name of o.want)
@@ -204,7 +128,7 @@ export function syncExcludes(o: { projectRoot: string; rt: Runtime; want: string
     const last = kept[kept.length - 1];
     if (added.length && last !== undefined && last.end === '') kept[kept.length - 1] = { text: last.text, end: read.eol };
     for (const name of added) kept.push({ text: EXCLUDE_COMMENT, end: read.eol }, { text: `${start}${name}.mdc`, end: read.eol });
-    const text = kept.map((line) => line.text + line.end).join('');
+    const text = joinLines(kept);
     try
     {
         writeAtomically(file, text, read.mode);
