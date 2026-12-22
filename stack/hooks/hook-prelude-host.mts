@@ -208,7 +208,8 @@ export const guardLabel = (guard: unknown): string =>
 };
 // The three classes a guard block carries (guard prompt classes, 2026-12-03): a route has a safe way round and is never
 // asked, a critical act is a security act (the user's ruling of 2026-12-21: a secret, a discard of work, a push, money, a
-// guard switched off) and asks while the user is present under auto-run; a routine act parks there.
+// guard switched off, a write outside the workspace that no list allows). Under auto-run a routine act parks; a critical one
+// asks while the user is present, and parks when the user is away or the level is `low`.
 export const GUARD_CLASSES: readonly string[] = Object.freeze(['route', 'critical', 'routine']);
 const GUARD_LEVELS: readonly string[] = Object.freeze(['high', 'low']);
 // The class a block site names; a missing or unknown one reads as routine.

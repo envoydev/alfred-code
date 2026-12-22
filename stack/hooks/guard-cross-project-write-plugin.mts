@@ -3,21 +3,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fold, layout } from './guard-cross-project-write-base.mts';
-import { untrackedLocal } from './guard-cross-project-write-helpers.mts';
+import { untrackedLocal, writesContent } from './guard-cross-project-write-helpers.mts';
 import { blockCall } from './guard-cross-project-write-reads.mts';
 import { holdsGit, inside, memberMemory, memoryOf, ownMemory, realish, sameRepoWorktree, sessionScratchAllowed, workspaceTop } from './guard-cross-project-write-roots.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import type { MemberMemory } from './guard-cross-project-write-types.mts';
 
-export function memoryBlock(what: string, shown: string, hit: MemberMemory) {
+export function memoryBlock(what: string, shown: string, hit: MemberMemory, verb?: string) {
   global.BLOCK_DETAIL = { branch: 'ancestor-memory' };
   const { own } = memoryOf();
   const mine = own.length === 1 ? `This project's own memory is ${own[0]}.`
     : own.length ? `This project's own memory: ${own.join(', ')}.` : 'This project has no memory folder of its own yet.';
-  blockCall(guardCrossProjectWriteState.payload, 'routine',
-    `Blocked: ${what} targets '${shown}', the memory of${hit.root} - a workspace member's memory is read-only from a\n` +
-    `project below it. ${mine} A note that member should keep is written from its own session.`,
-  );
+  const text = `Blocked: ${what} targets '${shown}', the memory of ${hit.root} - a workspace member's memory is read-only from a\n` +
+    `project below it. ${mine} A note that member should keep is written from its own session.`;
+  // A discard there is a security act (the user's ruling of 2026-12-21); a note written into it is not.
+  if (writesContent(what, verb)) blockCall(guardCrossProjectWriteState.payload, 'routine', text);
+  else blockCall(guardCrossProjectWriteState.payload, 'critical', text);
 }
 const PLUGIN_STATE = 'data';
 const CLAUDE_OWNED = new Set(['cache', 'marketplaces', 'data', 'store', 'synced', 'repos', '.trash'].map(fold));

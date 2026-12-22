@@ -302,10 +302,10 @@ const docsRoot = docsRootEnv();
 // Name the other PROJECT, not the file: its repo root when one is findable (the nearest
 // ancestor holding a .git), else the first path segment that diverges from this project.
 guardCrossProjectWriteState.gitAt = new Map(); // a folder -> whether it holds a .git, for the run
-function block(what: string, shown: string, abs: string = shown) {
+function block(what: string, shown: string, abs: string = shown, verb?: string) {
   staleLocalBlock(what, shown, abs);
   const hit = memberMemory(realish(abs));
-  if (hit) memoryBlock(what, shown, hit);
+  if (hit) memoryBlock(what, shown, hit, verb);
   const tree = pluginTree(realish(abs));
   if (tree) pluginBlock(what, shown, tree);
   const other = otherProjectName(abs);
@@ -510,7 +510,7 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
     const target = resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT);
     if (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw)) seedLinkAt(target);
     denyAsk(target, what, covers);
-    if (!guardCrossProjectWriteState.PLUGIN_ONLY && memberMemory(realish(target))) block(what, raw, target);
+    if (!guardCrossProjectWriteState.PLUGIN_ONLY && memberMemory(realish(target))) block(what, raw, target, verb);
     return;
   }
   const expanded = guardCrossProjectWriteState.nativePath(expandTilde(raw));
@@ -533,7 +533,7 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
   // ...unless the glob can reach a member's memory (R072), which block() names.
   if (/[*?\[]/.test(otherProjectName(abs)) && !memberMemory(realish(abs))) return;
   // name the token the session wrote unless a cd moved it - then the resolved path says where it lands
-  block(what, explicit ? raw : abs, abs);
+  block(what, explicit ? raw : abs, abs, verb);
 }
 // A tool's own folder is no project: a system folder, and a dot-folder or toolchain folder under the home folder (the read
 // half's zone test says which folders under HOME hold projects).

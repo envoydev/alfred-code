@@ -64,6 +64,11 @@ export function untrackedLocal(file: string): boolean {
 // move destination) or a plain write.
 export const recordKind = (what: string, verb?: unknown): 'into' | 'remove' | null => (what === 'a copy/move destination' ? 'into'
   : what === 'a move OUT of another project' || /^(?:rm|rmdir|rimraf|move-item|mi|move)$/i.test(String(verb || '')) ? 'remove' : null);
+// The descriptions and verbs of an act that only writes or copies content in. Every other kind - a removal, a move out, a
+// truncate, a git, interpreter or database write - can discard work.
+const CONTENT_WRITE_WHAT = /^(?:a shell redirection|a `(?:tee|sponge)` write|an in-place edit|a copy\/move destination|(?:Write|Edit|MultiEdit|NotebookEdit) of a file|(?:write_file|edit_file|append_file|create_directory) of a (?:file|folder)|(?:move_file|copy_file) to a destination)$/;
+const CONTENT_WRITE_VERB = /^(?:mkdir|touch|set-content|add-content)$/i;
+export const writesContent = (what: string, verb?: unknown): boolean => CONTENT_WRITE_WHAT.test(what) || CONTENT_WRITE_VERB.test(String(verb || ''));
 // The database a `sqlite3` call opens: the first word that is no option (a value option takes the word after it). `{ path,
 // readOnly }`, or null for `:memory:`, a temporary database and a call that names none. A `file:` URI is read down to its
 // path; `-readonly`, `mode=ro` and `immutable=1` make the open a read, which this half leaves to the read half.

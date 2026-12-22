@@ -31,7 +31,7 @@ const CRITICAL_SITES: Record<string, number> = {
     'stack/hooks/guard-catastrophic-rm.js': 1,
     'stack/hooks/guard-config-protection-command.mts': 5,
     'stack/hooks/guard-cross-project-write-command.mts': 3,
-    'stack/hooks/guard-cross-project-write-plugin.mts': 3,
+    'stack/hooks/guard-cross-project-write-plugin.mts': 4,
     'stack/hooks/guard-data-class-command.mts': 2,
     'stack/hooks/guard-protected-force-push-command.mts': 1,
     'stack/hooks/guard-protected-force-push.js': 1,
@@ -66,14 +66,6 @@ function criticalLiterals(): Record<string, number>
 test('every critical literal is a classified security site', () =>
 {
     assert.deepStrictEqual(criticalLiterals(), CRITICAL_SITES);
-});
-
-test('the member-memory block is routine', () =>
-{
-    const source = fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write-plugin.mts'), 'utf8');
-    const from = source.indexOf('export function memoryBlock');
-    assert.ok(from >= 0, 'memoryBlock is in the plugin part');
-    assert.match(source.slice(from, source.indexOf('\n}', from)), /blockCall\([^,]+,\s*'routine'/);
 });
 
 // A workspace with a member `api` below its root, and an account dir of its own.
@@ -130,12 +122,53 @@ test('a member-memory write parks under auto-run while the user is present', () 
         const { decision, text } = decisionOf(w.write(path.join(w.mem('ws'), 'MEMORY.md'), session));
         assert.strictEqual(decision, 'deny', text);
         assert.ok(text.startsWith('alfred-code guard-cross-project-write: parked for the user - Write of a file targets'), text);
+        assert.ok(text.includes(`the memory of ${w.at('ws')} - `), text);
         const parked = fs.readFileSync(w.at(`ws/api/.alfred/state/sessions/PARKED-${session.session_id}.jsonl`), 'utf8').trim().split('\n');
         assert.strictEqual(parked.length, 1);
         const row = JSON.parse(parked[0] ?? '') as { cls: string; guard: string };
         assert.deepStrictEqual({ cls: row.cls, guard: row.guard }, { cls: 'routine', guard: 'guard-cross-project-write' });
     }
     finally { w.rm(); }
+});
+
+// What the guard says to a shell command from the member, under auto-run with the user present. `memory` is the root
+// member's memory folder, holding one note.
+function shellVerdict(command: (memory: string, w: ReturnType<typeof memWs>) => string)
+{
+    const w = memWs();
+    try
+    {
+        const memory = w.mem('ws');
+        fs.mkdirSync(memory, { recursive: true });
+        fs.writeFileSync(path.join(memory, 'MEMORY.md'), 'note\n');
+        w.put('ws/api/note.md', 'x\n');
+        const run = command(memory, w);
+        const { decision, text } = decisionOf(w.write('', { tool_name: 'Bash', tool_input: { command: run }, ...autoRun(w) }));
+        assert.match(text, /the memory of /, `${run}: ${decision} ${text}`);
+        return decision;
+    }
+    finally { w.rm(); }
+}
+
+test('a discard in a member\'s memory still asks under auto-run while the user is present', () =>
+{
+    const discards: ((memory: string, w: ReturnType<typeof memWs>) => string)[] = [
+        (memory) => `rm -rf '${memory}'`,
+        (memory) => `rm '${memory}/MEMORY.md'`,
+        (memory) => `truncate -s 0 '${memory}/MEMORY.md'`,
+        (memory, w) => `mv '${memory}/MEMORY.md' '${w.at('ws/api/taken.md')}'`,
+        (memory) => `git -C '${memory}' rm MEMORY.md`,    ];
+    for (const command of discards) assert.strictEqual(shellVerdict(command), 'ask', String(command));
+});
+
+test('a shell write or copy into a member\'s memory parks', () =>
+{
+    const writes: ((memory: string, w: ReturnType<typeof memWs>) => string)[] = [
+        (memory) => `echo note >> '${memory}/MEMORY.md'`,
+        (memory, w) => `cp '${w.at('ws/api/note.md')}' '${memory}/note.md'`,
+        (memory) => `touch '${memory}/new.md'`,
+    ];
+    for (const command of writes) assert.strictEqual(shellVerdict(command), 'deny', String(command));
 });
 
 test('an outside-workspace write still asks under auto-run while the user is present', () =>
