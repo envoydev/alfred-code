@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { releaseExport, seedRun, skipWithout } from '../scripts/seed-sandbox.mts';
-import { bash, editCall, gitDid, repo as gitRepo, readTool, session, verdict, type Fixture } from './auto-run-acts-fixture.mts';
+import { MANY, bash, editCall, gitDid, repo as gitRepo, readTool, session, verdict, type Fixture } from './auto-run-acts-fixture.mts';
 import { git } from './cross-read-fixture.mts';
 isolateHookSuite({ ownTmp: true });
 
@@ -46,11 +46,11 @@ function behaviours(proj: string, hooks: string): string[]
     git(fx.proj, '-c', 'commit.gpgsign=false', 'commit', '-qm', 'seed');
     const tree = path.join(fx.proj, '.worktrees', 'run-tree');
     const added = gitDid(fx.proj, ['worktree', 'add', tree, '-b', 'run-tree']);
-    fs.writeFileSync(path.join(tree, 'app.js'), 'const a = 2;\n');
-    fs.writeFileSync(path.join(fx.proj, 'app.js'), 'const a = 2;\n');
+    fs.writeFileSync(path.join(tree, 'app.js'), MANY);
+    fs.writeFileSync(path.join(fx.proj, 'app.js'), MANY);
     const named = fx.put('other-repo/notes.txt');
     const unnamed = fx.put('other-repo/other.txt');
-    const s = session(fx, [...added, ...editCall(fx.proj, path.join(tree, 'app.js'))], { prompt: `read \`${named}\` and tell me what it says` });
+    const s = session(fx, [...added, ...editCall(fx.proj, path.join(tree, 'app.js'))], { prompt: `read \`${named}\`. Then tell me what it says` });
     const rm = path.join(hooks, 'guard-catastrophic-rm.js');
     const outside = path.join(hooks, 'guard-cross-project-write.js');
     // The install holds preferences docs, so the session's first git write is handed them once; take that hold first.
@@ -82,7 +82,7 @@ for (const route of ['copy', 'plugin'])
                 }
                 const copies = path.join(proj, '.claude', 'hooks');
                 const after = JSON.parse(fs.readFileSync(file, 'utf8')) as Held;
-                return { after, modules: ['run-made.mts', 'prompt-asked.mts', 'run-messages.mts'].map((m) => fs.existsSync(path.join(copies, m))), got: behaviours(proj, route === 'copy' ? copies : path.join(ROOT, 'stack', 'hooks')) };
+                return { after, modules: ['run-made.mts', 'prompt-asked.mts', 'run-messages.mts', 'run-made-rows.mts', 'own-lines.mts', 'guard-catastrophic-rm-trees.mts'].map((m) => fs.existsSync(path.join(copies, m))), got: behaviours(proj, route === 'copy' ? copies : path.join(ROOT, 'stack', 'hooks')) };
             },
         });
         const updated = steps[1] as Step;
@@ -90,7 +90,7 @@ for (const route of ['copy', 'plugin'])
         assert.strictEqual(after.spinnerTipsEnabled, false, outs[1]);
         assert.ok(after.env?.['ALFRED_CODE_HOOKS_OFF']?.split(',').includes(OFF), `ALFRED_CODE_HOOKS_OFF stays (${after.env?.['ALFRED_CODE_HOOKS_OFF']})`);
         assert.ok(after.hooks?.PreToolUse?.some((h) => JSON.stringify(h) === JSON.stringify(OWN_HOOK)), 'the own hook stays');
-        assert.deepStrictEqual(updated.modules, route === 'copy' ? [true, true, true] : [false, false, false], `the new modules\n${outs[1]}`);
+        assert.deepStrictEqual(updated.modules, route === 'copy' ? [true, true, true, true, true, true] : [false, false, false, false, false, false], `the new modules\n${outs[1]}`);
         assert.deepStrictEqual(updated.got?.map((v) => v === '0'), [true, false, true, false], `${updated.got}`);
     });
 }

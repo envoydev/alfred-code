@@ -389,21 +389,33 @@ function main()
         overCapRead({ kind: 'tree', paths: [], target: undefined }, gitCwd, seenOverCap);
     }
 
+    // A worktree removed over uncommitted work is that work discarded (guard-catastrophic-rm-trees.mts). A module that is
+    // missing or broken judges none, as before it came.
+    let trees: typeof import('./guard-catastrophic-rm-trees.mts') | null = null;
+    try { trees = require('./guard-catastrophic-rm-trees.mts') as typeof import('./guard-catastrophic-rm-trees.mts'); } catch { trees = null; }
+    const removals = trees ? trees.removalLosses(read, argvOf, path.resolve(payload.cwd || root), gitIn) : [];
     // ONE block for the whole command: the losses grouped by what they destroy, every row named.
-    const groups: Map<string, Group> = new Map();
-    for (const l of losses)
+    const groupsOf = (list: Loss[]): Map<string, Group> =>
     {
-        if (!l.rows.length) continue;
-        const g = groups.get(l.kind) || { kind: l.kind, rows: [], named: true };
-        for (const r of l.rows) if (!g.rows.includes(r)) g.rows.push(r);
-        g.named = g.named && Boolean(l.named);
-        groups.set(l.kind, g);
-    }
+        const groups: Map<string, Group> = new Map();
+        for (const l of list)
+        {
+            if (!l.rows.length) continue;
+            const g = groups.get(l.kind) || { kind: l.kind, rows: [], named: true };
+            for (const r of l.rows) if (!g.rows.includes(r)) g.rows.push(r);
+            g.named = g.named && Boolean(l.named);
+            groups.set(l.kind, g);
+        }
+        return groups;
+    };
+    const discards = groupsOf(losses);
+    const groups = groupsOf([...losses, ...removals]);
     // One discard or stash call alone, read whole: a ref the same command moves first is not the ref judged (review F4).
     // A loop or xargs runs one call many times (re-review N4).
-    const single = overCap.length === 0 && read.unreadAt < 0 && !LOOPED_RE.test(read.command || rawCommand)
-        && read.calls.filter((c) => c.sub && (LOSS_VERBS.has(c.sub) || c.sub === 'stash') && !stashRead(c)).length === 1;
-    if (groups.size && !discardConsented(payload, [...groups.values()], losses, gitIn, single))
+    const whole = overCap.length === 0 && read.unreadAt < 0 && !LOOPED_RE.test(read.command || rawCommand);
+    const calls = read.calls.filter((c) => c.sub && (LOSS_VERBS.has(c.sub) || c.sub === 'stash') && !stashRead(c)).length;
+    if ((discards.size && !discardConsented(payload, [...discards.values()], losses, gitIn, whole && calls === 1))
+        || (removals.length && !trees?.removalCleared(payload, removals, whole && calls === 0 && removals.length === 1, gitIn)))
     {
         const kinds = [...groups.values()];
         const entries = (n: number) => `entr${n === 1 ? 'y' : 'ies'}`;

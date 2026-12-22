@@ -11,7 +11,28 @@ import { bash, edit, fixture, gitDid, readTool, session, verdict, write } from '
 isolateHookSuite({ ownTmp: true });
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const MODULES = ['run-made.mts', 'prompt-asked.mts', 'discard-consent.mts', 'run-messages.mts'];
+const MODULES = ['run-made.mts', 'prompt-asked.mts', 'discard-consent.mts', 'run-messages.mts', 'run-made-rows.mts', 'own-lines.mts'];
+
+// The worktree-removal check is no unasked route: without its module a removal gets the verdict of before it came, and
+// the guard judges every other command as ever.
+for (const how of ['absent', 'broken'])
+    test(`guard-catastrophic-rm-trees.mts ${how}: the guard still judges, a removal passes as before`, () =>
+    {
+        const tree = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-')));
+        const hooks = path.join(tree, 'stack', 'hooks');
+        fs.cpSync(HOOKS, hooks, { recursive: true });
+        fs.cpSync(path.join(HOOKS, '..', '..', 'package.json'), path.join(tree, 'package.json'));
+        if (how === 'absent') fs.rmSync(path.join(hooks, 'guard-catastrophic-rm-trees.mts'));
+        else fs.writeFileSync(path.join(hooks, 'guard-catastrophic-rm-trees.mts'), 'export const = ;\n');
+        const fx = fixture();
+        const dir = path.join(fx.proj, '.worktrees', 'wt');
+        gitDid(fx.proj, ['worktree', 'add', '-b', 'run', dir]);
+        fs.writeFileSync(path.join(dir, 'app.js'), 'const a = 2;\n');
+        const s = session(fx, [], { prompt: 'go on' });
+        const shell = path.join(hooks, 'shell-guards.js');
+        assert.strictEqual(verdict(fx, shell, s, bash(`git worktree remove --force ${dir}`)), '0');
+        assert.ok(['ask', 'deny'].includes(verdict(fx, shell, s, bash(`git -C ${dir} checkout -- app.js`))), 'a discard still asks');
+    });
 
 for (const module of MODULES)
     for (const how of ['absent', 'broken'])
