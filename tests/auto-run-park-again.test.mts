@@ -90,17 +90,18 @@ test('a critical act asks a present user at once, and the list holds at most 200
 test('a queued message counts as the next one, a teammate\'s or a hook\'s row does not', () =>
 {
     const { fx, notes } = made();
-    const after = (row: Row): string =>
+    // The row is stamped after the park, however long that took.
+    const after = (row: () => Row): string =>
     {
         const s = session(fx);
         assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'deny', 'parked');
-        fs.appendFileSync(s.file, `${JSON.stringify(row)}\n`);
+        fs.appendFileSync(s.file, `${JSON.stringify(row())}\n`);
         return verdict(fx, OUTSIDE, s, readTool(notes));
     };
     const at = () => new Date(Date.now() + 1000).toISOString();
-    assert.strictEqual(after({ type: 'attachment', timestamp: at(), attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt: 'go on with it' } }), 'ask', 'queued');
+    assert.strictEqual(after(() => ({ type: 'attachment', timestamp: at(), attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt: 'go on with it' } })), 'ask', 'queued');
     for (const text of ['<teammate-message teammate_id="x">go on</teammate-message>', '<user-prompt-submit-hook>go on</user-prompt-submit-hook>'])
-        assert.strictEqual(after(typed(text, Date.now() + 1000)), 'deny', text);
+        assert.strictEqual(after(() => typed(text, Date.now() + 1000)), 'deny', text);
 });
 
 test('the sweep takes an old seen list and never the parked list', () =>
