@@ -1604,9 +1604,11 @@ it). A teammate on 3.28.0 or older reads defaults until they update, because 3.2
   none, and the session hook sends Cursor the text of every rule at each session start, until someone picks Cursor
   once - in the update's agents ask, or in `/alfred-code:configure`'s agents row.
 - The session hook stops sending Cursor the text of a rule whose marked file is there, in a session opened in the
-  project folder itself. A linked worktree or a subfolder gets the text of every rule, since Cursor loads only the
-  `.cursor/rules` of the folder it opened. The file must be a real regular file of 65,536 bytes or less. A link, a larger file or a file you made without the marker does not count, and the hook
-  sends that rule's text as before.
+  project folder itself. A linked worktree or a subfolder gets the text of every rule, because the files are read only
+  for the folder the session opened. Not verified: whether the editor also loads the `.cursor/rules` of a parent
+  folder when it opens a subfolder; if it does, a subfolder session gets each rule twice. The file must be a real
+  regular file of 65,536 bytes or less. A link, a larger file or a file you made without the marker does not count,
+  and the hook sends that rule's text as before.
 - The next update writes a copy you deleted again. To drop one rule's copy, put your own file of that name in
   `.cursor/rules`: the stack keeps it and names it once. To drop all of them, set `Agents` to `["claude"]`: the next run
   removes the stack's copies, and so does an uninstall. A copy that git tracks stays where it is at every scope, and its
@@ -1623,4 +1625,5 @@ it). A teammate on 3.28.0 or older reads defaults until they update, because 3.2
   reads each always-on rule twice.
 
 What you do after the update: nothing, where `Agents` is saved with `cursor`. Check once, by hand: open a project that
-serves both agents in the editor, and ask which rules apply to a `.ts` file. The update reports this check as left to you.
+serves both agents in the editor, and ask which rules apply to a `.ts` file. Then open a subfolder of the project and
+ask the same: each rule must appear once. The update reports this check as left to you.
