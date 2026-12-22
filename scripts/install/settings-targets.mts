@@ -14,12 +14,15 @@ import { plain } from './settings-shape.mts';
 // own target, the memory import gate/switch-off, the --installed-only read-back) cannot drift apart.
 export const settingsTarget = (claudeDir: string, scope: string): string => path.join(claudeDir, scope === 'local' ? 'settings.local.json' : 'settings.json');
 
+/** The reason, and the advice, for a local settings file git tracks. */
+export const TRACKED_LOCAL = 'tracked by git - git rm --cached it';
+
 // '' when the stack may write the local settings file, else why not: a read error or a folder there, a parse or shape error,
 // a file the repository owns, a file or nearest folder the run cannot write (Ruling 3).
 export function localUnusable(file: string): string
 {
     try { readSettings(file); } catch (e) { return /could not be read/.test((e as Error).message) ? 'not writable' : 'not valid JSON'; }
-    if (variables.tracked(file)) return 'tracked by git - git rm --cached it';
+    if (variables.tracked(file)) return TRACKED_LOCAL;
     let at = file;
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
     try { fs.accessSync(at, fs.constants.W_OK); return ''; } catch { return 'not writable'; }

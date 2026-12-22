@@ -2,11 +2,12 @@
 // checks before the choice may be written, which value serves this developer, and what the walks show of both. No installer
 // step module is imported.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { AGENTS_KEY, OLD_VARIABLES_FILE, VARIABLES_FILE, agentsBothLines, agentsLine, parseAgents, valueIn, variablesName } from '../../stack/hooks/layout-variables.mts';
 import type { AgentsRead, UnreadVariables } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
-import { localUnusable } from './settings-targets.mts';
+import { TRACKED_LOCAL, localUnusable } from './settings-targets.mts';
 import { readSettings } from './settings-files.mts';
 import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
 import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE } from './cursor-rules/constants.mts';
@@ -50,11 +51,50 @@ export function ignoreExit(projectRoot: string, run: typeof spawnCommand = spawn
     catch { return null; }
 }
 
-/** '' when the developer's choice may be written, else the first line that applies. `unusable` is settings-targets' localUnusable. */
-export function mineRefusal(o: { team: variables.TrackedState; ignored: number | null; unusable: string }): string
+/** Whether the developer's settings file is a link, dangling or not: a write would follow it to a file the checks never saw. */
+export function localIsLink(file: string): boolean
+{
+    try { return fs.lstatSync(file).isSymbolicLink(); }
+    catch { return false; }
+}
+
+/**
+ * git's answer for the developer's settings file under any case of its name: on a disk that ignores case, a tracked
+ * `Settings.local.json` is the file a write lands in. 'unknown' where git does not answer.
+ */
+export function localTracked(projectRoot: string, run: typeof spawnCommand = spawnCommand): variables.TrackedState
+{
+    let status: number | null = null;
+    try
+    {
+        status = run('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--error-unmatch', '--', ':(icase).claude/settings.local.json'],
+            { cwd: projectRoot, stdio: 'ignore', windowsHide: true, timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '0' } }).status;
+    }
+    catch { status = null; }
+    if (status === 0) return 'tracked';
+    return status === 1 ? 'untracked' : 'unknown';
+}
+
+/** Why the writer would not keep the file's `env`, or '': one that is no object would be replaced whole. */
+function envUnusable(file: string): string
+{
+    let env: unknown;
+    try { env = readSettings(file).data.env; }
+    catch { return ''; } // localUnusable names that file
+    return env === undefined || env === null || (typeof env === 'object' && !Array.isArray(env)) ? '' : 'not usable (its env is not an object)';
+}
+
+/**
+ * '' when the developer's choice may be written, else the first line that applies. `link` is localIsLink, `local` localTracked,
+ * `unusable` settings-targets' localUnusable or envUnusable.
+ */
+export function mineRefusal(o: { team: variables.TrackedState; link?: boolean; local?: variables.TrackedState; ignored: number | null; unusable: string }): string
 {
     if (o.team === 'untracked') return "!! agents: variables.json is not the team's here - pass --agents";
     if (o.team !== 'tracked') return "!! agents: git could not say whether variables.json is the team's here - your own choice is not written";
+    if (o.link) return '!! agents: .claude/settings.local.json is a link - your own choice is not written; replace the link with a plain file';
+    if (o.local === 'tracked') return `!! agents: .claude/settings.local.json is ${TRACKED_LOCAL} - your own choice is not written`;
+    if (o.local === 'unknown') return '!! agents: git could not say whether .claude/settings.local.json is tracked - your own choice is not written';
     if (o.ignored === 1) return '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore';
     if (o.ignored !== 0) return '!! agents: git could not say whether .claude/settings.local.json is ignored - your own choice is not written';
     return o.unusable === '' ? '' : `!! agents: .claude/settings.local.json is ${o.unusable} - your own choice is not written`;
@@ -64,9 +104,13 @@ export function mineRefusal(o: { team: variables.TrackedState; ignored: number |
  * The one line that says why this run writes no developer value, or ''. One home, so the installer's refusal of a malformed value,
  * the step that takes --agents-mine and `variables.js set --mine` never disagree on whether the write happens.
  */
-export const mineBlocked = (projectRoot: string, state: variables.TrackedState, unread: UnreadVariables | null): string =>
-    (unread ? `!! agents: ${unread.name} cannot be read - your own choice is not written`
-        : mineRefusal({ team: state, ignored: ignoreExit(projectRoot), unusable: localUnusable(path.join(projectRoot, '.claude', 'settings.local.json')) }));
+export function mineBlocked(projectRoot: string, state: variables.TrackedState, unread: UnreadVariables | null): string
+{
+    if (unread) return `!! agents: ${unread.name} cannot be read - your own choice is not written`;
+    const file = path.join(projectRoot, '.claude', 'settings.local.json');
+    return mineRefusal({ team: state, link: localIsLink(file), local: state === 'tracked' ? localTracked(projectRoot) : 'untracked',
+        ignored: ignoreExit(projectRoot), unusable: localUnusable(file) || envUnusable(file) });
+}
 
 /**
  * Which passes a served value changes from what the team's read alone does, judged on each pass's effective pick. An absent team

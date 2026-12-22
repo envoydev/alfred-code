@@ -3,6 +3,7 @@
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
@@ -98,10 +99,68 @@ test('T1: --agents-mine at project scope writes settings.local.json only, with n
 const GIT_REAL = process.platform === 'win32' ? '' : execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
 const NOT_IGNORED = '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore';
 
+const TRACKED_LOCAL_LINE = '!! agents: .claude/settings.local.json is tracked by git - git rm --cached it - your own choice is not written';
+
+// The settings file moved to `target` and linked to from its old place; `commit` puts the target under git.
+const linkLocal = (target: string, { commit = false, make = true }: { commit?: boolean; make?: boolean } = {}) => (repo: string): void =>
+{
+    const at = path.resolve(repo, '.claude', target);
+    // The folder is there even for a dangling link, so a write through it would land.
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    if (make)
+    {
+        if (!fs.existsSync(at)) fs.writeFileSync(at, readOr(localFile(repo)) || '{}\n');
+    }
+    if (commit) { gitIn(repo, 'add', '-f', path.relative(repo, at)); gitIn(repo, 'commit', '-qm', 'linked'); }
+    else if (make) fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), `${path.relative(repo, at).split(path.sep).join('/')}\n`);
+    fs.rmSync(localFile(repo), { force: true });
+    fs.symlinkSync(target, localFile(repo));
+};
+const LINKS: [string, (repo: string) => void, string][] = [
+    ['a tracked settings.json', linkLocal('settings.json', { commit: true }), 'settings.json'],
+    ['a tracked shared/dev.json', linkLocal('../shared/dev.json', { commit: true }), '../shared/dev.json'],
+    ['an ignored file', linkLocal('own.json'), 'own.json'],
+    ['a dangling target', linkLocal('../shared/gone.json', { make: false }), '../shared/gone.json'],
+];
+for (const [what, lay, target] of LINKS)
+    test(`T2: --agents-mine over a settings.local.json linked to ${what} writes no developer value`, POSIX_ONLY, () =>
+    {
+        const r = ok(team({ lay, runs: [MINE] }));
+        const linked = r.after.local;
+        assert.ok(r.out.includes('!! agents: .claude/settings.local.json is a link - your own choice is not written; replace the link with a plain file'), r.out);
+        assert.doesNotMatch(r.out, /\(--agents-mine\)/);
+        assert.notStrictEqual(envOf(linked)[KEY], 'cursor', `${target}: ${linked}`);
+        assert.strictEqual(r.after.held, r.before.held);
+        assert.deepStrictEqual(r.after.mdc, r.before.mdc);
+    });
+
+const caseBlind = (): boolean =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-case-'));
+    try { fs.writeFileSync(path.join(dir, 'a'), ''); return fs.existsSync(path.join(dir, 'A')); }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+test('T2: --agents-mine over a settings.local.json git tracks under another case writes no developer value',
+    { skip: POSIX_ONLY.skip || (!caseBlind() && 'this disk tells the two names apart') }, () =>
+    {
+        const lay = (repo: string): void =>
+        {
+            const other = path.join(repo, '.claude', 'Settings.local.json');
+            fs.renameSync(localFile(repo), other);
+            gitIn(repo, 'add', '-f', '.claude/Settings.local.json');
+            gitIn(repo, 'commit', '-qm', 'local');
+        };
+        const r = ok(team({ lay, runs: [MINE] }));
+        assert.ok(r.out.includes(TRACKED_LOCAL_LINE), r.out);
+        assert.doesNotMatch(r.out, /\(--agents-mine\)/);
+        assert.notStrictEqual(envOf(r.after.local)[KEY], 'cursor', r.after.local);
+        assert.strictEqual(r.after.held, r.before.held);
+    });
+
 const REFUSED: [string, string, Omit<Case, 'runs'>][] = [
     ['an untracked variables.json', "!! agents: variables.json is not the team's here - pass --agents", { commit: false }],
-    // git reports a tracked file as not ignored, so the ignore line is the one that applies first.
-    ['a committed settings.local.json', NOT_IGNORED,
+    // A tracked file also reads as not ignored; its own advice, git rm --cached, goes first.
+    ['a committed settings.local.json', TRACKED_LOCAL_LINE,
         { lay: (repo) => { setLocal(repo, 'claude'); gitIn(repo, 'add', '-f', '.claude/settings.local.json'); gitIn(repo, 'commit', '-qm', 'local'); } }],
     ['no ignore rule', NOT_IGNORED, { lay: (repo) => fs.writeFileSync(path.join(repo, '.git', 'info', 'exclude'), '') }],
     ['a git that cannot say whether it is ignored', '!! agents: git could not say whether .claude/settings.local.json is ignored - your own choice is not written',

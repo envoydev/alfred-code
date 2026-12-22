@@ -410,6 +410,7 @@ test('set --mine refuses outside a team project with the D3.1 line', (t) =>
 
 const MINE_REFUSED: { what: string; line: string; lay?: Parameters<typeof teamProject>[1]; git?: string; words?: string[] }[] = [
     { what: 'a git that cannot say whose the file is', line: "!! agents: git could not say whether variables.json is the team's here - your own choice is not written", git: '*ls-files*' },
+    { what: 'a git that cannot say whether it is tracked', line: '!! agents: git could not say whether .claude/settings.local.json is tracked - your own choice is not written', git: '*ls-files*icase*' },
     { what: 'no ignore rule', line: '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore', lay: { ignored: false } },
     { what: 'a git that cannot say whether it is ignored', line: '!! agents: git could not say whether .claude/settings.local.json is ignored - your own choice is not written', git: '*check-ignore*settings.local.json*' },
     { what: 'a settings.local.json that is not JSON', line: '!! agents: .claude/settings.local.json is not valid JSON - your own choice is not written', lay: { local: '{' } },
@@ -431,6 +432,141 @@ for (const c of MINE_REFUSED)
             assert.deepStrictEqual(p.bytes(), before);
         }
     });
+
+// Every file of the project but git's own, a link by its target, and what git says of the tree.
+function treeOf(root: string): { files: Record<string, string>; status: string }
+{
+    const files: Record<string, string> = {};
+    const walk = (dir: string): void =>
+    {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true }))
+        {
+            const at = path.join(dir, entry.name);
+            const rel = path.relative(root, at).split(path.sep).join('/');
+            if (entry.isSymbolicLink()) files[rel] = `-> ${fs.readlinkSync(at)}`;
+            else if (entry.isDirectory()) { if (entry.name !== '.git') walk(at); }
+            else files[rel] = fs.readFileSync(at, 'utf8');
+        }
+    };
+    walk(root);
+    return { files, status: String(git(root, 'status', '--porcelain')) };
+}
+// Both --mine calls, the write and the removal, refused with `line`, the tree and git status as they were.
+function refusesBoth(p: ReturnType<typeof teamProject>, line: string): void
+{
+    const before = treeOf(p.root);
+    for (const word of ['ALFRED_CODE_AGENTS=cursor', 'ALFRED_CODE_AGENTS='])
+    {
+        const run = p.run([word, '--mine']);
+        assert.strictEqual(run.status, 1, run.stdout + run.stderr);
+        assert.ok((run.stdout + run.stderr).includes(line), run.stdout + run.stderr);
+        assert.deepStrictEqual(treeOf(p.root), before);
+    }
+}
+
+const LINK_LINE = '!! agents: .claude/settings.local.json is a link - your own choice is not written; replace the link with a plain file';
+const LINKS: [string, string, { commit?: boolean; make?: boolean; ignore?: string }][] = [
+    ['a tracked settings.json', 'settings.json', { commit: true }],
+    ['a tracked shared/dev.json', '../shared/dev.json', { commit: true }],
+    ['an ignored file', 'own.json', { ignore: '.claude/own.json' }],
+    ['nothing (a dangling link)', '../shared/gone.json', { make: false }],
+];
+for (const [what, target, { commit = false, make = true, ignore }] of LINKS)
+    test(`set --mine over a settings.local.json that links to ${what} writes nothing`, POSIX_ONLY, (t) =>
+    {
+        const p = teamProject(t);
+        const at = path.resolve(p.root, '.claude', target);
+        fs.mkdirSync(path.dirname(at), { recursive: true }); // the folder is there, so a write through a dangling link would land
+        if (make) put(at, '{ "env": { "MY_KEY": "a" } }\n');
+        if (commit) commitTracked(p.root, path.relative(p.root, at));
+        if (ignore) fs.appendFileSync(path.join(p.root, '.git', 'info', 'exclude'), `${ignore}\n`);
+        fs.symlinkSync(target, localOf(p.root));
+        refusesBoth(p, LINK_LINE);
+        assert.strictEqual(fs.existsSync(at), make, 'a dangling link creates nothing');
+    });
+
+const TRACKED_LINE = '!! agents: .claude/settings.local.json is tracked by git - git rm --cached it - your own choice is not written';
+test('set --mine over a tracked settings.local.json gives the git rm --cached advice, not the ignore one', (t) =>
+{
+    const p = teamProject(t, { local: { MY_KEY: 'a' } });
+    commitTracked(p.root, LOCAL_REL);
+    refusesBoth(p, TRACKED_LINE);
+});
+
+const caseBlind = (): boolean =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-case-'));
+    try { fs.writeFileSync(path.join(dir, 'a'), ''); return fs.existsSync(path.join(dir, 'A')); }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+test('set --mine over a settings.local.json git tracks under another case writes nothing', { skip: caseBlind() ? false : 'this disk tells the two names apart' }, (t) =>
+{
+    const p = teamProject(t);
+    put(path.join(p.root, '.claude', 'Settings.local.json'), '{ "env": { "MY_KEY": "a" } }\n');
+    commitTracked(p.root, '.claude/Settings.local.json');
+    refusesBoth(p, TRACKED_LINE);
+});
+
+for (const [what, text] of [['a string', '{ "env": "x" }\n'], ['a list', '{ "env": ["x"] }\n']] as const)
+    test(`set --mine over an env that is ${what} writes nothing`, (t) =>
+    {
+        refusesBoth(teamProject(t, { local: text }), '!! agents: .claude/settings.local.json is not usable (its env is not an object) - your own choice is not written');
+    });
+
+for (const [what, text] of [['empty', ''], ['whitespace only', ' \n\n']] as const)
+    test(`a settings.local.json that is ${what} reads as no settings: --mine writes it, a removal finds nothing`, (t) =>
+    {
+        const p = teamProject(t, { local: text });
+        const none = p.run(['ALFRED_CODE_AGENTS=', '--mine']);
+        assert.strictEqual(none.status, 0, none.stdout + none.stderr);
+        assert.ok(none.stdout.includes('agents: no choice of yours is held here - nothing removed'), none.stdout);
+        assert.strictEqual(read(localOf(p.root)), text);
+        const team = p.run(['--scope', 'project', 'ALFRED_CODE_AGENTS=claude,cursor']);
+        assert.strictEqual(team.status, 0, team.stdout + team.stderr);
+        assert.strictEqual(read(localOf(p.root)), text);
+        const run = p.run(['ALFRED_CODE_AGENTS=cursor', '--mine']);
+        assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+        assert.deepStrictEqual(localEnv(p.root), { ALFRED_CODE_AGENTS: 'cursor' });
+    });
+
+test('set of the agents key over a tracked .variables and an ignored variables.json refuses and keeps the developer\'s value', (t) =>
+{
+    const p = teamProject(t, { tracked: false, local: { ALFRED_CODE_AGENTS: 'cursor' } });
+    put(varsOf(p.root), 'ALFRED_CODE_AGENTS=claude\n');
+    commitTracked(p.root, '.alfred/.variables');
+    fs.appendFileSync(path.join(p.root, '.git', 'info', 'exclude'), '.alfred/variables.json\n');
+    const before = treeOf(p.root);
+    for (const value of ['claude,cursor', ''])
+    {
+        const run = p.run(['--scope', 'project', `ALFRED_CODE_AGENTS=${value}`]);
+        assert.strictEqual(run.status, 1, run.stdout + run.stderr);
+        assert.ok(run.stdout.includes('!! variables: ALFRED_CODE_AGENTS - git tracks .variables here and ignores variables.json, so nothing was written; run /alfred-code:update, which moves .variables into variables.json, then stop ignoring that file and commit it'), run.stdout);
+        assert.deepStrictEqual(treeOf(p.root), before);
+    }
+});
+
+test('a plain set over a held developer value says it still wins here', (t) =>
+{
+    const p = teamProject(t, { local: { ALFRED_CODE_AGENTS: 'cursor' } });
+    const run = p.run(['--scope', 'project', 'ALFRED_CODE_AGENTS=claude,cursor']);
+    assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+    assert.ok(run.stdout.includes('your own agents value cursor in .claude/settings.local.json still wins here - variables.js set ALFRED_CODE_AGENTS= --mine removes it'), run.stdout);
+    const odd = teamProject(t, { local: { ALFRED_CODE_AGENTS: 'Cursor' } });
+    const said = odd.run(['--scope', 'project', 'ALFRED_CODE_AGENTS=claude']);
+    assert.ok(said.stdout.includes("your own agents value 'Cursor' in .claude/settings.local.json still wins here - variables.js set ALFRED_CODE_AGENTS=claude|cursor|claude,cursor --mine writes over it"), said.stdout);
+    const none = teamProject(t);
+    assert.doesNotMatch(none.run(['--scope', 'project', 'ALFRED_CODE_AGENTS=claude,cursor']).stdout, /still wins/);
+});
+
+// A root writes a read-only file, so the case needs an ordinary user.
+test('set says a key is set in settings.local.json only once it is written', { ...POSIX_ONLY, ...(process.getuid?.() === 0 ? { skip: 'root' } : {}) }, (t) =>
+{
+    const p = teamProject(t, { local: { ALFRED_CODE_HISTORY: '3' } });
+    fs.chmodSync(localOf(p.root), 0o444);
+    const run = p.run(['--scope', 'project', 'ALFRED_CODE_HISTORY=9']);
+    assert.notStrictEqual(run.status, 0, run.stdout + run.stderr);
+    assert.doesNotMatch(run.stdout, /set in \.claude\/settings\.local\.json/);
+});
 
 test('set --mine with an empty value removes a literal and keeps a non-literal', (t) =>
 {
