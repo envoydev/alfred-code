@@ -634,6 +634,46 @@ test('layers files reads settings.local.json, .variables and settings.json only;
     assert.deepStrictEqual(pick(layout.variablesOf(at('ws/api'), { env: { ...env }, layers: 'team' })), ['8', 'custom', undefined, undefined, undefined], 'team: settings.local.json skipped');
 });
 
+// The team read (agents-per-developer D4): the two shared files and the members - a developer's own value is in none of them.
+const teamTree = (extra: { vars?: unknown, local?: unknown, account?: string }): { p: string, acct: string } =>
+{
+    const p = tree({ 'p': { stamp: true, ...(extra.local !== undefined ? { local: extra.local } : {}) } })('p');
+    if (extra.vars !== undefined) { fs.mkdirSync(path.join(p, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(p, '.alfred', 'variables.json'), JSON.stringify(extra.vars)); }
+    const acct = fs.mkdtempSync(path.join(TMP, 'acct-shared-'));
+    if (extra.account !== undefined) fs.writeFileSync(path.join(acct, 'settings.json'), JSON.stringify({ env: { [layout.AGENTS_KEY]: extra.account } }));
+    return { p, acct };
+};
+
+test('shared layers: the team files and the members, never settings.local.json or the account file', () =>
+{
+    const { p, acct } = teamTree({ vars: { Agents: ['claude'] }, local: { env: { [layout.AGENTS_KEY]: 'cursor' } }, account: 'cursor' });
+    const env = { CLAUDE_CONFIG_DIR: acct, [layout.AGENTS_KEY]: 'cursor' };   // the launch env is not the team's either
+    assert.strictEqual(layout.agentsOf(p, { env, layers: 'shared' }).value, 'claude');
+    assert.strictEqual(layout.agentsOf(p, { env, layers: 'all' }).value, 'cursor');
+});
+
+test('shared layers: an account value is not the team\'s', () =>
+{
+    const { p, acct } = teamTree({ account: 'cursor' });
+    const r = layout.agentsOf(p, { env: { CLAUDE_CONFIG_DIR: acct }, layers: 'shared' });
+    assert.deepStrictEqual([r.value, r.saved], ['claude,cursor', false]);
+});
+
+test('shared layers: a member\'s variables file is read, its mode file is not', () =>
+{
+    const at = three({ ws: { vars: `${layout.AGENTS_KEY}=cursor\n`, local: { env: { [K('SCORING')]: '0' } } } });
+    const read = (layers: string) => layout.variablesOf(at('ws/api'), { env: { ...ON }, layers });
+    assert.deepStrictEqual([read('all').values[layout.AGENTS_KEY], read('all').values[K('SCORING')]], ['cursor', '0']);
+    assert.deepStrictEqual([read('shared').values[layout.AGENTS_KEY], read('shared').values[K('SCORING')]], ['cursor', undefined]);
+});
+
+test('team layers still read no member', () =>
+{
+    const at = three({ ws: { vars: `${layout.AGENTS_KEY}=cursor\n` } });
+    const r = layout.agentsOf(at('ws/api'), { env: { ...ON }, layers: 'team' });
+    assert.deepStrictEqual([r.value, r.saved], ['claude,cursor', false]);
+});
+
 test('a BOM\'d settings.json and settings.local.json are read like any other', () =>
 {
     const at = tree({ 'p': { stamp: true, settings: `\uFEFF${JSON.stringify({ env: { [K('TURN_CHECK')]: '1' } })}`, local: `\uFEFF${JSON.stringify({ env: { [K('HISTORY')]: '4' } })}` } });

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { putWorkspace } from './workspace-fixture.mts';
 import { run, scaffold } from './update-preflight-fixture.mts';
-import { agentsNoteAt, claudeServedAt, readAgents } from '../scripts/install/agents-read.mts';
+import { agentsNoteAt, claudeServedAt, readAgents, teamAgents } from '../scripts/install/agents-read.mts';
 import { claudeServed } from '../stack/hooks/layout-variables.mts';
 
 // `preflight({ variables, told })` lays a stamped project - `variables` the ALFRED_CODE_AGENTS value or null, `told` the
@@ -80,6 +80,53 @@ test('preflight: a workspace child reads the root\'s value, and the account sett
     assert.match(inherited({ at: 'root', value: 'cursor' }), /^agents: cursor \(saved\)$/m);
     assert.match(inherited({ at: 'root', value: 'vscode' }), /^agents: absent, not asked\n!! ALFRED_CODE_AGENTS is 'vscode'/m);
     assert.match(inherited({ at: 'account', value: 'cursor' }), /^agents: cursor \(saved\)$/m);
+});
+
+// A joined child whose workspace root holds the team's value - what `teamAgents` reads for a developer there.
+function joined(): { root: string; child: string; acct: string }
+{
+    const s = scaffold({ settings: { env: {} } });
+    const root = path.dirname(s.install);
+    fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'sha: aaa111\nversion: 0.2.60\n');
+    execFileSync('git', ['init', '-q', s.install]);
+    putWorkspace(root, { children: ['project'] });
+    putWorkspace(s.install, { parent: '..' });
+    fs.writeFileSync(path.join(root, '.alfred', 'variables.json'), JSON.stringify({ Agents: ['claude'] }));
+    // An empty account folder: the read must not reach the machine's own settings.json.
+    const acct = path.join(root, 'acct');
+    fs.mkdirSync(acct, { recursive: true });
+    return { root, child: s.install, acct };
+}
+const putLocal = (child: string, env: Record<string, string>): void =>
+{
+    fs.mkdirSync(path.join(child, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(child, '.claude', 'settings.local.json'), JSON.stringify({ env }));
+};
+
+test('teamAgents: a joined child reads the root\'s team value, not its own settings.local.json', () =>
+{
+    const { child, acct } = joined();
+    putLocal(child, { ALFRED_CODE_AGENTS: 'cursor' });
+    const t = teamAgents(child, { dataRoot: '.alfred', configDir: acct });
+    assert.deepStrictEqual([t.value, t.from], ['claude', '..']);
+    assert.strictEqual(readAgents(child, { dataRoot: '.alfred', configDir: acct }).value, 'cursor');
+});
+
+test('teamAgents: a developer\'s ALFRED_CODE_WORKSPACE=0 stops the member walk, as the full read does (Finding 15)', () =>
+{
+    const { child, acct } = joined();
+    const o = { dataRoot: '.alfred', configDir: acct };
+    putLocal(child, { ALFRED_CODE_WORKSPACE: '0' });
+    const t = teamAgents(child, o);
+    assert.deepStrictEqual([t.value, t.saved], ['claude,cursor', false]);
+    assert.strictEqual(readAgents(child, o).saved, false);
+    // the same switch in the account file alone
+    putLocal(child, {});
+    assert.deepStrictEqual([teamAgents(child, o).value, teamAgents(child, o).from], ['claude', '..']);
+    fs.writeFileSync(path.join(acct, 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_WORKSPACE: '0' } }));
+    assert.strictEqual(teamAgents(child, o).saved, false);
+    assert.strictEqual(readAgents(child, o).saved, false);
 });
 
 // The name line's `update=agents-only` gate reads as the installer does: an exported value with nothing saved leaves the ask.

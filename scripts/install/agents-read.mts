@@ -16,6 +16,14 @@ export const readAgents = (projectRoot: string, o: { dataRoot?: string | undefin
     agentsOf(projectRoot, { env: o.configDir ? { CLAUDE_CONFIG_DIR: o.configDir } : {}, dataRoot: o.dataRoot });
 
 /**
+ * The team's value alone, the 'shared' layers: the checkout's variables.json and settings.json, then the workspace members - never
+ * a developer's settings.local.json or account file. `configDir` is passed as readAgents passes it, so the workspace switch is
+ * read from the same account file.
+ */
+export const teamAgents = (projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined }): AgentsRead =>
+    agentsOf(projectRoot, { env: o.configDir ? { CLAUDE_CONFIG_DIR: o.configDir } : {}, dataRoot: o.dataRoot, layers: 'shared' });
+
+/**
  * The data folder the agents read looks in: `.alfred`, or the root the project's stamp names (an older install's folder until
  * an update moves it) - the same reader the status block and the update preflight use, so `variables.js agents`, the
  * configure view and the status line cannot read different `variables.json` files.

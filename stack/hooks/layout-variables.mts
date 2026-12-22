@@ -219,7 +219,7 @@ function accountFolder(env: Env): string
 }
 // Steps 1 to 4 for every key - the project alone, what the switch is read from. Step 4 outside a session reads what a
 // session lays over its launch env: the project's settings.json, then the account's (in a hook the two agree).
-// `layers` 'files' reads the project's own three files alone, 'team' its two shared ones (see variablesOf). `dataRoot` is
+// `layers` 'files' reads the project's own three files alone, 'team' and 'shared' its two shared ones (see variablesOf). `dataRoot` is
 // the checkout's folder when the installer side names one (variablesOf); a hook never does.
 function ownLayers(projectRoot: string, env: Env, layers: string = 'all', dataRoot: string | undefined = '.alfred', launchRoot: string = projectRoot)
 {
@@ -228,9 +228,10 @@ function ownLayers(projectRoot: string, env: Env, layers: string = 'all', dataRo
     const modeRoot = path.resolve(launchRoot);
     const claude = path.join(checkout, '.claude');
     const all = layers === 'all';
-    const local = layers === 'team' ? null : settingsEnv(path.join(claude, 'settings.local.json'));
+    const teamFiles = layers === 'team' || layers === 'shared';
+    const local = teamFiles ? null : settingsEnv(path.join(claude, 'settings.local.json'));
     // A same-repository child reads the modes from the file Claude Code keeps at the top (modeFile), over its own.
-    const modeAt = layers === 'team' ? null : modeFile(modeRoot);
+    const modeAt = teamFiles ? null : modeFile(modeRoot);
     const mode = modeAt && pathKey(modeAt) !== pathKey(path.join(claude, 'settings.local.json')) ? settingsEnv(modeAt) : null;
     const shared = settingsEnv(path.join(claude, 'settings.json'));
     const account = all ? settingsEnv(path.join(accountFolder(env), 'settings.json')) : null;
@@ -270,7 +271,9 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
     const hooksOff = hooksOffAt(layers.local, layers.shared);
     const modeFrom: Set<string> = new Set();
     const inherited: Record<string, InheritedMode> = {};
-    if (which === 'all' && switchValueOn(values[SWITCH_KEY]))
+    // 'shared' reads the team's values, yet walks the members only where the full read would: a developer's own switch counts.
+    const walkSwitch = (): unknown => (which === 'shared' ? ownLayers(projectRoot, env, 'all', dataRoot, launchRoot).values : values)[SWITCH_KEY];
+    if ((which === 'all' || which === 'shared') && switchValueOn(walkSwitch()))
     {
         const project = layers.main() || layers.checkout;
         const chain = workspaceChain(project, { env, startData: project === layers.checkout ? layers.dataRoot : undefined });
@@ -288,7 +291,8 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
             // mode keys - only when the member owns it. One inside a repository above it (or a linked worktree) reads that
             // other file, which the member holding it hands on instead.
             const modeAt = modeFile(member.root);
-            const ownsModeFile = pathKey(path.dirname(modeAt)) === pathKey(path.join(member.root, '.claude'));
+            // A mode file is a developer's own file, so the 'shared' read takes none.
+            const ownsModeFile = which === 'all' && pathKey(path.dirname(modeAt)) === pathKey(path.join(member.root, '.claude'));
             const memberModes = ownsModeFile ? settingsEnv(modeAt) : null;
             for (const key of VARIABLE_KEYS)
             {
@@ -318,7 +322,9 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
 }
 // `layers`: 'all' (the D4 order, what a hook reads), 'files' (the project's settings.local.json, variables file and
 // settings.json - no account file, process env or member: a session's env carries settings.local.json's values, so a
-// script deciding what a file holds reads the files) or 'team' (the two files a teammate shares, no settings.local.json).
+// script deciding what a file holds reads the files), 'team' (the two files a teammate shares, no settings.local.json) or
+// 'shared' (those two files and the workspace members' variables files - no settings.local.json, mode file, account file or
+// process env; only the workspace switch is read as 'all' reads it, so both walk the members or neither does).
 // `dataRoot`: the checkout's data folder in place of .alfred - the installer side's way to read an older install's
 // unmoved folder through this loader (stack/mcp/data-root.mts dataRootOf names it). A hook never passes it.
 export function variablesOf(projectRoot: string, { env = process.env, layers = 'all', dataRoot }: { env?: Env | undefined, layers?: string | undefined, dataRoot?: string | undefined } = {})
