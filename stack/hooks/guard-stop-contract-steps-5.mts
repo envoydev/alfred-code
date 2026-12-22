@@ -169,7 +169,8 @@ export function newestConsentText(ctx: StopContractContext): string {
         if (!o || o.type !== 'user' || !o.message || o.isCompactSummary || o.isSidechain || o.isMeta) return undefined;
         text = gate.typedRowText(o.message.content);
       }
-      return text === null ? undefined : gate.consentSaid(text, ctx.harnessPrompt(text))?.words;
+      const origin = (o.origin as { kind?: unknown } | undefined)?.kind;   // a queued row carries its own on the attachment, `human` already
+      return text === null ? undefined : gate.consentSaid(text, ctx.harnessPrompt(text), origin)?.words;
     }, '', (line) => (gate.unreadTypedLine(line) ? '' : undefined));
   } catch { return ''; }
 }

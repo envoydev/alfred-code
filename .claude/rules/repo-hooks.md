@@ -194,8 +194,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   typed prompt (the away hold's count included) and the newest consent text. It starts no new turn: every turn-boundary
   reader stays on `isTypedTurn`, and `userAway` does not count it. A consent read, here and in the commit gate, is one
   reading of a typed or queued message (`guard-ungated-commit-receipts.mts consentSaid`): a slash command, tagged or raw,
-  consents by its arguments alone, and its refusal is read over the whole text, name included; a harness row never consents
-  and one that refuses the commit still ends an older word, for the receipt route and a large commit too. The other readers
+  consents by its arguments alone, and its refusal is read over the whole text, name included; a harness row never consents.
+  Its refusal is read only where it opens with `<cross-session-message` or '[SYSTEM NOTIFICATION' and its origin is absent
+  or `human` (`REFUSING_OPENER_RE`): that one ends an older word, for the receipt route and a large commit too, and every
+  other harness row is passed over whole. The other readers
   take the whole text. A run ends on a stop typed since its marker was written (`endRunOnTypedStop`, `scoringStopText`), so a later
   message never takes the stop back and a later typed run, with its newer marker, is held again. A hand-written stamp (task-solve's, no `session:` line) is never held there. The compaction point is no runtime act: Claude Code reads `autoCompactWindow` when
   claude launches (measured 2026-10-14 on 2.1.299: written mid-session it changed nothing, set before the start it

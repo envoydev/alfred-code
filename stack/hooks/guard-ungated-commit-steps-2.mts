@@ -41,8 +41,8 @@ export function transcriptScan(ctx: UngatedCommitContext) {
   };
   const textOf = (c: unknown) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('\n') : '');
   // one message the user typed, a user row's or a queued one's, as consentSaid reads it for the stop hook too
-  const heard = (at: number, text: string, ts: number) => {
-    const reading = consentSaid(text, harnessRow(text));
+  const heard = (at: number, text: string, ts: number, origin?: unknown) => {
+    const reading = consentSaid(text, harnessRow(text), origin);
     if (!reading) return;
     const { words, ...rest } = reading;
     if (words) ctx._scan.typed.push(normQuote(words));
@@ -211,7 +211,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
         // later command, `/model opus` included, ends an earlier 'commit it' (N01, one extra ask on the safe side). Any other
         // row is a typed turn unless the harness wrote it (consentSaid). The gate's own openers and a sibling hook's Stop hold
         // (final review I1) are the harness's rows too, and say nothing.
-        if (harnessRow(text) || !/^\s*(?:<(?:local-command|bash-|task-notification)|Stop hook feedback:)/.test(text)) heard(at, text, tsOf(row));
+        if (harnessRow(text) || !/^\s*(?:<(?:local-command|bash-|task-notification)|Stop hook feedback:)/.test(text)) heard(at, text, tsOf(row), row.origin?.kind);
         // a review the user TYPED as a slash command is a review run too, once its result line followed it
         const typedSkill = /<command-name>\/?([\w:-]+)<\/command-name>/.exec(text);
         if (typedSkill && ctx.REVIEW_SKILL.test((typedSkill[1] as string))) {

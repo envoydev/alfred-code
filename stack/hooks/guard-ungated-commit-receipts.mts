@@ -197,10 +197,16 @@ export function commandArgs(text: string): string | null {
 // command, tagged or raw, consents by its arguments alone ('' with none, and '' where the command read whole refuses): the
 // first word that opens with '/' is its name, never the user's word. `said` is what the refusal readers take instead of the
 // words - a command whole, its name included. A `notice` is a harness row that refuses: it never consents and only ends an
-// older word. Null is a harness row that refuses nothing.
+// older word. Only a row that may be the user's own makes one: it opens with a `REFUSING_OPENER_RE` opener and its origin is
+// absent or `human`. Null is every other harness row, passed over whole - a side agent's note says 'do not commit' of its own
+// work, and nobody refused anything.
 export const RAW_COMMAND_RE = /^\s*\/\S*/;
-export function consentSaid(text: string, harness: boolean): { words: string, said?: string, notice?: true } | null {
-  if (harness) return refusesCommit(text) ? { words: '', said: text, notice: true } : null;
+export const REFUSING_OPENER_RE = /^\s*(?:<cross-session-message\b|\[SYSTEM NOTIFICATION\b)/;
+export function consentSaid(text: string, harness: boolean, origin?: unknown): { words: string, said?: string, notice?: true } | null {
+  if (harness) {
+    const mayBeTheUsers = REFUSING_OPENER_RE.test(text) && (origin === undefined || origin === 'human');
+    return mayBeTheUsers && refusesCommit(text) ? { words: '', said: text, notice: true } : null;
+  }
   const args = commandArgs(text);
   const raw = args === null ? RAW_COMMAND_RE.exec(text) : null;
   if (args === null && !raw) return { words: text };

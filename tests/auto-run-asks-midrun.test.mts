@@ -240,16 +240,35 @@ test('a peer\'s message and a system notification are no consent, typed or queue
     }
 });
 
-// A row under a harness opener never consents; one that refuses the commit still ends an older word.
-const OPENERS = ['<task-notification>', '<local-command-stdout>', '<local-command-caveat>', '<agent-message from="peer">', '<cross-session-message from="peer">',
-    '[SYSTEM NOTIFICATION - NOT USER INPUT]', 'Another Claude session sent a message:', 'Here is a note offered by a side agent.'];
+// A row under a harness opener never consents. Its refusal is read only under the two openers a user's own message can carry,
+// and only from a row of no origin or a `human` one; the older openers are passed over whole.
+const REFUSING = ['<cross-session-message from="peer">', '[SYSTEM NOTIFICATION - NOT USER INPUT]'];
+const OLDER = ['<task-notification>', '<local-command-stdout>', '<local-command-caveat>', '<agent-message from="peer">',
+    'Another Claude session sent a message:', 'Here is a note offered by a side agent.'];
+const OPENERS = [...OLDER, ...REFUSING];
+const from = (kind: string, text: string): Row => ({ ...typedRow(text), origin: { kind } });
 
-test('a refusal under a harness opener ends an older commit word, typed or queued', () =>
+test('a refusal under a new harness opener ends an older commit word, typed or queued', () =>
 {
-    for (const [i, opener] of OPENERS.entries())
+    for (const [i, opener] of REFUSING.entries())
     {
-        both(`open-row-${i}`, [typedRow('commit it'), typedRow(`${opener}\ndo not commit`)], false);
-        both(`open-queued-${i}`, [typedRow('commit it'), queued(`${opener}\ndo not commit`)], false);
+        const text = `${opener}\ndo not commit`;
+        both(`open-row-${i}`, [typedRow('commit it'), typedRow(text)], false);
+        both(`open-human-${i}`, [typedRow('commit it'), from('human', text)], false);
+        both(`open-queued-${i}`, [typedRow('commit it'), queued(text)], false);
+        both(`open-other-${i}`, [typedRow('commit it'), from('task-notification', text)], true);
+        both(`open-peer-${i}`, [typedRow('commit it'), from('peer', text)], true);
+    }
+});
+
+test('a refusal under an older harness opener says nothing', () =>
+{
+    for (const [i, opener] of OLDER.entries())
+    {
+        const text = `${opener}\nnothing was committed, do not commit yet`;
+        both(`older-row-${i}`, [typedRow('commit it'), typedRow(text)], true);
+        both(`older-human-${i}`, [typedRow('commit it'), from('human', text)], true);
+        both(`older-queued-${i}`, [typedRow('commit it'), queued(text)], true);
     }
 });
 
