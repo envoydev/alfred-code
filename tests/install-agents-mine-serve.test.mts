@@ -324,8 +324,8 @@ const RENAME = ['--instructions-file', 'agents'];
 test('unknown git: --instructions-file agents keeps the seeded CLAUDE.md of a team that leaves Claude Code out', POSIX_ONLY, () =>
 {
     const r = doubted({ value: 'cursor', install: SEEDED, runs: [], flags: mine('claude'), brokenFlags: RENAME });
-    // The healed run applies the saved answer, as with git working (the pin below).
-    assert.deepStrictEqual([r.mineRun.seed, r.broken.seed, r.healed.seed], [['CLAUDE.md'], ['CLAUDE.md'], ['AGENTS.md']], r.outs[2]);
+    // The answer given without git's is not recorded, so the healed run has none to apply and the seed stays.
+    assert.deepStrictEqual([r.mineRun.seed, r.broken.seed, r.healed.seed], [['CLAUDE.md'], ['CLAUDE.md'], ['CLAUDE.md']], r.outs[2]);
     cleanAfter([r.mineRun, r.broken, r.healed], r.all);
 });
 

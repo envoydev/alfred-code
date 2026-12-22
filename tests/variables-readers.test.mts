@@ -242,7 +242,7 @@ test('variables.js agents: the value and the cursor-folder fact', () =>
         fs.mkdirSync(path.join(root, '.cursor'));
         assert.strictEqual(agents(), 'agents: cursor (saved)\ncursor-folder: yes\nteam-file: no\n');
         fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=claude, cursor\n');
-        assert.match(agents(), /^agents: invalid - ALFRED_CODE_AGENTS is 'claude, cursor' - it takes claude, cursor or claude,cursor; read as claude,cursor until fixed\ncursor-folder: yes\nteam-file: no\n$/);
+        assert.match(agents(), /^agents: invalid - ALFRED_CODE_AGENTS is 'claude, cursor' - it takes claude, cursor or claude,cursor; read as claude,cursor until fixed\n!! ALFRED_CODE_AGENTS is [^\n]+ \(in \.alfred\/\.variables\)\ncursor-folder: yes\nteam-file: no\n$/);
         fs.rmSync(path.join(root, '.cursor'), { recursive: true });
         fs.writeFileSync(path.join(root, '.cursor'), 'a file, no folder');
         assert.match(agents(), /cursor-folder: no\nteam-file: no\n$/, 'a .cursor that is a file is no folder');
