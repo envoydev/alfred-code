@@ -408,7 +408,7 @@ test('set --mine refuses outside a team project with the D3.1 line', (t) =>
     assert.deepStrictEqual(p.bytes(), before);
 });
 
-const MINE_REFUSED: { what: string; line: string; lay?: Parameters<typeof teamProject>[1]; git?: string; words?: string[]; broken?: 'project' | 'account' }[] = [
+const MINE_REFUSED: { what: string; line: string; lay?: Parameters<typeof teamProject>[1]; git?: string; words?: string[]; broken?: 'project' }[] = [
     { what: 'a git that cannot say whose the file is', line: "!! agents: git could not say whether variables.json is the team's here - your own choice is not written", git: '*ls-files*' },
     { what: 'a git that cannot say whether it is tracked', line: '!! agents: git could not say whether .claude/settings.local.json is tracked - your own choice is not written', git: '*ls-files*icase*' },
     { what: 'no ignore rule', line: '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore', lay: { ignored: false } },
@@ -417,7 +417,6 @@ const MINE_REFUSED: { what: string; line: string; lay?: Parameters<typeof teamPr
     { what: 'a team file that cannot be read', line: '!! agents: variables.json cannot be read - your own choice is not written', lay: { held: '{' } },
     // With no team key, a settings.json that does not parse may hold the value: the installer refuses there, and so does this verb.
     { what: 'a broken .claude/settings.json over no team key', line: '!! agents: .claude/settings.json cannot be read - your own choice is not written', lay: { held: '{}\n' }, broken: 'project' },
-    { what: 'a broken account settings.json over no team key', line: '!! agents: the account settings.json cannot be read - your own choice is not written', lay: { held: '{}\n' }, broken: 'account' },
     { what: 'a value that is none of the three', line: "ALFRED_CODE_AGENTS is 'Cursor' - it takes claude, cursor or claude,cursor", words: ['ALFRED_CODE_AGENTS=Cursor', '--mine'] },
     { what: 'another key beside it', line: '!! variables: ALFRED_CODE_MEMORY - --mine takes ALFRED_CODE_AGENTS alone - not written', words: ['ALFRED_CODE_AGENTS=cursor', 'ALFRED_CODE_MEMORY=docs', '--mine'] },
     { what: 'docs versioning alone', line: '!! variables: ALFRED_CODE_DOCS_VERSIONING - --mine takes ALFRED_CODE_AGENTS alone - not written', words: ['ALFRED_CODE_DOCS_VERSIONING=git', '--mine'] },
@@ -426,8 +425,7 @@ for (const c of MINE_REFUSED)
     test(`set --mine with ${c.what} exits 1 and writes nothing`, c.git ? POSIX_ONLY : {}, (t) =>
     {
         const p = teamProject(t, { local: { MY_KEY: 'a' }, ...c.lay });
-        const accountDir = p.env.CLAUDE_CONFIG_DIR ?? path.join(p.dir, '.claude');
-        if (c.broken) put(path.join(c.broken === 'account' ? accountDir : path.join(p.root, '.claude'), 'settings.json'), '{');
+        if (c.broken) put(path.join(p.root, '.claude', 'settings.json'), '{');
         const before = p.bytes();
         for (const words of [c.words ?? ['ALFRED_CODE_AGENTS=cursor', '--mine'], ...(c.words ? [] : [['ALFRED_CODE_AGENTS=', '--mine']])])
         {
@@ -437,6 +435,20 @@ for (const c of MINE_REFUSED)
             assert.deepStrictEqual(p.bytes(), before);
         }
     });
+
+// The value written and removed stands in settings.local.json, which outranks the account file: a broken one is said only.
+test('set --mine writes and removes over a broken account settings.json, and says it cannot be read', (t) =>
+{
+    const p = teamProject(t, { held: '{}\n', local: { MY_KEY: 'a' } });
+    put(path.join(p.env.CLAUDE_CONFIG_DIR ?? path.join(p.dir, '.claude'), 'settings.json'), '{');
+    for (const [word, held] of [['ALFRED_CODE_AGENTS=cursor', 'cursor'], ['ALFRED_CODE_AGENTS=', undefined]] as const)
+    {
+        const run = p.run([word, '--mine']);
+        assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+        assert.match(run.stdout, /!! agents: the account settings\.json cannot be read \(not valid JSON\)/);
+        assert.strictEqual(localEnv(p.root).ALFRED_CODE_AGENTS, held);
+    }
+});
 
 // Every file of the project but git's own, a link by its target, and what git says of the tree.
 function treeOf(root: string): { files: Record<string, string>; status: string }

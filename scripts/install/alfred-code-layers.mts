@@ -23,7 +23,7 @@ import { effectiveVersioning, ownVersioningLine } from './versioning/effects.mts
 import { normaliseValue } from './versioning/rank.mts';
 import * as agentFolders from './agent-folders/effects.mts';
 import { TUNING_LEFT } from './agents-step.mts';
-import { NAME_HELD_LINE, passDiffers } from './agents-mine.mts';
+import { passDiffers } from './agents-mine.mts';
 import { HELD_SOURCES, KEY as DOCS_VERSIONING_KEY, staleSeedNotice } from './versioning/constants.mts';
 import { readJson } from './json-file.mts';
 import { BRAND } from './brand.mts';
@@ -166,8 +166,9 @@ export function runLayers(ctx: Ctx): void
     // the install works with AGENTS.md (on a CLAUDE.md answer that file already has the name the user picked), and only
     // when no name answer came this run: an answer renames through renameInstructionFiles below.
     const moveSeed = args.action === 'update' && ctx.instructionsKind === 'agents' && !args.instructionsFile;
-    // A CLAUDE.md is git-tracked team content: what leaves Claude Code out for one developer renames none of it (agents-step.mts).
-    if (ctx.nameHold === 'answer' || (ctx.nameHold === 'held' && moveSeed && fs.existsSync(path.join(ctx.projectRoot, '.claude', 'CLAUDE.md')))) ctx.log(NAME_HELD_LINE);
+    // A CLAUDE.md is git-tracked team content: what leaves Claude Code out for one developer, or leaves it unknown, renames none
+    // of it (agents-step.mts).
+    if (ctx.nameHold && (ctx.nameHold.answered || (moveSeed && isSeededClaudeMd(ctx)))) ctx.log(ctx.nameHold.line);
     if (moveSeed && !ctx.nameHold)
         ctx.stackAgentsMd = seeds.moveSeededClaudeMd({
             projectRoot: ctx.projectRoot, sourceDir: ctx.source.dir, ledgerHash: (ctx.ledger && ctx.ledger.files && ctx.ledger.files['CLAUDE.md']) || '',

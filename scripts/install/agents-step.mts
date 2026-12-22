@@ -8,7 +8,7 @@ import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED, variablesNa
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
 import { readAgents, teamAgents } from './agents-read.mts';
-import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, mineBlocked, nameHold, servedAgents, settingsUnread, teamState, unreadChoice } from './agents-mine.mts';
+import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, accountUnread, mineBlocked, nameHold, ownValueServes, servedAgents, settingsUnread, teamState, unknownWhy, unreadChoice } from './agents-mine.mts';
 import { log, plain } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
 import type { ParsedArgs } from './args.mts';
@@ -69,7 +69,7 @@ export function malformedRefusal(o: { projectRoot: string; dataRoot: string; con
     // `team` removes only one of the three literals, so it writes over no malformed value.
     if (o.args.agentsMine && o.args.agentsMine !== AGENTS_MINE_TEAM)
     {
-        const blocked = mineBlocked(o.projectRoot, state, unreadChoice(o.projectRoot, { ...where, team: true, from: team.from }));
+        const blocked = mineBlocked(o.projectRoot, state, unreadChoice(o.projectRoot, { ...where, team: true, from: team.from, ownServes: true }));
         if (blocked === '') return '';
         why = `${blocked}\n`;
     }
@@ -123,7 +123,10 @@ export function agentsStep(ctx: InstallerContext): void
         if (saved.error !== '' && !ctx.args.agents && !(teamBad && !isOwn(saved, team)))
             say(saved, (ctx.agentsTeam ? ownPlace : inPlace)(saved, ctx.projectRoot, ctx.dataInfo.root));
     }
-    const found = unreadChoice(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, team: ctx.agentsTeam, from: team.from });
+    // A value of the developer's own, held or written by this run, outranks the account file; a removal takes theirs away.
+    const removing = ctx.args.agentsMine === AGENTS_MINE_TEAM;
+    const where = { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, team: ctx.agentsTeam, from: team.from };
+    const found = unreadChoice(ctx.projectRoot, { ...where, ownServes: !removing && (ctx.args.agentsMine !== '' || ownValueServes(saved)) });
     const unread = ctx.args.agents === '' || heldName !== null ? found : null;
     ctx.agentsUnread = unread !== null;
     if (unread)
@@ -143,7 +146,10 @@ export function agentsStep(ctx: InstallerContext): void
     ctx.agentsMine = null;
     if (ctx.args.agentsMine)
     {
-        const refusal = mineBlocked(ctx.projectRoot, state, unread);
+        // The write or the removal is in settings.local.json, which outranks the account file: a broken one stops neither.
+        const refusal = mineBlocked(ctx.projectRoot, state, unreadChoice(ctx.projectRoot, { ...where, ownServes: true }) && unread);
+        const account = accountUnread(ctx.configDir);
+        if (account && !unread) log(ctx, `  !! agents: the account settings.json cannot be read (${account}) - fix it; your choice in .claude/settings.local.json is written all the same`);
         if (refusal) log(ctx, `  ${refusal}`);
         else ctx.agentsMine = ctx.args.agentsMine === AGENTS_MINE_TEAM ? AGENTS_MINE_REMOVE : ctx.args.agentsMine;
     }
@@ -152,8 +158,9 @@ export function agentsStep(ctx: InstallerContext): void
     const account = state === 'unknown' && saved.from === 'env' && teamAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root }).from !== 'env';
     ctx.agentsDoubt = agentsDoubt({ state, own: ctx.args.agentsMine !== '' || saved.from === 'settings.local.json' || account, localBroken: settingsUnread(path.join(ctx.projectRoot, '.claude', 'settings.local.json')) !== '' });
     // Before anything reads the name answer: the files' renames, the seed's move and the stamp's `instructions-file` line.
-    ctx.nameHold = nameHold({ team: choice, served: ctx.agentsServed, droppedFlag, answer: ctx.args.instructionsFile });
-    if (ctx.nameHold === 'answer') ctx.args.instructionsFile = '';
+    const unknown = unknownWhy(ctx.projectRoot, { doubt: ctx.agentsDoubt, dataRoot: ctx.dataInfo.root, unread });
+    ctx.nameHold = nameHold({ team: choice, served: ctx.agentsServed, droppedFlag, answer: ctx.args.instructionsFile, unknown });
+    if (ctx.nameHold?.answered) ctx.args.instructionsFile = '';
     if (!ctx.agentsServed.claude && ctx.args.autoCompact)
     {
         plain(ctx, `auto-compact: ${CLAUDE_NOT_SERVED} - --auto-compact not applied`);

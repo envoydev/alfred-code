@@ -127,17 +127,35 @@ export function bitsDiffer(team: AgentsChoice, served: AgentsChoice): { claude: 
 }
 
 /**
- * 'held' where the instruction files keep their names this run: Claude Code is left out by what serves this developer alone, or
- * by an answer the run dropped, while the team's value serves it. 'answer' where a name answer was taken out for that.
+ * Set where the instruction files keep their names this run: the files, the index and the stamp's answer. `line` says why;
+ * `answered` where a name answer was taken out for it.
  */
-export type NameHold = '' | 'held' | 'answer';
+export type NameHold = { answered: boolean; line: string } | null;
 export const NAME_HELD_LINE = '  !! instructions-file: Claude Code is left out for you alone, so no instruction file is renamed - the name is the team\'s choice: run this with --agents-mine team, or by a developer whom Claude Code serves';
-export function nameHold(o: { team: AgentsChoice; served: AgentsChoice; droppedFlag: string; answer: string }): NameHold
+/**
+ * Held over anything that leaves what serves this developer unknown (`unknown` names it, '' for none), and where Claude Code is
+ * left out by what serves them alone, or by an answer the run dropped, while the team's value serves it. The second takes out an
+ * `agents` answer alone; the first any answer.
+ */
+export function nameHold(o: { team: AgentsChoice; served: AgentsChoice; droppedFlag: string; answer: string; unknown: string }): NameHold
 {
+    if (o.unknown !== '')
+        return { answered: o.answer !== '', line: `  !! instructions-file: ${o.unknown}, so what serves you is unknown and no instruction file is renamed - fix that, then run this again` };
     const leftOut = !o.served.claude || (o.droppedFlag !== '' && !parseAgents(o.droppedFlag).claude);
-    if (!o.team.claude || !leftOut) return '';
-    return o.answer === 'agents' ? 'answer' : 'held';
+    return o.team.claude && leftOut ? { answered: o.answer === 'agents', line: NAME_HELD_LINE } : null;
 }
+
+/** What leaves this developer's choice unknown, in words: git's answer, their own broken file, or the file unreadChoice named. */
+export function unknownWhy(projectRoot: string, o: { doubt: AgentsDoubt; dataRoot: string; unread: UnreadVariables | null }): string
+{
+    if (o.doubt === 'git') return `git could not say whether ${variablesName(path.resolve(projectRoot, o.dataRoot))} is the team's`;
+    if (o.doubt === 'local') return `.claude/settings.local.json cannot be read (${settingsUnread(path.join(projectRoot, '.claude', 'settings.local.json'))})`;
+    return o.unread ? `${o.unread.name} cannot be read (${o.unread.why})` : '';
+}
+
+/** Why the account settings.json cannot be read, or ''. */
+export const accountUnread = (configDir?: string): string => settingsHeld(path.join(configDir || accountDir(process.env), 'settings.json')).why;
+export const ownValueServes = (full: AgentsRead): boolean => full.from === 'settings.local.json' && full.error === '';
 
 /** Why this run cannot know what the developer is served: git's answer for the team's file, or their own broken settings file. */
 export type AgentsDoubt = '' | 'git' | 'local';
@@ -216,9 +234,10 @@ export function settingsUnread(file: string): string
  * The file whose choice a run cannot know, or null: the variables file, else a settings.json that does not parse where the read
  * (`from`) came from nothing above it - its value may be the one that serves, so what lies beneath must not decide. The
  * project's file first, then the account's, which may also hold the workspace switch: a member's value or none is then not known
- * to serve. `team` is unreadAgents' own.
+ * to serve. A developer's own value (`ownServes`) outranks the account file, which then decides nothing for them. `team` is
+ * unreadAgents' own.
  */
-export function unreadChoice(projectRoot: string, o: { dataRoot: string; configDir?: string | undefined; team: boolean; from: string }): UnreadVariables | null
+export function unreadChoice(projectRoot: string, o: { dataRoot: string; configDir?: string | undefined; team: boolean; from: string; ownServes?: boolean }): UnreadVariables | null
 {
     const found = unreadAgents(projectRoot, o);
     if (found && !found.member) return found;
@@ -226,8 +245,8 @@ export function unreadChoice(projectRoot: string, o: { dataRoot: string; configD
     const why = settingsHeld(path.join(projectRoot, '.claude', 'settings.json')).why;
     if (why) return { name: '.claude/settings.json', why, member: false };
     // 'env' is a settings `env` value that did read: the project's, or the account's own.
-    if (o.from === 'env') return found;
-    const account = settingsHeld(path.join(o.configDir || accountDir(process.env), 'settings.json')).why;
+    if (o.from === 'env' || o.ownServes) return found;
+    const account = accountUnread(o.configDir);
     return account ? { name: 'the account settings.json', why: account, member: false } : found;
 }
 
@@ -258,7 +277,7 @@ export function agentsShown(projectRoot: string, o: { dataRoot: string; configDi
     const full = readAgents(projectRoot, o);
     const team = teamProject ? teamAgents(projectRoot, o) : null;
     const read = team ?? full;
-    const file = unreadChoice(projectRoot, { ...o, team: teamProject, from: read.from });
+    const file = unreadChoice(projectRoot, { ...o, team: teamProject, from: read.from, ownServes: ownValueServes(full) });
     const cannot = file ? `${file.name} cannot be read (${file.why})` : '';
     const beside = read.from === 'settings.local.json';
     return {
@@ -270,6 +289,18 @@ export function agentsShown(projectRoot: string, o: { dataRoot: string; configDi
         note: cannot && beside ? `variables: ${cannot}` : '',
         keyUnknown: Boolean(file && !file.member),
     };
+}
+
+/** Whether a run would not know what serves this developer: a file it cannot read, or a git answer it cannot get. */
+export function choiceUnknown(projectRoot: string, o: { dataRoot: string; configDir?: string | undefined }): boolean
+{
+    const state = teamState(projectRoot, o.dataRoot);
+    const full = readAgents(projectRoot, o);
+    const team = teamAgents(projectRoot, o);
+    const tracked = state === 'tracked';
+    if (unreadChoice(projectRoot, { ...o, team: tracked, from: (tracked ? team : full).from, ownServes: ownValueServes(full) })) return true;
+    const own = full.from === 'settings.local.json' || (full.from === 'env' && team.from !== 'env');
+    return agentsDoubt({ state, own, localBroken: settingsUnread(path.join(projectRoot, '.claude', 'settings.local.json')) !== '' }) !== '';
 }
 
 /** The agents lines of `variables.js agents`, status and validate; `asBefore` where they are the one line of the full read. */

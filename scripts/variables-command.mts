@@ -201,9 +201,12 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
         if (args.pairs.every((p) => p.startsWith(`${AGENTS_KEY}=`)))
         {
             const where = { configDir: env.CLAUDE_CONFIG_DIR, dataRoot };
-            const unread = mineLib.unreadChoice(root, { ...where, team: true, from: teamAgents(root, where).from });
+            // The write is in settings.local.json, which outranks the account file: a broken one is said and stops nothing.
+            const unread = mineLib.unreadChoice(root, { ...where, team: true, from: teamAgents(root, where).from, ownServes: true });
             const blocked = mineLib.mineBlocked(root, mineLib.teamState(root, dataRoot), unread);
             if (blocked) { console.error(blocked); return 1; }
+            const account = mineLib.accountUnread(env.CLAUDE_CONFIG_DIR);
+            if (account) console.log(`!! agents: the account settings.json cannot be read (${account}) - fix it; your choice in .claude/settings.local.json is written all the same`);
         }
         return variables.set(args.root, args.pairs, { env, mine: true }).refused.length ? 1 : 0;
     }

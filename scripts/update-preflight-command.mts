@@ -116,7 +116,7 @@ import * as settingsLib from './install/settings.mts';
 import { versionTag } from './install/source.mts';
 import * as stampLib from './install/stamp-command.mts';
 import { AGENTS_ASKED, claudeServedAt, teamAgents } from './install/agents-read.mts';
-import { agentsPlace, agentsShown, teamTracked } from './install/agents-mine.mts';
+import { agentsPlace, agentsShown, choiceUnknown, teamTracked } from './install/agents-mine.mts';
 import * as ws from './install/workspace.mts';
 import type { Migration, Settings, Renamed, Inventory } from './update-preflight-types.mts';
 import { arg, readJson } from './update-preflight-io.mts';
@@ -270,11 +270,13 @@ function runLogMode(logFile: string): void
 // The docs-move ask plans against that folder, where the docs sit now, and names `.alfred/docs`, where the run lands them.
 const dataRootNow = (root: string, stampFile?: string) => dataRootOf({ projectDir: path.resolve(root), stampFile }).root;
 // The agents gate of the name line, read as the installer reads it (`agents:` line below): never from an exported ALFRED_CODE_AGENTS.
-// In a team project the name is the team's choice, so its value alone decides - never a developer's own or account value.
+// In a team project the name is the team's choice, so its value alone decides - never a developer's own or account value. A
+// choice this run cannot know counts as served, so the line never says `update=agents-only` on it.
 const claudeServed = (root: string, stampFile?: string): boolean =>
 {
     const at = path.resolve(root);
     const where = { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) };
+    if (choiceUnknown(at, where)) return true;
     return teamTracked(at, where.dataRoot) ? teamAgents(at, where).claude : claudeServedAt(at, where);
 };
 

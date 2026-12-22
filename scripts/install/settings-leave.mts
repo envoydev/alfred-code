@@ -88,8 +88,19 @@ function keptWhy(file: string): string
     if (localIsLink(file)) return `${at} a link`;
     const unusable = localUnusable(file);
     if (unusable) return `${at} ${unusable}`;
-    if (localTracked(path.dirname(path.dirname(file))) === 'tracked') return `${at} ${TRACKED_LOCAL}`;
-    return variables.trackedState(file) === 'unknown' ? 'git could not say whether .claude/settings.local.json is tracked' : '';
+    const root = path.dirname(path.dirname(file));
+    const state = localTracked(root);
+    if (state === 'tracked') return `${at} ${TRACKED_LOCAL}`;
+    // No answer inside a repository may hide a tracked file; outside one there is nothing to track.
+    const unsure = (state === 'unknown' && inRepository(root)) || variables.trackedState(file) === 'unknown';
+    return unsure ? 'git could not say whether .claude/settings.local.json is tracked' : '';
+}
+
+function inRepository(dir: string): boolean
+{
+    let at = path.resolve(dir);
+    while (!fs.existsSync(path.join(at, '.git')) && path.dirname(at) !== at) at = path.dirname(at);
+    return fs.existsSync(path.join(at, '.git'));
 }
 
 // D16: the developer's own agents value (--agents-mine) has no ledger row. One of the three literals is the stack's to take
@@ -99,9 +110,10 @@ function takeAgentsBack(file: string, env: Record<string, unknown>, log: Log): b
     if (!Object.hasOwn(env, AGENTS_KEY)) return false;
     const held = env[AGENTS_KEY];
     const where = `settings.local.json env: ${AGENTS_KEY}`;
-    if (typeof held !== 'string' || !AGENTS_VALUES.includes(held)) { log(variables.keptMineLine(where, held)); return false; }
+    const byHand = ` - to take it out by hand, delete the ${AGENTS_KEY} key from .claude/settings.local.json`;
+    if (typeof held !== 'string' || !AGENTS_VALUES.includes(held)) { log(`${variables.keptMineLine(where, held)}${byHand}`); return false; }
     const why = keptWhy(file);
-    if (why) { log(`  !! ${where} kept - ${why}`); return false; }
+    if (why) { log(`  !! ${where} kept - ${why}${byHand}`); return false; }
     delete env[AGENTS_KEY];
     return true;
 }

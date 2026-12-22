@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
+import { hashItem } from '../scripts/install/library.mts';
 
 const SEL = 'rule markdown-docs\n';
 const KEY = 'ALFRED_CODE_AGENTS';
@@ -48,9 +49,9 @@ const seen = (repo: string): Seen => ({
     exclude: readOr(path.join(repo, '.git', 'info', 'exclude')),
 });
 
-interface Case { scope?: string; commit?: boolean; lay?: (repo: string, work: string) => void; runs: string[][]; tools?: Record<string, string>; inspect?: (repo: string) => string; install?: string[] }
+interface Case { scope?: string; commit?: boolean; lay?: (repo: string, work: string) => void; runs: string[][]; tools?: Record<string, string>; inspect?: (repo: string) => string; install?: string[]; later?: (repo: string) => void }
 // An install that writes the team project's files, then one update per entry of `runs`. `before` is the state the first update found.
-const team = ({ scope = 'project', commit = true, lay, runs, tools = {}, inspect, install = [] }: Case) =>
+const team = ({ scope = 'project', commit = true, lay, runs, tools = {}, inspect, install = [], later }: Case) =>
 {
     let before: Seen | null = null;
     const r = seedRun<string | null, Seen>(['install', ...runs.map(() => 'update')], SEL, {
@@ -63,6 +64,7 @@ const team = ({ scope = 'project', commit = true, lay, runs, tools = {}, inspect
                 lay?.(repo, work);
                 before = seen(repo);
             }
+            if (i === 1) later?.(repo);
             return ['--scope', scope, '--installed-only', ...flags];
         })],
     });
@@ -457,7 +459,10 @@ test('an own value without Claude Code takes over no unedited seed, with no name
     {
         // A stamp from before the name question, over the seed as the install wrote it.
         const stamp = path.join(repo, '.claude', 'alfred-code.stamp');
-        fs.writeFileSync(stamp, readOr(stamp).replace(/^instructions-file:.*\n/m, ''));
+        // ... with the 2.1.6 row the seed was recorded under.
+        const row = `CLAUDE.md=${hashItem(path.join(repo, '.claude', 'CLAUDE.md'))}`;
+        fs.writeFileSync(stamp, readOr(stamp).replace(/^instructions-file:.*\n/m, '').replace(/(^managed-files: .*?)(?<=[ ,])AGENTS\.md=[0-9a-f]+/m, `$1${row}`));
+        assert.ok(readOr(stamp).includes(row), readOr(stamp));
         gitIn(repo, 'add', '-f', '.claude/CLAUDE.md');
         gitIn(repo, 'commit', '-qm', 'the seed');
         found = seedRows(repo);
@@ -585,4 +590,154 @@ test('T9: uninstall keeps the value in a settings.local.json it cannot write, an
     } });
     assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', r.out);
     assert.match(r.out, /!! settings\.local\.json env: ALFRED_CODE_AGENTS kept - \.claude\/settings\.local\.json is not writable/);
+    assert.match(r.out, /is not writable - to take it out by hand, delete the ALFRED_CODE_AGENTS key from \.claude\/settings\.local\.json/);
+});
+
+test('T9: a value uninstall leaves on purpose is named with how to take it out by hand, and the stamp goes', POSIX_ONLY, () =>
+{
+    const byHand = / - to take it out by hand, delete the ALFRED_CODE_AGENTS key from \.claude\/settings\.local\.json$/m;
+    for (const [what, lay] of [['non-literal', (repo: string) => setLocal(repo, 'vscode')], ['link', linkLocal('mine.json')]] as const)
+    {
+        const r = gone({ lay, uninstalls: 2 });
+        assert.match(r.outs[1] ?? '', byHand, `${what}: ${r.outs[1]}`);
+        // The stamp went with the first run, so the second is refused.
+        assert.match(r.errs[2] ?? '', /there is nothing to uninstall/, what);
+    }
+});
+
+// git that cannot answer for the developer's file under any case of its name, from the second run on (the `unsure` marker).
+const ICASE_UNSURE = `case "$*" in *ls-files*icase*) [ -f "$HOME/unsure" ] && exit 128;; esac\nexec ${GIT_REAL} "$@"`;
+const unsure = (repo: string): void => fs.writeFileSync(path.join(repo, '..', 'unsure'), '');
+
+test('T9: uninstall keeps the value where git cannot say whether the settings file is tracked', POSIX_ONLY, () =>
+{
+    const r = seedRun<null, Seen>(['install', 'uninstall'], SEL, {
+        failOk: true, each: seen, tools: { git: ICASE_UNSURE }, prepare: (repo) => { ignoreLocal(repo); commitTeam(repo); },
+        args: [MINE, (repo: string): string[] => { unsure(repo); return []; }],
+    });
+    assert.strictEqual(envOf(r.steps.at(-1)!.local)[KEY], 'cursor', r.out);
+    assert.match(r.out, /ALFRED_CODE_AGENTS kept - git could not say whether \.claude\/settings\.local\.json is tracked - to take it out by hand/);
+});
+
+test('uninstall over a read-only settings.local.json with ledger rows says so, keeps it and the stamp, and exits 1', { ...POSIX_ONLY, ...(process.getuid?.() === 0 ? { skip: 'root writes anyway' } : {}) }, () =>
+{
+    let held = '';
+    const r = seedRun<boolean, Seen>(['install', 'uninstall'], SEL, {
+        failOk: true, each: seen, prepare: ignoreLocal, inspect: (repo) => fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')),
+        args: [['--scope', 'local'], (repo: string): string[] => { held = readOr(localFile(repo)); fs.chmodSync(localFile(repo), 0o444); return ['--scope', 'local']; }],
+    });
+    assert.notStrictEqual(held, '');
+    assert.strictEqual(r.codes[1], 1, r.out);
+    const said = `${r.out}\n${r.errs[1] ?? ''}`;
+    assert.doesNotMatch(said, /^\s+at .*\(?node:|EACCES.*\n\s+at /m);
+    assert.match(said, /\.claude\/settings\.local\.json cannot be written/);
+    assert.strictEqual(r.steps.at(-1)!.local, held);
+    assert.strictEqual(r.result, true, 'the stamp stays');
+});
+
+// Fix pass 2: where the run cannot tell what serves this developer, the instruction file's name stays - the files, the index and
+// the stamp's answer.
+const UNKNOWN_NAME = (why: string): RegExp => new RegExp(`!! instructions-file: ${why}, so what serves you is unknown and no instruction file is renamed`);
+const BROKEN_OWN = '{ "env": { "ALFRED_CODE_AGENTS": "cursor" }, }\n';
+const breakOwn = (repo: string): void => { fs.mkdirSync(path.dirname(localFile(repo)), { recursive: true }); fs.writeFileSync(localFile(repo), BROKEN_OWN); };
+const accountFile = (repo: string, text: string): void =>
+{
+    fs.mkdirSync(path.join(repo, '..', 'acct'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '..', 'acct', 'settings.json'), text);
+};
+const seedClaudeMd = (repo: string): void => { gitIn(repo, 'add', '-f', '.claude/CLAUDE.md'); gitIn(repo, 'commit', '-qm', 'the seed'); };
+const UNSURE_GIT = `case "$*" in *ls-files*) [ -f "$HOME/unsure" ] && exit 128;; esac\nexec ${GIT_REAL} "$@"`;
+
+test('a broken own file renames no instruction file and records no name answer', POSIX_ONLY, () =>
+{
+    for (const scope of ['project', 'local'])
+        for (const [file, lay] of [['.claude/CLAUDE.md', seedClaudeMd], ['CLAUDE.md', ownClaudeMd]] as const)
+            for (const flags of [[], NAME_AGENTS])
+            {
+                const what = `${scope}, ${file}, ${flags.join(' ') || 'no name answer'}`;
+                let found = '';
+                const r = team({ scope, install: CLAUDE_ANSWER, inspect: named, lay: (repo) => { lay(repo); breakOwn(repo); found = named(repo); }, runs: [flags] });
+                assert.strictEqual(r.result, found, `${what}: ${r.out}`);
+                assert.strictEqual(r.after.status, r.before.status, what);
+                if (flags.length) assert.match(r.out, UNKNOWN_NAME('\\.claude/settings\\.local\\.json cannot be read \\(not valid JSON\\)'), what);
+            }
+});
+
+test('a broken own file takes no claude answer either', POSIX_ONLY, () =>
+{
+    let found = '';
+    const r = team({ inspect: named, lay: (repo) => { gitIn(repo, 'add', '-f', '.claude/AGENTS.md'); gitIn(repo, 'commit', '-qm', 'the seed'); breakOwn(repo); found = named(repo); }, runs: [CLAUDE_ANSWER] });
+    assert.match(found, /\.claude\/AGENTS\.md/);
+    assert.strictEqual(r.result, found, r.out);
+});
+
+test('a git with no answer renames no instruction file where the developer holds a value, own or account', POSIX_ONLY, () =>
+{
+    // An account value serves only over no team key: with one set the team's value wins, and nothing is unknown.
+    const account = (repo: string): void => accountFile(repo, `{ "env": { "${KEY}": "cursor" } }\n`);
+    for (const [whose, held] of [['own and account', (repo: string) => { setLocal(repo, 'cursor'); account(repo); }], ['account', (repo: string) => { noTeamKey(repo); account(repo); }]] as const)
+        for (const scope of ['project', 'local'])
+            for (const flags of [[], NAME_AGENTS])
+            {
+                const what = `${whose}, ${scope}, ${flags.join(' ') || 'no name answer'}`;
+                let found = '';
+                const r = team({ scope, install: CLAUDE_ANSWER, inspect: named, tools: { git: UNSURE_GIT }, lay: (repo) => { seedClaudeMd(repo); held(repo); found = named(repo); unsure(repo); }, runs: [flags] });
+                assert.strictEqual(r.result, found, `${what}: ${r.out}`);
+                assert.strictEqual(r.after.status, r.before.status, what);
+                if (flags.length) assert.match(r.out, UNKNOWN_NAME('git could not say whether variables\\.json is the team\'s'), what);
+            }
+});
+
+test('an edited .claude/CLAUDE.md is no seed to move, so an own value prints no held line', POSIX_ONLY, () =>
+{
+    const r = ok(team({ install: CLAUDE_ANSWER, lay: (repo) =>
+    {
+        const stamp = path.join(repo, '.claude', 'alfred-code.stamp');
+        fs.writeFileSync(stamp, readOr(stamp).replace(/^instructions-file:.*\n/m, ''));
+        fs.appendFileSync(path.join(repo, '.claude', 'CLAUDE.md'), 'edited\n');
+    }, runs: [MINE] }));
+    assert.doesNotMatch(r.out, OWN_HELD);
+});
+
+const nameLine = (repo: string): string => preflightOut(repo).split('\n').find((l) => l.startsWith('instructions-file:')) ?? '';
+
+test('the preflight\'s name line never says agents-only on a choice it cannot know', POSIX_ONLY, () =>
+{
+    const cursorTeam = (then: (repo: string) => void) => (repo: string): void => { teamAgentsValue('cursor')(repo); ownClaudeMd(repo); then(repo); };
+    const rows: [string, (repo: string) => void, Record<string, string>][] = [
+        ['a broken own file', cursorTeam(breakOwn), {}],
+        ['a git with no answer', cursorTeam((repo) => { setLocal(repo, 'cursor'); unsure(repo); }), { git: UNSURE_GIT }],
+        ['a broken team file', (repo) => { ownClaudeMd(repo); setLocal(repo, 'cursor'); fs.writeFileSync(heldFile(repo), '{ oops\n'); }, {}],
+    ];
+    for (const [what, lay, tools] of rows)
+    {
+        const r = team({ install: CLAUDE_ANSWER, inspect: nameLine, lay, tools, runs: [[]] });
+        assert.match(r.result ?? '', /^instructions-file: /, `${what}: ${r.out}`);
+        assert.doesNotMatch(r.result ?? '', /update=agents-only/, what);
+    }
+});
+
+// An own value outranks the account file, so a broken account file changes nothing for it.
+const BROKEN_ACCOUNT = `{ "env": { "${KEY}": "claude" }, }\n`;
+const rulesOf = (repo: string): string => { try { return fs.readdirSync(path.join(repo, '.claude', 'rules')).sort().join(','); } catch { return ''; } };
+const ACCOUNT_SAID = /the account settings\.json cannot be read \(not valid JSON\)/;
+
+test('a broken account file changes nothing for a developer with a value of their own and no team key', POSIX_ONLY, () =>
+{
+    let found = 'unset';
+    const r = ok(team({ inspect: rulesOf, lay: (repo) => { noTeamKey(repo); setLocal(repo, 'cursor'); }, later: (repo) => { found = rulesOf(repo); accountFile(repo, BROKEN_ACCOUNT); }, runs: [[], []] }));
+    assert.strictEqual(r.result, found, r.out);
+    assert.match(r.out, /^agents: cursor \(yours, \.claude\/settings\.local\.json\)$/m);
+    assert.doesNotMatch(r.out, /removes nothing for either/);
+});
+
+test('--agents-mine writes and removes over a broken account file, and says it cannot be read', POSIX_ONLY, () =>
+{
+    const written = ok(team({ lay: (repo) => { noTeamKey(repo); accountFile(repo, BROKEN_ACCOUNT); }, runs: [MINE] }));
+    assert.strictEqual(envOf(written.after.local)[KEY], 'cursor', written.out);
+    assert.match(written.out, ACCOUNT_SAID);
+    const removed = ok(team({ inspect: rulesOf, lay: (repo) => { noTeamKey(repo); setLocal(repo, 'cursor'); accountFile(repo, BROKEN_ACCOUNT); }, runs: [['--agents-mine', 'team']] }));
+    assert.ok(!(KEY in envOf(removed.after.local)), removed.out);
+    assert.match(removed.out, ACCOUNT_SAID);
+    assert.match(removed.result ?? '', /alfred-security\.md/);
 });

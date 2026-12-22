@@ -271,6 +271,13 @@ export function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDi
         for (const rel of garbled) err(`error: ${rel} is not valid JSON - the workspace links it records cannot be released; nothing was removed - fix it by hand, then run uninstall again\n`);
         return 1;
     }
+    // A settings file the ledger has rows in and no write can reach holds uninstall back before any change too.
+    const locked = ['settings.json', 'settings.local.json'].filter((name) => lockedRows(path.join(claudeDir, name), ledger, name));
+    if (locked.length)
+    {
+        for (const name of locked) err(`error: .claude/${name} cannot be written and holds entries the stack wrote - nothing was removed and the stamp stays; make it writable, then run uninstall again\n`);
+        return 1;
+    }
     if (hasClaude)
     {
         const market = marketOf({ listing: plugins.parsePluginList(rawList, projectRoot, { byMarketplace: true }), marketplaces: readMarkets(), env }).key;
@@ -344,6 +351,20 @@ export function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDi
     log(`  stamp removed: ${path.basename(file)} - every item the ledger listed is gone, or named above as kept`);
     try { if (!fs.readdirSync(claudeDir).length) fs.rmdirSync(claudeDir); } catch { /* the project's own .claude stays */ }
     return 0;
+}
+
+// A settings file closed to a write that still holds something a ledger row names: an env key, a deny entry, a hook wiring or
+// another setting.
+function lockedRows(file: string, ledger: import('./settings-types.mts').LedgerRows, name: string): boolean
+{
+    if (!fs.existsSync(file)) return false;
+    try { fs.accessSync(file, fs.constants.W_OK); return false; }
+    catch { /* closed to a write: what it holds decides */ }
+    const data = (readJson(file) || {}) as { env?: Record<string, unknown>; permissions?: { deny?: unknown[] } };
+    if (Object.keys(ledger.env?.[name] || {}).some((key) => Object.hasOwn(data.env || {}, key))) return true;
+    if ((ledger.deny || []).some((row) => row.file === name && data.permissions?.deny?.includes(row.entry))) return true;
+    const elsewhere = Object.keys(data).some((key) => key !== 'env' && key !== 'permissions');
+    return elsewhere && (Object.keys(ledger.settings?.[name] || {}).length > 0 || (ledger.hooks || []).some((row) => row.file === name));
 }
 
 // D5's key at uninstall: removed at its hash only while no other project the account file lists records it. An account
