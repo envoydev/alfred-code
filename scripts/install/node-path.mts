@@ -71,7 +71,8 @@ function versionFolderOf(execPath: unknown, roots: NvmRoot[], realpath: Realpath
     return null;
 }
 
-function currentLinkHoldsNode(pathEnv: unknown, roots: NvmRoot[], exists: unknown): boolean
+// Whether the first PATH entry that holds a node is nvm's current link: a link further down starts nothing.
+function currentLinkLeads(pathEnv: unknown, roots: NvmRoot[], exists: unknown): boolean
 {
     if (typeof pathEnv !== 'string' || typeof exists !== 'function') return false;
     const currentBins = roots.map(({ dir }) => path.posix.join(dir, NVM_CURRENT_BIN_REL));
@@ -79,8 +80,8 @@ function currentLinkHoldsNode(pathEnv: unknown, roots: NvmRoot[], exists: unknow
     {
         if (!entry) continue;
         const spelled = path.posix.normalize(entry).replace(/\/$/, '');
-        if (!currentBins.includes(spelled)) continue;
-        try { if (exists(`${spelled}/${NODE_BIN}`)) return true; } catch { /* unreadable: no node found here */ }
+        try { if (!exists(`${spelled}/${NODE_BIN}`)) continue; } catch { continue; /* unreadable: no node found here */ }
+        return currentBins.includes(spelled);
     }
     return false;
 }
@@ -149,6 +150,6 @@ export function nvmPathWarning({ execPath, pathEnv, home, platform, exists, nvmD
     const roots = nvmRoots(home, nvmDir, realpath);
     const found = versionFolderOf(execPath, roots, realpath);
     if (!found) return null;
-    if (currentLinkHoldsNode(pathEnv, roots, exists)) return CURRENT_LINK_WARNING(found.version, found.base);
+    if (currentLinkLeads(pathEnv, roots, exists)) return CURRENT_LINK_WARNING(found.version, found.base);
     return nvmDefaultVersion(found.dir, read, list) === found.version ? null : WARNING(found.version, found.base);
 }

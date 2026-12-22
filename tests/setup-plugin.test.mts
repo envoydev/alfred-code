@@ -2452,6 +2452,7 @@ test('update-close sends a stale policy to /capture-awareness and prints Done an
     const bullet = close.slice(close.indexOf('- **VALIDATE**'), close.indexOf('- **OWED**'));
     assert.match(bullet, /`policy-rev: stale \.\.\.`[^.]*`\/capture-awareness` suggestion-card row/, 'the stale rule names the re-capture');
     assert.match(bullet, /`validate: yes`[^.]*`\/alfred-code:validate` suggestion-card row/, 'the version span keeps the validate row');
+    assert.match(close, /also names `\/capture-awareness`[^.]*or on a `policy-rev: stale` line/, 'the close gate names the stale line too');
     assert.doesNotMatch(bullet, /each add a `\/alfred-code:validate`/);
     const last = close.indexOf("'Nothing is pending on this run - these are yours to run when you choose.'");
     for (const line of ['`Done: <old> -> <new>`', '`Left for you: <the follow-ups, or none>`'])

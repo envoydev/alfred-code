@@ -38,8 +38,8 @@ test('node on a versioned nvm folder with no current link on PATH names the remo
     assert.match(line, ONE_FOLDER);
     assert.match(line, /\(~\/\.nvm\/versions\/node\/v24\.11\.0\)/);
     assert.match(line, /every alfred-code hook/);
-    assert.match(line, /run 'nvm alias default 24\.11\.0'/, 'the number, with no v');
-    assert.match(line, /until a newer Node 26 is the default/);
+    assert.match(line, /run 'nvm install 26', then 'nvm alias default 26'/, 'a Node under the floor is never advised as the default');
+    assert.doesNotMatch(line, /alias default 24|keep that version/);
     assert.doesNotMatch(line, /NVM_SYMLINK_CURRENT|current\/bin/, 'the machine-wide link is no longer advised');
 });
 
@@ -54,9 +54,35 @@ test('a current link that holds a node and is on PATH is warned, with the way of
     assert.match(line, /\(~\/\.nvm\/current\/bin\)/);
     assert.match(line, /'nvm use'/);
     assert.match(line, /every shell/);
-    assert.match(line, /take out NVM_SYMLINK_CURRENT and ~\/\.nvm\/current\/bin/);
-    assert.match(line, /nvm alias default 24\.11\.0/);
+    assert.match(line, /take out NVM_SYMLINK_CURRENT and ~\/\.nvm\/current\/bin, then run 'nvm install 26', then 'nvm alias default 26'\./);
+    assert.match(line, /Keep the line that loads nvm, then start Claude Code from a new terminal\.$/);
+    assert.doesNotMatch(line, /alias default 24/);
     assert.deepEqual(seen, [`${CURRENT_BIN}/node`]);
+});
+
+test('a running node at the floor or above is named as the default, one under it never is', () =>
+{
+    const at = (version: string, over: NvmPathInput = {}): string => warned({ execPath: `${HOME}/.nvm/versions/node/${version}/bin/node`, ...over });
+    const link: NvmPathInput = { pathEnv: `${CURRENT_BIN}:/usr/bin`, exists: (p) => p === `${CURRENT_BIN}/node` };
+    for (const version of ['v26.13.1', 'v27.0.0'])
+    {
+        const number = version.slice(1).replaceAll('.', '\\.');
+        assert.match(at(version), new RegExp(`run 'nvm alias default ${number}', and keep that version until a newer Node 26 is the default\\.$`), version);
+        assert.match(at(version, link), new RegExp(`then run 'nvm alias default ${number}'\\. Keep the line`), version);
+    }
+    assert.match(at('v26.13.0'), /run 'nvm install 26', then 'nvm alias default 26'\./);
+    assert.match(at('v26.13.0', link), /run 'nvm install 26', then 'nvm alias default 26'\./);
+});
+
+test('the current link is named only where it is the first PATH entry that holds a node', () =>
+{
+    const holding = (...dirs: string[]): NvmPathInput['exists'] => (file) => dirs.some((dir) => file === `${dir}/node`);
+    const own = `${HOME}/.nvm/versions/node/v24.11.0/bin`;
+    for (const first of ['/usr/local/bin', own])
+        assert.match(warned({ pathEnv: `${first}:${CURRENT_BIN}`, exists: holding(first, CURRENT_BIN) }), ONE_FOLDER, first);
+    assert.match(warned({ pathEnv: `/empty::${CURRENT_BIN}:/usr/local/bin`, exists: holding(CURRENT_BIN, '/usr/local/bin') }), CURRENT_LINK);
+    const unreadable = (file: string): boolean => { if (file.startsWith('/locked/')) throw new Error('EACCES'); return file === `${CURRENT_BIN}/node`; };
+    assert.match(warned({ pathEnv: `/locked:${CURRENT_BIN}`, exists: unreadable }), CURRENT_LINK);
 });
 
 test('a dangling current entry on PATH gives the version-folder line', () =>
@@ -157,7 +183,7 @@ test('L1-21: a custom NVM_DIR holding the node gets the warning, named with that
 {
     const line = warned({ execPath: OPT_EXEC, nvmDir: OPT_NVM, pathEnv: `${OPT_NVM}/versions/node/v24.11.0/bin:/usr/bin` });
     assert.match(line, /one nvm version folder \(\/opt\/nvm\/versions\/node\/v24\.11\.0\)/);
-    assert.match(line, /nvm alias default 24\.11\.0/);
+    assert.match(line, /nvm alias default 26'/);
 });
 
 test('L1-21: a custom NVM_DIR whose current link holds a node on PATH is warned with that folder', () =>

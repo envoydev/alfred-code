@@ -80,9 +80,11 @@ test('task-solve: a waiting step is named in Progress, and a side answer carries
 });
 
 test('architecture quality: the Known ceilings paragraph says how a met row is closed', () => {
-    const paragraph = read('stack/skills/capture-quality/references/architecture-quality.md').split('\n').find((line) => line.startsWith('**Known ceilings.**')) ?? '';
-    assert.ok(paragraph.includes('A row that is met or no longer true is closed, not left: open its "revisit when" cell with `closed`, then run `node .claude/hooks/docs.js ceilings --prune`.'), paragraph);
-    assert.doesNotMatch(paragraph, /\/capture-awareness/);
+    const lines = read('stack/skills/capture-quality/references/architecture-quality.md').split('\n');
+    const paragraph = lines.find((line) => line.startsWith('**Known ceilings.**')) ?? '';
+    assert.ok(paragraph.includes('A row whose shortcut is gone from the code is closed, not left: open its "revisit when" cell with `closed`, then run `node .claude/hooks/docs.js ceilings --prune`. A met row stays until a build lifts it.'), paragraph);
+    assert.doesNotMatch(paragraph, /\/capture-awareness|met or no longer true/);
+    assert.ok(lines.some((line) => line.includes('never the map but for closing a ceilings row, never source')), 'the write step allows the one map edit');
 });
 
 test('the clarify discipline and the plan format each have one home', () => {

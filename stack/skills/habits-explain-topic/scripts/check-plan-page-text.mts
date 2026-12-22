@@ -26,7 +26,8 @@ export function languageProblems(tokens: Token[], elements: PageElement[]): stri
     {
         for (const sentence of buffer.trim().split(SENTENCE_BREAK))
         {
-            const parts = sentence.replace(EXAMPLE_LABEL, '').split(/\s+/).filter(Boolean);
+            // White space first: a label over two source lines is one label.
+            const parts = sentence.replace(/\s+/g, ' ').replace(EXAMPLE_LABEL, '').split(' ').filter(Boolean);
             const words = parts.filter((part) => WORD_MARK.test(part)).length;
             const limit = bufferInStep ? LIMIT_WORDS.step : LIMIT_WORDS.page;
             if (words > limit) out.push(`language: ${words} words in one sentence (at most ${limit}): '${parts.slice(0, FIRST_WORDS).join(' ')} ...'`);

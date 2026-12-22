@@ -216,7 +216,7 @@ here, in this order.
    their x, y, width and height.
 3. Check that each label sits inside its box. A label needs about 0.6 times its font size for each character.
 4. Render it where the run can: take a screenshot with a headless browser first. A browser tool can refuse a
-   `file:` page. Look at it, then close each browser this run opened.
+   `file:` page. Look at it, then close each browser this run opened, with no ask.
    Where nothing can render it, say the page was checked by reading the code.
 5. Fix what failed, then check again.
 6. Read each plan fact on the page against the plan. Fix a fact that differs. Mark each piece of explanation.

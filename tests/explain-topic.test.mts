@@ -190,7 +190,7 @@ test('interaction rule: a topic explanation that did not land goes to the explai
 // what it opened - in both places the step stands.
 for (const file of ['SKILL.md', 'references/plan-page.md']) {
   test(`explain-topic: the ${file} render step names the headless screenshot first and closes each browser`, () => {
-    assert.match(flat(read(`${SKILL}/${file}`)), /4\. Render it where the run can: take a screenshot with a headless browser first\. A browser tool can refuse a `file:` page\. Look at it, then close each browser this run opened\./);
+    assert.match(flat(read(`${SKILL}/${file}`)), /4\. Render it where the run can: take a screenshot with a headless browser first\. A browser tool can refuse a `file:` page\. Look at it, then close each browser this run opened, with no ask\./);
   });
 }
 

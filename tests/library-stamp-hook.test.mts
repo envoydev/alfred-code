@@ -289,7 +289,7 @@ test('a startup on node from one nvm version folder warns once, to the user and 
 {
     const out = JSON.parse(runNvm(fx({}), { home: '/Users/x' }));
     assert.match(out.systemMessage, /one nvm version folder/);
-    assert.match(out.systemMessage, /nvm alias default 24\.11\.0/);
+    assert.match(out.systemMessage, /run 'nvm install 26', then 'nvm alias default 26'/);
     assert.doesNotMatch(out.systemMessage, /NVM_SYMLINK_CURRENT/);
     assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
     assert.equal(out.hookSpecificOutput.additionalContext, out.systemMessage);

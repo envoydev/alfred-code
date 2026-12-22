@@ -244,6 +244,7 @@ test('the explanation label is left out of the word count: 20 words after it pas
   assert.deepStrictEqual(checkPage(step(`${label} ${words(20)}.`), ESTIMATED), []);
   assert.deepStrictEqual(checkPage(step(`${label} ${words(21)}.`), ESTIMATED), [`language: 21 words in one sentence (at most 20): '${words(6)} ...'`]);
   assert.strictEqual(checkPage(step(`${words(21)}.`), ESTIMATED).length, 1, 'no label, no allowance');
+  assert.deepStrictEqual(checkPage(step(`Example (explanation,\n      not part of the   plan): ${words(20)}.`), ESTIMATED), [], 'a label over two source lines is one label');
 });
 
 test('the CLI: PASS, each failure on its own line, a missing file and a usage line', () =>
