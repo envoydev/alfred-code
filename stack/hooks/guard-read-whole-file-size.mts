@@ -58,19 +58,28 @@ export function namedFindOverCap(text: string, name: string, folded: boolean): {
     if (/^[-(!\\|;&]/.test(w)) { if (/^-[HLP]$/.test(w)) continue; break; }
     starts.push(w.replace(/^["']|["']$/g, ''));
   }
+  const roots: string[] = [];
+  for (const start of starts.length ? starts : ['.']) {
+    const root = isVar(start) ? null : resolvedPath(start);
+    if (root) roots.push(root);
+  }
+  const found = walkNamed(roots, name, folded);
+  return found === 'unsure' ? null : found;
+}
+// The walk itself. 'unsure' when it could not see every entry (past the cap, a folder it cannot list): a caller that
+// lets a command through on a clean walk must not take that for one.
+export function walkNamed(roots: string[], name: string, folded: boolean): { file: string, why: string } | 'unsure' | null {
   const want = folded ? name.toLowerCase() : name;
   let seen = 0;
-  for (const start of starts.length ? starts : ['.']) {
-    if (isVar(start)) continue;
-    const root = resolvedPath(start);
-    if (!root) continue;
+  let unsure = false;
+  for (const root of roots) {
     const stack = [root];
     while (stack.length) {
       const dir = (stack.pop() as string);
       let entries: import('fs').Dirent[] = [];
-      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { unsure = true; continue; }
       for (const e of entries) {
-        if (++seen > NAMED_FIND_CAP) return null;
+        if (++seen > NAMED_FIND_CAP) return 'unsure';
         const p = pathMod.join(dir, e.name);
         if (e.isDirectory()) { if (e.name !== '.git' && e.name !== 'node_modules') stack.push(p); continue; }
         if ((folded ? e.name.toLowerCase() : e.name) !== want) continue;
@@ -83,7 +92,49 @@ export function namedFindOverCap(text: string, name: string, folded: boolean): {
       }
     }
   }
-  return null;
+  return unsure ? 'unsure' : null;
+}
+// A listing substitution that is one find for one literal name, with the folders it searches - or null, and the caller
+// keeps it a sweep. Null whenever the find could print anything else, or a folder it searches is not known for certain:
+// a second substitution, an operator or any test or action outside the list, a `-o` or negation, a markdown name (one
+// per skill folder), a start point that is no plain existing directory, or a `cd` other than one plain one.
+const FIND_TESTS = new Set(['-name', '-iname', '-type', '-maxdepth', '-mindepth', '-path', '-ipath', '-newer', '-size', '-mtime', '-mmin']);
+const PLAIN_PATH = /^[^$`'"~*?[\]{}\\]+$/;
+const DIR_MOVE = /(?:^|[\s;&|({'"])(cd|pushd|popd|chdir|set-location|sl)(?=$|[\s;&|)'"])(?:[ \t]+([^\s;&|)]+))?/gi;
+export function soleNamedFind(seg: string, match: string, command: string, cwd: string): { name: string, folded: boolean, roots: string[] } | null {
+  const body = match.match(/(\$\(|`)\s*find\s([\s\S]*)([)`])$/);
+  if (!body || (body[1] === '`') !== (body[3] === '`') || /\$\(|`|<\(/.test(seg.replace(match, ''))) return null;
+  const words = (body[2] as string).replace(/\s2>[ \t]*\/dev\/null(?=\s|$)/g, ' ').trim().split(/\s+/);
+  if (!words.every((w) => /^(?:'[^']*'|"[^"$\\]*"|[^'"$\\;&|<>(),!{}]+)$/.test(w))) return null;
+  const plain = words.map((w) => w.replace(/^["']|["']$/g, ''));
+  let i = 0;
+  while (i < plain.length && !(plain[i] as string).startsWith('-')) i++;
+  const starts = i ? plain.slice(0, i) : ['.'];
+  const names: Array<{ name: string, folded: boolean }> = [];
+  for (; i < plain.length; i += 2) {
+    const test = plain[i] as string;
+    const value = plain[i + 1];
+    if (!FIND_TESTS.has(test) || value === undefined) return null;
+    if (test === '-name' || test === '-iname') names.push({ name: value, folded: test === '-iname' });
+  }
+  const only = names.length === 1 ? names[0] : undefined;
+  if (!only || !only.name || /[*?[\]]/.test(only.name) || /\.md\b/i.test(only.name)) return null;
+  const moves = [...command.matchAll(DIR_MOVE)];
+  if (moves.length > 1) return null;
+  let base = cwd;
+  if (moves[0]) {
+    const to = String(moves[0][2] || '').replace(/^["']|["']$/g, '');
+    if ((moves[0][1] as string) !== 'cd' || !PLAIN_PATH.test(to) || to === '-') return null;
+    base = pathMod.resolve(cwd, guardReadWholeFileState.nativePath(to));
+  }
+  const roots: string[] = [];
+  for (const start of starts) {
+    if (!PLAIN_PATH.test(start)) return null;
+    const root = pathMod.resolve(base, guardReadWholeFileState.nativePath(start));
+    try { if (!fs.statSync(root).isDirectory()) return null; } catch { return null; }
+    roots.push(root);
+  }
+  return { ...only, roots };
 }
 // The files a glob names, expanded one path segment at a time the way the shell does (a dotfile only for a segment
 // opening with a dot), from the first anchor holding its literal head. Null when it cannot be sized: `**`, a bracket

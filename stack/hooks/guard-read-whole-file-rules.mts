@@ -12,7 +12,15 @@ import type { CdMatch } from './guard-read-whole-file-types.mts';
 const require = createRequire(import.meta.url);
 
 // One per-session state file, shared by the cumulative read cap and the convention-rule announcer.
-const sessionStateFile = (): string => pathMod.join(os.tmpdir(), `guard-read-${(guardReadWholeFileState.payload.session_id || 'nosession').replace(/[^\w-]/g, '')}.json`);
+const stateFileOf = (sessionId: unknown): string => pathMod.join(os.tmpdir(), `guard-read-${String(sessionId || 'nosession').replace(/[^\w-]/g, '')}.json`);
+const sessionStateFile = (): string => stateFileOf(guardReadWholeFileState.payload.session_id);
+const rangeLogOf = (stateFile: string): string => stateFile.replace(/\.json$/, '-ranges.jsonl');
+// The main session was compacted, so what its earlier ranges read has left the context: a row that restarts its count.
+// The session-start hook calls this, so it takes the session id and reads none of this guard's per-run state. A write
+// that fails leaves the old count, which is the stricter one.
+export function markRangesCompacted(sessionId: unknown): void {
+  try { fs.appendFileSync(rangeLogOf(stateFileOf(sessionId)), JSON.stringify({ compact: true, ag: 'main' }) + '\n'); } catch { /* the old count stands */ }
+}
 
 // ---- the cumulative range cap, ONE rule for the Read tool and the shell's literal spans ---------------------------
 // Merge this range into the coverage of the file; past CAP of its lines the remainder goes through the navigation
@@ -40,7 +48,7 @@ export function rangeCap(abs: string, shown: string, lineCount: number, a: numbe
   let fileKey = abs;
   try { fileKey = fs.realpathSync(abs); } catch { /* as resolved */ }
   const ver = fileVersion(fileKey, lineCount);
-  const rangeLog = sessionStateFile().replace(/\.json$/, '-ranges.jsonl');
+  const rangeLog = rangeLogOf(sessionStateFile());
   const rowId = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   try { fs.appendFileSync(rangeLog, JSON.stringify({ f: fileKey, a, b, id: rowId, ag: guardReadWholeFileState.actorKey, v: ver }) + '\n'); } catch { /* best-effort */ }
   // State hygiene when this guard writes its state (hook-prelude.mts sweepStale, audit 2026-10-08 S9): its session files
@@ -60,6 +68,7 @@ export function rangeCap(abs: string, shown: string, lineCount: number, a: numbe
     for (const line of fs.readFileSync(rangeLog, 'utf8').split('\n')) {
       let row;
       try { row = JSON.parse(line); } catch { continue; }
+      if (row && row.compact === true && row.ag === guardReadWholeFileState.actorKey) merged = [];
       // a row written before 2026-10-10 carries no actor or version: the main session's, of this version
       if (!row || row.f !== fileKey || (row.ag || 'main') !== guardReadWholeFileState.actorKey || (row.v && row.v !== ver)) continue;
       const next = mergeIn(merged, row.a, Math.min(row.b, lineCount));
