@@ -58,23 +58,34 @@ const stamped = (ms: number): string => new Date(ms).toISOString();
 export const typed = (text: unknown, at = Date.now() - MINUTE_MS): Row => ({ type: 'user', entrypoint: 'cli', timestamp: stamped(at), message: { role: 'user', content: text } });
 export const said = (text: string): Row => ({ type: 'assistant', timestamp: stamped(Date.now()), message: { role: 'assistant', content: [{ type: 'text', text }] } });
 let callId = 0;
-export interface CallOptions { isError?: boolean; result?: Row; sidechain?: boolean; at?: number }
-// A tool call and its result row, as Claude Code writes them; the result is stamped now, after what the call made.
-export function call(cwd: string, name: string, input: Row, { isError = false, result = {}, sidechain = false, at = Date.now() }: CallOptions = {}): Row[]
+export interface CallOptions { isError?: boolean; result?: Row; sidechain?: boolean; at?: number; done?: number }
+// A tool call and its result row, as Claude Code writes them: the call is stamped `at`, before what it made, and the
+// result `done`, after it (a given `at` alone stamps both).
+export function call(cwd: string, name: string, input: Row, { isError = false, result = {}, sidechain = false, at, done }: CallOptions = {}): Row[]
 {
     const id = `toolu_${++callId}`;
-    return [{ type: 'assistant', cwd, isSidechain: sidechain, timestamp: stamped(at), message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } },
-        { type: 'user', cwd, isSidechain: sidechain, timestamp: stamped(at), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok', is_error: isError }] }, toolUseResult: result }];
+    const start = at ?? Date.now();
+    return [{ type: 'assistant', cwd, isSidechain: sidechain, timestamp: stamped(start), message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } },
+        { type: 'user', cwd, isSidechain: sidechain, timestamp: stamped(done ?? at ?? Date.now()), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok', is_error: isError }] }, toolUseResult: result }];
 }
 export const bashCall = (cwd: string, command: string, opts: CallOptions = {}): Row[] => call(cwd, 'Bash', { command }, opts);
-export const writeCall = (cwd: string, file: string, type = 'create'): Row[] => call(cwd, 'Write', { file_path: file, content: 'x' }, { result: { type } });
+// A file tool's call over a file that is there: the file's time is set inside the call, as the tool's own write sets it.
+export function fileCall(cwd: string, name: string, file: string, type: string, opts: CallOptions = {}): Row[]
+{
+    const now = Date.now();
+    if (fs.existsSync(file)) fs.utimesSync(file, now / 1000, now / 1000);
+    return call(cwd, name, { file_path: file, content: 'x' }, { result: { type }, at: now - 1000, done: now + 100, ...opts });
+}
+export const writeCall = (cwd: string, file: string, type = 'create', opts: CallOptions = {}): Row[] => fileCall(cwd, 'Write', file, type, opts);
+export const editCall = (cwd: string, file: string, opts: CallOptions = {}): Row[] => fileCall(cwd, 'Edit', file, 'update', opts);
 
 // Runs `git <args>` in `from` and gives the transcript rows of that call.
 export function gitDid(from: string, args: string[]): Row[]
 {
+    const at = Date.now();
     const r = git(from, ...args);
     assert.strictEqual(r.status, 0, String(r.stderr));
-    return bashCall(from, `git ${args.join(' ')}`);
+    return bashCall(from, `git ${args.join(' ')}`, { at, done: Date.now() });
 }
 
 export interface SessionOptions { auto?: boolean; prompt?: unknown; startAt?: number }

@@ -90,8 +90,25 @@ function windowStartAt(file: string): number | null
     }
     catch { return null; }
 }
+// Plain typed text: it opens with no tag but the ones of a typed command. A teammate's, a hook's or a paste's text does.
+export const opensPlain = (text: string): boolean => !/^\s*<(?!\/?command-(?:message|name|args)>)/.test(text);
 // The timestamp (ms) of the newest typed row in the transcript's tail windows, else 0.
-export function lastTypedAt(file: string): number
+export const lastTypedAt = (file: string): number => newestAt(file, isTypedCandidate, typedRowText);
+// The same for the user's newest plain word, a message queued while the model worked included.
+export const lastSaidAt = (file: string): number => newestAt(file, (line) => isTypedCandidate(line) || line.includes('"queued_command"'), saidPlain);
+function saidPlain(row: Row | null): string
+{
+    type Sent = { type?: string; origin?: { kind?: string } | null; prompt?: unknown };
+    const att = row && row.type === 'attachment' && !row.isMeta && !row.isSidechain ? row.attachment as Sent | undefined : undefined;
+    const queued = att?.type === 'queued_command' && att.origin?.kind === 'human';
+    const origin = (row?.origin as Sent['origin'])?.kind;
+    const content = queued ? att.prompt : null;
+    const text = queued
+        ? (typeof content === 'string' ? content : Array.isArray(content) ? (content as { text?: string }[]).map((x) => x?.text || '').join('\n') : '')
+        : origin === undefined || origin === 'human' ? typedRowText(row) : '';
+    return text.trim() && !harnessPrompt(text) && opensPlain(text) ? text : '';
+}
+function newestAt(file: string, candidate: (line: string) => boolean, textOf: (row: Row | null) => string): number
 {
     let size: number;
     try { size = fs.statSync(file).size; } catch { return 0; }
@@ -110,9 +127,9 @@ export function lastTypedAt(file: string): number
         if (start > 0) lines.shift();   // cut mid-row
         for (let i = lines.length - 1; i >= 0; i--)
         {
-            if (!isTypedCandidate(lines[i] ?? '')) continue;
+            if (!candidate(lines[i] ?? '')) continue;
             const row = rowOf(lines[i] ?? '');
-            if (typedRowText(row)) return tsOfRow(row);
+            if (textOf(row)) return tsOfRow(row);
         }
         if (start === 0) return 0;
     }

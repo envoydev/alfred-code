@@ -244,8 +244,9 @@ function diffOwnLines(diff: unknown, top: string, own: Map<string, OwnNet>): num
     return total;
 }
 
-// The transcript's rows from its newest TRANSCRIPT_TAIL_BYTES; a torn first row is dropped and a bad row skipped.
-export function transcriptRows(file: string): TranscriptRow[]
+// The transcript's lines from its newest TRANSCRIPT_TAIL_BYTES, a torn first one dropped, and whether older ones were
+// cut off; null for a file that cannot be read.
+export function transcriptTail(file: string): { lines: string[]; cut: boolean } | null
 {
     try
     {
@@ -257,11 +258,17 @@ export function transcriptRows(file: string): TranscriptRow[]
         finally { fs.closeSync(fd); }
         const lines = text.split('\n');
         if (start > 0) lines.shift();
-        const rows: TranscriptRow[] = [];
-        for (const line of lines) { if (!line.trim()) continue; try { rows.push(JSON.parse(line)); } catch { /* a torn or foreign row */ } }
-        return rows;
+        return { lines, cut: start > 0 };
     }
-    catch { return []; }
+    catch { return null; }
+}
+
+// The rows of that tail; a bad row is skipped.
+export function transcriptRows(file: string): TranscriptRow[]
+{
+    const rows: TranscriptRow[] = [];
+    for (const line of transcriptTail(file)?.lines ?? []) { if (!line.trim()) continue; try { rows.push(JSON.parse(line)); } catch { /* a torn or foreign row */ } }
+    return rows;
 }
 
 // The text of a row the user typed, else null: a tool result, a meta, seat or harness row is no typed turn.

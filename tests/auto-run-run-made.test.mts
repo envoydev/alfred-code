@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { git } from './cross-read-fixture.mts';
-import { OUTSIDE, RM, bash, bashCall, edit, fixture, gitDid, holds, passes, repo, session, verdict, write, writeCall } from './auto-run-acts-fixture.mts';
+import { OUTSIDE, RM, bash, bashCall, edit, editCall, fixture, gitDid, holds, passes, repo, session, verdict, write, writeCall } from './auto-run-acts-fixture.mts';
 import type { Fixture, Row } from './auto-run-acts-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -26,7 +26,7 @@ test('a discard in a worktree the run added goes on unasked', () =>
     const { dir, made } = tree(fx);
     dirty(dir);
     fs.writeFileSync(path.join(dir, 'new.txt'), 'x\n');
-    const s = session(fx, made);
+    const s = session(fx, [...made, ...editCall(fx.proj, path.join(dir, 'app.js')), ...writeCall(fx.proj, path.join(dir, 'new.txt'))]);
     for (const command of [`git -C ${dir} checkout -- app.js`, `cd ${dir} && git reset --hard`, `cd ${dir} && git restore .`, `git -C ${dir} clean -fd`])
         passes(verdict(fx, RM, s, bash(command)), command);
     passes(verdict(fx, RM, s, bash('git checkout -- .'), { cwd: dir }), 'the shell stands in the worktree');
@@ -40,7 +40,7 @@ test('the branch option may follow the path and the add may be quiet, never a fo
         const dir = fx.at(`wt-${name}`);
         const made = gitDid(fx.other, args(dir));
         dirty(dir);
-        passes(verdict(fx, RM, session(fx, made), bash(`git -C ${dir} checkout -- app.js`)), name);
+        passes(verdict(fx, RM, session(fx, [...made, ...editCall(fx.proj, path.join(dir, 'app.js'))]), bash(`git -C ${dir} checkout -- app.js`)), name);
     }
     const dir = fx.at('wt-after');
     for (const command of [`git worktree add ${dir} -B after`, `git worktree add -f ${dir} after`, `git worktree add ${dir} --force`])
