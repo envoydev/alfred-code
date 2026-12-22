@@ -15,7 +15,7 @@ import { docsRootEnv, layout, prelude, reader, shell } from './guard-config-prot
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Hit, Payload, Prelude, Scan, ScanTarget, State } from './guard-config-protection-types.mts';
 import { COPY_FAMILY, DOWNLOADS, EXTRACTS, PS_EXPANDS, copyLanded, extractLanded, guardOffFs, judgeLanded, landedAt, pluginCliOff, removedCore } from './guard-config-protection-landed.mts';
-import { AUTO_RUN_DENY, AUTO_RUN_KEY, CORE_PLUGIN, FS_WRITE_TOOL, allowAskLine, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
+import { AUTO_RUN_DENY, AUTO_RUN_KEY, CORE_PLUGIN, FS_WRITE_TOOL, allowAskLine, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, NOTHING_OFF, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-config-protection.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -135,10 +135,42 @@ function wordAt(scan: Scan, t: ScanTarget, word: string | undefined): string | n
   if (anchor === null && !path.isAbsolute(spelled)) return null;
   return path.resolve(anchor || guardConfigProtectionState.CWD, spelled);
 }
+// THE INDEX ROUTES (whole-branch review I1). A list that git tracks is closed, and one it does not track opens folders, so a git call that changes only the index flips
+// the verdict with no write the scan above sees: `git mv <src> <variables.json>` lays the source down at the file (judged as the `mv` it is), and `git rm --cached
+// <variables.json>` leaves a list the file holds untracked. The paths are the call's own words, resolved as the shell would (`-C` folders first); a word the shell
+// computes is the same ceiling the copy routes keep.
+function gitIndexHit(scan: Scan, command: string): Hit | null {
+  for (const call of reader().gitCalls(command)) {
+    const sub = String(call.sub || '');
+    const words = call.argv.includes('--') ? [...call.argv.slice(0, call.argv.indexOf('--')).filter((a) => !a.startsWith('-')), ...call.argv.slice(call.argv.indexOf('--') + 1)] : call.argv.filter((a) => !a.startsWith('-'));
+    const cached = call.argv.includes('--cached');
+    if (call.opaque || (sub !== 'mv' && !(sub === 'rm' && cached)) || call.argv.some((a) => a === '--dry-run' || /^-[A-Za-z]*n[A-Za-z]*$/.test(a))) continue;
+    const at = { index: call.at } as ScanTarget;
+    let base: string | null = null;
+    for (const d of call.dirs) { const dir = wordAt(scan, at, String(d)); if (dir) base = base ? path.resolve(base, dir) : dir; }
+    const resolveWord = (word: string | undefined): string | null => { const abs = wordAt(scan, at, word); return abs && base && !path.isAbsolute(String(word)) ? path.resolve(base, String(word)) : abs; };
+    if (sub === 'mv') {
+      for (const l of copyLanded('mv', reader().copyPlan('mv', call.argv), resolveWord)) { const hit = judgeLanded(l, { how: 'a git mv' }); if (hit) return hit; }
+      continue;
+    }
+    for (const word of words) {
+      const abs = resolveWord(word);
+      if (!abs) continue;
+      for (const l of landedAt(abs, abs)) {
+        const file = settingsAt(l.w);
+        const hit = file && file.kind === 'variables' ? switchedOff(file, NOTHING_OFF, stateOf(readOr(file.abs))) : null;
+        if (hit) return hit;
+      }
+    }
+  }
+  return null;
+}
 function guardOffShell(): Hit | null {
   const read = shellScan();
   if (!read) return null;
   const { command, scan } = read;
+  const viaIndex = gitIndexHit(scan, command); // a throw is judgeSwitch's: it asks where the call names the list
+  if (viaIndex) return viaIndex;
   let carriedTexts: string[] = [];
   try { carriedTexts = reader().carriedScripts(command, { cwd: guardConfigProtectionState.CWD }).map((sc) => sc.text); } catch { carriedTexts = []; }
   const cliOff = pluginCliOff([command, ...carriedTexts]);

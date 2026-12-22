@@ -136,3 +136,23 @@ test('a case-variant name of variables.json is the watched file on macOS (whole-
     assert.equal(r.status, 2, `a write of a case variant of the watched file adds /y\n${r.stderr}`);
     assert.match(r.stderr, /adds \/y to AllowWriteOutside/);
 });
+
+// I1 of the whole-branch review: a list laid down through the index (`git mv`), or a tracked one taken out of it (`git rm --cached`), turns the verdict to 'untracked'.
+test('git mv onto variables.json and git rm --cached of it ask when the list holds entries (whole-branch review I1)', () =>
+{
+    const p = project('routes-gitindex');
+    git(p.root, 'init', '-q');
+    p.file('o.json', list('/y'));
+    git(p.root, 'add', 'o.json');
+    assert.equal(configShell(p, 'git mv o.json .alfred/variables.json').status, 2, 'a git mv that lays the list down');
+    assert.equal(configShell(p, 'git -C . mv o.json .alfred/variables.json').status, 2, 'with -C');
+    assert.equal(configShell(p, 'git mv -n o.json .alfred/variables.json').status, 0, 'a dry run moves nothing');
+    p.file('empty.json', '{}\n');
+    assert.equal(configShell(p, 'git mv empty.json .alfred/variables.json').status, 0, 'a file that holds no key');
+    const vars = p.file('.alfred/variables.json', list('/y'));
+    assert.equal(configShell(p, 'git rm --cached -q .alfred/variables.json').status, 2, 'a list taken out of the index');
+    assert.equal(configShell(p, 'git rm --cached -r -q -- .alfred').status, 2, 'the data folder holds the file');
+    fs.writeFileSync(vars, '{}\n');
+    assert.equal(configShell(p, 'git rm --cached -q .alfred/variables.json').status, 0, 'a file that holds no key');
+    assert.equal(configShell(p, 'git rm --cached -q other.json').status, 0, 'another file');
+});
