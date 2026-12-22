@@ -261,6 +261,6 @@ test('chooseAgents: the drop line names the file it is given, and variables.json
 test('chooseAgents: the drop line names the team read, not a developer value', () =>
 {
     const team = parseAgents('claude');
-    const { lines } = chooseAgents({ flag: 'cursor', saved: team, scope: 'local', tracked: true, team });
+    const { lines } = chooseAgents({ flag: 'cursor', saved: parseAgents('claude,cursor'), scope: 'local', tracked: true, team });
     assert.match(lines.join('\n'), /the chain reads claude; change it with the team - to choose for yourself alone, pass --agents-mine cursor$/);
 });

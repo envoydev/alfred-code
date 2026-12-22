@@ -394,7 +394,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     const updates: Updates = {};
     const refuse = (key: string, why: string) => { result.refused.push(key); log(`!! variables: ${key} ${why}`); };
     // A tracked file is the team's; the agents key alone also has a developer's own choice to name.
-    const refuseTeamFile = (key: string, file: string) => refuse(key, `- ${file} is tracked here; change it with the team${key === layout.AGENTS_KEY ? ' - to choose for yourself alone, add --mine' : ''}`);
+    const refuseTeamFile = (key: string, fileName: string) => refuse(key, `- ${fileName} is tracked here; change it with the team${key === layout.AGENTS_KEY ? ' - to choose for yourself alone, add --mine' : ''}`);
     let localChanged = false;
     let heldName: string | null | undefined; // the file git holds (undefined: not asked yet)
     let verdict: IgnoreVerdict | undefined;
