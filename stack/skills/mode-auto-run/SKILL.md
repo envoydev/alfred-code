@@ -19,10 +19,15 @@ where they are - nothing outward, nothing paid. A guard's security ask - a crede
 outside the project, a protective guard switched off - is never auto-run's to allow: take its safe option and list the
 act for the user in the close.
 
-One kind of act goes on alone, so run it and do not park it yourself: what this run made. That is a discard or a
-removal of a worktree it added, losing only what its Write or Edit changed since the user's newest message, to the
-character; and a write into a worktree it added after that message, or onto a file it created, that holds nothing else.
-A refusal or stop word in any message ends all of it, one about pushing alone aside, and so does a compaction.
+Two acts go on alone, on what this run made, so run them and do not park them yourself:
+
+- a discard, or a removal of a worktree it added, that loses only work its Write or Edit calls made since the user's
+  newest message;
+- a write by Write, Edit, MultiEdit or NotebookEdit into a worktree it added after that message, or onto a file it
+  created, where nobody else has written.
+
+A refusal in the words the guard knows ends both, in any message, one about pushing alone aside, and so does a
+compaction.
 
 No word of a prompt opens an act. A read, create or edit outside the project that the user asked for is still parked or
 asked: set it aside, do the rest, and list it at the end. A folder the user names in `AllowWriteOutside` needs no ask.

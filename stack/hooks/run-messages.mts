@@ -35,7 +35,7 @@ const OTHER_SCRIPT_RE = /[^\P{L}\p{Script=Latin}]/u;
 const DECLINED_RE = /^The user doesn't want to proceed with/;
 const DECLINED_KINDS = new Set(['user-rejected', 'interrupted']);
 // An ask's result as text, and the answers in it.
-const ANSWER_RE = /^\s*(?:Your questions have been answered:|The user answered:|The user (?:declined|chose not) to answer)|\btool use was rejected\b/i;
+const ANSWER_RE = /^\s*(?:Your questions have been answered:|User has answered your questions:|The user answered:|The user (?:declined|chose not) to answer)|\btool use was rejected\b/i;
 const ANSWER_PAIR_RE = /="([^"]*)"/g;
 // Rows another program wrote: never a person's.
 const NOT_A_PERSON = new Set(['task-notification', 'peer', 'coordinator']);

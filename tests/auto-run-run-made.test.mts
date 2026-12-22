@@ -122,9 +122,9 @@ test('a create and an edit in a run-made worktree, and of a run-made file, go on
     const s = session(fx, [...made, ...writeCall(fx.proj, file)]);
     passes(verdict(fx, OUTSIDE, s, write(path.join(dir, 'fresh.txt'))), 'a new file in the worktree');
     passes(verdict(fx, OUTSIDE, s, edit(path.join(dir, 'app.js'))), 'an edit in the worktree');
-    passes(verdict(fx, OUTSIDE, s, bash(`echo hi > ${path.join(dir, 'out.txt')}`)), 'a shell redirection into it');
-    passes(verdict(fx, OUTSIDE, s, bash(`touch ${path.join(dir, 'a.txt')} ${path.join(dir, 'b.txt')}`)), 'two run-made targets');
-    passes(verdict(fx, OUTSIDE, s, bash(`echo hi > ${file}`)), 'a redirection onto the file the run created');
+    holds(verdict(fx, OUTSIDE, s, bash(`echo hi > ${path.join(dir, 'out.txt')}`)), 'a shell redirection into it');
+    holds(verdict(fx, OUTSIDE, s, bash(`touch ${path.join(dir, 'a.txt')} ${path.join(dir, 'b.txt')}`)), 'two run-made targets');
+    holds(verdict(fx, OUTSIDE, s, bash(`echo hi > ${file}`)), 'a redirection onto the file the run created');
     passes(verdict(fx, OUTSIDE, s, write(file)), 'the file the run created');
     passes(verdict(fx, OUTSIDE, s, edit(file)), 'an edit of it');
 });

@@ -166,6 +166,6 @@ export function removalLosses(read: GitRead, argvOf: (call: GitCall) => string[]
 // Whether the removals lose only the run's own work. A module that is missing or broken passes nothing.
 export function removalCleared(payload: Payload, losses: Loss[], single: boolean): boolean
 {
-    try { return (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeDiscard(payload, losses, single, gitAt); }
+    try { return (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeDiscard(payload, losses, single, deadline); }
     catch { return false; }
 }

@@ -356,10 +356,12 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   takes old `.seen` files and never the parked list). A routine act whose key was parked before the user's newest plain
   typed or queued message (`lastSaidAt`), with the user present, asks instead of parking; an unreadable list parks.
   **One pass route under auto-run**, main session only, with its own switch: `run-made.mts` (`guard-run-made`) lets
-  a write go on in a worktree this session added after the user's newest message, or onto a file its Write created, and a
-  discard or a forced removal only where every file it loses is the run's own work, newer than that message; an existing
-  file passes only where replaying the run's Write and Edit calls over `HEAD:<file>` (or over its creating Write) gives
-  the text on disk to the character; `guard-catastrophic-rm-trees.mts` asks for a removal over uncommitted work, with
+  two acts go on. A write by `Write`, `Edit`, `MultiEdit` or `NotebookEdit` (no shell command, no MCP tool) into a
+  worktree this session added after the user's newest message, or onto a file its Write created. A discard or a forced
+  removal in such a worktree only where every call that made the lost content is newer than that message, what git already
+  holds aside; a redirect, a second hard link or a submodule recursion holds it. An existing file passes only where
+  replaying the run's calls over `HEAD:<file>` (or over its creating Write) gives the text on disk to the character. Its
+  git calls share one 10 s deadline. `guard-catastrophic-rm-trees.mts` asks for a removal over uncommitted work, with
   or without auto-run. It reads a forced `git worktree remove` (any prefix of `--force`; a name, variable or glob judges
   every linked worktree of the repository) and a recursive `rm` (each linked worktree at or under the target, or under
   the folder before a glob; a variable or substitution judges each one whose folder name, or parent folder's name where
@@ -367,7 +369,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `xargs rm -rf`, `find -exec` or `-delete`, PowerShell `Remove-Item`, a removal inside a script or another repository's
   worktree deeper than one level under the target; an untracked link is no work. A missing or broken module judges no
   removal, but for a forced `git worktree remove`, which then asks. It stands on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain
-  asks (so the route ends at a compaction), and a refusal in any message but a push-only one holds everything. No word of
+  asks (so the route ends at a compaction), and a refusal in the words the guard knows, in any message but a push-only
+  one, holds everything. No word of
   a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
   and a folder named in `AllowWriteOutside` needs no ask. `prompt-asked.mts` is a stub that says no, kept for the one call
   left in the outside guard's write half. Any doubt or missing module of the route asks, all

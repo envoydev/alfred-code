@@ -255,6 +255,6 @@ export function discardConsented(payload: Payload, groups: Group[], losses: Loss
     };
     if (consent.discardCleared({ transcriptPath: payload.transcript_path, groups, losses, diffOf, isHarness, single, seat: Boolean(payload.agent_id), callId: payload.tool_use_id || null })) return true;
     // Under auto-run the run's own worktree (run-made.mts). A module that is missing or broken passes nothing.
-    try { return (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeDiscard(payload, losses, single, gitIn); }
+    try { return (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeDiscard(payload, losses, single); }
     catch { return false; }
 }

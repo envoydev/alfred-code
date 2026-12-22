@@ -8,8 +8,8 @@ import type { TranscriptRow } from './discard-consent.mts';
 
 // One call's time: its own row's, and its result row's.
 export interface Span { from: number; to: number }
-// One Write or Edit of a file; `tool` '' is a call whose outcome is not known.
-export interface Op { tool: string; input: Input; created: boolean; original: unknown }
+// One Write or Edit of a file and when it was called; `tool` '' is a call whose outcome is not known.
+export interface Op { tool: string; input: Input; created: boolean; original: unknown; from: number }
 export interface Made { trees: Map<string, Span>; created: Set<string>; wrote: Map<string, Span>; ops: Map<string, Op[]> }
 interface Input { command?: string; file_path?: string; content?: unknown; old_string?: unknown; new_string?: unknown; replace_all?: unknown; edits?: unknown; run_in_background?: boolean }
 
@@ -122,7 +122,7 @@ export function madeBy(rows: TranscriptRow[], judged: unknown): Made
                 if (real === null) continue;
                 const created = block.name === 'Write' && done?.result?.type === 'create';
                 const original = (done?.result as { originalFile?: unknown } | undefined)?.originalFile;
-                made.ops.set(real, [...made.ops.get(real) ?? [], { tool: done ? String(block.name) : '', input, created, original }]);
+                made.ops.set(real, [...made.ops.get(real) ?? [], { tool: done ? String(block.name) : '', input, created, original, from: Date.parse(String(row.timestamp)) }]);
                 if (done) made.wrote.set(real, { from: Date.parse(String(row.timestamp)), to: done.at });
                 if (created) made.created.add(real);
             }
