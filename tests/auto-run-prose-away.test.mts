@@ -181,6 +181,19 @@ function assertAway(status: 0 | 2, replies: string[], prior: Row[] = []): void
     assert.deepStrictEqual(got, replies.map((reply) => [reply, status]));
 }
 
+test('a next step that opens with an act of the user\'s passes, and a hyphenated word is no such act', () =>
+{
+    assertAway(0, ['send it to the team', 'post the summary', 'paste the key', 'share the link', 'forward the report']
+        .map((step) => `The draft is done. Next: ${step}.`));
+    assertAway(2, ['Step 1 is done. Next: post-processing of the output.']);
+});
+
+test('a counted \'Next steps (2)\' heading is read as the heading of its list', () =>
+{
+    assertAway(0, ['The parser is done.\n\n## Next steps (2)\n\n- sign in to npm yourself']);
+    assertAway(2, ['The parser is done.\n\n## Next steps (2)\n\n- the docs pass', 'The parser is done.\n\n## **Next steps** (1)\n- the docs pass']);
+});
+
 test('the near forms of a next step of the run\'s own are held', () =>
 {
     assertAway(2, [

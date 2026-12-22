@@ -27,10 +27,10 @@ const NO_VALUE_RE = /^[*_ \t]*(?:(?:none|nothing|n\/a)\b|-[*_. \t]*$)/i;
 const LIST_LINE_RE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\S/;
 // 'next step(s)' before is, are, a colon or a dash, 'Next:', 'Next, I'll', 'Still to do:', and a 'Next steps' heading.
 const NEXT_STEP_RE = /(?:^|[.!?;,]|\band\b)[ \t]*(?:[-*+][ \t]+)?\**(?:(?:(?:the|my)[ \t]+)?next steps?(?:[ \t]+(?:is|are)\b|\**[ \t]*(?::|[-\u2013\u2014](?=[ \t])))|next\**[ \t]*:|next,? i(?:'ll| will)\b|still to do\**[ \t]*:)/gi;
-const STEP_HEADING_RE = /^[ \t]*#{1,6}[ \t]+\**next steps?\b\**[ \t]*:?/i;
+const STEP_HEADING_RE = /^[ \t]*#{1,6}[ \t]+\**next steps?\b\**(?:[ \t]*\(\d+\))?\**[ \t]*:?/i;
 // The user's step, not the run's: the sentence names them (the request they made aside), or the step opens with an act of theirs or 'no'.
-const USERS_WORD_RE = /\b(?:you(?:rs?)?|the user)\b/i;
-const NOT_THE_RUNS_RE = /^(?:none|nothing|n\/a|no|push|merge|publish|release|deploy)\b/i;
+const USERS_WORD_RE = /\b(?:you(?:rs?|rself|rselves)?|the user)\b/i;
+const NOT_THE_RUNS_RE = /^(?:(?:none|nothing|n\/a|no|push|merge|publish|release|deploy)\b|(?:send|post|paste|share|forward)\b(?!-))/i;
 const APPROVAL_WAIT_RE = /\b(?:wait(?:s|ing)?[ \t]+(?:for|on)|await(?:s|ing)?|needs?|pending)[ \t]+(?:your[ \t]+)?approval\b/i;
 const bare = (step: string): string => step.replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/, '').replace(/^[*_ \t:"'`(]+/, '').replace(/^to /i, '');
 const runsOwn = (step: string, sentence: string): boolean => !NOT_THE_RUNS_RE.test(step) && !USERS_WORD_RE.test(sentence.replace(/\byou (?:asked for|wanted)\b/gi, ' '));
