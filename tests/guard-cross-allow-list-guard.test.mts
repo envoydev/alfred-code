@@ -86,6 +86,17 @@ test('a tracked variables.json opens nothing', withFixture((fx) =>
     passes(fx, write(path.join(lib, 'a.ts')), { [ENV_KEY]: lib }, 'the env list is the route there');
 }));
 
+test('a committed list stays closed after a git init in its data folder (whole-branch review C1)', withFixture((fx) =>
+{
+    const lib = putFolder(fx, 'shared');
+    listIn(fx, [lib]);
+    git(fx.proj, 'add', '.alfred/variables.json');
+    git(fx.proj, 'commit', '-q', '-m', 'v');
+    asks(fx, write(path.join(lib, 'a.ts')), {}, 'committed');
+    git(path.join(fx.proj, '.alfred'), 'init', '-q');
+    asks(fx, write(path.join(lib, 'a.ts')), {}, 'a nested repository hides nothing from the outer index');
+}));
+
 test('a branch switch, a merge and a clone that bring the key in open nothing', withFixture((fx) =>
 {
     const lib = putFolder(fx, 'shared');

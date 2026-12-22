@@ -197,7 +197,7 @@ function allowRow(root: string, env: Env, accountSettings: string): { row: EnvRo
     if (key.problem === null && key.entries.length === 0) return { row: null, notes: [] };
     const base = { key: layout.ALLOW_OUTSIDE_KEY, value: key.entries.join(', '), source: 'own', ridesWith: '-', what: ALLOW_WHAT, extra: true as const };
     if (key.problem !== null || key.file === null) return { row: { ...base, state: 'invalid', detail: allowProblemDetail(key.problem) }, notes: [] };
-    const trust = variablesTrust(key.file);
+    const trust = variablesTrust(key.file, { root });
     const ignored = { tracked: layout.ALLOW_OUTSIDE_TRACKED_NOTE, norepo: layout.ALLOW_OUTSIDE_NOREPO_NOTE, unknown: layout.ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE, untracked: '' }[trust];
     const row: EnvRow = ignored ? { ...base, state: 'invalid', detail: ignored } : { ...base, state: 'other', detail: '' };
     // The guard's own resolve-and-refuse step (keyEntry), on the facts the guard's setup gives the cell: status can never call used an entry the guard refuses.

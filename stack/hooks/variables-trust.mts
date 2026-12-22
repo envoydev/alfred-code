@@ -8,7 +8,7 @@ import type { SpawnSyncOptions } from 'node:child_process';
 const require = createRequire(import.meta.url);
 
 export type VariablesTrust = 'untracked' | 'tracked' | 'unknown' | 'norepo';
-export interface TrustDeps { run?: (name: string, cwd: string) => number | null; hasGitEntry?: (from: string) => boolean }
+export interface TrustDeps { run?: (name: string, cwd: string) => number | null; hasGitEntry?: (from: string) => boolean; root?: string }
 const GIT_ASK_TIMEOUT_MS = 3000;
 const GIT_ENTRY = '.git';
 const GIT_VARIABLE = /^GIT_/i;
@@ -33,7 +33,7 @@ export function hasGitEntry(from: string): boolean
     try { real = fs.realpathSync.native(given); } catch { return false; }
     return real !== given && entryAtOrAbove(real);
 }
-// git's exit status for the file's name in its own folder, or null when it cannot run, times out or is stopped. No GIT_* variable steers it
+// git's exit status for the file's name from the folder it is asked in (askPlace), or null when it cannot run, times out or is stopped. No GIT_* variable steers it
 // (as localGitStatus, mode-settings.mts), and the name is literal, since `*`, `?` and `[` are name characters here.
 function askGit(name: string, cwd: string): number | null
 {
@@ -47,12 +47,29 @@ function askGit(name: string, cwd: string): number | null
     }
     catch { return null; }
 }
+// Where git is asked from. A file inside the project root is asked from the root, by its path relative to it, so a repository the session makes in the data
+// folder (`git init .alfred`) cannot hide the outer index's entry. A file outside the root, or a call with no root, is asked from the file's own folder.
+function askPlace(file: string, real: string, root: string | undefined): { name: string; cwd: string }
+{
+    if (root)
+    {
+        let realRoot = root;
+        try { realRoot = fs.realpathSync.native(root); } catch { /* the root as given */ }
+        for (const [top, inner] of [[root, path.resolve(file)], [realRoot, real]] as const)
+        {
+            const rel = path.relative(top, inner);
+            if (rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)) return { name: rel.split(path.sep).join('/'), cwd: top };
+        }
+    }
+    return { name: path.basename(real), cwd: path.dirname(real) };
+}
 export function variablesTrust(file: string, deps: TrustDeps = {}): VariablesTrust
 {
     try
     {
         const real = fs.realpathSync.native(file);
-        const status = (deps.run ?? askGit)(path.basename(real), path.dirname(real));
+        const place = askPlace(file, real, deps.root);
+        const status = (deps.run ?? askGit)(place.name, place.cwd);
         if (status === 0) return 'tracked';
         if (status === 1) return 'untracked';
         const entry = deps.hasGitEntry ?? hasGitEntry;

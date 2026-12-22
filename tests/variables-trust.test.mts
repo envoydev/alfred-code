@@ -191,3 +191,28 @@ test('an inherited GIT_DIR pointing at another repository does not steer the ver
     git(other, 'init', '-q');
     withGitVariable('GIT_DIR', path.join(other, '.git'), () => assert.strictEqual(variablesTrust(file), 'tracked'));
 });
+
+// C1 of the whole-branch review: git asked from the file's own folder finds a repository the session made there. Asked from the project root with the
+// path relative to it, the outer index still holds the committed file.
+test('a committed list stays tracked after a git init in its data folder', () =>
+{
+    const { repo, file } = committed();
+    assert.strictEqual(variablesTrust(file, { root: repo }), 'tracked', 'control');
+    git(path.join(repo, '.alfred'), 'init', '-q');
+    assert.strictEqual(variablesTrust(file, { root: repo }), 'tracked', 'the nested repository hides nothing from the outer index');
+});
+test('a file outside the root is asked where it lives', () =>
+{
+    const { file } = committed();
+    git(path.dirname(file), 'init', '-q');
+    assert.strictEqual(variablesTrust(file, { root: folder('elsewhere') }), 'untracked', 'a root that does not hold the file changes nothing');
+});
+test('a project in no repository stays untracked after a git init - the file was never tracked by any repository, so it is this machine\'s (rejected C1 half)', { skip: hasRepoAbove && 'the machine\'s temp folder sits inside a git repository' }, () =>
+{
+    const dir = folder('proj', '.alfred');
+    const root = path.dirname(dir);
+    const file = variables(dir);
+    assert.strictEqual(variablesTrust(file, { root }), 'norepo', 'before');
+    git(root, 'init', '-q');
+    assert.strictEqual(variablesTrust(file, { root }), 'untracked', 'after: the same as a file that was never committed');
+});
