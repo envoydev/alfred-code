@@ -47,21 +47,41 @@ test('exclude: want [a, b] adds two pairs and git status hides the files', () =>
     assert.strictEqual(git(root, 'status', '--porcelain', '-uall').includes('.cursor'), false);
 });
 
-// Review M5: a linked worktree shares the main checkout's exclude file, so its run neither takes the main's pairs out nor adds its own.
-test('exclude: a linked worktree reads and writes none of the shared exclude file', () =>
+// A linked worktree (a real `git worktree add`) of a repository with one commit; its real path.
+const linked = (root: string): string =>
 {
-    const root = make();
     git(root, 'commit', '-q', '--allow-empty', '-m', 'x');
-    sync(root, ['a', 'b']);
-    const before = readExclude(root);
     const wt = path.join(TMP, `wt-${seq++}`);
     git(root, 'worktree', 'add', '-q', wt);
-    const real = fs.realpathSync.native(wt);
+    return fs.realpathSync.native(wt);
+};
+
+// Review M5, then N1: a linked worktree shares the main checkout's exclude file, so its run takes none of the main's pairs out, and adds
+// a pair for each of its own copies the file does not hold yet, so git never shows them.
+test('exclude: a linked worktree takes no pair out and adds each missing one', () =>
+{
+    const root = make();
+    sync(root, ['a', 'b']);
+    const before = readExclude(root);
+    const real = linked(root);
     assert.deepStrictEqual(sync(real, []), []);
-    assert.deepStrictEqual(sync(real, ['c']), []);
     assert.strictEqual(readExclude(root), before);
-    assert.strictEqual(ownExcludes({ projectRoot: real, rt }), null);
-    assert.deepStrictEqual(ownExcludes({ projectRoot: root, rt }), ['a', 'b']);
+    assert.deepStrictEqual(sync(real, ['a', 'c']), []);
+    assert.strictEqual(readExclude(root), before + pair('c'));
+    assert.deepStrictEqual(sync(real, ['c']), []);
+    assert.strictEqual(readExclude(root), before + pair('c'));
+    assert.deepStrictEqual(ownExcludes({ projectRoot: real, rt }), ['a', 'b', 'c']);
+});
+
+test('exclude: a linked worktree with no matching pairs has no copy visible to git', () =>
+{
+    const root = make();
+    const real = linked(root);
+    put(real, '.cursor/rules/a.mdc');
+    assert.ok(git(real, 'status', '--porcelain', '-uall').includes('.cursor/rules/a.mdc'));
+    assert.deepStrictEqual(sync(real, ['a']), []);
+    assert.strictEqual(git(real, 'status', '--porcelain', '-uall').includes('.cursor'), false);
+    assert.strictEqual(git(root, 'status', '--porcelain', '-uall').includes('.cursor'), false);
 });
 
 test('exclude: a second sync with the same want changes nothing', () =>

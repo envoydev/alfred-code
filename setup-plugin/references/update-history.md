@@ -1616,8 +1616,9 @@ it). A teammate on 3.28.0 or older reads defaults until they update, because 3.2
 - A file you edited is yours: the update keeps it and names it once. A link at `.cursor`, `.cursor/rules` or a rule file
   is left alone, and nothing is written through it.
 - A local install keeps each file out of git through `.git/info/exclude`. A file the project's own tracked install wrote
-  is not excluded. A linked worktree shares the main checkout's exclude file, so a run in a worktree writes none of
-  those lines and takes none out: the main checkout's run owns them.
+  is not excluded. A linked worktree shares the main checkout's exclude file, so a run in a worktree adds a line
+  for each of its files the file does not hold yet and takes none out. The main checkout's run may take out a line it
+  does not hold itself, and the next run in the worktree adds it again.
 - Grok Build's Terminal UI reads both `.claude/rules` and `.cursor/rules`. In a project that serves both agents it
   reads each always-on rule twice.
 

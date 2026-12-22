@@ -6,7 +6,8 @@ import { ABSENT_CODE, CONTROL_CHARACTER, EXCLUDE_COMMENT, GIT_ARGS, GIT_TIMEOUT_
 import { isPlainName } from './plan.mts';
 import type { Runtime } from './types.mts';
 
-interface Where { file: string; start: string }
+// `linked`: a linked worktree, whose exclude file is the main checkout's (shared).
+interface Where { file: string; start: string; linked: boolean }
 type Located = { where: Where } | { skip: true } | { fail: string };
 // A git call's answer: its output, or why it failed. `answered`: git ran and said no (an exit status, or no git at all); false for a
 // timeout, a kill or a throw. `status` and `stderr` are set only on a failure; `stderr` is read only when the caller asks for it.
@@ -40,12 +41,12 @@ function locate(projectRoot: string, rt: Runtime): Located
     const inside = ask(rt, root, GIT_ARGS.inside, { timeout: GIT_TIMEOUT_MS });
     if (!inside.ok) return inside.answered ? { skip: true } : { fail: inside.why };
     if (inside.out.trim() !== 'true') return { skip: true };
-    // A linked worktree shares the main checkout's exclude file, whose pairs the main's run owns: skip, as for no repository.
+    // A linked worktree shares the main checkout's exclude file, whose pairs the main's run owns: this run adds to it and removes none.
     const dirs = ask(rt, root, GIT_ARGS.dirs, { timeout: GIT_TIMEOUT_MS });
     if (!dirs.ok) return { fail: dirs.why };
     const [gitDir, commonDir] = dirs.out.split(/\r?\n/);
     if (!gitDir || !commonDir) return { fail: 'git gave no repository folder' };
-    if (path.resolve(root, gitDir) !== path.resolve(root, commonDir)) return { skip: true };
+    const linked = path.resolve(root, gitDir) !== path.resolve(root, commonDir);
     const exclude = ask(rt, root, GIT_ARGS.exclude, { timeout: GIT_TIMEOUT_MS });
     if (!exclude.ok) return { fail: exclude.why };
     const prefix = ask(rt, root, GIT_ARGS.prefix, { timeout: GIT_TIMEOUT_MS });
@@ -54,7 +55,7 @@ function locate(projectRoot: string, rt: Runtime): Located
     const folder = prefix.out.replace(/\r?\n$/, '');
     if (!given) return { fail: 'git gave no exclude path' };
     if (CONTROL_CHARACTER.test(folder)) return { fail: 'the project\'s path from the repository top holds a control character' };
-    return { where: { file: path.resolve(root, given), start: startOf(folder) } };
+    return { where: { file: path.resolve(root, given), start: startOf(folder), linked } };
 }
 
 // One line of the file: its text and the line ending it had ('' for a last line with none).
@@ -176,7 +177,7 @@ export function syncExcludes(o: { projectRoot: string; rt: Runtime; want: string
     const found = locate(o.projectRoot, o.rt);
     if ('skip' in found) return;
     if ('fail' in found) { o.log(LOG.excludeFailed(found.fail)); return; }
-    const { file, start } = found.where;
+    const { file, start, linked } = found.where;
     const read = readExclude(file);
     if ('fail' in read) { o.log(LOG.excludeFailed(read.fail)); return; }
     const want = new Set<string>();
@@ -186,7 +187,8 @@ export function syncExcludes(o: { projectRoot: string; rt: Runtime; want: string
         else o.log(LOG.badName(name));
     }
     const own = ownPairs(read.lines, start);
-    const gone = new Set(own.filter((pair) => !want.has(pair.name)).flatMap((pair) => [pair.at, pair.at + 1]));
+    // In a linked worktree the pairs are the main checkout's too, so none is taken out here.
+    const gone = new Set(linked ? [] : own.filter((pair) => !want.has(pair.name)).flatMap((pair) => [pair.at, pair.at + 1]));
     const have = new Set(own.map((pair) => pair.name));
     const added = [...want].filter((name) => !have.has(name));
     if (!gone.size && !added.length) return;
