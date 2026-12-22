@@ -154,6 +154,36 @@ test('sync unpicked: a git probe that does not answer keeps the copy and its rec
     assert.deepStrictEqual(later.removed, ['ts']);
 });
 
+// Task 11, R1: a file of the user's own (no marker, no record) is kept with no line where git does not answer, as the table says; the
+// line is for a recorded name or a marked copy only.
+test('sync unpicked: a git probe that does not answer draws no line for the user\'s own unrecorded file', (t) =>
+{
+    const env = setup(t);
+    seedFile(env, 'ts', 'my own rule\n');
+    const result = env.run({ mode: 'unpicked', record: {}, tracked: () => 'failed' });
+    assert.strictEqual(read(fileAt(env)), 'my own rule\n');
+    assert.deepStrictEqual({ ...result.record }, {});
+    assert.deepStrictEqual(env.lines, []);
+    env.run({ mode: 'unpicked', record: {}, tracked: () => 'failed' });
+    assert.deepStrictEqual(env.lines, [], 'a second run is as silent');
+});
+
+test('sync unpicked: a git probe that does not answer still names an unrecorded marked copy and a recorded user file', (t) =>
+{
+    const env = setup(t);
+    seedFile(env, 'ts', WANT);
+    env.run({ mode: 'unpicked', record: {}, tracked: () => 'failed' });
+    assert.strictEqual(env.lines.length, 1);
+    assert.match(env.lines[0] ?? '', /git could not say whether it is tracked/);
+    assert.strictEqual(read(fileAt(env)), WANT);
+    env.lines.length = 0;
+    seedFile(env, 'ts', 'my own rule\n');
+    const result = env.run({ mode: 'unpicked', record: { ts: OTHER_HASH }, tracked: () => 'failed' });
+    assert.strictEqual(env.lines.length, 1);
+    assert.deepStrictEqual({ ...result.record }, { ts: OTHER_HASH });
+    assert.strictEqual(read(fileAt(env)), 'my own rule\n');
+});
+
 test('sync: a link at .cursor writes nothing through it', POSIX, (t) =>
 {
     const env = setup(t);

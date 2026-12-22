@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as rulesSession from '../../../stack/hooks/rules-session-command.mts';
-import { CURSOR_RULES_DIR, CURSOR_RULE_EXT } from '../../../stack/hooks/rules-session-read.mts';
+import { CURSOR_RULES_DIR, CURSOR_RULE_EXT, hasMarker } from '../../../stack/hooks/rules-session-read.mts';
 import { realKey, realOf } from '../workspace-record.mts';
 import { keptLine, linkEntry } from '../agent-folders/constants.mts';
 import { ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOG, MODE, REMOVED_WHY, TEMP_SUFFIX, TOLD, WHY_KEPT } from './constants.mts';
@@ -138,8 +138,10 @@ function applyName(pass: Pass, name: string, file: string | undefined): void
     const state = stateOf(target);
     const recorded = Object.hasOwn(out.record, name) ? out.record[name] : undefined;
     const answer = answerOf(input.tracked, FILE_PATH(name));
-    // Cursor left out and git did not say whether a copy that is there is tracked: it stays with its record, and the run names it.
-    if (answer === 'failed' && input.mode === MODE.unpicked && state.kind !== FILE_KIND.absent)
+    // Cursor left out and git did not say whether a copy that is there is tracked: it stays with its record, and the run names it. Only
+    // for a recorded name or a marked copy: a file of the user's own, with no record and no marker, is kept with no line (the table).
+    const stackSide = recorded !== undefined || (state.kind === FILE_KIND.file && hasMarker(state.text));
+    if (answer === 'failed' && input.mode === MODE.unpicked && state.kind !== FILE_KIND.absent && stackSide)
     {
         input.log(LOG.trackedUnknown(name));
         return;
