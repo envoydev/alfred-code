@@ -8,6 +8,7 @@ import test from 'node:test';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
 import { hasMarker } from '../stack/hooks/rules-session-read.mts';
 import { readAgents } from '../scripts/install/agents-read.mts';
+import { AGENTS_MINE_REMOVE, unsavedFlag } from '../scripts/install/agents-mine.mts';
 
 const SEL = 'rule markdown-docs\n';
 const KEY = 'ALFRED_CODE_AGENTS';
@@ -108,14 +109,24 @@ test('T4: mine cursor over a team claude,cursor with tracked native copies keeps
     assert.deepStrictEqual(r.after.copies, r.before.copies);
     for (const file of r.before.native) assert.ok(r.out.includes(KEPT(file)), r.out);
     assert.strictEqual(r.after.ruleStatus, '');
+    // The team's copy is not the user's: the report does not count it as kept, yours.
+    const report = r.out.split('\n').find((l) => l.startsWith('==> report:')) ?? '';
+    assert.match(report, /kept, yours/);
+    for (const file of r.before.native) assert.doesNotMatch(report, new RegExp(`(?<![-\\w])rule ${file.slice(0, -3)}(?![-\\w])`), report);
 });
 
-test('T4: a native copy where git does not ignore its path is not written', POSIX_ONLY, () =>
+const NOT_WRITTEN = /^(==> +)? *native rules: (\d+) not written - git does not ignore \.claude\/rules here, or could not say; the session start sends them \(add \.claude\/rules\/ to \.git\/info\/exclude to have them written\)$/gm;
+
+test('T4: a native copy where git does not ignore its path is not written, and one line counts them', POSIX_ONLY, () =>
 {
     const bare = team({ value: 'cursor', lay: dropNative, runs: [mine('claude')] });
     assert.deepStrictEqual(bare.after.native, []);
+    const said = [...bare.out.matchAll(NOT_WRITTEN)];
+    assert.strictEqual(said.length, 1, bare.out);
+    assert.strictEqual(Number(said[0]![2]), bare.installed.native.length);
     const ignored = team({ value: 'cursor', lay: (repo) => { dropNative(repo); ignore(repo, '.claude/rules/'); }, runs: [mine('claude')] });
     assert.ok(ignored.after.native.length > 0, ignored.out);
+    assert.doesNotMatch(ignored.out, /not written - git does not ignore/);
 });
 
 test('T4: mine claude over a team claude,cursor writes and prunes native copies as today', POSIX_ONLY, () =>
@@ -258,6 +269,125 @@ test('Unserved prune: outside a team project a marked copy git does not track is
 });
 
 const breakHeld: Lay = (repo) => fs.writeFileSync(heldFile(repo), '{');
+
+// git's answer for the variables file is unknown while the developer has a value of their own: nothing is taken from either side.
+const GIT_DOUBT = 'agents: git could not say whether variables.json is the team\'s here, so the Cursor rule files stay as they are';
+const healGit: Lay = (_repo, work) => fs.rmSync(path.join(work, 'broken'));
+const statusAll = (repo: string): string => gitIn(repo, 'status', '--porcelain', '--untracked-files=all').split('\n').filter((l) => !l.endsWith('alfred-code.stamp')).join('\n');
+// The developer's run, a plain run while `git ls-files` fails, and a healed one. `all` holds each update's full git status.
+const doubted = (o: Case & { flags: string[] }) =>
+{
+    const all: string[] = [];
+    const note: Lay = (repo) => { all.push(statusAll(repo)); };
+    const r = team({ ...o, tools: { git: laterStub('*ls-files*') }, runs: [o.flags, [], []],
+        between: [(repo, work) => { note(repo, work); breakGit(repo, work); }, (repo, work) => { note(repo, work); healGit(repo, work); }] });
+    return { ...r, mineRun: r.first, broken: r.steps[2]!, healed: r.after, all };
+};
+
+test('unknown git with a stored developer value over a tracked stamp writes no Cursor file and no record', POSIX_ONLY, () =>
+{
+    const r = doubted({ lay: (repo) => commitPaths(repo, '.claude/alfred-code.stamp'), runs: [], flags: mine('claude,cursor') });
+    assert.ok(r.outs[2]!.includes(GIT_DOUBT), r.outs[2]);
+    assert.strictEqual(r.all[1], r.all[0], 'git status is as the developer\'s run left it');
+    assert.deepStrictEqual([r.broken.mdc, r.healed.mdc], [[], []]);
+    assert.deepStrictEqual(r.broken.stamp, r.mineRun.stamp);
+    assert.deepStrictEqual(r.healed.stamp, r.mineRun.stamp);
+    noPairs(r.broken);
+});
+
+test('unknown git with a stored developer value over an untracked stamp keeps the .mdc files and their exclude pairs', POSIX_ONLY, () =>
+{
+    const r = doubted({ runs: [], flags: mine('claude,cursor') });
+    assert.ok(r.outs[2]!.includes(GIT_DOUBT), r.outs[2]);
+    pairsFor(r.mineRun);
+    for (const step of [r.broken, r.healed])
+    {
+        assert.deepStrictEqual(step.mdc, r.mineRun.mdc);
+        assert.strictEqual(step.exclude, r.mineRun.exclude);
+        assert.deepStrictEqual(step.stamp, r.mineRun.stamp);
+        assert.deepStrictEqual(step.copies, r.mineRun.copies);
+    }
+});
+
+test('unknown git with a developer value writes native copies only where git ignores them, and leaves the told entry', POSIX_ONLY, () =>
+{
+    const r = team({ value: 'claude,cursor', install: AUTO, tools: { git: laterStub('*ls-files*') }, lay: dropNative,
+        runs: [mine('cursor'), []], between: [(repo, work) => { fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'),
+            readOr(path.join(repo, '.claude', 'settings.local.json')).replace(`"${KEY}": "cursor"`, `"${KEY}": "claude"`)); breakGit(repo, work); }] });
+    assert.deepStrictEqual(r.after.native, [], r.out);
+    assert.strictEqual([...r.out.matchAll(NOT_WRITTEN)].length, 1, r.out);
+    assert.strictEqual(r.after.stamp['told-tracked'], r.first.stamp['told-tracked']);
+});
+
+test('pin: git failing with no developer value keeps today\'s passes', POSIX_ONLY, () =>
+{
+    const r = team({ commit: false, tools: { git: laterStub('*') }, runs: [[]], lay: (repo, work) =>
+    {
+        fs.writeFileSync(heldFile(repo), '{\n  "Agents": "cursor"\n}\n');
+        breakGit(repo, work);
+    } });
+    assert.doesNotMatch(r.out, /so the Cursor rule files stay as they are/);
+    assert.ok(r.after.mdc.length > 0, r.out);
+});
+
+const LOCAL_DOUBT = 'agents: .claude/settings.local.json cannot be read, so your own choice is unknown and the Cursor rule files stay as they are';
+const localOf = (repo: string): string => path.join(repo, '.claude', 'settings.local.json');
+
+test('a broken settings.local.json in a team project removes nothing and writes no Cursor file', POSIX_ONLY, () =>
+{
+    let text = '';
+    const r = team({ value: 'cursor', lay: (repo) => { dropNative(repo); ignore(repo, '.claude/rules/'); }, runs: [mine('claude,cursor'), [], []],
+        between: [(repo) => { text = readOr(localOf(repo)); fs.writeFileSync(localOf(repo), '{'); }, (repo) => fs.writeFileSync(localOf(repo), text)] });
+    const broken = r.steps[2]!;
+    assert.ok(r.outs[2]!.includes(LOCAL_DOUBT), r.outs[2]);
+    assert.ok(r.first.native.length > 0 && r.first.mdc.length > 0, r.outs[1]);
+    for (const step of [broken, r.after])
+    {
+        assert.deepStrictEqual(step.copies, r.first.copies);
+        assert.deepStrictEqual(step.mdc, r.first.mdc);
+        assert.strictEqual(step.exclude, r.first.exclude);
+        assert.deepStrictEqual(step.stamp, r.first.stamp);
+    }
+});
+
+test('a broken settings.local.json in a team project keeps the tuning-left told entry', POSIX_ONLY, () =>
+{
+    const r = team({ value: 'cursor', install: AUTO, runs: [[], []], between: [(repo) =>
+    {
+        commitTeam(repo, 'claude');
+        fs.writeFileSync(localOf(repo), '{');
+    }] });
+    assert.match(r.first.stamp['told-tracked']!, /tuning-left:claude/);
+    assert.match(r.after.stamp['told-tracked']!, /tuning-left:claude/);
+});
+
+test('two plain updates after --agents-mine claude,cursor change no file, pair or stamp line', POSIX_ONLY, () =>
+{
+    const r = team({ runs: [mine('claude,cursor'), [], []] });
+    pairsFor(r.first);
+    for (const step of [r.steps[2]!, r.after]) assert.deepStrictEqual(step, r.first);
+});
+
+test('uninstall at project scope leaves no exclude pair of the stack\'s and keeps the user\'s own line', POSIX_ONLY, () =>
+{
+    const own = '# mine\n/.cursor/rules/by-hand.mdc';
+    const r = seedRun<string, string>(['install', 'update', 'uninstall'], SEL, {
+        inspect: (repo) => readOr(excludeAt(repo)), each: (repo) => readOr(excludeAt(repo)), prepare: ignoreLocal,
+        args: [['--scope', 'project'], (repo: string): string[] => { commitTeam(repo, 'claude'); ignore(repo, own); return ['--scope', 'project', '--installed-only', ...mine('claude,cursor')]; },
+            ['--scope', 'project']],
+    });
+    assert.match(r.steps[1]!, /# alfred-code cursor rule|\/\.cursor\/rules\/markdown-docs\.mdc/);
+    assert.deepStrictEqual(r.result.split('\n').filter((l) => l.includes('.cursor/rules/')), ['/.cursor/rules/by-hand.mdc'], r.result);
+});
+
+test('unsavedFlag names the flag a refused settings write did not save', () =>
+{
+    assert.strictEqual(unsavedFlag(true, 'cursor', 'yours'), '--agents-mine');
+    assert.strictEqual(unsavedFlag(true, AGENTS_MINE_REMOVE, 'saved'), '--agents-mine');
+    assert.strictEqual(unsavedFlag(true, null, '--agents'), '--agents');
+    assert.strictEqual(unsavedFlag(true, null, 'saved'), '');
+    assert.strictEqual(unsavedFlag(false, 'cursor', '--agents'), '');
+});
 
 test('unread team file: the tuning-left told entry is kept', POSIX_ONLY, () =>
 {

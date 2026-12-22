@@ -5,7 +5,7 @@ import path from 'node:path';
 import { OLD_VARIABLES_FILE, VARIABLES_FILE, parseAgents, variablesName } from '../../stack/hooks/layout-variables.mts';
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
-import { AGENTS_DEFAULT_SOURCE } from './cursor-rules/constants.mts';
+import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE } from './cursor-rules/constants.mts';
 import { spawnCommand } from './runtime.mts';
 import type { AgentsChoice } from './agents-step.mts';
 
@@ -66,6 +66,35 @@ export function bitsDiffer(team: AgentsChoice, served: AgentsChoice): { claude: 
     const cursor = team.source === AGENTS_DEFAULT_SOURCE ? served.source !== AGENTS_DEFAULT_SOURCE
         : served.source !== AGENTS_DEFAULT_SOURCE && served.cursor !== team.cursor;
     return { claude: served.claude !== team.claude, cursor };
+}
+
+/** Why this run cannot know what the developer is served: git's answer for the team's file, or their own broken settings file. */
+export type AgentsDoubt = '' | 'git' | 'local';
+
+/**
+ * 'git' where git could not say whether the variables file is the team's and the developer has a value of their own (`own`): read
+ * as theirs or as the team's, a wrong guess writes over one side. 'local' where a team project's settings.local.json cannot be
+ * read: the value in it is unknown, not absent. A developer with no value of their own is never in doubt over git's answer.
+ */
+export function agentsDoubt(o: { state: variables.TrackedState; own: boolean; localBroken: boolean }): AgentsDoubt
+{
+    if (o.state === 'unknown') return o.own ? 'git' : '';
+    return o.state === 'tracked' && o.localBroken ? 'local' : '';
+}
+
+/** The one question each pass asks before it writes or removes: does it act apart from what the team's read alone does. */
+export function passDiffers(o: { agentsDoubt: AgentsDoubt; agentsTeam: boolean; agents: AgentsChoice; agentsServed: AgentsChoice }): { claude: boolean; cursor: boolean }
+{
+    if (o.agentsDoubt !== '') return { claude: true, cursor: true };
+    return o.agentsTeam ? bitsDiffer(o.agents, o.agentsServed) : { claude: false, cursor: false };
+}
+
+/** The flag of this run a refused settings write did not save, or '' where it carried none. */
+export function unsavedFlag(refused: boolean, mine: string | null, source: AgentsChoice['source']): string
+{
+    if (!refused) return '';
+    if (mine !== null) return '--agents-mine';
+    return source === AGENTS_FLAG_SOURCE ? source : '';
 }
 
 /**

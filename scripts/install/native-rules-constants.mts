@@ -21,6 +21,7 @@ export const LOG = Object.freeze({
     keptUnmarked: (name: string): string => `  !! rule kept, yours: .claude/rules/${name}.md - it has no alfred-code marker, so the stack's ${name} is not written over it`,
     keptChildCopy: (file: string): string => `  !! rule kept, yours: .claude/rules/${file}.md - it is not the stack's text, so it is yours`,
     keptTracked: (name: string): string => `  rule kept: .claude/rules/${name}.md - git tracks it, or could not say it does not - the team's copy stays`,
+    notIgnored: (count: number): string => `native rules: ${count} not written - git does not ignore .claude/rules here, or could not say; the session start sends them (add .claude/rules/ to .git/info/exclude to have them written)`,
     removed: (file: string, why: string): string => `rule removed: .claude/rules/${file}.md - ${why}`,
 });
 export const REMOVED_WHY = Object.freeze({ unpicked: 'this project no longer picks it', childCopy: 'the stack\'s own copy, now written without the child prefix', notServed: CLAUDE_NOT_SERVED });

@@ -8,7 +8,8 @@ import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED, variablesNa
 import type { AgentsRead, UnreadVariables } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
 import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
-import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, ignoreExit, mineRefusal, servedAgents, teamState } from './agents-mine.mts';
+import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, ignoreExit, mineRefusal, servedAgents, teamState } from './agents-mine.mts';
+import { readSettings } from './settings-files.mts';
 import { localUnusable } from './settings-targets.mts';
 import { log, plain } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
@@ -42,6 +43,13 @@ const isOwn = (full: AgentsRead, team: AgentsRead): boolean => full.from === 'se
 
 // The one line that says why this run writes no developer value, or ''. One home, so the refusal of a malformed value and the step
 // that takes --agents-mine can never disagree on whether the write happens.
+// There and unreadable, or not the JSON object the settings writer takes.
+const broken = (file: string): boolean =>
+{
+    try { readSettings(file); return false; }
+    catch { return true; }
+};
+
 const mineBlocked = (projectRoot: string, state: variables.TrackedState, unread: UnreadVariables | null): string =>
     (unread ? `!! agents: ${unread.name} cannot be read - your own choice is not written`
         : mineRefusal({ team: state, ignored: ignoreExit(projectRoot), unusable: localUnusable(path.join(projectRoot, '.claude', 'settings.local.json')) }));
@@ -153,6 +161,7 @@ export function agentsStep(ctx: InstallerContext): void
         else ctx.agentsMine = ctx.args.agentsMine === AGENTS_MINE_TEAM ? AGENTS_MINE_REMOVE : ctx.args.agentsMine;
     }
     ctx.agentsServed = ctx.agentsTeam && !unread ? servedAgents({ mine: ctx.agentsMine, full: saved, choice }) : choice;
+    ctx.agentsDoubt = agentsDoubt({ state, own: ctx.args.agentsMine !== '' || saved.from === 'settings.local.json', localBroken: broken(path.join(ctx.projectRoot, '.claude', 'settings.local.json')) });
     if (!ctx.agentsServed.claude && ctx.args.autoCompact)
     {
         plain(ctx, `auto-compact: ${CLAUDE_NOT_SERVED} - --auto-compact not applied`);

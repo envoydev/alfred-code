@@ -23,7 +23,7 @@ import { effectiveVersioning, ownVersioningLine } from './versioning/effects.mts
 import { normaliseValue } from './versioning/rank.mts';
 import * as agentFolders from './agent-folders/effects.mts';
 import { TUNING_LEFT } from './agents-step.mts';
-import { bitsDiffer } from './agents-mine.mts';
+import { passDiffers } from './agents-mine.mts';
 import { HELD_SOURCES, KEY as DOCS_VERSIONING_KEY, staleSeedNotice } from './versioning/constants.mts';
 import { readJson } from './json-file.mts';
 import { BRAND } from './brand.mts';
@@ -56,7 +56,7 @@ function excludeFileOf(ctx: Ctx): string[]
 function modesStep(ctx: Ctx): void
 {
     const told = ctx.agentRecord.toldTracked;
-    const differ = ctx.agentsTeam && bitsDiffer(ctx.agents, ctx.agentsServed).claude;
+    const differ = passDiffers(ctx).claude;
     const setTold = (next: string[]): void => { ctx.agentRecord = { ...ctx.agentRecord, toldTracked: [...new Set(next)].sort() }; };
     const dropTold = (): void => { if (!differ && !ctx.agentsUnread && told.includes(TUNING_LEFT)) setTold(told.filter((entry) => entry !== TUNING_LEFT)); };
     if (ctx.agentsServed.claude)

@@ -13,11 +13,11 @@ import { HOOKS_OFF_KEY } from './hooks-off-constants.mts';
 import type { HooksOffInputs } from './hooks-off-types.mts';
 import * as library from './library.mts';
 import * as nativeRules from './native-rules.mts';
-import { CANARY_RULE, ruleRel } from './native-rules-constants.mts';
-import { bitsDiffer } from './agents-mine.mts';
+import { CANARY_RULE, LOG as NATIVE_LOG, ruleRel } from './native-rules-constants.mts';
+import { passDiffers, unsavedFlag } from './agents-mine.mts';
 import * as variables from './variables.mts';
 import * as workspace from './workspace.mts';
-import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE, GIT_TIMEOUT_MS, LOCAL_SCOPE, LOG as CURSOR_LOG, MODE as CURSOR_MODE, REPORT_KIND as CURSOR_KIND, TRACKED_STAMP } from './cursor-rules/constants.mts';
+import { AGENTS_DEFAULT_SOURCE, DOUBT_LINE, GIT_TIMEOUT_MS, LOCAL_SCOPE, LOG as CURSOR_LOG, MODE as CURSOR_MODE, REPORT_KIND as CURSOR_KIND, TRACKED_STAMP } from './cursor-rules/constants.mts';
 import { cursorTracked, heldRules, regularCopies, syncCursorRules, trackedAnswer } from './cursor-rules/effects.mts';
 import { ask, ownExcludes, syncExcludes } from './cursor-rules/exclude.mts';
 import * as childKeep from './child-keep.mts';
@@ -77,14 +77,17 @@ function writeNativeRules(ctx: Ctx): void
     const { view } = workspace.readWorkspace(ctx.projectRoot, { dataRoot: ctx.dataInfo.root });
     const heldHere = new Set([...ctx.lists.rules.map(bare), ...(ctx.held ? ctx.held.rules : [])]);
     // A developer's own value may serve what the team's does not: it then writes only where git ignores, and removes no tracked copy.
-    // Where nothing is served, a copy git tracks, or cannot speak for, stays in every project.
+    // Where nothing is served, a copy git tracks, or cannot speak for, stays in every project. Over a broken settings.local.json
+    // nothing is removed at all, and the team's read writes as it would.
     const serve = ctx.agentsServed.claude;
-    const differ = ctx.agentsTeam && bitsDiffer(ctx.agents, ctx.agentsServed).claude;
+    const differ = passDiffers(ctx).claude;
     const tracked = !serve || differ ? cursorTracked(ctx.projectRoot, ctx.rt, ctx.args.scope, true) : undefined;
-    const ignored = differ && serve ? ignoredPaths(ctx.projectRoot, [...new Set([...Object.keys(ctx.library.rules), ...heldHere])].map(ruleRel), ctx.rt) : null;
+    const ignored = differ && serve && ctx.agentsDoubt !== 'local' ? ignoredPaths(ctx.projectRoot, [...new Set([...Object.keys(ctx.library.rules), ...heldHere])].map(ruleRel), ctx.rt) : null;
     const done = nativeRules.syncNative({ projectRoot: ctx.projectRoot, rulesDir: ctx.rulesDir, child: ctx.child, listedRules: ctx.lists.rules.map(bare),
         heldRules: ctx.held ? childKeep.memberOnlyRules(ctx.held.rules, ctx.held.keptRules) : [], library: ctx.library, shippedRules: ctx.manifest.rules.map(bare), hasChildren: view.children.length > 0,
-        generated: [...selection.GENERATED_FILES, CANARY_RULE], serve, tracked, writable: ignored ? (rel) => ignored.has(rel) : undefined, log: ctx.log });
+        generated: [...selection.GENERATED_FILES, CANARY_RULE], serve, tracked, writable: ignored ? (rel) => ignored.has(rel) : undefined, childTracked: ctx.agentsDoubt === 'git' ? tracked : undefined,
+        keepAll: ctx.agentsDoubt === 'local', log: ctx.log });
+    if (done.skipped.length) ctx.log(NATIVE_LOG.notIgnored(done.skipped.length));
     // writeNative names a file it keeps; one it never writes (a member's pick at a root, a rule a chain root holds) is named here.
     // Left out of the agents, Claude Code loads no second copy: the unmarked file is the user's only, and the prune already counted it kept.
     const twice = serve ? ctx.heldTwice.filter((n) => heldHere.has(n) && !done.names.includes(n)) : [];
@@ -103,11 +106,14 @@ function writeNativeRules(ctx: Ctx): void
 function writeCursorRules(ctx: Ctx, refused: boolean): void
 {
     if (ctx.args.printPlan || ctx.args.action === 'uninstall') return;
-    if (ctx.agents.source === AGENTS_FLAG_SOURCE && refused) return ctx.log(CURSOR_LOG.notSaved);
+    const unsaved = unsavedFlag(refused, ctx.agentsMine, ctx.agents.source);
+    if (unsaved) return ctx.log(CURSOR_LOG.notSaved(unsaved));
+    // Unknown, not absent: no file, stamp record, told entry, created folder or exclude pair changes.
+    if (ctx.agentsDoubt !== '') return ctx.log(DOUBT_LINE[ctx.agentsDoubt]);
     // A key never saved is no pick and no un-pick: the pass is skipped, the stamp's record and the told entries are carried as they are.
     if (ctx.agentsServed.source === AGENTS_DEFAULT_SOURCE) return;
     const picked = ctx.agentsServed.cursor;
-    const differ = ctx.agentsTeam && bitsDiffer(ctx.agents, ctx.agentsServed).cursor;
+    const differ = passDiffers(ctx).cursor;
     // What a developer's own value writes is recorded in the stamp; a stamp git may track takes no such record, so nothing is written.
     if (differ && variables.heldByGit(path.join(ctx.claudeDir, 'alfred-code.stamp'))) return ctx.log(picked ? TRACKED_STAMP.written : TRACKED_STAMP.removed);
     // A workspace root writes only its own rules: one a member alone picked is in the root's store, but its text stays with the session

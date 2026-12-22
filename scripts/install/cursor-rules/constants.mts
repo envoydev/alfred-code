@@ -100,6 +100,11 @@ export const TRACKED_STAMP = Object.freeze({
     written: 'agents: cursor is yours here, but .claude/alfred-code.stamp is tracked, so no Cursor rule file is written for it',
     removed: 'agents: cursor is left out for you here, but .claude/alfred-code.stamp is tracked, so no Cursor rule file is removed for it',
 });
+// The developer's served value is unknown (agents-mine.mts AgentsDoubt), so the pass is skipped whole.
+export const DOUBT_LINE = Object.freeze({
+    git: 'agents: git could not say whether variables.json is the team\'s here, so the Cursor rule files stay as they are',
+    local: 'agents: .claude/settings.local.json cannot be read, so your own choice is unknown and the Cursor rule files stay as they are',
+});
 // A git index lookup of one path: status 0 tracked, 1 untracked, any other answer is read as tracked.
 export const GIT_TRACKED_ARGS = (rel: string): readonly string[] => ['ls-files', '--error-unmatch', '--', rel];
 export const UNTRACKED_STATUS = 1;
@@ -109,7 +114,7 @@ export const C_LOCALE = { LC_ALL: 'C', LANGUAGE: 'C' } as const;
 export const LOCAL_SCOPE = 'local';
 
 export const LOG = {
-    notSaved: 'cursor rules: --agents was not saved this run - the Cursor rule files stay as they are',
+    notSaved: (flag: string): string => `cursor rules: ${flag} was not saved this run - the Cursor rule files stay as they are`,
     summary: (written: number, updated: number, removed: number): string => `cursor rules: .cursor/rules - written ${written}, updated ${updated}, removed ${removed}`,
     written: (name: string): string => `cursor rule written: ${FILE_PATH(name)}`,
     updated: (name: string): string => `cursor rule updated: ${FILE_PATH(name)}`,
