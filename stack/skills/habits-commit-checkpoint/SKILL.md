@@ -162,8 +162,8 @@ that splits a shell word, is code). Never split a real change into small commits
 
 A commit under that bar skips the review, not the user's word. A word in their newest message, or a commit ask they
 answered after it, lets it through. 'Do not commit <path>' beside that word leaves only that path out: commit without
-it. Where the word is in an earlier message ('commit each step'), write the receipt quoting it - it opens the small
-commit unless that message or a later one refuses the commit or leaves its file out.
+it. Where the word is in an earlier message ('commit each step'), write the receipt quoting the newest message that asks
+for the commit - it opens the small commit unless that message or a later one refuses the commit or leaves its file out.
 
 What counts as a review of the committed files, and how one receipt covers a reviewed batch, is `references/evidence.md` `## What counts as a review` - read it before a receipt that rests on a seat's review or covers more than one commit. The hook's staged-diff scan (a conflict marker, a
 debugger, a focused test, a credential-shaped literal, a hidden character) is a fact check this receipt

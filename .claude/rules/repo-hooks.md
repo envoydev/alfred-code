@@ -1133,9 +1133,12 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     (`textRule`: attribution, co-author, co-authored-by, trailer, signature, signed-off, mention, footer, emoji, session
     link, plurals included - and no path and none of the listed words). A sentence on what goes in a commit that names no
     listed path neither gives nor cancels consent ('do not include the migration in the commit' beside 'commit it' passes).
+    The two 'in the commit' forms also read 'this' and 'a' commit and an item 'the <path> file', and keep their paths where
+    a reason follows ('..., it is local'), the text staying as it is; 'the commit message' leaves nothing out.
     A commit taking in a file at or under an excluded path (node_modules too) is not covered (`takenExcluded`: every file
-    git would take, the docs and data roots and the untracked-at-start files included), a path written from a folder above
-    the repo included, since the absolute path is matched too; where the set cannot be listed - an unread call, a chained
+    git would take, the docs and data roots and the untracked-at-start files included). A file is matched by its path from
+    the repo top and, where the repo sits below the session's project folder, by its path from that folder - never by its
+    absolute path; where the set cannot be listed - an unread call, a chained
     index mover, a forced add, a second commit - it is not covered either, and the refusal says to run one plain `git add`
     and one commit per call. `git stage` reads as `git add`. The other listed words name no path, so they exclude none; the
     staged scan still reads credential literals. An exclusion gives no consent, and the stop hook, with no file set, does
@@ -1144,9 +1147,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     the commit (`unprovenWord`): a quote a typed or answered message holds, or an `answered:` label a person picked, a
     waiver's included - 'skip the review' is no commit word. A receipt the command itself writes answers to the same on a
     small change. The route stays shut with no typed turn, and `receiptMayOpen` reads every typed turn and person's answer
-    from the one that holds the word onward (the newest turn always): one that refuses the commit or cannot be read
-    (`refusesCommit`: another language, a stopped noun, 'leave it uncommitted') shuts it until a later consent, and a path
-    one leaves out stays out until a later consenting sentence names that path (`namesPath`). **The newest message binds every receipt**
+    from the NEWEST one that holds the word onward (that one included, the newest typed turn always): it stays shut where
+    one refuses the commit, cannot be read (`refusesCommit`: another language, a stopped noun, 'leave it uncommitted') or
+    leaves out a path the commit takes in. No later word lifts either: a user who changes their mind says so, and the
+    receipt quotes that message. The refusal says which of these turned a valid receipt down. **The newest message binds every receipt**
     (`newestTurnBars`, the in-command receipt included): where it refuses the ACT in `consentIn`'s own sense, or leaves out
     a file the commit takes in, a large commit's receipt does not open it unless a person's later answer consents. A large
     commit has its review, so there 'commit' as a noun is blanked in every sentence. A commit of docs-root and state files

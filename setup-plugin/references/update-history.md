@@ -1672,7 +1672,7 @@ Nothing to do in an installed project beyond the update.
 - A small commit (2 files and 15 lines or fewer) now also passes on a COMMIT-GATE receipt that quotes an earlier message
   of yours, where the quote or the picked label asks for the commit and is found in the session. A receipt written inside
   the commit command needs the same proof on a small commit. A refusal or a path you left out in that message or a later
-  one still holds: a later 'commit it' lifts a refusal, and a left-out path needs its name ('commit .env too').
+  one still holds for that receipt: ask for the commit again ('commit .env too'), and the receipt quotes that message.
 - A review waiver ('skip the review') no longer counts as your word to commit a small change.
 - Your newest message now binds a large commit too. A receipt no longer opens it where that message refuses the commit or
   leaves out a file it takes in.

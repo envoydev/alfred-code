@@ -280,12 +280,17 @@ export const normQuote = (t: unknown) => String(t).replace(/\s+/g, ' ').trim().t
 // 'Do not commit .alfred/. No AI attribution in commits or PR text'). The lists are CLOSED and read before the sentence
 // split, so a path is not cut at its dots; any form not listed stays in the text and cancels as before. An excluded path
 // covers that path and everything under it (the caller holds the commit's files to it); an exclusion never gives consent.
-export const EXCLUSION_ITEM = String.raw`(?:generated files|build output|[\x60'"]?[^\s,;!?'"\x60()]*[^\s,;!?'"\x60().:][\x60'"]?)`;
-export const EXCLUSION_LIST = String.raw`${EXCLUSION_ITEM}(?:(?:[ \t]*,[ \t]*(?:(?:and|or)[ \t]+)?|[ \t]+(?:and|or)[ \t]+)${EXCLUSION_ITEM})*`;
+export const EXCLUSION_PATH_ITEM = String.raw`[\x60'"]?[^\s,;!?'"\x60()]*[^\s,;!?'"\x60().:][\x60'"]?`;
+export const EXCLUSION_ITEM = String.raw`(?:generated files|build output|${EXCLUSION_PATH_ITEM})`;
+// in the two 'in the commit' forms an item may also read 'the <path> file'
+export const EXCLUSION_PLACED_ITEM = String.raw`(?:the[ \t]+${EXCLUSION_PATH_ITEM}[ \t]+file\b|${EXCLUSION_ITEM})`;
+export const exclusionList = (item: string) => String.raw`${item}(?:(?:[ \t]*,[ \t]*(?:(?:and|or)[ \t]+)?|[ \t]+(?:and|or)[ \t]+)${item})*`;
+export const EXCLUSION_LIST = exclusionList(EXCLUSION_ITEM);
+export const EXCLUSION_PLACED_LIST = exclusionList(EXCLUSION_PLACED_ITEM);
 export const EXCLUSION_VERB = String.raw`(?:do not|don'?t|never)`;
-export const EXCLUSION_PLACE = String.raw`(?:(?:the|any)[ \t]+)?commits?`;
+export const EXCLUSION_PLACE = String.raw`(?:(?:the|any|this|a)[ \t]+)?commits?\b`;
 // Three forms, one item list: 'do not commit <items>', 'no <items> in the commit', 'do not include <items> in the commit'.
-export const EXCLUSION = new RegExp(String.raw`(?<=(?:^|[.!?;,\n]|\b(?:and|but))[ \t]*(?:[-*\u2022][ \t]+)?)(?:please[ \t]+)?(?:${EXCLUSION_VERB}[ \t]+commit[ \t]+(${EXCLUSION_LIST})|no[ \t]+(${EXCLUSION_LIST})[ \t]+in[ \t]+${EXCLUSION_PLACE}|${EXCLUSION_VERB}[ \t]+(?:include|add|put)[ \t]+(${EXCLUSION_LIST})[ \t]+(?:in|to)[ \t]+${EXCLUSION_PLACE})`, 'gi');
+export const EXCLUSION = new RegExp(String.raw`(?<=(?:^|[.!?;,\n]|\b(?:and|but))[ \t]*(?:[-*\u2022][ \t]+)?)(?:please[ \t]+)?(?:${EXCLUSION_VERB}[ \t]+commit[ \t]+(${EXCLUSION_LIST})|no[ \t]+(${EXCLUSION_PLACED_LIST})[ \t]+in[ \t]+${EXCLUSION_PLACE}|${EXCLUSION_VERB}[ \t]+(?:include|add|put)[ \t]+(${EXCLUSION_PLACED_LIST})[ \t]+(?:in|to)[ \t]+${EXCLUSION_PLACE})`, 'gi');
 // the list ends its sentence or its line: a next line that reads as the same sentence ('...\nor anything') is no end
 export const EXCLUSION_END = /^[ \t]*(?:$|[.!?;](?=\s|$)|\n(?=\s*(?:$|\n|[-*\u2022]\s|\d+[.)]\s|[A-Z])))/;
 export const EXCLUSION_SPLIT = /[ \t]*,[ \t]*(?:(?:and|or)[ \t]+)?|[ \t]+(?:and|or)[ \t]+/i;
@@ -301,7 +306,7 @@ export const textRule = (sentence: string) => MESSAGE_TEXT_WORD.test(sentence) &
 export const COMMIT_NOUN = /\b(?:(in(?:\s+(?:the|any))?|of)(\s+)(commits?)|(to)(\s+)(commits))\b/gi;
 // The path one list item names, '' for a listed class with no path, null for anything else.
 export function exclusionPath(item: string): string | null {
-  const word = item.replace(/^[\x60'"]|[\x60'"]$/g, '');
+  const word = item.replace(/^the[ \t]+(\S+)[ \t]+file$/i, '$1').replace(/^[\x60'"]|[\x60'"]$/g, '');
   if (EXCLUSION_CLASS.test(word)) return /^node_modules$/i.test(word) ? word : '';
   const rel = word.replace(/^(?:\.\/)+/, '');
   if (!/[a-z0-9]/i.test(rel) || /^[/~]|\.\.|[\\:*?[\]{}$<>]/.test(rel)) return null;
@@ -316,11 +321,14 @@ export function withoutExclusions(text: string): { rest: string, excluded: strin
   const plain = String(text).replace(/\r\n?/g, '\n').replace(CURLY_APOSTROPHE, "'").replace(CURLY_QUOTE, '"');
   const blanked = plain.replace(EXCLUSION, (hit: string, committed: string | undefined, placed: string | undefined, added: string | undefined, at: number) => {
     const list = String(committed ?? placed ?? added);
-    if (!EXCLUSION_END.test(plain.slice(at + hit.length))) return hit;
+    const after = plain.slice(at + hit.length);
+    const ends = EXCLUSION_END.test(after);
+    // 'X in the commit' keeps its paths when a reason follows; 'the commit message' names the message, not the commit
+    if (!ends && (committed !== undefined || NOUN_AFTER.test(after))) return hit;
     const paths = list.split(EXCLUSION_SPLIT).map(exclusionPath);
     if (paths.some((p) => p === null)) return hit;
     excluded.push(...(paths as string[]).filter(Boolean));
-    return ' '.repeat(hit.length);
+    return ends ? ' '.repeat(hit.length) : hit;
   });
   const rest = blanked.split(SENTENCE_KEEP).map((sentence) => (textRule(sentence) ? blankNoun(sentence) : sentence)).join('');
   return { rest, excluded };
@@ -370,34 +378,25 @@ export function refusesCommit(text: string): boolean {
   }
   return false;
 }
-// A later consent lifts an exclusion only where it names the path: a consenting sentence holding it, with nothing negating it.
-export function namesPath(rest: string, excluded: string): boolean {
-  return rest.split(SENTENCE_KEEP).some((sentence) => consentIn(normQuote(sentence), 'COMMIT-GATE') && !NEGATION_BEFORE.test(sentence) && !/\b(?:except|without|leave|skip|but)\b/i.test(sentence)
-    && sentence.split(/[\s,;:()"'\x60]+/).some((w) => w.replace(/[.!?]+$/, '').replace(/^(?:\.\/)+/, '').replace(/\/+$/, '').toLowerCase() === excluded.toLowerCase()));
-}
-// May a gate receipt open a small commit with no word in the newest turn? Not with no typed turn to read, and not where a
-// turn or a person's answer from the one that holds the receipt's word onward (`holds`; the newest turn always) refuses
-// the commit, cannot be read, or leaves out a path the commit takes in. A later consent lifts a refusal.
-export function receiptMayOpen(scan: Scan, takesExcluded: (excluded: string[]) => boolean, holds: (text: string, answer: Answer | null) => boolean): boolean {
+// May a gate receipt open a small commit with no word in the newest turn? '' where it may, else why not. From the newest
+// turn or person's answer that holds the receipt's word onward (`holds`; the newest typed turn always), none may refuse
+// the commit, be unreadable, or leave out a path the commit takes in. No later word lifts either: a user who changes their
+// mind says so, and the receipt quotes that message.
+export function receiptMayOpen(scan: Scan, takesExcluded: (excluded: string[]) => boolean, holds: (text: string, answer: Answer | null) => boolean): string {
   const last = scan.typedRaw[scan.typedRaw.length - 1];
-  if (!last || last.unread) return false;
+  if (!last || last.unread) return 'the latest message cannot be read';
   const turns = [...scan.typedRaw.map((t) => ({ at: t.at || 0, text: t.text, unread: !!t.unread, answer: null as Answer | null })),
     ...scan.answers.filter((a) => a.user).map((a) => ({ at: a.at || 0, text: [a.text, ...a.labels].join('\n'), unread: false, answer: a as Answer | null }))].sort((a, b) => a.at - b.at);
-  const held = turns.findIndex((t) => holds(t.answer ? t.answer.text : t.text, t.answer));
-  if (held < 0) return false;
-  let refused = false;
-  const excluded = new Set<string>();
+  const held = turns.findLastIndex((t) => holds(t.answer ? t.answer.text : t.text, t.answer));
+  if (held < 0) return 'it quotes no message the gate can hold it to';
+  const excluded: string[] = [];
   for (const turn of turns.slice(Math.min(held, turns.findIndex((t) => !t.answer && t.at === (last.at || 0))))) {
-    if (turn.unread) { refused = true; continue; }
+    if (turn.unread) return 'a message at or after the quoted one cannot be read';
     const read = withoutExclusions(turn.text);
-    if (refusesCommit(read.rest)) refused = true;
-    else if (read.rest.split(SENTENCE_END).some((part) => consentIn(normQuote(part), 'COMMIT-GATE'))) {
-      refused = false;
-      for (const path of excluded) if (namesPath(read.rest, path)) excluded.delete(path);
-    }
-    for (const path of read.excluded) excluded.add(path);
+    if (refusesCommit(read.rest)) return 'the quoted message, or one after it, refuses the commit';
+    excluded.push(...read.excluded);
   }
-  return !refused && !(excluded.size && takesExcluded([...excluded]));
+  return excluded.length && takesExcluded(excluded) ? 'the quoted message, or one after it, leaves out a file this commit takes in' : '';
 }
 // Does the newest typed turn bar a commit a receipt would pass: it leaves out a path the commit takes in, or - with
 // `refusals` - refuses the commit in consentIn's own sense (never the wider refusesCommit: a turn in another language must

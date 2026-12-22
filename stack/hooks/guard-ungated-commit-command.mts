@@ -510,7 +510,11 @@ try {
           const unproven = c.quote || c.answered ? unprovenWord(ctx, c) : '';
           if (unproven) problem = `The gate receipt ${where} does not open a small commit: ${unproven}.\n`;
           else if (c.problem) problem = `The gate receipt ${where} does not hold: ${c.problem}.\n`;
-          else if (receiptMayOpen(transcriptScan(ctx), takesExcluded, holdsWord(ctx, c))) process.exit(0);
+          else {
+            const shut = receiptMayOpen(transcriptScan(ctx), takesExcluded, holdsWord(ctx, c));
+            if (!shut) process.exit(0);
+            problem = `The gate receipt ${where} does not open a small commit: ${shut}. Where the user has asked again since, quote the newest message that asks for the commit.\n`;
+          }
         } else if (c.problem) problem = `The gate receipt ${where} does not hold: ${c.problem}.\n`;
       } catch (e) { refuseTimedOut(e, ctx.payload, undefined, ctx); }
       blockCall(ctx.payload, 'route',

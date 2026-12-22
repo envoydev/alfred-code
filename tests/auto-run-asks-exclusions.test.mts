@@ -21,7 +21,7 @@ test('the same prompt with no consent parks the commit ask', () => {
   assertParked(p, 'x2', r, /a commit or push consent - it needs the user's own word/);
 });
 
-// The stop hook reads the newest turn as the gate does: by block type, and a row past the row limit is unread.
+// The stop hook reads the newest turn as the gate does: by block type, a row of any length.
 test("a typed 'tool_result' row is the stop hook's newest turn", () => {
   const p = live('x3');
   assertParked(p, 'x3', send(p, 'x3', ask(), typedAgo([typedRow('commit it'), typedRow('tool_result')])), /a commit or push consent/);

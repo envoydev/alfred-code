@@ -22,15 +22,18 @@ const POSIX = { skip: process.platform === 'win32' };
 let n = 0;
 const typed = (text: unknown, at = '10:00:00') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: text } });
 const newestRow = (text: unknown) => typed(text, '10:05:00');
-const picked = (label: string, at = '10:02:00') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the change?': label } } });
+const picked = (label: string, at = '10:02:00', question = 'Commit the change?') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { [question]: label } } });
 
 interface Case {
   files?: string[]; rows?: string[]; command?: string; stage?: boolean; folder?: string; env?: Record<string, string>;
+  // the session's project folder is the folder above `folder`, not the repo itself
+  above?: boolean;
   // a receipt: the helper's VERIFIED one quoting the given words, or its own text
   quote?: string; text?: string;
 }
-function run({ files = ['a.txt'], rows = [], command = 'git commit -m x', stage = true, folder = '', env: extra = {}, quote, text }: Case) {
-  const dir = path.join(fs.mkdtempSync(path.join(TMP, 'r-')), folder);
+function run({ files = ['a.txt'], rows = [], command = 'git commit -m x', stage = true, folder = '', env: extra = {}, above = false, quote, text }: Case) {
+  const root = fs.mkdtempSync(path.join(TMP, 'r-'));
+  const dir = path.join(root, folder);
   fs.mkdirSync(dir, { recursive: true });
   const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
@@ -43,7 +46,7 @@ function run({ files = ['a.txt'], rows = [], command = 'git commit -m x', stage 
   if (stage) git('add', '-f', '--', ...files);
   const tp = path.join(TMP, `t-${++n}.jsonl`);
   fs.writeFileSync(tp, `${[REVIEW_ROW, ...rows].join('\n')}\n`);
-  const env = { ...process.env, CLAUDE_PROJECT_DIR: dir };
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: above ? root : dir };
   const gate = path.join(dir, '.alfred', 'state', 'approvals', 'COMMIT-GATE');
   if (text !== undefined) {
     fs.mkdirSync(path.dirname(gate), { recursive: true });
@@ -97,19 +100,53 @@ test('C2: an earlier refusal or exclusion keeps the receipt route shut', () => {
   asks(route(EARLIER, [typed('do not commit .env', '10:01:00')], ['.env']), 'typed exclusion');
   asks(route(`${EARLIER}. Do not commit .env`, [], ['.env']), 'exclusion in the quoted turn');
 });
-test('C2: a later consent lifts a refusal, and an exclusion only where it names the path', () => {
-  passes(route(EARLIER, [typed('do not commit yet', '10:01:00'), typed('commit it', '10:02:00')]));
-  asks(route(`${EARLIER}. Do not commit .env`, [typed('commit it', '10:01:00')], ['.env']));
-  passes(route(`${EARLIER}. Do not commit .env`, [typed('commit .env too', '10:01:00')], ['.env']));
-  asks(route(`${EARLIER}. Do not commit .env`, [typed('commit it without .env', '10:01:00')], ['.env']));
-  passes(route(`${EARLIER}. Do not commit .env`, [], ['a.txt']));
+// No later word lifts anything: a user who changes their mind says so, and the receipt quotes THAT message
+const then = (message: string, quoted: string) => typed(message, quoted);
+test('N1: after a refusal the receipt must quote a newer message', () => {
+  const refused = then('do not commit until I say so', '10:01:00');
+  for (const middle of ['yes, rename the field', 'approved, start the build', 'do it with a map', 'update release notes', 'fix merge conflict handling', 'commit it']) {
+    const text = asks(route(EARLIER, [refused, then(middle, '10:02:00')]), middle);
+    assert.match(text, /quote the newest message that asks for the commit/, middle);
+  }
+  asks(route(EARLIER, [refused, picked('Yes', '10:02:00', 'Rename the field?')]), 'a picked Yes');
+  passes({ ...route(EARLIER, [refused, then('ok, commit each step again', '10:02:00')]), quote: 'commit each step again' });
+});
+const LEFT = `${EARLIER}. Do not commit .env`;
+test('N2: after an exclusion the receipt must quote a newer message', () => {
+  for (const middle of ['add .env to .gitignore and commit it', 'commit it once .env is ignored', 'commit everything, .env stays local', 'commit it, excluding .env',
+    'commit the rest, ignore .env', 'remove .env from the index, then commit', 'yes, read .env for the port']) {
+    const text = asks(route(LEFT, [then(middle, '10:01:00')], ['.env']), middle);
+    assert.match(text, /leaves a path out of the commit, and this commit takes in \.env/, middle);
+    assert.match(text, /quote the newest message that asks for the commit/, middle);
+  }
+  passes({ ...route(LEFT, [then('commit .env too', '10:01:00')], ['.env']), quote: 'commit .env too' });
+  passes(route(LEFT, [], ['a.txt']));
+});
+test('N1: a quote held by several turns is read from the newest', () => {
+  passes(route(EARLIER, [then('do not commit yet', '10:01:00'), then(`ok, ${EARLIER}`, '10:02:00')]));
 });
 
-test('I1: an exclusion written from the workspace folder reaches a repo below it', () => {
-  asks({ ...said('Commit each project. Do not commit api/config.yml', ['config.yml']), folder: 'api' });
-  asks({ ...said('Commit each project. Do not commit projects/api/local/', ['local/a.txt']), folder: 'projects/api' });
-  passes({ ...said('Commit each project. Do not commit api/config.yml', ['other.yml']), folder: 'api' });
+test('I1 + N3: an exclusion names a path from the repo top or from the workspace folder above it', () => {
+  const each = (path_: string, files: string[], folder: string): Case => ({ ...said(`Commit each project. Do not commit ${path_}`, files), folder, above: true });
+  asks(each('api/config.yml', ['config.yml'], 'api'));
+  asks(each('projects/api/local/', ['local/a.txt'], 'projects/api'));
+  passes(each('api/config.yml', ['other.yml'], 'api'));
+  const inside: [string, string][] = [['No .claude/ in the commit', '.claude/worktrees/w'], ['do not commit .claude/', '.claude/worktrees/w'], ['Do not include docs/ in the commit', 'docs/app']];
+  for (const [form, folder] of inside) {
+    passes({ ...said(`commit it. ${form}`), folder }, form);
+  }
 });
+
+for (const form of [
+  'Do not include .env in the commit, it is local', 'Do not include .env in the commit - it is local', 'No .env in the commit (it is local)',
+  'Never add .env to the commit because it is local', 'Do not include .env in this commit', 'Do not add .env to a commit', 'Do not include the .env file in the commit',
+]) {
+  test(`N4: keeps the path it names: ${form}`, () => {
+    asks(said(`commit it. ${form}`, ['.env']), form);
+    passes(said(`commit it. ${form}`), form);
+  });
+}
+test('N4: a path named for the commit message leaves nothing out', () => { passes(said('commit it. Do not include .env in the commit message', ['.env'])); });
 
 // I2: a waiver of the review is no consent to the commit
 const waived = (line: string, rows: string[]): Case => ({ rows: [...rows, newestRow('now fix the typo')], text: `WAIVED - ${line}\n` });

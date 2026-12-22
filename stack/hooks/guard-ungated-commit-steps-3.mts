@@ -490,7 +490,9 @@ export function takenExcluded(ctx: UngatedCommitContext, excluded: string[]): st
   const named = [...scope.paths, ...scope.commitPaths];
   const sets = !set.count && !scope.messageOnly && named.length ? [set, measure(ctx, null, base, true)] : [set];
   const files = [...sets.flatMap((s) => [...s.tracked.keys(), ...s.untracked]), ...named.map((p) => p.replace(/^:\(top\)/, ''))];
-  // a path written from a folder above the repo ('api/config.yml', the repo at api/) is matched against the absolute one
-  const top = set.top.split(path.sep).join('/');
-  return files.find((f) => underExcluded(f, excluded) || underExcluded(`${top}/${f}`, excluded)) || '';
+  // a path written from the session's folder above the repo ('api/config.yml', the repo at api/) names the file from there
+  const real = (p: string) => { try { return fs.realpathSync.native(p); } catch { return p; } };
+  const rel = ctx.projectDir ? path.relative(real(ctx.projectDir), real(set.top)).split(path.sep).join('/') : '';
+  const below = rel && rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel) ? `${rel}/` : '';
+  return files.find((f) => underExcluded(f, excluded) || (!!below && underExcluded(below + f, excluded))) || '';
 }
