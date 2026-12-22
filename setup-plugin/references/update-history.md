@@ -1651,6 +1651,6 @@ status and validate name the item.
   the other system's form (Windows or POSIX) than this project's. The
   `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` variable keeps its old handling and is the only way to open the plugins' tree.
 - A write by Claude that adds a folder to either list asks you first, 'No' recommended. Removing a folder passes.
-- To turn it off, remove the key. `guard-cross-project-write` in `ALFRED_CODE_HOOKS_OFF` stands the whole guard down.
+- To turn it off, remove the key. `guard-cross-project-write` in `ALFRED_CODE_HOOKS_OFF` stands the guard down; a write into the installed plugins' code still asks.
 
 Nothing to do in an installed project beyond the update.

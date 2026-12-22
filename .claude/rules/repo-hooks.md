@@ -1630,10 +1630,13 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     leaves the env list as it was (`ownAllowOf`) and never exits 1. The key lifts this guard's asks only: the hook never answers `allow`, so
     deny rules, the secret, rm, commit and data-class guards, the memory-folder rule and the record (`*.jsonl`) rule still run. Claude Code's own
     prompts stay: a folder in `permissions.additionalDirectories` takes no read prompt, edits there follow the session's permission mode, and a
-    project `.claude/settings.json` entry counts only after workspace trust (<https://code.claude.com/docs/en/permissions>, 'Working directories'); status
+    project `.claude/settings.json` entry counts only after workspace trust (<https://code.claude.com/docs/en/permissions>, 'Working directories' for reads and edits, 'Project allow rules and workspace trust' for the trust); status
     hints for each key entry that list does not cover. THE CONFIG GUARD asks, class `critical`, when a write adds an entry to the key of a watched `variables.json` or to
     `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in a watched settings `env` (block branch `allow-list`; an unreadable write that names the list asks too);
-    removing an entry passes, and that guard's known ceilings stay. Audit 2026-10-30 HK-13 / HK-14: `scanShell`'s `expandVars` runs `shellVars` first (`$HOME`,
+    removing an entry passes. Its known passes (pinned in `tests/guard-config-allow-list.test.mts`): a runtime script that builds the key from parts
+    (`'Allow' + 'WriteOutside'`) names neither the key nor the file as a word, a destination the shell computes in a loop is not read, and `git apply`
+    lays a file down the shell scan does not read. The file those leave is untracked, so the key opens its folder; with `git apply --index` (and after a
+    `git checkout` of a committed key) the file is tracked, so the cross guard's tracked-file rule opens nothing and it asks. Audit 2026-10-30 HK-13 / HK-14: `scanShell`'s `expandVars` runs `shellVars` first (`$HOME`,
     `${HOME}`, `~`, `$USERPROFILE`, `$env:USERPROFILE`, `$PWD` after a followed `cd`, `$CLAUDE_PROJECT_DIR`, assigned names,
     `$(echo ...)`), so `echo x > "$HOME/.zshrc"` is judged; the write targets gain curl `-o` / `--output` /
     `--output-dir`, wget `-O` / `-P`, tar `-C` on extract and the archive on create, `unzip -d`, `dd of=`, patch's file,
