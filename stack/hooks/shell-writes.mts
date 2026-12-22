@@ -19,7 +19,7 @@ import './hook-prelude.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { shellWritesState } from './shell-writes-state.mts';
-import { type CarriedList, type Cd, type Cmd, type GitCall, type GitRegion, type GitText, type Heredoc, nativePath, type Parsed, type Run, type ScannedScript, type ScanOpts, type SensitiveRuns, type ShellScan, type ShellVars, type Unread, type WriteTarget } from './shell-writes-constants.mts';
+import { type CarriedList, type Cd, type Cmd, type GitCall, type GitRegion, type GitText, type Heredoc, MAX_ALL_TARGETS, MAX_TARGETS, nativePath, TOO_MANY_TARGETS, type Parsed, type Run, type ScannedScript, type ScanOpts, type SensitiveRuns, type ShellScan, type ShellVars, type Unread, type WriteTarget } from './shell-writes-constants.mts';
 import { lexShell } from './shell-writes-lex.mts';
 import { blankComments, blankHeredocs, dequote, heredocsOf, isVar, joinContinuations, quotedSpans, spanTest, unquote } from './shell-writes-quote.mts';
 import { MAX_NEST, parseShell, type Tok } from './shell-writes-walk.mts';
@@ -31,7 +31,7 @@ import { shellVars } from './shell-writes-vars.mts';
 import { expandGitAliases } from './shell-writes-alias.mts';
 import { enclosingEnd, failedRead, NAMES_GIT, namesGit } from './shell-writes-git.mts';
 import { carriedOf } from './shell-writes-carried-of.mts';
-export { SHELL_TOOLS, isShellTool, MOUNT_RE, nativePath, resolveOn, homeDir } from './shell-writes-constants.mts';
+export { SHELL_TOOLS, isShellTool, MOUNT_RE, nativePath, resolveOn, homeDir, TOO_MANY_TARGETS, FOLLOWS_AND_WRITES } from './shell-writes-constants.mts';
 export type { Span, Heredoc, Pending, Sub, LexResult, LexSnap, LexFrame, LexMemo, Redir, PFrame, Elem, Cmd, PatternState, Ctx, StackEntry, AssignEvent, Cd, Parsed, WrapperFlags, Pushed, AnchorFrame, AnchorState, NormFn, Anchor, WriteTarget, WritesOpts, PsRow, GitCall, FlagValue, TarPlan, UnzipPlan, CopyPlan, CommandWord, RuntimeScript, Budget, Unread, ScriptText, UnreadFile, ScriptRead, Run, RunOpts, EscapeRead, PrintRead, PackageRead, PackageUnread, PackageInfo, MakeRule, MakefileRead, MakefileUnread, MakefileInfo, ScriptCwd, ScanOpts, RunnerLine, SensitiveRun, SensitiveRuns, BlockMaps, LoopHead, Carried, CarriedList, Fetched, PosArgs, SetEntry, NameUnknown, NameKnown, NameValue, ElementsRead, Expanded, ExpPart, PutOpts, VarRegion, VarOpts, Pwd, ShellVars, PrintSpec, AliasErr, AliasOk, AliasTable, AliasPass, GitRegion, GitText, ScannedScript, ShellScan } from './shell-writes-constants.mts';
 export { heredocsOf, heredocBody, heredocVerbatim, heredocSubstitutions, blankHeredocs, blankComments, quotedSpans, unquote, isVar, shellWords, dequote } from './shell-writes-quote.mts';
 export { WRAPPERS, RUN_TOOLS, parseShell, groupsAsCuts } from './shell-writes-walk.mts';
@@ -224,6 +224,27 @@ function gitTextIn(raw: unknown, cwd: string): GitText {
   return { command, parsed, calls, regions, unreadAt, callDir, literalAt, vars, orderOf };
 }
 
+// What a scan that asked for `finds` could not take as targets: a mark shell-writes-find.mts left among them, and whatever
+// stands past `cap`. Both become unread, which the caller judges. With `once` (one command's targets, which all stand in
+// one folder) a path named again is the same judgement and counts once.
+function capTargets(targets: WriteTarget[], cap: number, unread: Unread[], path: string | null, once = false): void {
+  const seen = new Set<string>();
+  let kept = 0;
+  let over = false;
+  for (const t of targets) {
+    if (t.unread) { unread.push({ at: t.index, why: t.unread, path }); continue; }
+    if (once) {
+      const key = `${t.verb}\0${t.what}\0${t.covers ? 1 : 0}\0${t.raw}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    if (kept < cap) targets[kept++] = t;
+    else over = true;
+  }
+  targets.length = kept;
+  if (over) unread.push({ at: 0, why: TOO_MANY_TARGETS, path });
+}
+
 // Read a command's writes. `opts` (all optional): `cwd` resolves a script file a shell runs (without one only an
 // absolute path is read, and only when `files` is true); `files` false reads no file at all; `aliases` expands git
 // aliases first (their lookups run git), `aliasUnreadAt` naming a call whose alias could not be read; `run` shares a
@@ -289,17 +310,20 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
   for (let k = 0; k < P.cmds.length; k++) {
     const cmd = P.cmds[k] as Cmd;
     if (lateHere(run, k, cmd, opts.path)) break;
+    const own: WriteTarget[] = [];
     for (const r of cmd.redirs) {
-      if (isFileRedir(r)) targets.push({ raw: dequote(r.target.raw), index: r.at, what: 'a shell redirection', verb: '>' });
+      if (isFileRedir(r)) own.push({ raw: dequote(r.target.raw), index: r.at, what: 'a shell redirection', verb: '>' });
     }
     for (const c of cmd.cands) {
-      writesOf(cmd, c, targets, opts);
+      writesOf(cmd, c, own, opts);
       if (c.name === 'git') {
         // a bare `git <mutating>` after a `cd` out of tree writes THAT checkout - the same event as `git -C <dir>`
         const call = gitCallOf(cmd, c);
         if (!call.dirs.length && call.sub && gitMutates(call.sub, call.argv)) gitWrites.push(call.at);
       }
     }
+    if (opts.finds) capTargets(own, MAX_TARGETS, run.unread, opts.path || null, true);
+    for (const t of own) targets.push(t);
   }
   const runtimes = runtimeScriptsOf(raw, P, heredocs);
   targets.push(...interpreterTargets(raw, P, heredocs, runtimes));
@@ -336,6 +360,7 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
   }
   if (cds !== P.cds) cds.sort((a, b) => a.index - b.index);
   targets.sort((a, b) => a.index - b.index);
+  if (opts.finds) capTargets(targets, MAX_ALL_TARGETS, run.unread, opts.path || null);
   if (depth === 0 && cds.length && !run.budget.over()) {
     const deep = compiledAnchor(cds, opts.cwd || '/', normPath).tooLong;
     if (deep >= 0) run.unread.push({ at: deep, why: `a directory past ${MAX_PATH} characters`, path: null });

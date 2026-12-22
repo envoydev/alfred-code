@@ -30,7 +30,7 @@ const CRITICAL_SITES: Record<string, number> = {
     'stack/hooks/guard-catastrophic-rm-command.mts': 2,
     'stack/hooks/guard-catastrophic-rm.js': 1,
     'stack/hooks/guard-config-protection-command.mts': 5,
-    'stack/hooks/guard-cross-project-write-command.mts': 3,
+    'stack/hooks/guard-cross-project-write-command.mts': 4,   // the fourth: a find that follows links and writes, a discard past the workspace
     'stack/hooks/guard-cross-project-write-plugin.mts': 4,
     'stack/hooks/guard-data-class-command.mts': 2,
     'stack/hooks/guard-protected-force-push-command.mts': 1,

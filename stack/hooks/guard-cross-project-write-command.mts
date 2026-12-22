@@ -59,7 +59,6 @@ import { allowed, judgeRemoval, memoryBlock, otherProjectName, pluginBlock, plug
 import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterDenyWords, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath, workspaceRoots } from './guard-cross-project-write-reads.mts';
 import { envAllow, lazyAllowances, pluginFacts } from './guard-cross-project-write-allow.mts';
 import { inside, memberMemory, memoryOf, realish, workspaceTop } from './guard-cross-project-write-roots.mts';
-
 const ENTRY_FILE = fileURLToPath(new URL('./guard-cross-project-write.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
@@ -491,6 +490,11 @@ function seedLinkAt(abs: string): void {
   guardCrossProjectWriteState.linkHere.set(abs, at);
   guardCrossProjectWriteState.linkHere.set(at, at);
 }
+// A link to nothing yet has no real path, and a write through it creates the file it names: seeded as `abs`'s real path.
+function seedDangling(abs: string): void {
+  if (fs.existsSync(abs)) return;
+  try { guardCrossProjectWriteState.linkHere.set(abs, realish(path.resolve(path.dirname(abs), fs.readlinkSync(abs)))); } catch { /* no link: the path as it stands */ }
+}
 function judge(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false) {
   try { judgeTarget(rawIn, index, what, verb, argv, covers); } finally { guardCrossProjectWriteState.linkHere.clear(); }
 }
@@ -505,13 +509,14 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
   const WIN_ABS = /^(?:[A-Za-z]:[\\/]|\\\\)/;
   const explicit = /^([~/]|\.\.[/\\])/.test(raw) || (process.platform === 'win32' && WIN_ABS.test(raw))
     || raw.includes('/../') || raw === '..';
-  // A link of the project's that leads out of it takes the write with it: a trailing slash follows the target itself,
-  // anything else its folder only (`rm lnk` removes the link, `rm lnk/a.txt` the file it leads to).
+  // A link of the project's that leads out of it takes the write with it. A removal, or the source of a move, takes the
+  // link itself (`rm lnk`), so only its folder counts (`rm lnk/a.txt`); a trailing slash, or any other write, follows it.
   const leavesByLink = (): boolean => {
-    if (!/[\\/]/.test(raw)) return false; // a plain name: its folder is the project
     const target = resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT);
     if (target === guardCrossProjectWriteState.ROOT) return false;
-    const lands = TRAILING_SLASH.test(raw) ? realish(target) : path.join(realish(path.dirname(target)), path.basename(target));
+    const itself = !TRAILING_SLASH.test(raw) && (linkOnly(verb, argv) || (verb === 'mv' && argv?.filter((word) => !word.startsWith('-')).at(-1) !== rawIn));
+    if (!itself) seedDangling(target);
+    const lands = realish(itself ? path.dirname(target) : target);
     return !inside(lands, realish(guardCrossProjectWriteState.ROOT));
   };
   if (!explicit && base === guardCrossProjectWriteState.ROOT && !leavesByLink()) {
@@ -532,6 +537,7 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
   // open the sibling). The link is judged where it LIVES - its folder resolved, its own name kept - unless a trailing
   // slash makes the shell follow it. Seeded into realish's cache, so the verdict and a denial's names read the same path.
   if (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw)) seedLinkAt(abs);
+  else seedDangling(abs);
   // A target whose own leading segment is a GLOB names no project, and the denial then built its
   // remedy out of the fabricated name - 'finish YOUR side against the current behaviour of `*`'.
   // Nothing can be handed off to a repo that cannot be named, so this passes rather than blocks. Asked only of a write
@@ -620,12 +626,19 @@ for (const index of guardCrossProjectWriteState.scan.gitWrites) {
 // alias it could not read - may write anywhere, so it is asked about, never allowed: the verdict
 // flipped to allowed on size alone (a 1.1MB script writing outside passed, the same text at 0.99MB was denied - 2.1.6
 // re-verify 3 R3-m4).
-// plugin-only mode asks nothing of a script it cannot read: that ask covers every write, which the stand-down switched off
-if (guardCrossProjectWriteState.PLUGIN_ONLY) process.exit(0);
+// plugin-only mode asks nothing of a script it cannot read: that ask covers every write, which the stand-down switched off.
+// Targets past the cap are the exception: they were read and left unjudged, a write into the plugins' code among them.
+if (guardCrossProjectWriteState.PLUGIN_ONLY && !guardCrossProjectWriteState.scan.unread.some((u) => u.why === guardCrossProjectWriteState.shell.TOO_MANY_TARGETS)) process.exit(0);
 const unread = guardCrossProjectWriteState.scan.unread.slice();
 if (guardCrossProjectWriteState.scan.aliasUnreadAt >= 0) unread.push({ at: guardCrossProjectWriteState.scan.aliasUnreadAt, why: 'a git alias it could not read', path: null });
 for (const u of unread) {
   const shown = u.path || 'this command';
+  // A `find` that follows links and writes was read whole: where it walks is what nothing here can list, so it is asked.
+  if (u.why === guardCrossProjectWriteState.shell.FOLLOWS_AND_WRITES) {
+    global.BLOCK_DETAIL = { branch: 'find-follows' };
+    blockCall(guardCrossProjectWriteState.payload, 'critical',
+      `Asking: ${u.why}, past this workspace too - approve only if you meant what it can reach, or drop -L / -follow.`);
+  }
   global.BLOCK_DETAIL = { branch: 'unread', why: u.why };
   // a subagent: refused whatever the session was allowed - an unread script may write past the boundary
   if (guardCrossProjectWriteState.SEAT) {

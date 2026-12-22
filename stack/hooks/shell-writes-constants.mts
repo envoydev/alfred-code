@@ -32,8 +32,16 @@ export interface AnchorFrame { end: number; cwd: string | null; pushed: Pushed |
 export interface AnchorState { cwd: string | null; pushed: Pushed | null; frames: AnchorFrame | null }
 export type NormFn = (target: string) => string;
 export interface Anchor { (index: number): string | null; tooLong: number }
-export interface WriteTarget { raw: string; index: number; what: string; verb: string; argv?: string[]; unknown?: boolean; covers?: boolean }
-export interface WritesOpts { landing?: boolean | undefined; finds?: boolean | undefined }
+export interface WriteTarget { raw: string; index: number; what: string; verb: string; argv?: string[]; unknown?: boolean; covers?: boolean; unread?: string }
+export interface WritesOpts { landing?: boolean | undefined; finds?: boolean | undefined; nest?: number | undefined }
+// The targets one simple command hands a scan that asks for `finds`, and all of its commands together: past either the
+// rest is unread and judged as that, so the guard's time stays bounded (a `find` multiplies its start points by its `{}`
+// targets). The total is two commands' worth, so a write after one capped command is still judged.
+export const MAX_TARGETS = 5000;
+export const MAX_ALL_TARGETS = 2 * MAX_TARGETS;
+export const TOO_MANY_TARGETS = `more than ${MAX_TARGETS} write targets`;
+// A `find` under `-L`, `-H` or `-follow` that deletes or edits: read whole, and asked about.
+export const FOLLOWS_AND_WRITES = 'a find that follows links and deletes or edits can walk out of the folder it names';
 export interface PsRow { out: string[]; values: string[]; at: number; before: string[]; what: string; extracts?: boolean }
 export interface GitCall { at: number; cmd: Cmd; cand: Cand; end: number | undefined; stop: number; sub: string | null; subAt: number; subRaw: string; subEnd: number; opaque: boolean; argv: string[]; args: Tok[]; dirs: string[]; config: string[]; configEnv: string[]; gitDir: string | null; workTree: string | null; via: string | null; xargs: boolean }
 export interface FlagValue { value: string | undefined; skip: number }

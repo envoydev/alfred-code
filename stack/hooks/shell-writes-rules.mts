@@ -250,7 +250,7 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     for (const t of dests) push(t, 'a download, extract or patch destination');
     if (opts.landing && !dests.length && extractsHere(lower, c.argv)) push('.', 'an extract into the working folder');
   }
-  if (opts.finds) findTargets(cmd, c, out, before, writesOf);
+  if (opts.finds) findTargets(cmd, c, out, before, writesOf, opts.nest);
 }
 
 // ---- git calls: the ONE finder both guards read ------------------------------------------------------------------

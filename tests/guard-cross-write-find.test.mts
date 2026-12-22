@@ -173,6 +173,79 @@ test("a -delete that is a test's value deletes nothing", () => {
   asked(`find ${OUT} -name x -delete`);
 });
 
+// What the guard cannot read is stopped, never passed: a deny that names another route, at the default guard level.
+const stopped = (command: string): string => {
+  const r = run(command);
+  assert.ok(['ask', 'deny'].includes(String(verdictOf(r))), `${command.slice(0, 120)}: ${r.stdout}${r.stderr}`);
+  return `${r.stdout}${r.stderr}`;
+};
+
+// The find of another tree, running `script` for each match as `$1`.
+const eachOf = (from: string, script: string): string => `find ${from} -name '*.md' -exec sh -c '${script}' _ {} \\;`;
+
+test("only a script's target that starts with what find hands over is judged under the start points", () => {
+  for (const script of ['cp "$1" "build/$(basename "$1")"', 'cat "$1" > logs/$n', 't=$(mktemp); sort "$1" > "$t"', 'cat "$1" > "$LOG"', 'cp "$1" "$DEST/"']) passes(eachOf(OUT, script));
+  for (const script of ['rm "$1"', 'f=$1; rm $f', 'mv "$1" "$1.bak"', 'echo x > "$1"', 'rm "${1%.md}.bak"', 'd=$(dirname "$1"); rm "$d/x"', 'for f; do rm "$f"; done',
+    'for f in "$@"; do rm "$f"; done', 'rm "$(dirname "$1")/x"']) asked(eachOf(OUT, script));
+});
+
+test('a command of more targets than the cap is left unread, so it asks', () => {
+  const names = (n: number) => Array.from({ length: n }, (_, i) => `a${i}`).join(' ');
+  passes(`rm ${names(5000)}`);
+  assert.match(stopped(`rm ${names(5001)}`), /smaller piece/);
+  const starts = Array.from({ length: 1500 }, (_, i) => `s${i}`).join(' ');
+  const ends = Array.from({ length: 1500 }, (_, i) => `{}/t${i}`).join(' ');
+  asked(`find ${starts} -exec rm ${ends} + ; rm ${OUT}/a.txt`);
+  const big = `find ${starts} -exec rm ${ends} +`;
+  stopped(`${big}; ${big}; ${big}`);
+  // one path named past the cap is one judgement, and nothing after it in the same command is dropped
+  const again = 'f '.repeat(5002);
+  asked(`find build -exec rm ${again}\\; -exec rm ${OUT}/a.txt \\;`);
+  asked(`find build -exec rm ${again}\\; -exec rm ${again}\\; -exec rm ${OUT}/a.txt \\;`);
+});
+
+test('an env -S string inside a find action is unread', () => {
+  for (const command of [`find ${OUT} -exec env -S "rm {}" \\;`, `find build -exec env --split-string='rm {}' \\;`, `find build -exec sudo env -iS 'rm {}' \\;`]) stopped(command);
+});
+
+test('the wrappers, shells and nested scripts of an exec action are the scan\'s own', () => {
+  for (const command of [
+    `find ${OUT} -execdir rm a.txt \\;`,
+    `find ${OUT} -okdir rm ./a.txt \\;`,
+    `find ${OUT} -exec timeout 5 rm {} \\;`,
+    `find ${OUT} -exec stdbuf -o0 rm {} \\;`,
+    `find ${OUT} -exec busybox rm {} \\;`,
+    `find ${OUT} -exec fish -c 'rm $argv' {} \\;`,
+    `find ${OUT} -exec sh -c 'cd "$1" && rm -rf x' _ {} \\;`,
+    `find ${OUT} -exec sh -c 'find "$1" -delete' _ {} \\;`,
+    `find ${OUT} -exec sh -c 'find "$1" -name x -exec rm {} +' _ {} \\;`,
+    `find ${OUT} -exec sh -c 'sh -c "rm \\"$1\\""' _ {} \\;`,
+    `find ${OUT} -exec sudo find {} -delete \\;`,
+  ]) asked(command);
+  stopped(`find build -exec sh -c 'sh -c "sh -c ls"' _ {} \\;`);
+  for (const command of [`find build -execdir rm a.txt \\;`, `find ${OUT} -exec rm build/a.txt \\;`, `find ${OUT} -exec sh -c 'sh -c "cat \\"$1\\""' _ {} \\;`]) passes(command);
+});
+
+test("a primary's value is no action and no test name", () => {
+  asked(`find ${OUT} -printf -name -delete`);
+  asked(`find ${OUT} -fprintf out.txt -name -delete`);
+  for (const test_ of ['-user', '-perm', '-size', '-lname', '-printf', '-fstype']) passes(`find ${OUT} ${test_} -delete`);
+});
+
+test('a write through a link that is the last part of the path is judged where it lands', () => {
+  fs.symlinkSync(at('home/.sample-tool/data/a.txt'), at('ws/api/flnk.txt'));
+  fs.symlinkSync(at('home/.sample-tool/data/not-there.txt'), at('ws/api/dangling.txt'));
+  for (const command of ['echo x > flnk.txt', 'echo x > ./flnk.txt', 'echo x > dangling.txt', 'cp build/a.txt lnk', 'mv build/a.txt lnk']) asked(command);
+  for (const command of ['rm flnk.txt', 'rm dangling.txt', 'mv flnk.txt build/', 'ln -sfn build flnk.txt']) passes(command);
+});
+
+test('a find that follows links and deletes or edits asks, one that reads does not', () => {
+  for (const command of ['find -L build -delete', 'find build -follow -delete', 'find -L build -exec rm {} +', `find -L . -name '*.txt' -exec sed -i s/a/b/ {} +`]) {
+    assert.match(asked(command), /follows links/, command);
+  }
+  for (const command of ['find -L build -name a.txt', 'find -L . -type f -exec grep x {} +', 'find build -name -follow -delete']) passes(command);
+});
+
 test('pin: a scan that does not ask for finds reads what it read before', () => {
   const read = (command: string) => scanShell(command, {}).targets.map((t) => `${t.verb} ${t.raw}`);
   assert.deepStrictEqual(read(`find ${OUT} -delete`), []);

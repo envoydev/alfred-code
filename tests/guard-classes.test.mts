@@ -23,7 +23,7 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/guard-catastrophic-rm-command.mts': { route: 2, critical: 2, routine: 0 },
   'stack/hooks/guard-config-protection-command.mts': { route: 0, critical: 5, routine: 1 },
   // The cross-project guard's block sites follow its parts: the exit and the read half's ask in reads, the plugin, memory, record and seat blocks in plugin.
-  'stack/hooks/guard-cross-project-write-command.mts': { route: 2, critical: 3, routine: 0 },
+  'stack/hooks/guard-cross-project-write-command.mts': { route: 2, critical: 4, routine: 0 },   // critical: a find that follows links and writes
   'stack/hooks/guard-cross-project-write-plugin.mts': { route: 1, critical: 4, routine: 1 },   // the member-memory block: routine for a content write, critical for any other act
   'stack/hooks/guard-cross-project-write-reads.mts': { route: 0, critical: 0, routine: 1 },
   'stack/hooks/guard-data-class-command.mts': { route: 0, critical: 2, routine: 0 },
