@@ -68,11 +68,12 @@ function askPlaces(real: string, lstat: (entry: string) => unknown): Array<{ nam
 }
 const isLink = (target: string): boolean => { try { return fs.lstatSync(target).isSymbolicLink(); } catch { return false; } };
 // A link (a symbolic link, or a junction where lstat reports one) at the file, or at a folder between the root and the file: git tracks the link, not what it leads to, so
-// its answer says nothing about the content the reader opens. The file is judged on its own; the folders only where it lies inside the root.
+// its answer says nothing about the content the reader opens. The file and its data folder are always judged, since a sub-folder session holds them outside its root;
+// the folders above the data folder only where the file lies inside the root. A data folder lstat cannot read throws, which the caller reads as 'unknown'.
 function linkOnTheWay(file: string, root: string | undefined): boolean
 {
     const given = path.resolve(file);
-    if (isLink(given)) return true;
+    if (isLink(given) || fs.lstatSync(path.dirname(given)).isSymbolicLink()) return true;
     if (!root) return false;
     const top = path.resolve(root);
     if (path.relative(top, given).startsWith('..') || path.relative(top, given) === '') return false;

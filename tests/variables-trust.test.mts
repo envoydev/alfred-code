@@ -124,11 +124,11 @@ function linkedPair(): { a: string; b: string } {
     git(b, 'commit', '-q', '-m', 'x');
     return { a, b };
 }
-test('a linked data folder is judged where the file really lives', POSIX_ONLY, () =>
+test('a linked data folder opens nothing, whoever tracks what it leads to (re-review C2 variant)', POSIX_ONLY, () =>
 {
     const { a, b } = linkedPair();
     fs.symlinkSync(path.join(b, '.alfred'), path.join(a, '.alfred'));
-    assert.strictEqual(variablesTrust(path.join(a, '.alfred', 'variables.json')), 'tracked', 'A asks where the file lives, in B\'s repository');
+    assert.strictEqual(variablesTrust(path.join(a, '.alfred', 'variables.json')), 'unknown', 'with no root too');
 });
 
 test('a variables.json that is itself a link opens nothing, whoever tracks its target (whole-branch review C2)', POSIX_ONLY, () =>
@@ -245,6 +245,19 @@ test('a link at the data folder opens nothing when the file lies inside the root
     git(repo, 'add', '--', '.gitignore', '.alfred');
     git(repo, 'commit', '-q', '-m', 'x');
     assert.strictEqual(variablesTrust(path.join(repo, '.alfred', 'variables.json'), { root: repo }), 'unknown');
+});
+test('a linked data folder outside the root opens nothing - a sub-folder session (re-review C2 variant)', POSIX_ONLY, () =>
+{
+    const repo = folder('mono-link');
+    git(repo, 'init', '-q');
+    const root = path.join(repo, 'pkg', 'app');
+    fs.mkdirSync(root, { recursive: true });
+    const real = path.join(repo, 'x');
+    fs.mkdirSync(real);
+    variables(real);
+    fs.symlinkSync(real, path.join(repo, '.alfred'));
+    assert.strictEqual(variablesTrust(path.join(repo, '.alfred', 'variables.json'), { root }), 'unknown');
+    assert.strictEqual(variablesTrust(path.join(real, 'variables.json'), { root }), 'untracked', 'the plain folder still opens');
 });
 test('a link to a plain untracked file, and one that leads nowhere, open nothing', POSIX_ONLY, () =>
 {
