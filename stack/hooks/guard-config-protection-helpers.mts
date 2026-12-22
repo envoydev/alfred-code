@@ -108,7 +108,8 @@ export const real = (p: string): string => {
 // The key as envOf spells every stack setting: the prefix, then the suffix.
 export const HOOKS_OFF_SUFFIX = 'HOOKS_OFF';
 export const HOOKS_OFF_KEY = `ALFRED_CODE_${HOOKS_OFF_SUFFIX}`;
-export const foldCase = (p: unknown): string => (process.platform === 'win32' ? String(p).toLowerCase() : String(p));
+// Case folds on win32 and on darwin (APFS and HFS+ fold case by default), so a case variant of a watched name is the same file there (whole-branch review C3).
+export const foldCase = (p: unknown): string => (process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p));
 // The off-list key as the hooks read it: on win32 the environment is case-insensitive, so `alfred_code_hooks_off` is the
 // same variable (review fix pass run B m8) - every spelling is read and their guards united.
 export const offListText = (env: Record<string, unknown>): string => Object.keys(env).filter((k) => (process.platform === 'win32' ? k.toUpperCase() === HOOKS_OFF_KEY : k === HOOKS_OFF_KEY))

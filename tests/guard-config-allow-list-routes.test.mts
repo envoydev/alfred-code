@@ -124,3 +124,15 @@ test('the command\'s judge block is one judgeSwitch call, with no catch around t
     assert.ok(start > 0 && end > start, 'the call stands before the verdict is read');
     assert.doesNotMatch(source.slice(start, end), /catch/, 'a catch around the judges would let a throw pass');
 });
+
+// C3 of the whole-branch review: on macOS the default file system folds case, so `VARIABLES.JSON` is the file the reader opens as `variables.json`.
+test('a case-variant name of variables.json is the watched file on macOS (whole-branch review C3)', { skip: process.platform !== 'darwin' && 'case folds on darwin and win32 only' }, () =>
+{
+    const p = project('routes-case');
+    const vars = p.file('.alfred/variables.json', list('/x'));
+    fs.rmSync(vars);
+    const variant = path.join(p.root, '.alfred', 'VARIABLES.JSON');
+    const r = configWrite(p, variant, list('/y'));
+    assert.equal(r.status, 2, `a write of a case variant of the watched file adds /y\n${r.stderr}`);
+    assert.match(r.stderr, /adds \/y to AllowWriteOutside/);
+});
