@@ -492,7 +492,7 @@ test('SKF-16: the coverage loop vendors the anti-gaming sweep, records its basel
 // SKF-04 (the user's ruling, option A): the upgrade carried a legacy `--auto` that 'skips the gate' beside auto-mode, which
 // answers every marked ask - so a stage that stayed red re-planned unattended with no cap. One mode now (auto-run since the
 // stack-modes spec of 2026-10-27): auto-run answers
-// the gate, and the hard-stop ask goes out under it with its question opening 'waits for you: <reason>' and its safe option
+// the gate, and the hard-stop ask goes out under it with its question opening 'waits for you: a hard stop.' and its safe option
 // marked, so the hook leaves it for the user (lint 61 holds templates only, and this ask is prose; tests/auto-mode.test.mts
 // replays both shapes through the hook).
 test('SKF-04: the upgrade has one auto mode, and its hard stop waits for the user under it', () => {
@@ -503,7 +503,7 @@ test('SKF-04: the upgrade has one auto mode, and its hard stop waits for the use
     assert.match(t, /\*\*Under auto-run the gate is answered, not skipped - and only when the user turned auto-run on, the hook's contract in context\.\*\*/);
     assert.match(t, /the old `--auto`, 'auto mode' or `auto-mode` wording starts nothing, and the gate stands/);
     assert.match(t, /Hard stops, auto-run included:/);
-    assert.match(t, /Under auto-run put the same options with the safe one marked `\(Recommended\)`, the question opening 'waits for you: <reason>' - auto-run never answers it\./);
+    assert.match(t, /Under auto-run put the same options with the safe one marked `\(Recommended\)`, the question opening 'waits for you: a hard stop\.' - auto-run never answers it\./);
     // the attended ask keeps its mark, and the modes paragraph is untouched
     assert.match(t, /- 'Re-plan from this stage \(Recommended\)' - .* - 'Roll back to the last stage's rollback point' - .* - 'Stop here' - /);
     assert.match(t, /\*\*Modes\.\*\* Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands/);
@@ -601,6 +601,7 @@ test('D1.4: mode-auto-run and task-solve name no presence test for asks', () =>
     const description = /^description:\s*"?(.*?)"?\s*$/m.exec(read('stack/skills/mode-auto-run/SKILL.md'))?.[1] ?? '';
     assert.ok(description.length > 0 && !description.includes('while the user is away'), `mode-auto-run description: ${description}`);
     assert.ok(mode.includes("a question opening 'waits for you:' is parked"), 'the waits-for-you ask is parked');
+    assert.ok(mode.includes("A design or product choice is asked without the 'waits for you:' prefix"), 'a design ask is answered');
     assert.ok(!flat(skill('task-solve')).includes('Auto-run, away:'), 'task-solve: no away-only no-ask line');
     assert.ok(!flat(read('stack/skills/task-solve/references/step-mechanics.md')).includes('with the user away'), 'step-mechanics: no away-only line');
     const quality = flat(read('stack/skills/capture-quality/SKILL.md'));

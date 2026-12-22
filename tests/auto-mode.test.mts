@@ -822,7 +822,7 @@ test('auto-mode asks: the upgrade hard stop waits when its question opens waits 
     assert.deepStrictEqual(answered(ask(p, 'u1', [plain])), { [plain.question]: 'Re-plan from this stage (Recommended)' },
         'the attended shape is answered unattended - so the wait needs its prefix');
     const skillText = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-version-upgrade', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
-    assert.match(skillText, /the question opening 'waits for you: <reason>' - auto-run never answers it\./, 'the skill names the form');
+    assert.match(skillText, /the question opening 'waits for you: a hard stop\.' - auto-run never answers it\./, 'the skill names the form');
     const waits = q('waits for you: a hard stop. Stage 3 stays red after its resolver pass. How do we go on?', labels);
     const r = ask(p, 'u1', [waits]);
     assert.strictEqual(answered(r), null, 'a marked ask that opens waits for you is not answered');

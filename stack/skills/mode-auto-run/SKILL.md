@@ -9,8 +9,10 @@ disable-model-invocation: true
 The user typed `/mode-auto-run <request>` and walked away. Typing it is the waiver: the hook has turned auto-run on for
 this session (its `AUTO` stamp) and opened this run's marker. Every ask that marks one (Recommended) option is answered
 with it; a question opening 'waits for you:' is parked - left undone and listed under Left for you; a pick with no
-single mark is the run's own, logged as `auto:` - and the run goes on until its close. The asks of `/alfred-code:init`, `update`, `configure` and `validate` are
-never auto-run's: they go to the user. Auto-run outlives the run: it stays on for the session until the user
+single mark is the run's own, logged as `auto:` - and the run goes on until its close. A design or product choice is
+asked without the 'waits for you:' prefix, so the run takes its Recommended option - only when it asks no fact only the
+user knows (which account, did it pass on their machine) and no skill or rule makes it wait. The asks of
+`/alfred-code:init`, `update`, `configure` and `validate` are never auto-run's: they go to the user. Auto-run outlives the run: it stays on for the session until the user
 types `/alfred-code:mode:auto-run off`. The limits stay where they are - nothing outward, nothing paid. A guard's
 security ask - a credential shown, work discarded, a write outside the project, a protective guard switched off - is
 never auto-run's to allow: take its safe option and list the act for the user in the close. A guard block goes by its class:
