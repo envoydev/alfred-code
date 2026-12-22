@@ -8,7 +8,7 @@ import type { AskOption, Edit, MessageRow, Payload, Prelude, Row, Run, ShellStep
 import { readTail } from './guard-stop-contract-io.mts';
 import { DISPATCH_TOOL_RE, DONE_GATE_SKILL_RE, EDIT_TOOL_RE, GIT_OWN_RE, MAKES_WHAT_RE, NAV_EDIT_RE, NG_RED_RE, NOT_A_RUN_CMD_RE, NO_CONTENT_VERB_RE, RED_SUMMARY_RE, RUN_OUTPUT_RE, RUN_WRAPPER_RE, SHELL_TOOL_RE, SKIPPED_RE, SKIP_MARKER_RE, buildTestKind, buildTestRun, ignoredEdits, stripWrappers } from './guard-stop-contract-runs.mts';
 import { stopsRun } from './guard-stop-contract-credentials.mts';
-import { DECIDE_HOLD_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, HOLD_ALONE_RE, MARK_TAIL_RE, PROSE_FILE_RE, WAIT_LEAD_RE, WAIT_WHY_MAX, actsOnQuestion, approvalClause, autoBilled, cutAtDeferral, gradeUnderPass, isPlanApproval, isTypedTurn, mtimeOf, rowText, waitsForUser } from './guard-stop-contract-patterns.mts';
+import { DECIDE_HOLD_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, HOLD_ALONE_RE, MARK_TAIL_RE, PROSE_FILE_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_WHY_MAX, actsOnQuestion, approvalClause, autoBilled, cutAtDeferral, gradeUnderPass, isPlanApproval, isTypedTurn, mtimeOf, rowText, waitsForUser } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { walkBack } from './guard-stop-contract-steps-2.mts';
 import { ledgerRow } from './guard-stop-contract-steps-1.mts';
@@ -389,6 +389,19 @@ export function commitConsentPick(rawQuestion: string, label: string): boolean {
   return (joined && PASSIVE_COMMIT_AHEAD_RE.test(question)) || commitConsentLabel(joined ? `${question} ${plain}` : plain);
 }
 
+// Whether a parked wait may say how a design choice is asked: every question of the ask that waits names no held word and no fact only the user
+// holds, and the decide gate holds nothing in it. It changes no verdict, and a read that fails gives no hint.
+export function waitHint(ctx: StopContractContext, questions: unknown[], covers: () => boolean): boolean {
+  try {
+    if (ctx.partOff('guard-stop-contract', 'wait-hint')) return false;
+    return (questions as Array<{ question: string, options: Array<AskOption | null> } | null>).every((q) => {
+      if (!q || !waitsForUser(q.question)) return true;
+      const texts = [q.question, ...q.options.flatMap((o) => (o ? [String(o.label || ''), String(o.description || '')] : []))];
+      return !texts.some((text) => WAIT_HELD_RE.test(text) || USER_FACT_RE.test(text)) && !decideGate(ctx, q, covers);
+    });
+  } catch { return false; }
+}
+
 // `why` is an optional out object: when the ask is not answered, `why.text` says why and `why.route` where it goes - park (the act waits
 // for the user) or decide (the run takes the pick itself); a null with no route reads as park (D1.1, the route table).
 export function autoAnswers(ctx: StopContractContext, questions: unknown, why: Why = {}, covers: () => boolean = () => false): Record<string, string> | null {
@@ -404,7 +417,10 @@ export function autoAnswers(ctx: StopContractContext, questions: unknown, why: W
     // is read), billed and unreadable checks below.
     const approves = !q.multiSelect && marked.length === 1 && isPlanApproval(q.question, marked[0].label);
     // a question that waits for the user never falls to decide: only a spec, design or plan approval is answered
-    if (!approves && waitsForUser(q.question)) return park(`waits for you: ${q.question.replace(WAIT_LEAD_RE, '').trim()}`.slice(0, WAIT_WHY_MAX));
+    if (!approves && waitsForUser(q.question)) {
+      if (waitHint(ctx, questions, covers)) why.note = WAIT_DESIGN_HINT;
+      return park(`waits for you: ${q.question.replace(WAIT_LEAD_RE, '').trim()}`.slice(0, WAIT_WHY_MAX));
+    }
     // a set, a grade under its pass level and a missing or doubled mark have no one pick: the run decides, once the gate finds nothing held
     const unpicked = approves ? '' : q.multiSelect ? 'a multi-select question' : gradeUnderPass(q.question) ? 'a grade under its pass level' : marked.length !== 1 ? 'no single Recommended option' : '';
     if (unpicked) {

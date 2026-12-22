@@ -305,12 +305,14 @@ function trackerFilingAsk(input: ToolInput): boolean {
 }
 
 // The route of an ask that auto-run does not answer: a deny that names it, written to stdout, never an ask the user sees (D1). Exits 0 on the deny.
-function denyAutoAsk(ctx: StopContractContext, input: ToolInput, kind: string, text: string, why: string): void {
+// `hint` marks a park whose text says how a design choice is asked, so the hint can be counted: the first deny alone shows it.
+function denyAutoAsk(ctx: StopContractContext, input: ToolInput, kind: string, text: string, why: string, hint = false): void {
   const questions = (Array.isArray(input.questions) ? input.questions : []).map((q) => redactShapes(ctx, String(q && q.question || '')));
   const first = spendAutoDeny(ctx, input);
   const row = first ? kind : 'auto-ask-repeat';
+  const detail = { ...(row === 'auto-ask-decided' ? { questions } : {}), ...(trackerFilingAsk(input) ? { clause: 'tracker-filing' } : {}), ...(hint && first ? { hint: true } : {}) };
   ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: row, reason: `auto-mode: ${row.replace('auto-ask-', '')} - ${redactShapes(ctx, why)}`,
-    ...(row === 'auto-ask-decided' || trackerFilingAsk(input) ? { detail: { ...(row === 'auto-ask-decided' ? { questions } : {}), ...(trackerFilingAsk(input) ? { clause: 'tracker-filing' } : {}) } } : {}) });
+    ...(Object.keys(detail).length ? { detail } : {}) });
   const reason = first ? text : REPEAT_TEXT;
   // guard-ask: auto-run deny, the ask is answered or denied and never shown
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));
@@ -333,7 +335,7 @@ if (ctx.autoRun) {
       if (consents && typedCovers(ctx)) denyAutoAsk(ctx, input, 'auto-ask-covered', COVERED_TEXT, 'the user\'s typed word covers it');
       else if (consents) denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(COMMIT_CONSENT_WHY), COMMIT_CONSENT_WHY);
     } else if (waited.route === 'decide') denyAutoAsk(ctx, input, 'auto-ask-decided', DECIDE_TEXT, waited.text || 'no reason recorded');
-    else denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(waited.text || 'no reason recorded'), waited.text || 'no reason recorded');
+    else denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(waited.text || 'no reason recorded') + (waited.note ? ` ${waited.note}` : ''), waited.text || 'no reason recorded', Boolean(waited.note));
     routed = true;
   } catch { routed = false; }
   if (answers && routed) {
