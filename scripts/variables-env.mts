@@ -338,9 +338,16 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
     const allow = allowRow(root, env, account);
     if (allow.row) out.push(allow.row);
     notes.push(...allow.notes);
-    // Validate shows the notes: the two agents lines, or a choice that cannot be known. The one line of a plain read is no note.
+    // Every view of these rows prints the notes (validate, configure, the plain listing): the two agents lines, or a choice that
+    // cannot be known. The one line of a plain read is no note.
     const view = agentsView(root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(root) });
     if (!view.asBefore) notes.push(...view.lines);
+    // Where the team's value is good a bad one is the developer's own: the offered write is theirs, never the team's file.
+    const team = view.shown.team;
+    if (team && team.error === '')
+    {
+        for (const row of out) if (row.key === AGENTS_KEY && row.state === 'invalid') row.fix = `${team.value} --mine`;
+    }
     return { rows: out, notes };
 }
 

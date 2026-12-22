@@ -1236,10 +1236,18 @@
               "kind": "word",
               "repeat": true
             }
+          ],
+          [
+            {
+              "kind": "word"
+            }
           ]
         ],
         "flags": {
           "--anyway": [
+            true
+          ],
+          "--mine": [
             true
           ],
           "--root": [

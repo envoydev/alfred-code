@@ -153,7 +153,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
         for (const line of lines) console.log(line);
         console.log(`cursor-folder: ${isDirectory(path.join(args.root, '.cursor')) ? 'yes' : 'no'}`);
         // Configure's ask keys on this: the plain line can show an account value while the team key is absent.
-        const key = shown.unread ? 'unknown' : shown.team?.saved ? 'set' : 'absent';
+        const key = shown.keyUnknown ? 'unknown' : shown.team?.saved ? 'set' : 'absent';
         console.log(`team-file: ${shown.team ? `yes - key ${key}` : 'no'}`);
         return 0;
     }

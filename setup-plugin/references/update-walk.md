@@ -82,7 +82,7 @@ It prints, in order:
   CLAUDE.local.md, and the verdict. Only `ask-rename`, `ask` and `ask-local` are asked, below; `record-claude` and
   `agents-only` are passed unasked.
 - `agents: <claude|cursor|claude,cursor> (saved)`, `agents: absent, not asked` or `agents: absent, asked` - which agents
-  alfred serves; only `absent, not asked` is asked, below.
+  alfred serves; also `invalid`, `unknown`, `yours`. Only `absent, not asked` and `invalid, not asked` are asked, below.
 - `env-keys: <names>` - the scope's settings `env` KEY NAMES before the run, the before-state step 7 diffs against.
   Names only: the script never prints a value, and neither do you. An `unattended: on` line closes the output: nobody answers this run, and
   `/alfred-code:init`'s Unattended rule (references/init-bootstrap.md) answers every ask below.
@@ -161,7 +161,7 @@ none of the stack's and nothing moved: ask again from the names it lists. Unatte
 `--docs-root-move move`: a move loses nothing (git renames
 where tracked); say the `docs root: moved` line and that `git mv <to>/<entry> <from>/<entry>` command in the close, so the team can move one back.
 
-**The agents - ONE ask, on `agents: absent, not asked` only, BEFORE the name ask below.** Run `cat "$TMP/repo/setup-plugin/references/agents-ask.md"` in a call of its own and ask its template in its own AskUserQuestion call, ahead of the shared call; its 'On update' section holds the rest. Unattended, it asks nothing and writes no mark.
+**The agents - ONE ask, on `agents: absent, not asked` or `agents: invalid, not asked` only, BEFORE the name ask below.** Run `cat "$TMP/repo/setup-plugin/references/agents-ask.md"` in a call of its own and ask its template in its own AskUserQuestion call, ahead of the shared call; its 'On update' section holds the rest. Unattended, it asks nothing and writes no mark.
 
 **The instruction file's name - ONE ask, on `update=ask-rename`, `update=ask` or `update=ask-local` only.** Before the installer runs, in
 the same AskUserQuestion call as the other asks (one question each): read

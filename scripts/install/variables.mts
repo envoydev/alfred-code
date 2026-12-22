@@ -362,7 +362,8 @@ const heldLocally = (local: LocalSettings | null, key: string): local is LocalWi
 {
     const env = local && local.data.env;
     const value = env && typeof env === 'object' && Object.hasOwn(env, key) ? env[key] : undefined;
-    return value !== undefined && value !== null && value !== '';
+    // An agents value of blanks is no value, as the loader reads it.
+    return value !== undefined && value !== null && value !== '' && !(key === layout.AGENTS_KEY && String(value).trim() === '');
 };
 
 // [key, value] pairs from `KEY=value` strings, [key, value] tuples or an object; a malformed word keeps a null key.

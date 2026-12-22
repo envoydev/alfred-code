@@ -8,7 +8,7 @@ import { AGENTS_KEY, OLD_VARIABLES_FILE, VARIABLES_FILE, agentsBothLines, agents
 import type { AgentsRead, UnreadVariables } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
 import { TRACKED_LOCAL, localUnusable } from './settings-targets.mts';
-import { readSettings } from './settings-files.mts';
+import { SettingsError, readSettings } from './settings-files.mts';
 import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
 import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE } from './cursor-rules/constants.mts';
 import { spawnCommand } from './runtime.mts';
@@ -19,18 +19,19 @@ export const AGENTS_MINE_REMOVE = 'remove';
 /** The flag's spelling of that removal. */
 export const AGENTS_MINE_TEAM = 'team';
 
-/** git's answer for the variables file the project holds: 'tracked' for any candidate wins, else 'unknown' for any, else 'untracked'. */
+/**
+ * git's answer for the variables file the project holds, the first candidate it does not call untracked. An 'unknown' ends the
+ * asking: a git that hangs would cost one more timeout, and the write gate and the read side both take that answer.
+ */
 export function teamState(projectRoot: string, dataRoot: string, state: (file: string) => variables.TrackedState = variables.trackedState): variables.TrackedState
 {
     const dir = path.resolve(projectRoot, dataRoot);
-    let answer: variables.TrackedState = 'untracked';
     for (const name of new Set([variablesName(dir), VARIABLES_FILE, OLD_VARIABLES_FILE]))
     {
         const seen = state(path.join(dir, name));
-        if (seen === 'tracked') return seen;
-        if (seen === 'unknown') answer = seen;
+        if (seen !== 'untracked') return seen;
     }
-    return answer;
+    return 'untracked';
 }
 
 /**
@@ -170,50 +171,76 @@ export function servedAgents(o: { mine: string | null; full: AgentsRead; choice:
 
 // ---- what the walks show ------------------------------------------------------------------------------------------------
 
-/** Why a settings file is there and gives no settings, with no byte of it (the reader's own message may quote one), or ''. */
+const UNREAD_WHY: Record<SettingsError['kind'], string> = { unreadable: 'not readable', json: 'not valid JSON', top: 'not a settings object', hooks: 'not a settings object' };
+
+/**
+ * A settings file's `env`, and why the file gives none ('' where it does), with no byte of it (the reader's own message may quote
+ * one). A hooks block at fault is the writer's matter: `env` reads beside it.
+ */
+function settingsHeld(file: string): { why: string; env: Record<string, unknown> | undefined }
+{
+    try { return { why: '', env: readSettings(file).data.env }; }
+    catch (err)
+    {
+        if (!(err instanceof SettingsError)) throw err;
+        return err.kind === 'hooks' ? { why: '', env: err.data?.env } : { why: UNREAD_WHY[err.kind], env: undefined };
+    }
+}
+
+/** Why the writer does not take a settings file, or '': the installer's strict question, a hooks block at fault included. */
 export function settingsUnread(file: string): string
 {
     try { readSettings(file); return ''; }
     catch (err)
     {
-        const said = (err as Error).message;
-        return /could not be read/.test(said) ? 'not readable' : /not valid JSON/.test(said) ? 'not valid JSON' : 'not a settings object';
+        if (!(err instanceof SettingsError)) throw err;
+        return UNREAD_WHY[err.kind];
     }
 }
 
 /** What a walk may say of the agents choice: a value it cannot know is 'unknown - ...', never absent and never the default. */
 export interface AgentsShown
 {
+    /** The read of every layer. */
+    full: AgentsRead;
     /** The team's read, in a team project only. */
     team: AgentsRead | null;
     /** The developer's own value, in a team project only. */
     mine: AgentsRead | null;
     /** A team project's settings.local.json that cannot be read, or ''. */
     mineUnread: string;
-    /** The variables file whose choice this read cannot take, or ''. */
+    /** The file whose choice this read cannot take, in place of the value it would show, or ''. */
     unread: string;
+    /** The same file said beside a value from settings.local.json, which it cannot outrank, or ''. */
+    note: string;
+    /** The unread file may hold the team's value: the project's own variables file or its settings.json, no member's. */
+    keyUnknown: boolean;
 }
 
 export function agentsShown(projectRoot: string, o: { dataRoot: string; configDir?: string | undefined }): AgentsShown
 {
     const teamProject = teamTracked(projectRoot, o.dataRoot);
-    const file = path.join(projectRoot, '.claude', 'settings.local.json');
-    const why = teamProject ? settingsUnread(file) : '';
-    const held = teamProject && why === '' ? valueIn(readSettings(file).data.env, AGENTS_KEY) : undefined;
+    const held = teamProject ? settingsHeld(path.join(projectRoot, '.claude', 'settings.local.json')) : { why: '', env: undefined };
+    const value = valueIn(held.env, AGENTS_KEY);
+    const full = readAgents(projectRoot, o);
+    const team = teamProject ? teamAgents(projectRoot, o) : null;
+    const read = team ?? full;
     const found = unreadAgents(projectRoot, { ...o, team: teamProject });
+    // The project's own variables file outranks settings.json, which outranks the members and the account file.
+    const own = found && !found.member ? found : null;
+    const shared = !own && read.from !== 'own' && read.from !== 'settings.local.json' ? settingsHeld(path.join(projectRoot, '.claude', 'settings.json')).why : '';
+    const file = own ?? (shared ? { name: '.claude/settings.json', why: shared, member: false } : found);
+    const cannot = file ? `${file.name} cannot be read (${file.why})` : '';
+    const beside = read.from === 'settings.local.json';
     return {
-        team: teamProject ? teamAgents(projectRoot, o) : null,
-        mine: held === undefined || held.trim() === '' ? null : { ...parseAgents(held), from: 'settings.local.json' },
-        mineUnread: why === '' ? '' : `unknown - .claude/settings.local.json cannot be read (${why})`,
-        unread: found ? `unknown - ${found.name} cannot be read (${found.why})` : '',
+        full,
+        team,
+        mine: value === undefined || value.trim() === '' ? null : { ...parseAgents(value), from: 'settings.local.json' },
+        mineUnread: held.why === '' ? '' : `unknown - .claude/settings.local.json cannot be read (${held.why})`,
+        unread: cannot && !beside ? `unknown - ${cannot}` : '',
+        note: cannot && beside ? `variables: ${cannot}` : '',
+        keyUnknown: Boolean(file && !file.member),
     };
-}
-
-/** The developer's value beside the team's, or null: only a team project whose settings.local.json holds the key has both. */
-export function agentsBoth(projectRoot: string, o: { dataRoot: string; configDir?: string | undefined }): { mine: AgentsRead; team: AgentsRead } | null
-{
-    const { mine, team } = agentsShown(projectRoot, o);
-    return mine && team ? { mine, team } : null;
 }
 
 /** The agents lines of `variables.js agents`, status and validate; `asBefore` where they are the one line of the full read. */
@@ -227,5 +254,16 @@ export function agentsView(projectRoot: string, o: { dataRoot: string; configDir
         return { shown, lines: [shown.mineUnread ? `agents: ${shown.mineUnread}` : mine, shown.unread ? `team: ${shown.unread}` : team], asBefore: false };
     }
     if (shown.unread) return { shown, lines: [`agents: ${shown.unread}`], asBefore: false };
-    return { shown, lines: [agentsLine(readAgents(projectRoot, o))], asBefore: true };
+    const line = agentsLine(shown.full);
+    return shown.note ? { shown, lines: [line, shown.note], asBefore: false } : { shown, lines: [line], asBefore: true };
+}
+
+/** Where a shown value was read, for the preflight's `!!` line; 'env' stands for two settings files, told apart here. */
+export function agentsPlace(projectRoot: string, dataRoot: string, read: AgentsRead): string
+{
+    if (read.from === 'own') return `${dataRoot}/${variablesName(path.resolve(projectRoot, dataRoot))}`;
+    if (read.from === 'settings.local.json') return '.claude/settings.local.json';
+    if (read.from !== 'env') return `the variables file of ${read.from}`;
+    const shared = valueIn(settingsHeld(path.join(projectRoot, '.claude', 'settings.json')).env, AGENTS_KEY);
+    return shared === undefined ? 'the account settings.json' : '.claude/settings.json';
 }

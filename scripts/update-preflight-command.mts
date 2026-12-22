@@ -37,10 +37,16 @@
 //                                           (the instruction file's name: the install's, the files', the stamp's
 //                                           answer, a CLAUDE.local.md, and what the update does - seeds.mts
 //                                           instructionsFileLine; a project install only)
-//   agents: <claude|cursor|claude,cursor> (saved) | absent, not asked | absent, asked
-//            (the ALFRED_CODE_AGENTS value as the installer reads it - the workspace chain and the account settings.json too; `asked` once the stamp's told-tracked lists
-//            `agents-asked`; a malformed value reads `absent` and a `!! <error>` line follows - the ask's answer repairs
-//            it; update asks only on `absent, not asked`; a project install only)
+//   agents: <claude|cursor|claude,cursor> (saved) | absent, not asked | absent, asked | invalid, not asked | invalid, asked
+//           | unknown - <file> cannot be read (<reason>)
+//            (the ALFRED_CODE_AGENTS value as the installer reads it - the workspace chain and the account settings.json too;
+//            `asked` once the stamp's told-tracked lists `agents-asked`; a malformed value reads `invalid` and a
+//            `!! <error> (in <file>)` line follows; `unknown` stands in place of the default where a file there cannot be read;
+//            update asks only on `absent, not asked` and `invalid, not asked`, and the answer, `--agents`, repairs a bad team
+//            value. In a team project where the developer holds a value the line is the team's, with `yours <value>`,
+//            `yours invalid` or `yours unknown - <file> cannot be read (<reason>)` added; `--agents` does not repair a
+//            developer's bad value, `--agents-mine` does. A `variables: <file> cannot be read (<reason>)` line follows a value
+//            from settings.local.json outside a team project; a project install only)
 //   env-keys: <comma-separated key names>   (or 'env-keys: none')
 //   workspace: role-ask <case> <rel>        (the tree around the project changed since its role was answered: never,
 //                                           above, rejoin, parent-gone or between - install/workspace.mts roleAsk, whose
@@ -109,8 +115,8 @@ import * as selection from './install/selection.mts';
 import * as settingsLib from './install/settings.mts';
 import { versionTag } from './install/source.mts';
 import * as stampLib from './install/stamp-command.mts';
-import { AGENTS_ASKED, claudeServedAt, readAgents } from './install/agents-read.mts';
-import { agentsShown } from './install/agents-mine.mts';
+import { AGENTS_ASKED, claudeServedAt } from './install/agents-read.mts';
+import { agentsPlace, agentsShown } from './install/agents-mine.mts';
 import * as ws from './install/workspace.mts';
 import type { Migration, Settings, Renamed, Inventory } from './update-preflight-types.mts';
 import { arg, readJson } from './update-preflight-io.mts';
@@ -290,14 +296,16 @@ function agentsLines({ root, stampFile }: { root: string; stampFile: string }): 
     const at = path.resolve(root);
     const o = { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) };
     const shown = agentsShown(at, o);
-    const read = shown.team && (shown.mine || shown.mineUnread) ? shown.team : readAgents(at, o);
+    const read = shown.team && (shown.mine || shown.mineUnread) ? shown.team : shown.full;
     const mine = shown.mineUnread || (shown.mine ? (shown.mine.error === '' ? shown.mine.value : 'invalid') : '');
     const yours = mine === '' ? '' : `yours ${mine}`;
     const after = yours === '' ? '' : ` (${yours})`;
-    const notes = [read.error, shown.mine?.error ?? ''].filter((error) => error !== '').map((error) => `\n!! ${error}`).join('');
+    const bad = [read, shown.mine].flatMap((r) => (r && r.error !== '' ? [`!! ${r.error} (in ${agentsPlace(at, o.dataRoot, r)})`] : []));
+    const notes = [...new Set([...bad, shown.note])].filter((line) => line !== '').map((line) => `\n${line}`).join('');
     if (shown.unread) return `agents: ${shown.unread}${after}${notes}`;
     if (read.saved && read.error === '') return `agents: ${read.value} (saved${yours === '' ? '' : `; ${yours}`})${notes}`;
-    return `agents: absent, ${stampLib.readToldTracked(stampFile).includes(AGENTS_ASKED) ? 'asked' : 'not asked'}${after}${notes}`;
+    const state = read.error === '' ? 'absent' : 'invalid';
+    return `agents: ${state}, ${stampLib.readToldTracked(stampFile).includes(AGENTS_ASKED) ? 'asked' : 'not asked'}${after}${notes}`;
 }
 
 function runRespellMode(): void

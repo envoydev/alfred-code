@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseJson } from './json-file.mts';
 import * as variables from './variables.mts';
-import { readSettings } from './settings-files.mts';
+import { SettingsError, readSettings } from './settings-files.mts';
 import type { Settings } from './settings-types.mts';
 import { plain } from './settings-shape.mts';
 
@@ -21,7 +21,7 @@ export const TRACKED_LOCAL = 'tracked by git - git rm --cached it';
 // a file the repository owns, a file or nearest folder the run cannot write (Ruling 3).
 export function localUnusable(file: string): string
 {
-    try { readSettings(file); } catch (e) { return /could not be read/.test((e as Error).message) ? 'not writable' : 'not valid JSON'; }
+    try { readSettings(file); } catch (e) { return e instanceof SettingsError && e.kind === 'unreadable' ? 'not writable' : 'not valid JSON'; }
     if (variables.tracked(file)) return TRACKED_LOCAL;
     let at = file;
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);

@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { agentsBothLines, parseAgents } from '../stack/hooks/layout-variables.mts';
 import type { AgentsRead } from '../stack/hooks/layout-variables.mts';
 import type { AgentsChoice } from '../scripts/install/agents-step.mts';
-import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsBoth, ignoreExit, mineRefusal, servedAgents, teamState, teamTracked } from '../scripts/install/agents-mine.mts';
+import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsShown, ignoreExit, mineRefusal, servedAgents, teamState, teamTracked } from '../scripts/install/agents-mine.mts';
 import { BROKEN_LOCAL, UNREAD_TEAM, YOURS_UNKNOWN, layTeam, localText, teamText } from './agents-mine-fixture.mts';
 
 const temp = (t: test.TestContext): string =>
@@ -53,8 +53,12 @@ test('teamState and teamTracked: one test for both sides - only a tracked answer
     fs.mkdirSync(path.join(root, '.alfred'));
     fs.writeFileSync(path.join(root, '.alfred', 'variables.json'), '{}\n');
     for (const s of ['tracked', 'untracked', 'unknown'] as const) assert.strictEqual(teamState(root, '.alfred', () => s), s);
-    assert.strictEqual(teamState(root, '.alfred', (f) => (f.endsWith('.variables') ? 'tracked' : 'unknown')), 'tracked'); // one tracked candidate wins
+    assert.strictEqual(teamState(root, '.alfred', (f) => (f.endsWith('.variables') ? 'tracked' : 'untracked')), 'tracked'); // one tracked candidate wins
     assert.strictEqual(teamState(root, '.alfred', (f) => (f.endsWith('.variables') ? 'unknown' : 'untracked')), 'unknown');
+    // A git that does not answer is asked once: the next candidate would cost another timeout.
+    let asked = 0;
+    assert.strictEqual(teamState(root, '.alfred', () => { asked++; return 'unknown'; }), 'unknown');
+    assert.strictEqual(asked, 1);
     assert.strictEqual(teamTracked(root, '.alfred', () => 'tracked'), true);
     for (const s of ['untracked', 'unknown'] as const) assert.strictEqual(teamTracked(root, '.alfred', () => s), false);
 });
@@ -100,21 +104,22 @@ test('agentsBothLines: yours, then the team\'s - saved, absent, a member, invali
     assert.match(agentsBothLines(fullOf('Cursor', 'settings.local.json'), fullOf('claude', 'own'))[0] as string, /^agents: invalid - /);
 });
 
-test('agentsBoth: a team project with a held value only - never the project\'s own answer', (t) =>
+test('agentsShown: a value of the developer\'s own only in a team project - never the project\'s own answer', (t) =>
 {
     const o = { dataRoot: '.alfred', configDir: path.join(temp(t), 'acct') };
-    const both = (lay: { local?: string; tracked?: boolean }) =>
+    const shown = (lay: { local?: string; tracked?: boolean }) =>
     {
         const root = temp(t);
         layTeam(root, { team: teamText('claude'), ...lay });
-        return agentsBoth(root, o);
+        return agentsShown(root, o);
     };
-    const held = both({ local: localText('cursor') });
-    assert.deepStrictEqual([held?.mine.value, held?.team.value], ['cursor', 'claude']);
-    assert.strictEqual(both({ local: localText('cursor'), tracked: false }), null);
-    assert.strictEqual(both({ local: localText('  ') }), null);
-    assert.strictEqual(both({}), null);
-    assert.strictEqual(both({ local: BROKEN_LOCAL }), null);
+    const held = shown({ local: localText('cursor') });
+    assert.deepStrictEqual([held.mine?.value, held.team?.value], ['cursor', 'claude']);
+    const own = shown({ local: localText('cursor'), tracked: false });
+    assert.deepStrictEqual([own.mine, own.team], [null, null]);
+    assert.strictEqual(shown({ local: localText('  ') }).mine, null);
+    assert.strictEqual(shown({}).mine, null);
+    assert.strictEqual(shown({ local: BROKEN_LOCAL }).mine, null);
 });
 
 // `variables.js agents`, as a walk runs it: no stack env, an empty account folder.

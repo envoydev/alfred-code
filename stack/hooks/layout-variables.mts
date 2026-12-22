@@ -158,7 +158,7 @@ export const csvOf = splitList;
 const SECRET_KEY_SOURCE = '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$';
 const SECRET_KEY_RE = new RegExp(SECRET_KEY_SOURCE, 'i');
 /** A variables file that is there and gives no values: its name, and the reason with no value of the file in it. */
-export interface UnreadVariables { name: string; why: string }
+export interface UnreadVariables { name: string; why: string; member?: boolean }
 // The reason the held file of one data folder cannot be read, or null: no file, or one that reads. variables.json is asked first and
 // settles it where it is there at all, so a folder in its place counts even beside an old dotenv file. `whole` asks for a file that
 // gives no values at all, never one whose agents key alone is hidden.
@@ -301,6 +301,8 @@ function ownLayers(projectRoot: string, env: Env, layers: string = 'all', dataRo
     {
         if (all && key === SWITCH_KEY && String(env[key]) === '0') { values[key] = '0'; from[key] = 'env'; continue; }
         let value = valueIn(MODE_SET.has(key) ? mode : null, key) ?? valueIn(local, key);
+        // A developer's agents value of blanks is no value: it outranks nothing.
+        if (key === AGENTS_KEY && value?.trim() === '') value = undefined;
         if (value !== undefined)
         {
             values[key] = value;
@@ -346,7 +348,7 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
             if (wantUnread && !memberUnread && values[AGENTS_KEY] === undefined && !skip.has(AGENTS_KEY))
             {
                 const broken = unreadAt(memberDir);
-                if (broken) memberUnread = { name: `${broken.name} of ${member.rel}`, why: broken.why };
+                if (broken) memberUnread = { name: `${broken.name} of ${member.rel}`, why: broken.why, member: true };
             }
             notes.push(...fileNotes(read, `${path.basename(memberFile)} of ${member.rel}`, `${member.rel}/${member.dataRoot}/.secrets`, leftoverIn(memberDir, memberFile)));
             // A member's mode file (the local file Claude Code reads there) is read once, ahead of its variables file, for the

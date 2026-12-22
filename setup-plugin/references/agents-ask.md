@@ -34,7 +34,7 @@ Nobody answers this ask unattended: the install phase refuses `ALFRED_CODE_UNATT
 
 ## On update
 
-`/alfred-code:update` asks this once, on the preflight's `agents: absent, not asked` only, before the name ask - the question in its own
+`/alfred-code:update` asks this once, on the preflight's `agents: absent, not asked` or `agents: invalid, not asked` only, before the name ask - the question in its own
 AskUserQuestion call, ahead of the shared call. The answer is `--agents claude|cursor|claude,cursor` on the installer call, bracketed
 there (optional on update). Unattended, it asks nothing and writes no mark. An answer that leaves Claude Code out acts as
 `update=agents-only`: the name ask is skipped, and `--instructions-file agents` is passed unasked.

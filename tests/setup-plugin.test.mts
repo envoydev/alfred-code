@@ -2730,6 +2730,9 @@ test('agents ask: update asks only on absent, not asked, before the name verdict
     assert.match(walk, /^- `agents: <claude\|cursor\|claude,cursor> \(saved\)`/m, 'the preflight bullet names the line');
     assert.match(flat, /agents: absent, not asked/);
     assert.match(flat, /agents: absent, asked/);
+    // A malformed team value reads `invalid` with the same mark, and the ask that repairs it still fires.
+    assert.match(flat, /ONE ask, on `agents: absent, not asked` or `agents: invalid, not asked` only/);
+    assert.match(refBody('agents-ask').replace(/\s*\n\s*/g, ' '), /`agents: absent, not asked` or `agents: invalid, not asked` only/);
     assert.match(walk, /cat "\$TMP\/repo\/setup-plugin\/references\/agents-ask\.md"/);
     assert.match(walk, /alfred-code\.js" update [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
     assert.doesNotMatch(walk, /alfred-code\.js" update [^`]*(?<!\[)--agents/, 'optional on update: brackets, so update mode never requires it');

@@ -33,9 +33,9 @@ const ROWS: [string | null, string[], RegExp][] = [
     ['cursor', [],               /^agents: cursor \(saved\)$/m],
     ['cursor', ['agents-asked'], /^agents: cursor \(saved\)$/m],
     ['claude,cursor', [],        /^agents: claude,cursor \(saved\)$/m],
-    ['vscode', [],               /^agents: absent, not asked\n!! ALFRED_CODE_AGENTS is 'vscode'/m],
-    ['vscode', ['agents-asked'], /^agents: absent, asked\n!! ALFRED_CODE_AGENTS is 'vscode'/m],
-    ['Cursor', ['x-other'],      /^agents: absent, not asked\n!! ALFRED_CODE_AGENTS is 'Cursor'/m],
+    ['vscode', [],               /^agents: invalid, not asked\n!! ALFRED_CODE_AGENTS is 'vscode'/m],
+    ['vscode', ['agents-asked'], /^agents: invalid, asked\n!! ALFRED_CODE_AGENTS is 'vscode'/m],
+    ['Cursor', ['x-other'],      /^agents: invalid, not asked\n!! ALFRED_CODE_AGENTS is 'Cursor'/m],
 ];
 test('preflight: the agents line in every state', () =>
 {
@@ -79,7 +79,7 @@ function inherited({ at, value }: { at: 'root' | 'account'; value: string }): st
 test('preflight: a workspace child reads the root\'s value, and the account settings value, as the installer does', () =>
 {
     assert.match(inherited({ at: 'root', value: 'cursor' }), /^agents: cursor \(saved\)$/m);
-    assert.match(inherited({ at: 'root', value: 'vscode' }), /^agents: absent, not asked\n!! ALFRED_CODE_AGENTS is 'vscode'/m);
+    assert.match(inherited({ at: 'root', value: 'vscode' }), /^agents: invalid, not asked\n!! ALFRED_CODE_AGENTS is 'vscode'/m);
     assert.match(inherited({ at: 'account', value: 'cursor' }), /^agents: cursor \(saved\)$/m);
 });
 

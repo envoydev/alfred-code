@@ -987,3 +987,10 @@ test('AllowWriteOutside: an entry in the other form than the project root is ref
     assert.strictEqual(layout.allowOutsideRefusal('C:\\', posix), layout.ALLOW_REFUSED_ROOT, 'a root is named a root first');
     assert.match(layout.ALLOW_REFUSED_FORM, /form/);
 });
+
+test('an agents value of blanks in settings.local.json is no value: the file\'s own serves', () =>
+{
+    const at = tree({ 'p': { stamp: true, local: { env: { [K('AGENTS')]: '  ' } }, vars: `${K('AGENTS')}=claude\n` } });
+    const got = varsOf(at('p'), UNSET);
+    assert.deepStrictEqual([got.values[K('AGENTS')], got.from[K('AGENTS')]], ['claude', 'own']);
+});
