@@ -579,3 +579,26 @@ test('workspace root: a recorded copy of a member-only rule is removed at the ne
     assert.ok(root.sends, 'the hook sends the rule\'s text at the root');
     assert.ok(root.names.includes('alfred-security'), 'the root\'s own copies stay');
 });
+
+// L1: the installer hands the pass the member-only names (`memberOnly`), so a byte-exact marked copy no record names is removed too.
+test('workspace root: an unrecorded byte-exact marked copy of a member-only rule is removed at the next update, and the hook then sends its text', POSIX_ONLY, () =>
+{
+    const r = child([
+        { act: 'install', args: BOTH },
+        { at: 'api', sel: KID_WITH_MEMBER_RULE, before: joinApi, args: BOTH },
+        { at: '.', act: 'update', args: BOTH, before: (ws) =>
+        {
+            // A copy an earlier run wrote and a crash or a lost stamp left unrecorded: marked, byte for byte the text this run would write.
+            const text = mdcText(fs.readFileSync(path.join(ws, '.alfred', 'stack', 'rules', `${MEMBER_RULE}.md`), 'utf8'), MEMBER_RULE) as string;
+            fs.mkdirSync(path.join(ws, '.cursor', 'rules'), { recursive: true });
+            fs.writeFileSync(path.join(ws, '.cursor', 'rules', `${MEMBER_RULE}.mdc`), text);
+            assert.ok(!(lineOf(readOr(path.join(ws, ...STAMP)) ?? '', 'cursor-rules') ?? '').includes(MEMBER_RULE), 'set-up: no record names the copy');
+            assert.ok(!cursorStart(ws).includes(headingOf(MEMBER_RULE)), 'set-up: the planted copy stands the root hook down');
+        }, after: (ws) => rootAnswer(ws) },
+    ]);
+    const root = r.steps[2] as ReturnType<typeof rootAnswer>;
+    assert.ok(!root.names.includes(MEMBER_RULE), `the copy stays: ${root.names}`);
+    assert.ok(!root.record.includes(MEMBER_RULE), 'the copy is recorded');
+    assert.ok(root.sends, 'the hook sends the rule\'s text at the root');
+    assert.ok(root.names.includes('alfred-security'), 'the root\'s own copies stay');
+});

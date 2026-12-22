@@ -121,7 +121,7 @@ function writeFile(pass: Pass, name: string, target: string, text: string, fresh
 }
 
 // Asks the plan about one name and applies its verdict.
-// `held`: the project's own rule; false for a member-only name, whose store text is `want` (so a byte-exact copy is told from an edit).
+// `isHeld`: the project's own rule; false for a member-only name, whose store text is `want` (so a byte-exact copy is told from an edit).
 function applyName(pass: Pass, name: string, file: string | undefined, isHeld = true): void
 {
     const { input, out } = pass;
