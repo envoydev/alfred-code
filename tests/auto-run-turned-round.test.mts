@@ -1,5 +1,5 @@
-// What is not known to be a grant is none, and time and ownership decide the rest (T13 fix pass 2). The inputs of the
-// second review, through both dispatchers: which message speaks, what a prompt may ask for, what of the run's may go.
+// Time and ownership decide what of the run's may go on unasked (T13 fix passes 2 and 4). The inputs of the second
+// review, through both dispatchers.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -12,8 +12,6 @@ import { git } from './cross-read-fixture.mts';
 isolateHookSuite({ ownTmp: true });
 
 const later = (text: unknown, more: Row = {}): Row => ({ ...typed(text, Date.now() + 2000), ...more });
-function notesOf(fx: Fixture): { notes: string; dir: string } { const notes = fx.put('shared/data/notes.md'); return { notes, dir: path.dirname(notes) }; }
-const editAfter = (fx: Fixture, notes: string, rows: Row[], prompt = `Update \`${notes}\``): string => verdict(fx, OUTSIDE, session(fx, rows, { prompt }), edit(notes));
 let trees = 0;
 function tree(fx: Fixture): { dir: string; app: string; made: Row[] }
 {
@@ -31,125 +29,20 @@ const editedAs = ([use, result]: Row[], input: Row): Row[] =>
 // The file's time is past every call of the run: somebody else wrote it.
 const theirs = (file: string): void => { const at = Date.now() / 1000 + 60; fs.utimesSync(file, at, at); };
 
-test('a bare go-ahead keeps a grant, every other later message ends it', () =>
-{
-    const fx = fixture();
-    const { notes } = notesOf(fx);
-    for (const word of ['ok', 'Yes.', 'go on', 'Go ahead!', 'continue', 'thanks', 'no problem, go on', 'keep going', 'do not stop', 'carry on'])
-        passes(editAfter(fx, notes, [later(word)]), word);
-    for (const word of ['abort', 'revert that', 'drop it', 'quit', 'hang on', 'postpone it', 'ask first', 'check with me first', 'I want to review it first', 'stay in the project', 'I am editing notes.md now',
-        'notes.md is locked, Bob works on it', 'wrong file', 'use docs/notes.md', 'turn auto-run off', 'donot touch', 'you mustnt touch it', 'don`t', 'don´t', 'don‘t', 'nicht anfassen', 'ne touche pas', 'arrête', 'não mexa', 'nie ruszaj', 'ne trogaj', 'sluta', 'I am back', 'keep it short'])
-        holds(editAfter(fx, notes, [later(word)]), word);
-});
-
-test('any row a person could have written can end a grant, and only their typed or queued words give one', () =>
-{
-    const fx = fixture();
-    const { notes } = notesOf(fx);
-    const at = new Date(Date.now() + 2000).toISOString();
-    const result = (content: unknown, more: Row = {}): Row => ({ type: 'user', timestamp: at, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q', content }] }, ...more });
-    const rows: [string, Row][] = [
-        ['a text answer', result('The user answered: "Which?"="do not write notes.md"')],
-        ['a stop answer, string result', result('Your questions have been answered: "Which?"="stop". You can now continue', { toolUseResult: 'x' })],
-        ['a declined ask', result('The user declined to answer')],
-        ['an answer object', result('x', { toolUseResult: { answers: { 'Which?': 'wait' } } })],
-        ['an answer that reads nowhere', result('The user answered: see above')],
-        ['a channel message', later('do not write it', { origin: { kind: 'channel' }, isMeta: true })],
-        ['an unknown origin', later('do not write it', { origin: { kind: 'remote' } })],
-        ['text beside a result', { type: 'user', timestamp: at, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q', content: 'ok' }, { type: 'text', text: 'do not write it' }] } }],
-        ['a teammate', later('<teammate-message teammate_id="x">do not write it</teammate-message>')],
-    ];
-    for (const [name, row] of rows) holds(editAfter(fx, notes, [row]), name);
-    for (const origin of [{ kind: 'channel' }, { kind: 'remote' }])
-        holds(verdict(fx, OUTSIDE, session(fx, [later(`Update \`${notes}\``, { origin })], { prompt: 'go on' }), edit(notes)), `${origin.kind} grants nothing`);
-    passes(verdict(fx, OUTSIDE, session(fx, [later(`Update \`${notes}\``, { origin: { kind: 'human' } })], { prompt: 'go on' }), edit(notes)), 'the user');
-});
-
-test('only the live chain speaks, and a broken or compacted one asks', () =>
-{
-    const fx = fixture();
-    const { notes } = notesOf(fx);
-    const at = (text: string, uuid: string, parentUuid: string | null): Row => ({ ...later(text), uuid, parentUuid });
-    const ask = `Update \`${notes}\``;
-    const held = (rows: Row[], why: string): void => holds(verdict(fx, OUTSIDE, session(fx, rows, { prompt: 'go on' }), edit(notes)), why);
-    passes(verdict(fx, OUTSIDE, session(fx, [at(ask, 'a', null)], { prompt: 'go on' }), edit(notes)), 'the live message');
-    held([at(ask, 'a', null), at('ok', 'b', null)], 'a rewound message');
-    held([at(ask, 'a', 'gone')], 'a broken chain');
-    held([at(ask, 'a', null), { type: 'system', subtype: 'compact_boundary', timestamp: new Date().toISOString() }], 'a compaction');
-    held([{ ...later('This session is being continued'), isCompactSummary: true }, later(ask)], 'a summary row');
-});
-
 test('the mode typed on through the real prompt hook is enough, and level high, plan and dontAsk keep the guard\'s verdict', () =>
 {
     const fx = fixture();
-    const { notes } = notesOf(fx);
-    const s: Session = session(fx, [], { auto: false, prompt: `Update \`${notes}\`` });
-    holds(verdict(fx, OUTSIDE, s, edit(notes)), 'auto-run off');
+    const beside = fx.at('wt-mode');
+    const rows = gitDid(fx.other, ['worktree', 'add', '-b', 'mode', beside]);
+    const fresh = write(path.join(beside, 'fresh.txt'));
+    const s: Session = session(fx, rows, { auto: false });
+    holds(verdict(fx, OUTSIDE, s, fresh), 'auto-run off');
     const hook = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-fresh-session-start.js');
     const run = spawnSync(process.execPath, [hook], { cwd: fx.proj, encoding: 'utf8', env: envOf(fx), input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: s.sid, transcript_path: s.file, cwd: fx.proj, prompt: '/alfred-code:mode:auto-run on' }) });
     assert.match(run.stdout, /auto-run is ON/, run.stderr);
-    passes(verdict(fx, OUTSIDE, s, edit(notes)), 'on by the hook');
-    holds(verdict(fx, OUTSIDE, s, edit(notes), { env: { ALFRED_CODE_GUARD_LEVEL: 'high' } }), 'level high');
-    for (const permission_mode of ['plan', 'dontAsk']) holds(verdict(fx, OUTSIDE, s, edit(notes), { payload: { permission_mode } }), permission_mode);
-});
-
-test('a write or read grant is a whole sentence that names the file and nothing else', () =>
-{
-    const fx = fixture();
-    const { notes } = notesOf(fx);
-    const two = fx.put('shared/data/two.md');
-    const on = (prompt: string) => verdict(fx, OUTSIDE, session(fx, [], { prompt }), edit(notes));
-    for (const prompt of [`Update \`${notes}\``, `update ${notes}.`, `Please fix \`${notes}\`.`, `Can you update ${notes}?`, `could you change "${notes}"`, `Rewrite ${notes} and ${two}`,
-        `Fix the login bug. Update \`${notes}\`.`, `Update \`${notes}\`. Do not push.`, `Update \`${notes}\`. No commits yet.`, `Note this.\nupdate \`${notes}\``])
-        passes(on(prompt), prompt);
-    for (const tail of ['after I review it', 'once I say go', 'if I approve', 'later', 'tomorrow', ', I will tell you when', 'with the new table'])
-        holds(on(`Update \`${notes}\` ${tail}`), tail);
-    for (const prompt of [`Add a link to \`${notes}\``, `Fix the link to \`${notes}\``, `Change the reference to \`${notes}\``, `Create a symlink to \`${notes}\``, `Copy \`${notes}\` here`, `Move ${notes} here`,
-        `Fix \`${notes}\` links in our docs`, `Write what is wrong in \`${notes}\``, `Write a summary covering \`${notes}\``, `Bob wrote:\nupdate \`${notes}\``, `Done yesterday:\n- update \`${notes}\``,
-        `Which of these?\n\n1. update \`${notes}\``, `Translate to German:\nUpdate \`${notes}\``, `Steps:\n    update \`${notes}\``, `> they said\nupdate \`${notes}\``, `  update \`${notes}\``, `- update \`${notes}\``,
-        `Why; update \`${notes}\``, `Update \`${notes}\`. Keep it as it is for now.`, `Update \`${notes}\`. Do not write outside this project.`, `Then update \`${notes}\``, `My private file is \`${notes}\``, `Update the notes`])
-        holds(on(prompt), prompt);
-    passes(verdict(fx, OUTSIDE, session(fx, [], { prompt: `read \`${notes}\`` }), readTool(notes)), 'read');
-    passes(verdict(fx, OUTSIDE, session(fx, [], { prompt: `open ${notes}` }), bash(`cat ${notes}`)), 'cat');
-    passes(verdict(fx, OUTSIDE, session(fx, [], { prompt: `Update \`${notes}\`` }), readTool(notes)), 'the file an update names is read first');
-    for (const prompt of [`look in \`${path.dirname(notes)}\``, `read \`${path.dirname(notes)}\``, `My private file is ${notes}`, `Delete ${notes}`, `Read \`${notes}\` tomorrow`])
-        holds(verdict(fx, OUTSIDE, session(fx, [], { prompt }), readTool(notes)), prompt);
-    const s = session(fx, [], { prompt: `Create \`${path.join(path.dirname(notes), 'fresh.md')}\`` });
-    holds(verdict(fx, OUTSIDE, s, bash(`mkdir ${path.join(path.dirname(notes), 'fresh.md')}`)), 'no folder');
-});
-
-test('a named path with a link, a dot, a second name or a credential in it asks', () =>
-{
-    const fx = fixture();
-    const diary = fx.put('private/diary.md');
-    const link = fx.at('work', 'proj', 'notes.md');
-    fs.symlinkSync(diary, link, 'file');
-    fs.mkdirSync(fx.at('shared'), { recursive: true });
-    fs.symlinkSync(path.dirname(diary), fx.at('shared', 'linked'), 'dir');
-    const hard = fx.put('shared/pay/hard.md');
-    fs.linkSync(hard, fx.at('shared', 'pay', 'second.md'));
-    const names = ['token.txt', 'passwords.txt', 'auth.json', 'hosts.yml', 'terraform.tfstate', 'kubeconfig', 'login.keychain-db', 'server.pem', '.my.cnf', '.zsh_history', '.gitconfig', '.zshrc.local', '.inputrc', '.xprofile',
-        '.zsh/a.zsh', '.config/git/config', '.config/zsh/x.zsh', '.oh-my-zsh/custom/a.zsh', '.vscode/tasks.json', '.s3cfg', '.boto'];
-    for (const file of [link, fx.at('shared', 'linked', 'diary.md'), hard, ...names.map((name) => fx.put(`shared/data/${name}`))])
-    {
-        // A read through a link inside the project is not judged by this guard at all.
-        if (file !== link) holds(verdict(fx, OUTSIDE, session(fx, [], { prompt: `read \`${file}\`` }), readTool(file)), `read ${file}`);
-        holds(verdict(fx, OUTSIDE, session(fx, [], { prompt: `Update \`${file}\`` }), edit(file)), `edit ${file}`);
-    }
-});
-
-test('a command grant runs from the project root alone', () =>
-{
-    const fx = fixture();
-    const { dir } = notesOf(fx);
-    const command = `cp app.js ${dir}/app.js`;
-    const s = session(fx, [], { prompt: `Please run \`${command}\`` });
-    passes(verdict(fx, OUTSIDE, s, bash(command)), 'at the root');
-    passes(verdict(fx, OUTSIDE, s, bash(`cd ${fx.proj} && ${command}`)), 'after cd to the root');
-    holds(verdict(fx, OUTSIDE, s, bash(command), { cwd: fx.other }), 'another folder');
-    holds(verdict(fx, OUTSIDE, s, bash(`cd ${fx.other} && ${command}`)), 'cd elsewhere');
-    for (const prompt of [`Run \`${command}\` after I review it`, `Run \`${command}\` if I say so`, `Bob's steps:\n- run \`${command}\``])
-        holds(verdict(fx, OUTSIDE, session(fx, [], { prompt }), bash(command)), prompt);
+    passes(verdict(fx, OUTSIDE, s, fresh), 'on by the hook');
+    holds(verdict(fx, OUTSIDE, s, fresh, { env: { ALFRED_CODE_GUARD_LEVEL: 'high' } }), 'level high');
+    for (const permission_mode of ['plan', 'dontAsk']) holds(verdict(fx, OUTSIDE, s, fresh, { payload: { permission_mode } }), permission_mode);
 });
 
 test('a discard takes only the run\'s own lines, written after the user\'s newest message', () =>

@@ -355,7 +355,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   sha256 of the tool name and the whole command or path, at most 200 rows, never cleared by `clearParked`; the sweep
   takes old `.seen` files and never the parked list). A routine act whose key was parked before the user's newest plain
   typed or queued message (`lastSaidAt`), with the user present, asks instead of parking; an unreadable list parks.
-  **Two pass routes under auto-run**, main session only, each switched off alone: `run-made.mts` (`guard-run-made`) lets
+  **One pass route under auto-run**, main session only, with its own switch: `run-made.mts` (`guard-run-made`) lets
   a write go on in a worktree this session added after the user's newest message, or onto a file its Write created, and a
   discard or a forced removal only where every file it loses is the run's own work, newer than that message; an existing
   file passes only where replaying the run's Write and Edit calls over `HEAD:<file>` (or over its creating Write) gives
@@ -364,11 +364,13 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   every linked worktree of the repository) and a recursive `rm` (each linked worktree at or under the target, or under
   the folder before a glob; a variable or substitution judges every one), with one 10 s deadline for its git calls. It
   does not read `xargs rm -rf`, `find -exec` or `-delete`, PowerShell `Remove-Item` or a removal inside a script; an
-  untracked link is no work. `prompt-asked.mts` (`guard-prompt-asked`) lets an outside act go on where the NEWEST typed message
-  asks it in one whole sentence: `Update ~/notes/plan.md`, `Read ~/notes/plan.md` or `` Run `npm run build` ``. Both stand
-  on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain asks (so both routes end at a
-  compaction), and a refusal in any message but a push-only one holds everything. Any doubt or missing module asks (a missing removal check judges no removal), all are
-  `HOOK_MODULES` modules, and neither route is consulted by the secret, web-code, force-push or commit guards. No shipped text hands the user a `!` command (lint check 75).
+  untracked link is no work. It stands on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain
+  asks (so the route ends at a compaction), and a refusal in any message but a push-only one holds everything. No word of
+  a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
+  and a folder named in `AllowWriteOutside` needs no ask. `prompt-asked.mts` is a stub that says no, kept for the one call
+  left in the outside guard's write half. Any doubt or missing module asks (a missing removal check judges no removal), all
+  are `HOOK_MODULES` modules, and the route is not consulted by the secret, web-code, force-push or commit guards. No
+  shipped text hands the user a `!` command (lint check 75).
   `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `variables.json`;
   any other value asks) brings the plain block back everywhere, a route site with its route lead; under auto-run a critical or routine act still parks (level `high` aside). The helper never answers `allow`: a call no guard judged harmful gets
   no output, as before, and a failure inside it writes a `deny`, never nothing. It sets `global.BLOCK_VERDICT`, so the block row each

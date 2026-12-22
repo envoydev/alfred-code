@@ -1,5 +1,5 @@
 // auto-run-update-proof.test.mts - an update over a real v3.28.0 install (update-command rule: the change is hook code, so
-// the proof is that it reaches the install). On both hook routes the two pass routes work after the update, the copy route
+// the proof is that it reaches the install). On both hook routes the pass route works after the update, the copy route
 // holds the new modules, and the user's own hook, settings key and ALFRED_CODE_HOOKS_OFF value stay.
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -36,7 +36,8 @@ function fixtureOf(proj: string): Fixture
     return { home, proj: path.join(home, path.basename(proj)), other: at('other-repo'), at, put };
 }
 
-// The two new pass routes, each with a twin that must still hold, through the hooks in `hooks`.
+// The run-made pass route with a twin that must still hold, and a prompt that names a file and opens nothing, through the
+// hooks in `hooks`.
 function behaviours(proj: string, hooks: string): string[]
 {
     const fx = fixtureOf(proj);
@@ -49,19 +50,18 @@ function behaviours(proj: string, hooks: string): string[]
     fs.writeFileSync(path.join(tree, 'app.js'), MANY);
     fs.writeFileSync(path.join(fx.proj, 'app.js'), MANY);
     const named = fx.put('other-repo/notes.txt');
-    const unnamed = fx.put('other-repo/other.txt');
     const s = session(fx, [...added, ...editCall(fx.proj, path.join(tree, 'app.js'))], { prompt: `read \`${named}\`. Then tell me what it says` });
     const rm = path.join(hooks, 'guard-catastrophic-rm.js');
     const outside = path.join(hooks, 'guard-cross-project-write.js');
     // The install holds preferences docs, so the session's first git write is handed them once; take that hold first.
     verdict(fx, rm, s, bash('git reset --hard'), { cwd: tree });
     return [verdict(fx, rm, s, bash('git reset --hard'), { cwd: tree }), verdict(fx, rm, s, bash('git reset --hard')),
-        verdict(fx, outside, s, readTool(named)), verdict(fx, outside, s, readTool(unnamed))];
+        verdict(fx, outside, s, readTool(named))];
 }
 
 for (const route of ['copy', 'plugin'])
 {
-    test(`update over v3.28.0, ${route} route: both pass routes work and the user's own settings stay`, skipWithout('v3.28.0'), () =>
+    test(`update over v3.28.0, ${route} route: the pass route works and the user's own settings stay`, skipWithout('v3.28.0'), () =>
     {
         const old = releaseExport('v3.28.0') ?? ROOT;
         const { steps, outs } = seedRun<null, Step>(['install', 'update'], SEL, {
@@ -91,6 +91,6 @@ for (const route of ['copy', 'plugin'])
         assert.ok(after.env?.['ALFRED_CODE_HOOKS_OFF']?.split(',').includes(OFF), `ALFRED_CODE_HOOKS_OFF stays (${after.env?.['ALFRED_CODE_HOOKS_OFF']})`);
         assert.ok(after.hooks?.PreToolUse?.some((h) => JSON.stringify(h) === JSON.stringify(OWN_HOOK)), 'the own hook stays');
         assert.deepStrictEqual(updated.modules, route === 'copy' ? [true, true, true, true, true, true] : [false, false, false, false, false, false], `the new modules\n${outs[1]}`);
-        assert.deepStrictEqual(updated.got?.map((v) => v === '0'), [true, false, true, false], `${updated.got}`);
+        assert.deepStrictEqual(updated.got?.map((v) => v === '0'), [true, false, false], `${updated.got}`);
     });
 }

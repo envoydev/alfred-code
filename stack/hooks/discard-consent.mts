@@ -9,7 +9,7 @@
 // Both need the command to hold that one discard call, and neither serves a seat. A line made through the shell (sed, a
 // heredoc) or by a seat, a staged version and a stash with untracked files are not seen here, so that discard asks.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES). Its transcript reader serves the
-// auto-run routes too (run-made.mts, prompt-asked.mts).
+// auto-run route too (run-made.mts).
 import fs from 'fs';
 import { diffLines, diffOwnLines, editLines, ownEditsOf, resultsOf } from './own-lines.mts';
 import type { OwnNet } from './own-lines.mts';

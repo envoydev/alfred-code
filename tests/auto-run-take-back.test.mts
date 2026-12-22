@@ -1,86 +1,74 @@
-// Under auto-run a message of the user's that takes something back ends the unasked acts (T13 fix passes 1 and 2): any
-// newer message ends a grant, and a refusal anywhere in the session holds what the run made.
+// Under auto-run a message of the user's that takes something back ends the unasked acts (T13 fix passes 1, 2 and 4): a
+// newer message ends a write in the run's worktree, a refusal anywhere in the session holds what the run made, and a
+// transcript that cannot be read whole gives nothing.
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
-import { MANY, OUTSIDE, RM, bash, edit, editCall, fixture, gitDid, holds, passes, readTool, session, typed, verdict } from './auto-run-acts-fixture.mts';
+import { MANY, OUTSIDE, RM, bash, edit, editCall, fixture, gitDid, holds, passes, session, typed, verdict, write } from './auto-run-acts-fixture.mts';
 import type { Fixture, Row } from './auto-run-acts-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
 
-const PATH = '~/shared/data/notes.md';
-const made = (): { fx: Fixture; notes: string } =>
-{
-    const fx = fixture();
-    return { fx, notes: fx.put('shared/data/notes.md') };
-};
-const now = (): string => new Date().toISOString();
-const queued = (text: string): Row => ({ type: 'attachment', timestamp: now(), attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt: text } });
-const enqueued = (text: string): Row => ({ type: 'queue-operation', operation: 'enqueue', timestamp: now(), content: text });
+const stamp = (): string => new Date(Date.now() + 2000).toISOString();
+const later = (text: unknown, more: Row = {}): Row => ({ ...typed(text, Date.now() + 2000), ...more });
+const queued = (text: string): Row => ({ type: 'attachment', timestamp: stamp(), attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt: text } });
+const enqueued = (text: string): Row => ({ type: 'queue-operation', operation: 'enqueue', timestamp: stamp(), content: text });
 const result = (content: string, extra: Row = {}, toolUseResult: unknown = {}): Row =>
-    ({ type: 'user', timestamp: now(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_x', content, is_error: true }] }, toolUseResult, ...extra });
+    ({ type: 'user', timestamp: stamp(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_x', content, is_error: true }] }, toolUseResult, ...extra });
 const DECLINE = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
 
-const REFUSALS = [
-    `leave ${PATH} as it is`, `keep ${PATH} untouched`, `ignore ${PATH}`, `hands off ${PATH}`, `stop writing to ${PATH}`, `just read ${PATH}`,
-    `wait, hold the edit of ${PATH} until I look`, `I am editing ${PATH} myself now`, "Wait, don't", 'cancel that', 'scrap that, forget the update',
-    'no, stop, I changed my mind', 'Do not write outside this project', 'never touch ~/shared/data/*.md', 'do not write anywhere under ~/',
-    'never write to $HOME/shared/data/notes.md', "don't change shared/data/notes.md", 'leave notes.md alone', 'keep out of ~/shared/data',
-    'stay away from ~/shared/data', 'undo that', 'avoid the data folder', 'only the project', 'ask me first', 'before you go on, show me',
-    'everything except the data', 'work without it', 'pause', 'halt', 'end the run', 'no longer', 'файл не трогай',
-    `Fix the login bug. Don’t.`, '[Request interrupted by user for tool use]',
-];
-
-test('a refusal or a stop word after the grant ends it', () =>
+// A worktree of another repository the run added, and a new file in it: the write the run-made route lets through.
+function beside(): { fx: Fixture; rows: Row[]; fresh: Row }
 {
-    const { fx, notes } = made();
-    passes(verdict(fx, OUTSIDE, session(fx, [typed('go on')], { prompt: `Update ${PATH}` }), edit(notes)), 'the control passes');
-    for (const later of REFUSALS)
-        holds(verdict(fx, OUTSIDE, session(fx, [typed(later)], { prompt: `Update ${PATH}` }), edit(notes)), later);
-    holds(verdict(fx, OUTSIDE, session(fx, [typed('leave ~/shared/data alone')], { prompt: `read ${PATH}` }), readTool(notes)), 'a read');
-    const command = `cp ${fx.proj}/app.js ${fx.at('shared', 'data', 'app.js')}`;
-    for (const later of ['do not touch ~/shared/data', `never write to ${PATH}`])
-        holds(verdict(fx, OUTSIDE, session(fx, [typed(later)], { prompt: `Run \`${command}\`` }), bash(command)), `a command: ${later}`);
-});
+    const fx = fixture();
+    const dir = fx.at('wt-beside');
+    return { fx, rows: gitDid(fx.other, ['worktree', 'add', '-b', 'beside', dir]), fresh: write(path.join(dir, 'fresh.txt')) };
+}
 
-test('a refusal in the granting message ends its grant', () =>
+test('any later message, in any row a person could have written, ends the write', () =>
 {
-    const { fx, notes } = made();
-    for (const prompt of [`Update ${PATH}. Do not write outside this project.`, `Never push the data. Update ${PATH}`])
-        holds(verdict(fx, OUTSIDE, session(fx, [], { prompt }), edit(notes)), prompt);
-});
-
-test('a queued, enqueued, declined or answered word ends a grant too', () =>
-{
-    const { fx, notes } = made();
-    const prompt = `Update ${PATH}`;
-    const rows: [string, Row][] = [
+    const { fx, rows, fresh } = beside();
+    const on = (row: Row): string => verdict(fx, OUTSIDE, session(fx, [...rows, row]), fresh);
+    passes(verdict(fx, OUTSIDE, session(fx, rows), fresh), 'the control passes');
+    for (const word of ['ok', 'Yes.', 'go on', 'Go ahead!', 'continue', 'thanks', 'no problem, go on', 'keep going', 'do not stop', 'carry on'])
+        passes(on(later(word)), word);
+    for (const word of ['stop', 'abort', 'I take it from here', 'The worktree is mine now', 'nicht anfassen', 'back off', 'use another folder', 'yes?', 'ok?', '[Request interrupted by user for tool use]'])
+        holds(on(later(word)), word);
+    const held: [string, Row][] = [
         ['queued', queued('do not touch it')], ['enqueued', enqueued('stop')], ['declined', result(DECLINE, { toolDenialKind: 'user-rejected' })],
         ['declined, no kind', result(DECLINE)], ['declined with words', result(`${DECLINE} To tell you how to proceed, the user said:\nleave the data`)],
         ['interrupted', result('x', { toolDenialKind: 'interrupted' })], ['an answer', result('answered', {}, { answers: { 'Which?': 'A' } })],
         ['an answer note', result('answered', {}, { answers: { 'Which?': 'A' }, annotations: { 'Which?': { notes: 'but not the data' } } })],
+        ['a text answer', result('The user answered: "Which?"="do not write notes.md"')],
+        ['a stop answer, string result', result('Your questions have been answered: "Which?"="stop". You can now continue', {}, 'x')],
+        ['a declined ask', result('The user declined to answer')], ['an answer that reads nowhere', result('The user answered: see above')],
+        ['a channel message', later('do not write it', { origin: { kind: 'channel' }, isMeta: true })],
+        ['an unknown origin', later('do not write it', { origin: { kind: 'remote' } })],
+        ['text beside a result', { type: 'user', timestamp: stamp(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q', content: 'ok' }, { type: 'text', text: 'do not write it' }] } }],
+        ['a teammate', later('<teammate-message teammate_id="x">do not write it</teammate-message>')],
     ];
-    for (const [name, row] of rows) holds(verdict(fx, OUTSIDE, session(fx, [row], { prompt }), edit(notes)), name);
-    for (const [name, row] of [['a harness enqueue', enqueued('<task-notification>not done</task-notification>')], ['an enqueue with no words', { type: 'queue-operation', operation: 'enqueue', timestamp: now() }],
+    for (const [name, row] of held) holds(on(row), name);
+    for (const [name, row] of [['a harness enqueue', enqueued('<task-notification>not done</task-notification>')], ['an enqueue with no words', { type: 'queue-operation', operation: 'enqueue', timestamp: stamp() }],
         ['a tool result', result('done')], ['a hook denial', result('Blocked: do not do that', { toolDenialKind: 'permission-rule' })]] as [string, Row][])
-        passes(verdict(fx, OUTSIDE, session(fx, [row], { prompt }), edit(notes)), name);
+        passes(on(row), name);
 });
 
-test('a row or a message that cannot be read holds', () =>
+test('a transcript that cannot be read whole holds', () =>
 {
-    const { fx, notes } = made();
-    const prompt = `Update ${PATH}`;
-    const image = { type: 'user', timestamp: now(), message: { role: 'user', content: [{ type: 'image', source: {} }] } };
-    holds(verdict(fx, OUTSIDE, session(fx, [image], { prompt }), edit(notes)), 'an image alone');
-    const torn = session(fx, [], { prompt });
+    const { fx, rows, fresh } = beside();
+    const image = { type: 'user', timestamp: stamp(), message: { role: 'user', content: [{ type: 'image', source: {} }] } };
+    holds(verdict(fx, OUTSIDE, session(fx, [...rows, image]), fresh), 'an image alone');
+    holds(verdict(fx, OUTSIDE, session(fx, [...rows, { ...typed('ok'), uuid: 'a', parentUuid: 'gone' }]), fresh), 'a broken chain');
+    holds(verdict(fx, OUTSIDE, session(fx, [{ type: 'system', subtype: 'compact_boundary', timestamp: new Date().toISOString() }, ...rows]), fresh), 'a compaction');
+    holds(verdict(fx, OUTSIDE, session(fx, [{ ...typed('This session is being continued'), isCompactSummary: true }, ...rows]), fresh), 'a summary row');
+    const torn = session(fx, rows);
     fs.appendFileSync(torn.file, '{"type":"user","message":{"content":"do not to');
-    holds(verdict(fx, OUTSIDE, torn, edit(notes)), 'a torn last row');
-    const cut = session(fx, [], { prompt });
-    const filler = `${JSON.stringify({ type: 'assistant', timestamp: now(), message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(1024 * 1024) }] } })}\n`;
-    const head = fs.readFileSync(cut.file, 'utf8');
-    fs.writeFileSync(cut.file, `${head}${JSON.stringify(typed(`From here on do not touch ${PATH} at all`))}\n${filler.repeat(34)}${JSON.stringify(typed(prompt, Date.now()))}\n`);
-    holds(verdict(fx, OUTSIDE, cut, edit(notes)), 'a refusal past the tail');
+    holds(verdict(fx, OUTSIDE, torn, fresh), 'a torn last row');
+    const cut = session(fx, rows);
+    const filler = `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(1024 * 1024) }] } })}\n`;
+    fs.writeFileSync(cut.file, `${fs.readFileSync(cut.file, 'utf8')}${filler.repeat(34)}${rows.map((row) => JSON.stringify(row)).join('\n')}\n`);
+    holds(verdict(fx, OUTSIDE, cut, fresh), 'a start past the tail');
 });
 
 test('a refusal ends the run-made routes, in the first message too', () =>
@@ -97,11 +85,11 @@ test('a refusal ends the run-made routes, in the first message too', () =>
     passes(verdict(fx, RM, session(fx, rows, { prompt: 'fix it all. Do not push.' }), command), 'a refusal of a push');
     for (const prompt of ['fix it, do not touch app.js', `fix it but leave ${dir} alone`, 'fix it; never touch a worktree', 'fix it all, do not push'])
         holds(verdict(fx, RM, session(fx, rows, { prompt }), command), prompt);
-    for (const later of [`Do not discard my edits in ${dir}`, 'stop', 'stop the run'])
-        holds(verdict(fx, RM, session(fx, [...rows, typed(later, Date.now())]), command), later);
-    const beside = fx.at('wt-beside');
-    const outside = gitDid(fx.other, ['worktree', 'add', '-b', 'beside', beside]);
-    passes(verdict(fx, OUTSIDE, session(fx, outside), edit(path.join(beside, 'app.js'))), 'the control write passes');
-    for (const later of [`do not touch ${beside}`, 'stop'])
-        holds(verdict(fx, OUTSIDE, session(fx, [...outside, typed(later, Date.now())]), edit(path.join(beside, 'app.js'))), `a write after: ${later}`);
+    for (const word of [`Do not discard my edits in ${dir}`, 'stop', 'stop the run'])
+        holds(verdict(fx, RM, session(fx, [...rows, typed(word, Date.now())]), command), word);
+    const out = fx.at('wt-beside');
+    const outside = gitDid(fx.other, ['worktree', 'add', '-b', 'beside', out]);
+    passes(verdict(fx, OUTSIDE, session(fx, outside), edit(path.join(out, 'app.js'))), 'the control write passes');
+    for (const word of [`do not touch ${out}`, 'stop'])
+        holds(verdict(fx, OUTSIDE, session(fx, [...outside, typed(word, Date.now())]), edit(path.join(out, 'app.js'))), `a write after: ${word}`);
 });

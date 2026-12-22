@@ -91,7 +91,7 @@ function windowStartAt(file: string): number | null
     catch { return null; }
 }
 // Plain typed text: it opens with no tag but the ones of a typed command. A teammate's, a hook's or a paste's text does.
-export const opensPlain = (text: string): boolean => !/^\s*<(?!\/?command-(?:message|name|args)>)/.test(text);
+const opensPlain = (text: string): boolean => !/^\s*<(?!\/?command-(?:message|name|args)>)/.test(text);
 // The timestamp (ms) of the newest typed row in the transcript's tail windows, else 0.
 export const lastTypedAt = (file: string): number => newestAt(file, isTypedCandidate, typedRowText);
 // The same for the user's newest plain word, a message queued while the model worked included.

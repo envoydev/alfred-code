@@ -1682,13 +1682,12 @@ Nothing to do in an installed project beyond the update.
 
 Nothing to do in an installed project beyond the update.
 
-## after 3.28.0 - auto-run goes on with its own work and with what you ask plainly
+## after 3.28.0 - auto-run goes on with its own work
 
 - Under auto-run the run now discards, or removes with `--force`, its own work in a worktree it added: files its Write or
   Edit alone changed since your newest message.
-- An outside act goes on unasked where your newest typed message asks it in one whole sentence: `Update ~/notes/plan.md`,
-  `Read ~/notes/plan.md`, or `` Run `npm run build` `` from the project root. A bare 'go on' keeps it; any other newer
-  message ends it, and so does a refusal or a stop word.
+- No word of a prompt opens an act. An outside read, create or edit is set aside and listed at the end, and the run goes
+  on with the rest. A folder you name in `AllowWriteOutside` needs no ask.
 - With or without auto-run: a forced `git worktree remove` and a recursive `rm` of a worktree that holds uncommitted work
   now ask. A removal by `xargs`, `find`, PowerShell `Remove-Item` or a script is not read.
 

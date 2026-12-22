@@ -14,8 +14,6 @@ import type { Made, Span } from './run-made-rows.mts';
 import { runOf } from './run-messages.mts';
 import type { GuardPayload, Run } from './run-messages.mts';
 
-export { CD_LEAD_RE, realOf, within };
-
 const require = createRequire(import.meta.url);
 type Prelude = typeof import('./hook-prelude.mts');
 
@@ -53,7 +51,7 @@ const CREDENTIAL_NAME_RE = /(?:(?:^|[._-])(?:tokens?|passwords?|passwd)(?:[._-]|
 const TREE_ALWAYS_ASK_RE = /(?:^|\/)(?:\.git|\.cursor|\.claude|\.vscode|\.github\/workflows)(?:\/|$)/i;
 export const RUN_MADE_OFF = 'guard-run-made';
 
-export function alwaysAsks(file: string): boolean
+function alwaysAsks(file: string): boolean
 {
     const posix = file.replace(/\\/g, '/');
     return ALWAYS_ASK_RE.test(posix) || CREDENTIAL_NAME_RE.test(posix.slice(posix.lastIndexOf('/') + 1)) || isSecretName(posix);
@@ -207,7 +205,7 @@ export function runMadeDiscard(payload: GuardPayload, losses: TreeLoss[], single
 }
 
 // Whether a write call has a form the run may go on with: a file tool, or one plain writer command; no `..` either way.
-export function plainWriteCall(payload: GuardPayload, abs: string): boolean
+function plainWriteCall(payload: GuardPayload, abs: string): boolean
 {
     const input = (payload.tool_input ?? {}) as Record<string, unknown>;
     const tool = String(payload.tool_name ?? '');

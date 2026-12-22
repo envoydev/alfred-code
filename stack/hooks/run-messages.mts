@@ -1,21 +1,21 @@
-// WHAT THE USER SAID - the one reader both unasked routes of auto-run stand on (run-made.mts, prompt-asked.mts). Little
-// is read into words: only the newest message that is no bare go-ahead can grant, any row a person could have written can
-// end a grant or ban, and a transcript it cannot read whole gives no run at all, so the guard asks.
+// WHAT THE USER SAID - the reader the unasked route of auto-run stands on (run-made.mts). Little is read into words: no
+// message opens an act, any row a person could have written can ban or make the run's work older than the user's word,
+// and a transcript it cannot read whole gives no run at all, so the guard asks.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import { createRequire } from 'node:module';
 import { transcriptTail } from './discard-consent.mts';
 import type { TranscriptRow } from './discard-consent.mts';
-import { LOCAL_ONLY_RE, harnessPrompt, opensPlain, typedRowText } from './hook-prelude-transcript.mts';
+import { LOCAL_ONLY_RE, harnessPrompt } from './hook-prelude-transcript.mts';
 
 const require = createRequire(import.meta.url);
 type Prelude = typeof import('./hook-prelude.mts');
 
 export interface GuardPayload { tool_name?: unknown; tool_input?: unknown; transcript_path?: unknown; cwd?: unknown; agent_id?: unknown; session_id?: unknown; permission_mode?: unknown; tool_use_id?: unknown }
-// The rows; when the newest message that is no bare go-ahead was written; its text where it may grant; and whether a
-// message of the session refused anything, which holds everything.
-export interface Run { rows: TranscriptRow[]; lastAt: number; grant: string | null; banAll: boolean }
-// A message of a person's, or one that could be. `text` null holds everything (a declined prompt, an ask with no answer).
-interface Said { text: string | null; grants: boolean }
+// The rows; when the newest message that is no bare go-ahead was written; and whether a message of the session refused
+// anything, which holds everything.
+export interface Run { rows: TranscriptRow[]; lastAt: number; banAll: boolean }
+// A message of a person's, or one that could be. Null holds everything (a declined prompt, an ask with no answer).
+type Said = string | null;
 interface Block { type?: string; text?: string; is_error?: boolean; content?: unknown }
 type AnyRow = TranscriptRow & {
     content?: unknown; uuid?: string; parentUuid?: string | null; subtype?: string; origin?: { kind?: string } | null; toolDenialKind?: string;
@@ -23,11 +23,11 @@ type AnyRow = TranscriptRow & {
     toolUseResult?: { answers?: unknown; annotations?: unknown };
 };
 
-export const HELD_RE = /\b(?:no|not|never|none|nor|neither|nothing|dont|donot|cannot|cant|mustnt|shouldnt|stop\w*|wait\w*|hold\w*|pause\w*|halt\w*|cancel\w*|abort\w*|revert\w*|drop\w*|quit\w*|postpone\w*|hang\s+on|scrap\w*|forg[eo]t\w*|undo\w*|leav\w*|keep\w*|kept|ignor\w*|untouched|hands[- ]off|stay(?:\s+\w+)?\s+(?:away|in)|avoid\w*|skip\w*|only|alone|read[- ]?only|just\s+read|myself|editing|locked|wrong|ask\s+(?:me|first)|check\s+with|review\w*|before\s+you|unless|except|without|instead|forbidden|off[- ]limits|changed\s+my\s+mind|turn\b[^.!?\n]*\boff|end\s+(?:the|this)\s+run|interrupted\s+by\s+user)\b|n['’`´‘]t\b/i;
+const HELD_RE = /\b(?:no|not|never|none|nor|neither|nothing|dont|donot|cannot|cant|mustnt|shouldnt|stop\w*|wait\w*|hold\w*|pause\w*|halt\w*|cancel\w*|abort\w*|revert\w*|drop\w*|quit\w*|postpone\w*|hang\s+on|scrap\w*|forg[eo]t\w*|undo\w*|leav\w*|keep\w*|kept|ignor\w*|untouched|hands[- ]off|stay(?:\s+\w+)?\s+(?:away|in)|avoid\w*|skip\w*|only|alone|read[- ]?only|just\s+read|myself|editing|locked|wrong|ask\s+(?:me|first)|check\s+with|review\w*|before\s+you|unless|except|without|instead|forbidden|off[- ]limits|changed\s+my\s+mind|turn\b[^.!?\n]*\boff|end\s+(?:the|this)\s+run|interrupted\s+by\s+user)\b|n['’`´‘]t\b/i;
 // A refusal of these alone holds no file.
 const PUSH_WORD = '(?:push|merge|release|publish|deploy|commit)(?:e?s|ing)?';
-export const PUSH_ONLY_RE = new RegExp(String.raw`^\s*(?:please\s+)?(?:do not|don't|never|no)\s+${PUSH_WORD}(?:(?:\s*,\s*(?:or\s+|and\s+)?|\s+(?:or|and|nor)\s+)${PUSH_WORD})*(?:\s+(?:anything|yet|it))?\s*[.!]*\s*$`, 'i');
-// A whole message that says go on, and nothing else: it neither grants nor holds.
+const PUSH_ONLY_RE = new RegExp(String.raw`^\s*(?:please\s+)?(?:do not|don't|never|no)\s+${PUSH_WORD}(?:(?:\s*,\s*(?:or\s+|and\s+)?|\s+(?:or|and|nor)\s+)${PUSH_WORD})*(?:\s+(?:anything|yet|it))?\s*[.!]*\s*$`, 'i');
+// A whole message that says go on, and nothing else: it holds nothing.
 const GO_AHEADS = new Set(['ok', 'okay', 'yes', 'y', 'go', 'go on', 'go ahead', 'continue', 'proceed', 'thanks', 'thank you', 'no problem go on', 'keep going', 'do not stop', 'carry on']);
 // A letter of a script the word list cannot judge.
 const OTHER_SCRIPT_RE = /[^\P{L}\p{Script=Latin}]/u;
@@ -46,7 +46,7 @@ const SENTENCE_RE = /(?<=[.!?;])[ \t]+|\n+/;
 const QUESTION_RE = /[?？¿؟]/;
 
 // The sentences of one message; a code span is never cut.
-export function sentencesOf(text: string): string[]
+function sentencesOf(text: string): string[]
 {
     const spans: string[] = [];
     return text.replace(CODE_SPAN_RE, (span) => `\u0000${spans.push(span) - 1}\u0000`)
@@ -57,25 +57,24 @@ export function sentencesOf(text: string): string[]
 const textOf = (content: unknown): string =>
     (typeof content === 'string' ? content
         : Array.isArray(content) ? (content as Block[]).filter((b) => b && b.type === 'text').map((b) => b.text || '').join('\n') : '');
-const held = (text: string | null): Said => ({ text, grants: false });
 
 // The words of a result row: an ask's answers, a declined prompt, and any text block beside the result.
 function resultWords(row: AnyRow, blocks: Block[]): Said[]
 {
-    if (DECLINED_KINDS.has(String(row.toolDenialKind))) return [held(null)];
+    if (DECLINED_KINDS.has(String(row.toolDenialKind))) return [null];
     const { answers, annotations } = row.toolUseResult ?? {};
     const notes = Object.values(Object(annotations) as Record<string, { notes?: unknown } | null>).map((a) => a?.notes);
-    const given = [...Object.values(Object(answers) as Record<string, unknown>), ...notes].filter(Boolean).map((text) => held(String(text)));
+    const given = [...Object.values(Object(answers) as Record<string, unknown>), ...notes].filter(Boolean).map(String);
     const out: Said[] = [...given];
     for (const block of blocks)
     {
-        if (block?.type === 'text') { if (block.text?.trim() && !harnessPrompt(block.text)) out.push(held(block.text)); continue; }
+        if (block?.type === 'text') { if (block.text?.trim() && !harnessPrompt(block.text)) out.push(block.text); continue; }
         const text = textOf(block?.content);
-        if (block?.is_error === true && DECLINED_RE.test(text)) out.push(held(null));
+        if (block?.is_error === true && DECLINED_RE.test(text)) out.push(null);
         else if (!given.length && ANSWER_RE.test(text))
         {
-            const read = [...text.matchAll(ANSWER_PAIR_RE)].map((m) => held(m[1] ?? ''));
-            out.push(...(read.length ? read : [held(null)]));
+            const read = [...text.matchAll(ANSWER_PAIR_RE)].map((m) => m[1] ?? '');
+            out.push(...(read.length ? read : [null]));
         }
     }
     return out;
@@ -90,7 +89,7 @@ function saidIn(row: AnyRow): Said[] | null
         // Claude Code writes many enqueue rows with no content at all: they carry no words of anyone's.
         if (row.operation !== 'enqueue' || row.content === undefined) return [];
         if (typeof row.content !== 'string') return null;
-        return harnessPrompt(row.content) ? [] : [held(row.content)];
+        return harnessPrompt(row.content) ? [] : [row.content];
     }
     const queued = row.type === 'attachment' && row.attachment?.type === 'queued_command';
     const origin = (queued ? row.attachment?.origin : row.origin)?.kind;
@@ -101,12 +100,11 @@ function saidIn(row: AnyRow): Said[] | null
     const text = textOf(content);
     if (!text.trim()) return null;
     if (harnessPrompt(text) || LOCAL_ONLY_RE.test(text) || /^\s*Stop hook feedback:/.test(text)) return [];
-    const typed = queued ? origin === 'human' : (origin === undefined || origin === 'human') && typedRowText(row as unknown as Parameters<typeof typedRowText>[0]) !== '';
-    return [{ text, grants: typed && opensPlain(text) }];
+    return [text];
 }
 
-// The uuids of the live branch: back from the newest row that has one. Null where a link leads nowhere.
-function liveChain(rows: AnyRow[]): Set<string> | null
+// Whether the live branch, back from the newest row that has a uuid, links to its start: no where a link leads nowhere.
+function chainHolds(rows: AnyRow[]): boolean
 {
     const byId = new Map(rows.filter((row) => row.uuid).map((row) => [row.uuid, row]));
     const live = new Set<string>();
@@ -116,9 +114,9 @@ function liveChain(rows: AnyRow[]): Set<string> | null
         live.add(row.uuid);
         if (!row.parentUuid) break;
         row = byId.get(row.parentUuid);
-        if (!row) return null;
+        if (!row) return false;
     }
-    return live;
+    return true;
 }
 
 const isGoAhead = (text: string): boolean => !QUESTION_RE.test(text) && GO_AHEADS.has(text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
@@ -139,21 +137,19 @@ function readRun(file: string): Run | null
         if (!row || typeof row !== 'object' || row.isCompactSummary || row.subtype === 'compact_boundary') return null;
         rows.push(row);
     }
-    const live = liveChain(rows);
-    if (!live) return null;
-    const run: Run = { rows, lastAt: 0, grant: null, banAll: false };
+    if (!chainHolds(rows)) return null;
+    const run: Run = { rows, lastAt: 0, banAll: false };
     for (const row of rows)
     {
         const words = saidIn(row);
         if (!words) return null;
         for (const word of words)
         {
-            if (word.text !== null && isGoAhead(word.text)) continue;
+            if (word !== null && isGoAhead(word)) continue;
             const at = Date.parse(String(row.timestamp));
             if (!Number.isFinite(at)) return null;
             run.lastAt = Math.max(run.lastAt, at);
-            run.grant = word.grants && (!row.uuid || live.has(row.uuid)) ? word.text : null;
-            run.banAll ||= word.text === null || refuses(word.text);
+            run.banAll ||= word === null || refuses(word);
         }
     }
     return run;

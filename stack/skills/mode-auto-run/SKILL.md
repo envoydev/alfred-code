@@ -19,19 +19,17 @@ where they are - nothing outward, nothing paid. A guard's security ask - a crede
 outside the project, a protective guard switched off - is never auto-run's to allow: take its safe option and list the
 act for the user in the close.
 
-Two kinds of act go on alone, so run them and do not park them yourself:
+One kind of act goes on alone, so run it and do not park it yourself: what this run made. That is a discard or a
+removal of a worktree it added, losing only what its Write or Edit changed since the user's newest message, to the
+character; and a write into a worktree it added after that message, or onto a file it created, that holds nothing else.
+A refusal or stop word in any message ends all of it, one about pushing alone aside, and so does a compaction.
 
-- what this run made: a discard or a removal of a worktree it added, losing only what its Write or Edit changed since
-  the user's newest message, to the character; a write into a worktree it added after that message, or onto a file it
-  created, that holds nothing else. A refusal or stop word in any message ends all of it, one about pushing alone aside,
-  and so does a compaction;
-- what the newest typed message asks in one whole sentence of these forms: `Update ~/notes/plan.md`,
-  `Read ~/notes/plan.md`, or `` Run `npm run build` `` from the project root. A bare 'go on' keeps it; any other newer
-  message ends it.
+No word of a prompt opens an act. A read, create or edit outside the project that the user asked for is still parked or
+asked: set it aside, do the rest, and list it at the end. A folder the user names in `AllowWriteOutside` needs no ask.
 
 Always an ask, whatever the prompt says: a discard of uncommitted work the run did not make, a stash, a delete outside
 the project, a secret, a guard switched off, remote or encoded code, a force push, the commit gate, a recursive delete
-of a root, home, project or current folder. A seat gets neither pass: the main session runs the act.
+of a root, home, project or current folder. A seat gets no pass: the main session runs the act.
 
 A guard block goes by its class:
 
