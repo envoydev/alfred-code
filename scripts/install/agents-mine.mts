@@ -198,6 +198,20 @@ export function settingsUnread(file: string): string
     }
 }
 
+/**
+ * The file whose choice a run cannot know, or null: the variables file, else a .claude/settings.json that does not parse where
+ * the read (`from`) came from nothing above it - its value may be the one that serves, so what lies beneath must not decide.
+ * `team` is unreadAgents' own.
+ */
+export function unreadChoice(projectRoot: string, o: { dataRoot: string; configDir?: string | undefined; team: boolean; from: string }): UnreadVariables | null
+{
+    const found = unreadAgents(projectRoot, o);
+    if (found && !found.member) return found;
+    if (o.from === 'own' || o.from === 'settings.local.json') return found;
+    const why = settingsHeld(path.join(projectRoot, '.claude', 'settings.json')).why;
+    return why ? { name: '.claude/settings.json', why, member: false } : found;
+}
+
 /** What a walk may say of the agents choice: a value it cannot know is 'unknown - ...', never absent and never the default. */
 export interface AgentsShown
 {
@@ -225,11 +239,7 @@ export function agentsShown(projectRoot: string, o: { dataRoot: string; configDi
     const full = readAgents(projectRoot, o);
     const team = teamProject ? teamAgents(projectRoot, o) : null;
     const read = team ?? full;
-    const found = unreadAgents(projectRoot, { ...o, team: teamProject });
-    // The project's own variables file outranks settings.json, which outranks the members and the account file.
-    const own = found && !found.member ? found : null;
-    const shared = !own && read.from !== 'own' && read.from !== 'settings.local.json' ? settingsHeld(path.join(projectRoot, '.claude', 'settings.json')).why : '';
-    const file = own ?? (shared ? { name: '.claude/settings.json', why: shared, member: false } : found);
+    const file = unreadChoice(projectRoot, { ...o, team: teamProject, from: read.from });
     const cannot = file ? `${file.name} cannot be read (${file.why})` : '';
     const beside = read.from === 'settings.local.json';
     return {

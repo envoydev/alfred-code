@@ -519,11 +519,15 @@ test('agents: --agents-mine lifts no malformed own value where D3 would refuse t
 });
 
 // A team file with no agents key: the account file and the team's settings.json are reached.
-const noTeamKey = (repo: string): void =>
+const dropTeamKey = (repo: string): void =>
 {
     const data = JSON.parse(fs.readFileSync(HELD_AT(repo), 'utf8')) as Record<string, unknown>;
     delete data.Agents;
     fs.writeFileSync(HELD_AT(repo), `${JSON.stringify(data, null, 2)}\n`);
+};
+const noTeamKey = (repo: string): void =>
+{
+    dropTeamKey(repo);
     gitIn(repo, 'commit', '-qam', 'no key');
 };
 const badIn = (file: string): void =>
@@ -558,6 +562,43 @@ test('agents: a malformed value in the team\'s .claude/settings.json hints as th
             assert.strictEqual(r.code, 1, scope);
             assert.ok(r.err.trim().endsWith(`(in .claude/settings.json); ${hint}`), r.err);
         }
+});
+
+// A .claude/settings.json that does not parse may hold the team's value: what lies beneath it must not prune.
+const brokenShared = (repo: string): void => fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), '{ oops\n');
+const rulesAndCursor = (repo: string): string =>
+    `${fs.readdirSync(path.join(repo, '.claude', 'rules')).sort().join(',')}|${cursorFiles(repo)}`;
+const SHARED_UNREAD = `  !! agents: .claude/settings.json cannot be read (not valid JSON) - ${UNKNOWN}\n`;
+for (const scope of ['project', 'user', 'local'])
+    test(`agents: a .claude/settings.json that does not parse, with no key above it, is unknown - nothing removed, ${scope} scope`, POSIX_ONLY, () =>
+    {
+        for (const [commit, account] of [[true, 'claude'], [false, 'claude'], [false, 'cursor']] as const)
+        {
+            const what = `${commit ? 'tracked' : 'untracked'}, account ${account}`;
+            let found = '';
+            const r = teamRun({ team: 'claude,cursor', scope, commit, args: ['--agents-mine', 'claude'], lay: (repo) =>
+            {
+                if (commit) noTeamKey(repo);
+                else dropTeamKey(repo);
+                brokenShared(repo);
+                fs.mkdirSync(path.join(repo, '..', 'acct'), { recursive: true });
+                fs.writeFileSync(path.join(repo, '..', 'acct', 'settings.json'), `${JSON.stringify({ env: { ALFRED_CODE_AGENTS: account } })}\n`);
+                found = rulesAndCursor(repo);
+            }, also: (repo) => ({ rules: rulesAndCursor(repo), shared: '' }) });
+            assert.strictEqual(r.code, 0, `${what}: ${r.err}`);
+            assert.strictEqual(count(r.out, SHARED_UNREAD), 1, `${what}: ${r.out}`);
+            assert.match(r.out, /^agents: claude,cursor \(default - both\)$/m, what);
+            assert.strictEqual(count(r.out, '!! agents: .claude/settings.json cannot be read - your own choice is not written'), 1, what);
+            assert.doesNotMatch(found, /^\||\|$/, what);
+            assert.strictEqual(r.after!.rules, found, what);
+        }
+    });
+test('agents: a broken .claude/settings.json under a team key variables.json holds says nothing of the choice', POSIX_ONLY, () =>
+{
+    const r = teamRun({ args: [], lay: brokenShared });
+    assert.strictEqual(r.code, 0, r.err);
+    assert.doesNotMatch(r.out, /agents: \.claude\/settings\.json cannot be read/);
+    assert.match(r.out, /^agents: claude \(saved\)$/m);
 });
 
 test('agents: a --agents dropped over an unread file is named without the chain or --agents-mine, and leaves no mark', POSIX_ONLY, () =>

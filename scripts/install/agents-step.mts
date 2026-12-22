@@ -7,8 +7,8 @@ import * as stampLayer from './stamp-command.mts';
 import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED, variablesName } from '../../stack/hooks/layout-variables.mts';
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
-import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
-import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, mineBlocked, servedAgents, settingsUnread, teamState } from './agents-mine.mts';
+import { readAgents, teamAgents } from './agents-read.mts';
+import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, mineBlocked, servedAgents, settingsUnread, teamState, unreadChoice } from './agents-mine.mts';
 import { log, plain } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
 import type { ParsedArgs } from './args.mts';
@@ -69,7 +69,7 @@ export function malformedRefusal(o: { projectRoot: string; dataRoot: string; con
     // `team` removes only one of the three literals, so it writes over no malformed value.
     if (o.args.agentsMine && o.args.agentsMine !== AGENTS_MINE_TEAM)
     {
-        const blocked = mineBlocked(o.projectRoot, state, unreadAgents(o.projectRoot, { ...where, team: true }));
+        const blocked = mineBlocked(o.projectRoot, state, unreadChoice(o.projectRoot, { ...where, team: true, from: team.from }));
         if (blocked === '') return '';
         why = `${blocked}\n`;
     }
@@ -110,8 +110,9 @@ export function agentsStep(ctx: InstallerContext): void
     // A --agents at local scope is dropped where git tracks the file or does not say it does not (variables.heldNameByGit).
     const dataDir = path.resolve(ctx.projectRoot, ctx.dataInfo.root);
     const heldName = ctx.args.scope === 'local' && ctx.args.agents !== '' ? variables.heldNameByGit(dataDir, variablesName(dataDir)) : null;
-    // A variables file that is there and gives no values: its choice is unknown, not absent. Both agents are served, so no prune follows,
-    // and no developer value is written. A --agents that holds (not dropped above) is the run's own answer and needs no read.
+    // A variables file that is there and gives no values, or a settings.json that does not parse with no key above it: the choice is
+    // unknown, not absent. Both agents are served, so no prune follows, and no developer value is written. A --agents that holds
+    // (not dropped above) is the run's own answer and needs no read.
     // A malformed saved value stops a writing run before it starts (malformedRefusal); a read-only run reads both agents and says so,
     // of the team's value too where a developer's own hides it.
     if (ctx.args.printPlan)
@@ -122,7 +123,7 @@ export function agentsStep(ctx: InstallerContext): void
         if (saved.error !== '' && !ctx.args.agents && !(teamBad && !isOwn(saved, team)))
             say(saved, (ctx.agentsTeam ? ownPlace : inPlace)(saved, ctx.projectRoot, ctx.dataInfo.root));
     }
-    const found = unreadAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, team: ctx.agentsTeam });
+    const found = unreadChoice(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, team: ctx.agentsTeam, from: team.from });
     const unread = ctx.args.agents === '' || heldName !== null ? found : null;
     ctx.agentsUnread = unread !== null;
     if (unread)
