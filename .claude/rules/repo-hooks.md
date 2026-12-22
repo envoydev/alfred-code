@@ -1622,9 +1622,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     branches all take it. It is resolved on the first target outside the project (`lazyAllowances`), so an in-project call reads no file and
     spawns no git. The file is read on each call (each hook call is a new process): no restart, no cache. The key opens folders only where
     `variablesTrust` (`variables-trust.mts`, the one verdict the guard and status share) answers `untracked`: it runs `git ls-files --error-unmatch`
-    for the file at its real path with a 3,000 ms timeout; exit 0 is `tracked`, an error, a timeout or a repository git refuses is `unknown`, and no
-    `.git` entry at or above the file is `norepo`. `tracked`, `unknown` and `norepo` open nothing from the key and the env list stands (fail
-    closed). Each key entry first passes `allowOutsideRefusal`: a filesystem root, the home folder or a folder above it, a Claude account folder
+    for the file with a 3,000 ms timeout, asked from the project root by the path relative to it (`git -C <root>`, the child started in the hook's own folder, so a `git init`
+    in the data folder hides nothing and Windows never looks for `git.exe` in the project; a file outside the root is asked from its own folder); exit 0 is `tracked`, an error, a timeout or a repository git refuses is `unknown`, and no
+    `.git` entry at or above the file is `norepo`. A `variables.json` that is a link, or sits behind a linked folder between the root and the file, is `unknown` (`lstat`): git tracks the link, not the content the reader opens. `tracked`, `unknown` and `norepo` open nothing from the key and the env list stands (fail
+    closed). For the key, an entry whose real path is another spelling than its own (a listed link, or an entry under a linked parent) opens nothing and status and the guard's note say 'list the folder's real path' (`ALLOW_REFUSED_LINK`); the env list judges a link by where it leads, as before. Each key entry first passes `allowOutsideRefusal`: a filesystem root, the home folder or a folder above it, a Claude account folder
     or a folder that holds one, a folder inside an account's `plugins/` or `CLAUDE_PLUGIN_ROOT`, a folder that holds the project, and a path in
     the other system's form (Windows or POSIX) than the project root's (`ALLOW_REFUSED_FORM`) are dropped and named by status. So only an env entry can open the plugin carve-out (`pluginOpened`). A throw in the read, the git check or the merge
     leaves the env list as it was (`ownAllowOf`) and never exits 1. The key lifts this guard's asks only: the hook never answers `allow`, so

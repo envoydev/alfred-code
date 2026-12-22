@@ -1639,7 +1639,8 @@ status and validate name the item.
 - It counts only in a `variables.json` that git does not track, in a git repository - so in a `local` install. A tracked
   file is a teammate's, and a clone can carry any list. In a project that commits `variables.json`, or has no git
   repository, list the folders in `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in `.claude/settings.local.json` instead. Where git
-  cannot say the file is untracked, the key opens nothing. Status and validate say which case applies.
+  cannot say the file is untracked, the key opens nothing. Status and validate say which case applies. A `variables.json`
+  that is a link, or sits behind a linked folder, opens nothing either.
 - It merges with `ALFRED_CODE_ALLOW_WRITE_OUTSIDE`, which keeps working unchanged. One list serves reads and writes.
 - It lifts only the stack's asks about reading and writing outside the workspace: the cross-project write guard and its
   read half. The secret, rm, commit and data-class guards, your deny rules, and the memory-folder and record rules still
@@ -1648,8 +1649,10 @@ status and validate name the item.
   permission mode. An entry in a project's `.claude/settings.json` counts only after you trust the folder.
 - It refuses an item that is a filesystem root, the home folder or a folder above it, a Claude account folder or a
   folder that holds one, a folder inside the installed plugins' code, a folder that holds the project, or a path in
-  the other system's form (Windows or POSIX) than this project's. The
-  `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` variable keeps its old handling and is the only way to open the plugins' tree.
+  the other system's form (Windows or POSIX) than this project's. An item whose real path is another spelling - a listed
+  link, or a folder under a linked parent - opens nothing, and status says to list the folder's real path. The
+  `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` variable keeps its old handling, judges a link by where it leads, and is the only way
+  to open the plugins' tree.
 - A write by Claude that adds a folder to either list asks you first, 'No' recommended. Removing a folder passes.
 - To turn it off, remove the key. `guard-cross-project-write` in `ALFRED_CODE_HOOKS_OFF` stands the guard down; a write into the installed plugins' code still asks.
 
