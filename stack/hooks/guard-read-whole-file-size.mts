@@ -116,12 +116,32 @@ const MOVE_WORD = /(?:^|[\s;&|({'"])(?:cd|pushd|popd|chdir|set-location|sl)(?=$|
 const BARE_CD = /(?:^|[;&|\n(])[ \t]*cd[ \t]*(?=$|[;&|\n)])/;
 // What opens a block whose body may not run (an `if`, a loop, a `case`, a group or a function's `{`), wherever the word
 // stands, and what closes one, at the start of a command alone: a doubt leaves the block open.
-const BLOCK_OPENERS = /(?<=^|[\s;&|()])(?:if|for|while|until|select|case|\{)(?=\s|$)/g;
-const BLOCK_CLOSERS = /(?<=(?:^|[;&\n])[ \t]*)(?:fi|done|esac|\})(?=$|[\s;&|)])/g;
-const inBlock = (before: string, inQuotes: (i: number) => boolean): boolean => {
-  const count = (words: RegExp): number => [...before.matchAll(words)].filter((m) => !inQuotes(m.index)).length;
-  return count(BLOCK_OPENERS) > count(BLOCK_CLOSERS);
-};
+const BLOCK_OPENERS = /(?<=^|[\s;&|()])(?:if|for|while|until|select|case|repeat|foreach|\{)(?=\s|\(|$)/g;
+// the lookbehind stands after the word, so it reads back only where a closer is, never from every blank of a long run
+const BLOCK_CLOSERS = /(?:fi|done|esac|\})(?<=(?:^|[;&\n])[ \t]*(?:fi|done|esac|\}))(?=$|[\s;&|)])/g;
+const ARRAY = /=\(([^()]*)\)/g;
+// Where each opener and each closer stands, outside quotes; a line of an array (`a=(` ... `)`) closes nothing.
+function blocksOf(command: string, inQuotes: (i: number) => boolean): { opened: number[], closed: number[] } {
+  const arrays = [...command.matchAll(ARRAY)].map((m) => [m.index, m.index + m[0].length] as const);
+  const places = (words: RegExp): number[] => [...command.matchAll(words)].map((m) => m.index).filter((i) => !inQuotes(i));
+  let k = 0;
+  const closed = places(BLOCK_CLOSERS).filter((i) => {
+    while (k < arrays.length && (arrays[k] as readonly [number, number])[1] <= i) k++;
+    return k === arrays.length || (arrays[k] as readonly [number, number])[0] > i;
+  });
+  return { opened: places(BLOCK_OPENERS), closed };
+}
+// How many of the sorted places stand before `index`.
+function countBefore(places: number[], index: number): number {
+  let low = 0;
+  let high = places.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if ((places[mid] as number) < index) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
 // The folder the shell stands in at `index` of the command, as shell-writes.mts's scan follows its `cd`s, or null where
 // it cannot be trusted: no scan, a call inside a quoted script or a heredoc body, a `cd` that may not have run (inside an
 // open block or subshell, or after `||`, `&&`, `|` or a keyword, on its line or the one above) or that moves only a
@@ -133,12 +153,18 @@ export function baseAt(command: string, index: number, cwd: string): string | nu
   if (scan.inQuotes(index) || scan.command.slice(index, index + 3) !== command.slice(index, index + 3)) return null;
   if (BARE_CD.test(scan.command.slice(0, index))) return null;
   if ((command.slice(0, index).match(MOVE_WORD)?.length ?? 0) !== scan.cds.filter((cd) => cd.index < index).length) return null;
+  let blocks: { opened: number[], closed: number[] } | undefined;
   for (const cd of scan.cds) {
     if (cd.index >= index || (cd.end !== undefined && cd.end < index)) continue; // later, or in a subshell already closed
     if (!Number.isInteger(cd.index)) return null; // a move inside a carried script, such as an `eval`
-    const before = scan.command.slice(0, cd.index).replace(/[ \t]+$/, '');
-    if (cd.end !== undefined || inBlock(before, scan.inQuotes)) return null;
-    if (!/(?:^|[;\n])$/.test(before) || /(?:&&|\|)$/.test(before.trimEnd())) return null;
+    blocks ??= blocksOf(scan.command, scan.inQuotes);
+    if (cd.end !== undefined || countBefore(blocks.opened, cd.index) > countBefore(blocks.closed, cd.index)) return null;
+    // read backwards from the `cd`: a pattern anchored at the end would walk every blank run of a long command once per blank
+    let at = cd.index;
+    while (at > 0 && (scan.command[at - 1] === ' ' || scan.command[at - 1] === '\t')) at--;
+    if (at > 0 && scan.command[at - 1] !== ';' && scan.command[at - 1] !== '\n') return null;
+    while (at > 0 && /\s/.test(scan.command[at - 1] as string)) at--;
+    if (/(?:&&|\|&?)$/.test(scan.command.slice(Math.max(0, at - 2), at))) return null;
     if (/^[^;&|\n()]*(?:(?<!\|)\|(?!\|)|(?<!&)&(?!&))/.test(scan.command.slice(cd.index))) return null;
   }
   return shell.anchorAt(scan.cds, index, cwd, (t) => guardReadWholeFileState.nativePath(shell.unquote(t)));
