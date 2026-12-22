@@ -655,8 +655,31 @@ test('shared layers: the team files and the members, never settings.local.json o
 test('shared layers: an account value is not the team\'s', () =>
 {
     const { p, acct } = teamTree({ account: 'cursor' });
-    const r = layout.agentsOf(p, { env: { CLAUDE_CONFIG_DIR: acct }, layers: 'shared' });
+    const r = layout.agentsOf(p, { env: { CLAUDE_CONFIG_DIR: acct, [layout.AGENTS_KEY]: 'cursor' }, layers: 'shared' });   // the launch env is not the team's either
     assert.deepStrictEqual([r.value, r.saved], ['claude,cursor', false]);
+});
+
+test('shared layers: the checkout\'s settings.json is read, and the checkout\'s own value beats a member\'s', () =>
+{
+    const settings = { env: { [layout.AGENTS_KEY]: 'claude' } };
+    const alone = tree({ 'p': { stamp: true, settings } })('p');
+    assert.strictEqual(layout.agentsOf(alone, { env: { ...ON }, layers: 'shared' }).value, 'claude');
+    for (const api of [{ settings }, { vars: `${layout.AGENTS_KEY}=claude\n` }])
+    {
+        const at = three({ ws: { vars: `${layout.AGENTS_KEY}=cursor\n` }, api });
+        assert.strictEqual(layout.agentsOf(at('ws/api'), { env: { ...ON }, layers: 'shared' }).value, 'claude', JSON.stringify(api));
+    }
+});
+
+test('shared layers: no member\'s settings.local.json is read, and the launch folder\'s only for the workspace switch', (t) =>
+{
+    const local = { env: { [K('HOOKS_OFF')]: 'guard:part' } };
+    const at = three({ ws: { vars: '', local }, api: { local } });
+    const [member, own] = [at('ws'), at('ws/api')].map((root) => path.join(root, '.claude', 'settings.local.json'));
+    const read = t.mock.method(fs, 'readFileSync');
+    layout.variablesOf(at('ws/api'), { env: { ...ON }, layers: 'shared' });
+    const files = read.mock.calls.map((c) => String(c.arguments[0]));
+    assert.deepStrictEqual([files.filter((f) => f === member).length, files.filter((f) => f === own).length], [0, 1]);
 });
 
 test('shared layers: a member\'s variables file is read, its mode file is not', () =>

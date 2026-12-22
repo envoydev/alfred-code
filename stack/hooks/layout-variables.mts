@@ -279,7 +279,7 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
         const chain = workspaceChain(project, { env, startData: project === layers.checkout ? layers.dataRoot : undefined });
         const skip = new Set(chain.ignores.filter((i) => i.category === 'env').map((i) => i.name));
         // The launch folder's own mode file wins first (a sub-folder's on Windows), then the owning project's own file, as at its root.
-        const ownAutoRunUnset = valueIn(settingsEnv(modeFile(layers.modeRoot)), AUTO_RUN_KEY) === undefined
+        const ownAutoRunUnset = which === 'all' && valueIn(settingsEnv(modeFile(layers.modeRoot)), AUTO_RUN_KEY) === undefined
             && valueIn(layers.local, AUTO_RUN_KEY) === undefined;
         for (const member of chain.members)
         {
@@ -313,7 +313,8 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
             if (!skip.has(HOOKS_OFF_KEY))
             {
                 const claude = path.join(member.root, '.claude');
-                hooksOff.push(...hooksOffAt(settingsEnv(path.join(claude, 'settings.local.json')), settingsEnv(path.join(claude, 'settings.json'))).filter((e) => e.includes(':')));
+                const memberLocal = which === 'all' ? settingsEnv(path.join(claude, 'settings.local.json')) : null;
+                hooksOff.push(...hooksOffAt(memberLocal, settingsEnv(path.join(claude, 'settings.json'))).filter((e) => e.includes(':')));
             }
             for (const i of member.ignores) if (i.category === 'env') skip.add(i.name);
         }
