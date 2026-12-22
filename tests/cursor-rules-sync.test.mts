@@ -129,10 +129,29 @@ test('sync: a tracked file drops the record and is left alone', (t) =>
 {
     const env = setup(t);
     seedFile(env, 'ts', WANT);
-    const result = env.run({ record: { ts: sha256(WANT) }, tracked: (rel) => rel === '.cursor/rules/ts.mdc' });
+    const result = env.run({ record: { ts: sha256(WANT) }, tracked: (rel) => (rel === '.cursor/rules/ts.mdc' ? 'yes' : 'no') });
     assert.strictEqual(Object.hasOwn(result.record, 'ts'), false);
     assert.strictEqual(read(fileAt(env)), WANT);
     assert.deepStrictEqual(env.lines, []);
+});
+
+// Re-review N2: where git does not answer, the unpicked column keeps the stack's copy and its record and names it, not drops the record.
+test('sync unpicked: a git probe that does not answer keeps the copy and its record and names it', (t) =>
+{
+    const env = setup(t);
+    seedFile(env, 'ts', WANT);
+    const record = { ts: sha256(WANT) };
+    const result = env.run({ mode: 'unpicked', record, tracked: () => 'failed' });
+    assert.deepStrictEqual({ ...result.record }, record);
+    assert.strictEqual(read(fileAt(env)), WANT);
+    assert.deepStrictEqual(result.removed, []);
+    assert.strictEqual(env.lines.length, 1);
+    assert.match(env.lines[0] ?? '', /^  !! cursor rule left: \.cursor\/rules\/ts\.mdc - git could not say whether it is tracked/);
+    env.lines.length = 0;
+    env.run({ mode: 'unpicked', record, tracked: () => 'failed' });
+    assert.strictEqual(env.lines.length, 1, 'a probe that keeps failing is named each run');
+    const later = env.run({ mode: 'unpicked', record, tracked: () => 'no' });
+    assert.deepStrictEqual(later.removed, ['ts']);
 });
 
 test('sync: a link at .cursor writes nothing through it', POSIX, (t) =>

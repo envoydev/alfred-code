@@ -43,7 +43,7 @@ export function setup(t: TestContext, rules: Record<string, string> = { ts: RAW 
         return { name, file };
     };
     const held = Object.entries(rules).map(([name, raw]) => addStore(name, raw));
-    const run = (over: Partial<SyncInput> = {}) => syncCursorRules({ projectRoot: project, mode: 'picked', rules: held, record: Object.create(null) as Record<string, string>, told: [], created: [], tracked: () => false, log: (line) => lines.push(line), ...over });
+    const run = (over: Partial<SyncInput> = {}) => syncCursorRules({ projectRoot: project, mode: 'picked', rules: held, record: Object.create(null) as Record<string, string>, told: [], created: [], tracked: () => 'no', log: (line) => lines.push(line), ...over });
     return { dir, project, lines, held, addStore, run };
 }
 

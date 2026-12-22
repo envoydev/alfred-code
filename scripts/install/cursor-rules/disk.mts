@@ -8,7 +8,7 @@ import { isStackTextIn } from '../agent-folders/plan.mts';
 import { ask } from './exclude.mts';
 import { ABSENT_CODE, C_LOCALE, FILE_KIND, GIT_ARGS, GIT_TIMEOUT_MS, GIT_TRACKED_ARGS, LOCAL_SCOPE, LOG, NOT_A_REPOSITORY, NOT_EMPTY_CODES, UNTRACKED_STATUS, WHY_KEPT } from './constants.mts';
 import { isPlainName } from './plan.mts';
-import type { FileState, Look, Runtime } from './types.mts';
+import type { FileState, Look, Runtime, TrackedAnswer } from './types.mts';
 
 export const errorCode = (err: unknown): string | undefined => (err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : undefined);
 export const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -42,13 +42,6 @@ export function rulesInsideProject({ realRoot, rulesAt }: { realRoot: string; ru
 {
     try { return isInside(realRoot, fs.realpathSync.native(rulesAt)); }
     catch { return false; }
-}
-
-// A git lookup that throws counts as tracked, so the file is left as it is.
-export function isTracked(probe: (rel: string) => boolean, rel: string): boolean
-{
-    try { return probe(rel); }
-    catch { return true; }
 }
 
 // The probe's answer for one path; a probe that throws is 'failed'.
@@ -134,7 +127,6 @@ export function cursorTracked(projectRoot: string, rt: Runtime, scope: string, a
 
 // The same probe with its three answers kept apart: 'yes' (git tracks it), 'no' (git says it does not, or there is no repository) and
 // 'failed' (git did not answer clearly). Both 'yes' and 'failed' leave the file alone; only 'failed' is a problem to name.
-export type TrackedAnswer = 'yes' | 'no' | 'failed';
 export function trackedAnswer(projectRoot: string, rt: Runtime, scope: string, anyScope = false): (rel: string) => TrackedAnswer
 {
     if (scope !== LOCAL_SCOPE && !anyScope) return () => 'no';

@@ -1,7 +1,10 @@
 // The Cursor rule files' shapes: one file's facts in, one verdict out.
 import type { ACTION, FILE_KIND, MODE } from './constants.mts';
 
-export type Mode = (typeof MODE)[keyof typeof MODE];
+// Git's answer for one file: 'yes' (tracked), 'no' (not tracked, or no repository) or 'failed' (git did not answer clearly).
+export type TrackedAnswer = 'yes' | 'no' | 'failed';
+
+export type Mode =(typeof MODE)[keyof typeof MODE];
 
 // `other`: a folder or special file at the name.
 export type FileState =
@@ -47,7 +50,7 @@ export interface SyncInput
     told: string[];
     created: string[];
     // Git tracks the file at `rel`: local scope in the picked column, every scope in the unpicked one. `() => false` elsewhere.
-    tracked: (rel: string) => boolean;
+    tracked: (rel: string) => TrackedAnswer;
     log: (line: string) => void;
 }
 

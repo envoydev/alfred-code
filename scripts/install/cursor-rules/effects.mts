@@ -8,7 +8,7 @@ import { CURSOR_RULES_DIR, CURSOR_RULE_EXT } from '../../../stack/hooks/rules-se
 import { realKey, realOf } from '../workspace-record.mts';
 import { keptLine, linkEntry } from '../agent-folders/constants.mts';
 import { ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOG, MODE, REMOVED_WHY, TEMP_SUFFIX, TOLD, WHY_KEPT } from './constants.mts';
-import { forget, holdsOthersFiles, isInside, isTracked, look, reasonOf, removeMadeFolder, rulesInsideProject, stateOf, unlinkFile, whyKept } from './disk.mts';
+import { answerOf, forget, holdsOthersFiles, isInside, look, reasonOf, removeMadeFolder, rulesInsideProject, stateOf, unlinkFile, whyKept } from './disk.mts';
 import { cursorRulePlan, isPlainName, isStackCopy, sha256 } from './plan.mts';
 import { mdcText } from './text.mts';
 import type { Pass, SyncInput, SyncResult } from './types.mts';
@@ -137,7 +137,14 @@ function applyName(pass: Pass, name: string, file: string | undefined): void
     const target = path.join(pass.rulesAt, `${name}${CURSOR_RULE_EXT}`);
     const state = stateOf(target);
     const recorded = Object.hasOwn(out.record, name) ? out.record[name] : undefined;
-    const verdict = cursorRulePlan({ mode: input.mode, state, held: file !== undefined, want, tracked: isTracked(input.tracked, FILE_PATH(name)), recorded });
+    const answer = answerOf(input.tracked, FILE_PATH(name));
+    // Cursor left out and git did not say whether a copy that is there is tracked: it stays with its record, and the run names it.
+    if (answer === 'failed' && input.mode === MODE.unpicked && state.kind !== FILE_KIND.absent)
+    {
+        input.log(LOG.trackedUnknown(name));
+        return;
+    }
+    const verdict = cursorRulePlan({ mode: input.mode, state, held: file !== undefined, want, tracked: answer !== 'no', recorded });
     const toldEntry = TOLD.kept(name);
     if (verdict.action === ACTION.tell)
     {
@@ -244,7 +251,7 @@ export function syncCursorRules(input: SyncInput): SyncResult
 
 // The removal (remove.mts) and the git and disk reads (disk.mts) live beside this file; the old import path still serves them.
 export { removeCursorRules } from './remove.mts';
-export { cursorTracked, regularCopies } from './disk.mts';
+export { cursorTracked, regularCopies, trackedAnswer } from './disk.mts';
 
 // The rules this project holds, as the Cursor session start reads them (the project's own store and its workspace members').
 // null: they could not be read, or the walk found another project or no store - the pass then changes nothing.

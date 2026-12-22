@@ -16,7 +16,7 @@ import * as nativeRules from './native-rules.mts';
 import { CANARY_RULE } from './native-rules-constants.mts';
 import * as workspace from './workspace.mts';
 import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE, LOCAL_SCOPE, LOG as CURSOR_LOG, MODE as CURSOR_MODE, REPORT_KIND as CURSOR_KIND } from './cursor-rules/constants.mts';
-import { cursorTracked, heldRules, regularCopies, syncCursorRules } from './cursor-rules/effects.mts';
+import { heldRules, regularCopies, syncCursorRules, trackedAnswer } from './cursor-rules/effects.mts';
 import { ownExcludes, syncExcludes } from './cursor-rules/exclude.mts';
 import * as childKeep from './child-keep.mts';
 import * as links from './links.mts';
@@ -93,7 +93,7 @@ function writeCursorRules(ctx: Ctx, refused: boolean): void
     const picked = ctx.agents.cursor;
     const done = syncCursorRules({ projectRoot: ctx.projectRoot, mode: picked ? CURSOR_MODE.picked : CURSOR_MODE.unpicked, rules: heldRules(ctx.projectRoot, ctx.env),
         record: ctx.cursorRules ?? stampLayer.readCursorRules(ctx.stampFile), told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs,
-        tracked: cursorTracked(ctx.projectRoot, ctx.rt, ctx.args.scope, !picked), log: ctx.log });
+        tracked: trackedAnswer(ctx.projectRoot, ctx.rt, ctx.args.scope, !picked), log: ctx.log });
     ctx.cursorRules = done.record;
     ctx.agentRecord = { ...ctx.agentRecord, toldTracked: done.told.sort(), createdDirs: done.created.sort() };
     const exclude = { projectRoot: ctx.projectRoot, rt: ctx.rt, log: ctx.log };

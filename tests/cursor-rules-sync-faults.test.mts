@@ -276,7 +276,7 @@ test('sync: a held name whose store file is gone keeps its record even when git 
     const first = env.run();
     fs.rmSync(env.held[0]?.file as string);
     env.lines.length = 0;
-    const second = env.run({ record: first.record, created: first.created, tracked: () => true });
+    const second = env.run({ record: first.record, created: first.created, tracked: () => 'yes' });
     assert.strictEqual(second.record.ts, first.record.ts);
     assert.strictEqual(read(fileAt(env)), WANT);
     assert.deepStrictEqual(env.lines.filter((line) => line.includes('store rule could not be read')).length, 1);
