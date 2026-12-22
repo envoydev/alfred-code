@@ -169,7 +169,7 @@ export const LAYOUT_MOVES: readonly Readonly<LayoutMove>[] = Object.freeze(([
 //             so a seat in a worktree writes the state the main session and the next seat read.
 const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];
 export const holdsRecord = (dir: string): boolean => INSTALL_RECORDS.some((r) => fs.existsSync(path.join(dir, '.claude', ...r)));
-// THE SESSION'S ROOT, one answer for the guards that must agree on it (the cross-project guard and the config guard): CLAUDE_PROJECT_DIR, which the harness
+// THE SESSION'S ROOT, the cross-project guard's (the config guard keeps `CLAUDE_PROJECT_DIR || cwd` and also watches this root's files in settingsAt): CLAUDE_PROJECT_DIR, which the harness
 // sets for every hook; else the nearest folder at or above `cwd` holding a `.git` entry, since `cwd` may be a sub-folder the session moved into; else `cwd` itself.
 // The climb stops at the home folder, as gitTopOf's does: a `.git` in the home (a dotfiles repository) makes no project of every folder under it, and a home is never a root.
 export function sessionRoot(cwd: string, env: Env = process.env): string

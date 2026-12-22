@@ -164,7 +164,8 @@ guardCrossProjectWriteState.readHits = null;
 })();
 
 const cwd0 = guardCrossProjectWriteState.payload.cwd || process.cwd();
-// The root is the config guard's too (layout.sessionRoot): the two guards must name the one folder whose variables.json holds the allow list.
+// The root is layout.sessionRoot's. The config guard keeps `CLAUDE_PROJECT_DIR || cwd` as its own root and also watches this root's files in settingsAt,
+// so the guard that opens the allow list and the guard that watches it never name different files.
 const root = (() => {
   try { if (layout) return layout.sessionRoot(cwd0); } catch { /* the fallback below */ }
   return process.env.CLAUDE_PROJECT_DIR || nearestRepoRoot(cwd0) || cwd0;
