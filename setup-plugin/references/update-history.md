@@ -1639,8 +1639,12 @@ status and validate name the item.
 - It counts only in a `variables.json` that git does not track, in a git repository - so in a `local` install. A tracked
   file is a teammate's, and a clone can carry any list. In a project that commits `variables.json`, or has no git
   repository, list the folders in `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in `.claude/settings.local.json` instead. Where git
-  cannot say the file is untracked, the key opens nothing. Status and validate say which case applies. A `variables.json`
-  that is a link, or sits behind a linked folder, opens nothing either.
+  cannot say the file is untracked, the key opens nothing. Status and validate say which case applies. A file tracked by
+  a submodule or a nested repository counts as tracked. A `variables.json` that is a link, or sits in or behind a linked
+  folder, opens nothing either.
+- The config guard asks before a command takes a tracked `variables.json` out of git's index (`git rm --cached`,
+  `git restore --staged`, `git reset <path>`, `git update-index --force-remove`), since an untracked file opens its
+  folders. On an ignored, untracked file these commands run with no ask.
 - It merges with `ALFRED_CODE_ALLOW_WRITE_OUTSIDE`, which keeps working unchanged. One list serves reads and writes.
 - It lifts only the stack's asks about reading and writing outside the workspace: the cross-project write guard and its
   read half. The secret, rm, commit and data-class guards, your deny rules, and the memory-folder and record rules still
@@ -1649,8 +1653,9 @@ status and validate name the item.
   permission mode. An entry in a project's `.claude/settings.json` counts only after you trust the folder.
 - It refuses an item that is a filesystem root, the home folder or a folder above it, a Claude account folder or a
   folder that holds one, a folder inside the installed plugins' code, a folder that holds the project, or a path in
-  the other system's form (Windows or POSIX) than this project's. An item whose real path is another spelling - a listed
-  link, or a folder under a linked parent - opens nothing, and status says to list the folder's real path. The
+  the other system's form (Windows or POSIX) than this project's. An item that is a link or sits under one - a link to a
+  folder not made yet too - opens nothing, and status says to list the folder's real path. On macOS and Windows another
+  case of the name is the same folder. The
   `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` variable keeps its old handling, judges a link by where it leads, and is the only way
   to open the plugins' tree.
 - A write by Claude that adds a folder to either list asks you first, 'No' recommended. Removing a folder passes.
