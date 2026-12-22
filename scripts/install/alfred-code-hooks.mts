@@ -91,7 +91,11 @@ function writeCursorRules(ctx: Ctx, refused: boolean): void
     // A key never saved is no pick and no un-pick: the pass is skipped, the stamp's record and the told entries are carried as they are.
     if (ctx.agents.source === AGENTS_DEFAULT_SOURCE) return;
     const picked = ctx.agents.cursor;
-    const done = syncCursorRules({ projectRoot: ctx.projectRoot, mode: picked ? CURSOR_MODE.picked : CURSOR_MODE.unpicked, rules: heldRules(ctx.projectRoot, ctx.env),
+    // A workspace root writes only its own rules: one a member alone picked is in the root's store, but its text stays with the session
+    // start. Left out of the held list, a copy an earlier run wrote and recorded goes as a rule no longer held (the native pass's cut).
+    const memberOnly = new Set(ctx.held ? childKeep.memberOnlyRules(ctx.held.rules, ctx.held.keptRules) : []);
+    const own = heldRules(ctx.projectRoot, ctx.env)?.filter((rule) => !memberOnly.has(rule.name)) ?? null;
+    const done = syncCursorRules({ projectRoot: ctx.projectRoot, mode: picked ? CURSOR_MODE.picked : CURSOR_MODE.unpicked, rules: own,
         record: ctx.cursorRules ?? stampLayer.readCursorRules(ctx.stampFile), told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs,
         tracked: trackedAnswer(ctx.projectRoot, ctx.rt, ctx.args.scope, !picked), log: ctx.log });
     ctx.cursorRules = done.record;

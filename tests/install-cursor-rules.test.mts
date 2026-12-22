@@ -15,7 +15,7 @@ import { REPORT_KIND } from '../scripts/install/cursor-rules/constants.mts';
 import { POSIX_NOT_ROOT } from '../scripts/cursor-rules-sync-fixture.mts';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { POSIX_ONLY, releaseExport, scrubStackEnv, seedRun, skipWithout, treeHash } from '../scripts/seed-sandbox.mts';
-import { RULE_SEL, lineOf } from './install-store-fixture.mts';
+import { KID_SEL, RULE_SEL, child, joinApi, lineOf } from './install-store-fixture.mts';
 
 // The update tests spawn the rules-session hook: the suite takes the hook-test containment helper.
 isolateHookSuite();
@@ -531,4 +531,51 @@ test('update over v3.28.0 with no --agents writes no .mdc', skipWithout('v3.28.0
     assert.strictEqual(lineOf(r.result.stamp, 'cursor-rules'), null);
     assert.ok(!r.out.includes('cursor rule written'), r.out);
     assert.strictEqual(after.variables === null || !/"Agents"/.test(after.variables), true, String(after.variables));
+});
+
+// ---- Task 11, case 11: a workspace root writes only its own held rules. A rule only a member picked is in the root's store, but its
+// text stays with the hook at the root (the spec's non-goal). ----
+const MEMBER_RULE = 'typescript-conventions';
+const KID_WITH_MEMBER_RULE = `${KID_SEL}rule ${MEMBER_RULE}\n`;
+const mdcNamesAt = (dir: string): string[] => (fs.existsSync(path.join(dir, '.cursor', 'rules')) ? fs.readdirSync(path.join(dir, '.cursor', 'rules')).filter((f) => f.endsWith('.mdc')).map((f) => f.slice(0, -4)).sort() : []);
+const rootAnswer = (ws: string) => ({ names: mdcNamesAt(ws), sends: cursorStart(ws).includes(headingOf(MEMBER_RULE)), record: Object.keys(recordAt(ws)) });
+const recordAt = (dir: string): Record<string, string> =>
+    Object.fromEntries((lineOf(readOr(path.join(dir, ...STAMP)) ?? '', 'cursor-rules') ?? '').split(',').filter(Boolean).map((p) => [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1)]));
+
+test('workspace root: a rule only a member picked gets no .mdc at the root, and the hook keeps sending it there', POSIX_ONLY, () =>
+{
+    const r = child([
+        { act: 'install', args: BOTH },
+        { at: 'api', sel: KID_WITH_MEMBER_RULE, before: joinApi, args: BOTH },
+        { at: '.', act: 'update', args: BOTH, after: (ws) => rootAnswer(ws) },
+    ]);
+    const root = r.steps[2] as ReturnType<typeof rootAnswer>;
+    assert.ok(root.names.includes('alfred-security'), String(root.names));
+    assert.ok(!root.names.includes(MEMBER_RULE), `the root holds a copy of the member's rule: ${root.names}`);
+    assert.ok(!root.record.includes(MEMBER_RULE), 'and records it');
+    assert.ok(root.sends, 'the hook still sends the member rule at the root');
+});
+
+test('workspace root: a recorded copy of a member-only rule is removed at the next update, and the hook then sends its text', POSIX_ONLY, () =>
+{
+    const r = child([
+        { act: 'install', args: BOTH },
+        { at: 'api', sel: KID_WITH_MEMBER_RULE, before: joinApi, args: BOTH },
+        { at: '.', act: 'update', args: BOTH, before: (ws) =>
+        {
+            // What an earlier build left: the member's rule written at the root, marked and recorded.
+            const text = mdcText(fs.readFileSync(path.join(ws, '.alfred', 'stack', 'rules', `${MEMBER_RULE}.md`), 'utf8'), MEMBER_RULE) as string;
+            fs.mkdirSync(path.join(ws, '.cursor', 'rules'), { recursive: true });
+            fs.writeFileSync(path.join(ws, '.cursor', 'rules', `${MEMBER_RULE}.mdc`), text);
+            const stamp = path.join(ws, ...STAMP);
+            const held = fs.readFileSync(stamp, 'utf8');
+            fs.writeFileSync(stamp, held.replace(/^cursor-rules: (.*)$/m, (_all, list: string) => `cursor-rules: ${list},${MEMBER_RULE}=${sha256(text)}`));
+            assert.ok(cursorStart(ws).includes(headingOf(MEMBER_RULE)) === false, 'set-up: the planted copy stands the root hook down');
+        }, after: (ws) => rootAnswer(ws) },
+    ]);
+    const root = r.steps[2] as ReturnType<typeof rootAnswer>;
+    assert.ok(!root.names.includes(MEMBER_RULE), `the copy stays: ${root.names}`);
+    assert.ok(!root.record.includes(MEMBER_RULE), 'its record stays');
+    assert.ok(root.sends, 'the hook sends the rule\'s text at the root');
+    assert.ok(root.names.includes('alfred-security'), 'the root\'s own copies stay');
 });
