@@ -26,8 +26,9 @@ interface Case {
   files?: string[]; rows?: string[]; command?: string;
   // a receipt: `true` the helper's VERIFIED one quoting EARLIER, a string its own text, an edit of the helper's one
   receipt?: true | string | ((body: string) => string);
+  env?: Record<string, string>; // the gate's own environment
 }
-function run({ files = ['a.txt'], rows = [], command = 'git commit -m x', receipt }: Case) {
+function run({ files = ['a.txt'], rows = [], command = 'git commit -m x', receipt, env: extra = {} }: Case) {
   const dir = fs.mkdtempSync(path.join(TMP, 'r-'));
   const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
@@ -52,7 +53,7 @@ function run({ files = ['a.txt'], rows = [], command = 'git commit -m x', receip
   }
   return legacyBlock(spawnSync(process.execPath, [GUARD], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `rulings-${n}`, tool_name: 'Bash', tool_input: { command }, cwd: dir, transcript_path: tp }),
-    cwd: dir, encoding: 'utf8', env }));
+    cwd: dir, encoding: 'utf8', env: { ...env, ...extra } }));
 }
 const passes = (c: Case, why = '') => { const r = run(c); assert.equal(r.status, 0, `${why}\n${r.stderr}`); };
 const asks = (c: Case, why = '') => {
@@ -178,19 +179,51 @@ test('a receipt written inside the command needs a proven word on a small change
   passes({ rows: [newestRow('commit it')], command: inCommand });
 });
 
-// 5. a typed row past the row limit: the newest turn, unread
+// Fix pass 3: a long row is read like any row, a user row and a message typed while the model works alike
 const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(300 * 1024) } };
-const long = [image, { type: 'text', text: 'commit it' }];
-test('a typed row past the row limit is the newest turn and gives no consent', () => {
-  asks({ rows: [typed('commit it'), newestRow(long)] });
-  asks({ rows: [newestRow(long)] });
+const small = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } };
+const long = (words: string) => [image, { type: 'text', text: words }];
+const queued = (prompt: unknown) => JSON.stringify({ type: 'attachment', timestamp: '2026-11-27T10:05:00Z', attachment: { type: 'queued_command', prompt, origin: { kind: 'human' } } });
+const broken = (type: string) => `{"type":"${type}","timestamp":"2026-11-27T10:05:00Z","message":{"role":"user","content":"do not com`;
+test("'commit it' beside a long pasted picture is consent", () => {
+  passes({ rows: [newestRow(long('commit it'))] });
+  passes({ rows: [typed('fix it'), queued(long('commit it'))] });
 });
-test('a typed row past the row limit shuts the small receipt route and not a large commit', () => {
-  asks({ rows: [typed(EARLIER), newestRow(long)], receipt: true });
-  passes({ files: big, rows: [typed(EARLIER), typed('do not commit yet', '10:01:00'), newestRow(long)], receipt: true });
+test('a long row is read for what it says', () => {
+  asks({ rows: [typed('commit it'), newestRow(long('do not commit yet'))] });
+  asks({ rows: [typed('commit it'), queued(long('wait, do not commit'))] });
+  asks({ rows: [typed(EARLIER), newestRow(long('do not commit yet'))], receipt: true });
+  passes({ rows: [typed(EARLIER), newestRow(long('now fix the typo'))], receipt: true });
+  asks({ files: big, rows: [typed(EARLIER), newestRow(long('do not commit yet'))], receipt: true });
 });
+test('a typed row that does not parse is the newest turn, unread', () => {
+  asks({ rows: [typed('commit it'), broken('user')] });
+  asks({ rows: [typed(EARLIER), broken('user')], receipt: true });
+  passes({ files: big, rows: [typed(EARLIER), typed('do not commit yet', '10:01:00'), broken('user')], receipt: true });
+});
+
+// A turn with a picture and no text, read as at 5027e95b1: one picture is no typed turn, two are a turn with no words
+for (const [name, picture] of [['short', small], ['long', image]] as const) {
+  test(`one ${name} picture and no text leaves the older turn newest; two are a turn with no words`, () => {
+    passes({ rows: [typed('commit it'), newestRow([picture])] });
+    asks({ rows: [typed('commit it'), newestRow([picture, picture])] });
+  });
+}
+
 test("a person's answer after a long typed row is still their word", () => { passes({ rows: [newestRow(long), picked('Commit now (Recommended)')] }); });
 test('a tool result past the row limit is no typed turn', () => {
   const result = JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:05:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b1', content: 'x'.repeat(300 * 1024) }] } });
   passes({ rows: [typed('commit it'), result] });
+});
+
+// Fix pass 3: a commit that cannot be measured passes on the receipt the command writes, as a large one does
+test('an in-command receipt on a commit that cannot be measured passes, unless the newest message refuses the commit', { skip: process.platform === 'win32' }, () => {
+  const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  // only the call `measure` makes spells `--numstat -z`; the staged scan puts `-z` first
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" --numstat -z "*) exit 128;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  passes({ rows: later, command: inCommand, env });
+  asks({ rows: [newestRow('do not commit yet')], command: inCommand, env });
+  assert.match(asks({ rows: later, env }), /could not be measured here/);
 });

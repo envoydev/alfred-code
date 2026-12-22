@@ -27,8 +27,18 @@ test("a typed 'tool_result' row is the stop hook's newest turn", () => {
   assertParked(p, 'x3', send(p, 'x3', ask(), typedAgo([typedRow('commit it'), typedRow('tool_result')])), /a commit or push consent/);
 });
 
-test('a typed row past the row limit covers no commit ask', () => {
+const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(300 * 1024) } };
+const content = (blocks: unknown[]) => ({ ...typedRow(''), message: { role: 'user', content: blocks } });
+
+test("'commit it' beside a long pasted picture covers the commit ask", () => {
   const p = live('x4');
-  const long = typedRow(`commit it\n${'x'.repeat(300 * 1024)}`);
-  assertParked(p, 'x4', send(p, 'x4', ask(), typedAgo([long])), /a commit or push consent/);
+  const r = send(p, 'x4', ask(), typedAgo([content([image, { type: 'text', text: 'commit it' }])]));
+  assert.strictEqual(reason(r), COVERED, r.stdout);
+});
+
+test('a picture with no text is read as the gate reads it: one is no turn, two are a turn with no words', () => {
+  const one = live('x5');
+  assert.strictEqual(reason(send(one, 'x5', ask(), typedAgo([typedRow('commit it'), content([image])]))), COVERED);
+  const two = live('x6');
+  assertParked(two, 'x6', send(two, 'x6', ask(), typedAgo([typedRow('commit it'), content([image, image])])), /a commit or push consent/);
 });

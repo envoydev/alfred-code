@@ -479,9 +479,12 @@ entryRun7(ctx);
 // files only (`git add -A && git commit`) read as 'nothing to commit' and passed ungated
 // (reproduced: three 40-line new files, exit 0). An untracked file is one row and its line
 // count is its churn - the same arithmetic a staged add gets.
+let measured = false;
 try {
   // docs and state files alone need no word - but not where the latest message leaves one of them out
-  if (entryRun8(ctx)) { refuseBarred(newestBar(!!carried)); process.exit(0); }
+  const empty = entryRun8(ctx);
+  measured = true;
+  if (empty) { refuseBarred(newestBar(!!carried)); process.exit(0); }
   if (ctx.files <= 2 && ctx.lines <= 15) {
     let left = '';   // a file this commit takes in that the latest message leaves out
     const takesExcluded = (excluded: string[]) => (left = takenExcluded(ctx, excluded)) !== '';
@@ -512,6 +515,14 @@ try {
     process.exit(0);
   }
 } catch (e) {
+  // A receipt the command writes, on a commit that could not be measured, is judged as a large commit's: only the newest
+  // message stands against it, and a read of it that fails refuses.
+  if (carried && !measured) {
+    let bar = 'Blocked: git commit - the latest message could not be held against this commit (git failed). Run the commit again.\n';
+    try { bar = newestBar(true); } catch { /* the refusal above */ }
+    refuseBarred(bar);
+    process.exit(0);
+  }
   refuseTimedOut(e, ctx.payload, undefined, ctx);
   // Outside a repository there is nothing to measure or to gate. Inside one, a failed measure (an unborn HEAD is measured against
   // the empty tree, so only a failure of that too reaches here; the trivial ledger's own git read rethrows a failure to here as well) refuses the commit as unmeasured - a first commit is normal work,

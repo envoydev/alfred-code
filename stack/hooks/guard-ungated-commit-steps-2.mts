@@ -2,7 +2,7 @@
 // A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 import fs from 'node:fs';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude, TYPED_ROW_LIMIT } from './guard-ungated-commit-receipts.mts';
+import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude, typedRowText } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
@@ -179,9 +179,9 @@ export function transcriptScan(ctx: UngatedCommitContext) {
       // A message the user typed while the model worked is a `queued_command` attachment, not a user row (final review I2): a
       // human-origin one is a typed turn, so its 'commit it' gives consent and its 'wait, do not commit' takes it back. A task
       // notice or any other origin is the harness's. Same transcript file; discard-consent.mts reads these rows too.
-      if (line.includes('"queued_command"') && line.length < 256 * 1024) {
+      if (line.includes('"queued_command"') && !/"type"\s*:\s*"tool_result"/.test(line)) {
         let row;
-        try { row = JSON.parse(line); } catch { row = null; }
+        try { row = JSON.parse(line); } catch { row = null; ctx._scan.typedRaw.push({ text: '', ts: 0, unread: true }); }
         const att = row && row.type === 'attachment' && row.attachment;
         if (att && att.type === 'queued_command' && att.origin && att.origin.kind === 'human') {
           const text = textOf(att.prompt);
@@ -194,19 +194,14 @@ export function transcriptScan(ctx: UngatedCommitContext) {
       // A turn the user TYPED: a user row whose content is text, never a tool_result (an ask's answer is the
       // harness's row) and never a meta row (a skill body, a command expansion). The raw test names a tool_result BLOCK
       // (a typed string holds its quotes escaped, so no typed row is lost) and spares the parse of those large rows.
-      // A typed row past TYPED_ROW_LIMIT (a pasted picture) is the newest turn with its text unread: it consents to nothing.
+      // A row of any length is read (a pasted picture makes a long one); one that does not parse is the newest turn, its text
+      // unread: it consents to nothing.
       if (/"type"\s*:\s*"user"/.test(line) && !/"type"\s*:\s*"tool_result"/.test(line)) {
-        const long = line.length >= TYPED_ROW_LIMIT;
         let row;
-        try { row = JSON.parse(line); } catch { if (long) ctx._scan.typedRaw.push({ text: '', ts: 0, unread: true }); return; }
+        try { row = JSON.parse(line); } catch { ctx._scan.typedRaw.push({ text: '', ts: 0, unread: true }); return; }
         if (!row || row.type !== 'user' || row.isMeta || row.isCompactSummary) return;   // a compaction summary quotes old words: never a typed turn
-        const blocks = row.message && row.message.content;
-        if (Array.isArray(blocks) && blocks.some((b) => b && b.type === 'tool_result')) return;
-        const text = textOf(row.message && row.message.content);
-        if (long) {
-          if (!harnessRow(text) && !/^\s*<(?:local-command|bash-|task-notification)/.test(text) && !/^\s*Stop hook feedback:/.test(text)) ctx._scan.typedRaw.push({ text: '', ts: tsOf(row), unread: true });
-          return;
-        }
+        const text = typedRowText(row.message && row.message.content);
+        if (text === null) return;
         // A slash command the user typed opens with its tags and is a typed turn whose words are its `<command-args>` (empty with
         // none): a later command, `/model opus` included, ends an earlier 'commit it' (N01, one extra ask on the safe side).
         // Any other row is a typed turn unless the harness wrote it: the gate's own openers joined with the prelude's
@@ -215,7 +210,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
           const args = ((/<command-args>([\s\S]*?)<\/command-args>/.exec(text) || [])[1] || '').trim();
           if (args) ctx._scan.typed.push(normQuote(args));
           ctx._scan.typedRaw.push({ text: args, ts: tsOf(row) });
-        } else if (!/^\s*<(?:command-name|local-command|bash-|task-notification)/.test(text) && !harnessRow(text) && !/^\s*Stop hook feedback:/.test(text) && text) {   // a sibling hook's Stop hold is the harness's row (final review I1)
+        } else if (!/^\s*<(?:command-name|local-command|bash-|task-notification)/.test(text) && !harnessRow(text) && !/^\s*Stop hook feedback:/.test(text)) {   // a sibling hook's Stop hold is the harness's row (final review I1)
           ctx._scan.typed.push(normQuote(text));
           ctx._scan.typedRaw.push({ text, ts: tsOf(row) });
         }

@@ -187,8 +187,13 @@ export const CONSENT_QUOTE_CAP = 1000;
 export const LINE_BREAKS = /\s*[\r\n]+\s*/g;
 // A typed turn is judged one sentence at a time, so the cap above bounds a sentence and not a long message (N01, 2026-11-27).
 export const SENTENCE_END = /[.!?\n]+/;
-// A user row this long is not read as a typed turn's text: the gate counts it as the newest turn, unread, and the stop hook agrees.
-export const TYPED_ROW_LIMIT = 256 * 1024;
+// The words of a user row's content, for the gate and the stop hook alike; null where the row is no typed turn: it holds a
+// tool_result block, or its blocks join to nothing (a picture alone - two join to a line break: a turn with no words).
+export function typedRowText(content: unknown): string | null {
+  if (typeof content === 'string') return content || null;
+  if (!Array.isArray(content) || content.some((b) => b && b.type === 'tool_result')) return null;
+  return content.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n') || null;
+}
 // The match key of a quote and of a typed turn (C3): curly quotes straight, the ellipsis sign as three dots, every non-word
 // character a space. A quote cut at '...' is held when each part is, in order, whole words of one typed turn.
 export const CURLY_APOSTROPHE = /[\u2018\u2019\u201B]/g;
