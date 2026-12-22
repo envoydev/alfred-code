@@ -46,6 +46,8 @@ function scoringLevels(words: string[]): Omit<ScoringTail, 'floor'> | null
     const word = first.toLowerCase();
     if (second === undefined && digits(first)) return { ...tail, end: 'rounds', rounds: first };
     if (word === 'level' && (second === undefined || digits(second))) return { ...tail, end: 'level', stall: second ?? null };
+    // 'level [stall]' makes `stall <n>` a natural spelling: it reads as `level <n>`, and a bare `stall` is no end
+    if (word === 'stall' && digits(second)) return { ...tail, end: 'level', stall: second };
     if ((word === 'round' || word === 'rounds') && digits(second)) return { ...tail, end: 'rounds', rounds: second };
     return null;
 }
