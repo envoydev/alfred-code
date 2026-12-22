@@ -217,8 +217,10 @@ export function readHitsOf(): ReadHit[] {
     const search = guardCrossProjectWriteState.tool !== 'Read' && searchRootInZone(abs);
     if (search || inReadZone(abs)) hits.push({ tool: guardCrossProjectWriteState.tool, path: abs, search });
   }
-  return hits;
+  return unasked(hits);
 }
+// Under auto-run a read the user's own prompt asked for raises no ask (prompt-asked.mts).
+const unasked = (hits: ReadHit[]): ReadHit[] => (hits.length ? (require('./prompt-asked.mts') as typeof import('./prompt-asked.mts')).readsNotAsked(guardCrossProjectWriteState.payload, hits) : hits);
 // The prompt for what was read: the verdict of the read half, for the user and the model.
 const readPrompt = (hits: ReadHitList): string => crossReader().readText(hits, { boundary: readBoundary(), homes: [HOME, guardCrossProjectWriteState.HOME_REAL], seat: guardCrossProjectWriteState.SEAT, platform: process.platform });
 // One ask for the hits: the block row names the branch and the basenames, never a content.
@@ -247,11 +249,11 @@ export function shellReadHits() {
     };
   };
   const units = crossReader().scriptUnits(top, childOf);
-  return crossReader().shellReadHits(units, {
+  return unasked(crossReader().shellReadHits(units, {
     dequote: guardCrossProjectWriteState.shell.dequote, isVar: guardCrossProjectWriteState.isVar, platform: process.platform, tool: guardCrossProjectWriteState.tool, root: guardCrossProjectWriteState.ROOT, cwd: guardCrossProjectWriteState.SHELL_CWD,
     resolve: (word, base) => resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base), exists: fs.existsSync, key: fold,
     inZone: inReadZone, searchZone: searchRootInZone,
-  });
+  }));
 }
 // The words of an interpreter call that name an existing path, read from `cwd` where a word is relative. An option is no
 // path and a value option of that interpreter (`-c`, `-e`: code) takes the next word; no script body is read. `exists` is
