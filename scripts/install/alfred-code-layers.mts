@@ -340,10 +340,20 @@ function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'pr
 }
 // An earlier git-hygiene line becomes its pair, with the re-include of the variables file(s) the root holds (git-hygiene-command.mts rewriteOwnLine).
 // Returns why it could not and the file that failed (spelled from the project root, null where the error names none), else null (a caller that
-// must not go on without the lines stops on it, and names that file).
+// must not go on without the lines stops on it, and names that file). A file the writer refuses (a link, a read-only file) is a failure the same way:
+// its lines are not written, so a caller that needs them stops. Each refused file is noted once per run, whichever step asks first.
 function rewriteOwnLines(ctx: Ctx, root: string): { why: string, file: string | null, op: 'read' | 'write' } | null
 {
-    const left = (f: string, why: string): void => ctx.note(`${path.relative(ctx.projectRoot, f).split(path.sep).join('/')}: the earlier ${root}/ ignore line was not rewritten (${why}) - it stays`);
+    const refused: { why: string, file: string | null, op: 'write' }[] = [];
+    const left = (f: string, why: string): void =>
+    {
+        const rel = path.relative(ctx.projectRoot, f).split(path.sep).join('/');
+        refused.push({ why, file: rel, op: 'write' });
+        const told = ctx.ignoreRefusalsTold ??= new Set<string>();
+        if (told.has(f)) return;
+        told.add(f);
+        ctx.note(`${rel}: the earlier ${root}/ ignore line was not rewritten (${why}) - it stays`);
+    };
     try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root, onRefused: left })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - the /${root}/ lines now ignore /${root}/* and re-include the variables file, so git tracks the stack's variables`); }
     catch (err)
     {
@@ -351,7 +361,7 @@ function rewriteOwnLines(ctx: Ctx, root: string): { why: string, file: string | 
         const file = (err as { file?: unknown }).file;
         return { why: (err as Error).message, file: typeof file === 'string' ? path.relative(ctx.projectRoot, file).split(path.sep).join('/') : null, op: (err as { op?: unknown }).op === 'read' ? 'read' : 'write' };
     }
-    return null;
+    return refused[0] ?? null;
 }
 
 // The line a user adds to let git see the new variables file: where the rule that hides it lives decides the file and the spelling. `source` is

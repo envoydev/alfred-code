@@ -1226,6 +1226,8 @@ test('a project .gitignore that cannot be written is named in the stop line, not
         assert.strictEqual(steps[1]!.heldName, OLD, String(outs[1]));
         assert.match(String(outs[1]), /!! variables: \.gitignore could not be written \(.+\) - \.variables left; the next update tries again/, String(outs[1]));
         assert.doesNotMatch(String(outs[1]), /!! variables: \.alfred\/\.gitignore could not be written/);
+        // The refused file is named once in the run, though two steps ask for the rewrite.
+        assert.strictEqual(String(outs[1]).split('ignore line was not rewritten').length - 1, 1, String(outs[1]));
         assert.strictEqual(steps[2]!.heldName, 'variables.json', 'the next run converts');
     }
     finally { try { fs.chmodSync(projectIgnore, 0o644); } catch { /* the sandbox is gone */ } }
