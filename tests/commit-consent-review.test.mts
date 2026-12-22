@@ -106,12 +106,13 @@ test('C2: an earlier refusal or exclusion keeps the receipt route shut', () => {
   asks(route(`${EARLIER}. Do not commit .env`, [], ['.env']), 'exclusion in the quoted turn');
 });
 // No later word lifts anything: a user who changes their mind says so, and the receipt quotes THAT message
-const then = (message: string, quoted: string) => typed(message, quoted);
+const then = (message: string, at: string) => typed(message, at);
+const AGAIN = /quote enough of the newest message that asks for the commit to tell it from an earlier one/;
 test('N1: after a refusal the receipt must quote a newer message', () => {
   const refused = then('do not commit until I say so', '10:01:00');
   for (const middle of ['yes, rename the field', 'approved, start the build', 'do it with a map', 'update release notes', 'fix merge conflict handling', 'commit it']) {
     const text = asks(route(EARLIER, [refused, then(middle, '10:02:00')]), middle);
-    assert.match(text, /quote the newest message that asks for the commit/, middle);
+    assert.match(text, AGAIN, middle);
   }
   asks(route(EARLIER, [refused, picked('Yes', '10:02:00', 'Rename the field?')]), 'a picked Yes');
   passes({ ...route(EARLIER, [refused, then('ok, commit each step again', '10:02:00')]), quote: 'commit each step again' });
@@ -122,13 +123,43 @@ test('N2: after an exclusion the receipt must quote a newer message', () => {
     'commit the rest, ignore .env', 'remove .env from the index, then commit', 'yes, read .env for the port']) {
     const text = asks(route(LEFT, [then(middle, '10:01:00')], ['.env']), middle);
     assert.match(text, /leaves a path out of the commit, and this commit takes in \.env/, middle);
-    assert.match(text, /quote the newest message that asks for the commit/, middle);
+    assert.match(text, AGAIN, middle);
   }
   passes({ ...route(LEFT, [then('commit .env too', '10:01:00')], ['.env']), quote: 'commit .env too' });
   passes(route(LEFT, [], ['a.txt']));
 });
-test('N1: a quote held by several turns is read from the newest', () => {
-  passes(route(EARLIER, [then('do not commit yet', '10:01:00'), then(`ok, ${EARLIER}`, '10:02:00')]));
+
+// The reading starts at the OLDEST turn that holds the quote, so a later message that repeats the words moves nothing
+test('P1: a message repeating the quoted words does not move the reading past a refusal', () => {
+  const each = (middle: string): Case => ({ rows: [typed('commit it when each step is done'), then('do not commit until I say so', '10:01:00'), then(middle, '10:02:00'),
+    newestRow('now fix the typo')], quote: 'commit it' });
+  for (const middle of ['why did you commit it?', 'who told you to commit it?', 'did you commit it', 'what happens if you commit it?', 'the commit it made is wrong', 'commit it']) {
+    assert.match(asks(each(middle), middle), AGAIN, middle);
+  }
+  passes({ ...each('ok, commit each step again'), quote: 'commit each step again' });
+});
+
+// Exclusions come from every turn; only a quote that names the path as what to commit drops one given before it
+test('P3: an exclusion is dropped only where the quote names its path', () => {
+  const each = (middle: string, files: string[], quote = middle): Case => ({ ...route(LEFT, [then(middle, '10:01:00')], files), quote });
+  for (const middle of ['commit it, excluding .env', 'add .env to .gitignore and commit it', 'looks good, commit it']) {
+    asks(each(middle, ['.env']), middle);
+    passes(each(middle, ['a.txt']), middle);
+  }
+  passes(each('commit .env too', ['.env']));
+  passes(each('commit .env too', ['a.txt']));
+  passes(each('commit a.txt and .env', ['.env']));
+  asks(each('commit it, .env stays local', ['.env']), 'a pronoun beside the path');
+  asks(each('commit a.txt, .env stays local', ['.env']), 'a path that is no object');
+  asks({ ...route(LEFT, [then('commit .env too', '10:01:00'), then('do not commit .env', '10:02:00')], ['.env']), quote: 'commit .env too' }, 'left out again later');
+});
+
+// The quoted turn refuses only in consentIn's own sense
+test('P4: a quoted turn with a name in another language opens the receipt, one that says not yet does not', () => {
+  const incident = (last: string) => `Task: fix the form.\nCommit each step when it is done.\n- Do not commit .alfred/. No AI attribution in commits or PR text.\n${last}`;
+  const each = (first: string): Case => ({ rows: [typed(first), newestRow('now fix the typo')], quote: 'Commit each step when it is done' });
+  passes(each(incident('- The owner is Jos\u00e9.')));
+  asks(each(incident('- do not commit yet')));
 });
 
 test('I1 + N3: an exclusion names a path from the repo top or from the workspace folder above it', () => {
@@ -151,6 +182,16 @@ test('a commit in a linked worktree is named from its own top alone', () => {
     asks({ ...said(`commit it. ${form}`, ['.claude/settings.json']), worktree: WORKTREE }, form);
   }
   passes({ files: four.slice(1), rows: [typed(EARLIER), newestRow('now fix it. do not commit .claude/')], quote: EARLIER, worktree: WORKTREE });
+});
+
+test('P2: a repo below the session folder is named from where its main checkout sits, in any worktree of it', () => {
+  const below = { folder: 'api', above: true };
+  const inside = '.claude/worktrees/w';
+  passes({ ...said('commit it. No .claude/ in the commit'), ...below, worktree: inside });
+  passes({ files: four.slice(1), rows: [typed(EARLIER), newestRow('now fix it. do not commit .claude/')], quote: EARLIER, ...below, worktree: inside });
+  for (const worktree of [inside, '../api-side']) {
+    asks({ ...said('Commit each project. Do not commit api/config.yml', ['config.yml']), ...below, worktree }, worktree);
+  }
 });
 
 for (const form of [

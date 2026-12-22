@@ -511,9 +511,9 @@ try {
           if (unproven) problem = `The gate receipt ${where} does not open a small commit: ${unproven}.\n`;
           else if (c.problem) problem = `The gate receipt ${where} does not hold: ${c.problem}.\n`;
           else {
-            const shut = receiptMayOpen(transcriptScan(ctx), takesExcluded, holdsWord(ctx, c));
+            const shut = receiptMayOpen(transcriptScan(ctx), takesExcluded, holdsWord(ctx, c), c.quote);
             if (!shut) process.exit(0);
-            problem = `The gate receipt ${where} does not open a small commit: ${shut}. Where the user has asked again since, quote the newest message that asks for the commit.\n`;
+            problem = `The gate receipt ${where} does not open a small commit: ${shut}. Where the user has asked again since, quote enough of the newest message that asks for the commit to tell it from an earlier one.\n`;
           }
         } else if (c.problem) problem = `The gate receipt ${where} does not hold: ${c.problem}.\n`;
       } catch (e) { refuseTimedOut(e, ctx.payload, undefined, ctx); }

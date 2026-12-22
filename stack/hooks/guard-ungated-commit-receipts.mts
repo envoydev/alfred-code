@@ -378,25 +378,45 @@ export function refusesCommit(text: string): boolean {
   }
   return false;
 }
-// May a gate receipt open a small commit with no word in the newest turn? '' where it may, else why not. From the newest
+// The paths a quote names as what to commit ('commit .env too', 'commit a.txt and .env'): a whole item list right after
+// 'commit', paths and classes alone, ending its sentence or line.
+export const QUOTE_OBJECT = new RegExp(String.raw`\bcommit[ \t]+(${EXCLUSION_LIST})(?=[ \t]*(?:(?:too|also|as well)\b)?[ \t]*(?:$|[.!?;](?=\s|$)|\n))`, 'gi');
+export function namedToCommit(quote: string): Set<string> {
+  const named = new Set<string>();
+  for (const m of withoutExclusions(quote).rest.matchAll(QUOTE_OBJECT)) {
+    const paths = (m[1] as string).split(EXCLUSION_SPLIT).map(exclusionPath);
+    if (!paths.includes(null)) for (const p of paths) if (p) named.add(p.toLowerCase());
+  }
+  return named;
+}
+// May a gate receipt open a small commit with no word in the newest turn? '' where it may, else why not. From the OLDEST
 // turn or person's answer that holds the receipt's word onward (`holds`; the newest typed turn always), none may refuse
-// the commit, be unreadable, or leave out a path the commit takes in. No later word lifts either: a user who changes their
-// mind says so, and the receipt quotes that message.
-export function receiptMayOpen(scan: Scan, takesExcluded: (excluded: string[]) => boolean, holds: (text: string, answer: Answer | null) => boolean): string {
+// the commit or be unreadable - the quoted turn itself only in consentIn's own sense. A path ANY turn or answer leaves out
+// stays out; one left out before the quoted turn is dropped where the quote names it as what to commit.
+export function receiptMayOpen(scan: Scan, takesExcluded: (excluded: string[]) => boolean, holds: (text: string, answer: Answer | null) => boolean, quote: string = ''): string {
   const last = scan.typedRaw[scan.typedRaw.length - 1];
   if (!last || last.unread) return 'the latest message cannot be read';
   const turns = [...scan.typedRaw.map((t) => ({ at: t.at || 0, text: t.text, unread: !!t.unread, answer: null as Answer | null })),
     ...scan.answers.filter((a) => a.user).map((a) => ({ at: a.at || 0, text: [a.text, ...a.labels].join('\n'), unread: false, answer: a as Answer | null }))].sort((a, b) => a.at - b.at);
-  const held = turns.findLastIndex((t) => holds(t.answer ? t.answer.text : t.text, t.answer));
+  const held = turns.findIndex((t) => holds(t.answer ? t.answer.text : t.text, t.answer));
   if (held < 0) return 'it quotes no message the gate can hold it to';
+  const start = Math.min(held, turns.findIndex((t) => !t.answer && t.at === (last.at || 0)));
+  const named = namedToCommit(quote);
   const excluded: string[] = [];
-  for (const turn of turns.slice(Math.min(held, turns.findIndex((t) => !t.answer && t.at === (last.at || 0))))) {
-    if (turn.unread) return 'a message at or after the quoted one cannot be read';
+  for (const [i, turn] of turns.entries()) {
+    if (turn.unread) {
+      if (i >= start) return 'a message at or after the quoted one cannot be read';
+      continue;
+    }
     const read = withoutExclusions(turn.text);
-    if (refusesCommit(read.rest)) return 'the quoted message, or one after it, refuses the commit';
-    excluded.push(...read.excluded);
+    excluded.push(...(i < held ? read.excluded.filter((p) => !named.has(p.toLowerCase())) : read.excluded));
+    if (i < start) continue;
+    const refusal: { refused?: boolean } = {};
+    if (i === held) for (const part of read.rest.split(SENTENCE_END)) consentIn(normQuote(part), 'COMMIT-GATE', refusal);
+    else refusal.refused = refusesCommit(read.rest);
+    if (refusal.refused) return 'the quoted message, or one after it, refuses the commit';
   }
-  return excluded.length && takesExcluded(excluded) ? 'the quoted message, or one after it, leaves out a file this commit takes in' : '';
+  return excluded.length && takesExcluded(excluded) ? 'a message of the user leaves out a file this commit takes in' : '';
 }
 // Does the newest typed turn bar a commit a receipt would pass: it leaves out a path the commit takes in, or - with
 // `refusals` - refuses the commit in consentIn's own sense (never the wider refusesCommit: a turn in another language must

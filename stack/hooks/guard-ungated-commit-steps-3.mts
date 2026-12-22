@@ -8,7 +8,7 @@ import type { Call, CommitMatch, CommitSet, ReceiptOpts, Scope } from './guard-u
 import { INDEX_MOVER, PUSH_SET_FLAG, PUSH_VALUE_OPT, TEST_FILE, commitArgs, proseOnly, specPaths, underExcluded } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { transcriptScan, timedCodeReviews } from './guard-ungated-commit-steps-2.mts';
-import { git, preExisting, pushTouchedProjects, ownPrefixes, topOf } from './guard-ungated-commit-steps-1.mts';
+import { git, preExisting, pushTouchedProjects, ownPrefixes } from './guard-ungated-commit-steps-1.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -492,16 +492,10 @@ export function takenExcluded(ctx: UngatedCommitContext, excluded: string[]): st
   const files = [...sets.flatMap((s) => [...s.tracked.keys(), ...s.untracked]), ...named.map((p) => p.replace(/^:\(top\)/, ''))];
   // a path written from the session's folder above the repo ('api/config.yml', the repo at api/) names the file from there
   const real = (p: string) => { try { return fs.realpathSync.native(p); } catch { return p; } };
-  // A linked worktree of the session folder's own repo is the same project at another place, so where it sits names
-  // nothing. A read that fails keeps the name from the session folder: a doubt asks.
-  const worktreeOfSession = () => {
-    try {
-      const main = ctx.layout?.mainCounterpart(set.top);
-      const session = main ? topOf(ctx, ctx.projectDir) : null;
-      return !!main && !!session && real(main) === real(ctx.layout?.mainCounterpart(session) || session);
-    } catch { return false; }
-  };
-  const rel = ctx.projectDir && !worktreeOfSession() ? path.relative(real(ctx.projectDir), real(set.top)).split(path.sep).join('/') : '';
+  // A linked worktree is the same project at another place, so the repo is named from where its main checkout sits; a
+  // read that fails names it from where the commit runs.
+  const place = () => { try { return ctx.layout?.mainCounterpart(set.top) || set.top; } catch { return set.top; } };
+  const rel = ctx.projectDir ? path.relative(real(ctx.projectDir), real(place())).split(path.sep).join('/') : '';
   const below = rel && rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel) ? `${rel}/` : '';
   return files.find((f) => underExcluded(f, excluded) || (!!below && underExcluded(below + f, excluded))) || '';
 }
