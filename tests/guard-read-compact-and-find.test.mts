@@ -148,8 +148,17 @@ test("the find of a substitution is searched from where the shell stands at it, 
     'cd && cat $(find . -name small.ts)',
     'eval \'cd ..\'; cat $(find . -name small.ts)',
     'cd "$X" && cat $(find . -name small.ts)',
+    // a cd inside a block that is still open, or on the line after an operator
+    'if false; then\ncd tests\nfi\ncat $(find . -name Ledger.cs)',
+    'f() {\ncd tests\n}\ncat $(find . -name Ledger.cs)',
+    'false &&\ncd tests\ncat $(find . -name Ledger.cs)',
+    'while false; do\ncd tests\ndone\ncat $(find . -name Ledger.cs)',
+    'false || {\ncd tests; }\ncat $(find . -name Ledger.cs)',
+    'if false; then echo done; cd tests\nfi; cat $(find . -name Ledger.cs)',
+    'case x in y)\ncd tests;; esac; cat $(find . -name Ledger.cs)',
   ]) denied(command);
-  for (const command of ['cd src && cat $(find . -name small.ts)', 'cd src; cat $(find . -name small.ts)', 'cat $(find src -name small.ts); cd tests']) {
+  for (const command of ['cd src && cat $(find . -name small.ts)', 'cd src; cat $(find . -name small.ts)', 'cat $(find src -name small.ts); cd tests',
+    'if true; then echo "a && b"; fi\ncd src\ncat $(find . -name small.ts)', 'for f in a; do echo {}; done; cd src && cat $(find . -name small.ts)']) {
     const run = shell(command);
     assert.equal(run.status, 0, `${command}\n${run.stderr}`);
   }

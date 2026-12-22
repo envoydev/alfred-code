@@ -114,9 +114,18 @@ const PLAIN_PATH = /^[^$`'"~*?[\]{}\\]+$/;
 const MOVE_WORD = /(?:^|[\s;&|({'"])(?:cd|pushd|popd|chdir|set-location|sl)(?=$|[\s;&|)'"])/gi;
 // A `cd` with no folder goes home, which the scan's anchor does not follow.
 const BARE_CD = /(?:^|[;&|\n(])[ \t]*cd[ \t]*(?=$|[;&|\n)])/;
+// What opens a block whose body may not run (an `if`, a loop, a `case`, a group or a function's `{`), wherever the word
+// stands, and what closes one, at the start of a command alone: a doubt leaves the block open.
+const BLOCK_OPENERS = /(?<=^|[\s;&|()])(?:if|for|while|until|select|case|\{)(?=\s|$)/g;
+const BLOCK_CLOSERS = /(?<=(?:^|[;&\n])[ \t]*)(?:fi|done|esac|\})(?=$|[\s;&|)])/g;
+const inBlock = (before: string, inQuotes: (i: number) => boolean): boolean => {
+  const count = (words: RegExp): number => [...before.matchAll(words)].filter((m) => !inQuotes(m.index)).length;
+  return count(BLOCK_OPENERS) > count(BLOCK_CLOSERS);
+};
 // The folder the shell stands in at `index` of the command, as shell-writes.mts's scan follows its `cd`s, or null where
-// it cannot be trusted: no scan, a call inside a quoted script or a heredoc body, a `cd` that may not have run (after
-// `||`, `&&` or a keyword) or that moves only a pipeline stage or a background job, a bare `cd`, or one it cannot follow.
+// it cannot be trusted: no scan, a call inside a quoted script or a heredoc body, a `cd` that may not have run (inside an
+// open block or subshell, or after `||`, `&&`, `|` or a keyword, on its line or the one above) or that moves only a
+// pipeline stage or a background job, a bare `cd`, or one it cannot follow.
 export function baseAt(command: string, index: number, cwd: string): string | null {
   const shell = guardReadWholeFileState.shellWrites;
   if (!shell) return null;
@@ -128,7 +137,9 @@ export function baseAt(command: string, index: number, cwd: string): string | nu
     if (cd.index >= index || (cd.end !== undefined && cd.end < index)) continue; // later, or in a subshell already closed
     if (!Number.isInteger(cd.index)) return null; // a move inside a carried script, such as an `eval`
     const before = scan.command.slice(0, cd.index).replace(/[ \t]+$/, '');
-    if (!/(?:^|[;\n(])$/.test(before) || /^[^;&|\n()]*(?:(?<!\|)\|(?!\|)|(?<!&)&(?!&))/.test(scan.command.slice(cd.index))) return null;
+    if (cd.end !== undefined || inBlock(before, scan.inQuotes)) return null;
+    if (!/(?:^|[;\n])$/.test(before) || /(?:&&|\|)$/.test(before.trimEnd())) return null;
+    if (/^[^;&|\n()]*(?:(?<!\|)\|(?!\|)|(?<!&)&(?!&))/.test(scan.command.slice(cd.index))) return null;
   }
   return shell.anchorAt(scan.cds, index, cwd, (t) => guardReadWholeFileState.nativePath(shell.unquote(t)));
 }
