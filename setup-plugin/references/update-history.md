@@ -1674,6 +1674,7 @@ Nothing to do in an installed project beyond the update.
   the same proof on a small commit.
 - Your newest message now binds a large commit too. A receipt no longer opens it where that message refuses the commit or
   leaves out a file it takes in.
-- A message of 256 KB or more, such as one with a pasted screenshot, is not read. A small commit after it asks.
+- A long message, such as one with a pasted screenshot, is now read like any other. Before, an older message was read in
+  its place.
 
 Nothing to do in an installed project beyond the update.
