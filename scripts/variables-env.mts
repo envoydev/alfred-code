@@ -11,10 +11,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layout from '../stack/hooks/layout.mts';
-import { keyEntry, refusalContext, withGuardFacts } from '../stack/hooks/guard-cross-project-write-allow.mts';
+import { real } from '../stack/hooks/guard-cross-project-write-base.mts';
+import { keyEntry, pluginFacts, refusalContext } from '../stack/hooks/guard-cross-project-write-allow.mts';
 import { expandTilde } from '../stack/hooks/guard-cross-project-write-helpers.mts';
 import { inside, realish } from '../stack/hooks/guard-cross-project-write-roots.mts';
-import { nativePath } from '../stack/hooks/shell-writes-constants.mts';
+import { guardCrossProjectWriteState } from '../stack/hooks/guard-cross-project-write-state.mts';
+import { nativePath, resolveOn } from '../stack/hooks/shell-writes-constants.mts';
 import { variablesTrust } from '../stack/hooks/variables-trust.mts';
 import { AGENTS_KEY, CURSOR_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
 import { agentsDataRoot, readAgents } from './install/agents-read.mts';
@@ -148,7 +150,12 @@ function presenceOf(file: string, key: string, run: Runner): string
 // ---- AllowWriteOutside: the key's row, and the notes that say why an entry opens nothing or may still draw Claude Code's own ask ----
 // The one clause both rows carry: the env key and the variables.json key are one merged list.
 const ALLOW_WHAT = `folders outside the workspace opened without an ask - merged with ${layout.ALLOW_OUTSIDE_KEY} in variables.json`;
-const ALLOW_GIT_UNKNOWN = `${layout.ALLOW_OUTSIDE_KEY} is ignored: git cannot say variables.json is untracked`;
+// The detail of an invalid key: the reader's own words, with ' - not read' added only where they do not already say it.
+export function allowProblemDetail(problem: string | null): string
+{
+    if (problem === null) return 'variables.json could not be read';
+    return /\b(?:is not|could not be) read\b/.test(problem) ? problem : `${problem} - not read`;
+}
 // The real path of each `permissions.additionalDirectories` entry of the given settings files, resolved as the guard resolves an allowance (the cell holds
 // the facts - call it inside withGuardFacts); a relative one is taken from the project root.
 function additionalFolders(files: string[], root: string): string[]
@@ -164,15 +171,32 @@ function additionalFolders(files: string[], root: string): string[]
         catch { return []; }
     });
 }
+// Runs `body` with the guard's cell holding what the guard's setup gives it for a session in `root` - the native-path and drive-anchor steps shell-writes.mts gives
+// it, empty path memos, the root's real path, the plugin facts - and puts the cell back after. Status uses it to call keyEntry and refusalContext as the guard does.
+// It lives here, not in the guard part: the guard loads shell-writes.mts on use and asks without it, so the guard part imports nothing the guard does not need.
+const FACT_FIELDS = ['ROOT', 'nativePath', 'resolveOn', 'realishSeen', 'realExisting', 'linkHere', 'PLUGIN_TREES', 'PLUGIN_ROOT'] as const;
+export function withGuardFacts<T>(root: string, body: () => T): T
+{
+    const cell = guardCrossProjectWriteState;
+    const saved = FACT_FIELDS.map((field) => [field, cell[field]] as const);
+    try
+    {
+        Object.assign(cell, { nativePath, resolveOn, realishSeen: new Map(), linkHere: new Map(), realExisting: new Map(), ROOT: real(root), PLUGIN_TREES: [], PLUGIN_ROOT: null });
+        const facts = pluginFacts();
+        Object.assign(cell, { PLUGIN_TREES: facts.trees, PLUGIN_ROOT: facts.root });
+        return body();
+    }
+    finally { for (const [field, value] of saved) (cell as Record<string, unknown>)[field] = value; }
+}
 // The key's row, or null where the project holds no key (an empty list included). The state is the one the guard acts on: `variablesTrust` is its own call.
 function allowRow(root: string, env: Env, accountSettings: string): { row: EnvRow | null; notes: string[] }
 {
     const key = layout.allowOutsideOf(root, { env });
     if (key.problem === null && key.entries.length === 0) return { row: null, notes: [] };
     const base = { key: layout.ALLOW_OUTSIDE_KEY, value: key.entries.join(', '), source: 'own', ridesWith: '-', what: ALLOW_WHAT, extra: true as const };
-    if (key.problem !== null || key.file === null) return { row: { ...base, state: 'invalid', detail: /is not read\b/.test(key.problem ?? '') ? (key.problem as string) : `${key.problem ?? 'variables.json could not be read'} - not read` }, notes: [] };
+    if (key.problem !== null || key.file === null) return { row: { ...base, state: 'invalid', detail: allowProblemDetail(key.problem) }, notes: [] };
     const trust = variablesTrust(key.file);
-    const ignored = { tracked: layout.ALLOW_OUTSIDE_TRACKED_NOTE, norepo: layout.ALLOW_OUTSIDE_NOREPO_NOTE, unknown: ALLOW_GIT_UNKNOWN, untracked: '' }[trust];
+    const ignored = { tracked: layout.ALLOW_OUTSIDE_TRACKED_NOTE, norepo: layout.ALLOW_OUTSIDE_NOREPO_NOTE, unknown: layout.ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE, untracked: '' }[trust];
     const row: EnvRow = ignored ? { ...base, state: 'invalid', detail: ignored } : { ...base, state: 'other', detail: '' };
     // The guard's own resolve-and-refuse step (keyEntry), on the facts the guard's setup gives the cell: status can never call used an entry the guard refuses.
     const notes = withGuardFacts(root, () =>

@@ -8,7 +8,7 @@ import type { Env } from './layout-plans.mts';
 import { dataRootOf, isPlainObject, pathKey, workspaceChain } from './layout-chain.mts';
 import { modeFile } from './layout-memory.mts';
 import {
-    ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_NOREPO_NOTE, ALLOW_OUTSIDE_TRACKED_NOTE, allowOutsideOfParsed, allowOutsideRefusal,
+    ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_NOREPO_NOTE, ALLOW_OUTSIDE_TRACKED_NOTE, allowOutsideOfParsed, allowOutsideRefusal,
     ALLOW_REFUSED_ACCOUNT, ALLOW_REFUSED_HOME, ALLOW_REFUSED_PLUGINS, ALLOW_REFUSED_PROJECT, ALLOW_REFUSED_ROOT, ALLOW_REFUSED_FORM,
     COMMENT_LINE, DOTENV_LINE, LIST_KEYS, OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, VARIABLE_JSON_NAMES,
     envNameOf, jsonNameOf, jsonPosition, leftoverIn, listOf, parseVariablesJson, readDotenv, readText, readVariables, splitList, unquote,
@@ -16,7 +16,7 @@ import {
 } from './layout-variables-json.mts';
 import type { AllowOutsideRead, AllowRefusalContext, VariablesPos, VariablesRead } from './layout-variables-json.mts';
 // The file names, the key table, the list keys and both readers live in layout-variables-json.mts; every name stays importable from here.
-export { ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_NOREPO_NOTE, ALLOW_OUTSIDE_TRACKED_NOTE, allowOutsideOfParsed, allowOutsideRefusal,
+export { ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_NOREPO_NOTE, ALLOW_OUTSIDE_TRACKED_NOTE, allowOutsideOfParsed, allowOutsideRefusal,
     ALLOW_REFUSED_ACCOUNT, ALLOW_REFUSED_HOME, ALLOW_REFUSED_PLUGINS, ALLOW_REFUSED_PROJECT, ALLOW_REFUSED_ROOT, ALLOW_REFUSED_FORM,
     COMMENT_LINE, DOTENV_LINE, LIST_KEYS, OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, VARIABLE_JSON_NAMES,
     envNameOf, jsonNameOf, jsonPosition, listOf, parseVariablesJson, readDotenv, readText, readVariables, splitList, unquote,

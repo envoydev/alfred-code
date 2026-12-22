@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { envRows, formatEnv, invalidReason, spawnRunner, type EnvRow, type Runner } from '../scripts/variables-env.mts';
+import { allowProblemDetail, envRows, formatEnv, invalidReason, spawnRunner, withGuardFacts, type EnvRow, type Runner } from '../scripts/variables-env.mts';
 import { configureView, validateView } from '../scripts/variables-env-view.mts';
 import { realLong, samePath } from '../scripts/test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
@@ -548,7 +548,20 @@ function withoutGit<T>(body: () => T): T
     finally { if (before === undefined) delete process.env.PATH; else process.env.PATH = before; }
 }
 const KEY = layout.ALLOW_OUTSIDE_KEY;
-const GIT_UNKNOWN_NOTE = 'AllowWriteOutside is ignored: git cannot say variables.json is untracked';
+const GIT_UNKNOWN_NOTE = layout.ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE;
+
+test('env: the three ignored notes live together, and the git one says what git cannot say', () =>
+{
+    assert.strictEqual(GIT_UNKNOWN_NOTE, 'AllowWriteOutside is ignored: git cannot say variables.json is untracked');
+});
+
+test('env: the detail of an invalid key names its reason once', () =>
+{
+    assert.strictEqual(allowProblemDetail(null), 'variables.json could not be read');
+    assert.strictEqual(allowProblemDetail('variables.json could not be read'), 'variables.json could not be read');
+    assert.strictEqual(allowProblemDetail('allowwriteoutside is not read - the key is AllowWriteOutside'), 'allowwriteoutside is not read - the key is AllowWriteOutside');
+    assert.strictEqual(allowProblemDetail('AllowWriteOutside must be a list of folders'), 'AllowWriteOutside must be a list of folders - not read');
+});
 
 test('env: AllowWriteOutside shows as its own row, after the extra keys', () =>
 {
@@ -578,7 +591,7 @@ test('env: no repository is ignored, with the route', () =>
 
 test('env: status and the guard agree on whether the key is honoured, and on each entry it refuses', async () =>
 {
-    const { userAllowances, withGuardFacts } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
+    const { userAllowances } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
     // `~\foo` is a relative path off win32 (the guard expands `~\` there only); `/` is a root; `/a` stands.
     const entries = ['/a', '~\\foo', '/'];
     const noted = (notes: string[]): string[] => notes.filter((n) => n.startsWith(`!! variables: ${KEY} entry `));
@@ -593,7 +606,8 @@ test('env: status and the guard agree on whether the key is honoured, and on eac
             assert.strictEqual(rowOf(got, KEY).state, guard.ignored === null ? 'other' : 'invalid', held);
             if (held !== 'untracked') { assert.notStrictEqual(guard.ignored, null, held); return; }
             assert.strictEqual(guard.ignored, null);
-            assert.ok(guard.refused.length >= 2, 'the guard refuses the relative form and the root');
+            // win32 expands `~\foo` to a home path the guard allows, so only the root is refused there
+            assert.strictEqual(guard.refused.length, process.platform === 'win32' ? 1 : 2, 'the guard refuses the root, and the relative form off win32');
             assert.deepStrictEqual(noted(got.notes), guard.refused.map((r) => `!! variables: ${KEY} entry ${r.entry} is not used - ${r.why}`), 'the same entries, the same reasons');
         };
         if (held === 'git-missing') withoutGit(check); else check();

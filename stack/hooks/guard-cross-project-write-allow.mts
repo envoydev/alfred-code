@@ -3,17 +3,24 @@
 // entries passes the layout engine's refusal rule first (a root, the home folder, an account folder, the plugins' code, the project's own parent).
 // Every value it reads is a field of the per-run cell (guard-cross-project-write-state.mts); the part keeps no state of its own.
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { AllowRefusalContext } from './layout-variables-json.mts';
 import { fold, layout, layoutReader, real } from './guard-cross-project-write-base.mts';
 import { expandTilde, HOME } from './guard-cross-project-write-helpers.mts';
 import { inside, realish } from './guard-cross-project-write-roots.mts';
-import { nativePath, resolveOn } from './shell-writes-constants.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
-import { variablesTrust } from './variables-trust.mts';
 import type { VariablesTrust } from './variables-trust.mts';
+const require = createRequire(import.meta.url);
 
 const A_RELATIVE_PATH = 'a relative path';
+// The tracked-file verdict, from variables-trust.mts loaded on use: an install without that file gives 'unknown' (the key opens nothing, the guard asks as it does
+// with no key), where a static import would end the guard at load with exit 1 - which Claude Code treats as non-blocking.
+function trustOf(file: string): VariablesTrust
+{
+    try { return (require('./variables-trust.mts') as typeof import('./variables-trust.mts')).variablesTrust(file); }
+    catch { return 'unknown'; }
+}
 export interface UserAllowances { opened: string[]; refused: Array<{ entry: string; why: string }>; ignored: VariablesTrust | null }
 
 // The env list, as the guard has always read it: split on the path delimiter, trimmed, `~` expanded, resolved to the real path.
@@ -64,26 +71,10 @@ export function pluginFacts(): { trees: string[]; root: string | null }
     const root = process.env.CLAUDE_PLUGIN_ROOT ? realish(guardCrossProjectWriteState.nativePath(expandTilde(process.env.CLAUDE_PLUGIN_ROOT))) : null;
     return { trees, root };
 }
-// Runs `body` with the cell holding what the guard's setup gives it for a session in `root` - the native-path and drive-anchor steps shell-writes.mts gives
-// it, empty path memos, the root's real path, the plugin facts - and puts the cell back after. Status uses it to call keyEntry and refusalContext as the guard does.
-const FACT_FIELDS = ['ROOT', 'nativePath', 'resolveOn', 'realishSeen', 'realExisting', 'linkHere', 'PLUGIN_TREES', 'PLUGIN_ROOT'] as const;
-export function withGuardFacts<T>(root: string, body: () => T): T
-{
-    const cell = guardCrossProjectWriteState;
-    const saved = FACT_FIELDS.map((field) => [field, cell[field]] as const);
-    try
-    {
-        Object.assign(cell, { nativePath, resolveOn, realishSeen: new Map(), linkHere: new Map(), realExisting: new Map(), ROOT: real(root), PLUGIN_TREES: [], PLUGIN_ROOT: null });
-        const facts = pluginFacts();
-        Object.assign(cell, { PLUGIN_TREES: facts.trees, PLUGIN_ROOT: facts.root });
-        return body();
-    }
-    finally { for (const [field, value] of saved) (cell as Record<string, unknown>)[field] = value; }
-}
 
 // `opened` holds real paths, the env entries first in their order and then the key's, each folder once. A folder that holds the project would swallow the
 // gate (every sibling would sit inside it), so the merged list drops it, as the guard's lists always have.
-export function userAllowances(envValue: string | undefined, file: { entries: readonly string[]; file: string | null }, trust: (file: string) => VariablesTrust = variablesTrust): UserAllowances
+export function userAllowances(envValue: string | undefined, file: { entries: readonly string[]; file: string | null }, trust: (file: string) => VariablesTrust = trustOf): UserAllowances
 {
     const merged = envAllow(envValue);
     const refused: UserAllowances['refused'] = [];

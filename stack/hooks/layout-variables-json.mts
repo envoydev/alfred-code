@@ -293,6 +293,7 @@ export const ALLOW_OUTSIDE_MAX = 64;
 // What status and validate say when git's answer closes the key (variables-trust.mts gives the verdict).
 export const ALLOW_OUTSIDE_TRACKED_NOTE = 'AllowWriteOutside is ignored: variables.json is tracked - list the folders in ALFRED_CODE_ALLOW_WRITE_OUTSIDE (settings.local.json) or use a local install';
 export const ALLOW_OUTSIDE_NOREPO_NOTE = 'AllowWriteOutside is ignored: the project is in no git repository - list the folders in ALFRED_CODE_ALLOW_WRITE_OUTSIDE (settings.local.json)';
+export const ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE = 'AllowWriteOutside is ignored: git cannot say variables.json is untracked';
 // An item is absolute or `~`-rooted on some platform: a `~`, `/`, a drive letter or a UNC prefix. The guard narrows it by platform.
 const ALLOW_OUTSIDE_ITEM = /^(?:~(?:[\\/]|$)|\/|[A-Za-z]:[\\/]|\\\\)/;
 const ALLOW_OUTSIDE_SHOWN = 80;
