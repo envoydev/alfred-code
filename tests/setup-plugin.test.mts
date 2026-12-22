@@ -1857,6 +1857,8 @@ test('init-install and init-child write .claude/* only after an applied or curre
         const order = /after (?:its|that call's) `applied` or `current` line/.exec(flatText.slice(apply));
         assert.ok(order, `${name} writes \`.claude/*\` after the apply's applied or current line`);
         assert.match(flatText.slice(apply), /`refused <file> \(<why>\)` line \(exit 1\)[^.]*nothing was written and skips the hand write/, `${name}: refused skips the hand write, said in the same sentence as nothing was written`);
+        // With no line offered the apply does not run, or prints `none`: `.claude/*` is still written, so the order never leaves it out.
+        assert.match(flatText, /where the apply ran|[Ww]ith no offered line, or a `none` result, skip the call and still write `\.claude\/\*`/, `${name}: the no-apply and none case still writes .claude/*`);
     }
 });
 
