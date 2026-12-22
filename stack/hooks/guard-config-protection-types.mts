@@ -28,7 +28,7 @@ export interface Shell
   isVar: (text: string) => boolean;
   anchorAt: (cds: unknown, index: number, root: string, norm: (text: string) => string) => string | null;
   scanShell: (command: string, options: { cwd: string, landing: boolean }) => Scan;
-  carriedScripts: (command: string, options: { cwd: string }) => Array<{ text: string }>;
+  carriedScripts: (command: string, options: { cwd: string }) => Array<{ text: string, cwd?: string | null }>;
   gitCalls: (text: string) => Array<import('./shell-writes.mts').GitCall>;
   shellWords: (text: string) => string[];
   commandIndex: (words: string[]) => number;

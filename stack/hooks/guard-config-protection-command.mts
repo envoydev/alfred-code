@@ -9,7 +9,7 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HOOKS_OFF_KEY, expandArchiveAsUnzip, foldCase, real, sedApplied } from './guard-config-protection-helpers.mts';
+import { HOOKS_OFF_KEY, expandArchiveAsUnzip, foldCase, real, sedApplied, sourcesOf } from './guard-config-protection-helpers.mts';
 import type { Edit } from './guard-config-protection-helpers.mts';
 import { docsRootEnv, layout, prelude, reader, shell } from './guard-config-protection-base.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
@@ -126,49 +126,72 @@ function shellScan(): { command: string, scan: Scan } | null {
   try { scanned = shell && command.trim() ? { command, scan: shell.scanShell(command, { cwd: guardConfigProtectionState.CWD, landing: true }) } : null; } catch { scanned = null; }
   return scanned;
 }
-// A word as the shell resolves it where target t stands; null when the shell computes it.
-function wordAt(scan: Scan, t: ScanTarget, word: string | undefined): string | null {
-  const anchor = reader().anchorAt(scan.cds, t.index, guardConfigProtectionState.CWD, (w: string) => guardConfigProtectionState.nativePath(reader().unquote(w)));
+// The folder the shell stands in where target t stands, `cwd` moved by every cd before it; null when a cd the shell computes hides it.
+function anchorOf(scan: Scan, t: ScanTarget, cwd: string): string | null {
+  const anchor = reader().anchorAt(scan.cds, t.index, cwd, (w: string) => guardConfigProtectionState.nativePath(reader().unquote(w)));
+  return anchor === null ? null : path.resolve(anchor || cwd);
+}
+// A word as the shell expands it where target t stands, not yet joined to a folder; null when the shell computes it.
+function spelledAt(scan: Scan, t: ScanTarget, word: string | undefined): string | null {
   const raw = scan.expandVars(String(word || ''), t.index);
   if (!raw || reader().isVar(raw) || /[$`]/.test(raw)) return null;
-  const spelled = guardConfigProtectionState.nativePath(raw.replace(/^~(?=[\\/])/, guardConfigProtectionState.HOME_DIR || '~'));
-  if (anchor === null && !path.isAbsolute(spelled)) return null;
-  return path.resolve(anchor || guardConfigProtectionState.CWD, spelled);
+  return guardConfigProtectionState.nativePath(raw.replace(/^~(?=[\\/])/, guardConfigProtectionState.HOME_DIR || '~'));
+}
+// A spelled word on the folder it is read from; null when it is relative and that folder is unknown.
+const joinedTo = (folder: string | null, spelled: string | null): string | null =>
+  spelled === null || (folder === null && !path.isAbsolute(spelled)) ? null : path.resolve(folder || guardConfigProtectionState.CWD, spelled);
+// A word as the shell resolves it where target t stands; null when the shell computes it.
+function wordAt(scan: Scan, t: ScanTarget, word: string | undefined): string | null {
+  return joinedTo(anchorOf(scan, t, guardConfigProtectionState.CWD), spelledAt(scan, t, word));
 }
 // THE INDEX ROUTES (whole-branch review I1). A list that git tracks is closed, and one it does not track opens folders, so a git call that changes only the index flips
 // the verdict with no write the scan above sees: `git mv <src> <variables.json>` lays the source down at the file (judged as the `mv` it is), and `git rm --cached
-// <variables.json>` leaves a list the file holds untracked, and so do `restore --staged` and `reset` naming it (a bare `reset` names no path: the ceiling). The paths are the call's own words, resolved as the shell would (`-C` folders first); a word the shell
-// computes is the same ceiling the copy routes keep. A list git does not track has no index entry to lose, so the verbs that only change the index ask where the
-// trust verdict is not 'untracked'. No verdict (the module missing or throwing) is 'unknown', which asks.
+// <variables.json>` leaves a list the file holds untracked, and so do `restore --staged`, `reset` and `update-index --force-remove` / `--remove` naming it (a bare `reset`
+// names no path: the ceiling). The paths are the call's own words, resolved as the shell would (`-C` folders first, each on the one before it; a glob in the last
+// name expanded), in the command and in the scripts it hands a shell (`bash -c`, `carriedScripts`); a word the shell computes is the same ceiling the copy routes keep.
+// Pathspec magic (`:/`, `:(top)`), a glob in a folder name and an abbreviated long flag (`--cach`) are not read: no shared reader holds them.
+// A list git does not track has no index entry to lose, so the verbs that only change the index ask where the trust verdict is not 'untracked'. No verdict (the module missing or throwing) is 'unknown', which asks.
 function listTrust(file: string): string {
   try { return (require('./variables-trust.mts') as typeof import('./variables-trust.mts')).variablesTrust(file, { root: guardConfigProtectionState.ROOT }); }
   catch { return 'unknown'; }
 }
-function gitIndexHit(scan: Scan, command: string): Hit | null {
+const SCRIPT_DEPTH = 3; // the depth the reader reads nested scripts to
+function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProtectionState.CWD, depth = 0): Hit | null {
   for (const call of reader().gitCalls(command)) {
     const sub = String(call.sub || '');
-    const words = call.argv.includes('--') ? [...call.argv.slice(0, call.argv.indexOf('--')).filter((a) => !a.startsWith('-')), ...call.argv.slice(call.argv.indexOf('--') + 1)] : call.argv.filter((a) => !a.startsWith('-'));
-    // the verbs that take a path out of the index and leave the file: `rm --cached`, `restore --staged` (a short cluster may hold the S), `reset` with paths
-    const leavesFile = (sub === 'rm' && call.argv.includes('--cached')) || (sub === 'restore' && call.argv.some((a) => a === '--staged' || /^-[A-Za-z]*S[A-Za-z]*$/.test(a))) || sub === 'reset';
+    const cut = call.argv.indexOf('--');
+    const flags = cut < 0 ? call.argv : call.argv.slice(0, cut);
+    const words = [...flags.filter((a) => !a.startsWith('-')), ...(cut < 0 ? [] : call.argv.slice(cut + 1))];
+    // the verbs that take a path out of the index and leave the file: `rm --cached`, `restore --staged` (a short cluster may hold the S), `reset` with paths, `update-index`'s removals
+    const leavesFile = (sub === 'rm' && flags.includes('--cached')) || (sub === 'restore' && flags.some((a) => a === '--staged' || /^-[A-Za-z]*S[A-Za-z]*$/.test(a))) || sub === 'reset'
+      || (sub === 'update-index' && flags.some((a) => a === '--force-remove' || a === '--remove'));
     if (call.opaque || (sub !== 'mv' && !leavesFile)) continue;
-    if ((sub === 'mv' || sub === 'rm') && call.argv.some((a) => a === '--dry-run' || /^-[A-Za-z]*n[A-Za-z]*$/.test(a))) continue;
+    let dry = false; // the last of `-n` / `--dry-run` and `--no-dry-run` wins
+    for (const flag of flags) { if (flag === '--no-dry-run') dry = false; else if (flag === '--dry-run' || /^-[A-Za-z]*n[A-Za-z]*$/.test(flag)) dry = true; }
+    if ((sub === 'mv' || sub === 'rm') && dry) continue;
     const at = { index: call.at } as ScanTarget;
-    let base: string | null = null;
-    for (const d of call.dirs) { const dir = wordAt(scan, at, String(d)); if (dir) base = base ? path.resolve(base, dir) : dir; }
-    const resolveWord = (word: string | undefined): string | null => { const abs = wordAt(scan, at, word); return abs && base && !path.isAbsolute(String(word)) ? path.resolve(base, String(word)) : abs; };
+    let folder = anchorOf(scan, at, cwd);
+    for (const d of call.dirs) { const spelled = spelledAt(scan, at, String(d)); if (spelled !== null) folder = joinedTo(folder, spelled); }
+    const resolveWord = (word: string | undefined): string | null => joinedTo(folder, spelledAt(scan, at, word));
     if (sub === 'mv') {
       for (const l of copyLanded('mv', reader().copyPlan('mv', call.argv), resolveWord)) { const hit = judgeLanded(l, { how: 'a git mv' }); if (hit) return hit; }
       continue;
     }
     for (const word of words) {
-      const abs = resolveWord(word);
-      if (!abs) continue;
-      for (const l of landedAt(abs, abs)) {
-        const file = settingsAt(l.at);
-        const hit = file && file.kind === 'variables' ? switchedOff(file, NOTHING_OFF, stateOf(readOr(file.abs))) : null;
-        if (hit && listTrust((file as { abs: string }).abs) !== 'untracked') return { ...hit, untracks: true };
+      for (const abs of sourcesOf(word, resolveWord) || []) {
+        for (const l of landedAt(abs, abs)) {
+          const file = settingsAt(l.at);
+          const hit = file && file.kind === 'variables' ? switchedOff(file, NOTHING_OFF, stateOf(readOr(file.abs))) : null;
+          if (hit && listTrust((file as { abs: string }).abs) !== 'untracked') return { ...hit, untracks: true };
+        }
       }
     }
+  }
+  if (depth >= SCRIPT_DEPTH) return null;
+  for (const script of reader().carriedScripts(command, { cwd })) {
+    const from = script.cwd || cwd;
+    const hit = gitIndexHit(reader().scanShell(script.text, { cwd: from, landing: true }), script.text, from, depth + 1);
+    if (hit) return hit;
   }
   return null;
 }

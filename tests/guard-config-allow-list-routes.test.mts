@@ -232,6 +232,34 @@ test('git restore --staged and git reset of variables.json ask when the list hol
     for (const command of asks) assert.equal(configShell(p, command).status, 0, `a file that holds no key: ${command}`);
 });
 
+// N4 of the re-review: the forms of the index routes the guard misread. Each one takes a tracked list out of the index.
+test('git rm --cached of variables.json asks in every form the guard reads (re-review N4)', () =>
+{
+    const p = project('routes-n4');
+    const vars = p.file('.alfred/variables.json', list('/y'));
+    p.file('o.json', list('/z'));
+    git(p.root, 'add', '-f', '.alfred/variables.json', 'o.json');
+    const at = vars.replace(/\\/g, '/');
+    const asks = [
+        'git -C .alfred -C .. rm --cached .alfred/variables.json',
+        'git -C .claude -C ../.alfred rm --cached variables.json',
+        'F=.alfred/variables.json; git -C . rm --cached $F',
+        `git -C .claude rm --cached "${at}"`,
+        'git rm --cached --ignore-unmatch -q -- .alfred/variables.json -n',
+        'git rm --cached -n --no-dry-run .alfred/variables.json',
+        'git update-index --force-remove .alfred/variables.json',
+        'git update-index --remove -- .alfred/variables.json',
+        "git rm --cached '.alfred/*.json'",
+        'bash -c "git rm --cached .alfred/variables.json"',
+        'cd .alfred && sh -c "git rm --cached variables.json"',
+        'bash -c "git mv o.json .alfred/variables.json"',
+    ];
+    for (const command of asks) assert.equal(configShell(p, command).status, 2, command);
+    const passes = ['git rm --cached -n .alfred/variables.json', 'git rm --cached --no-dry-run --dry-run .alfred/variables.json',
+        'git update-index --add .alfred/variables.json', 'git update-index --force-remove o.json', 'bash -c "git status"', "git rm --cached '*.md'"];
+    for (const command of passes) assert.equal(configShell(p, command).status, 0, command);
+});
+
 // N2 of the re-review: an untracked file has no index entry to lose, so these commands change nothing for it. Tracked, or a verdict git cannot give, asks.
 test('an index-only verb asks only where the list is tracked or unknown (re-review N2)', () =>
 {

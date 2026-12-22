@@ -1634,7 +1634,11 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     project `.claude/settings.json` entry counts only after workspace trust (<https://code.claude.com/docs/en/permissions>, 'Working directories' for reads and edits, 'Project allow rules and workspace trust' for the trust); status
     hints for each key entry that list does not cover. THE CONFIG GUARD asks, class `critical`, when a write adds an entry to the key of a watched `variables.json` or to
     `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in a watched settings `env` (block branch `allow-list`; an unreadable write that names the list asks too);
-    removing an entry passes. Its known passes (pinned in `tests/guard-config-allow-list.test.mts`): a runtime script that builds the key from parts
+    removing an entry passes. The git index routes are judged too (`gitIndexHit`): `git mv` onto the file as a `mv`, and `rm --cached`,
+    `restore --staged`, `reset <path>` and `update-index --force-remove` / `--remove` only where `variablesTrust` does not answer `untracked` (an
+    untracked file has no index entry to lose) - in the command and in the scripts it hands a shell (`bash -c`), with each `-C` on the one before it.
+    Not read there: a bare `git reset` (it names no path), pathspec magic (`:/`, `:(top)`), a glob in a folder name (and a glob reaches only its own
+    folder here, while git's `*` crosses folders) and an abbreviated long flag (`--cach`). Its known passes (pinned in `tests/guard-config-allow-list.test.mts`): a runtime script that builds the key from parts
     (`'Allow' + 'WriteOutside'`) names neither the key nor the file as a word, a destination the shell computes in a loop is not read, and `git apply`
     lays a file down the shell scan does not read. The file those leave is untracked, so the key opens its folder; with `git apply --index` (and after a
     `git checkout` of a committed key) the file is tracked, so the cross guard's tracked-file rule opens nothing and it asks. Audit 2026-10-30 HK-13 / HK-14: `scanShell`'s `expandVars` runs `shellVars` first (`$HOME`,
