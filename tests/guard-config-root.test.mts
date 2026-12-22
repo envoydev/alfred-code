@@ -49,7 +49,15 @@ test('sessionRoot stops at the home folder, and a home folder is never a root', 
 {
     const { proj } = dotfilesHome('root-home');
     const home = path.dirname(path.dirname(proj));
-    const asHome = (cwd: string) => { const was = process.env.HOME; process.env.HOME = home; try { return layout.sessionRoot(cwd, {}); } finally { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; } };
+    // os.homedir() reads HOME on POSIX and USERPROFILE on Windows, so both are set and put back.
+    const asHome = (cwd: string) =>
+    {
+        const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+        process.env.HOME = home;
+        process.env.USERPROFILE = home;
+        try { return layout.sessionRoot(cwd, {}); }
+        finally { for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    };
     assert.strictEqual(asHome(proj), proj, 'a folder below a home that holds a .git is its own root');
     assert.strictEqual(asHome(home), home, 'the home folder itself is no repository root, the folder is taken as given');
 });
