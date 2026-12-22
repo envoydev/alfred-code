@@ -293,7 +293,7 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
                 log(`  ${where} ${old === undefined ? 'absent' : shownAgents(String(old))} -> '${agentsMine}' (--agents-mine)`);
             }
         }
-        else if (old === undefined || old === null || String(old).trim() === '') log('agents: no choice of yours is held here - nothing removed');
+        else if (old === undefined || old === null || old === '') log('agents: no choice of yours is held here - nothing removed');
         else if (AGENTS_VALUES.includes(String(old)))
         {
             delete into[AGENTS_KEY];
