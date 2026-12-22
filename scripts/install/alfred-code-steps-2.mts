@@ -347,7 +347,7 @@ export function layersAndStamp(ctx: InstallerContext): void
         // Workspace layering: prepare's answer, this run's own --add lines, and whether its read-back was blind.
         workspace: ctx.wsPrep, userAdds: ctx.userAdds, workspaceBlind: ctx.readBlind, installedBefore: ctx.installedBefore,
         // The run's choice of agents, and the answered keys it already holds (agents-step.mts).
-        agents: ctx.agents, agentsTeam: ctx.agentsTeam, agentsMine: ctx.agentsMine, agentsServed: ctx.agentsServed, agentsUnread: ctx.agentsUnread, nameHold: ctx.nameHold, agentsDoubt: ctx.agentsDoubt, heldUnread: ctx.heldUnread, ...(ctx.answeredEnv ? { answeredEnv: ctx.answeredEnv } : {}),
+        agents: ctx.agents, agentsTeam: ctx.agentsTeam, agentsMine: ctx.agentsMine, agentsServed: ctx.agentsServed, agentsOwnHeld: ctx.agentsOwnHeld, agentsUnread: ctx.agentsUnread, nameHold: ctx.nameHold, agentsDoubt: ctx.agentsDoubt, heldUnread: ctx.heldUnread, ...(ctx.answeredEnv ? { answeredEnv: ctx.answeredEnv } : {}),
     };
     const layerCtx = ctxInit as Ctx;
     // The store's rename (item 3), after the context: the retired copies this same update prunes are judged by its own prune test.

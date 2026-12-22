@@ -161,6 +161,7 @@ export function agentsStep(ctx: InstallerContext): void
         else ctx.agentsMine = ctx.args.agentsMine === AGENTS_MINE_TEAM ? AGENTS_MINE_REMOVE : ctx.args.agentsMine;
     }
     ctx.agentsServed = ctx.agentsTeam && !unread ? servedAgents({ mine: ctx.agentsMine, full: saved, choice }) : choice;
+    ctx.agentsOwnHeld = saved.from === 'settings.local.json';
     // Under an unknown git answer an account value is the developer's own where the team's files would not give the same read.
     const account = state === 'unknown' && saved.from === 'env' && teamAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root }).from !== 'env';
     ctx.agentsDoubt = agentsDoubt({ state, own: ctx.args.agentsMine !== '' || saved.from === 'settings.local.json' || account, localBroken: settingsUnread(path.join(ctx.projectRoot, '.claude', 'settings.local.json')) !== '' });

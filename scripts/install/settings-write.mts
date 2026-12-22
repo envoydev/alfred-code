@@ -434,7 +434,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     // The keys this file held before the run and no longer holds - each now in variables.json (a renamed one under its new name).
     // What left a settings file for variables.json: this file's own variables (at local scope) and the rows the move carried.
     if (putModesBack(ctx.data, managedEnv[ctx.label])) ctx.changed = true;
-    const fromSettings = new Set([...[...settingsHad].filter((k) => !removedMine(k) && (!own || !Object.hasOwn(own, k))),...Object.keys(take).filter((k) => movable(ctx, k))]);
+    const fromSettings = new Set([...[...settingsHad].filter((k) => !removedMine(k) && (!own || !Object.hasOwn(own, k))), ...Object.keys(take).filter((k) => movable(ctx, k))]);
     // A key a migration retired on the way (3.11.0: ALFRED_CODE_AUTO_COMPACT=0) left the file but never reached variables.json.
     const variablesMoved = moved.length ? [...fromSettings].filter((k) => !(plain(ctx.data.env) && Object.hasOwn(ctx.data.env, k)) && moved.includes(renamedTo(ctx, k))) : [];
     if (!ctx.changed) return { written: false, refused: false, managed, variablesMoved };

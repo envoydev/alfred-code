@@ -83,6 +83,8 @@ export type InstallerContext = {
     agentsMine: string | null;
     /** What serves this developer: `agents`, or their own choice in a team project. */
     agentsServed: AgentsChoice;
+    /** settings.local.json held a value of the developer's own as the run began. */
+    agentsOwnHeld: boolean;
     /** A variables file the run cannot read or parse left the saved choice unknown: both are served and nothing is removed for either. */
     agentsUnread: boolean;
     /** Why the developer's served value is unknown this run, or '' (agents-mine.mts). */

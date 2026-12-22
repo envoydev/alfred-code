@@ -364,7 +364,7 @@ export function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDi
 function unreadableFile(file: string): boolean
 {
     try { fs.readFileSync(file); return false; }
-    catch (err) { return ['EACCES', 'EPERM'].includes((err as NodeJS.ErrnoException).code ?? ''); }
+    catch (err) { return (err as NodeJS.ErrnoException).code !== 'ENOENT'; }
 }
 
 // A settings file closed to a write that still holds something a ledger row names: an env key, a deny entry, a hook wiring or

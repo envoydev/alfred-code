@@ -112,11 +112,11 @@ function writeCursorRules(ctx: Ctx, refused: boolean): void
     // Unknown, not absent: no file, stamp record, told entry, created folder or exclude pair changes.
     if (ctx.agentsDoubt !== '') return ctx.log(DOUBT_LINE[ctx.agentsDoubt]);
     // A key never saved is no pick and no un-pick: the pass is skipped, the stamp's record and the told entries are carried as they are.
-    // The removal of the developer's own value is an un-pick even so: the files their value wrote go with it.
+    // The removal of a value the developer held is an un-pick even so: the files that value wrote go with it, and only theirs.
     const unnamed = ctx.agentsServed.source === AGENTS_DEFAULT_SOURCE;
-    if (unnamed && ctx.agentsMine !== AGENTS_MINE_REMOVE) return;
+    if (unnamed && !(ctx.agentsMine === AGENTS_MINE_REMOVE && ctx.agentsOwnHeld)) return;
     const picked = !unnamed && ctx.agentsServed.cursor;
-    const differ = passDiffers(ctx).cursor;
+    const differ = unnamed || passDiffers(ctx).cursor;
     // What a developer's own value writes is recorded in the stamp; a stamp git may track takes no such record, so nothing is written.
     if (differ && variables.heldByGit(path.join(ctx.claudeDir, 'alfred-code.stamp'))) return ctx.log(picked ? TRACKED_STAMP.written : TRACKED_STAMP.removed);
     // A workspace root writes only its own rules: one a member alone picked is in the root's store, but its text stays with the session

@@ -833,6 +833,51 @@ test('M3: removing the own value takes its .mdc files where the team names no ag
     assert.deepStrictEqual(excluded(r.after.exclude), [], r.out);
 });
 
+const cursorLine = (repo: string): string => stampLine(repo, 'cursor-rules');
+const CURSOR_INSTALL = ['--agents', 'cursor'];
+
+test('--agents-mine team with no own value held changes nothing a run without the flag would not', POSIX_ONLY, () =>
+{
+    for (const scope of ['project', 'user', 'local'])
+    {
+        const row = (flags: string[]) => ok(team({ scope, install: CURSOR_INSTALL, inspect: cursorLine, lay: noTeamKey, runs: [flags] }));
+        const [control, asked] = [row([]), row(TEAM)];
+        const held = (r: ReturnType<typeof row>) => [[...r.after.mdc].sort(), excluded(r.after.exclude).sort(), r.after.status, r.result];
+        assert.notDeepStrictEqual(control.before.mdc, [], scope);
+        assert.deepStrictEqual(held(asked), held(control), `${scope}: ${asked.out}`);
+    }
+});
+
+test('removing the own value over a tracked stamp says so and changes no Cursor file', POSIX_ONLY, () =>
+{
+    for (const tracked of [true, false])
+    {
+        const r = ok(team({ inspect: cursorLine, lay: (repo) => { noTeamKey(repo); }, later: (repo) =>
+        {
+            gitIn(repo, 'add', '-f', '.claude/alfred-code.stamp', ...(tracked ? ['.cursor/rules'] : []));
+            gitIn(repo, 'commit', '-qm', 'the stamp');
+        }, runs: [MINE, TEAM] }));
+        assert.match(r.out, /agents: cursor is left out for you here, but \.claude\/alfred-code\.stamp is tracked/, `${tracked}: ${r.out}`);
+        assert.deepStrictEqual([r.after.mdc, excluded(r.after.exclude)], [r.first.mdc, excluded(r.first.exclude)], `${tracked}`);
+        assert.match(r.result ?? '', /^cursor-rules: \S/, `${tracked}: ${r.result}`);
+    }
+});
+
+test('uninstall over a folder where a settings file belongs exits 1, and a dangling link does not stop it', UNROOTED, () =>
+{
+    const run = (lay: (file: string) => void) => seedRun<boolean>(['install', 'uninstall'], SEL, {
+        failOk: true, prepare: ignoreLocal, inspect: (repo) => fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')),
+        args: [['--scope', 'local'], (repo: string): string[] => { lay(path.join(repo, '.claude', 'settings.json')); return ['--scope', 'local']; }],
+    });
+    const folder = run((file) => { fs.rmSync(file, { force: true }); fs.mkdirSync(file); });
+    assert.strictEqual(folder.codes[1], 1, folder.out);
+    assert.match(`${folder.out}\n${folder.errs[1] ?? ''}`, /\.claude\/settings\.json cannot be read - nothing was removed/);
+    assert.strictEqual(folder.result, true, 'the stamp stays');
+    const dangling = run((file) => { fs.rmSync(file, { force: true }); fs.symlinkSync(`${file}.gone`, file); });
+    assert.strictEqual(dangling.codes[1], 0, `${dangling.out}\n${dangling.errs[1] ?? ''}`);
+    assert.strictEqual(dangling.result, false, dangling.out);
+});
+
 test('M1: a served account value that differs from the team\'s is printed', POSIX_ONLY, () =>
 {
     const r = ok(team({ lay: (repo) => { noTeamKey(repo); accountFile(repo, `{ "env": { "${KEY}": "cursor" } }\n`); }, runs: [[]] }));
