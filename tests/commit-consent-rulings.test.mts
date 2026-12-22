@@ -1,0 +1,149 @@
+// The first fix pass on the exclusion reading and the receipt route: the noun reading only in a sentence about the
+// message's text, the small route on a proven word only, a large commit against the newest message, a commit of docs or
+// state files alone, the common "don't commit <path>", and a typed row holding the words 'tool_result'. Synthetic data only.
+import test from 'node:test';
+import { isolateHookSuite, legacyBlock, userPick, REVIEW_ROW, foreignWords } from '../scripts/hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+isolateHookSuite();
+
+const HELPER = path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
+const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-consent-rulings-'));
+process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+
+const EARLIER = 'commit each step when it is done';
+let n = 0;
+const typed = (text: unknown, at = '10:00:00') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: text } });
+const newestRow = (text: unknown) => typed(text, '10:05:00');
+const picked = (label: string, at = '10:06:00', source = 'user_temporary') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(source), toolUseResult: { answers: { 'Commit the change?': label } } });
+
+interface Case {
+  files?: string[]; rows?: string[]; command?: string;
+  // a receipt: `true` the helper's VERIFIED one quoting EARLIER, a string its own text, an edit of the helper's one
+  receipt?: true | string | ((body: string) => string);
+}
+function run({ files = ['a.txt'], rows = [], command = 'git commit -m x', receipt }: Case) {
+  const dir = fs.mkdtempSync(path.join(TMP, 'r-'));
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+  fs.writeFileSync(path.join(dir, 'seed.txt'), 'seed\n');
+  git('add', '-A'); git('commit', '-qm', 'seed');
+  for (const f of files) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), 'one\n');
+  }
+  git('add', '-f', '--', ...files);
+  const tp = path.join(TMP, `t-${++n}.jsonl`);
+  fs.writeFileSync(tp, `${[REVIEW_ROW, ...rows].join('\n')}\n`);
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: dir };
+  const gate = path.join(dir, '.alfred', 'state', 'approvals', 'COMMIT-GATE');
+  if (typeof receipt === 'string') {
+    fs.mkdirSync(path.dirname(gate), { recursive: true });
+    fs.writeFileSync(gate, receipt);
+  } else if (receipt) {
+    const h = spawnSync(process.execPath, [HELPER, 'commit', '--verified', 'the change', '--authorized', EARLIER, '--probe', 'NOT RUN - fixture', '--format', 'none', '--findings', 'none'], { cwd: dir, encoding: 'utf8', env });
+    assert.equal(h.status, 0, h.stderr);
+    if (typeof receipt === 'function') fs.writeFileSync(gate, receipt(fs.readFileSync(gate, 'utf8')));
+  }
+  return legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `rulings-${n}`, tool_name: 'Bash', tool_input: { command }, cwd: dir, transcript_path: tp }),
+    cwd: dir, encoding: 'utf8', env }));
+}
+const passes = (c: Case, why = '') => { const r = run(c); assert.equal(r.status, 0, `${why}\n${r.stderr}`); };
+const asks = (c: Case, why = '') => {
+  const r = run(c);
+  assert.equal(r.status, 2, `the commit is held: ${why}`);
+  assert.match(String(r.stderr), /Blocked: git commit/);
+  return String(r.stderr);
+};
+const said = (text: unknown, files: string[] = ['a.txt']): Case => ({ files, rows: [typed(text)] });
+
+// 1. the noun reading
+for (const text of [
+  'commit it. Do not include .env in the commit', 'commit it. No .env in commits', 'commit it. Do not include the migration in the commit',
+  'commit it. No secrets in commits', 'commit it. No attribution of src/a.ts in commits',
+]) test(`a content rule about the commit still asks: ${text}`, () => { asks(said(text), text); });
+for (const text of ['commit it. No AI attribution in commits or PR text', 'commit it. Never mention AI in commits']) {
+  test(`a rule about the message's text passes: ${text}`, () => { passes(said(text), text); });
+}
+
+// 5. the common wording
+for (const form of ["don't commit .env", 'dont commit .env', 'don\u2019t commit .env', "please don't commit .env", 'Please do not commit .env', 'please never commit secrets']) {
+  test(`${JSON.stringify(form)} leaves only what it names out`, () => {
+    passes(said(`commit it. ${form}`), form);
+    if (!form.includes('secrets')) asks(said(`commit it. ${form}`, ['.env']), form);
+  });
+}
+for (const form of ["don't commit", "don't commit it", "don't commit yet", "please don't commit", 'don\u2019t commit this']) {
+  test(`${JSON.stringify(form)} keeps cancelling`, () => { asks(said(`commit it. ${form}`), form); });
+}
+
+// 2. the small route on a proven word
+const later = [typed(EARLIER), newestRow('now fix the typo')];
+const answered = (body: string) => body.replace(/^authorized:.*$/m, 'answered: Commit now');
+test('a WAIVED quote the user never typed opens no small commit, and the refusal says so', () => {
+  assert.match(asks({ rows: later, receipt: 'WAIVED - "just commit"\n' }), /quote was not found in the user's messages/);
+});
+test('a WAIVED quote the user typed opens a small commit', () => {
+  passes({ rows: [typed('just commit the small fixes'), newestRow('now fix the typo')], receipt: 'WAIVED - "just commit"\n' });
+});
+test('a VERIFIED quote the user never typed is named as not found', () => {
+  assert.match(asks({ rows: [typed('look at it'), newestRow('now fix the typo')], receipt: true }), /quote was not found in the user's messages/);
+});
+test("an answered: label no answer holds, or only a hook's, opens no small commit", () => {
+  asks({ rows: later, receipt: answered });
+  asks({ rows: [typed(EARLIER), picked('Commit now', '10:01:00', 'hook'), newestRow('now fix the typo')], receipt: answered });
+});
+test("an answered: label a person's earlier answer holds opens a small commit", () => {
+  passes({ rows: [typed(EARLIER), picked('Commit now (Recommended)', '10:01:00'), newestRow('now fix the typo')], receipt: answered });
+});
+test("the large path's judgement of an unproven waiver is unchanged", () => {
+  passes({ files: ['a.txt', 'b.txt', 'c.txt'], rows: later, receipt: 'WAIVED - "just commit"\n' });
+});
+
+// 3. a large commit against the newest message
+const big = ['a.txt', 'b.txt', 'c.txt'];
+const large = (newest: string, more: string[] = [], files = big): Case => ({ files, rows: [typed(EARLIER), newestRow(newest), ...more], receipt: true });
+test('a large commit passes on its receipt where the newest message says nothing about it', () => {
+  for (const newest of ['now fix the typo', 'leave the lock file uncommitted', foreignWords(3)]) passes(large(newest), newest);
+});
+test('a newest message refusing the commit keeps a large commit shut', () => {
+  for (const newest of ['do not commit yet', "don't commit it", 'wait, do not commit']) asks(large(newest), newest);
+});
+test('a newest message leaving a file of the large commit out keeps it shut', () => {
+  assert.match(asks(large('do not commit .env', [], ['.env', 'a.txt', 'b.txt'])), /leaves a path out of the commit, and this commit takes in \.env/);
+  passes(large('do not commit .env'));
+});
+test("a person's later consent opens the large commit again", () => {
+  passes(large('do not commit yet', [picked('Commit now (Recommended)')]));
+  asks(large('do not commit yet', [picked('Commit now (Recommended)', '10:06:00', 'hook')]));
+});
+test('a receipt written inside the command answers to the newest message too', () => {
+  const command = 'printf \'WAIVED - "just commit"\' > .alfred/state/approvals/COMMIT-GATE && git commit -m x';
+  asks({ files: big, rows: [newestRow('do not commit yet')], command });
+  passes({ files: big, rows: [newestRow('now fix the typo')], command });
+});
+
+// 4. a commit of docs or state files alone
+const own = ['.alfred/state/note.txt', '.alfred/docs/plan.md'];
+test("'do not commit .alfred/' then a commit of only .alfred files asks", () => {
+  assert.match(asks(said('do not commit .alfred/', own)), /leaves a path out/);
+  asks(said('commit it. do not commit .alfred/', own));
+});
+test('a commit of docs and state files alone still needs no word', () => {
+  passes(said('fix the typo', own));
+  passes(said('do not commit yet', own));
+  passes(said('do not commit .env', own));
+});
+
+// 6. a typed row holding the words 'tool_result'
+test("a typed row whose text is 'tool_result' is the newest turn", () => {
+  asks({ rows: [typed('commit it'), newestRow('tool_result')] });
+  asks({ rows: [typed('commit it'), newestRow([{ type: 'text', text: 'tool_result' }])] });
+  passes({ rows: [typed('fix it'), newestRow([{ type: 'text', text: 'tool_result' }, { type: 'text', text: 'commit it' }])] });
+});

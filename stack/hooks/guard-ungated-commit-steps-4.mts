@@ -69,6 +69,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
 
   if (waived) {
     const w = quotedOf(first);
+    if (w) r.quote = w;
     const picked = answeredWaiver(ctx, first);
     if (!w && picked) { if (picked.problem) r.problem = picked.problem; return r; }
     if (!w) r.problem = 'the WAIVED line carries no quoted words - a waiver is the user\'s own sentence, in quotes, on that line, or `answered: <the label they picked>`';
@@ -87,6 +88,8 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   // --- VERIFIED: consent -------------------------------------------------------------------
   const authorized = quotedOf(field('authorized'));
   const answered = field('answered') || field('answer');
+  if (authorized) r.quote = authorized;
+  else if (answered) r.answered = answered;
   if (authorized) {
     if (!consents(authorized)) {
       const verbs = opts && opts.gate === 'PUSH-GATE'
@@ -374,6 +377,16 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     }
   }
   return r;
+}
+
+// Is the word a receipt rests on in the transcript: its quote in a message the user typed or answered (quoteTyped), or its
+// answered: label picked by a person (answeredAt). A VERIFIED label must also ask for the commit; a waiver's names the
+// skip, which answeredWaiver already held. The small-change route has no review behind it, so it takes proven words only.
+export function provenWord(ctx: UngatedCommitContext, c: Verdict): boolean {
+  if (c.quote) return quoteTyped(ctx, c.quote, transcriptScan(ctx), 'COMMIT-GATE');
+  if (c.waived) return true; // `WAIVED - answered:`, which judgeReceipt passes only on a person's pick
+  const label = String(c.answered || '');
+  return answeredAt(ctx, label, true) > 0 && consentIn(label, 'COMMIT-GATE');
 }
 
 export function readReceipt(ctx: UngatedCommitContext, name: string, notBeforeMs: number = 0) {

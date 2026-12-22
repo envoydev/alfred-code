@@ -261,9 +261,10 @@ try { wipBranch = wipPassBranch(ctx); } catch { wipBranch = null; }
 if (wipBranch) { wipPassRow(ctx, wipBranch); process.exit(0); }
 }
 
-export function entryRun8(ctx: UngatedCommitContext): void {
+/** Measures the bar; true where the commit takes nothing the bar counts (nothing at all, or only docs and state files). */
+export function entryRun8(ctx: UngatedCommitContext): boolean {
   ctx.set = barSet(ctx);
-  if (ctx.set.own && !ctx.set.own.count) process.exit(0); // this commit takes nothing in - let git say so
+  if (ctx.set.own && !ctx.set.own.count) return true;
   ctx.files = ctx.set.tracked.size;
   ctx.lines = [...ctx.set.tracked.values()].reduce((n, c) => n + c, 0);
   for (const f of ctx.set.untracked) {
@@ -271,7 +272,7 @@ export function entryRun8(ctx: UngatedCommitContext): void {
     if (ctx.files > 2) break; // already past the bar - no need to size the rest
     try { ctx.lines += fs.readFileSync(path.join(ctx.set.top, f), 'utf8').split('\n').filter(Boolean).length; } catch { /* unreadable - the row alone counts */ }
   }
-  if (ctx.files === 0) process.exit(0); // nothing to commit - let git say so
+  return ctx.files === 0;
 }
 
 export function entryRun9(ctx: UngatedCommitContext): void {

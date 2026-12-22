@@ -26,12 +26,12 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AskMatch, CommitMatch, GitSafe, Payload, Prelude, WriteFn } from './guard-ungated-commit-types.mts';
-import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PUBLISH_VERB, prelude, pushDry, receiptMayOpen, trivialConsent } from './guard-ungated-commit-receipts.mts';
+import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PUBLISH_VERB, prelude, pushDry, newestTurnBars, receiptMayOpen, trivialConsent } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { COMMIT_HARM, runsFirst, publishVerb, receiptRead } from './guard-ungated-commit-steps-1.mts';
 import { transcriptScan } from './guard-ungated-commit-steps-2.mts';
 import { budgetSpent, receiptOpts, sessionStartMs, takenExcluded } from './guard-ungated-commit-steps-3.mts';
-import { judgeReceipt, readReceipt, recordTrivial } from './guard-ungated-commit-steps-4.mts';
+import { judgeReceipt, provenWord, readReceipt, recordTrivial } from './guard-ungated-commit-steps-4.mts';
 import { sameBlockSeen, stagedFindings } from './guard-ungated-commit-steps-5.mts';
 import { entryRun1, entryRun2, entryRun3, entryRun4, entryRun5, entryRun6, entryRun7, entryRun8, entryRun9 } from './guard-ungated-commit-runs-1.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-ungated-commit.js', import.meta.url));
@@ -244,6 +244,17 @@ entryRun3(ctx);
 // `echo "... VERIFIED ... authorized: ..." > notes.txt` satisfy the gate on a real dirty tree
 // (reproduced). The redirect/tee/printf/cat has to target a path ending in state/approvals/<NAME>, or the pre-2.8.0
 // flow/<NAME> a 2.7.0 skill copy names.
+// The newest message against a commit: the path it leaves out that the commit takes in, else a refusal of the commit (the
+// `refusals` reading, newestTurnBars). '' where neither bars it.
+function newestBar(refusals: boolean): string {
+  let left = '';
+  if (!newestTurnBars(transcriptScan(ctx), (excluded) => (left = takenExcluded(ctx, excluded)) !== '', refusals)) return '';
+  return left ? leftOutText(left) : 'Blocked: git commit - the user\'s latest message refuses this commit, so the gate receipt does not open it. Ask with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\'.\n';
+}
+const leftOutText = (left: string) => `Blocked: git commit - the latest message leaves a path out of the commit, and this commit takes in ${left === '(unlisted)' ? 'a file list the gate cannot read' : left}. Commit without it, naming the paths literally.\n`;
+function refuseBarred(bar: string): void {
+  if (bar) blockCall(ctx.payload, 'route', bar, 'commit what the latest message asks for, or ask the user');
+}
 function carriesOwnReceipt(name: string, upto: number) {
   const pre = ctx.command.slice(0, upto);
   if (!pre.includes(name)) return false;
@@ -456,7 +467,7 @@ entryRun6(ctx);
     );
   }
 }
-try { if (carriesOwnReceipt('COMMIT-GATE', (ctx.commitMatch as CommitMatch).index)) process.exit(0); } catch (e) { refuseTimedOut(e, ctx.payload, undefined, ctx); throw e; }
+try { if (carriesOwnReceipt('COMMIT-GATE', (ctx.commitMatch as CommitMatch).index)) { refuseBarred(newestBar(true)); process.exit(0); } } catch (e) { refuseTimedOut(e, ctx.payload, undefined, ctx); throw e; }
 entryRun7(ctx);
 // Trivial-diff exemption: total churn across this session's change - this commit plus what the session's
 // earlier trivial commits took in (barSet, above; the whole uncommitted tree when no session start can be read).
@@ -467,7 +478,8 @@ entryRun7(ctx);
 // (reproduced: three 40-line new files, exit 0). An untracked file is one row and its line
 // count is its churn - the same arithmetic a staged add gets.
 try {
-  entryRun8(ctx);
+  // docs and state files alone need no word - but not where the latest message leaves one of them out
+  if (entryRun8(ctx)) { refuseBarred(newestBar(false)); process.exit(0); }
   if (ctx.files <= 2 && ctx.lines <= 15) {
     let left = '';   // a file this commit takes in that the latest message leaves out
     const takesExcluded = (excluded: string[]) => (left = takenExcluded(ctx, excluded)) !== '';
@@ -478,12 +490,15 @@ try {
       try {
         if (receiptMayOpen(transcriptScan(ctx), takesExcluded)) {
           const c = readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx));
-          if ((c.waived || c.verified) && !c.problem) process.exit(0);
-          if (c.problem) problem = `The gate receipt at ${c.gate} does not hold: ${c.problem}.\n`;
+          // a quote no message holds is named first: the large path's own reason for it is not this route's
+          const unproven = (c.waived || c.verified) && !!(c.quote || c.answered) && !provenWord(ctx, c);
+          if ((c.waived || c.verified) && !c.problem && !unproven) process.exit(0);
+          if (unproven) problem = `The gate receipt at ${c.gate} does not open a small commit: ${c.quote ? 'its quote was not found in the user\'s messages' : 'no answer a person gave holds its answered: label as a commit word'}.\n`;
+          else if (c.problem) problem = `The gate receipt at ${c.gate} does not hold: ${c.problem}.\n`;
         }
       } catch (e) { refuseTimedOut(e, ctx.payload, undefined, ctx); }
       blockCall(ctx.payload, 'route',
-        (left ? `Blocked: git commit - the latest message leaves a path out of the commit, and this commit takes in ${left === '(unlisted)' ? 'a file list the gate cannot read' : left}. Commit without it, naming the paths literally.\n` : '') +
+        (left ? leftOutText(left) : '') +
         'Blocked: git commit - no word from the user asks for this commit since the user\'s latest message. A small change skips the gate receipt, not the user\'s consent.\n' +
           'Ask the user with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\' - or, where an earlier message of the user asked for these commits, write the COMMIT-GATE receipt quoting it. A typed \'commit it\' or a picked \'Commit now\' lets it through; an answered commit ask counts only when it comes after the latest message. ' +
           'The gate reads English only: a word in another language gives no consent, so ask with English labels.\n' + problem,
@@ -506,6 +521,8 @@ try { ctx.c = readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx)); } catch (e) 
   refuseTimedOut(e, ctx.payload, undefined, ctx);
   throw e;
 }
+// a receipt that holds still answers to the newest message
+if ((ctx.c.waived || ctx.c.verified) && !ctx.c.problem) refuseBarred(newestBar(true));
 entryRun9(ctx);
 // Card item 6 (a field session: 11 blocks in 18 minutes, the commit retried instead of the review): from this session's second
 // identical block on, the first line and the one next step - never the whole explanation again.

@@ -192,11 +192,14 @@ export function transcriptScan(ctx: UngatedCommitContext) {
         }
       }
       // A turn the user TYPED: a user row whose content is text, never a tool_result (an ask's answer is the
-      // harness's row) and never a meta row (a skill body, a command expansion).
-      if (/"type"\s*:\s*"user"/.test(line) && !line.includes('"tool_result"') && line.length < 256 * 1024) {
+      // harness's row) and never a meta row (a skill body, a command expansion). The raw test names a tool_result BLOCK
+      // (a typed string holds its quotes escaped, so no typed row is lost) and spares the parse of those large rows.
+      if (/"type"\s*:\s*"user"/.test(line) && !/"type"\s*:\s*"tool_result"/.test(line) && line.length < 256 * 1024) {
         let row;
         try { row = JSON.parse(line); } catch { return; }
         if (!row || row.type !== 'user' || row.isMeta || row.isCompactSummary) return;   // a compaction summary quotes old words: never a typed turn
+        const blocks = row.message && row.message.content;
+        if (Array.isArray(blocks) && blocks.some((b) => b && b.type === 'tool_result')) return;
         const text = textOf(row.message && row.message.content);
         // A slash command the user typed opens with its tags and is a typed turn whose words are its `<command-args>` (empty with
         // none): a later command, `/model opus` included, ends an earlier 'commit it' (N01, one extra ask on the safe side).
