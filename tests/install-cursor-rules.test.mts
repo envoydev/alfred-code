@@ -13,8 +13,12 @@ import { createReport } from '../scripts/install/report.mts';
 import { NEW_CURSOR_SESSION_LINE, NEW_SESSION_LINE, SESSION_KINDS } from '../scripts/install/report-constants.mts';
 import { REPORT_KIND } from '../scripts/install/cursor-rules/constants.mts';
 import { POSIX_NOT_ROOT } from '../scripts/cursor-rules-sync-fixture.mts';
+import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { POSIX_ONLY, releaseExport, scrubStackEnv, seedRun, skipWithout, treeHash } from '../scripts/seed-sandbox.mts';
 import { RULE_SEL, lineOf } from './install-store-fixture.mts';
+
+// The update tests spawn the rules-session hook: the suite takes the hook-test containment helper.
+isolateHookSuite();
 
 const SEL = RULE_SEL;
 const BOTH = ['--agents', 'claude,cursor'];
