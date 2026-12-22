@@ -245,3 +245,18 @@ test('a throw in the env steps or in the containment filter opens nothing from t
     finally { state.linkHere = links; }
     assert.deepStrictEqual(ownAllowOf(undefined, readsNothing, (e, f) => userAllowances(e, f, untracked)), []);
 });
+
+// I2 of the whole-branch review: the data volume's firmlink gives every path a second spelling on macOS, and realpath keeps the one it is given.
+const DATA_ALIAS = '/System/Volumes/Data';
+test('on macOS the data-volume spelling of a refused folder is refused, and the folder stands by one spelling (whole-branch review I2)', { skip: process.platform !== 'darwin' && 'the firmlink is macOS\'s' }, () =>
+{
+    const cache = DATA_ALIAS + path.join(HOME, '.claude', 'plugins', 'cache');
+    const viaKey = userAllowances(undefined, file(cache), untracked);
+    assert.deepStrictEqual(viaKey.opened, []);
+    assert.deepStrictEqual(viaKey.refused, [{ entry: cache, why: layout.ALLOW_REFUSED_PLUGINS }]);
+    assert.deepStrictEqual(userAllowances(undefined, file(DATA_ALIAS), untracked).refused, [{ entry: DATA_ALIAS, why: layout.ALLOW_REFUSED_ROOT }], 'the alias itself is the root');
+    assert.deepStrictEqual(userAllowances(undefined, file(DATA_ALIAS + HOME), untracked).refused, [{ entry: DATA_ALIAS + HOME, why: layout.ALLOW_REFUSED_HOME }], 'the home folder');
+    fs.mkdirSync(ext('alias'), { recursive: true });
+    assert.deepStrictEqual(userAllowances(undefined, file(DATA_ALIAS + ext('alias')), untracked).opened, [real('alias')], 'an aliased folder stands as the plain one');
+    assert.ok(inside(DATA_ALIAS + path.join(ext('alias'), 'a.txt'), real('alias')), 'a target spelled by the alias is inside the plain folder');
+});

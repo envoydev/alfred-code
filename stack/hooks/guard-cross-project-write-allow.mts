@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { AllowRefusalContext } from './layout-variables-json.mts';
 import { fold, layout, layoutReader, real } from './guard-cross-project-write-base.mts';
-import { expandTilde, HOME } from './guard-cross-project-write-helpers.mts';
+import { expandTilde, HOME, withoutDataAlias } from './guard-cross-project-write-helpers.mts';
 import { inside, realish } from './guard-cross-project-write-roots.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import type { VariablesTrust } from './variables-trust.mts';
@@ -61,7 +61,7 @@ export function keyEntry(entry: string, ctx: AllowRefusalContext): { real: strin
 {
     const native = guardCrossProjectWriteState.nativePath(expandTilde(entry));
     if (!path.isAbsolute(native)) return { why: layoutReader().allowOutsideRefusal(native, ctx) ?? A_RELATIVE_PATH };
-    const resolved = realish(native);
+    const resolved = withoutDataAlias(realish(native));
     const why = layoutReader().allowOutsideRefusal(resolved, ctx);
     return why === null ? { real: resolved } : { why };
 }

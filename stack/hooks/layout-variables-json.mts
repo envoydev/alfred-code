@@ -337,6 +337,7 @@ export const ALLOW_REFUSED_PROJECT = 'a folder that holds this project';
 export const ALLOW_REFUSED_FORM = 'a path in the other system\'s form (Windows or POSIX) than this project\'s';
 // An entry in the Windows form (a drive letter or a leading `\\`) is judged as a Windows path on any host: both separators, case folded.
 const WINDOWS_FORM = /^(?:[A-Za-z]:|\\\\)/;
+const DATA_VOLUME_ALIAS = '/System/Volumes/Data';
 // Whether a path is a filesystem root in the POSIX or the Windows form (`/`, `C:\`, `C:/`, a UNC share), a trailing separator aside.
 function isRootPath(entry: string): boolean
 {
@@ -345,11 +346,14 @@ function isRootPath(entry: string): boolean
 }
 // The reason an entry of the key is refused, or null for an entry that stands. Compares folded paths with no trailing separator, on a
 // folder boundary, so `/a/b` never covers `/a/bc`. First match in the order: root, home or above, account, plugin code, project.
-export function allowOutsideRefusal(entry: string, ctx: AllowRefusalContext): string | null
+export function allowOutsideRefusal(given: string, ctx: AllowRefusalContext): string | null
 {
+    // macOS spells every path twice, through the data volume's firmlink (guard-cross-project-write-helpers.mts withoutDataAlias is the same fixed-prefix strip): both sides read the plain spelling.
+    const plain = (p: string): string => (process.platform === 'darwin' && (p === DATA_VOLUME_ALIAS || p.startsWith(`${DATA_VOLUME_ALIAS}/`)) ? p.slice(DATA_VOLUME_ALIAS.length) || '/' : p);
+    const entry = plain(given);
     const windows = WINDOWS_FORM.test(entry);
     const sep = windows ? '\\' : '/';
-    const norm = (p: string): string => (windows ? ctx.fold(p).replace(/\//g, '\\').toLowerCase() : ctx.fold(p)).replace(windows ? /\\+$/ : /\/+$/, '');
+    const norm = (p: string): string => (windows ? ctx.fold(p).replace(/\//g, '\\').toLowerCase() : ctx.fold(plain(p))).replace(windows ? /\\+$/ : /\/+$/, '');
     // `inner` is `outer` or a folder below it.
     const within = (inner: string, outer: string): boolean => `${inner}${sep}`.startsWith(`${outer}${sep}`);
     if (isRootPath(entry)) return ALLOW_REFUSED_ROOT;

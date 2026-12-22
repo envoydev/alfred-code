@@ -195,6 +195,18 @@ test('refused key entries open nothing', withFixture((fx) =>
     }
 }));
 
+test('a key entry in the data volume spelling cannot open the guards\' own code (whole-branch review I2)', { skip: process.platform !== 'darwin' && 'the firmlink is macOS\'s' }, withFixture((fx) =>
+{
+    const alias = '/System/Volumes/Data';
+    const guard = fx.put('.claude/plugins/cache/m/alfred-code/x/stack/hooks/guard-catastrophic-rm.js');
+    for (const entry of [alias + fx.at('.claude', 'plugins'), alias])
+    {
+        listIn(fx, [entry]);
+        asks(fx, edit(alias + guard), {}, `key ${entry}, the guard spelled by the alias`);
+        asks(fx, edit(guard), {}, `key ${entry}, the guard`);
+    }
+}));
+
 test('a key entry cannot open the guards\' own code', withFixture((fx) =>
 {
     const cache = fx.at('.claude', 'plugins', 'cache');

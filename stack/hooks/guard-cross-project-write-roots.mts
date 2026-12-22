@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fold, layout, real } from './guard-cross-project-write-base.mts';
-import { HOME, untrackedLocal } from './guard-cross-project-write-helpers.mts';
+import { HOME, untrackedLocal, withoutDataAlias } from './guard-cross-project-write-helpers.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import type { MemberMemory, MemoryDirs } from './guard-cross-project-write-types.mts';
 
@@ -41,8 +41,8 @@ export function realish(p: string): string {
   return out;
 }
 export function inside(target: string, dir: string): boolean {
-  const t = fold(realish(target));
-  const d = fold(dir);
+  const t = fold(withoutDataAlias(realish(target)));
+  const d = fold(withoutDataAlias(dir));
   return t === d || t.startsWith(d.endsWith(path.sep) ? d : d + path.sep);
 }
 export function sessionScratchAllowed(target: string): boolean {
