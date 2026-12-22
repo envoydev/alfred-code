@@ -260,3 +260,24 @@ test('on macOS the data-volume spelling of a refused folder is refused, and the 
     assert.deepStrictEqual(userAllowances(undefined, file(DATA_ALIAS + ext('alias')), untracked).opened, [real('alias')], 'an aliased folder stands as the plain one');
     assert.ok(inside(DATA_ALIAS + path.join(ext('alias'), 'a.txt'), real('alias')), 'a target spelled by the alias is inside the plain folder');
 });
+
+// I3 of the whole-branch review: a listed folder that did not exist can be made a link to another folder, and the entry then resolves there.
+test('a listed folder that becomes a link opens nothing (whole-branch review I3)', { skip: process.platform === 'win32' && 'links need rights on Windows' }, () =>
+{
+    const entry = ext('later');
+    const other = ext('other-folder');
+    fs.mkdirSync(other, { recursive: true });
+    const fresh = (): void => { state.realishSeen = new Map(); state.realExisting = new Map(); };
+    fresh();
+    assert.deepStrictEqual(userAllowances(undefined, file(entry), untracked).opened, [realish(entry)], 'the folder is not made yet: the entry stands');
+    fs.symlinkSync(other, entry);
+    fresh();
+    const got = userAllowances(undefined, file(entry), untracked);
+    assert.deepStrictEqual(got.opened, [], 'the entry now leads to another folder');
+    assert.strictEqual(got.refused.length, 1);
+    assert.match(got.refused[0]!.why, /link/);
+    fs.rmSync(entry);
+    fs.mkdirSync(entry);
+    fresh();
+    assert.deepStrictEqual(userAllowances(undefined, file(entry), untracked).opened, [realish(entry)], 'a real folder there stands again');
+});

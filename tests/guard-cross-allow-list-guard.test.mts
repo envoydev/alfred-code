@@ -261,8 +261,23 @@ test('a listed link is judged as the env list judged it, in every order of the c
         [`echo x > ${path.join(real, 'a.ts')}`, 0],
     ];
     for (const [command, expected] of commands) assert.strictEqual(verdictOf(run(fx, bash(command), { [ENV_KEY]: at })), expected, `env: ${command}`);
+    // The key's entry that is a link opens nothing (whole-branch review I3: a listed folder can be made a link to another folder, so the key lists real paths only);
+    // the env list keeps its handling above.
     listIn(fx, [at]);
-    for (const [command, expected] of commands) assert.strictEqual(verdictOf(run(fx, bash(command))), expected, `key: ${command}`);
+    for (const [command] of commands) assert.strictEqual(verdictOf(run(fx, bash(command))), 'ask', `key, a listed link: ${command}`);
+    listIn(fx, [real]);
+    for (const [command, expected] of commands) assert.strictEqual(verdictOf(run(fx, bash(command))), command.includes(`rm ${at}`) ? 'ask' : expected, `key, the real path: ${command}`);
+}));
+
+test('a listed folder that is not made yet, then made a link to another folder, opens nothing there (whole-branch review I3)', withFixture((fx) =>
+{
+    const other = putFolder(fx, 'other');
+    const entry = fx.at('libs', 'out');
+    listIn(fx, [entry]);
+    passes(fx, write(path.join(entry, 'a.ts')), {}, 'the folder is not made yet: a write there stands');
+    link(other, entry);
+    asks(fx, write(path.join(other, 'a.ts')), {}, 'the entry now leads to another folder');
+    asks(fx, write(path.join(entry, 'a.ts')), {}, 'and so does a write through the link');
 }));
 
 test('a checkout reached through a linked path still finds its own variables.json', withFixture((fx) =>

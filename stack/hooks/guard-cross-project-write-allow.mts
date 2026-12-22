@@ -55,6 +55,16 @@ export function refusalContext(): AllowRefusalContext
         fold,
     };
 }
+// Whole-branch review I3: a listed folder that does not exist yet, or one the session removed, can be made a link to another folder, and the entry then resolves there on
+// every call. An entry whose real path on disk is another spelling than its own opens nothing; a folder that is not there has no real path and is no verdict.
+export const ALLOW_REFUSED_LINK = 'a path that is, or sits behind, a link - list the folder\'s real path';
+function leadsElsewhere(native: string): boolean
+{
+    let onDisk: string;
+    try { onDisk = fs.realpathSync.native(native); } catch { return false; }
+    const plain = (p: string): string => fold(withoutDataAlias(path.resolve(p)));
+    return plain(onDisk) !== plain(native);
+}
 // One key entry: its real path, or the reason it is refused. An entry that is no absolute path here is judged as written, so the form rule can name it.
 // The one resolve-and-refuse step: the guard's merge below and status (scripts/variables-env.mts, through withGuardFacts) both call it, so they never disagree.
 export function keyEntry(entry: string, ctx: AllowRefusalContext): { real: string } | { why: string }
@@ -62,6 +72,7 @@ export function keyEntry(entry: string, ctx: AllowRefusalContext): { real: strin
     const native = guardCrossProjectWriteState.nativePath(expandTilde(entry));
     if (!path.isAbsolute(native)) return { why: layoutReader().allowOutsideRefusal(native, ctx) ?? A_RELATIVE_PATH };
     const resolved = withoutDataAlias(realish(native));
+    if (leadsElsewhere(native)) return { why: ALLOW_REFUSED_LINK };
     const why = layoutReader().allowOutsideRefusal(resolved, ctx);
     return why === null ? { real: resolved } : { why };
 }
