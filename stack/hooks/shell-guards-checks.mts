@@ -18,7 +18,8 @@ const require = createRequire(import.meta.url);
 //     word opening with `=` (`=====` looks up a command `====`); a tool-owned glob (`--include=*.ts`, `-name *.md`) and
 //     a `=word` are quoted before any guard reads the command, so every guard judges what runs (sessions 5e550118: 25
 //     aborted steps; 5e550039: 44; 5e550032, 5e550034, 5e550137: `echo =====`). A brace list after `--include=` is
-//     expanded the way the shell would have, one quoted word per alternative.
+//     expanded the way the shell would have, one quoted word per alternative. In `auto` permission mode the call is
+//     blocked with the quoted command instead: Claude Code can deny a call a hook changed there.
 //   - a FOREGROUND `until` / `while` loop that sleeps holds the turn and every queued message until it ends (5e550063:
 //     a question waited 6m58s; 5e550043: a sentinel that never matched ran the full 600s): blocked, naming
 //     run_in_background and the Monitor tool. A `while read` loop reads input and is no poll; the command's `timeout`s
@@ -305,10 +306,24 @@ export function ownChecks(stdin: Buffer): OwnChecks
         let fixed = command;
         for (const [a, b, rep] of edits.sort((x, y) => y[0] - x[0])) fixed = fixed.slice(0, a) + rep + fixed.slice(b);
         const pm = typeof payload.permission_mode === 'string' && payload.permission_mode ? { permissionMode: payload.permission_mode } : {};
-        row({ mode: 'rewrite', reason: 'rewrite: zsh-quote', detail: { branch: 'zsh-quote', fixes: edits.length, ...pm } });
-        const next = { ...payload, tool_input: { ...input, command: fixed } };
-        out.stdin = Buffer.from(JSON.stringify(next));
-        out.results.push({ guard: `${SELF}.js`, code: 0, stderr: '', stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...input, command: fixed } } }) });
+        const detail = { branch: 'zsh-quote', fixes: edits.length, ...pm };
+        // In `auto` mode Claude Code can deny a call a hook changed, since its server reviewed the input the model wrote: the
+        // command is given back instead, and every guard judges it as written.
+        if (payload.permission_mode === 'auto')
+        {
+            // with no prelude there is no mask, so the command is not repeated
+            const shown = prelude ? `Run it quoted:\n${prelude.redactShapes(fixed)}` : 'Quote the pattern and run it again.';
+            const text = `Blocked: zsh expands a bare pattern in this command, and aborts the whole command when it matches nothing - nothing ran.\n${shown}`;
+            out.results.push(blockResult(payload, text, `${SELF}.js`, 'route', ZSH_QUOTE_ROUTE));
+            row({ reason: firstLine(text).slice(0, 200), detail });
+        }
+        else
+        {
+            row({ mode: 'rewrite', reason: 'rewrite: zsh-quote', detail });
+            const next = { ...payload, tool_input: { ...input, command: fixed } };
+            out.stdin = Buffer.from(JSON.stringify(next));
+            out.results.push({ guard: `${SELF}.js`, code: 0, stderr: '', stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...input, command: fixed } } }) });
+        }
     }
 
     // -- an unaddressed sed -i s/// over several lines --
@@ -377,3 +392,4 @@ export function ownChecks(stdin: Buffer): OwnChecks
 // The routes of the dispatcher's own blocks, each the step that gets the work done where the block stopped it.
 const SEAT_WRITE_ROUTE = 'run the read form of the command (git diff, git status, a dry run), or put the change in your report for the caller to apply';
 const FOREGROUND_WAIT_ROUTE = 'run the same command with run_in_background: true, or watch the condition with the Monitor tool';
+const ZSH_QUOTE_ROUTE = 'run the command with the bare pattern quoted, as the text gives it';

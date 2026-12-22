@@ -27,6 +27,48 @@ test('audit 2026-10-10 C14: under zsh a tool-owned glob and a bare =word are quo
   // the guards judge the fixed command: the commit gate still blocks an unreceipted commit, and nothing else changes
   assert.equal(own(dir, 'echo ===== && git commit -am x', ZSH).verdict, 'ask', 'a block wins over the quoting');
 });
+const AUTO_QUOTED: Array<[string, string, string]> = [
+  ['a tool-owned glob', 'grep -n --include=*.ts foo a.txt', "grep -n --include='*.ts' foo a.txt"],
+  ['a bare =word', 'echo =====', "echo '====='"],
+];
+for (const [label, command, quoted] of AUTO_QUOTED) {
+  test(`in auto permission mode ${label} is given back quoted, not rewritten`, () => {
+    const dir = project('zshauto-');
+    const res = own(dir, command, { ...ZSH, mode: 'auto' });
+    assert.ok(res.verdict === 'ask' || res.verdict === 'deny', `blocked (${res.verdict})`);
+    assert.equal(res.command, null, 'no updatedInput');
+    assert.ok(res.text.split('\n').includes(quoted), `the quoted command on its own line: ${res.text}`);
+    const rows = rowsIn(dir).filter((x) => x.detail?.branch === 'zsh-quote');
+    assert.equal(rows.length, 1, 'one row');
+    assert.equal(rows[0]?.mode, undefined, 'a block row');
+    assert.equal(rows[0]?.detail?.permissionMode, 'auto');
+  });
+}
+test('outside auto mode a bare =word is still rewritten, and a quoted glob passes in auto mode', () => {
+  const dir = project('zshauto-');
+  for (const mode of ['default', 'acceptEdits', undefined]) {
+    assert.equal(own(dir, 'echo =====', { ...ZSH, ...(mode ? { mode } : {}) }).command, "echo '====='", String(mode));
+  }
+  const res = own(dir, "grep -n --include='*.ts' foo a.txt", { ...ZSH, mode: 'auto' });
+  assert.deepEqual([res.verdict, res.command], [0, null]);
+});
+test('in auto permission mode the quoted command is given beside the commit gate\'s own reason', () => {
+  const dir = project('zshauto-');
+  const gate = own(dir, "echo '=====' && git commit -am x", { ...ZSH, mode: 'auto' });
+  const reason = /Blocked: git commit[^\n]*/.exec(gate.text)?.[0];
+  assert.ok(reason, `the gate blocks the quoted command alone: ${gate.text}`);
+  const res = own(dir, 'echo ===== && git commit -am x', { ...ZSH, mode: 'auto' });
+  assert.ok(res.text.split('\n').includes("echo '=====' && git commit -am x"), res.text);
+  assert.ok(res.text.includes(reason), res.text);
+  assert.equal(res.command, null);
+});
+test('in auto permission mode a credential shape in the quoted command is masked', () => {
+  const dir = project('zshauto-');
+  const made = `ghp_${'a1B2'.repeat(9)}`;
+  const res = own(dir, `echo ===== ${made}`, { ...ZSH, mode: 'auto' });
+  assert.ok(!res.text.includes(made) && !res.asked.includes(made), res.text);
+  assert.match(res.text, /echo '=====' <redacted>/);
+});
 test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is blocked, naming the background routes', () => {
   const dir = project('poll-');
   const r = own(dir, 'until grep -q READY run.log; do sleep 5; done');
