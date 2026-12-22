@@ -253,5 +253,6 @@ export function discardConsented(payload: Payload, groups: Group[], losses: Loss
         }
         catch { return null; }
     };
-    return Boolean(consent.discardCleared({ transcriptPath: payload.transcript_path, groups, losses, diffOf, isHarness, single, seat: Boolean(payload.agent_id), callId: payload.tool_use_id || null }));
+    return Boolean(consent.discardCleared({ transcriptPath: payload.transcript_path, groups, losses, diffOf, isHarness, single, seat: Boolean(payload.agent_id), callId: payload.tool_use_id || null }))
+        || (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeDiscard(payload, losses, single, (cwd) => gitIn(cwd)(['rev-parse', '--show-toplevel']).trim());
 }

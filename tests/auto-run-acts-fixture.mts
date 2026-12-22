@@ -1,0 +1,126 @@
+// TEST HELPER (not shipped): the fixture the auto-run act suites share - a fake home holding the project (work/proj) and
+// another repository beside it, a transcript the case writes with auto-run typed on, and the two guards run as their own
+// processes. Each suite calls isolateHookSuite({ ownTmp: true }) itself, before its first case.
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { scrubbed, verdictOf } from '../scripts/hook-test-env.mts';
+import { git } from './cross-read-fixture.mts';
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+export const OUTSIDE = path.join(HOOKS, 'guard-cross-project-write.js');
+export const RM = path.join(HOOKS, 'guard-catastrophic-rm.js');
+const STRIPPED = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_PROJECT_DIR_NAME', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE'];
+const MINUTE_MS = 60 * 1000;
+
+export type Row = Record<string, unknown>;
+export interface Fixture
+{
+    home: string;
+    proj: string;
+    other: string;
+    at: (...parts: string[]) => string;
+    put: (rel: string, text?: string) => string;
+}
+export interface Session { sid: string; file: string }
+
+// A repository with one committed file.
+export function repo(dir: string): string
+{
+    fs.mkdirSync(dir, { recursive: true });
+    git(dir, 'init', '-q');
+    fs.writeFileSync(path.join(dir, 'app.js'), 'const a = 1;\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'seed');
+    return dir;
+}
+
+export function fixture(): Fixture
+{
+    const home = path.join(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'xrun-'))), 'home');
+    const at = (...parts: string[]) => path.join(home, ...parts);
+    const put = (rel: string, text = 'x\n'): string =>
+    {
+        const file = at(...rel.split('/'));
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, text);
+        return file;
+    };
+    const proj = repo(at('work', 'proj'));
+    const other = repo(at('other-repo'));
+    fs.mkdirSync(at('tmp-area'), { recursive: true });
+    return { home, proj, other, at, put };
+}
+
+const stamped = (ms: number): string => new Date(ms).toISOString();
+export const typed = (text: unknown, at = Date.now() - MINUTE_MS): Row => ({ type: 'user', entrypoint: 'cli', timestamp: stamped(at), message: { role: 'user', content: text } });
+export const said = (text: string): Row => ({ type: 'assistant', timestamp: stamped(Date.now()), message: { role: 'assistant', content: [{ type: 'text', text }] } });
+let callId = 0;
+export interface CallOptions { isError?: boolean; result?: Row; sidechain?: boolean; at?: number }
+// A tool call and its result row, as Claude Code writes them; the result is stamped now, after what the call made.
+export function call(cwd: string, name: string, input: Row, { isError = false, result = {}, sidechain = false, at = Date.now() }: CallOptions = {}): Row[]
+{
+    const id = `toolu_${++callId}`;
+    return [{ type: 'assistant', cwd, isSidechain: sidechain, timestamp: stamped(at), message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } },
+        { type: 'user', cwd, isSidechain: sidechain, timestamp: stamped(at), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok', is_error: isError }] }, toolUseResult: result }];
+}
+export const bashCall = (cwd: string, command: string, opts: CallOptions = {}): Row[] => call(cwd, 'Bash', { command }, opts);
+export const writeCall = (cwd: string, file: string, type = 'create'): Row[] => call(cwd, 'Write', { file_path: file, content: 'x' }, { result: { type } });
+
+// Runs `git <args>` in `from` and gives the transcript rows of that call.
+export function gitDid(from: string, args: string[]): Row[]
+{
+    const r = git(from, ...args);
+    assert.strictEqual(r.status, 0, String(r.stderr));
+    return bashCall(from, `git ${args.join(' ')}`);
+}
+
+export interface SessionOptions { auto?: boolean; prompt?: unknown; startAt?: number }
+let count = 0;
+// A transcript with auto-run typed on (or not) before the starting prompt, and its live stamp in the project.
+export function session(fx: Fixture, rows: Row[] = [], { auto = true, prompt = 'take every recommendation', startAt = Date.now() - 2 * MINUTE_MS }: SessionOptions = {}): Session
+{
+    const sid = `s${++count}`;
+    const file = path.join(fx.home, '..', `${sid}.jsonl`);
+    const on = typed('<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>', startAt);
+    const all = [...(auto ? [on] : []), typed(prompt), ...rows];
+    fs.writeFileSync(file, `${all.map((r) => JSON.stringify(r)).join('\n')}\n`);
+    const approvals = path.join(fx.proj, '.alfred', 'state', 'approvals');
+    fs.mkdirSync(approvals, { recursive: true });
+    fs.rmSync(path.join(approvals, 'APPROVAL'), { force: true });
+    if (auto)
+    {
+        const stamp = path.join(approvals, 'APPROVAL');
+        fs.writeFileSync(stamp, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
+        fs.utimesSync(stamp, startAt / 1000, startAt / 1000);
+    }
+    return { sid, file };
+}
+
+export function envOf(fx: Fixture, extra: Record<string, string> = {}): NodeJS.ProcessEnv
+{
+    const env = scrubbed();
+    for (const k of STRIPPED) delete env[k];
+    const tmp = fx.at('tmp-area');
+    return { ...env, HOME: fx.home, USERPROFILE: fx.home, TMPDIR: tmp, TEMP: tmp, TMP: tmp, CLAUDE_PROJECT_DIR: fx.proj, ...extra };
+}
+
+export interface RunOptions { env?: Record<string, string>; cwd?: string; payload?: Row }
+export function verdict(fx: Fixture, hook: string, s: Session, tool: Row, { env = {}, cwd = fx.proj, payload = {} }: RunOptions = {}): string
+{
+    const r = spawnSync(process.execPath, [hook], {
+        cwd: fx.proj, encoding: 'utf8', env: envOf(fx, env),
+        input: JSON.stringify({ cwd, session_id: s.sid, transcript_path: s.file, hook_event_name: 'PreToolUse', ...tool, ...payload }),
+    });
+    return String(verdictOf(r));
+}
+export const bash = (command: string): Row => ({ tool_name: 'Bash', tool_input: { command } });
+export const write = (file: string): Row => ({ tool_name: 'Write', tool_input: { file_path: file, content: 'y\n' } });
+export const edit = (file: string): Row => ({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'a', new_string: 'b' } });
+export const readTool = (file: string): Row => ({ tool_name: 'Read', tool_input: { file_path: file } });
+
+// A pass is exit 0 with no decision; anything else holds the act.
+export function passes(got: string, why: string): void { assert.strictEqual(got, '0', why); }
+export function holds(got: string, why: string): void { assert.notStrictEqual(got, '0', why); }

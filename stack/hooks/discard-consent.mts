@@ -8,7 +8,8 @@
 //    edits) - at most OWN_FILES_MAX files and OWN_LINES_MAX lines, so a whole deliverable still asks.
 // Both need the command to hold that one discard call, and neither serves a seat. A line made through the shell (sed, a
 // heredoc) or by a seat, a staged version and a stash with untracked files are not seen here, so that discard asks.
-// A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
+// A flat hook module by contract (the installer copies it by name, HOOK_MODULES). Its transcript reader serves the
+// auto-run routes too (run-made.mts, prompt-asked.mts).
 import fs from 'fs';
 import path from 'path';
 
@@ -18,7 +19,7 @@ interface LineLists { added: string[]; removed: string[] }
 interface EditPart { old_string?: string; new_string?: string }
 interface ToolInput { file_path?: string; old_string?: string; new_string?: string; content?: string; edits?: EditPart[]; command?: string; run_in_background?: boolean }
 interface ContentBlock { type?: string; text?: string; id?: string; name?: string; input?: ToolInput; tool_use_id?: string; is_error?: boolean }
-interface TranscriptRow
+export interface TranscriptRow
 {
   type?: string;
   operation?: string;
@@ -28,8 +29,10 @@ interface TranscriptRow
   attachment?: { type?: string };
   message?: { content?: string | ContentBlock[] };
   toolUseResult?: { type?: string };
+  cwd?: string;
+  timestamp?: string;
 }
-interface ToolResult { isError: boolean; result: TranscriptRow['toolUseResult'] }
+interface ToolResult { isError: boolean; result: TranscriptRow['toolUseResult']; at: number }
 interface LineCountMaps { added: Map<string, number>; removed: Map<string, number> }
 interface OwnNet { added: Map<string, number>; removed: Map<string, number>; rawAdded?: Map<string, number>; rawRemoved?: Map<string, number> }
 interface Exchange { prompt: string | null; said: string }
@@ -119,14 +122,14 @@ export function editLines(oldText: unknown, newText: unknown): LineLists
 }
 
 // The result of each tool call in the rows, by call id: { isError, result }.
-function resultsOf(rows: TranscriptRow[]): Map<string, ToolResult>
+export function resultsOf(rows: TranscriptRow[]): Map<string, ToolResult>
 {
     const out = new Map<string, ToolResult>();
     for (const row of rows)
     {
         const content = row && row.type === 'user' && row.message && row.message.content;
         if (!Array.isArray(content)) continue;
-        for (const b of content) if (b && b.type === 'tool_result' && b.tool_use_id) out.set(b.tool_use_id, { isError: b.is_error === true, result: row.toolUseResult });
+        for (const b of content) if (b && b.type === 'tool_result' && b.tool_use_id) out.set(b.tool_use_id, { isError: b.is_error === true, result: row.toolUseResult, at: Date.parse(String(row.timestamp)) });
     }
     return out;
 }
@@ -242,7 +245,7 @@ function diffOwnLines(diff: unknown, top: string, own: Map<string, OwnNet>): num
 }
 
 // The transcript's rows from its newest TRANSCRIPT_TAIL_BYTES; a torn first row is dropped and a bad row skipped.
-function transcriptRows(file: string): TranscriptRow[]
+export function transcriptRows(file: string): TranscriptRow[]
 {
     try
     {

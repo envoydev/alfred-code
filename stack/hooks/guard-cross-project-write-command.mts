@@ -52,7 +52,7 @@ import { fileURLToPath } from 'node:url';
 import { crossRead, fold, hasReadHits, layout, real, resolveTarget } from './guard-cross-project-write-base.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import type { Prelude } from './guard-cross-project-write-types.mts';
-import { HOME, INTERPRETER_VALUE_OPTIONS, expandTilde, nearestRepoRoot, recordKind, sqliteTarget } from './guard-cross-project-write-helpers.mts';
+import { HOME, INTERPRETER_VALUE_OPTIONS, expandTilde, nearestRepoRoot, recordKind, sqliteTarget, writesContent } from './guard-cross-project-write-helpers.mts';
 import { allowed, judgeRemoval, memoryBlock, otherProjectName, pluginBlock, pluginTree, recordAt, recordBlock, seatRefusal, staleLocalBlock } from './guard-cross-project-write-plugin.mts';
 import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterDenyWords, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath, workspaceRoots } from './guard-cross-project-write-reads.mts';
 import { envAllow, lazyAllowances, pluginFacts } from './guard-cross-project-write-allow.mts';
@@ -308,6 +308,7 @@ function block(what: string, shown: string, abs: string = shown, verb?: string) 
   if (hit) memoryBlock(what, shown, hit, verb);
   const tree = pluginTree(realish(abs));
   if (tree) pluginBlock(what, shown, tree);
+  if (writesContent(what, verb) && (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeWrite(guardCrossProjectWriteState.payload, abs)) return;
   const other = otherProjectName(abs);
   // The main block names its branch like the unread one below (audit 2026-10-20, the hooks track's minor list: every
   // other row of this guard carried none, so the ledger could not split a file-tool write from a shell one).
