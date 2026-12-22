@@ -28,23 +28,30 @@ export interface UserAllowances { opened: string[]; refused: Array<{ entry: stri
 
 // The env list, as the guard has always read it: split on the path delimiter, trimmed, `~` expanded, resolved to the real path.
 export const envAllow = (envValue: string | undefined): string[] => (envValue || '').split(path.delimiter).map((s) => s.trim()).filter(Boolean).map(expandTilde).map(realish);
-const isFolder = (target: string): boolean => { try { return fs.statSync(target).isDirectory(); } catch { return false; } };
+// Whether a path is a folder. A path that is not there, or no folder, is no; any other failure (EACCES) throws, since a name that cannot be judged may be an account.
+const NOT_THERE = ['ENOENT', 'ENOTDIR', 'ELOOP'];
+const isFolder = (target: string): boolean =>
+{
+    try { return fs.statSync(target).isDirectory(); }
+    catch (error) { if (NOT_THERE.includes((error as NodeJS.ErrnoException).code ?? '')) return false; throw error; }
+};
 // The real path of each `.claude` and `.claude-*` folder in the home folder, from one listing: a link to an inactive account elsewhere is then
 // known by where it leads, which the `~/.claude-` prefix cannot say. A `.claude-*` name that is no folder (a link to a file, a link that leads nowhere)
-// is no account. A listing that fails leaves the literal spellings alone.
-function homeAccountFolders(): string[]
+// is no account. A home folder that is not there holds none. Any other failed listing throws (whole-branch review M1): the refusals cannot be judged, so
+// userAllowances opens nothing from the key.
+function homeAccountFolders(list: (dir: string) => string[]): string[]
 {
-    try
-    {
-        return fs.readdirSync(HOME).filter((name) => name === '.claude' || (name.startsWith('.claude-') && isFolder(path.join(HOME, name)))).map((name) => realish(path.join(HOME, name)));
-    }
-    catch { return []; }
+    let names: string[];
+    try { names = list(HOME); }
+    catch (error) { if (NOT_THERE.includes((error as NodeJS.ErrnoException).code ?? '')) return []; throw error; }
+    return names.filter((name) => name === '.claude' || (name.startsWith('.claude-') && isFolder(path.join(HOME, name)))).map((name) => realish(path.join(HOME, name)));
 }
-export function refusalContext(): AllowRefusalContext
+// `list` is the seam a test hands a reader that throws.
+export function refusalContext(list: (dir: string) => string[] = (dir) => fs.readdirSync(dir)): AllowRefusalContext
 {
     const state = guardCrossProjectWriteState;
     const home = HOME ? realish(HOME) : '';
-    const linked = HOME ? homeAccountFolders() : [];
+    const linked = HOME ? homeAccountFolders(list) : [];
     return {
         root: state.ROOT,
         home: home === path.parse(home).root ? '' : home,

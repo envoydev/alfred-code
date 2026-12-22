@@ -16,7 +16,7 @@ const PROJECT = path.join(HOME, 'work', 'proj');
 const SAVED = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
 for (const dir of [PROJECT, CONFIG, PLUGIN_ROOT]) fs.mkdirSync(dir, { recursive: true });
 Object.assign(process.env, { HOME, USERPROFILE: HOME, CLAUDE_CONFIG_DIR: CONFIG });
-const { envAllow, ownAllowOf, trustOf, userAllowances } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
+const { envAllow, ownAllowOf, refusalContext, trustOf, userAllowances } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
 const { realish, inside } = await import('../stack/hooks/guard-cross-project-write-roots.mts');
 const { expandTilde } = await import('../stack/hooks/guard-cross-project-write-helpers.mts');
 const { guardCrossProjectWriteState: state } = await import('../stack/hooks/guard-cross-project-write-state.mts');
@@ -153,17 +153,16 @@ test('an inactive account folder that is a link is refused by its real path, plu
     assert.deepStrictEqual(got.opened, [realish(path.join(elsewhere, 'projects', 'p'))], 'elsewhere inside the account folder stands, as for ~/.claude/projects');
 });
 
-test('a home folder that cannot be listed keeps the other refusals', { skip: process.platform === 'win32' && 'links need rights on Windows' }, () =>
+test('a home folder that cannot be listed opens nothing from the key (whole-branch review M1: the linked-account refusals cannot be judged)', { skip: process.platform === 'win32' && 'links need rights on Windows' }, () =>
 {
     const elsewhere = path.join(TMP, 'elsewhere', 'work');
     const readdir = fs.readdirSync;
     fs.readdirSync = ((...args: Parameters<typeof fs.readdirSync>) => { if (String(args[0]) === HOME) throw new Error('no listing'); return readdir(...args); }) as typeof fs.readdirSync;
     try
     {
-        const got = userAllowances(undefined, file('~/.claude', path.join(elsewhere, 'plugins', 'cache'), ext('ok')), untracked);
-        assert.deepStrictEqual(got.refused, [{ entry: '~/.claude', why: layout.ALLOW_REFUSED_ACCOUNT }], 'today\'s set: the literal spellings still refuse');
-        assert.deepStrictEqual(got.opened, [realish(path.join(elsewhere, 'plugins', 'cache')), real('ok')], 'the linked folder is the only gap, as before');
-        assert.strictEqual(got.ignored, null);
+        const got = userAllowances(ext('env'), file('~/.claude', path.join(elsewhere, 'plugins', 'cache'), ext('ok')), untracked);
+        assert.deepStrictEqual(got.opened, [real('env')], 'the env list stands, the key opens nothing');
+        assert.strictEqual(got.ignored, 'unknown');
     }
     finally { fs.readdirSync = readdir; }
 });
@@ -280,4 +279,23 @@ test('a listed folder that becomes a link opens nothing (whole-branch review I3)
     fs.mkdirSync(entry);
     fresh();
     assert.deepStrictEqual(userAllowances(undefined, file(entry), untracked).opened, [realish(entry)], 'a real folder there stands again');
+});
+
+// M1 of the whole-branch review: a home folder that cannot be listed gave no linked-account refusals, and the key's entries were then judged without them.
+test('a home folder that cannot be listed opens nothing from the key, and the env list stands (whole-branch review M1)', () =>
+{
+    assert.throws(() => refusalContext(() => { throw new Error('EACCES'); }), /EACCES/, 'the listing seam');
+    assert.doesNotThrow(() => refusalContext(), 'a listing that works');
+});
+test('a home folder that is unreadable ignores the key through userAllowances', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'chmod does not stop this user' }, () =>
+{
+    fs.mkdirSync(HOME, { recursive: true });
+    fs.chmodSync(HOME, 0o000);
+    try
+    {
+        const got = userAllowances(ext('a'), file(ext('c')), untracked);
+        assert.deepStrictEqual(got.opened, [real('a')], 'the env list stands');
+        assert.strictEqual(got.ignored, 'unknown', 'the key opens nothing');
+    }
+    finally { fs.chmodSync(HOME, 0o755); }
 });

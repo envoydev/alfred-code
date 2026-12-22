@@ -203,7 +203,9 @@ function allowRow(root: string, env: Env, accountSettings: string): { row: EnvRo
     // The guard's own resolve-and-refuse step (keyEntry), on the facts the guard's setup gives the cell: status can never call used an entry the guard refuses.
     const notes = withGuardFacts(root, () =>
     {
-        const ctx = refusalContext();
+        let ctx: ReturnType<typeof refusalContext>;
+        try { ctx = refusalContext(); }
+        catch { return [`!! variables: ${layout.ALLOW_OUTSIDE_KEY} is not used - the home folder cannot be listed, so the guard cannot judge its entries`]; } // the guard opens nothing from the key then
         const covered = trust === 'untracked'
             ? additionalFolders([path.join(root, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.json'), accountSettings], root) : [];
         return key.entries.flatMap((entry) =>
