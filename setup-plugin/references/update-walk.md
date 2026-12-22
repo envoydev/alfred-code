@@ -82,7 +82,7 @@ It prints, in order:
   CLAUDE.local.md, and the verdict. Only `ask-rename`, `ask` and `ask-local` are asked, below; `record-claude` and
   `agents-only` are passed unasked.
 - `agents: <claude|cursor|claude,cursor> (saved)`, `agents: absent, not asked` or `agents: absent, asked` - which agents
-  alfred serves; also `invalid`, `unknown - ...`, each with or without a `yours <v>` end. Only a `not asked` line is asked, below.
+  alfred serves; also `invalid`, `unknown - ...`, `yours <v>` ends. Ask a `not asked` line, never an `absent` one with `yours`.
 - `env-keys: <names>` - the scope's settings `env` KEY NAMES before the run, the before-state step 7 diffs against.
   Names only: the script never prints a value, and neither do you. An `unattended: on` line closes the output: nobody answers this run, and
   `/alfred-code:init`'s Unattended rule (references/init-bootstrap.md) answers every ask below.

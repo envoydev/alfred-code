@@ -2696,7 +2696,7 @@ test('agents ask: init reads agents-ask.md in the install-phase cat and passes -
     assert.match(install, /'Compact and go on' passes `--auto-compact on` to the installer and every other answer `--auto-compact off` \(without Claude Code: no such option, no flag - `agents-ask\.md`\), never/, 'one reading of the Cursor-only trigger question, the flags first');
     assert.doesNotMatch(install, /Skipped without Claude Code/);
     assert.ok(install.indexOf('agents-ask.md') < install.indexOf('**Screen A'), 'the agents ask comes before screen A');
-    assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 3);
+    assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 4);
 });
 
 test('agents ask: agents-ask.md holds the one multi-select template and the rules around its answer', () =>
@@ -2704,8 +2704,8 @@ test('agents ask: agents-ask.md holds the one multi-select template and the rule
     const text = refBody('agents-ask');
     assert.match(text, /multiSelect: true/);
     const asks = askLines(text);
-    // The team question first; configure's two team-project asks follow it (agents-ask-templates.test.mts pins those).
-    assert.strictEqual(asks.length, 3);
+    // The team question first; configure's three team-project asks follow it (agents-ask-templates.test.mts pins those).
+    assert.strictEqual(asks.length, 4);
     const [question, ...options] = asks[0] ?? [];
     assert.match(question ?? '', /^Which agents should alfred serve in this project\? Pick one or both - the choice is the project's, shared through \.alfred\/variables\.json\.$/);
     assert.strictEqual(options.length, 2, 'two options, no both option');

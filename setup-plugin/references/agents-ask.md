@@ -18,10 +18,12 @@ Which agents should alfred serve in this project? Pick one or both - the choice 
 ```
 
 **One AskUserQuestion call, `multiSelect: true`**, two options and no 'both' option - picking both marks both. At least
-one must be picked. An empty answer is asked once more; a second empty answer is passed as `--agents claude,cursor`.
+one must be picked. An empty answer is asked once more; a second empty answer is passed as `--agents claude,cursor` - except
+where the team's value is set or cannot be read (`team-file: yes - key set` or `key unknown` at init, `agents: invalid` on
+update): there pass no agents flag, so the team's value stays.
 
 **The answer goes to the installer as one flag**, `--agents claude|cursor|claude,cursor` - Claude Code only, Cursor only,
-or both: the three literals, never another spelling. Init passes it on every run.
+or both: the three literals, never another spelling. Init passes it on every run but that one.
 
 **With Claude Code left out** (`--agents cursor`):
 
@@ -36,8 +38,8 @@ Nobody answers this ask unattended: the install phase refuses `ALFRED_CODE_UNATT
 
 A team project is one where `variables.js agents` prints `team-file: yes`: git tracks the project's variables file. The team's
 value stays there, and one developer can hold their own in `.claude/settings.local.json`. A value of the user's own is set
-where the output has a `team:` line and its `agents:` line is not `unknown`. `/alfred-code:configure` asks one of these two
-in place of the team question, by the scope:
+where the output has a `team:` line and its `agents:` line is neither `unknown` nor `invalid`. `/alfred-code:configure` asks
+one of these in place of the team question, by the scope and by the line:
 
 - `project` and `user` scope (both write the team's file):
 
@@ -58,12 +60,29 @@ Which agents serve you on this machine? The team's choice stays in .alfred/varia
 - 'Use the team's value' - shown only where a value of yours is set; passed as --agents-mine team, which removes yours
 ```
 
+- Where the `agents:` line starts `invalid` and the value is the user's own (a `team:` line is printed, or the line is
+  `team-file: yes - key absent`), say in one line that every run stops until that line is fixed, and ask this at every
+  scope. Keep and 'Use the team's value' are not offered there:
+
+```ask
+Your own agents line is invalid, and every run stops until it is fixed. Which agents serve you on this machine?
+- 'Choose for this machine only (Recommended)' - then pick the agents; passed as --agents-mine, which writes over the invalid line
+- 'Fix the line by hand' - nothing is passed and nothing is installed; edit the line the output names, then run configure again
+```
+
 - **'Choose for this machine only' and 'Change the team's value'** then ask the team question above, the answer passed as
-  `--agents-mine` or `--agents`. For this machine only, end its question text with 'this answer is yours alone, not the
-  team's.' An empty answer is asked once more; a second empty answer passes no agents flag here.
-- **'Keep as it is'** passes `--agents claude,cursor` on `team-file: yes - key absent`: at `project` and `user` scope the
-  team's file takes it, at `local` scope the run drops it and writes the `agents-asked` mark. On `team-file: yes - key set`
-  it passes no agents flag. It never passes `--agents-mine`.
+  `--agents-mine` or `--agents`, with no 'saved now' end. An empty answer is asked once more; a second empty answer passes no
+  agents flag here.
+  - For this machine only, the question is 'Which agents should alfred serve on this machine? Pick one or both - this
+    answer is yours alone, not the team's.'
+  - For the team's value, end it with 'the team's value now: <value>', taken from the `team:` line, or from the `agents:`
+    line where no `team:` line is printed.
+- **'Keep as it is'** never changes what serves the user, and never passes `--agents-mine`. On `team-file: yes - key set`
+  it passes no agents flag. On `team-file: yes - key absent`, by the `agents:` line:
+  - the `agents:` line reads a saved value (`(saved)` or `(yours, ...)`): pass no agents flag.
+  - the line reads `(default - both)`: pass `--agents claude,cursor`. At `project` and `user` scope the team's file takes
+    it, and the option's text there is 'both agents, as today; written to .alfred/variables.json for the team'. At `local`
+    scope the run drops it and writes the `agents-asked` mark.
 - **On `team-file: yes - key unknown`** the team's choice cannot be read: ask nothing about the agents, pass no agents flag,
   and say the output's `unknown - ...` line.
 
@@ -73,3 +92,5 @@ Which agents serve you on this machine? The team's choice stays in .alfred/varia
 AskUserQuestion call, ahead of the shared call. The answer is `--agents claude|cursor|claude,cursor` on the installer call, bracketed
 there (optional on update). Unattended, it asks nothing and writes no mark. An answer that leaves Claude Code out acts as
 `update=agents-only`: the name ask is skipped, and `--instructions-file agents` is passed unasked.
+
+An `absent, not asked` line with a `yours` end is not asked: the user holds a value of their own, and it keeps serving them.

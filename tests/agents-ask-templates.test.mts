@@ -12,10 +12,40 @@ const KEEP = 'Keep as it is (Recommended)';
 const HERE = 'Choose for this machine only';
 const TEAM = 'Use the team\'s value';
 
-test('agents-ask.md: the team question, then the ask at project scope and the one at local scope', () =>
+const ASK = flat('references', 'agents-ask.md');
+
+test('agents-ask.md: the team question, the asks at project and local scope, then the one over an invalid own line', () =>
 {
     assert.deepStrictEqual(BLOCKS.slice(1).map((block) => block.options.map((o) => o.label)),
-        [[KEEP, HERE, 'Change the team\'s value', TEAM], [KEEP, HERE, TEAM]]);
+        [[KEEP, HERE, 'Change the team\'s value', TEAM], [KEEP, HERE, TEAM], ['Choose for this machine only (Recommended)', 'Fix the line by hand']]);
+});
+
+test('Keep never changes what serves the user: it passes the list only where nothing is set anywhere', () =>
+{
+    assert.match(ASK, /'Keep as it is'\*\* never changes what serves the user/);
+    assert.match(ASK, /`agents:` line reads a saved value \(`\(saved\)` or `\(yours, \.\.\.\)`\): pass no agents flag/);
+    assert.match(ASK, /line reads `\(default - both\)`: pass `--agents claude,cursor`/);
+    assert.match(ASK, /'both agents, as today; written to \.alfred\/variables\.json for the team'/);
+    assert.match(ASK, /An `absent, not asked` line with a `yours` end is not asked/);
+    assert.match(flat('commands', 'configure.md'), /'Keep as it is' passes `--agents claude,cursor` only on `team-file: yes - key absent` with a `\(default - both\)` line/);
+});
+
+test('an invalid own line: Keep and the team value are not offered, and the run\'s stop is said', () =>
+{
+    assert.match(ASK, /`agents:` line starts `invalid` and the value is the user's own \(a `team:` line is printed, or the line is `team-file: yes - key absent`\)/);
+    assert.match(ASK, /say in one line that every run stops until that line is fixed/);
+    assert.match(ASK, /Keep and 'Use the team's value' are not offered there/);
+});
+
+test('the team question says whose answer it takes', () =>
+{
+    assert.match(ASK, /For this machine only, the question is 'Which agents should alfred serve on this machine\? Pick one or both - this answer is yours alone, not the team's\.'/);
+    assert.match(ASK, /end it with 'the team's value now: <value>', taken from the `team:` line, or from the `agents:` line where no `team:` line is printed/);
+});
+
+test('an empty answer never writes over a team value that is set or cannot be read', () =>
+{
+    assert.match(ASK, /a second empty answer is passed as `--agents claude,cursor` - except where the team's value is set or cannot be read \(`team-file: yes - key set` or `key unknown` at init, `agents: invalid` on update\): there pass no agents flag/);
 });
 
 test('only a team answer without Claude Code skips the name ask, never one for this machine', () =>

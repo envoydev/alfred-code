@@ -351,6 +351,26 @@ const noTeamKey = (repo: string): void =>
 };
 const KEEP = ['--agents', 'claude,cursor'];
 
+// What the walk's Keep passes over a value that already serves: nothing. The team's files and the served value stay.
+test('keep over an account value and no team key: no tracked file changes, claude stays served, and update asks nothing', POSIX_ONLY, () =>
+{
+    const r = ok(team({ lay: (repo) =>
+    {
+        noTeamKey(repo);
+        fs.mkdirSync(path.join(repo, '..', 'acct'), { recursive: true });
+        fs.writeFileSync(path.join(repo, '..', 'acct', 'settings.json'), `${JSON.stringify({ env: { [KEY]: 'claude' } })}\n`);
+    }, runs: [[]], inspect: preflightLine }));
+    assert.strictEqual(r.after.status, r.before.status, r.out);
+    assert.strictEqual(r.after.held, r.before.held);
+    // The preflight's line is what serves this user: still the account's claude, and no `not asked` to ask on.
+    assert.strictEqual(r.result, 'agents: claude (saved)');
+});
+test('an empty-twice answer over a set team value passes no flag, and the value stays', POSIX_ONLY, () =>
+{
+    const r = ok(team({ runs: [[]] }));
+    assert.strictEqual(r.after.held, r.before.held, r.out);
+    assert.match(r.out, /^agents: claude \(saved\)$/m);
+});
 test('configure keep: --agents claude,cursor over an absent team key at local scope is dropped with the mark (Finding 14)', POSIX_ONLY, () =>
 {
     const r = ok(team({ scope: 'local', lay: noTeamKey, runs: [KEEP], inspect: preflightLine }));
@@ -363,7 +383,7 @@ test('configure keep: --agents claude,cursor over an absent team key at local sc
 test('configure keep: --agents claude,cursor over an absent team key at project scope writes the team file (Finding 14)', POSIX_ONLY, () =>
 {
     const r = ok(team({ lay: noTeamKey, runs: [KEEP], inspect: preflightLine }));
-    assert.strictEqual((JSON.parse(r.after.held) as { Agents?: unknown }).Agents !== undefined, true, r.out);
+    assert.deepStrictEqual((JSON.parse(r.after.held) as { Agents?: unknown }).Agents, ['claude', 'cursor'], r.out);
     assert.strictEqual(envOf(r.after.local)[KEY], undefined);
     assert.strictEqual(r.result, 'agents: claude,cursor (saved)');
 });
