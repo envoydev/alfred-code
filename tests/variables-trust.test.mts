@@ -201,11 +201,11 @@ test('a committed list stays tracked after a git init in its data folder', () =>
     git(path.join(repo, '.alfred'), 'init', '-q');
     assert.strictEqual(variablesTrust(file, { root: repo }), 'tracked', 'the nested repository hides nothing from the outer index');
 });
-test('a file outside the root is asked where it lives', () =>
+test('a file outside the root is asked in every repository above it', () =>
 {
     const { file } = committed();
     git(path.dirname(file), 'init', '-q');
-    assert.strictEqual(variablesTrust(file, { root: folder('elsewhere') }), 'untracked', 'a root that does not hold the file changes nothing');
+    assert.strictEqual(variablesTrust(file, { root: folder('elsewhere') }), 'tracked', 'the repository above the data folder still holds it');
 });
 test('a project in no repository stays untracked after a git init - the file was never tracked by any repository, so it is this machine\'s (rejected C1 half)', { skip: hasRepoAbove && 'the machine\'s temp folder sits inside a git repository' }, () =>
 {
@@ -264,25 +264,106 @@ test('a link to a plain untracked file, and one that leads nowhere, open nothing
 // and is pointed at the project with -C.
 test('git starts in the hook\'s own folder and is pointed at the project with -C (whole-branch review M2)', () =>
 {
-    const { repo, file } = committed();
+    const repo = folder('spied');
+    git(repo, 'init', '-q');
+    fs.mkdirSync(path.join(repo, '.alfred'));
+    const file = variables(path.join(repo, '.alfred'));
     const seen: Array<{ args: readonly string[]; cwd: unknown }> = [];
     const spy = ((bin: string, args: readonly string[], options: { cwd?: unknown }) =>
     {
         seen.push({ args, cwd: options.cwd });
         return spawnSync(bin, args as string[], options as object);
     }) as unknown as typeof spawnSync;
-    assert.strictEqual(variablesTrust(file, { root: repo, spawn: spy }), 'tracked', 'the answer is the same');
-    assert.strictEqual(seen.length, 1);
+    assert.strictEqual(variablesTrust(file, { root: repo, spawn: spy }), 'untracked', 'the answer is the same');
+    assert.strictEqual(seen.length, 2, 'the file\'s own folder, then the repository above it');
     const hookDir = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-    assert.strictEqual(path.resolve(String(seen[0]!.cwd)), path.resolve(hookDir), 'the hook\'s folder');
-    assert.notStrictEqual(path.resolve(String(seen[0]!.cwd)), path.resolve(repo));
-    assert.notStrictEqual(path.resolve(String(seen[0]!.cwd)), path.dirname(file));
-    const at = seen[0]!.args.indexOf('-C');
-    assert.ok(at >= 0 && at <= 2, `-C leads the arguments (after git's own -c): ${seen[0]!.args.join(' ')}`);
-    assert.strictEqual(seen[0]!.args[at + 1], repo);
-    assert.ok(seen[0]!.args.includes('.alfred/variables.json'), 'the path relative to the root');
-    // a call with no root points git at the file's own folder
-    seen.length = 0;
-    variablesTrust(file, { spawn: spy });
-    assert.strictEqual(seen[0]!.args[seen[0]!.args.indexOf('-C') + 1], path.dirname(fs.realpathSync.native(file)));
+    for (const [call, dir, name] of [[seen[0]!, path.dirname(file), 'variables.json'], [seen[1]!, repo, '.alfred/variables.json']] as const)
+    {
+        assert.strictEqual(path.resolve(String(call.cwd)), path.resolve(hookDir), 'the hook\'s folder');
+        const at = call.args.indexOf('-C');
+        assert.ok(at >= 0 && at <= 2, `-C leads the arguments (after git's own -c): ${call.args.join(' ')}`);
+        assert.strictEqual(call.args[at + 1], fs.realpathSync.native(dir));
+        assert.ok(call.args.includes(name), `the path relative to ${dir}: ${call.args.join(' ')}`);
+    }
+});
+
+// N1 of the re-review: git from the root answers 1 for a path inside a submodule or a nested repository, so the file's own folder and every repository above it are asked.
+function source(): string
+{
+    const sub = folder('source');
+    git(sub, 'init', '-q');
+    variables(sub);
+    git(sub, 'add', '--', 'variables.json');
+    git(sub, 'commit', '-q', '-m', 'x');
+    return sub;
+}
+test('a list a submodule at .alfred tracks is tracked (re-review N1)', () =>
+{
+    const repo = folder('super');
+    git(repo, 'init', '-q');
+    git(repo, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source(), '.alfred');
+    const file = path.join(repo, '.alfred', 'variables.json');
+    assert.strictEqual(variablesTrust(file, { root: repo }), 'tracked');
+});
+test('a list a nested clone at .alfred tracks is tracked (re-review N1)', () =>
+{
+    const repo = folder('outer');
+    git(repo, 'init', '-q');
+    git(repo, 'clone', '-q', source(), '.alfred');
+    assert.strictEqual(variablesTrust(path.join(repo, '.alfred', 'variables.json'), { root: repo }), 'tracked');
+});
+test('a committed list stays tracked for a sub-folder session, whatever repository is made between (re-review C1 variant)', () =>
+{
+    for (const [listAt, initAt] of [['.alfred', '.alfred'], [path.join('pkg', '.alfred'), 'pkg']] as const)
+    {
+        const repo = folder('mono');
+        git(repo, 'init', '-q');
+        const root = path.join(repo, 'pkg', 'app');
+        fs.mkdirSync(root, { recursive: true });
+        fs.mkdirSync(path.join(repo, listAt), { recursive: true });
+        const file = variables(path.join(repo, listAt));
+        git(repo, 'add', '--', file);
+        git(repo, 'commit', '-q', '-m', 'x');
+        assert.strictEqual(variablesTrust(file, { root }), 'tracked', `${listAt}: control`);
+        git(path.join(repo, initAt), 'init', '-q');
+        assert.strictEqual(variablesTrust(file, { root }), 'tracked', `${listAt}: after git init ${initAt}`);
+    }
+});
+test('an ignored, untracked list in a sub-folder session still opens (re-review N1)', () =>
+{
+    const repo = folder('plain');
+    git(repo, 'init', '-q');
+    fs.writeFileSync(path.join(repo, '.gitignore'), '.alfred/\n');
+    const root = path.join(repo, 'pkg', 'app');
+    fs.mkdirSync(root, { recursive: true });
+    fs.mkdirSync(path.join(repo, '.alfred'));
+    assert.strictEqual(variablesTrust(variables(path.join(repo, '.alfred')), { root }), 'untracked');
+});
+test('a .git lookup that fails with anything but ENOENT or ENOTDIR is unknown (re-review N1)', () =>
+{
+    const repo = folder('perm');
+    git(repo, 'init', '-q');
+    fs.mkdirSync(path.join(repo, '.alfred'));
+    const file = variables(path.join(repo, '.alfred'));
+    const failing = (code: string) => (entry: string): unknown =>
+    {
+        if (path.dirname(entry) === path.dirname(repo)) throw Object.assign(new Error(code), { code });
+        return fs.lstatSync(entry);
+    };
+    for (const code of ['EACCES', 'EPERM', 'EIO']) assert.strictEqual(variablesTrust(file, { lstat: failing(code) }), 'unknown', code);
+    for (const code of ['ENOENT', 'ENOTDIR']) assert.strictEqual(variablesTrust(file, { lstat: failing(code) }), 'untracked', code);
+});
+test('the timeout bounds the whole check, not each call, and a check past it opens nothing (re-review N1)', POSIX_ONLY, () =>
+{
+    const top = folder('deep');
+    for (const at of ['', 'a', path.join('a', 'b'), path.join('a', 'b', 'c')]) fs.mkdirSync(path.join(top, at, '.git'), { recursive: true });
+    const dir = path.join(top, 'a', 'b', 'c', '.alfred');
+    fs.mkdirSync(dir);
+    const file = variables(dir);
+    const bin = folder('slow-each');
+    fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\n/bin/sleep 1.2\nexit 1\n', { mode: 0o755 });
+    process.env.PATH = bin;
+    const started = Date.now();
+    try { assert.strictEqual(variablesTrust(file), 'unknown'); } finally { process.env.PATH = SAVED.PATH; }
+    assert.ok(Date.now() - started < 5000, `five calls of 1200 ms each; took ${Date.now() - started} ms`);
 });

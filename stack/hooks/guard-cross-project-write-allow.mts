@@ -18,7 +18,7 @@ const A_RELATIVE_PATH = 'a relative path';
 // with no key), where a static import would end the guard at load with exit 1 - which Claude Code treats as non-blocking.
 // `load` is the seam a test hands a module that throws.
 type TrustModule = Pick<typeof import('./variables-trust.mts'), 'variablesTrust'>;
-// `root` is the session's project root: the file is asked about from there when it lies inside (see variables-trust.mts askPlace).
+// `root` is the session's project root: no folder between it and the file may be a link (see variables-trust.mts linkOnTheWay).
 export function trustOf(file: string, load: () => TrustModule = () => require('./variables-trust.mts') as TrustModule, root: string = guardCrossProjectWriteState.ROOT): VariablesTrust
 {
     try { return load().variablesTrust(file, { root }); }

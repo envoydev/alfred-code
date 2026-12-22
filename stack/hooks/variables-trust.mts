@@ -8,7 +8,7 @@ import type { spawnSync, SpawnSyncOptions } from 'node:child_process';
 const require = createRequire(import.meta.url);
 
 export type VariablesTrust = 'untracked' | 'tracked' | 'unknown' | 'norepo';
-export interface TrustDeps { run?: (name: string, cwd: string) => number | null; hasGitEntry?: (from: string) => boolean; root?: string; spawn?: typeof spawnSync }
+export interface TrustDeps { run?: (name: string, cwd: string) => number | null; hasGitEntry?: (from: string) => boolean; root?: string; spawn?: typeof spawnSync; lstat?: (entry: string) => unknown }
 const GIT_ASK_TIMEOUT_MS = 3000;
 const GIT_ENTRY = '.git';
 const GIT_VARIABLE = /^GIT_/i;
@@ -33,38 +33,38 @@ export function hasGitEntry(from: string): boolean
     try { real = fs.realpathSync.native(given); } catch { return false; }
     return real !== given && entryAtOrAbove(real);
 }
-// git's exit status for the file's name from the folder it is asked in (askPlace), or null when it cannot run, times out or is stopped. No GIT_* variable steers it
+// git's exit status for the file's name from a folder it is asked in (askPlaces), or null when it cannot run, times out or is stopped. No GIT_* variable steers it
 // (as localGitStatus, mode-settings.mts), and the name is literal, since `*`, `?` and `[` are name characters here.
 // git starts in the hook's own folder (the plugin's code, which the config guard protects) and is pointed at `dir` with -C: Windows searches a bare `git` in the child's
 // own folder before PATH, so a git.exe in the project or its data folder would never be started (whole-branch review M2).
-function askGit(name: string, dir: string, spawn?: typeof spawnSync): number | null
+function askGit(name: string, dir: string, timeout: number, spawn?: typeof spawnSync): number | null
 {
     try
     {
         const { gitSafe } = require('./hook-prelude-review.mts') as typeof import('./hook-prelude-review.mts');
         const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !GIT_VARIABLE.test(key)));
-        const options: SpawnSyncOptions = { cwd: import.meta.dirname, stdio: 'ignore', timeout: GIT_ASK_TIMEOUT_MS, env: { ...env, GIT_LITERAL_PATHSPECS: '1' } };
+        const options: SpawnSyncOptions = { cwd: import.meta.dirname, stdio: 'ignore', timeout, env: { ...env, GIT_LITERAL_PATHSPECS: '1' } };
         const run = spawn ?? (require('node:child_process') as typeof import('node:child_process')).spawnSync;
         const result = run(...gitSafe(['-C', dir, ...ASK_ARGV, name], options));
         return result.error || result.status === null ? null : result.status;
     }
     catch { return null; }
 }
-// Where git is asked from. A file inside the project root is asked from the root, by its path relative to it, so a repository the session makes in the data
-// folder (`git init .alfred`) cannot hide the outer index's entry. A file outside the root, or a call with no root, is asked from the file's own folder.
-function askPlace(file: string, real: string, root: string | undefined): { name: string; cwd: string }
+// Where git is asked from: the file's own folder, and every folder above it that holds a `.git` entry, each with the file's path relative to it. One repository alone
+// is not enough: an outer one answers 1 for a path inside a submodule or a nested clone, and a `git init` below (the data folder, or a folder on the way) hides the
+// outer index's entry. Null where a `.git` lookup fails with anything but 'not there': a repository may stand there.
+const NO_ENTRY = ['ENOENT', 'ENOTDIR'];
+function askPlaces(real: string, lstat: (entry: string) => unknown): Array<{ name: string; cwd: string }> | null
 {
-    if (root)
+    const own = path.dirname(real);
+    const folders = new Set([own]);
+    for (let dir = own; ; dir = path.dirname(dir))
     {
-        let realRoot = root;
-        try { realRoot = fs.realpathSync.native(root); } catch { /* the root as given */ }
-        for (const [top, inner] of [[root, path.resolve(file)], [realRoot, real]] as const)
-        {
-            const rel = path.relative(top, inner);
-            if (rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)) return { name: rel.split(path.sep).join('/'), cwd: top };
-        }
+        try { lstat(path.join(dir, GIT_ENTRY)); folders.add(dir); }
+        catch (error) { if (!NO_ENTRY.includes((error as NodeJS.ErrnoException).code ?? '')) return null; }
+        if (path.dirname(dir) === dir) break;
     }
-    return { name: path.basename(real), cwd: path.dirname(real) };
+    return [...folders].map((cwd) => ({ name: path.relative(cwd, real).split(path.sep).join('/'), cwd }));
 }
 const isLink = (target: string): boolean => { try { return fs.lstatSync(target).isSymbolicLink(); } catch { return false; } };
 // A link (a symbolic link, or a junction where lstat reports one) at the file, or at a folder between the root and the file: git tracks the link, not what it leads to, so
@@ -85,10 +85,19 @@ export function variablesTrust(file: string, deps: TrustDeps = {}): VariablesTru
     {
         if (linkOnTheWay(file, deps.root)) return 'unknown';
         const real = fs.realpathSync.native(file);
-        const place = askPlace(file, real, deps.root);
-        const status = (deps.run ?? ((name: string, dir: string) => askGit(name, dir, deps.spawn)))(place.name, place.cwd);
-        if (status === 0) return 'tracked';
-        if (status === 1) return 'untracked';
+        const places = askPlaces(real, deps.lstat ?? fs.lstatSync);
+        if (places === null) return 'unknown';
+        // One bound for the whole check: a call gets what is left of it, and a place with nothing left is not asked and gives no answer.
+        const deadline = Date.now() + GIT_ASK_TIMEOUT_MS;
+        const run = deps.run ?? ((name: string, dir: string) => { const left = deadline - Date.now(); return left > 0 ? askGit(name, dir, left, deps.spawn) : null; });
+        let answered = true;
+        for (const place of places)
+        {
+            const status = run(place.name, place.cwd);
+            if (status === 0) return 'tracked';
+            if (status !== 1) answered = false;
+        }
+        if (answered) return 'untracked';
         const entry = deps.hasGitEntry ?? hasGitEntry;
         return entry(path.dirname(file)) || entry(path.dirname(real)) ? 'unknown' : 'norepo';
     }
