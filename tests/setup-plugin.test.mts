@@ -2470,6 +2470,10 @@ test('the update walk grep keeps the Node-pin warning line, and the close lists 
 const protocolBash = () => [...refBody('source-protocol').matchAll(/```bash\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const protocolPs = () => [...refBody('source-protocol-powershell').matchAll(/```powershell\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const ROW = '[{"id":"alfred-code@envoydev","scope":"user","version":"1.0.0"}]';
+// How long a stalled stub sleeps. A run the bound ended stays under half of it however slow the machine starts a shell; a run that
+// waited the stall out cannot.
+const STALL_S = 200;
+const ENDED_AT_THE_BOUND_MS = STALL_S * 1000 / 2;
 function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bound: number | string, noPerl = false, extra: Record<string, string> = {}): { ms: number; stderr: string; stdout: string; status: number | null }
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-'));
@@ -2482,9 +2486,9 @@ function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bo
         fs.writeFileSync(path.join(entry, 'setup-plugin', '.claude-plugin', 'plugin.json'), '{"version":"1.0.0"}');
         const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
         // `exec sleep`: one process, so the alarm that ends it also closes the pipe a `$(...)` reads.
-        const body = stub === 'stall' ? 'exec sleep 200'
+        const body = stub === 'stall' ? `exec sleep ${STALL_S}`
             : stub === 'row-fast' ? `case "$2" in list) echo '${ROW}';; esac; exit 0`
-                : `case "$2" in list) echo '${ROW}'; exit 0;; esac; exec sleep 200`;
+                : `case "$2" in list) echo '${ROW}'; exit 0;; esac; exec sleep ${STALL_S}`;
         fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
         const work = path.join(dir, 'work'); fs.mkdirSync(work);
         const file = path.join(dir, shell === 'pwsh' ? 'step.ps1' : 'step.sh');
@@ -2551,11 +2555,11 @@ test('13c: the PowerShell resolve ends at the bound on a stalled claude and pars
     const seen = `${stalled.stdout}${stalled.stderr}`;
     assert.match(seen, /!! claude plugin list --json did not answer in 3s/, seen);
     assert.match(seen, /!! claude plugin marketplace update envoydev did not answer in 3s/, seen);
-    assert.ok(stalled.ms < 3000 * 2 + 2 * 2000 + 8000, `took ${stalled.ms} ms`);
+    assert.ok(stalled.ms < ENDED_AT_THE_BOUND_MS, `took ${stalled.ms} ms`);
     // A job starts a new PowerShell, slow on a loaded machine: the answering `list` call gets the wider bound (see the bash runs above).
     const stuck = watchdogRun('pwsh', 'row-stall', PWSH_ROW_STALL_BOUND);
     assert.match(`${stuck.stdout}${stuck.stderr}`, new RegExp(`!! claude plugin update alfred-code@envoydev --scope user -y did not answer in ${PWSH_ROW_STALL_BOUND}s`));
-    assert.ok(stuck.ms < 2 * PWSH_ROW_STALL_BOUND * 1000 + 15000, `the stalled update took ${stuck.ms} ms`);
+    assert.ok(stuck.ms < ENDED_AT_THE_BOUND_MS, `the stalled update took ${stuck.ms} ms`);
     const fast = watchdogRun('pwsh', 'row-fast', 120);
     assert.ok(fast.ms < 60000, `a fast claude took ${fast.ms} ms`);   // the bound is 120 s: a PowerShell start is slow on a loaded machine, a wait of the bound is not
     assert.match(fast.stdout, /running=1\.0\.0 key=envoydev/, `the fast list reached ConvertFrom-Json: ${fast.stdout}${fast.stderr}`);
