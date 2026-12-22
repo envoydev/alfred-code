@@ -513,7 +513,7 @@ test('agents: --agents-mine lifts no malformed own value where D3 would refuse t
     const removal = teamRun({ local: 'Cursor', args: ['--agents-mine', 'team'] });
     assert.strictEqual(removal.code, 1, removal.out);
     assert.strictEqual(errLines(removal.err).length, 1);
-    assert.ok(removal.err.trim().endsWith(HINT_MINE), removal.err);
+    assert.ok(removal.err.trim().endsWith("delete the ALFRED_CODE_AGENTS line from .claude/settings.local.json by hand - the team's value then serves"), removal.err);
     const unread = teamRun({ local: 'Cursor', args: ['--agents-mine', 'cursor'], lay: (repo) => fs.writeFileSync(HELD_AT(repo), '{ oops\n') });
     assert.strictEqual(unread.code, 1, unread.out);
     assert.strictEqual(errLines(unread.err)[0], '!! agents: variables.json cannot be read - your own choice is not written');

@@ -41,6 +41,9 @@ const isOwn = (full: AgentsRead, team: AgentsRead): boolean => full.from === 'se
 
 const HINT_TEAM = 'fix that line or pass --agents claude|cursor|claude,cursor';
 const HINT_MINE = 'fix that line or pass --agents-mine claude|cursor|claude,cursor';
+// A removal takes no value to pass: the line comes out by hand, from the file that holds it.
+const hintByHand = (read: AgentsRead): string =>
+    `delete the ${AGENTS_KEY} line from ${read.from === 'env' ? 'the account settings.json' : '.claude/settings.local.json'} by hand - the team's value then serves`;
 
 /**
  * The error of a malformed saved value, before the run writes anything: '' for uninstall (it reads the stamp, not the key), for
@@ -73,7 +76,7 @@ export function malformedRefusal(o: { projectRoot: string; dataRoot: string; con
         if (blocked === '') return '';
         why = `${blocked}\n`;
     }
-    return why + line(full, ownPlace(full, o.projectRoot, o.dataRoot), HINT_MINE);
+    return why + line(full, ownPlace(full, o.projectRoot, o.dataRoot), o.args.agentsMine === AGENTS_MINE_TEAM ? hintByHand(full) : HINT_MINE);
 }
 
 /**
@@ -123,11 +126,15 @@ export function agentsStep(ctx: InstallerContext): void
         if (saved.error !== '' && !ctx.args.agents && !(teamBad && !isOwn(saved, team)))
             say(saved, (ctx.agentsTeam ? ownPlace : inPlace)(saved, ctx.projectRoot, ctx.dataInfo.root));
     }
-    // A value of the developer's own, held or written by this run, outranks the account file; a removal takes theirs away.
-    const removing = ctx.args.agentsMine === AGENTS_MINE_TEAM;
+    // Whether --agents-mine writes is settled first: a refused flag counts for nothing, so what the developer holds decides.
     const where = { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, team: ctx.agentsTeam, from: team.from };
-    const found = unreadChoice(ctx.projectRoot, { ...where, ownServes: !removing && (ctx.args.agentsMine !== '' || ownValueServes(saved)) });
-    const unread = ctx.args.agents === '' || heldName !== null ? found : null;
+    const read = ctx.args.agents === '' || heldName !== null;
+    // The write or the removal is in settings.local.json, which outranks the account file: a broken one stops neither.
+    const refusal = ctx.args.agentsMine ? mineBlocked(ctx.projectRoot, state, read ? unreadChoice(ctx.projectRoot, { ...where, ownServes: true }) : null) : '';
+    const writes = ctx.args.agentsMine !== '' && refusal === '';
+    // A value of the developer's own, held or written by this run, outranks the account file; a removal takes theirs away.
+    const found = unreadChoice(ctx.projectRoot, { ...where, ownServes: writes ? ctx.args.agentsMine !== AGENTS_MINE_TEAM : ownValueServes(saved) });
+    const unread = read ? found : null;
     ctx.agentsUnread = unread !== null;
     if (unread)
         log(ctx, `  !! agents: ${unread.name} cannot be read (${unread.why}) - the saved choice is unknown, so this run serves both agents and removes nothing for either`);
@@ -146,9 +153,7 @@ export function agentsStep(ctx: InstallerContext): void
     ctx.agentsMine = null;
     if (ctx.args.agentsMine)
     {
-        // The write or the removal is in settings.local.json, which outranks the account file: a broken one stops neither.
-        const refusal = mineBlocked(ctx.projectRoot, state, unreadChoice(ctx.projectRoot, { ...where, ownServes: true }) && unread);
-        const account = accountUnread(ctx.configDir);
+        const account = writes ? accountUnread(ctx.configDir) : '';
         if (account && !unread) log(ctx, `  !! agents: the account settings.json cannot be read (${account}) - fix it; your choice in .claude/settings.local.json is written all the same`);
         if (refusal) log(ctx, `  ${refusal}`);
         else ctx.agentsMine = ctx.args.agentsMine === AGENTS_MINE_TEAM ? AGENTS_MINE_REMOVE : ctx.args.agentsMine;

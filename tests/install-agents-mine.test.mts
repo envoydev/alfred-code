@@ -236,9 +236,13 @@ test('T3: --agents-mine team over a malformed value is refused before anything i
 {
     const r = team({ lay: (repo) => setLocal(repo, 'vscode'), runs: [['--agents-mine', 'team']] });
     assert.strictEqual(r.codes[1], 1, r.out);
-    assert.match(r.errs[1]!, /pass --agents-mine claude\|cursor\|claude,cursor/);
+    assert.match(r.errs[1]!, /delete the ALFRED_CODE_AGENTS line from \.claude\/settings\.local\.json by hand - the team's value then serves/);
+    assert.doesNotMatch(r.errs[1]!, /--agents-mine claude\|cursor/);
     assert.strictEqual(r.after.local, r.before.local);
     assert.strictEqual(r.after.held, r.before.held);
+    const account = team({ lay: (repo) => { noTeamKey(repo); accountFile(repo, `{ "env": { "${KEY}": "vscode" } }\n`); }, runs: [['--agents-mine', 'team']] });
+    assert.strictEqual(account.codes[1], 1, account.out);
+    assert.match(account.errs[1]!, /delete the ALFRED_CODE_AGENTS line from the account settings\.json by hand/);
 });
 
 test('T3: a second update after --agents-mine keeps the value at each scope', POSIX_ONLY, () =>
@@ -470,6 +474,65 @@ test('an own value without Claude Code takes over no unedited seed, with no name
     assert.match(found, /\.claude\/CLAUDE\.md/);
     assert.strictEqual(r.result, found, r.out);
     assert.match(r.out, OWN_HELD);
+});
+
+// The seed as an install before the name question left it: no answer on the stamp, recorded under its 2.1.6 name, committed.
+const oldSeed = (repo: string): void =>
+{
+    const stamp = path.join(repo, '.claude', 'alfred-code.stamp');
+    const row = `CLAUDE.md=${hashItem(path.join(repo, '.claude', 'CLAUDE.md'))}`;
+    fs.writeFileSync(stamp, readOr(stamp).replace(/^instructions-file:.*\n/m, '').replace(/(^managed-files: .*?)(?<=[ ,])AGENTS\.md=[0-9a-f]+/m, `$1${row}`));
+    assert.ok(readOr(stamp).includes(row), readOr(stamp));
+    gitIn(repo, 'add', '-f', '.claude/CLAUDE.md');
+    gitIn(repo, 'commit', '-qm', 'the seed');
+};
+// The three states that refuse the write of a developer's own value.
+const REFUSALS: [string, (repo: string) => void, RegExp][] = [
+    ['a link', (repo) =>
+    {
+        const file = localFile(repo);
+        const held = readOr(file) || '{}';
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.rmSync(file, { force: true });
+        fs.writeFileSync(path.join(repo, '..', 'elsewhere.json'), held);
+        fs.symlinkSync(path.join(repo, '..', 'elsewhere.json'), file);
+    }, /settings\.local\.json is a link - your own choice is not written/],
+    ['not ignored', (repo) => fs.writeFileSync(path.join(repo, '.git', 'info', 'exclude'), ''), /git does not ignore \.claude\/settings\.local\.json here/],
+    ['read-only', (repo) =>
+    {
+        if (!fs.existsSync(localFile(repo))) patch(localFile(repo), () => {});
+        fs.chmodSync(localFile(repo), 0o444);
+    }, /settings\.local\.json is not writable - your own choice is not written/],
+];
+
+test('a refused --agents-mine counts for nothing: over a broken account file no seed or instruction file moves', POSIX_ONLY, () =>
+{
+    for (const [how, refuse, said] of REFUSALS)
+        for (const flags of [[], NAME_AGENTS])
+        {
+            const what = `${how}, ${flags.join(' ') || 'no name answer'}`;
+            let found = '';
+            const r = ok(team({ install: CLAUDE_ANSWER, inspect: named, lay: (repo) =>
+            {
+                noTeamKey(repo);
+                oldSeed(repo);
+                accountFile(repo, BROKEN_ACCOUNT);
+                refuse(repo);
+                found = named(repo);
+            }, runs: [[...MINE, ...flags]] }));
+            assert.strictEqual(r.result, found, `${what}: ${r.out}`);
+            assert.strictEqual(r.after.status, r.before.status, what);
+            assert.match(r.out, said, what);
+            assert.doesNotMatch(r.out, /written all the same/, what);
+            assert.match(r.out, UNKNOWN_NAME('the account settings\\.json cannot be read \\(not valid JSON\\)'), what);
+        }
+});
+
+test('a refused --agents-mine team leaves the held own value serving over a broken account file', POSIX_ONLY, () =>
+{
+    const r = ok(team({ lay: (repo) => { noTeamKey(repo); setLocal(repo, 'cursor'); accountFile(repo, BROKEN_ACCOUNT); fs.chmodSync(localFile(repo), 0o444); }, runs: [['--agents-mine', 'team']] }));
+    assert.match(r.out, /^agents: cursor \(yours, \.claude\/settings\.local\.json\)$/m);
+    assert.doesNotMatch(r.out, /removes nothing for either/);
 });
 
 test('a dropped --agents that leaves Claude Code out renames no CLAUDE.md', POSIX_ONLY, () =>
