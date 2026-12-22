@@ -70,6 +70,18 @@ Your own agents line is invalid, and every run stops until it is fixed. Which ag
 - 'Fix the line by hand' - nothing is passed and nothing is installed; edit the line the output names, then run configure again
 ```
 
+- **Where the team's value is invalid** - the `team:` line starts `invalid`, or no `team:` line is printed, the `agents:`
+  line starts `invalid` and the `!!` line names a team file (`.alfred/variables.json` or `.claude/settings.json`) - Keep is
+  not offered. At `local` scope ask nothing: say that the team's line must be fixed by someone who may change it, and
+  install nothing. Where the user's own line is invalid too, the team's line comes first: offer no `--agents-mine`, ask
+  nothing at any scope, and say both lines, the team's first, to be fixed by hand. Else, at `project` and `user` scope:
+
+```ask
+The team's agents line is invalid, and every run stops until it is fixed. What do you want to do?
+- 'Change the team's value (Recommended)' - then pick the agents; passed as --agents, written to .alfred/variables.json for the whole team to commit
+- 'Fix the line by hand' - nothing is passed and nothing is installed; edit the line the output names, then run configure again
+```
+
 - **'Choose for this machine only' and 'Change the team's value'** then ask the team question above, the answer passed as
   `--agents-mine` or `--agents`, with no 'saved now' end. An empty answer is asked once more; a second empty answer passes no
   agents flag here.
@@ -92,5 +104,7 @@ Your own agents line is invalid, and every run stops until it is fixed. Which ag
 AskUserQuestion call, ahead of the shared call. The answer is `--agents claude|cursor|claude,cursor` on the installer call, bracketed
 there (optional on update). Unattended, it asks nothing and writes no mark. An answer that leaves Claude Code out acts as
 `update=agents-only`: the name ask is skipped, and `--instructions-file agents` is passed unasked.
+
+On `agents: invalid, account` ask nothing about the agents and pass no agents flag: say the `!!` line, which names the file.
 
 An `absent, not asked` line with a `yours` end is not asked: the user holds a value of their own, and it keeps serving them.

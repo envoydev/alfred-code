@@ -521,7 +521,6 @@
           ]
         },
         "required": [
-          "--agents",
           "--scope",
           "--selection",
           "--source"

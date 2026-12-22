@@ -17,7 +17,29 @@ const ASK = flat('references', 'agents-ask.md');
 test('agents-ask.md: the team question, the asks at project and local scope, then the one over an invalid own line', () =>
 {
     assert.deepStrictEqual(BLOCKS.slice(1).map((block) => block.options.map((o) => o.label)),
-        [[KEEP, HERE, 'Change the team\'s value', TEAM], [KEEP, HERE, TEAM], ['Choose for this machine only (Recommended)', 'Fix the line by hand']]);
+        [[KEEP, HERE, 'Change the team\'s value', TEAM], [KEEP, HERE, TEAM], ['Choose for this machine only (Recommended)', 'Fix the line by hand'],
+            ['Change the team\'s value (Recommended)', 'Fix the line by hand']]);
+});
+
+test('an invalid team value offers no keep, and with an invalid own line no --agents-mine', () =>
+{
+    assert.match(ASK, /\*\*Where the team's value is invalid\*\*/);
+    assert.match(ASK, /At `local` scope ask nothing: say that the team's line must be fixed by someone who may change it/);
+    assert.match(ASK, /Where the user's own line is invalid too, the team's line comes first: offer no `--agents-mine`/);
+    assert.match(flat('commands', 'configure.md'), /its invalid-team ask where the team's value is `invalid`/);
+});
+
+test('update asks nothing over a bad account value, and asks no rename over a value of yours without Claude Code', () =>
+{
+    assert.match(ASK, /On `agents: invalid, account` ask nothing about the agents and pass no agents flag: say the `!!` line, which names the file/);
+    const walk = flat('references', 'update-walk.md');
+    assert.match(walk, /on `invalid, account` say its `!!` line/);
+    assert.match(walk, /`update=ask-local` only, and not on a `yours` value without `claude`/);
+});
+
+test('the install call brackets the agents flag', () =>
+{
+    assert.match(read('references', 'init-install.md'), /alfred-code\.js" install --source "\$TMP\/repo"[^\n]* \[--agents claude\|cursor\|claude,cursor\] \[--instructions-file/);
 });
 
 test('Keep never changes what serves the user: it passes the list only where nothing is set anywhere', () =>

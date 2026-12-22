@@ -2690,13 +2690,14 @@ test('agents ask: init reads agents-ask.md in the install-phase cat and passes -
 {
     assert.match(cmdBody('init'), /init-install\.md`.*stack-detection\.md`.*agents-ask\.md` in ONE Bash `cat`/s);
     const install = refBody('init-install');
-    assert.match(install, /alfred-code\.js" install [^`]*(?<!\[)--agents claude\|cursor\|claude,cursor(?!\])/);
+    // Bracketed: a second empty answer over a set or unreadable team value passes no flag (agents-ask.md).
+    assert.match(install, /alfred-code\.js" install [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
     assert.ok(Buffer.byteLength(install) <= 30491);
     assert.match(install, /agents-ask\.md/, 'the install phase names the ask file');
     assert.match(install, /'Compact and go on' passes `--auto-compact on` to the installer and every other answer `--auto-compact off` \(without Claude Code: no such option, no flag - `agents-ask\.md`\), never/, 'one reading of the Cursor-only trigger question, the flags first');
     assert.doesNotMatch(install, /Skipped without Claude Code/);
     assert.ok(install.indexOf('agents-ask.md') < install.indexOf('**Screen A'), 'the agents ask comes before screen A');
-    assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 4);
+    assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 5);
 });
 
 test('agents ask: agents-ask.md holds the one multi-select template and the rules around its answer', () =>
@@ -2704,8 +2705,8 @@ test('agents ask: agents-ask.md holds the one multi-select template and the rule
     const text = refBody('agents-ask');
     assert.match(text, /multiSelect: true/);
     const asks = askLines(text);
-    // The team question first; configure's three team-project asks follow it (agents-ask-templates.test.mts pins those).
-    assert.strictEqual(asks.length, 4);
+    // The team question first; configure's four team-project asks follow it (agents-ask-templates.test.mts pins those).
+    assert.strictEqual(asks.length, 5);
     const [question, ...options] = asks[0] ?? [];
     assert.match(question ?? '', /^Which agents should alfred serve in this project\? Pick one or both - the choice is the project's, shared through \.alfred\/variables\.json\.$/);
     assert.strictEqual(options.length, 2, 'two options, no both option');

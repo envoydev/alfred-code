@@ -207,7 +207,7 @@ the install writes.
 
 Then run the installer **from the snapshot**, and pass it back with `--source` so it installs from what you already downloaded instead of fetching again:
 
-- **Any OS:** `node "$TMP/repo/scripts/install/alfred-code.js" install --source "$TMP/repo" --scope <scope> --selection "$TMP/selection.txt" [--scope-of <item>=global ...] [--docs-versioning git|local] [--auto-compact on|off] --agents claude|cursor|claude,cursor [--instructions-file agents|claude] [--instructions-at root|claude]`
+- **Any OS:** `node "$TMP/repo/scripts/install/alfred-code.js" install --source "$TMP/repo" --scope <scope> --selection "$TMP/selection.txt" [--scope-of <item>=global ...] [--docs-versioning git|local] [--auto-compact on|off] [--agents claude|cursor|claude,cursor] [--instructions-file agents|claude] [--instructions-at root|claude]`
 - **`ALFRED_CODE_SEED=shell`** - the resolve line reported `seed=shell` (`ALFRED_CODE_SEED` set to `shell`). The frozen OS twin is gone, so it no longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
 
 `--scope-of` carries the walk's last answer (`references/walk.md`, 'Where each optional item installs'): one `--scope-of <item>=global` per optional pick the user made global; every other one installs in this project, so a 'This project, all of them' answer passes none.

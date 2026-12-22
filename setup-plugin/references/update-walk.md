@@ -82,7 +82,7 @@ It prints, in order:
   CLAUDE.local.md, and the verdict. Only `ask-rename`, `ask` and `ask-local` are asked, below; `record-claude` and
   `agents-only` are passed unasked.
 - `agents: <claude|cursor|claude,cursor> (saved)`, `agents: absent, not asked` or `agents: absent, asked` - which agents
-  alfred serves; also `invalid`, `unknown - ...`, `yours <v>` ends. Ask a `not asked` line, never an `absent` one with `yours`.
+  alfred serves; also `invalid`, `unknown - ...`, `yours <v>` ends. Ask a `not asked` line, never an `absent` one with `yours`; on `invalid, account` say its `!!` line.
 - `env-keys: <names>` - the scope's settings `env` KEY NAMES before the run, the before-state step 7 diffs against.
   Names only: the script never prints a value, and neither do you. An `unattended: on` line closes the output: nobody answers this run, and
   `/alfred-code:init`'s Unattended rule (references/init-bootstrap.md) answers every ask below.
@@ -163,13 +163,13 @@ where tracked); say the `docs root: moved` line and that `git mv <to>/<entry> <f
 
 **The agents - ONE ask, on `agents: absent, not asked` or `agents: invalid, not asked` only, BEFORE the name ask below.** Run `cat "$TMP/repo/setup-plugin/references/agents-ask.md"` in a call of its own and ask its template in its own AskUserQuestion call, ahead of the shared call; its 'On update' section holds the rest. Unattended, it asks nothing and writes no mark.
 
-**The instruction file's name - ONE ask, on `update=ask-rename`, `update=ask` or `update=ask-local` only.** Before the installer runs, in
-the same AskUserQuestion call as the other asks (one question each): read
+**The instruction file's name - ONE ask, on `update=ask-rename`, `update=ask` or `update=ask-local` only, and not on a `yours` value without `claude`.** Before the installer runs, in
+the same AskUserQuestion call as the other asks: read
 `"$TMP/repo/setup-plugin/references/instructions-place.md"` and ask the name template its `update=` rule names - never
 the place, which is configure's. The answer is `--instructions-file agents|claude` on the installer call of whichever
 path runs (`update=agents-only`, or an answer that left Claude Code out: `--instructions-file agents`, unasked, a `CLAUDE.md` kept as it is - `instructions-place.md`; `update=record-claude`: `--instructions-file claude`, unasked, said in one line; `update=ask-local`'s 'Keep the
 AGENTS.md answer' passes none and is asked again while the CLAUDE.local.md is there); the stamp records any other
-answer, so the next update asks no more. The log names each rename. Unattended, take the Recommended option (a rename keeps every byte
+answer. Unattended, take the Recommended option (a rename keeps every byte
 and its git history) - except on `update=ask-local`, which takes 'Keep the AGENTS.md answer': the Recommended one writes over
 the user's own answer, and an unattended run replaces nothing of theirs.
 
