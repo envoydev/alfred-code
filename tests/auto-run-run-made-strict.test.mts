@@ -105,6 +105,10 @@ test('the user\'s older worktree moved onto the run\'s path still asks', () =>
     const app = path.join(dir, 'app.js');
     change(app);
     holds(verdict(fx, RM, session(fx, [...made, ...editCall(fx.proj, app)]), bash(`git -C ${dir} checkout -- app.js`)), 'moved onto the path');
+    // A folder put there with its own times kept (`mv` of the .git file too) is older than the add call.
+    const old = Date.now() / 1000 - 60 * 60;
+    fs.utimesSync(path.join(dir, '.git'), old, old);
+    holds(verdict(fx, RM, session(fx, [...made, ...editCall(fx.proj, app)]), bash(`git -C ${dir} checkout -- app.js`)), 'a .git file older than the add call');
 });
 
 test('a run-made file stays the run\'s only until someone else touches it', () =>
