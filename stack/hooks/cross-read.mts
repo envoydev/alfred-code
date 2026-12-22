@@ -8,7 +8,7 @@ interface ShellRedirect { op: string; target: ShellWord }
 interface ShellCandidateWord { name: string; at: number; chain: readonly string[] }
 interface ShellCommand { redirs: readonly ShellRedirect[]; cands: readonly ShellCandidateWord[]; words: readonly ShellWord[] }
 interface ArgEntry { word: ShellWord; text: string; search: boolean }
-interface PathCandidate { text: string; index: number; search: boolean; scanned: boolean }
+interface PathCandidate { text: string; index: number; search: boolean; scanned: boolean; moves?: boolean }
 interface FlagSpec { pattern: RegExp; file: RegExp | null; none: RegExp | null; values: Set<string> }
 interface ReadHit { tool: string | undefined; path: string; search: boolean }
 interface ScanUnit { cmds: readonly ShellCommand[]; expandVars: (text: string, at: number) => string; anchorAt: (at: number) => string | undefined; texts?: readonly { text: string; index: number }[] }
@@ -32,7 +32,7 @@ type Dequote = (raw: string) => string;
 export const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);
 export const READ_PATHS_SHOWN = 3;
 export const READ_BRANCH = Object.freeze({ read: 'read-outside', search: 'search-outside' });
-const READ_NEXT_STEP = 'Stay inside the workspace, or ask the user in chat why the files past it are needed before trying again - do not reach them by another command. The user can join that project to the workspace, or list the folder in AllowWriteOutside in an untracked variables.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json; permissions.additionalDirectories there lifts Claude Code\'s own prompt.';
+const READ_NEXT_STEP = 'Stay inside the workspace, or ask the user in chat why the files past it are needed before trying again - do not reach them by another command. The user can join that project to the workspace, or list the folder in AllowWriteOutside in an untracked variables.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json; permissions.additionalDirectories there lifts Claude Code\'s own prompt. `/add-dir` does not open this guard.';
 const READ_SEAT_STEP = "A subagent does not read outside its session's workspace: stop this step and say in your result which files past it you needed - the main session asks the user.";
 const READ_GLOB_CHAR = /[*?[{]/;
 const BARE_DRIVE = /^[A-Za-z]:$/;
@@ -213,7 +213,7 @@ function argEntries(name: string, words: readonly ShellWord[], dequote: Dequote,
 // skipped. `dequote` gives a word as the shell hands it on; `powershell` says the call runs under the PowerShell tool.
 function shellCandidates(cmds: readonly ShellCommand[], dequote: Dequote, powershell = false): PathCandidate[] {
   const out: PathCandidate[] = [];
-  const push = (text: string, index: number, search: boolean, scanned: boolean) => { if (out.length < SHELL_WORDS_MAX) out.push({ text, index, search, scanned }); };
+  const push = (text: string, index: number, search: boolean, scanned: boolean, moves = false) => { if (out.length < SHELL_WORDS_MAX) out.push({ text, index, search, scanned, moves }); };
   const scanText = (text: string, index: number) => { for (const found of text.match(PATH_IN_TEXT) || []) push(found, index, false, true); };
   for (const cmd of cmds) {
     for (const redir of cmd.redirs) {
@@ -230,7 +230,7 @@ function shellCandidates(cmds: readonly ShellCommand[], dequote: Dequote, powers
       const database = DATABASE_VERB.test(cand.name);
       const moves = CD_VERBS.has(cand.name.toLowerCase());
       for (const entry of argEntries(cand.name, own, dequote, powershell)) {
-        push(entry.text, moves ? (words[cand.at] as ShellWord).s : entry.word.s, entry.search, false);
+        push(entry.text, moves ? (words[cand.at] as ShellWord).s : entry.word.s, entry.search, false, moves);
         if (database || (scripted && SCRIPT_TEXT.test(entry.text))) scanText(entry.text, entry.word.s);
       }
     }
@@ -255,6 +255,8 @@ export function shellReadHits(units: readonly ScanUnit[], env: ReadEnv): ReadHit
       const word = unit.expandVars(cand.text, cand.index);
       if (env.isVar(word)) continue;
       const base = unit.anchorAt(cand.index);
+      // A step back up from a folder nobody knows (`cd $r; ls; cd ..`) moves the shell and reads nothing.
+      if (!base && cand.moves && (word === '..' || word === '../')) continue;
       if (!cand.scanned && !isExplicitPath(word, env.platform) && (!base || base === env.root)) continue;
       const fixed = READ_GLOB_CHAR.test(word) ? globPrefix(word) || '.' : word;
       const abs = env.resolve(fixed, base || env.cwd);
