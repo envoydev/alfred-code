@@ -179,8 +179,8 @@ you set one by hand:
 
 | File | What goes there | In git? |
 | --- | --- | --- |
-| `.alfred/variables.json` | the stack's values, one PascalCase key per setting - e.g. `"Instrument": "1"` (record tool use), `"DocsVersioning": "git"` (commit the docs), `"Workspace": "0"` (no workspace); a list key is an array | at `project` scope |
-| `.claude/settings.local.json`, its `env` | `ALFRED_CODE_HOOKS_OFF` (guards switched off), `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` (trees a write may reach), and the mode keys the [mode commands](#modes) write | never |
+| `.alfred/variables.json` | the stack's values, one PascalCase key per setting - e.g. `"Instrument": "1"` (record tool use), `"DocsVersioning": "git"` (commit the docs), `"Workspace": "0"` (no workspace); a list key is an array - e.g. `"AllowWriteOutside": ["~/work/shared-lib"]` (folders outside the workspace Claude may read and write with no ask from the stack; read on each call, and honoured only while git does not track this file in a git repository, so a `local` install; Claude Code's own prompt for such a folder is lifted by adding it to `permissions.additionalDirectories` in `.claude/settings.local.json`, too) | at `project` scope |
+| `.claude/settings.local.json`, its `env` | `ALFRED_CODE_HOOKS_OFF` (guards switched off), `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` (the same list as `AllowWriteOutside`, merged with it, and the route at `project` scope), and the mode keys the [mode commands](#modes) write | never |
 | `.alfred/agents.json` | a seat's model for this project: `{ "claude": { "agents": { "aspnet-verifier": { "model": "opus" } } } }` - `sonnet`, `opus`, `haiku` or `fable` | your choice - the installer never writes it |
 | `.alfred/workspace.json` | in a project below a workspace root, what it should not take from the root: `{ "ignore": { "rules": ["csharp-conventions"] } }` | at `project` scope |
 

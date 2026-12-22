@@ -1613,8 +1613,26 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     letter case (the native realpath, and on win32 a case-folded compare as well - M9); a Git Bash mount path (`/c/...`,
     `/cygdrive/c/...`) is translated first (`shell-writes.mts` `nativePath`, held in `shell-writes-constants.mts`, the one home every path-resolving guard
     requires - 2.1.5 M8). A write past the boundary asks the user, every time
-    (no `CROSS-WRITE-ALLOW` receipt is read since 2026-11-25); `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` opens a second
-    tree permanently. Audit 2026-10-30 HK-13 / HK-14: `scanShell`'s `expandVars` runs `shellVars` first (`$HOME`,
+    (no `CROSS-WRITE-ALLOW` receipt is read since 2026-11-25); the user's list opens a second tree permanently - THE USER'S LIST
+    (plan outside-allowlist, 2026-12-22): `userAllowances` (`guard-cross-project-write-allow.mts`) merges `ALFRED_CODE_ALLOW_WRITE_OUTSIDE`
+    (read exactly as before: split on `path.delimiter`, `expandTilde`, `realish`; no refusal rule applies to it) with the `AllowWriteOutside`
+    key of the project's own `variables.json` (`layout.allowOutsideOf`: an array of at most 64 absolute or `~`-rooted one-line strings; one bad
+    item, a non-array, the key in another case or a malformed file opens nothing, and status names why). The merged list replaces the two env reads
+    of `guard-cross-project-write-command.mts` (`effectiveAllow` and `OWN_ALLOW`), so the write, download, interpreter, database, git and read
+    branches all take it. It is resolved on the first target outside the project (`lazyAllowances`), so an in-project call reads no file and
+    spawns no git. The file is read on each call (each hook call is a new process): no restart, no cache. The key opens folders only where
+    `variablesTrust` (`variables-trust.mts`, the one verdict the guard and status share) answers `untracked`: it runs `git ls-files --error-unmatch`
+    for the file at its real path with a 3,000 ms timeout; exit 0 is `tracked`, an error, a timeout or a repository git refuses is `unknown`, and no
+    `.git` entry at or above the file is `norepo`. `tracked`, `unknown` and `norepo` open nothing from the key and the env list stands (fail
+    closed). Each key entry first passes `allowOutsideRefusal`: a filesystem root, the home folder or a folder above it, a Claude account folder
+    or a folder that holds one, a folder inside an account's `plugins/` or `CLAUDE_PLUGIN_ROOT`, and a folder that holds the project are dropped
+    and named by status. So only an env entry can open the plugin carve-out (`pluginOpened`). A throw in the read, the git check or the merge
+    leaves the env list as it was (`ownAllowOf`) and never exits 1. The key lifts this guard's asks only: the hook never answers `allow`, so
+    deny rules, the secret, rm, commit and data-class guards, the memory-folder rule and the record (`*.jsonl`) rule still run. Claude Code's own
+    prompt for a folder outside its working directories is lifted by `permissions.additionalDirectories`, which status hints for each key entry
+    it does not cover. THE CONFIG GUARD asks, class `critical`, when a write adds an entry to the key of a watched `variables.json` or to
+    `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in a watched settings `env` (block branch `allow-list`; an unreadable write that names the list asks too);
+    removing an entry passes, and that guard's known ceilings stay. Audit 2026-10-30 HK-13 / HK-14: `scanShell`'s `expandVars` runs `shellVars` first (`$HOME`,
     `${HOME}`, `~`, `$USERPROFILE`, `$env:USERPROFILE`, `$PWD` after a followed `cd`, `$CLAUDE_PROJECT_DIR`, assigned names,
     `$(echo ...)`), so `echo x > "$HOME/.zshrc"` is judged; the write targets gain curl `-o` / `--output` /
     `--output-dir`, wget `-O` / `-P`, tar `-C` on extract and the archive on create, `unzip -d`, `dd of=`, patch's file,
@@ -1636,7 +1654,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     dot-folder, not `Library` / `AppData` and not a toolchain folder (`TOOLCHAIN_SEGMENTS` in `cross-read.mts`: `go/pkg` but not
     `go/src`, `miniconda3`, `anaconda3`, `miniforge3`, `snap`, `Android`, `flutter`, `sdk`, `development/flutter`), plus another
     project's Claude Code memory folder under the account dir's `projects/`. Open past the boundary: the OS temp dir and session
-    scratch, an `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` tree (both halves), the project's own and its workspace members' memory (the keys
+    scratch, a tree of the user's list (`ALFRED_CODE_ALLOW_WRITE_OUTSIDE` or the `AllowWriteOutside` key, both halves), the project's own and its workspace members' memory (the keys
     of the chain and of each member the records list, at most 64), the memory folder the user's settings name when it is under HOME,
     is not HOME and holds no member (`layout.trustedMemoryDir`, read half only; the write half's `ownMemory` refuses only a folder that holds the project or is HOME or above), a
     directory the user granted Claude Code (`permissions.additionalDirectories` of the account settings file only - `layout.trustedAdditionalDirs`; no project file opens a read, an untracked `settings.local.json` included, since the model can write it; a grant that holds HOME or an account dir's `projects/` is not opened, and a path under `projects/` keeps its own ask whatever a grant says; INTENDED: a grant that holds the project opens that folder's siblings too, since the user granted the folder to Claude Code), a
@@ -1666,14 +1684,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     past it you needed - the main session asks the user.' Where nobody can answer the ask is a deny with the same reason. Block rows:
     branch `read-outside`, `search-outside` for a search root (Grep, Glob and the shell search verbs), basenames only, never a content. THE SWITCH:
     `guard-cross-project-write:read` in `ALFRED_CODE_HOOKS_OFF` (`partOff`) turns this half off alone; every stand-down of the guard
-    does too, and a copy with no `cross-read.mts` beside it reads nothing (it is in `HOOK_MODULES`). No new variable. No sweep marker:
+    does too, and a copy with no `cross-read.mts` beside it reads nothing (it is in `HOOK_MODULES`). The read half adds no variable of its own: it takes the user's list above. No sweep marker:
     every block goes through `blockCall`. KNOWN LIMITS:
-    the CLI's `--add-dir` grants a directory only for that launch and no hook payload carries it, so such a directory still asks (list it in `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` or in the account settings' `additionalDirectories`);
+    the CLI's `--add-dir` grants a directory only for that launch and no hook payload carries it, so such a directory still asks (list it in `ALFRED_CODE_ALLOW_WRITE_OUTSIDE`, in `AllowWriteOutside` of an untracked `variables.json`, or in the account settings' `additionalDirectories`);
     a `CLAUDE_CONFIG_DIR` outside HOME is judged only in part (its account dir asks on a Grep, its `projects/` does
     not, and a Read there is never in the zone); words past the 512th, paths past the 64th and scripts past the 8th fail open;
     `rm -rf` of another project's memory asks with 'reads' wording; `-m` as a prose flag on every verb also skips `ls -m <path>`;
     `rg -rf <file>` over-asks; a `CLAUDE_PLUGIN_ROOT` set to the account dir would open other projects' memory (Claude Code never sets it so); a glob that reaches only the own memory asks, since its fixed prefix is `projects/`. Update step:
-    none (the plugin replaces the hook files; the copy route re-copies `cross-read.mts` on each run).
+    none (the plugin replaces the hook files; the copy route re-copies `cross-read.mts` on each run). The user's list: Update step: reader - the guard keeps reading `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` from the env as before and reads an unconverted old variables file as no key; the copy route re-copies `variables-trust.mts` and `guard-cross-project-write-allow.mts` (both in `HOOK_MODULES`) on each run.
     The config dir's allowance stops at the RECORD (final review 2026-10-30 FC: a Write, an Edit or a shell append to a transcript passed, and the rows other hooks read back could be forged): a write to or removal of a `*.jsonl` under `<config dir>/projects/` (`CLAUDE_CONFIG_DIR`, else `~/.claude`) or of the payload's own `transcript_path` wherever it lives - a removal of a folder holding one (a bounded walk, 5,000 entries, past which it holds one), a copy or move into a folder holding one directly, a project-relative name when a transcript sits in the project - is blocked - an ask where a person can answer, a deny where nobody can - with no allowance route (`recordAt`, branch `transcript`); memory and `settings.json` stay open; a Read, a grep and a copy OUT are no write, and the read half asks for another project's transcript as for any read past the workspace.
     A PATH THE USER TYPED opened writes from 2026-11-03 to 2026-11-25 (usage audit U20); it left with the other chat-yes openers (a typed
     path is a chat yes), and `typedPaths` is gone from the prelude. The record rule above still wins.

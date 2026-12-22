@@ -1627,3 +1627,28 @@ it). A teammate on 3.28.0 or older reads defaults until they update, because 3.2
 What you do after the update: nothing, where `Agents` is saved with `cursor`. Check once, by hand: open a project that
 serves both agents in the editor, and ask which rules apply to a `.ts` file. Then open a subfolder of the project and
 ask the same: each rule must appear once. The update reports this check as left to you.
+
+## after 3.28.0 - a folder you list outside the workspace opens without an ask
+
+**A folder you list in `AllowWriteOutside` is read and written with no outside-workspace ask from the stack.** The key is
+an array in `<data root>/variables.json`, for example `"AllowWriteOutside": ["~/work/shared-lib"]`. Each item is a whole
+path or starts with `~`, and the key holds at most 64 items. One bad item makes the guard ignore the whole key, and
+status and validate name the item.
+
+- It is read on the next tool call. No restart is needed.
+- It counts only in a `variables.json` that git does not track, in a git repository - so in a `local` install. A tracked
+  file is a teammate's, and a clone can carry any list. In a project that commits `variables.json`, or has no git
+  repository, list the folders in `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in `.claude/settings.local.json` instead. Where git
+  cannot say the file is untracked, the key opens nothing. Status and validate say which case applies.
+- It merges with `ALFRED_CODE_ALLOW_WRITE_OUTSIDE`, which keeps working unchanged. One list serves reads and writes.
+- It lifts only the stack's asks about reading and writing outside the workspace: the cross-project write guard and its
+  read half. The secret, rm, commit and data-class guards, your deny rules, and the memory-folder and record rules still
+  run on a listed folder. Claude Code's own prompt for a folder outside its working directories stays too:
+  `permissions.additionalDirectories` in `.claude/settings.local.json` is the lever for that prompt.
+- It refuses an item that is a filesystem root, the home folder or a folder above it, a Claude account folder or a
+  folder that holds one, a folder inside the installed plugins' code, or a folder that holds the project. The
+  `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` variable keeps its old handling and is the only way to open the plugins' tree.
+- A write by Claude that adds a folder to either list asks you first, 'No' recommended. Removing a folder passes.
+- To turn it off, remove the key. `guard-cross-project-write` in `ALFRED_CODE_HOOKS_OFF` stands the whole guard down.
+
+Nothing to do in an installed project beyond the update.
