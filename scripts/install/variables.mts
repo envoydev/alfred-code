@@ -358,6 +358,9 @@ function localForWrite(projectRoot: string, local: LocalSettings | null): LocalW
     if (!held.data.env || typeof held.data.env !== 'object' || Array.isArray(held.data.env)) held.data.env = {};
     return (held as LocalWithEnv);
 }
+/** The reason for a settings.local.json whose `env` the writer would replace whole. */
+export const ENV_UNUSABLE = 'not usable (its env is not an object)';
+export const envNotObject = (env: unknown): boolean => env !== undefined && env !== null && (typeof env !== 'object' || Array.isArray(env));
 const heldLocally = (local: LocalSettings | null, key: string): local is LocalWithEnv =>
 {
     const env = local && local.data.env;
@@ -438,6 +441,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     const said: string[] = []; // what settings.local.json now holds, said once it is written
     let heldName: string | null | undefined; // the file git holds (undefined: not asked yet)
     let verdict: IgnoreVerdict | undefined;
+    const refuseEnv = (key: string) => refuse(key, `- .claude/${LOCAL} is ${ENV_UNUSABLE} - not written`);
     const words = pairsOf(pairs);
     // A --mine call that names another key is refused whole.
     const others = mine ? words.filter(([key]) => key !== layout.AGENTS_KEY) : [];
@@ -457,6 +461,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
         }
         if (mine)
         {
+            if (envNotObject(local?.data.env)) { refuseEnv(key); continue; }
             const done = setMine(root, local, key, value, name);
             local = done.local;
             localChanged ||= done.changed;
@@ -490,6 +495,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
                 refuse(key, `- git tracks ${heldNameByGit(dataDir, name)} here and ignores ${name}, so nothing was written; run /alfred-code:update, which moves ${OLD_VARIABLES_FILE} into ${VARIABLES_FILE}, then stop ignoring that file and commit it`);
                 continue;
             }
+            if (envNotObject(local?.data.env)) { refuseEnv(key); continue; }
             const writable = localForWrite(root, local);
             local = writable;
             if (value === null) delete writable.data.env[key];

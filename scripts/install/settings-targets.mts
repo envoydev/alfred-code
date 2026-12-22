@@ -14,6 +14,14 @@ import { plain } from './settings-shape.mts';
 // own target, the memory import gate/switch-off, the --installed-only read-back) cannot drift apart.
 export const settingsTarget = (claudeDir: string, scope: string): string => path.join(claudeDir, scope === 'local' ? 'settings.local.json' : 'settings.json');
 
+// A link whose target sits in a folder that is not there: no write can land. A link to a file that exists, or one a write would
+// create, is the user's own arrangement.
+function dangles(file: string): boolean
+{
+    try { return !fs.existsSync(file) && !fs.existsSync(path.dirname(path.resolve(path.dirname(file), fs.readlinkSync(file)))); }
+    catch { return false; } // no link there
+}
+
 /** The reason, and the advice, for a local settings file git tracks. */
 export const TRACKED_LOCAL = 'tracked by git - git rm --cached it';
 
@@ -23,6 +31,7 @@ export function localUnusable(file: string): string
 {
     try { readSettings(file); } catch (e) { return e instanceof SettingsError && e.kind === 'unreadable' ? 'not writable' : 'not valid JSON'; }
     if (variables.tracked(file)) return TRACKED_LOCAL;
+    if (dangles(file)) return 'a link into a folder that does not exist';
     let at = file;
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
     try { fs.accessSync(at, fs.constants.W_OK); return ''; } catch { return 'not writable'; }

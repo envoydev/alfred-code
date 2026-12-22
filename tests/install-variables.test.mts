@@ -631,6 +631,24 @@ test('set: teamKeys skips heldLocally for the named key alone', (t) =>
     assert.deepStrictEqual(got, { written: ['ALFRED_CODE_AGENTS'], toLocal: ['ALFRED_CODE_MEMORY'], toSettings: [], refused: [] });
 });
 
+test('a plain set that would write a settings.local.json whose env is no object refuses, and writes nothing', (t) =>
+{
+    for (const held of ['mine', ['a']])
+    {
+        const { dir, env } = sandbox(t);
+        const root = project(dir);
+        execFileSync('git', ['init', '-q', root]);
+        put(path.join(root, '.gitignore'), '.alfred/\n');
+        const text = `${JSON.stringify({ env: held, other: 1 })}\n`;
+        put(localOf(root), text);
+        const log = logger();
+        const got = variables.set(root, ['ALFRED_CODE_HISTORY=9', 'ALFRED_CODE_MEMORY='], { env, log, scope: 'project' });
+        assert.deepStrictEqual(got, { written: [], toLocal: [], toSettings: [], refused: ['ALFRED_CODE_HISTORY', 'ALFRED_CODE_MEMORY'] }, log.lines.join('\n'));
+        assert.ok(log.lines.includes('!! variables: ALFRED_CODE_HISTORY - .claude/settings.local.json is not usable (its env is not an object) - not written'), log.lines.join('\n'));
+        assert.strictEqual(read(localOf(root)), text);
+    }
+});
+
 test('variables.js parse: --mine only on set', () =>
 {
     assert.strictEqual(parse(['set', 'ALFRED_CODE_AGENTS=cursor', '--mine'])?.mine, true);

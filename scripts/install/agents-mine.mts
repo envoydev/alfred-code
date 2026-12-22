@@ -82,7 +82,7 @@ function envUnusable(file: string): string
     let env: unknown;
     try { env = readSettings(file).data.env; }
     catch { return ''; } // localUnusable names that file
-    return env === undefined || env === null || (typeof env === 'object' && !Array.isArray(env)) ? '' : 'not usable (its env is not an object)';
+    return variables.envNotObject(env) ? variables.ENV_UNUSABLE : '';
 }
 
 /**

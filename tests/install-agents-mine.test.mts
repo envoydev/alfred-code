@@ -134,6 +134,25 @@ for (const [what, lay, target] of LINKS)
         assert.deepStrictEqual(r.after.mdc, r.before.mdc);
     });
 
+// The link's target sits in a folder that is not there, so no write can land.
+const danglesIntoNothing = (repo: string): void =>
+{
+    fs.rmSync(localFile(repo), { force: true });
+    fs.symlinkSync('../gone/dev.json', localFile(repo));
+};
+for (const scope of ['project', 'local'])
+    test(`an update over a settings.local.json linked into a missing folder says so once and goes on, ${scope} scope`, POSIX_ONLY, () =>
+    {
+        // Two updates, one line each: the second says it again only while the link still stands.
+        const r = ok(team({ scope, lay: danglesIntoNothing, runs: [[], []] }));
+        const updates = r.outs.slice(1);
+        const said = '==>   !! settings: .claude/settings.local.json is a link into a folder that does not exist - no settings row was written or moved this run';
+        for (const out of updates)
+            assert.deepStrictEqual(out.split('\n').filter((line) => line.includes('a link into a folder that does not exist')), [said], out);
+        assert.strictEqual(updates.length, 2);
+        assert.doesNotMatch(r.outs.join('') + r.errs.join(''), /ENOENT/);
+    });
+
 const caseBlind = (): boolean =>
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-case-'));
