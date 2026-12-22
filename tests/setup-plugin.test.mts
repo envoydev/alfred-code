@@ -1733,7 +1733,8 @@ test(`C15: update is a ${UPDATE_ROUTER_CAP}-char router that opens on its model 
     assert.match(flatRouter, /two calls, each with no chain[^`]*first `node "\$TMP\/repo\/scripts\/install\/stamp\.js" state \.`, then `cat "\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/update-walk\.md"`/, 'the stamp read and the walk read are two calls, so each passes the run-dir gate');
     assert.doesNotMatch(flatRouter, /state \. ; cat/, 'no call chains the stamp read with a plugin-root cat');
     assert.match(flatRouter, /step 3's `--log` call as `update-walk\.md` writes it, which also reads `update-close\.md` from `\$TMP\/repo`/, 'the close rides the --log call, read from the run dir');
-    assert.match(refBody('update-walk'), /--running <RESOLVED's running=, else \?> ; cat "\$TMP\/repo\/setup-plugin\/references\/update-close\.md"/, 'the walk\'s --log call reads the close');
+    // The `?` is quoted: unquoted it is a glob in zsh.
+    assert.match(refBody('update-walk'), /--running <RESOLVED's running=, else '\?'> ; cat "\$TMP\/repo\/setup-plugin\/references\/update-close\.md"/, 'the walk\'s --log call reads the close');
     const body = updateBody();
     const afterTitle = body.slice(body.indexOf('# Update Alfred Code'));
     assert.match(afterTitle, /^# Update Alfred Code[^\n]*\n\n## 0\. Where to run it\n\n\*\*The model gate comes first - before any tool call and before reading further\.\*\*/, 'the gate is the body\'s first section');
@@ -2442,6 +2443,23 @@ test('the workspace greps carry the set-aside row, and the two workspace referen
         assert.match(text, /`set-aside: <rel>`[^.]*no child for the fit check, the carry ask or the cascade/, name);
         assert.ok(text.includes('`/alfred-code:update` in `<rel>` brings it up to date'), `${name}: the close line`);
     }
+});
+
+// A stale usage-policy rule is fixed by a re-capture, which validate never does; and the report names its own 'Done' and
+// 'Left for you' lines, so an auto-run's close is not asked for a second time.
+test('update-close sends a stale policy to /capture-awareness and prints Done and Left for you above the last line', () => {
+    const close = flat(refBody('update-close'));
+    const bullet = close.slice(close.indexOf('- **VALIDATE**'), close.indexOf('- **OWED**'));
+    assert.match(bullet, /`policy-rev: stale \.\.\.`[^.]*`\/capture-awareness` suggestion-card row/, 'the stale rule names the re-capture');
+    assert.match(bullet, /`validate: yes`[^.]*`\/alfred-code:validate` suggestion-card row/, 'the version span keeps the validate row');
+    assert.doesNotMatch(bullet, /each add a `\/alfred-code:validate`/);
+    const last = close.indexOf("'Nothing is pending on this run - these are yours to run when you choose.'");
+    for (const line of ['`Done: <old> -> <new>`', '`Left for you: <the follow-ups, or none>`'])
+    {
+        const at = close.indexOf(line);
+        assert.ok(at >= 0 && at < last, `${line} stands above the last line`);
+    }
+    assert.match(close, /as the LAST line of the message - nothing after it: 'Nothing is pending/, 'the pinned sentence stays last');
 });
 
 // Triage D 9b: a capped compare prints `changed-here: not counted`, so the close cannot tell whether skills or seats moved.

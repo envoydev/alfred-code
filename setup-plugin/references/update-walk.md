@@ -247,7 +247,7 @@ fail-soft `!!` are not judged from that dump - the script that prints `changed:`
 and the same call reads the rest of the run, `update-close.md` (steps 6-8):
 
 ```bash
-node "$TMP/repo/scripts/update-preflight.js" --log "$TMP/install.log" --hooks <step 2's changed: hooks=N> --running <RESOLVED's running=, else ?> ; cat "$TMP/repo/setup-plugin/references/update-close.md"
+node "$TMP/repo/scripts/update-preflight.js" --log "$TMP/install.log" --hooks <step 2's changed: hooks=N> --running <RESOLVED's running=, else '?'> ; cat "$TMP/repo/setup-plugin/references/update-close.md"
 ```
 
 Paste `restart: yes|no`, every `warn: <line>`, and its `renamed:` / `pruned:` lines verbatim - step 7 reads them, not

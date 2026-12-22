@@ -253,6 +253,45 @@ test('cli: one line, a usage error on an unknown or a missing home', () =>
     assert.throws(() => execFileSync(process.execPath, [path.join(import.meta.dirname, '..', 'scripts', 'git-hygiene.js'), '--root', root, '--apply'], { stdio: 'ignore' }), { status: 1 }, '--apply with no home after it');
 });
 
+// The probe for 'already ignored' asks about the root's own .gitignore, which the script's `/<root>/*` pair does not
+// hide: the read-only offer reads the lines themselves, so an applied offer does not come back at the next run.
+const APPLIED = 'git-hygiene: none (the ignore lines are already there)\n';
+const STAMPED = { '.claude/alfred-code.stamp': 'sha: x\nscope: project\n', '.alfred/.gitignore': DATA_IGNORE, '.alfred/docs/a.md': 'x' };
+const stamped = (files: Record<string, string> = {}): string => repo({ env: { ALFRED_CODE_DOCS_VERSIONING: 'local' }, files: { ...STAMPED, ...files } });
+const cli = (root: string, ...args: string[]): string => execFileSync(process.execPath, [path.join(import.meta.dirname, '..', 'scripts', 'git-hygiene.js'), '--root', root, ...args], { encoding: 'utf8' });
+
+test('cli: an offer that was applied is not offered again, in either file', () =>
+{
+    for (const home of ['gitignore', 'exclude'])
+    {
+        const root = stamped();
+        assert.match(cli(root), /^git-hygiene: offer \.alfred\/\t/, home);
+        assert.match(cli(root, '--apply', home), /^git-hygiene: applied /, home);
+        assert.strictEqual(cli(root), APPLIED, home);
+        assert.match(cli(root, '--apply', home), /^git-hygiene: current /, `${home}: a second apply`);
+    }
+});
+
+test('cli: one of the pair alone, or the lines split over the two files, still offers', () =>
+{
+    assert.match(cli(stamped({ '.gitignore': '/.alfred/*\n' })), /^git-hygiene: offer \.alfred\/\t/);
+    const split = stamped({ '.gitignore': '/.alfred/*\n' });
+    const exclude = path.join(split, '.git', 'info', 'exclude');
+    fs.mkdirSync(path.dirname(exclude), { recursive: true });
+    fs.writeFileSync(exclude, '!/.alfred/variables.json\n');
+    assert.match(cli(split), /^git-hygiene: offer \.alfred\/\t/);
+});
+
+test('cli: a linked .gitignore that holds both lines still offers, and the apply refuses it', { skip: process.platform === 'win32' ? 'a symlink needs rights' : false }, () =>
+{
+    const root = stamped();
+    const target = path.join(TMP, `linked-${n += 1}`);
+    fs.writeFileSync(target, '/.alfred/*\n!/.alfred/variables.json\n');
+    fs.symlinkSync(target, path.join(root, '.gitignore'));
+    assert.match(cli(root), /^git-hygiene: offer \.alfred\/\t/);
+    assert.throws(() => cli(root, '--apply', 'gitignore'), (err: { status?: number; stdout?: string }) => err.status === 1 && /^git-hygiene: refused \.gitignore \(.*link/.test(String(err.stdout)));
+});
+
 // The update cascade asks each updated child's hygiene with `--root <child rel path>` from the project root (T16 W4.3).
 test('cli: --root takes a child folder as a path below the working directory and offers that child only', () =>
 {

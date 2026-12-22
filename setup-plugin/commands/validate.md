@@ -447,8 +447,8 @@ It closes the selection, writes `$TMP/selection.txt` beside `final.json`, and pr
 
   It derives each accepted change against step 1's read-back, writes the raw delta to `$TMP/delta.out` (one `add <line>` /
   `drop <line>` per change, or `none`, then the `kept-off` and `keep-parked` lines) and prints `nothing to apply` - say so,
-  run nothing - or `run: <the installer call>`. `--other-changes <n>` is the number of environment rows accepted in step 8
-  (`none` with no environment row accepted means there is nothing to apply). Each drop line the keep above took out of
+  run nothing - or `run: <the installer call>`. `--other-changes <n>` is the number of environment rows accepted in step 8 - a count,
+  or none (a `none` delta with no environment row accepted means there is nothing to apply). Each drop line the keep above took out of
   the drop set - a `!!` keep, or a user-scope plugin row, which takes no keep call (that file's two cases) - is one
   `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's
   `--drop` flag is left off. After it come the lines the run leaves OFF: `kept-off <line>` (a switched-off item the

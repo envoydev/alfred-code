@@ -147,9 +147,11 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   `node comes from nvm's current link` (the two Node-pin warnings, each with its whole fix text),
   `claude-hud has no status line yet` and `!! <spec> <version> is under its safe floor` lines (a plugin the pass left under its manifest row's `floor` - claude-hud below 0.15.0 carries two HIGH
   advisories; its update command is in the line), verbatim when caught, once each here (the last two also arrive as `warn:` lines).
-- **VALIDATE** - step 2's `validate: yes` (the version delta spans more than one release) or
+- **VALIDATE** - step 2's `validate: yes` (the version delta spans more than one release) adds a
+  `/alfred-code:validate` suggestion-card row with that reason. A line
   `policy-rev: stale ...` (the installed usage-policy rule's stamped revision is behind the shipped
-  skill's, or carries none) each add a `/alfred-code:validate` suggestion-card row with that reason. Both absent adds
+  skill's, or carries none) adds a `/capture-awareness` suggestion-card row with that reason: validate never
+  rewrites that rule. Both absent adds
   nothing. Update prunes only what upstream deleted; what this project stopped needing is validate's pass. The
   `/alfred-code:validate` suggestion row reads `in a new session (/clear first)` after an update in the same chat, since
   validate reads the install this run just changed.
@@ -183,7 +185,9 @@ itself a deliberate run - any capture, a loop - carries a fresh-session note bes
 started here it re-sends this walk's history on every one of its turns'. Under a restart row the note reads 'run it
 in the session the restart opens' instead - one action, not two the user can order wrongly. No AskUserQuestion over
 them - and read that narrowly: **it forbids an ask about the FOLLOW-UPS, nothing else**; the asks the steps mandate
-(new items, the prune confirm, a guard hook's adoption, git hygiene) are unaffected. Close with this line, verbatim,
+(new items, the prune confirm, a guard hook's adoption, git hygiene) are unaffected. Under the card, print
+`Done: <old> -> <new>` and `Left for you: <the follow-ups, or none>`, each on its own line: an auto-run reads the two and
+asks for no second close. Close with this line, verbatim,
 as the LAST line of the message - nothing after it:
 'Nothing is pending on this run - these are yours to run when you choose.' The stop-contract
 guard reads that sentence as a finished close; without it a 'done + next step' card is blocked as a stall.

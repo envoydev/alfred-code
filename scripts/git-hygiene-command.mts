@@ -212,6 +212,37 @@ function realFolder(folder: string): string
     catch { return folder; }
 }
 
+const excludeFile = (projectRoot: string): string => path.resolve(projectRoot, git(['rev-parse', '--git-path', 'info/exclude'], projectRoot));
+// The exclude file names paths from the top level; the project's own .gitignore from its folder.
+function excludeAnchor(projectRoot: string, top: string): string
+{
+    const fromTop = posix(path.relative(fs.realpathSync.native(top), fs.realpathSync.native(projectRoot)));
+    return `/${fromTop ? `${fromTop}/` : ''}`;
+}
+
+// Whether every line `--apply` would write for the data root already stands in one of the two files. The offer's own
+// probe cannot say: the root's `.gitignore` re-includes itself past the `/<root>/*` pair. A file that is not a plain
+// file by `lstat` counts for nothing (git does not read a linked .gitignore), and so does anything that throws.
+function linesStand(projectRoot: string, offer: DataRootOffer, asked: boolean): boolean
+{
+    const name = `${offer.root}/`;
+    const stand = (file: () => string, anchor: () => string): boolean =>
+    {
+        try
+        {
+            const at = file();
+            const stats = statIgnoreFile(at);
+            if (stats === null || 'fail' in stats) return false;
+            const have = new Set((peekIgnoreText(at) ?? '').split(/\r?\n/).map((line) => line.trim()));
+            const shared = !asked && sharedScope(projectRoot);
+            return rootLines(`${anchor()}${name}`, shared, reincludesOld(path.join(projectRoot, name))).every((line) => have.has(line));
+        }
+        catch { return false; }
+    };
+    return stand(() => path.join(projectRoot, '.gitignore'), () => '/')
+        || stand(() => excludeFile(projectRoot), () => excludeAnchor(projectRoot, offer.top as string));
+}
+
 // The lines go to the project's own `.gitignore` (committed - the team shares it) or the repo's
 // `.git/info/exclude` (this clone only, no committed file touched). Anchored, so a nested folder of the same
 // name elsewhere is untouched; the exclude file's patterns are relative to the top level.
@@ -230,12 +261,8 @@ export function applyIgnore({ projectRoot, home, localChild: asked = false }: Of
     if (home === 'gitignore') file = path.join(projectRoot, '.gitignore');
     else
     {
-        file = path.resolve(projectRoot, git(['rev-parse', '--git-path', 'info/exclude'], projectRoot));
-        anchor = (top: string | undefined): string =>
-        {
-            const fromTop = posix(path.relative(fs.realpathSync.native(top as string), fs.realpathSync.native(projectRoot)));
-            return `/${fromTop ? `${fromTop}/` : ''}`;
-        };
+        file = excludeFile(projectRoot);
+        anchor = (top: string | undefined): string => excludeAnchor(projectRoot, top as string);
     }
     // Fail closed: a file that is there and is not a plain file - a link (git does not read a linked .gitignore, so its lines would count for nothing,
     // and an append must not reach a link's target; git does read a linked info/exclude), a folder, a pipe, a file that cannot be looked at - is refused; only an absent one is made. A refusal comes before 'current', which a link must not earn.
@@ -272,7 +299,9 @@ function main(): number
     }
     if (!home)
     {
-        const dataOffer = dataRootOffer({ projectRoot, localChild: asked });
+        // Read-only alone: `--apply` keeps its own `current` and `refused` answers.
+        const found = dataRootOffer({ projectRoot, localChild: asked });
+        const dataOffer: DataRootOffer = found.state === 'offer' && linesStand(projectRoot, found, asked) ? { ...found, state: 'none', why: 'the ignore lines are already there' } : found;
         console.log(dataOffer.state === 'offer' ? `git-hygiene: offer ${dataOffer.root}/\t${dataOffer.why}` : `git-hygiene: none (${dataOffer.why})`);
         const toolOffer = toolIgnoreOffer({ projectRoot, localChild: asked });
         if (toolOffer.state === 'offer') console.log(`git-hygiene: offer ${toolOffer.file}\t${toolOffer.why}`);
