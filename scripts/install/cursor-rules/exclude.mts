@@ -46,7 +46,10 @@ function locate(projectRoot: string, rt: Runtime): Located
     if (!dirs.ok) return { fail: dirs.why };
     const [gitDir, commonDir] = dirs.out.split(/\r?\n/);
     if (!gitDir || !commonDir) return { fail: 'git gave no repository folder' };
-    const linked = path.resolve(root, gitDir) !== path.resolve(root, commonDir);
+    // Real paths: git prints one of the two relative through a link in `.git`, or from a subfolder, and the other real.
+    let linked: boolean;
+    try { linked = fs.realpathSync.native(path.resolve(root, gitDir)) !== fs.realpathSync.native(path.resolve(root, commonDir)); }
+    catch (err) { return { fail: `the repository folder could not be resolved: ${reasonOf(err)}` }; }
     const exclude = ask(rt, root, GIT_ARGS.exclude, { timeout: GIT_TIMEOUT_MS });
     if (!exclude.ok) return { fail: exclude.why };
     const prefix = ask(rt, root, GIT_ARGS.prefix, { timeout: GIT_TIMEOUT_MS });

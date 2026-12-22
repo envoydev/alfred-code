@@ -73,6 +73,21 @@ test('exclude: a linked worktree takes no pair out and adds each missing one', (
     assert.deepStrictEqual(ownExcludes({ projectRoot: real, rt }), ['a', 'b', 'c']);
 });
 
+// Review N3: the checkout is told from a worktree by real paths, so a `.git` that is a link, read from a subfolder, is no worktree.
+test('exclude: a project in a subfolder of a checkout whose .git is a link is no linked worktree', POSIX_NOT_ROOT, () =>
+{
+    const root = make();
+    const gitDir = path.join(TMP, `real-git-${seq++}`);
+    fs.renameSync(path.join(root, '.git'), gitDir);
+    fs.symlinkSync(gitDir, path.join(root, '.git'));
+    const sub = path.join(root, 'sub');
+    fs.mkdirSync(sub);
+    assert.deepStrictEqual(sync(sub, ['a']), []);
+    assert.ok(fs.readFileSync(path.join(gitDir, 'info', 'exclude'), 'utf8').endsWith(pair('a', 'sub/')));
+    assert.deepStrictEqual(sync(sub, []), []);
+    assert.strictEqual(fs.readFileSync(path.join(gitDir, 'info', 'exclude'), 'utf8').includes('.cursor'), false);
+});
+
 test('exclude: a linked worktree with no matching pairs has no copy visible to git', () =>
 {
     const root = make();
