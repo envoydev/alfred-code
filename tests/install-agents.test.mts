@@ -9,6 +9,7 @@ import type { SeedRunOptions } from '../scripts/seed-sandbox.mts';
 import { parseAgents } from '../stack/hooks/layout-variables.mts';
 import { chooseAgents } from '../scripts/install/agents-step.mts';
 import { heldFile, heldValues } from './variables-fixture.mts';
+import { putWorkspace } from './workspace-fixture.mts';
 
 const SEL = 'rule markdown-docs\n';
 const readOr = (file: string): string => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
@@ -642,3 +643,67 @@ test('agents: --agents does not lift a malformed settings.local.json value in a 
         assert.strictEqual(alone.code, 0, `${scope}: ${alone.err}`);
     }
 });
+
+// A broken account settings.json: it may hold the agents value or the workspace switch, so where nothing above it decides the
+// choice is unknown. Each row: an install, the state it is left in, then a run over it with the rule files compared.
+const ACCOUNT_UNKNOWN = new RegExp(`!! agents: the account settings\\.json cannot be read \\(not valid JSON\\) - ${UNKNOWN}`);
+const bothRules = (repo: string): string => [path.join(repo, '.claude', 'rules'), path.join(repo, '.cursor', 'rules')]
+    .map((dir) => { try { return fs.readdirSync(dir).sort().join(','); } catch { return ''; } }).join(' | ');
+const account = (repo: string, text: string): void =>
+{
+    fs.mkdirSync(path.join(repo, '..', 'acct'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '..', 'acct', 'settings.json'), text);
+};
+const brokenAccount = (repo: string, env = '"ALFRED_CODE_AGENTS": "cursor"'): void => account(repo, `{ "env": { ${env} }, }\n`);
+const dropAgentsKey = (repo: string): void =>
+{
+    const held = JSON.parse(fs.readFileSync(HELD_AT(repo), 'utf8')) as Record<string, unknown>;
+    delete held.Agents;
+    fs.writeFileSync(HELD_AT(repo), `${JSON.stringify(held, null, 2)}\n`);
+};
+// The parent folder as a stamped workspace root that serves Cursor, this project its child.
+const joinCursorParent = (repo: string): void =>
+{
+    const parent = path.dirname(repo);
+    fs.mkdirSync(path.join(parent, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(parent, '.claude', 'alfred-code.stamp'), 'sha: aaa111\nversion: 0.2.60\n');
+    putWorkspace(parent, { children: [path.basename(repo)] });
+    putWorkspace(repo, { parent: '..' });
+    fs.writeFileSync(path.join(parent, '.alfred', 'variables.json'), '{ "Agents": ["cursor"] }\n');
+};
+const overAccount = (scope: string, team: string, before: ((repo: string) => void)[]) =>
+{
+    let rules = '';
+    const steps = before.map((lay) => (repo: string): string[] => { lay(repo); rules = bothRules(repo); return ['--scope', scope, '--installed-only']; });
+    const r = run(['install', ...before.map(() => 'update')], { failOk: true, inspect: (repo: string) => ({ ...seen(repo), rules: bothRules(repo) }), args: [['--scope', scope, '--agents', team], ...steps] });
+    assert.strictEqual(r.codes.at(-1), 0, r.errs.at(-1));
+    return { out: r.out, before: rules, after: (r.result as Seen & { rules: string }).rules };
+};
+test('account: a team key still decides over a broken account file, with no change', POSIX_ONLY, () =>
+{
+    const r = overAccount('project', 'claude', [brokenAccount]);
+    assert.strictEqual(r.after, r.before);
+    assert.doesNotMatch(r.out, /the account settings\.json cannot be read/);
+    assert.match(r.out, /^agents: claude \(saved\)$/m);
+});
+for (const scope of ['project', 'local'])
+    test(`account: no key and no parent, ${scope} scope - a broken account file is an unknown choice`, POSIX_ONLY, () =>
+    {
+        const r = overAccount(scope, 'claude', [(repo) => { dropAgentsKey(repo); brokenAccount(repo); }]);
+        assert.match(r.out, ACCOUNT_UNKNOWN);
+        assert.ok(r.after.startsWith(r.before.split(' | ')[0]!), `${r.before} -> ${r.after}`);
+    });
+test('account: no value in the project, account cursor, then broken - the Cursor files stay', POSIX_ONLY, () =>
+{
+    const r = overAccount('project', 'claude,cursor', [(repo) => { dropAgentsKey(repo); account(repo, '{ "env": { "ALFRED_CODE_AGENTS": "cursor" } }\n'); }, brokenAccount]);
+    assert.match(r.out, ACCOUNT_UNKNOWN);
+    assert.strictEqual(r.after.split(' | ')[1], r.before.split(' | ')[1]);
+});
+for (const [what, env] of [['a joined child of a cursor parent', undefined], ['a joined child whose broken account file holds the switch', '"ALFRED_CODE_WORKSPACE": "0"']] as const)
+    test(`account: ${what} removes no rule file for the parent's value`, POSIX_ONLY, () =>
+    {
+        const r = overAccount('project', 'claude,cursor', [(repo) => { dropAgentsKey(repo); joinCursorParent(repo); brokenAccount(repo, env); }]);
+        assert.match(r.out, ACCOUNT_UNKNOWN);
+        assert.match(r.before, /alfred-security\.md.* \| .*alfred-security\.mdc/);
+        assert.strictEqual(r.after, r.before);
+    });

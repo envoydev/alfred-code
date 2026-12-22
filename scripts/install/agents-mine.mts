@@ -12,6 +12,7 @@ import { SettingsError, readSettings } from './settings-files.mts';
 import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
 import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE } from './cursor-rules/constants.mts';
 import { spawnCommand } from './runtime.mts';
+import { accountDir } from './stamp-install.mts';
 import type { AgentsChoice } from './agents-step.mts';
 
 /** `ctx.agentsMine` for `--agents-mine team`: the developer's own value is to be removed. */
@@ -212,9 +213,10 @@ export function settingsUnread(file: string): string
 }
 
 /**
- * The file whose choice a run cannot know, or null: the variables file, else a .claude/settings.json that does not parse where
- * the read (`from`) came from nothing above it - its value may be the one that serves, so what lies beneath must not decide.
- * `team` is unreadAgents' own.
+ * The file whose choice a run cannot know, or null: the variables file, else a settings.json that does not parse where the read
+ * (`from`) came from nothing above it - its value may be the one that serves, so what lies beneath must not decide. The
+ * project's file first, then the account's, which may also hold the workspace switch: a member's value or none is then not known
+ * to serve. `team` is unreadAgents' own.
  */
 export function unreadChoice(projectRoot: string, o: { dataRoot: string; configDir?: string | undefined; team: boolean; from: string }): UnreadVariables | null
 {
@@ -222,7 +224,11 @@ export function unreadChoice(projectRoot: string, o: { dataRoot: string; configD
     if (found && !found.member) return found;
     if (o.from === 'own' || o.from === 'settings.local.json') return found;
     const why = settingsHeld(path.join(projectRoot, '.claude', 'settings.json')).why;
-    return why ? { name: '.claude/settings.json', why, member: false } : found;
+    if (why) return { name: '.claude/settings.json', why, member: false };
+    // 'env' is a settings `env` value that did read: the project's, or the account's own.
+    if (o.from === 'env') return found;
+    const account = settingsHeld(path.join(o.configDir || accountDir(process.env), 'settings.json')).why;
+    return account ? { name: 'the account settings.json', why: account, member: false } : found;
 }
 
 /** What a walk may say of the agents choice: a value it cannot know is 'unknown - ...', never absent and never the default. */
