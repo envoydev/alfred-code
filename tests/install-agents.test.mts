@@ -22,7 +22,9 @@ const stampLine = (repo: string, key: string): string =>
     return line ? line.slice(key.length + 1).trim() : '';
 };
 interface Seen { vars: Record<string, string>; file: string; answered: string; told: string; managed: string; local: string }
-const seen = (repo: string): Seen => ({ vars: vars(repo), file: file(repo), answered: stampLine(repo, 'answered-env'), told: stampLine(repo, 'told-tracked'), managed: stampLine(repo, 'managed-env'), local:readOr(path.join(repo, '.claude', 'settings.local.json')) });
+// A case that breaks the file has no values to read back.
+const varsOrNone = (repo: string): Record<string, string> => { try { return vars(repo); } catch { return {}; } };
+const seen = (repo: string): Seen => ({ vars: varsOrNone(repo),file: file(repo), answered: stampLine(repo, 'answered-env'), told: stampLine(repo, 'told-tracked'), managed: stampLine(repo, 'managed-env'), local:readOr(path.join(repo, '.claude', 'settings.local.json')) });
 // `inspect` reads a Seen unless a case passes its own reader (then R is what it returns).
 const run = <R = Seen,>(steps: string[], opts: SeedRunOptions<R, Seen> = {}) =>
     seedRun<R, Seen>(steps, SEL, { inspect: seen as unknown as (repo: string) => R, each: seen, ...opts });
@@ -275,11 +277,13 @@ const setLocal = (repo: string, value: string): void =>
     fs.writeFileSync(at, `${JSON.stringify({ ...data, env: { ...data.env, ALFRED_CODE_AGENTS: value } }, null, 2)}\n`);
 };
 const gitIn = (repo: string, ...a: string[]): void => { execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-C', repo, ...a], { stdio: 'ignore' }); };
-interface TeamCase { team?: string; scope?: string; local?: string; commit?: boolean; args: string[]; tools?: Record<string, string>; lay?: (repo: string) => void }
-const teamRun = ({ team = 'claude', scope = 'project', local, commit = true, args, tools = {}, lay }: TeamCase) =>
+interface Extra { rules: string; shared: string; held?: string }
+interface TeamCase { team?: string; scope?: string; local?: string; commit?: boolean; args: string[]; tools?: Record<string, string>; lay?: (repo: string) => void; also?: (repo: string) => Extra }
+const teamRun = ({ team = 'claude', scope = 'project', local, commit = true, args, tools = {}, lay, also }: TeamCase) =>
 {
     const before = { local: '', file: '' };
-    const r = run(['install', 'update'], { failOk: true, tools, prepare: (repo: string) =>
+    let after: Extra | null = null;
+    const r = run(['install', 'update'], { failOk: true, tools, inspect: (repo: string) => { after = also?.(repo) ?? null; return seen(repo); }, prepare: (repo: string) =>
     {
         fs.writeFileSync(path.join(repo, '.git', 'info', 'exclude'), '.claude/settings.local.json\n');
     }, args: [['--scope', scope, '--agents', team], (repo: string) =>
@@ -291,7 +295,7 @@ const teamRun = ({ team = 'claude', scope = 'project', local, commit = true, arg
         return ['--scope', scope, '--installed-only', ...args];
     }] });
     assert.strictEqual(r.codes[0], 0, r.errs[0]);
-    return { ...r, before };
+    return { ...r, before, after: after as Extra | null };
 };
 const count = (text: string, part: string): number => text.split(part).length - 1;
 // The unsure git from the second run on: the first install must still write the team's file. HOME is the folder above the project.
@@ -368,6 +372,72 @@ test('agents: a malformed team-file value at local scope ends fix that line with
     const alone = teamRun({ commit: false, local: 'Cursor', args: [] });
     assert.strictEqual(alone.code, 1);
     assert.ok(alone.err.trim().endsWith(`(in .claude/settings.local.json); ${HINT_TEAM}`), alone.err);
+});
+// A variables file that is there but cannot give its values: the run says so once, serves both and changes nothing.
+const HELD_AT = (repo: string): string => path.join(repo, '.alfred', 'variables.json');
+const BROKEN: [string, RegExp, (repo: string) => void][] = [
+    ['unparseable', /not valid JSON, line \d+, column \d+/, (repo) => fs.writeFileSync(HELD_AT(repo), '{ "Agents": "claude", }\n')],
+    ['unreadable', /EACCES/, (repo) => fs.chmodSync(HELD_AT(repo), 0o000)],
+    ['a folder in its place', /not a file/, (repo) => { fs.rmSync(HELD_AT(repo)); fs.mkdirSync(HELD_AT(repo)); }],
+];
+const UNKNOWN = 'the saved choice is unknown, so this run serves both agents and removes nothing for either';
+// The file's mode and bytes (a locked one is opened for the read and locked again), or what its folder holds.
+const heldState = (repo: string): string =>
+{
+    const at = HELD_AT(repo);
+    const stat = fs.statSync(at);
+    if (stat.isDirectory()) return `folder:${fs.readdirSync(at).join(',')}`;
+    fs.chmodSync(at, 0o644);
+    const text = fs.readFileSync(at, 'utf8');
+    fs.chmodSync(at, stat.mode & 0o777);
+    return `${stat.mode & 0o777}:${text}`;
+};
+const root = process.getuid?.() === 0;
+for (const [what, why, lay] of BROKEN)
+    for (const scope of ['project', 'local'])
+        for (const mine of [false, true])
+            test(`agents: a team file ${what}, ${scope} scope${mine ? ', with --agents-mine' : ''}`, { skip: POSIX_ONLY.skip || (root && what === 'unreadable' && 'root reads it anyway') }, () =>
+            {
+                const found = { rules: '', shared: '', held: '' };
+                const rulesAt = (repo: string): string => { try { return fs.readdirSync(path.join(repo, '.claude', 'rules')).sort().join(','); } catch { return ''; } };
+                const r = teamRun({ scope, local: 'cursor', args: mine ? ['--agents-mine', 'claude'] : [], lay: (repo) =>
+                {
+                    lay(repo);
+                    Object.assign(found, { rules: rulesAt(repo), shared: readOr(path.join(repo, '.claude', 'settings.json')), held: heldState(repo) });
+                }, also: (repo) => ({ rules: rulesAt(repo), shared: readOr(path.join(repo, '.claude', 'settings.json')), held: heldState(repo) }) });
+                assert.strictEqual(r.code, 0, r.err);
+                const line = new RegExp(`^==> {3}!! agents: variables\\.json cannot be read \\(${why.source}\\) - ${UNKNOWN}$`, 'm');
+                assert.match(r.out, line);
+                assert.strictEqual(count(r.out, UNKNOWN), 1);
+                assert.ok(r.out.indexOf(UNKNOWN) < r.out.indexOf('\nagents: claude,cursor (default - both)'), r.out);
+                assert.doesNotMatch(r.out, /\(yours, /);
+                assert.strictEqual(count(r.out, '!! agents: variables.json cannot be read - your own choice is not written'), mine ? 1 : 0);
+                // At local scope the variables step seeds its other keys into settings.local.json over a file it cannot read, so the
+                // agents value alone is held there.
+                const agentsLineOf = (text: string): string[] => text.match(/"ALFRED_CODE_AGENTS": "[^"]*"/g) ?? [];
+                if (scope === 'local') assert.deepStrictEqual(agentsLineOf(r.result.local), agentsLineOf(r.before.local));
+                else assert.strictEqual(r.result.local, r.before.local);
+                assert.deepStrictEqual(r.after, found);
+            });
+test('agents: a broken file git does not track removes nothing a developer value would have removed', POSIX_ONLY, () =>
+{
+    const rulesAt = (repo: string) => ({ rules: fs.readdirSync(path.join(repo, '.claude', 'rules')).sort().join(','), shared: '' });
+    let found = '';
+    const r = teamRun({ commit: false, local: 'cursor', args: [], lay: (repo) => { fs.writeFileSync(HELD_AT(repo), '{ oops\n'); found = rulesAt(repo).rules; }, also: rulesAt });
+    assert.strictEqual(r.code, 0, r.err);
+    assert.strictEqual(count(r.out, UNKNOWN), 1);
+    assert.match(r.out, /^agents: claude,cursor \(default - both\)$/m);
+    assert.notStrictEqual(found, '');
+    assert.strictEqual(r.after!.rules, found);
+});
+test('agents: a readable team file says nothing of it, and an --agents that holds is the run\'s choice over a broken one', POSIX_ONLY, () =>
+{
+    const fine = teamRun({ args: ['--agents-mine', 'cursor'] });
+    assert.doesNotMatch(fine.out, /cannot be read/);
+    const flagged = teamRun({ lay: (repo) => fs.writeFileSync(HELD_AT(repo), '{ oops\n'), args: ['--agents', 'cursor'] });
+    assert.strictEqual(flagged.code, 0, flagged.err);
+    assert.doesNotMatch(flagged.out, /removes nothing for either/);
+    assert.match(flagged.out, /^agents: cursor \(--agents\)$/m);
 });
 test('agents: --agents does not lift a malformed settings.local.json value in a team project', POSIX_ONLY, () =>
 {

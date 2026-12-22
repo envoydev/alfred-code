@@ -48,7 +48,7 @@ export const ENUMS = {
 } satisfies Record<string, EnumSpec>;
 
 type EnumKey = keyof typeof ENUMS;
-type StringFlag = EnumKey | 'agents' | 'agentsMine' |'docsRootLeaveRaw' | 'selection' | 'source' | 'planOut' | 'parentPlan';
+type StringFlag = EnumKey | 'agents' | 'agentsMine' | 'docsRootLeaveRaw' | 'selection' | 'source' | 'planOut' | 'parentPlan';
 type BooleanFlag = 'forgeCli' | 'keepPins' | 'installedOnly' | 'printPlan' | 'skillsOnly' | 'memoryCopy' | 'all';
 export interface ParsedArgs extends Record<StringFlag, string>, Record<BooleanFlag, boolean>
 {

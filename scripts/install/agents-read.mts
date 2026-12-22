@@ -4,9 +4,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentsLine, agentsOf, claudeServed } from '../../stack/hooks/layout-variables.mts';
+import { agentsLine, agentsOf, claudeServed, variablesUnread } from '../../stack/hooks/layout-variables.mts';
 import { dataRootOf } from '../../stack/mcp/data-root.mts';
-import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
+import type { AgentsRead, UnreadVariables } from '../../stack/hooks/layout-variables.mts';
 
 /** The stamp's `told-tracked` entry for a team value that held against any `--agents`, equal or differing. */
 export const AGENTS_ASKED = 'agents-asked';
@@ -22,6 +22,13 @@ export const readAgents = (projectRoot: string, o: { dataRoot?: string | undefin
  */
 export const teamAgents = (projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined }): AgentsRead =>
     agentsOf(projectRoot, { env: o.configDir ? { CLAUDE_CONFIG_DIR: o.configDir } : {}, dataRoot: o.dataRoot, layers: 'shared' });
+
+/**
+ * The variables file whose choice the run cannot know (there, and unreadable or unparseable), or null. `team` asks for the files
+ * teamAgents reads, else for readAgents' ones; the account file is named as both of them pass it.
+ */
+export const unreadAgents = (projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined; team: boolean }): UnreadVariables | null =>
+    variablesUnread(projectRoot, { env: o.configDir ? { CLAUDE_CONFIG_DIR: o.configDir } : {}, dataRoot: o.dataRoot, layers: o.team ? 'shared' : 'all' });
 
 /**
  * The data folder the agents read looks in: `.alfred`, or the root the project's stamp names (an older install's folder until

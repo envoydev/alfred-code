@@ -690,6 +690,58 @@ test('shared layers: a member\'s variables file is read, its mode file is not', 
     assert.deepStrictEqual([read('shared').values[layout.AGENTS_KEY], read('shared').values[K('SCORING')]], ['cursor', undefined]);
 });
 
+// A variables file that is there and cannot give its values: its choice is unknown, which is not the same as absent.
+const unreadOf = (root: string, layers: string = 'shared') => layout.variablesUnread(root, { env: { ...ON }, layers });
+const projectWith = (lay: (dataDir: string) => void): string =>
+{
+    const p = tree({ 'p': { stamp: true } })('p');
+    fs.mkdirSync(path.join(p, '.alfred'), { recursive: true });
+    lay(path.join(p, '.alfred'));
+    return p;
+};
+test('variablesUnread: a file that does not parse or cannot be read is named with the reason and no value', (t) =>
+{
+    const bad = projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), '{ "Agents": "zzz-private", }\n'));
+    const read = unreadOf(bad)!;
+    assert.strictEqual(read.name, 'variables.json');
+    assert.match(read.why, /^not valid JSON, line 1, column \d+$/);
+    assert.doesNotMatch(read.why, /zzz-private/);
+    const folder = projectWith((d) => fs.mkdirSync(path.join(d, 'variables.json')));
+    assert.deepStrictEqual(unreadOf(folder), { name: 'variables.json', why: 'not a file' });
+    const oldFolder = projectWith((d) => fs.mkdirSync(path.join(d, '.variables')));
+    assert.deepStrictEqual(unreadOf(oldFolder), { name: '.variables', why: 'not a file' });
+    const real = fs.readFileSync;
+    const locked = projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), '{}\n'));
+    t.mock.method(fs, 'readFileSync', ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
+    {
+        if (String(file) === path.join(locked, '.alfred', 'variables.json')) throw Object.assign(new Error('no'), { code: 'EACCES' });
+        return (real as (...a: unknown[]) => unknown)(file, ...rest);
+    }) as typeof fs.readFileSync);
+    assert.deepStrictEqual(unreadOf(locked), { name: 'variables.json', why: 'EACCES' });
+});
+test('variablesUnread: no file, a readable one and an old file beside a readable one say nothing', () =>
+{
+    assert.strictEqual(unreadOf(projectWith(() => {})), null);
+    assert.strictEqual(unreadOf(tree({ 'p': { stamp: true } })('p')), null);
+    assert.strictEqual(unreadOf(projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), '{ "Agents": "vscode" }\n'))), null);
+    assert.strictEqual(unreadOf(projectWith((d) => fs.writeFileSync(path.join(d, '.variables'), `${layout.AGENTS_KEY}=claude\n`))), null);
+});
+test('variablesUnread: a member\'s broken file counts only where no nearer file gave the agents choice', () =>
+{
+    const broken = (vars?: string) =>
+    {
+        const at = three({ ws: { vars: '' }, ...(vars === undefined ? {} : { api: { vars } }) });
+        fs.rmSync(path.join(at('ws'), '.alfred', '.variables'));
+        fs.writeFileSync(path.join(at('ws'), '.alfred', 'variables.json'), '{ oops\n');
+        return at('ws/api');
+    };
+    for (const layers of ['shared', 'all'])
+    {
+        assert.match(unreadOf(broken(), layers)!.name, /^variables\.json of /);
+        assert.strictEqual(unreadOf(broken(`${layout.AGENTS_KEY}=claude\n`), layers), null);
+    }
+});
+
 test('team layers still read no member', () =>
 {
     const at = three({ ws: { vars: `${layout.AGENTS_KEY}=cursor\n` } });

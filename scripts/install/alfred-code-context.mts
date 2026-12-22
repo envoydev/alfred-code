@@ -82,6 +82,8 @@ export type InstallerContext = {
     agentsMine: string | null;
     /** What serves this developer: `agents`, or their own choice in a team project. */
     agentsServed: AgentsChoice;
+    /** A variables file the run cannot read or parse left the saved choice unknown: both are served and nothing is removed for either. */
+    agentsUnread: boolean;
     /** Set when --auto-compact is held back (agents-step.mts, or the layers' variables step): the mode file is left as it is. */
     compactHeld?: boolean | undefined;
     answeredEnv?: string[] | undefined;

@@ -145,6 +145,32 @@ export const csvOf = splitList;
 // the copies equal): a file holding one is a credential file to the secret guard, so its note points to the store.
 const SECRET_KEY_SOURCE = '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$';
 const SECRET_KEY_RE = new RegExp(SECRET_KEY_SOURCE, 'i');
+/** A variables file that is there and gives no values: its name, and the reason with no value of the file in it. */
+export interface UnreadVariables { name: string; why: string }
+// The reason the held file of one data folder cannot be read, or null: no file, or one that reads. variables.json is asked first and
+// settles it where it is there at all, so a folder in its place counts even beside an old dotenv file.
+function unreadAt(dataDir: string): UnreadVariables | null
+{
+    for (const name of [VARIABLES_FILE, OLD_VARIABLES_FILE])
+    {
+        const file = path.join(dataDir, name);
+        try
+        {
+            if (!fs.statSync(file).isFile()) return { name, why: 'not a file' };
+            fs.readFileSync(file);
+        }
+        catch (e)
+        {
+            const code = (e as NodeJS.ErrnoException).code ?? 'unreadable';
+            // ENOTDIR: a folder above is a file, so there is no variables file. A link to nothing is there and cannot be read.
+            if (code === 'ENOTDIR' || (code === 'ENOENT' && !fs.lstatSync(file, { throwIfNoEntry: false }))) continue;
+            return { name, why: code };
+        }
+        const bad = readVariables(file)?.malformed;
+        return bad ? { name, why: `not valid JSON, line ${bad.line}, column ${bad.column}` } : null;
+    }
+    return null;
+}
 // What one variables file says beyond its values: each line or key that cannot be read, a malformed file with its position, each key
 // spelled off the table, each key named like a credential (with the `.secrets` beside it), and each other ALFRED_CODE_ key the loader
 // never reads from a file (D7). `leftover`: an old dotenv file still stands beside variables.json. Never a value.
@@ -271,6 +297,8 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
     const hooksOff = hooksOffAt(layers.local, layers.shared);
     const modeFrom: Set<string> = new Set();
     const inherited: Record<string, InheritedMode> = {};
+    // A member's file that cannot be read, met while no nearer source had given the agents choice (variablesUnread).
+    let memberUnread: UnreadVariables | null = null;
     // 'shared' reads the team's values, yet walks the members only where the full read would: a developer's own switch counts.
     const walkSwitch = (): unknown => (which === 'shared' ? ownLayers(projectRoot, env, 'all', dataRoot, launchRoot).values : values)[SWITCH_KEY];
     if ((which === 'all' || which === 'shared') && switchValueOn(walkSwitch()))
@@ -286,6 +314,11 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
             const memberDir = path.join(member.root, ...member.dataRoot.split('/'));
             const memberFile = variablesFileOf(memberDir);
             const read = readVariables(memberFile);
+            if ((!read || read.malformed) && !memberUnread && values[AGENTS_KEY] === undefined && !skip.has(AGENTS_KEY))
+            {
+                const broken = unreadAt(memberDir);
+                if (broken) memberUnread = { name: `${broken.name} of ${member.rel}`, why: broken.why };
+            }
             notes.push(...fileNotes(read, `${path.basename(memberFile)} of ${member.rel}`, `${member.rel}/${member.dataRoot}/.secrets`, leftoverIn(memberDir, memberFile)));
             // A member's mode file (the local file Claude Code reads there) is read once, ahead of its variables file, for the
             // mode keys - only when the member owns it. One inside a repository above it (or a linked worktree) reads that
@@ -319,7 +352,24 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
             for (const i of member.ignores) if (i.category === 'env') skip.add(i.name);
         }
     }
-    return { values, from, notes, hooksOff: [...new Set(hooksOff)].join(','), modeFrom, inherited, root: layers.checkout };
+    return { values, from, notes, hooksOff: [...new Set(hooksOff)].join(','), modeFrom, inherited, root: layers.checkout, memberUnread };
+}
+/**
+ * The variables file whose agents choice is unknown for this read - the checkout's (the main worktree's where the checkout has none),
+ * else a member's that nothing nearer overrides - or null. `layers` as in variablesOf; a file that is absent is absent, not unknown.
+ */
+export function variablesUnread(projectRoot: string, { env = process.env, layers = 'all', dataRoot }: { env?: Env | undefined, layers?: string | undefined, dataRoot?: string | undefined } = {}): UnreadVariables | null
+{
+    const checkout = path.resolve(projectRoot);
+    const own = unreadAt(dataDirAt(checkout, env, dataRoot ?? '.alfred'));
+    if (own) return own;
+    const main = mainCounterpart(checkout);
+    if (main && dirKey(main) !== dirKey(checkout) && !readVariables(variablesFileOf(dataDirAt(checkout, env, dataRoot ?? '.alfred'))))
+    {
+        const other = unreadAt(dataDirAt(main, env));
+        if (other) return { name: `${other.name} of the main worktree`, why: other.why };
+    }
+    return resolveVariables(projectRoot, env, layers, dataRoot).memberUnread;
 }
 // `layers`: 'all' (the D4 order, what a hook reads), 'files' (the project's settings.local.json, variables file and
 // settings.json - no account file, process env or member: a session's env carries settings.local.json's values, so a

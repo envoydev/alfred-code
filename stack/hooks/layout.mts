@@ -99,8 +99,8 @@ export { workspaceOn, VARIABLE_KEYS, VARIABLES_FILE, OLD_VARIABLES_FILE, VARIABL
     jsonNameOf, envNameOf, LIST_KEYS, splitList, listOf, parseVariablesJson, readVariables, variablesFileOf, variablesName, AUTO_RUN_KEY, MODE_KEYS, OLD_KEYS, MEMBER_NEVER, CHAIN_PRUNE_NEVER, DOTENV_LINE, unquote,
     COMMENT_LINE, readText, readDotenv, valueIn, mainCounterpart, variablesOf, hooksOffOf, inheritedModes, launchEnv,
     applyVariables, planPageOn, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_TRACKED_NOTE, ALLOW_OUTSIDE_NOREPO_NOTE, ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE,
-    allowOutsideOfParsed, allowOutsideRefusal, allowOutsideOf, ownVariablesFiles, ALLOW_REFUSED_ROOT, ALLOW_REFUSED_HOME, ALLOW_REFUSED_ACCOUNT, ALLOW_REFUSED_PLUGINS, ALLOW_REFUSED_PROJECT, ALLOW_REFUSED_FORM, AGENTS_KEY, AGENTS_DEFAULT, CLAUDE_NOT_SERVED, CURSOR_NOT_SERVED, parseAgents, shownAgents, agentsOf, agentsLine, claudeServed } from './layout-variables.mts';
-export type { AgentsRead, AllowOutsideRead, AllowRefusalContext, VariablesPos, VariablesRead } from './layout-variables.mts';
+    allowOutsideOfParsed, allowOutsideRefusal, allowOutsideOf, ownVariablesFiles, ALLOW_REFUSED_ROOT, ALLOW_REFUSED_HOME, ALLOW_REFUSED_ACCOUNT, ALLOW_REFUSED_PLUGINS, ALLOW_REFUSED_PROJECT, ALLOW_REFUSED_FORM, AGENTS_KEY, AGENTS_DEFAULT, CLAUDE_NOT_SERVED, CURSOR_NOT_SERVED, parseAgents, shownAgents, agentsOf, agentsLine, claudeServed, variablesUnread } from './layout-variables.mts';
+export type { AgentsRead, UnreadVariables,AllowOutsideRead, AllowRefusalContext, VariablesPos, VariablesRead } from './layout-variables.mts';
 export { managedSettingsFile, MEMORY_NAME_MAX, memoryDirSetting, memoryDirsOf, unsafeLinkPath, unsafeLinkWalk, defaultMemoryDirs,
     localSettingsFile, modeFile, staleLocalMemory, staleLocalMemoryFiles, trustedMemoryDir, trustedAdditionalDirs, docsRootOf } from './layout-memory.mts';
 export { docsMemoryDir, DOCS_MEMORY_REFUSAL, docsMemoryRefusal, memoryRowHash, memoryRowMatches, memoryFiles, docsMemoryShare,

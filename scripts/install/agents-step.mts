@@ -7,7 +7,7 @@ import * as stampLayer from './stamp-command.mts';
 import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED, variablesName } from '../../stack/hooks/layout-variables.mts';
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
-import { readAgents, teamAgents } from './agents-read.mts';
+import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
 import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, ignoreExit, mineRefusal, servedAgents, teamState, teamTracked } from './agents-mine.mts';
 import { localUnusable } from './settings-targets.mts';
 import { log, plain } from './alfred-code-steps.mts';
@@ -89,7 +89,15 @@ export function agentsStep(ctx: InstallerContext): void
     // A --agents at local scope is dropped where git tracks the file or does not say it does not (variables.heldNameByGit).
     const dataDir = path.resolve(ctx.projectRoot, ctx.dataInfo.root);
     const heldName = ctx.args.scope === 'local' && ctx.args.agents !== '' ? variables.heldNameByGit(dataDir, variablesName(dataDir)) : null;
-    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved: team, scope: ctx.args.scope, tracked: heldName !== null, team, name: heldName ?? variablesName(dataDir) });
+    // A variables file that is there and gives no values: its choice is unknown, not absent. Both agents are served, so no prune follows,
+    // and no developer value is written. A --agents that holds (not dropped above) is the run's own answer and needs no read.
+    const found = unreadAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, team: ctx.agentsTeam });
+    const unread = ctx.args.agents === '' || heldName !== null ? found : null;
+    ctx.agentsUnread = unread !== null;
+    if (unread)
+        log(ctx, `  !! agents: ${unread.name} cannot be read (${unread.why}) - the saved choice is unknown, so this run serves both agents and removes nothing for either`);
+    const held = unread ? parseAgents(undefined) : team;
+    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved: held, scope: ctx.args.scope, tracked: heldName !== null, team: held, name: heldName ?? variablesName(dataDir) });
     for (const line of lines) log(ctx, line);
     ctx.agents = choice;
     // The mark: a team value held against a differing flag, so the guided update does not ask the project again.
@@ -100,11 +108,12 @@ export function agentsStep(ctx: InstallerContext): void
     ctx.agentsMine = null;
     if (ctx.args.agentsMine)
     {
-        const refusal = mineRefusal({ team: state, ignored: ignoreExit(ctx.projectRoot), unusable: localUnusable(path.join(ctx.claudeDir, 'settings.local.json')) });
-        if (refusal) log(ctx, refusal);
+        const refusal = unread ? `!! agents: ${unread.name} cannot be read - your own choice is not written`
+            : mineRefusal({ team: state, ignored: ignoreExit(ctx.projectRoot), unusable: localUnusable(path.join(ctx.claudeDir, 'settings.local.json')) });
+        if (refusal) log(ctx, `  ${refusal}`);
         else ctx.agentsMine = ctx.args.agentsMine === AGENTS_MINE_TEAM ? AGENTS_MINE_REMOVE : ctx.args.agentsMine;
     }
-    ctx.agentsServed = ctx.agentsTeam ? servedAgents({ mine: ctx.agentsMine, full: saved, choice }) : choice;
+    ctx.agentsServed = ctx.agentsTeam && !unread ? servedAgents({ mine: ctx.agentsMine, full: saved, choice }) : choice;
     if (!ctx.agentsServed.claude && ctx.args.autoCompact)
     {
         plain(ctx, `auto-compact: ${CLAUDE_NOT_SERVED} - --auto-compact not applied`);
