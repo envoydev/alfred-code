@@ -215,7 +215,7 @@ export function addToStore({ root, kind, name, copy, route = 'plugin', from = ro
         const pairs = (map: Record<string, string | null | undefined>) => Object.entries(map).map(([n, h]) => `${n}=${h}`).join(',');
         if (route === 'plugin' || kind === 'rules') stamp.markLine(file, `library-${kind}`, pairs({ ...(stamp.readLibrary(file) as Record<string, Record<string, string>> | null)?.[kind], [name]: hash }));
         else stamp.markLine(file, 'managed-files', pairs({ ...((stamp.readLedger(file) || {}).files || {}), [`${kind}/${kind === 'agents' ? `${name}.md` : links.fileOf(kind, name)}`]: hash }));
-        const own =(((stamp.readPicked(file) || {}) as Record<string, string[] | undefined>)[kind] || []).some((e) => e.split('@')[0] === name);
+        const own = (((stamp.readPicked(file) || {}) as Record<string, string[] | undefined>)[kind] || []).some((e) => e.split('@')[0] === name);
         if (!own && !mine && !rooted) stamp.markLine(file, 'member-picks', [...new Set([...(stamp.readMemberPicks(file) || []), line])].map((l) => l.replace(' ', '/')).sort().join(','));
         return present ? 'present' : 'added';
     }
