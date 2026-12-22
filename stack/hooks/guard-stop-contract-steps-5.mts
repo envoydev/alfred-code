@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import type { Block, FlowFacts, Payload, Prelude } from './guard-stop-contract-types.mts';
 import { askQuestionsOf, readTail } from './guard-stop-contract-io.mts';
 import { ANY_ANSWER_RE, stopsRun } from './guard-stop-contract-credentials.mts';
-import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, cycleSourceFile, isTypedTurn, lineRow, resultText, rowText } from './guard-stop-contract-patterns.mts';
+import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, cycleSourceFile, isTypedTurn, lineRow, resultText, rowText, typedText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { declinedHookAsk, ledgerRow } from './guard-stop-contract-steps-1.mts';
 import { probeSourceFile, askFixedFile, commitGateReader } from './guard-stop-contract-steps-4.mts';
@@ -137,23 +137,25 @@ function typedPromptRow(ctx: StopContractContext, line: string): boolean {
   return o !== null && !o.isCompactSummary && !o.isSidechain && isTypedTurn(o) && !ctx.harnessPrompt(rowText(o));
 }
 
-// The text of the newest prompt the user typed (typedPromptRow's test), read back through walkBack; '' when there is none.
-export function newestTypedPrompt(ctx: StopContractContext) {
+// The newest prompt the user typed, mid-run messages included (typedText), and what names its row (its id, else its time),
+// read back through walkBack; both '' where there is none or it cannot be read.
+function newestPrompt(ctx: StopContractContext, passFeedback: boolean): { key: string; text: string } {
   try {
-    return walkBack(ctx, () => (o) => (o && o.type === 'user' && o.message && !o.isCompactSummary && !o.isSidechain
-      && isTypedTurn(o) && !ctx.harnessPrompt(rowText(o)) ? rowText(o) : undefined), '');
-  } catch { return ''; }
+    return walkBack(ctx, () => (o) => {
+      const text = typedText(o, ctx.harnessPrompt);
+      return text === null || (passFeedback && /^\s*Stop hook feedback:/.test(text)) ? undefined : { key: String(o.uuid || o.timestamp || ''), text };
+    }, { key: '', text: '' });
+  } catch { return { key: '', text: '' }; }
 }
 
-// The same prompt with a hold's own 'Stop hook feedback:' row passed over, and what names its row (its id, else its time): the
-// away hold counts per typed prompt, and a feedback row taken for one would start the count again at every hold. Both ''
-// where it cannot be read.
+export function newestTypedPrompt(ctx: StopContractContext) {
+  return newestPrompt(ctx, false).text;
+}
+
+// The same prompt with a hold's own 'Stop hook feedback:' row passed over: the away hold counts per typed prompt, and a
+// feedback row taken for one would start the count again at every hold.
 export function newestUserPrompt(ctx: StopContractContext): { key: string; text: string } {
-  try {
-    return walkBack(ctx, () => (o) => (o && o.type === 'user' && o.message && !o.isCompactSummary && !o.isSidechain
-      && isTypedTurn(o) && !ctx.harnessPrompt(rowText(o)) && !/^\s*Stop hook feedback:/.test(rowText(o))
-      ? { key: String(o.uuid || o.timestamp || ''), text: rowText(o) } : undefined), { key: '', text: '' });
-  } catch { return { key: '', text: '' }; }
+  return newestPrompt(ctx, true);
 }
 
 // The words of the newest turn as the commit gate reads it (typedRowText), for the consent read: '' when there is none.
@@ -161,6 +163,7 @@ export function newestConsentText(ctx: StopContractContext): string {
   try {
     const gate = commitGateReader();
     return walkBack(ctx, () => (o) => {
+      if (o?.type === 'attachment') return typedText(o, ctx.harnessPrompt) ?? undefined;
       if (!o || o.type !== 'user' || !o.message || o.isCompactSummary || o.isSidechain || o.isMeta) return undefined;
       const text = gate.typedRowText(o.message.content);
       return text === null || ctx.harnessPrompt(rowText(o)) ? undefined : gate.commandArgs(text) ?? text;

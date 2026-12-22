@@ -188,7 +188,11 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `/alfred-code:mode:auto-run off` ends the mode: it deletes this session's stamp and the marker, writes an
   `auto-end` row and says `[mode] auto-run is OFF` ('stop auto-mode' and a bare 'stop' are plain input
   since 2026-10-27). A harness prompt - a task notice, a command's output, a seat's hand-back, `hook-prelude.mts`
-  `harnessPrompt`, HK14 - is no input. A hand-written stamp (task-solve's, no `session:` line) is never held there. The compaction point is no runtime act: Claude Code reads `autoCompactWindow` when
+  `harnessPrompt`, HK14 - is no input. The stop contract reads a message typed while the model works as the user's words
+  too (`guard-stop-contract-patterns.mts typedText`: a `queued_command` attachment of `human` origin, the row the commit
+  gate reads; a missing or other origin is the harness's) in three readers only: the typed stop since the stamp, the newest
+  typed prompt (the away hold's count included) and the newest consent text. It starts no new turn: every turn-boundary
+  reader stays on `isTypedTurn`, and `userAway` does not count it. A hand-written stamp (task-solve's, no `session:` line) is never held there. The compaction point is no runtime act: Claude Code reads `autoCompactWindow` when
   claude launches (measured 2026-10-14 on 2.1.299: written mid-session it changed nothing, set before the start it
   compacted at 76k of a 100k window; a /clear keeps the launch's window - 2026-11-19, a session cleared 21 s after the mode was saved compacted at 967.6k of 1M; re-measured the same day on 2.1.328 with a 100k window saved mid-session: the /clear-started session reached 193k with no compaction, the next launch compacted at 73.8k), so the mode block's writer sets it per model where the checkout compacts instead
   (`ALFRED_CODE_AUTO_COMPACT=1`; `mode-settings.mts writeModes`, `fresh-session-window.mts compactWindowSeeds`, `repo-installer.md`). **Compact instead** (the user's

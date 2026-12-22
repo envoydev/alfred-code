@@ -575,3 +575,14 @@ export function isTypedTurn(o: Row): boolean {
   if (c.some((b) => b && b.type === 'tool_result')) return false;
   return !o.isMeta && c.some((b) => b && b.type === 'text' && String(b.text || '').trim());
 }
+// The words the user typed in one row, or null - never the harness's own text. A typed user row, or a message typed while the
+// model worked: a `queued_command` attachment of `human` origin (guard-ungated-commit-steps-2.mts reads the same row). That one
+// is no typed TURN: the turn boundary stays isTypedTurn.
+export function typedText(o: Row | null | undefined, harnessPrompt: (text: unknown) => boolean): string | null {
+  if (!o || o.isCompactSummary || o.isSidechain) return null;
+  const att = o.type === 'attachment' && !o.isMeta ? o.attachment : null;
+  const queued = att?.type === 'queued_command' && att.origin?.kind === 'human';
+  if (!queued && !(o.type === 'user' && o.message && isTypedTurn(o))) return null;
+  const text = rowText(queued ? { message: { content: att.prompt } } : o);
+  return text.trim() && !harnessPrompt(text) ? text : null;
+}

@@ -8,7 +8,7 @@ import type { AskOption, Edit, MessageRow, Payload, Prelude, Row, Run, ShellStep
 import { readTail } from './guard-stop-contract-io.mts';
 import { DISPATCH_TOOL_RE, DONE_GATE_SKILL_RE, EDIT_TOOL_RE, GIT_OWN_RE, MAKES_WHAT_RE, NAV_EDIT_RE, NG_RED_RE, NOT_A_RUN_CMD_RE, NO_CONTENT_VERB_RE, RED_SUMMARY_RE, RUN_OUTPUT_RE, RUN_WRAPPER_RE, SHELL_TOOL_RE, SKIPPED_RE, SKIP_MARKER_RE, buildTestKind, buildTestRun, ignoredEdits, stripWrappers } from './guard-stop-contract-runs.mts';
 import { stopsRun } from './guard-stop-contract-credentials.mts';
-import { DECIDE_HOLD_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, HOLD_ALONE_RE, MARK_TAIL_RE, PROSE_FILE_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_DESIGN_RE, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_REASON_END_RE, WAIT_UNDO_OBJECT_RE, WAIT_UNDO_RE, WAIT_WHY_MAX, actsOnQuestion, approvalClause, autoBilled, cutAtDeferral, gradeUnderPass, isPlanApproval, isTypedTurn, mtimeOf, rowText, waitsForUser } from './guard-stop-contract-patterns.mts';
+import { DECIDE_HOLD_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, HOLD_ALONE_RE, MARK_TAIL_RE, PROSE_FILE_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_DESIGN_RE, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_REASON_END_RE, WAIT_UNDO_OBJECT_RE, WAIT_UNDO_RE, WAIT_WHY_MAX, actsOnQuestion, approvalClause, autoBilled, cutAtDeferral, gradeUnderPass, isPlanApproval, isTypedTurn, mtimeOf, rowText, typedText, waitsForUser } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { walkBack } from './guard-stop-contract-steps-2.mts';
 import { ledgerRow } from './guard-stop-contract-steps-1.mts';
@@ -266,26 +266,27 @@ function blockStateFile(ctx: StopContractContext) {
 // older, so it reads as current. Pure: rows are parsed objects.
 function stoppedSinceStamp(ctx: StopContractContext, transcriptRows: Row[] | null | undefined, stampMtimeMs: number) {
   return (transcriptRows || []).some((o) => {
-    if (!o || o.type !== 'user' || !o.message || o.isCompactSummary || o.isSidechain || !isTypedTurn(o)) return false;
-    const text = rowText(o);
-    if (ctx.harnessPrompt(text)) return false;
+    const text = typedText(o, ctx.harnessPrompt);
+    if (text === null) return false;
     const at = Date.parse(o.timestamp ?? '');
     if (Number.isFinite(at) && at <= stampMtimeMs) return false;
     return stopsRun(text);
   });
 }
 
-// The reader for it: the typed rows back to the first one older than the stamp. A transcript that cannot be read is no stop.
+// The reader for it: the typed rows back to the first USER row older than the stamp (a message typed mid-run never ends the
+// walk). A transcript that cannot be read is no stop.
 export function typedStopSinceStamp(ctx: StopContractContext, stampMtimeMs: number) {
   let seen: Row[] = [];
   try {
     const decided = walkBack(ctx, () => {
       seen = [];
       return (o) => {
-        if (!o || o.type !== 'user' || !o.message || o.isCompactSummary || o.isSidechain || !isTypedTurn(o)) return undefined;
+        const userRow = !!o && o.type === 'user' && !!o.message && !o.isCompactSummary && !o.isSidechain && isTypedTurn(o);
+        if (!userRow && typedText(o, ctx.harnessPrompt) === null) return undefined;
         seen.push(o);
         const at = Date.parse(o.timestamp ?? '');
-        return Number.isFinite(at) && at <= stampMtimeMs ? stoppedSinceStamp(ctx, seen, stampMtimeMs) : undefined;
+        return userRow && Number.isFinite(at) && at <= stampMtimeMs ? stoppedSinceStamp(ctx, seen, stampMtimeMs) : undefined;
       };
     }, null);
     return decided === null ? stoppedSinceStamp(ctx, seen, stampMtimeMs) : decided;

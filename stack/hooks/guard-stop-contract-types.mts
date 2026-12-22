@@ -29,7 +29,7 @@ export type Launch = { ids: Set<string>, monitor: boolean, name: string, input: 
 export type LaunchScan = { live: Launch[], truncated: boolean | undefined, inherited: boolean };
 /** one transcript row: the members this hook reads, each checked where it is used */
 export type Row = { type?: string, subtype?: string, uuid?: string, timestamp?: string, isCompactSummary?: boolean, isSidechain?: boolean, isMeta?: boolean, content?: unknown, operation?: string,
-  attachment?: { type?: string, prompt?: unknown } | null, message?: { id?: string, role?: string, model?: string, content?: unknown, usage?: unknown } | null, toolUseResult?: unknown, [key: string]: unknown };
+  attachment?: { type?: string, prompt?: unknown, origin?: { kind?: unknown } | null } | null, message?: { id?: string, role?: string, model?: string, content?: unknown, usage?: unknown } | null, toolUseResult?: unknown, [key: string]: unknown };
 export type ShellWrites = typeof import('./shell-writes.mts');
 export type ScoringState = ReturnType<Prelude['scoringState']>;
 /** what a model reply counts against the context window */
