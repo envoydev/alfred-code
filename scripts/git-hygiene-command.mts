@@ -30,8 +30,7 @@ import { readWorkspace } from './install/workspace.mts';
 import * as dataRoot from '../stack/mcp/data-root.mts';
 import { VARIABLES_FILE, OLD_VARIABLES_FILE } from '../stack/hooks/layout-variables.mts';
 import { reincludesOld } from './install/variables.mts';
-import { readIgnoreFile, statIgnoreFile, writeAtomically, writeBlocked } from './core/ignore-file.mts';
-import { ENCODING } from './core/ignore-file-constants.mts';
+import { appendSafely, peekIgnoreText, readIgnoreFile, statIgnoreFile, writeAtomically, writeBlocked } from './core/ignore-file.mts';
 import { joinLines, mainEol, splitLines } from './core/ignore-lines.mts';
 import type { Line } from './core/ignore-file-types.mts';
 import { LABEL } from './git-hygiene-constants.mts';
@@ -155,7 +154,9 @@ export function rewriteOwnLine({ projectRoot, root, drop = false, onRefused }: {
             if (!held.refused) throw Object.assign(new Error(held.fail), { file, op: 'read' });   // there but unreadable: the caller stops and names it
             // A link or bytes that are not UTF-8: read only, to say whether a change was due.
             refusal = held.fail;
-            try { lines = splitLines(fs.readFileSync(file, ENCODING)); } catch { continue; }
+            const peeked = peekIgnoreText(file);
+            if (peeked === null) continue;   // nothing a regular file holds: nothing to rewrite
+            lines = splitLines(peeked);
         }
         else if (held.mode === undefined) continue;   // no such file: nothing to rewrite
         else lines = held.lines;
@@ -234,22 +235,24 @@ export function applyIgnore({ projectRoot, home, localChild: asked = false }: Of
             return `/${fromTop ? `${fromTop}/` : ''}`;
         };
     }
-    let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { text = ''; }
+    // Fail closed: a file that is there and is not a plain file - a link (git reads none, so its lines would count for nothing), a folder, a pipe,
+    // a file that cannot be looked at - is refused; only an absent one is made. A refusal comes before 'current', which a link must not earn.
+    const label = home === 'gitignore' ? LABEL.gitignore : LABEL.exclude;
+    const stats = statIgnoreFile(file, label);
+    if (stats !== null && 'fail' in stats) return { state: 'refused', file, why: stats.fail };
+    const text = stats === null ? '' : peekIgnoreText(file) ?? '';
     const have = new Set(text.split(/\r?\n/).map((l) => l.trim()));
     const oldStands = (name: string): boolean => reincludesOld(path.join(projectRoot, name));
     const add = wanted.map((w) => ({ ...w, lines: rootLines(`${anchor(w.top)}${w.name}`, w.shared, oldStands(w.name)) })).filter((w) => !w.lines.every((l) => have.has(l)));
     if (!add.length) return { state: 'current', file };
-    // An append reaches the bytes the name stands for: a link's target, or a file another name shares. Both are left as they are.
-    const label = home === 'gitignore' ? LABEL.gitignore : LABEL.exclude;
-    const stats = statIgnoreFile(file, label);
-    const refused = stats !== null && 'fail' in stats ? (stats.refused ? stats.fail : null)
-        : writeBlocked(home === 'gitignore' ? path.join(realFolder(projectRoot), '.gitignore') : file, stats ?? { mode: undefined, links: undefined }, label);
-    if (refused !== null) return { state: 'refused', file, why: refused };
+    // An append reaches the bytes a name stands for: a file another name shares, or a read-only file, is left as it is.
+    const blocked = writeBlocked(home === 'gitignore' ? path.join(realFolder(projectRoot), '.gitignore') : file, stats ?? { mode: undefined, links: undefined }, label);
+    if (blocked !== null) return { state: 'refused', file, why: blocked };
     const eol = text.includes('\r\n') ? '\r\n' : '\n';
     const lead = text && !/\r?\n$/.test(text) ? eol : '';
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, `${lead}${add.map((w) => `# alfred-code: ${w.comment}${eol}${w.lines.join(eol)}${eol}`).join('')}`);
+    // The open itself refuses a link swapped in since the look above, and a pipe; the file is made where it was absent.
+    const swapped = appendSafely(file, `${lead}${add.map((w) => `# alfred-code: ${w.comment}${eol}${w.lines.join(eol)}${eol}`).join('')}`, label);
+    if (swapped !== null) return { state: 'refused', file, why: swapped };
     const lines = add.flatMap((w) => w.lines);
     return { state: 'applied', file, line: lines.join(' '), lines };
 }

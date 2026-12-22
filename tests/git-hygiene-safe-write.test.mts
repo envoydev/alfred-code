@@ -195,6 +195,92 @@ test('apply: a plain file, an absent file and a file that is not UTF-8 are appen
     assert.ok(fs.readFileSync(path.join(odd, '.gitignore')).subarray(0, 2).equals(bytes), 'an append leaves the earlier bytes as they are');
 });
 
+// F8: git does not read a linked .gitignore, so its lines are no ignore: 'current' would be a false answer.
+test('apply: a linked .gitignore whose target already holds the lines is refused, never current', POSIX_NOT_ROOT, () =>
+{
+    const target = outside('target', OLD_LINE);
+    const root = repo();
+    fs.symlinkSync(target, path.join(root, '.gitignore'));
+    const r = applyIgnore({ projectRoot: root, home: 'gitignore' });
+    assert.strictEqual(r.state, 'refused');
+    assert.match(r.why ?? '', /link/);
+    assert.strictEqual(fs.readFileSync(target, 'utf8'), OLD_LINE);
+});
+
+// F3: only an absent file is made; anything else that is not a plain file is refused, never appended to.
+test('apply: a folder where the file should be is refused, and an absent file and folder are made', () =>
+{
+    const root = repo();
+    fs.mkdirSync(path.join(root, '.gitignore'));
+    const r = applyIgnore({ projectRoot: root, home: 'gitignore' });
+    assert.strictEqual(r.state, 'refused');
+    assert.match(r.why ?? '', /not a regular file/);
+    const bare = repo();
+    fs.rmSync(path.dirname(excludeOf(bare)), { recursive: true });
+    const made = applyIgnore({ projectRoot: bare, home: 'exclude' });
+    assert.strictEqual(made.state, 'applied');
+    assert.ok(fs.readFileSync(excludeOf(bare), 'utf8').includes('/.alfred/'));
+});
+
+// F9: a pipe, or a link to one, never hangs a read. The call runs in a child with a time limit, so a hang is a red test.
+function inChild(code: string): { out: string; timedOut: boolean }
+{
+    try { return { out: execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] }), timedOut: false }; }
+    catch (err) { return { out: String((err as { stdout?: string }).stdout ?? ''), timedOut: (err as { code?: string }).code === 'ETIMEDOUT' }; }
+}
+const COMMAND = new URL('../scripts/git-hygiene-command.mts', import.meta.url).href;
+test('a pipe, or a link to one, is refused and never read to the end', POSIX_NOT_ROOT, () =>
+{
+    const viaLink = repo();
+    const fifo = path.join(TMP, `fifo-${n += 1}`);
+    execFileSync('mkfifo', [fifo]);
+    fs.symlinkSync(fifo, path.join(viaLink, '.gitignore'));
+    const link = inChild(`import { rewriteOwnLine, applyIgnore } from ${JSON.stringify(COMMAND)};
+        const seen = []; const done = rewriteOwnLine({ projectRoot: ${JSON.stringify(viaLink)}, root: '.alfred', onRefused: (f, w) => seen.push(w) });
+        console.log(JSON.stringify({ done, seen, apply: applyIgnore({ projectRoot: ${JSON.stringify(viaLink)}, home: 'gitignore' }).state }));`);
+    assert.strictEqual(link.timedOut, false, 'a link to a pipe hangs nothing');
+    assert.deepStrictEqual(JSON.parse(link.out), { done: [], seen: [], apply: 'refused' });
+    // A pipe at the name itself is read by git first (it waits on it too), so that case is the core reader's own test: tests/ignore-file.test.mts.
+});
+
+// F5: the folder test reads the project folder by its real name, so a project reached through a link is not refused for it.
+test('a project folder reached through a link is rewritten and appended to; a linked .gitignore inside it is still refused', POSIX_NOT_ROOT, () =>
+{
+    const real = repo({ '.gitignore': OLD_LINE });
+    const via = path.join(TMP, `via-${n += 1}`);
+    fs.symlinkSync(real, via);
+    const done = rewrite(via);
+    assert.deepStrictEqual(done.done, [path.join(via, '.gitignore')]);
+    assert.deepStrictEqual(done.refused, []);
+    assert.ok(fs.lstatSync(path.join(real, '.gitignore')).isFile(), 'the file stays a regular file');
+    assert.strictEqual(fs.readFileSync(path.join(real, '.gitignore'), 'utf8'), NEW_LINES);
+    const fresh = repo({ '.gitignore': 'keep\n' });
+    const viaFresh = path.join(TMP, `via-${n += 1}`);
+    fs.symlinkSync(fresh, viaFresh);
+    assert.strictEqual(applyIgnore({ projectRoot: viaFresh, home: 'gitignore' }).state, 'applied');
+    const target = outside('target', OLD_LINE);
+    const linked = repo();
+    fs.symlinkSync(target, path.join(linked, '.gitignore'));
+    const viaLinked = path.join(TMP, `via-${n += 1}`);
+    fs.symlinkSync(linked, viaLinked);
+    assert.strictEqual(rewrite(viaLinked).refused.length, 1);
+    assert.strictEqual(applyIgnore({ projectRoot: viaLinked, home: 'gitignore' }).state, 'refused');
+    assert.strictEqual(fs.readFileSync(target, 'utf8'), OLD_LINE);
+});
+
+// F6: a refusal is named only where a change was due.
+test('a refused file with no change due is not named', POSIX_NOT_ROOT, () =>
+{
+    const target = outside('target', 'keep\n');
+    const linked = repo();
+    fs.symlinkSync(target, path.join(linked, '.gitignore'));
+    assert.deepStrictEqual(rewrite(linked), { done: [], refused: [] });
+    const odd = repo({ '.gitignore': Buffer.from([0xff, 0x0a]) });
+    assert.deepStrictEqual(rewrite(odd), { done: [], refused: [] });
+    const due = repo({ '.gitignore': Buffer.concat([Buffer.from([0xff, 0x0a]), Buffer.from(OLD_LINE)]) });
+    assert.strictEqual(rewrite(due).refused.length, 1, 'with a change due the same file is named');
+});
+
 test('cli: a refused home prints one line that names the file and why, and exits 1', POSIX_NOT_ROOT, () =>
 {
     const target = outside('target', 'keep\n');
