@@ -23,7 +23,9 @@ interface TreeLoss { kind: string; rows: string[]; cwd?: string | undefined }
 const WORD = String.raw`(?:'[^'\n]*'|"[^"$\x60\\\n]*"|[^\s;&|<>$\x60*?\[\]{}()'"\\~#!-][^\s;&|<>$\x60*?\[\]{}()'"\\~#!]*)`;
 const CD_LEAD = String.raw`(?:cd[ \t]+(${WORD})[ \t]*&&[ \t]*)?`;
 export const CD_LEAD_RE = new RegExp(`^${CD_LEAD}`);
-const TREE_ADD_RE = new RegExp(`^${CD_LEAD}git[ \\t]+worktree[ \\t]+add(?:[ \\t]+-b[ \\t]+[\\w./][\\w./-]*|[ \\t]+--detach)*[ \\t]+(${WORD})(?:[ \\t]+[\\w./@^~][\\w./@^~-]*)?$`);
+// The options that keep the add plain: a new branch, detached, quiet - before or after the path, never a force or `-B`.
+const ADD_OPTION = String.raw`(?:[ \t]+-b[ \t]+[\w./][\w./-]*|[ \t]+(?:--detach|--quiet|-q))*`;
+const TREE_ADD_RE = new RegExp(`^${CD_LEAD}git[ \\t]+worktree[ \\t]+add${ADD_OPTION}[ \\t]+(${WORD})${ADD_OPTION}(?:[ \\t]+[\\w./@^~][\\w./@^~-]*)?${ADD_OPTION}$`);
 const TREE_REMOVE_RE = new RegExp(`^${CD_LEAD}git(?:[ \\t]+-C[ \\t]+(${WORD}))?[ \\t]+worktree[ \\t]+remove(?:[ \\t]+(?:--force|-f))*[ \\t]+(${WORD})$`);
 // Any text that may take a worktree away: what is not the plain form above takes every recorded one with it.
 const TREE_UNMADE_RE = /\bworktree\b[\s\S]*\b(?:remove|move)\b/;

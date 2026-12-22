@@ -32,6 +32,21 @@ test('a discard in a worktree the run added goes on unasked', () =>
     passes(verdict(fx, RM, s, bash('git checkout -- .'), { cwd: dir }), 'the shell stands in the worktree');
 });
 
+test('the branch option may follow the path and the add may be quiet, never a forced or a reset-branch add', () =>
+{
+    const fx = fixture();
+    for (const [name, args] of [['after', (dir: string) => ['worktree', 'add', dir, '-b', 'after']], ['quiet', (dir: string) => ['worktree', 'add', '-q', dir, '--quiet', '-b', 'quiet']]] as const)
+    {
+        const dir = fx.at(`wt-${name}`);
+        const made = gitDid(fx.other, args(dir));
+        dirty(dir);
+        passes(verdict(fx, RM, session(fx, made), bash(`git -C ${dir} checkout -- app.js`)), name);
+    }
+    const dir = fx.at('wt-after');
+    for (const command of [`git worktree add ${dir} -B after`, `git worktree add -f ${dir} after`, `git worktree add ${dir} --force`])
+        holds(verdict(fx, RM, session(fx, bashCall(fx.other, command)), bash(`git -C ${dir} checkout -- app.js`)), command);
+});
+
 test('a discard there still asks with no run-made proof', () =>
 {
     const fx = fixture();
