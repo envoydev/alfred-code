@@ -97,6 +97,28 @@ test('a committed list stays closed after a git init in its data folder (whole-b
     asks(fx, write(path.join(lib, 'a.ts')), {}, 'a nested repository hides nothing from the outer index');
 }));
 
+test('a variables.json that is a link opens nothing: a committed one, and the four-call self-grant (whole-branch review C2)', { skip: process.platform === 'win32' && 'needs a symbolic link' }, withFixture((fx) =>
+{
+    const lib = putFolder(fx, 'shared');
+    const data = path.join(fx.proj, '.alfred');
+    fs.mkdirSync(data, { recursive: true });
+    // the four calls: a link to a file that holds nothing, the file removed, the file written again with the key
+    const target = fx.at('x', 'v.json');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, '{}');
+    fs.symlinkSync(path.relative(data, target), variablesFile(fx));
+    fs.rmSync(target);
+    fs.writeFileSync(target, JSON.stringify({ [KEY]: [lib] }));
+    asks(fx, write(path.join(lib, 'a.ts')), {}, 'the link leads to a file that holds the key');
+    // a link committed in the project, its target ignored
+    fs.rmSync(variablesFile(fx));
+    fs.writeFileSync(path.join(fx.proj, '.gitignore'), 'x/\n');
+    fs.symlinkSync(path.relative(data, target), variablesFile(fx));
+    git(fx.proj, 'add', '.gitignore', '.alfred/variables.json');
+    git(fx.proj, 'commit', '-q', '-m', 'link');
+    asks(fx, write(path.join(lib, 'a.ts')), {}, 'a committed link to an ignored file');
+}));
+
 test('a branch switch, a merge and a clone that bring the key in open nothing', withFixture((fx) =>
 {
     const lib = putFolder(fx, 'shared');

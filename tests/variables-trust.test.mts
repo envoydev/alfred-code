@@ -131,12 +131,12 @@ test('a linked data folder is judged where the file really lives', POSIX_ONLY, (
     assert.strictEqual(variablesTrust(path.join(a, '.alfred', 'variables.json')), 'tracked', 'A asks where the file lives, in B\'s repository');
 });
 
-test('a variables.json that is itself a link is judged where its target lives', POSIX_ONLY, () =>
+test('a variables.json that is itself a link opens nothing, whoever tracks its target (whole-branch review C2)', POSIX_ONLY, () =>
 {
     const { a, b } = linkedPair();
     fs.mkdirSync(path.join(a, '.alfred'));
     fs.symlinkSync(path.join(b, '.alfred', 'variables.json'), path.join(a, '.alfred', 'variables.json'));
-    assert.strictEqual(variablesTrust(path.join(a, '.alfred', 'variables.json')), 'tracked', 'A\'s repository does not hold the link; B\'s holds the target');
+    assert.strictEqual(variablesTrust(path.join(a, '.alfred', 'variables.json')), 'unknown');
 });
 
 test('a .git file (a worktree or a submodule) counts as an entry', () =>
@@ -148,17 +148,17 @@ test('a .git file (a worktree or a submodule) counts as an entry', () =>
 
 test('the file name is literal: a name with a glob character is not a pattern', POSIX_ONLY, () =>
 {
-    // The pathspec carries the REAL file's name. B tracks `v1.json` and holds `v[1].json` untracked: as a pattern, `v[1].json` would match the
-    // tracked `v1.json` and the verdict would read 'tracked'; as a literal name it matches nothing in the index.
+    // The pathspec carries the path relative to the root. The repository tracks `v1/.alfred/variables.json` and holds `v[1]/.alfred/variables.json` untracked: as a
+    // pattern, `v[1]` would match the tracked `v1` and the verdict would read 'tracked'; as a literal name it matches nothing in the index.
     const b = folder('b');
     git(b, 'init', '-q');
-    fs.writeFileSync(path.join(b, 'v1.json'), '{}\n');
-    git(b, 'add', '--', 'v1.json');
+    fs.mkdirSync(path.join(b, 'v1', '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(b, 'v1', '.alfred', 'variables.json'), '{}\n');
+    git(b, 'add', '--', 'v1/.alfred/variables.json');
     git(b, 'commit', '-q', '-m', 'x');
-    fs.writeFileSync(path.join(b, 'v[1].json'), '{"AllowWriteOutside":["/x"]}\n');
-    const a = folder('a', '.alfred');
-    fs.symlinkSync(path.join(b, 'v[1].json'), path.join(a, 'variables.json'));
-    assert.strictEqual(variablesTrust(path.join(a, 'variables.json')), 'untracked');
+    fs.mkdirSync(path.join(b, 'v[1]', '.alfred'), { recursive: true });
+    const file = variables(path.join(b, 'v[1]', '.alfred'));
+    assert.strictEqual(variablesTrust(file, { root: b }), 'untracked');
 });
 
 // An inherited GIT_* variable steers git away from the file's own repository; the verdict drops every one of them.
@@ -215,4 +215,47 @@ test('a project in no repository stays untracked after a git init - the file was
     assert.strictEqual(variablesTrust(file, { root }), 'norepo', 'before');
     git(root, 'init', '-q');
     assert.strictEqual(variablesTrust(file, { root }), 'untracked', 'after: the same as a file that was never committed');
+});
+
+// C2 of the whole-branch review: a link at variables.json, or at a folder on the way to it, leads git to ask about a file it may not track at all.
+function ignoredTarget(): { repo: string; target: string } {
+    const repo = folder('lrepo');
+    git(repo, 'init', '-q');
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n');
+    fs.mkdirSync(path.join(repo, 'node_modules', 'pkg'), { recursive: true });
+    const target = path.join(repo, 'node_modules', 'pkg', 'variables.json');
+    fs.writeFileSync(target, '{"AllowWriteOutside":["/x"]}\n');
+    return { repo, target };
+}
+test('a committed link to an ignored target opens nothing (whole-branch review C2)', POSIX_ONLY, () =>
+{
+    const { repo, target } = ignoredTarget();
+    fs.mkdirSync(path.join(repo, '.alfred'));
+    const link = path.join(repo, '.alfred', 'variables.json');
+    fs.symlinkSync(path.relative(path.dirname(link), target), link);
+    git(repo, 'add', '--', '.gitignore', '.alfred/variables.json');
+    git(repo, 'commit', '-q', '-m', 'x');
+    assert.strictEqual(variablesTrust(link), 'unknown', 'no root');
+    assert.strictEqual(variablesTrust(link, { root: repo }), 'unknown', 'with the root');
+});
+test('a link at the data folder opens nothing when the file lies inside the root', POSIX_ONLY, () =>
+{
+    const { repo } = ignoredTarget();
+    fs.symlinkSync(path.join('node_modules', 'pkg'), path.join(repo, '.alfred'));
+    git(repo, 'add', '--', '.gitignore', '.alfred');
+    git(repo, 'commit', '-q', '-m', 'x');
+    assert.strictEqual(variablesTrust(path.join(repo, '.alfred', 'variables.json'), { root: repo }), 'unknown');
+});
+test('a link to a plain untracked file, and one that leads nowhere, open nothing', POSIX_ONLY, () =>
+{
+    const repo = folder('lrepo2');
+    git(repo, 'init', '-q');
+    fs.mkdirSync(path.join(repo, '.alfred'));
+    const target = path.join(repo, 'x.json');
+    fs.writeFileSync(target, '{}\n');
+    const link = path.join(repo, '.alfred', 'variables.json');
+    fs.symlinkSync(target, link);
+    assert.strictEqual(variablesTrust(link, { root: repo }), 'unknown', 'the link to a plain untracked file');
+    fs.rmSync(target);
+    assert.strictEqual(variablesTrust(link, { root: repo }), 'unknown', 'the link leads nowhere');
 });

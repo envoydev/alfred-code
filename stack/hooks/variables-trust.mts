@@ -63,10 +63,24 @@ function askPlace(file: string, real: string, root: string | undefined): { name:
     }
     return { name: path.basename(real), cwd: path.dirname(real) };
 }
+const isLink = (target: string): boolean => { try { return fs.lstatSync(target).isSymbolicLink(); } catch { return false; } };
+// A link (a symbolic link, or a junction where lstat reports one) at the file, or at a folder between the root and the file: git tracks the link, not what it leads to, so
+// its answer says nothing about the content the reader opens. The file is judged on its own; the folders only where it lies inside the root.
+function linkOnTheWay(file: string, root: string | undefined): boolean
+{
+    const given = path.resolve(file);
+    if (isLink(given)) return true;
+    if (!root) return false;
+    const top = path.resolve(root);
+    if (path.relative(top, given).startsWith('..') || path.relative(top, given) === '') return false;
+    for (let dir = path.dirname(given); dir !== top && path.dirname(dir) !== dir; dir = path.dirname(dir)) if (isLink(dir)) return true;
+    return false;
+}
 export function variablesTrust(file: string, deps: TrustDeps = {}): VariablesTrust
 {
     try
     {
+        if (linkOnTheWay(file, deps.root)) return 'unknown';
         const real = fs.realpathSync.native(file);
         const place = askPlace(file, real, deps.root);
         const status = (deps.run ?? askGit)(place.name, place.cwd);
