@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { agentsBothLines, parseAgents } from '../stack/hooks/layout-variables.mts';
 import type { AgentsRead } from '../stack/hooks/layout-variables.mts';
 import type { AgentsChoice } from '../scripts/install/agents-step.mts';
-import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsShown, ignoreExit, mineRefusal, servedAgents, teamState, teamTracked } from '../scripts/install/agents-mine.mts';
+import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsShown, bitsDiffer, ignoreExit, mineRefusal, servedAgents, teamState, teamTracked } from '../scripts/install/agents-mine.mts';
 import { BROKEN_LOCAL, UNREAD_TEAM, YOURS_UNKNOWN, layTeam, localText, teamText } from './agents-mine-fixture.mts';
 
 const temp = (t: test.TestContext): string =>
@@ -32,6 +32,17 @@ test('mineRefusal: the D3 order and lines', () =>
 });
 const choiceOf = (value: string, source: AgentsChoice['source']): AgentsChoice => { const r = parseAgents(value); return { value: r.value, claude: r.claude, cursor: r.cursor, source, dropped: false }; };
 const fullOf = (value: string | undefined, from: string): AgentsRead => ({ ...parseAgents(value), from });
+test('bitsDiffer: an absent team key is no pick for the Cursor pass, a pick of claude for the native pass (Finding 13)', () =>
+{
+    const team: AgentsChoice = { ...parseAgents(undefined), source: 'default - both', dropped: false };
+    const mine = (value: string): AgentsChoice => choiceOf(value, 'yours');
+    assert.deepStrictEqual(bitsDiffer(team, mine('cursor')), { claude: true, cursor: true });
+    assert.deepStrictEqual(bitsDiffer(team, mine('claude,cursor')), { claude: false, cursor: true });
+    assert.deepStrictEqual(bitsDiffer(team, mine('claude')), { claude: false, cursor: true });
+    assert.deepStrictEqual(bitsDiffer(team, team), { claude: false, cursor: false });
+    const saved: AgentsChoice = choiceOf('claude,cursor', 'saved');
+    assert.deepStrictEqual(bitsDiffer(saved, mine('claude,cursor')), { claude: false, cursor: false }); // a team pick: the bits decide
+});
 test('servedAgents: mine, remove, a held value, the run\'s --agents, then the full read', () =>
 {
     const choice = choiceOf('claude', 'saved');
