@@ -39,22 +39,22 @@ const commitTeam = (repo: string, value = 'claude'): void =>
     gitIn(repo, 'commit', '-qm', 'team values');
 };
 
-interface Seen { local: string; held: string; localAt: number; heldAt: number; managed: string; answered: string; status: string; mdc: string[]; exclude: string }
+interface Seen { local: string; held: string; localAt: number; heldAt: number; managed: string; answered: string; told: string; status: string; mdc: string[]; exclude: string }
 const seen = (repo: string): Seen => ({
     local: readOr(localFile(repo)), held: readOr(heldFile(repo)), localAt: mtime(localFile(repo)), heldAt: mtime(heldFile(repo)),
-    managed: stampLine(repo, 'managed-env'), answered: stampLine(repo, 'answered-env'),
+    managed: stampLine(repo, 'managed-env'), answered: stampLine(repo, 'answered-env'), told: stampLine(repo, 'told-tracked'),
     status: gitIn(repo, 'status', '--porcelain', '--untracked-files=no'),
     mdc: fs.existsSync(path.join(repo, '.cursor', 'rules')) ? fs.readdirSync(path.join(repo, '.cursor', 'rules')) : [],
     exclude: readOr(path.join(repo, '.git', 'info', 'exclude')),
 });
 
-interface Case { scope?: string; commit?: boolean; lay?: (repo: string, work: string) => void; runs: string[][]; tools?: Record<string, string> }
+interface Case { scope?: string; commit?: boolean; lay?: (repo: string, work: string) => void; runs: string[][]; tools?: Record<string, string>; inspect?: (repo: string) => string }
 // An install that writes the team project's files, then one update per entry of `runs`. `before` is the state the first update found.
-const team = ({ scope = 'project', commit = true, lay, runs, tools = {} }: Case) =>
+const team = ({ scope = 'project', commit = true, lay, runs, tools = {}, inspect }: Case) =>
 {
     let before: Seen | null = null;
-    const r = seedRun<null, Seen>(['install', ...runs.map(() => 'update')], SEL, {
-        failOk: true, tools, each: seen, prepare: ignoreLocal,
+    const r = seedRun<string | null, Seen>(['install', ...runs.map(() => 'update')], SEL, {
+        failOk: true, tools, each: seen, prepare: ignoreLocal, ...(inspect ? { inspect } : {}),
         args: [['--scope', scope], ...runs.map((flags, i) => (repo: string, work: string): string[] =>
         {
             if (i === 0)
@@ -330,6 +330,41 @@ test('Review Focus 4: --agents-mine equal to the team value is written', POSIX_O
 {
     const r = ok(team({ runs: [['--agents-mine', 'claude']] }));
     assert.strictEqual(envOf(r.after.local)[KEY], 'claude', r.out);
+});
+
+// The update preflight's agents line over the run's project, in the sandbox account and with no stack env.
+const preflightLine = (repo: string): string =>
+{
+    const root = path.join(import.meta.dirname, '..');
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: path.join(repo, '..'), CLAUDE_CONFIG_DIR: path.join(repo, '..', 'acct'),
+        PATH: `${path.join(repo, '..', 'bin')}${path.delimiter}${process.env.PATH}` };
+    for (const key of Object.keys(env)) if (key.startsWith('ALFRED_CODE_')) delete env[key];
+    const out = execFileSync(process.execPath, [path.join(root, 'scripts', 'update-preflight.js'), '--snapshot', root, '--root', repo, '--fixture', path.join(repo, '..', 'none.json')],
+        { encoding: 'utf8', env, cwd: repo, stdio: ['ignore', 'pipe', 'pipe'] });
+    return out.split('\n').find((line) => line.startsWith('agents:')) ?? '';
+};
+const noTeamKey = (repo: string): void =>
+{
+    patch(heldFile(repo), (data) => { delete data.Agents; });
+    gitIn(repo, 'commit', '-qam', 'no key');
+};
+const KEEP = ['--agents', 'claude,cursor'];
+
+test('configure keep: --agents claude,cursor over an absent team key at local scope is dropped with the mark (Finding 14)', POSIX_ONLY, () =>
+{
+    const r = ok(team({ scope: 'local', lay: noTeamKey, runs: [KEEP], inspect: preflightLine }));
+    assert.strictEqual(r.after.held, r.before.held, r.out);
+    assert.strictEqual(envOf(r.after.local)[KEY], undefined);
+    assert.doesNotMatch(r.out, /!! variables: ALFRED_CODE_AGENTS|!! agents:/);
+    assert.match(r.steps.at(-1)!.told, /\bagents-asked\b/);
+    assert.strictEqual(r.result, 'agents: absent, asked');
+});
+test('configure keep: --agents claude,cursor over an absent team key at project scope writes the team file (Finding 14)', POSIX_ONLY, () =>
+{
+    const r = ok(team({ lay: noTeamKey, runs: [KEEP], inspect: preflightLine }));
+    assert.strictEqual((JSON.parse(r.after.held) as { Agents?: unknown }).Agents !== undefined, true, r.out);
+    assert.strictEqual(envOf(r.after.local)[KEY], undefined);
+    assert.strictEqual(r.result, 'agents: claude,cursor (saved)');
 });
 
 test('Review Focus 5: a second identical --agents-mine changes nothing', POSIX_ONLY, () =>

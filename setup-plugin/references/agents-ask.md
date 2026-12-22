@@ -32,6 +32,41 @@ or both: the three literals, never another spelling. Init passes it on every run
 
 Nobody answers this ask unattended: the install phase refuses `ALFRED_CODE_UNATTENDED`, so no value is guessed.
 
+## In a team project (configure)
+
+A team project is one where `variables.js agents` prints `team-file: yes`: git tracks the project's variables file. The team's
+value stays there, and one developer can hold their own in `.claude/settings.local.json`. A value of the user's own is set
+where the output has a `team:` line and its `agents:` line is not `unknown`. `/alfred-code:configure` asks one of these two
+in place of the team question, by the scope:
+
+- `project` and `user` scope (both write the team's file):
+
+```ask
+Which agents serve you on this machine? The team's choice stays in .alfred/variables.json; yours lives in .claude/settings.local.json and is never committed.
+- 'Keep as it is (Recommended)' - the value shown above keeps serving you; no choice of yours is written, and update asks no more
+- 'Choose for this machine only' - then pick the agents; passed as --agents-mine, written to .claude/settings.local.json alone
+- 'Change the team's value' - then pick the agents; passed as --agents, written to .alfred/variables.json for the whole team to commit
+- 'Use the team's value' - shown only where a value of yours is set; passed as --agents-mine team, which removes yours
+```
+
+- `local` scope (a `local` run changes no tracked file, so it has no team change):
+
+```ask
+Which agents serve you on this machine? The team's choice stays in .alfred/variables.json and changes only with the team; yours lives in .claude/settings.local.json and is never committed.
+- 'Keep as it is (Recommended)' - the value shown above keeps serving you; no choice of yours is written, and update asks no more
+- 'Choose for this machine only' - then pick the agents; passed as --agents-mine, written to .claude/settings.local.json alone
+- 'Use the team's value' - shown only where a value of yours is set; passed as --agents-mine team, which removes yours
+```
+
+- **'Choose for this machine only' and 'Change the team's value'** then ask the team question above, the answer passed as
+  `--agents-mine` or `--agents`. For this machine only, end its question text with 'this answer is yours alone, not the
+  team's.' An empty answer is asked once more; a second empty answer passes no agents flag here.
+- **'Keep as it is'** passes `--agents claude,cursor` on `team-file: yes - key absent`: at `project` and `user` scope the
+  team's file takes it, at `local` scope the run drops it and writes the `agents-asked` mark. On `team-file: yes - key set`
+  it passes no agents flag. It never passes `--agents-mine`.
+- **On `team-file: yes - key unknown`** the team's choice cannot be read: ask nothing about the agents, pass no agents flag,
+  and say the output's `unknown - ...` line.
+
 ## On update
 
 `/alfred-code:update` asks this once, on the preflight's `agents: absent, not asked` or `agents: invalid, not asked` only, before the name ask - the question in its own

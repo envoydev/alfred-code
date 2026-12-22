@@ -218,7 +218,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // -1: screen B's data-root ask - the data root is always .alfred (the fixed root, 2026-11-11).
     'setup-plugin/references/init-install.md': 7,
     // +1: the agents ask (agent targets, 2026-12-20) - one multi-select template, read with the install file.
-    'setup-plugin/references/agents-ask.md': 1,
+    // +2: configure's team-project asks, one at project scope and one at local scope (agents per developer, 2026-12-22).
+    'setup-plugin/references/agents-ask.md': 3,
     // a child install's scope ask and its local-scope git-hygiene ask, read only on `child=yes` (workspace layering,
     // 2026-10-26 - init-install.md is already past the Bash output cap, so a standalone install carries neither).
     'setup-plugin/references/init-child.md': 2,

@@ -129,6 +129,24 @@
               "value": "cursor"
             }
           ],
+          "--agents-mine": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "claude,cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "team"
+            }
+          ],
           "--delta-out": [
             {
               "kind": "runDir",
@@ -531,6 +549,24 @@
             {
               "kind": "literal",
               "value": "cursor"
+            }
+          ],
+          "--agents-mine": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "claude,cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "team"
             }
           ],
           "--docs-root-leave": [

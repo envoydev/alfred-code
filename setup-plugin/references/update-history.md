@@ -1662,3 +1662,18 @@ status and validate name the item.
 - To turn it off, remove the key. `guard-cross-project-write` in `ALFRED_CODE_HOOKS_OFF` stands the guard down; a write into the installed plugins' code still asks.
 
 Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - one developer's own agents choice in a team project
+
+**In a project whose `variables.json` git tracks, one developer can choose which agents serve them alone.** The team's
+choice stays in that file.
+
+- In `/alfred-code:configure`, pick 'Choose for this machine only' at the agents question. By hand, run the installer's
+  `update` with `--agents-mine claude`, `cursor` or `claude,cursor`.
+- The value lives in `.claude/settings.local.json` and is never committed. It is not written where git does not ignore
+  that file.
+- To go back to the team's value, pick 'Use the team's value', or pass `--agents-mine team`.
+- 'Change the team's value' at `project` scope still writes the team's key, for everyone to commit.
+- A value you set by hand in `.claude/settings.local.json` before now shows as 'yours'.
+
+Nothing to do in an installed project beyond the update.

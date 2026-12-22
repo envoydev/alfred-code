@@ -176,6 +176,41 @@ test('plan: a bad --agents list is refused with the installer\'s text, one line,
     assert.throws(() => run(setup(['a'], ['a']), { agents: 'x; rm -rf ~' }), /\(got \(11 chars\)\)$/);
 });
 
+test('plan: --agents-mine makes the run and rides the run line', () =>
+{
+    for (const value of ['claude', 'cursor', 'claude,cursor', 'team'])
+        assert.deepStrictEqual(run(setup(['a'], ['a']), { agentsMine: value }), [`${RUN_HEAD} --agents-mine ${value}`]);
+    const got = parseArgs(['plan', '--repo', 'r', '--installed', 'i', '--selection', 's', '--picked', 'p', '--scope', 'local', '--delta-out', 'd', '--agents-mine', 'cursor']);
+    assert.ok(typeof got !== 'string' && got.mode === 'plan' && got.answers.agentsMine === 'cursor', String(got));
+});
+
+test('plan: a bad --agents-mine, or one beside --agents, is refused with the installer\'s text, nothing written', () =>
+{
+    const cases: [Partial<Answers>, string][] = [
+        [{ agentsMine: 'x' }, '--agents-mine takes claude, cursor, claude,cursor or team (got \'x\')'],
+        [{ agentsMine: '' }, '--agents-mine takes claude, cursor, claude,cursor or team (got \'\')'],
+        [{ agentsMine: 'x; rm -rf ~' }, '--agents-mine takes claude, cursor, claude,cursor or team (got (11 chars))'],
+        [{ agentsMine: 'cursor', agents: 'claude' }, '--agents-mine and --agents cannot be given together - --agents is the team\'s value, --agents-mine your own'],
+    ];
+    for (const [over, message] of cases)
+    {
+        const s = setup(['a'], ['a']);
+        assert.throws(() => run(s, over), (err: Error) => err.message === message, message);
+        assert.ok(!fs.existsSync(s.opts.deltaOut), message);
+    }
+});
+
+test('report: configure keeps the installer\'s agents refusals, which no other line of its report says', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-plan-report-'));
+    const at = (name: string, text: string): string => { const file = path.join(dir, name); fs.writeFileSync(file, text); return file; };
+    const refused = '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore';
+    const dropped = '!! variables: ALFRED_CODE_AGENTS - variables.json is tracked here and the chain reads claude';
+    const out = report({ for: 'configure', log: at('log', `==>   ${refused}\n==>   ${dropped}\n==>   agents: claude (saved)\n`), delta: at('delta', 'none\n') });
+    fs.rmSync(dir, { recursive: true, force: true });
+    assert.deepStrictEqual(out.map((line) => line.replace(/^==>\s*/, '')), [refused, dropped]);
+});
+
 test('plan: kept-for-child removes that --drop', () =>
 {
     const s = setup(['a', 'b', 'c'], ['c']);
