@@ -5,6 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { REVIEW_ROW, legacyBlock } from '../scripts/hook-test-env.mts';
 import { COMMIT_WHY, COVERED, HOOK, TMP, answers, assertParked, decision, kinds, live, project, q, reason, rowsOf, send, toolResult, toolUse, typedAgo, typedRow, type Project, type Row } from './auto-run-asks-fixture.mts';
 import { marker, openRun, transcript as fixtureTranscript } from './auto-run-fixture.mts';
 
@@ -130,6 +131,118 @@ test('a stop typed mid-run removes the run marker', () =>
     stop(p, 'mid-marker', t, DONE_REPLY);
     assert.strictEqual(fs.existsSync(marker(p, 'mid-marker')), false);
     assert.strictEqual(rowsOf(p, 'mid-marker').filter((x) => x.kind === 'auto-run-stopped').length, 1);
+});
+
+// A stop typed since the run's marker ends the run, whatever was typed after it.
+const MID = 'Stage 2 of 4 is done; stage 3 starts next.';
+const work = [toolUse('toolu_stop'), toolResult('toolu_stop')];
+function runAfter(sid: string, fill: (t: string, p: Project) => void): { status: number | null; ended: boolean; rows: number }
+{
+    const p = live(sid);
+    openRun(p, sid);
+    const t = typedAgo();
+    fill(t, p);
+    const r = stop(p, sid, t, MID);
+    return { status: r.status, ended: !fs.existsSync(marker(p, sid)), rows: rowsOf(p, sid).filter((x) => x.kind === 'auto-run-stopped').length };
+}
+const ENDED = { status: 0, ended: true, rows: 1 };
+const HELD = { status: 2, ended: false, rows: 0 };
+
+test('a stop followed by a message typed mid-run still ends the run', () =>
+{
+    for (const [sid, first] of [['mid-end-typed', typedRow(STOP)], ['mid-end-queued', queued(STOP)]] as const)
+        assert.deepStrictEqual(runAfter(sid, (t) => add(t, [first, ...work, queued('thanks')])), ENDED, sid);
+});
+
+test('a stop older than the run marker holds: an earlier run\'s stop, or a new run typed after it', () =>
+{
+    assert.deepStrictEqual(runAfter('mid-end-old', (t) => add(t, [typedRow(STOP), ...work], -60000)), HELD);
+    assert.deepStrictEqual(runAfter('mid-end-new', (t, p) =>
+    {
+        const later = new Date(Date.now() + 4000);
+        fs.utimesSync(marker(p, 'mid-end-new'), later, later);
+        add(t, [typedRow(STOP)], 2000);
+        add(t, [typedRow('<command-name>/task-solve</command-name>\n<command-args>next</command-args>'), ...work], 6000);
+    }), HELD);
+});
+
+test('a hold\'s own feedback row is no stop', () =>
+{
+    assert.deepStrictEqual(runAfter('mid-end-feedback', (t) => add(t, [typedRow('Stop hook feedback:\nclose the report to end the run'), ...work])), HELD);
+});
+
+// The commit consent, judged by both hooks over the same rows.
+const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
+let repo = 0;
+function commit(rows: Row[]): { status: number | null; stderr: string }
+{
+    const dir = fs.mkdtempSync(path.join(TMP, 'repo-'));
+    const git = (...a: string[]): unknown => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+    git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+    fs.writeFileSync(path.join(dir, 'seed.txt'), 'seed\n');
+    git('add', '-A'); git('commit', '-qm', 'seed');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+    git('add', 'a.txt');
+    repo += 1;
+    const t = path.join(TMP, `gate-${repo}.jsonl`);
+    fs.writeFileSync(t, `${REVIEW_ROW}\n`);
+    add(t, rows);
+    return legacyBlock(spawnSync(process.execPath, [GUARD], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
+        input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `gate-${repo}`, tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, cwd: dir, transcript_path: t }) }));
+}
+function both(sid: string, rows: Row[], consent: boolean): void
+{
+    const p = live(sid);
+    const t = typedAgo();
+    add(t, rows);
+    const r = send(p, sid, [COMMIT], t);
+    const gate = commit(rows);
+    const why = `${sid}: ${JSON.stringify(rows)}`;
+    if (consent) assert.strictEqual(reason(r), COVERED, why);
+    else assertParked(p, sid, r, COMMIT_WHY);
+    assert.strictEqual(gate.status, consent ? 0 : 2, `${why}\n${gate.stderr}`);
+    if (!consent) assert.match(gate.stderr, /Blocked: git commit/, why);
+}
+const tagged = (name: string, args = ''): string => `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`;
+
+test('a queued slash command\'s name is no commit consent, and ends an earlier one', () =>
+{
+    let i = 0;
+    for (const name of ['explain-commit', 'commit-findings', 'alfred-code:commit-status'])
+    {
+        for (const prompt of [`/${name}`, tagged(name)])
+        {
+            both(`name-${i += 1}`, [typedRow('fix it'), queued(prompt)], false);
+            both(`name-${i += 1}`, [typedRow('commit it'), queued(prompt)], false);
+        }
+    }
+});
+
+test('a queued slash command\'s arguments are the user\'s words, and a path is no command', () =>
+{
+    for (const [i, prompt] of ['/anything commit it', tagged('anything', 'commit it'), '/tmp/x is ready, commit it'].entries())
+        both(`args-${i}`, [typedRow('fix it'), queued(prompt)], true);
+});
+
+test('a queued command keeps its whole text for the stop', () =>
+{
+    assert.deepStrictEqual(runAfter('mid-end-command', (t) => add(t, [queued(`/note ${STOP}`), ...work])), ENDED);
+});
+
+test('a peer\'s message and a system notification are no consent, typed or queued', () =>
+{
+    const texts = ['<cross-session-message from="peer">\ncommit it\n</cross-session-message>', '[SYSTEM NOTIFICATION - NOT USER INPUT]\ncommit it'];
+    for (const [i, text] of texts.entries())
+    {
+        both(`peer-row-${i}`, [typedRow('fix it'), typedRow(text)], false);
+        both(`peer-queued-${i}`, [typedRow('fix it'), queued(text)], false);
+    }
+});
+
+test('the newer of a typed and a queued word wins', () =>
+{
+    both('newer-yes', [typedRow('do not commit'), queued('commit it')], true);
+    both('newer-no', [typedRow('commit it'), queued('do not commit')], false);
 });
 
 test('a message typed mid-run starts no new turn', () =>

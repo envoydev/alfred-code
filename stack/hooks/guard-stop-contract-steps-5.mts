@@ -5,19 +5,19 @@ import os from 'node:os';
 import { createRequire } from 'node:module';
 import type { Block, FlowFacts, Payload, Prelude } from './guard-stop-contract-types.mts';
 import { askQuestionsOf, readTail } from './guard-stop-contract-io.mts';
-import { ANY_ANSWER_RE, stopsRun } from './guard-stop-contract-credentials.mts';
-import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, cycleSourceFile, isTypedTurn, lineRow, resultText, rowText, typedText } from './guard-stop-contract-patterns.mts';
+import { ANY_ANSWER_RE } from './guard-stop-contract-credentials.mts';
+import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, cycleSourceFile, isTypedTurn, lineRow, mtimeOf, resultText, rowText, typedText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { declinedHookAsk, ledgerRow } from './guard-stop-contract-steps-1.mts';
-import { probeSourceFile, askFixedFile, commitGateReader } from './guard-stop-contract-steps-4.mts';
+import { probeSourceFile, askFixedFile, commitGateReader, typedStopSinceStamp } from './guard-stop-contract-steps-4.mts';
 import { walkBack } from './guard-stop-contract-steps-2.mts';
 const require = createRequire(import.meta.url);
 
-// Removes this session's run marker when the user's newest typed prompt stops the run (stopsRun); true once the marker is gone.
-// The stamp and the saved auto_run switch stay: only the user's mode command changes them. A typed /task-solve later is the
-// newest typed prompt, so the run it starts is held again.
+// Removes this session's run marker when the user typed a stop since it was written (typedStopSinceStamp), whatever they typed
+// after the stop; true once the marker is gone. The stamp and the saved auto_run switch stay: only the user's mode command
+// changes them. A typed /task-solve later writes a newer marker, so the run it starts is held again.
 export function endRunOnTypedStop(ctx: StopContractContext, input: Payload, marker: string | null) {
-  if (input.agent_id || !marker || !stopsRun(newestTypedPrompt(ctx))) return false;
+  if (input.agent_id || !marker || !typedStopSinceStamp(ctx, mtimeOf(marker))) return false;
   try { fs.rmSync(marker, { force: true }); } catch { /* a marker that will not go keeps the hold and its cap */ }
   if (fs.existsSync(marker)) return false;
   ledgerRow(ctx, { tool: '', mode: 'auto', kind: 'auto-run-stopped', detail: { marker },
@@ -163,7 +163,10 @@ export function newestConsentText(ctx: StopContractContext): string {
   try {
     const gate = commitGateReader();
     return walkBack(ctx, () => (o) => {
-      if (o?.type === 'attachment') return typedText(o, ctx.harnessPrompt) ?? undefined;
+      if (o?.type === 'attachment') {
+        const queued = typedText(o, ctx.harnessPrompt);
+        return queued === null ? undefined : gate.queuedWords(queued);
+      }
       if (!o || o.type !== 'user' || !o.message || o.isCompactSummary || o.isSidechain || o.isMeta) return undefined;
       const text = gate.typedRowText(o.message.content);
       return text === null || ctx.harnessPrompt(rowText(o)) ? undefined : gate.commandArgs(text) ?? text;

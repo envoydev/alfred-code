@@ -2,7 +2,7 @@
 // A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 import fs from 'node:fs';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude, typedRowText, commandArgs } from './guard-ungated-commit-receipts.mts';
+import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude, typedRowText, commandArgs, queuedWords } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
@@ -186,8 +186,9 @@ export function transcriptScan(ctx: UngatedCommitContext) {
         if (att && att.type === 'queued_command' && att.origin && att.origin.kind === 'human') {
           const text = textOf(att.prompt);
           if (text.trim() && !harnessRow(text)) {
-            ctx._scan.typed.push(normQuote(text));
-            ctx._scan.typedRaw.push({ at, text, ts: tsOf(row) });
+            const words = queuedWords(text);   // a queued slash command consents by its arguments alone, as a typed one
+            if (words) ctx._scan.typed.push(normQuote(words));
+            ctx._scan.typedRaw.push({ at, text: words, ts: tsOf(row) });
           }
         }
       }

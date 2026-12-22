@@ -270,7 +270,7 @@ function stoppedSinceStamp(ctx: StopContractContext, transcriptRows: Row[] | nul
     if (text === null) return false;
     const at = Date.parse(o.timestamp ?? '');
     if (Number.isFinite(at) && at <= stampMtimeMs) return false;
-    return stopsRun(text);
+    return !/^\s*Stop hook feedback:/.test(text) && stopsRun(text);   // a hold's own text is the harness's, never a stop
   });
 }
 

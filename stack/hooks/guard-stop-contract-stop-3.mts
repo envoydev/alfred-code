@@ -11,11 +11,11 @@ import { ASK_ABOVE_RE } from './guard-stop-contract-closes.mts';
 import { insideGitWorkTree, isFreshHandoff, namesRemoteState } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, userCommandHandoff, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
-import { lastBlockCtx, pendAskFixed } from './guard-stop-contract-steps-4.mts';
+import { lastBlockCtx, pendAskFixed, typedStopSinceStamp } from './guard-stop-contract-steps-4.mts';
 import { flowFieldNotes, freshStateReadThisTurn, typedTurnsBeforeThisReply } from './guard-stop-contract-steps-6.mts';
 import { lastAssistantMessage, secretExposure, secretInSession, askedExposure, rotateAskAnswered, closesRun, countAutoContinue } from './guard-stop-contract-steps-3.mts';
-import { sessionClock, turnProseBeforeAsk, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
-import { AUTO_CONTINUE_CAP, stopsRun } from './guard-stop-contract-credentials.mts';
+import { sessionClock, turnProseBeforeAsk } from './guard-stop-contract-steps-5.mts';
+import { AUTO_CONTINUE_CAP } from './guard-stop-contract-credentials.mts';
 import { autoCapRow, autoContinueText } from './guard-stop-contract-stop-1.mts';
 
 // W2.6 (H-F13): a Stop that owes a grade under a live auto-run run was held twice - once for the grade, once for the open run -
@@ -32,7 +32,7 @@ export function scoringStopText(ctx: StopContractContext): string {
     const marker = ctx.runMarkerOf(ctx.payload);
     if (!marker || !fs.existsSync(marker)) return hold;
     const text = typeof ctx.payload.last_assistant_message === 'string' ? ctx.payload.last_assistant_message : '';
-    if (closesRun(ctx, text) || stopsRun(newestTypedPrompt(ctx))) return hold;
+    if (closesRun(ctx, text) || typedStopSinceStamp(ctx, fs.statSync(marker).mtimeMs)) return hold;
     if (userCommandHandoff(ctx, text) || liveBackgroundWork(ctx) === true) return hold;
     const nth = countAutoContinue(ctx, stamp.session, fs.statSync(marker).mtimeMs);
     if (nth >= AUTO_CONTINUE_CAP) { autoCapRow(ctx, nth, marker); return hold; }

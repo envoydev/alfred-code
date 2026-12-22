@@ -79,7 +79,7 @@ function owedRun(sessionId: string) {
     const f = fs.readdirSync(log).find((n) => /\.auto$/.test(n));
     return f ? { file: path.join(log, f), count: (JSON.parse(fs.readFileSync(path.join(log, f), 'utf8')) as { count: number }).count } : null;
   };
-  return { proj, stop, counter, log };
+  return { proj, stop, counter, log, transcript };
 }
 const MID = 'Stage 2 of 4 is done; stage 3 starts next.';
 
@@ -105,6 +105,20 @@ test("W2.6: one Stop's reason names the scoring hold and the run-not-closed ask"
   assert.match(waiting.stderr, OWES);
   assert.doesNotMatch(waiting.stderr, OPEN);
   assert.strictEqual(wait.counter(), null);
+});
+
+test('W2.6: a stop typed since the run marker leaves the grade alone, with a message typed after it', () => {
+  const r = owedRun('joint-stop');
+  const at = new Date(Date.now() + 2000).toISOString();
+  const rows = fs.readFileSync(r.transcript, 'utf8').trim().split('\n');
+  // the stop before the draft's Write, so the request still owes its grade; the queued message after it starts no turn
+  rows.splice(-1, 0, JSON.stringify({ type: 'user', timestamp: at, message: { role: 'user', content: 'stop auto run' } }));
+  rows.push(JSON.stringify({ type: 'attachment', timestamp: at, attachment: { type: 'queued_command', prompt: 'thanks', origin: { kind: 'human' } } }));
+  fs.writeFileSync(r.transcript, rows.join('\n') + '\n');
+  const held = r.stop(MID);
+  assert.strictEqual(held.status, 2);
+  assert.match(held.stderr, OWES);
+  assert.doesNotMatch(held.stderr, OPEN);
 });
 
 test('W2.6: the next Stop after a full close passes', () => {

@@ -193,6 +193,13 @@ export function commandArgs(text: string): string | null {
   if (!/^\s*<(?:command-message|command-name)>/.test(text)) return null;
   return ((/<command-args>([\s\S]*?)<\/command-args>/.exec(text) || [])[1] || '').trim();
 }
+// The words of a message typed mid-run that may consent, for the gate and the stop hook alike: a slash command's arguments
+// alone, tagged or raw ('' with none), else the whole text. A command's name is never the user's word; '/tmp/x' is a path.
+export const RAW_COMMAND_RE = /^\s*\/[\w:-]+(?=\s|$)/;
+export function queuedWords(text: string): string {
+  const raw = RAW_COMMAND_RE.exec(text);
+  return commandArgs(text) ?? (raw ? text.slice(raw[0].length).trim() : text);
+}
 // A transcript line that does not parse and may be a turn the user typed: both hooks count it as the newest turn, unread.
 export const unreadTypedLine = (line: string) => (/"type"\s*:\s*"user"/.test(line) || line.includes('"queued_command"')) && !/"type"\s*:\s*"tool_result"/.test(line);
 // The words of a user row's content, for the gate and the stop hook alike; null where the row is no typed turn: it holds a

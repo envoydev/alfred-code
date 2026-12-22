@@ -1367,9 +1367,11 @@ test("auto-mode Stop: a typed 'stop everything until I ask' ends the run - no ho
         assert.strictEqual(stopAfter(sid, text).status, 2, `'${text}' is no stop: the run is held as before`);
         assert.ok(fs.existsSync(marker(p, sid)), `'${text}': the marker stands`);
     });
-    // a typed /task-solve after the stop is the newest prompt: the new run is held again
+    // a typed /task-solve after the stop writes a newer run marker: the new run is held again
     autoStamp(p, 'st-again');
     openRun(p, 'st-again');
+    const rewritten = new Date(Date.now() + 2500);   // the marker the later command writes: after the stop, before its row
+    fs.utimesSync(marker(p, 'st-again'), rewritten, rewritten);
     const restart = stopAfter('st-again', 'stop everything', [typedAt('<command-name>/task-solve</command-name>', 3000)]);
     assert.strictEqual(restart.status, 2, 'a later typed /task-solve starts the run again');
     assert.ok(fs.existsSync(marker(p, 'st-again')), 'and its marker stands');
