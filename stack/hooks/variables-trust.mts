@@ -4,11 +4,11 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import type { SpawnSyncOptions } from 'node:child_process';
+import type { spawnSync, SpawnSyncOptions } from 'node:child_process';
 const require = createRequire(import.meta.url);
 
 export type VariablesTrust = 'untracked' | 'tracked' | 'unknown' | 'norepo';
-export interface TrustDeps { run?: (name: string, cwd: string) => number | null; hasGitEntry?: (from: string) => boolean; root?: string }
+export interface TrustDeps { run?: (name: string, cwd: string) => number | null; hasGitEntry?: (from: string) => boolean; root?: string; spawn?: typeof spawnSync }
 const GIT_ASK_TIMEOUT_MS = 3000;
 const GIT_ENTRY = '.git';
 const GIT_VARIABLE = /^GIT_/i;
@@ -35,14 +35,17 @@ export function hasGitEntry(from: string): boolean
 }
 // git's exit status for the file's name from the folder it is asked in (askPlace), or null when it cannot run, times out or is stopped. No GIT_* variable steers it
 // (as localGitStatus, mode-settings.mts), and the name is literal, since `*`, `?` and `[` are name characters here.
-function askGit(name: string, cwd: string): number | null
+// git starts in the hook's own folder (the plugin's code, which the config guard protects) and is pointed at `dir` with -C: Windows searches a bare `git` in the child's
+// own folder before PATH, so a git.exe in the project or its data folder would never be started (whole-branch review M2).
+function askGit(name: string, dir: string, spawn?: typeof spawnSync): number | null
 {
     try
     {
         const { gitSafe } = require('./hook-prelude-review.mts') as typeof import('./hook-prelude-review.mts');
         const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !GIT_VARIABLE.test(key)));
-        const options: SpawnSyncOptions = { cwd, stdio: 'ignore', timeout: GIT_ASK_TIMEOUT_MS, env: { ...env, GIT_LITERAL_PATHSPECS: '1' } };
-        const result = (require('node:child_process') as typeof import('node:child_process')).spawnSync(...gitSafe([...ASK_ARGV, name], options));
+        const options: SpawnSyncOptions = { cwd: import.meta.dirname, stdio: 'ignore', timeout: GIT_ASK_TIMEOUT_MS, env: { ...env, GIT_LITERAL_PATHSPECS: '1' } };
+        const run = spawn ?? (require('node:child_process') as typeof import('node:child_process')).spawnSync;
+        const result = run(...gitSafe(['-C', dir, ...ASK_ARGV, name], options));
         return result.error || result.status === null ? null : result.status;
     }
     catch { return null; }
@@ -83,7 +86,7 @@ export function variablesTrust(file: string, deps: TrustDeps = {}): VariablesTru
         if (linkOnTheWay(file, deps.root)) return 'unknown';
         const real = fs.realpathSync.native(file);
         const place = askPlace(file, real, deps.root);
-        const status = (deps.run ?? askGit)(place.name, place.cwd);
+        const status = (deps.run ?? ((name: string, dir: string) => askGit(name, dir, deps.spawn)))(place.name, place.cwd);
         if (status === 0) return 'tracked';
         if (status === 1) return 'untracked';
         const entry = deps.hasGitEntry ?? hasGitEntry;

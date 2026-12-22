@@ -259,3 +259,30 @@ test('a link to a plain untracked file, and one that leads nowhere, open nothing
     fs.rmSync(target);
     assert.strictEqual(variablesTrust(link, { root: repo }), 'unknown', 'the link leads nowhere');
 });
+
+// M2 of the whole-branch review: on Windows a bare `git` is searched for in the child's own folder first, so git starts from the hook's own folder (the plugin's code)
+// and is pointed at the project with -C.
+test('git starts in the hook\'s own folder and is pointed at the project with -C (whole-branch review M2)', () =>
+{
+    const { repo, file } = committed();
+    const seen: Array<{ args: readonly string[]; cwd: unknown }> = [];
+    const spy = ((bin: string, args: readonly string[], options: { cwd?: unknown }) =>
+    {
+        seen.push({ args, cwd: options.cwd });
+        return spawnSync(bin, args as string[], options as object);
+    }) as unknown as typeof spawnSync;
+    assert.strictEqual(variablesTrust(file, { root: repo, spawn: spy }), 'tracked', 'the answer is the same');
+    assert.strictEqual(seen.length, 1);
+    const hookDir = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+    assert.strictEqual(path.resolve(String(seen[0]!.cwd)), path.resolve(hookDir), 'the hook\'s folder');
+    assert.notStrictEqual(path.resolve(String(seen[0]!.cwd)), path.resolve(repo));
+    assert.notStrictEqual(path.resolve(String(seen[0]!.cwd)), path.dirname(file));
+    const at = seen[0]!.args.indexOf('-C');
+    assert.ok(at >= 0 && at <= 2, `-C leads the arguments (after git's own -c): ${seen[0]!.args.join(' ')}`);
+    assert.strictEqual(seen[0]!.args[at + 1], repo);
+    assert.ok(seen[0]!.args.includes('.alfred/variables.json'), 'the path relative to the root');
+    // a call with no root points git at the file's own folder
+    seen.length = 0;
+    variablesTrust(file, { spawn: spy });
+    assert.strictEqual(seen[0]!.args[seen[0]!.args.indexOf('-C') + 1], path.dirname(fs.realpathSync.native(file)));
+});
