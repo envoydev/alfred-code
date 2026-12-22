@@ -1643,10 +1643,12 @@ status and validate name the item.
 - It merges with `ALFRED_CODE_ALLOW_WRITE_OUTSIDE`, which keeps working unchanged. One list serves reads and writes.
 - It lifts only the stack's asks about reading and writing outside the workspace: the cross-project write guard and its
   read half. The secret, rm, commit and data-class guards, your deny rules, and the memory-folder and record rules still
-  run on a listed folder. Claude Code's own prompt for a folder outside its working directories stays too:
-  `permissions.additionalDirectories` in `.claude/settings.local.json` is the lever for that prompt.
+  run on a listed folder. Claude Code's own prompts stay too. A folder in `permissions.additionalDirectories` (for
+  example in `.claude/settings.local.json`) takes no prompt for reads, while edits there still follow the session's
+  permission mode. An entry in a project's `.claude/settings.json` counts only after you trust the folder.
 - It refuses an item that is a filesystem root, the home folder or a folder above it, a Claude account folder or a
-  folder that holds one, a folder inside the installed plugins' code, or a folder that holds the project. The
+  folder that holds one, a folder inside the installed plugins' code, a folder that holds the project, or a path in
+  the other system's form (Windows or POSIX) than this project's. The
   `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` variable keeps its old handling and is the only way to open the plugins' tree.
 - A write by Claude that adds a folder to either list asks you first, 'No' recommended. Removing a folder passes.
 - To turn it off, remove the key. `guard-cross-project-write` in `ALFRED_CODE_HOOKS_OFF` stands the whole guard down.

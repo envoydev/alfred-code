@@ -1625,12 +1625,13 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     for the file at its real path with a 3,000 ms timeout; exit 0 is `tracked`, an error, a timeout or a repository git refuses is `unknown`, and no
     `.git` entry at or above the file is `norepo`. `tracked`, `unknown` and `norepo` open nothing from the key and the env list stands (fail
     closed). Each key entry first passes `allowOutsideRefusal`: a filesystem root, the home folder or a folder above it, a Claude account folder
-    or a folder that holds one, a folder inside an account's `plugins/` or `CLAUDE_PLUGIN_ROOT`, and a folder that holds the project are dropped
-    and named by status. So only an env entry can open the plugin carve-out (`pluginOpened`). A throw in the read, the git check or the merge
+    or a folder that holds one, a folder inside an account's `plugins/` or `CLAUDE_PLUGIN_ROOT`, a folder that holds the project, and a path in
+    the other system's form (Windows or POSIX) than the project root's (`ALLOW_REFUSED_FORM`) are dropped and named by status. So only an env entry can open the plugin carve-out (`pluginOpened`). A throw in the read, the git check or the merge
     leaves the env list as it was (`ownAllowOf`) and never exits 1. The key lifts this guard's asks only: the hook never answers `allow`, so
     deny rules, the secret, rm, commit and data-class guards, the memory-folder rule and the record (`*.jsonl`) rule still run. Claude Code's own
-    prompt for a folder outside its working directories is lifted by `permissions.additionalDirectories`, which status hints for each key entry
-    it does not cover. THE CONFIG GUARD asks, class `critical`, when a write adds an entry to the key of a watched `variables.json` or to
+    prompts stay: a folder in `permissions.additionalDirectories` takes no read prompt, edits there follow the session's permission mode, and a
+    project `.claude/settings.json` entry counts only after workspace trust (<https://code.claude.com/docs/en/permissions>, 'Working directories'); status
+    hints for each key entry that list does not cover. THE CONFIG GUARD asks, class `critical`, when a write adds an entry to the key of a watched `variables.json` or to
     `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in a watched settings `env` (block branch `allow-list`; an unreadable write that names the list asks too);
     removing an entry passes, and that guard's known ceilings stay. Audit 2026-10-30 HK-13 / HK-14: `scanShell`'s `expandVars` runs `shellVars` first (`$HOME`,
     `${HOME}`, `~`, `$USERPROFILE`, `$env:USERPROFILE`, `$PWD` after a followed `cd`, `$CLAUDE_PROJECT_DIR`, assigned names,
