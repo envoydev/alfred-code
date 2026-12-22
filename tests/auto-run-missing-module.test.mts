@@ -15,7 +15,8 @@ const MODULES = ['run-made.mts', 'prompt-asked.mts', 'discard-consent.mts', 'run
 
 // The worktree-removal check is no unasked route: without its module a removal gets the verdict of before it came, and
 // the guard judges every other command as ever.
-for (const how of ['absent', 'broken'])
+const BROKEN: Record<string, string> = { broken: 'export const = ;\n', empty: '', throwing: 'throw new Error("x");\n', 'throwing when called': 'export function removalLosses() { throw new Error("x"); }\nexport function removalCleared() { throw new Error("x"); }\n' };
+for (const how of ['absent', ...Object.keys(BROKEN)])
     test(`guard-catastrophic-rm-trees.mts ${how}: the guard still judges, a removal passes as before`, () =>
     {
         const tree = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-')));
@@ -23,7 +24,7 @@ for (const how of ['absent', 'broken'])
         fs.cpSync(HOOKS, hooks, { recursive: true });
         fs.cpSync(path.join(HOOKS, '..', '..', 'package.json'), path.join(tree, 'package.json'));
         if (how === 'absent') fs.rmSync(path.join(hooks, 'guard-catastrophic-rm-trees.mts'));
-        else fs.writeFileSync(path.join(hooks, 'guard-catastrophic-rm-trees.mts'), 'export const = ;\n');
+        else fs.writeFileSync(path.join(hooks, 'guard-catastrophic-rm-trees.mts'), BROKEN[how] as string);
         const fx = fixture();
         const dir = path.join(fx.proj, '.worktrees', 'wt');
         gitDid(fx.proj, ['worktree', 'add', '-b', 'run', dir]);

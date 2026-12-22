@@ -1689,6 +1689,7 @@ Nothing to do in an installed project beyond the update.
 - An outside act goes on unasked where your newest typed message asks it in one whole sentence: `Update ~/notes/plan.md`,
   `Read ~/notes/plan.md`, or `` Run `npm run build` `` from the project root. A bare 'go on' keeps it; any other newer
   message ends it, and so does a refusal or a stop word.
-- With or without auto-run: `git worktree remove --force` and `rm -r` of a worktree that holds uncommitted work now ask.
+- With or without auto-run: a forced `git worktree remove` and a recursive `rm` of a worktree that holds uncommitted work
+  now ask. A removal by `xargs`, `find`, PowerShell `Remove-Item` or a script is not read.
 
 Nothing to do in an installed project beyond the update.

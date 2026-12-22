@@ -360,7 +360,11 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   discard or a forced removal only where every file it loses is the run's own work, newer than that message; an existing
   file passes only where replaying the run's Write and Edit calls over `HEAD:<file>` (or over its creating Write) gives
   the text on disk to the character; `guard-catastrophic-rm-trees.mts` asks for a removal over uncommitted work, with
-  or without auto-run. `prompt-asked.mts` (`guard-prompt-asked`) lets an outside act go on where the NEWEST typed message
+  or without auto-run. It reads a forced `git worktree remove` (any prefix of `--force`; a name, variable or glob judges
+  every linked worktree of the repository) and a recursive `rm` (each linked worktree at or under the target, or under
+  the folder before a glob; a variable or substitution judges every one), with one 10 s deadline for its git calls. It
+  does not read `xargs rm -rf`, `find -exec` or `-delete`, PowerShell `Remove-Item` or a removal inside a script; an
+  untracked link is no work. `prompt-asked.mts` (`guard-prompt-asked`) lets an outside act go on where the NEWEST typed message
   asks it in one whole sentence: `Update ~/notes/plan.md`, `Read ~/notes/plan.md` or `` Run `npm run build` ``. Both stand
   on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain asks (so both routes end at a
   compaction), and a refusal in any message but a push-only one holds everything. Any doubt or missing module asks (a missing removal check judges no removal), all are

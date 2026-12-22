@@ -390,10 +390,15 @@ function main()
     }
 
     // A worktree removed over uncommitted work is that work discarded (guard-catastrophic-rm-trees.mts). A module that is
-    // missing or broken judges none, as before it came.
+    // missing, broken, empty or throwing judges none, as before it came.
     let trees: typeof import('./guard-catastrophic-rm-trees.mts') | null = null;
-    try { trees = require('./guard-catastrophic-rm-trees.mts') as typeof import('./guard-catastrophic-rm-trees.mts'); } catch { trees = null; }
-    const removals = trees ? trees.removalLosses(read, argvOf, path.resolve(payload.cwd || root), gitIn) : [];
+    let removals: Loss[] = [];
+    try
+    {
+        trees = require('./guard-catastrophic-rm-trees.mts') as typeof import('./guard-catastrophic-rm-trees.mts');
+        removals = trees.removalLosses(read, argvOf, path.resolve(payload.cwd || root));
+    }
+    catch { removals = []; }
     // ONE block for the whole command: the losses grouped by what they destroy, every row named.
     const groupsOf = (list: Loss[]): Map<string, Group> =>
     {
@@ -415,7 +420,7 @@ function main()
     const whole = overCap.length === 0 && read.unreadAt < 0 && !LOOPED_RE.test(read.command || rawCommand);
     const calls = read.calls.filter((c) => c.sub && (LOSS_VERBS.has(c.sub) || c.sub === 'stash') && !stashRead(c)).length;
     if ((discards.size && !discardConsented(payload, [...discards.values()], losses, gitIn, whole && calls === 1))
-        || (removals.length && !trees?.removalCleared(payload, removals, whole && calls === 0 && removals.length === 1, gitIn)))
+        || (removals.length && !trees?.removalCleared(payload, removals, whole && calls === 0 && removals.length === 1)))
     {
         const kinds = [...groups.values()];
         const entries = (n: number) => `entr${n === 1 ? 'y' : 'ies'}`;
