@@ -87,8 +87,9 @@ test('a row or a message that cannot be read holds', () =>
 test('a refusal ends the run-made routes, and the starting message only where it names the target', () =>
 {
     const fx = fixture();
-    const dir = fx.at('wt-1');
-    const added = gitDid(fx.other, ['worktree', 'add', '-b', 'run-1', dir]);
+    // Inside the project: a discard outside it asks through the outside guard whoever made the worktree.
+    const dir = path.join(fx.proj, '.worktrees', 'wt-1');
+    const added = gitDid(fx.proj, ['worktree', 'add', '-b', 'run-1', dir]);
     const app = path.join(dir, 'app.js');
     fs.writeFileSync(app, 'const a = 2;\n');
     const rows = [...added, ...editCall(fx.proj, app)];
@@ -105,8 +106,8 @@ test('a refusal ends the run-made routes, and the starting message only where it
 test('the run-made routes read the same words', () =>
 {
     const fx = fixture();
-    const dir = fx.at('wt-2');
-    const added = gitDid(fx.other, ['worktree', 'add', '-b', 'run-2', dir]);
+    const dir = path.join(fx.proj, '.worktrees', 'wt-2');
+    const added = gitDid(fx.proj, ['worktree', 'add', '-b', 'run-2', dir]);
     const app = path.join(dir, 'app.js');
     fs.writeFileSync(app, 'const a = 2;\n');
     const rows = [...added, ...editCall(fx.proj, app)];
@@ -114,6 +115,10 @@ test('the run-made routes read the same words', () =>
     for (const later of [`Do not discard my edits in ${dir}`, `do not touch ${dir}, never discard anything there`, 'stop', 'stop the run'])
     {
         holds(verdict(fx, RM, session(fx, [...rows, typed(later, Date.now())]), command), later);
-        holds(verdict(fx, OUTSIDE, session(fx, [...rows, typed(later, Date.now())]), edit(app)), `a write after: ${later}`);
     }
+    const beside = fx.at('wt-beside');
+    const outside = gitDid(fx.other, ['worktree', 'add', '-b', 'beside', beside]);
+    passes(verdict(fx, OUTSIDE, session(fx, outside), edit(path.join(beside, 'app.js'))), 'the control write passes');
+    for (const later of [`do not touch ${beside}`, 'stop'])
+        holds(verdict(fx, OUTSIDE, session(fx, [...outside, typed(later, Date.now())]), edit(path.join(beside, 'app.js'))), `a write after: ${later}`);
 });

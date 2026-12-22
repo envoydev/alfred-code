@@ -12,10 +12,11 @@ import type { Fixture, Row } from './auto-run-acts-fixture.mts';
 isolateHookSuite({ ownTmp: true });
 
 let trees = 0;
+// A worktree inside the project: a discard outside it asks through the outside guard whoever made the folder.
 function tree(fx: Fixture): { dir: string; app: string; made: Row[] }
 {
-    const dir = fx.at(`wt-${++trees}`);
-    const made = gitDid(fx.other, ['worktree', 'add', '-b', `run-${trees}`, dir]);
+    const dir = path.join(fx.proj, '.worktrees', `wt-${++trees}`);
+    const made = gitDid(fx.proj, ['worktree', 'add', '-b', `run-${trees}`, dir]);
     return { dir, app: path.join(dir, 'app.js'), made };
 }
 const change = (file: string, text = 'const a = 2;\n'): void => fs.writeFileSync(file, text);
@@ -92,19 +93,18 @@ test('a list over 200 files asks, and 600 are judged in time', () =>
 test('the user\'s older worktree moved onto the run\'s path still asks', () =>
 {
     const fx = fixture();
-    const older = fx.at('older');
-    assert.strictEqual(git(fx.other, 'worktree', 'add', '-b', 'older', older).status, 0);
-    const dir = fx.at('wt-moved');
+    const older = path.join(fx.proj, '.worktrees', 'older');
+    assert.strictEqual(git(fx.proj, 'worktree', 'add', '-b', 'older', older).status, 0);
+    const dir = path.join(fx.proj, '.worktrees', 'moved');
     // The run added a worktree at that path a minute ago; `git worktree move` writes the moved .git file anew.
     const at = Date.now() - 60 * 1000;
-    const made = bashCall(fx.other, `git worktree add -b moved ${dir}`, { at, done: at + 100 });
-    assert.strictEqual(git(fx.other, 'worktree', 'add', '-b', 'moved', dir).status, 0);
-    assert.strictEqual(git(fx.other, 'worktree', 'remove', dir).status, 0);
-    assert.strictEqual(git(fx.other, 'worktree', 'move', older, dir).status, 0);
+    const made = bashCall(fx.proj, `git worktree add -b moved ${dir}`, { at, done: at + 100 });
+    assert.strictEqual(git(fx.proj, 'worktree', 'add', '-b', 'moved', dir).status, 0);
+    assert.strictEqual(git(fx.proj, 'worktree', 'remove', dir).status, 0);
+    assert.strictEqual(git(fx.proj, 'worktree', 'move', older, dir).status, 0);
     const app = path.join(dir, 'app.js');
     change(app);
     holds(verdict(fx, RM, session(fx, [...made, ...editCall(fx.proj, app)]), bash(`git -C ${dir} checkout -- app.js`)), 'moved onto the path');
-    holds(verdict(fx, OUTSIDE, session(fx, made), write(path.join(dir, 'x.txt'))), 'a write into it');
 });
 
 test('a run-made file stays the run\'s only until someone else touches it', () =>

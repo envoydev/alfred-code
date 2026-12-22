@@ -44,7 +44,7 @@ function behaviours(proj: string, hooks: string): string[]
     fs.writeFileSync(path.join(fx.proj, 'app.js'), 'const a = 1;\n');
     git(fx.proj, 'add', '--', 'app.js');
     git(fx.proj, '-c', 'commit.gpgsign=false', 'commit', '-qm', 'seed');
-    const tree = fx.at('run-tree');
+    const tree = path.join(fx.proj, '.worktrees', 'run-tree');
     const added = gitDid(fx.proj, ['worktree', 'add', tree, '-b', 'run-tree']);
     fs.writeFileSync(path.join(tree, 'app.js'), 'const a = 2;\n');
     fs.writeFileSync(path.join(fx.proj, 'app.js'), 'const a = 2;\n');
@@ -53,6 +53,8 @@ function behaviours(proj: string, hooks: string): string[]
     const s = session(fx, [...added, ...editCall(fx.proj, path.join(tree, 'app.js'))], { prompt: `read \`${named}\` and tell me what it says` });
     const rm = path.join(hooks, 'guard-catastrophic-rm.js');
     const outside = path.join(hooks, 'guard-cross-project-write.js');
+    // The install holds preferences docs, so the session's first git write is handed them once; take that hold first.
+    verdict(fx, rm, s, bash('git reset --hard'), { cwd: tree });
     return [verdict(fx, rm, s, bash('git reset --hard'), { cwd: tree }), verdict(fx, rm, s, bash('git reset --hard')),
         verdict(fx, outside, s, readTool(named)), verdict(fx, outside, s, readTool(unnamed))];
 }

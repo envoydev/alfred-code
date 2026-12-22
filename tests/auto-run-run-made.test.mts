@@ -13,7 +13,14 @@ isolateHookSuite({ ownTmp: true });
 
 let trees = 0;
 // A linked worktree of the other repository, added by the session: its folder and the rows of the call that made it.
+// A discard is tried inside the project (outside it the outside guard asks for the git write anyway), a write in a
+// worktree of the other repository, where that guard is the one to pass.
 function tree(fx: Fixture): { dir: string; made: Row[] }
+{
+    const dir = path.join(fx.proj, '.worktrees', `wt-${++trees}`);
+    return { dir, made: gitDid(fx.proj, ['worktree', 'add', '-b', `run-${trees}`, dir]) };
+}
+function beside(fx: Fixture): { dir: string; made: Row[] }
 {
     const dir = fx.at(`wt-${++trees}`);
     return { dir, made: gitDid(fx.other, ['worktree', 'add', '-b', `run-${trees}`, dir]) };
@@ -37,14 +44,14 @@ test('the branch option may follow the path and the add may be quiet, never a fo
     const fx = fixture();
     for (const [name, args] of [['after', (dir: string) => ['worktree', 'add', dir, '-b', 'after']], ['quiet', (dir: string) => ['worktree', 'add', '-q', dir, '--quiet', '-b', 'quiet']]] as const)
     {
-        const dir = fx.at(`wt-${name}`);
-        const made = gitDid(fx.other, args(dir));
+        const dir = path.join(fx.proj, '.worktrees', `wt-${name}`);
+        const made = gitDid(fx.proj, args(dir));
         dirty(dir);
         passes(verdict(fx, RM, session(fx, [...made, ...editCall(fx.proj, path.join(dir, 'app.js'))]), bash(`git -C ${dir} checkout -- app.js`)), name);
     }
-    const dir = fx.at('wt-after');
+    const dir = path.join(fx.proj, '.worktrees', 'wt-after');
     for (const command of [`git worktree add ${dir} -B after`, `git worktree add -f ${dir} after`, `git worktree add ${dir} --force`])
-        holds(verdict(fx, RM, session(fx, bashCall(fx.other, command)), bash(`git -C ${dir} checkout -- app.js`)), command);
+        holds(verdict(fx, RM, session(fx, bashCall(fx.proj, command)), bash(`git -C ${dir} checkout -- app.js`)), command);
 });
 
 test('a discard there still asks with no run-made proof', () =>
@@ -58,9 +65,9 @@ test('a discard there still asks with no run-made proof', () =>
     holds(verdict(fx, RM, s, bash(command), { payload: { agent_id: 'seat-1' } }), 'a seat');
     holds(verdict(fx, RM, { sid: s.sid, file: `${s.file}.none` }, bash(command)), 'no transcript');
     holds(verdict(fx, RM, session(fx, []), bash(command)), 'a worktree another session made');
-    holds(verdict(fx, RM, session(fx, bashCall(fx.other, `git worktree add ${dir}`, { isError: true })), bash(command)), 'the add failed');
-    holds(verdict(fx, RM, session(fx, bashCall(fx.other, `git worktree add ${dir}`, { sidechain: true })), bash(command)), 'a seat added it');
-    holds(verdict(fx, RM, session(fx, bashCall(fx.other, `git worktree add ${dir} && echo done`)), bash(command)), 'the add was no plain call');
+    holds(verdict(fx, RM, session(fx, bashCall(fx.proj, `git worktree add ${dir}`, { isError: true })), bash(command)), 'the add failed');
+    holds(verdict(fx, RM, session(fx, bashCall(fx.proj, `git worktree add ${dir}`, { sidechain: true })), bash(command)), 'a seat added it');
+    holds(verdict(fx, RM, session(fx, bashCall(fx.proj, `git worktree add ${dir} && echo done`)), bash(command)), 'the add was no plain call');
     for (const name of ['guard-run-made', 'guard-catastrophic-rm:run-made'])
         holds(verdict(fx, RM, session(fx, made), bash(command), { env: { ALFRED_CODE_HOOKS_OFF: name } }), `switched off: ${name}`);
 });
@@ -97,20 +104,20 @@ test('a worktree removed and made again by hand still asks', () =>
 {
     const fx = fixture();
     const { dir, made } = tree(fx);
-    const removed = [...made, ...gitDid(fx.other, ['worktree', 'remove', '--force', dir])];
-    assert.strictEqual(git(fx.other, 'worktree', 'add', '-b', 'by-hand', dir).status, 0);
+    const removed = [...made, ...gitDid(fx.proj, ['worktree', 'remove', '--force', dir])];
+    assert.strictEqual(git(fx.proj, 'worktree', 'add', '-b', 'by-hand', dir).status, 0);
     dirty(dir);
     const command = `git -C ${dir} checkout -- app.js`;
     holds(verdict(fx, RM, session(fx, removed), bash(command)), 'the run removed it');
     // Removed and added again outside the session: the folder's .git file is newer than the call that made it.
-    const old = session(fx, bashCall(fx.other, `git worktree add ${dir}`, { at: Date.now() - 60 * 60 * 1000 }));
+    const old = session(fx, bashCall(fx.proj, `git worktree add ${dir}`, { at: Date.now() - 60 * 60 * 1000 }));
     holds(verdict(fx, RM, old, bash(command)), 'made again by hand');
 });
 
 test('a create and an edit in a run-made worktree, and of a run-made file, go on unasked', () =>
 {
     const fx = fixture();
-    const { dir, made } = tree(fx);
+    const { dir, made } = beside(fx);
     const file = fx.put('notes-dir/made.md');
     const s = session(fx, [...made, ...writeCall(fx.proj, file)]);
     passes(verdict(fx, OUTSIDE, s, write(path.join(dir, 'fresh.txt'))), 'a new file in the worktree');
@@ -125,7 +132,7 @@ test('a create and an edit in a run-made worktree, and of a run-made file, go on
 test('a write still asks where one target or the act is not the run\'s', () =>
 {
     const fx = fixture();
-    const { dir, made } = tree(fx);
+    const { dir, made } = beside(fx);
     const file = fx.put('notes-dir/made.md');
     const theirs = fx.put('notes-dir/theirs.md');
     const s = session(fx, [...made, ...writeCall(fx.proj, file), ...writeCall(fx.proj, theirs, 'update')]);

@@ -119,9 +119,11 @@ export function envOf(fx: Fixture, extra: Record<string, string> = {}): NodeJS.P
 }
 
 export interface RunOptions { env?: Record<string, string>; cwd?: string; payload?: Row }
+// The entry a call really goes through: the shell dispatcher or the file one, beside the guard the case names.
+const entryOf = (hook: string, tool: Row): string => path.join(path.dirname(hook), tool['tool_name'] === 'Bash' ? 'shell-guards.js' : 'file-guards.js');
 export function verdict(fx: Fixture, hook: string, s: Session, tool: Row, { env = {}, cwd = fx.proj, payload = {} }: RunOptions = {}): string
 {
-    const r = spawnSync(process.execPath, [hook], {
+    const r = spawnSync(process.execPath, [entryOf(hook, tool)], {
         cwd: fx.proj, encoding: 'utf8', env: envOf(fx, env),
         input: JSON.stringify({ cwd, session_id: s.sid, transcript_path: s.file, hook_event_name: 'PreToolUse', ...tool, ...payload }),
     });
