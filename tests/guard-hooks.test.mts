@@ -5223,7 +5223,7 @@ test('guard-protected-force-push: the remote default branch is protected, and th
   const fp = (command: string) => runIn('guard-protected-force-push.js', { tool_name: 'Bash', cwd: dir, tool_input: { command } }, { cwd: dir });
   const denied = fp('git push --force origin trunk');
   assert.equal(denied.status, 'ask', 'a force of the remote default');
-  assert.match(denied.stderr, /theirs to run: give them the exact command to type themselves/);
+  assert.match(denied.stderr, /theirs to decide: run it again after their next message, so this guard can ask them/);
   assert.equal(fp('git push origin :trunk').status, 'ask', 'a delete of it');
   assert.equal(fp('git push -f').status, 'ask', 'a bare force while HEAD is the default');
   assert.equal(fp('git push origin trunk').status, 0, 'an ordinary push of it passes');

@@ -17,7 +17,19 @@ The asks of `/alfred-code:init`, `update`, `configure` and `validate` are never 
 outlives the run: it stays on for the session until the user types `/alfred-code:mode:auto-run off`. The limits stay
 where they are - nothing outward, nothing paid. A guard's security ask - a credential shown, work discarded, a write
 outside the project, a protective guard switched off - is never auto-run's to allow: take its safe option and list the
-act for the user in the close. A guard block goes by its class:
+act for the user in the close.
+
+Two kinds of act go on alone, so run them and do not park them yourself:
+
+- an act that touches only what this run made: a discard inside a worktree the run added, a write into it or onto a
+  file the run created outside the project;
+- an act the user's prompt asked for: a path or a command their typed message names.
+
+Always an ask, whatever the prompt says: a discard of uncommitted work the run did not make, a stash, a delete outside
+the project, a secret, a guard switched off, remote or encoded code, a force push, the commit gate, a recursive delete
+of a root, home, project or current folder. A seat gets neither pass: the main session runs the act.
+
+A guard block goes by its class:
 
 - A block that leads 'Not asked - take this route instead: <route>' is a deny: take the route.
 - A critical act (a credential shown, work discarded, a write outside the project, a protective guard switched off, a
@@ -25,6 +37,8 @@ act for the user in the close. A guard block goes by its class:
   with no typed message) or the guard level is `low`. A routine act is parked.
 - A block that opens '<guard>: parked for the user - ...' is a parked act: do the work that does not need it, never
   reach it by another command, and list its command under 'Left for you' in the close. The turn's end prints the list.
+  When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a
+  prompt. Never hand them a command to type.
 - At the first parked act of a run, send one push notification (PushNotification, where this session has it):
   'Auto-run parked: <act>'. When a seat's report names a parked act and no push was sent this run, send one.
 - A seat never prompts (level `high` aside): its blocks deny or park, and its report says 'Parked for the user: <act>'.

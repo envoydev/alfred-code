@@ -188,8 +188,8 @@ function main()
     blockCall(payload, 'critical',
         'Blocked: rewriting or deleting a shared branch (main/master/develop, or the remote\'s default branch) is forbidden - a house rule enforced here, no prose copy to consult - ' +
         'no force-push, branch deletion, or --mirror. Push to a feature branch and open a PR; ' +
-        'use --force-with-lease only on your own feature branch. If the user wants this push, it is theirs to run: ' +
-        'give them the exact command to type themselves (a `!` prefix runs it in this session), never a way around this guard.\n');
+        'use --force-with-lease only on your own feature branch. If the user wants this push, it is theirs to decide: ' +
+        'run it again after their next message, so this guard can ask them - never a way around this guard.\n');
 }
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.

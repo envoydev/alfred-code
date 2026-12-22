@@ -350,7 +350,17 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   reason and marks them handed before it answers, so a Yes would run the change before the docs reach the model and a No
   would drop them (hooks audit 2026-11-29 B12-PS1). `canAsk` never reads the auto-run stamp, so the park decision sits
   in `guardMode` (at level `high` nothing parks): under auto-run a routine act parks always,
-  and a critical act parks when the user is away (10 minutes with no typed message) or at level `low`. `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `variables.json`;
+  and a critical act parks when the user is away (10 minutes with no typed message) or at level `low`.
+  **A parked act is asked again** (2026-12-22): `parkAct` also appends `{ ts, key }` to `<parked file>.seen` (the key a
+  sha256 of the tool name and the whole command or path, at most 200 rows, never cleared by `clearParked`, swept by
+  `sweepStale`'s `PARKED-` prefix). A routine act whose key was parked before the user's newest typed message, with the
+  user present, asks instead of parking; an unreadable list parks.
+  **Two pass routes under auto-run**, main session only, each switched off alone: `run-made.mts` (`guard-run-made`) lets
+  a discard or a write go on in a worktree this session added, or onto a file its Write call created; `prompt-asked.mts`
+  (`guard-prompt-asked`) lets an outside read, write or command go on where the user's typed message named it. Both
+  answer 'ask or park' on any doubt, both are `HOOK_MODULES` modules, and neither is consulted by the secret, web-code,
+  force-push or commit guards. No shipped text hands the user a `!` command (lint check 75).
+  `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `variables.json`;
   any other value asks) brings the plain block back everywhere, a route site with its route lead; under auto-run a critical or routine act still parks (level `high` aside). The helper never answers `allow`: a call no guard judged harmful gets
   no output, as before, and a failure inside it writes a `deny`, never nothing. It sets `global.BLOCK_VERDICT`, so the block row each
   guard writes is as before and `analyze-usage.js --hook-blocks` still counts each fired block. Since guard prompt classes (2026-12-03) each block row also carries `decision` (`ask`, `deny` or `park`), `cls` (`route`, `critical` or `routine`) and `run` (the run marker's `at:` value, else `session:<id>`), from `hook-prelude-verdict.mts verdictFields`: the row is written AFTER the verdict, ONE row per block, and a row naming a `mode` (a probe or a hand-over) or a Stop or PostToolUse hold, which no ask or deny answers, carries none. The dispatchers collect each guard's

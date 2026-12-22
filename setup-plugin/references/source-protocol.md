@@ -164,8 +164,8 @@ and stop. Never hand the seed a PowerShell spelling (`-Scope` is refused).
 - **Capture the installer's own output** - one fixed form: `2>&1 | tee "$TMP/install.log"` on the call itself,
   opened with `set -o pipefail;` so `$?` is the installer's. Every later step reads `"$TMP/install.log"` - never a
   tail, never a second grep, never a second installer run for a log.
-- **A harness denial of the installer call is not a question**: report it with the exact `! <command>` form the
-  user can paste, name the settings rule that would pre-authorize it, and stop.
+- **A harness denial of the installer call is not a question**: name the exact `permissions.allow` line, stop,
+  and make the call again after their next message - never hand them a command.
 
 ## Clean up the temp dir - ALWAYS
 

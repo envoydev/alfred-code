@@ -16,7 +16,7 @@ import { lintRealpathPins } from './pins.mts';
 import { errorMessage, localSkillDirs, lintSharedRules } from './checks-1.mts';
 import { lintWorkflows, workflowFiles, lintReferencePointers, lintSkillHeadings, checkSkillScriptMarkers, lintSeatRowsServerFree, lintReferenceContents } from './checks-2.mts';
 import { setupAskFiles, lintSetupAskPresence, lintAskTemplates, lintFlowAskPresence, lintPageScripts, lintHtmlSeatPins } from './checks-3.mts';
-import { lintRetiredNames, stackTextFiles, lintLegacyNames, lintOldLocations, lintOldVariablesName, lintOldVariablesDocs, lintSuperpowersCites, lintRetiredQuality, lintUmbrellaTopics, repoTextFiles } from './checks-4.mts';
+import { lintRetiredNames, stackTextFiles, lintLegacyNames, lintOldLocations, lintOldVariablesName, lintOldVariablesDocs, lintSuperpowersCites, lintBangHandoff, lintRetiredQuality, lintUmbrellaTopics, repoTextFiles } from './checks-4.mts';
 import { flag } from './findings.mts';
 import type { LintContext } from './context.mts';
 
@@ -282,5 +282,7 @@ export function tailChecks(): void
     for (const finding of lintRealpathPins(repoTextFiles())) flag(finding);
     // 72. No tracked comment cites a file under the machine-local docs/superpowers/.
     for (const finding of lintSuperpowersCites(repoTextFiles())) flag(finding);
+    // 75. No shipped text hands the user a `!` command.
+    for (const finding of lintBangHandoff(repoTextFiles())) flag(finding);
     for (const finding of lintMarketplaceSchema()) flag(finding);
 }
