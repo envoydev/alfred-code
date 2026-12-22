@@ -8,6 +8,7 @@ import { seedSkillBudget } from './skill-budget.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import * as modes from './modes.mts';
 import * as variables from './variables.mts';
+import { AGENTS_KEY } from '../../stack/hooks/layout-variables.mts';
 import type { WriteOptions, Managed, Rows, Env, Decision, Log } from './settings-types.mts';
 import { readSettings, putFile } from './settings-files.mts';
 import { plain } from './settings-shape.mts';
@@ -39,6 +40,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
         docsPath = null, autoCompact = null, hooksOff, hooksAnswered = false, hooksOffInputs = null, renamed = null,
         inheritedOverrides = null, sharedFile = null, attribution = null, worktreeBase = null, skillBudget = null, compactWindows = null,
         variablesFile = null, keepOwn = false, routeKey = null, note = () => {}, report = null,
+        agentsMine = null, agentsTeam = false,
     } = opts;
     ({ denySpecs: ctx.denySpecs = [], mcpOff: ctx.mcpOff = [], dropEmptyApprovals: ctx.dropEmptyApprovals = false, catalog: ctx.catalog = [], migrations: ctx.migrations = {},
         docsVersioning: ctx.docsVersioning, memory: ctx.memory = null, agents: ctx.agents = null, inheritedEnv: ctx.inheritedEnv = null, ledger: ctx.ledger = {},
@@ -85,7 +87,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     // the move carried is not: its row was settings.json's until this run, and the value this file holds is the user's.
     ctx.hereRows = (ctx.prior && ctx.prior.env && ctx.prior.env[ctx.label]) || {};
     const mine = [...settingsHad].filter((k) => !stackSeed(ctx, k));
-    const own = keepOwn && ctx.vars && mine.length ? Object.fromEntries(mine.map((k) => [k, ctx.settingsEnv[k]])) : null;
+    let own = keepOwn && ctx.vars && mine.length ?Object.fromEntries(mine.map((k) => [k, ctx.settingsEnv[k]])) : null;
     for (const key of own ? mine : []) delete ctx.settingsEnv[key];
     const fileValues: Env = {};
     if (ctx.vars && variablesFile && (ctx.data.env === undefined || plain(ctx.data.env)))
@@ -198,6 +200,9 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
         ctx.log(`  ${ctx.label}: ${SKILL_BUDGET_KEY} ${String(ctx.data[SKILL_BUDGET_KEY])} - the skill listing keeps every stack description in a 200K window`);
     }
     // Ruling 10: the override rides applyEnv's overlay, so a rename or a retire reaches it and a flag's decision lands in it.
+    // --agents-mine needs one even where this file held no stack variable: the env below is the merged view, whose agents key is
+    // the team file's, so a write there would reach the team and a removal would take the team's key.
+    if (agentsMine && own === null && keepOwn && ctx.vars) own = {};
     ctx.overlay = own;
     // A mode is never seeded into the file it is typed in: with no variables.json to take a seed, the mode keys get none here.
     const childSeeds: ((key: string) => boolean) | null = ctx.childEnv ? (key) => childSeedsOf(ctx, key) : null;
@@ -211,7 +216,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     let moveWrote = false;
     const flush = (): void => { ctx.log = realLog; hold.flush = null; for (const [line, named] of heldOut.splice(0)) if (!named || moveWrote) realLog(line); };
     if (varsLine) { ctx.log = (line: string) => { heldOut.push([line, line.startsWith(varsLine)]); }; hold.flush = flush; }
-    if (applyEnv((ctx.data.env ??= {}), { catalog: ctx.catalog, migrations: ctx.migrations, docsVersioning: ctx.docsVersioning, docsPath, autoCompact, memory: ctx.memory, agents: ctx.agents, hooksOff, hooksAnswered, hooksOffInputs: hooksOffInputs ? { ...hooksOffInputs, hashOf: valueHash } : null,
+    if (applyEnv((ctx.data.env ??= {}), { catalog: ctx.catalog, migrations: ctx.migrations, docsVersioning: ctx.docsVersioning, docsPath, autoCompact, memory: ctx.memory, agents: ctx.agents, agentsMine, agentsTeam, hooksOff, hooksAnswered, hooksOffInputs: hooksOffInputs ? { ...hooksOffInputs, hashOf: valueHash } : null,
         renamedHooks: (renamed && renamed.hooks) || {}, inherited: ctx.inheritedEnv, overlay: ctx.overlay, log: ctx.log, label: ctx.label, overlayLabel: ctx.label, stackWrote: (fileLabel: string, key: string, value: unknown) => stackWrote(ctx, fileLabel, key, value),
         seeds: childSeeds || noModeSeed ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) : null, seedLabel: ctx.vars ? (key) => (ctx.MOVED.has(key) || Object.hasOwn(fileValues, key) ? path.basename(variablesFile!) : ctx.label) : null,
         chain: ctx.childEnv && ctx.childEnv.linked ? { values: ctx.memberEnv, ignored: ctx.childEnv.ignored || [] } : null }) && !ctx.vars) ctx.changed = true;
@@ -261,6 +266,9 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     const priorHere = ctx.vars && priorEnv(ctx, ctx.label) ? { ...priorEnv(ctx, ctx.label), ...priorEnv(ctx, layout.VARIABLES_LEDGER) } : priorEnv(ctx, ctx.label);
     const envShared = ledgerEnv({ name: ctx.label, env: ctx.data.env, before: envBefore, prior: priorHere, release: releaseEnv, seedsOf: (key: string) => seedsOf(ctx, key), written: writtenNow, kept, migrations: ctx.migrations, log: ctx.log, labelOf: (key: string) => (ctx.vars && variablesFile && ctx.MOVED.has(key) && !unfitValue(ctx.data.env?.[key]) ? path.basename(variablesFile) : ctx.label) });
     if (envShared.changed && !ctx.vars) ctx.changed = true;
+    // A developer's own choice is never the stack's row (D8). Where the variables file is this run's to write, the row under this
+    // label is the team key's and moves with it below.
+    if (agentsTeam && !ctx.vars) delete envShared.managed[AGENTS_KEY];
     managedEnv[ctx.label] = envShared.managed;
     // R098: the keys this file held before the run, under the names the env pass renamed them to
     // What a failed variables.json write keeps in this file: the stack's rows it held, and the rows the move carried out of

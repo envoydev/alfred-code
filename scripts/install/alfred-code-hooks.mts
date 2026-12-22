@@ -268,6 +268,8 @@ export function installHooksAndRules(ctx: Ctx): void
         memory: ctx.args.memory ? { value: ctx.args.memory } : null,
         // `--agents <list>`: which agents alfred serves (settings.mts applyEnv 3f).
         agents: ctx.args.agents ? { value: ctx.args.agents } : null,
+        // `--agents-mine`: one developer's own value, and whether git tracks the team's file (settings-env.mts 3g).
+        agentsMine: ctx.agentsMine, agentsTeam: ctx.agentsTeam,
         docsVersioning: {
             value: ctx.args.docsVersioning || ctx.docsVersioningCarry || ctx.docsReseed || '',
             why: ctx.args.docsVersioning ? '--docs-versioning' : ctx.docsVersioningCarry ? 'the old root was kept out of git'

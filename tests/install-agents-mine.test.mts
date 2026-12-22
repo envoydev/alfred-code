@@ -1,0 +1,272 @@
+// --agents-mine in the settings pass: one developer's own agents value lands in settings.local.json, never in a file git tracks
+// and with no ledger row. The refusals themselves and the team read are install-agents.test.mts's.
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
+
+const SEL = 'rule markdown-docs\n';
+const KEY = 'ALFRED_CODE_AGENTS';
+const LOCAL = ['.claude', 'settings.local.json'];
+const HELD = ['.alfred', 'variables.json'];
+const readOr = (file: string): string => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+const localFile = (repo: string): string => path.join(repo, ...LOCAL);
+const heldFile = (repo: string): string => path.join(repo, ...HELD);
+const envOf = (text: string): Record<string, string> => (JSON.parse(text || '{}') as { env?: Record<string, string> }).env ?? {};
+const stampLine = (repo: string, key: string): string =>
+    readOr(path.join(repo, '.claude', 'alfred-code.stamp')).split('\n').find((l) => l.startsWith(`${key}:`)) ?? '';
+const gitIn = (repo: string, ...a: string[]): string =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-C', repo, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const mtime = (file: string): number => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
+const ignoreLocal = (repo: string): void => fs.writeFileSync(path.join(repo, '.git', 'info', 'exclude'), '.claude/settings.local.json\n');
+const patch = (file: string, change: (data: Record<string, unknown>) => void): void =>
+{
+    const data = JSON.parse(readOr(file) || '{}') as Record<string, unknown>;
+    change(data);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
+};
+const setLocal = (repo: string, value: string): void =>
+    patch(localFile(repo), (data) => { data.env = { ...(data.env as object), [KEY]: value }; });
+// The team's value written by hand: no ledger row and no answered-env entry names the key.
+const commitTeam = (repo: string, value = 'claude'): void =>
+{
+    patch(heldFile(repo), (data) => { data.Agents = value; });
+    gitIn(repo, 'add', '-f', '.alfred/variables.json');
+    gitIn(repo, 'commit', '-qm', 'team values');
+};
+
+interface Seen { local: string; held: string; localAt: number; heldAt: number; managed: string; answered: string; status: string; mdc: string[]; exclude: string }
+const seen = (repo: string): Seen => ({
+    local: readOr(localFile(repo)), held: readOr(heldFile(repo)), localAt: mtime(localFile(repo)), heldAt: mtime(heldFile(repo)),
+    managed: stampLine(repo, 'managed-env'), answered: stampLine(repo, 'answered-env'),
+    status: gitIn(repo, 'status', '--porcelain', '--untracked-files=no'),
+    mdc: fs.existsSync(path.join(repo, '.cursor', 'rules')) ? fs.readdirSync(path.join(repo, '.cursor', 'rules')) : [],
+    exclude: readOr(path.join(repo, '.git', 'info', 'exclude')),
+});
+
+interface Case { scope?: string; commit?: boolean; lay?: (repo: string, work: string) => void; runs: string[][]; tools?: Record<string, string> }
+// An install that writes the team project's files, then one update per entry of `runs`. `before` is the state the first update found.
+const team = ({ scope = 'project', commit = true, lay, runs, tools = {} }: Case) =>
+{
+    let before: Seen | null = null;
+    const r = seedRun<null, Seen>(['install', ...runs.map(() => 'update')], SEL, {
+        failOk: true, tools, each: seen, prepare: ignoreLocal,
+        args: [['--scope', scope], ...runs.map((flags, i) => (repo: string, work: string): string[] =>
+        {
+            if (i === 0)
+            {
+                if (commit) commitTeam(repo);
+                lay?.(repo, work);
+                before = seen(repo);
+            }
+            return ['--scope', scope, '--installed-only', ...flags];
+        })],
+    });
+    assert.strictEqual(r.codes[0], 0, r.errs[0]);
+    return { ...r, before: before as unknown as Seen, after: r.steps.at(-1)!, first: r.steps[1]! };
+};
+const ok = <T extends { codes: number[]; errs: string[] }>(r: T): T => { assert.deepStrictEqual(r.codes, r.codes.map(() => 0), r.errs.join('\n')); return r; };
+const MINE = ['--agents-mine', 'cursor'];
+const WROTE = /settings\.local\.json env: ALFRED_CODE_AGENTS absent -> 'cursor' \(--agents-mine\)/;
+
+test('T1: --agents-mine at local scope with a tracked team file writes settings.local.json only', POSIX_ONLY, () =>
+{
+    const r = ok(team({ scope: 'local', runs: [MINE] }));
+    assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', r.out);
+    assert.match(r.out, WROTE);
+    assert.strictEqual(r.after.held, r.before.held);
+    assert.doesNotMatch(r.after.managed, /ALFRED_CODE_AGENTS/);
+    assert.doesNotMatch(r.after.answered, /ALFRED_CODE_AGENTS/);
+    assert.strictEqual(r.after.status, '');
+});
+
+// The team file's install recorded the key's row under variables.json; a developer's choice adds none for settings.local.json.
+test('T1: --agents-mine at project scope writes settings.local.json only, with no ledger row for it', POSIX_ONLY, () =>
+{
+    const r = ok(team({ runs: [MINE] }));
+    assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', r.out);
+    assert.match(r.out, WROTE);
+    assert.strictEqual(r.after.held, r.before.held);
+    assert.doesNotMatch(r.after.managed, /settings\.local\.json:ALFRED_CODE_AGENTS/);
+    assert.doesNotMatch(r.after.answered, /ALFRED_CODE_AGENTS/);
+    assert.strictEqual(r.after.status, '');
+});
+
+const GIT_REAL = process.platform === 'win32' ? '' : execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+const NOT_IGNORED = '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore';
+
+const REFUSED: [string, string, Omit<Case, 'runs'>][] = [
+    ['an untracked variables.json', "!! agents: variables.json is not the team's here - pass --agents", { commit: false }],
+    // git reports a tracked file as not ignored, so the ignore line is the one that applies first.
+    ['a committed settings.local.json', NOT_IGNORED,
+        { lay: (repo) => { setLocal(repo, 'claude'); gitIn(repo, 'add', '-f', '.claude/settings.local.json'); gitIn(repo, 'commit', '-qm', 'local'); } }],
+    ['no ignore rule', NOT_IGNORED, { lay: (repo) => fs.writeFileSync(path.join(repo, '.git', 'info', 'exclude'), '') }],
+    ['a git that cannot say whether it is ignored', '!! agents: git could not say whether .claude/settings.local.json is ignored - your own choice is not written',
+        { tools: { git: `case "$*" in *check-ignore*settings.local.json*) exit 128;; esac\nexec ${GIT_REAL} "$@"` } }],
+];
+for (const [what, line, c] of REFUSED)
+    test(`T2: --agents-mine with ${what} writes nothing`, POSIX_ONLY, () =>
+    {
+        const r = ok(team({ ...c, runs: [MINE] }));
+        assert.ok(r.out.includes(line), r.out);
+        assert.notStrictEqual(envOf(r.after.local)[KEY], 'cursor', r.after.local);
+        assert.doesNotMatch(r.out, /\(--agents-mine\)/);
+        assert.deepStrictEqual(r.after.mdc, r.before.mdc);
+        assert.strictEqual(r.after.exclude, r.before.exclude);
+    });
+
+test('T3: a garbage settings.local.json refuses --agents-mine', POSIX_ONLY, () =>
+{
+    const r = ok(team({ lay: (repo) => fs.writeFileSync(localFile(repo), '{'), runs: [MINE] }));
+    assert.match(r.out, /!! agents: \.claude\/settings\.local\.json is not valid JSON - your own choice is not written/);
+    assert.strictEqual(r.after.local, '{');
+    assert.deepStrictEqual(r.after.mdc, r.before.mdc);
+    assert.strictEqual(r.after.exclude, r.before.exclude);
+});
+
+test('T3: --agents-mine team removes a literal and says so', POSIX_ONLY, () =>
+{
+    for (const scope of ['project', 'local'])
+    {
+        const r = ok(team({ scope, lay: (repo) => setLocal(repo, 'cursor'), runs: [['--agents-mine', 'team']] }));
+        assert.ok(!(KEY in envOf(r.after.local)), r.after.local);
+        assert.match(r.out, /settings\.local\.json env: ALFRED_CODE_AGENTS 'cursor' removed \(--agents-mine team\) - the team's value serves you again/);
+        assert.strictEqual(r.after.held, r.before.held);
+    }
+});
+
+// A value that is not one of the three is malformed and a team project refuses the run before any write; white space alone reads
+// as unset, so it is the one non-literal that reaches the settings pass.
+test('T3: --agents-mine team keeps a non-literal that reads as unset, and names it by its length', POSIX_ONLY, () =>
+{
+    for (const scope of ['project', 'local'])
+    {
+        const r = ok(team({ scope, lay: (repo) => setLocal(repo, ' '), runs: [['--agents-mine', 'team']] }));
+        assert.strictEqual(envOf(r.after.local)[KEY], ' ', r.after.local);
+        assert.match(r.out, /!! settings\.local\.json env: ALFRED_CODE_AGENTS kept - \(1 chars\) is not one of claude, cursor, claude,cursor, so it is yours/);
+        assert.strictEqual(r.after.held, r.before.held);
+    }
+});
+
+test('T3: --agents-mine team over a malformed value is refused before anything is written', POSIX_ONLY, () =>
+{
+    const r = team({ lay: (repo) => setLocal(repo, 'vscode'), runs: [['--agents-mine', 'team']] });
+    assert.strictEqual(r.codes[1], 1, r.out);
+    assert.match(r.errs[1]!, /pass --agents-mine claude\|cursor\|claude,cursor/);
+    assert.strictEqual(r.after.local, r.before.local);
+    assert.strictEqual(r.after.held, r.before.held);
+});
+
+test('T3: a second update after --agents-mine keeps the value at each scope', POSIX_ONLY, () =>
+{
+    for (const scope of ['project', 'user', 'local'])
+    {
+        const r = ok(team({ scope, runs: [MINE, [], []] }));
+        assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', `${scope}: ${r.after.local}`);
+        assert.strictEqual(r.after.held, r.before.held, scope);
+        assert.doesNotMatch(r.after.managed, /settings\.local\.json:ALFRED_CODE_AGENTS/, scope);
+    }
+});
+
+test('T3/D8.1: the first --agents-mine at project scope with no stack variable in settings.local.json lands there', POSIX_ONLY, () =>
+{
+    const r = ok(team({ lay: (repo) => patch(localFile(repo), (data) => { delete data.env; }), runs: [MINE] }));
+    assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', r.out);
+    assert.strictEqual(r.after.held, r.before.held);
+});
+
+// The same with nothing held: the key in the merged view is the team's, and taking it out would delete it from the team file.
+test('T3: --agents-mine team with nothing held never takes the team\'s own key', POSIX_ONLY, () =>
+{
+    const r = ok(team({ lay: (repo) => patch(localFile(repo), (data) => { delete data.env; }), runs: [['--agents-mine', 'team']] }));
+    assert.strictEqual(r.after.held, r.before.held, r.out);
+    assert.match(r.out, /agents: no choice of yours is held here - nothing removed/);
+});
+
+test('T7: a plain --agents after a developer value writes the team key at project scope', POSIX_ONLY, () =>
+{
+    const r = ok(team({ runs: [MINE, ['--agents', 'claude,cursor']] }));
+    assert.strictEqual((JSON.parse(r.after.held) as { Agents?: unknown }).Agents?.toString(), 'claude,cursor', r.out);
+    assert.strictEqual(envOf(r.after.local)[KEY], 'cursor');
+    assert.match(r.after.managed, /variables\.json:ALFRED_CODE_AGENTS/);
+});
+
+test('T7: a plain --agents after a developer value is dropped at local scope', POSIX_ONLY, () =>
+{
+    const r = ok(team({ scope: 'local', runs: [MINE, ['--agents', 'claude,cursor']] }));
+    assert.strictEqual(r.after.held, r.before.held, r.out);
+    assert.strictEqual(envOf(r.after.local)[KEY], 'cursor');
+    assert.match(r.out, /pass --agents-mine claude,cursor/);
+});
+
+test('T7: outside a team project a plain --agents still lands in settings.local.json where it holds the key', POSIX_ONLY, () =>
+{
+    const r = ok(team({ commit: false, lay: (repo) => { fs.writeFileSync(path.join(repo, '.git', 'info', 'exclude'), ''); setLocal(repo, 'claude'); }, runs: [['--agents', 'cursor']] }));
+    assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', r.out);
+});
+
+test('Review Focus 1: in a linked worktree --agents-mine writes the worktree\'s own file', POSIX_ONLY, () =>
+{
+    let main = '';
+    let linked = '';
+    let mainBefore = '';
+    // The installer runs in a worktree only where its `.claude` holds its own install record, so the main checkout's is copied in.
+    const r = seedRun<{ main: string; linked: string }>(['install', 'update'], SEL, {
+        prepare: ignoreLocal, cwds: ['repo', 'linked'], failOk: true,
+        inspect: () => ({ main: readOr(localFile(main)), linked: readOr(localFile(linked)) }),
+        args: [['--scope', 'project'], (repo: string, work: string) =>
+        {
+            main = repo;
+            linked = path.join(work, 'linked');
+            commitTeam(repo);
+            gitIn(repo, 'worktree', 'add', '-q', linked);
+            fs.cpSync(path.join(repo, '.claude'), path.join(linked, '.claude'), { recursive: true, verbatimSymlinks: true });
+            fs.rmSync(localFile(linked), { force: true });
+            mainBefore = readOr(localFile(repo));
+            return ['--scope', 'project', '--installed-only', ...MINE];
+        }],
+    });
+    assert.deepStrictEqual(r.codes, [0, 0], r.errs.join('\n'));
+    assert.strictEqual(envOf(r.result.linked)[KEY], 'cursor', r.out);
+    assert.strictEqual(r.result.main, mainBefore);
+});
+
+test('Review Focus 3: --agents-mine team with nothing held writes nothing', POSIX_ONLY, () =>
+{
+    for (const scope of ['project', 'local'])
+    {
+        // Two flagless updates first: the files are settled before the run that is measured.
+        const r = ok(team({ scope, runs: [[], ['--agents-mine', 'team']] }));
+        assert.match(r.out, /agents: no choice of yours is held here - nothing removed/);
+        assert.deepStrictEqual([r.after.local, r.after.held, r.after.localAt, r.after.heldAt], [r.first.local, r.first.held, r.first.localAt, r.first.heldAt], scope);
+    }
+});
+
+test('Review Focus 4: --agents-mine equal to the team value is written', POSIX_ONLY, () =>
+{
+    const r = ok(team({ runs: [['--agents-mine', 'claude']] }));
+    assert.strictEqual(envOf(r.after.local)[KEY], 'claude', r.out);
+});
+
+test('Review Focus 5: a second identical --agents-mine changes nothing', POSIX_ONLY, () =>
+{
+    for (const scope of ['project', 'local'])
+    {
+        const r = ok(team({ scope, runs: [MINE, MINE] }));
+        assert.doesNotMatch(r.out, /-> 'cursor'/);
+        assert.strictEqual(r.after.local, r.first.local, scope);
+        assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', scope);
+        assert.strictEqual(r.after.held, r.before.held, scope);
+    }
+});
+
+test('grade finding 6: --agents-mine cursor writes over a malformed settings.local.json value', POSIX_ONLY, () =>
+{
+    const r = ok(team({ scope: 'local', lay: (repo) => setLocal(repo, 'Cursor'), runs: [MINE] }));
+    assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', r.out);
+    assert.match(r.out, /ALFRED_CODE_AGENTS 'Cursor' -> 'cursor' \(--agents-mine\)/);
+    assert.strictEqual(r.after.held, r.before.held);
+});
