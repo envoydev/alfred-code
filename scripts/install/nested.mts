@@ -94,8 +94,8 @@ const LINE = Object.freeze({
     removed: /^\s+(?:skill|agent|rule|file|hook|mcp) removed: /,
     cursorRemoved: /^\s*cursor rule removed: /,
     cursorKept: /^\s*cursor rule kept: (\S+) - (.+)$/,
-    // A developer's own agents value that is no literal (keptMineLine) is kept, never an unfinished step.
-    ownValueKept: /^\s+!! (settings\.local\.json) env: (\S+) kept - (\(\d+ chars\) is not one of .+)$/,
+    // A developer's own agents value left on purpose (no literal, or a file that is not the run's to write) is kept, never an unfinished step.
+    ownValueKept: /^\s+!! (settings\.local\.json) env: (ALFRED_CODE_AGENTS) kept - (.+)$/,
     problem: /^\s+!! /,
 });
 
