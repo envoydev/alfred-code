@@ -125,6 +125,19 @@ export function bitsDiffer(team: AgentsChoice, served: AgentsChoice): { claude: 
     return { claude: served.claude !== team.claude, cursor };
 }
 
+/**
+ * 'held' where the instruction files keep their names this run: Claude Code is left out by what serves this developer alone, or
+ * by an answer the run dropped, while the team's value serves it. 'answer' where a name answer was taken out for that.
+ */
+export type NameHold = '' | 'held' | 'answer';
+export const NAME_HELD_LINE = '  !! instructions-file: Claude Code is left out for you alone, so no instruction file is renamed - the name is the team\'s choice: run this with --agents-mine team, or by a developer whom Claude Code serves';
+export function nameHold(o: { team: AgentsChoice; served: AgentsChoice; droppedFlag: string; answer: string }): NameHold
+{
+    const leftOut = !o.served.claude || (o.droppedFlag !== '' && !parseAgents(o.droppedFlag).claude);
+    if (!o.team.claude || !leftOut) return '';
+    return o.answer === 'agents' ? 'answer' : 'held';
+}
+
 /** Why this run cannot know what the developer is served: git's answer for the team's file, or their own broken settings file. */
 export type AgentsDoubt = '' | 'git' | 'local';
 

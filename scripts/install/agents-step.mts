@@ -8,7 +8,7 @@ import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED, variablesNa
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
 import { readAgents, teamAgents } from './agents-read.mts';
-import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, mineBlocked, servedAgents, settingsUnread, teamState, unreadChoice } from './agents-mine.mts';
+import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, mineBlocked, nameHold, servedAgents, settingsUnread, teamState, unreadChoice } from './agents-mine.mts';
 import { log, plain } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
 import type { ParsedArgs } from './args.mts';
@@ -136,6 +136,7 @@ export function agentsStep(ctx: InstallerContext): void
     ctx.agents = choice;
     // The mark: a team value held against a differing flag, so the guided update does not ask the project again.
     ctx.agentsAsked = choice.dropped && !unread;
+    const droppedFlag = choice.dropped ? ctx.args.agents : '';
     if (choice.dropped) ctx.args.agents = '';
     // An answer is recorded from the stamp's own list first, so an earlier answered key (the docs versioning) survives.
     if (ctx.args.agents) ctx.answeredEnv = [...new Set([...stampLayer.readAnsweredEnv(ctx.stampFile), AGENTS_KEY])];
@@ -150,6 +151,9 @@ export function agentsStep(ctx: InstallerContext): void
     // Under an unknown git answer an account value is the developer's own where the team's files would not give the same read.
     const account = state === 'unknown' && saved.from === 'env' && teamAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root }).from !== 'env';
     ctx.agentsDoubt = agentsDoubt({ state, own: ctx.args.agentsMine !== '' || saved.from === 'settings.local.json' || account, localBroken: settingsUnread(path.join(ctx.projectRoot, '.claude', 'settings.local.json')) !== '' });
+    // Before anything reads the name answer: the files' renames, the seed's move and the stamp's `instructions-file` line.
+    ctx.nameHold = nameHold({ team: choice, served: ctx.agentsServed, droppedFlag, answer: ctx.args.instructionsFile });
+    if (ctx.nameHold === 'answer') ctx.args.instructionsFile = '';
     if (!ctx.agentsServed.claude && ctx.args.autoCompact)
     {
         plain(ctx, `auto-compact: ${CLAUDE_NOT_SERVED} - --auto-compact not applied`);

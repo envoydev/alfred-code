@@ -87,6 +87,8 @@ export type InstallerContext = {
     agentsUnread: boolean;
     /** Why the developer's served value is unknown this run, or '' (agents-mine.mts). */
     agentsDoubt: import('./agents-mine.mts').AgentsDoubt;
+    /** Whether the instruction files keep their names this run, and a name answer was taken out for it (agents-step.mts). */
+    nameHold: import('./agents-mine.mts').NameHold;
     /** The project's variables file where it is there and gives no values: no variable is taken from the defaults in its place. */
     heldUnread?: UnreadVariables | null | undefined;
     /** Set when --auto-compact is held back (agents-step.mts, or the layers' variables step): the mode file is left as it is. */

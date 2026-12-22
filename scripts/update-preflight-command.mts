@@ -115,8 +115,8 @@ import * as selection from './install/selection.mts';
 import * as settingsLib from './install/settings.mts';
 import { versionTag } from './install/source.mts';
 import * as stampLib from './install/stamp-command.mts';
-import { AGENTS_ASKED, claudeServedAt } from './install/agents-read.mts';
-import { agentsPlace, agentsShown } from './install/agents-mine.mts';
+import { AGENTS_ASKED, claudeServedAt, teamAgents } from './install/agents-read.mts';
+import { agentsPlace, agentsShown, teamTracked } from './install/agents-mine.mts';
 import * as ws from './install/workspace.mts';
 import type { Migration, Settings, Renamed, Inventory } from './update-preflight-types.mts';
 import { arg, readJson } from './update-preflight-io.mts';
@@ -270,7 +270,13 @@ function runLogMode(logFile: string): void
 // The docs-move ask plans against that folder, where the docs sit now, and names `.alfred/docs`, where the run lands them.
 const dataRootNow = (root: string, stampFile?: string) => dataRootOf({ projectDir: path.resolve(root), stampFile }).root;
 // The agents gate of the name line, read as the installer reads it (`agents:` line below): never from an exported ALFRED_CODE_AGENTS.
-const claudeServed = (root: string, stampFile?: string): boolean => claudeServedAt(path.resolve(root), { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) });
+// In a team project the name is the team's choice, so its value alone decides - never a developer's own or account value.
+const claudeServed = (root: string, stampFile?: string): boolean =>
+{
+    const at = path.resolve(root);
+    const where = { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) };
+    return teamTracked(at, where.dataRoot) ? teamAgents(at, where).claude : claudeServedAt(at, where);
+};
 
 function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir: string; stampFile: string }): string
 {

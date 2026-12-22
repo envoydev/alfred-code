@@ -48,14 +48,14 @@ const seen = (repo: string): Seen => ({
     exclude: readOr(path.join(repo, '.git', 'info', 'exclude')),
 });
 
-interface Case { scope?: string; commit?: boolean; lay?: (repo: string, work: string) => void; runs: string[][]; tools?: Record<string, string>; inspect?: (repo: string) => string }
+interface Case { scope?: string; commit?: boolean; lay?: (repo: string, work: string) => void; runs: string[][]; tools?: Record<string, string>; inspect?: (repo: string) => string; install?: string[] }
 // An install that writes the team project's files, then one update per entry of `runs`. `before` is the state the first update found.
-const team = ({ scope = 'project', commit = true, lay, runs, tools = {}, inspect }: Case) =>
+const team = ({ scope = 'project', commit = true, lay, runs, tools = {}, inspect, install = [] }: Case) =>
 {
     let before: Seen | null = null;
     const r = seedRun<string | null, Seen>(['install', ...runs.map(() => 'update')], SEL, {
         failOk: true, tools, each: seen, prepare: ignoreLocal, ...(inspect ? { inspect } : {}),
-        args: [['--scope', scope], ...runs.map((flags, i) => (repo: string, work: string): string[] =>
+        args: [['--scope', scope, ...install], ...runs.map((flags, i) => (repo: string, work: string): string[] =>
         {
             if (i === 0)
             {
@@ -332,8 +332,8 @@ test('Review Focus 4: --agents-mine equal to the team value is written', POSIX_O
     assert.strictEqual(envOf(r.after.local)[KEY], 'claude', r.out);
 });
 
-// The update preflight's agents line over the run's project, in the sandbox account and with no stack env.
-const preflightLine = (repo: string): string =>
+// The update preflight over the run's project, in the sandbox account and with no stack env.
+const preflightOut = (repo: string): string =>
 {
     const root = path.join(import.meta.dirname, '..');
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: path.join(repo, '..'), CLAUDE_CONFIG_DIR: path.join(repo, '..', 'acct'),
@@ -341,8 +341,9 @@ const preflightLine = (repo: string): string =>
     for (const key of Object.keys(env)) if (key.startsWith('ALFRED_CODE_')) delete env[key];
     const out = execFileSync(process.execPath, [path.join(root, 'scripts', 'update-preflight.js'), '--snapshot', root, '--root', repo, '--fixture', path.join(repo, '..', 'none.json')],
         { encoding: 'utf8', env, cwd: repo, stdio: ['ignore', 'pipe', 'pipe'] });
-    return out.split('\n').find((line) => line.startsWith('agents:')) ?? '';
+    return out;
 };
+const preflightLine = (repo: string): string => preflightOut(repo).split('\n').find((line) => line.startsWith('agents:')) ?? '';
 const noTeamKey = (repo: string): void =>
 {
     patch(heldFile(repo), (data) => { delete data.Agents; });
@@ -385,6 +386,90 @@ test('grade finding 6: --agents-mine cursor writes over a malformed settings.loc
     assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', r.out);
     assert.match(r.out, /ALFRED_CODE_AGENTS 'Cursor' -> 'cursor' \(--agents-mine\)/);
     assert.strictEqual(r.after.held, r.before.held);
+});
+
+// A value serving this developer alone that leaves Claude Code out renames no instruction file: the name is the team's.
+const OWN_HELD = /!! instructions-file: Claude Code is left out for you alone, so no instruction file is renamed - the name is the team's choice: run this with --agents-mine team, or by a developer whom Claude Code serves/;
+const tracked = (repo: string): string => gitIn(repo, 'ls-files', '--', '*CLAUDE.md', '*AGENTS.md');
+const named = (repo: string): string => `${stampLine(repo, 'instructions-file')}\n${tracked(repo)}`;
+// The team's CLAUDE.md, committed: the project's own root file over the install's `claude` answer.
+const ownClaudeMd = (repo: string): void =>
+{
+    fs.writeFileSync(path.join(repo, 'CLAUDE.md'), '# the team\'s\n');
+    gitIn(repo, 'add', '-f', 'CLAUDE.md');
+    gitIn(repo, 'commit', '-qm', 'instructions');
+};
+const teamAgentsValue = (value: string) => (repo: string): void =>
+{
+    patch(heldFile(repo), (data) => { data.Agents = value; });
+    gitIn(repo, 'commit', '--allow-empty', '-qam', 'team agents');
+};
+const NAME_AGENTS = ['--instructions-file', 'agents'];
+const CLAUDE_ANSWER = ['--instructions-file', 'claude'];
+
+test('an own value without Claude Code renames no CLAUDE.md, at project and local scope', POSIX_ONLY, () =>
+{
+    for (const scope of ['project', 'local'])
+        for (const value of ['claude,cursor', 'claude'])
+            for (const held of [false, true])
+            {
+                const what = `${scope}, team ${value}, ${held ? 'a held own value' : '--agents-mine'}`;
+                let found = '';
+                const r = ok(team({ scope, install: CLAUDE_ANSWER, inspect: named, lay: (repo) =>
+                {
+                    teamAgentsValue(value)(repo);
+                    ownClaudeMd(repo);
+                    if (held) setLocal(repo, 'cursor');
+                    found = named(repo);
+                }, runs: [[...(held ? [] : MINE), ...NAME_AGENTS]] }));
+                assert.match(found, /^instructions-file: claude\n/, what);
+                assert.strictEqual(r.result, found, `${what}: ${r.out}`);
+                assert.strictEqual(r.after.status, r.before.status, what);
+                assert.match(r.out, OWN_HELD, what);
+            }
+});
+
+test('an own value without Claude Code takes over no unedited seed, with no name answer', POSIX_ONLY, () =>
+{
+    let found = '';
+    const seedRows = (repo: string): string => tracked(repo);
+    const r = ok(team({ install: CLAUDE_ANSWER, inspect: seedRows, lay: (repo) =>
+    {
+        // A stamp from before the name question, over the seed as the install wrote it.
+        const stamp = path.join(repo, '.claude', 'alfred-code.stamp');
+        fs.writeFileSync(stamp, readOr(stamp).replace(/^instructions-file:.*\n/m, ''));
+        gitIn(repo, 'add', '-f', '.claude/CLAUDE.md');
+        gitIn(repo, 'commit', '-qm', 'the seed');
+        found = seedRows(repo);
+    }, runs: [MINE] }));
+    assert.match(found, /\.claude\/CLAUDE\.md/);
+    assert.strictEqual(r.result, found, r.out);
+    assert.match(r.out, OWN_HELD);
+});
+
+test('a dropped --agents that leaves Claude Code out renames no CLAUDE.md', POSIX_ONLY, () =>
+{
+    let found = '';
+    const r = ok(team({ scope: 'local', install: CLAUDE_ANSWER, inspect: named, lay: (repo) => { ownClaudeMd(repo); found = named(repo); },
+        runs: [['--agents', 'cursor', ...NAME_AGENTS]] }));
+    assert.strictEqual(r.result, found, r.out);
+    assert.strictEqual(r.after.status, r.before.status);
+});
+
+test('a team value without Claude Code takes its name answer as before', POSIX_ONLY, () =>
+{
+    const r = ok(team({ install: CLAUDE_ANSWER, inspect: named, lay: (repo) => { teamAgentsValue('cursor')(repo); ownClaudeMd(repo); }, runs: [NAME_AGENTS] }));
+    assert.match(r.result ?? '', /^instructions-file: agents\n/, r.out);
+    assert.doesNotMatch(r.out, OWN_HELD);
+});
+
+test('the preflight\'s name line reads the team\'s value in a team project, never a developer\'s', POSIX_ONLY, () =>
+{
+    const line = (repo: string): string => preflightOut(repo).split('\n').find((l) => l.startsWith('instructions-file:')) ?? '';
+    const own = ok(team({ install: CLAUDE_ANSWER, inspect: line, lay: (repo) => { ownClaudeMd(repo); setLocal(repo, 'cursor'); }, runs: [[]] }));
+    assert.doesNotMatch(own.result ?? '', /update=agents-only/, own.out);
+    const theirs = ok(team({ install: CLAUDE_ANSWER, inspect: line, lay: (repo) => { teamAgentsValue('cursor')(repo); ownClaudeMd(repo); setLocal(repo, 'claude'); }, runs: [[]] }));
+    assert.match(theirs.result ?? '', /update=agents-only/, theirs.out);
 });
 
 // D16. An install over a committed team file, then one uninstall per entry after the first; `lay` changes the project just
