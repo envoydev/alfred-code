@@ -33,6 +33,7 @@ import * as stampLayer from './stamp-command.mts';
 import { HOOKS_OFF_KEY } from './hooks-off-constants.mts';
 import { withoutProtective } from './hooks-off-merge.mts';
 import * as workspace from './workspace.mts';
+import { hasMarker } from './native-rules.mts';
 import * as fixedRoot from './fixed-root.mts';
 import * as runtime from './runtime.mts';
 import { snapshotSessionError } from './run-session.mts';
@@ -86,6 +87,23 @@ function runScope(args: { scope: string; action: string }, stampScope: string, f
     if (args.scope) return args.scope;
     const stamped = stampedScope(stampScope);
     return stamped && ENUMS.scope.values.includes(stamped) ? stamped : args.action === 'install' && firstInstall ? 'local' : 'project';
+}
+/**
+ * The rule lines of a workspace's top root that no member pick may take from it, or null where this project is no such root: the
+ * locked always-on rules, and a rule with a marked native copy - a root writes none for a rule a member alone picked. A stamp
+ * records no rule pick anywhere else, and a release that marked the root's own rules as held for a member pruned them.
+ */
+function rootRules(ctx: InstallerContext): Set<string> | null
+{
+    if (!ctx.wsPrep.on || ctx.wsPrep.parent || !workspace.readWorkspace(ctx.projectRoot, { dataRoot: ctx.dataInfo.root }).view.children.length) return null;
+    const marked = (name: string): boolean =>
+    {
+        const file = path.join(ctx.claudeDir, 'rules', `${name}.md`);
+        try { return fs.lstatSync(file).isFile() && hasMarker(fs.readFileSync(file, 'utf8')); }
+        catch { return false; }
+    };
+    const held = (ctx.stampFile && stampLayer.readMemberPicks(ctx.stampFile)) || [];
+    return new Set([...((ctx.always.rules || []) as string[]).map((name) => `rule ${name}`), ...held.filter((line) => line.startsWith('rule ') && marked(line.slice(5)))]);
 }
 // D1: the frozen twins are gone; the setting that chose them refuses.
 const SHELL_SEED_RETIRED = 'the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer';
@@ -359,7 +377,9 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             const localOff = typeof localOffValue === 'string' ? localOffValue : null;
             const offListReset = ctx.priorLedger === null && !ctx.routes.hooks && plugins.corePluginOn(ctx.routes);
             const backView = offListReset && localOff !== null ? { ...readView, env: { ...(readView.env || {}), [HOOKS_OFF_KEY]: withoutProtective(localOff, PROTECTIVE) } } : readView;
+            const rootOwn = rootRules(ctx);
             const back = selection.readBack({
+                workspaceRoot: rootOwn !== null,
                 claudeDir: ctx.claudeDir, skillsDir: ctx.skillsDir, agentsDir: ctx.agentsDir, linked: ctx.recorded.map((e: LinkRow) => lineOfLink(ctx, e)),
                 foreignSkill: ctx.skillCheck.foreign,
                 keptUnpicked: unpickedKeep({ picked: lastPicked, records: ctx.records, skillsDir: ctx.skillsDir, agentsDir: ctx.agentsDir, renamed: ctx.manifest.renamed, seat: { records: ctx.records, agentsDir: ctx.agentsDir, sourceDir: ctx.resolved.dir, render: copyRender({ routes: ctx.routes }, 'agent'), coreSeats: stampLayer.readSeatsRoute(ctx.stampFile) === 'plugin' } }),
@@ -378,7 +398,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 ledgerSeats: [...new Set(ledgerDeny.map((d) => stackSeat(d.entry)).filter((seat): seat is string => Boolean(seat)))],
                 // A member's own pick held here is never the root's - a fresh walk too, for an add its last stamp write lost.
                 held: [...((ctx.stampFile && stampLayer.readMemberPicks(ctx.stampFile)) || []), ...(ctx.wsPrep.on && !ctx.wsPrep.parent ? workspace.memberPicks(ctx.projectRoot, { seatsRoute: stampLayer.readSeatsRoute(ctx.stampFile) || 'library' }).lines
-                    .filter((l) => !(((lastPicked as Record<string, string[] | undefined> | null) || {})[`${l.split(' ')[0]}s`] || []).some((e: string) => e.split('@')[0] === l.split(' ')[1])) : [])],
+                    .filter((l) => !(((lastPicked as Record<string, string[] | undefined> | null) || {})[`${l.split(' ')[0]}s`] || []).some((e: string) => e.split('@')[0] === l.split(' ')[1])) : [])].filter((l) => !rootOwn?.has(l)),
                 always: ctx.always, marketplace: ctx.market, said: ctx.renaming.said, owed: ctx.renaming.owed, scope: ctx.cliScope, isOn: engineOn({ configDir: ctx.configDir, claudeDir: ctx.claudeDir }), log: (m: string) => log(ctx, m),
                 sharedOnlyDeny: (ctx.leavingLocal && ctx.args.printPlan ? 'local' : ctx.args.scope) === 'local' ? settings.sharedOnlyDeny(ctx.claudeDir) : [],
                 inertSeats: [...ctx.manifest.agents, ...ctx.manifest.retired.agents].map((f) => f.replace(/\.md$/, '')).concat(Object.keys((ctx.manifest.renamed || {}).agents || {})),
@@ -415,7 +435,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             // The locked always-on rules and skills join it now too: the first update adopts them whatever the file
             // said, so leaving them to it made the install and its first update disagree (burn-down Task 5's finding).
             // An always seat stays the selection's word - its off-switch is the deny the walk's answer writes.
-            const adoptedSel = selection.adoptAlways({ lines: closedSel, always: ctx.always, log: (m: string) => log(ctx, m), coreOn: false, label: 'selection' });
+            const adoptedSel = selection.adoptAlways({ lines: closedSel, always: ctx.always, log: (m: string) => log(ctx, m), coreOn: false, label: 'selection', workspaceRoot: rootRules(ctx) !== null });
             if (adoptedSel.length > closedSel.length) closedSel = selection.closeSelection(adoptedSel, { graph: selGraph, log: (m: string) => log(ctx, m) });
             const chosen = selection.parseSelection(closedSel.join('\n'));
             ctx.picked = chosen;

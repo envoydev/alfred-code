@@ -14,7 +14,7 @@ const PROJECTS = ['.', 'api', 'web'] as const;
 type Project = typeof PROJECTS[number];
 
 // The sandbox: HOME, the account folder, the stub `claude`, and the three projects installed, joined and settled.
-function workspace()
+function workspace(settling?: string)
 {
     const work = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'ws-cursor-')));
     process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }));
@@ -51,6 +51,15 @@ function workspace()
     run('.', [cli, 'role', '--root', '.', '--answer', 'root']);
     for (const rel of ['api', 'web'] as const) run(rel, [cli, 'role', '--root', '.', '--answer', 'child']);
     const update = (rel: Project, extra: string[] = []): string => run(rel, [installer, 'update', ...flags, '--installed-only', ...extra]);
+    const plugins = path.join(work, 'plugins.json');
+    const healthy = fs.readFileSync(plugins, 'utf8');
+    // `settling`: the plugin listing each child's first run reads, in place of the healthy one.
+    for (const rel of settling === undefined ? [] : ['api', 'web'] as const)
+    {
+        fs.writeFileSync(plugins, settling!);
+        update(rel);
+        fs.writeFileSync(plugins, healthy);
+    }
     for (const rel of PROJECTS)
     {
         update(rel);
@@ -91,6 +100,17 @@ test('the root\'s team value writes Cursor rules at the root and in each child, 
         ws.updateAll();
         assert.deepStrictEqual(ws.rules(), { '.': 0, api: 0, web: 0 }, `claude after ${value.join(',')}`);
     }
+});
+
+test('the root keeps its Cursor rules where each child\'s first run read an empty plugin listing', POSIX_ONLY, () =>
+{
+    const ws = workspace('[]');
+    ws.teamValue(['cursor']);
+    ws.updateAll();
+    const held = ws.rules();
+    for (const rel of PROJECTS) assert.ok(held[rel] > 0, `${rel} holds ${held[rel]}`);
+    ws.updateAll();
+    assert.deepStrictEqual(ws.rules(), held);
 });
 
 test('a child\'s own cursor over a claude team gets rules in its own folder, and nothing git tracks changes', POSIX_ONLY, () =>

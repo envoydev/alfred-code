@@ -95,8 +95,11 @@ export function adoptHooks({ lines, catalog = [], shippedBefore = [], skip = [],
 // plugin-route stamp, or one from before 2.1.0) and only when `deny` does not name it - on a library stamp, and on
 // the full copy route, absence on disk is its off-state, and adopting there would undo a drop. `label` heads each
 // log line: `installed-only` on the update's read-back, `selection` on an install's --selection.
-export function adoptAlways({ lines, always = {}, log = () => {}, deny = [], coreOn = false, label = 'installed-only' }: { lines: string[]; always?: Record<string, string[] | undefined> | undefined; log?: Logger | undefined; deny?: unknown; coreOn?: boolean | undefined; label?: string | undefined }): string[]
+export function adoptAlways({ lines, always = {}, log = () => {}, deny = [], coreOn = false, label = 'installed-only', workspaceRoot = false }: { lines: string[]; always?: Record<string, string[] | undefined> | undefined; log?: Logger | undefined; deny?: unknown; coreOn?: boolean | undefined; label?: string | undefined; workspaceRoot?: boolean | undefined }): string[]
 {
+    // A workspace's top root with no rule line at all has lost them to a member's run, so the locked rules come back there.
+    const lost = workspaceRoot && !lines.some((l) => l.startsWith('rule ')) && Boolean(always.rules?.length);
+    if (lost) log('  !! workspace: this root held no rule - the always-on rules are put back. A stack rule it picked beyond these is recorded nowhere: add it with /alfred-code:configure');
     const out = [...lines];
     const denied = new Set((Array.isArray(deny) ? deny : []).map(stackSeat).filter(Boolean));
     const adopt = (category: string, name: string) =>
@@ -105,7 +108,7 @@ export function adoptAlways({ lines, always = {}, log = () => {}, deny = [], cor
         out.push(`${category} ${name}`);
         log(`${label}: adopting ${category} ${name} - always shipped by this release and absent here`);
     };
-    if (out.some((l) => l.startsWith('rule '))) for (const name of always.rules || []) adopt('rule', name);
+    if (lost || out.some((l) => l.startsWith('rule '))) for (const name of always.rules || []) adopt('rule', name);
     if (out.some((l) => /^(skill|rule) /.test(l))) for (const name of always.skills || []) adopt('skill', name);
     if (coreOn) for (const name of always.agents || []) if (!denied.has(name)) adopt('agent', name);
     return out;
@@ -148,6 +151,7 @@ export type ReadBackOptions = {
     seatsRoute?: string | null | undefined;
     ledgerSeats?: string[] | undefined;
     held?: string[] | undefined;
+    workspaceRoot?: boolean | undefined;
     linked?: string[] | undefined;
     log?: Logger | undefined;
 };
@@ -156,7 +160,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false, keptUnpicked = () => false, listing = [], stackListing, settings, routes = {}, manifest, sourceDir,
     stampHooks = [], lastHooksRoute = null, stampPicked, always = {}, marketplace = BRAND.marketplace, said = new Set(), owed, sharedOnlyDeny = [], inertSeats = [],
-    scope, isOn = () => undefined, seatsRoute = null, ledgerSeats = [], held = [], linked = [], log = () => {} }: ReadBackOptions): ReadBack
+    scope, isOn = () => undefined, seatsRoute = null, ledgerSeats = [], held = [], linked = [], log = () => {}, workspaceRoot = false }: ReadBackOptions): ReadBack
 {
     const shipped = [...new Set(manifest.catalogs.hooks.map(nameOfFile))];
     // A copy an older release wrote under a name this one renamed is the renamed item (`renamed` below).
@@ -348,7 +352,7 @@ export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () =>
         lines = adoptHooks({ lines, catalog: manifest.catalogs.hooks, shippedBefore: stampHooks, skip: offHooks, log });
     const before = new Set(lines);
     // A library or copy stamp's seats are the disk's word: a seat that is not there was dropped, so no always seat is adopted back.
-    lines = adoptAlways({ lines, always, log, deny, coreOn: corePluginOn(routes) && (seatsRoute === 'plugin' || seatsRoute === null) });
+    lines = adoptAlways({ lines, always, log, deny, coreOn: corePluginOn(routes) && (seatsRoute === 'plugin' || seatsRoute === null), workspaceRoot });
     for (const line of lines)
         if ((/^(rule|mcp|plugin|hook) /.test(line) || (/^(skill|agent) /.test(line) && !before.has(line))) && !closeFrom.includes(line)) closeFrom.push(line);
     // No stack row at all: the listing could not be read (or nothing of ours is installed), so this

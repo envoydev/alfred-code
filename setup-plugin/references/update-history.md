@@ -1680,6 +1680,20 @@ choice stays in that file.
 
 Nothing to do in an installed project beyond the update.
 
+## after 3.28.0 - a workspace root no longer loses its rules
+
+**Who is hit: a workspace root whose child ran an update while `claude plugin list` failed or printed nothing useful.**
+The child took the root's rules as its own, and the root's next update removed every one, the security rule included.
+Later updates did not bring them back.
+
+- The update and the install now put the always-on rules back at such a root, and say so.
+- A stack rule the root had picked beyond those is recorded nowhere once it is removed. Add it again with
+  `/alfred-code:configure`. A root that has not run its own update since the child's run still holds its rule files, and
+  keeps them all.
+- A rule you dropped stays dropped. A project that is no workspace root is left as it is.
+
+What you do after the update: run `/alfred-code:update` at the workspace root, then in each child.
+
 ## after 3.28.0 - a commit your prompt asked for no longer stops on what it told the run to leave out
 
 - A message that asks for commits now keeps its consent beside 'do not commit <path>', 'no <path> in the commit' or 'do not
