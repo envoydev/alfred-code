@@ -1,6 +1,6 @@
 // Cursor rule files, Task 6: the installer calls the pass, gated on the saved Agents pick (alfred-code-hooks.mts writeCursorRules).
 import assert from 'node:assert';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +13,7 @@ import { createReport } from '../scripts/install/report.mts';
 import { NEW_CURSOR_SESSION_LINE, NEW_SESSION_LINE, SESSION_KINDS } from '../scripts/install/report-constants.mts';
 import { REPORT_KIND } from '../scripts/install/cursor-rules/constants.mts';
 import { POSIX_NOT_ROOT } from '../scripts/cursor-rules-sync-fixture.mts';
-import { POSIX_ONLY, seedRun, treeHash } from '../scripts/seed-sandbox.mts';
+import { POSIX_ONLY, releaseExport, scrubStackEnv, seedRun, skipWithout, treeHash } from '../scripts/seed-sandbox.mts';
 import { RULE_SEL, lineOf } from './install-store-fixture.mts';
 
 const SEL = RULE_SEL;
@@ -454,4 +454,77 @@ test('uninstall: an unreadable recorded copy stays, is named with !!, and the st
     assert.ok(r.out.includes('!! cursor rule left: .cursor/rules/markdown-docs.mdc - it could not be read'), r.out);
     assert.match(r.out, /stamp kept - alfred-code\.stamp still lists what is left/);
     assert.ok(r.result.stamp.includes('cursor-rules:'), 'the stamp still records the copies');
+});
+
+// ---- Task 11: /alfred-code:update over a real 3.28.0 install. The 3.28.0 install runs from its own release export and installer, then this tree's `update --installed-only`. ----
+const ROOT = path.join(import.meta.dirname, '..');
+const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', version: '3.28.0', scope: 'project', enabled: true }]);
+const installerOf = (dir: string): string => path.join(dir, 'scripts', 'install', 'alfred-code.js');
+const oldTree = (): string => releaseExport('v3.28.0') ?? ROOT;
+// A Cursor session start as the hook answers it for the project: the `additional_context` text of part 1 to the last part, joined.
+function cursorStart(repo: string, cwd = repo): string
+{
+    const env = scrubStackEnv({ ...process.env, HOME: path.dirname(repo), CLAUDE_CONFIG_DIR: path.join(path.dirname(repo), 'acct'), CLAUDE_PROJECT_DIR: repo });
+    let all = '';
+    for (let part = 1; part <= 8; part++)
+    {
+        const res = spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'rules-session.js'), '--part', String(part)], { input: JSON.stringify({ session_id: 's1', cwd, hook_event_name: 'sessionStart', cursor_version: '1.7.0' }), encoding: 'utf8', env });
+        assert.strictEqual(res.status, 0, res.stderr);
+        const text = res.stdout ? String((JSON.parse(res.stdout) as { additional_context?: string }).additional_context ?? '') : '';
+        if (text === '') break;
+        all += text;
+    }
+    return all;
+}
+// What each step of an update test reads: the project's files, the hook's Cursor start text, and the saved variables file.
+interface Step { seen: Seen; start: string; variables: string | null; rulesDir: boolean; hooksJson: string | null }
+const stepOf = (repo: string): Step => ({ seen: seen(repo), start: cursorStart(repo), variables: readOr(path.join(repo, '.alfred', 'variables.json')),
+    rulesDir: fs.existsSync(path.join(repo, '.cursor', 'rules')), hooksJson: readOr(path.join(repo, '.cursor', 'hooks.json')) });
+// The line that opens a rule's text in the hook's answer.
+const headingOf = (name: string): string => `## ${name} (.alfred/stack/rules/${name}.md)`;
+
+test('update over v3.28.0 with --agents claude,cursor writes the files and the hook stands down', skipWithout('v3.28.0'), () =>
+{
+    const old = oldTree();
+    const r = seedRun<Seen, Step>(['install', 'update'], SEL, { plugins: PLUGINS, seed: [installerOf(old), installerOf(ROOT)], source: [old, ROOT],
+        args: [['--scope', 'project'], ['--scope', 'project', '--installed-only', ...BOTH]], inspect: seen, each: stepOf });
+    const [before, after] = [r.steps[0] as Step, r.steps[1] as Step];
+    assert.strictEqual(before.seen.hasCursor, false, 'the 3.28.0 install holds no .cursor');
+    assert.ok(/"Agents": \[\s*"claude",\s*"cursor"\s*\]/.test(after.variables ?? ''), String(after.variables));
+    const s = r.result;
+    assert.deepStrictEqual(Object.keys(s.mdc).sort(), written(s));
+    assert.ok(written(s).length >= 7, String(written(s)));
+    for (const [name, text] of Object.entries(wanted(s))) if (text !== null) assert.strictEqual(s.mdc[name], text, name);
+    const record = lineOf(s.stamp, 'cursor-rules') ?? '';
+    assert.deepStrictEqual(record.split(',').sort(), written(s).map((n) => `${n}=${sha256(s.mdc[n] as string)}`));
+    for (const n of written(s))
+    {
+        const heading = headingOf(n);
+        assert.ok(before.start.includes(heading), `before the update the hook sends ${n}`);
+        assert.ok(!after.start.includes(heading), `after the update the hook stands down for ${n}`);
+    }
+});
+
+test('update over v3.28.0 with no --agents writes no .mdc', skipWithout('v3.28.0'), () =>
+{
+    const old = oldTree();
+    const hooks = '{ "version": 1, "hooks": {} }\n';
+    const r = seedRun<Seen, Step>(['install', 'update'], SEL, { plugins: PLUGINS, seed: [installerOf(old), installerOf(ROOT)], source: [old, ROOT],
+        args: [['--scope', 'project', '--docs-versioning', 'local'], ['--scope', 'project', '--installed-only']], inspect: seen,
+        each: (repo, i) =>
+        {
+            if (i === 0)
+            {
+                fs.mkdirSync(path.join(repo, '.cursor'), { recursive: true });
+                fs.writeFileSync(path.join(repo, '.cursor', 'hooks.json'), hooks);
+            }
+            return stepOf(repo);
+        } });
+    const after = r.steps[1] as Step;
+    assert.strictEqual(after.rulesDir, false, '.cursor/rules does not exist');
+    assert.strictEqual(after.hooksJson, hooks, '.cursor/hooks.json is unchanged byte for byte');
+    assert.deepStrictEqual(Object.keys(r.result.mdc), []);
+    assert.strictEqual(lineOf(r.result.stamp, 'cursor-rules'), null);
+    assert.ok(!r.out.includes('cursor rule written'), r.out);
+    assert.strictEqual(after.variables === null || !/"Agents"/.test(after.variables), true, String(after.variables));
 });
