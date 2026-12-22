@@ -271,6 +271,16 @@ test('commitArgvClean: one or more -m pairs and nothing else', () =>
     for (const argv of [[], ['-m'], ['-m', 'a', '-m'], ['-m', 'a', 'b'], ['-ma'], ['--message', 'a'], ['--message=a'], ['-a', '-m', 'a'], ['-m', 'a', '--'], ['-m', 'a', '--amend'], ['-m', 'a', '-n'], ['a', '-m', 'b'], ['-m', 'a', '--', 'f']])
         assert.strictEqual(commitArgvClean(argv), false, JSON.stringify(argv));
 });
+// Pin: an array built from two git reads and then a build is neither a commit nor a publish.
+test('an array of git reads before a build passes; the same line with a push is held', () =>
+{
+    const w = wipRepo();
+    const reads = 'L=($(git ls-files) $(git diff --name-only HEAD)); npm run build';
+    const passed = gate(w, reads);
+    assert.strictEqual(passed.status, 0, passed.stderr);
+    refused(gate(w, `${reads} && git push`), 'the push');
+});
+
 test('wipSubject: the first line of the first -m value', () =>
 {
     assert.strictEqual(wipSubject(['-m', 'wip: a\nmore', '-m', 'b']), 'wip: a');

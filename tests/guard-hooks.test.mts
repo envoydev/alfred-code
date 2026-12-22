@@ -1817,6 +1817,12 @@ test('guard-unapproved-dispatch: the stamp lifecycle', () => {
   assert.equal(disp('aspnet-implementer'), 0, 'stamped');
   assert.equal(disp('general-purpose'), 'ask', 'a generic seat while a flow is stamped');
   assert.equal(disp('claude'), 'ask', 'the other generic seat');
+  // the refusal names the seat that takes over the usual reason for a generic one
+  // where nobody can be asked, the refusal opens on the route line
+  const refusal = runIn('guard-unapproved-dispatch.js', { tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose', prompt: 'x' } }, { env: { ...process.env, CLAUDE_PROJECT_DIR: root, ALFRED_CODE_GUARD_ASK: '0' } });
+  const said = String(JSON.parse(refusal.stdout).hookSpecificOutput.permissionDecisionReason);
+  assert.match(said, /^Not asked - take this route instead: dispatch the matching named seat \(evidence-gatherer to gather facts\) instead of the generic one\n/);
+  assert.match(said, /Use the matching named seat \(`evidence-gatherer` to gather facts, or a read-only seat like Explore for pure research\)\./);
   // a fork inherits the WHOLE parent context - the most expensive dispatch there is, and the one
   // seat no gate looked at (measured: 869,483 cache-read for a read-only grep job)
   assert.equal(disp('fork'), 'ask', 'a fork is a generic seat while a flow is stamped');
