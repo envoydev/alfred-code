@@ -317,7 +317,8 @@ function ignoreStep(ctx: Ctx, docsPath: string): void
     // The drop is a tidy-up: a file git cannot be asked about, or the exclude file unreadable, leaves the line in place and says so.
     if (ctx.args.scope === 'local' && dataCovered && !/^!\//m.test(readOrNull(path.join(projectRoot, ...root.split('/'), '.gitignore')) || '!/'))
     {
-        try { for (const f of rewriteOwnLine({ projectRoot, root, drop: true })) log(`  ${path.basename(f)}: the data root's line removed - ${root}/.gitignore hides the folder now`); }
+        const left = (f: string, why: string): void => note(`${path.relative(projectRoot, f).split(path.sep).join('/')}: the data root's line was not removed (${why}) - it stays`);
+        try { for (const f of rewriteOwnLine({ projectRoot, root, drop: true, onRefused: left })) log(`  ${path.basename(f)}: the data root's line removed - ${root}/.gitignore hides the folder now`); }
         catch (err)
         {
             const file = (err as { file?: unknown }).file;
@@ -342,7 +343,8 @@ function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'pr
 // must not go on without the lines stops on it, and names that file).
 function rewriteOwnLines(ctx: Ctx, root: string): { why: string, file: string | null, op: 'read' | 'write' } | null
 {
-    try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - the /${root}/ lines now ignore /${root}/* and re-include the variables file, so git tracks the stack's variables`); }
+    const left = (f: string, why: string): void => ctx.note(`${path.relative(ctx.projectRoot, f).split(path.sep).join('/')}: the earlier ${root}/ ignore line was not rewritten (${why}) - it stays`);
+    try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root, onRefused: left })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - the /${root}/ lines now ignore /${root}/* and re-include the variables file, so git tracks the stack's variables`); }
     catch (err)
     {
         ctx.note(`the earlier ${root}/ ignore line could not be rewritten (${(err as Error).message})`);

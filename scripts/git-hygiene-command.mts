@@ -30,6 +30,11 @@ import { readWorkspace } from './install/workspace.mts';
 import * as dataRoot from '../stack/mcp/data-root.mts';
 import { VARIABLES_FILE, OLD_VARIABLES_FILE } from '../stack/hooks/layout-variables.mts';
 import { reincludesOld } from './install/variables.mts';
+import { readIgnoreFile, statIgnoreFile, writeAtomically, writeBlocked } from './core/ignore-file.mts';
+import { ENCODING } from './core/ignore-file-constants.mts';
+import { joinLines, mainEol, splitLines } from './core/ignore-lines.mts';
+import type { Line } from './core/ignore-file-types.mts';
+import { LABEL } from './git-hygiene-constants.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./git-hygiene.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 
@@ -40,7 +45,8 @@ const require = createRequire(import.meta.url);
 // What the offers and the write report: the decision on the data root's line, the one on the `.prettierignore`, and the write's result.
 interface DataRootOffer { state: 'offer' | 'none'; root: string; why: string; top?: string }
 interface ToolIgnoreOffer { state: 'offer' | 'none'; file: string; why: string; top?: string }
-interface ApplyResult { state: 'none' | 'current' | 'applied'; why?: string; file?: string; line?: string; lines?: string[] }
+// `refused`: the file is a link, a hard link, read-only or in a linked folder; nothing was written, and `why` says so.
+interface ApplyResult { state: 'none' | 'current' | 'applied' | 'refused'; why?: string; file?: string; line?: string; lines?: string[] }
 interface OfferOptions { projectRoot: string; localChild?: boolean }
 interface WantedLine { name: string; top: string | undefined; comment: string; shared?: boolean }
 
@@ -125,7 +131,9 @@ const rootLines = (line: string, shared: boolean | undefined, old: boolean): str
 // added, and the old one leaves once that file is gone. A line of the user's own is never touched.
 // `drop` (a local install, whose folder's own file hides it): this project's comment and line or pair leave the exclude file.
 // Returns the files rewritten; a file it cannot read (one that is there) or write throws, with that file's path on the error's `file` and `op`; a git that times out throws.
-export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoot: string; root: string; drop?: boolean }): string[]
+// A file it must not rewrite - a link, a hard link, a read-only file, a file in a linked folder, bytes that are not UTF-8 - is left as it is
+// and given to `onRefused` with the reason, but only where a change was due. Each untouched line keeps its own line ending; an added line takes the file's main one.
+export function rewriteOwnLine({ projectRoot, root, drop = false, onRefused }: { projectRoot: string; root: string; drop?: boolean; onRefused?: (file: string, why: string) => void }): string[]
 {
     const files = drop ? [] : [path.join(projectRoot, '.gitignore')];
     try { files.push(path.resolve(projectRoot, git(['rev-parse', '--git-path', 'info/exclude'], projectRoot))); }
@@ -137,18 +145,27 @@ export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoo
     const done: string[] = [];
     for (const file of files)
     {
-        let text: string;
-        try { text = fs.readFileSync(file, 'utf8'); }
-        catch (err)
+        const ownIgnore = file === path.join(projectRoot, '.gitignore');
+        const label = ownIgnore ? LABEL.gitignore : LABEL.exclude;
+        const held = readIgnoreFile(file, label);
+        let refusal: string | null = null;
+        let lines: Line[];
+        if ('fail' in held)
         {
-            if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;   // no such file: nothing to rewrite
-            throw Object.assign(err as Error, { file, op: 'read' });   // there but unreadable: the caller stops and names it
+            if (!held.refused) throw Object.assign(new Error(held.fail), { file, op: 'read' });   // there but unreadable: the caller stops and names it
+            // A link or bytes that are not UTF-8: read only, to say whether a change was due.
+            refusal = held.fail;
+            try { lines = splitLines(fs.readFileSync(file, ENCODING)); } catch { continue; }
         }
-        const anchor = file === path.join(projectRoot, '.gitignore') ? '/' : `/${prefix}`;   // the exclude file names paths from the top level
-        const eol = text.includes('\r\n') ? '\r\n' : '\n';
-        const lines = text.split(/\r?\n/);
+        else if (held.mode === undefined) continue;   // no such file: nothing to rewrite
+        else lines = held.lines;
+        const hold = 'fail' in held ? null : held;
+        const eol = hold?.eol ?? mainEol(lines);
+        const open = lines.length > 0 && (lines[lines.length - 1] as Line).end === '';   // the file has no final line ending
+        const anchor = ownIgnore ? '/' : `/${prefix}`;   // the exclude file names paths from the top level
+        const made = (texts: string[]): Line[] => texts.map((text) => ({ text, end: eol }));
         let changed = false;
-        const trimmedAt = (at: number): string => (lines[at] ?? '').trim();
+        const trimmedAt = (at: number): string => (lines[at] ?? { text: '' }).text.trim();
         for (let i = lines.length - 1; i > 0; i--)
         {
             const line = trimmedAt(i);
@@ -164,20 +181,32 @@ export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoo
                 continue;
             }
             if (!mine || !line.startsWith('/')) continue;
-            if (line.endsWith(`/${root}/`)) { lines.splice(i, 1, ...rootLines(line, true, old)); changed = true; continue; }
+            if (line.endsWith(`/${root}/`)) { lines.splice(i, 1, ...made(rootLines(line, true, old))); changed = true; continue; }
             if (line !== `${anchor}${root}/*`) continue;   // this project's block: a sibling's re-includes are its own
             // An own pair or block takes the shape rootLines gives; the user's own lines beside it stay.
             const want = rootLines(line.slice(0, -1), true, old).slice(1);
             if (below === want.length && want.every((l, k) => trimmedAt(i + 1 + k) === l)) continue;
-            lines.splice(i + 1, below, ...want);
+            lines.splice(i + 1, below, ...made(want));
             changed = true;
         }
         if (!changed) continue;
-        try { fs.writeFileSync(file, lines.join(eol)); }
+        // A project folder that is itself a link is the user's own choice of path: the folder test reads its real name.
+        const blocked = hold === null ? refusal : writeBlocked(ownIgnore ? path.join(realFolder(projectRoot), '.gitignore') : file, hold, label);
+        if (blocked !== null) { onRefused?.(file, blocked); continue; }
+        const last = lines[lines.length - 1];
+        if (open && last !== undefined) lines[lines.length - 1] = { text: last.text, end: '' };
+        try { writeAtomically(file, joinLines(lines), hold?.mode); }
         catch (err) { throw Object.assign(err as Error, { file, op: 'write' }); }   // the caller names which of the files it could not write
         done.push(file);
     }
     return done;
+}
+
+// A folder's real name, or the name it was given where that cannot be resolved.
+function realFolder(folder: string): string
+{
+    try { return fs.realpathSync.native(folder); }
+    catch { return folder; }
 }
 
 // The lines go to the project's own `.gitignore` (committed - the team shares it) or the repo's
@@ -211,6 +240,12 @@ export function applyIgnore({ projectRoot, home, localChild: asked = false }: Of
     const oldStands = (name: string): boolean => reincludesOld(path.join(projectRoot, name));
     const add = wanted.map((w) => ({ ...w, lines: rootLines(`${anchor(w.top)}${w.name}`, w.shared, oldStands(w.name)) })).filter((w) => !w.lines.every((l) => have.has(l)));
     if (!add.length) return { state: 'current', file };
+    // An append reaches the bytes the name stands for: a link's target, or a file another name shares. Both are left as they are.
+    const label = home === 'gitignore' ? LABEL.gitignore : LABEL.exclude;
+    const stats = statIgnoreFile(file, label);
+    const refused = stats !== null && 'fail' in stats ? (stats.refused ? stats.fail : null)
+        : writeBlocked(home === 'gitignore' ? path.join(realFolder(projectRoot), '.gitignore') : file, stats ?? { mode: undefined, links: undefined }, label);
+    if (refused !== null) return { state: 'refused', file, why: refused };
     const eol = text.includes('\r\n') ? '\r\n' : '\n';
     const lead = text && !/\r?\n$/.test(text) ? eol : '';
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -244,6 +279,7 @@ function main(): number
         const shown = (file: string): string => posix(path.relative(projectRoot, file)) || file;
         if (result.state === 'applied') console.log(`git-hygiene: applied ${shown(result.file as string)}: ${result.line}`);
         else if (result.state === 'current') console.log(`git-hygiene: current ${shown(result.file as string)}`);
+        else if (result.state === 'refused') { console.log(`git-hygiene: refused ${shown(result.file as string)} (${result.why})`); return 1; }
         else console.log(`git-hygiene: none (${result.why})`);
         return 0;
     }
