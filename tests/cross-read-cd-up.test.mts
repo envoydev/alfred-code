@@ -61,6 +61,25 @@ test('every other cd up from an unknown folder keeps the ask', withFixture((fx) 
   ]) asks(fx, bash(command), {}, command);
 }));
 
+test('a ${X:=..} or ${X=..} gives X a value, so its cd is no cd into a plain variable', withFixture((fx) => {
+  for (const command of [
+    ': ${r:=..}; cd $r; cd ..; ls',
+    ': ${r=..}; cd $r; cd ..; ls',
+    'echo "${r:=..}"; cd "$r"; cd ..; ls',
+  ]) asks(fx, bash(command), {}, command);
+  passes(fx, bash(': ${r:-..}; cd $r; cd ..; ls'), {}, 'a default that assigns nothing');
+}));
+
+test('an echo of plain words after the step back reads nothing', withFixture((fx) => {
+  for (const command of [
+    'for r in a b; do cd $r; ls; cd ..; done; echo finished',
+    'cd $r; cd ..; printf done',
+  ]) passes(fx, bash(command), {}, command);
+  for (const end of ['npm run lint', 'git status', 'echo $X', 'echo *', 'echo a > out.txt', 'echo $(cat out.txt)', 'echo {a,b}']) {
+    asks(fx, bash(`for r in a b; do cd $r; ls; cd ..; done; ${end}`), {}, end);
+  }
+}));
+
 test('the read ask says that /add-dir does not open this guard', withFixture((fx) => {
   assert.match(blockText(asks(fx, read(fx.other), {}, 'a sibling project')), /`\/add-dir` does not open this guard/);
 }));

@@ -60,6 +60,11 @@ const ASSIGNING_VERBS = new Set(['read', 'mapfile', 'readarray', 'getopts']);
 const LOOPS_OUT = /\.\.|^["']?[/~$`]/;
 const QUIET_VERBS = new Set(['echo', 'printf', 'pwd', 'true', ':']);
 const QUOTED_WORD = /^(?:'[^']*'|"[^"]*")$/;
+// A word `echo` prints as it stands: no glob, variable, redirect or substitution in it.
+const PLAIN_TEXT = /^[^*?[\]{}()$`<>\\'"~]+$/;
+const PRINTS = new Set(['echo', 'printf']);
+// `${name=word}` and `${name:=word}`, which give the name a value.
+const DEFAULT_ASSIGNS = /\$\{([A-Za-z_]\w*):?=/g;
 // `-F<file>`, the file attached to the flag, of `git commit` and `git tag`: only the boolean short flags of those verbs may stand
 // before the `F` in a cluster (`-aF<file>`), so `-mFoo` stays a message. `-F-` is stdin, and a `~` right after the flag is no home
 // (see LONG_FLAG_TILDE for `--file=~`).
@@ -217,11 +222,15 @@ function argEntries(name: string, words: readonly ShellWord[], dequote: Dequote,
 }
 
 // The variables a command gives a value to, which a `cd` into them therefore does not leave unknown in the same way: an
-// assignment, `read` and its like, `printf -v`, and a loop over words that can leave the folder (`for r in ..`).
+// assignment, `${r:=..}`, `read` and its like, `printf -v`, and a loop over words that can leave the folder (`for r in ..`).
 function assignedNames(cmds: readonly ShellCommand[], dequote: Dequote): Set<string> {
   const names = new Set(KNOWN_PLACE_VARS);
   for (const cmd of cmds) {
-    for (const word of cmd.words) { const found = ASSIGNS_NAME.exec(word.raw); if (found) names.add(found[1] as string); }
+    for (const word of cmd.words) {
+      const found = ASSIGNS_NAME.exec(word.raw);
+      if (found) names.add(found[1] as string);
+      for (const set of word.raw.matchAll(DEFAULT_ASSIGNS)) names.add(set[1] as string);
+    }
     for (const cand of cmd.cands) {
       const own = cmd.words.slice(cand.at + 1).map((w) => w.raw);
       if (ASSIGNING_VERBS.has(cand.name)) for (const raw of own) names.add(dequote(raw));
@@ -233,7 +242,8 @@ function assignedNames(cmds: readonly ShellCommand[], dequote: Dequote): Set<str
 }
 // Where each `cd ..` that only steps back out stands (the position of its verb): it undoes one earlier `cd` into a plain
 // variable in the same subshell, and after it the unit holds nothing that could use the folder it lands in - loop words,
-// further such pairs, `echo` and its like with options and quoted text, `ls` with options alone, and no redirect.
+// further such pairs, `echo` and its like with options and quoted text (`echo` and `printf` with plain words too), `ls`
+// with options alone, and no redirect.
 function stepsBack(cmds: readonly ShellCommand[], dequote: Dequote): Set<number> {
   const assigned = assignedNames(cmds, dequote);
   const entries: Array<{ at: number; name: string | null; operands: string[]; end: number | undefined }> = [];
@@ -263,7 +273,7 @@ function stepsBack(cmds: readonly ShellCommand[], dequote: Dequote): Set<number>
       continue;
     }
     const quiet = name === 'for' || (name === 'ls' && operands.every((raw) => raw.startsWith('-')))
-      || (name !== null && QUIET_VERBS.has(name) && operands.every((raw) => raw.startsWith('-') || QUOTED_WORD.test(raw)));
+      || (name !== null && QUIET_VERBS.has(name) && operands.every((raw) => raw.startsWith('-') || QUOTED_WORD.test(raw) || (PRINTS.has(name) && PLAIN_TEXT.test(raw))));
     if (!quiet) last = Math.max(last, at);
   }
   for (const left of open) last = Math.max(last, left.at);
