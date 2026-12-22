@@ -161,7 +161,7 @@ none of the stack's and nothing moved: ask again from the names it lists. Unatte
 `--docs-root-move move`: a move loses nothing (git renames
 where tracked); say the `docs root: moved` line and that `git mv <to>/<entry> <from>/<entry>` command in the close, so the team can move one back.
 
-**The agents - ONE ask, on `agents: absent, not asked` or `agents: invalid, not asked` only, BEFORE the name ask below.** Run `cat "$TMP/repo/setup-plugin/references/agents-ask.md"` in a call of its own and ask its template in its own AskUserQuestion call, ahead of the shared call; its 'On update' section holds the rest. Unattended, it asks nothing and writes no mark.
+**The agents - ONE ask, on `agents: absent, not asked` or `agents: invalid, not asked` only, BEFORE the name ask.** Team `invalid` at `local`: say `!!`. Run `cat "$TMP/repo/setup-plugin/references/agents-ask.md"` alone and ask its template in its own AskUserQuestion call, ahead of the shared call; its 'On update' section holds the rest. Unattended, it asks nothing and writes no mark.
 
 **The instruction file's name - ONE ask, on `update=ask-rename`, `update=ask` or `update=ask-local` only, and not on a `yours` value without `claude`.** Before the installer runs, in
 the same AskUserQuestion call as the other asks: read

@@ -46,7 +46,7 @@ one of these in place of the team question, by the scope and by the line:
 ```ask
 Which agents serve you on this machine? The team's choice stays in .alfred/variables.json; yours lives in .claude/settings.local.json and is never committed.
 - 'Keep as it is (Recommended)' - the value shown above keeps serving you; no choice of yours is written, and update asks no more
-- 'Choose for this machine only' - then pick the agents; passed as --agents-mine, written to .claude/settings.local.json alone
+- 'Choose for this machine only' - then pick the agents; passed as --agents-mine, written to .claude/settings.local.json alone; a tracked .claude/alfred-code.stamp blocks Cursor's files for one developer
 - 'Change the team's value' - then pick the agents; passed as --agents, written to .alfred/variables.json for the whole team to commit
 - 'Use the team's value' - shown only where a value of yours is set; passed as --agents-mine team, which removes yours
 ```
@@ -56,7 +56,7 @@ Which agents serve you on this machine? The team's choice stays in .alfred/varia
 ```ask
 Which agents serve you on this machine? The team's choice stays in .alfred/variables.json and changes only with the team; yours lives in .claude/settings.local.json and is never committed.
 - 'Keep as it is (Recommended)' - the value shown above keeps serving you; no choice of yours is written, and update asks no more
-- 'Choose for this machine only' - then pick the agents; passed as --agents-mine, written to .claude/settings.local.json alone
+- 'Choose for this machine only' - then pick the agents; passed as --agents-mine, written to .claude/settings.local.json alone; a tracked .claude/alfred-code.stamp blocks Cursor's files for one developer
 - 'Use the team's value' - shown only where a value of yours is set; passed as --agents-mine team, which removes yours
 ```
 
@@ -104,6 +104,9 @@ The team's agents line is invalid, and every run stops until it is fixed. What d
 AskUserQuestion call, ahead of the shared call. The answer is `--agents claude|cursor|claude,cursor` on the installer call, bracketed
 there (optional on update). Unattended, it asks nothing and writes no mark. An answer that leaves Claude Code out acts as
 `update=agents-only`: the name ask is skipped, and `--instructions-file agents` is passed unasked.
+
+At `local` scope an `invalid` value of the team's (its `!!` line names a team file) is not asked: say the `!!` line, as
+configure does, since only someone who may change that file can fix it.
 
 On `agents: invalid, account` ask nothing about the agents and pass no agents flag: say the `!!` line, which names the file.
 

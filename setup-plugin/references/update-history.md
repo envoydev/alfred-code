@@ -1675,6 +1675,8 @@ choice stays in that file.
 - To go back to the team's value, pick 'Use the team's value', or pass `--agents-mine team`.
 - 'Change the team's value' at `project` scope still writes the team's key, for everyone to commit.
 - A value you set by hand in `.claude/settings.local.json` before now shows as 'yours'.
+- A limit: where git tracks `.claude/alfred-code.stamp`, your own choice writes and removes no Cursor rule file, and the
+  run says so.
 
 Nothing to do in an installed project beyond the update.
 

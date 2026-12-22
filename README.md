@@ -191,6 +191,8 @@ Outside the project:
   guard's question opens it.
 - **Cursor.** Keep Cursor Settings -> Agents -> Third-Party Imports ('Include Third-Party Plugins, Skills, and Other
   Configs') on, its default: that is how Cursor reads the stack's guards from `.claude/settings.local.json`.
+- **Agents.** A project names which agents it serves: Claude Code, Cursor or both (`--agents`, asked by the guided
+  commands). In a team project one developer can hold their own choice, never committed (`--agents-mine`).
 
 ## Supported stacks
 
