@@ -104,7 +104,7 @@ export { switchOn, proseOf, skillCopyState, oursLoadable, SCORING_PHRASES, scori
     sweepScoringFolders } from './hook-prelude-scoring.mts';
 export { IDLE_GAP_MS, SESSION_ID_RE, idleFloor, isIdleNotice, localOnlyRow, idleByTiming, unreadable, SHORT_LIVED_MAX_S,
     shortLivedLinks, withoutShortLived, printMode, unattended, unattendedStrict, cursorHost, ASKED_PREFIX, pushLine, GUARD_CLASSES, classOf,
-    guardLevel, awayNow, SECRET_SHAPE, redactShapes } from './hook-prelude-host.mts';
+    guardLevel, awayNow, heardLately, SECRET_SHAPE, redactShapes } from './hook-prelude-host.mts';
 export { transcriptField, AWAY_AFTER_MS, userAway, harnessPrompt, ASK_TIMEOUT_RE, askTimedOut } from './hook-prelude-transcript.mts';
 export { autoRunStanding, autoLasts, approvalStamp, autoStampLive, byUser, typedAutoEvent, autoStampVerified } from './hook-prelude-approval.mts';
 export { FLOW_FAMILY_RE, modeFlags, otherSessionLive, autoRunRefusal, autoRunFor } from './hook-prelude-modes.mts';

@@ -90,8 +90,8 @@ function windowStartAt(file: string): number | null
     }
     catch { return null; }
 }
-// The timestamp (ms) of the newest typed row in the transcript's tail windows, else 0.
-function lastTypedAt(file: string): number
+// The first value `find` gives for the whole lines of a tail window, the narrow one first, else 0; 0 for a failed read too.
+export function fromTail(file: string, find: (lines: string[]) => number): number
 {
     let size: number;
     try { size = fs.statSync(file).size; } catch { return 0; }
@@ -108,15 +108,24 @@ function lastTypedAt(file: string): number
         catch { return 0; }
         const lines = text.split('\n');
         if (start > 0) lines.shift();   // cut mid-row
+        const found = find(lines);
+        if (found || start === 0) return found;
+    }
+    return 0;
+}
+// The timestamp (ms) of the newest typed row in the transcript's tail windows, else 0.
+function lastTypedAt(file: string): number
+{
+    return fromTail(file, (lines) =>
+    {
         for (let i = lines.length - 1; i >= 0; i--)
         {
             if (!isTypedCandidate(lines[i] ?? '')) continue;
             const row = rowOf(lines[i] ?? '');
             if (typedRowText(row)) return tsOfRow(row);
         }
-        if (start === 0) return 0;
-    }
-    return 0;
+        return 0;
+    });
 }
 // --- TRANSCRIPT READS (audit 2026-10-30 HK-03, FA-4) ----------------------------------------------------------------
 // The auto-run stamp's proof reads the transcript's typed rows and the AskUserQuestion answers below. A receipt file is no
@@ -187,7 +196,7 @@ export function typedRowText(row: Row | null | undefined): string
     return text.trim() && !harnessPrompt(text) && !LOCAL_ONLY_RE.test(text) ? text : '';
 }
 const normLabel = (t: unknown): string => String(t).replace(/\s*\(recommended\)\s*$/i, '').replace(/["'“‘”’]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-const tsOfRow = (row: Row | null | undefined): number => { const t = Date.parse(String(row && row.timestamp)); return Number.isFinite(t) ? t : 0; };
+export const tsOfRow = (row: Row | null | undefined): number => { const t = Date.parse(String(row && row.timestamp)); return Number.isFinite(t) ? t : 0; };
 // An answered ask's labels (each answer and its comma-split parts), or null for no answer row or one the idle timeout closed.
 export function answerLabelsOf(row: Row | null | undefined): string[] | null
 {

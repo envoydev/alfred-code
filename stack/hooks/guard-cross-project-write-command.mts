@@ -325,7 +325,7 @@ function block(what: string, shown: string, abs: string = shown, verb?: string) 
     `repo needs is handed off, not applied here.\n` +
     `Write the task card at ${card} instead: per task what changes where (file + symbol), why, the shared contract,\n` +
     `how ${other} verifies it; then finish your side, or say what is blocked until it lands.\n` +
-    `Reading ${other} may ask the user first (a read in the home folder's project area does). A tree this project owns belongs in AllowWriteOutside in an untracked variables.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json; permissions.additionalDirectories there lifts Claude Code's own prompt.`,
+    `Reading ${other} may ask the user first (a read in the home folder's project area does). A tree this project owns belongs in AllowWriteOutside in an untracked variables.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json; permissions.additionalDirectories there lifts Claude Code's own prompt; \`/add-dir\` does not open this guard.`,
   );
 }
 

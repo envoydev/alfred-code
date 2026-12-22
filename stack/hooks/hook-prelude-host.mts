@@ -4,8 +4,8 @@
 import { fileMissing, isPlainObject } from './hook-prelude-constants.mts';
 import type { Env, LinkToken, Payload, Row } from './hook-prelude-constants.mts';
 import { envOf } from './hook-prelude-gates.mts';
-import { LOCAL_ONLY_RE, transcriptField, userAway } from './hook-prelude-transcript.mts';
-import { autoStampLive } from './hook-prelude-approval.mts';
+import { AWAY_AFTER_MS, LOCAL_ONLY_RE, transcriptField, userAway } from './hook-prelude-transcript.mts';
+import { autoStampLive, userHeardAt } from './hook-prelude-approval.mts';
 
 // The hooks that answer a Cursor payload in Cursor's own shape, so GATE 6 lets them through (the rule loader, workspace stage 4a).
 export const CURSOR_RUNS = new Set<string>(['rules-session']);
@@ -227,10 +227,19 @@ export function guardLevel(env?: Env): string
     }
     catch { return 'medium'; }
 }
-// Whether a critical act counts as asked of nobody: level low always, else the user's newest typed prompt is old (userAway).
+// Whether the user answered an ask or queued a message less than AWAY_AFTER_MS ago. It can only leave a prompt on screen:
+// no reader of it allows a call. A read that fails is false.
+export function heardLately(input?: Payload | null, now = Date.now()): boolean
+{
+    const file = input && typeof input === 'object' && typeof input.transcript_path === 'string' ? input.transcript_path : '';
+    const at = file ? userHeardAt(file) : 0;
+    return at > 0 && at <= now && now - at < AWAY_AFTER_MS;
+}
+// Whether a critical act counts as asked of nobody: level low always, else the user's newest typed prompt is old (userAway)
+// and they were not heard since either.
 export function awayNow(input?: Payload | null, env?: Env): boolean
 {
-    return guardLevel(env) === 'low' || userAway(input);
+    return guardLevel(env) === 'low' || (userAway(input) && !heardLately(input));
 }
 export const rootOfCall = (input: Payload | null | undefined, env?: Env): string => (env || process.env).CLAUDE_PROJECT_DIR || (input && typeof input.cwd === 'string' ? input.cwd : '');
 // The credential shapes a parked act is masked by: a copy of guard-secret-value.js SECRET_SHAPE (meta/shared-rules.json

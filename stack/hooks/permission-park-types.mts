@@ -19,7 +19,7 @@ export interface ParkFacts
     cwd: string;                    // absolute
     agent: boolean;                 // payload agent_id present
     autoRun: boolean;               // prelude autoRunFor(payload)
-    away: boolean;                  // prelude userAway(payload) - never guard level low
+    away: boolean;                  // prelude userAway(payload) and not heardLately(payload) - never guard level low
     level: string;                  // prelude guardLevel(env)
     walk: boolean;                  // prelude pluginWalkNow(payload) !== ''
     askRule: boolean;               // askRuleIn over every scope

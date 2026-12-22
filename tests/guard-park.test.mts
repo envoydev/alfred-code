@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
+import { answerRows, appendRows } from './presence-rows-fixture.mts';
 isolateHookSuite();
 // The prelude applies the stack's variables at load: it stays a call after the env lines below.
 const require = createRequire(import.meta.url);
@@ -92,6 +93,52 @@ function captured<T>(run: () => T)
     try { return { result: run(), out, err }; }
     finally { process.stdout.write = realOut; process.stderr.write = realErr; }
 }
+
+// The write guard as Claude Code runs it, under auto-run with the newest typed row half an hour old. `drive` is a folder
+// outside the project, the home folder and the temp folder: the three are made folders beside it.
+const WRITE_GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-cross-project-write.js');
+function guardRun(tool: string, toolInput: (drive: string, home: string) => Record<string, unknown>, rows: object[])
+{
+    const base = fs.mkdtempSync(path.join(TMP, 'away-'));
+    const [home, temp, drive] = ['home', 'temp', 'drive'].map((name) => path.join(base, name)) as [string, string, string];
+    for (const dir of [home, temp, path.join(drive, 'rates'), path.join(home, 'work')]) fs.mkdirSync(dir, { recursive: true });
+    const run = autoRun({ transcript_path: transcript(30 * MINUTE_MS) });
+    appendRows(run.input.transcript_path, rows);
+    const input = { ...run.input, tool_name: tool, tool_input: toolInput(drive, home) };
+    const env = { ...process.env, ...run.env, HOME: home, USERPROFILE: home, TMPDIR: temp, TEMP: temp, TMP: temp, ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '' };
+    const spawned = spawnSync(process.execPath, [WRITE_GUARD], { input: JSON.stringify(input), encoding: 'utf8', env, cwd: run.root });
+    const out = spawned.stdout.trim() ? (JSON.parse(spawned.stdout) as Verdict).hookSpecificOutput : null;
+    return { decision: out?.permissionDecision, reason: out?.permissionDecisionReason ?? spawned.stderr };
+}
+const outsideWrite = (drive: string) => ({ file_path: path.join(drive, 'rates', 'a.txt'), content: 'x' });
+const outsidePython = (drive: string) => ({ command: `python3 convert.py '${path.join(drive, 'rates')}'` });
+const parkedLead = /^alfred-code guard-cross-project-write: parked for the user - /;
+
+test('the write guard asks a user who just answered: an outside write and an interpreter call on an outside folder', () =>
+{
+    for (const [tool, input] of [['Write', outsideWrite], ['Bash', outsidePython]] as const)
+    {
+        const here = guardRun(tool, input, answerRows(4000));
+        assert.strictEqual(here.decision, 'ask', `${tool}: ${here.reason}`);
+        const byHook = guardRun(tool, input, answerRows(4000, { source: 'hook' }));
+        assert.strictEqual(byHook.decision, 'deny', `${tool}, a hook answered: ${byHook.reason}`);
+        assert.match(byHook.reason, parkedLead);
+    }
+});
+
+test('the write guard parks an outside read, a routine act, though the user just answered', () =>
+{
+    const read = guardRun('Read', (_drive, home) => ({ file_path: path.join(home, 'work', 'a.txt') }), answerRows(4000));
+    assert.strictEqual(read.decision, 'deny', read.reason);
+    assert.match(read.reason, parkedLead);
+});
+
+test('the write guard says that /add-dir does not open it', () =>
+{
+    // a park carries the whole text; an ask's prompt shows its first sentence only
+    const write = guardRun('Write', outsideWrite, []);
+    assert.ok(write.reason.includes('`/add-dir` does not open this guard'), write.reason);
+});
 
 test('blockVerdict: a route site denies with the route lead first and today\'s text after it', () =>
 {

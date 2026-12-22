@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { autoRunFor, gitSafe, guardLevel, pluginWalkNow, userAway } from './hook-prelude.mts';
+import { autoRunFor, gitSafe, guardLevel, heardLately, pluginWalkNow, userAway } from './hook-prelude.mts';
 import { credentialByName } from './guard-secret-value-command.mts';
 import { dataRoot as dataRootOf, docsRootOf, managedSettingsFile, modeFile } from './layout.mts';
 import { askRuleIn, preToolHookIn } from './permission-park-decide.mts';
@@ -183,7 +183,7 @@ export function gatherFacts(payload: Payload, env: Env, plists: () => string[] =
         cwd: textOf(payload.cwd),
         agent: typeof payload.agent_id === 'string' && payload.agent_id !== '',
         autoRun: autoRunFor(payload, env),
-        away: transcriptReadable(payload) && userAway(payload),
+        away: transcriptReadable(payload) && userAway(payload) && !heardLately(payload),
         level: guardLevel(env),
         walk: pluginWalkNow(payload) !== '',
         // With no project root, or a relative config dir, no scope is read and the call parks: a root of '' fails the decision's fact check.
