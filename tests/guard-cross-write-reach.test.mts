@@ -143,6 +143,20 @@ test('the short forms of env --split-string are read as the long one is', () => 
   ]);
 });
 
+test('a name a carried script sets keeps the outer value as a second reading', () => {
+  fs.writeFileSync(at('ws/api/clean.sh'), '[ -n "$D" ] || D=build\nrm -rf "$D/x"\n', { mode: 0o755 });
+  expect('stopped', [
+    `export D=${OUT}; sh clean.sh`, `export D=${OUT}; ./clean.sh`, `export D=${OUT}; . ./clean.sh`,
+    `export D=${OUT}; sh -c 'rm $D/a.txt; D=build'`,
+    `D=${OUT}; eval 'rm $D/a.txt; D=build'`,
+    `export D=${OUT}; bash <<'EOF'\nrm "$D/a.txt"; D=build\nEOF`,
+    `export D=${OUT}; sudo sh -c 'rm $D/a.txt; D=build'`,
+    `sh -c 'D=${OUT}; rm "$D/a.txt"'`,
+    `D=${OUT}; sh -c 'D=build; rm -rf $D/x'`,
+  ]);
+  expect('pass', ['export D=build; sh clean.sh', `D=build; sh -c 'rm -f "$D/a.txt"'`]);
+});
+
 test('the bindings of a loop, a script, a pipe and sort -o are followed', () => {
   expect('stopped', [
     `for d in ${OUT}; do find $d -delete; done`,
