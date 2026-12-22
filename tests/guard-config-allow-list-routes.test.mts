@@ -232,6 +232,32 @@ test('git restore --staged and git reset of variables.json ask when the list hol
     for (const command of asks) assert.equal(configShell(p, command).status, 0, `a file that holds no key: ${command}`);
 });
 
+// The verdict is read before the command runs: a command that can lay another list down and then untrack it is not judged on the list on disk now.
+test('an untracked list is exempt only where no git call of the command can lay other content at it', () =>
+{
+    const p = project('routes-compound');
+    p.file('.gitignore', '.alfred/\n');
+    p.file('.alfred/variables.json', list('/y'));
+    const rm = 'git rm --cached .alfred/variables.json';
+    const asks = [
+        `git checkout other -- .alfred/variables.json && ${rm}`,
+        `git switch other && ${rm}`,
+        `git reset --hard other && ${rm}`,
+        `git reset --har other && ${rm}`,
+        `git restore --source=other .alfred/variables.json && ${rm}`,
+        `git restore --staged --worktree .alfred/variables.json && ${rm}`,
+        `git stash pop && ${rm}`,
+        `git co other && ${rm}`,
+        `git update-index --add --cacheinfo 100644,0123,x && ${rm}`,
+        `bash -c "git checkout other -- .alfred/variables.json" && ${rm}`,
+        `git checkout other -- .alfred/variables.json && bash -c "${rm}"`,
+    ];
+    for (const command of asks) assert.equal(configShell(p, command).status, 2, command);
+    const passes = ['git reset .', 'git restore --staged .', 'git rm -r --cached .', 'git add -A && git reset . && git status',
+        `git fetch && git log -1 && git update-index --force-remove .alfred/variables.json`, `bash -c "git status" && ${rm}`];
+    for (const command of passes) assert.equal(configShell(p, command).status, 0, command);
+});
+
 // N4 of the re-review: the forms of the index routes the guard misread. Each one takes a tracked list out of the index.
 test('git rm --cached of variables.json asks in every form the guard reads (re-review N4)', () =>
 {

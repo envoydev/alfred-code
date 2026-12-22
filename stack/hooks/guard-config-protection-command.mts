@@ -156,7 +156,29 @@ function listTrust(file: string): string {
   catch { return 'unknown'; }
 }
 const SCRIPT_DEPTH = 3; // the depth the reader reads nested scripts to
-function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProtectionState.CWD, depth = 0): Hit | null {
+// The 'untracked' verdict is read BEFORE the command runs, so it exempts an index verb only where no git call of the whole command, its scripts included, can lay
+// other content at the list (`git checkout <ref> -- <list> && git rm --cached <list>`). A closed set: any other subcommand, an alias, a call or a script the reader
+// cannot read drops the exemption.
+const LAYS_NOTHING = new Set(['status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'add', 'commit', 'push', 'fetch', 'rm']);
+function laysNothing(call: import('./shell-writes.mts').GitCall): boolean {
+  if (call.opaque || !call.sub) return false;
+  if (LAYS_NOTHING.has(call.sub)) return true;
+  const cut = call.argv.indexOf('--');
+  const flags = (cut < 0 ? call.argv : call.argv.slice(0, cut)).filter((a) => a.startsWith('-'));
+  // a long flag git reads as one of `names`, an abbreviation of it included
+  const spells = (flag: string, names: string[]): boolean => { const given = flag.split('=')[0] as string; return given.length > 2 && given.startsWith('--') && names.some((name) => name.startsWith(given)); };
+  if (call.sub === 'restore') return flags.some((a) => a === '--staged' || /^-[A-Za-z]*S/.test(a)) && !flags.some((a) => spells(a, ['--worktree', '--source']) || /^-[^-]*[Ws]/.test(a));
+  if (call.sub === 'reset') return !flags.some((a) => spells(a, ['--hard', '--merge', '--keep']));
+  return call.sub === 'update-index' && flags.length > 0 && flags.every((a) => a === '--force-remove' || a === '--remove');
+}
+function onlyLaysNothing(command: string, cwd: string, depth = 0): boolean {
+  if (!reader().gitCalls(command).every(laysNothing)) return false;
+  const scripts = reader().carriedScripts(command, { cwd });
+  if (scripts.unread?.length || (scripts.length && depth >= SCRIPT_DEPTH)) return false;
+  return scripts.every((script) => onlyLaysNothing(script.text, script.cwd || cwd, depth + 1));
+}
+// `exempt` answers for the top command, and the scripts it carries are judged with that one answer.
+function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProtectionState.CWD, depth = 0, exempt: () => boolean = () => onlyLaysNothing(command, cwd)): Hit | null {
   for (const call of reader().gitCalls(command)) {
     const sub = String(call.sub || '');
     const cut = call.argv.indexOf('--');
@@ -182,7 +204,7 @@ function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProte
         for (const l of landedAt(abs, abs)) {
           const file = settingsAt(l.at);
           const hit = file && file.kind === 'variables' ? switchedOff(file, NOTHING_OFF, stateOf(readOr(file.abs))) : null;
-          if (hit && listTrust((file as { abs: string }).abs) !== 'untracked') return { ...hit, untracks: true };
+          if (hit && (!exempt() || listTrust((file as { abs: string }).abs) !== 'untracked')) return { ...hit, untracks: true };
         }
       }
     }
@@ -190,7 +212,7 @@ function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProte
   if (depth >= SCRIPT_DEPTH) return null;
   for (const script of reader().carriedScripts(command, { cwd })) {
     const from = script.cwd || cwd;
-    const hit = gitIndexHit(reader().scanShell(script.text, { cwd: from, landing: true }), script.text, from, depth + 1);
+    const hit = gitIndexHit(reader().scanShell(script.text, { cwd: from, landing: true }), script.text, from, depth + 1, exempt);
     if (hit) return hit;
   }
   return null;
