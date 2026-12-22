@@ -9,7 +9,7 @@ import { ANY_ANSWER_RE, stopsRun } from './guard-stop-contract-credentials.mts';
 import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, cycleSourceFile, isTypedTurn, lineRow, resultText, rowText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { declinedHookAsk, ledgerRow } from './guard-stop-contract-steps-1.mts';
-import { probeSourceFile, askFixedFile } from './guard-stop-contract-steps-4.mts';
+import { probeSourceFile, askFixedFile, commitGateReader } from './guard-stop-contract-steps-4.mts';
 import { walkBack } from './guard-stop-contract-steps-2.mts';
 const require = createRequire(import.meta.url);
 
@@ -142,6 +142,18 @@ export function newestTypedPrompt(ctx: StopContractContext) {
   try {
     return walkBack(ctx, () => (o) => (o && o.type === 'user' && o.message && !o.isCompactSummary && !o.isSidechain
       && isTypedTurn(o) && !ctx.harnessPrompt(rowText(o)) ? rowText(o) : undefined), '');
+  } catch { return ''; }
+}
+
+// The words of the newest turn as the commit gate reads it (typedRowText), for the consent read: '' when there is none.
+export function newestConsentText(ctx: StopContractContext): string {
+  try {
+    const gate = commitGateReader();
+    return walkBack(ctx, () => (o) => {
+      if (!o || o.type !== 'user' || !o.message || o.isCompactSummary || o.isSidechain || o.isMeta) return undefined;
+      const text = gate.typedRowText(o.message.content);
+      return text === null || ctx.harnessPrompt(rowText(o)) ? undefined : gate.commandArgs(text) ?? text;
+    }, '', (line) => (gate.unreadTypedLine(line) ? '' : undefined));
   } catch { return ''; }
 }
 

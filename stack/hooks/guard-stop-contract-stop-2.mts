@@ -17,7 +17,7 @@ import { lastAssistantMessage, shownSinceTyped, approvalOverNothingShown, redact
 import { userQuestion, askJustAnswered, askRefusedThisTurn, freshAskAnsweredThisTurn } from './guard-stop-contract-steps-2.mts';
 import { lastBlockCtx, recordBlockCtx, typedStopSinceStamp, stampCutoffMs, autoAnswers, commitConsentPick, commitGateReader, COMMIT_CONSENT_WHY } from './guard-stop-contract-steps-4.mts';
 import { postCycleReoffer, markCycleOffered, flowFieldNotes, flowState } from './guard-stop-contract-steps-6.mts';
-import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
+import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt, newestConsentText } from './guard-stop-contract-steps-5.mts';
 
 export function stopRun7(ctx: StopContractContext): void {
   // Every branch below asks a PERSON something - a decision, a pending step, a fresh session - and
@@ -286,7 +286,7 @@ const COVERED_TEXT = 'Not asked - your word covers it: do it without an ask.';
 
 // The commit gate reads the newest typed turn alone, so the hook agrees with it: the user's own word to commit covers the ask.
 function typedCovers(ctx: StopContractContext): boolean {
-  return commitGateReader().trivialConsent({ typedRaw: [{ text: newestTypedPrompt(ctx), ts: Infinity }], answers: [] } as unknown as Scan);
+  return commitGateReader().trivialConsent({ typedRaw: [{ text: newestConsentText(ctx), ts: Infinity }], answers: [] } as unknown as Scan);
 }
 
 // The loop guard of one denied ask: an exclusive marker per (session, ask, newest typed prompt, work cycle). True where the marker is new; false
