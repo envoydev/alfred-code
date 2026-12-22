@@ -53,7 +53,7 @@ const GUARD_FILE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard
 const MINUTE_MS = 60 * 1000;
 const GUARD = 'guard-cross-project-write';
 const REASON = 'Blocked: x.\nmore text.';
-const GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command.";
+const GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a prompt. Never hand them a '! ' command.";
 let counter = 0;
 const typedRow = (content: unknown, at: number) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(at).toISOString(), message: { role: 'user', content } });
 function transcript(ageMs: number)
@@ -119,7 +119,7 @@ test('blockVerdict: a park in the main session carries the park lead, the go-on 
     const got = lines(v);
     assert.strictEqual(got[0], `alfred-code ${GUARD}: parked for the user - x.`);
     assert.strictEqual(got[1], GO_ON);
-    assert.ok(got[1].endsWith('Do not reach this act by another command.'));
+    assert.ok(got[1].endsWith("Never hand them a '! ' command."));
     assert.strictEqual(got[2], "First parked act of this run: send one push notification now (PushNotification, where this session has it): 'Auto-run parked: cp a ~/x'.");
     assert.deepStrictEqual(got.slice(3), ['Blocked: x.', 'more text.']);
     const rows = parkedRows(run.input, run.env);
@@ -150,7 +150,7 @@ test('blockVerdict: a seat park writes the row and carries the report line, neve
     const v = blockVerdict(run.input, REASON, { guard: GUARD, cls: 'routine', env: run.env });
     assert.strictEqual(v.decision, 'park');
     const got = lines(v);
-    assert.strictEqual(got[2], "Say in your report: 'Parked for the user: cp a ~/x'.");
+    assert.strictEqual(got[2], "Say in your report: 'Parked for the user: cp a ~/x'. The main session runs it again after the user's next message, never you.");
     assert.ok(!got.some((line) => line.startsWith('First parked act of this run')));
     const rows = parkedRows(run.input, run.env);
     assert.strictEqual(rows.length, 1);

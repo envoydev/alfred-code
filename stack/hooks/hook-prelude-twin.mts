@@ -12,6 +12,8 @@ import { baseName, coreRows, covers, envOf, wiredEntries } from './hook-prelude-
 import { awayNow, classOf, cursorHost, guardLevel, printMode } from './hook-prelude-host.mts';
 import { autoRunFor } from './hook-prelude-modes.mts';
 import { pluginWalkNow } from './hook-prelude-flow.mts';
+import { parkedBefore } from './hook-prelude-park.mts';
+import { lastTypedAt } from './hook-prelude-transcript.mts';
 import { sweepStale } from './hook-prelude-stop.mts';
 
 const require = createRequire(import.meta.url);
@@ -191,8 +193,9 @@ export function canAsk(input: unknown, env: Env = process.env): boolean
 }
 // What a guard block does for a class, the caller and the mode: 'ask' the user, 'deny' with no prompt, or 'park' the act
 // for the close. Level high gives today's result first; a hand-back is never parked; a route is never asked; a plugin walk
-// under auto-run asks, since its asks go to the user; a throw reads as today's result. Under auto-run a routine act parks,
-// and a critical one - a security act, the user's ruling of 2026-12-21 - parks when the user is away or the level is `low`.
+// under auto-run asks, since its asks go to the user; a throw reads as today's result. Under auto-run a routine act parks
+// - and is asked when the same call comes back after the user's next typed message (the user's rule of 2026-12-22) - and
+// a critical one - a security act, the ruling of 2026-12-21 - parks when the user is away or the level is `low`.
 export function guardMode(input?: Payload | null, env?: Env, cls?: unknown): string
 {
     const askable = canAsk(input, env);
@@ -207,7 +210,8 @@ export function guardMode(input?: Payload | null, env?: Env, cls?: unknown): str
         if (!askable) return parkOrDeny;
         if (input && input.agent_id) return parkOrDeny;
         if (!auto) return 'ask';
-        if (kind === 'routine') return 'park';
+        // A routine act parked before the user's newest typed message is asked while they are here: the run tries it again.
+        if (kind === 'routine') return !awayNow(input, env) && parkedBefore(input || {}, env || process.env, lastTypedAt(String(input?.transcript_path || ''))) ? 'ask' : 'park';
         return awayNow(input, env) ? 'park' : 'ask';
     }
     catch { return askable ? 'ask' : 'deny'; }

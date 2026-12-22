@@ -179,7 +179,7 @@ export const ASK_RECOMMENDATION = 'Recommended: No, unless you meant this call -
 // The texts of a deny that is no prompt (guard prompt classes, 2026-12-03): a route's lead line, a park's second line and the
 // two lines a park may carry - the push line for the main session's first park of a run, the report line for a seat.
 export const ROUTE_LEAD = 'Not asked - take this route instead: ';
-export const PARK_GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command.";
+export const PARK_GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a prompt. Never hand them a '! ' command.";
 // The env value a dispatcher sets for a guard it runs inside its own block (the --with-sensitive runner's line): that guard
 // reports its class and route, and the dispatcher parks once.
 const GUARD_NESTED_ENV = 'ALFRED_CODE_GUARD_NESTED';
@@ -191,9 +191,13 @@ export const PARKED_FILE_PREFIX = 'PARKED-';
 export const PARKED_FILE_SUFFIX = '.jsonl';
 export const PUSH_MARKER_SUFFIX = '.push';
 export const HELD_MARKER_SUFFIX = '.held';
+// The keys of every act parked in the session, kept past the close: a parked act run again after the user's next message
+// is asked (guardMode).
+export const SEEN_SUFFIX = '.seen';
+export const SEEN_ROWS_MAX = 200;
 export const RUN_AT_RE = /^at:[ \t]*(\S+)/m;
 export const pushLine = (act: string): string => `First parked act of this run: send one push notification now (PushNotification, where this session has it): 'Auto-run parked: ${act}'.`;
-export const seatLine = (act: string): string => `Say in your report: 'Parked for the user: ${act}'.`;
+export const seatLine = (act: string): string => `Say in your report: 'Parked for the user: ${act}'. The main session runs it again after the user's next message, never you.`;
 export const ASK_CONTEXT_MIDDLE = '. If the result shows the call ran, the user approved it - do not redo it. If the user declined: ';
 export const ASK_SENTENCE_MAX = 400;
 export const BLOCK_LEAD_RE = /^(?:Blocked|Held once): /;

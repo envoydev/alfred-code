@@ -1,12 +1,13 @@
 // The parked acts of a guard that parks under auto-run.
 // A part of hook-prelude.mts.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hookGlobal, isPlainObject, safeSession } from './hook-prelude-constants.mts';
 import type { Env, Payload, ToolInput } from './hook-prelude-constants.mts';
 import { layout } from './hook-prelude-layout.mts';
-import { HELD_MARKER_SUFFIX, PARKED_FILE_PREFIX, PARKED_FILE_SUFFIX, PARK_ACT_MAX, PARK_REASON_MAX, PARK_SHELL_TOOLS, PUSH_MARKER_SUFFIX, RUN_AT_RE, classOf, nestedGuard, redactShapes, rootOfCall } from './hook-prelude-host.mts';
+import { HELD_MARKER_SUFFIX, PARKED_FILE_PREFIX, PARKED_FILE_SUFFIX, PARK_ACT_MAX, PARK_REASON_MAX, PARK_SHELL_TOOLS, PUSH_MARKER_SUFFIX, RUN_AT_RE, SEEN_ROWS_MAX, SEEN_SUFFIX, classOf, nestedGuard, redactShapes, rootOfCall } from './hook-prelude-host.mts';
 import { runMarkerFile } from './hook-prelude-flow.mts';
 
 // The act a block stands for, as the user can run or approve it: the command of a shell tool, else '<tool> <file_path or
@@ -58,6 +59,44 @@ function tornTail(file: string): boolean
     }
     catch { return false; }
 }
+// What names one call: its tool and the whole unmasked command or path, hashed; null where the call has neither.
+function actKey(input: Payload): string | null
+{
+    const given: ToolInput = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
+    const text = [given.command, given.file_path, given.path].find((value) => typeof value === 'string' && value);
+    return text ? crypto.createHash('sha256').update(JSON.stringify([String(input.tool_name || ''), text])).digest('hex') : null;
+}
+// Adds the call to the session's seen list and keeps its newest SEEN_ROWS_MAX rows. A list that takes no row only loses
+// the later prompt: the act parks again.
+function noteSeen(input: Payload, file: string): void
+{
+    const key = actKey(input);
+    if (!key) return;
+    const seen = file + SEEN_SUFFIX;
+    try
+    {
+        fs.appendFileSync(seen, `${tornTail(seen) ? '\n' : ''}${JSON.stringify({ ts: new Date().toISOString(), key })}\n`);
+        const rows = fs.readFileSync(seen, 'utf8').split('\n').filter(Boolean);
+        if (rows.length > SEEN_ROWS_MAX) fs.writeFileSync(seen, `${rows.slice(-SEEN_ROWS_MAX).join('\n')}\n`);
+    }
+    catch { /* no seen list: this act parks again */ }
+}
+// Whether the same call was parked in this session before `beforeMs`; false where nothing can say.
+export function parkedBefore(input: Payload, env: Env, beforeMs: number): boolean
+{
+    try
+    {
+        const file = parkedFile(input, env);
+        const key = actKey(input);
+        if (!file || !key) return false;
+        return fs.readFileSync(file + SEEN_SUFFIX, 'utf8').split('\n').some((line) =>
+        {
+            try { const row = JSON.parse(line); return isPlainObject(row) && row.key === key && Date.parse(String(row.ts)) < beforeMs; }
+            catch { return false; }
+        });
+    }
+    catch { return false; }
+}
 // Writes one row for a parked act, with one append of one line, and says whether this call is the main session's first park
 // of the run (an exclusive create of the '.push' marker, so two parallel parks cannot both win; a seat never tries). It throws
 // where no list can be named or written: the caller then denies with today's text.
@@ -78,6 +117,7 @@ export function parkAct(input: Payload, { guard, cls, reason }: { guard?: string
     };
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.appendFileSync(file, `${tornTail(file) ? '\n' : ''}${JSON.stringify(row)}\n`);
+    noteSeen(input, file);
     if (input.agent_id) return { first: false, act };
     try { fs.closeSync(fs.openSync(file + PUSH_MARKER_SUFFIX, 'wx')); return { first: true, act }; }
     catch { return { first: false, act }; }

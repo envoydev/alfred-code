@@ -91,7 +91,7 @@ function windowStartAt(file: string): number | null
     catch { return null; }
 }
 // The timestamp (ms) of the newest typed row in the transcript's tail windows, else 0.
-function lastTypedAt(file: string): number
+export function lastTypedAt(file: string): number
 {
     let size: number;
     try { size = fs.statSync(file).size; } catch { return 0; }

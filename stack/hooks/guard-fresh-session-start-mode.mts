@@ -123,7 +123,7 @@ export function modePrompt() {
   try { pre = (require('./hook-prelude.mts') as Prelude); } catch { return false; }
   const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
   const markerFile = pre.runMarkerFile(root, sid);
-  if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-']) pre.sweepStale(nodePath.dirname(markerFile), prefix);
+  if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-', 'PARKED-']) pre.sweepStale(nodePath.dirname(markerFile), prefix);
   const flags = pre.modeFlags(prompt);
   let stamp = null;
   try { stamp = pre.approvalStamp({ ...guardFreshSessionStartState.payload, cwd: root }); } catch { stamp = null; }

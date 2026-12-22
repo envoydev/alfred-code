@@ -1,0 +1,100 @@
+// Under auto-run a parked act is asked again when the user is back: the same call after their next typed message gets a
+// prompt (T13 part 3).
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
+import { OUTSIDE, bash, envOf, fixture, readTool, session, typed, verdict, write } from './auto-run-acts-fixture.mts';
+import type { Fixture, Row, Session } from './auto-run-acts-fixture.mts';
+
+isolateHookSuite({ ownTmp: true });
+const require = createRequire(import.meta.url);
+const MINUTE_MS = 60 * 1000;
+
+const made = (): { fx: Fixture; notes: string; other: string } =>
+{
+    const fx = fixture();
+    return { fx, notes: fx.put('shared/data/notes.md'), other: fx.put('shared/data/other.md') };
+};
+const comesBack = (s: Session, at = Date.now() + 1000): void => fs.appendFileSync(s.file, `${JSON.stringify(typed('go on with it', at))}\n`);
+const seenFile = (fx: Fixture, s: Session): string => path.join(fx.proj, '.alfred', 'state', 'sessions', `PARKED-${s.sid}.jsonl.seen`);
+const seenRows = (fx: Fixture, s: Session): { ts: string; key: string }[] => fs.readFileSync(seenFile(fx, s), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { ts: string; key: string });
+const textOf = (fx: Fixture, s: Session, tool: Row, extra: Row = {}): string =>
+{
+    const r = spawnSync(process.execPath, [OUTSIDE], { cwd: fx.proj, encoding: 'utf8', env: envOf(fx), input: JSON.stringify({ cwd: fx.proj, session_id: s.sid, transcript_path: s.file, hook_event_name: 'PreToolUse', ...tool, ...extra }) });
+    assert.strictEqual(verdictOf(r), 'deny', r.stdout + r.stderr);
+    return String((JSON.parse(r.stdout) as { hookSpecificOutput: { permissionDecisionReason: string } }).hookSpecificOutput.permissionDecisionReason);
+};
+
+test('the same act after the user\'s next message gets a prompt', () =>
+{
+    const { fx, notes, other } = made();
+    const s = session(fx);
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'deny', 'parked');
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'deny', 'no typed message since');
+    comesBack(s);
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'ask');
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(other)), 'deny', 'another path parks');
+    assert.strictEqual(verdict(fx, OUTSIDE, s, bash(`cat ${notes}`)), 'deny', 'another tool parks');
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes), { payload: { agent_id: 'seat-1' } }), 'deny', 'a seat is never asked');
+});
+
+test('the key is the whole unmasked call, and the list outlives the close', () =>
+{
+    const { fx, notes } = made();
+    const s = session(fx);
+    const long = `cat ${notes} ${' '.repeat(400)}; true`;
+    assert.strictEqual(verdict(fx, OUTSIDE, s, bash(long)), 'deny');
+    const prelude = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+    prelude.clearParked({ session_id: s.sid, cwd: fx.proj }, { CLAUDE_PROJECT_DIR: fx.proj });
+    assert.match((seenRows(fx, s)[0] as { key: string }).key, /^[0-9a-f]{64}$/);
+    comesBack(s);
+    assert.strictEqual(verdict(fx, OUTSIDE, s, bash(`${long} #`)), 'deny', 'one character past the masked act is another call');
+    assert.strictEqual(verdict(fx, OUTSIDE, s, bash(long)), 'ask');
+});
+
+test('a user who is away is not asked, and a list that cannot be read gives the park', () =>
+{
+    const { fx, notes } = made();
+    const s = session(fx);
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'deny');
+    const old = seenRows(fx, s).map((row) => JSON.stringify({ ...row, ts: new Date(Date.now() - 30 * MINUTE_MS).toISOString() }));
+    fs.writeFileSync(seenFile(fx, s), `${old.join('\n')}\n`);
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes), { env: { ALFRED_CODE_GUARD_LEVEL: 'low' } }), 'deny', 'level low counts as away');
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'ask', 'the typed prompt of a minute ago is newer than the park');
+    fs.rmSync(seenFile(fx, s));
+    fs.mkdirSync(seenFile(fx, s));
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'deny', 'an unreadable list parks');
+    const away = session(fx, [], { startAt: Date.now() - 40 * MINUTE_MS });
+    fs.writeFileSync(away.file, [typed('<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>', Date.now() - 40 * MINUTE_MS), typed('go', Date.now() - 20 * MINUTE_MS)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    fs.writeFileSync(seenFile(fx, away), `${old.join('\n')}\n`);
+    assert.strictEqual(verdict(fx, OUTSIDE, away, readTool(notes)), 'deny', 'nobody typed for twenty minutes');
+});
+
+test('a critical act asks a present user at once, and the list holds at most 200 rows', () =>
+{
+    const { fx, notes } = made();
+    const s = session(fx);
+    assert.strictEqual(verdict(fx, OUTSIDE, s, write(notes)), 'ask', 'pin: critical and present');
+    fs.mkdirSync(path.dirname(seenFile(fx, s)), { recursive: true });
+    fs.writeFileSync(seenFile(fx, s), `${Array.from({ length: 200 }, (_, i) => JSON.stringify({ ts: new Date().toISOString(), key: String(i) })).join('\n')}\n`);
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'deny');
+    const rows = seenRows(fx, s);
+    assert.strictEqual(rows.length, 200);
+    assert.strictEqual((rows[0] as { key: string }).key, '1', 'the oldest row goes');
+});
+
+test('the park says who runs the act again, and hands the user no command', () =>
+{
+    const { fx, notes } = made();
+    const main = textOf(fx, session(fx), readTool(notes));
+    assert.ok(main.includes("When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a prompt. Never hand them a '! ' command."), main);
+    const s = session(fx);
+    const seat = textOf(fx, s, readTool(notes), { agent_id: 'seat-1' });
+    assert.ok(seat.includes("The main session runs it again after the user's next message, never you."), seat);
+    comesBack(s);
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'ask', 'a seat\'s park is asked in the main session');
+});
