@@ -308,6 +308,40 @@ test('an entry lstat cannot read opens nothing (re-review I3 variant)', { skip: 
     assert.strictEqual(got.refused.length, 1);
 });
 
+// N5 of the re-review: another case or Unicode form is the same folder on macOS and Windows, not a link.
+const FOLDS = (process.platform !== 'darwin' && process.platform !== 'win32') && 'names are compared byte for byte here';
+test('an entry in another case opens the folder on disk (re-review N5)', { skip: FOLDS }, () =>
+{
+    fs.mkdirSync(ext('cased'), { recursive: true });
+    const got = viaKey(ext('CASED'));
+    assert.deepStrictEqual(got.refused, []);
+    assert.deepStrictEqual(got.opened, [real('cased')], 'the real spelling is what opens');
+});
+test('a composed accent opens the decomposed folder (re-review N5)', { skip: process.platform !== 'darwin' && 'only APFS takes both forms' }, () =>
+{
+    fs.mkdirSync(ext('cafe\u0301'), { recursive: true });
+    const got = viaKey(ext('caf\u00e9'));
+    assert.deepStrictEqual(got.refused, []);
+    assert.strictEqual(got.opened.length, 1);
+    assert.strictEqual(got.opened[0]!.normalize('NFC'), real('cafe\u0301').normalize('NFC'));
+});
+test('a link in another case still opens nothing (re-review N5)', { skip: LINKS_NEED_RIGHTS }, () =>
+{
+    fs.mkdirSync(ext('n5-target'), { recursive: true });
+    fs.symlinkSync(ext('n5-target'), ext('n5-link'));
+    assert.deepStrictEqual(viaKey(ext(process.platform === 'linux' ? 'n5-link' : 'N5-LINK')).opened, []);
+});
+test('another case does not weaken the refusal list (re-review N5)', { skip: FOLDS }, () =>
+{
+    fs.mkdirSync(path.join(HOME, '.claude', 'plugins'), { recursive: true });
+    const upper = (p: string): string => path.join(TMP, path.relative(TMP, p).toUpperCase());
+    for (const [entry, why] of [[HOME, layout.ALLOW_REFUSED_HOME], [path.join(HOME, 'work'), layout.ALLOW_REFUSED_PROJECT],
+        [path.join(HOME, '.claude'), layout.ALLOW_REFUSED_ACCOUNT], [path.join(HOME, '.claude', 'plugins'), layout.ALLOW_REFUSED_PLUGINS]] as const)
+    {
+        assert.deepStrictEqual(viaKey(upper(entry)).refused.map((r) => r.why), [why], entry);
+    }
+});
+
 // M1 of the whole-branch review: a home folder that cannot be listed gave no linked-account refusals, and the key's entries were then judged without them.
 test('a home folder that cannot be listed opens nothing from the key, and the env list stands (whole-branch review M1)', () =>
 {

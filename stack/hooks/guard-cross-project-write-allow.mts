@@ -87,7 +87,9 @@ function leadsElsewhere(native: string): boolean
 {
     let onDisk: string;
     try { onDisk = fs.realpathSync.native(native); } catch { return false; }
-    const plain = (p: string): string => fold(withoutDataAlias(path.resolve(p)));
+    // macOS and Windows open a name in another case or Unicode form as the same file, so those are one spelling; a link is linkAtOrAbove's answer, not this compare's.
+    const caseless = process.platform === 'darwin' || process.platform === 'win32';
+    const plain = (p: string): string => { const name = withoutDataAlias(path.resolve(p)).normalize('NFC'); return caseless ? name.toLowerCase() : name; };
     return plain(onDisk) !== plain(native);
 }
 // One key entry: its real path, or the reason it is refused. An entry that is no absolute path here is judged as written, so the form rule can name it.
