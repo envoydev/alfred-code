@@ -631,7 +631,7 @@ test('A2c: the Recommended option follows the user, a wait is marked and kept, a
 });
 
 test('T01: a read or a write past the workspace needs the yes first', () => {
-    assert.ok(injected('alfred-security').includes("A read or a write past the workspace - another project's files or its database included - needs the user's yes first."));
+    assert.ok(injected('alfred-security').includes("A read or a write past the workspace - another project's files or its database included - needs the user's yes first, unless AllowWriteOutside lists the folder."));
 });
 
 // Session audit 2 (C9, N07, N08): the two cases that wait are named outright, since an auto-run pick showed a client's
