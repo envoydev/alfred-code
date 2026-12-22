@@ -104,7 +104,7 @@ test('communication-reminder: a verbatim-repeated prompt is an ambiguity signal,
 // The auto-run start contract names the session's permission mode (stack auto-run overnight, step 4)
 // ---------------------------------------------------------------------------------------------
 test('the permission line, one case per mode', () => {
-  const away = "While you are away, the stack answers build calls and parks the rest; Shift+Tab to auto before you leave lets Claude Code's classifier answer instead. A prompt in the first 10 minutes after your last message still waits: answer it before you leave.";
+  const away = "While you are away, the stack answers build calls and parks the rest; Shift+Tab to auto before you leave lets Claude Code's classifier answer instead. A prompt in the first 10 minutes after your last message or answer still waits: answer it before you leave.";
   const prompts = (mode: string) => `Permissions (${mode}): calls no allow rule covers will prompt. ${away}`;
   assert.equal(permissionModeLine('default'), prompts('default'));
   assert.equal(permissionModeLine('acceptEdits'), prompts('acceptEdits'));

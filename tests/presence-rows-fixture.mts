@@ -8,6 +8,8 @@ export interface AnswerShape
     tool?: string;         // the tool of the answered call
     result?: unknown;      // toolUseResult
     error?: boolean;       // an error result with no answers: a rejected ask
+    meta?: boolean;        // the result row is a meta row
+    sidechain?: boolean;   // the result row is a seat's
 }
 export interface QueuedShape
 {
@@ -32,6 +34,7 @@ export function answerRows(ageMs: number, shape: AnswerShape = { source: 'user' 
             type: 'user', timestamp: at, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: shape.error ? 'The user rejected it' : 'answered', ...(shape.error ? { is_error: true } : {}) }] },
             ...(shape.source ? { permissionDecision: { decision: 'accept', source: shape.source } } : {}),
             toolUseResult: shape.error ? 'Error: the tool use was rejected' : shape.result ?? picked,
+            ...(shape.meta ? { isMeta: true } : {}), ...(shape.sidechain ? { isSidechain: true } : {}),
         },
     ];
 }

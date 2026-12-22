@@ -191,6 +191,10 @@ test('awayNow: a recent answer of the user or a message typed mid-run is presenc
         ['rejected: an error row with no answers', answerRows(MINUTE_MS, { source: 'user', error: true }), true],
         ['a result of a tool that is no ask', answerRows(MINUTE_MS, { source: 'user', tool: 'Bash' }), true],
         ['a result with no call in the transcript', answerRows(MINUTE_MS).slice(1), true],
+        ['an answer on a meta row', answerRows(MINUTE_MS, { source: 'user', meta: true }), true],
+        ['an answer on a sidechain row', answerRows(MINUTE_MS, { source: 'user', sidechain: true }), true],
+        ['queued, a text part whose text is no string', [queuedRow(MINUTE_MS, { origin: 'human', prompt: [{ type: 'text', text: { a: 1 } }] })], true],
+        ['an answer with no call, after a queued message', [queuedRow(2 * MINUTE_MS), ...answerRows(MINUTE_MS).slice(1)], false],
         ['a queued message 1 minute old, by the user', [queuedRow(MINUTE_MS)], false],
         ['a queued message with its prompt as blocks', [queuedRow(MINUTE_MS, { origin: 'human', prompt: [{ type: 'text', text: 'look' }] })], false],
         ['queued, 11 minutes old', [queuedRow(11 * MINUTE_MS)], true],
@@ -229,6 +233,31 @@ test('awayNow: an answer far behind a long reply is still read', () =>
     const long = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(400 * 1024) }] } };
     const run = stale([...answerRows(MINUTE_MS), long]);
     assert.strictEqual(awayNow(run.input, run.env), false);
+});
+
+test('awayNow: an older queued message does not hide a newer answer whose call the narrow window does not hold', () =>
+{
+    const long = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(400 * 1024) }] } };
+    const [call, answer] = answerRows(MINUTE_MS) as [object, object];
+    const run = stale([call, long, queuedRow(11 * MINUTE_MS), answer]);
+    assert.strictEqual(awayNow(run.input, run.env), false);
+});
+
+// A guard that runs past its timeout lets the call through, so the read stays linear. The control holds the same rows with a
+// hook as their source, which are parsed and never looked up: the two differ by the lookup of each answer's call alone.
+test('awayNow: thousands of answers with no call cost no more than the same rows a hook answered', () =>
+{
+    const orphans = (source: string) => Array.from({ length: 6000 }, () => ({ ...answerRows(MINUTE_MS, { source })[1], padding: 'x'.repeat(600) }));
+    const timed = (source: string) =>
+    {
+        const run = stale(orphans(source));
+        const at = performance.now();
+        assert.strictEqual(awayNow(run.input, run.env), true, source);
+        return performance.now() - at;
+    };
+    const control = timed('hook');
+    const got = timed('user');
+    assert.ok(got < 5 * control + 500, `${Math.round(got)} ms against ${Math.round(control)} ms`);
 });
 
 test('guardMode: a plugin walk under auto-run asks the user, never parks', () =>

@@ -91,11 +91,12 @@ function windowStartAt(file: string): number | null
     catch { return null; }
 }
 // The first value `find` gives for the whole lines of a tail window, the narrow one first, else 0; 0 for a failed read too.
-export function fromTail(file: string, find: (lines: string[]) => number): number
+// `wider` says a wider window follows, so `find` may give 0 to have it read.
+export function fromTail(file: string, find: (lines: string[], wider: boolean) => number): number
 {
     let size: number;
     try { size = fs.statSync(file).size; } catch { return 0; }
-    for (const span of TRANSCRIPT_WINDOWS)
+    for (const [at, span] of TRANSCRIPT_WINDOWS.entries())
     {
         const start = Math.max(0, size - span);
         let text: string;
@@ -108,7 +109,7 @@ export function fromTail(file: string, find: (lines: string[]) => number): numbe
         catch { return 0; }
         const lines = text.split('\n');
         if (start > 0) lines.shift();   // cut mid-row
-        const found = find(lines);
+        const found = find(lines, start > 0 && at < TRANSCRIPT_WINDOWS.length - 1);
         if (found || start === 0) return found;
     }
     return 0;

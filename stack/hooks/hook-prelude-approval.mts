@@ -137,15 +137,18 @@ function queuedByUser(row: Row | null): boolean
     if (!att || att.type !== 'queued_command' || !isPlainObject(att.origin) || att.origin.kind !== 'human') return false;
     const prompt: unknown = att.prompt;
     const text = typeof prompt === 'string' ? prompt
-        : Array.isArray(prompt) ? prompt.filter((part) => isPlainObject(part) && part.type === 'text').map((part) => String(part.text || '')).join('\n') : '';
+        : Array.isArray(prompt) ? prompt.map((part) => (isPlainObject(part) && part.type === 'text' && typeof part.text === 'string' ? part.text : '')).join('\n') : '';
     return text.trim() !== '' && !harnessPrompt(text) && !LOCAL_ONLY_RE.test(text);
 }
 // The time (ms) of the newest sign of the user that is no typed row: an answer they gave to an AskUserQuestion call, or a
 // message of theirs queued mid-run. 0 where there is none or the read fails.
 export function userHeardAt(file: string): number
 {
-    return fromTail(file, (lines) =>
+    return fromTail(file, (lines, wider) =>
     {
+        // The window's ask calls, read once and only where it holds an answer: a walk back per answer is quadratic, and a
+        // guard that runs past its timeout lets the call through.
+        let asked: Set<string> | null = null;
         for (let i = lines.length - 1; i >= 0; i--)
         {
             const line = lines[i] ?? '';
@@ -156,13 +159,11 @@ export function userHeardAt(file: string): number
             }
             if (!line.includes(ANSWER_NEEDLE) || !line.includes('"tool_result"')) continue;
             const row = rowOf(line);
-            if (!byUser(row) || answerLabelsOf(row) === null) continue;
-            const ids = resultIds(row);
-            for (let j = i - 1; j >= 0; j--)
-            {
-                const call = lines[j] ?? '';
-                if (call.includes(ASK_NEEDLE) && askCallIds(rowOf(call)).some((id) => ids.includes(id))) return tsOfRow(row);
-            }
+            if (!row || row.isMeta || row.isSidechain || !byUser(row) || answerLabelsOf(row) === null) continue;
+            const calls: Set<string> = asked ??= new Set(lines.filter((l) => l.includes(ASK_NEEDLE)).flatMap((l) => askCallIds(rowOf(l))));
+            if (resultIds(row).some((id) => calls.has(id))) return tsOfRow(row);
+            // Its call may lie further back than this window: an older message must not stand for this answer.
+            if (wider) return 0;
         }
         return 0;
     });
