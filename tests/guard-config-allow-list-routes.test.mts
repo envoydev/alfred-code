@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawnCommand } from '../scripts/install/runtime.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { TMP, project, hookX, settings, configWrite, configEdit, configShell } from './audit-2026-11-03-guard-asks-fixture.mts';
@@ -135,6 +136,60 @@ test('a case-variant name of variables.json is the watched file on macOS (whole-
     const r = configWrite(p, variant, list('/y'));
     assert.equal(r.status, 2, `a write of a case variant of the watched file adds /y\n${r.stderr}`);
     assert.match(r.stderr, /adds \/y to AllowWriteOutside/);
+});
+
+// N3 of the re-review: the folded path is a key to compare with, never a path to read. On a case-sensitive volume a folded path names no file, so the preload below makes
+// this disk one: a read of a path spelled in another case fails with ENOENT. It forces darwin, so the fold is on where the disk is case-sensitive already.
+const CASE_SENSITIVE = `import fs from 'node:fs';
+import path from 'node:path';
+Object.defineProperty(process, 'platform', { value: 'darwin' });
+const top = ${JSON.stringify(TMP.toLowerCase())};
+const list = fs.readdirSync.bind(fs);
+const wrongCase = (target) =>
+{
+    if (typeof target !== 'string') return false;
+    const abs = path.resolve(target);
+    if (!abs.toLowerCase().startsWith(top)) return false;
+    let dir = path.parse(abs).root;
+    for (const part of abs.slice(dir.length).split(path.sep).filter(Boolean))
+    {
+        let names;
+        try { names = list(dir); } catch { return false; }
+        if (!names.includes(part)) return names.some((name) => name.toLowerCase() === part.toLowerCase());
+        dir = path.join(dir, part);
+    }
+    return false;
+};
+const strict = (holder, name) =>
+{
+    const real = holder[name];
+    const wrapped = (target, ...rest) =>
+    {
+        if (wrongCase(target)) throw Object.assign(new Error('ENOENT: ' + target), { code: 'ENOENT' });
+        return real.call(holder, target, ...rest);
+    };
+    holder[name] = Object.assign(wrapped, real);
+};
+for (const name of ['readFileSync', 'statSync', 'lstatSync', 'readdirSync']) strict(fs, name);
+strict(fs.realpathSync, 'native');
+`;
+test('the config guard reads every watched file at its real path where the names fold (re-review N3)', { skip: process.platform === 'win32' && 'the preload forces the darwin fold' }, () =>
+{
+    const preload = path.join(TMP, 'case-sensitive.mjs');
+    fs.writeFileSync(preload, CASE_SENSITIVE);
+    const env = { NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` };
+    const p = project('Routes-Cased');
+    const sh = (command: string) => configGuard(p, { tool_name: 'Bash', tool_input: { command } }, env);
+    p.file('.claude/settings.json', settings({ enabledPlugins: { 'alfred-code@envoydev': true } }));
+    p.file('e.json', '{}\n');
+    assert.equal(sh('cp e.json .claude/settings.json').status, 2, 'a copy that drops the core');
+    p.file('Backup/.claude/settings.json', '{}\n');
+    assert.equal(sh(`cp -r Backup/.claude/. .claude/`).status, 2, 'a folder copy that drops the core');
+    p.file('.alfred/variables.json', list('/y'));
+    p.file('same.json', list('/y'));
+    assert.equal(sh('cp same.json .alfred/variables.json').status, 0, 'a copy of the same list adds nothing');
+    git(p.root, 'add', '-f', '.alfred/variables.json');
+    assert.equal(sh('git rm --cached .alfred/variables.json').status, 2, 'a tracked list taken out of the index');
 });
 
 // I1 of the whole-branch review: a list laid down through the index (`git mv`), or a tracked one taken out of it (`git rm --cached`), turns the verdict to 'untracked'.

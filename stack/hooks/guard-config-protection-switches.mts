@@ -68,8 +68,13 @@ const variablesOf = (checkout: string): string | null => { try { return layout ?
 // data root's variables.json the reader reads (layout.ownVariablesFiles), which the outside allow list lives in.
 export function settingsAt(abs: string): WatchedFile | null {
   if (!guardConfigProtectionState.watched) {
-    guardConfigProtectionState.watched = { files: new Map(), listFiles: new Set(), dropIns: null };
-    const add = (file: string | null | undefined) => { if (file) (guardConfigProtectionState.watched as Watched).files.set(foldCase(real(file)), shownAs(file)); };
+    guardConfigProtectionState.watched = { files: new Map(), reals: new Map(), listFiles: new Set(), dropIns: null, dropInsAt: '' };
+    const add = (file: string | null | undefined) => {
+      if (!file) return;
+      const at = real(file);
+      (guardConfigProtectionState.watched as Watched).files.set(foldCase(at), shownAs(file));
+      (guardConfigProtectionState.watched as Watched).reals.set(foldCase(at), at);
+    };
     const addVariables = (file: string | null) => { if (file) { add(file); (guardConfigProtectionState.watched as Watched).listFiles.add(foldCase(real(file))); } };
     add(path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.settings));
     add(path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.local));
@@ -93,7 +98,11 @@ export function settingsAt(abs: string): WatchedFile | null {
     if (account) add(path.join(account, WATCHED_NAMES.settings));
     try {
       const managed = layout && layout.managedSettingsFile(process.platform);
-      if (managed) { add(managed); guardConfigProtectionState.watched.dropIns = foldCase(real(path.join(path.dirname(managed), WATCHED_NAMES.dropIns))); }
+      if (managed) {
+        add(managed);
+        guardConfigProtectionState.watched.dropInsAt = real(path.join(path.dirname(managed), WATCHED_NAMES.dropIns));
+        guardConfigProtectionState.watched.dropIns = foldCase(guardConfigProtectionState.watched.dropInsAt);
+      }
     } catch { /* no managed path */ }
   }
   const r = real(abs);
@@ -299,12 +308,12 @@ export function carriedState(command: string, scan: Scan): State {
   return { ...merged(states), coreOn: undefined };
 }
 export const isDirAt = (p: string): boolean => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-// The watched paths a landing is compared with: [{ w (folded real path), kind: 'settings' | 'twin' }].
-export function watchList(): Array<{ w: string, kind: string }> {
+// The watched paths a landing is compared with: [{ w (folded real path), at (the real path), kind: 'settings' | 'twin' }].
+export function watchList(): Array<{ w: string, at: string, kind: string }> {
   settingsAt(guardConfigProtectionState.ROOT);
   const watched = guardConfigProtectionState.watched as Watched;
-  const list: Array<{ w: string, kind: string }> = [...watched.files.keys()].map((w) => ({ w, kind: watched.listFiles.has(w) ? 'variables' : 'settings' }));
-  if (pluginLive()) for (const n of TWIN_GUARDED) list.push({ w: foldCase(real(path.join(guardConfigProtectionState.HOOKS_DIR, `${n}.js`))), kind: 'twin' });
+  const list: Array<{ w: string, at: string, kind: string }> = [...watched.files.keys()].map((w) => ({ w, at: watched.reals.get(w) as string, kind: watched.listFiles.has(w) ? 'variables' : 'settings' }));
+  if (pluginLive()) for (const n of TWIN_GUARDED) { const at = real(path.join(guardConfigProtectionState.HOOKS_DIR, `${n}.js`)); list.push({ w: foldCase(at), at, kind: 'twin' }); }
   return list;
 }
 // ---- A JUDGE THAT THROWS (fail closed) ------------------------------------------------------------------------------------------

@@ -3,12 +3,14 @@ import type { ToolInput } from './guard-config-protection-helpers.mts';
 export type Payload = { cwd?: string, session_id?: unknown, agent_id?: unknown, tool_use_id?: unknown, hook_event_name?: string, tool_name?: string, tool_input?: ToolInput, cursor_version?: unknown };
 export type WatchedFile = { abs: string, shown: string, kind?: 'settings' | 'variables' };
 // `listFiles`: the folded real paths in `files` that are a data root's variables.json (the rest are settings files).
-export type Watched = { files: Map<string, string>, listFiles: Set<string>, dropIns: string | null };
+// A folded path is a key to compare with, never one to read (a case-sensitive volume holds no file there): `reals` gives each key's path on disk, `dropInsAt` the drop-ins'.
+export type Watched = { files: Map<string, string>, reals: Map<string, string>, listFiles: Set<string>, dropIns: string | null, dropInsAt: string };
 // `allow`: the folders the key of a variables.json lists; `allowEnv`: the folders the env variable of a settings file lists; `allowNamed`: the text names the list without a parse that says what it holds.
 export type State = { off: Set<string>, all: boolean, twins: Set<string>, core: boolean, coreOn: Set<string> | undefined, coreOff?: Set<string>, autoRun: boolean, allow: Set<string>, allowEnv: Set<string>, allowNamed: boolean };
 export type SettingsState = State & { coreOn: Set<string>, coreOff: Set<string> };
 export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean, core?: boolean, autoRun?: boolean, twinFile?: string, unread?: string, removed?: boolean, cli?: boolean, allowAdded?: string[] };
-export type Landing = { w: string, kind: string, from?: string | null, deep?: boolean, src?: string | null, text?: string | null };
+// `w`: the folded key of the watched path; `at`: the path itself, the one that is read.
+export type Landing = { w: string, at: string, kind: string, from?: string | null, deep?: boolean, src?: string | null, text?: string | null };
 export type LandingContext = { how?: string, carried?: (src: string) => State | null };
 export type ArchiveEntry = { type: string, read: () => string | null };
 export type PluginAct = { verb: string, id: string, scope: string, at: number };

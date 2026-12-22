@@ -159,7 +159,7 @@ function gitIndexHit(scan: Scan, command: string): Hit | null {
       const abs = resolveWord(word);
       if (!abs) continue;
       for (const l of landedAt(abs, abs)) {
-        const file = settingsAt(l.w);
+        const file = settingsAt(l.at);
         const hit = file && file.kind === 'variables' ? switchedOff(file, NOTHING_OFF, stateOf(readOr(file.abs))) : null;
         if (hit) return hit;
       }

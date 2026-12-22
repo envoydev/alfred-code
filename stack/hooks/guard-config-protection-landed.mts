@@ -39,22 +39,25 @@ export function guardOffFs(): Hit | null {
 // it: [{ w, kind, from }] - `from` null when the source is unknown. `any` (an unknown source into a folder): a watched
 // file directly in `base`, or anywhere under it for a recursive call.
 export function landedAt(base: string, src: string | null, { any = false, recursive = false }: { any?: boolean, recursive?: boolean } = {}): Landing[] {
-  const b = foldCase(real(base));
+  const onDisk = real(base);
+  const b = foldCase(onDisk);
   const out: Landing[] = [];
-  for (const { w, kind } of watchList()) {
-    if (any) { const rel = under(b, w); if (rel && (recursive || !rel.includes('/'))) out.push({ w, kind, from: null }); continue; }
-    if (w === b) { out.push({ w, kind, from: src }); continue; }
+  // The part of a watched path below `base`, spelled as `at` holds it: `rel` comes from the folded keys and names no file on a case-sensitive volume.
+  const tailOf = (at: string, rel: string): string => path.join(...at.split(path.sep).slice(-rel.split('/').length));
+  for (const { w, at, kind } of watchList()) {
+    if (any) { const rel = under(b, w); if (rel && (recursive || !rel.includes('/'))) out.push({ w, at, kind, from: null }); continue; }
+    if (w === b) { out.push({ w, at, kind, from: src }); continue; }
     const rel = under(b, w);
-    if (rel) out.push({ w, kind, from: src ? path.join(src, rel) : null, deep: true, src });
+    if (rel) out.push({ w, at, kind, from: src ? path.join(src, tailOf(at, rel)) : null, deep: true, src });
   }
-  const d = (guardConfigProtectionState.watched as Watched).dropIns;
+  const { dropIns: d, dropInsAt: dAt } = guardConfigProtectionState.watched as Watched;
   if (d) {
-    if (any) { if (b === d || (recursive && under(b, d) !== null)) out.push({ w: d, kind: 'dropins', from: null }); }
-    else if (foldCase(path.dirname(b)) === d && /\.json$/i.test(b)) out.push({ w: b, kind: 'settings', from: src });
+    if (any) { if (b === d || (recursive && under(b, d) !== null)) out.push({ w: d, at: dAt, kind: 'dropins', from: null }); }
+    else if (foldCase(path.dirname(b)) === d && /\.json$/i.test(b)) out.push({ w: b, at: onDisk, kind: 'settings', from: src });
     else if (b === d || under(b, d)) {
-      const dir = src ? path.join(src, b === d ? '' : (under(b, d) as string)) : null;
-      if (!dir) out.push({ w: d, kind: 'dropins', from: null });
-      else if (isDirAt(dir)) for (const n of fs.readdirSync(dir).filter((x) => /\.json$/i.test(x)).slice(0, 64)) out.push({ w: path.join(d, n), kind: 'settings', from: path.join(dir, n) });
+      const dir = src ? path.join(src, b === d ? '' : tailOf(dAt, under(b, d) as string)) : null;
+      if (!dir) out.push({ w: d, at: dAt, kind: 'dropins', from: null });
+      else if (isDirAt(dir)) for (const n of fs.readdirSync(dir).filter((x) => /\.json$/i.test(x)).slice(0, 64)) out.push({ w: path.join(d, n), at: path.join(dAt, n), kind: 'settings', from: path.join(dir, n) });
     }
   }
   return out;
@@ -62,10 +65,10 @@ export function landedAt(base: string, src: string | null, { any = false, recurs
 // The hit a landing makes, or null. `ctx.carried(src)` says whether the command writes `src` itself (then it is judged
 // on what the command carries), `ctx.how` names the route for an unread ask.
 export function judgeLanded(l: Landing, ctx: LandingContext = {}): Hit | null {
-  if (l.kind === 'twin') return twinAt(l.w);
-  const unread = (why: string) => ({ abs: l.w, shown: l.kind === 'dropins' ? l.w : shownAs(l.w), added: [], twins: [], all: false, unread: why });
+  if (l.kind === 'twin') return twinAt(l.at);
+  const unread = (why: string) => ({ abs: l.at, shown: l.kind === 'dropins' ? l.at : shownAs(l.at), added: [], twins: [], all: false, unread: why });
   if (l.kind === 'dropins') return unread(`${ctx.how || 'a write'} whose files this hook cannot read`);
-  const file = settingsAt(l.w);
+  const file = settingsAt(l.at);
   if (!file) return null;
   const before = stateOf(readOr(file.abs));
   let afterText;
@@ -194,33 +197,38 @@ export function extractLanded(verb: string, argv: string[], resolveWord: Resolve
   let entries = archive && !(isTar && (plan.renamed || plan.strip < 0)) ? (isTar ? tarEntries(archive) : zipEntries(archive)) : null;
   const byKey: Map<string, ArchiveEntry> = new Map();
   const byAbs: Map<string, ArchiveEntry> = new Map();
+  const named: Map<string, string> = new Map(); // each key's entry name as the archive spells it
   for (const [name, entry] of entries || []) {
     if (isTar && plan.absolute && /^[\\/]/.test(name)) byAbs.set(foldCase(path.resolve(name)), entry);
     const k = entryKey(name, isTar ? plan.strip : 0, !isTar && plan.junk);
-    if (k) byKey.set(k, entry);
+    if (k) { byKey.set(k, entry); named.set(k, String(name).replace(/\\/g, '/')); }
   }
   const out: Landing[] = [];
-  const pick = (w: string, kind: string, entry: ArchiveEntry | undefined) => {
+  const pick = (w: string, at: string, kind: string, entry: ArchiveEntry | undefined) => {
     if (!entry) return;
-    if (kind === 'twin') { out.push({ w, kind }); return; }
-    out.push({ w, kind, text: entry.type === 'file' ? entry.read() : null });
+    if (kind === 'twin') { out.push({ w, at, kind }); return; }
+    out.push({ w, at, kind, text: entry.type === 'file' ? entry.read() : null });
   };
   for (const dest of dests) {
     const d = resolveWord(dest);
     if (!d) continue;
     const base = foldCase(real(d));
-    for (const { w, kind } of watchList()) {
-      if (entries && plan.absolute && byAbs.has(w)) { pick(w, kind, byAbs.get(w)); continue; }
+    for (const { w, at, kind } of watchList()) {
+      if (entries && plan.absolute && byAbs.has(w)) { pick(w, at, kind, byAbs.get(w)); continue; }
       const rel = under(base, w);
       if (!rel) continue;
-      if (!entries) { out.push(kind === 'twin' ? { w, kind } : { w, kind, text: null }); continue; }
-      pick(w, kind, byKey.get(foldCase(rel)));
+      if (!entries) { out.push(kind === 'twin' ? { w, at, kind } : { w, at, kind, text: null }); continue; }
+      pick(w, at, kind, byKey.get(foldCase(rel)));
     }
-    const dropIns = (guardConfigProtectionState.watched as Watched).dropIns;
+    const { dropIns, dropInsAt } = guardConfigProtectionState.watched as Watched;
     const relD = dropIns ? (base === dropIns ? '' : under(base, dropIns)) : null;
     if (relD !== null) {
-      if (!entries) out.push({ w: (dropIns as string), kind: 'dropins' });
-      else for (const [k, entry] of byKey) if (/\.json$/i.test(k) && path.posix.dirname(k) === (relD || '.')) pick(path.join((dropIns as string), path.posix.basename(k)), 'settings', entry);
+      if (!entries) out.push({ w: (dropIns as string), at: dropInsAt, kind: 'dropins' });
+      else for (const [k, entry] of byKey) {
+        if (!/\.json$/i.test(k) || path.posix.dirname(k) !== (relD || '.')) continue;
+        const name = path.posix.basename(named.get(k) as string);
+        pick(path.join((dropIns as string), path.posix.basename(k)), path.join(dropInsAt, name), 'settings', entry);
+      }
     }
   }
   return out;
