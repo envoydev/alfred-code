@@ -323,7 +323,7 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
     for (const sc of carried) {
       if (run.budget.over()) { run.unread.push({ at: sc.at, why: run.budget.why, path: null }); continue; }
       const u0 = run.unread.length;
-      const inner = scanShell(sc.text, { cwd: sc.cwd || null, files, aliases: opts.aliases, landing: opts.landing, depth: depth + 1, run, path: sc.path || null });
+      const inner = scanShell(sc.text, { cwd: sc.cwd || null, files, aliases: opts.aliases, landing: opts.landing, finds: opts.finds, depth: depth + 1, run, path: sc.path || null });
       scanned.push({ at: sc.at, path: sc.path || null, cmds: inner.cmds || [], expandVars: inner.expandVars, cds: inner.cds, carried: inner.carried || [], runtimes: inner.runtimes || [] });
       for (let u = u0; u < run.unread.length; u++) run.unread[u] = { at: sc.at, why: (run.unread[u] as Unread).why, path: (run.unread[u] as Unread).path || sc.path || null };
       const verbatim = sc.mapped && inner.command.length === sc.text.length;

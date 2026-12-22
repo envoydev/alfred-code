@@ -155,11 +155,49 @@ function sedTargets(argv: string[]): string[] {
 const WRITE_REDIRS = new Set(['>', '>>', '>|', '&>', '&>>', '<>']);
 // `>&word` is `&>word` unless the word is a descriptor (`>&2`, `>&-`).
 export const isFileRedir = (r: Redir): r is Redir & { target: Tok } => !!r.target && (WRITE_REDIRS.has(r.op) || (r.op === '>&' && !/^(?:\d+|-)$/.test(r.target.raw)));
+const FIND_VERBS = new Set(['find', 'gfind']);
+// The options GNU and BSD `find` take before the start points; `-D` and BSD's `-f` take the next word, which for `-f` is one.
+const FIND_LEADING = /^(?:-[HLPEXdsx]|-O\d*|--)$/;
+// The folders a `find` searches: the words after its leading options up to the first expression word, `.` when none. Under
+// `-L` or `-H` each takes a trailing slash, so a guard follows the link it names.
+function findStarts(argv: string[]): string[] {
+  const starts: string[] = [];
+  let follow = argv.includes('-follow');
+  let i = 0;
+  for (; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (a === '-D') { i++; continue; }
+    if (a === '-f') { if (i + 1 < argv.length) starts.push(argv[++i] as string); continue; }
+    if (!FIND_LEADING.test(a)) break;
+    if (a === '-L' || a === '-H') follow = true;
+  }
+  for (; i < argv.length && !/^[-()!]/.test(argv[i] as string); i++) starts.push(argv[i] as string);
+  const all = starts.length ? starts : ['.'];
+  return follow ? all.map((start) => (start.endsWith('/') ? start : `${start}/`)) : all;
+}
+// What a `find` writes that its command words do not name: `-delete` removes under each start point, and a `{}` in the
+// targets of an exec action's command (from `first` on) is a path under one, so it is judged once per start point.
+function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number): void {
+  if (FIND_VERBS.has(c.name) && c.argv.includes('-delete')) {
+    for (const raw of findStarts(c.argv)) out.push({ raw, index: (cmd.words[c.at] as Tok).s, what: 'a filesystem change', verb: 'rm', argv: c.argv, found: true });
+  }
+  if (c.via !== 'find') return;
+  const owner = cmd.cands.filter((other) => FIND_VERBS.has(other.name) && other.at < c.at).pop();
+  if (!owner) return;
+  const starts = findStarts(owner.argv);
+  for (const target of out.splice(first)) {
+    if (!target.raw.includes('{}')) out.push(target);
+    else for (const start of starts) out.push({ ...target, raw: target.raw.split('{}').join(start), found: true });
+  }
+}
+
 // The target words of one command word, as { raw, index, what, verb, argv }: `raw` dequoted, `index` where the command
 // word (or the redirect) stands, `argv` the command's own words (a copy's sources, an extract's archive - the config
 // guard reads what a copy or extract LANDS through `copyPlan` / `tarPlan` / `unzipPlan`). `opts.landing` also reports an
-// extract with no destination as one into the working folder (`.`), which only a caller asking for it reads.
+// extract with no destination as one into the working folder (`.`), which only a caller asking for it reads. `opts.finds`
+// reads what a `find` deletes or edits under its start points (`findTargets`), for the caller that asks for it.
 export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts = {}): void {
+  const before = out.length;
   const index = (cmd.words[c.at] as Tok).s;
   const name = c.name;
   const lower = name.toLowerCase();
@@ -247,6 +285,7 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     for (const t of dests) push(t, 'a download, extract or patch destination');
     if (opts.landing && !dests.length && extractsHere(lower, c.argv)) push('.', 'an extract into the working folder');
   }
+  if (opts.finds) findTargets(cmd, c, out, before);
 }
 
 // ---- git calls: the ONE finder both guards read ------------------------------------------------------------------

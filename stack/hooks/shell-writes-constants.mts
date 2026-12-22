@@ -32,8 +32,8 @@ export interface AnchorFrame { end: number; cwd: string | null; pushed: Pushed |
 export interface AnchorState { cwd: string | null; pushed: Pushed | null; frames: AnchorFrame | null }
 export type NormFn = (target: string) => string;
 export interface Anchor { (index: number): string | null; tooLong: number }
-export interface WriteTarget { raw: string; index: number; what: string; verb: string; argv?: string[]; unknown?: boolean; covers?: boolean }
-export interface WritesOpts { landing?: boolean | undefined }
+export interface WriteTarget { raw: string; index: number; what: string; verb: string; argv?: string[]; unknown?: boolean; covers?: boolean; found?: boolean }
+export interface WritesOpts { landing?: boolean | undefined; finds?: boolean | undefined }
 export interface PsRow { out: string[]; values: string[]; at: number; before: string[]; what: string; extracts?: boolean }
 export interface GitCall { at: number; cmd: Cmd; cand: Cand; end: number | undefined; stop: number; sub: string | null; subAt: number; subRaw: string; subEnd: number; opaque: boolean; argv: string[]; args: Tok[]; dirs: string[]; config: string[]; configEnv: string[]; gitDir: string | null; workTree: string | null; via: string | null; xargs: boolean }
 export interface FlagValue { value: string | undefined; skip: number }
@@ -59,7 +59,7 @@ export interface MakefileRead { rules: Map<string, MakeRule>; vars: Map<string, 
 export interface MakefileUnread { unread: true; path: string; why: string }
 export type MakefileInfo = MakefileRead | MakefileUnread;
 export interface ScriptCwd { text: string; cwd: string }
-export interface ScanOpts { run?: Run | undefined; cwd?: string | null | undefined; files?: boolean | undefined; aliases?: boolean | undefined; landing?: boolean | undefined; depth?: number | undefined; path?: string | null | undefined; budget?: Budget | undefined; home?: string | undefined; project?: string | null | undefined }
+export interface ScanOpts { run?: Run | undefined; cwd?: string | null | undefined; files?: boolean | undefined; aliases?: boolean | undefined; landing?: boolean | undefined; finds?: boolean | undefined; depth?: number | undefined; path?: string | null | undefined; budget?: Budget | undefined; home?: string | undefined; project?: string | null | undefined }
 export interface RunnerLine { text: string; mapped: boolean; bound?: boolean; at?: number; end?: number }
 export interface SensitiveRun { text: string; cwd: string | null }
 export interface SensitiveRuns extends Array<SensitiveRun> { unread?: boolean }
