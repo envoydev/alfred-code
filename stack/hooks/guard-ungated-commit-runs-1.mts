@@ -27,7 +27,7 @@ ctx.gitCwd = ctx.payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
 ctx.gitRead = ctx.sw.gitText(String((ctx.payload.tool_input || {}).command || ''), ctx.gitCwd);
 ctx.command = ctx.gitRead.command;
 ctx.parsed = ctx.gitRead.parsed;
-ctx.calls = ctx.gitRead.calls;
+ctx.calls = ctx.gitRead.calls.map((c) => (c.sub === 'stage' ? { ...c, sub: 'add' } : c)); // `git stage` is git's own name for add
 ctx.bareText = null; // the command with heredoc bodies and comments blanked, positions kept
 // A commit dry run commits nothing (R3-m7). A git call whose SUBCOMMAND is not a plain literal - `git $C`,
 // `git $(echo commit)` - cannot be judged at all, and reading it as 'not a commit' is what an obfuscation leans on, so it

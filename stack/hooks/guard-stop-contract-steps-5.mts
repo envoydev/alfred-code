@@ -148,11 +148,12 @@ export function newestTypedPrompt(ctx: StopContractContext) {
 // The words of the newest turn as the commit gate reads it (typedRowText), for the consent read: '' when there is none.
 export function newestConsentText(ctx: StopContractContext): string {
   try {
+    const gate = commitGateReader();
     return walkBack(ctx, () => (o) => {
       if (!o || o.type !== 'user' || !o.message || o.isCompactSummary || o.isSidechain || o.isMeta) return undefined;
-      const text = commitGateReader().typedRowText(o.message.content);
-      return text === null || ctx.harnessPrompt(rowText(o)) ? undefined : text;
-    }, '');
+      const text = gate.typedRowText(o.message.content);
+      return text === null || ctx.harnessPrompt(rowText(o)) ? undefined : gate.commandArgs(text) ?? text;
+    }, '', (line) => (gate.unreadTypedLine(line) ? '' : undefined));
   } catch { return ''; }
 }
 

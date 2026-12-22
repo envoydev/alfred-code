@@ -7,7 +7,7 @@ export type Finding = { file: string, line: number, hit: string };
 export type Scope = { dryRun: boolean, amend: boolean, tracked: boolean, untracked: boolean, paths: string[], commitPaths: string[], mode: string, unknown: boolean, opaqueWord?: string, messageOnly?: boolean };
 export type CommitSet = { top: string, tracked: Map<string, number>, untracked: string[], count: number, opaqueWord?: string };
 export type ReceiptOpts = { gate: string, countAgainstTree: boolean, touchedProjects: string[] | null, receiptMtimeMs: number };
-/** `quote` / `answered`: the words the receipt rests on, which the small-change route holds to the transcript (provenWord). */
+/** `quote` / `answered`: the words the receipt rests on, which the small-change route holds to the transcript (unprovenWord). */
 export type Verdict = { waived: boolean, verified: boolean, problem: string | null, branch?: string, next?: string, quote?: string, answered?: string };
 export type ReviewSnapshot = { files: Record<string, unknown>, id?: unknown, ts?: unknown };
 export type CodeReview = { ts: number, targets: string[] | null, args?: string, base?: string };
@@ -15,13 +15,13 @@ export type ScanCall = { id: string, at: number, seat: boolean, review: string |
 export type Proof = { at: number, kind: string, after: number };
 export type PendingReceipt = { at: number, ts: number, cmd: string };
 export type ReceiptCall = PendingReceipt & { endTs: number, wrote: boolean };
-export type Answer = { ts: number, labels: string[], text: string, user: boolean };
+export type Answer = { ts: number, labels: string[], text: string, user: boolean, at?: number };
 /** What the transcript scan found. */
 export type Scan = {
   ran: Set<string>,
   labels: Set<string>,
   typed: string[],
-  typedRaw: Array<{ text: string, ts: number, unread?: boolean }>,
+  typedRaw: Array<{ text: string, ts: number, unread?: boolean, at?: number }>,
   reviews: number[],
   reviewSeat: boolean,
   codeReviews: CodeReview[],

@@ -1670,8 +1670,10 @@ Nothing to do in an installed project beyond the update.
   tokens, passwords, generated files, build output or node_modules, and rules about the message's text ('no attribution in
   commits'), keep the consent too.
 - A small commit (2 files and 15 lines or fewer) now also passes on a COMMIT-GATE receipt that quotes an earlier message
-  of yours, where the quote or the picked label is found in the session. A receipt written inside the commit command needs
-  the same proof on a small commit.
+  of yours, where the quote or the picked label asks for the commit and is found in the session. A receipt written inside
+  the commit command needs the same proof on a small commit. A refusal or a path you left out in that message or a later
+  one still holds: a later 'commit it' lifts a refusal, and a left-out path needs its name ('commit .env too').
+- A review waiver ('skip the review') no longer counts as your word to commit a small change.
 - Your newest message now binds a large commit too. A receipt no longer opens it where that message refuses the commit or
   leaves out a file it takes in.
 - A long message, such as one with a pasted screenshot, is now read like any other. Before, an older message was read in

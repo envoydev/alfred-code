@@ -150,7 +150,8 @@ export function typedMessage(ctx: StopContractContext, o: Row, next: Row | null 
 
 // The transcript's rows, NEWEST first, from a 256KB tail widened once to 8MB when the walk has not settled. Each pass
 // takes a fresh visitor from `start()`; a visitor returns undefined to keep walking and anything else to answer.
-export function walkBack<T>(ctx: StopContractContext, start: () => (o: Row) => T | undefined, fallback: T): T {
+// `bad` answers for a line that does not parse; without it such a line is passed over.
+export function walkBack<T>(ctx: StopContractContext, start: () => (o: Row) => T | undefined, fallback: T, bad?: (line: string) => T | undefined): T {
   const p = ctx.payload.transcript_path;
   if (!p) return fallback;
   const size = fs.statSync(p).size;
@@ -166,7 +167,7 @@ export function walkBack<T>(ctx: StopContractContext, start: () => (o: Row) => T
       const rawRow = lines[i] ?? '';
       if (!rawRow.trim()) continue;
       let o;
-      try { o = JSON.parse(rawRow); } catch { continue; }
+      try { o = JSON.parse(rawRow); } catch { const unread = bad?.(rawRow); if (unread !== undefined) return unread; continue; }
       const v = visit(o);
       if (v !== undefined) return v;
     }

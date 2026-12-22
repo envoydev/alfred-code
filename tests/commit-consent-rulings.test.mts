@@ -65,10 +65,6 @@ const asks = (c: Case, why = '') => {
 const said = (text: unknown, files: string[] = ['a.txt']): Case => ({ files, rows: [typed(text)] });
 
 // 1. the noun reading
-for (const text of [
-  'commit it. Do not include the migration in the commit', 'commit it. No attribution of src/a.ts in commits',
-  'commit it. Do not include .env in the commit message', 'commit it. Do not add it to the commit',
-]) test(`a content rule about the commit still asks: ${text}`, () => { asks(said(text), text); });
 for (const text of ['commit it. No AI attribution in commits or PR text', 'commit it. Never mention AI in commits']) {
   test(`a rule about the message's text passes: ${text}`, () => { passes(said(text), text); });
 }
@@ -210,7 +206,7 @@ for (const [name, picture] of [['short', small], ['long', image]] as const) {
   });
 }
 
-test("a person's answer after a long typed row is still their word", () => { passes({ rows: [newestRow(long), picked('Commit now (Recommended)')] }); });
+test("a person's answer after a long typed row is still their word", () => { passes({ rows: [newestRow(long('now fix it')), picked('Commit now (Recommended)')] }); });
 test('a tool result past the row limit is no typed turn', () => {
   const result = JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:05:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b1', content: 'x'.repeat(300 * 1024) }] } });
   passes({ rows: [typed('commit it'), result] });

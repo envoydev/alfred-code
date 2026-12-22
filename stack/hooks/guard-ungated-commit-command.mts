@@ -31,7 +31,7 @@ import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { COMMIT_HARM, runsFirst, publishVerb, receiptRead } from './guard-ungated-commit-steps-1.mts';
 import { transcriptScan } from './guard-ungated-commit-steps-2.mts';
 import { budgetSpent, receiptOpts, sessionStartMs, takenExcluded } from './guard-ungated-commit-steps-3.mts';
-import { judgeReceipt, provenWord, readReceipt, recordTrivial } from './guard-ungated-commit-steps-4.mts';
+import { holdsWord, judgeReceipt, readReceipt, recordTrivial, unprovenWord } from './guard-ungated-commit-steps-4.mts';
 import { sameBlockSeen, stagedFindings } from './guard-ungated-commit-steps-5.mts';
 import { entryRun1, entryRun2, entryRun3, entryRun4, entryRun5, entryRun6, entryRun7, entryRun8, entryRun9 } from './guard-ungated-commit-runs-1.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-ungated-commit.js', import.meta.url));
@@ -234,6 +234,26 @@ entryRun2(ctx);
 ctx.docsRoot = docsRootEnv();
 entryRun3(ctx);
 
+// The newest message against a commit: the path it leaves out that the commit takes in, else a refusal of the commit (the
+// `refusals` reading, newestTurnBars). '' where neither bars it.
+function newestBar(refusals: boolean): string {
+  let left = '';
+  if (!newestTurnBars(transcriptScan(ctx), (excluded) => (left = takenExcluded(ctx, excluded)) !== '', refusals)) return '';
+  return left ? leftOutText(left) : 'Blocked: git commit - the user\'s latest message refuses this commit, so the gate receipt does not open it. Ask with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\'.\n';
+}
+const leftOutText = (left: string) => `Blocked: git commit - a message of the user leaves a path out of the commit, and this commit takes in ${left === '(unlisted)'
+  ? 'a file list the gate cannot read. Run one plain `git add` and one commit per call, naming the paths literally'
+  : `${left}. Commit without it, naming the paths literally`}.\n`;
+function refuseBarred(bar: string): void {
+  if (bar) blockCall(ctx.payload, 'route', bar, 'commit what the latest message asks for, or ask the user');
+}
+// The same bar for a receipt about to pass a large commit: a read that fails refuses, never an exit the command runs past.
+function newestBarOrRefuse(): string {
+  try { return newestBar(true); } catch (e) {
+    refuseTimedOut(e, ctx.payload, undefined, ctx);
+    return 'Blocked: git commit - the latest message could not be held against this commit (git failed). Run the commit again.\n';
+  }
+}
 // An atomic write-receipt-then-act command carries its own receipt: the gate file is
 // written (with a VERIFIED/WAIVED line in the same command text) before git runs. Blocking
 // it would reject the receipt discipline this gate exists to enforce (measured: the
@@ -244,17 +264,6 @@ entryRun3(ctx);
 // `echo "... VERIFIED ... authorized: ..." > notes.txt` satisfy the gate on a real dirty tree
 // (reproduced). The redirect/tee/printf/cat has to target a path ending in state/approvals/<NAME>, or the pre-2.8.0
 // flow/<NAME> a 2.7.0 skill copy names.
-// The newest message against a commit: the path it leaves out that the commit takes in, else a refusal of the commit (the
-// `refusals` reading, newestTurnBars). '' where neither bars it.
-function newestBar(refusals: boolean): string {
-  let left = '';
-  if (!newestTurnBars(transcriptScan(ctx), (excluded) => (left = takenExcluded(ctx, excluded)) !== '', refusals)) return '';
-  return left ? leftOutText(left) : 'Blocked: git commit - the user\'s latest message refuses this commit, so the gate receipt does not open it. Ask with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\'.\n';
-}
-const leftOutText = (left: string) => `Blocked: git commit - the latest message leaves a path out of the commit, and this commit takes in ${left === '(unlisted)' ? 'a file list the gate cannot read' : left}. Commit without it, naming the paths literally.\n`;
-function refuseBarred(bar: string): void {
-  if (bar) blockCall(ctx.payload, 'route', bar, 'commit what the latest message asks for, or ask the user');
-}
 function carriesOwnReceipt(name: string, upto: number) {
   const pre = ctx.command.slice(0, upto);
   if (!pre.includes(name)) return null;
@@ -493,16 +502,16 @@ try {
       // commit's is. A covered commit records no trivial row. Anything short of a clean pass falls to the refusal.
       let problem = '';
       try {
-        if (receiptMayOpen(transcriptScan(ctx), takesExcluded)) {
-          const file = carried ? null : readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx));
-          const c = carried || file!;
-          const where = file ? `at ${file.gate}` : 'this command writes';
-          // a quote no message holds is named first: the large path's own reason for it is not this route's
-          const unproven = (c.waived || c.verified) && !!(c.quote || c.answered) && !provenWord(ctx, c);
-          if ((c.waived || c.verified) && !c.problem && !unproven) process.exit(0);
-          if (unproven) problem = `The gate receipt ${where} does not open a small commit: ${c.quote ? 'its quote was not found in the user\'s messages' : 'no answer a person gave holds its answered: label as a commit word'}.\n`;
+        const file = carried ? null : readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx));
+        const c = carried || file!;
+        const where = file ? `at ${file.gate}` : 'this command writes';
+        if (c.waived || c.verified) {
+          // a word no message holds is named first: the large path's own reason for it is not this route's
+          const unproven = c.quote || c.answered ? unprovenWord(ctx, c) : '';
+          if (unproven) problem = `The gate receipt ${where} does not open a small commit: ${unproven}.\n`;
           else if (c.problem) problem = `The gate receipt ${where} does not hold: ${c.problem}.\n`;
-        }
+          else if (receiptMayOpen(transcriptScan(ctx), takesExcluded, holdsWord(ctx, c))) process.exit(0);
+        } else if (c.problem) problem = `The gate receipt ${where} does not hold: ${c.problem}.\n`;
       } catch (e) { refuseTimedOut(e, ctx.payload, undefined, ctx); }
       blockCall(ctx.payload, 'route',
         (left ? leftOutText(left) : '') +
@@ -518,9 +527,7 @@ try {
   // A receipt the command writes, on a commit that could not be measured, is judged as a large commit's: only the newest
   // message stands against it, and a read of it that fails refuses.
   if (carried && !measured) {
-    let bar = 'Blocked: git commit - the latest message could not be held against this commit (git failed). Run the commit again.\n';
-    try { bar = newestBar(true); } catch { /* the refusal above */ }
-    refuseBarred(bar);
+    refuseBarred(newestBarOrRefuse());
     process.exit(0);
   }
   refuseTimedOut(e, ctx.payload, undefined, ctx);
@@ -533,13 +540,13 @@ try {
       'Write the gate receipt for it (run the checkpoint, habits-commit-checkpoint, then scripts/receipt.js commit), or ask the user to run the commit themselves.',
     'run the checkpoint (habits-commit-checkpoint) and write the receipt with scripts/receipt.js commit');
 }
-if (carried) { refuseBarred(newestBar(true)); process.exit(0); }
+if (carried) { refuseBarred(newestBarOrRefuse()); process.exit(0); }
 try { ctx.c = readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx)); } catch (e) {
   refuseTimedOut(e, ctx.payload, undefined, ctx);
   throw e;
 }
 // a receipt that holds still answers to the newest message
-if ((ctx.c.waived || ctx.c.verified) && !ctx.c.problem) refuseBarred(newestBar(true));
+if ((ctx.c.waived || ctx.c.verified) && !ctx.c.problem) refuseBarred(newestBarOrRefuse());
 entryRun9(ctx);
 // Card item 6 (a field session: 11 blocks in 18 minutes, the commit retried instead of the review): from this session's second
 // identical block on, the first line and the one next step - never the whole explanation again.

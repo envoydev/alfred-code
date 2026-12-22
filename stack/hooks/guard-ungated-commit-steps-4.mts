@@ -3,10 +3,10 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import type { BarSet, CommitMatch, ReceiptOpts, Verdict } from './guard-ungated-commit-types.mts';
+import type { Answer, BarSet, CommitMatch, ReceiptOpts, Scan, Verdict } from './guard-ungated-commit-types.mts';
 import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, QUOTED, WAIVER_WORDS, consentIn, foreignQuote, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
+import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, labelKey, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
 import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase } from './guard-ungated-commit-steps-3.mts';
 import { sessionId, trivialLedger, sweepLedgers } from './guard-ungated-commit-start.mts';
@@ -71,6 +71,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     const w = quotedOf(first);
     if (w) r.quote = w;
     const picked = answeredWaiver(ctx, first);
+    if (!w && picked) r.answered = (/\banswered:\s*(.+)$/i.exec(first) as RegExpExecArray)[1] as string;
     if (!w && picked) { if (picked.problem) r.problem = picked.problem; return r; }
     if (!w) r.problem = 'the WAIVED line carries no quoted words - a waiver is the user\'s own sentence, in quotes, on that line, or `answered: <the label they picked>`';
     else if (foreignQuote(w)) r.problem = `the WAIVED quote (${JSON.stringify(w).slice(0, 60)}) is not in English${FOREIGN_HINT}`;
@@ -379,14 +380,23 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   return r;
 }
 
-// Is the word a receipt rests on in the transcript: its quote in a message the user typed or answered (quoteTyped), or its
-// answered: label picked by a person (answeredAt). A VERIFIED label must also ask for the commit; a waiver's names the
-// skip, which answeredWaiver already held. The small-change route has no review behind it, so it takes proven words only.
-export function provenWord(ctx: UngatedCommitContext, c: Verdict): boolean {
-  if (c.quote) return quoteTyped(ctx, c.quote, transcriptScan(ctx), 'COMMIT-GATE');
-  if (c.waived) return true; // `WAIVED - answered:`, which judgeReceipt passes only on a person's pick
+// Why the word a receipt rests on does not open a small commit, '' where it does: its quote must be in a message the user
+// typed or answered (quoteTyped), or its answered: label picked by a person (answeredAt), and either must ask for the commit
+// - 'skip the review' waives a check and asks for none. The small-change route has no review behind it.
+export function unprovenWord(ctx: UngatedCommitContext, c: Verdict): string {
+  if (c.quote) {
+    if (!quoteTyped(ctx, c.quote, transcriptScan(ctx), 'COMMIT-GATE')) return 'its quote was not found in the user\'s messages';
+    return consentIn(c.quote, 'COMMIT-GATE') ? '' : 'its quote asks for no commit';
+  }
   const label = String(c.answered || '');
-  return answeredAt(ctx, label, true) > 0 && consentIn(label, 'COMMIT-GATE');
+  return answeredAt(ctx, label, true) > 0 && consentIn(label, 'COMMIT-GATE') ? '' : 'no answer a person gave holds its answered: label as a commit word';
+}
+// Which typed turn or person's answer holds that word (receiptMayOpen reads from it onward).
+export function holdsWord(ctx: UngatedCommitContext, c: Verdict) {
+  return (text: string, answer: Answer | null): boolean => {
+    if (c.quote) return quoteTyped(ctx, c.quote, { typedRaw: answer ? [] : [{ text, ts: 0 }], answers: answer ? [answer] : [] } as unknown as Scan, 'COMMIT-GATE');
+    return !!answer && answer.labels.includes(labelKey(c.answered));
+  };
 }
 
 export function readReceipt(ctx: UngatedCommitContext, name: string, notBeforeMs: number = 0) {
