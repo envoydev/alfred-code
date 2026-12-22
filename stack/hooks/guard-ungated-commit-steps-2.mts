@@ -2,7 +2,7 @@
 // A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 import fs from 'node:fs';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude } from './guard-ungated-commit-receipts.mts';
+import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude, TYPED_ROW_LIMIT } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
@@ -194,13 +194,19 @@ export function transcriptScan(ctx: UngatedCommitContext) {
       // A turn the user TYPED: a user row whose content is text, never a tool_result (an ask's answer is the
       // harness's row) and never a meta row (a skill body, a command expansion). The raw test names a tool_result BLOCK
       // (a typed string holds its quotes escaped, so no typed row is lost) and spares the parse of those large rows.
-      if (/"type"\s*:\s*"user"/.test(line) && !/"type"\s*:\s*"tool_result"/.test(line) && line.length < 256 * 1024) {
+      // A typed row past TYPED_ROW_LIMIT (a pasted picture) is the newest turn with its text unread: it consents to nothing.
+      if (/"type"\s*:\s*"user"/.test(line) && !/"type"\s*:\s*"tool_result"/.test(line)) {
+        const long = line.length >= TYPED_ROW_LIMIT;
         let row;
-        try { row = JSON.parse(line); } catch { return; }
+        try { row = JSON.parse(line); } catch { if (long) ctx._scan.typedRaw.push({ text: '', ts: 0, unread: true }); return; }
         if (!row || row.type !== 'user' || row.isMeta || row.isCompactSummary) return;   // a compaction summary quotes old words: never a typed turn
         const blocks = row.message && row.message.content;
         if (Array.isArray(blocks) && blocks.some((b) => b && b.type === 'tool_result')) return;
         const text = textOf(row.message && row.message.content);
+        if (long) {
+          if (!harnessRow(text) && !/^\s*<(?:local-command|bash-|task-notification)/.test(text) && !/^\s*Stop hook feedback:/.test(text)) ctx._scan.typedRaw.push({ text: '', ts: tsOf(row), unread: true });
+          return;
+        }
         // A slash command the user typed opens with its tags and is a typed turn whose words are its `<command-args>` (empty with
         // none): a later command, `/model opus` included, ends an earlier 'commit it' (N01, one extra ask on the safe side).
         // Any other row is a typed turn unless the harness wrote it: the gate's own openers joined with the prelude's

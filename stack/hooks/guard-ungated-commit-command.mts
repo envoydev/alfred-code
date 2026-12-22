@@ -257,13 +257,13 @@ function refuseBarred(bar: string): void {
 }
 function carriesOwnReceipt(name: string, upto: number) {
   const pre = ctx.command.slice(0, upto);
-  if (!pre.includes(name)) return false;
+  if (!pre.includes(name)) return null;
   const writes = new RegExp(`(?:>>?|\\btee\\s+(?:-a\\s+)?|\\bprintf\\b[^>]*>>?|\\bcat\\s*>>?)\\s*["']?(\\S*(?:state\\/approvals|flow)\\/${name})\\b`);
-  if (!writes.test(pre)) return false;
+  if (!writes.test(pre)) return null;
   // ...and it answers to the SAME contract as the file. Judging the atomic shape more leniently
   // made it the cheapest way to skip every clause below: one printf and the gate was satisfied.
   const j = judgeReceipt(ctx, pre, receiptOpts(ctx, name));
-  return (j.waived || j.verified) && !j.problem;
+  return (j.waived || j.verified) && !j.problem ? j : null;
 }
 
 // The wip push check (wip-push-gate design, 2026-12-12): a push whose commits hold a subject opening `wip:` is refused when its
@@ -467,7 +467,9 @@ entryRun6(ctx);
     );
   }
 }
-try { if (carriesOwnReceipt('COMMIT-GATE', (ctx.commitMatch as CommitMatch).index)) { refuseBarred(newestBar(true)); process.exit(0); } } catch (e) { refuseTimedOut(e, ctx.payload, undefined, ctx); throw e; }
+// A receipt the command writes itself passes a large commit after the bar is measured; a small one needs its proven word.
+let carried: ReturnType<typeof carriesOwnReceipt> = null;
+try { carried = carriesOwnReceipt('COMMIT-GATE', (ctx.commitMatch as CommitMatch).index); } catch (e) { refuseTimedOut(e, ctx.payload, undefined, ctx); throw e; }
 entryRun7(ctx);
 // Trivial-diff exemption: total churn across this session's change - this commit plus what the session's
 // earlier trivial commits took in (barSet, above; the whole uncommitted tree when no session start can be read).
@@ -479,7 +481,7 @@ entryRun7(ctx);
 // count is its churn - the same arithmetic a staged add gets.
 try {
   // docs and state files alone need no word - but not where the latest message leaves one of them out
-  if (entryRun8(ctx)) { refuseBarred(newestBar(false)); process.exit(0); }
+  if (entryRun8(ctx)) { refuseBarred(newestBar(!!carried)); process.exit(0); }
   if (ctx.files <= 2 && ctx.lines <= 15) {
     let left = '';   // a file this commit takes in that the latest message leaves out
     const takesExcluded = (excluded: string[]) => (left = takenExcluded(ctx, excluded)) !== '';
@@ -489,12 +491,14 @@ try {
       let problem = '';
       try {
         if (receiptMayOpen(transcriptScan(ctx), takesExcluded)) {
-          const c = readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx));
+          const file = carried ? null : readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx));
+          const c = carried || file!;
+          const where = file ? `at ${file.gate}` : 'this command writes';
           // a quote no message holds is named first: the large path's own reason for it is not this route's
           const unproven = (c.waived || c.verified) && !!(c.quote || c.answered) && !provenWord(ctx, c);
           if ((c.waived || c.verified) && !c.problem && !unproven) process.exit(0);
-          if (unproven) problem = `The gate receipt at ${c.gate} does not open a small commit: ${c.quote ? 'its quote was not found in the user\'s messages' : 'no answer a person gave holds its answered: label as a commit word'}.\n`;
-          else if (c.problem) problem = `The gate receipt at ${c.gate} does not hold: ${c.problem}.\n`;
+          if (unproven) problem = `The gate receipt ${where} does not open a small commit: ${c.quote ? 'its quote was not found in the user\'s messages' : 'no answer a person gave holds its answered: label as a commit word'}.\n`;
+          else if (c.problem) problem = `The gate receipt ${where} does not hold: ${c.problem}.\n`;
         }
       } catch (e) { refuseTimedOut(e, ctx.payload, undefined, ctx); }
       blockCall(ctx.payload, 'route',
@@ -504,7 +508,8 @@ try {
           'The gate reads English only: a word in another language gives no consent, so ask with English labels.\n' + problem,
         'ask the user with AskUserQuestion, the recommended option first: Commit now (Recommended), then commit once they pick it - or, where an earlier message of the user asked for these commits, write the COMMIT-GATE receipt quoting it');
     }
-    recordTrivial(ctx, ctx.set); process.exit(0);
+    if (!carried) recordTrivial(ctx, ctx.set); // a receipt the command writes covers the commit
+    process.exit(0);
   }
 } catch (e) {
   refuseTimedOut(e, ctx.payload, undefined, ctx);
@@ -517,6 +522,7 @@ try {
       'Write the gate receipt for it (run the checkpoint, habits-commit-checkpoint, then scripts/receipt.js commit), or ask the user to run the commit themselves.',
     'run the checkpoint (habits-commit-checkpoint) and write the receipt with scripts/receipt.js commit');
 }
+if (carried) { refuseBarred(newestBar(true)); process.exit(0); }
 try { ctx.c = readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx)); } catch (e) {
   refuseTimedOut(e, ctx.payload, undefined, ctx);
   throw e;

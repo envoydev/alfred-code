@@ -61,7 +61,7 @@ for (const form of [
   'never commit credentials', 'do not commit keys', 'do not commit tokens', 'do not commit passwords', 'do not commit generated files',
   'never commit build output', 'do not commit node_modules', 'do not commit secrets, tokens, and passwords.',
   'No trailers in commits.', 'Nothing about tools in the commit.', 'No attribution in any commit.', 'Do not add trailers to commits.',
-  'No mention of commits.',
+  'No mention of commits.', "don't commit .env",
 ]) {
   test(`an exclusion or noun form beside 'commit it' passes: ${form}`, () => {
     passes(`commit it. ${form}`);
@@ -74,7 +74,7 @@ for (const form of [
   'do not commit', 'do not commit yet', 'do not commit it', 'do not commit this', 'do not commit that', 'do not commit anything',
   'do not commit the change', 'do not commit until I review', 'never commit', 'do not commit .env yet', 'do not commit .env, or anything',
   'do not commit this/that', 'do not commit and/or push', 'do not commit ./', 'do not commit /', 'do not commit ~/notes.txt',
-  'do not commit ../other/a.txt', 'do not commit *.env', 'do not commit ...', 'do not commit the .env file', "don't commit .env",
+  'do not commit ../other/a.txt', 'do not commit *.env', 'do not commit ...', 'do not commit the .env file',
   'I told you not to commit', 'You are not allowed to commit', 'do not commit secrets file', 'commit it tomorrow', 'I will commit it myself',
   'do not commit .env\nor anything else',
 ]) {

@@ -65,8 +65,8 @@ const said = (text: unknown, files: string[] = ['a.txt']): Case => ({ files, row
 
 // 1. the noun reading
 for (const text of [
-  'commit it. Do not include .env in the commit', 'commit it. No .env in commits', 'commit it. Do not include the migration in the commit',
-  'commit it. No secrets in commits', 'commit it. No attribution of src/a.ts in commits',
+  'commit it. Do not include the migration in the commit', 'commit it. No attribution of src/a.ts in commits',
+  'commit it. Do not include .env in the commit message', 'commit it. Do not add it to the commit',
 ]) test(`a content rule about the commit still asks: ${text}`, () => { asks(said(text), text); });
 for (const text of ['commit it. No AI attribution in commits or PR text', 'commit it. Never mention AI in commits']) {
   test(`a rule about the message's text passes: ${text}`, () => { passes(said(text), text); });
@@ -146,4 +146,51 @@ test("a typed row whose text is 'tool_result' is the newest turn", () => {
   asks({ rows: [typed('commit it'), newestRow('tool_result')] });
   asks({ rows: [typed('commit it'), newestRow([{ type: 'text', text: 'tool_result' }])] });
   passes({ rows: [typed('fix it'), newestRow([{ type: 'text', text: 'tool_result' }, { type: 'text', text: 'commit it' }])] });
+});
+
+// Fix pass 2: 'X in the commit' with a listed item is an exclusion like 'do not commit X'
+for (const form of [
+  'No .env in commits', 'no .env in the commit', 'No .env in any commit.', 'Do not include .env in the commit', "don't add .env to commits",
+  'never put .env in the commit', 'do not include .env, secrets or dist/ in any commit',
+]) {
+  test(`${JSON.stringify(form)} leaves out what it names and keeps the consent`, () => {
+    passes(said(`commit it. ${form}`), form);
+    asks(said(`commit it. ${form}`, ['.env']), form);
+    asks(said(form), form);
+  });
+}
+for (const form of ['No secrets in commits', 'never add build output to commits', 'No trailers in commits', 'No emojis, no footers in commits']) {
+  test(`${JSON.stringify(form)} keeps the consent`, () => { passes(said(`commit it. ${form}`), form); });
+}
+
+// 3. a large commit reads 'commit' as a noun in every sentence
+test('a large commit is held only by a refusal of the act or a path it takes in', () => {
+  for (const newest of ['No secrets in commits', 'Do not include the migration in the commit', 'Not a word about the ticket in commits', 'No .env in commits']) passes(large(newest), newest);
+  asks(large('do not commit yet'));
+  asks(large('No .env in commits', [], ['.env', 'a.txt', 'b.txt']));
+});
+
+// 4. a receipt written inside the command, on a small change
+const inCommand = 'printf \'WAIVED - "just commit"\' > .alfred/state/approvals/COMMIT-GATE && git commit -m x';
+test('a receipt written inside the command needs a proven word on a small change', () => {
+  assert.match(asks({ rows: later, command: inCommand }), /quote was not found in the user's messages/);
+  passes({ rows: [typed('just commit the small fixes'), newestRow('now fix the typo')], command: inCommand });
+  passes({ rows: [newestRow('commit it')], command: inCommand });
+});
+
+// 5. a typed row past the row limit: the newest turn, unread
+const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(300 * 1024) } };
+const long = [image, { type: 'text', text: 'commit it' }];
+test('a typed row past the row limit is the newest turn and gives no consent', () => {
+  asks({ rows: [typed('commit it'), newestRow(long)] });
+  asks({ rows: [newestRow(long)] });
+});
+test('a typed row past the row limit shuts the small receipt route and not a large commit', () => {
+  asks({ rows: [typed(EARLIER), newestRow(long)], receipt: true });
+  passes({ files: big, rows: [typed(EARLIER), typed('do not commit yet', '10:01:00'), newestRow(long)], receipt: true });
+});
+test("a person's answer after a long typed row is still their word", () => { passes({ rows: [newestRow(long), picked('Commit now (Recommended)')] }); });
+test('a tool result past the row limit is no typed turn', () => {
+  const result = JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:05:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b1', content: 'x'.repeat(300 * 1024) }] } });
+  passes({ rows: [typed('commit it'), result] });
 });

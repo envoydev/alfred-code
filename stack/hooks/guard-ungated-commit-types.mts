@@ -21,7 +21,7 @@ export type Scan = {
   ran: Set<string>,
   labels: Set<string>,
   typed: string[],
-  typedRaw: Array<{ text: string, ts: number }>,
+  typedRaw: Array<{ text: string, ts: number, unread?: boolean }>,
   reviews: number[],
   reviewSeat: boolean,
   codeReviews: CodeReview[],

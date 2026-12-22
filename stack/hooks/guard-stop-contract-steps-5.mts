@@ -139,10 +139,12 @@ function typedPromptRow(ctx: StopContractContext, line: string): boolean {
 
 // The text of the newest prompt the user typed (typedPromptRow's test), read back through walkBack; '' when there is none.
 export function newestTypedPrompt(ctx: StopContractContext) {
-  try {
-    return walkBack(ctx, () => (o) => (o && o.type === 'user' && o.message && !o.isCompactSummary && !o.isSidechain
-      && isTypedTurn(o) && !ctx.harnessPrompt(rowText(o)) ? rowText(o) : undefined), '');
-  } catch { return ''; }
+  try { return rowText(newestTypedRow(ctx)); } catch { return ''; }
+}
+// That prompt's row, null when there is none; a failed read throws.
+export function newestTypedRow(ctx: StopContractContext) {
+  return walkBack(ctx, () => (o) => (o && o.type === 'user' && o.message && !o.isCompactSummary && !o.isSidechain
+    && isTypedTurn(o) && !ctx.harnessPrompt(rowText(o)) ? o : undefined), null);
 }
 
 // True when the answer row of an AskUserQuestion carries a pick whose label starts 'Start /task-solve' (any plugin prefix, never -cross).
