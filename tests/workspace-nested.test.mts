@@ -80,6 +80,23 @@ test('remove-nested takes the folder\'s own stack files and keeps its edited cop
     assert.strictEqual(got.newCalls, 0, 'no claude call was made');
 });
 
+// The developer's own agents value has no ledger row: a literal is the stack's to take back from a child too, any other is theirs.
+for (const [value, left] of [['cursor', undefined], ['Cursor', 'Cursor']] as const)
+    test(`remove-nested ${left === undefined ? 'takes a literal' : 'keeps a non-literal'} own agents value out of the child's settings.local.json`, POSIX_ONLY, () =>
+    {
+        const got = withNested((repo, run) =>
+        {
+            const local = path.join(repo, 'pkg', '.claude', 'settings.local.json');
+            const data = (fs.existsSync(local) ? JSON.parse(fs.readFileSync(local, 'utf8')) : {}) as { env?: Record<string, string> };
+            fs.writeFileSync(local, `${JSON.stringify({ ...data, env: { ...data.env, MY_KEY: 'mine', ALFRED_CODE_AGENTS: value } }, null, 2)}\n`);
+            const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+            return { ran, env: (JSON.parse(fs.readFileSync(local, 'utf8')) as { env?: Record<string, string> }).env ?? {} };
+        });
+        assert.strictEqual(got.ran.code, 0, got.ran.out);
+        assert.strictEqual(got.env.ALFRED_CODE_AGENTS, left, got.ran.out);
+        assert.strictEqual(got.env.MY_KEY, 'mine');
+    });
+
 test('remove-nested twice: the second run refuses with no stamp and changes nothing', POSIX_ONLY, () =>
 {
     const got = withNested((repo, run) =>
