@@ -193,12 +193,22 @@ export function commandArgs(text: string): string | null {
   if (!/^\s*<(?:command-message|command-name)>/.test(text)) return null;
   return ((/<command-args>([\s\S]*?)<\/command-args>/.exec(text) || [])[1] || '').trim();
 }
-// The words of a message typed mid-run that may consent, for the gate and the stop hook alike: a slash command's arguments
-// alone, tagged or raw ('' with none), else the whole text. A command's name is never the user's word; '/tmp/x' is a path.
-export const RAW_COMMAND_RE = /^\s*\/[\w:-]+(?=\s|$)/;
-export function queuedWords(text: string): string {
-  const raw = RAW_COMMAND_RE.exec(text);
-  return commandArgs(text) ?? (raw ? text.slice(raw[0].length).trim() : text);
+// One reading of a message for consent, typed or queued, for the gate and the stop hook alike. `words` may consent. A slash
+// command, tagged or raw, consents by its arguments alone ('' with none, and '' where the command read whole refuses): the
+// first word that opens with '/' is its name, never the user's word. `said` is what the refusal readers take instead of the
+// words - a command whole, its name included. A `notice` is a harness row that refuses: it never consents and only ends an
+// older word. Null is a harness row that refuses nothing.
+export const RAW_COMMAND_RE = /^\s*\/\S*/;
+export function consentSaid(text: string, harness: boolean): { words: string, said?: string, notice?: true } | null {
+  if (harness) return refusesCommit(text) ? { words: '', said: text, notice: true } : null;
+  const args = commandArgs(text);
+  const raw = args === null ? RAW_COMMAND_RE.exec(text) : null;
+  if (args === null && !raw) return { words: text };
+  const name = (/<command-name>\s*\/?([^<]*?)\s*<\/command-name>/.exec(text) || [])[1] || '';
+  const said = raw ? text : `/${name} ${args}`;
+  const refusal: { refused?: boolean } = {};
+  for (const part of withoutExclusions(said).rest.split(SENTENCE_END)) consentIn(normQuote(part), 'COMMIT-GATE', refusal);
+  return { words: refusal.refused ? '' : args ?? text.slice((raw as RegExpExecArray)[0].length).trim(), said };
 }
 // A transcript line that does not parse and may be a turn the user typed: both hooks count it as the newest turn, unread.
 export const unreadTypedLine = (line: string) => (/"type"\s*:\s*"user"/.test(line) || line.includes('"queued_command"')) && !/"type"\s*:\s*"tool_result"/.test(line);
@@ -401,10 +411,10 @@ export function namedToCommit(quote: string): Set<string> {
 // the commit or be unreadable - the quoted turn itself only in consentIn's own sense. A path ANY turn or answer leaves out
 // stays out; one left out before the quoted turn is dropped where the quote names it as what to commit.
 export function receiptMayOpen(scan: Scan, takesExcluded: (excluded: string[]) => boolean, holds: (text: string, answer: Answer | null) => boolean, quote: string = ''): string {
-  const last = scan.typedRaw[scan.typedRaw.length - 1];
+  const last = scan.typedRaw.findLast((t) => !t.notice);   // a harness row's refusal is read below, and is no turn
   if (!last || last.unread) return 'the latest message cannot be read';
-  const turns = [...scan.typedRaw.map((t) => ({ at: t.at || 0, text: t.text, unread: !!t.unread, answer: null as Answer | null })),
-    ...scan.answers.filter((a) => a.user).map((a) => ({ at: a.at || 0, text: [a.text, ...a.labels].join('\n'), unread: false, answer: a as Answer | null }))].sort((a, b) => a.at - b.at);
+  const turns = [...scan.typedRaw.map((t) => ({ at: t.at || 0, text: t.text, said: t.said ?? t.text, unread: !!t.unread, answer: null as Answer | null })),
+    ...scan.answers.filter((a) => a.user).map((a) => { const text = [a.text, ...a.labels].join('\n'); return { at: a.at || 0, text, said: text, unread: false, answer: a as Answer | null }; })].sort((a, b) => a.at - b.at);
   const held = turns.findIndex((t) => holds(t.answer ? t.answer.text : t.text, t.answer));
   if (held < 0) return 'it quotes no message the gate can hold it to';
   const start = Math.min(held, turns.findIndex((t) => !t.answer && t.at === (last.at || 0)));
@@ -415,7 +425,7 @@ export function receiptMayOpen(scan: Scan, takesExcluded: (excluded: string[]) =
       if (i >= start) return 'a message at or after the quoted one cannot be read';
       continue;
     }
-    const read = withoutExclusions(turn.text);
+    const read = withoutExclusions(turn.said);
     excluded.push(...(i < held ? read.excluded.filter((p) => !named.has(p.toLowerCase())) : read.excluded));
     if (i < start) continue;
     const refusal: { refused?: boolean } = {};
@@ -428,16 +438,18 @@ export function receiptMayOpen(scan: Scan, takesExcluded: (excluded: string[]) =
 // Does the newest typed turn bar a commit a receipt would pass: it leaves out a path the commit takes in, or - with
 // `refusals` - refuses the commit in consentIn's own sense (never the wider refusesCommit: a turn in another language must
 // not start holding large commits)? A large commit has its review, so 'commit' as a noun is blanked in EVERY sentence and
-// only a refusal of the act holds it. A person's later answer that consents is the newer word and lifts both.
+// only a refusal of the act holds it. A person's later answer that consents is the newer word and lifts both. A harness
+// row's refusal after the newest turn bars too, and never lifts that turn's own bar.
 export function newestTurnBars(scan: Scan, takesExcluded: (excluded: string[]) => boolean, refusals: boolean): boolean {
-  const last = scan.typedRaw[scan.typedRaw.length - 1];
-  if (!last) return false;
-  const { rest, excluded } = withoutExclusions(last.text);
-  const refusal: { refused?: boolean } = {};
-  if (refusals) for (const part of blankNoun(rest).split(SENTENCE_END)) consentIn(normQuote(part), 'COMMIT-GATE', refusal);
-  if (!refusal.refused && !(excluded.length && takesExcluded(excluded))) return false;
-  const since = last.ts || Infinity;
-  return !scan.answers.some((a) => a.user && a.ts > since && a.labels.some((label) => consentIn(label, 'COMMIT-GATE')));
+  const from = scan.typedRaw.findLastIndex((t) => !t.notice);
+  return scan.typedRaw.slice(Math.max(from, 0)).some((turn) => {
+    const { rest, excluded } = withoutExclusions(turn.said ?? turn.text);
+    const refusal: { refused?: boolean } = {};
+    if (refusals) for (const part of blankNoun(rest).split(SENTENCE_END)) consentIn(normQuote(part), 'COMMIT-GATE', refusal);
+    if (!refusal.refused && !(excluded.length && takesExcluded(excluded))) return false;
+    const since = turn.ts || Infinity;
+    return !scan.answers.some((a) => a.user && a.ts > since && a.labels.some((label) => consentIn(label, 'COMMIT-GATE')));
+  });
 }
 // The part's key words with any run of non-word characters between them, whole words only: the key holds letters and digits.
 export const partPlace = (part: string) => new RegExp(`(?<![\\p{L}\\p{N}])${part.split(' ').join('[^\\p{L}\\p{N}]+')}(?![\\p{L}\\p{N}])`, 'giu');

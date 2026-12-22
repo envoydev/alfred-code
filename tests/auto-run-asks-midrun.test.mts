@@ -91,7 +91,8 @@ test('a refusal typed mid-run takes back an earlier commit word', () =>
 
 test('an attachment that carries no words of the user leaves both verdicts as they are', () =>
 {
-    for (const [i, [name, r]] of [...GARBAGE, ...notTyped('do not commit')].entries())
+    // a queued task notice of human origin is read for a refusal (fix pass 2): its own cases are below
+    for (const [i, [name, r]] of [...GARBAGE, ...notTyped('do not commit').filter(([what]) => what !== 'a task notice')].entries())
     {
         answered(`mid-junk-${i}`, [r]);
         const sid = `mid-junk-c${i}`;
@@ -237,6 +238,57 @@ test('a peer\'s message and a system notification are no consent, typed or queue
         both(`peer-row-${i}`, [typedRow('fix it'), typedRow(text)], false);
         both(`peer-queued-${i}`, [typedRow('fix it'), queued(text)], false);
     }
+});
+
+// A row under a harness opener never consents; one that refuses the commit still ends an older word.
+const OPENERS = ['<task-notification>', '<local-command-stdout>', '<local-command-caveat>', '<agent-message from="peer">', '<cross-session-message from="peer">',
+    '[SYSTEM NOTIFICATION - NOT USER INPUT]', 'Another Claude session sent a message:', 'Here is a note offered by a side agent.'];
+
+test('a refusal under a harness opener ends an older commit word, typed or queued', () =>
+{
+    for (const [i, opener] of OPENERS.entries())
+    {
+        both(`open-row-${i}`, [typedRow('commit it'), typedRow(`${opener}\ndo not commit`)], false);
+        both(`open-queued-${i}`, [typedRow('commit it'), queued(`${opener}\ndo not commit`)], false);
+    }
+});
+
+test('a neutral harness text leaves the older commit word as it is', () =>
+{
+    for (const [i, opener] of OPENERS.entries())
+    {
+        both(`neutral-row-${i}`, [typedRow('commit it'), typedRow(`${opener}\nthe build finished`)], true);
+        both(`neutral-queued-${i}`, [typedRow('commit it'), queued(`${opener}\nthe build finished`)], true);
+    }
+});
+
+test('a refusal is read over a command\'s whole text, its name included', () =>
+{
+    for (const [i, form] of ['/never commit it', tagged('never', 'commit it')].entries())
+    {
+        both(`never-row-${i}`, [typedRow('commit it'), typedRow(form)], false);
+        both(`never-queued-${i}`, [typedRow('commit it'), queued(form)], false);
+    }
+});
+
+test('a command\'s name is the whole first word that opens with a slash, typed as a turn or queued', () =>
+{
+    for (const [i, name] of ['/explain-commit', '/commit', '/foo:commit now', '/commit.', '/commit,please', '/my.plugin:commit', '/repo/commit'].entries())
+    {
+        both(`word-row-${i}`, [typedRow('fix it'), typedRow(name)], false);
+        both(`word-queued-${i}`, [typedRow('fix it'), queued(name)], false);
+    }
+    both('word-path-row', [typedRow('fix it'), typedRow('/tmp/x commit it')], true);
+    both('word-path-queued', [typedRow('fix it'), queued('/tmp/x commit it')], true);
+});
+
+test('a marker time of 0 is no stop: the run is held', () =>
+{
+    assert.deepStrictEqual(runAfter('mid-end-zero', (t, p) =>
+    {
+        fs.utimesSync(marker(p, 'mid-end-zero'), new Date(0), new Date(0));
+        add(t, [typedRow(STOP), ...work]);
+    }), HELD);
 });
 
 test('the newer of a typed and a queued word wins', () =>

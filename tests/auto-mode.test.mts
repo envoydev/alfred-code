@@ -2445,6 +2445,23 @@ test('R096: the run marker records prompt_id - the line typed again moves its mt
     assert.notStrictEqual(fs.statSync(marker(p, 'r96')).mtimeMs, was, 'the line typed again');
 });
 
+test('a run started again with the same line and no prompt_id is held again after a typed stop', () =>
+{
+    const t = transcript();
+    const p = project();
+    autoOn(p, 'again', t);
+    const line = '/task-solve X';
+    expand(p, 'again', line, t, { prompt_id: undefined });
+    const past = new Date(Date.now() - 60000);
+    fs.utimesSync(marker(p, 'again'), past, past);
+    fs.appendFileSync(t, JSON.stringify(typedAt('stop auto run', -30000)) + '\n');
+    expand(p, 'again', line, t, { prompt_id: undefined });
+    const r = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'again', cwd: p.root, transcript_path: t,
+        last_assistant_message: 'Stage 2 of 4 is done; stage 3 starts next.', background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
+    assert.strictEqual(r.status, 2, r.stderr);
+    assert.ok(fs.existsSync(marker(p, 'again')), 'the new run keeps its marker');
+});
+
 // ---------------------------------------------------------------------------------------------
 // the mode commands (the mode-commands spec, 2026-11-12, section 3): typed alone on their line, handled at UserPromptSubmit
 // ---------------------------------------------------------------------------------------------

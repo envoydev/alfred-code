@@ -186,7 +186,8 @@ export function runMarkerSkill(flags?: ModeFlags | null): string
 // The same skill, prompt and prompt id already on disk leave the file and its mtime: the cap of 50 counts per marker
 // mtime, and a second expansion of one typed line must not reset it (round-3 M2). The line typed again is a new prompt
 // with its own `prompt_id` (code.claude.com/docs/en/hooks, 'Common input fields'), so it rewrites the file and the cap
-// counts from 1 (R096); a payload with no id keeps the skill and hash rule.
+// counts from 1 (R096). A payload with no id cannot show which it is, so it rewrites the file too: a run started again with
+// the same line after a typed stop must be newer than that stop (the stop contract's endRunOnTypedStop).
 export function writeRunMarker(root: string, sessionId: unknown, skill: string, promptText: unknown, env: Env = process.env, promptId: unknown = ''): boolean
 {
     const file = runMarkerFile(root, sessionId, env);
@@ -196,7 +197,7 @@ export function writeRunMarker(root: string, sessionId: unknown, skill: string, 
     try
     {
         const old = fs.readFileSync(file, 'utf8');
-        if ((/^skill:[ \t]*(\S+)/m.exec(old) || [])[1] === skill && (/^prompt:[ \t]*(\S+)/m.exec(old) || [])[1] === prompt
+        if (id && (/^skill:[ \t]*(\S+)/m.exec(old) || [])[1] === skill && (/^prompt:[ \t]*(\S+)/m.exec(old) || [])[1] === prompt
             && ((/^prompt-id:[ \t]*(\S+)/m.exec(old) || [])[1] || '') === id) return true;
     }
     catch { /* none yet */ }

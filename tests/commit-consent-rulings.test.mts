@@ -181,6 +181,21 @@ const small = { type: 'image', source: { type: 'base64', media_type: 'image/png'
 const long = (words: string) => [image, { type: 'text', text: words }];
 const queued = (prompt: unknown) => JSON.stringify({ type: 'attachment', timestamp: '2026-11-27T10:05:00Z', attachment: { type: 'queued_command', prompt, origin: { kind: 'human' } } });
 const broken = (type: string) => `{"type":"${type}","timestamp":"2026-11-27T10:05:00Z","message":{"role":"user","content":"do not com`;
+// A refusal under a harness opener is no typed turn, yet the receipt route and the large commit still read it.
+const NOTICE = '[SYSTEM NOTIFICATION - NOT USER INPUT]';
+test('a refusal under a harness opener shuts the receipt route, typed or queued', () => {
+  for (const opener of [NOTICE, '<task-notification>', '<cross-session-message from="peer">']) {
+    asks({ rows: [typed(EARLIER), newestRow(`${opener}\ndo not commit`)], receipt: true }, opener);
+    asks({ rows: [typed(EARLIER), queued(`${opener}\ndo not commit`)], receipt: true }, opener);
+    passes({ rows: [typed(EARLIER), newestRow(`${opener}\nthe build finished`)], receipt: true }, opener);
+  }
+});
+test('a refusal under a harness opener bars a large commit, and lifts no older bar', () => {
+  asks(large(`${NOTICE}\ndo not commit`));
+  asks({ files: big, rows: [typed(EARLIER), typed('do not commit yet', '10:01:00'), newestRow(`${NOTICE}\nleave the notes uncommitted`)], receipt: true });
+  passes(large(`${NOTICE}\nthe build finished`));
+});
+
 test("'commit it' beside a long pasted picture is consent", () => {
   passes({ rows: [newestRow(long('commit it'))] });
   passes({ rows: [typed('fix it'), queued(long('commit it'))] });

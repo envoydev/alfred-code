@@ -32,7 +32,8 @@ export function scoringStopText(ctx: StopContractContext): string {
     const marker = ctx.runMarkerOf(ctx.payload);
     if (!marker || !fs.existsSync(marker)) return hold;
     const text = typeof ctx.payload.last_assistant_message === 'string' ? ctx.payload.last_assistant_message : '';
-    if (closesRun(ctx, text) || typedStopSinceStamp(ctx, fs.statSync(marker).mtimeMs)) return hold;
+    const since = fs.statSync(marker).mtimeMs;   // 0 is no time to read a stop from
+    if (closesRun(ctx, text) || (since > 0 && typedStopSinceStamp(ctx, since))) return hold;
     if (userCommandHandoff(ctx, text) || liveBackgroundWork(ctx) === true) return hold;
     const nth = countAutoContinue(ctx, stamp.session, fs.statSync(marker).mtimeMs);
     if (nth >= AUTO_CONTINUE_CAP) { autoCapRow(ctx, nth, marker); return hold; }

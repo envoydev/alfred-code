@@ -17,7 +17,7 @@ const NEUTRAL_SEGMENT = new RegExp(String.raw`^(?:cd\s+(?:${WORD})|mkdir(?:\s+-p
 const UNEXPANDED_PATH = /[$`*?~[{]/;
 // A user row the harness wrote with no isMeta - a task notice, a command's output, a peer session's message, an
 // interrupt marker (hook-prelude.mts harnessPrompt's list) - is no typed turn: it marks as an attachment.
-const HARNESS_ROW = /^\s*(?:<(?:local-command-stdout|local-command-caveat|task-notification|agent-message|bash-input|bash-stdout|bash-stderr|system-reminder)\b|Another Claude session sent a message:|\[Request interrupted by user)/;
+const HARNESS_ROW = /^\s*(?:<(?:local-command-stdout|local-command-caveat|task-notification|agent-message|cross-session-message|bash-input|bash-stdout|bash-stderr|system-reminder)\b|\[SYSTEM NOTIFICATION\b|Another Claude session sent a message:|Here is a note offered by a side agent\b|\[Request interrupted by user)/;
 
 // --- the transcript -------------------------------------------------------------------------------
 

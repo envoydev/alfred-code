@@ -197,6 +197,31 @@ function pushWith(userRow: string) {
     cwd: dir, encoding: 'utf8', env }));
 }
 
+// The opener list has copies: a hook's fallback for a missing prelude, and two readers of typed rows that add openers of
+// their own. A fallback is the same pattern; a longer list takes every opener of it.
+const patternOf = (file: string, name: string): RegExp => {
+  const source = fs.readFileSync(path.join(import.meta.dirname, '..', file), 'utf8');
+  const found = new RegExp(`${name}[^\\n]*?=[^\\n]*?/(\\^.*?)/(?:\\.test|;)`).exec(source);
+  assert.ok(found, `${file}: ${name}`);
+  return new RegExp(found[1]!);
+};
+const OPENED = ['<task-notification>', '<local-command-stdout>', '<local-command-caveat>', '<agent-message from="p">', '<cross-session-message from="p">',
+  '[SYSTEM NOTIFICATION - NOT USER INPUT]', PEER_OPENER, NOTE_OPENER];
+
+test('every copy of the harness opener list holds the prelude\'s list', () => {
+  const list = patternOf('stack/hooks/hook-prelude-transcript.mts', 'HARNESS_PROMPT_RE');
+  for (const file of ['stack/hooks/guard-stop-contract-command.mts', 'stack/hooks/guard-fresh-session-start-command.mts', 'stack/hooks/communication-reminder-command.mts']) {
+    assert.equal(patternOf(file, 'harnessPrompt').source, list.source, file);
+  }
+  for (const file of ['stack/hooks/preferences-session-seats.mts', 'scripts/skill-comply/transcript.mts']) {
+    const copy = patternOf(file, 'HARNESS_ROW');
+    for (const opener of OPENED) {
+      assert.ok(list.test(opener), opener);
+      assert.ok(copy.test(opener), `${file}: ${opener}`);
+    }
+  }
+});
+
 test("'/solve-task fix X and push' typed: a push receipt quoting its args passes", () => {
   const r = pushWith(row(tagged(QUOTE), '10:00:00'));
   assert.equal(r.status, 0, r.stderr);

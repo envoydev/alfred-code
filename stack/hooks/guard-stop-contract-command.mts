@@ -349,7 +349,7 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // The parked list's hold runs last among the holds: a close met every check above first, and a hold that fired carried the list itself.
   parkedHold(ctx.payload, ctx.text);
   if (markerStat && endRunOnClose(ctx, ctx.payload, ctx.prose)) process.exit(0);
-  if (markerStat && endRunOnTypedStop(ctx, ctx.payload, autoMarker)) process.exit(0);
+  if (markerStat && endRunOnTypedStop(ctx, ctx.payload, autoMarker, markerStat.mtimeMs)) process.exit(0);
   if (markerStat) {
     stopRun6(ctx, autoStamp, markerStat, autoMarker);
     process.exit(2); // guard-ask: Stop hold

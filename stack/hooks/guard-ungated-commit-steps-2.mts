@@ -2,7 +2,7 @@
 // A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 import fs from 'node:fs';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude, typedRowText, commandArgs, queuedWords } from './guard-ungated-commit-receipts.mts';
+import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
@@ -40,6 +40,14 @@ export function transcriptScan(ctx: UngatedCommitContext) {
     for (const [kind, re] of Object.entries(ctx.REVIEW_PROOF)) if (re.test(text)) proofs.push({ at, kind, after });
   };
   const textOf = (c: unknown) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('\n') : '');
+  // one message the user typed, a user row's or a queued one's, as consentSaid reads it for the stop hook too
+  const heard = (at: number, text: string, ts: number) => {
+    const reading = consentSaid(text, harnessRow(text));
+    if (!reading) return;
+    const { words, ...rest } = reading;
+    if (words) ctx._scan.typed.push(normQuote(words));
+    ctx._scan.typedRaw.push({ at, text: words, ts, ...rest });
+  };
   // The checkpoint's receipt writer is a result line too (2026-11-04, the commit-path A/B's smoke: in 4 of 4 runs the
   // reviews' reports stayed in thinking, stored empty, and no Findings line reached the transcript whatever the refusal
   // said). The call counts when it runs `node <receipt.js> commit` with a `--findings` value and no `--dry-run` - the
@@ -185,11 +193,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
         const att = row && row.type === 'attachment' && row.attachment;
         if (att && att.type === 'queued_command' && att.origin && att.origin.kind === 'human') {
           const text = textOf(att.prompt);
-          if (text.trim() && !harnessRow(text)) {
-            const words = queuedWords(text);   // a queued slash command consents by its arguments alone, as a typed one
-            if (words) ctx._scan.typed.push(normQuote(words));
-            ctx._scan.typedRaw.push({ at, text: words, ts: tsOf(row) });
-          }
+          if (text.trim()) heard(at, text, tsOf(row));
         }
       }
       // A turn the user TYPED: a user row whose content is text, never a tool_result (an ask's answer is the
@@ -203,18 +207,11 @@ export function transcriptScan(ctx: UngatedCommitContext) {
         if (!row || row.type !== 'user' || row.isMeta || row.isCompactSummary) return;   // a compaction summary quotes old words: never a typed turn
         const text = typedRowText(row.message && row.message.content);
         if (text === null) return;
-        // A slash command the user typed opens with its tags and is a typed turn whose words are its `<command-args>` (empty with
-        // none): a later command, `/model opus` included, ends an earlier 'commit it' (N01, one extra ask on the safe side).
-        // Any other row is a typed turn unless the harness wrote it: the gate's own openers joined with the prelude's
-        // `harnessPrompt` (a side agent's note, a peer message), and only a row that OPENS with the tags is a command.
-        const args = harnessRow(text) ? null : commandArgs(text);
-        if (args !== null) {
-          if (args) ctx._scan.typed.push(normQuote(args));
-          ctx._scan.typedRaw.push({ at, text: args, ts: tsOf(row) });
-        } else if (!/^\s*<(?:command-name|local-command|bash-|task-notification)/.test(text) && !harnessRow(text) && !/^\s*Stop hook feedback:/.test(text)) {   // a sibling hook's Stop hold is the harness's row (final review I1)
-          ctx._scan.typed.push(normQuote(text));
-          ctx._scan.typedRaw.push({ at, text, ts: tsOf(row) });
-        }
+        // A slash command the user typed, tagged or raw, is a typed turn whose words are its arguments (empty with none): a
+        // later command, `/model opus` included, ends an earlier 'commit it' (N01, one extra ask on the safe side). Any other
+        // row is a typed turn unless the harness wrote it (consentSaid). The gate's own openers and a sibling hook's Stop hold
+        // (final review I1) are the harness's rows too, and say nothing.
+        if (harnessRow(text) || !/^\s*(?:<(?:local-command|bash-|task-notification)|Stop hook feedback:)/.test(text)) heard(at, text, tsOf(row));
         // a review the user TYPED as a slash command is a review run too, once its result line followed it
         const typedSkill = /<command-name>\/?([\w:-]+)<\/command-name>/.exec(text);
         if (typedSkill && ctx.REVIEW_SKILL.test((typedSkill[1] as string))) {

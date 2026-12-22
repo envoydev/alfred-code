@@ -22,7 +22,7 @@ interface Prelude
     autoRunRefusal: (input: Record<string, unknown>, env: NodeJS.ProcessEnv, flags: ModeFlags) => string;
     runMarkerFile: (root: string, sessionId: string, env: NodeJS.ProcessEnv) => string;
     runMarkerSkill: (flags: ModeFlags) => string;
-    writeRunMarker: (root: string, sessionId: string, skill: string, promptText: string, env: NodeJS.ProcessEnv) => boolean;
+    writeRunMarker: (root: string, sessionId: string, skill: string, promptText: string, env: NodeJS.ProcessEnv, promptId?: string) => boolean;
     otherSessionLive: (transcript: string, sessionId: string) => boolean;
     compactCause: (input: unknown, env: NodeJS.ProcessEnv, flags?: ModeFlags) => string;
     COMPACT_SAID: Record<string, string>;
@@ -291,7 +291,7 @@ test('run marker: runMarkerSkill picks the first flow name past mode-output-scor
     assert.strictEqual(file, path.join(root, '.alfred', 'state', 'sessions', 'AUTO-RUN-s1'));
     assert.strictEqual(runMarkerFile(root, '../x', {}), path.join(root, '.alfred', 'state', 'sessions', 'AUTO-RUN-.._x'));
 
-    assert.strictEqual(writeRunMarker(root, 's1', 'task-solve', '/task-solve X', {}), true);
+    assert.strictEqual(writeRunMarker(root, 's1', 'task-solve', '/task-solve X', {}, 'pid-1'), true);
     const text = fs.readFileSync(file, 'utf8');
     assert.match(text, /^skill: task-solve$/m);
     assert.match(text, /^prompt: [0-9a-f]{12}$/m);
@@ -300,8 +300,11 @@ test('run marker: runMarkerSkill picks the first flow name past mode-output-scor
     const hourAgo = new Date(Date.now() - 3600 * 1000);
     fs.utimesSync(file, hourAgo, hourAgo);
     const before = fs.statSync(file).mtimeMs;
-    assert.strictEqual(writeRunMarker(root, 's1', 'task-solve', '/task-solve X', {}), true);
-    assert.strictEqual(fs.statSync(file).mtimeMs, before, 'the same skill and prompt leave the file and its mtime');
+    assert.strictEqual(writeRunMarker(root, 's1', 'task-solve', '/task-solve X', {}, 'pid-1'), true);
+    assert.strictEqual(fs.statSync(file).mtimeMs, before, 'the same skill, prompt and prompt id leave the file and its mtime');
+    writeRunMarker(root, 's1', 'task-solve', '/task-solve X', {});
+    assert.notStrictEqual(fs.statSync(file).mtimeMs, before, 'with no prompt id the same line may be a new run: it rewrites the file');
+    fs.utimesSync(file, hourAgo, hourAgo);
 
     writeRunMarker(root, 's1', 'task-solve', '/task-solve Y', {});
     assert.notStrictEqual(fs.statSync(file).mtimeMs, before, 'a different prompt rewrites it');

@@ -183,9 +183,10 @@ function assertAway(status: 0 | 2, replies: string[], prior: Row[] = []): void
 
 test('a next step that opens with an act of the user\'s passes, and a hyphenated word is no such act', () =>
 {
-    assertAway(0, ['send it to the team', 'post the summary', 'paste the key', 'share the link', 'forward the report']
+    assertAway(0, ['send it to the team', 'post the summary', 'paste the message', 'share the link', 'forward the report', 'send this to the channel', 'share them', 'post your update']
         .map((step) => `The draft is done. Next: ${step}.`));
-    assertAway(2, ['Step 1 is done. Next: post-processing of the output.']);
+    assertAway(2, ['post-processing of the output', 'share the parser between the two hooks', 'forward the errors to the logger', 'send the post-build hook its arguments']
+        .map((step) => `Step 1 is done. Next: ${step}.`));
 });
 
 test('a counted \'Next steps (2)\' heading is read as the heading of its list', () =>

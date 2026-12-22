@@ -62,7 +62,7 @@ const require = createRequire(import.meta.url);
 guardFreshSessionStartState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 guardFreshSessionStartState.unattended = () => false;
 // hook-prelude.mts harnessPrompt - a prompt the harness wrote (a task notice, a command's output, a seat's hand-back).
-guardFreshSessionStartState.harnessPrompt = (prompt) => /^\s*<(?:task-notification|local-command-stdout|local-command-caveat)>/.test(String(prompt || ''));
+guardFreshSessionStartState.harnessPrompt = (prompt) => /^\s*(?:<(?:task-notification|local-command-stdout|local-command-caveat|agent-message|cross-session-message)\b|\[SYSTEM NOTIFICATION\b|Another Claude session sent a message:|Here is a note offered by a side agent\b)/.test(String(prompt || ''));
 // hook-prelude.mts flowEndStep - the one flow-end rule (card items 5, 7, 12); without the prelude a flow never ends, as before
 guardFreshSessionStartState.flowEndStep = () => '';
 if (IS_MAIN) {

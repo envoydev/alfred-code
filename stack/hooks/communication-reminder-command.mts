@@ -41,7 +41,7 @@ const require = createRequire(import.meta.url);
 // this hook running - envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour) the same
 // way.
 let envOf = (env: NodeJS.ProcessEnv, suffix: string): string | undefined => env[`ALFRED_CODE_${suffix}`];
-let harnessPrompt: (prompt: unknown) => boolean = (prompt) => /^\s*<task-notification>/.test(String(prompt || ''));   // hook-prelude.mts harnessPrompt
+let harnessPrompt: (prompt: unknown) => boolean = (prompt) => /^\s*(?:<(?:task-notification|local-command-stdout|local-command-caveat|agent-message|cross-session-message)\b|\[SYSTEM NOTIFICATION\b|Another Claude session sent a message:|Here is a note offered by a side agent\b)/.test(String(prompt || ''));   // hook-prelude.mts harnessPrompt
 let pre: ModesPrelude | null = null;   // the prelude, for the modes' state and lines - no prelude, no scoring, no auto-run line, no ON line (R32)
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
