@@ -1233,6 +1233,46 @@ test('a project .gitignore that cannot be written is named in the stop line, not
     finally { try { fs.chmodSync(projectIgnore, 0o644); } catch { /* the sandbox is gone */ } }
 });
 
+// Git does not read a linked project .gitignore, so the old line in it hides nothing and the missing re-include has no effect: the update says so once and converts.
+test('a linked project .gitignore is noted once and the conversion goes on', { ...skipWithout('v3.28.0'), skip: process.platform === 'win32' ? 'links need a POSIX user' : false }, () =>
+{
+    const own = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/\n';
+    const target = path.join(TMP, `linked-gitignore-${n++}`);
+    fs.writeFileSync(target, `node_modules/\n${own}`);
+    let afterInstall = '';
+    const { steps, outs } = seedRun(['install', 'update', 'update'], SEL, { ...over('project', 2),
+        prepare: (repo) => fs.symlinkSync(target, path.join(repo, '.gitignore')),
+        each: (repo, i) => { if (i === 0) afterInstall = fs.readFileSync(target, 'utf8'); return stateOf(repo); } });
+    assert.strictEqual(steps[1]!.heldName, 'variables.json', String(outs[1]));
+    assert.strictEqual(String(outs[1]).split('ignore line was not rewritten').length - 1, 1, String(outs[1]));
+    assert.match(String(outs[1]), /\.gitignore: the earlier \.alfred\/ ignore line was not rewritten \(the \.gitignore is a link/);
+    assert.doesNotMatch(String(outs[1]), /!! variables: \.gitignore could not be written/);
+    // The 3.28.0 install wrote through the link itself; the update leaves what it wrote as it is.
+    assert.strictEqual(fs.readFileSync(target, 'utf8'), afterInstall, 'the update does not write the link\'s target');
+});
+
+// Git does read a linked info/exclude, so a refusal there keeps the stop: the re-include line is missing and git would hide variables.json.
+test('a linked .git/info/exclude holding the old line stops the conversion and names the file', { ...skipWithout('v3.28.0'), skip: process.platform === 'win32' ? 'links need a POSIX user' : false }, () =>
+{
+    const own = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/\n';
+    const target = path.join(TMP, `linked-exclude-${n++}`);
+    fs.writeFileSync(target, own);
+    const { steps, outs } = seedRun(['install', 'update'], SEL, { ...over('project', 2),
+        each: (repo, i) =>
+        {
+            if (i === 0)
+            {
+                const exclude = path.join(repo, '.git', 'info', 'exclude');
+                fs.rmSync(exclude, { force: true });
+                fs.symlinkSync(target, exclude);
+            }
+            return stateOf(repo);
+        } });
+    assert.strictEqual(steps[1]!.heldName, OLD, String(outs[1]));
+    assert.match(String(outs[1]), /!! variables: \.git\/info\/exclude could not be written \(the exclude file is a link.+\) - \.variables left; the next update tries again/, String(outs[1]));
+    assert.strictEqual(fs.readFileSync(target, 'utf8'), own, 'the link\'s target is never written');
+});
+
 const asRoot = process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0);
 test('a project .gitignore that cannot be read stops the update, names the file, and the next run converts', { ...skipWithout('v3.28.0'), skip: asRoot ? 'chmod 000 does not hold as root or on Windows' : false }, () =>
 {

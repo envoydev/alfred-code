@@ -341,14 +341,16 @@ function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'pr
 // An earlier git-hygiene line becomes its pair, with the re-include of the variables file(s) the root holds (git-hygiene-command.mts rewriteOwnLine).
 // Returns why it could not and the file that failed (spelled from the project root, null where the error names none), else null (a caller that
 // must not go on without the lines stops on it, and names that file). A file the writer refuses (a link, a read-only file) is a failure the same way:
-// its lines are not written, so a caller that needs them stops. Each refused file is noted once per run, whichever step asks first.
+// its lines are not written, so a caller that needs them stops. One refusal is no stop: a link at the project's own .gitignore, which git does not read,
+// so its old line hides nothing and the missing re-include changes nothing (a linked info/exclude is read by git, and stops). Each refused file is
+// noted once per run, whichever step asks first.
 function rewriteOwnLines(ctx: Ctx, root: string): { why: string, file: string | null, op: 'read' | 'write' } | null
 {
     const refused: { why: string, file: string | null, op: 'write' }[] = [];
-    const left = (f: string, why: string): void =>
+    const left = (f: string, why: string, link: boolean): void =>
     {
         const rel = path.relative(ctx.projectRoot, f).split(path.sep).join('/');
-        refused.push({ why, file: rel, op: 'write' });
+        if (!(link && f === path.join(ctx.projectRoot, '.gitignore'))) refused.push({ why, file: rel, op: 'write' });
         const told = ctx.ignoreRefusalsTold ??= new Set<string>();
         if (told.has(f)) return;
         told.add(f);

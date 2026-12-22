@@ -131,8 +131,8 @@ const rootLines = (line: string, shared: boolean | undefined, old: boolean): str
 // `drop` (a local install, whose folder's own file hides it): this project's comment and line or pair leave the exclude file.
 // Returns the files rewritten; a file it cannot read (one that is there) or write throws, with that file's path on the error's `file` and `op`; a git that times out throws.
 // A file it must not rewrite - a link, a hard link, a read-only file, a file in a linked folder, bytes that are not UTF-8 - is left as it is
-// and given to `onRefused` with the reason, but only where a change was due. Each untouched line keeps its own line ending; an added line takes the file's main one.
-export function rewriteOwnLine({ projectRoot, root, drop = false, onRefused }: { projectRoot: string; root: string; drop?: boolean; onRefused?: (file: string, why: string) => void }): string[]
+// and given to `onRefused` with the reason (and whether the file itself is a link), but only where a change was due. Each untouched line keeps its own line ending; an added line takes the file's main one.
+export function rewriteOwnLine({ projectRoot, root, drop = false, onRefused }: { projectRoot: string; root: string; drop?: boolean; onRefused?: (file: string, why: string, link: boolean) => void }): string[]
 {
     const files = drop ? [] : [path.join(projectRoot, '.gitignore')];
     try { files.push(path.resolve(projectRoot, git(['rev-parse', '--git-path', 'info/exclude'], projectRoot))); }
@@ -148,12 +148,14 @@ export function rewriteOwnLine({ projectRoot, root, drop = false, onRefused }: {
         const label = ownIgnore ? LABEL.gitignore : LABEL.exclude;
         const held = readIgnoreFile(file, label);
         let refusal: string | null = null;
+        let linked = false;   // the refusal is that the file itself is a link
         let lines: Line[];
         if ('fail' in held)
         {
             if (!held.refused) throw Object.assign(new Error(held.fail), { file, op: 'read' });   // there but unreadable: the caller stops and names it
             // A link or bytes that are not UTF-8: read only, to say whether a change was due.
             refusal = held.fail;
+            linked = held.link === true;
             const peeked = peekIgnoreText(file);
             if (peeked === null) continue;   // nothing a regular file holds: nothing to rewrite
             lines = splitLines(peeked);
@@ -193,7 +195,7 @@ export function rewriteOwnLine({ projectRoot, root, drop = false, onRefused }: {
         if (!changed) continue;
         // A project folder that is itself a link is the user's own choice of path: the folder test reads its real name.
         const blocked = hold === null ? refusal : writeBlocked(ownIgnore ? path.join(realFolder(projectRoot), '.gitignore') : file, hold, label);
-        if (blocked !== null) { onRefused?.(file, blocked); continue; }
+        if (blocked !== null) { onRefused?.(file, blocked, linked); continue; }
         const last = lines[lines.length - 1];
         if (open && last !== undefined) lines[lines.length - 1] = { text: last.text, end: '' };
         try { writeAtomically(file, joinLines(lines), hold?.mode); }
@@ -235,8 +237,8 @@ export function applyIgnore({ projectRoot, home, localChild: asked = false }: Of
             return `/${fromTop ? `${fromTop}/` : ''}`;
         };
     }
-    // Fail closed: a file that is there and is not a plain file - a link (git reads none, so its lines would count for nothing), a folder, a pipe,
-    // a file that cannot be looked at - is refused; only an absent one is made. A refusal comes before 'current', which a link must not earn.
+    // Fail closed: a file that is there and is not a plain file - a link (git does not read a linked .gitignore, so its lines would count for nothing,
+    // and an append must not reach a link's target; git does read a linked info/exclude), a folder, a pipe, a file that cannot be looked at - is refused; only an absent one is made. A refusal comes before 'current', which a link must not earn.
     const label = home === 'gitignore' ? LABEL.gitignore : LABEL.exclude;
     const stats = statIgnoreFile(file, label);
     if (stats !== null && 'fail' in stats) return { state: 'refused', file, why: stats.fail };

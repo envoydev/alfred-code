@@ -268,6 +268,29 @@ test('a project folder reached through a link is rewritten and appended to; a li
     assert.strictEqual(fs.readFileSync(target, 'utf8'), OLD_LINE);
 });
 
+// N1: the caller tells a file that is itself a link (a linked .gitignore, which git does not read) from the other refusals, which it keeps as stops.
+test('onRefused says whether the file itself is a link', POSIX_NOT_ROOT, () =>
+{
+    const seen: Record<string, boolean> = {};
+    const note = (name: string) => (_file: string, _why: string, link: boolean): void => { seen[name] = link; };
+    const target = outside('target', OLD_LINE);
+    const linked = repo();
+    fs.symlinkSync(target, path.join(linked, '.gitignore'));
+    rewriteOwnLine({ projectRoot: linked, root: '.alfred', onRefused: note('link') });
+    const hard = repo({ '.gitignore': OLD_LINE });
+    fs.linkSync(path.join(hard, '.gitignore'), path.join(TMP, `hard-${n += 1}.txt`));
+    rewriteOwnLine({ projectRoot: hard, root: '.alfred', onRefused: note('hard') });
+    const odd = repo({ '.gitignore': Buffer.concat([Buffer.from([0xff, 0x0a]), Buffer.from(OLD_LINE)]) });
+    rewriteOwnLine({ projectRoot: odd, root: '.alfred', onRefused: note('bytes') });
+    const exclude = repo();
+    const real = path.join(TMP, `excl-${n += 1}`);
+    fs.writeFileSync(real, OLD_LINE);
+    fs.rmSync(excludeOf(exclude));
+    fs.symlinkSync(real, excludeOf(exclude));
+    rewriteOwnLine({ projectRoot: exclude, root: '.alfred', drop: true, onRefused: note('exclude') });
+    assert.deepStrictEqual(seen, { link: true, hard: false, bytes: false, exclude: true });
+});
+
 // F6: a refusal is named only where a change was due.
 test('a refused file with no change due is not named', POSIX_NOT_ROOT, () =>
 {

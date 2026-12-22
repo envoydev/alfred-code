@@ -33,7 +33,7 @@ export function statIgnoreFile(file: string, label: string = DEFAULT_LABEL): Sta
     try
     {
         const stats = fs.lstatSync(file);
-        if (stats.isSymbolicLink()) return { fail: `${label} is a link, so it is left as it is`, refused: true };
+        if (stats.isSymbolicLink()) return { fail: `${label} is a link, so it is left as it is`, refused: true, link: true };
         if (!stats.isFile()) return { fail: `${label} is not a regular file, so it is left as it is`, refused: false };
         return { mode: stats.mode & MODE_BITS, links: stats.nlink };
     }

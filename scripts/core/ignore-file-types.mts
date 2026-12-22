@@ -10,4 +10,5 @@ export interface Stats { mode: number; links: number }
 export interface Held { lines: Line[]; mode: number | undefined; links: number | undefined; eol: string }
 
 // A file left as it is, with the reason. `refused`: the file is a link or not UTF-8 - a state of the file, not a failure to read it.
-export interface Failed { fail: string; refused: boolean }
+// `link`: the refusal is that the file is a link.
+export interface Failed { fail: string; refused: boolean; link?: boolean }
