@@ -1846,6 +1846,20 @@ test('every walk that runs git-hygiene --apply reports a refused line verbatim, 
     }
 });
 
+// The two walks that write `.claude/*` by hand set the order: the hand write comes after the apply's `applied` or `current` line, and a `refused` line skips it.
+test('init-install and init-child write .claude/* only after an applied or current line, and a refused line skips the hand write', () =>
+{
+    for (const [name, text] of [['init-install', refBody('init-install')], ['init-child', refBody('init-child')]] as const)
+    {
+        const flatText = flat(text);
+        const apply = flatText.indexOf('git-hygiene.js" --root . --apply') > -1 ? flatText.indexOf('git-hygiene.js" --root . --apply') : flatText.indexOf('git-hygiene.js" --root . --local-child --apply');
+        assert.ok(apply > -1, `${name} runs the apply`);
+        const order = /after (?:its|that call's) `applied` or `current` line/.exec(flatText.slice(apply));
+        assert.ok(order, `${name} writes \`.claude/*\` after the apply's applied or current line`);
+        assert.match(flatText.slice(apply), /`refused <file> \(<why>\)` line \(exit 1\)[^.]*nothing was written and skips the hand write/, `${name}: refused skips the hand write, said in the same sentence as nothing was written`);
+    }
+});
+
 // R063 (burn-down 2026-11-04): in a linked child, a 'no' to an offer the parent holds passed nothing, and the parent's
 // set added it back. The walk turns it into a --drop, which the installer records as the child's ignore line.
 test('R063: the new-items ask names a parent-held offer and a no to it becomes a --drop', () =>

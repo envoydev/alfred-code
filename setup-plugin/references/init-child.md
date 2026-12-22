@@ -95,5 +95,5 @@ Ignore these machine-local paths in this clone? <the exact lines>. The install i
 - 'Skip' - nothing is written
 ```
 
-Write `.claude/*` to the chosen file as `init-install.md` does; the offered lines go through ONE call of
-`node "$TMP/repo/scripts/git-hygiene.js" --root . --local-child --apply exclude|gitignore`. A `refused <file> (<why>)` line (exit 1) means nothing was written: report it verbatim. The fix: make the file a regular writable file, or pick the other home in `/alfred-code:configure`.
+The offered lines go through ONE call of
+`node "$TMP/repo/scripts/git-hygiene.js" --root . --local-child --apply exclude|gitignore`; write `.claude/*` to the chosen file as `init-install.md` does only after that call's `applied` or `current` line. A `refused <file> (<why>)` line (exit 1) means nothing was written and skips the hand write: report it verbatim. The fix: make the file a regular writable file, or pick the other home in `/alfred-code:configure`.
