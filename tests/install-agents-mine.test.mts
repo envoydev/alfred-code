@@ -386,3 +386,98 @@ test('grade finding 6: --agents-mine cursor writes over a malformed settings.loc
     assert.match(r.out, /ALFRED_CODE_AGENTS 'Cursor' -> 'cursor' \(--agents-mine\)/);
     assert.strictEqual(r.after.held, r.before.held);
 });
+
+// D16. An install over a committed team file, then one uninstall per entry after the first; `lay` changes the project just
+// before the first uninstall, and `before` is the state that uninstall found.
+interface Gone { scope?: string; mine?: boolean; teamFile?: boolean; lay?: (repo: string) => void; uninstalls?: number }
+const gone = ({ scope = 'project', mine = true, teamFile = true, lay, uninstalls = 1 }: Gone = {}) =>
+{
+    let before: Seen | null = null;
+    const r = seedRun<null, Seen>(['install', ...Array<string>(uninstalls).fill('uninstall')], SEL, {
+        failOk: true, each: seen,
+        prepare: (repo) => { ignoreLocal(repo); if (teamFile) commitTeam(repo); },
+        args: [['--scope', scope, ...(mine ? MINE : [])], ...Array.from({ length: uninstalls }, (_, i) => (repo: string): string[] =>
+        {
+            if (i === 0) { lay?.(repo); before = seen(repo); }
+            return [];
+        })],
+    });
+    assert.deepStrictEqual(r.codes.slice(0, 2), [0, 0], r.errs.join('\n'));
+    return { ...r, before: before as unknown as Seen, first: r.steps[1]!, after: r.steps.at(-1)! };
+};
+// The team's value in the held file: uninstall takes the stack's own seeds out of that file, never this key.
+const teamValue = (text: string): unknown => (JSON.parse(text) as { Agents?: unknown }).Agents;
+const KEPT_LINK = /!! settings\.local\.json env: ALFRED_CODE_AGENTS kept - \.claude\/settings\.local\.json is a link/;
+
+test('T9: uninstall removes a literal and keeps an edited non-literal', POSIX_ONLY, () =>
+{
+    for (const scope of ['project', 'user', 'local'])
+    {
+        const literal = gone({ scope });
+        assert.strictEqual(envOf(literal.before.local)[KEY], 'cursor', `${scope}: ${literal.out}`);
+        assert.ok(!(KEY in envOf(literal.after.local)), `${scope}: ${literal.after.local}\n${literal.out}`);
+        assert.strictEqual(teamValue(literal.after.held), 'claude', scope);
+    }
+    const edited = gone({ lay: (repo) => setLocal(repo, 'vscode') });
+    assert.strictEqual(envOf(edited.after.local)[KEY], 'vscode', edited.out);
+    assert.match(edited.out, /!! settings\.local\.json env: ALFRED_CODE_AGENTS kept - \(6 chars\) is not one of claude, cursor, claude,cursor, so it is yours/);
+    assert.strictEqual(edited.out.match(/ALFRED_CODE_AGENTS kept/g)?.length, 1, edited.out);
+});
+
+test('T9: uninstall takes a value typed by hand that no ledger names, and leaves the other keys', POSIX_ONLY, () =>
+{
+    for (const teamFile of [true, false])
+    {
+        const r = gone({ mine: false, teamFile, lay: (repo) => patch(localFile(repo), (data) =>
+        {
+            data.env = { ...(data.env as object), [KEY]: 'claude,cursor', MY_OWN: 'x' };
+            data.myKey = { kept: true };
+        }) });
+        const after = JSON.parse(r.after.local) as { env?: Record<string, string>; myKey?: unknown };
+        assert.strictEqual(after.env?.[KEY], undefined, `${teamFile}: ${r.out}`);
+        assert.strictEqual(after.env?.MY_OWN, 'x', r.out);
+        assert.deepStrictEqual(after.myKey, { kept: true });
+    }
+});
+
+test('T9: a second uninstall changes nothing', POSIX_ONLY, () =>
+{
+    const r = gone({ uninstalls: 2 });
+    assert.ok(!(KEY in envOf(r.first.local)), r.first.local);
+    // The stamp went with the first run, so the second is refused.
+    assert.match(r.errs[2] ?? '', /there is nothing to uninstall/);
+    assert.deepStrictEqual([r.after.local, r.after.held, r.after.localAt, r.after.heldAt], [r.first.local, r.first.held, r.first.localAt, r.first.heldAt], r.out);
+});
+
+test('T9: uninstall leaves a settings.local.json that does not parse, and names it', POSIX_ONLY, () =>
+{
+    const r = gone({ lay: (repo) => fs.writeFileSync(localFile(repo), '{') });
+    assert.strictEqual(r.after.local, '{', r.out);
+    assert.match(r.out, /settings\.local\.json.*nothing of the stack's was removed from it/);
+});
+
+test('T9: uninstall keeps the value behind a link of the user, and names it', POSIX_ONLY, () =>
+{
+    const r = gone({ lay: linkLocal('mine.json') });
+    assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', r.out);
+    assert.match(r.out, KEPT_LINK);
+});
+
+test('T9: uninstall keeps the value in a settings.local.json git tracks, and names it', POSIX_ONLY, () =>
+{
+    const r = gone({ lay: (repo) => { gitIn(repo, 'add', '-f', '.claude/settings.local.json'); gitIn(repo, 'commit', '-qm', 'local'); } });
+    assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', r.out);
+    assert.match(r.out, /!! settings\.local\.json env: ALFRED_CODE_AGENTS kept - \.claude\/settings\.local\.json is tracked by git/);
+});
+
+test('T9: uninstall keeps the value in a settings.local.json it cannot write, and names it', { ...POSIX_ONLY, ...(process.getuid?.() === 0 ? { skip: 'root writes anyway' } : {}) }, () =>
+{
+    const r = gone({ lay: (repo) =>
+    {
+        // Only the developer's key is left in the file, so no other row asks for a write.
+        fs.writeFileSync(localFile(repo), `${JSON.stringify({ env: { [KEY]: 'cursor' } }, null, 2)}\n`);
+        fs.chmodSync(localFile(repo), 0o444);
+    } });
+    assert.strictEqual(envOf(r.after.local)[KEY], 'cursor', r.out);
+    assert.match(r.out, /!! settings\.local\.json env: ALFRED_CODE_AGENTS kept - \.claude\/settings\.local\.json is not writable/);
+});
