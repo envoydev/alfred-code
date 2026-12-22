@@ -63,6 +63,7 @@ test('every other cd up from an unknown folder keeps the ask', withFixture((fx) 
 
 test('a ${X:=..} or ${X=..} gives X a value, so its cd is no cd into a plain variable', withFixture((fx) => {
   for (const command of [
+    'eval "X=.."; cd $X; cd ..; ls',
     ': ${r:=..}; cd $r; cd ..; ls',
     ': ${r=..}; cd $r; cd ..; ls',
     'echo "${r:=..}"; cd "$r"; cd ..; ls',

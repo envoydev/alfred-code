@@ -234,6 +234,8 @@ function assignedNames(cmds: readonly ShellCommand[], dequote: Dequote): Set<str
     for (const cand of cmd.cands) {
       const own = cmd.words.slice(cand.at + 1).map((w) => w.raw);
       if (ASSIGNING_VERBS.has(cand.name)) for (const raw of own) names.add(dequote(raw));
+      // `eval "X=.."` assigns where the shell stands
+      if (cand.name === 'eval') for (const piece of own.map((raw) => dequote(raw)).join(' ').split(/[\s;&|]+/)) { const set = ASSIGNS_NAME.exec(piece); if (set) names.add(set[1] as string); }
       if (cand.name === 'printf' && own[0] === '-v' && own[1]) names.add(dequote(own[1]));
       if (cand.name === 'for' && own[1] === 'in' && own.slice(2).some((raw) => LOOPS_OUT.test(raw))) names.add(dequote(own[0] as string));
     }
