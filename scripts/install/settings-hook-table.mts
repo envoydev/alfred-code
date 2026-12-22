@@ -29,8 +29,10 @@ export const EVENT_TIMEOUTS: Readonly<Record<string, number>> = { SessionStart: 
 // guard-stop-contract.js's PreToolUse rows (AskUserQuestion, SubagentHandback) take 20 s: a would-be blind-approval denial waits up to 4 s
 // (ASK_ROW_WAIT_MS) for the ask's message to reach the transcript, and a load that makes a start take 20-27 s would time out the 10 s row. Its Stop row stays on the event's 30 s.
 // The commit gate's own `^mcp__.*` row fails closed (BLOCK_ON_FAILURE), so a cold start that outlasts 10 s would refuse an MCP call
-// the gate never judged: it takes 30 s, and its own 8 s refusal inside it is unchanged.
-export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-stop-contract.js': { PreToolUse: 20 }, 'guard-ungated-commit.js': { PreToolUse: 30 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
+// the gate never judged: it takes 30 s, and its own 8 s refusal inside it is unchanged. The write guard's and the config
+// guard's `^mcp__.*` rows fail closed too, and take the same 30 s for the same reason.
+export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-stop-contract.js': { PreToolUse: 20 }, 'guard-ungated-commit.js': { PreToolUse: 30 },
+    'guard-cross-project-write.js': { PreToolUse: 30 }, 'guard-config-protection.js': { PreToolUse: 30 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
     [`${fileGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * fileGuards.GUARDS.length } };
 export const timeoutFor = (file: string, event: string): number => ((HOOK_TIMEOUTS as Record<string, Record<string, number> | undefined>)[file] || {})[event]
     || (onFailureFor(file, event) !== 'block' && EVENT_TIMEOUTS[event]) || HOOK_TIMEOUT;
@@ -57,9 +59,12 @@ export const asyncFor = (file: string, event: string): boolean => { const on = A
 // gate's own `^mcp__.*` row (the user's pick, 2026-12-09): a forge server's merge or push that the gate could not judge
 // would pass otherwise; its shell half already rides the dispatcher. So does the web-command guard's PreToolUse screen row: a
 // crash or a timeout would let a terminal paste through (its shell row rides the dispatcher; its record row is PostToolUse and
-// stays fail-open, since a crash there loses one record). The plugin entry's two setup gates (run-dir-gate and
+// stays fail-open, since a crash there loses one record). So do the write guard's and the config guard's `^mcp__.*` file-tool
+// rows: a filesystem server's write that could not be judged would land (their shell and file-tool calls ride the dispatchers).
+// The plugin entry's two setup gates (run-dir-gate and
 // guard-layer-table, on their Bash rows only) set the key in `build-marketplace.mts`: they are no copy-route hooks.
-const BLOCK_ON_FAILURE: Record<string, string[]> = { [`${shellGuards.SELF}.js`]: ['PreToolUse'], [`${fileGuards.SELF}.js`]: ['PreToolUse'], 'guard-secret-value.js': ['PreToolUse'], 'guard-ungated-commit.js': ['PreToolUse'], 'guard-web-command.js': ['PreToolUse'] };
+const BLOCK_ON_FAILURE: Record<string, string[]> = { [`${shellGuards.SELF}.js`]: ['PreToolUse'], [`${fileGuards.SELF}.js`]: ['PreToolUse'], 'guard-secret-value.js': ['PreToolUse'], 'guard-ungated-commit.js': ['PreToolUse'], 'guard-web-command.js': ['PreToolUse'],
+    'guard-cross-project-write.js': ['PreToolUse'], 'guard-config-protection.js': ['PreToolUse'] };
 export const onFailureFor = (file: string, event: string): 'block' | undefined => ((BLOCK_ON_FAILURE[file] || []).includes(event) ? 'block' : undefined);
 export const hookEntry = (command: string, timeout: number, file: string, event: string): HookCommand => ({ type: 'command', command, timeout, ...(asyncFor(file, event) ? { async: true } : {}),
     ...(onFailureFor(file, event) ? { onFailure: onFailureFor(file, event) } : {}) });

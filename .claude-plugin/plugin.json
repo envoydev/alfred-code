@@ -287,7 +287,8 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-config-protection.js"
             ],
-            "timeout": 10
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       },
@@ -300,7 +301,8 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-cross-project-write.js"
             ],
-            "timeout": 10
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       },

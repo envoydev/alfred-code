@@ -1681,3 +1681,12 @@ Nothing to do in an installed project beyond the update.
   its place.
 
 Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - a write through a filesystem server is refused when its guard cannot run
+
+- The write guard's and the config guard's rows for a filesystem server's file tools now block the call when the hook
+  fails: it cannot start, crashes or runs out of time. Before, the write went through. Both rows get 30 seconds, up
+  from 10, so a slow start refuses nothing. The update puts both on a copy-route install's rows; your own hooks stay
+  as they are.
+
+Nothing to do in an installed project beyond the update.
