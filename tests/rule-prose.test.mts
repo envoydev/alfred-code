@@ -377,7 +377,7 @@ test('C29: update passes the running plugin root, runs the AGENTS.md check itsel
 {
     const update = squash(['setup-plugin/commands/update.md', 'setup-plugin/references/update-walk.md', 'setup-plugin/references/update-close.md'].map(read).join('\n'));
     // 2026-11-10: the Bash tool has no CLAUDE_PLUGIN_ROOT, so the running version is RESOLVED's `running=` line
-    assert.match(update, /update-preflight\.js" --log "\$TMP\/install\.log" --hooks <step 2's changed: hooks=N> --running <RESOLVED's running=, else \?>/);
+    assert.match(update, /update-preflight\.js" --log "\$TMP\/install\.log" --hooks <step 2's changed: hooks=N> --running <RESOLVED's running=, else '\?'>/);
     const six = update.slice(update.indexOf('## 6. Reconcile'), update.indexOf('## 7. Post-check'));
     const check = six.indexOf('agents-md-check.js" --root .');
     assert.ok(check >= 0 && check < six.indexOf('habits-adjust-agents-md/SKILL.md'), 'the check runs before the skill read');

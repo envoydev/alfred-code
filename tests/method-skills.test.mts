@@ -72,6 +72,21 @@ test('the flows load their method skills by name, at the step that needs them', 
     assert.match(squash(read('stack/skills/task-build-from-scratch/SKILL.md')), /### 1\. DESIGN - in-session Load `habits-clarify` first/);
 });
 
+test('task-solve: a waiting step is named in Progress, and a side answer carries none of the stop fields', () => {
+    const solve = squash(read('stack/skills/task-solve/SKILL.md'));
+    const section = solve.slice(solve.indexOf('## The stop contract'), solve.indexOf('**Every ask marks exactly one option'));
+    assert.ok(section.includes('These fields go with a flow stop and with the close. An answer to a side question carries none of them.'), section);
+    assert.ok(section.includes('A step that waits is named: `Progress: 3 of 4 steps - step 4 waits for your OK: commit`.'), section);
+});
+
+test('architecture quality: the Known ceilings paragraph says how a met row is closed', () => {
+    const lines = read('stack/skills/capture-quality/references/architecture-quality.md').split('\n');
+    const paragraph = lines.find((line) => line.startsWith('**Known ceilings.**')) ?? '';
+    assert.ok(paragraph.includes('A row whose shortcut is gone from the code is closed, not left: open its "revisit when" cell with `closed`, then run `node .claude/hooks/docs.js ceilings --prune`. A met row stays until a build lifts it.'), paragraph);
+    assert.doesNotMatch(paragraph, /\/capture-awareness|met or no longer true/);
+    assert.ok(lines.some((line) => line.includes('never the map but for closing a ceilings row, never source')), 'the write step allows the one map edit');
+});
+
 test('the clarify discipline and the plan format each have one home', () => {
     for (const file of ['stack/skills/task-solve-cross/SKILL.md', 'stack/skills/task-solve/SKILL.md', 'stack/skills/task-build-from-scratch/SKILL.md'])
         for (const phrase of ['one question at a time', '2-3 concrete options', 'until one reading'])

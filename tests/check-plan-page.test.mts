@@ -235,6 +235,18 @@ test('sentence boundaries: 20 words in a step pass and 21 fail; 25 words elsewhe
   assert.deepStrictEqual(checkPage(code, ESTIMATED), [], 'code is no sentence text');
 });
 
+// The label marks a line as the page's own explanation: it is no part of the sentence's length.
+test('the explanation label is left out of the word count: 20 words after it pass and 21 fail', () =>
+{
+  const good = pageFor(ESTIMATED);
+  const step = (text: string): string => edit(good, '<h3>Task 1</h3><p>This step changes one file.</p>', `<h3>Task 1</h3><p>${text}</p>`);
+  const label = 'Example (explanation, not part of the plan):';
+  assert.deepStrictEqual(checkPage(step(`${label} ${words(20)}.`), ESTIMATED), []);
+  assert.deepStrictEqual(checkPage(step(`${label} ${words(21)}.`), ESTIMATED), [`language: 21 words in one sentence (at most 20): '${words(6)} ...'`]);
+  assert.strictEqual(checkPage(step(`${words(21)}.`), ESTIMATED).length, 1, 'no label, no allowance');
+  assert.deepStrictEqual(checkPage(step(`Example (explanation,\n      not part of the   plan): ${words(20)}.`), ESTIMATED), [], 'a label over two source lines is one label');
+});
+
 test('the CLI: PASS, each failure on its own line, a missing file and a usage line', () =>
 {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-plan-page-'));

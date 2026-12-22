@@ -239,7 +239,7 @@ claude-hud is installed - this run or already - and no settings file this projec
 never a second grep (a tail is ~75% boilerplate):
 
 ```bash
-grep -E 'installed/refreshed this run|mcp servers:|mcp data:|mcp pruned:|mcp [A-Za-z0-9_.-]+: (the|kept)|add it back:|is installed at [a-z]+ scope, not this run|is parked here - kept|plugin [A-Za-z0-9_.-]+:|plugin pruned|installed-only: (required|adopting|keeping|adding|dropping|every hook|the stamp predates)|agent kept:|agents: (claude|cursor)|auto-compact: Claude Code is not served|roster:|names nothing this release ships|was dropped from this install|settings(\.local)?\.json( env)?:|renamed:|docs (migration|domain|root|move)|data root:|layout:|session status:|\.git/info/exclude: |!!|overwriting a hand-edited copy|context7-local removed|has no status line yet|node comes from one nvm version folder|plugin moved \[|taking over a copy|seats:|report: \.:|new session needed:' "$TMP/install.log"
+grep -E 'installed/refreshed this run|mcp servers:|mcp data:|mcp pruned:|mcp [A-Za-z0-9_.-]+: (the|kept)|add it back:|is installed at [a-z]+ scope, not this run|is parked here - kept|plugin [A-Za-z0-9_.-]+:|plugin pruned|installed-only: (required|adopting|keeping|adding|dropping|every hook|the stamp predates)|agent kept:|agents: (claude|cursor)|auto-compact: Claude Code is not served|roster:|names nothing this release ships|was dropped from this install|settings(\.local)?\.json( env)?:|renamed:|docs (migration|domain|root|move)|data root:|layout:|session status:|\.git/info/exclude: |!!|overwriting a hand-edited copy|context7-local removed|has no status line yet|node comes from one nvm version folder|node comes from nvm.s current link|plugin moved \[|taking over a copy|seats:|report: \.:|new session needed:' "$TMP/install.log"
 ```
 
 Add a marker when the report needs another fact, never a call. The RESTART row and any
@@ -247,7 +247,7 @@ fail-soft `!!` are not judged from that dump - the script that prints `changed:`
 and the same call reads the rest of the run, `update-close.md` (steps 6-8):
 
 ```bash
-node "$TMP/repo/scripts/update-preflight.js" --log "$TMP/install.log" --hooks <step 2's changed: hooks=N> --running <RESOLVED's running=, else ?> ; cat "$TMP/repo/setup-plugin/references/update-close.md"
+node "$TMP/repo/scripts/update-preflight.js" --log "$TMP/install.log" --hooks <step 2's changed: hooks=N> --running <RESOLVED's running=, else '?'> ; cat "$TMP/repo/setup-plugin/references/update-close.md"
 ```
 
 Paste `restart: yes|no`, every `warn: <line>`, and its `renamed:` / `pruned:` lines verbatim - step 7 reads them, not

@@ -293,6 +293,18 @@ test('parseArgs: the flags of check and plan, and a usage error for anything els
     assert.deepStrictEqual(checked, { mode: 'check', repo: 'r', selection: 's', hooksAnswered: true, graph: 'g' });
 });
 
+test('parseArgs: --other-changes takes a count or none, and nothing else', () =>
+{
+    const base = ['plan', '--repo', 'r', '--installed', 'i', '--selection', 's', '--picked', 'p', '--scope', 'project', '--delta-out', 'd', '--other-changes'];
+    for (const [value, count] of [['none', 0], ['3', 3]] as const)
+    {
+        const got = parseArgs([...base, value]);
+        assert.ok(typeof got !== 'string' && got.mode === 'plan', value);
+        if (typeof got !== 'string' && got.mode === 'plan') assert.strictEqual(got.answers.otherChanges, count, value);
+    }
+    for (const bad of ['x', '-1', 'None']) assert.strictEqual(typeof parseArgs([...base, bad]), 'string', bad);
+});
+
 test('apply-plan.js: check and plan run as a command', () =>
 {
     const { dir, selection } = rawFixture();

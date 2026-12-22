@@ -171,7 +171,8 @@ export function report(opts: ReportOptions): string[]
 const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>] [--grouped]
        node scripts/apply-plan.js plan --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json> --scope <scope> --delta-out <file>
             [--root <project>] [--keep-pins] [--scope-of <item>=<scope>]... [--docs-versioning <v>] [--instructions-file <v>] [--instructions-at <v>]
-            [--memory <v> [--memory-copy]] [--seats-route <v>] [--agents <list>] [--kept-for-child '<line>']... [--other-changes <n>]
+            [--memory <v> [--memory-copy]] [--seats-route <v>] [--agents <list>] [--kept-for-child '<line>']... [--other-changes <n>|none]
+       (--other-changes: a count, or none)
        node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>
        node scripts/apply-plan.js final --installed <installed.json> --accepted <accepted.txt> --out <final.json>`;
 
@@ -221,7 +222,8 @@ export function parseArgs(argv: string[]): Parsed | string
         return { mode: 'report', for: body, log: one('--log') as string, delta: one('--delta') as string };
     }
     if (!need('--repo', '--installed', '--selection', '--picked', '--scope', '--delta-out')) return USAGE;
-    const others = one('--other-changes');
+    // 'none' is what the walk's text leads to for no accepted row: it counts as 0.
+    const others = one('--other-changes') === 'none' ? '0' : one('--other-changes');
     if (others !== undefined && !/^\d+$/.test(others)) return USAGE;
     const answers: Answers = { keepPins: bools.has('--keep-pins'), scopeOf: many('--scope-of'), ...opt('docsVersioning', '--docs-versioning'), ...opt('instructionsFile', '--instructions-file'),
         ...opt('instructionsAt', '--instructions-at'), ...opt('memory', '--memory'), memoryCopy: bools.has('--memory-copy'), ...opt('seatsRoute', '--seats-route'), ...opt('agents', '--agents'),

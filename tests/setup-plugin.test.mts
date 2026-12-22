@@ -7,7 +7,7 @@ import path from 'node:path';
 import graph from '../meta/stack-graph.json' with { type: 'json' };
 import { MODE_KEYS, VARIABLE_KEYS } from '../stack/hooks/layout.mts';
 import { isolateHookSuite, legacyBlock } from '../scripts/hook-test-env.mts';
-import { WARNING } from '../scripts/install/node-path-constants.mts';
+import { WARNING, CURRENT_LINK_WARNING } from '../scripts/install/node-path-constants.mts';
 import * as plugins from '../scripts/install/plugins-command.mts';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
@@ -1733,7 +1733,8 @@ test(`C15: update is a ${UPDATE_ROUTER_CAP}-char router that opens on its model 
     assert.match(flatRouter, /two calls, each with no chain[^`]*first `node "\$TMP\/repo\/scripts\/install\/stamp\.js" state \.`, then `cat "\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/update-walk\.md"`/, 'the stamp read and the walk read are two calls, so each passes the run-dir gate');
     assert.doesNotMatch(flatRouter, /state \. ; cat/, 'no call chains the stamp read with a plugin-root cat');
     assert.match(flatRouter, /step 3's `--log` call as `update-walk\.md` writes it, which also reads `update-close\.md` from `\$TMP\/repo`/, 'the close rides the --log call, read from the run dir');
-    assert.match(refBody('update-walk'), /--running <RESOLVED's running=, else \?> ; cat "\$TMP\/repo\/setup-plugin\/references\/update-close\.md"/, 'the walk\'s --log call reads the close');
+    // The `?` is quoted: unquoted it is a glob in zsh.
+    assert.match(refBody('update-walk'), /--running <RESOLVED's running=, else '\?'> ; cat "\$TMP\/repo\/setup-plugin\/references\/update-close\.md"/, 'the walk\'s --log call reads the close');
     const body = updateBody();
     const afterTitle = body.slice(body.indexOf('# Update Alfred Code'));
     assert.match(afterTitle, /^# Update Alfred Code[^\n]*\n\n## 0\. Where to run it\n\n\*\*The model gate comes first - before any tool call and before reading further\.\*\*/, 'the gate is the body\'s first section');
@@ -2444,6 +2445,24 @@ test('the workspace greps carry the set-aside row, and the two workspace referen
     }
 });
 
+// A stale usage-policy rule is fixed by a re-capture, which validate never does; and the report names its own 'Done' and
+// 'Left for you' lines, so an auto-run's close is not asked for a second time.
+test('update-close sends a stale policy to /capture-awareness and prints Done and Left for you above the last line', () => {
+    const close = flat(refBody('update-close'));
+    const bullet = close.slice(close.indexOf('- **VALIDATE**'), close.indexOf('- **OWED**'));
+    assert.match(bullet, /`policy-rev: stale \.\.\.`[^.]*`\/capture-awareness` suggestion-card row/, 'the stale rule names the re-capture');
+    assert.match(bullet, /`validate: yes`[^.]*`\/alfred-code:validate` suggestion-card row/, 'the version span keeps the validate row');
+    assert.match(close, /also names `\/capture-awareness`[^.]*or on a `policy-rev: stale` line/, 'the close gate names the stale line too');
+    assert.doesNotMatch(bullet, /each add a `\/alfred-code:validate`/);
+    const last = close.indexOf("'Nothing is pending on this run - these are yours to run when you choose.'");
+    for (const line of ['`Done: <old> -> <new>`', '`Left for you: <the follow-ups, or none>`'])
+    {
+        const at = close.indexOf(line);
+        assert.ok(at >= 0 && at < last, `${line} stands above the last line`);
+    }
+    assert.match(close, /as the LAST line of the message - nothing after it: 'Nothing is pending/, 'the pinned sentence stays last');
+});
+
 // Triage D 9b: a capped compare prints `changed-here: not counted`, so the close cannot tell whether skills or seats moved.
 // It names /capture-awareness for that line too, as the user's own next step.
 test('update-close names /capture-awareness for a `changed-here: not counted` line, and the workspace plan names a stale child policy', () => {
@@ -2461,9 +2480,10 @@ test('update-close names /capture-awareness for a `changed-here: not counted` li
 test('the update walk grep keeps the Node-pin warning line, and the close lists it as a follow-up', () => {
     const grep = /grep -E '([^']*)' "\$TMP\/install\.log"/.exec(refBody('update-walk'));
     assert.ok(grep, 'the post-install grep');
-    const line = `==>   ${WARNING('v1.0.0')}`;
-    assert.match(line, new RegExp(grep[1] ?? ''), 'the grep matches the warning line');
+    for (const line of [`==>   ${WARNING('v1.0.0')}`, `==>   ${CURRENT_LINK_WARNING('v1.0.0')}`])
+        assert.match(line, new RegExp(grep[1] ?? ''), 'the grep matches the warning line');
     assert.match(flat(refBody('update-close')), /\*\*FOLLOW-UPS\*\*[^*]*`node comes from one nvm version folder`/, 'the FOLLOW-UPS list names the warning');
+    assert.match(flat(refBody('update-close')), /\*\*FOLLOW-UPS\*\*[^*]*`node comes from nvm's current link`/, 'and its current-link twin');
 });
 
 // Triage D 13c: every `claude plugin` call of the resolve step is bounded, and the bound's `!!` line shows past a call's own redirect.
