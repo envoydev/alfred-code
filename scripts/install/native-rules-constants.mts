@@ -14,10 +14,13 @@ export const RULES_DIR_PARTS = Object.freeze(['.claude', 'rules']);
 export const AWARENESS_FILE = 'alfred-awareness.md';
 export { FRONTMATTER_FENCE } from '../../stack/hooks/rules-session-read.mts';
 export const RULE_PICK = /^rule[ /](.+)$/;
+/** A copy's path from the project root, the spelling git is asked about. */
+export const ruleRel = (name: string): string => `${RULES_DIR_PARTS.join('/')}/${name}.md`;
 
 export const LOG = Object.freeze({
     keptUnmarked: (name: string): string => `  !! rule kept, yours: .claude/rules/${name}.md - it has no alfred-code marker, so the stack's ${name} is not written over it`,
     keptChildCopy: (file: string): string => `  !! rule kept, yours: .claude/rules/${file}.md - it is not the stack's text, so it is yours`,
+    keptTracked: (name: string): string => `  rule kept: .claude/rules/${name}.md - git tracks it, or could not say it does not - the team's copy stays`,
     removed: (file: string, why: string): string => `rule removed: .claude/rules/${file}.md - ${why}`,
 });
 export const REMOVED_WHY = Object.freeze({ unpicked: 'this project no longer picks it', childCopy: 'the stack\'s own copy, now written without the child prefix', notServed: CLAUDE_NOT_SERVED });

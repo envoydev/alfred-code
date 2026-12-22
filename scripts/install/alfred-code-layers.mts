@@ -23,6 +23,7 @@ import { effectiveVersioning, ownVersioningLine } from './versioning/effects.mts
 import { normaliseValue } from './versioning/rank.mts';
 import * as agentFolders from './agent-folders/effects.mts';
 import { TUNING_LEFT } from './agents-step.mts';
+import { bitsDiffer } from './agents-mine.mts';
 import { HELD_SOURCES, KEY as DOCS_VERSIONING_KEY, staleSeedNotice } from './versioning/constants.mts';
 import { readJson } from './json-file.mts';
 import { BRAND } from './brand.mts';
@@ -50,12 +51,15 @@ function excludeFileOf(ctx: Ctx): string[]
 
 // Claude Code's own tuning (the modes refresh) is written only where Claude Code is served. Left out, the keys an earlier run
 // wrote stay as they are and are named once, through the `tuning-left:claude` told-tracked entry; served again, the entry goes.
+// The refresh follows what this machine is served; the entry is the team's, so a developer's own differing value neither reads nor
+// changes it, and names the tuning on each run. Over an unread team file the entry is kept too.
 function modesStep(ctx: Ctx): void
 {
     const told = ctx.agentRecord.toldTracked;
+    const differ = ctx.agentsTeam && bitsDiffer(ctx.agents, ctx.agentsServed).claude;
     const setTold = (next: string[]): void => { ctx.agentRecord = { ...ctx.agentRecord, toldTracked: [...new Set(next)].sort() }; };
-    const dropTold = (): void => { if (told.includes(TUNING_LEFT)) setTold(told.filter((entry) => entry !== TUNING_LEFT)); };
-    if (ctx.agents.claude)
+    const dropTold = (): void => { if (!differ && !ctx.agentsUnread && told.includes(TUNING_LEFT)) setTold(told.filter((entry) => entry !== TUNING_LEFT)); };
+    if (ctx.agentsServed.claude)
     {
         dropTold();
         // The window triggers live in the variables file: unread, only a --auto-compact answer is applied.
@@ -64,9 +68,9 @@ function modesStep(ctx: Ctx): void
     }
     const line = modes.tuningLeftLine(ctx.projectRoot);
     if (line === null) { dropTold(); return; }
-    if (told.includes(TUNING_LEFT)) return;
+    if (!differ && told.includes(TUNING_LEFT)) return;
     ctx.plain(`  ${line}`);
-    setTold([...told, TUNING_LEFT]);
+    if (!differ) setTold([...told, TUNING_LEFT]);
 }
 
 // An unedited `.claude/CLAUDE.md` seed: the file still holds what the ledger's CLAUDE.md row recorded (moveSeededClaudeMd's own test).
@@ -173,7 +177,8 @@ export function runLayers(ctx: Ctx): void
     if (args.instructionsFile)
     {
         const renamed = seeds.renameInstructionFiles({
-            projectRoot: ctx.projectRoot, kind: args.instructionsFile, keepClaude: !ctx.agents.claude, seedClaude: isSeededClaudeMd(ctx),
+            // Over an unread team file Claude Code may be left out, so no CLAUDE.md moves.
+            projectRoot: ctx.projectRoot, kind: args.instructionsFile, keepClaude: ctx.agentsUnread || !ctx.agents.claude, seedClaude: !ctx.agentsUnread && isSeededClaudeMd(ctx),
             tracked: (at) => gitTracks(ctx, at), ignoreFiles: excludeFileOf(ctx), parts: instructionParts(ctx),
             gitMv: (from, to) => ctx.rt.execCommand('git', ['mv', '--', from, to], { cwd: path.dirname(from), stdio: 'ignore' }),
             log: ctx.log, note: ctx.note,

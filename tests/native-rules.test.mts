@@ -23,7 +23,7 @@ interface NativeRules
     pruneNative(options: { projectRoot: string; keep: string[]; childName: string | null; shipped: string[]; sourceOf: SourceOf; log: (line: string) => void }): PruneResult;
     nativeNames(options: { projectRoot: string; library: { rules: Record<string, string> }; ownPicks: string[]; memberPicks: string[]; chainRoots: string[]; child?: boolean }): string[];
     ensureChildWins(options: { projectRoot: string; hasChildren: boolean }): boolean;
-    syncNative(options: { projectRoot: string; rulesDir: string; child: null | { holders: string[]; parentLines: string[] }; listedRules: string[]; heldRules: string[]; library: { rules: Record<string, string> }; shippedRules: string[]; hasChildren: boolean; serve?: boolean; log: (line: string) => void }): { written: string[]; updated: string[]; kept: string[]; removed: string[]; names: string[] };
+    syncNative(options: { projectRoot: string; rulesDir: string; child: null | { holders: string[]; parentLines: string[] }; listedRules: string[]; heldRules: string[]; library: { rules: Record<string, string> }; shippedRules: string[]; hasChildren: boolean; serve?: boolean; tracked?: (rel: string) => boolean; writable?: (rel: string) => boolean; log: (line: string) => void }): { written: string[]; updated: string[]; kept: string[]; removed: string[]; names: string[] };
 }
 const native = nativeImport as NativeRules;
 
@@ -319,6 +319,47 @@ test('syncNative: serve false in a child removes <child>.<rule>.md at the stack 
     assert.ok(!fs.existsSync(rulesAt(child, 'api.alfred-a.md')));
     assert.strictEqual(fs.readFileSync(rulesAt(child, 'api.alfred-b.md'), 'utf8'), 'what the user wrote\n');
     assert.match(lines.join('\n'), /rule kept, yours: \.claude\/rules\/api\.alfred-b\.md/);
+});
+
+const KEPT_TRACKED = '  rule kept: .claude/rules/alfred-a.md - git tracks it, or could not say it does not - the team\'s copy stays';
+
+test('pruneUnserved keeps and names a tracked marked copy', () =>
+{
+    const { root, opts } = syncFixture(); const lines: string[] = []; const asked: string[] = [];
+    const done = native.syncNative({ ...opts((l) => lines.push(l)), serve: false, tracked: (rel) => { asked.push(rel); return true; } });
+    assert.deepStrictEqual(asked, ['.claude/rules/alfred-a.md']);
+    assert.deepStrictEqual(done.removed, []);
+    assert.ok(done.kept.includes('alfred-a'), done.kept.join());
+    assert.ok(lines.includes(KEPT_TRACKED), lines.join('\n'));
+    assert.ok(fs.existsSync(rulesAt(root, 'alfred-a.md')));
+});
+
+test('pruneUnserved with tracked: () => false removes the marked copy as today', () =>
+{
+    const { root, opts } = syncFixture(); const lines: string[] = [];
+    const done = native.syncNative({ ...opts((l) => lines.push(l)), serve: false, tracked: () => false });
+    assert.deepStrictEqual(done.removed, ['alfred-a']);
+    assert.ok(!fs.existsSync(rulesAt(root, 'alfred-a.md')));
+    assert.ok(lines.some((l) => l.startsWith('rule removed: .claude/rules/alfred-a.md - ')), lines.join('\n'));
+});
+
+test('syncNative skips a copy whose path git does not ignore', () =>
+{
+    const { root, opts } = syncFixture(); const asked: string[] = [];
+    const done = native.syncNative({ ...opts(() => {}), writable: (rel) => { asked.push(rel); return false; } });
+    assert.deepStrictEqual(done.written, []);
+    assert.ok(!fs.existsSync(rulesAt(root, 'alfred-b.md')));
+    assert.deepStrictEqual(asked, ['.claude/rules/alfred-b.md'], 'the unchanged copy needs no answer');
+});
+
+// A developer's value served where the team's is not: an unpicked copy the team commits is not deleted either.
+test('syncNative served: a tracked marked copy the project no longer picks stays', () =>
+{
+    const { root, opts } = syncFixture(); const lines: string[] = [];
+    put(rulesAt(root, 'alfred-old.md'), native.withMarker('Old.\n'));
+    const done = native.syncNative({ ...opts((l) => lines.push(l)), tracked: () => true });
+    assert.deepStrictEqual(done.removed, []);
+    assert.ok(fs.existsSync(rulesAt(root, 'alfred-old.md')), lines.join('\n'));
 });
 
 // Agent targets, Task 8: the whole run. A left-out Claude Code takes the marked copies out, keeps the store and the user's file, and adding it back writes them again.

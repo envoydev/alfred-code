@@ -5,6 +5,7 @@ import path from 'node:path';
 import { OLD_VARIABLES_FILE, VARIABLES_FILE, parseAgents, variablesName } from '../../stack/hooks/layout-variables.mts';
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
+import { AGENTS_DEFAULT_SOURCE } from './cursor-rules/constants.mts';
 import { spawnCommand } from './runtime.mts';
 import type { AgentsChoice } from './agents-step.mts';
 
@@ -39,7 +40,7 @@ export function ignoreExit(projectRoot: string, run: typeof spawnCommand = spawn
 {
     try
     {
-        return run('git',['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', '.claude/settings.local.json'],
+        return run('git', ['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', '.claude/settings.local.json'],
             { cwd: projectRoot, stdio: 'ignore', windowsHide: true, timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).status;
     }
     catch { return null; }
@@ -53,6 +54,18 @@ export function mineRefusal(o: { team: variables.TrackedState; ignored: number |
     if (o.ignored === 1) return '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore';
     if (o.ignored !== 0) return '!! agents: git could not say whether .claude/settings.local.json is ignored - your own choice is not written';
     return o.unusable === '' ? '' : `!! agents: .claude/settings.local.json is ${o.unusable} - your own choice is not written`;
+}
+
+/**
+ * Which passes a served value changes from what the team's read alone does, judged on each pass's effective pick. An absent team
+ * key is no pick for the Cursor pass, which skips there; the native pass and the modes step act on `default - both`, so their bit
+ * is compared at every source.
+ */
+export function bitsDiffer(team: AgentsChoice, served: AgentsChoice): { claude: boolean; cursor: boolean }
+{
+    const cursor = team.source === AGENTS_DEFAULT_SOURCE ? served.source !== AGENTS_DEFAULT_SOURCE
+        : served.source !== AGENTS_DEFAULT_SOURCE && served.cursor !== team.cursor;
+    return { claude: served.claude !== team.claude, cursor };
 }
 
 /**

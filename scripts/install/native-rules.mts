@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as links from './links.mts';
-import { MARKER, CHILD_WINS_LINE, RULES_DIR_PARTS, AWARENESS_FILE, RULE_PICK, LOG, REMOVED_WHY } from './native-rules-constants.mts';
+import { MARKER, CHILD_WINS_LINE, RULES_DIR_PARTS, AWARENESS_FILE, RULE_PICK, LOG, REMOVED_WHY, ruleRel } from './native-rules-constants.mts';
 import { bodyStart, eolOf, hasMarker } from '../../stack/hooks/rules-session-read.mts';
 
 export type Stats = import('node:fs').Stats;
@@ -44,8 +44,8 @@ export function nativeNames({ projectRoot, library, ownPicks = [], memberPicks =
 }
 
 // Writes `.claude/rules/<name>.md` = withMarker(store text), only when the bytes differ. A target without the marker, or a
-// link, is the user's: kept and named. A name with no store text is skipped.
-export function writeNative({ projectRoot, names, sourceOf, log = () => {} }: { projectRoot: string, names: string[], sourceOf: (name: string) => string | null, log?: Log }): NativeWrite
+// link, is the user's: kept and named. A name with no store text is skipped, and one `writable` refuses is left as it is.
+export function writeNative({ projectRoot, names, sourceOf, writable = () => true, log = () => {} }: { projectRoot: string, names: string[], sourceOf: (name: string) => string | null, writable?: ((rel: string) => boolean) | undefined, log?: Log }): NativeWrite
 {
     const out: NativeWrite = { written: [], updated: [], kept: [] };
     for (const name of names)
@@ -63,6 +63,7 @@ export function writeNative({ projectRoot, names, sourceOf, log = () => {} }: { 
             continue;
         }
         if (at && readText(target) === want) continue;
+        if (!writable(ruleRel(name))) continue;
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, want);
         (at ? out.updated : out.written).push(name);
@@ -72,8 +73,9 @@ export function writeNative({ projectRoot, names, sourceOf, log = () => {} }: { 
 
 // Removes each marked `.claude/rules/*.md` not in `keep`. In a child also each `<childName>.<rule>.md` of a shipped rule that
 // carries the marker or holds the stack's own text; one at any other text is the user's: kept and named. `markedWhy` is the
-// reason the log gives for a marked file (a rule no longer picked, or Claude Code no longer served).
-export function pruneNative({ projectRoot, keep, childName, shipped, sourceOf, generated = [], own = [], markedWhy = REMOVED_WHY.unpicked, log = () => {} }: { projectRoot: string, keep: string[], childName?: string | null | undefined, shipped: string[], sourceOf: (name: string) => string | null, generated?: string[], own?: string[], markedWhy?: string, log?: Log }): { removed: string[], kept: string[] }
+// reason the log gives for a marked file (a rule no longer picked, or Claude Code no longer served). A marked one `tracked` names
+// is the team's: kept and named.
+export function pruneNative({ projectRoot, keep, childName, shipped, sourceOf, generated = [], own = [], markedWhy = REMOVED_WHY.unpicked, tracked = () => false, log = () => {} }: { projectRoot: string, keep: string[], childName?: string | null | undefined, shipped: string[], sourceOf: (name: string) => string | null, generated?: string[], own?: string[], markedWhy?: string, tracked?: ((rel: string) => boolean) | undefined, log?: Log }): { removed: string[], kept: string[] }
 {
     // `own` (filled for the caller): an unmarked file that is no child copy and no generated rule - the user's, left alone and only counted.
     const out: { removed: string[], kept: string[] } = { removed: [], kept: [] };
@@ -89,7 +91,13 @@ export function pruneNative({ projectRoot, keep, childName, shipped, sourceOf, g
         if (!at || !at.isFile()) continue;
         const text = readText(path.join(dir, file));
         const childRule = childName && shipped.find((rule) => name === `${childName}.${rule}`);
-        if (hasMarker(text)) { if (!keep.includes(name)) remove(file, name, markedWhy); continue; }
+        if (hasMarker(text))
+        {
+            if (keep.includes(name)) continue;
+            if (!tracked(ruleRel(name))) remove(file, name, markedWhy);
+            else { out.kept.push(name); log(LOG.keptTracked(name)); }
+            continue;
+        }
         if (!childRule) { if (!generated.includes(name)) own.push(name); continue; }
         const stackText = stackTextOf(childRule);
         if (stackText !== null && text === stackText) remove(file, name, REMOVED_WHY.childCopy);
@@ -136,22 +144,23 @@ export function ensureChildWins({ projectRoot, hasChildren }: { projectRoot: str
     return true;
 }
 
-// Claude Code is not served: nothing is written, and each marked file goes by its marker alone. An unmarked file is the user's and stays.
-function pruneUnserved({ projectRoot, rulesDir, child, shippedRules, generated, log }: { projectRoot: string, rulesDir: string, child: { holders: string[] } | null, shippedRules: string[], generated: string[], log: Log })
+// Claude Code is not served: nothing is written, and each marked file goes by its marker, unless `tracked` names it. An unmarked file is
+// the user's and stays.
+function pruneUnserved({ projectRoot, rulesDir, child, shippedRules, generated, tracked, log }: { projectRoot: string, rulesDir: string, child: { holders: string[] } | null, shippedRules: string[], generated: string[], tracked: ((rel: string) => boolean) | undefined, log: Log })
 {
     const stores = [rulesDir, ...(child ? child.holders : []).map((root) => links.storeOf(root, 'rules'))];
     const sourceOf = (name: string) => stores.map((dir) => path.join(dir, `${name}.md`)).find((file) => fs.existsSync(file)) || null;
     const own: string[] = [];
-    const pruned = pruneNative({ projectRoot, keep: [], childName: child ? path.basename(projectRoot) : null, shipped: shippedRules, sourceOf, generated, own, markedWhy: REMOVED_WHY.notServed, log });
+    const pruned = pruneNative({ projectRoot, keep: [], childName: child ? path.basename(projectRoot) : null, shipped: shippedRules, sourceOf, generated, own, markedWhy: REMOVED_WHY.notServed, tracked, log });
     return { written: [], updated: [], kept: [...pruned.kept, ...own], removed: pruned.removed, names: [] as string[] };
 }
 
 // One run's pass over a project: the child-wins line, then the native files of the rules this project picks, then the prune.
 // `child` is null for a root or standalone project, else { holders: the chain roots, parentLines: the lines it inherits }.
-export function syncNative({ projectRoot, rulesDir, child, listedRules, heldRules, library, shippedRules, hasChildren, generated = [], serve = true, log = () => {} }: { projectRoot: string, rulesDir: string, child: { holders: string[], parentLines: string[] } | null, listedRules: string[], heldRules: string[], library: RuleLibrary, shippedRules: string[], hasChildren: boolean, generated?: string[], serve?: boolean, log?: Log })
+export function syncNative({ projectRoot, rulesDir, child, listedRules, heldRules, library, shippedRules, hasChildren, generated = [], serve = true, tracked, writable, log = () => {} }: { projectRoot: string, rulesDir: string, child: { holders: string[], parentLines: string[] } | null, listedRules: string[], heldRules: string[], library: RuleLibrary, shippedRules: string[], hasChildren: boolean, generated?: string[], serve?: boolean, tracked?: ((rel: string) => boolean) | undefined, writable?: ((rel: string) => boolean) | undefined, log?: Log })
 {
     ensureChildWins({ projectRoot, hasChildren });
-    if (!serve) return pruneUnserved({ projectRoot, rulesDir, child, shippedRules, generated, log });
+    if (!serve) return pruneUnserved({ projectRoot, rulesDir, child, shippedRules, generated, tracked, log });
     if (rulesDir !== links.storeOf(projectRoot, 'rules')) return { written: [], updated: [], kept: [], removed: [], names: [] };   // the store was not made: rules stay in .claude
     const chainRoots = child ? child.holders : [];
     const inherited = new Set(child ? child.parentLines.filter((l) => l.startsWith('rule ')).map((l) => l.slice(5)) : []);
@@ -159,9 +168,9 @@ export function syncNative({ projectRoot, rulesDir, child, listedRules, heldRule
     const sourceOf = (name: string) => stores.map((dir) => path.join(dir, `${name}.md`)).find((file) => fs.existsSync(file)) || null;
     const names = nativeNames({ projectRoot, library, chainRoots, child: Boolean(child),
         ownPicks: listedRules.filter((name) => !inherited.has(name)).map((name) => `rule/${name}`), memberPicks: heldRules.map((name) => `rule/${name}`) });
-    const wrote = writeNative({ projectRoot, names, sourceOf, log });
+    const wrote = writeNative({ projectRoot, names, sourceOf, writable, log });
     const own: string[] = [];
-    const pruned = pruneNative({ projectRoot, keep: names, childName: child ? path.basename(projectRoot) : null, shipped: shippedRules, sourceOf, generated, own, log });
+    const pruned = pruneNative({ projectRoot, keep: names, childName: child ? path.basename(projectRoot) : null, shipped: shippedRules, sourceOf, generated, own, tracked, log });
     return { ...wrote, removed: pruned.removed, kept: [...wrote.kept, ...pruned.kept, ...own], names };
 }
 

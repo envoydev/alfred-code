@@ -94,6 +94,12 @@ export const GLOB_CHARACTERS = /[\\*?[]/g;
 export const REPORT_KIND = 'cursor-rule';
 export const AGENTS_FLAG_SOURCE = '--agents' satisfies AgentsChoice['source'];
 export const AGENTS_DEFAULT_SOURCE = 'default - both' satisfies AgentsChoice['source'];
+
+// A developer's own Cursor choice writes only past an untracked stamp: the record of what it wrote must not land in the team's file.
+export const TRACKED_STAMP = Object.freeze({
+    written: 'agents: cursor is yours here, but .claude/alfred-code.stamp is tracked, so no Cursor rule file is written for it',
+    removed: 'agents: cursor is left out for you here, but .claude/alfred-code.stamp is tracked, so no Cursor rule file is removed for it',
+});
 // A git index lookup of one path: status 0 tracked, 1 untracked, any other answer is read as tracked.
 export const GIT_TRACKED_ARGS = (rel: string): readonly string[] => ['ls-files', '--error-unmatch', '--', rel];
 export const UNTRACKED_STATUS = 1;
