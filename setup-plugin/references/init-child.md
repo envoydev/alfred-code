@@ -96,4 +96,4 @@ Ignore these machine-local paths in this clone? <the exact lines>. The install i
 ```
 
 Write `.claude/*` to the chosen file as `init-install.md` does; the offered lines go through ONE call of
-`node "$TMP/repo/scripts/git-hygiene.js" --root . --local-child --apply exclude|gitignore`.
+`node "$TMP/repo/scripts/git-hygiene.js" --root . --local-child --apply exclude|gitignore`. A `refused <file> (<why>)` line (exit 1) means nothing was written: report it verbatim and offer the other home.

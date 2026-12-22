@@ -635,7 +635,8 @@ Ignore <root>/ in git? <why>.
 ```
 
 and apply it with `--apply gitignore` or `--apply exclude`, reporting the `applied` / `current` line. A
-`none (...)` line is not reported.
+`none (...)` line is not reported. A `refused <file> (<why>)` line (exit 1) means nothing was written: report it
+verbatim and offer the other home.
 
 **The run closes on a suggestion card, never on a question.** After the report, list the
 follow-ups that are the USER's to run - restart for a plugin change, `/capture-awareness`

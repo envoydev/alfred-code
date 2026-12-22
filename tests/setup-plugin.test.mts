@@ -1830,6 +1830,18 @@ test('init-child: the local-scope hygiene lines come from git-hygiene.js --local
     assert.match(hy, /no `!\.claude\/AGENTS\.md` re-include/);
 });
 
+// git-hygiene.js --apply prints `refused <file> (<why>)` and exits 1 where it would write through a link: every walk that applies an answer names that line.
+test('every walk that runs git-hygiene --apply reports a refused line verbatim, says nothing was written and offers the other home', () =>
+{
+    const walks: [string, string][] = [['update-close', refBody('update-close')], ['configure', cmdBody('configure')], ['update-workspace', refBody('update-workspace')], ['init-install', refBody('init-install')], ['init-child', refBody('init-child')]];
+    for (const [name, text] of walks)
+    {
+        const at = flat(text).indexOf('--apply');
+        assert.ok(at > -1, `${name} applies an answer`);
+        assert.match(flat(text).slice(at), /`refused <file> \(<why>\)` line \(exit 1\)[^.]{0,20}nothing was written[^.]*verbatim[^.]*offer the other home/, name);
+    }
+});
+
 // R063 (burn-down 2026-11-04): in a linked child, a 'no' to an offer the parent holds passed nothing, and the parent's
 // set added it back. The walk turns it into a --drop, which the installer records as the child's ignore line.
 test('R063: the new-items ask names a parent-held offer and a no to it becomes a --drop', () =>
