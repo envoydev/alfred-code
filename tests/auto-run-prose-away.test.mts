@@ -5,14 +5,14 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HOOK, TMP, live, project, rowsOf, typedAgo, typedRow, type Project, type Row } from './auto-run-asks-fixture.mts';
+import { HOOK, TMP, live, project, rowsOf, toolResult, toolUse, typedAgo, typedRow, type Project, type Row } from './auto-run-asks-fixture.mts';
 import { transcript as fixtureTranscript } from './auto-run-fixture.mts';
 import { proseAskMatch } from '../stack/hooks/guard-stop-contract-runs.mts';
 
 const MAY_I = 'The report folder sits outside the project. May I read it? If yes, type go.';
 const DONE_REPLY = 'Step 3 is done. The next step is the docs pass.';
-const DONE_AUTO = 'Auto-run is on: decide the next action and do it in this turn. An act that waits for the user (a commit or push their rules reserve, an outward act) goes under \'Left for you\' in the close - never into an ask.';
-const PROSE_AUTO = 'Auto-run is on: this turn ends on a question. Decide it and go on with the work, or leave the act that needs the user\'s word undone and list it under \'Left for you\' in the close - never put it as an ask.';
+const DONE_AUTO = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.';
+const PROSE_AUTO = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.';
 const AWAY_OFF = { ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract:away-hold' };
 
 // Every row reads as typed 20 minutes ago: the user is away.
@@ -30,6 +30,14 @@ function stop(p: Project, sid: string, t: string, reply: string, env: NodeJS.Pro
     return spawnSync(process.execPath, [HOOK], { encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t, last_assistant_message: reply, ...extra }),
         env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root, ...env } });
 }
+
+// A tool call after the last block: the Stop chain reopens and the next close is judged again.
+function toolCall(t: string, id: string): void
+{
+    const at = new Date(Date.now() + 2000).toISOString();
+    fs.appendFileSync(t, [toolUse(id), toolResult(id)].map((r) => JSON.stringify({ ...r, timestamp: at })).join('\n') + '\n');
+}
+const AGAIN = { stop_hook_active: true };
 
 const rows = (p: Project, sid: string): Row[] => rowsOf(p, sid) as unknown as Row[];
 const unattendedRows = (p: Project, sid: string): Row[] => rows(p, sid).filter((x) => x.mode === 'unattended');
@@ -79,11 +87,109 @@ test('an unwritable temp folder never loops the away hold', { skip: process.plat
     try
     {
         const t = typedLongAgo();
-        assert.strictEqual(stop(p, 'away-ro', t, MAY_I, { TMPDIR: sealed }).status, 2);
-        const second = stop(p, 'away-ro', t, MAY_I, { TMPDIR: sealed }, { stop_hook_active: true });
+        // no count can be written: no away hold at all
+        assertLogged(p, 'away-ro', stop(p, 'away-ro', t, MAY_I, { ALFRED_CODE_HOOK_LOG_DIR: sealed }), 'prose-ask');
+        const second = stop(p, 'away-ro', t, MAY_I, { ALFRED_CODE_HOOK_LOG_DIR: sealed }, AGAIN);
         assert.strictEqual(second.status, 0, second.stderr);
     }
     finally { fs.chmodSync(sealed, 0o700); }
+});
+
+test('the away hold is capped at 3 per typed prompt, and a new prompt starts over', () =>
+{
+    const p = live('away-cap');
+    const t = typedLongAgo();
+    const statuses: (number | null)[] = [];
+    for (let i = 0; i < 5; i += 1)
+    {
+        statuses.push(stop(p, 'away-cap', t, MAY_I, {}, i ? AGAIN : {}).status);
+        // the harness writes a hold's text back as a user row, with and without its meta flag: neither is a typed prompt
+        const at = new Date(Date.now() - (15 - i) * 60 * 1000).toISOString();
+        fs.appendFileSync(t, JSON.stringify({ ...typedRow(`Stop hook feedback:\nheld ${i}`), timestamp: at, ...(i % 2 ? { isMeta: true } : {}) }) + '\n');
+        toolCall(t, `toolu_cap${i}`);
+    }
+    assert.deepStrictEqual(statuses, [2, 2, 2, 0, 0]);
+    assert.deepStrictEqual(unattendedRows(p, 'away-cap').map((x) => x.kind), ['away-hold-cap', 'away-hold-cap']);
+    const at = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    fs.appendFileSync(t, JSON.stringify({ ...typedRow('now the tests'), timestamp: at }) + '\n');
+    assert.strictEqual(stop(p, 'away-cap', t, MAY_I).status, 2, 'a new typed prompt starts over');
+});
+
+test('a garbage away count holds nothing', () =>
+{
+    const p = live('away-junk');
+    const t = typedLongAgo();
+    assert.strictEqual(stop(p, 'away-junk', t, MAY_I).status, 2);
+    const counts = fs.readdirSync(p.logDir).filter((f) => f.endsWith('.away'));
+    assert.strictEqual(counts.length, 1, 'one count file');
+    fs.writeFileSync(path.join(p.logDir, counts[0]!), '{torn');
+    toolCall(t, 'toolu_junk');
+    assertLogged(p, 'away-junk', stop(p, 'away-junk', t, MAY_I, {}, AGAIN), 'prose-ask');
+});
+
+// The run can go on by itself only past a next step of its own, or a plan it approves.
+test('an away done close is held only with a next step of the run\'s own or a plan that waits', () =>
+{
+    const held = [
+        DONE_REPLY,
+        'Step 3 is done. Next: the docs pass.',
+        'The plan is finished. Waiting for your approval: docs/plan.md.',
+        'Step 3 is done. Not pushed.\nLeft for you: push develop.\nThe next step is the docs pass.',
+        'Progress: 2 of 5 steps\nDone: step 2.\nLeft for you: nothing. The next step is task 3.',
+    ];
+    held.forEach((reply, i) =>
+    {
+        const sid = `away-step-${i}`;
+        const r = stop(live(sid), sid, typedLongAgo(), reply);
+        assert.strictEqual(r.status, 2, reply);
+        assert.strictEqual(r.stderr.trim(), DONE_AUTO, reply);
+    });
+    const passed = [
+        'The change is committed and not pushed.',
+        'Done. The branch is not pushed.\nLeft for you: push develop.',
+        'Result: done, not pushed.\nLeft for you: push develop.',
+        'All tests pass. Open items: none.',
+        'The review is done. Two bugs were not fixed: both predate the change.',
+        'The fix is done. The Windows leg was not run: it needs the VM.',
+        'The audit is done. 3 findings are still open: they need your ruling.',
+        'Step 3 is done. Not pushed.\nLeft for you: the next step is yours, push develop.',
+        'Step 3 is done. Not pushed.\n**Left for you:**\n- push develop\n- next: the release',
+        'The plan is done. Not pushed.\nLeft for you: waiting for your approval of the plan.',
+        'Step 3 is done. Not pushed. **Next step:** yours.',
+    ];
+    passed.forEach((reply, i) =>
+    {
+        const sid = `away-pass-${i}`;
+        const r = stop(live(sid), sid, typedLongAgo(), reply);
+        assert.strictEqual(r.status, 0, `${reply}: ${r.stderr}`);
+    });
+});
+
+test('an away question or prose ask is held, a Left for you line or not', () =>
+{
+    ['Done. Not pushed.\nLeft for you: push develop.\nWhich layout do you prefer?', 'Left for you: push develop. Say the word and I push.'].forEach((reply, i) =>
+    {
+        const sid = `away-left-${i}`;
+        const r = stop(live(sid), sid, typedLongAgo(), reply);
+        assert.strictEqual(r.status, 2, reply);
+        assert.strictEqual(r.stderr.trim(), PROSE_AUTO, reply);
+    });
+});
+
+test('a live background task passes the away hold', () =>
+{
+    const p = live('away-bg');
+    assertLogged(p, 'away-bg', stop(p, 'away-bg', typedLongAgo(), MAY_I, {}, { background_tasks: [{ id: 'a1', type: 'subagent', status: 'running' }] }), 'prose-ask');
+    // an empty registry is nothing out: held
+    assert.strictEqual(stop(live('away-nobg'), 'away-nobg', typedLongAgo(), MAY_I, {}, { background_tasks: [] }).status, 2);
+});
+
+test('background work that cannot be read holds', () =>
+{
+    // no transcript and no registry: liveBackgroundWork answers null, and the count is keyed by the stamp
+    const p = live('away-unknown');
+    const r = stop(p, 'away-unknown', '', MAY_I);
+    assert.strictEqual(r.status, 2, r.stderr);
 });
 
 test('the away-hold part off logs and passes', () =>
@@ -157,6 +263,38 @@ test('a quoted or reported may-I is no prose ask', () =>
         'The log line read "Ready. May I continue?" before the crash.',
         'The reviewer asked: may I see the log? I sent it.',
     ]) assert.strictEqual(proseAskMatch(text), null, text);
+});
+
+test('a quote line or a shown prompt is no ask to an attended user', () =>
+{
+    [
+        'The page shows this block.\n> May I push develop?\nNothing else changed.',
+        'The table has one row.\n| If yes, type go. | prompt text |\nNothing else changed.',
+        'The banner reads: may I push develop? It comes from the installer.',
+        'The tool prompts: if yes, type go. That is its own line.',
+        'The dialog shows: may I continue? I closed it.',
+        'The installer prompt: if so, reply ok. It is printed on every run.',
+        'The script checks the flag. If so, write ok to the log. Nothing else changed.',
+    ].forEach((reply, i) =>
+    {
+        const r = stop(project(), `away-shown-${i}`, typedAgo(), reply);
+        assert.strictEqual(r.status, 0, `${reply}: ${r.stderr}`);
+    });
+});
+
+test('the plain asks stay asks', () =>
+{
+    for (const text of ['May I push develop?', 'If yes, type go.', '**May I push develop?**', 'If so, send \'ok\'.']) assert.notStrictEqual(proseAskMatch(text), null, text);
+});
+
+test('a 100,000-character line is read in under a second', () =>
+{
+    for (const text of ['may i '.repeat(17000), `> ${'if yes, type '.repeat(8000)}`, `${' '.repeat(100000)}may i`])
+    {
+        const from = Date.now();
+        proseAskMatch(text);
+        assert.ok(Date.now() - from < 1000, `${Date.now() - from} ms for ${text.slice(0, 20)}`);
+    }
 });
 
 test('a quoted or reported if-yes-type-go is no prose ask', () =>

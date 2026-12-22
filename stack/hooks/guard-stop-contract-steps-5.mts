@@ -145,6 +145,17 @@ export function newestTypedPrompt(ctx: StopContractContext) {
   } catch { return ''; }
 }
 
+// The same prompt with a hold's own 'Stop hook feedback:' row passed over, and what names its row (its id, else its time): the
+// away hold counts per typed prompt, and a feedback row taken for one would start the count again at every hold. Both ''
+// where it cannot be read.
+export function newestUserPrompt(ctx: StopContractContext): { key: string; text: string } {
+  try {
+    return walkBack(ctx, () => (o) => (o && o.type === 'user' && o.message && !o.isCompactSummary && !o.isSidechain
+      && isTypedTurn(o) && !ctx.harnessPrompt(rowText(o)) && !/^\s*Stop hook feedback:/.test(rowText(o))
+      ? { key: String(o.uuid || o.timestamp || ''), text: rowText(o) } : undefined), { key: '', text: '' });
+  } catch { return { key: '', text: '' }; }
+}
+
 // The words of the newest turn as the commit gate reads it (typedRowText), for the consent read: '' when there is none.
 export function newestConsentText(ctx: StopContractContext): string {
   try {

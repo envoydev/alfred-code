@@ -17,15 +17,59 @@ import { lastAssistantMessage, shownSinceTyped, approvalOverNothingShown, redact
 import { userQuestion, askJustAnswered, askRefusedThisTurn, freshAskAnsweredThisTurn, readOnlyTurn } from './guard-stop-contract-steps-2.mts';
 import { lastBlockCtx, recordBlockCtx, typedStopSinceStamp, stampCutoffMs, autoAnswers, commitConsentPick, commitGateReader, COMMIT_CONSENT_WHY } from './guard-stop-contract-steps-4.mts';
 import { postCycleReoffer, markCycleOffered, flowFieldNotes, flowState } from './guard-stop-contract-steps-6.mts';
-import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt, newestConsentText } from './guard-stop-contract-steps-5.mts';
+import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt, newestUserPrompt, newestConsentText } from './guard-stop-contract-steps-5.mts';
 
-// The away hold's own exemptions: a printed run close already lists what waits for the user, and a read-only answer to a typed
-// question starts no work ('decide it and go on' would). A throw reads as no hold: the close is logged and passes, as before.
-function awayHolds(ctx: StopContractContext): boolean {
+// An away done close the run can go on from by itself: it names the run's own next step, or a plan that waits for the approval the
+// run gives. A step named on the 'Left for you:' line, or in the list under it, is the user's.
+const LEFT_LINE_RE = /^[ \t]*(?:[-*+][ \t]+)?\**(?:Left for you|Leftovers)\**[ \t]*:(.*)$/i;
+const NO_VALUE_RE = /^[*_ \t]*(?:(?:none|nothing|n\/a)\b|-[*_. \t]*$)/i;
+const LIST_LINE_RE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\S/;
+const NEXT_STEP_RE = /(?:^|[.!?;])[ \t]*(?:[-*+][ \t]+)?\**(?:(?:the )?next step(?: is\b|\**[ \t]*:)|next\**[ \t]*:|next,? i(?:'ll| will)\b)(?![*_ \t]*(?:none|nothing|n\/a|yours?|you|for you|up to you)\b)/im;
+const APPROVAL_WAIT_RE = /\b(?:wait(?:s|ing)?[ \t]+(?:for|on)|await(?:s|ing)?|needs?|pending)[ \t]+(?:your[ \t]+)?approval\b/i;
+function runGoesOn(text: string): boolean {
+  const lines = text.split('\n');
+  const own: string[] = [];
+  let left = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const value = LEFT_LINE_RE.exec(lines[i] ?? '')?.[1]?.replace(/^\*+/, '').trim();
+    if (value === undefined || NO_VALUE_RE.test(value) || (!value && !LIST_LINE_RE.test(lines[i + 1] ?? ''))) { own.push(lines[i] ?? ''); continue; }
+    left = true;
+    while (LIST_LINE_RE.test(lines[i + 1] ?? '')) i += 1;
+  }
+  return NEXT_STEP_RE.test(own.join('\n')) || (!left && own.some((l) => APPROVAL_WAIT_RE.test(l) && /\b(?:plan|spec|design)s?\b/i.test(l)));
+}
+
+// The away holds per typed prompt, tool calls between them or not.
+const AWAY_HOLD_CAP = 3;
+// This hold's number under the newest typed prompt, the stamp's time where no prompt can be read; 0 where the count cannot be
+// read or written. The hold guards no act, so no count is no hold: a loop is the worse failure.
+function countAwayHold(ctx: StopContractContext): number {
   try {
-    if (ctx.partOff('guard-stop-contract', 'away-hold') || closesRun(ctx, ctx.prose)) return false;
-    return !(!ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx));
-  } catch { return false; }
+    const key = `${ctx.payload.session_id}@${newestUserPrompt(ctx).key || fs.statSync(ctx.stampOf(ctx.payload)?.file ?? '').mtimeMs}`;
+    const file = `${ctx.autoCountFile(ctx.payload)}.away`;
+    let n = 0;
+    try {
+      const o = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!o || typeof o.key !== 'string' || !Number.isInteger(o.count) || o.count < 0) return 0;
+      if (o.key === key) n = o.count;
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return 0; }
+    fs.writeFileSync(file, JSON.stringify({ key, count: n + 1 }));
+    return n + 1;
+  } catch { return 0; }
+}
+
+// The away hold's own exemptions: a printed run close already lists what waits for the user, a read-only answer to a typed
+// question starts no work ('decide it and go on' would), a done close needs a step the run can take, and a live background task
+// wakes the run itself. 'capped' is a hold past AWAY_HOLD_CAP. A throw reads as no hold: the close is logged and passes.
+function awayHold(ctx: StopContractContext): 'hold' | 'pass' | 'capped' {
+  try {
+    if (ctx.partOff('guard-stop-contract', 'away-hold') || closesRun(ctx, ctx.prose)) return 'pass';
+    if (!ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestUserPrompt(ctx).text) && readOnlyTurn(ctx)) return 'pass';
+    if (!proseAsk(ctx, ctx.tail) && !ctx.endsOnQuestion && !runGoesOn(ctx.tail)) return 'pass';
+    if (liveBackgroundWork(ctx) === true) return 'pass';
+    const n = countAwayHold(ctx);
+    return n === 0 ? 'pass' : n > AWAY_HOLD_CAP ? 'capped' : 'hold';
+  } catch { return 'pass'; }
 }
 
 // True where the caller puts the auto hold on an away user's asking close; every other unattended close exits here.
@@ -34,11 +78,16 @@ export function stopRun7(ctx: StopContractContext, autoOn: boolean): boolean {
   // with nobody at the terminal (hook-prelude.mts unattended) the block only buys another turn. The
   // probes above still log, and so does the credential branch - its row is the record of the exposure.
   if (ctx.unattended(ctx.payload)) {
+    // 'Next: the docs pass.' leaves a step pending in words the done-close read does not know: for an away run it is one.
+    if (autoOn && !ctx.doneClose && !PENDING_RE.test(ctx.closeTail) && DONE_RE.test(ctx.closeDone) && runGoesOn(ctx.tail)) ctx.doneClose = true;
     if (proseAsk(ctx, ctx.tail) || ctx.doneClose || ctx.endsOnQuestion) {
       // Under auto-run the hold asks no person - it tells the model to decide or park (D1.3), so an away user gets it too.
-      if (autoOn && awayHolds(ctx)) return true;
-      ledgerRow(ctx, { tool: '', mode: 'unattended', kind: proseAsk(ctx, ctx.tail) ? 'prose-ask' : ctx.doneClose ? 'done-close' : 'ends-on-question',
-        reason: 'skip: auto-run is on, or this is a print-mode run - no person is asked, logged, not held' });
+      const away = autoOn ? awayHold(ctx) : 'pass';
+      if (away === 'hold') return true;
+      ledgerRow(ctx, away === 'capped'
+        ? { tool: '', mode: 'unattended', kind: 'away-hold-cap', reason: `skip: ${AWAY_HOLD_CAP} away holds since the newest typed prompt - logged, not held` }
+        : { tool: '', mode: 'unattended', kind: proseAsk(ctx, ctx.tail) ? 'prose-ask' : ctx.doneClose ? 'done-close' : 'ends-on-question',
+          reason: 'skip: auto-run is on, or this is a print-mode run - no person is asked, logged, not held' });
     }
     process.exit(0);
   }
@@ -142,7 +191,7 @@ export function stopRun11(ctx: StopContractContext, answeredReadOnly: boolean, o
   }
 }
 
-const DONE_AUTO_TEXT = 'Auto-run is on: decide the next action and do it in this turn. An act that waits for the user (a commit or push their rules reserve, an outward act) goes under \'Left for you\' in the close - never into an ask.';
+const DONE_AUTO_TEXT = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.';
 
 // Under auto-run (`autoOn`) the hold says decide and do: an ask would only be answered or parked by the ask route (D1.3).
 export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
@@ -168,7 +217,7 @@ export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
   );
 }
 
-const PROSE_AUTO_TEXT = 'Auto-run is on: this turn ends on a question. Decide it and go on with the work, or leave the act that needs the user\'s word undone and list it under \'Left for you\' in the close - never put it as an ask.';
+const PROSE_AUTO_TEXT = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.';
 
 // Under auto-run (`autoOn`) the hold says decide or park: an ask would only be answered or parked by the ask route (D1.3).
 export function stopRun13(ctx: StopContractContext, autoOn: boolean): void {
