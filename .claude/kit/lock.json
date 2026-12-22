@@ -1,5 +1,5 @@
 {
-  "kit": "claude-kit@bf9a67a",
+  "kit": "claude-kit@ea532bb",
   "files": {
     ".claude/agents/audit-editor.md": "f0534debec1297a47109feca99a10f6167b2031264f3909875a6111cf9a8e4fe",
     ".claude/agents/audit-planner.md": "00d15258bb15bf0e4ae02397cb2cf5669f8b891470b768aaaa4240045a0dc6a9",
@@ -8,7 +8,7 @@
     ".claude/rules/cleanup.md": "3810aaa160b0f9f98b0df73565b3408ec5672e40c1ea4f414b365ef5c257c98e",
     ".claude/rules/commits.md": "c8da61a6def2fa013c60e95b94d2367a55046e8beee2ca6dd82117a7a017017c",
     ".claude/rules/communication.md": "e79f7287511b67ddda59e255b3894ce040bc3972bc6fb0320d533f107ecfc539",
-    ".claude/rules/execution.md": "bbd50f1ab0d9cadc23312390579ef21e57735dc8286ff3b2b9595540c170cc4d",
+    ".claude/rules/execution.md": "a959a25c5e117ee1bccc6b81cecb629101b69ef91bada4343e1a00ecad1451df",
     ".claude/rules/javascript.md": "8f4ff96fe8839fc542bb837913d5518147b497e76eb73b05e044bd6e8fd5ffb6",
     ".claude/rules/plan-approval.md": "914d2f3e7a9c077514ae274ec208baa5a81d476ec4e6873ca64888ef2bae1c38",
     ".claude/rules/project-structure.md": "b122fd32a0e118fd48a5d2f3c3b1058d2071f37db31e07e988cd15e792466a5f",
@@ -17,8 +17,8 @@
     ".claude/rules/superpowers-location.md": "47fa30284af77e14ecbd93bddc6b6622d83b226ed45d645e7c7e65b6b1dd3286",
     ".claude/rules/typescript.md": "3697ea3da2f25bdd6e48178b5cb33c329adb642627c0d07a3e11e39c51735f47",
     ".claude/rules/update-command.md": "5896346371475b8420340ddc14cd300fc9f42211f6efc788909f3e342da86fc9",
-    ".claude/rules/windows-vm.md": "45eee1a453f542c79500d3b577bf876637b78eb1bfa6659c0cceaf8e7e7849e4",
-    ".claude/skills/auto-run/SKILL.md": "63f889da342a943b12070d85c7cc81947f1c95aa9b060cc2e1d5062108c8d281",
+    ".claude/rules/windows-vm.md": "e064733cd521f9026a449cc1ebd4bdcd9090e1412876795cf3f9c238d1ffa0a0",
+    ".claude/skills/auto-run/SKILL.md": "fa585cce2f79a5a66681bc2830f8e1d214a3e5942efb056eadb38c32397771f0",
     ".claude/skills/code-comments/SKILL.md": "c88cd1efe4f16f4b35a27fcd0cd82d5c5c4838445ae6e929ccdb1ccb68c78c37",
     ".claude/skills/javascript/SKILL.md": "a764c1dc27bc5d3cb8cb36fedc52f0bab09c5525fb4bebc03ebe092f7b2a980d",
     ".claude/skills/javascript/references/async-patterns.md": "dfd68fb9e95e44442a901769aa1ed7b93368362497bd3be0d3b1580063c64614",
