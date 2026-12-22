@@ -321,6 +321,37 @@ export function trivialConsent(scan: Scan, takesExcluded: (excluded: string[]) =
   // only a person's answer is their word: a hook's own answer (auto-run's pick) is nobody's consent, as quoteTyped and answeredWaiver already read it (a.user: byUser)
   return scan.answers.some((a) => a.user && a.ts > since && a.labels.some((label) => consentIn(label, 'COMMIT-GATE')));
 }
+// The receipt route of a small change reads refusals more widely than the typed consent does, since here the receipt's quote
+// is an OLDER message: a stopped noun ('hold off on the commit'), a change to be left uncommitted, and a sentence the gate
+// cannot read (another language, or past the cap while it names the act) each keep the route shut.
+export const LEFT_UNCOMMITTED = /\b(?:leave|keep)\b[^.!?\n]*\buncommitted\b/i;
+export function refusesCommit(text: string): boolean {
+  for (const part of text.split(SENTENCE_END)) {
+    const sentence = normQuote(part);
+    if (!sentence) continue;
+    if (foreignQuote(sentence) || LEFT_UNCOMMITTED.test(sentence)) return true;
+    if (sentence.length > CONSENT_QUOTE_CAP) { if (/\b(?:commit|land)/.test(sentence)) return true; continue; }
+    const clean = sentence.replace(POSITIVE_IDIOM, (m) => ' '.repeat(m.length));
+    const bounds = clauseBoundsOf(clean);
+    for (const m of clean.matchAll(new RegExp(CONSENT_VERB.source, 'gi'))) {
+      const slices = actSlices(clean, bounds, m);
+      if (!isOwnAct('COMMIT-GATE', m[0].trim(), slices.after) || (actIsNoun(slices, m) && !STOP_BEFORE.test(slices.before))) continue;
+      if (actNegated(clean, bounds, m, slices)) return true;
+    }
+  }
+  return false;
+}
+// May a gate receipt open a small commit with no word in the newest turn? Not with no typed turn to read, not where that turn
+// or a person's later answer refuses the commit, and not for a path that turn leaves out.
+export function receiptMayOpen(scan: Scan, takesExcluded: (excluded: string[]) => boolean): boolean {
+  const last = scan.typedRaw[scan.typedRaw.length - 1];
+  if (!last) return false;
+  const { rest, excluded } = withoutExclusions(last.text);
+  if (refusesCommit(rest)) return false;
+  const since = last.ts || Infinity;
+  if (scan.answers.some((a) => a.user && a.ts > since && [a.text, ...a.labels].some((said) => refusesCommit(withoutExclusions(said).rest)))) return false;
+  return !(excluded.length && takesExcluded(excluded));
+}
 // The part's key words with any run of non-word characters between them, whole words only: the key holds letters and digits.
 export const partPlace = (part: string) => new RegExp(`(?<![\\p{L}\\p{N}])${part.split(' ').join('[^\\p{L}\\p{N}]+')}(?![\\p{L}\\p{N}])`, 'giu');
 // A line break ends a sentence here, since the clause reader would otherwise run two lines into one.

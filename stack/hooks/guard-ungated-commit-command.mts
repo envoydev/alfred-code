@@ -26,7 +26,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AskMatch, CommitMatch, GitSafe, Payload, Prelude, WriteFn } from './guard-ungated-commit-types.mts';
-import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PUBLISH_VERB, prelude, pushDry, trivialConsent } from './guard-ungated-commit-receipts.mts';
+import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PUBLISH_VERB, prelude, pushDry, receiptMayOpen, trivialConsent } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { COMMIT_HARM, runsFirst, publishVerb, receiptRead } from './guard-ungated-commit-steps-1.mts';
 import { transcriptScan } from './guard-ungated-commit-steps-2.mts';
@@ -472,12 +472,22 @@ try {
     let left = '';   // a file this commit takes in that the latest message leaves out
     const takesExcluded = (excluded: string[]) => (left = takenExcluded(ctx, excluded)) !== '';
     if (!trivialConsent(transcriptScan(ctx), takesExcluded)) {
+      // The receipt route: an earlier message asked for these commits, and the receipt quoting it is judged as a large
+      // commit's is. A covered commit records no trivial row. Anything short of a clean pass falls to the refusal.
+      let problem = '';
+      try {
+        if (receiptMayOpen(transcriptScan(ctx), takesExcluded)) {
+          const c = readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx));
+          if ((c.waived || c.verified) && !c.problem) process.exit(0);
+          if (c.problem) problem = `The gate receipt at ${c.gate} does not hold: ${c.problem}.\n`;
+        }
+      } catch (e) { refuseTimedOut(e, ctx.payload, undefined, ctx); }
       blockCall(ctx.payload, 'route',
         (left ? `Blocked: git commit - the latest message leaves a path out of the commit, and this commit takes in ${left === '(unlisted)' ? 'a file list the gate cannot read' : left}. Commit without it, naming the paths literally.\n` : '') +
         'Blocked: git commit - no word from the user asks for this commit since the user\'s latest message. A small change skips the gate receipt, not the user\'s consent.\n' +
-          'Ask the user with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\'. A typed \'commit it\' or a picked \'Commit now\' lets it through; an answered commit ask counts only when it comes after the latest message. ' +
-          'The gate reads English only: a word in another language gives no consent, so ask with English labels.',
-        'ask the user with AskUserQuestion, the recommended option first: Commit now (Recommended), then commit once they pick it');
+          'Ask the user with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\' - or, where an earlier message of the user asked for these commits, write the COMMIT-GATE receipt quoting it. A typed \'commit it\' or a picked \'Commit now\' lets it through; an answered commit ask counts only when it comes after the latest message. ' +
+          'The gate reads English only: a word in another language gives no consent, so ask with English labels.\n' + problem,
+        'ask the user with AskUserQuestion, the recommended option first: Commit now (Recommended), then commit once they pick it - or, where an earlier message of the user asked for these commits, write the COMMIT-GATE receipt quoting it');
     }
     recordTrivial(ctx, ctx.set); process.exit(0);
   }
