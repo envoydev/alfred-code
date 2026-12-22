@@ -1831,14 +1831,18 @@ test('init-child: the local-scope hygiene lines come from git-hygiene.js --local
 });
 
 // git-hygiene.js --apply prints `refused <file> (<why>)` and exits 1 where it would write through a link: every walk that applies an answer names that line.
-test('every walk that runs git-hygiene --apply reports a refused line verbatim, says nothing was written and offers the other home', () =>
+test('every walk that runs git-hygiene --apply reports a refused line verbatim, says nothing was written and names the fix as a statement', () =>
 {
     const walks: [string, string][] = [['update-close', refBody('update-close')], ['configure', cmdBody('configure')], ['update-workspace', refBody('update-workspace')], ['init-install', refBody('init-install')], ['init-child', refBody('init-child')]];
     for (const [name, text] of walks)
     {
         const at = flat(text).indexOf('--apply');
         assert.ok(at > -1, `${name} applies an answer`);
-        assert.match(flat(text).slice(at), /`refused <file> \(<why>\)` line \(exit 1\)[^.]{0,20}nothing was written[^.]*verbatim[^.]*offer the other home/, name);
+        const from = flat(text).slice(at);
+        assert.match(from, /`refused <file> \(<why>\)` line \(exit 1\)[^.]{0,20}nothing was written[^.]*verbatim/, name);
+        // The fix is a statement: no question is asked, since no ask template or unattended rule stands behind one.
+        assert.match(from, /fix: (make the file )?a regular writable file, or (pick )?the other home (in `\/alfred-code:configure`|with this command)/i, name);
+        assert.doesNotMatch(from, /offer the other home/, name);
     }
 });
 

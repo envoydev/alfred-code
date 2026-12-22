@@ -116,7 +116,7 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
 
   and apply the answer with `--apply gitignore` or `--apply exclude`, reporting its `applied` /
   `current` line. A `none (...)` line is not reported. A `refused <file> (<why>)` line (exit 1) means nothing was
-  written: report it verbatim and offer the other home. Unattended, take the Recommended option and log
+  written: report it verbatim. The fix: make the file a regular writable file, or pick the other home in `/alfred-code:configure`. Unattended, take the Recommended option and log
   it.
 - **NESTED** - read only when step 2 had a `nested:` row: each `remove-nested:` line its removal printed, verbatim. A nested
   install the user kept is one follow-ups line: '`<rel>` holds an install inside this repository; the next update asks again'.

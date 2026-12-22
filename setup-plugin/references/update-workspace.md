@@ -283,4 +283,4 @@ Ignore <root>/ in git for <rel>? <why>.
 
 The ask goes to the user: auto-run never answers it. Where nobody can answer (`unattended: on` or no ask tool), take
 the Recommended option and log it, as the root's own hygiene ask does. Apply each answer with `node "$TMP/repo/scripts/git-hygiene.js" --apply gitignore --root "./<rel>"`
-(or `--apply exclude`) and report its `applied` / `current` line. A `none (...)` line is not reported. A `refused <file> (<why>)` line (exit 1) means nothing was written: report it verbatim and offer the other home (one refusal never stops the next child's apply).
+(or `--apply exclude`) and report its `applied` / `current` line. A `none (...)` line is not reported. A `refused <file> (<why>)` line (exit 1) means nothing was written: report it verbatim. The fix: make the file a regular writable file, or pick the other home in `/alfred-code:configure` there (one refusal never stops the next child's apply).
