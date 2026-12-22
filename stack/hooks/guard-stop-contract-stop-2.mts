@@ -8,7 +8,7 @@ import type { AskOption, ToolInput, Why } from './guard-stop-contract-types.mts'
 import type { Scan } from './guard-ungated-commit-types.mts';
 import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
 import { DONE_RE, FRESH_RE, PENDING_RE, handBackText, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
-import { ASK_ABOVE_RE, RESUME_ABOVE_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
+import { ASK_ABOVE_RE, RESUME_ABOVE_RE, RESUME_HANDOFF_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
 import { AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk } from './guard-stop-contract-patterns.mts';
 import type { AskQ } from './guard-stop-contract-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
@@ -19,33 +19,86 @@ import { lastBlockCtx, recordBlockCtx, typedStopSinceStamp, stampCutoffMs, autoA
 import { postCycleReoffer, markCycleOffered, flowFieldNotes, flowState } from './guard-stop-contract-steps-6.mts';
 import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt, newestUserPrompt, newestConsentText } from './guard-stop-contract-steps-5.mts';
 
-// An away done close the run can go on from by itself: it names the run's own next step, or a plan that waits for the approval the
-// run gives. A step named on the 'Left for you:' line, or in the list under it, is the user's.
-const LEFT_LINE_RE = /^[ \t]*(?:[-*+][ \t]+)?\**(?:Left for you|Leftovers)\**[ \t]*:(.*)$/i;
+// An away done close the run can go on from by itself: it names the run's own next step, or a draft that waits for the approval the
+// run gives. A step named on the 'Left for you' line, or in the list under it, is the user's.
+const LEFT_NAME = String.raw`(?:Left for you|Leftovers)(?:[ \t]*\(\d+\))?`;
+const LEFT_LINE_RE = new RegExp(String.raw`^[ \t]*(?:#{1,6}[ \t]+\**${LEFT_NAME}\**[ \t]*:?|(?:[-*+][ \t]+)?\**${LEFT_NAME}\**[ \t]*:)(.*)$`, 'i');
 const NO_VALUE_RE = /^[*_ \t]*(?:(?:none|nothing|n\/a)\b|-[*_. \t]*$)/i;
 const LIST_LINE_RE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\S/;
-const NEXT_STEP_RE = /(?:^|[.!?;])[ \t]*(?:[-*+][ \t]+)?\**(?:(?:the )?next step(?: is\b|\**[ \t]*:)|next\**[ \t]*:|next,? i(?:'ll| will)\b)(?![*_ \t]*(?:none|nothing|n\/a|yours?|you|for you|up to you)\b)/im;
+// 'next step(s)' before is, are, a colon or a dash, 'Next:', 'Next, I'll', 'Still to do:', and a 'Next steps' heading.
+const NEXT_STEP_RE = /(?:^|[.!?;,]|\band\b)[ \t]*(?:[-*+][ \t]+)?\**(?:(?:(?:the|my)[ \t]+)?next steps?(?:[ \t]+(?:is|are)\b|\**[ \t]*(?::|[-\u2013\u2014](?=[ \t])))|next\**[ \t]*:|next,? i(?:'ll| will)\b|still to do\**[ \t]*:)/gi;
+const STEP_HEADING_RE = /^[ \t]*#{1,6}[ \t]+\**next steps?\b\**[ \t]*:?/i;
+// The user's step, not the run's: the sentence names them (the request they made aside), or the step opens with an act of theirs or 'no'.
+const USERS_WORD_RE = /\b(?:you(?:rs?)?|the user)\b/i;
+const NOT_THE_RUNS_RE = /^(?:none|nothing|n\/a|no|push|merge|publish|release|deploy)\b/i;
 const APPROVAL_WAIT_RE = /\b(?:wait(?:s|ing)?[ \t]+(?:for|on)|await(?:s|ing)?|needs?|pending)[ \t]+(?:your[ \t]+)?approval\b/i;
-function runGoesOn(text: string): boolean {
-  const lines = text.split('\n');
+const bare = (step: string): string => step.replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/, '').replace(/^[*_ \t:"'`(]+/, '').replace(/^to /i, '');
+const runsOwn = (step: string, sentence: string): boolean => !NOT_THE_RUNS_RE.test(step) && !USERS_WORD_RE.test(sentence.replace(/\byou (?:asked for|wanted)\b/gi, ' '));
+// The sentence of `line` around the match at `from` to `to`.
+function sentenceAround(line: string, from: number, to: number): string {
+  const ends = [...line.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index);
+  return line.slice((ends.filter((e) => e <= from).pop() ?? -1) + 1, (ends.find((e) => e >= to) ?? line.length) + 1).trim();
+}
+// The first next step of the run's own in `lines`, as its sentence; '' when there is none. A marker with nothing after it names
+// the lines below it, up to a blank line or a heading.
+function ownStep(lines: string[]): string {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? '';
+    const heading = STEP_HEADING_RE.exec(line);
+    for (const m of heading ? [heading] : line.matchAll(NEXT_STEP_RE)) {
+      const to = m.index + m[0].length;
+      const rest = bare(line.slice(to));
+      if (rest) {
+        const sentence = heading ? line : sentenceAround(line, m.index, to);
+        if (runsOwn(rest, sentence)) return sentence;
+        continue;
+      }
+      let j = i + 1;
+      while (j < lines.length && !(lines[j] ?? '').trim()) j += 1;
+      for (; (lines[j] ?? '').trim() && !/^[ \t]*#/.test(lines[j] ?? ''); j += 1) {
+        if (runsOwn(bare(lines[j] ?? ''), lines[j] ?? '')) return `${m[0].trim()} ${bare(lines[j] ?? '')}`;
+      }
+    }
+  }
+  return '';
+}
+// The approval words of a sentence that asks the user's approval of a draft, else ''.
+function approvalWait(lines: string[]): string {
+  for (const sentence of lines.flatMap((l) => l.split(/(?<=[.!?])\s+/))) {
+    const m = APPROVAL_WAIT_RE.exec(sentence);
+    if (!m || !(/\byour\b/i.test(m[0]) || /\b(?:plan|spec|design)s?\b/i.test(sentence))) continue;
+    if (!/\b(?:no|not|never|nothing)\b|n['\u2019]t\b/i.test(sentence.slice(0, m.index).split(/[,;]|\band\b/).pop() ?? '')) return m[0];
+  }
+  return '';
+}
+// What the run can go on from, as the text that named it; '' when nothing does. The 'Left for you' lines are read over the whole
+// reply, the step over the close's end.
+function runGoesOn(reply: string): string {
+  const lines = reply.split('\n');
   const own: string[] = [];
   let left = false;
   for (let i = 0; i < lines.length; i += 1) {
     const value = LEFT_LINE_RE.exec(lines[i] ?? '')?.[1]?.replace(/^\*+/, '').trim();
-    if (value === undefined || NO_VALUE_RE.test(value) || (!value && !LIST_LINE_RE.test(lines[i + 1] ?? ''))) { own.push(lines[i] ?? ''); continue; }
+    let next = i + 1;
+    if (value === '') while (next < lines.length && !(lines[next] ?? '').trim()) next += 1;
+    if (value === undefined || NO_VALUE_RE.test(value) || (!value && !LIST_LINE_RE.test(lines[next] ?? ''))) { own.push(lines[i] ?? ''); continue; }
     left = true;
+    if (!value) i = next;
     while (LIST_LINE_RE.test(lines[i + 1] ?? '')) i += 1;
   }
-  return NEXT_STEP_RE.test(own.join('\n')) || (!left && own.some((l) => APPROVAL_WAIT_RE.test(l) && /\b(?:plan|spec|design)s?\b/i.test(l)));
+  const close = own.join('\n').slice(-1500).split('\n');
+  return ownStep(close) || (left ? '' : approvalWait(close));
 }
 
 // The away holds per typed prompt, tool calls between them or not.
 const AWAY_HOLD_CAP = 3;
-// This hold's number under the newest typed prompt, the stamp's time where no prompt can be read; 0 where the count cannot be
-// read or written. The hold guards no act, so no count is no hold: a loop is the worse failure.
+// This hold's number under the newest typed prompt - the stamp file's time where no prompt can be read, and a fixed word where
+// neither can (a standing auto-run keeps no stamp file); 0 where the count cannot be read or written. The hold guards no act,
+// so no count is no hold: a loop is the worse failure.
 function countAwayHold(ctx: StopContractContext): number {
   try {
-    const key = `${ctx.payload.session_id}@${newestUserPrompt(ctx).key || fs.statSync(ctx.stampOf(ctx.payload)?.file ?? '').mtimeMs}`;
+    const stamped = (): string => { try { return String(fs.statSync(ctx.stampOf(ctx.payload)?.file ?? '').mtimeMs); } catch { return 'standing'; } };
+    const key = `${ctx.payload.session_id}@${newestUserPrompt(ctx).key || stamped()}`;
     const file = `${ctx.autoCountFile(ctx.payload)}.away`;
     let n = 0;
     try {
@@ -65,7 +118,10 @@ function awayHold(ctx: StopContractContext): 'hold' | 'pass' | 'capped' {
   try {
     if (ctx.partOff('guard-stop-contract', 'away-hold') || closesRun(ctx, ctx.prose)) return 'pass';
     if (!ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestUserPrompt(ctx).text) && readOnlyTurn(ctx)) return 'pass';
-    if (!proseAsk(ctx, ctx.tail) && !ctx.endsOnQuestion && !runGoesOn(ctx.tail)) return 'pass';
+    if (!proseAsk(ctx, ctx.tail) && !ctx.endsOnQuestion) {
+      ctx.awayStep = runGoesOn(ctx.prose);
+      if (!ctx.awayStep) return 'pass';
+    }
     if (liveBackgroundWork(ctx) === true) return 'pass';
     const n = countAwayHold(ctx);
     return n === 0 ? 'pass' : n > AWAY_HOLD_CAP ? 'capped' : 'hold';
@@ -78,8 +134,10 @@ export function stopRun7(ctx: StopContractContext, autoOn: boolean): boolean {
   // with nobody at the terminal (hook-prelude.mts unattended) the block only buys another turn. The
   // probes above still log, and so does the credential branch - its row is the record of the exposure.
   if (ctx.unattended(ctx.payload)) {
-    // 'Next: the docs pass.' leaves a step pending in words the done-close read does not know: for an away run it is one.
-    if (autoOn && !ctx.doneClose && !PENDING_RE.test(ctx.closeTail) && DONE_RE.test(ctx.closeDone) && runGoesOn(ctx.tail)) ctx.doneClose = true;
+    // 'Next: the docs pass.' leaves a step pending in words the done-close read does not know: for an away run it is one, unless
+    // a done-close exemption holds nothing there, or the close hands the user the paste for a fresh session.
+    if (autoOn && !ctx.doneClose && DONE_RE.test(ctx.closeDone) && runGoesOn(ctx.prose)
+      && !(fencedPasteShown(ctx.text) && RESUME_HANDOFF_RE.test(ctx.prose)) && !ctx.doneExempted()) ctx.doneClose = true;
     if (proseAsk(ctx, ctx.tail) || ctx.doneClose || ctx.endsOnQuestion) {
       // Under auto-run the hold asks no person - it tells the model to decide or park (D1.3), so an away user gets it too.
       const away = autoOn ? awayHold(ctx) : 'pass';
@@ -195,7 +253,7 @@ const DONE_AUTO_TEXT = 'Auto-run is on: where the user\'s request covers the nex
 
 // Under auto-run (`autoOn`) the hold says decide and do: an ask would only be answered or parked by the ask route (D1.3).
 export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
-  blockDetail(ctx, 'done-close', `${(ctx.closeDone.match(DONE_RE) || [])[0]} + ${(ctx.closeTail.match(PENDING_RE) || [])[0] || handBackText(ctx.closeTail)}`);
+  blockDetail(ctx, 'done-close', ctx.awayStep || `${(ctx.closeDone.match(DONE_RE) || [])[0]} + ${(ctx.closeTail.match(PENDING_RE) || [])[0] || handBackText(ctx.closeTail)}`);
   if (autoOn) { process.stderr.write(DONE_AUTO_TEXT); return; }
   process.stderr.write(
     'This turn reports the step done and leaves the next action pending, stated as a fact\n' +

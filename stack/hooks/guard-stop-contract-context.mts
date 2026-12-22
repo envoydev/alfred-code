@@ -53,6 +53,9 @@ export type StopContractContext = {
   endsOnQuestion: boolean;
   closeDone: string;
   doneClose: boolean;
+  // whether a done-close exemption fires on this close, and what an away done hold matched ('' for every other hold)
+  doneExempted: () => boolean;
+  awayStep: string;
   exposure: { route: string, key?: string } | null;
   pointsAbove: boolean;
   AUTO_OUTWARD_RE: RegExp;

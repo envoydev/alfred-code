@@ -36,6 +36,8 @@ ctx.flowEndStep = () => '';
 // The Stop chain (hook-prelude.mts stopHeldThisCycle): without the prelude, any continuation stands down - the old reading.
 ctx.stopHeld = (input) => !!(input && input.stop_hook_active);
 ctx.markHeld = () => {};
+ctx.doneExempted = () => false; // stopRun2's exemption list, read again by stopRun7
+ctx.awayStep = '';
 // Where the auto-continue count lives (audit 2026-10-14 HK05): beside this hook's chain marker, never in it - the marker
 // is cleared at every new cycle and every workSince reopen, which is exactly what an auto-mode run does between holds.
 ctx.autoCountFile = (input) => path.join(ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(),
@@ -305,7 +307,7 @@ export function stopRun2(ctx: StopContractContext): void {
   // Each exemption below is named, and the first that fires on a close the base test held writes one `mode: probe`,
   // `kind: done-close-exempt` row naming it (audit 2026-10-20 H9: the exemptions wrote nothing, so a change to one -
   // C03 - could not be measured). The order and the short circuit are the old chain's.
-  const handed = doneBase && handsBack(ctx.closeTail);
+  const handed = handsBack(ctx.closeTail);
   const DONE_EXEMPTIONS: Array<[string, () => boolean]> = [
     // A command only the user can run, handed to them (userCommandHandoff), is their step, not the model's pending move.
     // the step the hand-off unblocks ('not pushed yet: npm needs your login') is no other pending item
@@ -356,6 +358,8 @@ export function stopRun2(ctx: StopContractContext): void {
     // item beside it (field fixes W2.1: 'draft written - copy below').
     ['deliverable-handoff', () => DELIVERABLE_HANDOFF_RE.test(ctx.closeTail) && !DECISION_OFFER_RE.test(ctx.closeTail) && onlyHandoffPending(ctx.closeTail)],
   ];
+  // an away run takes some closes for a done close that the base test did not: they pass the same exemptions (stopRun7)
+  ctx.doneExempted = () => DONE_EXEMPTIONS.some(([, fires]) => fires());
   const doneExempt = doneBase ? (DONE_EXEMPTIONS.find(([, fires]) => fires())?.[0] ?? null) : null;
   ctx.doneClose = doneBase && !doneExempt;
   if (doneExempt) {

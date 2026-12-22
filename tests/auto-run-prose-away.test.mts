@@ -165,6 +165,120 @@ test('an away done close is held only with a next step of the run\'s own or a pl
     });
 });
 
+// One away Stop in a fresh project: 2 held, 0 passed. `prior` is the transcript's rows before the reply.
+let drive = 0;
+function away(reply: string, prior: Row[] = []): { status: number | null; stderr: string; p: Project; sid: string }
+{
+    drive += 1;
+    const sid = `away-drive-${drive}`;
+    const p = live(sid);
+    const r = stop(p, sid, typedLongAgo(prior), reply);
+    return { status: r.status, stderr: r.stderr, p, sid };
+}
+function assertAway(status: 0 | 2, replies: string[], prior: Row[] = []): void
+{
+    const got = replies.map((reply) => [reply, away(reply, prior).status]);
+    assert.deepStrictEqual(got, replies.map((reply) => [reply, status]));
+}
+
+test('the near forms of a next step of the run\'s own are held', () =>
+{
+    assertAway(2, [
+        'Step 1 is done. Next steps: the docs pass.',
+        'Step 1 is done.\n**Next steps:** the docs pass, then the changelog.',
+        'The parser is done.\n\n## Next steps\n\n- the docs pass\n- the changelog',
+        'The parser is done.\n\n### Next step\nThe docs pass.',
+        'Step 1 is done. The next steps are the docs pass and the changelog.',
+        'Step 1 is done. My next step is the docs pass.',
+        'The parser is done, and the next step is the docs pass.',
+        'Step 1 is done. Next step - the docs pass.',
+        'Step 1 is done. Next step \u2014 the docs pass.',
+        'The first half is done. Still to do: the docs you asked for.',
+        'Step 1 is done. Next: the changelog you wanted.',
+    ]);
+});
+
+test('a next step that is the user\'s passes', () =>
+{
+    assertAway(0, [
+        'Step 3 is done. The next step is a review by you.',
+        'Step 3 is done. Next step: push develop when you are back.',
+        'Step 3 is done. Next: push develop.',
+        'Step 3 is done. The next steps are for you: read it and pick a layout.',
+        'Step 3 is done. Next: no work is left.',
+        'Step 3 is done. My next step is to merge the branch.',
+        'Step 3 is done. Next step: the user picks a layout.',
+        'Step 3 is done.\n\n## Next steps\n\n- publish the package\n- your review',
+    ]);
+});
+
+test('a Left for you list is read past blank lines, a heading and a count', () =>
+{
+    assertAway(0, [
+        'Done. Not pushed.\nLeft for you:\n\n- Next: run the release.',
+        'Done. Not pushed.\n\n## Left for you\n\n- Next: run the release.',
+        'Done. Not pushed.\nLeft for you (2):\n- Next: run the release.\n- Next: the changelog.',
+        'Done. Not pushed.\n\n### Left for you (1)\n\n- Next: run the release.',
+        // the label stands before the last 1,500 characters of the reply
+        `Done. Not pushed.\nLeft for you:\n- Next: run the release.\n${'- the release notes item\n'.repeat(80)}- Next: the changelog.`,
+    ]);
+});
+
+// The done-close exemptions judge a step the away read alone took for pending, too.
+test('a done-close exemption holds nothing for an away run', () =>
+{
+    assertAway(0, [
+        'Phase 1 is done. Next: open a fresh session and paste this.\n\n```\n/task-solve docs/plan.md\n```',
+        'The draft is done. Next: send it to the team.\n\nThe text is below:\n\nHi all, the parser is ready.',
+    ]);
+    const edited = [typedRow('Is the parser done?'), toolUse('toolu_edit', 'Edit'), toolResult('toolu_edit')];
+    assertAway(0, ['The parser is done. Next: the docs pass.'], edited);
+});
+
+test('an approval wait is the user\'s approval of a draft', () =>
+{
+    assertAway(2, [
+        'The plan is done. It waits for your approval.',
+        'The draft is done. The spec needs approval.',
+        'The plan is done, not pushed, and waits for your approval.',
+    ]);
+    assertAway(0, [
+        'The design is committed and not pushed. The API token needs approval from the vendor.',
+        'The plan no longer needs approval and is done. Not pushed.',
+        'The design is done and not pushed. The spec does not need approval.',
+    ]);
+});
+
+test('the log of an away done hold names the matched step or approval', () =>
+{
+    for (const [reply, named] of [[DONE_REPLY, 'next step is the docs pass'], ['The plan is finished. Waiting for your approval: docs/plan.md.', 'Waiting for your approval']] as const)
+    {
+        const r = away(reply);
+        assert.strictEqual(r.status, 2, r.stderr);
+        const log = JSON.stringify(rows(r.p, r.sid));
+        assert.ok(log.includes(named), log);
+        assert.ok(!log.includes('hand-back'), log);
+    }
+});
+
+// A standing auto-run keeps no stamp file, and a transcript with no typed row names no prompt: the count still caps.
+test('the cap holds where neither a typed prompt nor the stamp file can be read', () =>
+{
+    const p = project();
+    fs.mkdirSync(path.join(p.root, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1' } }));
+    const t = path.join(p.root, 't.jsonl');
+    const at = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+    fs.writeFileSync(t, JSON.stringify({ type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'ok' }] } }) + '\n');
+    const statuses: (number | null)[] = [];
+    for (let i = 0; i < 5; i += 1)
+    {
+        statuses.push(stop(p, 'away-standing', t, MAY_I, {}, i ? AGAIN : {}).status);
+        toolCall(t, `toolu_standing${i}`);
+    }
+    assert.deepStrictEqual(statuses, [2, 2, 2, 0, 0]);
+});
+
 test('an away question or prose ask is held, a Left for you line or not', () =>
 {
     ['Done. Not pushed.\nLeft for you: push develop.\nWhich layout do you prefer?', 'Left for you: push develop. Say the word and I push.'].forEach((reply, i) =>
