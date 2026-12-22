@@ -137,14 +137,16 @@ function wordAt(scan: Scan, t: ScanTarget, word: string | undefined): string | n
 }
 // THE INDEX ROUTES (whole-branch review I1). A list that git tracks is closed, and one it does not track opens folders, so a git call that changes only the index flips
 // the verdict with no write the scan above sees: `git mv <src> <variables.json>` lays the source down at the file (judged as the `mv` it is), and `git rm --cached
-// <variables.json>` leaves a list the file holds untracked. The paths are the call's own words, resolved as the shell would (`-C` folders first); a word the shell
+// <variables.json>` leaves a list the file holds untracked, and so do `restore --staged` and `reset` naming it (a bare `reset` names no path: the ceiling). The paths are the call's own words, resolved as the shell would (`-C` folders first); a word the shell
 // computes is the same ceiling the copy routes keep.
 function gitIndexHit(scan: Scan, command: string): Hit | null {
   for (const call of reader().gitCalls(command)) {
     const sub = String(call.sub || '');
     const words = call.argv.includes('--') ? [...call.argv.slice(0, call.argv.indexOf('--')).filter((a) => !a.startsWith('-')), ...call.argv.slice(call.argv.indexOf('--') + 1)] : call.argv.filter((a) => !a.startsWith('-'));
-    const cached = call.argv.includes('--cached');
-    if (call.opaque || (sub !== 'mv' && !(sub === 'rm' && cached)) || call.argv.some((a) => a === '--dry-run' || /^-[A-Za-z]*n[A-Za-z]*$/.test(a))) continue;
+    // the verbs that take a path out of the index and leave the file: `rm --cached`, `restore --staged` (a short cluster may hold the S), `reset` with paths
+    const leavesFile = (sub === 'rm' && call.argv.includes('--cached')) || (sub === 'restore' && call.argv.some((a) => a === '--staged' || /^-[A-Za-z]*S[A-Za-z]*$/.test(a))) || sub === 'reset';
+    if (call.opaque || (sub !== 'mv' && !leavesFile)) continue;
+    if ((sub === 'mv' || sub === 'rm') && call.argv.some((a) => a === '--dry-run' || /^-[A-Za-z]*n[A-Za-z]*$/.test(a))) continue;
     const at = { index: call.at } as ScanTarget;
     let base: string | null = null;
     for (const d of call.dirs) { const dir = wordAt(scan, at, String(d)); if (dir) base = base ? path.resolve(base, dir) : dir; }

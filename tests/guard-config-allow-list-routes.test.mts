@@ -156,3 +156,21 @@ test('git mv onto variables.json and git rm --cached of it ask when the list hol
     assert.equal(configShell(p, 'git rm --cached -q .alfred/variables.json').status, 0, 'a file that holds no key');
     assert.equal(configShell(p, 'git rm --cached -q other.json').status, 0, 'another file');
 });
+
+// I1, the other verbs (fix round 2): `git restore --staged` and `git reset` of the file, or of a folder that holds it, take it out of the index the same way.
+test('git restore --staged and git reset of variables.json ask when the list holds entries (whole-branch review I1, round 2)', () =>
+{
+    const p = project('routes-gitindex2');
+    git(p.root, 'init', '-q');
+    const vars = p.file('.alfred/variables.json', list('/y'));
+    const asks = [
+        'git restore --staged .alfred/variables.json', 'git restore -S -- .alfred/variables.json', 'git restore --staged --worktree .alfred/variables.json',
+        'git restore -s HEAD --staged .alfred',
+        'git reset .alfred/variables.json', 'git reset -- .alfred/variables.json', 'git reset HEAD -- .alfred/variables.json', 'git reset -q HEAD .alfred', 'git -C . reset -- .alfred/variables.json',
+    ];
+    for (const command of asks) assert.equal(configShell(p, command).status, 2, command);
+    const passes = ['git restore .alfred/variables.json', 'git restore --staged other.json', 'git reset other.json', 'git reset --hard', 'git status'];
+    for (const command of passes) assert.equal(configShell(p, command).status, 0, command);
+    fs.writeFileSync(vars, '{}\n');
+    for (const command of asks) assert.equal(configShell(p, command).status, 0, `a file that holds no key: ${command}`);
+});
