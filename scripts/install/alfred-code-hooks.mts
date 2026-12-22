@@ -94,8 +94,10 @@ function writeCursorRules(ctx: Ctx, refused: boolean): void
     // A workspace root writes only its own rules: one a member alone picked is in the root's store, but its text stays with the session
     // start. Left out of the held list, a copy an earlier run wrote and recorded goes as a rule no longer held (the native pass's cut).
     const memberOnly = new Set(ctx.held ? childKeep.memberOnlyRules(ctx.held.rules, ctx.held.keptRules) : []);
-    const own = heldRules(ctx.projectRoot, ctx.env)?.filter((rule) => !memberOnly.has(rule.name)) ?? null;
+    const all = heldRules(ctx.projectRoot, ctx.env);
+    const own = all?.filter((rule) => !memberOnly.has(rule.name)) ?? null;
     const done = syncCursorRules({ projectRoot: ctx.projectRoot, mode: picked ? CURSOR_MODE.picked : CURSOR_MODE.unpicked, rules: own,
+        memberOnly: all?.filter((rule) => memberOnly.has(rule.name)) ?? [],
         record: ctx.cursorRules ?? stampLayer.readCursorRules(ctx.stampFile), told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs,
         tracked: trackedAnswer(ctx.projectRoot, ctx.rt, ctx.args.scope, !picked), log: ctx.log });
     ctx.cursorRules = done.record;

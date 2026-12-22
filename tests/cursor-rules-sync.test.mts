@@ -184,6 +184,44 @@ test('sync unpicked: a git probe that does not answer still names an unrecorded 
     assert.strictEqual(read(fileAt(env)), 'my own rule\n');
 });
 
+// Task 11, L1: a rule only a member picked is not the root's own (the pass is handed it as `memberOnly`), but a byte-exact marked copy of it with
+// no record is a stack copy left by an earlier run: it goes like a copy of a rule no longer held, so it cannot go stale. A user's file stays.
+test('sync: a byte-exact marked unrecorded copy of a member-only rule is removed', (t) =>
+{
+    const env = setup(t);
+    seedFile(env, 'ts', WANT);
+    const result = env.run({ rules: [], memberOnly: env.held, record: {} });
+    assert.deepStrictEqual(result.removed, ['ts']);
+    assert.deepStrictEqual(rulesIn(env), []);
+    assert.deepStrictEqual({ ...result.record }, {});
+    assert.ok(env.lines.some((l) => l.includes('cursor rule removed: .cursor/rules/ts.mdc')), env.lines.join('\n'));
+});
+
+test('sync: an edited marked copy and an unmarked file of a member-only rule stay, and are named once', (t) =>
+{
+    const env = setup(t);
+    seedFile(env, 'ts', `${WANT}my edit\n`);
+    const first = env.run({ rules: [], memberOnly: env.held, record: {} });
+    assert.strictEqual(read(fileAt(env)), `${WANT}my edit\n`);
+    assert.deepStrictEqual(first.removed, []);
+    assert.strictEqual(env.lines.length, 1, env.lines.join('\n'));
+    env.lines.length = 0;
+    env.run({ rules: [], memberOnly: env.held, record: {}, told: first.told });
+    assert.deepStrictEqual(env.lines, [], 'a second run is silent');
+    seedFile(env, 'ts', 'my own rule\n');
+    env.run({ rules: [], memberOnly: env.held, record: {}, told: [] });
+    assert.strictEqual(read(fileAt(env)), 'my own rule\n');
+});
+
+test('sync: a member-only rule with no file writes none, and a held rule of the same list still does', (t) =>
+{
+    const env = setup(t, { ts: RAW, other: MOVED_RAW });
+    const [ts, other] = env.held;
+    const result = env.run({ rules: [other as (typeof env.held)[number]], memberOnly: [ts as (typeof env.held)[number]], record: {} });
+    assert.deepStrictEqual(rulesIn(env), ['other.mdc']);
+    assert.deepStrictEqual(result.written, ['other']);
+});
+
 test('sync: a link at .cursor writes nothing through it', POSIX, (t) =>
 {
     const env = setup(t);

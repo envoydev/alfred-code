@@ -44,6 +44,9 @@ export interface SyncInput
     mode: typeof MODE.picked | typeof MODE.unpicked;
     // null: the held set could not be read.
     rules: { name: string; file: string }[] | null;
+    // The store rules a workspace root holds only for its members: never written, but a byte-exact marked copy of one that an earlier run
+    // left goes like a copy of a rule no longer held, and a file of the user's stays.
+    memberOnly?: { name: string; file: string }[];
     // The stamp's `cursor-rules` record, name -> sha256.
     record: Record<string, string>;
     // The stamp's told-tracked and created-dirs, as the run holds them.

@@ -121,7 +121,8 @@ function writeFile(pass: Pass, name: string, target: string, text: string, fresh
 }
 
 // Asks the plan about one name and applies its verdict.
-function applyName(pass: Pass, name: string, file: string | undefined): void
+// `held`: the project's own rule; false for a member-only name, whose store text is `want` (so a byte-exact copy is told from an edit).
+function applyName(pass: Pass, name: string, file: string | undefined, isHeld = true): void
 {
     const { input, out } = pass;
     let want: string | null | undefined;
@@ -146,7 +147,7 @@ function applyName(pass: Pass, name: string, file: string | undefined): void
         input.log(LOG.trackedUnknown(name));
         return;
     }
-    const verdict = cursorRulePlan({ mode: input.mode, state, held: file !== undefined, want, tracked: answer !== 'no', recorded });
+    const verdict = cursorRulePlan({ mode: input.mode, state, held: isHeld && file !== undefined, want, tracked: answer !== 'no', recorded });
     const toldEntry = TOLD.kept(name);
     if (verdict.action === ACTION.tell)
     {
@@ -239,14 +240,20 @@ export function syncCursorRules(input: SyncInput): SyncResult
     }
     const held = new Map<string, string>();
     for (const rule of rules) if (!held.has(rule.name)) held.set(rule.name, rule.file);
-    for (const name of new Set([...held.keys(), ...Object.keys(out.record)]))
+    const members = new Map<string, string>();
+    for (const rule of input.memberOnly ?? []) if (!held.has(rule.name) && !members.has(rule.name)) members.set(rule.name, rule.file);
+    for (const name of new Set([...held.keys(), ...members.keys(), ...Object.keys(out.record)]))
     {
         if (!isPlainName(name)) { log(LOG.badName(name)); continue; }
-        applyName(pass, name, held.get(name));
+        applyName(pass, name, held.get(name) ?? members.get(name), held.has(name));
     }
     // A kept-file entry of a name no rule holds and no record names has nothing left to say: a later rule of that name is told afresh.
     const kept = TOLD.kept('');
-    for (const entry of [...out.told]) if (entry.startsWith(kept) && !held.has(entry.slice(kept.length)) && !Object.hasOwn(input.record, entry.slice(kept.length))) forget(out.told, entry);
+    for (const entry of [...out.told])
+    {
+        const name = entry.slice(kept.length);
+        if (entry.startsWith(kept) && !held.has(name) && !members.has(name) && !Object.hasOwn(input.record, name)) forget(out.told, entry);
+    }
     removeMadeFolders(pass);
     return out;
 }
