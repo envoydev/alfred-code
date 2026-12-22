@@ -72,6 +72,8 @@ export function memoryPass(ctx: SettingsWriteContext): void
     const ours = has && memPrior !== null && memPrior.autoMemoryEnabled === valueHash(JSON.stringify(ctx.data.autoMemoryEnabled));
     // A value of the user's own is named on the run that answers the question or drops the stack's row, not on every run.
     const say = Boolean(ctx.memory && ctx.memory.value) || Boolean(memPrior && Object.hasOwn(memPrior, 'autoMemoryEnabled'));
+    // An unread variables file hides the mode unless this file or the run gives it: the switch and its row stay as they are.
+    if (ctx.heldUnread && ![ctx.data.env, ctx.overlay].some((e) => plain(e) && e.ALFRED_CODE_MEMORY !== undefined)) { ctx.memOwned = ours; return; }
     if (custom && !has)
     {
         ctx.data.autoMemoryEnabled = false;

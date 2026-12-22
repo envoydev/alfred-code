@@ -270,11 +270,12 @@ export function installHooksAndRules(ctx: Ctx): void
         agents: ctx.args.agents ? { value: ctx.args.agents } : null,
         // `--agents-mine`: one developer's own value, and whether git tracks the team's file (settings-env.mts 3g).
         agentsMine: ctx.agentsMine, agentsTeam: ctx.agentsTeam,
+        heldUnread: Boolean(ctx.heldUnread),
         docsVersioning: {
             value: ctx.args.docsVersioning || ctx.docsVersioningCarry || ctx.docsReseed || '',
             why: ctx.args.docsVersioning ? '--docs-versioning' : ctx.docsVersioningCarry ? 'the old root was kept out of git'
                 : ctx.docsReseed ? `the local scope's own seed, reseeded for ${ctx.args.scope} scope` : '',
-            ...(ctx.versioning.advice ? { seed: ctx.versioning.advice.value } : {}),
+            ...(ctx.versioning.advice && !ctx.heldUnread ? { seed: ctx.versioning.advice.value } : {}),
             firm: Boolean(ctx.versioning.advice && ctx.versioning.advice.firm),
             chain: ctx.versioning.linked ? ctx.versioning.chain : undefined,
             noRepo: Boolean(ctx.versioning.advice && ctx.versioning.advice.noRepo),

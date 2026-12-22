@@ -378,3 +378,18 @@ test('a same-repository child and a git child linking csharp: no trim key, and t
     }
     finally { fs.rmSync(work, { recursive: true, force: true }); }
 });
+
+// An unread variables file hides the trim switch: what an earlier run trimmed stays, and nothing new is trimmed on a default.
+test('over an unread variables file the trims already held stay and none is added', POSIX_ONLY, () =>
+{
+    const { work, repo } = bareRoot();
+    try
+    {
+        fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), JSON.stringify({ skillOverrides: { typescript: NAME_ONLY, mine: NAME_ONLY } }));
+        const prior = { [settingsKeys.keyRow('skillOverrides', 'typescript')]: settingsKeys.valueRow(NAME_ONLY) };
+        const got = childHide.skillKeys({ ...ctxOf(repo, work, REPO_ROOT), dataInfo: { root: '.alfred' }, heldUnread: true }, { prior });
+        assert.deepStrictEqual(trimKeys(got.want), ['typescript']);
+    }
+    finally { fs.rmSync(work, { recursive: true, force: true }); }
+});

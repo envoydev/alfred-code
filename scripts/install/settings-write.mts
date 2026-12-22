@@ -40,8 +40,9 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
         docsPath = null, autoCompact = null, hooksOff, hooksAnswered = false, hooksOffInputs = null, renamed = null,
         inheritedOverrides = null, sharedFile = null, attribution = null, worktreeBase = null, skillBudget = null, compactWindows = null,
         variablesFile = null, keepOwn = false, routeKey = null, note = () => {}, report = null,
-        agentsMine = null, agentsTeam = false,
+        agentsMine = null, agentsTeam = false, heldUnread = false,
     } = opts;
+    ctx.heldUnread = heldUnread;
     ({ denySpecs: ctx.denySpecs = [], mcpOff: ctx.mcpOff = [], dropEmptyApprovals: ctx.dropEmptyApprovals = false, catalog: ctx.catalog = [], migrations: ctx.migrations = {},
         docsVersioning: ctx.docsVersioning, memory: ctx.memory = null, agents: ctx.agents = null, inheritedEnv: ctx.inheritedEnv = null, ledger: ctx.ledger = {},
         childEnv: ctx.childEnv = null, carried: ctx.carried = {}, log: ctx.log = () => {} } = opts);
@@ -218,7 +219,8 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     if (varsLine) { ctx.log = (line: string) => { heldOut.push([line, line.startsWith(varsLine)]); }; hold.flush = flush; }
     if (applyEnv((ctx.data.env ??= {}), { catalog: ctx.catalog, migrations: ctx.migrations, docsVersioning: ctx.docsVersioning, docsPath, autoCompact, memory: ctx.memory, agents: ctx.agents, agentsMine, agentsTeam, hooksOff, hooksAnswered, hooksOffInputs: hooksOffInputs ? { ...hooksOffInputs, hashOf: valueHash } : null,
         renamedHooks: (renamed && renamed.hooks) || {}, inherited: ctx.inheritedEnv, overlay: ctx.overlay, log: ctx.log, label: ctx.label, overlayLabel: ctx.label, stackWrote: (fileLabel: string, key: string, value: unknown) => stackWrote(ctx, fileLabel, key, value),
-        seeds: childSeeds || noModeSeed ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) : null, seedLabel: ctx.vars ? (key) => (ctx.MOVED.has(key) || Object.hasOwn(fileValues, key) ? path.basename(variablesFile!) : ctx.label) : null,
+        // Over an unread variables file no variable takes its default: seeded here it would outrank the value that file holds.
+        seeds: childSeeds || noModeSeed || heldUnread ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) && !(heldUnread && ctx.MOVED.has(key)) : null, seedLabel: ctx.vars ? (key) => (ctx.MOVED.has(key) || Object.hasOwn(fileValues, key) ? path.basename(variablesFile!) : ctx.label) : null,
         chain: ctx.childEnv && ctx.childEnv.linked ? { values: ctx.memberEnv, ignored: ctx.childEnv.ignored || [] } : null }) && !ctx.vars) ctx.changed = true;
     // The seats route (`--seats-route`): written into this file's env, never removed, and ledgered by `writtenNow` below.
     if (routeKey && plain(ctx.data.env) && ctx.data.env[ROUTE_KEY] !== routeKey)
@@ -276,7 +278,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     const heldKeys = new Set([...settingsHad].filter((k) => !own || !Object.hasOwn(own, k)).concat(Object.keys(take).filter((k) => movable(ctx, k))).map((k) => renamedTo(ctx, k)));
     const outcome = { unwritten: false };
     const moved = ctx.vars && variablesFile ? moveVariables({ vars: ctx.vars, file: variablesFile, env: ctx.data.env, fileValues, MOVED: ctx.MOVED, catalog: ctx.catalog, managedEnv, label: ctx.label, log: ctx.log,
-        heldKeys, wait: keepOwn, refuseTracked: !keepOwn, outcome }) : [];
+        heldKeys, wait: keepOwn, refuseTracked: !keepOwn, unread: heldUnread, outcome }) : [];
     moveWrote = !outcome.unwritten;
     flush();
     // The override goes back as it was typed, in its place, with no ledger row; a key the env pass renamed goes last.

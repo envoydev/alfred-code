@@ -27,6 +27,7 @@ export interface MemoryCtx
     memoryDirRow?: string | null | undefined;
     docsRootPending?: boolean | undefined;
     docsVersioningMode?: string | undefined;
+    heldUnread?: { name: string } | null | undefined;
 }
 
 type CopyCtx = Pick<MemoryCtx, 'configDir' | 'projectRoot' | 'platform' | 'memoryFrom' | 'log'>;

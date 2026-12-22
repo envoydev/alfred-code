@@ -148,8 +148,9 @@ const SECRET_KEY_RE = new RegExp(SECRET_KEY_SOURCE, 'i');
 /** A variables file that is there and gives no values: its name, and the reason with no value of the file in it. */
 export interface UnreadVariables { name: string; why: string }
 // The reason the held file of one data folder cannot be read, or null: no file, or one that reads. variables.json is asked first and
-// settles it where it is there at all, so a folder in its place counts even beside an old dotenv file.
-function unreadAt(dataDir: string): UnreadVariables | null
+// settles it where it is there at all, so a folder in its place counts even beside an old dotenv file. `whole` asks for a file that
+// gives no values at all, never one whose agents key alone is hidden.
+function unreadAt(dataDir: string, whole: boolean = false): UnreadVariables | null
 {
     for (const name of [VARIABLES_FILE, OLD_VARIABLES_FILE])
     {
@@ -168,7 +169,7 @@ function unreadAt(dataDir: string): UnreadVariables | null
         }
         const read = readVariables(file);
         if (read?.malformed) return { name, why: `not valid JSON, line ${read.malformed.line}, column ${read.malformed.column}` };
-        const why = read && read.values[AGENTS_KEY] === undefined ? badAgents(file, read.bad) : '';
+        const why = !whole && read && read.values[AGENTS_KEY] === undefined ? badAgents(file, read.bad) : '';
         return why === '' ? null : { name, why };
     }
     return null;
@@ -376,16 +377,24 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
  */
 export function variablesUnread(projectRoot: string, { env = process.env, layers = 'all', dataRoot }: { env?: Env | undefined, layers?: string | undefined, dataRoot?: string | undefined } = {}): UnreadVariables | null
 {
+    return projectUnread(projectRoot, env, dataRoot) ?? resolveVariables(projectRoot, env, layers, dataRoot, undefined, true).memberUnread;
+}
+/** The project's held variables file (never a member's) where it is there and gives no values at all, or null. */
+export const heldUnread = (projectRoot: string, { env = process.env, dataRoot }: { env?: Env | undefined, dataRoot?: string | undefined } = {}): UnreadVariables | null =>
+    projectUnread(projectRoot, env, dataRoot, true);
+// The checkout's file, else the main worktree's where the checkout has none.
+function projectUnread(projectRoot: string, env: Env, dataRoot: string | undefined, whole: boolean = false): UnreadVariables | null
+{
     const checkout = path.resolve(projectRoot);
-    const own = unreadAt(dataDirAt(checkout, env, dataRoot ?? '.alfred'));
+    const own = unreadAt(dataDirAt(checkout, env, dataRoot ?? '.alfred'), whole);
     if (own) return own;
     const main = mainCounterpart(checkout);
     if (main && dirKey(main) !== dirKey(checkout) && !readVariables(variablesFileOf(dataDirAt(checkout, env, dataRoot ?? '.alfred'))))
     {
-        const other = unreadAt(dataDirAt(main, env));
-        if (other) return { name: `${other.name} of the main worktree`, why: other.why };
+        const other = unreadAt(dataDirAt(main, env), whole);
+        if (other) return { ...other, name: `${other.name} of the main worktree` };
     }
-    return resolveVariables(projectRoot, env, layers, dataRoot, undefined, true).memberUnread;
+    return null;
 }
 // `layers`: 'all' (the D4 order, what a hook reads), 'files' (the project's settings.local.json, variables file and
 // settings.json - no account file, process env or member: a session's env carries settings.local.json's values, so a

@@ -899,7 +899,7 @@ for (const scope of ['project', 'local'])
         const out = itemAt(outs, 1);
         assert.strictEqual(itemAt(codes, 1), 0);
         assert.strictEqual(itemAt(steps, 1).text, bad, 'variables.json is byte for byte what the user wrote');
-        assert.match(out, /^ *(==> +)?!! variables: \.alfred\/variables\.json is not valid JSON \(line 1, column 25\) - fix it; the file is left as it is and \d+ key\(s\) wait for the next update\.$/m, out);
+        assert.match(out, /^ *(==> +)?!! variables: \.alfred\/variables\.json cannot be read \(not valid JSON, line 1, column 25\) - no variable is taken from the defaults this run; fix the file and update again$/m, out);
         assert.doesNotMatch(out, /variables\.json is not writable|nothing was written|nothing moved|nothing was changed/, out);
         assert.doesNotMatch(out, /variables\.json env:/, `no seeded or moved line for a file that was not written:\n${out}`);
         assert.match(itemAt(steps, 1).stamp, /^action: update$/m, 'the other layers are written');
@@ -959,7 +959,7 @@ for (const scope of ['local', 'project'])
         assert.deepStrictEqual(fixed!.rows, fresh!.rows.filter((r) => !r.startsWith('variables.json:ALFRED_CODE_HISTORY=')), 'and after the fix every row but the user\'s own value stays');
         assert.strictEqual((JSON.parse(fixed!.vars) as Record<string, string>).History, '9', `the user's History survives: ${itemAt(outs, 2)}`);
         assert.deepStrictEqual(Object.keys(fixed!.env).filter((k) => k !== 'ALFRED_CODE_HOOKS_OFF'), [], 'and no default shadows it');
-        assert.match(itemAt(outs, 1), /not valid JSON \(line \d+, column \d+\)/);
+        assert.match(itemAt(outs, 1), /not valid JSON, line \d+, column \d+/);
     });
 }
 
@@ -1011,7 +1011,7 @@ for (const scope of ['local', 'project'])
         });
         const [fresh, unreadable, fixed] = stats;
         const out = itemAt(outs, 1);
-        assert.match(out, /!! variables: \.alfred\/variables\.json cannot be read - fix it; the file is left as it is and \d+ key\(s\) wait for the next update\./, out);
+        assert.match(out, /!! variables: \.alfred\/variables\.json cannot be read \(EACCES\) - no variable is taken from the defaults this run/, out);
         assert.doesNotMatch(out, /not writable|variables\.json env:/, out);
         assert.deepStrictEqual(Object.keys(unreadable!.env).filter((k) => k !== 'ALFRED_CODE_HOOKS_OFF'), [], `no stack default is kept in settings.local.json while variables.json cannot be read: ${JSON.stringify(unreadable!.env)}`);
         assert.deepStrictEqual(unreadable!.rows, fresh!.rows, 'the stamp keeps its variables.json rows');

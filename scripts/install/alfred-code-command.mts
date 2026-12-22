@@ -52,6 +52,7 @@ import { leavingLocalReseed } from './alfred-code-steps.mts';
 import { dropAndClosure, layersAndStamp, listsStep } from './alfred-code-steps-2.mts';
 import { ownCopies } from './move-aside.mts';
 import { agentsStep, malformedRefusal } from './agents-step.mts';
+import { heldUnread } from '../../stack/hooks/layout-variables.mts';
 export { SECRET_DENY, SHIPPED_DENY, HOOK_ENGINES, HOOK_MODULES } from './alfred-code-lists.mts';
 export { forgeCliStep } from './alfred-code-hooks.mts';
 export { releaseVersion, runSelectionPlugins } from './alfred-code-ledger.mts';
@@ -307,6 +308,8 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
 
         log(ctx, `action: ${ctx.args.action} [scope=${ctx.args.scope}, account=${ctx.configDir}]`);
         agentsStep(ctx);
+        // A held variables file that gives no values: no later step takes a default in its place.
+        ctx.heldUnread = heldUnread(ctx.projectRoot, { env: { CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: ctx.dataInfo.root });
         if (ctx.legacyUnstamped) log(ctx, 'no stamp: an unstamped legacy install - its picks are read from disk, an old name under its new one');
 
         // --seats-route: the switch. A local settings file the stack cannot write refuses it, and the run goes on as if the flag

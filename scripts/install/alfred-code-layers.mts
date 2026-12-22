@@ -58,7 +58,8 @@ function modesStep(ctx: Ctx): void
     if (ctx.agents.claude)
     {
         dropTold();
-        modes.refresh({ projectRoot: ctx.projectRoot, configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, autoCompact: ctx.args.autoCompact, held: ctx.compactHeld, log: ctx.log });
+        // The window triggers live in the variables file: unread, only a --auto-compact answer is applied.
+        if (!ctx.heldUnread || ctx.args.autoCompact) modes.refresh({ projectRoot: ctx.projectRoot, configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, autoCompact: ctx.args.autoCompact, held: ctx.compactHeld, log: ctx.log });
         return;
     }
     const line = modes.tuningLeftLine(ctx.projectRoot);
@@ -264,6 +265,8 @@ function versioningStep(ctx: Ctx): void
             ledgerRows: ((ctx.ledger || {}).env || {})[layout.VARIABLES_LEDGER] || {}, answeredEnv: Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile),
         });
         for (const rel of ctx.versioning.stale) ctx.log(`  ${staleSeedNotice(rel)}`);
+        // Unread, the project's own answer is unknown: only one the run holds itself stands, and no consumer takes a default.
+        if (ctx.heldUnread && !(['flag', 'carry', 'own'] as string[]).includes(ctx.versioning.source)) ctx.versioning = { ...ctx.versioning, value: null };
     }
     catch (err)
     {
@@ -279,12 +282,12 @@ export const isLinkedChild = (ctx: Ctx): boolean => Boolean(ctx.childEnv && ctx.
 function versioningNoticeStep(ctx: Ctx, dataIgnoreBefore: string | null): void
 {
     const advice = ctx.versioning.advice;
-    if (!isLinkedChild(ctx) || !advice) return;
+    if (!isLinkedChild(ctx) || !advice || ctx.versioning.value === null) return;
     const { projectRoot, versioning } = ctx;
     const told = [...ctx.agentRecord.toldTracked];
     const lines = workspace.versioningNotices(projectRoot, {
         scope: ctx.args.scope, dataRoot: ctx.dataInfo.root, before: dataIgnoreBefore, after: readOrNull(path.join(projectRoot, ...ctx.dataInfo.root.split('/'), '.gitignore')),
-        value: versioning.value, source: versioning.source, seed: advice.value, chain: versioning.chain,
+        value: versioning.value as string, source: versioning.source, seed: advice.value, chain: versioning.chain,
         ownLine: ownVersioningLine({ projectRoot, dataRoot: ctx.dataInfo.root }), ledgerRow: (((ctx.ledger || {}).env || {})[layout.VARIABLES_LEDGER] || {})[DOCS_VERSIONING_KEY],
         answered: (Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile)).includes(DOCS_VERSIONING_KEY), said: told,
     });
@@ -305,6 +308,8 @@ function ignoreStep(ctx: Ctx, docsPath: string): void
     const mode = ctx.versioning.value as string;
     // The docs memory's union-merge attributes follow the versioning (memory-dir.mts, R10).
     ctx.docsVersioningMode = mode;
+    // With no answer to shape them (the held file is unread), the ignore files already there stay as they are.
+    if (ctx.heldUnread && !mode && readOrNull(path.join(projectRoot, ...root.split('/'), '.gitignore')) !== null) { ctx.dataIgnoreOk = true; return; }
     let data: ReturnType<typeof docs.ensureDataIgnore> | null = null;
     try { data = docs.ensureDataIgnore({ projectRoot, root, docsPath, mode, scope: ctx.args.scope, linkedChild: isLinkedChild(ctx), log }); }
     catch (err) { note(`${root}/.gitignore could not be written (${(err as Error).message}) - add ${root}/ to the repo's own .gitignore, keeping its docs/ folder visible`); }
@@ -464,6 +469,7 @@ function variablesStep(ctx: Ctx): void
     ctx.variablesFile = null;
     ctx.variablesHeld = null;
     ctx.childEnv = workspace.envPlan(ctx as unknown as CtxFor<typeof workspace.envPlan>);
+    if (ctx.heldUnread) ctx.log(`  !! variables: ${ctx.dataInfo.root}/${ctx.heldUnread.name} cannot be read (${ctx.heldUnread.why}) - no variable is taken from the defaults this run; fix the file and update again`);
     const root = ctx.dataInfo.root;
     const file = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: root });
     const dataDir = path.dirname(file);

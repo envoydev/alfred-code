@@ -755,6 +755,14 @@ test('variablesUnread: an agents value of the wrong type is unknown, named by it
     fs.writeFileSync(path.join(member('ws'), '.alfred', 'variables.json'), '{ "Agents": null }');
     assert.match(unreadOf(member('ws/api'))!.name, /^variables\.json of /);
 });
+// The agents key of the wrong type leaves every other key readable, so only the agents question is unanswered.
+test('heldUnread: a file that gives no values is named, one with only a wrong-typed agents value is not', () =>
+{
+    const held = (text: string) => layout.heldUnread(projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), text)), { env: { ...ON } });
+    assert.match(held('{ oops\n')!.why, /^not valid JSON, line 1, column \d+$/);
+    assert.strictEqual(held('{ "Agents": null }\n'), null);
+    assert.strictEqual(held('{}\n'), null);
+});
 test('variablesUnread: a bad line of the agents key in an old .variables is unknown, one of another key is not', () =>
 {
     const dotenv = (text: string) => unreadOf(projectWith((d) => fs.writeFileSync(path.join(d, '.variables'), text)));

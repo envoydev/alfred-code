@@ -9,6 +9,7 @@ import * as settings from './settings.mts';
 import { readRetiredPlugins } from '../plugin-placement.mts';
 import * as stampLayer from './stamp-command.mts';
 import * as variables from './variables.mts';
+import * as layout from '../../stack/hooks/layout.mts';
 import { readJson, formatOf, stringifyLike } from './json-file.mts';
 import { BRAND } from './brand.mts';
 import type { Ctx, StoodDownRow, McpEntryArg, LiftOptions } from './alfred-code-types.mts';
@@ -222,6 +223,8 @@ export function liftMemorySwitchOff({ sourceDir, stampFile, legacyUnstamped = fa
     try { ({ data, text: fileText } = settings.readSettings(file)); }
     catch (err) { note(`${(err as Error).message} - autoMemoryEnabled was not checked there; the next update checks it again`); return path.basename(file); }
     if (data.autoMemoryEnabled !== false) return '';
+    // An unread variables file may hold the custom memory this switch serves: a writing run leaves it and checks again next time.
+    if (writerFollows && !memory && layout.heldUnread(path.dirname(claudeDir), { env: {} })) return path.basename(file);
     delete data.autoMemoryEnabled;
     fs.writeFileSync(file, stringifyLike(data, formatOf(fileText)));
     // Custom memory chosen for this file: the writer pass after this puts the switch-off straight back, ledgered, with its own
