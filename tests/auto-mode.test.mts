@@ -2645,7 +2645,7 @@ test('mode command: a scoring line with a bad end says the grammar and changes n
 {
     const p = project();
     const t = transcript();
-    for (const text of ['on 90 rounds', 'on 90 round x', 'on 90 level x', 'on 90 sideways', 'on 90 level 3 4', 'off 90 5 level', 'ON 90 stall 3', 'on 90 floor floor', 'off floor', 'on floor 90'])
+    for (const text of ['on 90 rounds', 'on 90 round x', 'on 90 level x', 'on 90 sideways', 'on 90 level 3 4', 'off 90 5 level', 'ON 90 stall x','on 90 floor floor', 'off floor', 'on floor 90'])
         assert.strictEqual(modeLine(p, 'x3', `${SCORING_CMD} ${text}`, t), SCORING_GRAMMAR, text);
     assert.strictEqual(modeLine(p, 'x3', `<command-name>${SCORING_CMD}</command-name>\n<command-args>on 90 rounds</command-args>`, t), SCORING_GRAMMAR, 'the tagged form too');
     assert.strictEqual(modeLine(p, 'x3', `${SCORING_CMD} /task-solve x`, t), TYPE_ALONE, 'a second command keeps the old line');
