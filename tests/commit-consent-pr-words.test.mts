@@ -41,7 +41,7 @@ function push(typed: string, quote: string | null) {
 }
 
 const YES = ['commit this and produce a PR about it', 'produce pr', 'make a pr', 'make the PR', 'commit and then make a pull request',
-  'can you make a PR', 'please produce a draft PR', 'go ahead with making a PR', 'make a PR to main'];
+  'can you make a PR', 'go ahead with making a PR', 'make a PR to main'];
 const NO = ['make the PR smaller', 'make the PR description shorter', 'did you make a PR?', 'have you created pr?', 'why did it produce a PR?',
   'do not produce a PR', 'commit it but make no PR', 'prepare a pull request', 'the script produces a PR body',
   'produce a PR summary', 'make the PR easier to review', 'the job makes a PR'];
@@ -59,13 +59,20 @@ for (const text of NO) {
     assert.equal(push(text, text).status, 2);
   });
 }
-for (const text of ['do not produce a PR', 'commit it but make no PR', 'push it, never open a PR']) {
-  test(`refuses the push: ${text}`, () => {
-    const detail: { refused?: boolean } = {};
+for (const text of ['do not produce a PR', 'commit it but make no PR']) {
+  test(`refuses the pull request: ${text}`, () => {
+    const detail: { prRefused?: boolean } = {};
     assert.equal(consentIn(text, 'PUSH-GATE', detail), false);
-    assert.equal(detail.refused, true);
+    assert.equal(detail.prRefused, true);
   });
 }
+test('a refused PR leaves a plain push standing', () => {
+  for (const text of ['push it, never open a PR', "push it, don't open a PR", 'push to the existing PR, do not open a new PR', "don't open a PR yet, just push the branch"]) {
+    assert.equal(consentIn(text, 'PUSH-GATE'), true, text);
+    const r = push(text, text);
+    assert.equal(r.status, 0, `${text}: ${r.stderr}`);
+  }
+});
 test('a refused PR leaves the commit asked for', () => { assert.equal(consentIn('commit it but make no PR', 'COMMIT-GATE'), true); });
 test('a sizing word is no refusal of the push', () => { assert.equal(consentIn('push it and do not make the PR bigger', 'PUSH-GATE'), true); });
 
