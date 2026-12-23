@@ -11,9 +11,9 @@ const require = createRequire(import.meta.url);
 type Prelude = typeof import('./hook-prelude.mts');
 
 export interface GuardPayload { tool_name?: unknown; tool_input?: unknown; transcript_path?: unknown; cwd?: unknown; agent_id?: unknown; session_id?: unknown; permission_mode?: unknown; tool_use_id?: unknown }
-// The rows; when the newest message that is no bare go-ahead was written; and whether a message of the session refused
-// anything, which holds everything.
-export interface Run { rows: TranscriptRow[]; lastAt: number; banAll: boolean }
+// The rows; when the newest message that is no bare go-ahead was written (a write is judged by it), and the newest of
+// any kind (a discard is); and whether a message of the session refused anything, which holds everything.
+export interface Run { rows: TranscriptRow[]; lastAt: number; seenAt: number; banAll: boolean }
 // A message of a person's, or one that could be. Null holds everything (a declined prompt, an ask with no answer).
 type Said = string | null;
 interface Block { type?: string; text?: string; is_error?: boolean; content?: unknown }
@@ -23,7 +23,7 @@ type AnyRow = TranscriptRow & {
     toolUseResult?: { answers?: unknown; annotations?: unknown };
 };
 
-const HELD_RE = /\b(?:no|not|never|none|nor|neither|nothing|dont|donot|cannot|cant|mustnt|shouldnt|stop\w*|wait\w*|hold\w*|pause\w*|halt\w*|cancel\w*|abort\w*|revert\w*|drop\w*|quit\w*|postpone\w*|hang\s+on|scrap\w*|forg[eo]t\w*|undo\w*|leav\w*|keep\w*|kept|ignor\w*|untouched|hands[- ]off|stay(?:\s+\w+)?\s+(?:away|in)|avoid\w*|skip\w*|only|alone|read[- ]?only|just\s+read|myself|editing|locked|wrong|ask\s+(?:me|first)|check\s+with|review\w*|before\s+you|unless|except|without|instead|forbidden|off[- ]limits|changed\s+my\s+mind|turn\b[^.!?\n]*\boff|end\s+(?:the|this)\s+run|interrupted\s+by\s+user)\b|n['’`´‘]t\b/i;
+const HELD_RE = /\b(?:no|not|never|none|nor|neither|nothing|dont|donot|cannot|cant|mustnt|shouldnt|stop\w*|wait\w*|hold\w*|pause\w*|halt\w*|cancel\w*|abort\w*|revert\w*|drop\w*|quit\w*|postpone\w*|hang\s+on|scrap\w*|forg[eo]t\w*|undo\w*|leav\w*|keep\w*|kept|ignor\w*|untouched|hands[- ]off|stay(?:\s+\w+)?\s+(?:away|in)|avoid\w*|skip\w*|only|alone|read[- ]?only|just\s+read|myself|editing|locked|wrong|ask\s+(?:me|first|before)|preserv\w*|retain\w*|refrain\w*|refus\w*|protect\w*|remain\w*|surviv\w*|off\s+the\s+table|save\s+all|check\s+with|review\w*|before\s+you|unless|except|without|instead|forbidden|off[- ]limits|changed\s+my\s+mind|turn\b[^.!?\n]*\boff|end\s+(?:the|this)\s+run|interrupted\s+by\s+user)\b|n['’`´‘]t\b/i;
 // A refusal of these alone holds no file.
 const PUSH_WORD = '(?:push|merge|release|publish|deploy|commit)(?:e?s|ing)?';
 const PUSH_ONLY_RE = new RegExp(String.raw`^\s*(?:please\s+)?(?:do not|don't|never|no)\s+${PUSH_WORD}(?:(?:\s*,\s*(?:or\s+|and\s+)?|\s+(?:or|and|nor)\s+)${PUSH_WORD})*(?:\s+(?:anything|yet|it))?\s*[.!]*\s*$`, 'i');
@@ -138,16 +138,17 @@ function readRun(file: string): Run | null
         rows.push(row);
     }
     if (!chainHolds(rows)) return null;
-    const run: Run = { rows, lastAt: 0, banAll: false };
+    const run: Run = { rows, lastAt: 0, seenAt: 0, banAll: false };
     for (const row of rows)
     {
         const words = saidIn(row);
         if (!words) return null;
         for (const word of words)
         {
-            if (word !== null && isGoAhead(word)) continue;
             const at = Date.parse(String(row.timestamp));
             if (!Number.isFinite(at)) return null;
+            run.seenAt = Math.max(run.seenAt, at);
+            if (word !== null && isGoAhead(word)) continue;
             run.lastAt = Math.max(run.lastAt, at);
             run.banAll ||= word === null || refuses(word);
         }

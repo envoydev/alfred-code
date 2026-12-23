@@ -45,11 +45,13 @@ const UNTRACKED_XY = '??';
 const FILE_WRITE_TOOL_RE = /^(?:Write|Edit|MultiEdit|NotebookEdit)$/;
 const PATH_KEYS = ['file_path', 'notebook_path'];
 // A secret, a file that switches a guard or one that steers an agent: always an ask, whoever made the folder.
-const ALWAYS_ASK_RE = /(?:^|\/)(?:\.git(?:\/|$)|\.husky(?:\/|$)|\.mcp\.json$|\.claude\/(?:settings[^/]*\.json$|(?:hooks|plugins)(?:\/|$))|\.claude\.json$|(?:CLAUDE|CLAUDE\.local|AGENTS)\.md$|\.cursorrules$|\.alfred(?:\/|$)|\.(?:ssh|aws|gnupg|azure|kube|docker)(?:\/|$)|\.env(?:\.[^/]*)?$|[^/]*(?:secret|credential)[^/]*)/i;
+const ALWAYS_ASK_RE = /(?:^|\/)(?:\.git(?:\/|$)|\.husky(?:\/|$)|\.mcp\.json$|\.claude\/(?:settings[^/]*\.json$|(?:hooks|plugins)(?:\/|$))|\.claude\.json$|(?:CLAUDE|CLAUDE\.local|AGENTS)\.md$|\.cursorrules$|\.alfred(?:\/|$)|\.(?:ssh|aws|gnupg|azure|kube|docker)(?:\/|$)|\.env(?:\.[^/]*)?$|[^/]*(?:secret|credential)[^/]*)/iu;
 // A file name that carries a key, a token, a password or a history.
-const CREDENTIAL_NAME_RE = /(?:(?:^|[._-])(?:tokens?|passwords?|passwd)(?:[._-]|$)|^auth\.json$|^hosts\.ya?ml$|\.tfstate(?:\.backup)?$|kubeconfig|keychain|history$|\.(?:pem|key|p12|pfx|jks|keystore|ppk)$|^id_(?:rsa|dsa|ecdsa|ed25519))/i;
-// In a run worktree: the folders whose files run by themselves or steer an agent.
-const TREE_ALWAYS_ASK_RE = /(?:^|\/)(?:\.git|\.cursor|\.claude|\.vscode|\.github\/workflows)(?:\/|$)/i;
+const CREDENTIAL_NAME_RE = /(?:(?:^|[._-])(?:tokens?|passwords?|passwd)(?:[._-]|$)|^auth\.json$|^hosts\.ya?ml$|\.tfstate(?:\.backup)?$|kubeconfig|keychain|history$|\.(?:pem|key|p12|pfx|jks|keystore|ppk)$|^id_(?:rsa|dsa|ecdsa|ed25519))/iu;
+// What runs by itself or steers an agent, in a run worktree and outside one.
+const TREE_ALWAYS_ASK_RE = /(?:^|\/)(?:\.git|\.cursor|\.claude|\.vscode|\.codex|\.gemini|\.githooks|\.circleci|\.github\/(?:workflows|actions|copilot-instructions\.md)|\.?lefthook(?:-local)?\.ya?ml|\.pre-commit-config\.yaml|\.gitlab-ci\.yml|Jenkinsfile|GEMINI\.md|\.windsurfrules)(?:\/|$)/iu;
+// Outside a worktree also: a shell or login file, and a folder the machine starts things from.
+const HOME_STARTS_RE = /(?:^|\/)(?:\.(?:zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile|gitconfig)$|[^/]*profile\.ps1$|(?:\.config\/(?:git|systemd|fish)|Library\/Launch(?:Agents|Daemons)|\.local\/bin|Start Menu\/Programs\/Startup|crontabs?|cron(?:\.[a-z]+)?)(?:\/|$))/iu;
 export const RUN_MADE_OFF = 'guard-run-made';
 
 function alwaysAsks(file: string): boolean
@@ -57,6 +59,12 @@ function alwaysAsks(file: string): boolean
     const posix = file.replace(/\\/g, '/');
     return ALWAYS_ASK_RE.test(posix) || CREDENTIAL_NAME_RE.test(posix.slice(posix.lastIndexOf('/') + 1)) || isSecretName(posix);
 }
+
+const startsSomething = (file: string): boolean =>
+{
+    const posix = file.replace(/\\/g, '/');
+    return TREE_ALWAYS_ASK_RE.test(posix) || HOME_STARTS_RE.test(posix);
+};
 
 // Whether the file's time stands inside one call: nobody has changed it since.
 function inSpan(real: string, span: Span | undefined): boolean
@@ -133,8 +141,9 @@ const gitUntil = (until: number): GitIn => (cwd) => (argv) =>
 };
 
 // Whether a create or an edit of this path is the run's. In a worktree it added after the user's newest message: a new
-// file, or one that holds only what git and the run's own calls put there. Outside: a file it created and alone changed.
-function runsWrite(run: Run, real: string, judged: unknown, gitAt: GitIn): boolean
+// file, or one that holds only what git and the run's own calls put there. Outside: a file it created and alone changed,
+// unless the path, as named or as resolved, starts or steers something.
+function runsWrite(run: Run, abs: string, real: string, judged: unknown, gitAt: GitIn): boolean
 {
     if (run.banAll) return false;
     const made = madeBy(run.rows, judged);
@@ -144,6 +153,7 @@ function runsWrite(run: Run, real: string, judged: unknown, gitAt: GitIn): boole
         return found.span.from > run.lastAt && (!fs.existsSync(real)
             || ((inSpan(real, made.wrote.get(real)) || inSpan(real, found.span)) && onlyTheRuns(real, made, found.tree, gitAt)));
     }
+    if (startsSomething(abs) || startsSomething(real)) return false;
     return made.created.has(real) && inSpan(real, made.wrote.get(real)) && onlyTheRuns(real, made, null, gitAt);
 }
 
@@ -180,8 +190,8 @@ function modesKept(tree: string, names: string[], gitIn: GitIn): boolean
 }
 
 // Whether a plain call discards only the run's own work in worktrees it added: every call that made a lost file's content
-// newer than the user's newest message, what git already holds aside, and nothing else in it. A stash never does.
-// `until` bounds its git calls, with a removal check's own deadline where there is one. Never throws.
+// newer than the user's newest message, a go-ahead included, what git already holds aside, and nothing else in it. A
+// stash never does. `until` bounds its git calls, with a removal check's own deadline where there is one. Never throws.
 export function runMadeDiscard(payload: GuardPayload, losses: TreeLoss[], single: boolean, until = Date.now() + DEADLINE_MS): boolean
 {
     try
@@ -200,8 +210,8 @@ export function runMadeDiscard(payload: GuardPayload, losses: TreeLoss[], single
             const real = isLink(lost.file) ? null : realOf(lost.file);
             const found = real === null ? null : inRunTree(real, made, gitAt);
             const wrote = real === null ? undefined : made.wrote.get(real);
-            if (real === null || !found || !wrote || !(wrote.from > run.lastAt) || !inSpan(real, wrote)) return false;
-            if (!onlyTheRuns(real, made, lost.tracked ? found.tree : null, gitAt, run.lastAt)) return false;
+            if (real === null || !found || !wrote || !(wrote.from > run.seenAt) || !inSpan(real, wrote)) return false;
+            if (!onlyTheRuns(real, made, lost.tracked ? found.tree : null, gitAt, run.seenAt)) return false;
             if (lost.tracked) tracked.set(found.tree, [...tracked.get(found.tree) ?? [], path.relative(found.tree, real).replace(/\\/g, '/')]);
         }
         return [...tracked].every(([tree, names]) => modesKept(tree, names, gitAt));
@@ -209,10 +219,11 @@ export function runMadeDiscard(payload: GuardPayload, losses: TreeLoss[], single
     catch { return false; }
 }
 
-// Whether a write call is one of the four file tools, with no `..` in its path.
+// Whether a write call is one of the four file tools, naming one path with no `..` in it.
 function fileToolCall(payload: GuardPayload): boolean
 {
     const input = (payload.tool_input ?? {}) as Record<string, unknown>;
+    if (PATH_KEYS.every((key) => input[key] !== undefined)) return false;
     return FILE_WRITE_TOOL_RE.test(String(payload.tool_name ?? '')) && !PATH_KEYS.some((key) => String(input[key] ?? '').split(/[\\/]/).includes('..'));
 }
 
@@ -225,7 +236,7 @@ export function runMadeWrite(payload: GuardPayload, abs: string): boolean
         const real = realOf(abs);
         if (real === null || alwaysAsks(abs) || alwaysAsks(real) || !fileToolCall(payload)) return false;
         const run = runOf(payload, 'guard-cross-project-write', RUN_MADE_OFF, 'run-made');
-        return run !== null && runsWrite(run, real, payload.tool_use_id, gitUntil(Date.now() + DEADLINE_MS));
+        return run !== null && runsWrite(run, abs, real, payload.tool_use_id, gitUntil(Date.now() + DEADLINE_MS));
     }
     catch { return false; }
 }

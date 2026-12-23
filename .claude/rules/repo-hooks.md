@@ -357,8 +357,11 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   typed or queued message (`lastSaidAt`), with the user present, asks instead of parking; an unreadable list parks.
   **One pass route under auto-run**, main session only, with its own switch: `run-made.mts` (`guard-run-made`) lets
   two acts go on. A write by `Write`, `Edit`, `MultiEdit` or `NotebookEdit` (no shell command, no MCP tool) into a
-  worktree this session added after the user's newest message, or onto a file its Write created. A discard or a forced
-  removal in such a worktree only where every call that made the lost content is newer than that message, what git already
+  worktree this session added after the user's newest message (a bare go-ahead aside, `lastAt`), or onto a file its
+  Write created. What runs by itself or steers something always asks, in a worktree (`TREE_ALWAYS_ASK_RE`) and outside
+  one (those, shell and login files and start folders, `HOME_STARTS_RE`), and so does a call naming both `file_path` and
+  `notebook_path`. A discard or a forced removal in such a worktree only where every call that made the lost content is
+  newer than the user's newest message of any kind, a go-ahead or an ask's answer included (`seenAt`), what git already
   holds aside; a redirect, a second hard link or a submodule recursion holds it. An existing file passes only where
   replaying the run's calls over `HEAD:<file>` (or over its creating Write) gives the text on disk to the character. Its
   git calls share one 10 s deadline. `guard-catastrophic-rm-trees.mts` asks for a removal over uncommitted work, with

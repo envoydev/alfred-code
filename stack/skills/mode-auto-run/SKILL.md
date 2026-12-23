@@ -22,9 +22,10 @@ act for the user in the close.
 Two acts go on alone, on what this run made, so run them and do not park them yourself:
 
 - a discard, or a removal of a worktree it added, that loses only work its Write or Edit calls made since the user's
-  newest message;
-- a write by Write, Edit, MultiEdit or NotebookEdit into a worktree it added after that message, or onto a file it
-  created, where nobody else has written.
+  newest message, a bare 'yes' or 'go on' included;
+- a write by Write, Edit, MultiEdit or NotebookEdit into a worktree it added after the user's newest message, a bare
+  go-ahead aside, or onto a file it created, where nobody else has written. A file that runs by itself or steers
+  something (a shell profile, a hook, a workflow, agent settings) asks even so.
 
 A refusal in the words the guard knows ends both, in any message, one about pushing alone aside, and so does a
 compaction.
@@ -32,7 +33,7 @@ compaction.
 No word of a prompt opens an act. A read, create or edit outside the project that the user asked for is still parked or
 asked: set it aside, do the rest, and list it at the end. A folder the user names in `AllowWriteOutside` needs no ask.
 
-Always an ask, whatever the prompt says: a discard of uncommitted work the run did not make, a stash, a delete outside
+Always an ask, whatever the prompt says: a discard of uncommitted work the run did not make, a stash drop, a delete outside
 the project, a secret, a guard switched off, remote or encoded code, a force push, the commit gate, a recursive delete
 of a root, home, project or current folder. A seat gets no pass: the main session runs the act.
 

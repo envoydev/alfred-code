@@ -142,3 +142,63 @@ test('the run-made check asks past one deadline for its git calls', { skip: proc
     holds(verdict(fx, RM, session(fx, rows), bash(`git -C ${t.dir} checkout -- .`), { env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` } }), 'past the deadline');
     assert.ok(Date.now() - started < 15000, `${Date.now() - started} ms`);
 });
+
+test('a file outside a worktree that starts or steers something asks, though the run created it', () =>
+{
+    const fx = fixture();
+    const rels = ['.zshrc', '.zshenv', '.zprofile', '.zlogin', '.bashrc', '.bash_profile', '.bash_login', '.profile', '.gitconfig', '.config/git/config',
+        'Library/LaunchAgents/a.plist', 'Library/LaunchDaemons/a.plist', '.config/systemd/user/a.service', '.config/fish/config.fish', '.local/bin/tool',
+        '.codex/config.toml', '.gemini/settings.json', '.vscode/tasks.json', '.cursor/hooks.json', '.githooks/pre-commit', 'Jenkinsfile',
+        'Documents/PowerShell/Microsoft.PowerShell_profile.ps1', 'Documents/WindowsPowerShell/profile.ps1',
+        'AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/a.bat', 'etc/cron.d/job', 'etc/cron.daily/job', 'var/spool/cron/crontabs/me'];
+    const files = rels.map((rel) => fx.put(rel));
+    const plain = fx.put('notes-dir/profile.md');
+    const s = session(fx, [...files, plain].flatMap((file) => writeCall(fx.proj, file)));
+    passes(verdict(fx, OUTSIDE, s, write(plain)), 'the control');
+    for (const [i, file] of files.entries()) holds(verdict(fx, OUTSIDE, s, write(file)), rels[i] as string);
+});
+
+test('a name the file system folds to a steering one asks', () =>
+{
+    const fx = fixture();
+    const { dir, made } = beside(fx);
+    const s = session(fx, made);
+    for (const rel of ['AGENTſ.md', '.ſsh/config', '.vſcode/tasks.json', 'api.toKen'])
+        holds(verdict(fx, OUTSIDE, s, write(path.join(dir, ...rel.split('/')))), rel);
+});
+
+test('build, hook and agent files of a run worktree ask', () =>
+{
+    const fx = fixture();
+    const { dir, made } = beside(fx);
+    const s = session(fx, made);
+    for (const rel of ['.githooks/pre-commit', 'lefthook.yml', '.pre-commit-config.yaml', '.gitlab-ci.yml', '.circleci/config.yml', 'Jenkinsfile',
+        '.github/actions/a/action.yml', '.github/copilot-instructions.md', 'GEMINI.md', '.windsurfrules', '.codex/config.toml', '.gemini/settings.json'])
+        holds(verdict(fx, OUTSIDE, s, write(path.join(dir, ...rel.split('/')))), rel);
+    for (const rel of ['package.json', 'Makefile', 'docs/jenkinsfile.md'])
+        passes(verdict(fx, OUTSIDE, s, write(path.join(dir, ...rel.split('/')))), rel);
+});
+
+test('a call that names both a file and a notebook asks', () =>
+{
+    const fx = fixture();
+    const { dir, made } = beside(fx);
+    const s = session(fx, made);
+    const one = path.join(dir, 'a.txt');
+    passes(verdict(fx, OUTSIDE, s, write(one)), 'the control');
+    holds(verdict(fx, OUTSIDE, s, tool('Write', { file_path: one, notebook_path: path.join(dir, 'n.ipynb'), content: 'x' })), 'both');
+    holds(verdict(fx, OUTSIDE, s, tool('NotebookEdit', { file_path: one, notebook_path: path.join(dir, 'n.ipynb'), new_source: 'x' })), 'both, a notebook edit');
+});
+
+test('a word of refusal the guard knows ends a write', () =>
+{
+    const fx = fixture();
+    const { dir, made } = beside(fx);
+    const fresh = write(path.join(dir, 'fresh.txt'));
+    passes(verdict(fx, OUTSIDE, session(fx, made, { prompt: 'refactor the parser and run the tests' }), fresh), 'the control');
+    for (const prompt of ['ask before you change it', 'preserve my notes', 'retain the old file', 'refrain from edits there', 'I refuse that', 'protect the config',
+        'let the file remain', 'my change must survive', 'that is off the table', 'save all of it',
+        // Ordinary prompts that now cost an ask.
+        'refactor the protected route', 'fix the remaining tests', 'preserve the order in the output'])
+        holds(verdict(fx, OUTSIDE, session(fx, made, { prompt }), fresh), prompt);
+});

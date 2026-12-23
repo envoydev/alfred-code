@@ -1685,8 +1685,9 @@ Nothing to do in an installed project beyond the update.
 ## after 3.28.0 - auto-run goes on with its own work
 
 - Under auto-run the run now discards, or removes with `--force`, its own work in a worktree it added: work its Write or
-  Edit calls made since your newest message.
-- It also writes there, and onto a file it created, with Write, Edit, MultiEdit or NotebookEdit. A refusal in the words
+  Edit calls made since your newest message, a bare 'yes' or 'go on' included.
+- It also writes there, and onto a file it created, with Write, Edit, MultiEdit or NotebookEdit. A file that runs by
+  itself or steers something (a shell profile, a hook, a workflow, agent settings) asks even so. A refusal in the words
   the guard knows ends both.
 - No word of a prompt opens an act. An outside read, create or edit is set aside and listed at the end, and the run goes
   on with the rest. A folder you name in `AllowWriteOutside` needs no ask.

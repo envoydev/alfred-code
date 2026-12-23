@@ -53,7 +53,11 @@ test('a discard takes only the run\'s own lines, written after the user\'s newes
     const rows = [...t.made, ...editCall(fx.proj, t.app)];
     const command = bash(`git -C ${t.dir} checkout -- app.js`);
     passes(verdict(fx, RM, session(fx, rows), command), 'the run\'s own edit');
-    passes(verdict(fx, RM, session(fx, [...rows, later('go on')]), command), 'a go-ahead after it');
+    // A go-ahead is a message too: it may answer "discard it?" or follow the user's own look at the file.
+    passes(verdict(fx, RM, session(fx, [typed('yes', Date.now() - 30000), ...rows]), command), 'a yes before the work');
+    const answer = { toolUseResult: { answers: { 'Keep it?': 'yes' } }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q', content: 'ok' }] } };
+    for (const [why, row] of [['yes', later('yes')], ['ok', later('ok')], ['thanks', later('thanks')], ['Go on', later('Go on')], ['an answer', later('', answer)]] as const)
+        holds(verdict(fx, RM, session(fx, [...rows, row]), command), why);
     for (const word of ['revert that', 'I want to review the edits first', 'looks good so far'])
         holds(verdict(fx, RM, session(fx, [...rows, later(word)]), command), word);
     const u = tree(fx);
