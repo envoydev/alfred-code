@@ -89,21 +89,31 @@ function runScope(args: { scope: string; action: string }, stampScope: string, f
     return stamped && ENUMS.scope.values.includes(stamped) ? stamped : args.action === 'install' && firstInstall ? 'local' : 'project';
 }
 /**
- * The rule lines of a workspace's top root that no member pick may take from it, or null where this project is no such root: the
- * locked always-on rules, and a rule with a marked native copy - a root writes none for a rule a member alone picked. A stamp
- * records no rule pick anywhere else, and a release that marked the root's own rules as held for a member pruned them.
+ * The rule lines a workspace's top root holds as its own; null where this project is no such root. A root is one with a joined child, the answered role, or a rule held for members, and no parent -
+ * a root whose last child left, or with the workspace switched off, is one still.
+ *
+ * Its own: the locked always-on rules, a rule its store records that is not held for members (the test `addToStore` uses), and
+ * one with a marked native copy that no child's keep asks for - a root writes none for a rule a member alone picked. A release
+ * that marked the root's own rules as held for a member pruned them.
  */
 function rootRules(ctx: InstallerContext): Set<string> | null
 {
-    if (!ctx.wsPrep.on || ctx.wsPrep.parent || !workspace.readWorkspace(ctx.projectRoot, { dataRoot: ctx.dataInfo.root }).view.children.length) return null;
+    if (ctx.wsPrep.parent) return null;
+    const { view, record } = workspace.readWorkspace(ctx.projectRoot, { dataRoot: ctx.dataInfo.root });
+    const held = ((ctx.stampFile && stampLayer.readMemberPicks(ctx.stampFile)) || []).filter((line) => line.startsWith('rule ')).map((line) => line.slice(5));
+    if (view.parent || !(view.children.length || record.role === 'root' || held.length)) return null;
     const marked = (name: string): boolean =>
     {
         const file = path.join(ctx.claudeDir, 'rules', `${name}.md`);
         try { return fs.lstatSync(file).isFile() && hasMarker(fs.readFileSync(file, 'utf8')); }
         catch { return false; }
     };
-    const held = (ctx.stampFile && stampLayer.readMemberPicks(ctx.stampFile)) || [];
-    return new Set([...((ctx.always.rules || []) as string[]).map((name) => `rule ${name}`), ...held.filter((line) => line.startsWith('rule ') && marked(line.slice(5)))]);
+    const always = (ctx.always.rules || []) as string[];
+    const recorded = Object.keys(((ctx.stampFile && stampLayer.readLibrary(ctx.stampFile)) || {}).rules || {});
+    // A rule kept for a set-aside child has a marked copy too, and is not the root's for that.
+    const kept = new Set([...((ctx.stampFile && stampLayer.readKeptOnly(ctx.stampFile)) || []), ...Object.values(view.keptFor || {}).flat()]);
+    const own = new Set([...always, ...recorded.filter((name) => !held.includes(name)), ...held.filter((name) => marked(name) && !kept.has(`rule ${name}`))].map((name) => `rule ${name}`));
+    return own;
 }
 // D1: the frozen twins are gone; the setting that chose them refuses.
 const SHELL_SEED_RETIRED = 'the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer';
