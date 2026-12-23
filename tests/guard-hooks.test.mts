@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { pathToFileURL } from 'node:url';
+import { appendedCopy } from '../scripts/seed-sandbox.mts';
 import { REVIEW_ROW, askText, blockText, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, verdictOf } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
@@ -261,18 +261,15 @@ test('guard-catastrophic-rm: a lesser harm never speaks alone for a command that
   assert.match(blockText(denied), /^Blocked: this command recursively deletes `\.git`\.[\s\S]*\nAnd this discards uncommitted work/);
 });
 
-// An ES module's exports cannot be replaced from outside: a load hook appends the wrapping to the module's own source,
-// so its importers and its own calls all see it
+// An ES module's exports cannot be replaced from outside: the wrapping is appended to the module in a copy of the hooks,
+// so its importers and its own calls all see it. Returns that copy's rm guard.
 // `part` is the file that declares `name`: shell-writes.mts keeps its exports as re-exports of its parts, and a re-export is no binding to assign.
-const wrapShellWrites = (file: string, name: string, wrapper: string, part = 'shell-writes.mts') => {
-  const appended = `\n;{ const real = ${name}; ${name} = ${wrapper}; }\n`;
-  fs.writeFileSync(file, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith(${JSON.stringify('/stack/hooks/' + part)}) ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
-  return ['--import', pathToFileURL(file).href];
-};
+const wrappedRmGuard = (into: string, name: string, wrapper: string, part: string) =>
+  path.join(appendedCopy(into, `stack/hooks/${part}`, `\n;{ const real = ${name}; ${name} = ${wrapper}; }\n`, ['stack/hooks']), 'stack', 'hooks', 'guard-catastrophic-rm.js');
 test('guard-catastrophic-rm: a throw while naming the target still blocks, under the command opening (T7 review Minor 2)', () => {
-  const preload = wrapShellWrites(path.join(TMP, 'throw-on-naming.mjs'), 'groupsAsCuts', "(...args) => { if (new Error().stack.includes('wipeTargetOf')) { process.stderr.write('stub threw\\n'); throw new Error('naming failed'); } return real(...args); }", 'shell-writes-walk.mts');
-  const r = hookSpawn([...preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
-    { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, cwd: TMP }), encoding: 'utf8' });
+  const guard = wrappedRmGuard(path.join(TMP, 'throw-on-naming'),'groupsAsCuts', "(...args) => { if (new Error().stack.includes('wipeTargetOf')) { process.stderr.write('stub threw\\n'); throw new Error('naming failed'); } return real(...args); }", 'shell-writes-walk.mts');
+  const r = hookSpawn([guard],
+    { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, cwd: TMP }), encoding: 'utf8' });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
   assert.match(r.stderr, /stub threw/, 'the stub engaged: the throw is the case');
   assert.match(askText(r), /^alfred-code guard-catastrophic-rm: this command recursively deletes `rm -rf \/`\./, askText(r));
@@ -280,9 +277,9 @@ test('guard-catastrophic-rm: a throw while naming the target still blocks, under
 
 test('guard-catastrophic-rm: a throw while reading the rm half beside a discard still asks about the discard (final re-review)', () => {
   const dir = scratchRepo();
-  const preload = wrapShellWrites(path.join(TMP, 'throw-on-wipe.mjs'), 'blankHeredocs', "(...args) => { if (new Error().stack.includes('wipeReason')) { process.stderr.write('stub threw\\n'); throw new Error('wipe read failed'); } return real(...args); }", 'shell-writes-quote.mts');
-  const r = hookSpawn([...preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
-    { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git checkout -- a.txt' }, cwd: dir }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
+  const guard = wrappedRmGuard(path.join(TMP, 'throw-on-wipe'),'blankHeredocs', "(...args) => { if (new Error().stack.includes('wipeReason')) { process.stderr.write('stub threw\\n'); throw new Error('wipe read failed'); } return real(...args); }", 'shell-writes-quote.mts');
+  const r = hookSpawn([guard],
+    { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git checkout -- a.txt' }, cwd: dir }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
   assert.match(r.stderr, /stub threw/, 'the stub engaged: the throw is the case');
   assert.match(askText(r), /this discards uncommitted work/, askText(r));

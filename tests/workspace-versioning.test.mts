@@ -15,7 +15,7 @@ import * as variablesModule from '../scripts/install/variables.mts';
 import * as selection from '../scripts/install/selection.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { heldFile, heldValues } from './variables-fixture.mts';
-import { seedRun, POSIX_ONLY } from '../scripts/seed-sandbox.mts';
+import { appendedCopy, seedRun, POSIX_ONLY }from '../scripts/seed-sandbox.mts';
 
 type Env = Record<string, string>;
 type Log = (line: string) => void;
@@ -69,6 +69,7 @@ interface Look { own: string | undefined; read: string | undefined; row: string 
 interface ScenarioStep<Row>
 {
     at?: string; act?: string; args?: string[]; env?: Env;
+    seed?: string;   // the installer the step runs, where it is not this tree's
     before?: (work: string) => void;
     after?: (work: string) => Row | void;
 }
@@ -204,7 +205,7 @@ const API = 'api';
 function scenario<Row = Look>(steps: ScenarioStep<Row>[]): ReturnType<typeof seedRun<null, Row>>
 {
     return seedRun(steps.map((s) => s.act || 'install'), '', {
-        plugins: PLUGINS, source: SOURCE, seed: SEED,
+        plugins: PLUGINS, source: SOURCE, seed: steps.map((s) => s.seed ?? SEED),
         cwds: steps.map((s) => path.join('ws', s.at || '')),
         env: steps.map((s) => ({ ALFRED_CODE_WORKSPACE: '1', ...(s.env || {}) })),
         args: steps.map((s, i) => (repo, work) =>
@@ -634,11 +635,10 @@ test('ownVersioningLine throws a defect instead of hiding it', () =>
 // P6 (parked fixes): a run whose advice read failed has no firm mark, so the remover would judge the seed on a guess; it waits.
 test('a linked child whose advice read failed keeps its stack seed this run and says so', POSIX_ONLY, () =>
 {
-    const spy = path.join(TMP, 'advice-fail.mjs');
-    // An ES module's exports cannot be replaced from outside: a load hook appends the stand-in to the module's own source.
+    // An ES module's exports cannot be replaced from outside: the stand-in is appended to the module in a copy of this tree.
     const appended = `\n;docsVersioningAdvice = () => { throw new Error('advice down'); };\n`;
-    fs.writeFileSync(spy, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/docs-domains.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
-    const r = scenario([{}, { at: API, after: look }, { at: API, act: 'update', before: join, env: { NODE_OPTIONS: `--import ${pathToFileURL(spy).href}` }, after: look }]);
+    const copy = appendedCopy(path.join(TMP, 'advice-fail'), 'scripts/install/docs-domains.mts', appended);
+    const r = scenario([{}, { at: API, after: look }, { at: API, act: 'update', before: join, seed: path.join(copy, 'scripts', 'install', 'alfred-code.js'), after: look }]);
     assert.deepStrictEqual(r.steps[2], { own: 'git', read: 'git', row: hashOf('git'), answered: [] }, r.outs[2]);
     assert.ok(r.outs[2] !== undefined);
     assert.match(r.outs[2], /workspace: ALFRED_CODE_DOCS_VERSIONING in \.alfred\/variables\.json is left as it is - the docs versioning advice could not be read this run/, r.outs[2]);

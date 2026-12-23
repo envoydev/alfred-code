@@ -281,7 +281,8 @@ test('stage 1 A3: a recursive symbol grep in the main session writes no probe ro
   const dir = project('sym-');
   assert.equal(own(dir, 'grep -rn SearchTermNormalizer .').status, 0);
   assert.equal(own(dir, 'grep -rn "cartTotal(" .').status, 0);
-  assert.deepStrictEqual(rowsIn(dir).filter((x) => x.mode === 'probe'), [], 'the symbol-grep probe is gone');
+  // a dispatcher run past 1,000 ms adds its own 'slow' probe row by design
+  assert.deepStrictEqual(rowsIn(dir).filter((x) => x.mode === 'probe' && x.kind !== 'slow'), [], 'the symbol-grep probe is gone');
 });
 test('audit 2026-10-10: the dispatcher\'s own checks stand down where the stack does - a repo never set up, hook_profile minimal', () => {
   const bare = fs.realpathSync(fs.mkdtempSync(path.join(TMP, 'unset-')));
