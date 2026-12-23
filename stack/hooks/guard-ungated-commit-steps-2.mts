@@ -458,9 +458,21 @@ export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string
   return { asked, at, takenBack: back && !at };
 }
 
+// The same for an `authorized:` quote: does a no the person PICKED stand after the newest turn or answer that holds the quoted
+// words? A typed refusal is read by the newest-turn checks. Words typed again after a no open the act again.
+export function quoteTakenBack(ctx: UngatedCommitContext, quote: string, gate: string | undefined): boolean {
+  const scan = transcriptScan(ctx);
+  const holds = (part: Partial<typeof scan>) => quoteTyped(ctx, quote, { typedRaw: [], answers: [], ...part } as unknown as typeof scan, gate);
+  const since = Math.max(0, ...scan.typedRaw.filter((t) => holds({ typedRaw: [t] })).map((t) => t.ts),
+    ...scan.answers.filter((a) => a.user && holds({ answers: [a] })).map((a) => a.ts));
+  // words with no time cannot be ordered against a no (every row of a real transcript carries its time)
+  return since > 0 && refusedSince(ctx, since, quote, gate, true);
+}
+
 // Does a no stand after `since`, the person's own pick (0 where only a hook picked it)? A no is a typed refusal of the act, or
-// a no picked on a question that names it. A person's later typed or picked yes lifts it.
-function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, gate: string | undefined): boolean {
+// a no picked on a question that names it. A person's later typed or picked yes lifts it. `picksOnly`: a person's picked no
+// alone counts as a no.
+function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, gate: string | undefined, picksOnly = false): boolean {
   const scan = transcriptScan(ctx);
   const words: Array<{ ts: number, no: boolean }> = [];
   const pr = namesPr(label);
@@ -468,11 +480,11 @@ function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, 
   for (const t of scan.typedRaw) {
     if (!(t.ts > since)) continue;
     const read = readTurn(t.said ?? t.text, gate);
-    if (read.refused || (pr && (read.prRefused || PR_STOPPED.test(t.said ?? t.text)))) words.push({ ts: t.ts, no: true });
+    if (read.refused || (pr && (read.prRefused || PR_STOPPED.test(t.said ?? t.text)))) { if (!picksOnly) words.push({ ts: t.ts, no: true }); }
     else if (read.asks && !t.notice) words.push({ ts: t.ts, no: false });
   }
   for (const a of scan.answers) {
-    if (!(a.ts > since)) continue;
+    if (!(a.ts > since) || (picksOnly && !a.user)) continue;
     for (const [question, one] of a.picks || []) {
       if (pickedNo(question, one, gate, String(label))) words.push({ ts: a.ts, no: true });
       else if (a.user && pickConsents(question, one, gate)) words.push({ ts: a.ts, no: false });

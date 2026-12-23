@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { foreignWords } from '../scripts/hook-test-env.mts';
+import { OWN_FILES_WORDS } from '../stack/hooks/quality-run-units.mts';
 import { transcript as fixtureTranscript } from './auto-run-fixture.mts';
 import { HOOK, TMP, type Question, type Project, PARK_LEAD, DECIDE, REPEAT, COVERED, project, q, typedRow, toolUse, toolResult, classifierDenial, MINUTE, typedAgo, append, send, decision, reason, answers, rowsOf, kinds, live, parkText, assertParked, COMMIT_WHY, HOLD_TAIL } from './auto-run-asks-fixture.mts';
 
@@ -503,6 +504,33 @@ test('the project ask shows to a present user at guard level low too', () =>
     const p = live('proj-low');
     const r = send(p, 'proj-low', [q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true)], typedAgo(), { ALFRED_CODE_GUARD_LEVEL: 'low' });
     assert.notStrictEqual(decision(r), 'deny', r.stdout);
+});
+
+const shown = (name: string, ...asks: Array<ReturnType<typeof q>>) =>
+{
+    const p = live(name);
+    const r = send(p, name, asks, typedAgo());
+    assert.notStrictEqual(decision(r), 'deny', `${name}: ${r.stdout}`);
+    assert.strictEqual(answers(r), null, name);
+};
+
+// Review T4-T6 N1: a folder's name is not an act, so a project called `merge` parked the ask for every project of the workspace.
+test('the project ask shows with 1, 5 and 9 projects, one named like an act included', () =>
+{
+    const names = ['merge', 'push', 'delete', 'remove', 'release', 'publish', 'commit', 'ship', 'land'];
+    for (const count of [1, 5, 9])
+    {
+        const first = names.slice(0, count).map((n, i) => (i ? n : `${n} (Recommended)`));
+        const sizes = count === 1 ? [1] : count === 5 ? [3, 2] : [3, 3, 3];
+        let at = 0;
+        shown(`proj-${count}`, ...sizes.map((size, i) => q(`${PROJECTS}?${sizes.length > 1 ? ` (${i + 1} of ${sizes.length})` : ''}`, first.slice(at, (at += size)), true)));
+    }
+});
+
+test('the project ask takes the script\'s own words behind the question, on either side of the count', () =>
+{
+    for (const [i, tail] of [`${OWN_FILES_WORDS} (1 of 2)`, `(1 of 2) ${OWN_FILES_WORDS}`, 'Type \u2019.\u2019 for this folder\u2019s own files.'].entries())
+        shown(`proj-own-${i}`, q(`${PROJECTS}? ${tail}`, ['app (Recommended)', 'libs/merge'], true));
 });
 
 // The opening words alone decide nothing: a pick that could be read as an act parks as any other ask.

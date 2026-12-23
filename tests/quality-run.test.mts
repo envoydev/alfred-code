@@ -86,6 +86,9 @@ test('a second plan of one session names its open run and still starts the new o
     const notes = second.out.filter((l) => l.includes('is still open'));
     assert.strictEqual(notes.length, 1, second.out.join('\n'));
     assert.match(String(notes[0]), new RegExp(`^note: this session's run ${idOf(first.out)} is still open: .*next ${idOf(first.out)}.*release ${idOf(first.out)}`));
+    // Review T4-T6 N2: `release` hands a run off, so a new session's `resume` takes it up again.
+    assert.match(String(notes[0]), /hands it to a new session and does not end it/);
+    assert.doesNotMatch(String(notes[0]), /end it by 'release/);
     assert.notStrictEqual(idOf(second.out), idOf(first.out));
     // two live runs of one session on a project are one note to another session
     const other = run(root, acct, 's2', ...loop('code .'));
@@ -111,6 +114,36 @@ test('a call from a folder that does not hold the run is printed whole, and runs
     assert.strictEqual(two.code, 2);
     assert.match(two.err, /make the same call again from .*/);
     assert.strictEqual(two.err.split('\n').length, 1, two.err);
+});
+
+// Review T7-T8 I4 and M9: what a unit still holds open goes over a hand-off on its own line, its verdict beside it.
+test('an open unit keeps a note and its verdict on the line resume and next print', () =>
+{
+    const { root } = workspace(['app']);
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    const id = idOf(run(root, acct, 's1', ...loop('code app')).out);
+    const set = (...args: string[]) => exact(root, acct, 's1', 'set', id, ...args);
+    const lineOf = (out: string[]): string => String(out.find((l) => l.startsWith('unit: ')));
+    const open = 'open: src/a.ts:12 long method | deferred: src/b.ts:40 split the store';
+    assert.deepStrictEqual(set('1', '--note', `${open}\n  and more`).out, ['unit 1: noted']);
+    assert.ok(lineOf(exact(root, acct, 's1', 'next', id).out).endsWith(` | note ${open} and more`), 'next');
+    assert.doesNotMatch(lineOf(exact(root, acct, 's1', 'next', id).out), /verdict/);
+    set('1', '--round', '1');
+    set('1', '--verdict', 'PLATEAU');
+    const bound = 2000;
+    const long = set('1', '--note', 'x'.repeat(bound + 1));
+    assert.deepStrictEqual([long.code, long.err], [2, `--note takes ${bound} characters at most, this one has ${bound + 1}: say it shorter`]);
+    assert.strictEqual(set('1', 'done', '--note', 'x'.repeat(bound + 1)).code, 2);
+    assert.strictEqual(set('1', '--note', 'x'.repeat(bound)).code, 0);
+    set('1', '--note', open);
+    exact(root, acct, 's1', 'release', id);
+    const resumed = exact(root, acct, 's2', 'resume', '--skill', 'loop', '--', 'resume');
+    assert.ok(lineOf(resumed.out).endsWith(` | verdict PLATEAU | note ${open}`), resumed.out.join('\n'));
+    exact(root, acct, 's2', 'set', id, '1', 'done', '--note', 'two open');
+    const over = exact(root, acct, 's2', 'set', id, '1', '--note', 'late');
+    assert.deepStrictEqual([over.code, stored(root, id).units[0].note], [2, 'two open']);
+    assert.match(over.err, /unit 1 is done/);
 });
 
 test('no question of the project ask holds one option', () =>

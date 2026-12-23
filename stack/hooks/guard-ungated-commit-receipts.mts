@@ -605,7 +605,8 @@ export const namesPr = (label: unknown) => CONSENT_PR.test(String(label)) || mad
 export function pickedNo(question: string, label: string, gate: string | undefined, picked = '') {
   const said = normQuote(label).replace(CURLY_APOSTROPHE, "'");
   const act = gate === 'PUSH-GATE' ? 'push' : 'commit';
-  if (!NO_PICK.test(said) && !new RegExp(String.raw`^don'?t\s+${act}(?![\w-])`, 'i').test(said)) return false;
+  // 'Leave everything uncommitted' is the commit ask's own no
+  if (!NO_PICK.test(said) && !leftUncommitted(said) && !new RegExp(String.raw`^(?:don'?t|do\s+not)\s+${act}(?![\w-])`, 'i').test(said)) return false;
   return (gate === 'PUSH-GATE' ? /\b(?:push|publish|release|ship|merge|PR\b|pull[\s-]?request)/i : /\b(?:commit|land)/i).test(question)
     && !asksOtherAct(question, gate, picked) && !consentIn(said, gate);
 }

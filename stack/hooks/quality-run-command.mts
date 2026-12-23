@@ -16,6 +16,7 @@ import { Refusal, brokenHolds, brokenIn, fileNote, handOffLine, handedOn, heldLi
 const ENTRY_FILE = fileURLToPath(new URL('./quality-run.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 const MAX_ROUNDS = 3;
+const MAX_NOTE = 2000;
 
 // One call at a time judges and writes the run files of a workspace.
 const locked = <T,>(here: Here, work: () => T): T => withLock(here.outer, (file) => refuse(`another call holds the run files: type the command again, or delete ${file}`), work);
@@ -77,7 +78,7 @@ function plan(skill: Skill, raw: string, picked: string): void
         for (const old of taken.lost || !me ? [] : runsOf(here.root).runs) if (old.id !== run.id && old.session === me && old.skill === skill && old.args === raw && untouched(old)) dropRun(here.root, old.id);
         // This session's own run that is still open stays, and is named once: a later `resume` could take it.
         const open = me ? runsOf(here.root).runs.find((old) => old.id !== run.id && old.session === me && old.skill === skill && unfinished(old) && !old.released) : undefined;
-        return open ? [...taken.notes, `note: this session's run ${open.id} is still open: go on with it by 'next ${open.id}', or end it by 'release ${open.id}'`] : taken.notes;
+        return open ? [...taken.notes, `note: this session's run ${open.id} is still open: go on with it by 'next ${open.id}', or end it by 'set ${open.id} <n> skipped' on each open unit - 'release ${open.id}' hands it to a new session and does not end it`] : taken.notes;
     });
     say(`run: ${run.id}`);
     for (const note of notes) say(note);
@@ -170,6 +171,8 @@ function change(here: Here, id: string, rest: string[]): void
     }
     const unit = run.units.find((u) => String(u.n) === rest[0]);
     if (!unit) return refuse(`run ${run.id} has no unit ${String(rest[0])}: it has 1 to ${run.units.length}`);
+    const note = tidy(value('--note') ?? '');
+    if (note.length > MAX_NOTE) return refuse(`--note takes ${MAX_NOTE} characters at most, this one has ${note.length}: say it shorter`);
     const baseline = value('--baseline');
     const round = value('--round');
     const answer = value('--answer');
@@ -209,15 +212,22 @@ function change(here: Here, id: string, rest: string[]): void
         unsaid(unit);
         say(`round ${round}`);
     }
+    else if (rest[1] === '--note')
+    {
+        // What the unit still holds open, kept for a session that takes the run over.
+        if (unit.state !== 'open') return refuse(`unit ${unit.n} is ${unit.state}: --note alone goes on an open unit`);
+        unit.note = note;
+        say(`unit ${unit.n}: noted`);
+    }
     else
     {
         const state = rest[1];
-        if (state !== 'done' && state !== 'blocked' && state !== 'skipped') return refuse('set takes done, blocked or skipped, --baseline <sha>, --round <k> or --answer <kind>');
+        if (state !== 'done' && state !== 'blocked' && state !== 'skipped') return refuse('set takes done, blocked or skipped, --note <text>, --baseline <sha>, --round <k> or --answer <kind>');
         // Where the file takes no write, no verdict could be recorded: the step goes on to say so, with the whole list.
         if (state === 'done' && run.skill === 'loop' && !unit.verdict && !unwritable(run.root)) return refuse(`unit ${unit.n} has no verdict: record it first - ${verdictAsk(run, unit.n)}`);
         if (state !== 'done') unsaid(unit);
         unit.state = state;
-        unit.note = tidy(value('--note') ?? '');
+        unit.note = note;
         say(`unit ${unit.n}: ${state}`);
     }
     save(run);

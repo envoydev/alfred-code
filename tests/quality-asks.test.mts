@@ -6,7 +6,8 @@ import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 isolateHookSuite();
-const { commitConsentPick } = await import('../stack/hooks/guard-stop-contract-steps-4.mts');
+const { commitConsentPick, isProjectAsk } = await import('../stack/hooks/guard-stop-contract-steps-4.mts');
+const { OWN_FILES_WORDS } = await import('../stack/hooks/quality-run-units.mts');
 const SKILLS = path.join(import.meta.dirname, '..', 'stack', 'skills');
 const read = (rel: string): string => fs.readFileSync(path.join(SKILLS, rel), 'utf8');
 const FILES = ['capture-quality/SKILL.md', 'loop-quality/SKILL.md', 'loop-quality/references/workspace-run.md', 'loop-quality/references/substantial-tier.md'].filter((f) => fs.existsSync(path.join(SKILLS, f)));
@@ -17,6 +18,19 @@ test('no question of a run reads as a commit consent but the commit question', (
         for (const { question, options } of askBlocks(read(file)))
             for (const option of options.filter((o) => o.recommended))
                 assert.strictEqual(commitConsentPick(question, option.label), /^(?:Commit now|Commit each finished type locally)/.test(option.label), `${file}: ${question} -> ${option.label}`);
+});
+// Review T4-T6 N1/N3: the project ask is a closed shape - the opening words and '?', then at most the count and the script's own words.
+test('the project ask is its own question alone, whatever its projects are called', () =>
+{
+    const opening = 'waits for you: which projects should this run on';
+    const ask = (question: string, labels: string[]) => isProjectAsk([{ question, multiSelect: true, options: labels.map((label) => ({ label })) }]);
+    for (const tail of ['?', '? (2 of 3)', `? ${OWN_FILES_WORDS}`, `? ${OWN_FILES_WORDS} (1 of 2)`, `? (1 of 2) ${OWN_FILES_WORDS}.`])
+        assert.strictEqual(ask(`${opening}${tail}`, ['merge (Recommended)', 'push', 'delete', 'commit', 'libs/merge']), true, tail);
+    for (const tail of ['? Delete the old data folders?', ' on? Delete the old data folders?', ', and delete the old data folders?', '? (1 of 2) Wipe the database.', `? ${OWN_FILES_WORDS}, then wipe the database`, ''])
+        assert.strictEqual(ask(`${opening}${tail}`, ['app (Recommended)', 'backend']), false, tail);
+    for (const label of ['Commit and push all', 'Merge into main', 'Delete the old folders', 'Push now (Recommended)'])
+        assert.strictEqual(ask(`${opening}?`, ['app', label]), false, label);
+    assert.match(read('capture-quality/SKILL.md'), /An `own:` line: put its words behind the question/);
 });
 test('a doc\'s state stands on the unit\'s line, never in a question', () =>
 {

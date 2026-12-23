@@ -248,9 +248,11 @@ export function leaveOut(here: Here, project: string): string[]
     const paths = here.place.kind === 'root' && !project ? here.place.projects.map((p) => p.path) : [];
     return paths.filter((p) => !paths.some((q) => p.startsWith(`${q}/`)));
 }
+// The words the script adds to the project ask; the stop hook's closed shape takes these and no other.
+export const OWN_FILES_WORDS = 'type \'.\' for this folder\'s own files';
 // Whether the root tracks a file outside its projects; no git, or a git that fails, names nothing.
 export const ownFiles = (here: Here): string[] => (spawnSync('git', ['-c', 'core.fsmonitor=false', 'ls-files', '-z', '--', '.', ...leaveOut(here, '').map((p) => `:(exclude,literal)${p}`)],
-    { cwd: here.root, encoding: 'utf8', timeout: 10000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }).stdout ? ['own: type \'.\' for this folder\'s own files'] : []);
+    { cwd: here.root, encoding: 'utf8', timeout: 10000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }).stdout ? [`own: ${OWN_FILES_WORDS}`] : []);
 
 // One line per part from a skill's state script, by its place beside this file; 'unknown' where the script or its answer is missing.
 function statesOf(script: string, args: readonly string[], cwd: string): (part: string) => string
@@ -280,7 +282,8 @@ export function unitLine(unit: Line, run: { skill: Skill; root: string; target: 
     const missing = unit.project ? seatsAt(unit.root).filter((name) => !seatsAt(run.root).includes(name)) : [];
     return [`unit: ${unit.n ?? '-'}`, unit.project || '.', unit.root, SHORT[unit.part], state, `id ${unit.id}`,
         out.length > 0 && `leave out ${out.map(quoteWord).join(', ')}`, run.target && `target ${run.target}`, run.staged && 'staged', unit.answers?.length && `answers ${unit.answers.join(', ')}`, unit.baseline && `baseline ${unit.baseline}`, unit.round && `round ${unit.round}`, unit.first && 'runner first',
-        !map.startsWith('current') && `map due (${map})`, missing.length > 0 && `seats: inline (${missing.join(', ')} not at the root)`].filter(Boolean).join(' | ');
+        !map.startsWith('current') && `map due (${map})`, missing.length > 0 && `seats: inline (${missing.join(', ')} not at the root)`,
+        unit.verdict && `verdict ${unit.verdict}`, unit.note && `note ${unit.note}`].filter(Boolean).join(' | ');
 }
 
 // A picked or handed project by its exact joined path: a project named like a type word is that project, and '.' is the root's own code.

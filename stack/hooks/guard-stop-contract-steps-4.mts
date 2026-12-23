@@ -400,15 +400,18 @@ export const commitConsentLabel = (label: string): boolean =>
 const PASSIVE_COMMIT_AHEAD_RE = /\b(?:will|would|can|could|shall|should|must|may|going to|ready to|about to|to)\s+be\s+(?:committed|pushed|merged|published|released|shipped|landed)\b/i;
 
 // The project ask of a workspace run (the quality skills): the user typed the command a moment ago. It opens nothing by itself, so
-// every question of the call must be it, a multi-select with no option that reads as an act. A folder name may hold such a word.
-const PROJECT_ASK_RE = /^\s*waits for you:\s*which projects should this run on\b/i;
+// every question of the call must be it and no more: the skill's question, then at most ' (k of n)' and the words of the script's `own:`
+// line. Its options are folder names, so a label with no space is a name whatever word it is; one with a space may not read as an act.
+const OWN_FILES = String.raw`type '\.' for this folder's own files\.?`;
+const COUNT = String.raw`\(\d+ of \d+\)`;
+const PROJECT_ASK_RE = new RegExp(String.raw`^\s*waits for you:\s*which projects should this run on\?(?:(?:\s+${COUNT})?(?:\s+${OWN_FILES})?|\s+${OWN_FILES}\s+${COUNT})\s*$`, 'i');
 const PROJECT_ACT_RE = /(?<![\w./-])(?:push(?:es|ed|ing)?|merg(?:e[sd]?|ing)|delet(?:e[sd]?|ing|ion)|remov(?:e[sd]?|al|ing))(?![\w./-])/i;
 export const isProjectAsk = (questions: unknown): boolean => Array.isArray(questions) && questions.length > 0
-  && questions.every((q) => q?.multiSelect === true && typeof q.question === 'string' && PROJECT_ASK_RE.test(q.question)
+  && questions.every((q) => q?.multiSelect === true && typeof q.question === 'string' && PROJECT_ASK_RE.test(q.question.replace(/[\u2018\u2019]/g, "'"))
     && (Array.isArray(q.options) ? q.options : []).every((o: AskOption | null) =>
     {
-      const label = String(o?.label ?? '');
-      return !PROJECT_ACT_RE.test(label) && !commitConsentPick(q.question, label);
+      const label = String(o?.label ?? '').replace(MARK_TAIL_RE, '').trim();
+      return !/\s/.test(label) || (!PROJECT_ACT_RE.test(label) && !commitConsentPick(q.question, label));
     }));
 
 // The commit consent of one picked label, whatever its lead (D1.5). A confirm-word label ('Yes', 'Go ahead', 'Do it', 'Approve') names no act of

@@ -4088,3 +4088,33 @@ test('B10-RG1: a git server\'s git_commit is judged as a git commit in the repo 
   git('add', '-A');
   assert.equal(mcp('mcp__git__git_commit', { repo_path: dir, message: 'x' }).status, 0, 'a one-line commit the user asked for passes');
 });
+
+// Review T7-T8 I5: a no the person picked after the words was read for an `answered:` pick alone, so older typed words still opened the commit.
+test('a no the person picks after the quoted words holds against authorized:, until a newer yes', () => {
+  const dir = scratchRepo();
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
+  const typed = (ts: string, text: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: text } });
+  const review = { type: 'assistant', timestamp: '2026-10-10T09:10:00Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
+  const pick = (ts: string, question: string, label: string, source?: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] },
+    ...userPick(source), toolUseResult: { answers: { [question]: label } } });
+  // The receipt is written after its transcript: one older than the session is treated as absent.
+  const run = (name: string, ...later: Row[]) => {
+    const tp = writeTranscript(dir, name, [typed('2026-10-10T09:00:00Z', 'commit after each type'), review, resultRow('2026-10-10T09:12:00Z'), ...later]);
+    writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED the checkpoint', auth: 'authorized: "commit after each type"' }));
+    return gateWith(dir, 'git commit -am x', { transcript_path: tp });
+  };
+  const asked = 'Commit each finished type locally?';
+  const plain = run('none');
+  assert.equal(plain.status, 0, `the typed words stand: ${plain.stderr}`);
+  for (const [i, label] of ['Leave everything uncommitted', 'Hold', 'No', 'Do not commit', 'Not now'].entries()) {
+    const r = run(`no-${i}`, pick('2026-10-10T09:20:00Z', asked, label));
+    assert.equal(r.status, 2, label);
+    assert.match(r.stderr, /was taken back by a newer answer of the user/, label);
+  }
+  const no = pick('2026-10-10T09:20:00Z', asked, 'Leave everything uncommitted');
+  assert.equal(run('yes-picked', no, pick('2026-10-10T09:30:00Z', '1 file changed, uncommitted. Commit?', 'Commit now')).status, 0, 'a later picked yes opens it');
+  assert.equal(run('yes-typed', no, typed('2026-10-10T09:30:00Z', 'commit it')).status, 0, 'a later typed yes opens it');
+  assert.equal(run('words-again', no, typed('2026-10-10T09:30:00Z', 'commit after each type')).status, 0, 'the words typed again after the no');
+  assert.equal(run('other-ask', pick('2026-10-10T09:20:00Z', 'Tear the containers down?', 'No')).status, 0, 'a no on a question that names no commit');
+  assert.equal(run('by-hook', pick('2026-10-10T09:20:00Z', asked, 'Leave everything uncommitted', 'hook')).status, 0, 'a hook\'s answer is nobody\'s no');
+});
