@@ -252,13 +252,13 @@ test('a record with a stale, missing, unreadable or future time is refused', () 
 
 const WITHDRAWS = [
     'no', 'not yet', 'later', 'stop', 'wait', 'hold on', 'ok, stop there', 'actually hold off', 'cancel it', 'never mind', 'don\'t build yet', 'do not start the seats',
-    'change the plan first', 'not this plan', 'not that one', 'the plan is wrong', 'I have doubts about csv-export', 'what does the plan say about quotes?',
+    'change the plan first', 'not this plan', 'not that one', 'the plan is wrong', 'I have doubts about csv-export',
     'do not go ahead', 'don\'t run it', 'no, don\'t', 'not yet, let me read it first',
     '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>off</command-args>',
 ];
 const LEAVES = [
     'continue', 'ok', 'go on', 'do not forget the tests', 'the button is not blue', 'no need to ask again', 'add a stop button to the toolbar', 'don\'t stop until the tests pass',
-    'never commit the env file', 'use the other file instead', 'the last run was not green', 'there is no changelog yet', 'yes, build the plan', 'go ahead with the csv-export plan',
+    'never commit the env file', 'use the other file instead', 'the last run was not green', 'there is no changelog yet', 'yes, build the plan', 'go ahead with the csv-export plan', 'what does the plan say about quotes?',
 ];
 for (const [name, rows, verdictOf] of [['takes the approval back', WITHDRAWS, refused], ['leaves the approval standing', LEAVES, opens]] as const)
 {
@@ -311,6 +311,47 @@ test('a rejected call with words and a typed answer are read as the person\'s me
     opens(dispatch(a, 'csv-export', asked(a), [rejected('use a shorter command')]));
     opens(dispatch(a, 'csv-export', asked(a), [picked('Comma')]));
     opens(dispatch(a, 'csv-export', asked(a), [picked('stop, do not build it', 'hook')]));
+});
+
+// an answer to a question about something else counts only where its own words name the plan or the build
+const answerTo = (question: string, answer: string): Row => ({ ...picked(answer), toolUseResult: { answers: { [question]: answer } } });
+const callOf = (name: string): Row => ({ type: 'assistant', message: { id: 'd1', content: [{ type: 'tool_use', id: 'ag1', name, input: {} }] } });
+
+test('an answer counts by itself only on a question about the plan or the build', () =>
+{
+    const a = recorded();
+    const after = (...rows: Row[]) => dispatch(a, 'csv-export', asked(a), rows);
+    for (const question of ['Run the linter too?', 'Delete the old branch?'])
+        for (const no of ['No', 'Later', 'Cancel', 'Wait', 'Not now']) opens(after(answerTo(question, no)));
+    for (const answer of ['stop, do not build it', 'no, and drop the plan']) refused(after(answerTo('Run the linter too?', answer)));
+    for (const question of ['Start csv-export now?', 'Run the build?', 'Dispatch the seats?', 'Send the agents?', 'Begin the implementation?'])
+        refused(after(answerTo(question, 'Not now')));
+    opens(after(callOf('Bash'), rejected('no, use npm ci')));
+    opens(after(callOf('Bash'), rejected('Cancel')));
+    refused(after(callOf('Bash'), rejected('stop the seats')));
+    for (const seat of ['Agent', 'Task']) refused(after(callOf(seat), rejected('no')));
+});
+
+test('one plain question about the plan holds nothing', () =>
+{
+    const a = recorded();
+    const after = (text: string) => dispatch(a, 'csv-export', asked(a), [said(text)]);
+    for (const text of ['how far are you with the plan?', 'what does task 3 of the plan do?', 'where is the plan?', 'is the plan done?', 'which plan is this?', 'has the plan a test step?'])
+        opens(after(text));
+    for (const text of ['why do we need this plan?', 'should we build this plan at all?', 'can we drop the plan?', 'is the plan wrong?', 'how do we stop the plan?',
+        'what about the plan? I have doubts', 'is this not the wrong plan?'])
+        refused(after(text));
+});
+
+test('an addition to the plan is a change: a later ask over a changed plan file reopens it', () =>
+{
+    for (const text of ['add a test for the empty file to the plan', 'put the docs in the plan too', 'the plan misses the update step'])
+    {
+        let a = recorded();
+        refused(dispatch(a, 'csv-export', asked(a), [said(text)]));
+        a = recorded();
+        opens(reasked(a, [said(text)], () => fs.utimesSync(path.join(a.p.root, planPath('csv-export')), new Date(Date.now() + 60000), new Date(Date.now() + 60000))));
+    }
 });
 
 // an ask auto-run answered after the take-back: its own call, answer and record

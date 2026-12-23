@@ -63,7 +63,10 @@ const STOP_RES = [
   /\b(?:undo|withdraw|revoke|retract)(?:ing)? (?:my|the|that|this) (?:approval|go[- ]ahead|ok|okay|yes)\b/i,
   /\b(?:drop|scrap)\s+(?:the|this|that|my)\s+plan\b|\bnot\s+(?:this|that)\s+(?:plan|one)\b/i,
 ];
-const CHANGE_RE = /\b(?:change|revise|redo|rewrite|rework|update|edit|amend|split)\s+(?:the|this|that|my)\s+plan\b|\bplan\s+(?:is wrong|needs)\b|\binstead\b[^.!?\n]{0,120}\bplan\b|\bplan\b[^.!?\n]{0,120}\binstead\b|\bchanges? needed\b/i;
+const CHANGE_RE = /\b(?:change|revise|redo|rewrite|rework|update|edit|amend|split)\s+(?:the|this|that|my)\s+plan\b|\bplan\s+(?:is wrong|needs)\b|\binstead\b[^.!?\n]{0,120}\bplan\b|\bplan\b[^.!?\n]{0,120}\binstead\b|\bchanges? needed\b|\b(?:add|put|include|append)\b[^.!?\n]{0,120}\b(?:to|in|into)\s+(?:the|this|that|my)\s+plan\b|\bplan\s+(?:misses|is missing|lacks)\b/i;
+// one plain question holds nothing; a stop or a change word makes it more than a question
+const QUESTION_RE = /^\s*(?:how|what|where|when|which|who|is|are|did|does|has)\b(?:[^.!?;\n]|\.(?!\s))*\?\s*$/i;
+const NOT_ASKING_RE = /\b(?:stop|hold|wait|halt|pause|cancel|abort|kill|hang on|call off|drop|scrap|undo|withdraw|revoke|retract|back|mind|no|not|never|don['\u2019]?t|change|revise|redo|rewrite|rework|update|edit|amend|split|instead|wrong|add|put|miss(?:es|ing)?)\b/i;
 // a go-ahead or an ask for the build; a question is neither
 const GO_RE = new RegExp(`${CLAUSE}(?:go(?: ahead| on)?(?=\\s*(?:[.!,]|$|(?:with|and|now|please)\\b))|continue\\b|proceed\\b|resume\\b|carry on\\b|(?:build|implement|dispatch|start)\\s+(?:it|this|them|plan|now|the (?:plan|build|seats|agents))\\b|build(?=\\s*(?:[.!]|$)))`, 'i');
 const goesAhead = (text: string): boolean => !/\?\s*$/.test(text) && (GO_RE.test(text) || /\b(?:do not|don['\u2019]?t) stop\b/i.test(text));
@@ -74,7 +77,8 @@ const PLAN_PART_RE = /\bplan(?:['\u2019]s)?[ -](?:page|file|ticks?|status|progre
 type Kind = 'stop' | 'change' | '';
 function takenBack(said: string, planId: string): Kind {
   const text = said.replace(wordOf(planId), 'plan').replace(PLAN_PART_RE, ' ');
-  if (stopsBuild(text) || STOP_RES.some((re) => re.test(text)) || autoEventOf(said) === 'off') return 'stop';
+  if (QUESTION_RE.test(text) && !NOT_ASKING_RE.test(text)) return '';
+  if (stopsBuild(text) ||STOP_RES.some((re) => re.test(text)) || autoEventOf(said) === 'off') return 'stop';
   if (CHANGE_RE.test(text)) return 'change';
   if (!/\bplan\b/i.test(text) || goesAhead(text)) return '';
   return (text.toLowerCase().match(/[\p{L}\p{N}'\u2019]+/gu) ?? []).every((w) => GO_WORDS.has(w)) ? '' : 'stop';
@@ -99,7 +103,11 @@ function asksNaming(lines: string[], planId: string): { at: number, id: string, 
 // anchored near the start, so a long failed output is read once
 const REJECTED_RE = /^[\s\S]{0,400}?\btool use was rejected\b[\s\S]*?the user said:[ \t]*\n([\s\S]*)$/i;
 // The person's own words in a row: typed, queued, given with a rejected call, or an answer to any ask that no hook gave.
-function personSaid(row: Row): string[] {
+// The last two count by themselves only where the ask or the call was about the plan or the build (a seat dispatch, or one
+// not found); elsewhere only where the words name them: a 'No' to 'Delete the old branch?' is about the branch.
+const BUILD_RE = /\b(?:plan|build(?:s|ing)?|seats?|agents?|implement(?:s|ed|ing|ation)?)\b/i;
+function personSaid(row: Row, planId: string, calls: Map<string, string>): string[] {
+  const about = (text: string) => BUILD_RE.test(text) || text.search(wordOf(planId)) >= 0;
   const said = typedRowText(row) || queuedText(row);
   if (said) return [said];
   if (row.type !== 'user' || row.isSidechain || answerSource(row) === 'hook') return [];
@@ -107,10 +115,12 @@ function personSaid(row: Row): string[] {
     if (b.type !== 'tool_result' || !b.is_error) return [];
     const body = Array.isArray(b.content) ? (b.content as { text?: unknown }[]).map((c) => String(c?.text || '')).join('\n') : String(b.content || '');
     const words = REJECTED_RE.exec(body)?.[1]?.replace(/\n\s*Note: The user's next message[\s\S]*$/i, '');
-    return words ? [words] : [];
+    const call = calls.get(String(b.tool_use_id));
+    return words && (!call || /^(?:Agent|Task)$/.test(call) || about(words)) ? [words] : [];
   });
   const answers = (row.toolUseResult as { answers?: unknown } | null | undefined)?.answers;
-  return [...rejected, ...(answers && typeof answers === 'object' ? Object.values(answers).map(String) : [])];
+  return [...rejected, ...(answers && typeof answers === 'object'
+    ? Object.entries(answers).flatMap(([question, answer]) => (about(question) || about(String(answer)) ? [String(answer)] : [])) : [])];
 }
 
 // The newest call that names the plan is the recorded one, a hook answered it with a label that names seats, and nothing
@@ -132,12 +142,14 @@ function standing(transcript: string, records: Recorded[], planId: string): { na
   let held: Kind = '';
   let heldAt = 0;
   let changed = 0;
+  const calls = new Map<string, string>();   // the tool of each call, by its id
   for (const [i, line] of lines.entries()) {
     const inside = i > asks[0]!.at;
     if (!inside && !isTypedCandidate(line) && !line.includes('"queued_command"')) continue;
     const row = parsed(line);
     if (!row) { if (i > ask.at && line.trim()) return none; continue; }
-    for (const said of inside || tsOfRow(row) >= since ? personSaid(row) : []) {
+    for (const b of blocksOf(row)) if (b.type === 'tool_use') calls.set(String(b.id), String(b.name));
+    for (const said of inside || tsOfRow(row) >= since ? personSaid(row, planId, calls) : []) {
       const kind = takenBack(said, planId);
       if (kind === 'change') { heldAt = i; changed = tsOfRow(row) || Date.now(); }
       if (kind) held = held === 'stop' ? 'stop' : kind;
