@@ -63,7 +63,7 @@ for (const text of WORDS) {
   });
 }
 test('a slash command keeps the commit its arguments ask for beside a path', () => {
-  assert.equal(commits('/loop-quality code src/commit commit after each type'), true);
+  assert.equal(commits('/tidy code src/commit commit after each type'), true);
 });
 test('a name beside a refusal stays no refusal, and a refused verb still refuses', () => {
   assert.equal(commits('commit it, but do not touch src/commit.ts'), true, 'a path is no refusal');
