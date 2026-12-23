@@ -47,18 +47,26 @@ test('a run proves the types its result lines name, and a receipt line asks for 
     const Q = 'loop-quality', A = 'loop-architecture-quality', C = 'loop-code-quality', T = 'loop-test-coverage-quality';
     const a = 'architecture-quality', c = 'code-quality', t = 'test-coverage-quality';
     for (const [text, parts] of [['**Outcome**: code SATISFIED on round 1', [c]], ['**Outcome:** tests CAPPED on round 3', [t]], ['| Outcome | architecture PLATEAU on round 2 |', [a]], ['Resolved: x\n**Outcome**: code SATISFIED on round 1\n\n**Outcome**: tests SATISFIED on round 2', [c, t]],
-        ['**Outcome**: SATISFIED on round 1', []], ['**Outcome**: app code SATISFIED', []], ['the Outcome: code', []]] as const)
+        ['**Outcome**: SATISFIED on round 1', []], ['**Outcome**: app code SATISFIED', []], ['the Outcome: code', []], ['**Outcome**: code **SATISFIED**', [c]], ['Outcome: code CAPPED.', [c]],
+        // no verdict that ends a type, right behind one type: nothing ended
+        ['Outcome: tests are green', []], ['**Outcome**: architecture, code and tests - not started', []], ['**Outcome**: tests <verdict> on round <k>', []], ['**Outcome**: code BLOCKED on round 1', []],
+        ['**Outcome**: code satisfied', []], ['| Outcome | code SATISFIED or CAPPED |', []], ['**Outcome**: code SATISFIED/PLATEAU', []], ['**Outcome**: <type> <verdict>', []]] as const)
     {
         assert.deepStrictEqual(outcomeParts(text), parts, text);
         if (parts.length) assert.match(text, REVIEW_PROOF.outcome);
     }
-    for (const [name, args, ended, met] of [[Q, undefined, [a], [Q, A]], [Q, 'src/api commit after each type', [a, c, t], [Q, A, C, T]], [Q, '', [], [Q]], ['alfred-code:loop-quality', 'tests app', [t], [Q, T]], [Q, 'tests app', [c], [Q]],
-        [Q, 'tests, code app, backend', [c], [Q, C]], [Q, 'resume commit', [c], [Q, C]], [C, 'src', [], [C, Q]], [A, 'src', [], [A]], [T, '', [t], [T]], ['review-code', 'code', [c], ['review-code']]] as const)
+    // the bare name is met only where every type the run held has ended; a resume held types this call cannot read, so each one
+    for (const [name, args, ended, met] of [[Q, undefined, [a], [A]], [Q, 'src/api commit after each type', [a, c, t], [Q, A, C, T]], [Q, '', [], []], ['alfred-code:loop-quality', 'tests app', [t], [Q, T]], [Q, 'tests app', [c], []],
+        [Q, 'tests, code app, backend', [c], [C]], [Q, 'resume commit', [c], [C]], [Q, 'resume', [a, c, t], [Q, A, C, T]], [C, 'src', [], [C, Q]], [A, 'src', [], [A]], [T, '', [t], [T]], ['review-code', 'code', [c], ['review-code']],
+        // 'alfred-loop-quality' goes by the units that ended, like the name it carries today
+        ['alfred-loop-quality', undefined, [], []], ['alfred-code:alfred-loop-quality', 'tests', [t], [Q, T]], ['alfred-loop-quality', undefined, [c], [C]]] as const)
         assert.deepStrictEqual(reviewsMet(name, args, ended), met, `${name} ${args ?? ''}`);
-    // 'alfred-loop-quality' was the code loop, and its bare name reads as today's skill: it still proves what it ran.
-    for (const name of ['alfred-loop-quality', 'alfred-code:alfred-loop-quality']) assert.deepStrictEqual(reviewsMet(name, undefined, []), [C, Q], name);
-    for (const [name, after, asked] of [[Q, ' passed', [Q]], [Q, ' code passed', [C]], [Q, ': tests - 2 rounds', [T]], [Q, ' (code, tests) passed', [C, T]], [Q, ' architecture+code. Tests are green', [A, C]], [Q, ' over src/code', [Q]], [A, ' code', [A]], ['review-code', '', ['review-code']]] as const)
-        assert.deepStrictEqual(reviewsAsked(name, after), asked, `${name}${after}`);
+    for (const [name, after, asked, before] of [[Q, ' passed', [Q]], [Q, ' code passed', [C]], [Q, ': tests - 2 rounds', [T]], [Q, ' (code, tests) passed', [C, T]], [Q, ' architecture+code. Tests are green', [A, C]], [Q, ' over src/code', [Q]],
+        [Q, ' - tests', [T]], [Q, ' on tests', [T]], [Q, ' for code and tests', [C, T]], [Q, ' architecture passed, tests passed', [A, T]], [Q, ' run (tests)', [T]], [Q, ' with code', [C]], [Q, ' all types', [Q]],
+        [Q, '\u2019s tests', [T]], [Q, ' app tests', [T]], [Q, ' **tests**', [T]], [Q, ' `tests`', [T]], [Q, ' (all: architecture, code, tests)', [A, C, T]], [Q, ' unit tests', [T]], [Q, ' code/tests', [C, T]],
+        [Q, ' passed', [T], 'VERIFIED tests '], [Q, ' code', [C], 'VERIFIED npm test passes; '], [Q, ' passed', [Q], 'VERIFIED '],
+        [A, ' code', [A]], ['review-code', '', ['review-code']], ['alfred-loop-quality', ' passed', [C]], ['alfred-code:alfred-loop-quality', ' tests', [C]]] as const)
+        assert.deepStrictEqual(reviewsAsked(name, after, before), asked, `${before ?? ''}${name}${after}`);
 });
 
 test('the engine\'s mode-flag pattern is the prelude\'s', async () =>

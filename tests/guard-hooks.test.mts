@@ -1158,7 +1158,8 @@ test('guard-ungated-commit: the receipt states', () => {
   const loopRenamed = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).renamed.skills;
   const oldLoop = Object.keys(loopRenamed).find((o) => loopRenamed[o] === 'loop-code-quality' && /^alfred-/.test(o));
   assert.ok(oldLoop, 'the map renames loop-code-quality from its alfred- spelling');
-  const slashOld = transcript('slash-loop-old', [typedUser('commit it'), { type: 'user', message: { role: 'user', content: `<command-name>/${oldLoop}</command-name>` } }, assistantRow('m1', '**Outcome**: SATISFIED on round 2')]);
+  // its bare name is the quality run's today, so its result line names the type like any unit of that run
+  const slashOld = transcript('slash-loop-old', [typedUser('commit it'), { type: 'user', message: { role: 'user', content: `<command-name>/${oldLoop}</command-name>` } }, assistantRow('m1', '**Outcome**: code SATISFIED on round 2')]);
   touch();
   assert.equal(runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: slashOld },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir }).status, 0, 'the old spelling typed is a run too');

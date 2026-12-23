@@ -288,7 +288,7 @@ function main(): void {
   const mark = (keys: string[]) => { const fresh = keys.filter((k) => !marks[k]); if (!fresh.length) return; for (const k of fresh) marks[k] = true; saveMarks(files, marks); };
   // Who reads against the docs: a seat by its type, the main session while a review run is on.
   const reader = () => (input.agent_id ? seatDocs(base, input.agent_type, !!marks.arch)
-    : runKinds(marks.run, partsMarked(marks)).review ?{ defs: CODE_DOCS, kind: 'code' } : null);
+    : runKinds(marks.run, partsMarked(marks)).review ? { defs: CODE_DOCS, kind: 'code' } : null);
 
   if (name === 'Skill') {
     const run = input.agent_id ? '' : runOf(t.skill);

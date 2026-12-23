@@ -31,6 +31,8 @@ export type Scan = {
   typedDone: number[],
   unprovenFindings: Array<string | null>,
   unprovenAt: Array<{ review: string, ts: number }>,
+  // the loop-quality runs that ran on another repository than this act's
+  elsewhere: Set<string>,
 };
 export type TurnView = { raw: string, gate: string | undefined, clean: string | null, bounds: number[] | null };
 export type ActSlices = { z: number, clause: string, before: string, after: string };
@@ -82,7 +84,7 @@ export type Prelude = {
   reviewKind?: ((s: unknown) => string) | undefined,
   outcomeParts?: ((text: unknown) => string[]) | undefined,
   reviewsMet?: ((name: unknown, args: unknown, ended?: readonly string[]) => string[]) | undefined,
-  reviewsAsked?: ((name: unknown, after: unknown) => string[]) | undefined,
+  reviewsAsked?: ((name: unknown, after: unknown, before?: unknown) => string[]) | undefined,
   REVIEW_SKILL?: RegExp | undefined,
   REVIEW_SEAT?: RegExp | undefined,
   reviewTargets?: ((name: unknown, args: unknown, base: string) => string[] | null) | undefined,

@@ -2237,17 +2237,24 @@ test('a loop-quality run meets the types of its units that ended, and no other',
   const typed = (name: string, args: string) => ({ type: 'user', message: { role: 'user', content: `<command-name>/${name}</command-name>\n<command-args>${args}</command-args>` } });
   const reviewed = [called('review-code', ''), resultRow(undefined, 'Findings: none')];
   const rows: Array<[string, Row[], string[], string[]]> = [
-    ['one of three ended', [typed(Q, ''), ...ended('architecture SATISFIED')], [Q, A, 'loop-quality architecture'], [C, T, 'loop-quality tests', 'loop-quality architecture, code']],
-    ['two ended and one blocked', [typed(Q, ''), ...ended('architecture SATISFIED'), ...reviewed, ...ended('code PLATEAU'), resultRow(undefined, 'Blocked: app tests - red baseline')], [A, C, 'loop-quality architecture and code'], [T]],
-    ['each ended, in one text', [typed(Q, 'all'), resultRow(undefined, '**Outcome**: architecture SATISFIED on round 1\n\n**Outcome**: code SATISFIED on round 1\n\n**Outcome**: tests SATISFIED on round 1')], [A, C, T], []],
-    ['a line that names no type', [typed(Q, 'tests app'), ...ended('SATISFIED')], [Q], [T, A, C]],
-    ['a type the run does not hold', [called(Q, 'tests app'), ...ended('code SATISFIED')], [Q], [C, T]],
-    ['one type on two projects, one ended', [typed(Q, 'code app, backend'), ...ended('code SATISFIED')], [C, 'loop-quality code'], [T]],
-    ['a resumed run', [typed(Q, 'resume'), ...ended('tests SATISFIED')], [Q, T], [C]],
+    ['one of three ended', [typed(Q, ''), ...ended('architecture SATISFIED')], [A, 'loop-quality architecture'],
+      [Q, C, T, 'loop-quality tests', 'loop-quality architecture, code', 'loop-quality: tests', 'loop-quality - tests', 'loop-quality on tests', 'loop-quality for code and tests', 'loop-quality architecture passed, tests passed',
+        'loop-quality run (tests)', 'loop-quality with code', 'loop-quality all types', 'loop-quality\u2019s tests', 'loop-quality app tests', 'loop-quality **tests**', 'loop-quality `tests`',
+        'loop-quality (all: architecture, code, tests)', 'tests loop-quality', 'loop-quality unit tests']],
+    ['two ended and one blocked', [typed(Q, ''), ...ended('architecture SATISFIED'), ...reviewed, ...ended('code PLATEAU'), resultRow(undefined, 'Blocked: app tests - red baseline')], [A, C, 'loop-quality architecture and code', 'npm test passes; loop-quality code'], [T, Q]],
+    ['each ended, in one text', [typed(Q, 'all'), resultRow(undefined, '**Outcome**: architecture SATISFIED on round 1\n\n**Outcome**: code SATISFIED on round 1\n\n**Outcome**: tests SATISFIED on round 1')], [Q, A, C, T], []],
+    ['a line that names no type', [typed(Q, 'tests'), ...ended('SATISFIED')], [], [Q, T, A, C]],
+    ['a type the run does not hold', [called(Q, 'tests'), ...ended('code SATISFIED')], [], [Q, C, T]],
+    ['the one type of the run ended', [typed(Q, 'code'), ...ended('code SATISFIED')], [Q, C, 'loop-quality code'], [T]],
+    ['blocked, on an Outcome line', [typed(Q, 'code'), resultRow(undefined, '**Outcome**: code BLOCKED on round 1')], [], [Q, C]],
+    // a resumed run held types this session cannot read, so the bare name waits for all of them
+    ['a resumed run', [typed(Q, 'resume'), ...ended('tests SATISFIED')], [T], [Q, C]],
     ['launched, nothing ended', [typed(Q, 'code')], [], [Q, C]],
     ['the old code loop', [typed(C, ''), ...ended('SATISFIED')], [C, Q], [A]],
     ['the old architecture loop', [typed(A, ''), ...ended('SATISFIED')], [A], [Q, C]],
-    ['an old loop behind a new one', [typed(Q, 'tests'), ...ended('tests SATISFIED'), typed(A, ''), ...ended('code SATISFIED')], [T, A], [C]],
+    ['an old loop behind a new one', [typed(Q, 'tests'), ...ended('tests SATISFIED'), typed(A, ''), ...ended('code SATISFIED')], [Q, T, A], [C]],
+    ['alfred-loop-quality, another type ended', [typed('alfred-loop-quality', 'tests'), ...ended('tests SATISFIED')], [T], [C, 'alfred-loop-quality']],
+    ['alfred-loop-quality, the code type ended', [typed('alfred-loop-quality', 'code'), ...ended('code SATISFIED')], [C, 'alfred-loop-quality'], [T]],
   ];
   for (const [name, turns, met, unmet] of rows) {
     const tp = writeTranscript(dir, name.replace(/\W+/g, '-'), turns);
@@ -2258,6 +2265,42 @@ test('a loop-quality run meets the types of its units that ended, and no other',
       if (!met.includes(line)) assert.match(r.stderr, /but no run of/);
     }
   }
+});
+
+test('a loop-quality run proves its types for the projects it ran on, and for no other repository', () => {
+  const Q = 'loop-quality', C = 'loop-code-quality';
+  const typed = (args: string, cwd?: string) => ({ type: 'user', ...(cwd ? { cwd } : {}), message: { role: 'user', content: `<command-name>/${Q}</command-name>\n<command-args>${args}</command-args>` } });
+  const done = resultRow(undefined, '**Outcome**: code SATISFIED on round 1');
+  // a root with two joined projects, each a repository of its own
+  const root = realLong(scratchRepo());
+  const install = (dir: string, record: object) => {
+    for (const [file, text] of [['.claude/alfred-code.stamp', 'version: 3.29.0\n'], ['.alfred/workspace.json', JSON.stringify(record)]] as const) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), text);
+    }
+  };
+  install(root, { children: ['app', 'backend'], includedChildren: ['app', 'backend'] });
+  for (const name of ['app', 'backend']) { fs.renameSync(scratchRepo(), path.join(root, name)); install(path.join(root, name), { parent: '..' }); }
+  const [app, backend] = ['app', 'backend'].map((name) => path.join(root, name)) as [string, string];
+  const commit = (name: string, repo: string, rows: Row[], extra = {}) => {
+    const tp = writeTranscript(root, name, rows);
+    writeReceipt(repo, 'COMMIT-GATE', commitReceipt(headOf(repo), { first: `VERIFIED ${C} passed` }));
+    return runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: tp, cwd: repo, ...extra }, { env: { ...process.env, CLAUDE_PROJECT_DIR: repo }, cwd: repo });
+  };
+  const opens = (r: { status: number | null; stderr: string }, name: string) => assert.equal(r.status, 0, `${name}: ${r.stderr.slice(0, 400)}`);
+  const refused = (r: { status: number | null; stderr: string }, name: string, says: RegExp) => { assert.equal(r.status, 2, name); assert.match(r.stderr, says, name); };
+  opens(commit('named', app, [typed('code app', root), done]), 'the named project');
+  refused(commit('other', backend, [typed('code app', root), done]), 'another project', /loop-quality run here ran on app, not on backend/);
+  opens(commit('in-child', app, [typed('code', app), done]), 'typed in a project with no list');
+  refused(commit('in-child-other', backend, [typed('code', app), done]), 'typed in another project', /ran on app, not on backend/);
+  refused(commit('no-list', app, [typed('code', root), done]), 'a root whose picks cannot be read', /but no run of/);
+  refused(commit('no-words', app, [typed('code nowhere', root), done]), 'words that name no project', /but no run of/);
+  // the picks of the project ask are read from the run file of this session
+  const plan = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'stack', 'hooks', 'quality-run.js'), 'plan', '--skill', 'loop', '--projects', 'app', '--', 'code'],
+    { cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'picked-1' } });
+  assert.equal(plan.status, 0, plan.stderr);
+  opens(commit('picked', app, [typed('code', root), done], { session_id: 'picked-1' }), 'the picked project');
+  refused(commit('picked-other', backend, [typed('code', root), done], { session_id: 'picked-1' }), 'the project that was not picked', /ran on app, not on backend/);
 });
 
 // 2026-10-22, a side agent's note on the fix above: a VERIFIED line naming NO review skipped that check, so `VERIFIED the

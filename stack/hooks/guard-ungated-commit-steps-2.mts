@@ -1,10 +1,32 @@
 // guard-ungated-commit-steps-2.mts - the nested functions of `main`, lifted to module scope; each takes the call's context first.
 // A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { REVIEW_NAMED_RE, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow,normQuote, prelude, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
+import { REVIEW_NAMED_RE, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
+
+const require = createRequire(import.meta.url);
+
+// The repository a folder is in, a linked worktree the same as its main one; '' where git cannot say.
+function repositoryOf(ctx: UngatedCommitContext, dir: string): string {
+  try { return fs.realpathSync.native(path.resolve(dir, execFileSync(...ctx.gitSafe(['rev-parse', '--git-common-dir'], { cwd: dir, timeout: ctx.gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim())); } catch { return ''; }
+}
+
+// Whether a loop-quality call ran on a project of the repository this act is in: its types prove nothing for another one, and nothing
+// where its projects cannot be read.
+function ranHere(ctx: UngatedCommitContext, args: unknown, base: string): boolean {
+  let dirs: string[] | null = null;
+  try { dirs = (require('./quality-run-command.mts') as typeof import('./quality-run-command.mts')).ranOn(base, String(args ?? ''), String(ctx.payload.session_id ?? '')); } catch { dirs = null; }
+  if (!dirs) return false;
+  const here = repositoryOf(ctx, ctx.root);
+  if (here && dirs.some((dir) => repositoryOf(ctx, dir) === here)) return true;
+  ctx._scan.elsewhere.add(`${[...new Set(dirs.map((dir) => path.basename(dir)))].join(', ')}, not on ${path.basename(ctx.root)}`);
+  return false;
+}
 
 export function transcriptScan(ctx: UngatedCommitContext) {
   if (ctx._scan) return ctx._scan;
@@ -14,7 +36,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
   // answer, its labels and when it landed; done: the tool_use ids of the review calls that counted; typedDone: when each
   // typed review that counted started.
   ctx._scan = { ran: new Set(), labels: new Set(), typed: [], typedRaw: [], reviews: [], reviewSeat: false, codeReviews: [], answers: [], refused: new Set(),
-    done: new Set(), typedDone: [], unprovenFindings: [], unprovenAt: [] };
+    done: new Set(), typedDone: [], unprovenFindings: [], unprovenAt: [], elsewhere: new Set() };
   const tp = ctx.payload.transcript_path;
   if (!tp) return ctx._scan;
   // A Skill or seat call counts once the scan is done, and only when its result was no error: a call another hook
@@ -107,6 +129,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
             const review = b.name === 'Skill' && ctx.REVIEW_SKILL.test(named.trim()) ? ctx.reviewKind(named) : null;
             if (seat && b.id) seatIds.add(String(b.id));
             calls.push({ id: b.id ? String(b.id) : '', at: at + i, seat, review, ts, apply: (ended) => {
+              if (review === 'loop-quality' && !ranHere(ctx, b.input.args, base)) return;
               if (b.name === 'Skill') for (const met of ctx.reviewsMet(named, b.input.args, ended)) ctx._scan.ran.add(met);
               if (seat) { ctx._scan.reviews.push(ts); ctx._scan.reviewSeat = true; ctx._scan.codeReviews.push({ ts, targets: ctx.briefTargets(b.input.prompt, base) }); }
               if (review) ctx._scan.reviews.push(ts);
@@ -221,6 +244,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
           const typedArgs = (/<command-args>([\s\S]*?)<\/command-args>/.exec(text) || [])[1];
           const base = row.cwd || ctx.projectDir || ctx.root;
           calls.push({ id: '', at, seat: false, review, ts, apply: (ended) => {
+            if (review === 'loop-quality' && !ranHere(ctx, typedArgs, base)) return;
             for (const met of ctx.reviewsMet(name, typedArgs, ended)) ctx._scan.ran.add(met);
             ctx._scan.reviews.push(ts);
             ctx._scan.typedDone.push(ts);
@@ -289,7 +313,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
     const loop = reviewCalls.filter((k) => ctx.reviewProof(k.review) === 'outcome' && k.at < e.at && (!(e.proof as Proof).after || (e.proof as Proof).after > k.at)).at(-1);
     if (loop) loop.ended = [...(loop.ended ?? []), ...(e.proof as Proof).parts];
     const top = open[open.length - 1];
-    if (top &&ctx.reviewProof(top.review) === (e.proof as Proof).kind && (!(e.proof as Proof).after || (e.proof as Proof).after > top.at)) proven.add(open.pop());
+    if (top && ctx.reviewProof(top.review) === (e.proof as Proof).kind && (!(e.proof as Proof).after || (e.proof as Proof).after > top.at)) proven.add(open.pop());
   }
   for (const k of calls) {
     if (k.id && ctx._scan.refused.has(k.id)) continue;
@@ -379,7 +403,7 @@ export function noAskProblem(ctx: UngatedCommitContext, what: string, label: str
 export function reviewsNotRun(ctx: UngatedCommitContext, line: unknown) {
   // what each name asks for, read with the words behind it: 'loop-quality tests' asks for the tests type, not for any run of the loop
   const named = [...new Set([...String(line).matchAll(REVIEW_NAMED_RE)]
-    .flatMap((m) => ctx.reviewsAsked(m[0], String(line).slice(m.index + m[0].length))).filter((kind): kind is string => Boolean(kind)))];
+    .flatMap((m) => ctx.reviewsAsked(m[0], String(line).slice(m.index + m[0].length), String(line).slice(0, m.index))).filter((kind): kind is string => Boolean(kind)))];
   if (!named.length) return [];
   const ran = new Set([...transcriptScan(ctx).ran].map(ctx.reviewKind));
   return named.filter((n) => !ran.has(n));

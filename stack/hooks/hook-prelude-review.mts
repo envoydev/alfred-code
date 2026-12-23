@@ -152,28 +152,44 @@ export function qualityParts(skill: unknown, args: unknown, open: (skill: 'captu
     const raw = String(args ?? '');
     return isResume(raw) ? [...(open(b === 'loop-quality' ? 'loop' : 'capture') ?? PARTS)] : partsOf(raw);
 }
-// The types the result lines of a text name: a unit of loop-quality opens its report with `**Outcome**: <type> <verdict>`.
+// A type has ended only where a result line reads `<one type> <verdict>` right behind its label: a unit of loop-quality opens its report
+// that way. The verdicts that end a type are the loop skills' own; BLOCKED ends none, and a line that offers two is a template.
+const ENDING = 'SATISFIED|PLATEAU|CAPPED';
 const OUTCOME_LINES = /^[ \t>|*_-]*Outcome(?:\*\*|__)?[ \t]*(?::|\||-[ \t])(.*)$/gm;
-export const outcomeParts = (text: unknown): string[] => [...String(text ?? '').matchAll(OUTCOME_LINES)].flatMap((m) => namedParts(String(m[1]).replace(/^[\s*_|]+/, '')));
-// What a run of a review proves to the commit gate. A loop-quality run proves itself, and the older loop of each type it holds whose own
-// unit ended (`ended`, by the result lines): the first unit's report proves no other type. A resume names no type, so its result lines alone
-// say. The code loop still proves `loop-quality`, which was its older name, and a run under `alfred-loop-quality` was the code loop.
+const ENDED = new RegExp(`^[\\s*_|\`]*([A-Za-z-]+)[*_\`]*[ \\t]+[*_\`]*(?:${ENDING})\\b(?![*_\`]*[ \\t]*(?:/|\\||or\\b)[ \\t]*[*_\`]*(?:${ENDING}|BLOCKED))`);
+export const outcomeParts = (text: unknown): string[] => [...String(text ?? '').matchAll(OUTCOME_LINES)].flatMap((m) => namedParts(ENDED.exec(String(m[1]))?.[1] ?? ''));
+// What a run of a review proves to the commit gate. A loop-quality run proves the older loop of each type it holds whose own unit ended
+// (`ended`, by the result lines), and its own name only where every one of them did; a resume's types cannot be read here, so it waits
+// for each. The older code loop still proves `loop-quality`, which was its name.
 export function reviewsMet(name: unknown, args: unknown, ended: readonly string[] = []): string[]
 {
     const b = bareSkill(name);
-    if (/(?:^|:)alfred-loop-quality$/i.test(String(name ?? '').trim())) return ['loop-code-quality', b];
     if (reviewKind(b) === 'loop-code-quality') return [b, 'loop-quality'];
     if (b !== 'loop-quality') return [b];
     const raw = String(args ?? '');
-    return [b, ...(isResume(raw) ? PARTS : partsOf(raw)).filter((part) => ended.includes(part)).map((part) => `loop-${part}`)];
+    const held = isResume(raw) ? PARTS : partsOf(raw);
+    const done = held.filter((part) => ended.includes(part));
+    return [...(done.length === held.length ? [b] : []), ...done.map((part) => `loop-${part}`)];
 }
-// What a receipt's line asks for where it names a review: `loop-quality` with types right behind it asks for each of them.
-export function reviewsAsked(name: unknown, after: unknown): string[]
+// The types a text holds anywhere: a word that is one, or a 'code/tests' whose every piece is. A path is none.
+function typesIn(text: string): string[]
 {
+    const found = new Set((text.match(/[\w./-]+/g) ?? []).flatMap((word) =>
+    {
+        const types = word.replace(/^[./-]+|[./-]+$/g, '').split('/').map((piece) => namedParts(piece)[0] ?? '');
+        return types.every(Boolean) ? types : [];
+    }));
+    return PARTS.filter((part) => found.has(part));
+}
+// What a receipt's line asks for where it names a review. For `loop-quality`, each type in the clause that names it, before the name and
+// behind it. `alfred-loop-quality` was the code loop, so it asks for the code type.
+export function reviewsAsked(name: unknown, after: unknown, before: unknown = ''): string[]
+{
+    if (/(?:^|:)alfred-loop-quality$/i.test(String(name ?? '').trim())) return ['loop-code-quality'];
     const kind = reviewKind(name);
     if (kind !== 'loop-quality') return [kind];
-    const words = (String(after ?? '').split(/[.;]\s|\n/)[0] ?? '').replace(/[/+]/g, ',').replace(/[^\w\s,&-]+/g, ' ');
-    const parts = namedParts(words);
+    const clause = /[.;]\s|\n/;
+    const parts = typesIn(`${String(before ?? '').split(clause).at(-1) ?? ''} ${String(after ?? '').split(clause)[0] ?? ''}`);
     return parts.length ? parts.map((part) => `loop-${part}`) : [kind];
 }
 // A review the checkpoint names: the house verify skills and loops, review-code and review-security, or a verifier /
