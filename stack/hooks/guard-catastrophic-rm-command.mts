@@ -113,6 +113,8 @@ const gitVerb = (w: string[]): { verb: string | undefined, rest: string[] } | nu
 const RM_TARGETS = new Set(['/', '/*', '~', '~/', '~/*', '$HOME', '${HOME}', '$HOME/', '${HOME}/', '$HOME/*', '${HOME}/*',
     '.', './', './*', '..', '../', '../*', '*', '$PWD', '${PWD}', '$PWD/', '$PWD/*', '${PWD}/*']);
 const PIPED_SCRIPT = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|pwsh|powershell)(?:\.exe)?(?=\s*(?:$|[;&|)]|-[a-zA-Z]*s\b))/;
+// git takes any prefix of `--force`.
+const FORCED_RE = /^(?:-f+|--f(?:o(?:r(?:ce?)?)?)?)$/;
 const RM_HARM = (c: unknown): Harm | null =>
 {
     if (PIPED_SCRIPT.test(String(c)))
@@ -132,6 +134,8 @@ const RM_HARM = (c: unknown): Harm | null =>
             || (g.verb === 'restore' && !(g.rest.some((a) => a === '--staged' || a === '-S') && !g.rest.some((a) => a === '--worktree' || a === '-W')))
             || (g.verb === 'stash' && ['drop', 'clear'].includes(g.rest[0] as string))))
             return { why: 'This drops uncommitted changes or a stash for good', advice: 'Recommended: approve if git status and git stash list show nothing you want to keep, else deny.' };
+        if (g && g.verb === 'worktree' && g.rest[0] === 'remove' && g.rest.some((a) => FORCED_RE.test(a)))
+            return { why: 'This removes a worktree and any uncommitted work in it for good', advice: 'Recommended: approve if git status in that worktree shows nothing you want to keep, else deny.' };
     }
     return null;
 };
@@ -402,8 +406,7 @@ function main()
     catch
     {
         trees = null;
-        // git takes any prefix of `--force`.
-        const forced = read.calls.some((c) => c.sub === 'worktree' && argvOf(c)[0] === 'remove' && argvOf(c).some((w) => /^(?:-f+|--f(?:o(?:r(?:ce?)?)?)?)$/.test(w)));
+        const forced = read.calls.some((c) => c.sub === 'worktree' && argvOf(c)[0] === 'remove' && argvOf(c).some((w) => FORCED_RE.test(w)));
         removals = forced ? [{ kind: 'tree', rows: ['a forced worktree removal, and what it holds cannot be checked'], named: true }] : [];
     }
     // ONE block for the whole command: the losses grouped by what they destroy, every row named.

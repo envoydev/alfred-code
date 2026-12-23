@@ -40,6 +40,28 @@ for (const how of ['absent', ...Object.keys(BROKEN)])
         assert.ok(['ask', 'deny'].includes(verdict(fx, shell, s, bash(`git -C ${dir} checkout -- app.js`))), 'a discard still asks');
     });
 
+// With the shared reader broken the guard reads the raw text, and a forced worktree removal is a harm it names there too.
+for (const how of ['absent', 'throwing'])
+    test(`shell-writes.mts ${how}: a forced worktree removal asks`, () =>
+    {
+        const tree = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-')));
+        const hooks = path.join(tree, 'stack', 'hooks');
+        fs.cpSync(HOOKS, hooks, { recursive: true });
+        fs.cpSync(path.join(HOOKS, '..', '..', 'package.json'), path.join(tree, 'package.json'));
+        if (how === 'absent') fs.rmSync(path.join(hooks, 'shell-writes.mts'));
+        else fs.writeFileSync(path.join(hooks, 'shell-writes.mts'), BROKEN.throwing as string);
+        const fx = fixture();
+        const dir = path.join(fx.proj, '.worktrees', 'wt');
+        gitDid(fx.proj, ['worktree', 'add', '-b', 'run', dir]);
+        fs.writeFileSync(path.join(dir, 'app.js'), 'const a = 2;\n');
+        const rm = path.join(hooks, 'guard-catastrophic-rm.js');
+        const s = session(fx, [], { auto: false, prompt: 'go on' });
+        for (const command of [`git worktree remove --force ${dir}`, `git worktree remove -f ${dir}`, `git worktree remove -f -f ${dir}`, `git worktree remove -ff ${dir}`, `git -C ${fx.proj} worktree remove --f ${dir}`])
+            assert.strictEqual(verdict(fx, rm, s, bash(command)), 'ask', command);
+        for (const command of [`git worktree remove ${dir}`, 'git worktree list', 'git worktree prune --force'])
+            assert.strictEqual(verdict(fx, rm, s, bash(command)), '0', command);
+    });
+
 for (const module of MODULES)
     for (const how of ['absent', 'broken'])
         test(`${module} ${how}: each act still holds`, () =>
