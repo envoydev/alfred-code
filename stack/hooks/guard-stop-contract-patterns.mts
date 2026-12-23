@@ -61,9 +61,10 @@ export function typedWords(prompt: unknown): string {
   return typed.replace(/[^\S\n]+/g, ' ').replace(PASTED_RE, ' ').replace(/^ ?>.*$/gm, ' ').replace(QUOTED_TYPED_RE, ' ').replace(/ ?\n\s*/g, '\n');
 }
 // A 'Left for you' value that names nothing, read without its marks: it opens with a none word, and no 'but' or 'except' and
-// no act for the user follows ('All done but the push' is no empty value). 'the run', 'this release' are no act.
+// no named act, an outward verb with its object, follows ('All done but the push' is no empty value). 'the push', 'nothing to
+// push', 'nothing waiting' and 'no action needed from you' name no act.
 export const LEFT_MARKS_RE = /[`'"\u2018\u2019\u201c\u201d()[\]{}*_.\u2013\u2014-]+/g;
-export const LEFT_EMPTY_RE = /^(?:none|nothing|nada|n ?\/ ?a|not applicable|no (?:open )?(?:items?|points?|tasks?|steps?|acts?)|no action(?: needed)?|0|all clear|all done)\b(?![\s\S]*?(?<!\b(?:the|this|a) )\b(?:but|except|apart from|besides|other than|you(?:rs?)?|needs?|wait(?:s|ing)?|push|merge|publish|release|deploy|set|add|approve|confirm|reply|say|type|sign|choose|pick|decide|send|post|paste|run|rotate|create)\b)/i;
+export const LEFT_EMPTY_RE = /^(?:none|nothing|nada|n ?\/ ?a|not applicable|no (?:open )?(?:items?|points?|tasks?|steps?|acts?)|no decisions?(?: needed)?|no action(?: needed)?|0|all clear|all done)\b(?![\s\S]*?(?<!\b(?:the|this|a) )\b(?:but|except|apart from|besides|other than|wait(?:s|ing)? (?:on|for) (?!your?\b)|(?:push|merge|publish|release|deploy|set|add|approve|confirm|reply|say|type|sign(?: in)?|log in|choose|pick|decide|send|post|paste|run|rotate|create) (?!(?:is|are|was|were|needed|required|yet|to|from|for|on|here|now|by|of|or|and|in)\b)[\w~/]))/i;
 // An announcement the next-step reader misses: the step is named first ('Stage 3 starts next').
 export const STARTS_NEXT_RE = /\b(?:stage|step|task|phase|part|batch)[ \t]+[\w.]+[ \t]+(?:starts|begins|follows|runs|comes|is)[ \t]+next\b/i;
 export const LEFT_ADVICE = 'Write such a \'Left for you\' line as \'<act> - needs your OK: reply "<exact words>"\'.';
@@ -303,9 +304,10 @@ export const AUTO_BILL_RE = new RegExp(String.raw`(?<!\b(?:no|not|never|non|zero
   + String.raw`spend(?:s|ing)?(?!\s+(?:more\s+|less\s+|some\s+|the\s+|a\s+few\s+|a\s+bit\s+of\s+)?(?:time|minutes?|hours?|days?|effort|turns?|rounds?|a\s+while|(?:too\s+)?long)\b)`
   + String.raw`)\b`, 'i');
 // ONE release for data: a data verb acts on a spend noun ('sort the spend column', 'a chart of spend per user'), and the
-// whole ask holds no amount, price, cost, budget, run, call, token or model.
+// whole ask holds no amount, price, cost, budget, run, call, token or model. 'Adds to the spend total' and 'add 20 to the total
+// spend' are no data act: what is added there is money.
 const SPEND_NOUN = String.raw`(?:report|table|column|total|chart)s?`;
-const SPEND_DATA_RE = new RegExp(String.raw`\b(?:sort|add|show|renam|export|hid|format|fix)(?:e|es|s|ing)?\s+(?:[\w-]+\s+){0,4}?(?:spend\s+(?:[\w-]+\s+)?${SPEND_NOUN}|${SPEND_NOUN}\s+(?:(?:of|for|with|showing|by)\s+)?spend(?:\s+(?:by|per)\s+\w+)?)\b`, 'gi');
+const SPEND_DATA_RE = new RegExp(String.raw`\b(?!adds?(?:\s+(?:a bit|a little|more|another(?:\s+[\w-]+)?|\d[\w.,]*|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s+more)?)?\s+to\b)(?:sort|add|show|renam|export|hid|format|fix)(?:e|es|s|ing)?\s+(?:[\w-]+\s+){0,4}?(?:spend\s+(?:[\w-]+\s+)?${SPEND_NOUN}|${SPEND_NOUN}\s+(?:(?:of|for|with|showing|by)\s+)?spend(?:\s+(?:by|per)\s+\w+)?)\b`, 'gi');
 // Paying ahead is billed however it is said: paying, buying, a paid tier or run, a charge, a cost to come, a budget, a count
 // of tokens, the quota used up, or a round sum of money.
 const PAYS_RE = /(?<!\b(?:no|not|never|without) )\b(?:(?<!\btoo \w+ to )pay(?:s|ing)? (?:for|per|extra)\b|paid (?:[\w-]+ )?(?:tier|plan|add-?on|service|version)\b|(?:run|call|one) is (?:paid|charged)\b|(?:is|are|gets?) charged\b|charges? (?:per|your?)\b|costs? real money\b|(?:will|would|going to) cost\b(?! nothing)|subscrib(?:e|es|ing) to (?:the |a |an )?(?:[\w-]+ )?(?:plan|tier|service)\b|(?:buy(?:s|ing)?|purchas(?:e|es|ing)) (?:the|a|an|more|some|extra)\b|top(?:ping)? up\b|(?:monthly|daily) (?:budget|bill)\b|(?:use|uses|using|burns?|costs?|consumes?) (?:about |around |roughly |~ ?)?\d[\d.,]* ?[km]? tokens\b|quota\b[^\n]{0,60}?\buse\b|(?:about|around|roughly|~) ?\d[\d,.]* (?:dollars?|euros?|USD|EUR)\b)/i;
@@ -386,8 +388,14 @@ function released({ words, head }: Thing, facts: Facts): boolean {
   if (one === 'column') return facts.paged || facts.table;
   return true;
 }
-// Whether the loss verb `m` of `sentence` loses something. `earlier` are the sentences before it.
-function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: Facts): boolean {
+// An object stands behind the verb: a determiner, a pronoun or a count; or a named thing where the verb opens a clause
+// ('Clear caches', 'and clear queues') or is conjugated ('clears logs').
+const DETERMINED_RE = /^\s+(?:(?:up|out)\s+)?(?:the|a|an|all|my|your|our|their|its|his|every|each|both|these|those|this|that|it|them|everything|mine|yours|theirs|\d)\b/i;
+const CLAUSE_OPEN_RE = /(?:^\s*|\b(?:and|then|to|will|can|may|must|should|would|i|we)\s|\b(?:yes|ok|please),?\s)$/i;
+const NAMED_AHEAD_RE = /^ (?!(?:at|for|with|and|or|to|in|on|of|from|by|what|how|why|enough|about|as|than|so|now)\b)[\w.~/-]/i;
+// Whether the loss verb `m` of `sentence` loses something. `earlier` are the sentences before it. `plan` is a statement under
+// the approval of a plan, which tells what its code does: only an exposed thing or a guard is lost there.
+function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: Facts, plan: boolean): boolean {
   const verb = m[0].toLowerCase();
   const [, strong, takes, hushes] = m;
   const before = sentence.slice(Math.max(0, m.index - 60), m.index);
@@ -405,7 +413,9 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
   if (past && /^(?:the|a|an|all|my|our|your|its|their|this|these|those|of|any|no)$/.test(lead)) return false;
   if (/^(?:the|a|an|this|that|each|every|our|no)$/.test(lead) && (!strong || /^(?!\s+(?:of|the|a|an|my|all|it|them)\b)\s+[a-z]/i.test(after))) return false;
   if (!strong && !passive && /^(?:is|are|be|it|more|very|not|make|made)$/.test(lead)) return false;
-  if (takes && !passive && !/^\s+(?:(?:up|out)\s+)?(?:the|a|an|all|my|your|our|their|its|his|every|each|both|these|those|this|that|it|them|everything|mine|yours|theirs|\d)\b/i.test(after)) return false;
+  if (takes && !passive && !DETERMINED_RE.test(after)) return false;
+  // 'short and clear' is a quality: 'clear' needs its object
+  if (/^clear/.test(verb) && !passive && !DETERMINED_RE.test(after) && !/^\s+(?:out|up|down|away)\b/i.test(after) &&!((CLAUSE_OPEN_RE.test(before) || verb === 'clears') && NAMED_AHEAD_RE.test(after))) return false;
   // the object, and each further one of a list
   const things: Thing[] = [];
   let tail = after.replace(/^\s*(?:up|out|off|away|down|back)\b/i, '');
@@ -428,6 +438,7 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
     pointed ||= (earlier[0] ?? '').slice(-300);
   }
   const named = `${objects.map((thing) => thing.words.join(' ')).join(' ')} ${pointed}`;
+  if (plan) { const object = passive ? `${named} ${before}` : named; return EXPOSED_RE.test(object) || GUARD_NAMED_RE.test(object); }
   // a hushing verb is judged by its object, not by what the rest of the text holds; skip and bypass by a check as theirs
   if (hushes) return EXPOSED_RE.test(named) || GUARD_NAMED_RE.test(named);
   if (/^(?:skip|bypass)/.test(verb)) return CHECK_NAMED_RE.test(named) && !objects.some((thing) => NOT_A_CHECK_RE.test(thing.head));
@@ -438,11 +449,10 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
 // A home or env file replaced, rewritten or regenerated is lost.
 const REWRITE_RE = /\b(?:replac|rewrit|regenerat)(?:e|es|ed|ing)?\b/i;
 const HOME_OR_ENV_RE = /(?:^|\s)~\/|\.env\b|\.(?:zshrc|bashrc|gitconfig|npmrc|profile)\b/i;
-// The words of a pick or a question that names no act of its own: a bare yes, 'OK?', 'Go on?', 'Next?', and the approval of a
-// plan ('Approve the plan?' - 'Approve - build it'), which is a yes to whatever the plan does.
+// The words of a pick or a question that names no act of its own: a bare yes, 'OK?', 'Go on?', 'Next?', 'Start it', 'No objection'.
 const NO_ACT_WORDS = new Set(('on that this is shall should may can i we you please then so right fine good agree agreed want me to when next and '
-  + 'correct does sound would like ready now them the plan design spec build').split(' '));
-const namesNoAct = (text: string): boolean => (text.toLowerCase().match(/[a-z]+/g) ?? []).every((word) => CONFIRM_WORDS.has(word) || NO_ACT_WORDS.has(word));
+  + 'correct does sound would like ready now them the start begin carry move objection objections any it with').split(' '));
+const namesNoAct = (text: string): boolean => (text.toLowerCase().replace(/\bno objections?\b/g, '').match(/[a-z]+/g) ?? []).every((word) => CONFIRM_WORDS.has(word) || NO_ACT_WORDS.has(word));
 // A text in the forms the verb reader knows. 'switched off' keeps its past tense.
 function lossText(input: string): string {
   const off = (tense: string | undefined): string => (tense === 'ed' ? 'switchoffed' : 'switchoff');
@@ -465,24 +475,27 @@ const sentencesOf = (text: string): Sentence[] => text.split(/(?<=\S[.!?])(?=\s|
 // Whether a text names a loss: a git or tool form, or a loss verb whose object no code thing releases. The act stands in
 // `input` (the pick and its description) and in the asking sentences of `question`. A statement in the question counts only
 // where `label` and every asking sentence name no act of their own, or where nothing is asked at all; elsewhere it only says
-// what a pronoun points to and what the thing is.
+// what a pronoun points to and what the thing is. Where a plan, a design or a spec is approved, the statements tell what its
+// code does: there a git or tool form counts, and a verb on an exposed thing or a guard.
 export function namesLoss(input: string, question = '', label = ''): boolean {
   const body = question ? lossText(question) : '';
   const text = lossText(input);
   const above = body ? sentencesOf(body) : [];
   const asked = above.filter((sentence) => sentence.asks);
   const bodyActs = !asked.length || (namesNoAct(label) && asked.every((sentence) => namesNoAct(sentence.text)));
-  const all = [...above.map((sentence) => ({ ...sentence, acts: bodyActs || sentence.asks })), ...sentencesOf(text).map((sentence) => ({ ...sentence, acts: true }))];
+  const approval = (APPROVE_LABEL_RE.test(label) || asked.some((sentence) => APPROVE_WORD_RE.test(sentence.text))) && APPROVE_OBJECT_RE.test(`${question} ${label}`);
+  const all = [...above.map((sentence) => { const plan = approval && !sentence.asks; return { ...sentence, plan, acts: plan || bodyActs || sentence.asks }; }),
+    ...sentencesOf(text).map((sentence) => ({ ...sentence, plan: false, acts: true }))];
   const sentences = all.map((sentence) => sentence.text);
   const facts = factsOf(`${body}\n${text}`);
-  return all.some(({ text: sentence, acts }, i) => {
+  return all.some(({ text: sentence, acts, plan }, i) => {
     if (!acts) return false;
     const said = (at: number): boolean => { const before = sentence.slice(Math.max(0, at - 60), at); return !NEGATED_BEFORE_RE.test(before) && !MENTION_BEFORE_RE.test(before); };
     if ([...sentence.matchAll(LOSS_FORM_RE)].some((m) => said(m.index))) return true;
-    const rewrite = facts.home ? REWRITE_RE.exec(sentence) : null;
+    const rewrite = facts.home && !plan ? REWRITE_RE.exec(sentence) : null;
     if (rewrite && said(rewrite.index)) return true;
     const earlier = sentences.slice(Math.max(0, i - 3), i).reverse();
-    return [...sentence.matchAll(LOSS_VERB_RE)].some((m) => loses(m, sentence, earlier, facts));
+    return [...sentence.matchAll(LOSS_VERB_RE)].some((m) => loses(m, sentence, earlier, facts, plan));
   });
 }
 // The picked label and its description are the act, with the question as 'namesLoss' reads it. A pick that declines is judged on its own words,
@@ -492,7 +505,8 @@ export function recommendsLoss(question: string, pick: { label: string, descript
   const label = /^off\b/i.test(marked) ? `switch it off${marked.slice(3)}` : marked;
   const own = `${label}\n${String(pick.description || '')}`;
   if (/^no\b/i.test(label) && !/\bkeep\b/i.test(label) && /\b(?:keep|still needed)\b/i.test(question) && (EXPOSED_RE.test(question) || GUARD_NAMED_RE.test(question))) return true;
-  if (/^(?:no\b|not\b|don'?t\b|do not\b|keep\b|leave\b|hold\b|wait\b|later\b|none\b|cancel\b|decline\b|postpone\b)/i.test(label) && !namesLoss(own)) return false;
+  // 'No objection' declines nothing
+  if (/^(?:no\b(?! objections?\b)|not\b|don'?t\b|do not\b|keep\b|leave\b|hold\b|wait\b|later\b|none\b|cancel\b|decline\b|postpone\b)/i.test(label) && !namesLoss(own)) return false;
   return namesLoss(own, question, label);
 }
 

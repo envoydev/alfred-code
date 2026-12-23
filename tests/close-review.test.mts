@@ -59,11 +59,11 @@ for (const left of ['(none)', 'nothing yet', 'all done', 'set the API key', "say
 
 // A value that opens with a none word is empty unless an act for the user follows: an unfinished run stays open.
 for (const left of ['none - stage 4 starts next', 'none, all good', 'no steps', 'nothing right now', 'stage 4 comes next', 'nada', 'n/a for this stage', 'none; all five files are in',
-    'nothing - no decision is open', 'none (the script is fixed)'])
+    'nothing - no decision is open', 'none (the script is fixed)', 'nothing for you to do', 'no decision needed', 'nothing waiting', 'no action needed from you', 'nothing to push or merge'])
 {
     held(`3 of 5 with '${left}' keeps the run open`, close(left, 'Progress: 3 of 5\n'));
 }
-for (const left of ['none, but the key is still needed', 'nothing except the push', 'none apart from the tag', 'none (push develop yourself)', 'none - set the API key', 'nothing: you pick the name'])
+for (const left of ['none, but the key is still needed', 'nothing except the push', 'none apart from the tag', 'none (push develop yourself)', 'none - set the API key', 'nothing: you pick the name', 'none (but the push is still to do)', 'nothing: log in once'])
 {
     closed(`3 of 5 with '${left}' closes the run`, close(left, 'Progress: 3 of 5\n'));
 }

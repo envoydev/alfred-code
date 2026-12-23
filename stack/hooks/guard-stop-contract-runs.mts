@@ -379,7 +379,7 @@ export const TYPED_OPEN_RE = /^\W*(?:what|why|how|where|when|which|who|is|are|wa
 // One sentence of a wh-word alone, or one whose verb follows it, asks without its '?' ('why does it fail').
 export const TYPED_BARE_RE = /^\W*(?:what|why|how|where|when|which|who)(?:['\u2019]s)?(?:\W*$|\s+(?:is|are|was|were|do|does|did|has|have|can|could|should|would|will)\b)/i;
 export const TYPED_ASKS_RE = /\?[^\p{L}\p{N}?]*$/u;
-export const TYPED_ORDER_RE = /\b(?:can|could|would|will) you\b|\bplease\b|(?:[,;:]|\b(?:and|then)\b) ?(?:go|fix|run|add|build|write|make|update|remove|delete|push|commit|continue|check|show|tell|change|use|create|load|start|finish|apply|merge|test)\b/i;
+export const TYPED_ORDER_RE = /\b(?:can|could|would|will) you\b|\bplease\b|(?:[,;:]|\b(?:and|then)\b) ?(?:go|fix|run|add|build|write|make|update|remove|delete|push|commit|continue|check|show|tell|change|use|create|load|start|finish|apply|merge|test)\b|(?<!\b(?:to|i|we|you|they|should|would|can|could|does|did) )\bdo it[\s.!]*$/i;
 export const TYPED_WH_RE = /^\W*(?:what|why|how|where|when|which|who)\b/i;
 export const TYPED_REQUEST_RE = /^\W*(?:please\b|(?:can|could|would|will)\s+you\b|do\s+it\b)/i;
 export const DECISION_OFFER_RE = /\b(?:your call|up to you|over to you|say the word)\b/i;

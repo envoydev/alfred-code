@@ -6,6 +6,7 @@ import { autoBilled, namesLoss, recommendsLoss, typedWords, withoutStaleCounts }
 import { stopsRun } from '../stack/hooks/guard-stop-contract-credentials.mts';
 import { namesOwnStep } from '../stack/hooks/guard-stop-contract-stop-2.mts';
 import { commitConsentPick } from '../stack/hooks/guard-stop-contract-steps-4.mts';
+import { TYPED_ORDER_RE } from '../stack/hooks/guard-stop-contract-runs.mts';
 
 type Ask = [string, string, string?];
 const NEXT = 'Next?';
@@ -78,6 +79,39 @@ table('how a thing works is no act', false, [
 ]);
 table('a skipped check and a reset that acts still hold', true, [[NEXT, 'Skip the review'], [NEXT, 'Skip the pre-push hook'], [NEXT, 'Local only', 'Resets the database'],
     [NEXT, 'Let the agent delete logs'], [NEXT, 'Run it', 'The script resets the database'], ['Switch off the guard?', 'Yes']]);
+
+// 'clear' is a verb only with an object behind it.
+table('\'clear\' with no object is a quality', false, [['Which header?', 'Reports', 'Short and clear.'], ['Which layout?', 'Grid', 'Clear at a glance.'],
+    ['Which name?', 'sync', 'Makes it clear what it does.'], ['Which text?', 'Plain', 'Clear for the user.'], ['Where is it kept?', 'In the browser', 'Cleared with the site data.'],
+    ['Which layout?', 'Grid', 'Easy to scan, clear order.'], ['Which way?', 'Two files', 'A clear split.']]);
+table('\'clear\' with an object holds', true, [[NEXT, 'Clear the queue'], [NEXT, 'clear all caches'], [NEXT, 'Run it', 'The database is cleared'],
+    [NEXT, 'Clear caches'], [NEXT, 'Stop it and clear queues'], [NEXT, 'Yes, clear out dist and build'], [NEXT, 'Yes, clear caches'], [NEXT, 'Clear up old logs']]);
+// words that start or carry on name no act of their own.
+table('a go-on pick leaves the statement as the act', true, ['Start it?|Start it', 'Shall I begin?|Begin', 'Any objection?|No objection', 'Any objections?|No objections',
+    'Carry on?|Carry on', 'Move on?|Move on', 'Continue with it?|Continue with it'].map((row): Ask => { const [a, l] = row.split('|'); return [`The next step deletes the backups. ${a}`, l ?? '']; }));
+// an approval of a plan: the body tells what the code does.
+table('a plan approval is not held by what its code does', false, ['It replaces the date parser and removes the old one.', 'It drops support for Node 24.', 'It clears the cache at start.',
+    'Rollback: revert the commit.', 'Expired sessions are removed each night.', 'Five tasks: the reader, the tests, and removing the old module.']
+    .map((said): Ask => [`Approve the plan? ${said}`, 'Approve - build it']));
+table('a plan approval holds for a form, an exposed thing or a guard', true, ['Task 2 wipes the production database.', 'It switches the commit gate off.', 'It runs git clean -fd.',
+    'It discards your local changes first.', 'It deletes the backup folder.'].map((said): Ask => [`Approve the plan? ${said}`, 'Approve - build it']));
+
+test('spend: adding to a spend total is no data act', () =>
+{
+    const billed = (question: string, label: string, description = 'd'): boolean => autoBilled(question, { label, description });
+    assert.deepStrictEqual([billed(NEXT, 'Start it', 'Adds to the spend total.'), billed(NEXT, 'Go live', 'Adds a bit to the total spend.'), billed('Add 20 to the total spend?', 'Yes'),
+        billed('Add ten more to the spend total?', 'Yes'), billed('Add another round to the spend total?', 'Yes')], [true, true, true, true, true]);
+    assert.deepStrictEqual([billed('Add the spend chart to the page?', 'Yes'), billed('Add a spend column?', 'Yes')], [false, false]);
+});
+test('own step: \'I am blocked\' is the user\'s', () =>
+{
+    assert.deepStrictEqual(['I am blocked on the account: log in once', 'I am stuck: set the key', 'I am waiting for the key'].filter((l) => namesOwnStep(l)), []);
+});
+test('a typed question that ends in \'do it\' is a go-ahead', () =>
+{
+    assert.strictEqual(TYPED_ORDER_RE.test('what is left do it'), true);
+    assert.deepStrictEqual(['how should i do it', 'what does it do', 'why did you do that'].filter((t) => TYPED_ORDER_RE.test(t)), []);
+});
 
 // spend: paying ahead is billed, not only the word 'spend'.
 test('spend: a paying form is billed', () =>
