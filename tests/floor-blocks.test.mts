@@ -58,6 +58,26 @@ for (const old of OLD_NODES)
         }
     });
 
+    test(`${old.label}: a background call keeps its task id, and no other string or object of the response`, { skip: old.skip }, () =>
+    {
+        const answered = (extra: object) =>
+        {
+            const r = run(old, MASKER, JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_response: { stdout: '', stderr: '', interrupted: false, ...extra } }));
+            assert.equal(r.status, 0, r.stderr);
+            assert.ok(!r.stdout.includes(SECRET), 'the made-up value goes nowhere');
+            const { stdout, ...rest } = JSON.parse(r.stdout).hookSpecificOutput.updatedToolOutput;
+            return rest;
+        };
+        const kept = { stderr: '', interrupted: false, isImage: false };
+        const id = 'bash_1-a'.repeat(8);
+        assert.deepEqual(answered({ backgroundTaskId: id, backgroundedByUser: true, persistedOutputSize: 12, preview: SECRET, rawOutputPath: `/x/${SECRET}`, structuredContent: [SECRET], meta: { line: SECRET } }),
+            { ...kept, backgroundTaskId: id, backgroundedByUser: true, persistedOutputSize: 12 });
+        for (const backgroundTaskId of [`${id}x`, `${SECRET} b`, '', { id: SECRET }, [id]])
+        {
+            assert.deepEqual(answered({ backgroundTaskId }), kept, JSON.stringify(backgroundTaskId));
+        }
+    });
+
     test(`${old.label}: a payload nobody can read is withheld too`, { skip: old.skip }, () =>
     {
         for (const input of ['', '{"hook_event_name":"PostToolUse","tool_resp', 'null', '[]', '{}'])

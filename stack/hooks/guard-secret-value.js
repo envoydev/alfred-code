@@ -57,12 +57,19 @@ function withholdOnOldNode()
     if (event === 'PreToolUse' || event === 'PostToolUseFailure' || event === 'SessionStart') return;
     if (!payload && /"hook_event_name"\s*:\s*"PreToolUse"/.test(text)) return;
     const response = (payload && payload.tool_response) || {};
+    // Only a boolean, a number or a background task's id is carried over: any other value could hold what the command printed.
     /** @type {any} */
-    const output = {
-        stdout: 'The command ran. Check the files it changed before you run it again. output withheld: the hook needs Node 26 or newer to mask it, and this is Node ' + process.versions.node + ' at ' + process.execPath + '. In your own terminal, run nvm use 26 or install Node 26.',
-        stderr: '', interrupted: response.interrupted === true, isImage: false,
-    };
-    if (typeof response.noOutputExpected === 'boolean') output.noOutputExpected = response.noOutputExpected;
+    const output = {};
+    for (const key of Object.keys(response))
+    {
+        const value = response[key];
+        if (typeof value === 'boolean' || typeof value === 'number') output[key] = value;
+    }
+    if (typeof response.backgroundTaskId === 'string' && /^[\w-]{1,64}$/.test(response.backgroundTaskId)) output.backgroundTaskId = response.backgroundTaskId;
+    output.stdout = 'The command ran. Check the files it changed before you run it again. output withheld: the hook needs Node 26 or newer to mask it, and this is Node ' + process.versions.node + ' at ' + process.execPath + '. In your own terminal, run nvm use 26 or install Node 26.';
+    output.stderr = '';
+    output.interrupted = response.interrupted === true;
+    output.isImage = false;
     try { fs.writeSync(1, JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: output } })); }
     catch { return; }
     process.exit(0);
