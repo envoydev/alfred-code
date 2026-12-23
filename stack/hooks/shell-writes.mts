@@ -473,8 +473,6 @@ function withBodyWords(P: Parsed, command: string, targets: WriteTarget[], run: 
     seen.add(once);
     if (call) {
       for (const w of call.words) { if (over) break; add({ ...t, raw: w.raw, index: w.at }); }
-      // a delete of what a call hands over, where the call cannot be read, is not judged by its words
-      if (call.unread && t.verb === 'rm') run.unread.push({ at: t.index, why: 'a function deletes arguments its call does not spell out', path: file });
       if (call.cut) over = true;
     }
     const a = distinct.size || long.size ? ARRAY_WORD.exec(word) : null;

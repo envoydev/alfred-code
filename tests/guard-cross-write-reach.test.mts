@@ -289,9 +289,27 @@ test('a body is read behind every spelling of its header', () => {
 test('a body that writes to its arguments is judged with those of each call', () => {
   expect('stopped', [
     `d() { rm -rf "$@"; }; d ${ROOT}`, `function d { rm "$1"; }; d ${OUT}/a.txt`, `d() { rm $*; }; d build/a.txt ${OUT}/a.txt`,
-    `d() { rm -rf "$2"; }; d build/a.txt ${OUT}`, `d() { rm "$@"; }; d $(cat list.txt)`, `d() { rm "$1"; }; find ${OUT} -type f | while read -r f; do d "$f"; done`,
+    `d() { rm -rf "$2"; }; d build/a.txt ${OUT}`, `d() { rm "$1"; }; find ${OUT} -type f | while read -r f; do d "$f"; done`,
   ]);
   expect('pass', ['d() { rm -f "$1"; }; d build/a.txt', 'd() { echo "$1" > build/out.txt; }; d hello', 'd() { rm -rf "$@"; }', 'function w { rm "$1"; }; w "$x"', 'd() { wc -l "$1"; }; d $(cat list.txt)']);
+});
+
+// A call word the shell makes (`$( )`, a backtick) is a target like any other: the call and its inline form get one answer.
+test('a call word with a substitution gets the verdict of its inline form', () => {
+  const pass: [string, string][] = [
+    ['clean() { rm -rf "$1"; }; clean "$(pwd)/build"', 'rm -rf "$(pwd)/build"'],
+    ['cleanup() { rm -rf "$1"; }; cleanup "$(mktemp -d)"', 'rm -rf "$(mktemp -d)"'],
+    ['cleanup() { rm -f "$1"; }; cleanup "$(git rev-parse --show-toplevel)/a.tmp"', 'rm -f "$(git rev-parse --show-toplevel)/a.tmp"'],
+    ['stop() { rm -f "$1.pid"; }; stop "$(basename app.js .js)"', 'rm -f "$(basename app.js .js).pid"'],
+    ['d() { rm "$@"; }; d $(cat list.txt)', 'rm $(cat list.txt)'],
+    ['d() { rm -rf "$1"; }; d `pwd`/build', 'rm -rf `pwd`/build'],
+  ];
+  const stopped: [string, string][] = [
+    ['del() { rm -rf "$1"; }; del "$(echo /)"', 'rm -rf "$(echo /)"'],
+    [`d() { rm "$1"; }; d "$(echo ${OUT}/a.txt)"`, `rm "$(echo ${OUT}/a.txt)"`],
+  ];
+  expect('pass', pass.flat());
+  expect('stopped', [...stopped.flat(), 'del() { rm -rf "$1"; }; del /', 'del() { rm -rf "$1"; }; del "$HOME"']);
 });
 
 test('the words of an array are the targets of a delete outside a find', () => {

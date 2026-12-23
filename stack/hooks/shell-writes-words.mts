@@ -144,11 +144,12 @@ export function bodyLookup(bodies: Body[]): (at: number) => Body | undefined {
   };
 }
 // The words a body's positional parameter can name: one per call of its function, from the calls' own words. A word the
-// command text cannot give (`d $(cat list)`) is `unread`. Null where `word` holds no positional or no body holds it.
+// shell makes (`d $(cat list)`) is handed on as written and judged as the inline form is. Null where `word` holds no
+// positional or no body holds it.
 const POSITIONAL = /\$\{?([@*]|[1-9])(?::?[-?=][^}]*)?\}?|\$args(?:\[(\d+)\])?/i;
 interface Calls { byName: Map<string, { s: number; c: Cand; size: number }[]>; read: Map<Body, Map<string, CallWords | null>>; names: Map<Body, string[]>; work: number }
-// `unread`: a call hands over a word the command text cannot give. `cut`: calls stand past a cap, read by no one.
-export interface CallWords { words: { raw: string; at: number }[]; unread: boolean; cut: boolean }
+// `cut`: calls stand past a cap, read by no one.
+export interface CallWords { words: { raw: string; at: number }[]; cut: boolean }
 // The calls of every defined name that hand it words (a header's own `d` hands none), listed once per command, and each
 // word's answer kept: thousands of bodies and thousands of calls stay linear. Past CALL_WORK the rest is unread.
 const CALL_WORK = 200_000;
@@ -178,7 +179,6 @@ export function callWords(P: Parsed, word: string, at: number): CallWords | null
   // each word is judged where its call stands: that folder, those values, the loop that feeds it
   const words: CallWords['words'] = [];
   const seen = new Set<string>();
-  let unread = false;
   let cut = false;
   for (const name of names) {
     if (cut || ++calls.work > CALL_WORK) { cut = true; break; }
@@ -187,7 +187,6 @@ export function callWords(P: Parsed, word: string, at: number): CallWords | null
       calls.work += size + (word.length >> 6);
       if (words.length >= MAX_TARGETS || calls.work > CALL_WORK) { cut = true; break; }
       for (const a of which < 0 ? c.argv : c.argv.slice(which, which + 1)) {
-        if (/\$\(|`/.test(a)) { unread = true; continue; }
         const raw = word.slice(0, m.index) + a + word.slice(m.index + m[0].length);
         // with no cd and no expansion, one spelling is one judgement wherever it is called
         if (!P.cds.length && !a.includes('$')) { if (seen.has(raw)) continue; seen.add(raw); }
@@ -195,7 +194,7 @@ export function callWords(P: Parsed, word: string, at: number): CallWords | null
       }
     }
   }
-  out = words.length || unread || cut ? { words, unread, cut } : null;
+  out = words.length || cut ? { words, cut } : null;
   read.set(word, out);
   return out;
 }
