@@ -198,7 +198,10 @@ test('a word of refusal the guard knows ends a write', () =>
     passes(verdict(fx, OUTSIDE, session(fx, made, { prompt: 'refactor the parser and run the tests' }), fresh), 'the control');
     for (const prompt of ['ask before you change it', 'preserve my notes', 'retain the old file', 'refrain from edits there', 'I refuse that', 'protect the config',
         'let the file remain', 'my change must survive', 'that is off the table', 'save all of it',
-        // Ordinary prompts that now cost an ask.
-        'refactor the protected route', 'fix the remaining tests', 'preserve the order in the output'])
+        // An ordinary prompt that still costs an ask.
+        'preserve the order in the output'])
         holds(verdict(fx, OUTSIDE, session(fx, made, { prompt }), fresh), prompt);
+    // A word of the old list as a description holds nothing.
+    for (const prompt of ['refactor the protected route', 'fix the remaining tests'])
+        passes(verdict(fx, OUTSIDE, session(fx, made, { prompt }), fresh), prompt);
 });

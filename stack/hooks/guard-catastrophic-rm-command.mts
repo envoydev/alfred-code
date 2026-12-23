@@ -431,18 +431,28 @@ function main()
     {
         const kinds = [...groups.values()];
         const entries = (n: number) => `entr${n === 1 ? 'y' : 'ies'}`;
-        const head = (g: Group) => (g.kind === 'stash'
-            ? `this destroys ${g.rows.length} stash ${entries(g.rows.length)}: 'drop' deletes the stash ${entries(g.rows.length)}, and ${g.rows.length === 1 ? 'its' : 'their'} changes are gone.\nA dropped stash leaves no reflog entry to recover it from.`
-            : `this discards uncommitted work in ${g.rows.length} file(s) under ${g.named ? 'the path(s) this command names' : 'the working tree'}, and there is\nno reflog for a working tree - once it is gone it is gone.`);
+        const unseenOnly = (g: Group) => g.rows.every((r) => r.startsWith('!! '));
+        // The prompt shows the first sentence alone, so the names of the unseen files stand in it.
+        const head = (g: Group) =>
+        {
+            if (g.kind === 'stash') return `this destroys ${g.rows.length} stash ${entries(g.rows.length)}: 'drop' deletes the stash ${entries(g.rows.length)}, and ${g.rows.length === 1 ? 'its' : 'their'} changes are gone.\nA dropped stash leaves no reflog entry to recover it from.`;
+            const where = g.named ? 'the path(s) this command names' : 'the working tree';
+            const unseen = g.rows.filter((r) => r.startsWith('!! ')).map((r) => r.slice(3)).join('; ');
+            if (unseenOnly(g)) return `this deletes ${unseen} under ${where}, and git keeps no copy of them.`;
+            return `this ${unseen ? `deletes ${unseen} and ` : ''}discards uncommitted work in ${g.rows.filter((r) => !r.startsWith('!! ')).length} file(s) under ${where}, and there is\nno reflog for a working tree - once it is gone it is gone.`;
+        };
+        // The '!!' rows of a removal go first, so no cut of the list loses them.
         const body = kinds.map((g, k) => `${k ? 'And ' : 'Blocked: '}${head(g)}\n` +
-            g.rows.slice(0, 10).map((r) => `  ${r}`).join('\n') +
+            [...g.rows].sort((a, b) => Number(b.startsWith('!! ')) - Number(a.startsWith('!! '))).slice(0, 10).map((r) => `  ${r}`).join('\n') +
             (g.rows.length > 10 ? `\n  ... and ${g.rows.length - 10} more` : '')).join('\n');
         const one = kinds.length === 1 ? (kinds[0] as Group).kind : '';
+        const onlyUnseen = one === 'tree' && unseenOnly(kinds[0] as Group);
         const keep = one === 'stash' ? 'Keep the stash instead: leave it, or `git stash apply` it first.'
+            : onlyUnseen ? 'Keep them instead: copy them out of the worktree first - `git stash -u` leaves ignored files behind.'
             : one === 'tree' ? 'Keep the work instead: `git stash -u`, or commit it.'
                 : 'Keep it all instead: run none of it; `git stash -u` or commit the work first.';
         const narrow = one === 'stash' ? 'Narrow it: drop ONE named entry instead of every one.\n'
-            : groups.has('tree') ? 'Narrow it: name the ONE file to revert instead of the whole tree.\n' : '';
+            : groups.has('tree') && !onlyUnseen ? 'Narrow it: name the ONE file to revert instead of the whole tree.\n' : '';
         blockCall(payload, 'critical', withWipe(
             body +
             `\nA house rule enforced here, no prose copy to consult - same class as the recursive-rm gate in this file.` +

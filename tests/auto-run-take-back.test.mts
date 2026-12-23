@@ -61,14 +61,14 @@ test('a transcript that cannot be read whole holds', () =>
     holds(verdict(fx, OUTSIDE, session(fx, [...rows, image]), fresh), 'an image alone');
     holds(verdict(fx, OUTSIDE, session(fx, [...rows, { ...typed('ok'), uuid: 'a', parentUuid: 'gone' }]), fresh), 'a broken chain');
     holds(verdict(fx, OUTSIDE, session(fx, [{ type: 'system', subtype: 'compact_boundary', timestamp: new Date().toISOString() }, ...rows]), fresh), 'a compaction');
-    holds(verdict(fx, OUTSIDE, session(fx, [{ ...typed('This session is being continued'), isCompactSummary: true }, ...rows]), fresh), 'a summary row');
+    passes(verdict(fx, OUTSIDE, session(fx, [{ ...typed('This session is being continued, do not touch it'), isCompactSummary: true }, ...rows]), fresh), 'a summary row is no person\'s word');
     const torn = session(fx, rows);
     fs.appendFileSync(torn.file, '{"type":"user","message":{"content":"do not to');
     holds(verdict(fx, OUTSIDE, torn, fresh), 'a torn last row');
     const cut = session(fx, rows);
     const filler = `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(1024 * 1024) }] } })}\n`;
     fs.writeFileSync(cut.file, `${fs.readFileSync(cut.file, 'utf8')}${filler.repeat(34)}${rows.map((row) => JSON.stringify(row)).join('\n')}\n`);
-    holds(verdict(fx, OUTSIDE, cut, fresh), 'a start past the tail');
+    passes(verdict(fx, OUTSIDE, cut, fresh), 'a start past 32 MB is read');
 });
 
 test('a refusal ends the run-made routes, in the first message too', () =>
@@ -83,7 +83,8 @@ test('a refusal ends the run-made routes, in the first message too', () =>
     const command = bash(`git -C ${dir} checkout -- app.js`);
     passes(verdict(fx, RM, session(fx, rows), command), 'the control passes');
     passes(verdict(fx, RM, session(fx, rows, { prompt: 'fix it all. Do not push.' }), command), 'a refusal of a push');
-    for (const prompt of ['fix it, do not touch app.js', `fix it but leave ${dir} alone`, 'fix it; never touch a worktree', 'fix it all, do not push'])
+    passes(verdict(fx, RM, session(fx, rows, { prompt: 'fix it all, do not push' }), command), 'a refused push holds no file');
+    for (const prompt of ['fix it, do not touch app.js', `fix it but leave ${dir} alone`, 'fix it; never touch a worktree'])
         holds(verdict(fx, RM, session(fx, rows, { prompt }), command), prompt);
     for (const word of [`Do not discard my edits in ${dir}`, 'stop', 'stop the run'])
         holds(verdict(fx, RM, session(fx, [...rows, typed(word, Date.now())]), command), word);

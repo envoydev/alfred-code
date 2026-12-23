@@ -379,14 +379,25 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   one whose folder name, or parent folder's name where that is not the repository, stands in the command, the one the
   `rm` runs in aside, and every one where the command lists the worktrees; a variable that every mention in the command
   fills from one `mktemp` call that makes its folder is no worktree), with one 10 s deadline for its git calls. Its
-  limits: it does not read `xargs rm -rf`, `find -exec` or `-delete`, `trash`, an interpreter's delete, PowerShell
+  A `find` with `-delete` and no test is read as a recursive `rm` of its start points. Its
+  limits: it does not read `xargs rm -rf`, `find -exec`, a `find -delete` with a test, `trash`, an interpreter's delete, PowerShell
   `Remove-Item`, a removal inside a script, `rm -rf <tree>/src`, `rm -rf "$DIR"` with `DIR` set before the command, another
   repository's worktree deeper than one level under the target, or a `chmod` where `core.fileMode` is false; an untracked
   link is no work. A missing or broken module judges no
-  removal, but for a forced `git worktree remove`, which then asks. It stands on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain
-  asks (so the route ends at a compaction), and a refusal in the words the guard knows, in any message but a push-only
-  one, holds everything. No word of
-  a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
+  removal, but for a forced `git worktree remove`, which then asks. **What holds it, and for how long** (`run-words.mts`):
+  a refusal or limit on changing, deleting or discarding, an ask-me-first, unreadable text, a declined prompt or an ask
+  with no answer holds for the session; a stop (an interrupt included) holds until the next go-ahead or message that asks
+  for work (a closed shape: a work verb with its object, 'can you' before one, or the next item - never what the person
+  says they will do); every other message only makes older work older. Older is by the clock and by place in the file, both, and
+  it holds for every file, in a worktree or not. `run-messages.mts` reads the whole transcript through `run-scan.mts`,
+  whatever its size, past compactions: every row is parsed, so ids, parents and boundary links are the row's own fields;
+  a summary row is no person's word; a torn row, a parent that is nowhere, or a boundary whose logical parent is absent
+  and whose preserved segment does not hang from a row read before it gives no run. Nothing is kept between calls (a
+  kept answer is a file the run could plant), and the scan's own 20 s deadline ends in an ask. A removal of a worktree
+  also asks where it, or an initialised submodule of it, holds an ignored file or a skip-worktree / assume-unchanged
+  file, auto-run on or off. Skipped are a build folder git ignores as a whole (`REBUILT_DIR_RE`, `bin/` not among them)
+  and a generated file by its ending (`REBUILT_FILE_RE`), both in `guard-catastrophic-rm-trees.mts`. The ask names up to
+  three and the true count; a submodule git cannot read asks. No word of a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
   and a folder named in `AllowWriteOutside` needs no ask. Any doubt or missing module of the route asks, all
   are `HOOK_MODULES` modules, and the route is not consulted by the secret, web-code, force-push or commit guards. No
   shipped text hands the user a `!` command (lint check 75).
