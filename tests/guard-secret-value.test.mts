@@ -1261,7 +1261,7 @@ const SUB_VAL = 'sb-' + 'f8'.repeat(6);
 const PLANTED = new Map<string, string>([['GITHUB_TOKEN', GH], ['DB_PASSWORD', PW], ['apiToken', GH2], ['STORE_KEY', STORE_VAL], ['MY_API_TOKEN', ENV_VAL],
   ['SUB_TOKEN', SUB_VAL], ...NESTED.map((v, i): [string, string] => [`nested ${i + 1}`, v])]);
 const SET = (v: unknown) => `<set (${String(v).length} chars)>`;
-const WITHHELD = 'output withheld: the masker ran out of time';
+const WITHHELD = 'The command ran. Check the files it changed before you run it again. output withheld: the masker ran out of time';
 const noPlanted = (text: unknown, what: string) => { for (const [k, v] of PLANTED) assert.ok(!String(text).includes(v), `${what}: ${k} is masked`); };
 const have = (bin: string) => spawnSync(bin, ['--version'], { encoding: 'utf8' }).status === 0;
 const NO_SH = process.platform === 'win32' && 'sh pipeline';
@@ -2514,4 +2514,57 @@ test('W1.3: a deadline that passes after the first listing refuses before the fi
   const now = mock.method(Date, 'now', () => (clock.shift() ?? 1000));
   try { assert.deepStrictEqual(walkCredentialFile(tree, { pattern: 'SENTRY' }, 500), { kind: 'deadline' }); }
   finally { now.mock.restore(); }
+});
+
+// G2-16: a command that wrote and ran an edit script lost its output to the masker's time budget. A pattern whose cost
+// grew with the square of a line's length burnt it, on a file the script named or on what it printed. No cap was added:
+// each pattern now reads a long line in one pass, so nothing is skipped. Values are built from parts.
+const EDIT_PW = 'Kv9' + 'mQ2xR7'.repeat(2);
+const EDIT_URL_PW = 'Zt4' + 'pL8nW3';
+const LONG = 60_000;
+const LITERAL = Array.from({ length: 40 }, (_, i) => `row ${i} of the table, alpha beta the row`).join(' ');
+const editScript = (target: string) => [
+  "cat > edit.mjs <<'EOF'", "import fs from 'node:fs';", `const file = '${target}';`, "let text = fs.readFileSync(file, 'utf8');",
+  ...Array.from({ length: 12 }, (_, i) => `text = text.replace('${LITERAL.slice(0, 300)} ${i}', '${LITERAL.slice(0, 200)}');`),
+  'fs.writeFileSync(file, text);', "console.log('edited ' + file);", 'EOF', 'node edit.mjs',
+].join('\n');
+
+test('G2-16: an edit script over a file with a long padded line prints its output, masked, inside 1 s', () => {
+  const fx = maskFixture();
+  fx.w('src/table.yaml', `password: ${EDIT_PW}\nrow: a${' '.repeat(LONG)}b\n`);
+  const r = masked(editScript('src/table.yaml'), { response: said(`edited src/table.yaml\nwas ${EDIT_PW}\n`) });
+  assert.strictEqual(r.status, 0, r.err);
+  assert.strictEqual(answer(r).updatedToolOutput.stdout, `edited src/table.yaml\nwas ${SET(EDIT_PW)}\n`);
+  const row = r.rows.find((x) => x.mode === 'mask');
+  assert.ok(row && (row.detail as { ms: number }).ms < 1000, `the guard took ${JSON.stringify(row?.detail)}`);
+});
+
+// Each row: the shape of a long output line, with a credential in its middle and behind the long run.
+const LONG_LINES: [string, (secret: string) => string][] = [
+  ['a padded YAML value', (s) => `password: ${s}\nrow: a${' '.repeat(LONG)}b\n`],
+  ['a padded dotted pair', (s) => `row.name = a${' '.repeat(LONG)}b\nclient-secret = ${s}\n`],
+  ['a dotted run before a password', (s) => `+++ b/a.xml\n${'ab.'.repeat(LONG / 3)} password="${s}" ${'ab.'.repeat(LONG / 3)}\n`],
+  ['a run of schemes before a URL', (s) => `${'a+'.repeat(LONG / 2)} https://deploy:${s}@example.com/x ${'a.'.repeat(LONG / 2)}\n`],
+  ['a long XML name run', (s) => `+++ b/a.xml\n<add key="ClientSecret" value="${s}" /> ${'x'.repeat(LONG)}\n`],
+];
+for (const [name, line] of LONG_LINES) {
+  test(`G2-16: ${name} is masked inside 1 s, its credential never printed`, () => {
+    const secret = name.includes('URL') ? EDIT_URL_PW : EDIT_PW;
+    const t = performance.now();
+    const got = maskText(line(secret), new Map()).text;
+    const ms = performance.now() - t;
+    assert.ok(!got.includes(secret), 'the credential is masked');
+    assert.ok(ms < 1000, `took ${Math.round(ms)} ms`);
+  });
+}
+
+test('G2-16: a glob word with many stars in a command holds the hook under 3 s and still finds its file', () => {
+  const fx = maskFixture();
+  fx.w(`globs/${'a'.repeat(40)}.md`, 'plain\n');
+  fx.w('globs/a-b-c-d-e-f-g-h-i.env', `API_TOKEN=${EDIT_PW}\n`);
+  const t = performance.now();
+  const r = masked("cat globs/*a*a*a*a*a*a*a*a*a*.ts globs/a*b*c*d*e*f*g*h*i*.env", { response: said(`is ${EDIT_PW}\n`) });
+  const ms = performance.now() - t;
+  assert.strictEqual(answer(r).updatedToolOutput.stdout, `is ${SET(EDIT_PW)}\n`, 'the file behind the second glob was read');
+  assert.ok(ms < 3000, `the hook took ${Math.round(ms)} ms`);
 });

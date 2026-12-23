@@ -70,7 +70,7 @@ const urlPairs: PairReader = (lines, meaningful) => {
 // kubeconfig), a `- KEY=VALUE` item is a pair of its own (a compose environment list), a block scalar (`key: |`) is
 // one value, and a one-line flow map (`{user: a, password: b}`) its pairs. A Kubernetes Secret's `data` /
 // `stringData` values are credentials by position, and so are bundler's host keys (`BUNDLE_GEMS__EXAMPLE__COM`).
-export const YAML_KEY = /^("((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|((?:[^\s#'"{}[\]|>!&*%@,]|-(?=\S))[^#]*?))\s*:(?:\s+(.*?))?\s*$/;
+export const YAML_KEY = /^("((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|((?:[^\s#'"{}[\]|>!&*%@,]|-(?=\S))[^#]*?))(?<!\s)\s*:(?:\s+((?:.*?\S)?))?\s*$/;
 const YAML_ITEM = /^-(?:\s+|$)/;
 export const YAML_BLOCK = /^[|>][+-]?\d*(?:\s+#.*)?$/;
 export const yamlScalar = (raw: unknown): string | null => {
@@ -78,7 +78,7 @@ export const yamlScalar = (raw: unknown): string | null => {
   if (/^\*/.test(v)) return null; // an alias carries no value of its own
   if (/^"/.test(v)) { const m = v.match(/^"((?:[^"\\]|\\.)*)"/); return m ? (m[1] as string) : v.slice(1); }
   if (/^'/.test(v)) { const m = v.match(/^'((?:[^']|'')*)'/); return m ? (m[1] as string).replace(/''/g, "'") : v.slice(1); }
-  return v.replace(/\s+#.*$/, '').trim();
+  return v.replace(/(?<!\s)\s+#.*$/, '').trim();
 };
 const BUNDLER_HOST = /^BUNDLE_(?!BUILD__|MIRROR__)\S*__\S+$/;
 // a list's items are credentials when the list is named for them, singular or plural (`tokens:`, `api_keys:`)
@@ -126,7 +126,8 @@ function yamlPairs(lines: string[], meaningful: string[], text: string, file: st
     }
     const flow = rest.match(/^\{(.*)\}\s*(?:#.*)?$/);
     if (flow) {
-      for (const part of (flow[1] as string).split(',')) { const f = part.match(/^\s*([^:]+?)\s*:\s*(.*?)\s*$/); if (f) push(`${path}.${unquote(f[1] as string)}`, unquote(f[1] as string), yamlScalar(f[2])); }
+      // split at the colon, never by a pattern: blanks around a part cost a pattern the square of their length (G2-16)
+      for (const part of (flow[1] as string).split(',')) { const at = part.indexOf(':'); if (at > 0) { const name = unquote(part.slice(0, at).trim() || part.slice(at - 1, at)); push(`${path}.${name}`, name, yamlScalar(part.slice(at + 1).trim())); } }
       continue;
     }
     const v = yamlScalar(rest);

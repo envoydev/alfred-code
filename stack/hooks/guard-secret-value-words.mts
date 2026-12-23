@@ -157,7 +157,9 @@ export const storeValueMasked = (key: unknown, value: string) => isLive(value) &
 const EMBEDDED_PAIR = /((?:^|[;,])\s*(?:password|pwd)\s*=\s*)([^;,]*)/gi;
 // L1-11: a pair after a blank (`host=db user=app password=x`, libpq's DSN) ends at the next blank; the `;` and `,` pairs above keep their own reading.
 const EMBEDDED_SPACE_PAIR = /((?<=[^;,\s])\s+(?:password|pwd)\s*=\s*)(?!<set \()([^;,\s]*)/gi;
-export const EMBEDDED_URL = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)([^@\s/]+)(?=@)/gi;
+// The scheme is read backwards from the `://`, not forwards from each word boundary: a long `a.b.c...` run cost the square
+// of its length, and the masker's time with it (G2-16). Group 1 starts at the `://`; the scheme before it stays as written.
+export const EMBEDDED_URL = /(:\/\/(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s:/@]*:)([^@\s/]+)(?=@)/gi;
 // A `Bearer <token>` under any key (SG1 Change 1; RFC 6750 section 2.1's b64token): the space excused the whole value
 // as a sample, so the token alone is judged - a known shape, or a credential-like token with no sample tell.
 const EMBEDDED_BEARER = /(\bBearer +)([A-Za-z0-9\-._~+/]+=*)(?![A-Za-z0-9\-._~+/=$%{#])/gi;
@@ -267,7 +269,7 @@ const PEM_BEGIN_LINE = /^\s*-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\s*$/;
 export const GPG_PRIVATE = /^\s*(?:Key:\s*)?\((?:\d+:)?(?:protected-)?private-key\b/m;
 const PPK_HEAD = /^PuTTY-User-Key-File-\d+:/;
 export const HCL_BLOCK = /^\s*([\w-]+)((?:\s+"[^"]*")*)\s*\{\s*$/;
-const YAML_KEY_LINE = /^\s*(?:"[^"]*"|'[^']*'|[^\s#'"{}[\]|>!&*%@,=][^#=]*?)\s*:(?:\s|$)/;
+const YAML_KEY_LINE = /^\s*(?:"[^"]*"|'[^']*'|[^\s#'"{}[\]|>!&*%@,=][^#=]*?)(?<!\s)\s*:(?:\s|$)/;
 export const baseOf = (file: unknown): string => pathMod.basename(String(file));
 export const extOf = (file: unknown): string => { const b = baseOf(file); const i = b.lastIndexOf('.'); return i > 0 ? b.slice(i + 1).toLowerCase() : ''; };
 export function kindByName(file: string): string | null {

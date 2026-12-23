@@ -822,10 +822,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `.sample` / `.template` / `.dist` name): the masker shows every value of one a command names, a Read of one
     is blocked and `--redacted` of one masks every live value, whatever its keys; a diff
     of one and a walk's line out of one take the store's rule. EXACT TEXT ONLY: an encoded, split or reversed print is not
-    caught - leak protection, never a wall. Past `MASK_BUDGET_MS` (5 s from process start) `stdout` becomes `output
-    withheld: the masker ran out of time` and `stderr` empty (`mask-withheld`); a throw while it reads or masks gives
-    `output withheld: the masker failed` and one `mask-error` row naming the error's class (hooks audit 2026-11-19 B6-S1:
-    a crash exited 1, and a failed PostToolUse hook left the output unmasked); an image and empty output pass; a
+    caught - leak protection, never a wall. Past `MASK_BUDGET_MS` (5 s from process start) `stdout` becomes `The command
+    ran. Check the files it changed before you run it again. output withheld: the masker ran out of time` and `stderr`
+    empty (`mask-withheld`); a throw while it reads or masks gives `output withheld: the masker
+    failed` and one `mask-error` row naming the error's class (hooks audit 2026-11-19 B6-S1:
+    a crash exited 1, and a failed PostToolUse hook left the output unmasked). NO PATTERN here may cost the square of a
+    line's length (G2-16: a padded or dotted line of 30 to 60 KB took 8 to 50 s and lost an edit script's output, and a
+    glob word with many stars took minutes): an unanchored pattern starts only where a match can start, a lazy part ends
+    on a non-space, and nothing is capped, since a cap would skip; an image and empty output pass; a
     `tool_response` that is no object with string `stdout` and `stderr` passes with one `mask-shape` probe row; a run past
     `MASK_SLOW_MS` (1 s) writes one `mask-slow` row with its ms and the files read. A `mask` row carries the count, the
     sources (`named`, `well-known`, `store`, `env`, `shape`), file basenames and ms - never a value (`ledgerRow`,

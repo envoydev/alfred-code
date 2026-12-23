@@ -16,7 +16,8 @@ export const maskable = (k: string, v: unknown): boolean => typeof v === 'string
 // bundler host key are masked by the same judgement that flagged them), a credential-shaped key's value, a private
 // key's body line by line (its BEGIN and END kept), a connection string's or URL's password and any credential shape.
 export const PEM_END = /-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----/;
-const XML_ATTR_AT = /([^\s=<>/"']+)(\s*=\s*)(["'])([^"']*)\3/g;
+// A name is read from its first character only: tried from each one, a long run cost the square of its length (G2-16).
+const XML_ATTR_AT = /(?<![^\s=<>/"'])([^\s=<>/"']+)(\s*=\s*)(["'])([^"']*)\3/g;
 const XML_LEAF = /(<([A-Za-z_][\w:.-]*)(?:\s[^<>]*)?>)([^<]+)(<\/\2\s*>)/g;
 const indentOf = (line: string) => (line.match(/^\s*/) as RegExpMatchArray)[0];
 // the index just past the 4th unescaped `:` of a `.pgpass` line - where its password starts
@@ -122,7 +123,7 @@ export function maskFormatText(text: string, file: string, mask: Masker, count: 
         const flow = rest.match(/^\{(.*)\}/);
         if (flow) {
           const at = line.lastIndexOf(rest);
-          return line.slice(0, at) + rest.replace(/([{,]\s*)([^:,{}]+?)(\s*:\s*)([^,{}]+?)(\s*)(?=[,}])/g,
+          return line.slice(0, at) + rest.replace(/([{,]\s*)(?!\s)([^:,{}]+?)(?<!\s)(\s*:\s*)(?!\s)([^,{}]+?)(?<!\s)(\s*)(?=[,}])/g,
             (all, a, k, s, v, t) => (credValue(unquote(k), yamlScalar(v)) ? `${a}${k}${s}${mask(yamlScalar(v) as string)}${t}` : all));
         }
         const v = yamlScalar(rest);
