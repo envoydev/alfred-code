@@ -107,7 +107,7 @@ test('M39 the handoff notes keep the one grammar and are read by exact tags', ()
         assert.ok(!text.includes("<<'EOF'"), `${f}: no heredoc - Claude Code asks before one that holds '{' and then a quote`);
         assert.ok(text.includes(HANDOFF_QUOTING), `${f}: says how to write the note inside single quotes`);
     }
-    assert.strictEqual(TRIO_COPIES.length, 5);
+    assert.strictEqual(TRIO_COPIES.length, 6);
     for (const f of TRIO_COPIES)
     {
         const text = read(f);

@@ -207,7 +207,7 @@ Outside the project:
 
 | | Count | What it is |
 | --- | --- | --- |
-| **Skills** | 89 | house conventions and workflows |
+| **Skills** | 90 | house conventions and workflows |
 | **Agents** | 45 | designers, implementers, verifiers, reviewers |
 | **Rules** | 18 | always-on basics and per-file conventions |
 | **Hooks** | 21 | the guards, plus the docs, preferences, history and rules hooks |

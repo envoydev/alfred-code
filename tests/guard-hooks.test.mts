@@ -578,7 +578,7 @@ test('guard-fresh-session-start: gates orchestration runs only, and only past th
   // The old name, still copied in a project not yet updated - read from the rename map, its one home.
   const manifest = objectOf(JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')), 'meta/stack-manifest.json');
   const renamedSkills = objectOf(objectOf(manifest.renamed, 'its renamed map').skills, 'its renamed skills');
-  const oldLoop = must(Object.entries(renamedSkills).find(([o, n]) => n === 'loop-code-quality' && /^loop-/.test(o)))[0];
+  const oldLoop = must(Object.entries(renamedSkills).find(([o, n]) => n === 'loop-test-coverage-quality' && /^loop-/.test(o)))[0];
   assert.equal(call(oldLoop, hot('f')), 'ask', 'the renamed loop under its old name');
   assert.equal(call('issue-diagnoser', hot('c')), 'ask', 'the gated diagnosis flow chained onto carried history');
   assert.equal(call('review-code', hot('g')), 'ask', 'the stack\'s own code review is an orchestration run');

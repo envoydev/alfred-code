@@ -2335,7 +2335,8 @@ test('mode-auto-run names every other user-typed flow, so a new one fails until 
         try { return /^disable-model-invocation:\s*true\s*$/m.test(fs.readFileSync(path.join(SKILLS, n, 'SKILL.md'), 'utf8').split(/^---\s*$/m)[1] || ''); } catch { return false; }
     });
     // 9 since the capture-awareness merge (2026-10-29): the two manual-only captures it absorbed are gone, and it is model-invocable
-    assert.strictEqual(flagged.length, 9);
+    // 10 while `loop-quality` stands beside the three loops it replaces.
+    assert.strictEqual(flagged.length, 10);
     for (const n of flagged) assert.ok(body.includes(`/${n}`), n);
 });
 

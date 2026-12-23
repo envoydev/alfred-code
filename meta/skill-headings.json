@@ -570,6 +570,10 @@
     "loop-code-quality": [
       "addb765dc470c359"
     ],
+    "loop-quality": [
+      "0f9b25a892fc3a3e",
+      "6237d8f128275940"
+    ],
     "loop-test-coverage-quality": [
       "ff4247622b36933d"
     ],

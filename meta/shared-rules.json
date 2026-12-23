@@ -1799,6 +1799,10 @@
           "marker": "The main session is the only orchestrator for the whole vertical"
         },
         {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
+          "marker": "The main session is the only orchestrator for the whole vertical"
+        },
+        {
           "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
           "marker": "The main session is the only orchestrator for the whole vertical"
         }
@@ -1828,6 +1832,10 @@
           "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), queueing the rest as seats return"
         },
         {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
+          "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), queueing the rest as seats return"
+        },
+        {
           "file": "stack/skills/loop-test-coverage-quality/references/domain-trio-protocol.md",
           "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), queueing the rest as seats return"
         },
@@ -1842,6 +1850,10 @@
         {
           "file": "stack/skills/task-implement/SKILL.md",
           "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), each on its frontmatter model"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/test-coverage-quality.md",
+          "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), routes a red build/test"
         },
         {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
@@ -1929,6 +1941,14 @@
           "marker": "fresh-session resume point"
         },
         {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "fresh-session resume point"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
+          "marker": "fresh-session resume point"
+        },
+        {
           "file": "stack/skills/loop-code-quality/references/staged-mode.md",
           "marker": "fresh-session resume point"
         }
@@ -1964,6 +1984,10 @@
         },
         {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "marker": "ask ONE question before ANALYZE"
+        },
+        {
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "ask ONE question before ANALYZE"
         },
         {
@@ -2009,6 +2033,10 @@
         {
           "file": "stack/skills/capture-quality/references/code-quality.md",
           "marker": "ask ONE question before GATHER"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
+          "marker": "ask ONE question before DISCOVERY"
         },
         {
           "file": "stack/skills/loop-code-quality/references/staged-mode.md",
@@ -2079,6 +2107,14 @@
         },
         {
           "file": "stack/skills/task-version-upgrade/SKILL.md",
+          "marker": "an earlier session's leftover stamp is not consent"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
+          "marker": "an earlier session's leftover stamp is not consent"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
           "marker": "an earlier session's leftover stamp is not consent"
         },
         {
@@ -2363,6 +2399,10 @@
           "marker": "the commit decision is the ask below, never a prose 'your call' bullet"
         },
         {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "the commit decision is the ask below, never a prose 'your call' bullet"
+        },
+        {
           "file": "stack/skills/loop-code-quality/SKILL.md",
           "marker": "the commit decision is the ask below, never a prose 'your call' bullet"
         }
@@ -2393,6 +2433,10 @@
           "marker": "is the gate working, not a fault - on 'continue', re-issue the same Skill call: the answered offer lets it through until the context grows 1.5x past it"
         },
         {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "is the gate working, not a fault - on 'continue', re-issue the same Skill call: the answered offer lets it through until the context grows 1.5x past it"
+        },
+        {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
           "marker": "is the gate working, not a fault - on 'continue', re-issue the same Skill call: the answered offer lets it through until the context grows 1.5x past it"
         }
@@ -2407,6 +2451,10 @@
       "sites": [
         {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "marker": "next: fresh-session | continue"
+        },
+        {
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "next: fresh-session | continue"
         },
         {
@@ -2454,6 +2502,10 @@
       "sites": [
         {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "marker": "APPROVED small-tier"
+        },
+        {
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "APPROVED small-tier"
         },
         {
@@ -2551,6 +2603,10 @@
           "marker": "a `Leftovers:` line - what the instrumented runs started"
         },
         {
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
+          "marker": "Leftovers - what the pipeline's gate and audit runs started"
+        },
+        {
           "file": "stack/skills/loop-code-quality/references/staged-mode.md",
           "marker": "Leftovers - what the pipeline's gate and audit runs started"
         },
@@ -2565,6 +2621,10 @@
         {
           "file": "stack/skills/task-solve-cross/SKILL.md",
           "marker": "names what this run started to build, test, or verify"
+        },
+        {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "tear-down-vs-keep through the same AskUserQuestion call"
         },
         {
           "file": "stack/skills/loop-code-quality/SKILL.md",
@@ -2971,6 +3031,10 @@
           "marker": "step zero is `git rev-parse HEAD` against the brief's pinned base sha"
         },
         {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
+          "marker": "step zero is `git rev-parse HEAD` against the brief's pinned base sha"
+        },
+        {
           "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
           "marker": "step zero is `git rev-parse HEAD` against the brief's pinned base sha"
         }
@@ -3218,6 +3282,22 @@
           "marker": "notes purged: <names|none>"
         },
         {
+          "file": "stack/skills/loop-quality/references/delegated-mode.md",
+          "marker": "notes purged: <names|none>"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
+          "marker": "notes purged: <names|none>"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/loop-mechanics.md",
+          "marker": "notes purged: <names|none>"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
+          "marker": "notes purged: <names|none>"
+        },
+        {
           "file": "stack/skills/loop-code-quality/references/staged-mode.md",
           "marker": "notes purged: <names|none>"
         }
@@ -3240,6 +3320,10 @@
         },
         {
           "file": "stack/skills/task-build-from-scratch/references/domain-trio-protocol.md",
+          "marker": "The purge is counted, not claimed"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "The purge is counted, not claimed"
         },
         {
@@ -3273,6 +3357,14 @@
         },
         {
           "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
+          "marker": "is never DONE and never resumed as-is"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/delegated-mode.md",
+          "marker": "is never DONE and never resumed as-is"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "is never DONE and never resumed as-is"
         },
         {
@@ -3313,6 +3405,26 @@
           "marker": "a wrong finding costs more than a missed one"
         },
         {
+          "file": "stack/skills/loop-quality/assets/loops-starter/code-quality.md",
+          "marker": "a wrong finding costs more than a missed one"
+        },
+        {
+          "file": "stack/skills/loop-quality/assets/loops-starter/comments.md",
+          "marker": "a wrong finding costs more than a missed one"
+        },
+        {
+          "file": "stack/skills/loop-quality/assets/loops-starter/logging.md",
+          "marker": "a wrong finding costs more than a missed one"
+        },
+        {
+          "file": "stack/skills/loop-quality/assets/loops-starter/naming.md",
+          "marker": "a wrong finding costs more than a missed one"
+        },
+        {
+          "file": "stack/skills/loop-quality/assets/loops-starter/structure.md",
+          "marker": "a wrong finding costs more than a missed one"
+        },
+        {
           "file": "stack/skills/loop-code-quality/assets/loops-starter/logging.md",
           "marker": "a wrong finding costs more than a missed one"
         }
@@ -3335,6 +3447,26 @@
         },
         {
           "file": "stack/skills/loop-code-quality/assets/loops-starter/comments.md",
+          "marker": "Bar: zero findings at every severity - real findings only"
+        },
+        {
+          "file": "stack/skills/loop-quality/assets/loops-starter/code-quality.md",
+          "marker": "Bar: zero findings at every severity - real findings only"
+        },
+        {
+          "file": "stack/skills/loop-quality/assets/loops-starter/comments.md",
+          "marker": "Bar: zero findings at every severity - real findings only"
+        },
+        {
+          "file": "stack/skills/loop-quality/assets/loops-starter/logging.md",
+          "marker": "Bar: zero findings at every severity - real findings only"
+        },
+        {
+          "file": "stack/skills/loop-quality/assets/loops-starter/naming.md",
+          "marker": "Bar: zero findings at every severity - real findings only"
+        },
+        {
+          "file": "stack/skills/loop-quality/assets/loops-starter/structure.md",
           "marker": "Bar: zero findings at every severity - real findings only"
         },
         {
@@ -3383,6 +3515,10 @@
         {
           "file": "stack/skills/capture-quality/references/architecture-quality.md",
           "marker": "all four questions answered explicitly"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/rules.md",
+          "marker": "all four are answered explicitly"
         },
         {
           "file": "stack/skills/loop-code-quality/references/rules.md",
@@ -3829,6 +3965,10 @@
           "marker": "what it says it covers, never by a remembered name"
         },
         {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
+          "marker": "match it from YOUR skill list by what each skill says it covers"
+        },
+        {
           "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
           "marker": "match it from YOUR skill list by what each skill says it covers"
         },
@@ -4193,6 +4333,10 @@
         "marker": "the trigger on a 300K window, 300,000 up to 1M (seeded 280,000)"
       },
       "sites": [
+        {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "400,000 tokens on a window of 1M or more, 280,000 on one of 300k up to 1M, 180,000 on any other"
+        },
         {
           "file": "stack/skills/loop-architecture-quality/SKILL.md",
           "marker": "400,000 tokens on a window of 1M or more, 280,000 on one of 300k up to 1M, 180,000 on any other"
@@ -5465,6 +5609,10 @@
       },
       "sites": [
         {
+          "file": "stack/skills/loop-quality/references/architecture-quality.md",
+          "marker": "a skill-level pin lasts only for the turn it activates in"
+        },
+        {
           "file": "stack/skills/loop-architecture-quality/SKILL.md",
           "marker": "a skill-level pin lasts only for the turn it activates in"
         },
@@ -5510,12 +5658,20 @@
           "marker": "Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>`"
         },
         {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
+          "marker": "Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>`"
+        },
+        {
           "file": "stack/skills/loop-code-quality/SKILL.md",
           "marker": "Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>`"
         },
         {
           "file": "stack/skills/task-solve-cross/references/execution-modes.md",
           "marker": "Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>`"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
+          "marker": "written with the Write tool at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL`"
         },
         {
           "file": "stack/skills/loop-code-quality/references/staged-mode.md",
@@ -5811,6 +5967,14 @@
           "marker": "DELEGATED vs INLINE keys on dispatch capability, not file presence"
         },
         {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "DELEGATED vs INLINE keys on dispatch capability, not file presence"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
+          "marker": "DELEGATED vs INLINE keys on dispatch capability, not file presence"
+        },
+        {
           "file": "stack/skills/loop-architecture-quality/SKILL.md",
           "marker": "DELEGATED vs INLINE keys on dispatch capability, not file presence"
         }
@@ -5826,6 +5990,14 @@
         {
           "file": "stack/skills/task-version-upgrade/SKILL.md",
           "marker": "Never weaken a test, suppress a warning, or skip a stage gate to make a stage look green"
+        },
+        {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "Never weaken a test or delete an assertion to make a con look resolved"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/rules.md",
+          "marker": "Never weaken, skip, or delete a check, test, or assertion to make a bar appear met"
         },
         {
           "file": "stack/skills/loop-architecture-quality/SKILL.md",
@@ -6705,6 +6877,10 @@
           "marker": "an in-context list only, never written to a file"
         },
         {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
+          "marker": "an in-context list only, never written to a file"
+        },
+        {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
           "marker": "an in-context list only, never written to a file"
         }
@@ -6719,6 +6895,10 @@
       "sites": [
         {
           "file": "stack/skills/loop-code-quality/SKILL.md",
+          "marker": "green across the round"
+        },
+        {
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "green across the round"
         },
         {
@@ -6739,6 +6919,10 @@
           "marker": "equals the previous round's and none is now resolvable"
         },
         {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "equals the previous round's and none is now resolvable"
+        },
+        {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
           "marker": "equals the previous round's and none is now resolvable"
         }
@@ -6756,6 +6940,10 @@
           "marker": "is the routing authority"
         },
         {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "is the routing authority"
+        },
+        {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
           "marker": "is the routing authority"
         }
@@ -6768,6 +6956,10 @@
         "marker": "Re-tier only through the ask"
       },
       "sites": [
+        {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
+          "marker": "Re-tier only through the ask"
+        },
         {
           "file": "stack/skills/loop-code-quality/SKILL.md",
           "marker": "Re-tier only through the ask"
@@ -6787,6 +6979,10 @@
         },
         {
           "file": "stack/skills/loop-code-quality/SKILL.md",
+          "marker": "so the fan-out stays flat"
+        },
+        {
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "so the fan-out stays flat"
         },
         {
@@ -7037,6 +7233,18 @@
         },
         {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "marker": "exactly as the roster spells it"
+        },
+        {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "exactly as the roster spells it"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
+          "marker": "exactly as the roster spells it"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/test-coverage-quality.md",
           "marker": "exactly as the roster spells it"
         },
         {
@@ -7356,6 +7564,10 @@
           "marker": "**Modes.** Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands (`/alfred-code:mode:auto-run on`, `/alfred-code:mode:scoring on`); each stays on, new sessions included, until its off command, and a hook line on each prompt says which are on. Under the hook's auto-run contract, follow it. With no hook line (hooks off, a host that runs none), a mode is on only when the user said so in this conversation and holds for this conversation: under auto-run each stop takes its `(Recommended)` option while the user is away (no typed prompt in the last 10 minutes), listed in the close, one whose question opens 'waits for you:' waits, nothing goes outward, no fresh-session hand-off; under scoring this run's output is graded before it is handed over. A `--mode-*` token after the command is no part of the request and switches nothing: drop it and say the mode commands replaced it."
         },
         {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "**Modes.** Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands (`/alfred-code:mode:auto-run on`, `/alfred-code:mode:scoring on`); each stays on, new sessions included, until its off command, and a hook line on each prompt says which are on. Under the hook's auto-run contract, follow it. With no hook line (hooks off, a host that runs none), a mode is on only when the user said so in this conversation and holds for this conversation: under auto-run each stop takes its `(Recommended)` option while the user is away (no typed prompt in the last 10 minutes), listed in the close, one whose question opens 'waits for you:' waits, nothing goes outward, no fresh-session hand-off; under scoring this run's output is graded before it is handed over. A `--mode-*` token after the command is no part of the request and switches nothing: drop it and say the mode commands replaced it."
+        },
+        {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
           "marker": "**Modes.** Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands (`/alfred-code:mode:auto-run on`, `/alfred-code:mode:scoring on`); each stays on, new sessions included, until its off command, and a hook line on each prompt says which are on. Under the hook's auto-run contract, follow it. With no hook line (hooks off, a host that runs none), a mode is on only when the user said so in this conversation and holds for this conversation: under auto-run each stop takes its `(Recommended)` option while the user is away (no typed prompt in the last 10 minutes), listed in the close, one whose question opens 'waits for you:' waits, nothing goes outward, no fresh-session hand-off; under scoring this run's output is graded before it is handed over. A `--mode-*` token after the command is no part of the request and switches nothing: drop it and say the mode commands replaced it."
         },
@@ -7457,6 +7669,10 @@
       "sites": [
         {
           "file": "stack/skills/loop-architecture-quality/references/anti-gaming-sweep.md",
+          "marker": "1. `git diff -M --stat <BASE>` - the shape of the run. Rename detection is not optional: a structure stage makes the diff rename-heavy, and a pure rename (R100, no content change) is verified by name alone. 2. `git diff -M <BASE>` - every remaining content hunk, paged deterministically until exhausted. Never cap it (`head`, first-N lines): a gamed bar past the cap is exactly the one that survives. 3. `git ls-files --others --exclude-standard`, minus the paths in `<data root>/state/sessions/untracked-at-start-<HEAD sha>` (the record the session start wrote; absent = none to subtract) - the files untracked since the run began. A plain diff is blind to brand-new files, so a gamed bar added in one would never surface. 4. Read each file left by 3 in full - it has no diff to page."
+        },
+        {
+          "file": "stack/skills/loop-quality/references/anti-gaming-sweep.md",
           "marker": "1. `git diff -M --stat <BASE>` - the shape of the run. Rename detection is not optional: a structure stage makes the diff rename-heavy, and a pure rename (R100, no content change) is verified by name alone. 2. `git diff -M <BASE>` - every remaining content hunk, paged deterministically until exhausted. Never cap it (`head`, first-N lines): a gamed bar past the cap is exactly the one that survives. 3. `git ls-files --others --exclude-standard`, minus the paths in `<data root>/state/sessions/untracked-at-start-<HEAD sha>` (the record the session start wrote; absent = none to subtract) - the files untracked since the run began. A plain diff is blind to brand-new files, so a gamed bar added in one would never surface. 4. Read each file left by 3 in full - it has no diff to page."
         },
         {
@@ -7622,6 +7838,10 @@
           "marker": "A typed 'no stops' or 'run it without asking me' is no waiver in this flow: say in one line that `/alfred-code:mode:auto-run on`, typed on its own line, turns auto-run on, and never hand-write an `AUTO` line."
         },
         {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "A typed 'no stops' or 'run it without asking me' is no waiver in this flow: say in one line that `/alfred-code:mode:auto-run on`, typed on its own line, turns auto-run on, and never hand-write an `AUTO` line."
+        },
+        {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
           "marker": "A typed 'no stops' or 'run it without asking me' is no waiver in this flow: say in one line that `/alfred-code:mode:auto-run on`, typed on its own line, turns auto-run on, and never hand-write an `AUTO` line."
         },
@@ -7671,6 +7891,22 @@
           "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
         },
         {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/delegated-mode.md",
+          "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
+          "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
+          "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
+        },
+        {
           "file": "stack/skills/loop-code-quality/references/staged-mode.md",
           "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
         }
@@ -7701,6 +7937,14 @@
         },
         {
           "file": "stack/skills/loop-code-quality/references/delegated-mode.md",
+          "marker": "A question the idle timeout closed is no answer: its result opens 'No response after' and says the user may be away from keyboard, even when it carries an option already selected - write no APPROVED or AUTO line from it; re-ask, or stop and say what waits."
+        },
+        {
+          "file": "stack/skills/loop-quality/references/delegated-mode.md",
+          "marker": "A question the idle timeout closed is no answer: its result opens 'No response after' and says the user may be away from keyboard, even when it carries an option already selected - write no APPROVED or AUTO line from it; re-ask, or stop and say what waits."
+        },
+        {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
           "marker": "A question the idle timeout closed is no answer: its result opens 'No response after' and says the user may be away from keyboard, even when it carries an option already selected - write no APPROVED or AUTO line from it; re-ask, or stop and say what waits."
         },
         {
@@ -7741,6 +7985,10 @@
           "marker": "first line `APPROVED <plan id> - \"<the user's words, verbatim>\"`"
         },
         {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
+          "marker": "first line `APPROVED <plan id> - \"<the user's words, verbatim>\"`"
+        },
+        {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
           "marker": "first line `APPROVED <plan id> - \"<the user's words, verbatim>\"`"
         }
@@ -7775,6 +8023,10 @@
         },
         {
           "file": "stack/skills/loop-code-quality/SKILL.md",
+          "marker": "the Write tool and an absolute-path Bash write are refused by the harness's classifier, stop and"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
           "marker": "the Write tool and an absolute-path Bash write are refused by the harness's classifier, stop and"
         },
         {
@@ -7900,6 +8152,10 @@
       },
       "sites": [
         {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
+          "marker": "**substantial** (a designer-led multi-task change) - five steps in order, none of them optional: 1. **Decompose** - dispatch the domain solution-designer to turn the remediation into a decomposition. 2. **Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line. 3. **Get the user's approval on that plan before building** - never fan out against an unapproved plan."
+        },
+        {
           "file": "stack/skills/loop-code-quality/SKILL.md",
           "marker": "**substantial** (a designer-led multi-task change) - five steps in order, none of them optional: 1. **Decompose** - dispatch the domain solution-designer to turn the remediation into a decomposition. 2. **Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line. 3. **Get the user's approval on that plan before building** - never fan out against an unapproved plan."
         },
@@ -7908,8 +8164,16 @@
           "marker": "**Build and verify** - fan the tasks out to the domain implementers, then gate the assembled result with the domain verifier, looping its punch-list back."
         },
         {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
+          "marker": "**Build and verify** - fan the tasks out to the domain implementers, then gate the assembled result with the domain verifier, looping its punch-list back."
+        },
+        {
           "file": "stack/skills/loop-code-quality/SKILL.md",
           "marker": "**Build and verify** - fan the tasks out to the domain implementers, then gate the assembled result with the domain verifier, looping its punch-list back."
+        },
+        {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
+          "marker": "**Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line."
         },
         {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
@@ -7924,6 +8188,10 @@
         "marker": "is fixed like any other; one whose fix sweeps many modules - wrap every external package - is structural, taken one module per round."
       },
       "sites": [
+        {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "is fixed like any other; one whose fix sweeps many modules - wrap every external package - is structural, taken one module per round."
+        },
         {
           "file": "stack/skills/loop-code-quality/SKILL.md",
           "marker": "is fixed like any other; one whose fix sweeps many modules - wrap every external package - is structural, taken one module per round."
@@ -7952,6 +8220,10 @@
       "sites": [
         {
           "file": "stack/skills/loop-code-quality/SKILL.md",
+          "marker": "**Hard cap: 3 improve rounds"
+        },
+        {
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "**Hard cap: 3 improve rounds"
         },
         {
@@ -8502,6 +8774,10 @@
           "marker": "the entry's side marked (Recommended)"
         },
         {
+          "file": "stack/skills/loop-quality/references/rules.md",
+          "marker": "the entry's side marked (Recommended)"
+        },
+        {
           "file": "stack/skills/loop-code-quality/references/rules.md",
           "marker": "the entry's side marked (Recommended)"
         },
@@ -8882,6 +9158,10 @@
           "marker": "Mark the fresh option only when a hook's fresh-session text in this session says a fresh session pays back, and then it goes first, the in-session option after it unmarked; on Claude Code the stop-contract hook drops it where one does not, and when that leaves one option it refuses the ask - then take the option it names."
         },
         {
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "Mark the fresh option only when a hook's fresh-session text in this session says a fresh session pays back, and then it goes first, the in-session option after it unmarked; on Claude Code the stop-contract hook drops it where one does not, and when that leaves one option it refuses the ask - then take the option it names."
+        },
+        {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
           "marker": "Mark the fresh option only when a hook's fresh-session text in this session says a fresh session pays back, and then it goes first, the in-session option after it unmarked; on Claude Code the stop-contract hook drops it where one does not, and when that leaves one option it refuses the ask - then take the option it names."
         },
@@ -8934,6 +9214,14 @@
       "sites": [
         {
           "file": "stack/skills/task-solve-cross/references/domain-trio-protocol.md",
+          "marker": "an earlier run's notes under the same name"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/delegated-mode.md",
+          "marker": "an earlier run's notes under the same name"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "an earlier run's notes under the same name"
         },
         {
@@ -9253,6 +9541,14 @@
         },
         {
           "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
           "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
         },
         {

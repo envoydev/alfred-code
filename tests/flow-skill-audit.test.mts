@@ -73,7 +73,8 @@ test('C5: a loop re-issues a capture call the fresh-session guard blocked, never
     }
     const entry = shared()['loop-blocked-capture-retry'];
     assert.ok(entry, 'registered');
-    assert.deepStrictEqual(copiesOf(entry).sort(), LOOPS.map((n) => `stack/skills/${n}/SKILL.md`).sort());
+    // `loop-quality` carries it too while it stands beside the three loops it replaces.
+    assert.deepStrictEqual(copiesOf(entry).sort(), [...LOOPS, 'loop-quality'].map((n) => `stack/skills/${n}/SKILL.md`).sort());
     assert.deepStrictEqual(registryFindings('loop-blocked-capture-retry'), []);
 });
 
@@ -484,7 +485,7 @@ test('SKF-16: the coverage loop vendors the anti-gaming sweep, records its basel
     assert.match(skill('loop-test-coverage-quality'), /^ {2}Sweep baseline: <sha recorded at round 1>/m, 'the RESUME BLOCK carries the baseline');
     const entry = shared()['anti-gaming-sweep-commands'];
     // the architecture loop vendors it too since the 2026-10-30 audit (SKF-05 ruling)
-    assert.deepStrictEqual(copiesOf(entry), ['stack/skills/loop-code-quality/references/anti-gaming-sweep.md', 'stack/skills/loop-architecture-quality/references/anti-gaming-sweep.md', 'stack/skills/loop-test-coverage-quality/references/anti-gaming-sweep.md']);
+    assert.deepStrictEqual(copiesOf(entry), ['stack/skills/loop-code-quality/references/anti-gaming-sweep.md', 'stack/skills/loop-architecture-quality/references/anti-gaming-sweep.md', 'stack/skills/loop-quality/references/anti-gaming-sweep.md', 'stack/skills/loop-test-coverage-quality/references/anti-gaming-sweep.md']);
     assert.deepStrictEqual(registryFindings('anti-gaming-sweep-commands'), []);
     assert.match(flat(read('stack/skills/loop-test-coverage-quality/references/anti-gaming-sweep.md')), /Any hit is a BLOCKER/);
 });
@@ -513,7 +514,7 @@ test('SKF-04: the upgrade has one auto mode, and its hard stop waits for the use
 const MODES_PARAGRAPH = "**Modes.** Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands (`/alfred-code:mode:auto-run on`, `/alfred-code:mode:scoring on`); each stays on, new sessions included, until its off command, and a hook line on each prompt says which are on. Under the hook's auto-run contract, follow it. With no hook line (hooks off, a host that runs none), a mode is on only when the user said so in this conversation and holds for this conversation: under auto-run each stop takes its `(Recommended)` option while the user is away (no typed prompt in the last 10 minutes), listed in the close, one whose question opens 'waits for you:' waits, nothing goes outward, no fresh-session hand-off; under scoring this run's output is graded before it is handed over. A `--mode-*` token after the command is no part of the request and switches nothing: drop it and say the mode commands replaced it.";
 test('every flow paragraph names the mode commands and no flag', () => {
     const files = copiesOf(shared()['auto-mode-contract']);
-    assert.strictEqual(files.length, 14, 'the owner and its 13 sites (the five capture parts read their router\'s paragraph, audit 2026-10-30 SKC-06)');
+    assert.strictEqual(files.length, 15, 'the owner and its 14 sites (the five capture parts read their router\'s paragraph, audit 2026-10-30 SKC-06)');
     for (const file of files) {
         const t = read(file);
         assert.ok(t.includes(MODES_PARAGRAPH), `${file} carries the modes paragraph on one line`);

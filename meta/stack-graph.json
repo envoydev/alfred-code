@@ -273,6 +273,10 @@
       "mcps": [],
       "plugins": []
     },
+    "loop-quality": {
+      "mcps": [],
+      "plugins": []
+    },
     "loop-test-coverage-quality": {
       "mcps": [],
       "plugins": []

@@ -43,6 +43,11 @@
     },
     {
       "repo": "envoydev/alfred-code",
+      "name": "loop-quality",
+      "note": "one deliberate quality loop - architecture, code and test coverage by type, project by project; quality-run.js plans the units, each part runs its captures, fixes by tier, at most 3 rounds"
+    },
+    {
+      "repo": "envoydev/alfred-code",
       "name": "task-version-upgrade",
       "note": "deliberate BREAKING version-event flow (framework/runtime/package major) - plan in-session via the documentation server + architecture-analyzer digests, approval gate (auto mode only on explicit user ask), staged execution via implementers + resolvers; manual /-only"
     },
@@ -1257,7 +1262,6 @@
       "alfred-issue-signatures-runtime",
       "alfred-loop-architecture-quality",
       "alfred-loop-quality",
-      "loop-quality",
       "alfred-loop-test-coverage",
       "alfred-task-build-from-scratch",
       "alfred-task-design",
@@ -1434,7 +1438,6 @@
       "alfred-issue-signatures-runtime": "issue-signatures-runtime",
       "alfred-loop-architecture-quality": "loop-architecture-quality",
       "alfred-loop-quality": "loop-code-quality",
-      "loop-quality": "loop-code-quality",
       "alfred-loop-test-coverage": "loop-test-coverage-quality",
       "alfred-task-build-from-scratch": "task-build-from-scratch",
       "alfred-task-design": "task-design",
@@ -1516,6 +1519,11 @@
     "project-code-style-analyzer": "project-code-style"
   },
   "umbrellaParts": {
+    "loop-quality": [
+      "architecture-quality",
+      "code-quality",
+      "test-coverage-quality"
+    ],
     "capture-quality": [
       "architecture-quality",
       "code-quality",
