@@ -174,8 +174,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   route stand down too, so no deny turns an auto-answered ask into one that waits; the other two routes: PARK (a question opening 'waits for you:' that is no approval (where each waiting question states a design or product reason in its first sentence `WAIT_DESIGN_RE`, and no held word `WAIT_HELD_RE`, no undo verb beside its object `WAIT_UNDO_RE`, no fact only the user knows `USER_FACT_RE` and nothing `decideGate` holds is in the ask, the deny adds `WAIT_DESIGN_HINT`: ask a design choice without the prefix, and D1 answers it; part `guard-stop-contract:wait-hint`), an outward pick, a billed run, an ask the English list cannot read, a commit or push consent the typed prompt did not give: `auto-ask-parked`) and DECIDE (a question with no single mark - a multi-select, a doubled or missing mark, a grade under its pass level - that `decideGate` finds nothing held in: `DECIDE_HOLD_RE` deletion or overwrite, an outward act, a billed run, unreadable text and a consent option all park it, and a decide beside a parking question parks the whole ask; the deny says 'take the option you would recommend' and the run logs `auto: <question> -> <choice>`, an `auto-ask-decided` row). A commit or push consent the user's typed word already covers is `auto-ask-covered` ('your word covers it'): the gate's `trivialConsent` counts a person's answer only, never this hook's own answer. The loop guard (`spendAutoDeny`, a marker per ask, typed prompt and work cycle) turns the same ask sent again with no work between into one `auto-ask-repeat` row and a 'stop asking' deny. A throw anywhere in the route keeps the ask with the user: it is never denied on a half-read verdict. A print-mode run (`printMode`) is still answered; with no prelude nothing is routed. Claude Code's own idle timeout (`afkTimeoutMs`, above) closes an ask the user does see, as before;
   where the newest typed prompt asks for questions (`asksForQuestions`), auto-run answers no ask of that request
   (`auto-ask-asked-for`), and a turn that puts a question is not sent back to the run;
-  an ask that recommends a loss is parked (`LOSS_RE`): work not the run's discarded, a guard switched off, or stored
-  data, a backup, unmerged work or a folder outside the project deleted;
+  an ask that recommends a loss is parked (`recommendsLoss`, a read of the words of the pick and of the sentences that
+  ask): a git or tool form that discards work, or a loss verb (delete, drop, reset, switch off and the like) whose object
+  is no listed code thing or code file, a guard and stored data included;
   and it sends a Stop back to the run while the stamp is live for this session AND its run marker stands
   (`auto-continue`, bounded by the Stop chain's `workSince`: held again only after a tool call; counted per marker beside
   the chain marker, `<marker>.auto` keyed `<session>@<marker mtime>`, and the 50th Stop passes with one
@@ -484,6 +485,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   more') and writes the slow row there, `detail.branch: deadline` naming the guard. A guard's earlier deny stands alone.
   One guard stuck inside one call is still killed by Claude Code, which `onFailure: "block"` turns into a refusal with
   no reason (21 calls on a starved machine died so after 112-437 s).
+  A command file behind an entry with a fallback sets `LOADED_WHOLE` as its LAST statement, and `main` starts only with
+  it: a copy left cut short or empty still loads with nothing in it, so without the marker the entry, the runner and the
+  file dispatcher take it for one that did not load, and ask.
   The nine guards with a file-tool row ride ONE hook the same way, `file-guards.js` (2.1.5 M3: a Read or a Write paid
   three node processes): the read guard, the secret guard, the data-class guard, the post-compaction hold, the config and cross-project guards,
   docs-session, preferences-session and the rule loader (`rules-session.js`: the touch record behind the summary line and, on an edit tool, the key lines of the path rules matching the file, once per session, actor and file), each
@@ -848,6 +852,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     ran. Check the files it changed before you run it again. output withheld: the masker ran out of time` and `stderr`
     empty (`mask-withheld`). The budget is a HARD limit: the value read and the line pass run under a `vm` time limit,
     which stops a loop or one regex call where it stands, since a hook killed at its 10 s leaves the output as printed.
+    A printed private key block is read over the whole text and counts as one value (bare or prefixed, whole, cut or on
+    one line), and its lines are hidden by their runs of key text, whatever stands around them. A numbered name is judged
+    as the name without its number (`DB_PASSWORD_4`, `Smtp:Password:1`); a number glued to `auth` stays (`oauth2`).
     UNDER THE NODE FLOOR the entry itself answers a PostToolUse call, and one it cannot read, with a withheld text and
     exit 0; every other call fails with the floor line (`onFailure: "block"` blocks PreToolUse). A throw while it reads or masks gives `output withheld: the masker
     failed` and one `mask-error` row naming the error's class (hooks audit 2026-11-19 B6-S1:
@@ -975,7 +982,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     newer than the stamp and at most `SPENT_SCAN_BYTES` - and an unreadable one is no evidence (R31); the flat
     `Completed:` read is the marked flat branch, and an older `layout.mts` copy keeps the flat loop.
     A plan auto-run approved opens its own seats between runs (`auto-approval.mts`): the ask hook's record
-    `state/sessions/AUTO-APPROVED-<session>.jsonl`, the transcript's call and its hook-sourced answer must all agree.
+    `state/sessions/AUTO-APPROVED-<session>.jsonl`, the transcript's call and its hook-sourced answer must all agree, and
+    nothing took it back since (the person's words, a later ask naming the plan, its stamp, its completion, age).
     Its `no-execution-verdict` probe (audit 2026-10-10) was dropped in the deep hooks review 2026-10-16: 85 rows nobody
     read, and an 8MB transcript read on every main-session Agent call (+23ms on a 226MB transcript).
     A diagnoser CALLER (the payload's `agent_type`, bare or house-prefixed) dispatches only `evidence-gatherer` -
@@ -1393,8 +1401,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     Edit's `originalFile` held a JWT the secret guard had kept out of context, pilot 3) - with a short-lived link's own
     token blanked first (`withoutShortLived`, the secret guard's rule), so a ten-minute media link in a Jira read asks
     no rotation.
-    A rotation to-do in prose (a product task or a rule, no exposure word near: `credentialTodo`) is logged once and
-    not held; any other mention holds, and a value the model was sent decides first.
+    A rotation to-do in prose is logged once and not held (`credentialTodo`): every sentence of the close is a product
+    task or a rule (a heading or a plan table's row may stand beside them), no exposure word and no I, you, me, my or your
+    stands anywhere in it, and the transcript was read; any other mention holds, and a value the model was sent decides
+    first.
     Audit 2026-10-20 H9: the done-close's PENDING half reads no single-quoted span and no parenthetical right after a sha or
     a code span (`QUOTED_OUTPUT_RE`: '15f00b6c (not pushed)' quoted git's own line and held a finished close, session
     5e550012); the same words unquoted still hold. Each done-close exemption is one named entry of `DONE_EXEMPTIONS`, and
@@ -1593,8 +1603,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     docs-session, the one sibling that denies a hand-back, asks only a seat whose own writes changed a watched file, and
     the scoring seat holds no write tool (audit 2026-10-30 HK-28, ruled not reproduced; the replay is in
     `docs-session.test.mts`).
-    A seat that hands back with a background shell its report does not name is held once (`leftoverHoldText`); the hook
-    stops nothing.
+    A seat that hands back with a background shell its report does not name is held once per shell (`leftoverHoldText`);
+    the hook stops nothing.
     PLAN FOLDERS (PF1, 3.12; R23-R25): the flow state is `v: 11`, a kept `v: 10` read again from the start. A folder
     plan's close is the RESULT of a shell call whose command runs `plan-status.js ... complete` (`completeCall`, the
     newest such call's id): its `plan-status: complete ok - plan <id> (<rel>)` line sets what the flat `Completed:`
