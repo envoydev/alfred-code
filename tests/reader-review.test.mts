@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { autoStamp } from './auto-run-fixture.mts';
+import { cpuMs } from './cpu-fixture.mts';
 import { TMP, decision, project, q, reason, send, typedAgo } from './auto-run-asks-fixture.mts';
 import { BILLED, HARMLESS, HARMLESS_DESCRIBED, LOSSES, PARKED_HARMLESS, POINTED_LOSSES } from './reader-review-tables.mts';
 import { autoBilled, recommendsLoss } from '../stack/hooks/guard-stop-contract-patterns.mts';
@@ -127,9 +128,8 @@ answered('Ready to build? No push, merge or release.', 'Build it');
 test('approval: 200 KB of \'until you approve\' is read in half a second', () =>
 {
     const text = 'until you approve '.repeat(12000);
-    const from = performance.now();
-    approvalSubject(text);
-    assert.ok(performance.now() - from < 500, `${Math.round(performance.now() - from)} ms`);
+    const cpu = cpuMs(() => approvalSubject(text));
+    assert.ok(cpu < 500, `${Math.round(cpu)} ms of CPU`);
 });
 test('approval: a condition still asks nothing', () => assert.strictEqual(approvalSubject('No file moves until you approve the list. Which folder?'), null));
 

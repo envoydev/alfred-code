@@ -6,6 +6,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { cpuMs } from './cpu-fixture.mts';
 import { mdcText } from '../scripts/install/cursor-rules/text.mts';
 import { RULE_MARKER, hasMarker, descriptionOf } from '../stack/hooks/rules-session-read.mts';
 import * as nativeConstants from '../scripts/install/native-rules-constants.mts';
@@ -105,10 +106,12 @@ test('descriptionOf: a doubled single quote, escapes in double quotes, a trailin
 
 test('descriptionOf: a long run of spaces is read in linear time', () =>
 {
-    const started = performance.now();
-    assert.strictEqual(descriptionOf(`---\ndescription: word${' '.repeat(50000)}\n---\nB`), 'word');
-    assert.strictEqual(descriptionOf(`---\ndescription: a${' '.repeat(50000)}!\n---\nB`), `a${' '.repeat(50000)}!`);
-    assert.ok(performance.now() - started < 500);
+    const cpu = cpuMs(() =>
+    {
+        assert.strictEqual(descriptionOf(`---\ndescription: word${' '.repeat(50000)}\n---\nB`), 'word');
+        assert.strictEqual(descriptionOf(`---\ndescription: a${' '.repeat(50000)}!\n---\nB`), `a${' '.repeat(50000)}!`);
+    });
+    assert.ok(cpu < 500, `${Math.round(cpu)} ms of CPU`);
 });
 
 test('descriptionOf: a comment-only value is no description', () =>

@@ -7,7 +7,8 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { hookCpuMs } from './cpu-fixture.mts';
 import { q, typedRow, typedAgo, send, reason, live, assertParked, COVERED } from './auto-run-asks-fixture.mts';
 isolateHookSuite();
 
@@ -60,11 +61,14 @@ function run({ files = ['a.txt'], rows = [], command = 'git commit -m x', stage 
     const h = spawnSync(process.execPath, [HELPER, 'commit', '--verified', 'the change', '--authorized', quote, '--probe', 'NOT RUN - fixture', '--format', 'none', '--findings', 'none'], { cwd: dir, encoding: 'utf8', env });
     assert.equal(h.status, 0, h.stderr);
   }
-  const started = Date.now();
-  const r = legacyBlock(spawnSync(process.execPath, [GUARD], {
-    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `review-${n}`, tool_name: 'Bash', tool_input: { command }, cwd: dir, transcript_path: tp }),
-    cwd: dir, encoding: 'utf8', env: { ...env, ...extra }, timeout: 60_000 }));
-  return Object.assign(r, { ms: Date.now() - started });
+  let spawned!: SpawnSyncReturns<string>;
+  const cpu = hookCpuMs((counted) =>
+  {
+    spawned = spawnSync(process.execPath, [GUARD], {
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `review-${n}`, tool_name: 'Bash', tool_input: { command }, cwd: dir, transcript_path: tp }),
+      cwd: dir, encoding: 'utf8', env: { ...env, ...counted, ...extra }, timeout: 60_000 });
+  });
+  return Object.assign(legacyBlock(spawned), { cpu });
 }
 const passes = (c: Case, why = '') => { const r = run(c); assert.equal(r.status, 0, `${why}\n${r.stderr}`); };
 const asks = (c: Case, why = '') => {
@@ -257,7 +261,7 @@ test('M3: a long run of spaces costs the hook well under a second', () => {
   const two = run({ rows: [typed(`${EARLIER}${spaces}ok`), newestRow(`keep${spaces}going`)], quote: EARLIER });
   assert.equal(one.status, 0, String(one.stderr));
   assert.equal(two.status, 0, String(two.stderr));
-  assert.ok(one.ms < 2000 && two.ms < 2000, `${one.ms} ms and ${two.ms} ms`);
+  assert.ok(one.cpu < 2000 && two.cpu < 2000, `${one.cpu} ms and ${two.cpu} ms of CPU`);
 });
 
 test('M7: an unlisted commit says how to call it', () => {

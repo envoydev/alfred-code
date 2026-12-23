@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { git } from './cross-read-fixture.mts';
+import { hookCpuMs } from './cpu-fixture.mts';
 import { MANY, OUTSIDE, RM, bash, bashCall, call, edit, editCall, fixture, gitDid, holds, passes, session, verdict, write, writeCall } from './auto-run-acts-fixture.mts';
 import type { Fixture, Row } from './auto-run-acts-fixture.mts';
 
@@ -84,9 +85,8 @@ test('a list over 200 files asks, and 600 are judged in time', () =>
     const s = session(fx, rows);
     for (const command of [`git -C ${dir} clean -fd`, `git -C ${dir} clean -f many`])
     {
-        const started = Date.now();
-        holds(verdict(fx, RM, s, bash(command)), command);
-        assert.ok(Date.now() - started < 2000, `${command}: ${Date.now() - started} ms`);
+        const cpu = hookCpuMs((env) => holds(verdict(fx, RM, s, bash(command), { env }), command));
+        assert.ok(cpu < 2000, `${command}: ${cpu} ms of CPU`);
     }
 });
 

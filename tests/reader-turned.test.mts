@@ -2,6 +2,7 @@
 // next step, stops and the cost of the readers. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert';
+import { cpuMs } from './cpu-fixture.mts';
 import { autoBilled, namesLoss, recommendsLoss, typedWords, withoutStaleCounts } from '../stack/hooks/guard-stop-contract-patterns.mts';
 import { stopsRun } from '../stack/hooks/guard-stop-contract-credentials.mts';
 import { namesOwnStep } from '../stack/hooks/guard-stop-contract-stop-2.mts';
@@ -211,13 +212,15 @@ for (const [name, unit] of [['negated lists', 'no push. '], ['a long list', 'no 
     test(`200 KB of ${name} is read in a second`, () =>
     {
         const text = unit.repeat(Math.ceil(200000 / unit.length));
-        const from = performance.now();
-        recommendsLoss(text, { label: 'Yes', description: text });
-        autoBilled(text, { label: 'Yes' });
-        commitConsentPick(text, 'Yes');
-        typedWords(text);
-        stopsRun(text);
-        namesOwnStep(text);
-        assert.ok(performance.now() - from < 1500, `${Math.round(performance.now() - from)} ms`);
+        const cpu = cpuMs(() =>
+        {
+            recommendsLoss(text, { label: 'Yes', description: text });
+            autoBilled(text, { label: 'Yes' });
+            commitConsentPick(text, 'Yes');
+            typedWords(text);
+            stopsRun(text);
+            namesOwnStep(text);
+        });
+        assert.ok(cpu < 1500, `${Math.round(cpu)} ms of CPU`);
     });
 }
