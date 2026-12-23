@@ -423,7 +423,11 @@ function lastWordIsNo(ctx: UngatedCommitContext, since: number, turn: (said: str
   const words: Array<{ ts: number, no: () => boolean | null }> = [];
   // a typed turn with no time is the newest, as the trivial bar reads it
   for (const t of scan.typedRaw) if ((t.ts || Infinity) > since) words.push({ ts: t.ts || Infinity, no: () => turn(t.said ?? t.text, !!t.notice) });
-  for (const a of scan.answers) if (a.ts > since) for (const [question, one] of a.picks || []) words.push({ ts: a.ts, no: () => pick(question, one, !!a.user) });
+  // an answer's whole label comes first, its comma parts after it: 'Push, no PR' is one yes, not a part 'no PR'
+  for (const a of scan.answers) if (a.ts > since) for (const question of new Set((a.picks || []).map(([q]) => q))) {
+    const ones = a.picks!.filter(([q]) => q === question).map(([, one]) => one);
+    words.push({ ts: a.ts, no: () => ones.reduce<boolean | null>((found, one) => found ?? pick(question, one, !!a.user), null) });
+  }
   for (const word of words.reverse().sort((a, b) => b.ts - a.ts)) {
     const no = word.no();
     if (no !== null) return no;

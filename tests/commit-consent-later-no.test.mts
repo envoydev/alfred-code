@@ -83,6 +83,12 @@ test('a no that names another branch holds too', () => {
   refused('git push', [typed('push it'), typed('don\'t push to main')], 'push it', PUSH_NO);
 });
 
+// the answer row also holds the label's comma parts: the whole label is the pick
+test('a picked yes that holds a comma and a no of the pull request is still a yes to the push', () => {
+  passes('git push',[typed('push it'), picked('Publish 1 commit to origin/feat/x?', 'Push, no PR')], 'push it');
+  refused('gh pr create --fill', [picked('Publish 1 commit to origin/feat/x?', 'Push, no PR')], 'push it', /refuses the pull request/);
+});
+
 // --- R1: the pull request
 const PR_NO = /refuses the pull request/;
 const PR_REFUSALS = ['push it, do not open a PR', 'push, but make no PR', 'commit and push, no PR', 'do not open a PR'];
