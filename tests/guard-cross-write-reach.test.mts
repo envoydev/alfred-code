@@ -37,16 +37,16 @@ fs.mkdirSync(acct, { recursive: true });
 
 const OUT = shellPath(at('home/.sample-tool/data'));
 
-function run(command: string): SpawnSyncReturns<string> {
+function run(command: string, tool = 'Bash'): SpawnSyncReturns<string> {
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: at('home'), USERPROFILE: at('home'), CLAUDE_PROJECT_DIR: at('ws/api'), CLAUDE_CONFIG_DIR: acct, TMPDIR: at('tmp-area'), TEMP: at('tmp-area'), TMP: at('tmp-area') };
   for (const key of ['CLAUDE_CODE_PROJECT_DIR_NAME', 'ALFRED_CODE_WORKSPACE', 'LOG', 'DEST', 'n']) delete env[key];
-  const input = JSON.stringify({ cwd: at('ws/api'), session_id: 'xr', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
+  const input = JSON.stringify({ cwd: at('ws/api'), session_id: 'xr', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command } });
   return spawnSync(process.execPath, [HOOK], { cwd: at('ws/api'), input, encoding: 'utf8', env, timeout: 90000 });
 }
 // Every command of a list that did not get the wanted answer, so one red run names them all.
-function expect(want: 'stopped' | 'pass', commands: string[]): void {
+function expect(want: 'stopped' | 'pass', commands: string[], tool = 'Bash'): void {
   const wrong = commands.filter((command) => {
-    const r = run(command);
+    const r = run(command, tool);
     const verdict = verdictOf(r);
     return want === 'pass' ? !(r.status === 0 && verdict !== 'ask' && verdict !== 'deny') : !(verdict === 'ask' || verdict === 'deny');
   });
@@ -76,6 +76,54 @@ test('mv -t names the folder it writes into, which is no source', () => {
     'mv --target-directory ./lnk build/a.txt', 'sudo mv -t ./lnk build/a.txt', 'find build -name a.txt -exec mv -t ./lnk {} +', 'mv build/a.txt ./lnk -v',
   ]);
   expect('pass', ['mv -t build tests/small.ts', 'mv lnk build/moved']);
+});
+
+test('a function called right after its definition, and used nowhere else, did run', () => {
+  // (two levels up from the root is outside the workspace, so the reading where the body did not run would ask)
+  expect('pass', [
+    ...['rm', 'touch', 'rm -rf'].map((verb) => `go() { cd src; }; go; ${verb} ../../build/a.txt`),
+    'go() { cd src; }; go; echo x > ../../build/c.txt', 'go() { cd src; }; go; cp small.ts ../../build/',
+    'go() {\n  cd src\n}\ngo\nls > ../../build/ls.txt', 'go() { cd src && ls; }; go; rm ../../build/a.txt',
+    `D=${OUT}; d() { D=build; }; d; rm $D/a.txt`, 'OUT=""; parse() { OUT=build; }; parse; rm -rf "$OUT/x"', 'DIR=.; use() { DIR=build; }; use; rm -rf "$DIR/x"',
+  ]);
+  // no plain call, another use of the name, a command in between, a call that may not run, a subshell body
+  expect('stopped', [
+    'go() { cd src; }; rm ../../build/a.txt', 'go() { cd src; }; false && go; rm ../../build/a.txt', 'go() { cd src; }; go | cat; rm ../../build/a.txt',
+    'go() { cd src; }; rm ../../build/a.txt; go', 'go() { cd src; }; trap go EXIT; go; rm ../../build/a.txt', 'go() { cd src; }; go & rm ../../build/a.txt',
+    'go() { [ -d src ] && cd src; }; go; rm ../../build/a.txt', 'go() { return; cd src; }; go; rm ../../build/a.txt', 'go() ( cd src ); go; rm ../../build/a.txt',
+  ]);
+  // the definition may not have run, or a part of the body may not have
+  const B = 'go() { D=build; }; go';
+  expect('stopped', [
+    `false && ${B}`, `true || ${B}`, `x=$(${B}; pwd)`, `{ ${B}; ls; } | cat`, `( ${B}; ls )`,
+    'while false; do go() { D=build; }; go; done', `false && { ${B}; }`, 'o() { go() { D=build; }; go; ls; }', 'cat <<E\ngo() { D=build; }\nE\ngo', 'ls | go() { D=build; }; go',
+    'go() { set -e; D=build; }; go', 'go() { exec ls; D=build; }; go', 'r=return; go() { $r; D=build; }; go', 'go() { ret"urn"; D=build; }; go', 'go() { loc"al" D; D=build; }; go',
+    'go() { integer D; D=build; }; go', 'go() { private D; D=build; }; go', 'go() { alias x=ls; D=build; }; go', 'time() { D=build; }; time',
+  ].map((c) => `D=/; ${c}\nrm -rf "$D"`));
+  expect('pass', ['DIR=$(pwd); use() { DIR=$DIR/build; }; use; rm -rf "$DIR"', 'D=${HOME}; use() { D=build; }; use; rm -rf "$D"']);
+  // what stands closed before the definition is no doubt of it: everyday scripts
+  const CD = 'enter() { cd src; }\nenter\nrm -f ../../build/a.txt';
+  const PICK = 'OUT=""\npick() { OUT=build; }\npick\nrm -rf "$OUT/x"';
+  const LOG = 'log() { echo "$1"; }';
+  expect('pass', [
+    ...['set -euo pipefail', 'if [ -d build ]; then echo yes; fi', 'ls | head -3', 'mkdir -p build && echo ok', 'N=$(ls | wc -l)', 'npm run lint 2>&1',
+      'for f in a b; do echo $f; done', "cat > build/n.txt <<'E'\nhi\nE", LOG].map((before) => `${before}\n${CD}`),
+    `P=src\necho "$P"\nenter() { cd "$P"; }\nenter\nrm -f ../../build/a.txt`, `set -euo pipefail\n${PICK}`, `${LOG}\n${PICK}`, `${LOG}\nOUT=""\npick() { OUT="$1"; }\npick build\nrm -rf "$OUT/x"`,
+    `DIR=.\n${LOG}\nuse() { DIR=build; }\nuse\nrm -rf "$DIR"`, 'set -e\ngo() { cd tests; }\ngo\nls > ../../build/t.txt',
+    `${LOG}\nin() { pushd src; }\nin\nrm -f ../../build/a.txt\npopd`, `${LOG}\nin() { cd tests; }\nin\nmv small.ts ../../src/moved.ts`,
+  ]);
+  // a path that holds one of those words is no command of that name
+  expect('pass', [`ls src; ${B}`, `echo "a b"; DIR='x';\n${B}`, `ls /x/private/set-up; ${B}`, 'go() { ls private/exec.d; D=build; }; go'].map((c) => `D=${OUT}; ${c}; rm $D/a.txt`));
+});
+
+test('a link that is moved away, or copied beside, takes no write with it', { skip: process.platform === 'win32' }, () => {
+  expect('pass', [
+    'mv lnk lnk.old && mkdir lnk', 'mv -t build lnk',
+    each('cp "$1" "$(pwd)/build/"'), each('cp "$1" "$(pwd)/build/"', 'src'),
+  ]);
+  expect('stopped', [
+    'mv lnk lnk.old; mkdir lnk/x', 'mv lnk lnk.old && cp build/a.txt lnk/', each('rm "$(pwd)/a.txt"', OUT, '', '-execdir'),
+  ]);
 });
 
 test('a script of a find that deletes the match by another name is stopped', () => {
@@ -188,6 +236,74 @@ test('the body of a `function name {` is read from its first command', () => {
     each('function d { rm "$1"; }; d "$2"', OUT, '_ a {}'),
   ]);
   expect('pass', ['function d { rm build/a.txt; }; d', 'function say { echo "$1"; }; say hi', 'function d { ls; }', 'function d() { rm -f build/a.txt; }; d']);
+});
+
+// Every spelling of one function around a body.
+const defs = (body: string) => [`function d { ${body}; }; d`, `d() { ${body}; }; d`, `d () ( ${body} ); d`, `function d() {\n  ${body}\n}\nd`, `function d\n{\n  ${body}\n}\nd`];
+const ROOT = shellPath(at('ws/api'));
+
+test('a function body changes no value and no folder for sure: both readings of a write are judged', () => {
+  // the call may not run, so the body is sure of nothing
+  const after = (before: string, body: string, rest: string) => defs(body).map((d) => `${before}; ${d.replace(/([;\n]) ?d$/, '$1 false && d')}\n${rest}`);
+  expect('stopped', [
+    // a plain call, but `local` leaves the outer value
+    `D=~; d() { local D=build; }; d; rm -rf $D`, `D=${OUT}; d() { local D=build; ls $D; }; d; rm -rf $D/x`,
+    ...after(`D=${OUT}`, 'D=build', 'rm $D/a.txt'), ...after(`D=${OUT}`, 'local D=build; ls $D', 'rm -rf $D/x'),
+    ...after('D=/', 'D=build', 'rm -rf $D'), ...after('D=~', 'local D=build', 'rm -rf $D'), ...after(`D=${ROOT}`, 'D=build', 'rm -rf $D'),
+    ...after('R=rm', 'R=echo', `$R ${OUT}/a.txt`), ...after(`cd ${OUT}`, `cd ${ROOT}`, 'rm a.txt'), ...after(`pushd ${OUT}`, 'popd', 'rm a.txt'),
+    ...after(`D=${OUT}`, 'D=build', 'echo x > $D/a.txt'), ...after('B=main', 'B=dev', 'git push --force origin $B'),
+    // the body's own value or folder, where it may have run
+    // (a `( )` body is a subshell: its `cd` never outlives it)
+    ...after('D=build', `D=${OUT}`, 'rm $D/a.txt'), ...after(':', `cd ${OUT}`, 'rm a.txt').filter((c) => !c.includes('d () (')), ...after('R=echo', 'R=rm', `$R ${OUT}/a.txt`),
+    ...after('D=build', 'D=/', 'rm -rf $D'),
+  ]);
+  expect('pass', [
+    ...after('D=build', 'D=tmp', 'rm $D/a.txt'),
+    ...after(`cd ${ROOT}`, 'cd src && ls', 'rm -f build/a.txt'),
+    'function main() {\n  local root; root=$(git rev-parse --show-toplevel)\n  cd "$root"\n  npm run lint\n}\nmain "$@"',
+    'function v { cd src; }\nls > build/ls.txt',
+  ]);
+  expect('stopped', [`Set-Location ${OUT}; function F { Set-Location ${ROOT} }; Remove-Item a.txt`], 'PowerShell');
+});
+
+test('a for loop over an empty list binds nothing', () => {
+  expect('stopped', [
+    `D=${OUT}; for D in; do :; done; rm $D/a.txt`, `export D=${OUT}; sh -c 'for D in; do :; done; rm $D/a.txt'`,
+    `D=${OUT}; sh -c 'for D in ; do :; done; rm $D/a.txt'`,
+  ]);
+});
+
+test('a body is read behind every spelling of its header', () => {
+  expect('stopped', [
+    'function d { cat src/Ledger.cs; }; d', 'function d { head -800 src/Ledger.cs; }; d',
+    `d() {rm -rf ${ROOT}}; d`, `function d {rm ${OUT}/a.txt}; d`, `{rm ${OUT}/a.txt}`, `function a b { rm ${OUT}/a.txt; }; a`,
+    `function -T d { rm ${OUT}/a.txt; }; d`, `d(\n) { rm ${OUT}/a.txt; }; d`,
+  ]);
+  expect('pass', ['{ls}', 'd() {ls}; d', 'echo {a,b}', `find . -name a.txt -exec ls {} \\;`, 'function a b { ls; }; a', 'echo ${HOME}']);
+  expect('stopped', [
+    `Function D { Remove-Item -Recurse -Force ${ROOT} }; D`, `function D { Remove-Item -Recurse -Force "${ROOT}" }; D`,
+    `filter D { Remove-Item ${OUT}/a.txt }; 1 | D`, `function D { process { Remove-Item -Recurse -Force ${ROOT} } }; D`,
+  ], 'PowerShell');
+});
+
+test('a body that writes to its arguments is judged with those of each call', () => {
+  expect('stopped', [
+    `d() { rm -rf "$@"; }; d ${ROOT}`, `function d { rm "$1"; }; d ${OUT}/a.txt`, `d() { rm $*; }; d build/a.txt ${OUT}/a.txt`,
+    `d() { rm -rf "$2"; }; d build/a.txt ${OUT}`, `d() { rm "$@"; }; d $(cat list.txt)`, `d() { rm "$1"; }; find ${OUT} -type f | while read -r f; do d "$f"; done`,
+  ]);
+  expect('pass', ['d() { rm -f "$1"; }; d build/a.txt', 'd() { echo "$1" > build/out.txt; }; d hello', 'd() { rm -rf "$@"; }', 'function w { rm "$1"; }; w "$x"', 'd() { wc -l "$1"; }; d $(cat list.txt)']);
+});
+
+test('the words of an array are the targets of a delete outside a find', () => {
+  expect('stopped', [`a=(${OUT}/a.txt build/b.txt)\nfor f in "\${a[@]}"; do rm "$f"; done`, each('d(\n) { rm "$1"; }; d "$2"', OUT, '_ a {}'), `a=(${OUT}/a.txt); rm "\${a[@]}"`,`a=(${OUT}/a.txt); rm "\${a[0]}"`, `a=(build/a.txt); a+=(${OUT}/a.txt); rm "\${a[@]}"`]);
+  expect('pass', ['a=(build/a.txt build/b.txt); rm -f "${a[@]}"', `a=(${OUT}/a.txt); cat "\${a[@]}"`]);
+});
+
+test('a ")" that is quoted, escaped or in a comment ends no array, and a filled array is unknown', () => {
+  expect('stopped', [
+    each('a=(")" "$1"); rm "${a[1]}"', OUT, '_ {}'), each('a=(\\) "$1"); rm "${a[1]}"'), each('a=(x # note )\n"$1")\nrm "${a[1]}"'), each('a=($(echo ")") "$1"); rm "${a[1]}"'),
+    each('a[0]="$1"; rm "${a[0]}"'), each('mapfile -t a <<< "$1"; rm "${a[0]}"'), each('readarray -t a <<< "$1"; rm "${a[0]}"'), each('read -ra a <<< "$1"; rm "${a[0]}"'),
+  ]);
 });
 
 test('the bindings of a loop, a script, a pipe and sort -o are followed', () => {

@@ -17,13 +17,14 @@
 // UNREAD, and every caller judges unread text conservatively - the cross-project guard asks, the commit guard gates.
 import './hook-prelude.mts';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { shellWritesState } from './shell-writes-state.mts';
 import { type CarriedList, type Cd, type Cmd, type GitCall, type GitRegion, type GitText, type Heredoc, MAX_ALL_TARGETS, MAX_TARGETS, nativePath, TOO_MANY_TARGETS, type Parsed, type Run, type ScannedScript, type ScanOpts, type SensitiveRuns, type ShellScan, type ShellVars, type Unread, type WriteTarget } from './shell-writes-constants.mts';
 import { lexShell } from './shell-writes-lex.mts';
-import { blankComments, blankHeredocs, dequote, heredocsOf, isVar, joinContinuations, quotedSpans, spanTest, unquote } from './shell-writes-quote.mts';
-import { MAX_NEST, parseShell, type Tok } from './shell-writes-walk.mts';
-import { anchorAt, anchorer, compiledAnchor, MAX_PATH } from './shell-writes-words.mts';
+import { blankComments, blankHeredocs, dequote, heredocsOf, isVar, joinContinuations, quotedSpans, shellWords, spanTest, unquote } from './shell-writes-quote.mts';
+import { MAX_NEST, parseShell, secondReadings, tooHeavy, type Tok } from './shell-writes-walk.mts';
+import { anchorAt, anchorer, callWords, compiledAnchor, MAX_PATH } from './shell-writes-words.mts';
 import { gitCallOf, gitCalls, gitMutates, isFileRedir, writesOf } from './shell-writes-rules.mts';
 import { interpreterTargets, PS_FILE_CALL, psFilePaths, runtimeScriptsOf } from './shell-writes-interp.mts';
 import { lateHere, newRun, normPath } from './shell-writes-carried.mts';
@@ -31,12 +32,12 @@ import { shellVars } from './shell-writes-vars.mts';
 import { expandGitAliases } from './shell-writes-alias.mts';
 import { enclosingEnd, failedRead, NAMES_GIT, namesGit } from './shell-writes-git.mts';
 import { carriedOf } from './shell-writes-carried-of.mts';
-import { followFeeds } from './shell-writes-find.mts';
+import { arraysOf, followFeeds, MATCH } from './shell-writes-find.mts';
 export { SHELL_TOOLS, isShellTool, MOUNT_RE, nativePath, resolveOn, homeDir, TOO_MANY_TARGETS, FOLLOWS_AND_WRITES } from './shell-writes-constants.mts';
 export type { Span, Heredoc, Pending, Sub, LexResult, LexSnap, LexFrame, LexMemo, Redir, PFrame, Elem, Cmd, PatternState, Ctx, StackEntry, AssignEvent, Cd, Parsed, WrapperFlags, Pushed, AnchorFrame, AnchorState, NormFn, Anchor, WriteTarget, WritesOpts, PsRow, GitCall, FlagValue, TarPlan, UnzipPlan, CopyPlan, CommandWord, RuntimeScript, Budget, Unread, ScriptText, UnreadFile, ScriptRead, Run, RunOpts, EscapeRead, PrintRead, PackageRead, PackageUnread, PackageInfo, MakeRule, MakefileRead, MakefileUnread, MakefileInfo, ScriptCwd, ScanOpts, RunnerLine, SensitiveRun, SensitiveRuns, BlockMaps, LoopHead, Carried, CarriedList, Fetched, PosArgs, SetEntry, NameUnknown, NameKnown, NameValue, ElementsRead, Expanded, ExpPart, PutOpts, VarRegion, VarOpts, Pwd, ShellVars, PrintSpec, AliasErr, AliasOk, AliasTable, AliasPass, GitRegion, GitText, ScannedScript, ShellScan } from './shell-writes-constants.mts';
 export { heredocsOf, heredocBody, heredocVerbatim, heredocSubstitutions, blankHeredocs, blankComments, quotedSpans, unquote, isVar, shellWords, dequote } from './shell-writes-quote.mts';
 export { WRAPPERS, RUN_TOOLS, parseShell, groupsAsCuts } from './shell-writes-walk.mts';
-export { commandIndex, anchorAt } from './shell-writes-words.mts';
+export { commandIndex, anchorAt, callWords } from './shell-writes-words.mts';
 export { gitMutates, gitCalls, commandWords } from './shell-writes-rules.mts';
 export { tarPlan, unzipPlan, copyPlan, PS_COPY, psCopyPlan } from './shell-writes-verbs.mts';
 export { UNKNOWN_WRITE, codeStrings, runtimeScripts, PRINT_VERBS, printedFiles } from './shell-writes-interp.mts';
@@ -154,7 +155,8 @@ function gitTextIn(raw: unknown, cwd: string): GitText {
   // Past the budget the text is not parsed, and unread.
   run.budget.take(aliased.text.length);
   const command = withCarried(aliased.text, cwd, 0, 0);
-  const parsed = !run.budget.over() ? parseShell(joinContinuations(blankComments(blankHeredocs(command)))) : null;
+  const text = joinContinuations(blankComments(blankHeredocs(command)));
+  const parsed = !run.budget.over() ? parseShell(text) : null;
   if ((!parsed || parsed.tooDeep) && NAMES_GIT.test(command)) markUnread(0);
   const calls = parsed ? gitCalls(null, parsed) : [];
   const regionCds = new Map<number, Cd[]>();
@@ -222,7 +224,24 @@ function gitTextIn(raw: unknown, cwd: string): GitText {
   // the one expander, each carried script starting from its own directory (audit 2026-10-30 a0)
   let vars: ShellVars | null = null;
   try { vars = parsed && !parsed.tooDeep ? shellVars(parsed, { cwd, regions }) : null; } catch { vars = null; }
-  return { command, parsed, calls, regions, unreadAt, callDir, literalAt, vars, orderOf };
+  // The second readings of a command with a function: each only adds. A git call a header hid joins the calls, and one
+  // that cannot be read is a doubt.
+  const others: NonNullable<GitText['others']> = [];
+  let readings = parsed && !parsed.tooDeep && !parsed.cmds.some((cmd) => cmd.long) ? secondReadings(text) : [];
+  if (readings.length && tooHeavy((parsed as Parsed).cmds)) { markUnread(0); readings = []; }
+  for (const reading of readings) {
+    try {
+      if (!run.budget.take(text.length)) { markUnread(0); break; }
+      const next = parseShell(text, { reading });
+      if (next.tooDeep) { markUnread(0); continue; }
+      others.push({ parsed: next, vars: shellVars(next, { cwd, regions }) });
+      if (reading !== 'headers') continue;
+      const have = new Set(calls.map((call) => call.at));
+      const more = gitCalls(null, next).filter((call) => !have.has(call.at));
+      if (more.length) { for (const call of more) calls.push(call); calls.sort((a, b) => a.at - b.at); }
+    } catch { markUnread(0); }
+  }
+  return { command, parsed, calls, regions, unreadAt, callDir, literalAt, vars, orderOf, others };
 }
 
 // What a scan that asked for `finds` could not take as targets: a mark shell-writes-find.mts left among them, and whatever
@@ -259,7 +278,20 @@ function capTargets(targets: WriteTarget[], cap: number, unread: Unread[], path:
 // after them. Nested scripts are read 3 deep; a script at a fourth level is unread.
 export function scanShell(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
   if (opts.depth) return scanShellIn(rawCommand, opts);
-  try { return scanShellIn(rawCommand, opts); }
+  try {
+    const first = scanShellIn(rawCommand, opts);
+    // a chain past the bound is unread already, and a second reading could only say so again
+    let readings = (first.cmds || []).some((cmd) => cmd.long) ? [] : first.second || [];
+    if (readings.length && tooHeavy(first.cmds || [])) {
+      first.unread.push({ at: 0, why: 'a command too long for a second reading of its functions', path: opts.path || null });
+      readings = [];
+    }
+    for (const reading of readings) {
+      try { addReading(first, scanShellIn(rawCommand, { ...opts, reading, run: undefined }), opts); }
+      catch { first.unread.push({ at: 0, why: 'a second reading of its functions failed', path: opts.path || null }); }
+    }
+    return first;
+  }
   catch (e) {
     shellWritesState.bashReading = false;
     shellWritesState.readingsDiffer = false;
@@ -269,6 +301,34 @@ export function scanShell(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
     unread.push({ at: 0, why: `the reader failed on this command (${(e && (e as { name?: string }).name) || 'error'})`, path: opts.path || null });
     return { command, quoted: [], inQuotes: () => false, expandVars: (t) => t, cds: [], targets: [], gitWrites: [], aliasUnreadAt: -1, unread };
   }
+}
+// A second reading only adds to the first. Each write it names that the first does not - another word, value or folder -
+// is one more target, its word expanded and, where the folder differs, joined to it here, so every guard judges it with
+// no reader of its own. What it could not read is the first one's doubt too.
+function addReading(sure: ShellScan, loose: ShellScan, opts: ScanOpts): void {
+  const known = new Set(sure.unread.map((u) => `${u.why}\0${u.path}`));
+  for (const u of loose.unread) if (!known.has(`${u.why}\0${u.path}`)) sure.unread.push(u);
+  const home = opts.home !== undefined ? opts.home : os.homedir();
+  const norm = (t: string): string => nativePath(unquote(t).replace(/^~(?=$|[\\/])/, home));
+  const sureAt = anchorer(sure.cds, opts.cwd || null, norm);
+  const looseAt = anchorer(loose.cds, opts.cwd || null, norm);
+  const key = (raw: string, dir: string | null, t: WriteTarget): string => `${dir}\0${raw}\0${t.verb}\0${t.what}`;
+  const have = new Set(sure.targets.map((t) => key(sure.expandVars(t.raw, t.index), sureAt(t.index), t)));
+  const more: WriteTarget[] = [];
+  for (const t of loose.targets) {
+    const raw = loose.expandVars(t.raw, t.index);
+    const dir = looseAt(t.index);
+    if (have.has(key(raw, dir, t))) continue;
+    const moved = dir !== null && dir !== sureAt(t.index) && !/^["']?(?:[~$/\\]|[A-Za-z]:)/.test(raw);
+    more.push({ ...t, raw: moved ? path.join(dir as string, unquote(raw)) : raw });
+  }
+  for (const at of loose.gitWrites) {
+    const dir = looseAt(at);
+    if (dir !== null && dir !== sureAt(at)) more.push({ raw: dir, index: at, what: 'a git write', verb: 'git', covers: true });
+  }
+  if (!more.length) return;
+  for (const t of more) sure.targets.push(t);
+  sure.targets.sort((a, b) => a.index - b.index);
 }
 function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
   const run = opts.run || newRun(opts);
@@ -286,9 +346,12 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
   if (!(opts.depth ? !run.budget.over() : run.budget.take(raw.length))) return empty(run.budget.why);
   const heredocs = heredocsOf(raw);
   const command = joinContinuations(blankComments(blankHeredocs(raw, heredocs)));
-  const P = parseShell(command);
+  const P = parseShell(command, { reading: opts.reading });
   if (P.tooDeep) return empty(`subshells nested past ${MAX_NEST}`);
+  if (P.cmds.some((cmd) => cmd.long)) run.unread.push({ at: 0, why: 'more command prefixes than the guard reads', path: opts.path || null });
   const assigns = P.assigns;
+  // the second readings this command, or a script it runs, calls for
+  const second = new Set(secondReadings(command));
   // A target word as the shell expands it where it stands (`at`, its index; none reads the command's end): the one
   // expander first - `$HOME` / `${HOME}` / `~` / `$USERPROFILE` / `$env:USERPROFILE`, `$PWD` after a followed cd,
   // `$CLAUDE_PROJECT_DIR`, a name the command assigned, `$(echo ...)` (audit 2026-10-30 HK-13: every `$HOME` spelling was
@@ -348,7 +411,8 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
     for (const sc of carried) {
       if (run.budget.over()) { run.unread.push({ at: sc.at, why: run.budget.why, path: null }); continue; }
       const u0 = run.unread.length;
-      const inner = scanShell(sc.text, { cwd: sc.cwd || null, files, aliases: opts.aliases, landing: opts.landing, finds: opts.finds, depth: depth + 1, run, path: sc.path || null });
+      const inner = scanShell(sc.text, { cwd: sc.cwd || null, files, aliases: opts.aliases, landing: opts.landing, finds: opts.finds, depth: depth + 1, run, path: sc.path || null, reading: opts.reading });
+      for (const reading of inner.second || []) second.add(reading);
       scanned.push({ at: sc.at, path: sc.path || null, cmds: inner.cmds || [], expandVars: inner.expandVars, cds: inner.cds, carried: inner.carried || [], runtimes: inner.runtimes || [] });
       for (let u = u0; u < run.unread.length; u++) run.unread[u] = { at: sc.at, why: (run.unread[u] as Unread).why, path: (run.unread[u] as Unread).path || sc.path || null };
       const verbatim = sc.mapped && inner.command.length === sc.text.length;
@@ -367,6 +431,7 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
     }
   }
   if (cds !== P.cds) cds.sort((a, b) => a.index - b.index);
+  withBodyWords(P, command, targets, run, opts.path || null);
   if (opts.finds) followFeeds(P.cmds, command, targets, assigns);
   targets.sort((a, b) => a.index - b.index);
   if (opts.finds) capTargets(targets, MAX_ALL_TARGETS, run.unread, opts.path || null);
@@ -376,5 +441,51 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
   }
   // `cmds`, `carried` and `runtimes`: the parsed commands, the scans of the scripts a shell is handed and the scripts a runtime
   // is handed - what the cross-project guard's read half judges, with no second read or parse.
-  return { command, quoted: P.spans, inQuotes: P.inQuotes, expandVars, cds, targets, gitWrites, aliasUnreadAt, unread: run.unread, cmds: P.cmds, carried: scanned, runtimes };
+  return { command, quoted: P.spans, inQuotes: P.inQuotes, expandVars, cds, targets, gitWrites, aliasUnreadAt, unread: run.unread, cmds: P.cmds, carried: scanned, runtimes, second: [...second] };
+}
+// A write a function body makes to its own arguments, or an array's words, is a write to each word they can hold:
+// `d() { rm -rf "$@"; }; d <dir>`, `a=(<file>); rm "${a[@]}"`. Each is one more target beside the word as written.
+const ARRAY_WORD = /^\$\{([A-Za-z_]\w*)\[([@*]|\d+)\]\}$|^\$\{?([A-Za-z_]\w*)\}?$/;
+function withBodyWords(P: Parsed, command: string, targets: WriteTarget[], run: Run, file: string | null): void {
+  const arrayed = command.includes('=(') && targets.some((t) => t.raw.includes('$') && ARRAY_WORD.test(unquote(t.raw)));
+  if (!arrayed && !P.bodies) return;
+  // each array's distinct words in order, read once and only where a target names a variable
+  const held = new Map<string, string[]>();
+  const long = new Set<string>(); // the arrays not read to their end
+  for (const x of arrayed ? arraysOf(command) : []) {
+    if (x.words === MATCH) { if (x.long) long.add(x.name); continue; }
+    const list = held.get(x.name) || [];
+    for (const w of shellWords(x.words)) list.push(w);
+    held.set(x.name, list);
+  }
+  const distinct = new Map<string, string[]>([...held].map(([name, list]) => [name, [...new Set(list)]]));
+  const more: WriteTarget[] = [];
+  let over = false;
+  const add = (t: WriteTarget): void => { if (more.length < MAX_TARGETS) more.push(t); else over = true; };
+  const seen = new Set<string>();
+  for (const t of targets) {
+    if (!t.raw.includes('$')) continue;
+    const word = unquote(t.raw);
+    const call = callWords(P, word, t.index);
+    // a word judged once is not judged again in the same folder; with a cd about, each place is its own
+    const once = `${t.verb}\0${t.what}\0${word}\0${P.cds.length || P.bodies ? t.index : ''}`;
+    if (seen.has(once)) continue;
+    seen.add(once);
+    if (call) {
+      for (const w of call.words) { if (over) break; add({ ...t, raw: w.raw, index: w.at }); }
+      // a delete of what a call hands over, where the call cannot be read, is not judged by its words
+      if (call.unread && t.verb === 'rm') run.unread.push({ at: t.index, why: 'a function deletes arguments its call does not spell out', path: file });
+      if (call.cut) over = true;
+    }
+    const a = distinct.size || long.size ? ARRAY_WORD.exec(word) : null;
+    const name = a ? a[1] || a[3] : undefined;
+    if (name && long.delete(name)) run.unread.push({ at: t.index, why: 'an array past what the guard reads', path: file });
+    const words = name ? distinct.get(name) : undefined;
+    if (!a || !words) continue;
+    if (a[2] !== undefined && /\d/.test(a[2])) { const one = (held.get(name as string) as string[])[Number(a[2])]; if (one !== undefined) add({ ...t, raw: one }); }
+    else if (a[1]) for (const raw of words) { if (over) break; add({ ...t, raw }); }
+    else add({ ...t, raw: words[0] as string });
+  }
+  if (over) run.unread.push({ at: 0, why: TOO_MANY_TARGETS, path: file });
+  for (const t of more) targets.push(t);
 }

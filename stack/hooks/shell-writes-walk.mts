@@ -1,9 +1,9 @@
 // shell-writes-walk.mts - the command walker: one pass over a command into its words and operators (parseShell, groupsAsCuts).
 // A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
-import type { AssignEvent, Cmd, Ctx, Elem, LexResult, Parsed, PFrame, Redir, Span, StackEntry } from './shell-writes-constants.mts';
+import type { AssignEvent, Body, Cmd, Ctx, Elem,LexResult, Parsed, PFrame, Reading, Redir, Span, StackEntry } from './shell-writes-constants.mts';
 import { lexShell } from './shell-writes-lex.mts';
 import { quotedSpans, sortedByStart, spanTest } from './shell-writes-quote.mts';
-import { cdsOf, commandWordsOf } from './shell-writes-words.mts';
+import { bodiesOf, bodyLookup, cdsOf, commandWordsOf } from './shell-writes-words.mts';
 
 // ---- the command walker ------------------------------------------------------------------------------------------
 // ONE pass over a command (heredoc bodies and comments blanked, continuations joined) into its words and operators,
@@ -60,7 +60,59 @@ export function normCmd(word: string, assigns?: Map<string, string> | null): str
   return FOLDS_CASE ? base.toLowerCase() : base;
 }
 
-export function parseShell(command: string, opts: { assigns?: Map<string, string> } = {}): Parsed {
+// With no `reading` the command is read as release 3.28.0 read it, a function body in place: the first reading, for every
+// caller. A second reading, asked for by name, may only ADD a target or a doubt to it: 'headers' reads the words behind a
+// function's header, and 'bodies' does too and takes no body as run.
+const PARENS = /\([ \t\r\n\\]*\)/;
+const HEADED = /(?<![\w-])(?:function|filter)(?=[ \t\\])|(?<![\w-])(?:begin|process|end)[ \t\r\n]*\{|(?:^|[;&|(\n]|(?<![\w-])(?:then|do|else))[ \t]*\{[^ \t\r\n}]/i;
+export function secondReadings(command: string): Reading[] {
+  if (HEADED.test(command)) return ['headers', 'bodies'];
+  return PARENS.test(command) ? ['bodies'] : [];
+}
+// Each command word holds the words after it, so a long run of wrappers costs their square, and a second reading
+// would hold all of it again: past this it is not read, and its caller says so.
+const HEAVY = 10_000_000;
+export function tooHeavy(cmds: Cmd[]): boolean {
+  let held = 0;
+  for (const cmd of cmds) held += cmd.cands.length * cmd.words.length;
+  return held > HEAVY;
+}
+// A plain `{ }` body whose one name is called by the next command, and written nowhere else, did run: the first reading is
+// the true one for it. No call is resolved - the name counts as a word wherever it stands, a quoted one too.
+// Not plain: a part of it may not run, or what it sets may not outlive it.
+const NOT_PLAIN = /(?<![\w./-])(?:local|declare|typeset|integer|float|private|set|exec|alias|return|exit|if|case|while|until|for|select)(?![\w./-])|\||(?<!&)&(?!&)|[({]|&&[^;\n]*(?:=|\b(?:cd|pushd|popd)\b)/;
+// a command word that is quoted or an expansion may be any of those (`$r`, `ret"urn"`)
+const HIDDEN_WORD = /(?:^|[;\n]|&&)[ \t\r]*[^\s;=&]*["'$`\\]/;
+// The definition stands at the start or right behind `;` or a newline. No frame is tracked: one in an open `if`, loop,
+// group or heredoc, or behind `&&` on the line before, is believed too, as 3.28.0 believes every body.
+const HEADER = /(?:^|[;\n])[ \t\r\n]*(?:function[ \t]+)?[\w-]+[ \t]*(?:\([ \t]*\))?[ \t\r\n]*$/;
+const HEADER_SPAN = 200;
+const RESERVED = /^(?:time|if|then|else|elif|fi|do|done|case|esac|for|select|while|until|function|coproc|command|builtin|eval|exec|exit|return|test)$/;
+const PLAIN_SPAN = 500; // a longer body is not looked through: nested ones would cost their square
+const NEXT_COMMAND = /[ \t\r]*[;\n][ \t\r\n]*/y;
+const PLAIN_ARG = /[ \t]+[\w./-]+/y;
+const COMMAND_END = /[ \t\r]*(?:;|\n|&&|$)/y;
+function markRan(command: string, bodies: Body[]): void {
+  const uses = new Map<string, number>();
+  for (const [word] of command.matchAll(/[^\s;&|(){}<>"'`$=]+/g)) uses.set(word, (uses.get(word) || 0) + 1);
+  for (const body of bodies) {
+    const name = body.names.length === 1 ? body.names[0] as string : '';
+    if (!name || command[body.from] !== '{' || uses.get(name) !== 2 || body.to - body.from > PLAIN_SPAN || RESERVED.test(name)) continue;
+    const inside = command.slice(body.from + 1, body.to);
+    if (NOT_PLAIN.test(inside) || HIDDEN_WORD.test(inside)) continue;
+    const start = Math.max(0, body.from - HEADER_SPAN);
+    const header = HEADER.exec(command.slice(start, body.from));
+    if (!header || (start > 0 && header.index === 0)) continue;
+    NEXT_COMMAND.lastIndex = body.to + 1;
+    if (!NEXT_COMMAND.test(command) || !command.startsWith(name, NEXT_COMMAND.lastIndex)) continue;
+    let at = NEXT_COMMAND.lastIndex + name.length;
+    for (PLAIN_ARG.lastIndex = at; PLAIN_ARG.test(command);) at = PLAIN_ARG.lastIndex;
+    COMMAND_END.lastIndex = at;
+    body.ran = COMMAND_END.test(command);
+  }
+}
+export function parseShell(command: string, opts: { assigns?: Map<string, string>; reading?: Reading | undefined } = {}): Parsed {
+  const headers = !!opts.reading;
   const n = command.length;
   const lex = lexShell(command, false, false); // the caller blanked its heredoc bodies
   const spans = sortedByStart(lex.spans);
@@ -87,8 +139,18 @@ export function parseShell(command: string, opts: { assigns?: Map<string, string
     }
     return ctx.cmd;
   };
+  let glued = 0; // zsh braces glued to a word (`{rm a}`) that are still open
   const endWord = (i: number): void => {
     if (wStart < 0) return;
+    // zsh runs `{rm a}` as a group: the glued brace is a word of its own, and its closer is no part of the last one
+    if (headers && !redir && command[wStart] === '{' && i - wStart > 1 && (!ctx.cmd || ctx.kwOnly || ctx.cmd.words[0]?.raw === 'function')) {
+      const rest = command.slice(wStart + 1, i);
+      if (rest[0] !== '}' && !rest.includes(',') && !rest.includes('..')) { cmdOf().words.push(new Tok(command, wStart, wStart + 1, lex)); wStart++; glued++; }
+    }
+    if (glued && command[i - 1] === '}') {
+      // looked for in this word alone: a search to the next brace anywhere made a run of such words quadratic
+      if (!command.slice(wStart, i - 1).includes('{')) { glued--; i--; if (i <= wStart) { wStart = -1; return; } }
+    }
     const t = new Tok(command, wStart, i, lex);
     wStart = -1;
     if (redir) { redir.target = t; const cmd = cmdOf(); if (cmd.redirs === NO_REDIRS) cmd.redirs = []; cmd.redirs.push(redir); redir = null; return; }
@@ -332,13 +394,31 @@ export function parseShell(command: string, opts: { assigns?: Map<string, string
   endElem(n, n);
   const assigns = opts.assigns || new Map<string, string>();
   const assignEvents: AssignEvent[] = [];
+  const bodies = opts.reading === 'bodies' ? bodiesOf(command, spans.concat(lex.comments)) : [];
+  const bodyAt = bodies.length ? bodyLookup(bodies) : undefined;
+  if (bodyAt) markRan(command, bodies);
+  // the end of the innermost body around `at` that is not sure to have run
+  const bodyEnd = bodyAt ? (at: number): number | undefined => {
+    let body = bodyAt(at);
+    while (body?.ran) body = body.outer;
+    return body?.to;
+  } : undefined;
   for (let k = 0; k < cmds.length; k++) {
     const c = cmds[k] as Cmd;
     c.end = c.frame ? c.frame.close : undefined;
-    c.cands = commandWordsOf(c, assigns, assignEvents);
+    c.cands = commandWordsOf(c, assigns, assignEvents, headers, bodyEnd);
   }
   const P: Parsed = { command, spans, inQuotes, cmds, elems, frames, tooDeep, assigns, assignEvents, cds: [] };
+  if (bodyEnd) { P.bodies = bodies; P.bodyAt = bodyAt; P.bodyEnd = bodyEnd; }
   P.cds = cdsOf(P);
+  // The first reading also names the command words behind a header, after its own and after the cds and values were read:
+  // a word more for every guard to judge, and nothing 3.28.0 read is changed by it.
+  if (!headers && HEADED.test(command)) {
+    for (const c of cmds) {
+      const own = new Set(c.cands.map((x) => x.at));
+      for (const more of commandWordsOf(c, new Map(assigns), [], true)) if (!own.has(more.at)) c.cands.push(more);
+    }
+  }
   return P;
 }
 // A subshell or a group's own parens read as `;`, the same width: `(cd d && rm -rf x)` is `;cd d && rm -rf x;`, so a
