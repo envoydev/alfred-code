@@ -180,16 +180,25 @@ function launchScan(ctx: StopContractContext): LaunchScan | null | undefined {
   return ctx.launchScanMemo;
 }
 
-// The shells a seat's own transcript shows as still running (session fixes, B6): a launch, or a command moved to the
-// background past its timeout, with no end notice and no stop. A transcript that cannot be read names none.
+// The shells a seat's own transcript shows as still running (session fixes, B6): a launch, a command moved to the
+// background past its timeout, or a Monitor, with no end seen. An end is a notice or a TaskOutput result with an ended
+// status, or a stop that worked. A transcript that cannot be read names none.
 const MOVED_SHELL_RE = /^Command (?:running in background with ID: |[^\n]{0,120}?moved to the background \(ID: )([\w-]+)/;
-const ENDED_SHELL_RE = /<task-id>([\w-]+)<\/task-id>(?=[\s\S]{0,2000}?<status>)/g;
+const MONITOR_SHELL_RE = /^Monitor started \(task ([\w-]+)/;
+const ENDED_STATUS_RE = /^(?:completed|failed|killed|stopped)$/;
+const STATUS_TAG_RE = /<status>\s*(\w+)\s*<\/status>/;
 export function leftoverShells(transcriptFile: string): { id: string, command: string }[] {
   const commands = new Map<string, string>();
   const running = new Map<string, string>();
+  const asks = new Map<string, string>();   // a TaskOutput or a stop call -> the id it names
+  const stops = new Set<string>();
+  // a notice stands alone, wrapped or indented; a `running` one is an event and ends nothing
   const ended = (text: unknown) => {
-    const said = String(text || '');
-    if (said.startsWith('<task-notification>')) for (const m of said.matchAll(ENDED_SHELL_RE)) running.delete(m[1]!);
+    for (const part of String(text || '').split('<task-notification>').slice(1)) {
+      const notice = part.split('</task-notification>')[0]!;
+      const id = /<task-id>([\w-]+)<\/task-id>/.exec(notice)?.[1];
+      if (id && ENDED_STATUS_RE.test(STATUS_TAG_RE.exec(notice)?.[1] ?? '')) running.delete(id);
+    }
   };
   try {
     for (const line of fs.readFileSync(transcriptFile, 'utf8').split('\n')) {
@@ -198,14 +207,26 @@ export function leftoverShells(transcriptFile: string): { id: string, command: s
       if (!o || typeof o !== 'object') continue;
       if (o.attachment?.type === 'queued_command') ended(o.attachment.prompt);
       const content = o.message?.content;
-      if (typeof content === 'string') ended(content);
+      const own = o.type === 'assistant';   // the seat's own words are no notice
+      if (typeof content === 'string' && !own) ended(content);
       for (const b of Array.isArray(content) ? content : []) {
-        if (b?.type === 'text') ended(b.text);
-        else if (b?.type === 'tool_use' && (b.name === 'Bash' || b.name === 'PowerShell')) commands.set(b.id, String(b.input?.command || ''));
-        else if (b?.type === 'tool_use' && (b.name === 'TaskStop' || b.name === 'KillShell')) running.delete(String(b.input?.task_id || b.input?.shell_id || ''));
-        else if (b?.type === 'tool_result' && commands.has(b.tool_use_id)) {
-          const id = o.toolUseResult?.backgroundTaskId || MOVED_SHELL_RE.exec(resultText(b))?.[1];
-          if (id) running.set(String(id), commands.get(b.tool_use_id)!);
+        if (b?.type === 'text') { if (!own) ended(b.text); }
+        else if (b?.type === 'tool_use') {
+          if (b.name === 'Bash' || b.name === 'PowerShell' || b.name === 'Monitor') commands.set(b.id, String(b.input?.command || ''));
+          else if (/^(?:TaskOutput|TaskStop|KillBash|KillShell)$/.test(b.name)) {
+            asks.set(b.id, String(b.input?.task_id || b.input?.shell_id || b.input?.bash_id || ''));
+            if (b.name !== 'TaskOutput') stops.add(b.id);
+          }
+        } else if (b?.type === 'tool_result' && !b.is_error) {
+          const told = o.toolUseResult;
+          if (commands.has(b.tool_use_id)) {
+            const text = resultText(b);
+            const id = told?.backgroundTaskId || told?.taskId || (MOVED_SHELL_RE.exec(text) || MONITOR_SHELL_RE.exec(text))?.[1];
+            if (id) running.set(String(id), commands.get(b.tool_use_id)!);
+          } else if (asks.has(b.tool_use_id)
+            && (stops.has(b.tool_use_id) || ENDED_STATUS_RE.test(String(told?.task?.status || STATUS_TAG_RE.exec(resultText(b))?.[1] || '')))) {
+            running.delete(asks.get(b.tool_use_id)!);
+          }
         }
       }
     }
@@ -213,7 +234,7 @@ export function leftoverShells(transcriptFile: string): { id: string, command: s
   return [...running].map(([id, command]) => ({ id, command }));
 }
 
-// The text that holds a hand-back once per seat while such a shell runs and the report does not name it, else ''. It
+// The text that holds a hand-back once per seat and shell while it runs and the report does not name it, else ''. It
 // stops nothing. A marker that cannot be written holds nothing: the hold would come back on every try.
 export function leftoverHoldText(ctx: StopContractContext): string {
   try {
@@ -221,12 +242,17 @@ export function leftoverHoldText(ctx: StopContractContext): string {
     const file = (require('./agent-cap.mts') as typeof import('./agent-cap.mts')).subagentTranscript(main, sid, agent);
     const report = String(input?.message || '');
     const left = file ? leftoverShells(file).filter((s) => !new RegExp(`(?<![\\w-])${s.id}(?![\\w-])`).test(report)) : [];
-    if (!left.length) return '';
-    const marker = `${ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-leftover-${String(agent).replace(/[^a-zA-Z0-9-]/g, '_').slice(-80)}.told`;
-    fs.writeFileSync(marker, new Date().toISOString(), { flag: 'wx' });
+    const safe = (s: unknown) => String(s).replace(/[^a-zA-Z0-9-]/g, '_').slice(-80);
+    const untold = left.filter((s) => {
+      try {
+        fs.writeFileSync(`${ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-leftover-${safe(agent)}-${safe(s.id)}.told`, new Date().toISOString(), { flag: 'wx' });
+        return true;
+      } catch { return false; }
+    });
+    if (!untold.length) return '';
     const { redactShapes } = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
-    return left.map((s) => `This seat started a shell that still runs: ${s.id} - ${redactShapes(s.command).replace(/\s*[\r\n]+\s*/g, ' ').slice(0, 200)}.\n`).join('')
-      + 'Stop it with TaskStop, or name it in your report if it must stay up. Then hand back again.\n';
+    return untold.map((s) => `This seat started a shell that still runs: ${s.id} - ${redactShapes(s.command).replace(/\s*[\r\n]+\s*/g, ' ').slice(0, 200)}.\n`).join('')
+      + 'Stop it (TaskStop, or end its process), or name it in your report if it must stay up. Then hand back again.\n';
   } catch { return ''; }
 }
 

@@ -12,7 +12,7 @@ import { DEFERRED_BY_YOU_LINE_RE, DEFERRED_BY_YOU_RE, NEUTRAL_LATIN_SHARE, RESUM
 import { AUTO_CONTINUE_CAP, ROTATE_RE, credentialTodo } from './guard-stop-contract-credentials.mts';
 import { LEFT_ADVICE, WHOLE_ANSWER, missingFields } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { lastAssistantMessage, deferAnsweredThisTurn, secretExposure, askedExposure, rotateAskAnswered, transcriptRead, parkedOnHeldPass, endRunOnClose, countAutoContinue, blockDetail, breadcrumb, sealScorecard, closeRead, withoutLeftForYou } from './guard-stop-contract-steps-3.mts';
+import { lastAssistantMessage, deferAnsweredThisTurn, secretExposure, askedExposure, rotateAskAnswered, credentialScan, parkedOnHeldPass, endRunOnClose, countAutoContinue, blockDetail, breadcrumb, sealScorecard, closeRead, withoutLeftForYou } from './guard-stop-contract-steps-3.mts';
 import { autoHolds, settleAskFixed, flowStateFile, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
 import { runStartMs, autoAnswerRowsSince, ledgerRow, userCommandHandoff, registeredWork, seatLive, liveBackgroundWork, ownWorkRunning, answersOthersOpen, shellRunLive } from './guard-stop-contract-steps-1.mts';
 import { answersInfoRequest, scoringOwed, askJustAnswered, freshPickedThisTurn, turnUnread, progressOf } from './guard-stop-contract-steps-2.mts';
@@ -454,10 +454,11 @@ export function stopRun3(ctx: StopContractContext): void {
   // runs FIRST and fires on a clean close too - three measured exposures ended exactly there.
   ctx.exposure = null;
   if (!ctx.ROTATE_ASK_ON || askJustAnswered(ctx) || rotateAskAnswered(ctx)) return;
-  // a value the model was sent decides first; then a product to-do in prose, logged once, where the transcript was read
+  // a value the model was sent decides first; then a product to-do in prose, logged once, where the whole transcript was
+  // read and held no value
   const shape = () => { const row = secretExposure(ctx); return row && !askedExposure(ctx, row) ? { route: 'shape', key: row.key } : null; };
   if (!ROTATE_RE.test(ctx.prose)) ctx.exposure = shape();
-  else if (credentialTodo(ctx.prose) && transcriptRead(ctx)) ctx.exposure = shape() ?? { route: 'named' };
+  else if (credentialTodo(ctx.prose) && credentialScan(ctx).read) ctx.exposure = shape() ?? { route: credentialScan(ctx).seen ? 'close' : 'named' };
   else ctx.exposure = { route: 'close' };
 }
 
