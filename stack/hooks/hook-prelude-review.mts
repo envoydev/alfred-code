@@ -12,7 +12,25 @@ import { layout } from './hook-prelude-layout.mts';
 import { envOf } from './hook-prelude-gates.mts';
 import { linesWith, rowOf } from './hook-prelude-transcript.mts';
 import { sweepStale } from './hook-prelude-stop.mts';
-import { PARTS, QUALITY_TOPICS, isResume, namedParts, partsOf } from './quality-args.mts';
+import { createRequire } from 'node:module';
+import type * as QualityArgs from './quality-args.mts';
+
+const require = createRequire(import.meta.url);
+type Reader = Pick<typeof QualityArgs, 'PARTS' | 'QUALITY_TOPICS' | 'isResume' | 'namedParts' | 'partsOf'>;
+// quality-args.mts is loaded so that a missing, empty or broken one leaves the gate STRICTER, never silent: no result line
+// and no receipt word names a type, so a loop proves none, and a capture runs every one. A static import would end the hook.
+function reader(): Reader
+{
+    try
+    {
+        const got = require('./quality-args.mts') as Reader;
+        if (got.PARTS && got.QUALITY_TOPICS && [got.isResume, got.namedParts, got.partsOf].every((read) => typeof read === 'function')) return got;
+    }
+    catch { /* the stand-in below */ }
+    const parts = ['architecture-quality', 'code-quality', 'test-coverage-quality'];
+    return { PARTS: parts, QUALITY_TOPICS: Object.fromEntries(parts.map((part) => [part, [part]])), isResume: () => false, namedParts: () => [], partsOf: () => [...parts] };
+}
+const { PARTS, QUALITY_TOPICS, isResume, namedParts, partsOf } = reader();
 
 // THE SCAN BUDGET - how much a guard reads before it stops and judges the rest UNREAD, the one home every guard reads
 // (2.1.6 re-verify 3 R3-M3, R3-m4). A shell command a guard judges can carry scripts it reads from disk, git aliases it
