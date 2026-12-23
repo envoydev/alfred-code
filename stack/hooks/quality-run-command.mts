@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { low } from './workspace-file.mts';
 import { PARTS, SHORT, pathsOf, quoteWord, readArgs, type Skill } from './quality-args.mts';
-import { VERDICTS, clearRefused, dropRun, recordVerdict, unsaid, isLive, isRunId, lastOf, markRefused, newRunId, nextTaken, readRun, refusedOf, runToResume, runsDir, runsOf, sessionId, stampOf, sweep, transcriptOf, unfinished, unwritable, withLock, writeRun, type Run, type Stamp, type UnitState } from './quality-run-store.mts';
+import { clearRefused, dropRun, recordVerdict, unsaid, verdictAsk, isLive, isRunId, lastOf, markRefused, newRunId, nextTaken, readRun, refusedOf, runToResume, runsDir, runsOf, sessionId, stampOf, sweep, transcriptOf, unfinished, unwritable, withLock, writeRun, type Run, type Stamp, type UnitState } from './quality-run-store.mts';
 import { Refusal, brokenHolds, brokenIn, fileNote, handOffLine, handedOn, heldLine, hereOf, holdsOn, idOf, joinedAt, leaveOut, lostHolds, markGone, nameOf, notWritten, openOf, projectsOf, refuse, rootOf, say, sayAnswers, sayRun, sayState, tidy, unitLine, withAnswer, type Here, type Line } from './quality-run-units.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./quality-run.js', import.meta.url));
@@ -182,7 +182,7 @@ function change(here: Here, id: string, rest: string[]): void
         // The test runner of a project that has none, before its other units. Its end clears the baseline: the unit's own turn takes a new one.
         if (run.skill !== 'loop' || SHORT[unit.part] !== 'tests' || !['', 'done'].includes(first)) return refuse('--first takes the tests unit of a loop, and \'done\' behind it once the runner stands');
         unit.first = !first;
-        if (first) unit.baseline = '';
+        if (first) { unit.baseline = ''; unsaid(unit); }
         say(`unit ${unit.n}: ${first ? 'open, in its own turn' : 'first, for the test runner'}`);
     }
     else if (baseline !== undefined)
@@ -205,7 +205,7 @@ function change(here: Here, id: string, rest: string[]): void
         const state = rest[1];
         if (state !== 'done' && state !== 'blocked' && state !== 'skipped') return refuse('set takes done, blocked or skipped, --baseline <sha>, --round <k> or --answer <kind>');
         // Where the file takes no write, no verdict could be recorded: the step goes on to say so, with the whole list.
-        if (state === 'done' && run.skill === 'loop' && !unit.verdict && !unwritable(run.root)) return refuse(`unit ${unit.n} has no verdict: record it first - set ${run.id} ${unit.n} --verdict <${VERDICTS.join('|')}>`);
+        if (state === 'done' && run.skill === 'loop' && !unit.verdict && !unwritable(run.root)) return refuse(`unit ${unit.n} has no verdict: record it first - ${verdictAsk(run, unit.n)}`);
         if (state !== 'done') unsaid(unit);
         unit.state = state;
         unit.note = tidy(value('--note') ?? '');

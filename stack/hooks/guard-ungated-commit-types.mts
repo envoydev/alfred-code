@@ -10,7 +10,8 @@ export type ReceiptOpts = { gate: string, countAgainstTree: boolean, touchedProj
 /** `quote` / `answered`: the words the receipt rests on, which the small-change route holds to the transcript (unprovenWord). */
 export type Verdict = { waived: boolean, verified: boolean, problem: string | null, branch?: string, next?: string, quote?: string, answered?: string };
 export type ReviewSnapshot = { files: Record<string, unknown>, id?: unknown, ts?: unknown };
-export type CodeReview = { ts: number, targets: string[] | null, args?: string, base?: string };
+// `loop`: a unit of a loop-quality run, which covers its own files and counts for the type it reviewed (quality-run-proof.mts).
+export type CodeReview = { ts: number, targets: string[] | null, args?: string, base?: string, loop?: { part: string, under: (file: string) => boolean, covers: (file: string) => boolean } };
 export type ScanCall = { id: string, at: number, seat: boolean, review: string | null, ts: number, apply: (ended: readonly string[]) => void, ended?: string[], seen?: boolean, loop?: { name: string, args: string, base: string, typed: boolean } | undefined };
 export type Proof = { at: number, kind: string, after: number, parts: string[] };
 export type PendingReceipt = { at: number, ts: number, cmd: string };

@@ -975,14 +975,25 @@ test('a verdict is recorded on the unit in work of a loop alone, and a loop unit
     assert.match(set('2', '--verdict', 'CAPPED').err, /unit 2 is not the unit in work: unit 1 is/);
     const bare = set('1', 'done');
     assert.deepStrictEqual([bare.code, unit(1).state], [2, 'open']);
-    assert.match(bare.err, new RegExp(`set ${id} 1 --verdict <SATISFIED\\|PLATEAU\\|CAPPED>`));
+    assert.match(bare.err, new RegExp(`record it first - cd '.*' && node '.*quality-run\\.js' set ${id} 1 --verdict followed by the word its report gives: SATISFIED, PLATEAU or CAPPED`));
+    assert.doesNotMatch(bare.err, /[<>]/);
     for (const again of [['--round', '2'], ['--baseline', 'abc1234']])
     {
         assert.deepStrictEqual(set('1', '--verdict', 'SATISFIED').out, ['unit 1: verdict SATISFIED']);
         assert.deepStrictEqual([unit(1).verdict, unit(1).verdictBy, Number.isFinite(Date.parse(unit(1).verdictAt))], ['SATISFIED', 's1', true]);
+        // one verdict for one start: a second would move the time the gate judges the edits by
+        for (const word of ['SATISFIED', 'CAPPED'])
+            assert.match(set('1', '--verdict', word).err, new RegExp(`unit 1 has its verdict \\(SATISFIED\\) already: .*set ${id} 1 --round \\d`), word);
+        assert.strictEqual(unit(1).verdict, 'SATISFIED');
         set('1', ...again);
         assert.strictEqual(unit(1).verdict, undefined, again[0]);
     }
+    // the verdict of the runner's setup is not the verdict of the tests
+    set('2', '--first');
+    set('2', '--baseline', 'abc1234');
+    set('2', '--verdict', 'SATISFIED');
+    set('2', '--first', 'done');
+    assert.strictEqual(unit(2).verdict, undefined, '--first done');
     set('1', '--verdict', 'PLATEAU');
     set('1', 'done', '--note', 'PLATEAU');
     assert.strictEqual(unit(1).verdict, 'PLATEAU');
@@ -1050,6 +1061,22 @@ test('a lock or a guard dated in the future is stale, and so is one whose pid an
         assert.strictEqual(holder.code, null, `${holder.name}: ${holder.ms} ms`);
     }
     finally { later.kill(); }
+});
+test('a waiting call asks `ps` about the holder once a second at most', { skip: process.platform === 'win32' && 'no ps is asked there', timeout: 60000 }, () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1');
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ps-stub-'));
+    const log = path.join(bin, 'asked');
+    fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\necho x >> '${log}'\nexit 1\n`, { mode: 0o755 });
+    const lock = path.join(runsAt(w.root), 'claim.lock');
+    put(lock, `${process.pid} 0a`);
+    const past = new Date(Date.now() - 5000);
+    fs.utimesSync(lock, past, past);
+    spawnSync(process.execPath, [SCRIPT, ...loop('code app')], { cwd: w.root, encoding: 'utf8', timeout: 4000, env: { ...BASE_ENV, PATH: `${bin}${path.delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: acct, CLAUDE_CODE_SESSION_ID: 's1' } });
+    const asked = fs.readFileSync(log, 'utf8').trim().split('\n').length;
+    assert.ok(asked >= 1 && asked <= 8, `ps ran ${asked} times`);
 });
 test('with a stale lock lying there, two calls never both act, however late one takes it away', async () =>
 {

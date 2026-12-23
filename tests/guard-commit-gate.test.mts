@@ -2236,15 +2236,15 @@ test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () =
 // sessions that took the run, in order.
 let runSeq = 0;
 const TYPE = { a: 'architecture-quality', c: 'code-quality', t: 'test-coverage-quality' } as const;
-const tookRun = (root: string, sid: string, units: ReadonlyArray<readonly [string, string]>, { takers = [sid], by = sid, args = 'x', released = '', verdictAt = new Date(Date.now() + 60000).toISOString() } = {}) => {
+const tookRun = (root: string, sid: string, units: ReadonlyArray<readonly [string, string, string?, string[]?]>, { takers = [sid], by = sid, args = 'x', released = '', target = '', verdictAt = new Date(Date.now() + 60000).toISOString() } = {}) => {
   const at = '2026-12-22T10:00:00.000Z';
   const n = ++runSeq;
   const id = `20261222-100000-${n.toString(16).padStart(4, '0')}`;
   const file = path.join(root, '.alfred', 'state', 'quality-runs', `${id}.json`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ id, at, skill: 'loop', root: fs.realpathSync.native(root), args, target: '', staged: false, mode: '', modeSaid: '', commit: '', commitFrom: '', typedCommit: '', opened: true,
+  fs.writeFileSync(file, JSON.stringify({ id, at, skill: 'loop', root: fs.realpathSync.native(root), args, target, staged: false, mode: '', modeSaid: '', commit: '', commitFrom: '', typedCommit: '', opened: true,
     session: takers.at(-1), transcript: '', released, takers: takers.map((session) => ({ session, at, n })),
-    units: units.map(([dir, unit], i) => { const [type, state] = unit.split(':') as [keyof typeof TYPE, string]; return { n: i + 1, project: '', root: fs.realpathSync.native(dir), part: TYPE[type], id: 'x', state: state === 'work' || state === 'ok' ? 'open' : state === 'bare' ? 'done' : state, note: '', baseline: '', round: state === 'work' || state === 'ok' ? 1 : 0, ...(state === 'done' || state === 'ok' ? { verdict: 'SATISFIED', verdictAt, verdictBy: by } : {}) }; }) }));
+    units: units.map(([dir, unit, when = verdictAt, leave = []], i) => { const [type, state] = unit.split(':') as [keyof typeof TYPE, string]; return { leave, n: i + 1, project: '', root: fs.realpathSync.native(dir), part: TYPE[type], id: 'x', state: state === 'work' || state === 'ok' ? 'open' : state === 'bare' ? 'done' : state, note: '', baseline: '', round: state === 'work' || state === 'ok' ? 1 : 0, ...(state === 'done' || state === 'ok' ? { verdict: 'SATISFIED', verdictAt: when, verdictBy: by } : {}) }; }) }));
   return id;
 };
 
@@ -2380,6 +2380,85 @@ test('a loop-quality run proves its types for the projects it ran on, and for no
   fs.rmSync(shim, { recursive: true });
   refused(mute, 'git cannot name the repository', /git cannot name the repository of app/);
   assert.doesNotMatch(mute.stderr, /not on app/);
+});
+// Each unit's verdict is a review of its own: its time, its folder and target, and for a tests unit the test files alone. A line that
+// names types counts the verdicts of those types.
+test('a loop-quality unit covers what its own type reviewed, as of its own verdict', () => {
+  const start = Date.now() - 200 * 60000;
+  const at = (minute: number) => new Date(start + minute * 60000).toISOString();
+  const FILES = ['src/a.ts', 'src/b.ts', 'other.ts', 'tests/a.test.ts', 'app/x.ts', 'backend/y.ts'];
+  const world = (edits: Record<string, number> = {}, staged = FILES) => {
+    const dir = realLong(scratchRepo());
+    for (const file of FILES) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), forty());
+      fs.utimesSync(path.join(dir, file), new Date(at(edits[file] ?? 5)), new Date(at(edits[file] ?? 5)));
+    }
+    for (const file of ['a.txt', 'b.txt', 'c.txt']) fs.rmSync(path.join(dir, file));
+    spawnSync('git', ['-C', dir, 'add', '--', ...staged]);
+    return dir;
+  };
+  const call = (minute: number) => ({ type: 'user', timestamp: at(minute), message: { role: 'user', content: '<command-name>/loop-quality</command-name>\n<command-args>code, tests</command-args>' } });
+  const lines = (...types: string[]) => types.map((type) => resultRow(at(60), `**Outcome**: ${type} SATISFIED on round 1`));
+  const commit = (dir: string, sid: string, claim: string, { rows = [call(0), ...lines('architecture', 'code', 'tests')] as Row[], over = {} as ReceiptPieces, hooks = '' } = {}) => {
+    const tp = writeTranscript(dir, sid, rows);
+    writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED loop-quality ${claim}passed`, spec: `spec: ${spawnSync('git', ['-C', dir, 'diff', '--cached', '--name-only'], { encoding: 'utf8' }).stdout.trim().split('\n').length} files`, ...over }));
+    const payload = { tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, transcript_path: tp, cwd: dir, session_id: sid };
+    const opts = { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir };
+    return hooks ? legacyBlock(spawnSync(process.execPath, [path.join(hooks, 'guard-ungated-commit.js')], { input: JSON.stringify(payload), encoding: 'utf8', ...opts })) : runIn('guard-ungated-commit.js', payload, opts);
+  };
+  const opens = (r: { status: number | null; stderr: string }, name: string) => assert.equal(r.status, 0, `${name}: ${r.stderr.slice(0, 600)}`);
+  const held = (r: { status: number | null; stderr: string }, name: string, ...says: RegExp[]) => { assert.equal(r.status, 2, name); for (const re of says) assert.match(r.stderr, re, name); };
+  const two = (dir: string, sid: string) => tookRun(dir, sid, [[dir, 'c:done', at(10)], [dir, 't:done', at(60)]]);
+  // a code edit between the code verdict and the tests verdict
+  let dir = world({ 'src/a.ts': 30 });
+  two(dir, 'e1');
+  held(commit(dir, 'e1', 'code and tests '), 'code, edit, tests', /src\/a\.ts changed after/, /the code verdict at \d\d:\d\d came before/, /a tests verdict covers test files alone/);
+  held(commit(dir, 'e1', 'code '), 'the same, the line names code', /src\/a\.ts changed after/);
+  // two projects of one repository
+  dir = world({ 'app/x.ts': 30 });
+  tookRun(dir, 'm1', [[path.join(dir, 'app'), 'c:done', at(10)], [path.join(dir, 'backend'), 'c:done', at(60)], [dir, 'c:done', at(60), ['app', 'backend']]]);
+  held(commit(dir, 'm1', 'code '), 'the other project\'s later verdict', /app\/x\.ts changed after/);
+  // a later architecture unit
+  dir = world({ 'src/a.ts': 30 });
+  tookRun(dir, 'a1', [[dir, 'c:done', at(10)]]);
+  tookRun(dir, 'a1', [[dir, 'a:done', at(60)]]);
+  held(commit(dir, 'a1', 'code '), 'a later architecture verdict', /src\/a\.ts changed after/, /the architecture verdict counts where the line names architecture/);
+  opens(commit(dir, 'a1', 'code and architecture '), 'the line names it');
+  // honest: code then tests, no edit between, and the test file the tests unit wrote
+  dir = world({ 'tests/a.test.ts': 30 });
+  two(dir, 'h1');
+  opens(commit(dir, 'h1', 'code and tests '), 'code then tests');
+  opens(commit(dir, 'h1', ''), 'every type');
+  // a unit's own edit before its verdict, and its target
+  dir = world({ 'src/a.ts': 30, 'tests/a.test.ts': 30 }, ['src/a.ts', 'src/b.ts', 'tests/a.test.ts']);
+  tookRun(dir, 't1', [[dir, 'c:done', at(60)]], { target: 'src' });
+  opens(commit(dir, 't1', 'code '), 'the target and the test files');
+  dir = world({ 'other.ts': 30 });
+  tookRun(dir, 't2', [[dir, 'c:done', at(60)]], { target: 'src' });
+  held(commit(dir, 't2', 'code '), 'outside the target', /other\.ts/);
+  // the ask that opens the run is answered before every verdict: it is judged against the call's start, the files against the verdict
+  const ask = (minute: number) => [
+    { type: 'assistant', timestamp: at(minute), message: { content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Commit?', options: [{ label: 'Commit each unit', description: 'd' }, { label: 'Leave it to me', description: 'd' }] }] } }] } },
+    { type: 'user', timestamp: at(minute + 0.5), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'User has answered your questions: "Commit?"="Commit each unit"' }] }, toolUseResult: { questions: [], answers: { 'Commit?': 'Commit each unit' } } }];
+  const answered = { auth: 'answered: Commit each unit' };
+  dir = world({ 'src/a.ts': 30 });
+  tookRun(dir, 'q1', [[dir, 'c:done', at(60)]]);
+  opens(commit(dir, 'q1', 'code ', { rows: [call(0), ...ask(1), ...lines('code')], over: answered }), 'the opening ask');
+  held(commit(dir, 'q1', 'code ', { rows: [...ask(1), call(2), ...lines('code')], over: answered }), 'answered before the call', /answered before any review ran/);
+  if (process.platform === 'win32') return;
+  // the printed call runs as printed, with the word behind it, from any folder: the plugin's hooks and a copy in the project
+  const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hook copy-')), 'hooks');
+  fs.cpSync(path.join(import.meta.dirname, '..', 'stack', 'hooks'), copy, { recursive: true });
+  for (const [sid, hooks] of [['p1', ''], ['p2', copy]] as const) {
+    dir = world();
+    const id = tookRun(dir, sid, [[dir, 'c:work']]);
+    const printed = /recorded verdict: (cd '.*?' && node '.*?' set \S+ 1 --verdict) followed by the word its report gives: SATISFIED, PLATEAU or CAPPED/.exec(commit(dir, sid, 'code ', { hooks }).stderr)?.[1] ?? '';
+    assert.ok(printed.includes(id) && (!hooks || printed.includes(fs.realpathSync.native(hooks))), `the call: ${printed}`);
+    const ran = spawnSync('sh', ['-c', `${printed} SATISFIED`], { cwd: os.tmpdir(), encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_SESSION_ID: sid } });
+    assert.equal(ran.stdout.trim(), 'unit 1: verdict SATISFIED', ran.stderr);
+    opens(commit(dir, sid, 'code ', { hooks }), 'the gate behind it');
+  }
 });
 // What the refusal says of a type it read out of the line: the word, and the ';' that takes it out of the claim.
 test('a refused type names the word it was read from, and pushes for no report that was not made', () => {

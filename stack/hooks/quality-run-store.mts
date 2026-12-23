@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as layout from './layout.mts';
 import type { Skill } from './quality-args.mts';
 
@@ -15,7 +16,14 @@ export const inWork = (units: readonly Unit[]): Unit | undefined => [...units].s
 // A unit's verdict is the record the commit gate reads. It is of the work as it stood, so a new start takes it away.
 export const VERDICTS: readonly string[] = ['SATISFIED', 'PLATEAU', 'CAPPED'];
 export const unsaid = (unit: Unit): void => { delete unit.verdict; delete unit.verdictAt; delete unit.verdictBy; };
-// Records it on the unit in work of a loop that has started; returns why not, '' where it did.
+const ENTRY_FILE = fileURLToPath(new URL('./quality-run.js', import.meta.url));
+const quoted = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`;
+// A `set` on a unit as one command that runs as printed from any folder.
+const setCall = (run: Run, n: number): string => `cd ${quoted(run.root)} && node ${quoted(ENTRY_FILE)} set ${run.id} ${n}`;
+// The word the report gives goes behind it: no placeholder, which a shell reads as a redirect.
+export const verdictAsk = (run: Run, n: number): string => `${setCall(run, n)} --verdict followed by the word its report gives: ${VERDICTS.join(', ').replace(/, (?=[^,]+$)/, ' or ')}`;
+// Records it on the unit in work of a loop that has started; returns why not, '' where it did. One verdict for one start: a second would
+// move the time the commit gate judges the edits by.
 export function recordVerdict(run: Run, unit: Unit, word: string): string
 {
     if (run.skill !== 'loop') return '--verdict is a loop\'s: a capture run has none';
@@ -23,6 +31,7 @@ export function recordVerdict(run: Run, unit: Unit, word: string): string
     if (unit.state !== 'open') return `unit ${unit.n} is ${unit.state}: a verdict is recorded on the unit in work`;
     if (unit !== inWork(run.units)) return `unit ${unit.n} is not the unit in work: unit ${inWork(run.units)?.n} is`;
     if (!unit.baseline && !unit.round) return `unit ${unit.n} has not started: set --baseline or --round first`;
+    if (unit.verdict) return `unit ${unit.n} has its verdict (${unit.verdict}) already: a new round takes it away - ${setCall(run, unit.n)} --round ${Math.max(unit.round, 1)}`;
     Object.assign(unit, { verdict: word, verdictAt: new Date().toISOString(), verdictBy: run.session });
     return '';
 }
@@ -99,20 +108,20 @@ const pause = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArra
 const ended = (pid: number): boolean => { try { process.kill(pid, 0); return false; } catch (err) { return (err as NodeJS.ErrnoException).code === 'ESRCH'; } };
 // A pid given to another process since: that one started after the file was written. `ps` alone tells a start without a slow shell, so on
 // Windows such a pid holds until the file is old.
-const startsSeen = new Map<string, boolean>();
+const startsSeen = new Map<string, { at: number; taken: boolean }>();
 function reused(pid: number, written: number): boolean
 {
     if (process.platform === 'win32' || Date.now() - written < START_SLACK_MS) return false;
     const key = `${pid}:${written}`;
     const known = startsSeen.get(key);
-    if (known !== undefined) return known;
+    // Kept a second, whatever `ps` said: a waiting call judges the lock many times a second.
+    if (known && Date.now() - known.at < 1000) return known.taken;
+    const keep = (taken: boolean): boolean => { startsSeen.set(key, { at: Date.now(), taken }); return taken; };
     // `etime` is [[days-]hours:]minutes:seconds, the same in every locale.
     const got = /^\s*(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)\s*$/.exec(spawnSync('ps', ['-o', 'etime=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000, windowsHide: true }).stdout ?? '');
-    if (!got) return false;
+    if (!got) return keep(false);
     const [days, hours, minutes, seconds] = got.slice(1).map((n) => Number(n ?? 0)) as [number, number, number, number];
-    const taken = Date.now() - (((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000 > written + START_SLACK_MS;
-    startsSeen.set(key, taken);
-    return taken;
+    return keep(Date.now() - (((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000 > written + START_SLACK_MS);
 }
 // No holder: the process is gone or its pid is another's, or the file is older than any call, or dated ahead of the clock.
 const abandoned = (pid: number, written: number): boolean => { const age = Date.now() - written; return (pid > 0 && (ended(pid) || reused(pid, written))) || age > LOCK_STALE_MS || age < -AHEAD_MS; };

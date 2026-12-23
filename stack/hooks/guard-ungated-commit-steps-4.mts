@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { Answer, BarSet, CommitMatch, ReceiptOpts, Scan, Verdict } from './guard-ungated-commit-types.mts';
 import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS, consentIn, foreignQuote, matchKey, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, askedAt, noAskProblem, labelKey, reviewsNotRun, typeWords, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
+import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, askedAt, noAskProblem, labelKey, reviewsNotRun, typeWords, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted, claimedParts } from './guard-ungated-commit-steps-2.mts';
 import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase } from './guard-ungated-commit-steps-3.mts';
 import { sessionId, trivialLedger, sweepLedgers } from './guard-ungated-commit-start.mts';
@@ -385,7 +385,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (opts && opts.gate === 'COMMIT-GATE' && !field('carried')) {
     const last = lastCodeReviewMs(ctx);
     let late: ReturnType<typeof editedAfterReview> = [];
-    try { late = last ? editedAfterReview(ctx) : []; } catch (e) {
+    try { late = last ? editedAfterReview(ctx, claimedParts(ctx, first)) : []; } catch (e) {
       // A timeout refuses the act through the caller. Any other git failure leaves the files unmeasured against the review: refuse, never let the throw end the hook.
       if (ctx.gitTimedOut(e)) throw e;
       r.problem = 'the files changed since the last review could not be read here (no commit to measure from, or git failed) - run review-code again, then write a new receipt with scripts/receipt.js commit';
@@ -399,7 +399,9 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5);
       const why = at ? `changed after the last review of the code covering ${one ? 'it' : 'them'} started (${hhmm(at)})`
         : `${one ? 'is' : 'are'} in no review of the code this session ran (the last, at ${hhmm(last)}, was pointed at other paths, or was a seat whose brief named none of ${one ? 'it' : 'them'} and no \`git diff\` of the whole change)`;
-      r.problem = `${shown} ${why} - no review saw that version; run review-code on ${one ? 'it' : 'those files'} and copy its Findings field into the receipt${laterReviewsNotCounted(ctx, at, hhmm)}`;
+      // for a loop-quality unit: whose verdict the files are measured against, and why a later one does not count
+      const units = [...new Set(late.flatMap((f) => f.note))].slice(0, 3);
+      r.problem = `${shown} ${why}${units.length ? ` (${units.join('; ')})` : ''} - no review saw that version; run review-code on ${one ? 'it' : 'those files'} and copy its Findings field into the receipt${laterReviewsNotCounted(ctx, at, hhmm)}`;
       r.next = `run review-code on ${shown}, then write a new receipt with scripts/receipt.js commit`;
       r.branch = 'review-stale';
       return r;

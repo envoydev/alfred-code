@@ -39,6 +39,7 @@ function proveRuns(ctx: UngatedCommitContext, calls: ScanCall[], lines: Readonly
   const short: Record<string, string> = { 'architecture-quality': 'architecture', 'code-quality': 'code', 'test-coverage-quality': 'tests' };
   const counted = runs.flatMap((run) => run.units).filter((u) => u.at > 0 && lines.has(u.part));
   let held = false;
+  let proved = false;
   for (const run of runs) {
     const mine = here ? run.units.filter((u) => repos.get(u.root) === here) : [];
     held ||= mine.length > 0;
@@ -46,11 +47,15 @@ function proveRuns(ctx: UngatedCommitContext, calls: ScanCall[], lines: Readonly
     const ended = mine.filter((u) => u.at > 0 && lines.has(u.part));
     if (!ended.length) continue;
     for (const met of ctx.reviewsMet(call.name, [...new Set(mine.map((u) => short[u.part] ?? ''))].join(', '), ended.map((u) => u.part))) ctx._scan.ran.add(met);
-    // the review's time is its verdict's: an edit behind that was not reviewed
-    const ts = Math.max(...ended.map((u) => u.at));
-    ctx._scan.reviews.push(ts);
-    if (judged.some((k) => k.loop?.typed)) ctx._scan.typedDone.push(ts);
-    ctx._scan.codeReviews.push({ ts, targets: ctx.reviewTargets(call.name, run.args, run.root), args: run.args, base: run.root });
+    // each unit is a review of the files it covers, as of its own verdict: an edit behind that one was not reviewed by it
+    for (const u of ended) ctx._scan.codeReviews.push({ ts: u.at, targets: [], loop: { part: u.part, under: u.under, covers: u.covers } });
+    proved = true;
+  }
+  // The consent order and the snapshots take the time the review started, as for every other loop: its call's.
+  if (proved) {
+    const starts = judged.map((k) => k.ts).filter((ts) => ts > 0);
+    if (starts.length) ctx._scan.reviews.push(Math.min(...starts));
+    ctx._scan.typedDone.push(...judged.filter((k) => k.loop?.typed).map((k) => k.ts));
     for (const k of judged) if (k.id) ctx._scan.done.add(k.id);
   }
   if (!held && counted.length) {
@@ -433,10 +438,20 @@ export function noAskProblem(ctx: UngatedCommitContext, what: string, label: str
   return `the answered: ${what} (${JSON.stringify(label).slice(0, 60)}) matches no ask answered in this session that could be read here - ask again, or quote the user's typed words${answerHint(ctx)}`;
 }
 
-export function reviewsNotRun(ctx: UngatedCommitContext, line: unknown) {
-  // what each name asks for, read with the words behind it: 'loop-quality tests' asks for the tests type, not for any run of the loop
-  const named = [...new Set([...String(line).matchAll(REVIEW_NAMED_RE)]
+// What each name on the line asks for, read with the words behind it: 'loop-quality tests' asks for the tests type, not for any run of
+// the loop.
+function kindsNamed(ctx: UngatedCommitContext, line: unknown): string[] {
+  return [...new Set([...String(line).matchAll(REVIEW_NAMED_RE)]
     .flatMap((m) => ctx.reviewsAsked(m[0], String(line).slice(m.index + m[0].length), String(line).slice(0, m.index))).filter((kind): kind is string => Boolean(kind)))];
+}
+
+// The loop-quality types a line claims, as unit parts; none where it names no loop.
+export function claimedParts(ctx: UngatedCommitContext, line: unknown): Set<string> {
+  return new Set(kindsNamed(ctx, line).flatMap((kind) => (kind === 'loop-quality' ? ['architecture-quality', 'code-quality', 'test-coverage-quality'] : /^loop-/.test(kind) ? [kind.slice(5)] : [])));
+}
+
+export function reviewsNotRun(ctx: UngatedCommitContext, line: unknown) {
+  const named = kindsNamed(ctx, line);
   if (!named.length) return [];
   const ran = new Set([...transcriptScan(ctx).ran].map(ctx.reviewKind));
   return named.filter((n) => !ran.has(n));
