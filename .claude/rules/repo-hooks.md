@@ -374,7 +374,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   **A parked act is asked again** (2026-12-22): `parkAct` also appends `{ ts, key }` to `<parked file>.seen` (the key a
   sha256 of the tool name and the whole command or path, at most 200 rows, never cleared by `clearParked`; the sweep
   takes old `.seen` files and never the parked list). A routine act whose key was parked before the user's newest plain
-  typed or queued message (`lastSaidAt`), with the user present, asks instead of parking; an unreadable list parks.
+  typed or queued message (`lastSaidAt`), with the user present, asks instead of parking; an unreadable list parks. The
+  park's text promises that prompt only where one can come: at level `low` or where `canAsk` says no
+  (`ALFRED_CODE_GUARD_ASK=0`), it says no prompt can come (`PARK_NO_PROMPT`).
   **One pass route under auto-run**, main session only, with its own switch: `run-made.mts` (`guard-run-made`) lets
   two acts go on. A write by `Write`, `Edit`, `MultiEdit` or `NotebookEdit` (no shell command, no MCP tool) into a
   worktree this session added after the user's newest message (a bare go-ahead aside, `lastAt`), or onto a file its

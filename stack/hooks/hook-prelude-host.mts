@@ -180,6 +180,8 @@ export const ASK_RECOMMENDATION = 'Recommended: No, unless you meant this call -
 // two lines a park may carry - the push line for the main session's first park of a run, the report line for a seat.
 export const ROUTE_LEAD = 'Not asked - take this route instead: ';
 export const PARK_GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a prompt. Never hand them a '! ' command.";
+// The same park where the guard can ask no one later: level low, or the prompt switched off.
+export const PARK_NO_PROMPT = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. No prompt can come for it in this session: list the act and what would allow it under 'Left for you'. Never hand the user a '! ' command.";
 // The env value a dispatcher sets for a guard it runs inside its own block (the --with-sensitive runner's line): that guard
 // reports its class and route, and the dispatcher parks once.
 const GUARD_NESTED_ENV = 'ALFRED_CODE_GUARD_NESTED';
