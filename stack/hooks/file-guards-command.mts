@@ -202,7 +202,7 @@ async function main(): Promise<void>
 }
 
 // main starts after this file has been read to its end, so a copy cut short never has it reading the payload the fallback needs.
-if (IS_MAIN) Promise.resolve().then(main).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });
-
-// The LAST statement: the entry takes this file for loaded only with it, so a copy cut short is one that did not load.
-export const LOADED_WHOLE = true;
+// The LAST statement sets the marker, which the entry asks for and `ran` waits for (shell-guards-command.mts).
+export let LOADED_WHOLE = false;
+export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(() => (LOADED_WHOLE ? main() : undefined)).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); }) : undefined;
+LOADED_WHOLE = true;

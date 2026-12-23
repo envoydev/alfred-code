@@ -181,16 +181,18 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
         // instead: that entry asks for a risky command where nothing could read it, and an import error would end the run
         // as a non-blocking message with the call let through. Another guard keeps the failure as it was.
         // An empty or cut command file imports with nothing in it. Where the entry checks for a whole file (its source, read
-        // above, names `LOADED_WHOLE`) and the import gives no `ran` - the guard's own run, its last statement before that
-        // marker - the guard is run by the compile route, which asks. `ran` and not the marker: a file that has it has
-        // started its main, which has read the payload the fallback would need.
-        let loaded: { ran?: Promise<unknown> } | null = null;
+        // above, names `LOADED_WHOLE`) an import without the marker is not loaded: the guard is run by the compile route,
+        // which asks. Its main waits for the marker, so nothing has read the payload. The one exception is a command file of
+        // the version before, left by an update that stopped half way: it has `ran` and never heard of the marker, its main
+        // has started, and its own verdict counts. A file of this version declares the marker above `ran`.
+        let loaded: { ran?: Promise<unknown>; LOADED_WHOLE?: boolean } | null = null;
         if (code)
         {
             try
             {
                 loaded = await import(pathToFileURL(code).href + '?run=' + (++guardRuns));
-                if (loaded && !('ran' in loaded) && source.includes('.LOADED_WHOLE')) loaded = null;
+                const older = loaded !== null && 'ran' in loaded && !('LOADED_WHOLE' in loaded);
+                if (source.includes('.LOADED_WHOLE') && !older && loaded?.LOADED_WHOLE !== true) loaded = null;
             }
             catch (importError)
             {
