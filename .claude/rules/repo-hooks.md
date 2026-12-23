@@ -383,13 +383,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   or without auto-run. It reads a forced `git worktree remove` (any prefix of `--force`; a name that is the last part of exactly
   one linked worktree's path judges that one; any other name that is no worktree's path, a variable or a glob judges
   every linked worktree of the repository) and a recursive `rm` (each linked worktree at or under the target; a glob only
-  where it can match the worktree or a folder above it, `<tree>/*` counting as the tree; a variable or substitution
-  (`namedIn`), the one the `rm` runs in aside: every one where the command lists the worktrees, else those whose own
-  folder name stands in the command, else those whose parent folder's name - where that is not the repository - stands in
-  the word, in what the command fills its variables with (assignment, `for` list, call argument, through each other; the
-  whole command where `read` or anything unreadable fills one) or is the folder the command `cd`ed into; a variable the
-  command never fills names none; a variable that every mention in the command fills from one `mktemp` call that makes
-  its folder is no worktree), with one 10 s deadline for its git calls. An ignored row under the data root is read file by
+  where it can match the worktree or a folder above it, `<tree>/*` counting as the tree; a word with variables is judged
+  by its values (`fill`: assignment, `for` list, call argument, through each other, at most 50 words), each put into the
+  word and judged as written, and a `mktemp` answer names no worktree. Where a value cannot be read (`read`, a
+  substitution, another `${..}` operator, `sh -c` or `set --` arguments, `shift`, a `cd` to an unreadable folder),
+  `namedIn` judges, the one the `rm` runs in aside: every one where the command lists the worktrees, else those whose own
+  folder name stands in the `rm`'s word outside its substitutions, else those whose parent folder's name - where that is
+  not the repository - stands in the command or is the folder it `cd`ed into. A variable the command never fills names
+  none: the word's own text speaks for it), with one 10 s deadline for its git calls. An ignored row under the data root is read file by
   file, `statistics/` and `state/sessions/` left out (`dataFiles`). Its
   A `find` with `-delete` and no test is read as a recursive `rm` of its start points. Its
   limits: it does not read `xargs rm -rf`, `find -exec`, a `find -delete` with a test, `trash`, an interpreter's delete, PowerShell

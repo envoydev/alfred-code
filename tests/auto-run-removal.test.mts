@@ -191,6 +191,54 @@ test('the folder above the worktrees counts where the rm or what fills its varia
         holds(judged(fx, command), command);
 });
 
+// One clean worktree and one dirty one. v3.28.0 passes every row of the two tests below: it judges no `rm` of a worktree.
+test('a word is judged by the values its variables are filled with', () =>
+{
+    const fx = fixture();
+    const clean = tree(fx);
+    const dirty = tree(fx);
+    change(dirty.app);
+    const w = `.worktrees/${clean.name}`;
+    const one = `.worktrees/${dirty.name}`;
+    const all = '.worktrees/*';
+    const loop = (body: string): string => `for d in ${all}; do ${body}; done`;
+    for (const command of [
+        // a loop that keeps one worktree names only that one
+        loop(`[ "$d" = ${w} ] || rm -rf "$d"`), loop(`case "$d" in */${clean.name}) continue;; esac; rm -rf "$d"`),
+        `for d in $(ls .worktrees | grep -v ${clean.name}); do rm -rf ".worktrees/$d"; done`,
+        `cd .worktrees && rm -rf $(ls | grep -v ${clean.name})`, `cp ${w}/app.js . ; ${loop('rm -rf "$d"')}`, loop('rm -rf "$d"'),
+        `for d in ${w} ${all}; do rm -rf "$d"; done`,
+        // a positional handed down, an assignment from one, a script's own arguments
+        'f() { rm -rf "$1"; }; g() { f "$1"; }; g .worktrees', 'f() { rm -rf "$1"; }; g() { f "$@"; }; g .worktrees',
+        'f() { D="$1"; }; f .worktrees; rm -rf "$D"', `bash -c 'for d in "$@"; do rm -rf "$d"; done' _ ${all}`,
+        `sh -c 'rm -rf "$1"' _ ${one}`, `bash -s .worktrees <<'E'\nrm -rf "$1"\nE`, `for d in \\\n${all}; do rm -rf "$d"; done`,
+        'n=D; D=.worktrees; rm -rf "${!n}"', 'cd "$ROOT/.worktrees" && rm -rf "$X"',
+        // a default that names the folder, of the variable itself
+        'D=${D:-.worktrees}; rm -rf "$D"',
+        // a call's word is read where the call stands
+        `d() { rm -rf "$1"; }; cd .worktrees && d ${dirty.name}`])
+        holds(judged(fx, command), command);
+});
+
+test('a path below a worktree, or one with nothing to do with it, is no removal of the worktree', () =>
+{
+    const fx = fixture();
+    const clean = tree(fx);
+    const dirty = tree(fx);
+    change(dirty.app);
+    const w = `.worktrees/${clean.name}`;
+    const one = `.worktrees/${dirty.name}`;
+    const loop = (body: string): string => `for d in .worktrees/*; do ${body}; done`;
+    for (const command of [loop('rm -rf "$d/node_modules"'), loop('rm -rf "$d"/dist'), `clean() { rm -rf "$1/node_modules"; }; clean ${one}`,
+        `cat ${one}/app.js; for d in a b; do rm -rf "$d/dist"; done`, `diff -r ${one} ${w}; rm -rf "$TMP/x"`,
+        'rm -rf .worktrees/*/node_modules', `W=${one}; rm -rf "$W/dist"`,
+        // the seven rows of the first review
+        `rm -rf "$(git rev-parse --show-toplevel)/${w}"`, `gone() { rm -rf "$1"; }; gone ${w}`, `for w in ${clean.name}; do rm -rf ".worktrees/$w"; done`,
+        `cp ${w}/app.js src/ && rm -rf "$BUILD_DIR"`, 'ls .worktrees; rm -rf "$TMPOUT"', `rm -rf ${w}`, `W=${clean.name}; rm -rf ".worktrees/$W"`,
+        `for d in ${w}; do rm -rf "$d"; rm -rf "$d.bak"; done`, 'set -e; D=build; rm -rf "$D"'])
+        passes(judged(fx, command), command);
+});
+
 test('the ask counts the files of the worktree it judged, not of its sibling', () =>
 {
     const fx = fixture();

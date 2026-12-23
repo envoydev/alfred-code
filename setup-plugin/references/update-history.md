@@ -1730,10 +1730,10 @@ Nothing to do in an installed project beyond the update.
   on with the rest. A folder you name in `AllowWriteOutside` needs no ask.
 - With or without auto-run: a forced `git worktree remove` and a recursive `rm` of a worktree that holds uncommitted work
   now ask. A removal by a name that fits no single worktree judges them all, and a variable the command only fills from
-  `mktemp` judges none. A glob asks only where it can match a worktree or a folder above it. An `rm` of a variable asks about
-  every worktree where the command lists them, else about those whose own folder it names, else about those whose folder
-  above stands in the `rm`'s word or in what the command fills the variable with (the whole command where a `read` or the
-  like fills it). Not read: `xargs`, `find` with a test or `-exec`, `trash`, an interpreter's delete, PowerShell
+  `mktemp` judges none. A glob asks only where it can match a worktree or a folder above it. An `rm` of a variable is
+  judged by the variable's values, so `rm -rf "$d/node_modules"` over every worktree asks nothing. Where a value cannot
+  be read, it asks about every worktree where the command lists them, else about those whose own folder the `rm`'s word
+  names, else about those whose folder above the command names. Not read: `xargs`, `find` with a test or `-exec`, `trash`, an interpreter's delete, PowerShell
   `Remove-Item`, a script, `rm -rf <tree>/src`, a `$DIR` set before the command, another repository's worktree deeper than
   one level, and a `chmod` where `core.fileMode` is false.
 - The stack's own `.alfred/statistics/` and `.alfred/state/sessions/` in a worktree are no work. Any other ignored file
