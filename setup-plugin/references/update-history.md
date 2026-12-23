@@ -1785,9 +1785,10 @@ Nothing to do in an installed project beyond the update.
 
 - The short words `code`, `architecture` and `tests` name the same three types, and a target follows the type: `/loop-quality code src`. The staged run is `/loop-quality code staged`.
 - **`/loop-quality` with no type runs all three.** Before 2.5.0 that name was the code loop alone; type `/loop-quality code` for it.
+- A code run first draws the architecture map where it is missing or stale (`capture-awareness architecture`). The old code loop never did.
 - In a workspace root the command asks for the projects, or takes them typed: `/loop-quality code app, backend`. `all` is every included project.
 - `.` is the root's own code, for a root that holds source beside its projects: `/loop-quality code .`. `all` does not hold it.
-- It commits only where you type it: `/loop-quality all commit after each type`.
-- An open RESUME BLOCK of an old loop: type the new command with the same target. For a staged one type `/loop-quality code staged`, then say in a message of its own to go on from `RUN-STATE.md`. Your quality docs, decision log and `loops/` prompts are unchanged.
+- It commits only where you type it or say yes: `/loop-quality all commit after each type`.
+- An open RESUME BLOCK of an old loop: type the new command with the same target. It starts at round 1 again: the old block's round count is not carried. For a staged one type `/loop-quality code staged`, then say in a message of its own to go on from `RUN-STATE.md`. Your quality docs, decision log and `loops/` prompts are unchanged.
 - `skillOverrides` for the three carry over only where all three held the same value. An override in your account settings is yours to rename.
 - `/capture-quality <word>` where the word is no type and no path is now refused with the types named, in place of a run of all three.

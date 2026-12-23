@@ -1,6 +1,7 @@
 // install-renames suite, part 'loop-quality' - an installed v3.28.0 with the three quality loops, updated to the one loop.
 import test from 'node:test';
 import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { releaseExport, seedRun, skipWithout } from '../scripts/seed-sandbox.mts';
@@ -95,15 +96,22 @@ test('user\'s own work is kept: docs, prompts, overrides, a file that names the 
     assert.match(String(outs[1]), /AGENTS\.md is yours and names 1 old stack name\(s\) \(loop-code-quality\)/);
 });
 
-test('the code loop v2.4.0 shipped as loop-quality is replaced, and the change of meaning is said once', skipWithout('v2.4.0'), () =>
-{
-    const old = releaseExport('v2.4.0') ?? ROOT;
-    const { steps, outs } = seedRun(['install', 'update', 'update'], `${SEL}skill loop-quality\n`, { ...over('project', 2), env: { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' },
-        seed: [old, ROOT, ROOT].map(installerOf), source: [old, ROOT, ROOT], each: (repo) => text(path.join(repo, '.claude', 'skills', 'loop-quality', 'SKILL.md')) });
-    assert.match(String(steps[0]), /the code-quality loop/, 'the real old copy');
-    assert.match(String(steps[1]), /quality-run\.js/);
-    assert.deepStrictEqual(outs.map((out) => CHANGED.test(String(out))), [false, true, false]);
-});
+for (const [label, note] of [['', ''], [' with an edit', '\nmy note\n']] as const)
+    test(`the code loop v2.4.0 shipped as loop-quality${label} is replaced, and the change of meaning is said once`, skipWithout('v2.4.0'), () =>
+    {
+        const old = releaseExport('v2.4.0') ?? ROOT;
+        const { steps, outs } = seedRun(['install', 'update', 'update'], `${SEL}skill loop-quality\n`, { ...over('project', 2), env: { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' },
+            seed: [old, ROOT, ROOT].map(installerOf), source: [old, ROOT, ROOT], each: (repo, i) =>
+            {
+                const file = path.join(repo, '.claude', 'skills', 'loop-quality', 'SKILL.md');
+                const now = text(file);
+                if (i === 0) fs.appendFileSync(file, note);
+                return now;
+            } });
+        assert.match(String(steps[0]), /the code-quality loop/, 'the real old copy');
+        assert.deepStrictEqual(outs.map((out) => CHANGED.test(String(out))), [false, true, false], outs.join('\n=====\n'));
+        if (!note) assert.match(String(steps[1]), /quality-run\.js/);
+    });
 
 test('a skill of the project\'s own named loop-quality stays, and the log says what to do', skipWithout('v3.28.0'), () =>
 {
@@ -116,6 +124,37 @@ test('a skill of the project\'s own named loop-quality stays, and the log says w
     } });
     assert.strictEqual(steps[1], mine);
     assert.match(String(outs[1]), /skill kept: loop-quality - a project skill of that name the stamp does not record/);
+});
+
+// Old copies that stay, because git tracks them or a person edited them: the change of meaning is still said once.
+const commit = (repo: string): void =>
+{
+    for (const args of [['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', 'a']])
+        execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
+};
+const edit = (repo: string): void => { for (const old of OLD) fs.appendFileSync(path.join(repo, '.claude', 'skills', old, 'SKILL.md'), '\nmy note\n'); };
+for (const [label, keep, why] of [['git tracks', commit, 'tracked in git'], ['a person edited', edit, 'edited since the stack wrote it']] as const)
+    test(`a v3.28.0 whose old loops ${label} keeps them beside loop-quality and hears the change once`, skipWithout('v3.28.0'), () =>
+    {
+        const { steps, outs } = seedRun(['install', 'update', 'update', 'update'], SEL, { ...over('project', 3), each: (repo, i) => { if (i === 0) keep(repo); return held(repo); } });
+        for (const now of steps.slice(1)) assert.deepStrictEqual(now, ['capture-awareness', 'capture-quality', ...OLD, 'loop-quality'].sort(), outs[1]);
+        for (const old of OLD) assert.match(String(outs[1]), new RegExp(`skill kept[^\\n]*${why}[^\\n]*${old}|skill kept: ${old} [^\\n]*${why}`), old);
+        assert.deepStrictEqual(outs.slice(1).map((out) => CHANGED.test(String(out))), [true, false, false], outs.join('\n=====\n'));
+    });
+
+// With the project's own skill under the new name the stack's loop is not installed, so `/loop-quality code` means nothing here.
+test('beside a project\'s own loop-quality the change of meaning is not said, and the log names the missing loop', skipWithout('v3.28.0'), () =>
+{
+    const { outs } = seedRun(['install', 'update', 'update'], SEL, { ...over('project', 2), each: (repo, i) =>
+    {
+        const file = path.join(repo, '.claude', 'skills', 'loop-quality', 'SKILL.md');
+        if (i === 0) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '---\nname: loop-quality\n---\nmy own loop\n'); }
+    } });
+    for (const out of outs.slice(1))
+    {
+        assert.doesNotMatch(String(out), CHANGED);
+        assert.match(String(out), /skill kept: loop-quality - a project skill of that name the stamp does not record.*is not installed here/);
+    }
 });
 
 test('a fresh install that picks nothing of quality still holds the loop and its captures', () =>

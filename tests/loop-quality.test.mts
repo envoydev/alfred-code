@@ -23,6 +23,14 @@ test('one part loads at most 110% of what its old skill loaded', () =>
         assert.ok(now <= Math.floor(old * 1.1), `${part}: ${now} bytes, at most ${Math.floor(old * 1.1)}`);
     }
 });
+// The stamp's path, its owner and the refused write stand in the reference, which a run of small fixes alone would not read.
+test('a DELEGATED run reads how the stamp is written before its first one', () =>
+{
+    const [, modes = ''] = read('SKILL.md').split('## Execution modes');
+    const said = modes.indexOf('Before the first stamp, Read step 4 of `references/substantial-tier.md`.');
+    assert.ok(said >= 0 && said < modes.indexOf('APPROVAL` stamp'), 'named before the stamp is');
+    assert.match(read('references/substantial-tier.md'), /4\. \*\*Stamp the approval\*\*, in four parts:/);
+});
 test('the stops are templates, and the references hold theirs', () =>
 {
     assert.strictEqual(askBlocks(read('SKILL.md')).length, 6);

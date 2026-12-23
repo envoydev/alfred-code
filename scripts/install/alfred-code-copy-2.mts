@@ -174,12 +174,17 @@ function membersHeld(ctx: Ctx, locked: boolean | 'off' | null): Held
 }
 
 // The three quality loops became the parts of one command, and before 2.5.0 its name was the code loop alone. An install that still holds one
-// of them, or that older copy, hears the change of meaning once: the prune and the copy right behind this take the state away.
+// of them, or that older copy, hears the change of meaning from the run that puts the one loop there. A run that finds the loop in place says
+// nothing, so it is said once also where an old copy stays (tracked in git, or edited). Beside the project's own loop-quality the stack's
+// loop is not installed, which that skill's `kept` line says, so the new command's meaning is not named.
 function sayLoopParts(ctx: Ctx): void
 {
+    if (foreignSkill(ctx, 'loop-quality')) return;
     const now = path.join(ctx.skillsDir, 'loop-quality', 'SKILL.md');
+    const there = fs.existsSync(now);
+    const older = there && recordOf(ctx.records, 'skill', 'loop-quality') !== null && !fs.readFileSync(now, 'utf8').includes('quality-run.js');
+    if (there && !older) return;
     const olds = Object.entries(ctx.manifest.renamed.skills || {}).filter(([, to]) => to === 'loop-quality').map(([old]) => old);
-    const older = recordOf(ctx.records, 'skill', 'loop-quality') !== null && fs.existsSync(now) && !fs.readFileSync(now, 'utf8').includes('quality-run.js');
     if (!older && !olds.some((old) => fs.existsSync(path.join(ctx.skillsDir, old)))) return;
     ctx.log('  loop-quality: /loop-quality with no type now runs architecture, code and tests; /loop-quality code is the old /loop-code-quality');   // legacy
 }
