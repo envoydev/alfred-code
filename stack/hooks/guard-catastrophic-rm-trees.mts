@@ -348,6 +348,29 @@ function workIn(dir: string): string[]
     catch { return [UNREAD_ROW]; }
 }
 
+// The hooks' own logs and session scratch under an ignored data root are no work, so an ignored row there is read file by
+// file and those two folders are left out. Every other file there is work. Where it cannot be listed, the row stands.
+function dataFiles(dir: string, row: string): string[]
+{
+    try
+    {
+        const layout = require('./layout.mts') as typeof import('./layout.mts');
+        const data = `${layout.dataRoot()}/`;
+        if (!row.startsWith(data)) return [row];
+        const scratch = [layout.statsPath(dir, []), layout.statePath(dir, 'sessions', '')];
+        const walk = (rel: string): string[] =>
+        {
+            const file = path.resolve(dir, rel);
+            if (scratch.some((folder) => within(file, folder))) return [];
+            const stat = fs.lstatSync(file);
+            if (stat.isSymbolicLink()) return [];
+            return stat.isDirectory() ? fs.readdirSync(file).flatMap((name) => walk(`${rel}/${name}`)) : [rel];
+        };
+        return walk(row.replace(/\/$/, ''));
+    }
+    catch { return [row]; }
+}
+
 // What the status does not show and a removal takes: ignored files, and the files git was told not to look at, in the
 // worktree and in each initialised submodule, nested ones too. It throws where one cannot be read.
 function unseen(dir: string, under: string): string[]
@@ -355,7 +378,7 @@ function unseen(dir: string, under: string): string[]
     // git answers for the folder above where a submodule's own `.git` is no repository.
     if (under && realOf(gitAt(dir)(['rev-parse', '--show-toplevel']).trim()) !== realOf(dir)) throw new Error('a submodule git cannot read');
     const ignored = gitAt(dir)(['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching']).split('\0')
-        .filter((row) => row.startsWith('!! ')).map((row) => row.slice(3))
+        .filter((row) => row.startsWith('!! ')).flatMap((row) => dataFiles(dir, row.slice(3)))
         .filter((name) => !REBUILT_DIR_RE.test(name) && !REBUILT_FILE_RE.test(name) && !isLinked(path.join(dir, name.replace(/\/$/, ''))));
     // `-v` tags an assume-unchanged file in lower case and a skip-worktree one 'S'; `-s` gives the mode, 160000 a submodule.
     const index = gitAt(dir, INDEX_BUFFER)(['ls-files', '-v', '-s', '-z']).split('\0').filter(Boolean)

@@ -207,6 +207,81 @@ test('the ask counts the files of the worktree it judged, not of its sibling', (
     assert.match(askText(run), /in 1 file\(s\)/);
 });
 
+// A worktree with `.alfred/` ignored, holding the files given.
+function withData(fx: Fixture, files: string[]): ReturnType<typeof tree>
+{
+    change(path.join(fx.proj, '.gitignore'), '.alfred/\n.worktrees/\n');
+    git(fx.proj, 'add', '.gitignore');
+    git(fx.proj, 'commit', '-qm', `ignore ${trees}`, '--allow-empty');
+    const t = tree(fx);
+    for (const file of files) put(t.dir, file);
+    return t;
+}
+const put = (dir: string, file: string): void =>
+{
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), 'x\n');
+};
+const LOGS = ['.alfred/statistics/hook-blocks/s1.jsonl', '.alfred/statistics/docs-log.jsonl', '.alfred/state/sessions/status/s1.json'];
+const asked = (fx: Fixture, command: string): string => askText(spawnSync(process.execPath, [RM], {
+    cwd: fx.proj, encoding: 'utf8', env: { ...process.env, HOME: fx.home, USERPROFILE: fx.home, CLAUDE_PROJECT_DIR: fx.proj },
+    input: JSON.stringify({ cwd: fx.proj, session_id: off(fx).sid, hook_event_name: 'PreToolUse', ...bash(command) }),
+}));
+
+test('the stack\'s own logs and session files hold no work; the rest of the data root does', () =>
+{
+    const fx = fixture();
+    const logs = withData(fx, LOGS);
+    fs.mkdirSync(path.join(logs.dir, '.alfred', 'state', 'approvals'));
+    for (const command of [`rm -rf .worktrees/${logs.name}`, `git worktree remove --force .worktrees/${logs.name}`])
+        passes(judged(fx, command), command);
+    for (const file of ['.alfred/docs/work/plans/p1.md', '.alfred/docs/note.md', '.alfred/memory/m.md', '.alfred/state/approvals/APPROVAL', '.alfred/state/history/h.json'])
+    {
+        const t = withData(fx, [...LOGS, file]);
+        const text = asked(fx, `rm -rf .worktrees/${t.name}`);
+        assert.ok(text.includes(`${file} (ignored or hidden)`), `${file}: ${text}`);
+    }
+});
+
+test('a tracked file in the data root leaves the ignored logs beside it no work', () =>
+{
+    const fx = fixture();
+    put(fx.proj, '.alfred/docs/kept.md');
+    git(fx.proj, 'add', '.alfred/docs/kept.md');
+    const t = withData(fx, LOGS);
+    passes(judged(fx, `rm -rf .worktrees/${t.name}`), 'logs beside a tracked file');
+    put(t.dir, '.alfred/docs/new.md');
+    holds(judged(fx, `rm -rf .worktrees/${t.name}`), 'an ignored doc beside a tracked one');
+});
+
+test('a submodule\'s own data root is read the same way', () =>
+{
+    const fx = fixture();
+    const sub = repo(fx.at('subrepo'));
+    put(sub, '.gitignore');
+    change(path.join(sub, '.gitignore'), '.alfred/\n');
+    git(sub, 'add', '.gitignore');
+    git(sub, 'commit', '-qm', 'ignore');
+    gitDid(fx.proj, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'vendor']);
+    git(fx.proj, 'commit', '-qm', 'vendor');
+    const t = tree(fx);
+    gitDid(t.dir, ['-c', 'protocol.file.allow=always', 'submodule', 'update', '--init', '-q']);
+    for (const file of LOGS) put(path.join(t.dir, 'vendor'), file);
+    passes(judged(fx, `rm -rf .worktrees/${t.name}`), 'logs in the submodule');
+    put(path.join(t.dir, 'vendor'), '.alfred/docs/note.md');
+    assert.match(asked(fx, `rm -rf .worktrees/${t.name}`), /vendor\/\.alfred\/docs\/note\.md/);
+});
+
+test('a data root that cannot be listed still asks', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, (c) =>
+{
+    const fx = fixture();
+    const t = withData(fx, [...LOGS, '.alfred/docs/locked/a.md']);
+    const locked = path.join(t.dir, '.alfred', 'docs', 'locked');
+    fs.chmodSync(locked, 0);
+    c.after(() => { fs.chmodSync(locked, 0o755); });
+    holds(judged(fx, `rm -rf .worktrees/${t.name}`), 'unlisted');
+});
+
 test('a removal by a name judges the one worktree it fits', () =>
 {
     const fx = fixture();
