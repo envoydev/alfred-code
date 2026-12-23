@@ -202,7 +202,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   Its refusal is read only where it opens with `<cross-session-message` or '[SYSTEM NOTIFICATION' and its origin is absent
   or `human` (`REFUSING_OPENER_RE`): that one ends an older word, for the receipt route and a large commit too, and every
   other harness row is passed over whole. The other readers
-  take the whole text. A run ends on a stop typed since its marker was written (`endRunOnTypedStop`, `scoringStopText`), so a later
+  take the whole text. A yes to a commit, a push or a merge is a closed shape and a no is read wide, and no function serves
+  both: an act on nothing refuses it ('commit nothing', `NOTHING_OBJECT`), a file name or a compound name is no act word
+  (`nameRole`), 'make a PR' or 'produce a PR' opens the push only as the whole message (`madePrAsk`), 'prepare a PR' never
+  does (`PREPARED_PR`), and a receipt's picked label counts only where an ask of this session was answered with it and the
+  label says yes to the act the gate holds. A picked or typed no takes an earlier pick back, for the act its question asks
+  alone (`takenBack`, `pickedNo`). The shell and file dispatchers refuse a call past half of their row's time limit, before
+  the next guard, and name the guard and the seconds spent (`DEADLINE_MS`): a call the harness kills at the limit leaves no
+  reason and no row. A run ends on a stop typed since its marker was written (`endRunOnTypedStop`, `scoringStopText`), so a later
   message never takes the stop back and a later typed run, with its newer marker, is held again. A hand-written stamp (task-solve's, no `session:` line) is never held there. The compaction point is no runtime act: Claude Code reads `autoCompactWindow` when
   claude launches (measured 2026-10-14 on 2.1.299: written mid-session it changed nothing, set before the start it
   compacted at 76k of a 100k window; a /clear keeps the launch's window - 2026-11-19, a session cleared 21 s after the mode was saved compacted at 967.6k of 1M; re-measured the same day on 2.1.328 with a 100k window saved mid-session: the /clear-started session reached 193k with no compaction, the next launch compacted at 73.8k), so the mode block's writer sets it per model where the checkout compacts instead
