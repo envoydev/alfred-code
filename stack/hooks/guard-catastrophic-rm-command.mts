@@ -48,6 +48,7 @@
 import { execFileSync } from 'child_process';
 import fs, { existsSync, realpathSync } from 'fs';
 import { createRequire } from 'node:module';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
 import type { Env, GitCall, GitRead, GitRun, Group, Harm, Loss, Payload, Plan } from './guard-catastrophic-rm-types.mts';
@@ -139,6 +140,29 @@ const RM_HARM = (c: unknown): Harm | null =>
     }
     return null;
 };
+
+// What the trees module would have judged, read from the command's own words alone: whether a recursive `rm` stands, and
+// whether one of its words is a folder that holds a `.git` FILE, as a linked worktree does.
+function rmOfTrees(read: GitRead, cwd: string): { recursive: boolean, holdsTree: boolean }
+{
+    const found = { recursive: false, holdsTree: false };
+    for (const c of (read.parsed?.cmds ?? []).flatMap((cmd) => cmd.cands))
+    {
+        if (c.name !== 'rm' || !c.argv.some((w: string) => /^(?:--r[a-z]*$|-[a-zA-Z]*[rR])/.test(w))) continue;
+        found.recursive = true;
+        for (let i = 0; i < c.argv.length; i++)
+        {
+            const word = c.argv[i] as string;
+            if (word.startsWith('-')) continue;
+            const at = (c.args[i] as { s: number }).s;
+            const written = String(read.vars?.expand(word, at) ?? word);
+            const file = path.resolve(read.vars?.pwdAt(at) ?? cwd, written.replace(/^~(?=$|\/)/, () => os.homedir()), '.git');
+            try { if (fs.lstatSync(file).isFile()) found.holdsTree = true; }
+            catch { /* no `.git` there: no worktree */ }
+        }
+    }
+    return found;
+}
 
 // A loss read that timed out refuses with a retry; any other failure was git's own answer and is no loss.
 function refuseTimedOut(e: unknown, input: Payload): void
@@ -393,9 +417,9 @@ function main()
         overCapRead({ kind: 'tree', paths: [], target: undefined }, gitCwd, seenOverCap);
     }
 
-    // A worktree removed over uncommitted work is that work discarded (guard-catastrophic-rm-trees.mts). A module that is
-    // missing, broken, empty or throwing judges none, as before it came, but for a forced `git worktree remove`: that one
-    // asks, since nothing else speaks for it.
+    // A worktree removed over uncommitted work is that work discarded (guard-catastrophic-rm-trees.mts). With that module
+    // missing, broken, empty or throwing, nothing can read what a worktree holds: a forced `git worktree remove` and a
+    // recursive `rm` whose own word is a folder holding a `.git` file ask, and a removal is told the check did not run.
     let trees: typeof import('./guard-catastrophic-rm-trees.mts') | null = null;
     let removals: Loss[] = [];
     try
@@ -408,6 +432,10 @@ function main()
         trees = null;
         const forced = read.calls.some((c) => c.sub === 'worktree' && argvOf(c)[0] === 'remove' && argvOf(c).some((w) => FORCED_RE.test(w)));
         removals = forced ? [{ kind: 'tree', rows: ['a forced worktree removal, and what it holds cannot be checked'], named: true }] : [];
+        const { recursive, holdsTree } = rmOfTrees(read, path.resolve(payload.cwd || root));
+        if (holdsTree) removals.push({ kind: 'tree', rows: ['a recursive removal of a worktree, and what it holds cannot be checked'], named: true });
+        if (recursive || read.calls.some((c) => c.sub === 'worktree' && argvOf(c)[0] === 'remove'))
+            process.stderr.write('alfred-code guard-catastrophic-rm: the worktree check did not run (guard-catastrophic-rm-trees.mts did not load).\n');
     }
     // ONE block for the whole command: the losses grouped by what they destroy, every row named.
     const groupsOf = (list: Loss[]): Map<string, Group> =>
