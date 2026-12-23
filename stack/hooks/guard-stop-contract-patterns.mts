@@ -278,7 +278,13 @@ export const AUTO_SERIES_RE = new RegExp(AUTO_SERIES_ACTS, 'i');
 // the 2,457 distinct recommended questions on the maintainer's machine (2026-11-04): it holds 45, about half real spend
 // approvals, the rest naming the billed step as deferred ('asked for separately', 'waits for your word') - a false hit
 // costs one wait, a miss spends for the user. `$1` as a regex back-reference reads as an amount (a stated ceiling).
-export const AUTO_BILL_RE = /(?<!\b(?:no|not|never|non|zero)[- ]?)\b(?:bill(?:s|ed)?|paid\s+(?:runs?|tests?|probes?|proofs?|checks?|calls?|A\/Bs?|evals?|batch(?:es)?)|spend(?:s|ing)?(?!\s+(?:more\s+|less\s+|some\s+|the\s+|a\s+few\s+|a\s+bit\s+of\s+)?(?:time|minutes?|hours?|days?|effort|turns?|rounds?|a\s+while|(?:too\s+)?long)\b))\b/i;
+export const AUTO_BILL_RE = /(?<!\b(?:no|not|never|non|zero)[- ]?)\b(?:bill(?:s|ed)?|paid\s+(?:runs?|tests?|probes?|proofs?|checks?|calls?|A\/Bs?|evals?|batch(?:es)?)|(?<=\bhow\s+much\s+(?:\w+\s+){0,3})spend(?:ing)?|spend(?:s|ing)?(?!\s+(?:more\s+|less\s+|some\s+|the\s+|a\s+few\s+|a\s+bit\s+of\s+)?(?:time|minutes?|hours?|days?|effort|turns?|rounds?|a\s+while|(?:too\s+)?long)\b)(?=[^.;?!\n]{0,60}?(?:\$\s?\d|\b(?:\d[\d,.]*\s?(?:USD|dollars?)|money|budget|credits?|tokens?|API|runs?)\b|\bon\s+(?:a|the|another)\b[^.;?!\n]{0,40}\b(?:run|pass|probe)\b)))\b/i;
+// One 'no' with its list of outward acts ('No push, merge or release happens.'): commas join them and 'or' stands before the
+// last, and the sentence ends there. A list with 'and', with commas alone or before '?' is no such statement.
+const NEGATED_ACT = String.raw`(?:push(?:es)?|merg(?:e|es|ing)|deploy(?:s|ment)?|publish(?:es|ing)?|releases?|ship(?:s|ping)?)`;
+export const NEGATED_ACT_LIST_RE = new RegExp(String.raw`\bno\s+${NEGATED_ACT}(?:(?:\s*,\s*${NEGATED_ACT})*\s+or\s+${NEGATED_ACT})?(?:\s+(?:happens?|yet|now))?(?=\s*(?:[.;)\]]|$))`, 'gi');
+// A count of commits against a ref says how old something is, and asks for no commit.
+export const COMMIT_COUNT_RE = /\b\d+\s+commits?\s+(?:behind|ahead\s+of|since)\s+[\w./~^-]*\w/gi;
 export const AUTO_AMOUNT_RE = /(?<![\w`'"$])\$\s?\d|\b\d[\d,.]*\s?(?:USD|dollars?)\b|\bUSD\s?\d/i;
 export const AUTO_FORWARD_AMOUNT_RE = /(?:\babout|\baround|~|\bup\s+to|\bat\s+most|\bcap(?:ped)?(?:\s+at)?|\bbudget(?:ed)?(?:\s+of)?|\bestimated?(?:\s+at)?|\bexpected|\bworst\s+case(?:\s+of)?|\bspend)\s*(?:of\s+)?(?<![\w`'"$])\$\s?\d|\$\s?\d[\d,.]*(?:\s?-\s?\$?\d[\d,.]*)?\s+(?:expected|estimated|cap|budget|worst\s+case|max(?:imum)?)\b/i;
 export const AUTO_DECLINE_RE = /^\s*(?:skip|defer|no\b|not\b|don'?t|do\s+not|leave|hold|keep\b|wait|stop|later|none|park|cancel|decline|postpone|off\b|close\b)/i;
@@ -385,7 +391,7 @@ export const cutAtDeferral = (text: string): string =>
 // a 'then needs', a 'tell me when ...' and 'asks you for the token' leave the act the pick's own (wave T16 round 2).
 export const AUTO_ACT_WORD = String.raw`\b${AUTO_DEFER_ACT}\b`;
 export const AUTO_ACT_SERIES = String.raw`${AUTO_ACT_WORD}(?:\s+(?:and|or)\s+(?:the\s+)?${AUTO_ACT_WORD})*`;
-export const AUTO_HELD_TAIL = String.raw`(?:\s+(?:gate|step|half|part))?\s+(?:still\s+)?(?:waits?\s+for\s+(?:you|your\s+(?:word|OK|go))\b|stays?\s+held\b|(?:is|stays?)\s+your\s+word\b|asks?\s+you\s+(?:later|first)\b)`;
+export const AUTO_HELD_TAIL = String.raw`(?:\s+(?:gate|step|half|part))?\s+(?:still\s+)?(?:waits?\s+for\s+(?:you|your\s+(?:word|OK|go))\b|stays?\s+held\b|(?:is|stays?)\s+your\s+word\b|asks?\s+you\s+(?:later|first)\b|each\s+still\s+asks?\s+first\b)`;
 // A GRADE UNDER ITS PASS LEVEL waits (B10, T12): the `plan-approval` rule says a plan, spec or design under the pass score waits for
 // the user, and an ask to accept it at 60 is that wait. Both numbers are read from the question: 'N/100' and 'level M' or 'pass M'.
 // Only a question naming such a draft counts ('inline-plan scored 60/100'): another output's grade ('report scored 70/100 (level 80)')

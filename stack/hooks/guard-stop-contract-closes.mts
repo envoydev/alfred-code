@@ -120,6 +120,7 @@ export function addressed(t: string, at: number) {
   return lead === '' || /\b(?:please|then|and|or|now|so|i|i'll|i'd|we|we'll|let's|you|to)$/.test(lead)
     || /\b(?:i|we|you)\s+(?:will|can|could|should|would|shall|may|might)$/.test(lead) || /\b(?:shall|should|can|could|may|do)\s+(?:i|we)$/.test(lead);
 }
+const APPROVAL_CONDITION_RE = /\b(?:until|unless|before|once)\s+you\s+$/i;
 // The thing an approval names, from the approval verb's OWN object (U04): after 'approve' / 'post ...', or before 'as
 // shown' / 'shown above' / 'is ready' / '<the thing> above' in the same clause; a pronoun object ('posting them as
 // shown') takes the nearest thing named before it. { noun } or null when the text holds no addressed approval.
@@ -127,7 +128,8 @@ export function approvalSubject(t: string): Subject | null {
   for (const m of t.matchAll(new RegExp(APPROVAL_ASK_RE.source, 'gi'))) {
     const word = m[0].toLowerCase();
     if (/^(?:approve|post|file|publish|send)\b/.test(word)) {
-      if (!addressed(t, m.index)) continue;
+      // 'until you approve' says when something happens; a later match may still ask
+      if (!addressed(t, m.index) || APPROVAL_CONDITION_RE.test(t.slice(0, m.index))) continue;
       const after = t.slice(m.index + (/^\w+/.exec(m[0])?.[0] ?? '').length);
       const end = after.search(/[.?!;:\n]/);
       const rest = end < 0 ? after : after.slice(0, end);

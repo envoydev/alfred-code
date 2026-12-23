@@ -8,7 +8,7 @@ import type { AskOption, Edit, MessageRow, Payload, Prelude, Row, Run, ShellStep
 import { readTail } from './guard-stop-contract-io.mts';
 import { DISPATCH_TOOL_RE, DONE_GATE_SKILL_RE, EDIT_TOOL_RE, GIT_OWN_RE, MAKES_WHAT_RE, NAV_EDIT_RE, NG_RED_RE, NOT_A_RUN_CMD_RE, NO_CONTENT_VERB_RE, RED_SUMMARY_RE, RUN_OUTPUT_RE, RUN_WRAPPER_RE, SHELL_TOOL_RE, SKIPPED_RE, SKIP_MARKER_RE, buildTestKind, buildTestRun, ignoredEdits, stripWrappers } from './guard-stop-contract-runs.mts';
 import { stopsRun } from './guard-stop-contract-credentials.mts';
-import { DECIDE_HOLD_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, HOLD_ALONE_RE, MARK_TAIL_RE, PROSE_FILE_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_DESIGN_RE, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_REASON_END_RE, WAIT_UNDO_OBJECT_RE, WAIT_UNDO_RE, WAIT_WHY_MAX, actsOnQuestion, approvalClause, autoBilled, cutAtDeferral, gradeUnderPass, isPlanApproval, isTypedTurn, mtimeOf, rowText, typedText, waitsForUser } from './guard-stop-contract-patterns.mts';
+import { DECIDE_HOLD_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, COMMIT_COUNT_RE, HOLD_ALONE_RE, NEGATED_ACT_LIST_RE,MARK_TAIL_RE, PROSE_FILE_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_DESIGN_RE, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_REASON_END_RE, WAIT_UNDO_OBJECT_RE, WAIT_UNDO_RE, WAIT_WHY_MAX, actsOnQuestion, approvalClause, autoBilled, cutAtDeferral, gradeUnderPass, isPlanApproval, isTypedTurn, mtimeOf, rowText, typedText, waitsForUser } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { walkBack } from './guard-stop-contract-steps-2.mts';
 import { ledgerRow } from './guard-stop-contract-steps-1.mts';
@@ -327,10 +327,13 @@ function holdLabel(ctx: StopContractContext, label: unknown)
 }
 
 // `readQuestion` is true for a plan approval pick (D1.2): its label ('Approve - build it') names no act, but its question can ('Approve the plan and push to origin?').
+const withoutNegatedLists = (text: string): string => text.replace(NEGATED_ACT_LIST_RE, ' ');
+
 function outwardAsk(ctx: StopContractContext, question: string, own: string, pickLabel: unknown = '', readQuestion = false)
 {
-    const keyed = (text: string) => text.replace(AUTO_TICKET_KEY_RE, 'ticket');
-    const plain = keyed(`${question} ${own}`);
+    const keyed = (text: string) => withoutNegatedLists(text).replace(AUTO_TICKET_KEY_RE, 'ticket');
+    // each alone, before the join: a list that ends the question ends it there, not against the pick's words
+    const plain = `${keyed(question)} ${keyed(own)}`;
     // a series ask for N outward writes names them in the question, whatever its label says (final review 2026-11-18)
     if (ctx.AUTO_OUTWARD_RE.test(readQuestion || actsOnQuestion(pickLabel) ? plain : keyed(own)) || AUTO_SERIES_RE.test(question)) return true;
     return /\buploads\b/i.test(plain) && (!AUTO_UPLOADS_LOCAL_RE.test(String(pickLabel)) || AUTO_UPLOADS_ACT_RE.test(plain)
@@ -383,7 +386,8 @@ const PASSIVE_COMMIT_AHEAD_RE = /\b(?:will|would|can|could|shall|should|must|may
 export function commitConsentPick(rawQuestion: string, label: string): boolean {
   const plain = label.replace(MARK_TAIL_RE, '');
   // a plan, spec or design approval (D1.2) is read on its own ask: the commit words a question holds after its '?' describe the plan, not the act asked
-  const question = isPlanApproval(rawQuestion, plain) ? approvalClause(rawQuestion) : rawQuestion;
+  const asked = rawQuestion.replace(COMMIT_COUNT_RE, ' ');
+  const question = isPlanApproval(rawQuestion, plain) ? approvalClause(asked) : withoutNegatedLists(asked);
   const rest = holdRest(label);
   if (rest !== null) return commitConsentLabel(plain) && commitConsentLabel(rest);
   const joined = actsOnQuestion(label) || HAS_GENERIC_WORD_RE.test(plain);
