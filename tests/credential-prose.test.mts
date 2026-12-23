@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { autoStamp } from './auto-run-fixture.mts';
-import { credentialTodo } from '../stack/hooks/guard-stop-contract-credentials.mts';
+import { ROTATE_RE, credentialTodo } from '../stack/hooks/guard-stop-contract-credentials.mts';
 import { credentialScan } from '../stack/hooks/guard-stop-contract-steps-3.mts';
 isolateHookSuite({ ownTmp: true });
 
@@ -103,7 +103,9 @@ test('a match across two sentences is not released', () =>
     assert.strictEqual(credentialTodo('We rotate. The key is made every 90 days.'), false);
     // a second unit that names a credential and is no to-do holds
     assert.strictEqual(credentialTodo('Rotate the key every 90 days. The key list stays.'), false);
-    assert.strictEqual(credentialTodo('Rotate the key every 90 days. The list stays.'), true);
+    // any other sentence holds, one that names no credential too
+    assert.strictEqual(credentialTodo('Rotate the key every 90 days. The list stays.'), false);
+    assert.strictEqual(credentialTodo('Rotate the key every 90 days.'), true);
 });
 
 // Exposures worded past the exposure words, each beside a to-do in four layouts: none is released.
@@ -164,7 +166,26 @@ const TURNED = [
 ];
 test('held: an exposure word, a person or a name with an underscore', () => assert.deepStrictEqual(TURNED.filter((t) => credentialTodo(t)), []));
 
-test('held: a transcript rewritten in place and longer', () =>
+// no word list decides: every prose sentence beside a to-do is a to-do itself
+const BESIDE = [
+    'The kubeconfig was opened while tracing the cluster name. Rotate the key each quarter.',
+    'The export works. Next: revoke the share token when a file is deleted.',
+    'Both logins were fetched.\n\n| Task | Status |\n|---|---|\n| Rotate the db password | open |',
+    '## Step 2: rotate the Stripe secret\n\ndocker inspect lists every env var.',
+    '| Name | Note |\n|---|---|\n| db | opened |\n\nRotate the key every year.',
+];
+test('held: any other sentence beside a to-do', () => assert.deepStrictEqual(BESIDE.filter((t) => credentialTodo(t)), []));
+test('released: to-dos beside a heading and a plan table', () => assert.ok(credentialTodo('## Step 4: cleanup\n\n| Task | State |\n|---|---|\n| Pagination | done |\n\nRevoke the token on logout. Purge the job history every day.')));
+
+const CODE = ['Added `revoke_token()` to the session service and a test for it.', 'Renamed rotate_api_key to rotateApiKey.', 'The table purge_history now has an index.',
+    'Set ROTATE_KEY_DAYS to 30 in the config.', 'Split rotate_keys.py; the key store stays.', '`POST /tokens/revoke_token` answers 204 now.'];
+test('a name in code is no rotate verb, and `_` is an edge for the noun', () =>
+{
+    assert.deepStrictEqual(CODE.filter((t) => ROTATE_RE.test(t)), []);
+    assert.ok(ROTATE_RE.test('Rotate OPENAI_API_KEY.'));
+});
+
+test('held: a transcript rewritten in place and longer',() =>
 {
     const filler = say('x'.repeat(4000));
     const file = transcript([typed, filler, say(RELEASED[0]!)]);

@@ -343,7 +343,40 @@ test('one plain question about the plan holds nothing', () =>
         refused(after(text));
 });
 
-test('an addition to the plan is a change: a later ask over a changed plan file reopens it', () =>
+test('a resume word reopens a stop only with no object or the build\'s own, and a stop beside a go-ahead wins', () =>
+{
+    const after = (...texts: string[]) => { const a = recorded(); return dispatch(a, 'csv-export', asked(a), [said('stop'), ...texts.map(said)]); };
+    for (const go of ['continue', 'carry on', 'resume', 'proceed', 'go on', 'continue with the plan', 'proceed with the build', 'resume the work', 'continue building']) opens(after(go));
+    for (const no of ['continue with the docs only', 'carry on explaining', 'resume the review, the build can wait', 'go on with the docs', 'proceed to the next question',
+        'go ahead, but wait before you dispatch']) refused(after(no));
+});
+
+test('a refusal of the seats or of the approval is a stop', () =>
+{
+    for (const no of ['I never approved this', 'I did not approve this', 'don\'t use agents for this', 'rather build it without the seats', 'do it without agents',
+        'no seats', 'no agents please', 'build it yourself'])
+    {
+        const a = recorded();
+        refused(dispatch(a, 'csv-export', asked(a), [said(no)]));
+    }
+});
+
+test('a bare yes reopens a stop as a typed message only; the plan\'s id reads as the plan', () =>
+{
+    for (const go of ['yes', 'approved', 'do it', 'yes, do it', 'build csv-export now'])
+    {
+        const a = recorded();
+        opens(dispatch(a, 'csv-export', asked(a), [said('stop'), said(go)]));
+    }
+    for (const go of ['yes', 'approved', 'do it'])
+    {
+        const a = recorded();
+        refused(dispatch(a, 'csv-export', asked(a), [said('stop'), answerTo('Add a feature flag?', go)]));
+        refused(dispatch(a, 'csv-export', asked(a), [said('stop'), answerTo('Run the build?', go)]));
+    }
+});
+
+test('an addition to the plan is a change:a later ask over a changed plan file reopens it', () =>
 {
     for (const text of ['add a test for the empty file to the plan', 'put the docs in the plan too', 'the plan misses the update step'])
     {

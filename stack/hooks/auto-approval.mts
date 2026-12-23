@@ -50,11 +50,14 @@ const STOP_WORD_RE = new RegExp(`${CLAUSE}(?:stop|hold|wait|halt|pause|cancel|ab
 // what may stand between the word and its object, then the words that leave it with no object or name the build's own
 const STOP_FILL_RE = /^(?:(?:right|now|here|there|please|immediately|today|tonight|tomorrow|on|off|all|of|for|a|an|sec|second|moment|minute|bit|the|these|those|my|our|current|whole|entire|running|remaining|other)\b[ \t]*|(?:this|that)\b[ \t]*(?=\w))+/i;
 const STOP_OWN_RE = /^(?:and|but|then|until|till|before|i|we|what|with|because|so|while|plan|build|builds|building|seat|seats|agent|agents|work|working|it|this|that|everything|implementation|implementing|dispatch|dispatching)$/i;
-const stopsBuild = (text: string): boolean => [...text.matchAll(STOP_WORD_RE)].some((m) => {
-  const rest = text.slice(m.index + m[0].length, m.index + m[0].length + 80).replace(/^[^\S\n]+/, '').replace(STOP_FILL_RE, '');
+// after one of these words: no object, or the build's own
+const ownOrNone = (text: string, words: RegExp, lead?: RegExp): boolean => [...text.matchAll(words)].some((m) => {
+  let rest = text.slice(m.index + m[0].length, m.index + m[0].length + 80).replace(/^[^\S\n]+/, '').replace(STOP_FILL_RE, '');
+  if (lead) rest = rest.replace(lead, '').replace(STOP_FILL_RE, '');
   const head = /^[a-z]+(?![a-z-])/i.exec(rest)?.[0];
   return head ? STOP_OWN_RE.test(head) : !/^[\w-]/.test(rest);
 });
+const stopsBuild = (text: string): boolean => ownOrNone(text, STOP_WORD_RE);
 const STOP_RES = [
   new RegExp(`${CLAUSE}(?:not yet|not now)\\b`, 'i'),
   /^\s*(?:(?:no|nope)[ ,]+)?(?:no|nope|later|don['\u2019]?t|do not)\s*[.!]*\s*$/i,
@@ -62,14 +65,22 @@ const STOP_RES = [
   /\b(?:go(?:ing)? back|chang(?:e|ed|ing) (?:my|our) mind|tak(?:e|ing) (?:(?:it|that|my [\w-]+) )?back|back to the drawing board|scratch that|never ?mind|interrupted by user)\b/i,
   /\b(?:undo|withdraw|revoke|retract)(?:ing)? (?:my|the|that|this) (?:approval|go[- ]ahead|ok|okay|yes)\b/i,
   /\b(?:drop|scrap)\s+(?:the|this|that|my)\s+plan\b|\bnot\s+(?:this|that)\s+(?:plan|one)\b/i,
+  // a refusal of the approval or of the seats
+  /\b(?:never|did not|didn['\u2019]?t|have not|haven['\u2019]?t)\s+approved?\b|\b(?:don['\u2019]?t|do not)\s+(?:use|send|spawn|launch)\s+(?:any\s+|the\s+)?(?:sub)?(?:seats?|agents?)\b/i,
+  /\b(?:without(?:\s+(?:the|any))?|no)\s+(?:sub)?(?:seats?|agents?)\b|\bbuild (?:it|this) (?:yourself|in this session)\b/i,
 ];
 const CHANGE_RE = /\b(?:change|revise|redo|rewrite|rework|update|edit|amend|split)\s+(?:the|this|that|my)\s+plan\b|\bplan\s+(?:is wrong|needs)\b|\binstead\b[^.!?\n]{0,120}\bplan\b|\bplan\b[^.!?\n]{0,120}\binstead\b|\bchanges? needed\b|\b(?:add|put|include|append)\b[^.!?\n]{0,120}\b(?:to|in|into)\s+(?:the|this|that|my)\s+plan\b|\bplan\s+(?:misses|is missing|lacks)\b/i;
 // one plain question holds nothing; a stop or a change word makes it more than a question
 const QUESTION_RE = /^\s*(?:how|what|where|when|which|who|is|are|did|does|has)\b(?:[^.!?;\n]|\.(?!\s))*\?\s*$/i;
 const NOT_ASKING_RE = /\b(?:stop|hold|wait|halt|pause|cancel|abort|kill|hang on|call off|drop|scrap|undo|withdraw|revoke|retract|back|mind|no|not|never|don['\u2019]?t|change|revise|redo|rewrite|rework|update|edit|amend|split|instead|wrong|add|put|miss(?:es|ing)?)\b/i;
 // a go-ahead or an ask for the build; a question is neither
-const GO_RE = new RegExp(`${CLAUSE}(?:go(?: ahead| on)?(?=\\s*(?:[.!,]|$|(?:with|and|now|please)\\b))|continue\\b|proceed\\b|resume\\b|carry on\\b|(?:build|implement|dispatch|start)\\s+(?:it|this|them|plan|now|the (?:plan|build|seats|agents))\\b|build(?=\\s*(?:[.!]|$)))`, 'i');
-const goesAhead = (text: string): boolean => !/\?\s*$/.test(text) && (GO_RE.test(text) || /\b(?:do not|don['\u2019]?t) stop\b/i.test(text));
+const GO_RE = new RegExp(`${CLAUSE}(?:go(?: ahead)?(?=\\s*(?:[.!,]|$|(?:with|and|now|please)\\b))|(?:build|implement|dispatch|start)\\s+(?:it|this|them|plan|now|the (?:plan|build|seats|agents))\\b|build(?=\\s*(?:[.!]|$)))`, 'i');
+// a word that resumes counts only with no object or the build's own: 'continue with the docs' is about the docs
+const RESUME_RE = new RegExp(`${CLAUSE}(?:go on|continue|carry on|resume|proceed)\\b`, 'gi');
+const goesAhead = (text: string): boolean => !/\?\s*$/.test(text)
+  && (GO_RE.test(text) || ownOrNone(text, RESUME_RE, /^with\b[ \t]*/i) || /\b(?:do not|don['\u2019]?t) stop\b/i.test(text));
+// a whole typed message that only says yes; an answer to an ask never counts by it
+const BARE_GO_RE = /^\s*(?:(?:ok|okay)[\s,]+)?(?:yes|approved|(?:yes[\s,]+)?do it)(?:[\s,]+please)?\s*[.!]*\s*$/i;
 const GO_WORDS: ReadonlySet<string> = new Set(['ok', 'okay', 'yes', 'go', 'on', 'ahead', 'continue', 'proceed', 'build', 'start', 'the', 'this', 'plan', 'with', 'it', 'now', 'please', 'looks', 'good']);
 const wordOf = (planId: string) => new RegExp(`(?<![\\w-])${planId.replace(/\./g, '\\.')}(?![\\w-])`, 'gi');
 // the plan's page, file or ticks are not the plan as a thing to build
@@ -78,7 +89,7 @@ type Kind = 'stop' | 'change' | '';
 function takenBack(said: string, planId: string): Kind {
   const text = said.replace(wordOf(planId), 'plan').replace(PLAN_PART_RE, ' ');
   if (QUESTION_RE.test(text) && !NOT_ASKING_RE.test(text)) return '';
-  if (stopsBuild(text) ||STOP_RES.some((re) => re.test(text)) || autoEventOf(said) === 'off') return 'stop';
+  if (stopsBuild(text) || STOP_RES.some((re) => re.test(text)) || autoEventOf(said) === 'off') return 'stop';
   if (CHANGE_RE.test(text)) return 'change';
   if (!/\bplan\b/i.test(text) || goesAhead(text)) return '';
   return (text.toLowerCase().match(/[\p{L}\p{N}'\u2019]+/gu) ?? []).every((w) => GO_WORDS.has(w)) ? '' : 'stop';
@@ -153,7 +164,7 @@ function standing(transcript: string, records: Recorded[], planId: string): { na
       const kind = takenBack(said, planId);
       if (kind === 'change') { heldAt = i; changed = tsOfRow(row) || Date.now(); }
       if (kind) held = held === 'stop' ? 'stop' : kind;
-      else if (held && goesAhead(said)) held = '';
+      else if (held && (goesAhead(said.replace(wordOf(planId), 'plan')) || (BARE_GO_RE.test(said) && !!(typedRowText(row) || queuedText(row))))) held = '';
     }
     const answers = (row.toolUseResult as { answers?: Record<string, unknown> } | undefined)?.answers;
     if (i > ask.at && row.type === 'user' && answerSource(row) === 'hook'

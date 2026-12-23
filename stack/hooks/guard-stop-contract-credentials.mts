@@ -5,15 +5,16 @@ import { createRequire } from 'node:module';
 import type { Payload } from './guard-stop-contract-types.mts';
 import { typedWords } from './guard-stop-contract-patterns.mts';
 const require = createRequire(import.meta.url);
-// `_` is a word edge here: OPENAI_API_KEY names a key.
-export const ROTATE_RE = /(?<![a-z0-9])(rotate|revoke|purge|scrub|regenerate)(?![a-z0-9])[^\n]{0,120}(?<![a-z0-9])(credential|token|secret|key|dsn|password|api[- _]?key|history)(?![a-z0-9])/i;
+// `_` is an edge for the noun alone: OPENAI_API_KEY names a key, `revoke_token` is a name in code and no verb.
+export const ROTATE_RE = /\b(rotate|revoke|purge|scrub|regenerate)\b[^\n]{0,120}(?<![a-z0-9])(credential|token|secret|key|dsn|password|api[- _]?key|history)(?![a-z0-9])/i;
 // A CREDENTIAL TO-DO IN PROSE (the ruling of 2026-12-22): a match reads as a product task or a rule. A unit is a table
-// row, a heading, or one sentence of another line. The released shape is closed: no exposure word anywhere in the close,
-// no I, you, me, my or your, and every unit that names a credential is itself such a to-do. Anything else holds.
+// row, a heading, or one sentence of another line. The released shape is closed: every sentence is itself such a to-do, and
+// only a heading or a plan table's row may stand beside them. Anything else holds. No exposure word and no I, you, me, my or
+// your are further locks, not the test.
 const SEEN_WORD_RE = /\b(?:print\w*|show\w*|read(?:s|ing)?|return\w*|(?:came|comes?) (?:up|back)|leak\w*|expos\w*|visibl\w*|log(?:s|ged|ging)?|echo\w*|dump\w*|(?:un)?mask\w*|seen|sent|past(?:e|es|ed|ing)|values?|outputs?|by mistake|wrote|written|report(?:s|ed)?|display\w*|captur\w*|listed|above|in full|(?:gave|gives?|given) away)\b/i;
 const PERSON_RE = /\bI\b(?!\/)|\b(?:[Yy]ou|[Mm]e|[Mm]y|[Yy]our)\b/;
 export const EXPOSED_RE = /\b(?:printed|pasted|exposed|leak(?:s|ed)?|shown|logged|committed|published|sent|shared|visible|compromised|pushed|checked[ -]in|hard-?coded|echoed|flagged|landed|revealed|dumped|uploaded|plain ?text)\b|\bpublic\b(?!\s+key\b)|\bin (?:the|a|this|that|my|our)\s+(?:[\w-]+\s+)?(?:chat|conversation|context|transcript|logs?|output)\b|\b(?:git|commit|repo|repository|branch|the|in|from)\s+history\b/i;
-const CREDENTIAL_NAMED_RE = /\b(?:credential|token|secret|key|dsn|password|api-?key)s?\b/i;
+const CREDENTIAL_NAMED_RE = /(?<![a-z0-9])(?:credential|token|secret|key|dsn|password|api[-_]?key)s?(?![a-z0-9])/i;
 export const CREDENTIAL_RULE_RE = /\bwhen(?:ever)?\s+(?:a|an|any|each|every)\s+\w|\bon\s+(?:(?:every|each|account|user|member|session|password)\s+)?(?:logout|sign-?out|delete|deletion|removal|expiry|uninstall|change)\b|\b(?:every|each)\s+(?:\d+\s+)?(?:hour|day|week|month|quarter|year)s?\b|\badd\s+a\s+(?:task|ticket|step|test|job)\s+to\b/i;
 const CREDENTIAL_NOW_RE = /\b(?:now|today|right away|asap|immediately|this session)\b/i;
 const PLAN_WORD_RE = /\b(?:task|step|item|area|topic|phase|milestone|status|state|effort)s?\b/i;
@@ -31,7 +32,7 @@ function unitsOf(text: string, row: boolean, table: boolean): Unit[] {
 }
 // Each unit is judged once and walked with an index: a close of 200 KB in one unit ran past the hook's time.
 export function credentialTodo(said: string): boolean {
-  const prose = String(said).replace(/_/g, ' ');
+  const prose = String(said);
   if (EXPOSED_RE.test(prose) || SEEN_WORD_RE.test(prose) || PERSON_RE.test(prose)) return false;
   const here = new RegExp(ROTATE_RE.source, 'iy');   // the match that starts at one verb
   const at = (text: string, from: number) => { here.lastIndex = from; return here.test(text); };
@@ -42,7 +43,9 @@ export function credentialTodo(said: string): boolean {
     else if (table === null) table = PLAN_WORD_RE.test(line);
     if (!line.trim()) return true;
     const units = unitsOf(line, row, table === true);
-    if (units.some((u) => CREDENTIAL_NAMED_RE.test(u.text) && !ROTATE_RE.test(u.text))) return false;
+    // a heading and a plan table's row hold only where they name a credential and are no to-do
+    const beside = row ? table === true : /^\s*#{1,6}\s/.test(line);
+    if (units.some((u) => !ROTATE_RE.test(u.text) && (!beside || CREDENTIAL_NAMED_RE.test(u.text)))) return false;
     let i = 0;
     for (const verb of line.matchAll(/\b(?:rotate|revoke|purge|scrub|regenerate)\b/gi)) {
       if (!at(line, verb.index)) continue;
