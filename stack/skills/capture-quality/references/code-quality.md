@@ -20,7 +20,7 @@ You are the judgment seat for this run: you gather the project's quality rules, 
 
 ## Execution modes
 
-**Run gate - a run no calling flow started asks first.** The run dispatches seats and replaces CODE-ASSESSMENT.md, and a description match must not start that unasked. So unless a mode word follows the topic (a calling flow started this run) or capture-quality's chain ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run.
+**Run gate - a run no calling flow started asks first.** The run dispatches seats and replaces CODE-ASSESSMENT.md, and a description match must not start that unasked. So unless a mode word follows the topic (a calling flow started this run) or capture-quality's opening ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run.
 
 ```ask
 Judge the code against its rules and replace CODE-ASSESSMENT.md?
@@ -28,7 +28,7 @@ Judge the code against its rules and replace CODE-ASSESSMENT.md?
 - 'Answer from the existing CODE-ASSESSMENT.md only' - nothing dispatched, nothing written; with no CODE-ASSESSMENT.md yet the run stops here
 ```
 
-DELEGATED vs INLINE keys on dispatch capability, not file presence. When dispatch is available, ask ONE question before GATHER, via AskUserQuestion - judge the modules via code-quality-analyzer seats (recommend it: the cheap seats absorb the reads), or in-session? - unless a calling flow (a mode word after the topic) or the chain ask already picked the run's mode, which is inherited, never re-asked.
+DELEGATED vs INLINE keys on dispatch capability, not file presence. When dispatch is available, ask ONE question before GATHER, via AskUserQuestion - judge the modules via code-quality-analyzer seats (recommend it: the cheap seats absorb the reads), or in-session? - unless a calling flow (a mode word after the topic) or the opening ask already picked the run's mode, which is inherited, never re-asked.
 
 ```ask
 Judge <the modules> through the code-quality-analyzer seats or in this session?

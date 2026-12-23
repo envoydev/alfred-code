@@ -102,3 +102,30 @@ for (const [stamp, brief, passes] of [['loop-quality-code-app', 'loop-quality-co
         const r = runHook('guard-unapproved-dispatch.js', { hook_event_name: 'PreToolUse', session_id: `g${seq}`, tool_name: 'Agent', tool_input: { subagent_type: 'alfred-code:node-implementer', prompt: `plan: ${brief}\nproject: ${root}/app\nFix it.\nnote: none` }, cwd: root }, { env: env(root), cwd: root });
         assert.equal(r.status === 0 && !/"(?:deny|ask)"/.test(r.stdout), passes, r.stdout + r.stderr);
     });
+
+// The command blocks of the three parts, read out of the files, run in a project from the root as section 3 of the skill says.
+const STACK = path.join(import.meta.dirname, '..', 'stack');
+const REFS = path.join(STACK, 'skills', 'capture-quality', 'references');
+const BLOCKS = fs.readdirSync(REFS).flatMap((file) => [...fs.readFileSync(path.join(REFS, file), 'utf8').matchAll(/^( *)```bash\n([\s\S]*?)\n *```$/gm)].map((m) => String(m[2]).split('\n').map((l) => l.slice(String(m[1]).length)).join('\n').replaceAll('<docs-path>', '.alfred/docs')));
+for (const [words, unit, others] of [['code app, backend', 'app', ['.', 'backend']], ['code .', '.', ['app', 'backend']]] as const)
+    test(`the commands of a capture for ${unit} write to ${unit} alone`, () =>
+    {
+        assert.ok(BLOCKS.length >= 2, String(BLOCKS.length));
+        const root = world();
+        for (const dir of ['.', 'app', 'backend']) for (const part of ['hooks', 'skills']) fs.cpSync(path.join(STACK, part), path.join(root, dir, '.claude', part), { recursive: true });
+        const tree = (dir: string): string[] => fs.readdirSync(path.join(root, dir, '.alfred'), { recursive: true, encoding: 'utf8' }).filter((f) => !/^state(?:$|[\\/]quality-runs)/.test(f)).sort();
+        const run = (command: string) => { const r = spawnSync('bash', ['-c', command], { cwd: root, encoding: 'utf8', env: { ...bare(), CLAUDE_CODE_SESSION_ID: 'one' } }); assert.equal(r.status, 0, `${command}\n${r.stdout}${r.stderr}`); return r.stdout; };
+        put(path.join(TMP, 'acct', 'projects', 'p', 'one.jsonl'), '{}\n');
+        const at = path.join(root, unit);
+        put(path.join(at, '.alfred', 'docs', 'quality', 'ARCHITECTURE-ASSESSMENT.md'), 'As of: main@abcdef1\n');
+        const before = others.map(tree);
+        const mine = tree(unit);
+        const said = run(`node .claude/hooks/quality-run.js plan --skill capture -- '${words}'`);
+        assert.ok(said.includes(at), said);
+        run(`node .claude/skills/capture-quality/scripts/quality-state.js --root '${at}'`);
+        run(`node .claude/skills/capture-awareness/scripts/awareness-state.js --state --project '${at}'`);
+        for (const block of BLOCKS) run(`( cd '${at}' && ${block}\n)`);
+        assert.deepStrictEqual(others.map(tree), before);
+        for (const dir of ['.', 'app', 'backend']) assert.equal(spawnSync('git', ['-C', path.join(root, dir), 'status', '--porcelain'], { encoding: 'utf8' }).stdout, '', dir);
+        assert.notDeepStrictEqual(tree(unit), mine, 'the watch file of the docs');
+    });
