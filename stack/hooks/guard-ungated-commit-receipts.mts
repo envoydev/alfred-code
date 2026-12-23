@@ -139,18 +139,23 @@ export const CONSENT_PR = new RegExp(String.raw`(?<!\b(?:did|didn't|do|does|don'
 const MADE_PR_SHAPE = new RegExp(String.raw`^(?:(?:ok|okay|yes|please|now|then|great)[ \t]+){0,3}((?:can|could)[ \t]+you[ \t]+(?:please[ \t]+)?)?`
   + String.raw`(?:(?:commit|push|stage|add|fix|finish|update)(?![\w-])((?:[ \t]+[\w./-]+){0,4})[ \t]+and[ \t]+(?:then[ \t]+)?)?`
   + String.raw`(?:make|produce)[ \t]+(?:(?:a|an|the)[ \t]+)?(?:pr|pull[ -]request)`
-  + String.raw`(?:[ \t]+(?:about (?:it|this)|for (?:it|this|these changes)|with (?:these changes|it)|please|now|(?:to|into|against)[ \t]+(?!(?:the|a|an|be|review)(?![\w-]))[\w./-]+))*[ \t]*$`, 'i');
+  + String.raw`(?:[ \t]+(?:about (?:it|this)|for (?:it|this|these changes|this branch)|with (?:these changes|it)|please|now|(?:to|into|against)[ \t]+(?!(?:the|a|an|be|review)(?![\w-]))[\w./-]+))*[ \t]*$`, 'i');
 // what that object never holds: another act, a second purpose, a condition or a negation
 const MADE_OBJECT_STOP = /(?<![\w-])(?:(?:commit|push|merge|release|deploy|publish)\w*|prs?|for|to|that|which|who|so|how|if|when|once|after|before|unless|until|not|no|never|or|dont)(?!\w)/i;
-const MADE_FILLER = /^(?:(?:ok|okay|yes|great|thanks|thank you|perfect|looks good|nice|please)(?:[ ,]+|$))+$/i;
+const FILLER_WORD = '(?:ok|okay|yes|great|thanks|thank you|perfect|looks good|nice|please)';
+const MADE_FILLER = new RegExp(`^(?:${FILLER_WORD}(?:[ ,]+|$))+$`, 'i');
+// a block the editor adds beside a message is no text of the user's
+const IDE_BLOCK = /<(ide_opened_file|ide_selection)>[\s\S]*?<\/\1>/g;
 const NOT_PLAIN = /["'`:~\u2018\u2019\u201c\u201d]|(?![\x00-\x7f])\p{L}|^[ \t]*>|^(?: {2}|\t)[ \t]*\S/mu;
-const MADE_SPLIT = /((?:[.!?]+(?=\s|$)|\n)+)/;
+// sentence ends, line ends, and a comma beside a filler word ('ok, make a PR', 'make a PR, please')
+const MADE_SPLIT = new RegExp(String.raw`((?:[.!?]+(?=\s|$)|\n|(?<=(?:^|[.!?,\n])[ \t]*${FILLER_WORD}),|,(?=[ \t]*${FILLER_WORD}[ \t]*(?:[.!?]|$)))+)`, 'im');
 // a message past this holds more than a request and its filler
 const MADE_CAP = 400;
 const SENTENCE_PARTS = /((?:[!?\n]|\.{2,}|\.(?![\p{L}\\/]))+)/u;
 export function madePrAsk(text: string): boolean {
-  if (text.length > MADE_CAP || NOT_PLAIN.test(text)) return false;
-  const parts = text.split(MADE_SPLIT);
+  const own = text.includes('<ide_') ? text.replace(IDE_BLOCK, '\n') : text;
+  if (own.length > MADE_CAP || NOT_PLAIN.test(own)) return false;
+  const parts = own.split(MADE_SPLIT);
   let requests = 0;
   for (let i = 0; i < parts.length; i += 2) {
     const sentence = (parts[i] as string).trim();
@@ -306,7 +311,8 @@ export function actSlices(clean: string, bounds: number[], m: RegExpExecArray): 
 }
 // Is this match no act: the verb used as a noun ('the push', 'commit messages') or in a question about the past ('why did you push').
 export function actIsNoun({ clause, before, after }: ActSlices, m: RegExpExecArray) {
-  if ((NOUN_BEFORE.test(before) && !ACT_BEFORE.test(before)) || WHY_CLAUSE.test(clause)) return true;
+  const near = before.slice(-BEFORE_REACH);
+  if ((NOUN_BEFORE.test(near) && !ACT_BEFORE.test(near)) || WHY_CLAUSE.test(clause)) return true;
   return /^commit$/i.test(m[0].trim()) && NOUN_AFTER.test(after);
 }
 // An act verb whose object is nothing ('commit nothing', 'push none of it', 'merge no branch') refuses the act it names, like
@@ -320,8 +326,17 @@ export function actNegated(clean: string, bounds: number[], m: RegExpExecArray, 
   const nk = boundAfter(bounds, z);
   const nextEnd = nk < bounds.length ? bounds[nk] : undefined;
   const answeredNo = nextEnd !== undefined && ANSWERED_NO.test(clean.slice(z, nextEnd));
-  return answeredNo || NOTHING_OBJECT.test(after) || NEGATION_BEFORE.test(before) || STOP_BEFORE.test(before) || NEGATION_AFTER.test(after)
-    || BARE_NO_AFTER.test(after) || DEFERRAL_CLAUSE.test(clause) || (CI_DEFERRAL.test(clause) && !MERGE_VERB.test(m[0].trim())) || (REVIEW_DEFERRAL.test(clause) && CLASS_PUSH.test(m[0].trim())) || USER_KEEPS.test(clause);
+  if (answeredNo || NOTHING_OBJECT.test(after) || NEGATION_BEFORE.test(before) || STOP_BEFORE.test(before.slice(-BEFORE_REACH)) || NEGATION_AFTER.test(after) || BARE_NO_AFTER.test(after)) return true;
+  const said = clauseTests(clause);
+  return said.deferred || (said.ci && !MERGE_VERB.test(m[0].trim())) || (said.review && CLASS_PUSH.test(m[0].trim())) || said.kept;
+}
+// The tests that read the text right before an act word ('the ', 'stop ') look this far back, and no further.
+const BEFORE_REACH = 300;
+// What the clause as a whole says. The last clause's answers are kept: a long one holds many act words.
+let clauseRead = { clause: '', deferred: false, ci: false, review: false, kept: false };
+function clauseTests(clause: string) {
+  if (clause !== clauseRead.clause) clauseRead = { clause, deferred: DEFERRAL_CLAUSE.test(clause), ci: CI_DEFERRAL.test(clause), review: REVIEW_DEFERRAL.test(clause), kept: USER_KEEPS.test(clause) };
+  return clauseRead;
 }
 // Is this act word part of a name? A file or a compound ('fix src/commit.ts', 'hooks/commit-gate', 'commit-api') asks for
 // nothing and refuses nothing. 'name': it touches '/', '\', a hyphen or a dot followed by a letter, or stands in a quoted
@@ -356,7 +371,7 @@ export function nameRole(text: string, m: RegExpExecArray): 'word' | 'name' | 't
   const behind = (/^[\p{L}\p{N}_\\/-]*/u.exec(tail) as RegExpExecArray)[0];
   const token = before + m[0] + behind;
   // a typed '/commit' that follows 'run' or 'use' is the act, not a path; a message that is the command alone asks for none
-  if (before === '/' && /\b(?:run|use)\s+\/$/i.test(lead) && JOINED_ACTS.test(token.slice(1)) && !/^\.\p{L}/u.test(tail.slice(behind.length))) return 'word';
+  if (before.startsWith('/') && /\b(?:run|use)\s+$/i.test(lead.slice(0, lead.length - before.length)) && JOINED_ACTS.test(token.slice(1)) && !/^\.\p{L}/u.test(tail.slice(behind.length))) return 'word';
   // a sentence's dot with no space behind it ('Done.Commit it'): a word, where a space or the end follows the act word
   const sentenceDot = /[\p{L}\p{N}]\.$/u.test(lead) && /^(?:\s|$)/.test(tail) && !/[\\/]\S*$/.test(lead);
   const dotted = !sentenceDot && (/^\.\p{L}/u.test(tail) || /(?:^|[\p{L}\p{N}\s])\.$/u.test(lead));
@@ -371,11 +386,14 @@ export function nameRole(text: string, m: RegExpExecArray): 'word' | 'name' | 't
 // The rule holds only where another word stands between: an act word right behind its negation is refused whatever is glued
 // to it ('do not commit.go on', 'never push.ts').
 const FILE_EXTENSION = /\.(?:[cm]?[jt]sx?|json|md|mdx|txt|ya?ml|toml|sh|ps1|py|rb|go|rs|java|cs|html|css|vue|sql|xml|lock|cfg|ini)(?![\p{L}\p{N}_])/u;
-const NEGATION_DIRECT = /(?:(?<![\w-])(?:not|never|don'?t|no|stop|hold off(?: on)?(?: the)?)|\bcannot|\bcan'?t)[ \t]+[("'`*_[]*(?:[\w.-]*\/[\w./-]*[ \t]+)?(?:[\w.\\/-]*[\\/.-])?$/i;
+const NEGATION_DIRECT = /(?:(?<![\w-])(?:not|never|don'?t|no|stop|hold off(?: on)?(?: the)?)|\bcannot|\bcan'?t)[ \t]+(?:ever[ \t]+)?[("'`*_[]*(?:[\w.-]*\/[\w./-]*[ \t]+)?(?:[\w.\\/-]*[\\/.-])?$/i;
 export function clearFile(text: string, m: RegExpExecArray): boolean {
   const end = m.index + m[0].length;
-  // the dot of the file name ends the clause, so a second act joined behind it is read from here ('... commit.ts or commit')
-  if (NEGATION_DIRECT.test(text.slice(Math.max(0, m.index - TOKEN_REACH), m.index)) || /^\S*[ \t]+n?or[ \t]+(?:commit|push)/i.test(text.slice(end, end + TOKEN_REACH))) return false;
+  // the dot of the file name ends the clause, so a second act joined behind it is read from here ('... commit.ts or commit',
+  // '... commit.ts, stage or commit', and '... commit.ts and commit' where that closes the sentence)
+  if (NEGATION_DIRECT.test(text.slice(Math.max(0, m.index - TOKEN_REACH), m.index))) return false;
+  const next = text.slice(end, end + TOKEN_REACH);
+  if (/^\S*(?:[ \t]+[\w-]+,?){0,3}?[ \t]+n?or[ \t]+(?:commit|push)/i.test(next) || /^\S*[ \t]+and[ \t]+(?:commit|push)[ \t]*(?:[.!?\n]|$)/i.test(next)) return false;
   const token = (/(?<!\S)\S*$/.exec(text.slice(Math.max(0, m.index - TOKEN_REACH), m.index)) || [''])[0] + m[0] + (/^\S*/.exec(text.slice(end, end + TOKEN_REACH)) as RegExpExecArray)[0];
   return FILE_EXTENSION.test(token) || /^["'`(]*\.{1,2}[\\/]/.test(token) || inQuotedPath(text, m.index, end);
 }
@@ -405,9 +423,9 @@ export function consentIn(text: string, gate: string | undefined, detail?: Readi
       const slices = actSlices(clean, bounds, m);
       const { after } = slices;
       const role = re === CONSENT_VERB ? nameRole(clean, m) : 'word';
-      // a commit word beside a generic yes names what the yes is for, whatever role it plays
-      if (push && /^commit/i.test(m[0])) other = true;
       if (actIsNoun(slices, m)) continue;
+      // a commit word beside a generic yes names what the yes is for, whatever role it plays; a noun ('the commit') names none
+      if (push && /^commit/i.test(m[0])) other = true;
       const negated = actNegated(clean, bounds, m, slices);
       if (role === 'name') {
         if (!negated) continue;
@@ -562,10 +580,28 @@ export function withoutExclusions(text: string): { rest: string, excluded: strin
 // ignored: each doubt leaves the commit refused.
 export const underExcluded = (file: string, excluded: string[]) => excluded.some((p) => `/${file.toLowerCase()}/`.includes(`/${p.toLowerCase()}/`));
 // a 'Hold', 'No' or 'Not yet' picked on a question that names the act refuses it, whatever question the yes answered
-const NO_PICK = /^\s*(?:hold|no|not yet)(?![\w-])/i;
-export const pickedNo = (question: string, label: string, gate: string | undefined) =>
-  (gate === 'PUSH-GATE' ? /\b(?:push|publish|release|ship|merge|PR\b|pull[\s-]?request)/i : /\b(?:commit|land)/i).test(question)
-  && NO_PICK.test(label) && !consentIn(normQuote(label), gate);
+const NO_PICK = /^\s*(?:hold|no|not yet|not now|cancel)(?![\w-])/i;
+const QUESTION_LEAD = String.raw`^\s*(?:(?:and|also|so|ok|now|then)[\s,]+)*(?:(?:shall|should|can|may)\s+(?:i|we)\s+|(?:do you want|want|would you like)\s+(?:me\s+)?to\s+)?(?:(?:also|now|then)\s+)?`;
+// Does the question's asking sentence open with another act than this gate's ('Force push?', 'Include it in the commit?'), with
+// no act of this gate joined to it ('Commit and push?')? Where that cannot be told, it asks this act.
+function asksOtherAct(question: string, gate: string | undefined, pr: boolean) {
+  const asked = question.split(/(?<=[.!?])\s+/).filter(Boolean).at(-1) || '';
+  const push = gate === 'PUSH-GATE';
+  const opens = push && pr ? '|open|create|make' : '';
+  const other = `${push ? 'commit' : 'push|release|publish'}|merge|force|include|add|squash|amend|bump|split|reword|update|delete|tag|rebase${opens ? '' : '|open|create|make'}`;
+  const own = push ? `push|publish|release|ship|merge${opens}` : 'commit|land';
+  return new RegExp(`${QUESTION_LEAD}(?:${other})\\b`, 'i').test(asked) && !new RegExp(String.raw`(?:\b(?:and|then)|[&+,/])\s*(?:(?:then|also)\s+)?(?:${own})\b`, 'i').test(asked);
+}
+// A label that names a pull request, opened or made.
+export const bareLabel = (label: unknown) => String(label).replace(/\s*\(recommended\)\s*$/i, '');
+export const namesPr = (label: unknown) => CONSENT_PR.test(String(label)) || madePrAsk(bareLabel(label));
+export function pickedNo(question: string, label: string, gate: string | undefined, pr = false) {
+  const said = normQuote(label).replace(CURLY_APOSTROPHE, "'");
+  const act = gate === 'PUSH-GATE' ? 'push' : 'commit';
+  if (!NO_PICK.test(said) && !new RegExp(String.raw`^don'?t\s+${act}(?![\w-])`, 'i').test(said)) return false;
+  return (gate === 'PUSH-GATE' ? /\b(?:push|publish|release|ship|merge|PR\b|pull[\s-]?request)/i : /\b(?:commit|land)/i).test(question)
+    && !asksOtherAct(question, gate, pr) && !consentIn(said, gate);
+}
 // The trivial-diff exit skips the verify receipt only, never the user's word (N01, 2026-11-27: a one-line commit went through
 // with none). Consent is read from the LATEST typed turn alone - a sentence the commit reading takes - or from a picked
 // option label it takes that landed after that turn (the controller's ruling: an old 'commit it' never covers a later change).
@@ -579,7 +615,8 @@ export function trivialConsent(scan: Scan, takesExcluded: (excluded: string[]) =
     if (readTurn(last.text, 'COMMIT-GATE').asks && !(excluded.length && takesExcluded(excluded))) return true;
   }
   const since = last ? (last.ts || Infinity) : -1;   // a typed turn with no time is the newest: no earlier answer counts
-  const yes = (label: string) => consentIn(label, 'COMMIT-GATE');
+  // the apostrophe straight, or a picked 'Don\u2019t commit' reads as a yes
+  const yes = (label: string) => consentIn(label.replace(CURLY_APOSTROPHE, "'"), 'COMMIT-GATE');
   // only a person's answer is their word: a hook's own answer (auto-run's pick) is nobody's consent, as quoteTyped and answeredWaiver already read it (a.user: byUser)
   const refusedAfter = (ts: number) => scan.answers.some((a) => a.user && a.ts > ts && a.picks?.some(([question, label]) => pickedNo(question, label, 'COMMIT-GATE')));
   return scan.answers.some((a) => a.user && a.ts > since && !refusedAfter(a.ts) && (a.picks

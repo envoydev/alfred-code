@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { CONSENT_PR, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, consentIn, harnessRow, madePrAsk, normQuote, pickedNo, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
+import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, pickedNo, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { quoteTyped, receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
@@ -394,18 +394,22 @@ export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string
 function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, gate: string | undefined): boolean {
   const scan = transcriptScan(ctx);
   const words: Array<{ ts: number, no: boolean }> = [];
+  const pr = namesPr(label);
+  // only what came after the pick is read: a long turn before it costs nothing
   for (const t of scan.typedRaw) {
+    if (!(t.ts > since)) continue;
     const read = readTurn(t.said ?? t.text, gate);
-    if (read.refused || (read.prRefused && CONSENT_PR.test(String(label)))) words.push({ ts: t.ts, no: true });
+    if (read.refused || (read.prRefused && pr)) words.push({ ts: t.ts, no: true });
     else if (read.asks && !t.notice) words.push({ ts: t.ts, no: false });
   }
   for (const a of scan.answers) {
+    if (!(a.ts > since)) continue;
     for (const [question, one] of a.picks || []) {
-      if (pickedNo(question, one, gate)) words.push({ ts: a.ts, no: true });
+      if (pickedNo(question, one, gate, pr)) words.push({ ts: a.ts, no: true });
       else if (a.user && pickConsents(question, one, gate)) words.push({ ts: a.ts, no: false });
     }
   }
-  return words.filter((w) => w.ts > since).sort((a, b) => a.ts - b.ts).at(-1)?.no === true;
+  return words.sort((a, b) => a.ts - b.ts).at(-1)?.no === true;
 }
 
 // Is the message a quote is cut from itself a yes to the gate's act? A cut can leave the refusal behind ('do not open a PR'
@@ -424,7 +428,7 @@ export function cutFromConsent(ctx: UngatedCommitContext, quote: string, gate: s
 // names the act itself ('Commit only' stays none), else the question's. A reader that cannot load or run is no yes.
 export function pickConsents(question: string, label: string, gate: string | undefined): boolean {
   // 'Make the PR' asks for the publish as a typed message does, by the same whole-message shape
-  if (gate === 'PUSH-GATE' && madePrAsk(label.replace(/\s*\(recommended\)\s*$/i, ''))) return true;
+  if (gate === 'PUSH-GATE' && madePrAsk(bareLabel(label))) return true;
   try {
     const { commitConsentPick } = pickRoute();
     if (gate !== 'PUSH-GATE') return commitConsentPick(question, label);

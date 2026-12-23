@@ -1742,7 +1742,8 @@ Nothing to do in an installed project beyond the update.
 - 'do not produce a PR' and 'make no PR' open no pull request; a plain 'push' beside them still counts.
 - A 'yes' or 'go ahead' beside a commit word asks for no push. 'do not commit' refuses whatever follows it
   with no space ('do not commit.ts files').
-- A 'Hold', 'No' or 'Not yet' you pick takes an earlier picked yes back, and a hook's own pick never lifts your no.
+- A 'Hold', 'No' or 'Not yet' you pick on a question about the same act takes an earlier picked yes back, and a
+  hook's own pick never lifts your no.
 
 Nothing to do in an installed project beyond the update.
 

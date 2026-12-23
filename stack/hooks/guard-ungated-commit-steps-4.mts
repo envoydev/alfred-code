@@ -105,6 +105,8 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (authorized) r.quote = authorized;
   else if (answered) r.answered = answered;
   if (authorized) {
+    const madeHint = opts && opts.gate === 'PUSH-GATE' && /\b(?:make|produce)\s+(?:(?:a|an|the)\s+)?(?:pr|pull[ -]request)\b/i.test(authorized)
+      ? ' - \'make a PR\' counts only where the whole message asks for it: ask the user to say \'open the PR\'' : '';
     if (!consents(authorized)) {
       const verbs = opts && opts.gate === 'PUSH-GATE'
         ? "publish verb left standing (push, merge, release, ship) and opens no pull request - a commit-only answer ('commit it') consents to no push, and a generic yes counts only when no commit-only act is named"
@@ -112,7 +114,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       r.problem = authorized.length > CONSENT_QUOTE_CAP
         ? `the authorized: quote runs past ${CONSENT_QUOTE_CAP} characters - a consent is the user's own answer, quoted; this is no answer`
         : foreignQuote(authorized) ? `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is not in English${FOREIGN_HINT}`
-        : `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) carries no ${verbs} - a negation, a stop, a deferral or 'myself' in its clause refuses the verb; it records the user saying something, not the user asking for THIS act${opts && opts.gate === 'PUSH-GATE' && PREPARED_PR.test(authorized) ? ` - ${PREPARE_HINT}` : ''}${answerHint(ctx)}`;
+        : `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) carries no ${verbs} - a negation, a stop, a deferral or 'myself' in its clause refuses the verb; it records the user saying something, not the user asking for THIS act${opts && opts.gate === 'PUSH-GATE' && PREPARED_PR.test(authorized) ? ` - ${PREPARE_HINT}` : ''}${madeHint}${answerHint(ctx)}`;
       return r;
     }
     if (isOwnOptionLabel(ctx, authorized)) {
@@ -125,12 +127,12 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       const passing = only && consents(only) && !isOwnOptionLabel(ctx, only) && quoteTyped(ctx, only, transcriptScan(ctx), opts && opts.gate)
         && (!(opts && opts.gate === 'PUSH-GATE') || cutFromConsent(ctx, only, 'PUSH-GATE'));
       r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is not in any message the user typed - ${passing ? `the user typed only "${only}" - write authorized: "${only}" and put the question on the VERIFIED line`
-        : only ? 'the words the user did type ask for no such act - ask the user with AskUserQuestion' : 'quote the user\'s own words, or ask'}`;
+        : only ? 'the words the user did type ask for no such act - ask the user with AskUserQuestion' : 'quote the user\'s own words, or ask'}${madeHint}`;
       return r;
     }
     // a quote that pushes is read in the message it is cut from, so a cut can leave no refusal behind
     if (opts && opts.gate === 'PUSH-GATE' && !cutFromConsent(ctx, authorized, 'PUSH-GATE')) {
-      r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is cut from a message that, read whole, does not ask for this push - ask the user with AskUserQuestion, then write \`answered: <the chosen label>\``;
+      r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is cut from a message that, read whole, does not ask for this push - ask the user with AskUserQuestion, then write \`answered: <the chosen label>\`${madeHint}`;
       return r;
     }
   } else if (answered) {
