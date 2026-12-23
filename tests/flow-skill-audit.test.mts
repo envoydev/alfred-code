@@ -18,7 +18,7 @@ const registryFindings = (...names: string[]) => lintSharedRules({ rules: Object
 const shared = () => JSON.parse(read('meta/shared-rules.json')).rules;
 
 const TRIO_OWNER = 'stack/skills/task-solve-cross/references/domain-trio-protocol.md';
-const TRIO_COPIES = [TRIO_OWNER, ...['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality', 'task-build-from-scratch']
+const TRIO_COPIES = [TRIO_OWNER, ...['loop-quality', 'task-build-from-scratch']
     .map((s) => `stack/skills/${s}/references/domain-trio-protocol.md`)];
 
 // ---- BLOCKER 1 (C1, D4): the vendored trio fan-out obeys the agent cap ------------------------------------------
@@ -38,7 +38,7 @@ test('D4: the fan-out cap is one registered rule across its five phrasings', () 
     assert.ok(entry, 'fan-out-cap is registered');
     assert.strictEqual(entry.owner.file, 'stack/skills/task-solve-cross/references/execution-modes.md');
     const files = copiesOf(entry);
-    for (const f of [...TRIO_COPIES, 'stack/skills/task-solve/references/step-mechanics.md', 'stack/skills/task-implement/SKILL.md', 'stack/skills/loop-test-coverage-quality/SKILL.md'])
+    for (const f of [...TRIO_COPIES, 'stack/skills/task-solve/references/step-mechanics.md', 'stack/skills/task-implement/SKILL.md', 'stack/skills/loop-quality/references/test-coverage-quality.md'])
         assert.ok(files.includes(f), `${f} is a pinned copy`);
     assert.deepStrictEqual(registryFindings('fan-out-cap'), []);
 });
@@ -52,14 +52,16 @@ test('trio protocol: two failed fix rounds end in ONE marked ask, never a bare e
     }
 });
 
-// ---- the three improvement loops ------------------------------------------------------------------------------
-const LOOPS = ['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality'];
+// ---- the improvement loop, one since it took in the three ------------------------------------------------------
+const LOOPS = ['loop-quality'];
+// The plan, stamp and structural asks of the two big tiers stand in their own reference.
+const loopAsks = (name: string) => `${skill(name)}\n${read(`stack/skills/${name}/references/substantial-tier.md`)}`;
 const BLOCKED_RETRY = "is the gate working, not a fault - on 'continue', re-issue the same Skill call: the answered offer lets it through until the context grows 1.5x past it";
 // The ask templates a skill carries (lint check 61's shape): the question line, then each option's label in order.
 const asksIn = (text: unknown) => askBlocks(String(text)).map((b) => ({ question: b.question, options: b.options.map((o) => o.label) }));
 const askWith = (text: string, first: string) => asksIn(text).find((a) => a.options[0] === first);
 
-// C5, D5, MATERIAL loop-architecture-quality:27 / loop-code-quality:33: guard-fresh-session-start re-arms on 1.5x growth
+// C5, D5, MATERIAL loop-architecture-quality:27 / loop-code-quality:33: guard-fresh-session-start re-arms on 1.5x growth // legacy
 // (tests/guard-hooks.test.mts 'the size offer is answerable - the retry passes'), so a loop retries an answered block.
 test('C5: a loop re-issues a capture call the fresh-session guard blocked, never reads the capture\'s SKILL.md instead', () => {
     for (const name of LOOPS) {
@@ -71,11 +73,6 @@ test('C5: a loop re-issues a capture call the fresh-session guard blocked, never
         const fresh = askWith(skill(name), 'Resume in a fresh session (Recommended)');
         assert.ok(fresh && fresh.options.includes('Continue here'), `${name}: the blocked capture's fresh-session ask is a template`);
     }
-    const entry = shared()['loop-blocked-capture-retry'];
-    assert.ok(entry, 'registered');
-    // `loop-quality` carries it too while it stands beside the three loops it replaces.
-    assert.deepStrictEqual(copiesOf(entry).sort(), [...LOOPS, 'loop-quality'].map((n) => `stack/skills/${n}/SKILL.md`).sort());
-    assert.deepStrictEqual(registryFindings('loop-blocked-capture-retry'), []);
 });
 
 // C6, D6, MATERIAL loop-*:63/67/55: the close's commit ask is the flows' template - the local commit recommended (the user's
@@ -91,22 +88,17 @@ test('C6: every loop close recommends the local commit and routes it through the
         assert.match(flat(skill(name)), /- 'Commit now \(Recommended\)' - `habits-commit-checkpoint`, whole/, `${name}: a commit runs the checkpoint`);
         assert.ok(askWith(skill(name), 'Tear it down (Recommended)'), `${name}: the tear-down ask is marked too`);
     }
-    for (const name of ['loop-architecture-quality', 'loop-code-quality']) {
-        const mech = flat(read(`stack/skills/${name}/references/loop-mechanics.md`));
-        assert.doesNotMatch(mech, /commit now \/ hold/, `${name}/loop-mechanics.md: the report rules name the same ask`);
-        assert.match(mech, /'Commit now \(Recommended\)', which runs `habits-commit-checkpoint` whole \/ 'Hold - review the diff first'/);
-    }
-    assert.doesNotMatch(shared()['loop-close-commit-ask']._note, /commit now \/ hold/, 'the registry note describes the new shape');
-    assert.deepStrictEqual(registryFindings('loop-close-commit-ask'), []);
+    for (const name of LOOPS)
+        assert.doesNotMatch(flat(read(`stack/skills/${name}/references/loop-mechanics.md`)), /commit now \/ hold/, `${name}/loop-mechanics.md: no second, unmarked form of the ask`);
 });
 
 // MATERIAL loop-*:19/40/49, :19/44/53, :17/30/33: the mode, plan-approval and structural asks each mark one option.
 test('loops: the mode, plan-approval and structural asks each mark exactly one option first', () => {
     for (const name of LOOPS) {
-        const text = flat(skill(name));
+        const text = flat(loopAsks(name));
         assert.match(text, /ask ONE question before ANALYZE/, `${name}: the mode-ask-at-start marker stays`);
         assert.match(text, /the mark sits on the mode the `habits-execution-strategy` verdict picks/, `${name}: the mode ask's mark`);
-        const raw = skill(name);
+        const raw = loopAsks(name);
         assert.ok(askWith(raw, 'In this session (Recommended)'), `${name}: the mode ask is a template, this session first`);
         assert.doesNotMatch(text, /approve-and-build vs changes-needed/, `${name}: the unmarked approval ask is gone`);
         assert.deepStrictEqual((askWith(raw, 'Approve and build (Recommended)') || {}).options, ['Approve and build (Recommended)', 'Changes needed'], `${name}: the approval ask's mark`);
@@ -117,40 +109,37 @@ test('loops: the mode, plan-approval and structural asks each mark exactly one o
     assert.deepStrictEqual(registryFindings('mode-ask-at-start'), []);
 });
 
-// MINOR loop-architecture-quality:51, loop-code-quality:55: an INLINE answer never dispatches a resolver seat.
+// MINOR loop-architecture-quality:51, loop-code-quality:55: an INLINE answer never dispatches a resolver seat. // legacy
 test('loops: a red routes to a resolver seat only in DELEGATED mode', () => {
-    for (const name of ['loop-architecture-quality', 'loop-code-quality']) {
+    for (const name of LOOPS) {
         const text = flat(skill(name));
         assert.match(text, /a red routes, in DELEGATED mode, to the matching build- or test-failure resolver seat where the project installed one/, name);
         assert.match(text, /INLINE, or with no matching seat installed, fix the red in-session/, name);
-        assert.match(text, /green across the round/, `${name}: the loop-green-across-round marker stays`);
+        assert.match(text, /green across the round/, name);
     }
-    assert.deepStrictEqual(registryFindings('loop-green-across-round'), []);
 });
 
-// MINOR loop-architecture-quality:9, loop-test-coverage-quality:9: no see-also into a sibling loop.
+// MINOR loop-architecture-quality:9, loop-test-coverage-quality:9: no see-also into a sibling loop. // legacy
 test('loops: the opening paragraph carries no see-also into a sibling loop', () => {
-    assert.doesNotMatch(flat(skill('loop-architecture-quality')), /the code-focused counterpart is `loop-code-quality`/);
-    assert.doesNotMatch(flat(skill('loop-test-coverage-quality')), /exactly like `loop-architecture-quality` for architecture/);
+    assert.doesNotMatch(flat(skill('loop-quality')), /the code-focused counterpart is|exactly like `loop-/);
 });
 
-// MINOR loop-code-quality:23: each staged-mode companion is named with the step that reads it.
-test('loop-code-quality: each staged companion is named with the step that reads it', () => {
-    const text = flat(skill('loop-code-quality'));
+// MINOR loop-code-quality:23: each staged-mode companion is named with the step that reads it. // legacy
+test('the quality loop: each staged companion is named with the step that reads it', () => {
+    const text = flat(read('stack/skills/loop-quality/references/code-quality.md'));
     for (const piece of [/`references\/rules\.md` \(before the first stage's first pass\)/, /`references\/stage-close\.md` \(at each stage STOP or pause, and on resume\)/,
         /`references\/delegated-mode\.md` \(DELEGATED only, before the first dispatch\)/, /`references\/worked-example\.md` \(optional/, /`references\/bootstrap\.md` \(a missing or empty loops folder\)/])
         assert.match(text, piece);
     assert.doesNotMatch(text, /each Read at the step of `staged-mode\.md` that names it/);
 });
 
-// MINOR loop-test-coverage-quality:28 (D3): no per-stack runner list in the generic loop; :66: the resume block is a template.
-test('loop-test-coverage-quality: the runner default is the house testing skill\'s, and the resume block is a fenced template', () => {
-    const text = skill('loop-test-coverage-quality');
+// MINOR loop-test-coverage-quality:28 (D3): no per-stack runner list in the generic loop; :66: the resume block is a template. // legacy
+test('the quality loop: the runner default is the house testing skill\'s, and the resume block is a fenced template', () => {
+    const text = read('stack/skills/loop-quality/references/test-coverage-quality.md');
     assert.doesNotMatch(flat(text), /plain JS\/TS: Vitest; \.NET: xUnit/);
-    assert.match(flat(text), /propose the runner the stack's house testing skill records as its default \(absent one, the framework's own documented default, cited\)/);
-    const block = (text.match(/```text\n\s*(RESUME - loop-test-coverage-quality[\s\S]*?)```/) || [])[1] || '';
-    assert.ok(block, 'a fenced RESUME BLOCK');
-    for (const field of ['Invocation:', 'rounds consumed', 'Read first:', '## Resume', 'Remaining weak points, tier order']) assert.ok(block.includes(field), `the block carries ${field}`);
+    assert.match(flat(text), /propose the runner the stack's house testing skill records as default \(else the framework's documented one, cited\)/);
+    // The run file carries what the block used to: the block is the one command that resumes it.
+    assert.match(read('stack/skills/loop-quality/references/loop-mechanics.md'), /```text\n<the printed command>\n```/);
 });
 
 // ---- the single-chat twins, the greenfield build and the upgrade flow ----------------------------------------
@@ -400,8 +389,8 @@ test('task-verify-code: the in-process probe is stated for any stack, the .NET h
 });
 
 // ---- audit 2026-10-14 (skills-flows): the no-decision rows ----------------------------------------------------------
-const FLOW_SKILLS = ['issue-diagnoser', 'issue-signatures-ci', 'issue-signatures-runtime', 'loop-architecture-quality', 'loop-code-quality',
-    'loop-test-coverage-quality', 'task-build-from-scratch', 'task-design', 'task-implement', 'task-solve', 'task-solve-cross', 'task-verify-code',
+const FLOW_SKILLS = ['issue-diagnoser', 'issue-signatures-ci', 'issue-signatures-runtime', 'loop-quality',
+    'task-build-from-scratch', 'task-design', 'task-implement', 'task-solve', 'task-solve-cross', 'task-verify-code',
     'task-verify-plan', 'task-version-upgrade'];
 const flowFiles = () => FLOW_SKILLS.flatMap((n) => {
     const dir = path.join(ROOT, 'stack/skills', n);
@@ -417,7 +406,7 @@ test('SKF-05: no flow skill hands off, purges or deletes a note on the navigatio
     const close = flat(skill('issue-diagnoser'));
     // 2026-10-24: the cursor is a note on the handoff bus, and the reusable half lands in the findings file the next run greps.
     assert.match(close, /Purge this run's cursor \(`node \.claude\/hooks\/handoff\.js purge <slug>`\); when the cause was proven, first write the signature and its fix into the findings file's `Cause` stamp - the reusable half, which a later diagnosis greps `<docs-path>\/work\/diagnoses\/` for/);
-    assert.match(flat(read('stack/skills/loop-code-quality/references/staged-mode.md')), /purge the run's handoff notes fold-first/);
+    assert.match(flat(read('stack/skills/loop-quality/references/staged-mode.md')), /purge the run's handoff notes fold-first/);
 });
 
 // SKF-09 / SKF-15: task-design and task-verify-plan collided at Jaccard 0.278 with neither naming the other's case; the
@@ -469,25 +458,20 @@ test('SKF-13: the runtime catalogue routes multi-source evidence one way - the g
 
 // SKF-14: plan_review is the user's approval field; the plan audit's own record is its Passes: line.
 test('SKF-14: the loops record the plan audit by its Passes: line', () => {
-    for (const n of ['loop-architecture-quality', 'loop-code-quality']) {
-        assert.match(flat(skill(n)), /\*\*Gate the plan\*\* - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line\./, n);
+    for (const n of LOOPS) {
+        assert.match(flat(loopAsks(n)), /\*\*Gate the plan\*\* - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line\./, n);
         assert.doesNotMatch(skill(n), /recording `plan_review: approved\|waived`/, n);
     }
     assert.match(skill('task-verify-plan'), /^Passes: {4}risk <v> \| scope <v>/m, 'the field the loops copy exists');
 });
 
 // SKF-16: the coverage loop forbade weakened and assertion-free tests with no sweep and no report field behind the rule.
-test('SKF-16: the coverage loop vendors the anti-gaming sweep, records its baseline and reports the verdict', () => {
-    const t = flat(skill('loop-test-coverage-quality'));
-    assert.match(t, /round 1 also records the sweep baseline: HEAD, or on a dirty tree the sha `git stash create` prints/);
-    assert.match(t, /Read `references\/anti-gaming-sweep\.md` and run its four commands against the sweep baseline/);
-    assert.match(t, /`Anti-gaming: <clean \| what was reverted>`/);
-    assert.match(skill('loop-test-coverage-quality'), /^ {2}Sweep baseline: <sha recorded at round 1>/m, 'the RESUME BLOCK carries the baseline');
-    const entry = shared()['anti-gaming-sweep-commands'];
-    // the architecture loop vendors it too since the 2026-10-30 audit (SKF-05 ruling)
-    assert.deepStrictEqual(copiesOf(entry), ['stack/skills/loop-code-quality/references/anti-gaming-sweep.md', 'stack/skills/loop-architecture-quality/references/anti-gaming-sweep.md', 'stack/skills/loop-quality/references/anti-gaming-sweep.md', 'stack/skills/loop-test-coverage-quality/references/anti-gaming-sweep.md']);
-    assert.deepStrictEqual(registryFindings('anti-gaming-sweep-commands'), []);
-    assert.match(flat(read('stack/skills/loop-test-coverage-quality/references/anti-gaming-sweep.md')), /Any hit is a BLOCKER/);
+test('SKF-16: the quality loop vendors the anti-gaming sweep, records its baseline and reports the verdict', () => {
+    const t = flat(skill('loop-quality'));
+    assert.match(t, /records the sweep baseline - HEAD, or on a dirty tree the sha `git stash create` prints/);
+    assert.match(t, /Read `references\/anti-gaming-sweep\.md` and run its four commands against the unit's baseline/);
+    assert.match(flat(read('stack/skills/loop-quality/references/loop-mechanics.md')), /\*\*Anti-gaming\*\* - the sweep's result, or `not run - nothing shipped`/);
+    assert.match(flat(read('stack/skills/loop-quality/references/anti-gaming-sweep.md')), /Any hit is a BLOCKER/);
 });
 
 // SKF-04 (the user's ruling, option A): the upgrade carried a legacy `--auto` that 'skips the gate' beside auto-mode, which
@@ -514,7 +498,7 @@ test('SKF-04: the upgrade has one auto mode, and its hard stop waits for the use
 const MODES_PARAGRAPH = "**Modes.** Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands (`/alfred-code:mode:auto-run on`, `/alfred-code:mode:scoring on`); each stays on, new sessions included, until its off command, and a hook line on each prompt says which are on. Under the hook's auto-run contract, follow it. With no hook line (hooks off, a host that runs none), a mode is on only when the user said so in this conversation and holds for this conversation: under auto-run each stop takes its `(Recommended)` option while the user is away (no typed prompt in the last 10 minutes), listed in the close, one whose question opens 'waits for you:' waits, nothing goes outward, no fresh-session hand-off; under scoring this run's output is graded before it is handed over. A `--mode-*` token after the command is no part of the request and switches nothing: drop it and say the mode commands replaced it.";
 test('every flow paragraph names the mode commands and no flag', () => {
     const files = copiesOf(shared()['auto-mode-contract']);
-    assert.strictEqual(files.length, 15, 'the owner and its 14 sites (the five capture parts read their router\'s paragraph, audit 2026-10-30 SKC-06)');
+    assert.strictEqual(files.length, 12, 'the owner and its 11 sites (the five capture parts read their router\'s paragraph, audit 2026-10-30 SKC-06)');
     for (const file of files) {
         const t = read(file);
         assert.ok(t.includes(MODES_PARAGRAPH), `${file} carries the modes paragraph on one line`);

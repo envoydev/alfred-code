@@ -47,8 +47,8 @@ export const SHELL_GREP = /^(?:grep|egrep|fgrep|rg|select-string|sls)$/i;
 // handed them, its first reads bringing the rest (the user's ruling of 2026-10-22, 'Hold its first review skill'); the
 // architecture analyzer is handed the architecture doc only inside an architecture quality run, never the map capture's.
 export const RUN_NAME = /^(?:(?:alfred-)?(?:capture|loop|task|issue|mode)-[\w-]+|review-code|review-security|code-review|security-review)$/;
-const REVIEW_RUN = /^(?:review-code|review-security|code-review|security-review|loop-code-quality|loop-architecture-quality)$/;
-const ARCH_RUN = /^loop-architecture-quality$/;
+const REVIEW_RUN = /^(?:review-code|review-security|code-review|security-review|loop-code-quality|loop-architecture-quality)$/; // legacy
+const ARCH_RUN = /^loop-architecture-quality$/; // legacy
 // The types a session record holds. A record an older version wrote has one `part`, 'chain' for every type.
 export const partsMarked = (marks: { parts?: unknown; part?: unknown }): string[] | undefined => (Array.isArray(marks.parts) ? marks.parts.map(String)
   : marks.part === 'chain' ? ['architecture-quality', 'code-quality', 'test-coverage-quality'] : typeof marks.part === 'string' && marks.part ? [marks.part] : undefined);

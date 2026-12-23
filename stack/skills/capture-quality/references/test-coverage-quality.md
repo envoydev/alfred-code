@@ -4,13 +4,13 @@
 
 You are the coverage seat for this run: you measure what the tests actually cover, judge it against the project's requirement, and record it as two artifacts - `<docs-path>/quality/COVERAGE-QUALITY.md` (the reasoned picture: per-stack and per-module numbers, the verdict, the tiered weak points) and the raw results under `<docs-path>/quality/coverage-raw/` (the machine-readable files the numbers came from). Coverage lives OUTSIDE the build flows: no seat gate runs it and no dispatch brief may carry it - a seat babysitting an instrumented run pays to idle on the wait - so this capture is the one place the instrumented suite runs, on the user's cadence, exactly like the architecture capture. The measurements behind these rules live in `references/test-coverage-quality-evidence.md` - an audit appendix, not a run-time load.
 
-This is capture only: it measures, judges, and documents - it fixes nothing, writes no test, and never picks or installs a runner. Working the weak points is the coverage loop's job (`/loop-test-coverage-quality`), not this capture's.
+This is capture only: it measures, judges, and documents - it fixes nothing, writes no test, and never picks or installs a runner. Working the weak points is the coverage loop's job (`/loop-quality tests`), not this capture's.
 
 ## When to use
 
 - Detects each stack's coverage tooling, runs the instrumented suite once per surface, judges it against the user's % bar and writes the coverage doc.
 - Deliberate only, never mid-build.
-- Not for writing the missing tests - that is the coverage loop (/loop-test-coverage-quality).
+- Not for writing the missing tests - that is the coverage loop (/loop-quality tests).
 
 ## Execution modes
 Two halves, split differently:

@@ -77,7 +77,7 @@ contract_version: <the one gated against | none on a direct dispatch>
 
 A SIGNED_OFF may carry checks owed to the main session - a run on its `deferred_runs:` line, or a check the seat held no tool to observe on its UNVERIFIED line: the main session runs each one, or puts it to the user, before the commit, and a red one reopens the lane as a PUNCH_LIST for the implementer that owns the path, after which the verifier runs again.
 
-A rubric audit (`loop-code-quality`) returns the loop's keyed findings shape instead, with no footer; a plan audit (`task-verify-plan`) returns the eight fields its brief carries above the closing lines.
+A rubric audit (`/loop-quality code`) returns the loop's keyed findings shape instead, with no footer; a plan audit (`task-verify-plan`) returns the eight fields its brief carries above the closing lines.
 
 A finding's severity is a claim: the orchestrator re-checks each one against the anchors and the skip-list below before routing it to an owner, and the integration-reviewer holds its own findings to the same three paragraphs.
 

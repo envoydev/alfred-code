@@ -92,8 +92,8 @@ test('REVIEW_PROOF / reviewProof: the result line a review opens, by kind', () =
     }
     for (const text of ['**Outcome**: SATISFIED on round 2', 'Outcome: PLATEAU', '**Outcome** - CAPPED on round 4']) assert.deepStrictEqual(kinds(text), ['outcome'], text);
     for (const text of ['No findings so far', 'findings: none', 'the Findings: field', 'Outcomes: x', '']) assert.deepStrictEqual(kinds(text), [], `no result line: ${text}`);
-    assert.strictEqual(reviewProof('alfred-code:loop-test-coverage-quality'), 'outcome');
-    assert.strictEqual(reviewProof('loop-architecture-quality'), 'outcome');
+    assert.strictEqual(reviewProof('alfred-code:loop-test-coverage-quality'), 'outcome'); // legacy
+    assert.strictEqual(reviewProof('loop-architecture-quality'), 'outcome'); // legacy
     for (const name of ['review-code', 'review-security', 'task-verify-code', 'task-verify-plan']) assert.strictEqual(reviewProof(name), 'findings', name);
 });
 

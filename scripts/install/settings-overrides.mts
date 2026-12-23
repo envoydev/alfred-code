@@ -62,7 +62,7 @@ export function rekeyOverrides(data: Settings, renamed: Renamed | null | undefin
             // R129 (burn-down 2026-11-04): a held new key keeps its value - the old one is dropped, never re-keyed
             else if (kept) log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) dropped - ${to} already holds ${quoted(o[to])}`);
             else if (m.carry) log(`  ${label}: skillOverrides ${from} re-keyed ${to} (the skill was renamed)`);
-            else log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) not carried - ${to} holds ${partsWord(to, renamed)} captures; ${takes || `set ${to} yourself to switch them all`}`);
+            else log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) not carried - ${to} holds ${partsWord(to, renamed)} parts; ${takes || `set ${to} yourself to switch them all`}`);
             delete o[from];
         }
         changed = true;

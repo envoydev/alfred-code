@@ -16,7 +16,7 @@ You are the judgment seat for this run: you gather the project's quality rules, 
 
 - A tiered, gated assessment against the user's code preferences, the recorded code style, the numbered prompts under the loops folder and the convention rules; every finding is tied to its file:line and rule and recomputed fresh each run into `quality/CODE-ASSESSMENT.md`.
 - Deliberate only, never mid-build; fixes nothing and never writes the decision log.
-- Not for fixing the findings (/loop-code-quality), the architecture (the architecture-quality part), test coverage (the test-coverage-quality part), recording the code style (/capture-awareness project-code-style), a security audit (the security-auditor seat; review-security covers one diff) or one diff (task-verify-code or review-code).
+- Not for fixing the findings (/loop-quality code), the architecture (the architecture-quality part), test coverage (the test-coverage-quality part), recording the code style (/capture-awareness project-code-style), a security audit (the security-auditor seat; review-security covers one diff) or one diff (task-verify-code or review-code).
 
 ## Execution modes
 
@@ -57,7 +57,7 @@ Collect the rule sources, in precedence order (`references/code-quality-doc-shap
    No `loops/` folder, or one with no stage prompt: say so in the report and judge against the other sources alone (`PERSONAL-CODE-PREFERENCES.md`, `PROJECT-CODE-PREFERENCES.md`, the convention rules) - never seed the folder (that is the quality loop's bootstrap) and never invent a rubric in its place.
 3. **The stack's convention rules** - the path-scoped files under `.alfred/stack/rules/` whose globs attach a file family to its house convention skill. Only the families the target actually holds count.
 
-**No rule source at all - stop.** No `PERSONAL-CODE-PREFERENCES.md`, no stage prompt under `loops/`, no `PROJECT-CODE-PREFERENCES.md` and no convention rule attaching to a file family the target holds: say so in one line and stop before GATHER, writing nothing - a doc judged against nothing reads as clean code. Name the three ways to get rules, all the user's to run: `/capture-preferences` records their own preferences, `/capture-awareness project-code-style` records the code style, and `/loop-code-quality` seeds the `loops/` starter set.
+**No rule source at all - stop.** No `PERSONAL-CODE-PREFERENCES.md`, no stage prompt under `loops/`, no `PROJECT-CODE-PREFERENCES.md` and no convention rule attaching to a file family the target holds: say so in one line and stop before GATHER, writing nothing - a doc judged against nothing reads as clean code. Name the three ways to get rules, all the user's to run: `/capture-preferences` records their own preferences, `/capture-awareness project-code-style` records the code style, and `/loop-quality code` seeds the `loops/` starter set.
 
 Then the modules, inside the target - the scope the invocation names (the quality loop hands its TARGET), else the whole project: the Project structure table of `<docs-path>/awareness/ARCHITECTURE-AWARENESS.md` when the map exists, else the target's top-level source folders from one listing (say the map is missing - a stale or absent map is a note, never a blocker). Read `<docs-path>/quality/CODE-ASSESSMENT.md` if it exists - not ground truth, but gate question 3 folds a re-measurement into its entries - and the decision log plus the project AGENTS.md's recorded choices, which gate question 4 depends on.
 

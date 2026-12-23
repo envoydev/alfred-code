@@ -265,19 +265,7 @@
       "mcps": [],
       "plugins": []
     },
-    "loop-architecture-quality": {
-      "mcps": [],
-      "plugins": []
-    },
-    "loop-code-quality": {
-      "mcps": [],
-      "plugins": []
-    },
     "loop-quality": {
-      "mcps": [],
-      "plugins": []
-    },
-    "loop-test-coverage-quality": {
       "mcps": [],
       "plugins": []
     },

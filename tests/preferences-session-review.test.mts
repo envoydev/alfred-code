@@ -225,7 +225,7 @@ test('the main session\'s first review skill waits for the code docs, in parts; 
     {
         const skill = (q: Project, name: string, s: string, extra?: Payload) => q.hook(pre('Skill', { skill: name }, s, extra));
         // the stack's own reviews (2026-10-22, the user's ruling 'use ours'), and the built-ins a user may still type
-        for (const name of ['review-code', 'review-security', '/review-code', 'code-review', 'security-review', 'capture-quality', 'loop-code-quality', 'loop-architecture-quality', '/code-review'])
+        for (const name of ['review-code', 'review-security', '/review-code', 'code-review', 'security-review', 'capture-quality', 'loop-quality', 'loop-code-quality', 'loop-architecture-quality', '/code-review']) // legacy
         {
             const s = sid();
             const r = skill(small, name, s);
@@ -235,7 +235,7 @@ test('the main session\'s first review skill waits for the code docs, in parts; 
             assert.match(heldText(r), /a handler validates/);
             assert.match(heldText(r), /Follow them in every finding of this review/);
             assert.ok(!heldRead(skill(small, name, s)), `${name}: the retry passes`);
-            assert.ok(!heldRead(skill(small, 'loop-code-quality', s)), `${name}: and every later review skill`);
+            assert.ok(!heldRead(skill(small, 'loop-code-quality', s)), `${name}: and every later review skill`); // legacy
         }
         const s = sid();
         const texts = [];

@@ -84,7 +84,7 @@ No diff check here - once the run gate is answered, REPLACE the file wholesale e
 Then the watch, per doc-shape's Write mechanics: pipe one entry per located Strength and Must-fix section to `node .claude/hooks/docs.js watch-merge quality --seed '{"recomputed":true,"notOwned":["CODE-ASSESSMENT.md","COVERAGE-QUALITY.md","references/**"]}' --kinds 'weakness: ' 'strength: '`, then run `node .claude/hooks/docs.js lint quality` (clean) and `node .claude/hooks/docs.js watch <one located file>` (names its entry). A red result is this run's own finding, fixed before the REPORT. An engine whose answer opens `usage: docs.js where` (it knows no merge) predates this skill: skip the merge and both checks, and say so in the REPORT; a line opening `watch-merge:` is this call's own error - fix the call and run it again.
 
 ### 6. REPORT
-Confirm the file written (created vs refreshed), then lean: gather rounds used and whether the picture settled within the cap, the assessment's shape (per-bucket counts, the Must-fix tier tally, the top few highest-leverage fixes `loop-architecture-quality` should take first, the over-build `net:` line), any Proposed decisions this run surfaced, anything unverified and what would settle it. Then the receipt lines - one per field, UNCONDITIONAL:
+Confirm the file written (created vs refreshed), then lean: gather rounds used and whether the picture settled within the cap, the assessment's shape (per-bucket counts, the Must-fix tier tally, the top few highest-leverage fixes `/loop-quality architecture` should take first, the over-build `net:` line), any Proposed decisions this run surfaced, anything unverified and what would settle it. Then the receipt lines - one per field, UNCONDITIONAL:
 
 | Field | Content |
 |---|---|

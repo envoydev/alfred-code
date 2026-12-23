@@ -39,7 +39,7 @@ test('runKinds goes by the list of types, for both skills and an older record', 
     for (const run of ['capture-quality', 'loop-quality'])
         for (const [parts, review, arch] of [[[A], true, true], [[C], true, false], [[T], false, false], [[C, T], true, false], [[A, T], true, true], [undefined, true, true]] as const)
             assert.deepStrictEqual(runKinds(run, parts), { review, arch }, `${run} ${String(parts)}`);
-    assert.deepStrictEqual(runKinds('loop-architecture-quality', undefined), { review: true, arch: true });
+    assert.deepStrictEqual(runKinds('loop-architecture-quality', undefined), { review: true, arch: true }); // legacy
     assert.deepStrictEqual(partsMarked({ part: 'chain' }), [A, C, T], 'a record from before the update');
     assert.deepStrictEqual(partsMarked({ part: C }), [C]);
     assert.strictEqual(partsMarked({}), undefined);
@@ -106,7 +106,7 @@ test('architecture-analyzer is handed the architecture entries alone in an archi
         m = qualityRun(big); big.hook(typed('task-solve-cross', m)); quiet(m, 'a solve run');
         m = sid(); big.hook(pre('Skill', { skill: 'capture-awareness', args: 'architecture' }, m)); big.hook(pre('Skill', { skill: 'javascript' }, m));
         quiet(m, 'a skill that is no run leaves the map run on');
-        m = sid(); big.hook(pre('Skill', { skill: 'loop-architecture-quality' }, m));
+        m = sid(); big.hook(pre('Skill', { skill: 'loop-architecture-quality' }, m)); // legacy
         assert.match(String(out(start(m)).additionalContext || ''), /arch rule number 1 /, 'the loop called is a quality run');
         // A compaction keeps the run: the next analyzer is still handed the doc.
         m = qualityRun(big); big.hook({ hook_event_name: 'SessionStart', session_id: m, source: 'compact' });
@@ -126,7 +126,7 @@ test('a typed review is handed the code docs at its expansion; past one room the
     const small = project();
     try
     {
-        for (const command of ['review-code', 'review-security', 'code-review', 'security-review', 'capture-quality', 'loop-architecture-quality'])
+        for (const command of ['review-code', 'review-security', 'code-review', 'security-review', 'capture-quality', 'loop-architecture-quality']) // legacy
         {
             const s = sid();
             const r = small.hook(typed(command, s));

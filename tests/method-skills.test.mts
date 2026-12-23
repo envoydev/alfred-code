@@ -422,10 +422,10 @@ test('skills S5: the judging captures and their loops run on the session model a
     // capture-quality's parts and capture-awareness's architecture part are references beside their routers (2026-10-29)
     const body = (n: string): string => squash(read(`stack/skills/${n.includes('/') ? n : `${n}/SKILL.md`}`));
     const PARTS = ['capture-quality/references/architecture-quality.md', 'capture-quality/references/code-quality.md'];
-    for (const n of ['capture-awareness/references/architecture.md', ...PARTS, 'loop-architecture-quality', 'loop-code-quality', 'task-version-upgrade', 'task-build-from-scratch']) {
+    for (const n of ['capture-awareness/references/architecture.md', ...PARTS, 'loop-quality/references/architecture-quality.md', 'task-version-upgrade', 'task-build-from-scratch']) {
         const text = body(n);
         assert.doesNotMatch(text, /Opus with `\/model`|not on Opus|switch to `\/model` Opus|on Opus \(checked|in-session, on Opus/, `${n} still asks for Opus`);
-        assert.match(text, /no `model` pin/i, `${n} keeps the no-pin reason`);
+        assert.match(text, /no `model` pin|This part asks for no model switch: a skill-level pin/i, `${n} keeps the no-pin reason`);
     }
     for (const n of PARTS)
         assert.match(body(n), /`<model> - the judgment above ran on it`, or `raised for this run - run \/model <prior model> to drop back`/, `${n}: the Model: row`);

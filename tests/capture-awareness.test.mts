@@ -120,9 +120,9 @@ test('the close: one RULE call after the last part, on one part and on the chain
 
 test('the callers: the architecture loop hands the part its mode word, and the architecture reference writes no rule', () =>
 {
-    const loop = fs.readFileSync(path.join(ROOT, 'stack', 'skills', 'loop-architecture-quality', 'SKILL.md'), 'utf8');
-    assert.ok(loop.includes('first `capture-awareness` with `architecture <DELEGATED|INLINE> <target>` - the run\'s mode, then the target'), 'the map capture inherits the loop\'s mode');
-    assert.ok(loop.includes('run `capture-awareness` with `architecture <mode> <target>` (its UPDATE path'), 'the reconcile hands the mode too');
+    const loop = fs.readFileSync(path.join(ROOT, 'stack', 'skills', 'loop-quality', 'references', 'architecture-quality.md'), 'utf8');
+    assert.ok(loop.includes('`capture-awareness` with `architecture <DELEGATED|INLINE> [--project <absolute root>] <target>` for the map'), 'the map capture inherits the loop\'s mode');
+    assert.ok(loop.includes('Reconcile: `capture-awareness` with the same words as step 1 (its UPDATE path'), 'the reconcile hands the mode too');
     const arch = squash(read('references/architecture.md'));
     assert.ok(arch.includes('node .claude/hooks/docs.js lint awareness --map'), 'the map lints its own part');
     assert.ok(arch.includes("Another part's row"), 'another part\'s row is named, never fixed');

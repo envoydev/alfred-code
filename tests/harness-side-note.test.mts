@@ -77,7 +77,7 @@ function liveRun(sid: string) {
   const approvals = path.join(root, '.alfred', 'state', 'approvals');
   fs.mkdirSync(sessions, { recursive: true }); fs.mkdirSync(approvals, { recursive: true });
   fs.writeFileSync(path.join(approvals, 'APPROVAL'), `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
-  fs.writeFileSync(path.join(sessions, `AUTO-RUN-${sid}`), `skill: loop-code-quality\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`);
+  fs.writeFileSync(path.join(sessions, `AUTO-RUN-${sid}`), `skill: loop-quality\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`);
   const at = new Date(Date.now() - 60000).toISOString();
   const tp = path.join(TMP, `t-${++n}.jsonl`);
   fs.writeFileSync(tp, `${JSON.stringify({ type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } })}\n`);

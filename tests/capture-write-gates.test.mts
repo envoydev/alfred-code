@@ -151,12 +151,14 @@ test('audit 2026-10-08: the inventory marks every capture a loop invokes as mode
     const inv = read('stack/skills/capture-awareness/scripts/awareness-constants.mts');
     const set = /const MODEL_INVOCABLE_BY_DESIGN = new Set\(\[([^\]]*)\]\)/.exec(inv);
     const names = [...groupAt(set ?? []).matchAll(/'([^']+)'/g)].map((m) => m[1]);
-    for (const loop of ['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality'])
+    const loop = 'loop-quality';
+    const body = ['SKILL.md', 'references/architecture-quality.md', 'references/code-quality.md', 'references/test-coverage-quality.md']
+        .map((f) => read(`stack/skills/${loop}/${f}`)).join('\n');
+    for (const cap of ['capture-awareness', 'capture-quality'])
     {
-        const body = read(`stack/skills/${loop}/SKILL.md`);
-        for (const cap of ['capture-awareness', 'capture-quality'])
-            if (body.includes(`\`${cap}\``) && !/^disable-model-invocation:/m.test(groupAt(read(`stack/skills/${cap}/SKILL.md`).split('---'))))
-                assert.ok(names.includes(cap), `${loop} names ${cap}, so the generated rule lists it as orchestration`);
+        assert.ok(body.includes(`\`${cap}\``), `${loop} names ${cap}`);
+        if (!/^disable-model-invocation:/m.test(groupAt(read(`stack/skills/${cap}/SKILL.md`).split('---'))))
+            assert.ok(names.includes(cap), `${loop} names ${cap}, so the generated rule lists it as orchestration`);
     }
     assert.ok(names.includes('capture-quality') && names.includes('capture-awareness'), 'the loops\' captures are in the set');
 });

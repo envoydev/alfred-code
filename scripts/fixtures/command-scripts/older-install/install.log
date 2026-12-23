@@ -17,18 +17,15 @@ agents: claude,cursor (default - both)
 ==> installed-only: adopting skill capture-awareness - always shipped by this release and absent here
 ==> installed-only: adopting skill capture-preferences - always shipped by this release and absent here
 ==> installed-only: adopting skill capture-quality - always shipped by this release and absent here
-==> installed-only: adopting skill loop-architecture-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill habits-commit-checkpoint - always shipped by this release and absent here
 ==> installed-only: adopting skill issue-diagnoser - always shipped by this release and absent here
 ==> installed-only: adopting skill habits-adjust-agents-md - always shipped by this release and absent here
 ==> installed-only: adopting skill task-implement - always shipped by this release and absent here
-==> installed-only: adopting skill loop-code-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill task-design - always shipped by this release and absent here
 ==> installed-only: adopting skill task-solve-cross - always shipped by this release and absent here
 ==> installed-only: adopting skill task-solve - always shipped by this release and absent here
 ==> installed-only: adopting skill mode-auto-run - always shipped by this release and absent here
 ==> installed-only: adopting skill loop-quality - always shipped by this release and absent here
-==> installed-only: adopting skill loop-test-coverage-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill task-verify-code - always shipped by this release and absent here
 ==> installed-only: adopting skill task-verify-plan - always shipped by this release and absent here
 ==> installed-only: adopting skill review-code - always shipped by this release and absent here
@@ -46,7 +43,7 @@ agents: claude,cursor (default - both)
 ==> installed-only: required: skill dotnet-web-error-handling - required by agent aspnet-implementer
 ==> keep-pins: snapshotted model/effort from 1 file(s)
 ==>   skill removed (dropped): npm
-==> plugins carry 1 entr(ies); library copied: 38 skill(s), 1 agent(s)
+==> plugins carry 1 entr(ies); library copied: 35 skill(s), 1 agent(s)
 ==> skill [library]: capture-awareness
 ==> skill [library]: capture-preferences
 ==> skill [library]: capture-quality
@@ -68,10 +65,7 @@ agents: claude,cursor (default - both)
 ==> skill [library]: habits-root-cause
 ==> skill [library]: habits-test-first
 ==> skill [library]: issue-diagnoser
-==> skill [library]: loop-architecture-quality
-==> skill [library]: loop-code-quality
 ==> skill [library]: loop-quality
-==> skill [library]: loop-test-coverage-quality
 ==> skill [library]: markdown-style
 ==> skill [library]: mode-auto-run
 ==> skill [library]: mode-output-scoring
@@ -170,6 +164,6 @@ agents: claude,cursor (default - both)
 ==>   skills stay as copies in .claude/skills: git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/skills'
 ==>   agents stay as copies in .claude/agents: git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/agents'
 ==>   stamp: <root>/.claude/alfred-code.stamp @ <hash>
-==>   installed/refreshed this run - skills=38, plugins=0, hooks=21, agents=1, rules=7; keep-pins=on
-==> report: .: added 42 (skill capture-awareness, skill capture-preferences, skill capture-quality, skill csharp, skill docs-as-code, skill dotnet-data-access, skill dotnet-realtime, skill dotnet-web-backend, ...), updated 0, removed 1 (skill npm), kept, yours 1 (skill my-team-notes)
+==>   installed/refreshed this run - skills=35, plugins=0, hooks=21, agents=1, rules=7; keep-pins=on
+==> report: .: added 39 (skill capture-awareness, skill capture-preferences, skill capture-quality, skill csharp, skill docs-as-code, skill dotnet-data-access, skill dotnet-realtime, skill dotnet-web-backend, ...), updated 0, removed 1 (skill npm), kept, yours 1 (skill my-team-notes)
 ==> new session needed: rule files and agents load when a session starts - start one (or /clear) to pick them up

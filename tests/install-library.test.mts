@@ -462,7 +462,7 @@ test('every shipped SKILL.md naming the stamp path renders to the 3.7.1 spelling
         assert.equal(out.split(CLAUDE_STAMP).length, text.split(NEUTRAL_STAMP).length, `${name}: each one written back`);
         hit.push(name);
     }
-    assert.deepEqual(hit.sort(), ['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality', 'task-build-from-scratch', 'task-implement', 'task-solve', 'task-version-upgrade']);
+    assert.deepEqual(hit.sort(), ['task-build-from-scratch', 'task-implement','task-solve', 'task-version-upgrade']);
 });
 
 test('copyLibrary installs the rendered SKILL.md, records its hash, and a re-run rewrites nothing', () =>

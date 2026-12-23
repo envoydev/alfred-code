@@ -26,7 +26,7 @@ test('qualityParts reads the types of both skills', () => {
         assert.deepStrictEqual(qualityParts(skill, '--auto-mode --mode-x \tcoverage\n src/api'), ['test-coverage-quality']);
         for (const args of ['', '--mode-auto-run-on', 'coverage/', 'coverages', 'src/api', undefined]) assert.deepStrictEqual(qualityParts(skill, args), every, String(args));
     }
-    assert.deepStrictEqual(qualityParts('loop-code-quality', 'code'), []);
+    assert.deepStrictEqual(qualityParts('loop-code-quality', 'code'), []); // legacy
 });
 test('on resume the types are the run file\'s, and every type where it cannot be read', () => {
     const { qualityParts, QUALITY_TOPICS } = prelude;
@@ -38,13 +38,13 @@ test('on resume the types are the run file\'s, and every type where it cannot be
 test('loop-quality is a review of its own kind, closed by its Outcome line', () => {
     const { reviewKind, reviewProof, codeReviewCall } = prelude;
     assert.strictEqual(reviewKind('alfred-code:loop-quality'), 'loop-quality');
-    assert.strictEqual(reviewKind('loop-code-quality'), 'loop-code-quality');
+    assert.strictEqual(reviewKind('loop-code-quality'), 'loop-code-quality'); // legacy
     assert.strictEqual(reviewProof('loop-quality'), 'outcome');
     assert.ok(codeReviewCall('Skill', 'loop-quality'));
 });
 test('a run proves the types its result lines name, and a receipt line asks for the types it names', () => {
     const { outcomeParts, reviewsMet, reviewsAsked, REVIEW_PROOF } = prelude;
-    const Q = 'loop-quality', A = 'loop-architecture-quality', C = 'loop-code-quality', T = 'loop-test-coverage-quality';
+    const Q = 'loop-quality', A = 'loop-architecture-quality', C = 'loop-code-quality', T = 'loop-test-coverage-quality'; // legacy
     const a = 'architecture-quality', c = 'code-quality', t = 'test-coverage-quality';
     for (const [text, parts] of [['**Outcome**: code SATISFIED on round 1', [c]], ['**Outcome:** tests CAPPED on round 3', [t]], ['| Outcome | architecture PLATEAU on round 2 |', [a]], ['Resolved: x\n**Outcome**: code SATISFIED on round 1\n\n**Outcome**: tests SATISFIED on round 2', [c, t]],
         ['**Outcome**: SATISFIED on round 1', []], ['**Outcome**: app code SATISFIED', []], ['the Outcome: code', []], ['**Outcome**: code **SATISFIED**', [c]], ['Outcome: code CAPPED.', [c]],
@@ -59,8 +59,8 @@ test('a run proves the types its result lines name, and a receipt line asks for 
     // the bare name is met only where every type the run held has ended; a resume held types this call cannot read, so each one
     for (const [name, args, ended, met] of [[Q, undefined, [a], [A]], [Q, 'src/api commit after each type', [a, c, t], [Q, A, C, T]], [Q, '', [], []], ['alfred-code:loop-quality', 'tests app', [t], [Q, T]], [Q, 'tests app', [c], []],
         [Q, 'tests, code app, backend', [c], [C]], [Q, 'resume commit', [c], [C]], [Q, 'resume', [a, c, t], [Q, A, C, T]], [C, 'src', [], [C, Q]], [A, 'src', [], [A]], [T, '', [t], [T]], ['review-code', 'code', [c], ['review-code']],
-        // 'alfred-loop-quality' goes by the units that ended, like the name it carries today
-        ['alfred-loop-quality', undefined, [], []], ['alfred-code:alfred-loop-quality', 'tests', [t], [Q, T]], ['alfred-loop-quality', undefined, [c], [C]]] as const)
+        // 'alfred-loop-quality' goes by the units that ended, like the name it carries today // legacy
+        ['alfred-loop-quality', undefined, [], []], ['alfred-code:alfred-loop-quality', 'tests', [t], [Q, T]], ['alfred-loop-quality', undefined, [c], [C]]] as const) // legacy
         assert.deepStrictEqual(reviewsMet(name, args, ended), met, `${name} ${args ?? ''}`);
     for (const [name, after, asked, before] of [[Q, ' passed', [Q]], [Q, ' code passed', [C]], [Q, ': tests - 2 rounds', [T]], [Q, ' (code, tests) passed', [C, T]], [Q, ' architecture+code. Tests are green', [A, C]], [Q, ' over src/code', [Q]],
         [Q, ' - tests', [T]], [Q, ' on tests', [T]], [Q, ' for code and tests', [C, T]], [Q, ' architecture passed, tests passed', [A]], [Q, ' run (tests)', [T]], [Q, ' with code', [C]], [Q, ' all types', [Q]],
@@ -74,7 +74,7 @@ test('a run proves the types its result lines name, and a receipt line asks for 
         [Q, ' code and tests passed', [C, T]], [Q, ' tests passed', [T]], [Q, ' passed for code and tests', [C, T]], [Q, ': tests passed', [T]], [Q, ' on tests passed', [T]],
         [Q, ' passed', [Q], 'VERIFIED tests green, '], [Q, ', tests pass', [Q]], [Q, ' code | tests 40/40', [C]],
         [Q, ' passed', [T], 'VERIFIED tests '], [Q, ' code', [C], 'VERIFIED npm test passes; '], [Q, ' passed', [Q], 'VERIFIED '],
-        [A, ' code', [A]], ['review-code', '', ['review-code']], ['alfred-loop-quality', ' passed', [C]], ['alfred-code:alfred-loop-quality', ' tests', [C]]] as const)
+        [A, ' code', [A]], ['review-code', '', ['review-code']], ['alfred-loop-quality', ' passed', [C]], ['alfred-code:alfred-loop-quality', ' tests', [C]]] as const) // legacy
         assert.deepStrictEqual(reviewsAsked(name, after, before), asked, `${before ?? ''}${name}${after}`);
 });
 
@@ -86,11 +86,11 @@ test('the engine\'s mode-flag pattern is the prelude\'s', async () =>
 });
 
 // the old spelling's half lives in install-renames.test.mts, the test home allowed to spell it
-test('the coverage loop is a review skill of its own kind', () => {
+test('an older copy\'s coverage loop is a review skill of its own kind', () => {
     const { reviewKind, REVIEW_SKILL } = prelude;
-    assert.strictEqual(reviewKind('loop-test-coverage-quality'), 'loop-test-coverage-quality');
-    assert.ok(REVIEW_SKILL.test('loop-test-coverage-quality'));
-    assert.ok(REVIEW_SKILL.test('alfred-code:loop-test-coverage-quality'));
+    assert.strictEqual(reviewKind('loop-test-coverage-quality'), 'loop-test-coverage-quality'); // legacy
+    assert.ok(REVIEW_SKILL.test('loop-test-coverage-quality')); // legacy
+    assert.ok(REVIEW_SKILL.test('alfred-code:loop-test-coverage-quality')); // legacy
 });
 
 // The one typed read every judge of auto-run shares: a mode command row or a `/mode-auto-run <request>` row, never a

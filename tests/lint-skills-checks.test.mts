@@ -67,7 +67,7 @@ test('check 40 takes every tool name the tools reference lists (read 2026-12-07)
 
 test('check 29 names the hook module that holds ORCHESTRATION', () =>
 {
-    const hook = 'const ORCHESTRATION = /^(task-solve|loop-code-quality)$/;\n';
+    const hook = 'const ORCHESTRATION = /^(task-solve|loop-quality)$/;\n';
     assert.deepEqual(lintOrchestrationRoster(['task-solve'], hook), []);
     const missing = lintOrchestrationRoster(['task-design'], hook);
     assert.equal(missing.length, 1, missing.join('\n'));

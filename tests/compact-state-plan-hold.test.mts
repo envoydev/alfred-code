@@ -140,11 +140,11 @@ test('compact-state: the chained, hold and idle routes offer only where a fresh 
     const said = (id: string, text: string, usage: Row | null) => ({ type: 'assistant', message: { id, model: 'claude-opus-5-5', content: [{ type: 'text', text }], ...(usage ? { usage } : {}) } });
     const chain = (ctx: number, head?: boolean) => [...(head ? [user('x'.repeat(600 * 1024))] : []), user('<command-name>/capture-awareness</command-name>'),
         call('c1', ctx ? H1 : null), result(), call('c2', ctx ? read(F) : null), result(), said('c3', 'captured', ctx ? read(F) : null),
-        user('now the quality loop'), said('c4', 'ok', ctx ? read(ctx) : null), user('<command-name>/loop-code-quality</command-name>')];
+        user('now the quality loop'), said('c4', 'ok', ctx ? read(ctx) : null), user('<command-name>/loop-quality</command-name>')];
     const slash = (ctx: number, head?: boolean) => {
         const p = project();
-        const r = p.run({ hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: 'loop-code-quality', command_args: '',
-            prompt: '/loop-code-quality', transcript_path: p.transcript(chain(ctx, head)) }, { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'pay-chain-')) });
+        const r = p.run({ hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: 'loop-quality', command_args: '',
+            prompt: '/loop-quality', transcript_path: p.transcript(chain(ctx, head)) }, { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'pay-chain-')) });
         assert.strictEqual(r.status, 0, r.stderr);
         return (r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : '').replace(/(?:^|\n\n)Open your reply to this command with these two lines[\s\S]*$/, '');
     };

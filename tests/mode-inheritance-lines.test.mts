@@ -97,7 +97,7 @@ test('the run contract names the member whose file holds the inherited auto-run'
 {
     const { child } = pair(ROOT_ON);
     const said = contextOf(runHook('guard-fresh-session-start.js', { hook_event_name: 'UserPromptExpansion', session_id: 'st1', cwd: child, transcript_path: transcript(),
-        expansion_type: 'slash_command', command_name: 'loop-code-quality', command_args: 'src/', prompt: '/loop-code-quality src/', prompt_id: 'p1' }, child));
+        expansion_type: 'slash_command', command_name: 'loop-quality', command_args: 'src/', prompt: '/loop-quality src/', prompt_id: 'p1' }, child));
     assert.match(said, /auto-run is on for this checkout, new sessions included \(\.\.\/\.claude\/settings\.local\.json holds ALFRED_CODE_AUTO_RUN=1 - this folder inherits it\)/);
 });
 

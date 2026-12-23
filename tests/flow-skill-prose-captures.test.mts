@@ -117,12 +117,10 @@ test('W2: SUMMARY.md carries the rollup, a Per project section and the three-lev
 });
 
 // ---- M86: the coverage loop keeps a declined set like its two siblings ----------------------------------------
-test('M86: loop-test-coverage-quality keeps an in-run declined set, pinned with the other loops', () => {
-    const text = flat(skill('loop-test-coverage-quality'));
-    assert.match(text, /\*\*decline or defer adds the gap to this run's declined set\*\* - an in-context list only, never written to a file/);
-    const declined = shared()['loop-declined-set'];
-    assert.ok(declined, 'pinned in shared-rules.json');
-    assert.ok(copiesOf(declined).includes('stack/skills/loop-test-coverage-quality/SKILL.md'), 'registered as a site');
+test('M86: the quality loop keeps an in-run declined set', () => {
+    // One loop holds the rule now, so no registry entry: its own words.
+    const text = flat(read('stack/skills/loop-quality/references/substantial-tier.md'));
+    assert.match(text, /\*\*decline or defer adds the entry to this run's declined set\*\*, .* - an in-context list only, never written to a file/);
 });
 
 // ---- M87: no trigger text in a body, no When-to-use repeating the description ---------------------------------
@@ -156,8 +154,8 @@ test('M89: the coverage capture, the coverage loop and the checkpoint keep their
             evidence: 'test-coverage-quality-evidence.md', pointer: 'references/test-coverage-quality.md',
             stories: [/half its cost idling/, /Docker-handling/, /41GB/, /951 lines/, /24 serial edits/],
         },
-        'loop-test-coverage-quality': {
-            run: ['SKILL.md'],
+        'loop-quality': {
+            run: ['SKILL.md', 'references/test-coverage-quality.md'], pointer: 'references/staged-mode.md',
             stories: [/1 in 20/, /79\.3M/, /0 purges/, /16 -> 23/, /15-16k/, /convention-copying/, /dominates session cost/],
         },
         'habits-commit-checkpoint': {

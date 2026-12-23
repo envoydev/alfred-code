@@ -120,9 +120,9 @@ export function reviewKind(s: unknown): string
     if (/(?:^|-)loop(?:-|$)/.test(b))
     {
         if (b === 'loop-quality') return b;
-        if (/(?:^|-)architecture-quality(?:-|$)/.test(b)) return 'loop-architecture-quality';
-        if (/(?:^|-)test-coverage(?:-|$)/.test(b)) return 'loop-test-coverage-quality';
-        if (/(?:^|-)quality(?:-|$)/.test(b)) return 'loop-code-quality';
+        if (/(?:^|-)architecture-quality(?:-|$)/.test(b)) return 'loop-architecture-quality'; // legacy
+        if (/(?:^|-)test-coverage(?:-|$)/.test(b)) return 'loop-test-coverage-quality'; // legacy
+        if (/(?:^|-)quality(?:-|$)/.test(b)) return 'loop-code-quality'; // legacy
     }
     return b;
 }
@@ -166,7 +166,7 @@ export const outcomeParts = (text: unknown): string[] => [...String(text ?? '').
 export function reviewsMet(name: unknown, args: unknown, ended: readonly string[] = []): string[]
 {
     const b = bareSkill(name);
-    if (reviewKind(b) === 'loop-code-quality') return [b, 'loop-quality'];
+    if (reviewKind(b) === 'loop-code-quality') return [b, 'loop-quality']; // legacy
     if (b !== 'loop-quality') return [b];
     const raw = String(args ?? '');
     const held = isResume(raw) ? PARTS : partsOf(raw);
@@ -196,11 +196,11 @@ const RIGHT_BEHIND = /^(?:['\u2019]s)?[^A-Za-z,|]*(?:(?:on|for)[^A-Za-z,|]+)?$/;
 const noResults = (text: string, behindName: boolean): string => text.replace(TEST_RUN, ' ')
     .replace(TEST_OUTCOME, (hit, at: number, all: string) => (JOINED.test(all.slice(0, at)) || (behindName && RIGHT_BEHIND.test(all.slice(0, at))) ? hit : ' '));
 // What a receipt's line asks for where it names a review, each with the word that asked for it ('' for the name itself). For
-// `loop-quality`, each type in the clause that names it, before the name and behind it. `alfred-loop-quality` was the code loop, so it
-// asks for the code type.
+// `loop-quality`, each type in the clause that names it, before the name and behind it. The code loop's 1.x name asks for the
+// code type.
 export function reviewsRead(name: unknown, after: unknown, before: unknown = ''): Array<[string, string]>
 {
-    if (/(?:^|:)alfred-loop-quality$/i.test(String(name ?? '').trim())) return [['loop-code-quality', '']];
+    if (/(?:^|:)alfred-loop-quality$/i.test(String(name ?? '').trim())) return [['loop-code-quality', '']]; // legacy
     const kind = reviewKind(name);
     if (kind !== 'loop-quality') return [[kind, '']];
     const clause = /[.;]\s|\n/;

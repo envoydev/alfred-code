@@ -13,7 +13,7 @@ const requireHere = createRequire(import.meta.url);
 
 const require = createRequire(import.meta.url);
 // The code loop's spelling before 2.2.0: with words no run took, it proves by its result line, as the other older loops do.
-const OLD_CODE_LOOP = /(?:^|:)alfred-loop-quality$/i;
+const OLD_CODE_LOOP = /(?:^|:)alfred-loop-quality$/i; // legacy
 
 // The repository a folder is in, a linked worktree the same as its main one; '' where git cannot say.
 function repositoryOf(ctx: UngatedCommitContext, dir: string): string {

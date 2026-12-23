@@ -45,7 +45,8 @@ let engineLoads = 0;
 const ROUTER = 'stack/skills/capture-quality';
 const CAPTURE = `${ROUTER}/references/code-quality.md`;
 const ARCH_CAPTURE = `${ROUTER}/references/architecture-quality.md`;
-const LOOP = 'stack/skills/loop-code-quality';
+const LOOP = 'stack/skills/loop-quality';
+const LOOP_CODE = `${LOOP}/references/code-quality.md`;
 const SEAT = 'stack/agents/code-quality-analyzer.md';
 
 // A loops/ folder exactly as the 1.x bootstrap seeded it, plus what a project adds over time: a stage
@@ -70,7 +71,7 @@ test('the capture and its seat are copies, placed by the rule that places the ar
     // Every skill and every seat is a project copy; the core carries neither.
     const p = placement();
     const core = p.plugins[CORE];
-    for (const s of ['capture-quality', 'loop-architecture-quality', 'loop-code-quality'])
+    for (const s of ['capture-quality', 'loop-quality'])
     {
         assert.ok(p.library.skills.includes(s), `${s} is a project copy`);
         assert.ok(!core.skills.includes(s), `${s} rides no plugin`);
@@ -83,7 +84,7 @@ test('the capture and its seat are copies, placed by the rule that places the ar
 
     const recs = JSON.parse(read('meta/recommendations.json'));
     assert.ok(recs.always.skills.includes('capture-quality'), 'seeded where the quality loop is');
-    assert.ok(recs.always.skills.includes('loop-code-quality'));
+    assert.ok(recs.always.skills.includes('loop-quality'));
     assert.ok(recs.always.agents.includes('code-quality-analyzer'), 'the capture seeds the seat it fans out');
 
     const manifest = JSON.parse(read('meta/stack-manifest.json'));
@@ -190,7 +191,7 @@ test('the capture writes only quality/CODE-ASSESSMENT.md, fresh every run, and O
     assert.match(b, /\*\*Reads decisions, never writes them - hard rule\.\*\*/);
     // No rule source at all: stop, write nothing - a doc judged against nothing reads as clean code.
     assert.match(b, /\*\*No rule source at all - stop\.\*\*[^*]*writing nothing/);
-    assert.match(b, /No rule source at all - stop\.\*\*[^*]*`\/capture-preferences`[^*]*`\/capture-awareness project-code-style`[^*]*`\/loop-code-quality`/, 'and names the three ways to get rules, all slash-typed');
+    assert.match(b, /No rule source at all - stop\.\*\*[^*]*`\/capture-preferences`[^*]*`\/capture-awareness project-code-style`[^*]*`\/loop-quality code`/, 'and names the three ways to get rules, all slash-typed');
     // A remediation is checked against the OTHER handed rules, or the loop oscillates between them.
     const judge = squash(raw.slice(raw.indexOf('### 3. JUDGE'), raw.indexOf('### 4. RE-GATHER')));
     assert.match(judge, /Cross-check every Must-fix remediation against the other rules/);
@@ -198,7 +199,7 @@ test('the capture writes only quality/CODE-ASSESSMENT.md, fresh every run, and O
     // The neighbours with their destinations live in the body's When to use (the 160-char description cannot hold them).
     const whenToUse = raw.slice(raw.indexOf('## When to use'), raw.indexOf('## Execution modes'));
     assert.ok(whenToUse.length > 0, 'the body has a When to use section before Execution modes');
-    for (const dest of ['/loop-code-quality', 'the architecture-quality part', '/capture-awareness project-code-style', 'review-security', 'task-verify-code'])
+    for (const dest of ['/loop-quality code', 'the architecture-quality part', '/capture-awareness project-code-style', 'review-security', 'task-verify-code'])
         assert.ok(whenToUse.includes(dest), `Not for ... (${dest})`);
     assert.match(squash(read(ARCH_CAPTURE).slice(read(ARCH_CAPTURE).indexOf('## When to use'))), /the code-quality part/,
         'the architecture-quality part sends code quality to its neighbour');
@@ -289,10 +290,10 @@ test('an existing loops folder is the capture\'s rule source: numbered stages in
 
 test('the numbered-prompt run stays reachable as the STAGED mode, over the same folder', () =>
 {
-    const loop = squash(body(read(`${LOOP}/SKILL.md`)));
+    const loop = squash(read(LOOP_CODE));
     assert.match(loop, /\*\*STAGED\*\*/, 'the mode is named');
-    assert.match(loop, /`\/loop-code-quality staged/, 'reached by naming it in the invocation');
-    assert.match(loop, /`RUN-STATE\.md`/, 'a staged run in progress resumes staged');
+    assert.match(loop, /`\/loop-quality code staged/, 'reached by naming it in the invocation');
+    assert.match(loop, /RUN-STATE\.md`/, 'a staged run in progress resumes staged');
     assert.match(loop, /Read `references\/staged-mode\.md`/);
 
     const staged = read(`${LOOP}/references/staged-mode.md`);
@@ -334,12 +335,14 @@ test('the loop runs the capture each round and routes its findings by tier', () 
         assert.ok(i > at, `${step} follows the step before it`);
         at = i;
     }
-    assert.match(b, /`capture-quality` with `code-quality <DELEGATED\|INLINE> <target>`/, 'ANALYZE runs the capture part');
-    assert.match(b, /`<docs-path>\/quality\/CODE-ASSESSMENT\.md`/);
-    // Each tier is judged on its OWN bullet - a match that may span the whole body proves nothing.
+    const code = squash(read(LOOP_CODE));
+    assert.match(code, /`capture-quality` with `code-quality <DELEGATED\|INLINE> \[<project>\] <target>`/, 'ANALYZE runs the capture part');
+    assert.match(code, /`<docs-path>\/quality\/CODE-ASSESSMENT\.md`/);
+    // Each tier is judged on its OWN bullet - a match that may span the whole body proves nothing. The two big tiers
+    // stand in their own reference.
     const raw = body(text);
-    const region = raw.slice(raw.indexOf('\n- **small**'), raw.indexOf('### 3. LOOP or STOP'));
-    const bullets = region.split(/\n- (?=\*\*)/).filter((x) => x.trim());
+    const tiers = read(`${LOOP}/references/substantial-tier.md`);
+    const bullets = [raw.slice(raw.indexOf('\n- **small**'), raw.indexOf('\n- **substantial**')), ...tiers.split(/\n- (?=\*\*)/)].map((x) => x.replace(/^\n- /, '')).filter((x) => x.trim());
     const tier = (name: string) =>
     {
         const t = bullets.find((x) => x.startsWith(`**${name}**`));
@@ -347,8 +350,8 @@ test('the loop runs the capture each round and routes its findings by tier', () 
         return squash(t);
     };
     const small = tier('small');
-    assert.match(small, /dispatch the matching domain implementer/, 'small goes to a domain implementer, never inline');
-    assert.match(small, /batched into one scoped brief/);
+    assert.match(small, /dispatch the matching domain implementer with one scoped brief/, 'small goes to a domain implementer, never inline');
+    assert.match(code, /ONE brief per module batching its small findings/);
     const substantial = tier('substantial');
     let from = -1;
     for (const step of ['domain solution-designer', '`task-verify-plan`', "the user's approval on that plan before building", 'domain implementers', 'domain verifier'])
@@ -362,15 +365,16 @@ test('the loop runs the capture each round and routes its findings by tier', () 
     assert.match(structural, /```ask [^]*- 'Defer \(Recommended\)'/, 'structural is the user\'s call, an ask template (audit 2026-10-14 SKF-06)');
     // Past the trigger the STOP reconcile offers the fresh session before the capture runs again.
     const stop = squash(raw.slice(raw.indexOf('### 3. LOOP or STOP')));
-    assert.match(stop, /reconcile ONCE[^]*When this session is already past the fresh-session trigger, the same fresh-session choice above applies before the capture runs/);
+    assert.match(stop, /reconcile ONCE by the part file's line, past the fresh-session trigger through the same choice as step 1/);
     for (const v of ['SATISFIED', 'PLATEAU', 'CAPPED', 'BLOCKED']) assert.ok(b.includes(`**${v}**`), `verdict ${v}`);
     assert.match(b, /Hard cap: 3 improve rounds/);
     assert.match(b, /references\/anti-gaming-sweep\.md/, 'the never-weaken sweep survives the rework');
-    assert.match(b, /references\/bootstrap\.md/, 'a missing folder is still seeded');
-    assert.match(b, /never seed[^.]*around/, 'a user-authored folder is never seeded around');
+    assert.match(code, /references\/bootstrap\.md/, 'a missing folder is still seeded');
+    assert.match(code, /never seed[^.]*around/, 'a user-authored folder is never seeded around');
 
     const mech = squash(read(`${LOOP}/references/loop-mechanics.md`));
-    assert.match(mech, /RESUME - loop-code-quality/);
+    assert.match(mech, /## The RESUME BLOCK/);
+    assert.match(mech, /run `release <run id>`/);
     assert.match(mech, /\*\*Mechanics\*\* - `loop-mechanics\.md: read`/);
     assert.match(mech, /\*\*Anti-gaming\*\*/);
 
@@ -382,9 +386,10 @@ test('the loop runs the capture each round and routes its findings by tier', () 
     for (const f of ['fix-discipline.md', 'structure.md', 'code-quality.md', 'naming.md', 'logging.md', 'comments.md'])
     {
         assert.ok(exists(`${LOOP}/assets/loops-starter/${f}`), `starter prompt ${f}`);
-        assert.ok(!exists(`${LOOP}/references/${f}`), `starter prompt ${f} left references/`);
+        // the code part's own file is `references/code-quality.md`, a starter prompt's name
+        if (f !== 'code-quality.md') assert.ok(!exists(`${LOOP}/references/${f}`), `starter prompt ${f} left references/`);
     }
-    assert.match(squash(read(`${LOOP}/SKILL.md`)), /`assets\/loops-starter\/`/, 'SKILL.md names the starter folder');
+    assert.match(code, /`assets\/loops-starter\/`/, 'the code part names the starter folder');
     assert.match(squash(read(`${LOOP}/references/bootstrap.md`)), /`assets\/loops-starter\/`/, 'bootstrap copies from it');
     assert.match(squash(read(`${LOOP}/references/staged-mode.md`)), /`assets\/loops-starter\/`/, 'the staged run seeds from it');
 });
@@ -459,8 +464,13 @@ test('the shared-rules registry pins the new homes of the loop and capture rules
     const sites = (id: string) => [rules[id].owner, ...(rules[id].sites || [])].map((x) => x.file);
     for (const id of ['findings-gate-four-questions', 'finding-count-is-output'])
         assert.ok(sites(id).includes(CAPTURE), `${id} pins the capture`);
-    for (const id of ['loop-round-receipt', 'small-tier-dispatch-consent', 'loop-close-commit-ask', 'mode-ask-at-start', 'fresh-session-at-boundaries'])
+    for (const id of ['mode-ask-at-start', 'fresh-session-at-boundaries'])
         assert.ok(sites(id).includes(`${LOOP}/SKILL.md`), `${id} pins the loop`);
+    // These three stand in the one loop now, so no rule of the registry holds them: the loop's own words.
+    const loop = squash(read(`${LOOP}/SKILL.md`));
+    assert.match(loop, /The round verdict line carries the ask's receipt/);
+    assert.match(loop, /the mode ask's answer IS the dispatch consent for small-tier fixes/);
+    assert.match(loop, /- 'Commit now \(Recommended\)'/);
     for (const id of ['domain-trio-protocol-vendored', 'implementer-worktree-step-zero', 'memories-purge-count'])
         assert.ok(sites(id).includes(`${LOOP}/references/domain-trio-protocol.md`), `${id} pins the vendored trio copy`);
     for (const id of ['report-lean', 'serena-overview-file-not-directory', 'on-demand-skill-availability'])
@@ -479,8 +489,7 @@ test('the two quality captures write the whole file whatever the brief, and the 
         assert.match(step5, /A calling flow's brief that names what shipped or what remains is context for the (?:REPORT|report), never the scope: a 'reconcile' run still/, cap);
         assert.doesNotMatch(step5, /one batched edit pass/, `${cap}: a recomputed doc has no edit pass`);
     }
-    for (const loop of ['stack/skills/loop-architecture-quality/SKILL.md', `${LOOP}/SKILL.md`])
-        assert.match(squash(read(loop)), /mode and TARGET only - never a status of the findings \(which shipped, which remain\)/, loop);
+    assert.match(squash(read(`${LOOP}/SKILL.md`)), /Hand each the run's mode, the project and the TARGET only - never a status of the findings/);
 });
 
 // 2026-10-22: the preferences hook now hands the code entries to the code-quality analyzer at its start, so the capture
@@ -506,7 +515,7 @@ test('the preferences reach each quality seat once: the hook hands the code and 
     // Hooks off (the user's answer 'Yes, the brief marks the run'): the quality brief marks the run, and the seat reads the doc itself.
     assert.match(archCapture, /Open each brief with the line `Run: architecture quality`/, 'the brief marks the run');
     assert.match(archSeat, /unless the brief opens with `Run: architecture quality`: then Read `<docs-path>\/preferences\/ARCHITECTURE-PREFERENCES\.md` whole when it exists/, 'the seat reads the doc where no hook handed it');
-    assert.match(squash(read('stack/skills/loop-code-quality/SKILL.md')), /`capture-quality` with `code-quality <DELEGATED\|INLINE> <target>` \(the run's mode, then the target\), which judges the code against the user's code preferences, the loops prompts, the convention rules and the recorded code style/, 'the loop names the preferences first');
+    assert.match(squash(read(LOOP_CODE)), /the capture judges the code against the project's own rules: the user's code preferences, the numbered prompts under the loops folder, the convention rules and the recorded code style/, 'the loop names the preferences first');
 });
 
 // 2026-10-22: the hook's start push pastes the recorded style's sections as far as its room allows, so a brief that

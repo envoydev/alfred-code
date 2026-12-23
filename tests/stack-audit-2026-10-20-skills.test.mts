@@ -57,7 +57,7 @@ test('S1: only the two solve flows hand-write an AUTO stamp, and they say it the
     assert.match(cross, /or the autonomy waiver in `references\/execution-modes\.md` - and the run then continues with `plan_review: waived`/);
     // the root AUTO stamp points at the waiver in the same file - the cross SKILL.md holds none (the fix pass's review, finding 5)
     assert.match(flat(read('stack/skills/task-solve-cross/references/execution-modes.md')), /under the autonomy waiver above/);
-    for (const d of ['task-implement', 'task-build-from-scratch', 'task-version-upgrade', 'loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality', 'issue-diagnoser'])
+    for (const d of ['task-implement', 'task-build-from-scratch', 'task-version-upgrade', 'loop-quality', 'issue-diagnoser'])
     {
         const t = flat(read(`stack/skills/${d}/SKILL.md`));
         assert.ok(t.includes(NOSTOPS), `${d} points a typed no-stops wish at the auto-run mode command`);
@@ -81,7 +81,7 @@ test('S2: each APPROVED-stamp instruction carries the auto-run carve-out', () =>
             assert.ok(m[0].includes(CARVE), `${f.rel}: '${m[0].slice(0, 90)}' has no auto-run carve-out`);
         }
     }
-    assert.ok(sites >= 11, `found ${sites} stamp instructions`);
+    assert.ok(sites >= 9, `found ${sites} stamp instructions`);
 });
 
 // S3: Claude Code's askUserQuestionTimeout auto-continues an unanswered question; such a close is no answer.
@@ -193,7 +193,7 @@ test('row 12: the stamp, loop-twin, quality-capture, coverage and size-row clust
     const { lintSharedRules } = require('../scripts/lint-skills.mts') as typeof import('../scripts/lint-skills.mts');
     const rules: Record<string, SharedRule> = JSON.parse(read('meta/shared-rules.json')).rules;
     const ids = ['approval-stamp-shape', 'approval-stamp-refused', 'approval-stamp-auto-carve-out', 'ask-idle-timeout-no-answer',
-        'no-stops-waiver-solve-flows', 'no-stops-points-to-auto-mode', 'loop-substantial-steps', 'loop-round-cap',
+        'no-stops-waiver-solve-flows', 'no-stops-points-to-auto-mode', 'loop-substantial-steps',
         'testing-coverage-mechanics', 'quality-capture-run-gate-and-receipt', 'size-first-trivial-row', 'dotnet-floor-line'];
     const sub: Record<string, SharedRule> = {};
     for (const id of ids)
@@ -255,9 +255,9 @@ test('row 15: the small wording fixes hold', () =>
     assert.doesNotMatch(read('stack/skills/markdown-style/SKILL.md'), /several would go through one AskUserQuestion/);
     assert.match(read('stack/skills/habits-adjust-agents-md/SKILL.md'), /\(`<stack>\/stack\/AGENTS\.template\.md`, `<stack>` resolved in step 1\)/);
     assert.doesNotMatch(read('stack/skills/dev-log-convert/SKILL.md'), /APV49/);
-    const cov = flat(read('stack/skills/loop-test-coverage-quality/SKILL.md'));
+    const cov = flat(read('stack/skills/loop-quality/references/test-coverage-quality.md'));
     assert.doesNotMatch(cov, /Read its `SKILL\.md` from the installed skills directory|its SKILL\.md from the installed skills directory/);
-    assert.match(cov, /say the coverage capture cannot run here and stop - a hand-rolled measurement is not comparable across rounds/);
+    assert.match(cov, /say the coverage capture cannot run here and stop/);
     assert.doesNotMatch(flat(read('stack/skills/capture-awareness/references/architecture-doc-shapes.md')), /navigation baseline's \(the docs-root/);
 });
 

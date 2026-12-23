@@ -70,6 +70,7 @@ The fresh-session guard held the capture at <N>k; a fresh session restarts at <M
 ```
 
 The capture's output is the work list: the Must-fix entries, each with a tier; counts are outputs, never targets. The Worth-knowing and Deliberate-tradeoff buckets, and any entry declined this run, are left alone - never 'fix' a recorded choice.
+
 ### 2. TRIAGE + FIX by tier
 Take the open findings in the part's order. A user preference's breach (its rule `<doc>-PREFERENCES.md#<id>`) is fixed like any other; one whose fix sweeps many modules - wrap every external package - is structural, taken one module per round. Route each by its tier:
 

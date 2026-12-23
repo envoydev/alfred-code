@@ -20,8 +20,8 @@ the parts, and the typed command with no topic word runs all three behind one as
   `/capture-quality code,architecture app, backend`, `/capture-quality coverage src/api`. No type runs all three, one after another.
 - At a workspace root the person picks the projects, or types them. In any other folder the run is for that project.
 - One ask opens the run and answers every part's run gate. A description match runs the types the request names.
-- Not for fixing the findings or raising coverage (the quality loops: `/loop-architecture-quality`,
-  `/loop-code-quality`, `/loop-test-coverage-quality`), building the architecture map alone (the awareness capture's architecture part), recording
+- Not for fixing the findings or raising coverage (the quality loop: `/loop-quality architecture`,
+  `/loop-quality code`, `/loop-quality tests`), building the architecture map alone (the awareness capture's architecture part), recording
   the code style, a security audit (the security-auditor seat) or one diff (task-verify-code, review-code). Each part's
   own `## When to use` names the rest of its boundary.
 - A part's run gate is there because a conversational question - 'what are the risks here?', 'what is our

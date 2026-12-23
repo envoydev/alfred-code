@@ -63,22 +63,19 @@ const inside = (name: string, marker: string): void =>
 
 test('SKF-05: the architecture loop runs its siblings\' anti-gaming sweep and reports the field', () =>
 {
-    const ref = 'stack/skills/loop-architecture-quality/references/anti-gaming-sweep.md';
-    const entry = registry()['anti-gaming-sweep-commands'];
-    assert.ok(entry, 'registered as anti-gaming-sweep-commands');
-    assert.ok([entry.owner, ...entry.sites].some((c) => c.file === ref), 'the vendored commands are registered');
-    const t = flat(skill('loop-architecture-quality'));
-    assert.match(t, /round 1 also records the sweep baseline/, 'round 1 records the baseline');
-    assert.match(t, /On STOP, when any fix shipped: after the final build \+ tests, Read `references\/anti-gaming-sweep\.md`/, 'the sweep runs at STOP');
-    assert.match(t, /\*\*Baseline\*\*, \*\*Anti-gaming\*\*, \*\*Notes\*\*/, 'the report field');
-    const mech = flat(read('stack/skills/loop-architecture-quality/references/loop-mechanics.md'));
-    assert.match(mech, /Sweep baseline: <sha recorded at round 1>/, 'the RESUME BLOCK carries the baseline');
-    assert.match(mech, /\*\*Anti-gaming\*\* - the sweep over the cumulative diff/, 'the field rule');
+    // One loop holds the sweep now, so the registry holds no copies of its commands.
+    assert.match(flat(read('stack/skills/loop-quality/references/anti-gaming-sweep.md')), /Any hit is a BLOCKER/);
+    const t = flat(skill('loop-quality'));
+    assert.match(t, /records the sweep baseline/, 'the unit records the baseline');
+    assert.match(t, /Where `next` printed a baseline, keep that one/, 'a resume carries it');
+    assert.match(t, /On STOP, when any fix shipped: the final build \+ tests, then Read `references\/anti-gaming-sweep\.md`/, 'the sweep runs at STOP');
+    const mech = flat(read('stack/skills/loop-quality/references/loop-mechanics.md'));
+    assert.match(mech, /\*\*Anti-gaming\*\* - the sweep's result/, 'the report field');
 });
 
 test('SKF-06: the loops\' consent stamp, the round cap and task-implement\'s closers sit inside the re-attach window', () =>
 {
-    for (const loop of ['loop-architecture-quality', 'loop-code-quality'])
+    for (const loop of ['loop-quality'])
     {
         inside(loop, 'APPROVED small-tier - resumed round <N>');
         inside(loop, 'Hard cap: 3 improve rounds');
@@ -137,14 +134,13 @@ test('SKF-12: the refused-stamp ask offers the flow\'s own unit inline', () =>
 {
     const want = {
         'task-implement': 'Run the tasks inline',
-        'loop-architecture-quality': 'Run this fix inline',
-        'loop-code-quality': 'Run this fix inline',
-        'loop-test-coverage-quality': 'Run this fix inline',
+        'loop-quality': 'Run this fix inline',
         'task-build-from-scratch': 'Run this slice inline',
     };
     for (const [name, label] of Object.entries(want))
     {
-        const t = skill(name);
+        // the quality loop's stamp ask stands with its two big tiers
+        const t = name === 'loop-quality' ? read('stack/skills/loop-quality/references/substantial-tier.md') : skill(name);
         assert.doesNotMatch(t, /'Run this stage inline'/, `${name}: a flow with no stages offers a stage`);
         assert.ok(t.includes(`- '${label}' - no dispatch, no stamp`), `${name}: '${label}'`);
     }
@@ -206,8 +202,7 @@ test('SKF-17: task-version-upgrade states the auto-run gate once, beside its Mod
 
 test('SKF-18: the handoff-note sites speak of notes, not memory', () =>
 {
-    for (const f of ['stack/skills/loop-test-coverage-quality/SKILL.md', 'stack/skills/loop-architecture-quality/references/loop-mechanics.md',
-        'stack/skills/loop-code-quality/references/loop-mechanics.md', 'stack/skills/task-solve-cross/SKILL.md'])
+    for (const f of ['stack/skills/loop-quality/SKILL.md', 'stack/skills/loop-quality/references/loop-mechanics.md', 'stack/skills/task-solve-cross/SKILL.md'])
         assert.doesNotMatch(flat(read(f)), /memory (hand-off|hygiene|store|purge)/, f);
 });
 
@@ -252,7 +247,8 @@ test('SKF-22: the diagnoser\'s CI-seat offer dispatches the seat as the roster s
 
 test('SKF-23: no dated or opaque token in the code loop example or the scoring revise step', () =>
 {
-    assert.doesNotMatch(skill('loop-code-quality'), /1\.x starter/);
+    for (const f of ['SKILL.md', 'references/code-quality.md', 'references/worked-example.md'])
+        assert.doesNotMatch(read(`stack/skills/loop-quality/${f}`), /1\.x starter/, f);
     const scoring = flat(skill('mode-output-scoring'));
     assert.doesNotMatch(scoring, /says why \(P11\)/);
     assert.match(scoring, /\(the designer-plan rubric's scope item, P11\)/);

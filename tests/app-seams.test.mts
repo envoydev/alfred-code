@@ -82,7 +82,7 @@ test('the designer cards the seam', () =>
 
 test('fix-discipline climbs the seam rung second', () =>
 {
-    const steps = read('stack/skills/loop-code-quality/assets/loops-starter/fix-discipline.md').split('\n').filter((l) => /^\d\. /.test(l));
+    const steps = read('stack/skills/loop-quality/assets/loops-starter/fix-discipline.md').split('\n').filter((l) => /^\d\. /.test(l));
     assert.strictEqual(steps.length, 6);
     assert.ok(steps[0]?.startsWith('1. Does this need to exist at all?'));
     assert.ok(steps[1]?.startsWith('2. Does the app\'s own seam for the capability already do it?'));

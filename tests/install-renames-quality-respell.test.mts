@@ -29,7 +29,7 @@ test('qualityParts reads every old capture spelling by its words, and agrees wit
 test('the coverage loop\'s old name shares its new name\'s review kind and proof', async () =>
 {
     const { reviewKind, reviewProof, REVIEW_SKILL } = await import('../stack/hooks/hook-prelude.mts');
-    const olds = Object.keys(RENAMED.skills).filter((k) => RENAMED.skills[k] === 'loop-test-coverage-quality' && !/^(alfred|project)-/.test(k));
+    const olds = Object.keys(RENAMED.skills).filter((k) => RENAMED.skills[k] === 'loop-quality' && RENAMED.topics[k] === 'test-coverage-quality' &&!/^(alfred|project)-/.test(k));
     assert.ok(olds.length >= 1, 'the map renames the loop');
     for (const old of olds)
     {
@@ -40,14 +40,14 @@ test('the coverage loop\'s old name shares its new name\'s review kind and proof
 });
 // Spec 5.3: a merged old name standing as a command takes its part's topic word, so `/capture-test-coverage src` still
 // runs the coverage part; a path or a plain mention takes the bare new name.
-function respelledSeed(text: string)
+function respelledSeed(text: string, renamed: Parameters<typeof selection.respellRenamed>[0]['renamed'] = MERGED)
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'renames-topic-'));
     try
     {
         write(dir, '.claude/AGENTS.md', text);
         const logs: string[] = [];
-        selection.respellRenamed({ projectRoot: dir, renamed: MERGED, owned: () => true, log: (m: string) => logs.push(m), note: (m: string) => assert.fail(m) });
+        selection.respellRenamed({ projectRoot: dir, renamed, owned: () => true, log: (m: string) => logs.push(m), note: (m: string) => assert.fail(m) });
         return fs.readFileSync(path.join(dir, '.claude', 'AGENTS.md'), 'utf8');
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -59,6 +59,10 @@ test('respell: the command form takes the topic', () =>
         '/capture-quality test-coverage-quality at a line start', 'Run /capture-quality test-coverage-quality src next.',
         'Or `/capture-quality test-coverage-quality`.', 'Or "/capture-quality code-quality".', 'Or (/capture-quality architecture-quality).', '',
     ].join('\n'));
+});
+test('an old loop command in a file the stack owns gets its type', () =>
+{
+    assert.strictEqual(respelledSeed('Run /loop-code-quality src and /loop-test-coverage-quality, never loop-architecture-quality by hand.', RENAMED), 'Run /loop-quality code-quality src and /loop-quality test-coverage-quality, never loop-quality by hand.');
 });
 // 2026-10-29 (capture-awareness, spec section 4): the code-style and architecture captures merged into capture-awareness, so
 // each old command takes its part's topic word, never a bare `/capture-awareness src` the router reads as a sibling; and
@@ -109,16 +113,40 @@ test('seed: a local-scope update carries settings.json\'s old skillOverrides key
         prepare: (repo: string) =>
         {
             fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
-            fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), JSON.stringify({ skillOverrides: { 'project-quality-loop': 'off' } }));
+            const olds = { 'project-quality-loop': 'off', 'project-architecture-quality-loop': 'off', 'project-test-coverage-loop': 'off' };
+            fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), JSON.stringify({ skillOverrides: olds }));
         },
         inspect: (repo: string) => ({
             shared: JSON.parse(fs.readFileSync(path.join(repo, '.claude', 'settings.json'), 'utf8')),
             local: JSON.parse(fs.readFileSync(path.join(repo, '.claude', 'settings.local.json'), 'utf8')),
         }),
     });
-    assert.deepStrictEqual(result.local.skillOverrides, { 'loop-code-quality': 'off' });
-    assert.deepStrictEqual(result.shared, { skillOverrides: { 'project-quality-loop': 'off' } }, 'a local-scope run never writes settings.json');
-    assert.match(out, /settings\.local\.json: settings\.json still names skillOverrides project-quality-loop - set as loop-code-quality in settings\.local\.json/, out);
+    assert.deepStrictEqual(result.local.skillOverrides, { 'loop-quality': 'off' });
+    assert.deepStrictEqual(result.shared, { skillOverrides: { 'project-quality-loop': 'off', 'project-architecture-quality-loop': 'off', 'project-test-coverage-loop': 'off' } }, 'a local-scope run never writes settings.json');
+    assert.match(out, /settings\.local\.json: settings\.json still names skillOverrides project-quality-loop - set as loop-quality in settings\.local\.json/, out);
+});
+// The bare name changed meaning: before 2.5.0 `/loop-quality` was the code loop, now it is all three types.
+const SAID = 'loop-quality: /loop-quality with no type now runs architecture, code and tests; /loop-quality code is the old /loop-code-quality'; // legacy
+const saidIn = (out: string) => out.split('\n').filter((l) => l.includes(SAID)).length;
+test('seed: an install with an old loop hears the change of meaning once', POSIX_ONLY, () =>
+{
+    const { outs } = seedRun(['install', 'update'], 'skill markdown-style\n', {
+        args: [[], ['--installed-only']],
+        prepare: (repo: string) => write(repo, '.claude/skills/loop-code-quality/SKILL.md', skill('loop-code-quality')), // legacy
+    });
+    assert.deepStrictEqual(outs.map(saidIn), [1, 0], outs.join('\n=====\n'));
+});
+test('seed: a fresh install says nothing, and an older loop-quality copy is heard', POSIX_ONLY, () =>
+{
+    const { outs } = seedRun(['install', 'update'], 'skill loop-quality\n', {
+        args: [[], ['--installed-only']],
+        each: (repo: string, step: number) =>
+        {
+            if (step === 0) write(repo, '.claude/skills/loop-quality/SKILL.md', skill('loop-quality'));
+            return null;
+        },
+    });
+    assert.deepStrictEqual(outs.map(saidIn), [0, 1], outs.join('\n=====\n'));
 });
 // R129 (burn-down 2026-11-04): an old key whose new name was already set was dropped, yet logged 're-keyed'.
 test('a dropped skillOverrides key is logged dropped, never re-keyed', () =>

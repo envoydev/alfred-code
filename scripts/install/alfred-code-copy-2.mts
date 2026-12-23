@@ -173,6 +173,17 @@ function membersHeld(ctx: Ctx, locked: boolean | 'off' | null): Held
     return held;
 }
 
+// The three quality loops became the parts of one command, and before 2.5.0 its name was the code loop alone. An install that still holds one
+// of them, or that older copy, hears the change of meaning once: the prune and the copy right behind this take the state away.
+function sayLoopParts(ctx: Ctx): void
+{
+    const now = path.join(ctx.skillsDir, 'loop-quality', 'SKILL.md');
+    const olds = Object.entries(ctx.manifest.renamed.skills || {}).filter(([, to]) => to === 'loop-quality').map(([old]) => old);
+    const older = recordOf(ctx.records, 'skill', 'loop-quality') !== null && fs.existsSync(now) && !fs.readFileSync(now, 'utf8').includes('quality-run.js');
+    if (!older && !olds.some((old) => fs.existsSync(path.join(ctx.skillsDir, old)))) return;
+    ctx.log('  loop-quality: /loop-quality with no type now runs architecture, code and tests; /loop-quality code is the old /loop-code-quality');   // legacy
+}
+
 function copyKinds(ctx: Ctx, closure: ReturnType<typeof plugins.resolveStackPlugins>): void
 {
     // On the plugin route every skill and every seat travels by copy into the store, linked from `.claude` (the core
@@ -187,6 +198,7 @@ function copyKinds(ctx: Ctx, closure: ReturnType<typeof plugins.resolveStackPlug
         : copy.installFromSource({ sourceDir: ctx.source.dir, subdir: path.join('stack', 'agents'), label: 'agent', destDir: dir, files: [`${n}.md`], folder: true, render: copyRender(ctx, 'agent'), log: () => {}, note: ctx.note }));
     const away = { skills: childAway(ctx, 'skills', plugin ? closure.extraSkills : ctx.lists.skills.map((e) => e.split('|').pop() ?? ''), skillAt), agents: childAway(ctx, 'agents', plugin ? closure.extraAgents : ctx.lists.agents.map((a) => a.replace(/\.md$/, '')), agentAt) };
     const skillNames = [...new Set([...ctx.lists.skills.map((e) => e.split('|').pop() ?? ''), ...ctx.held.skills])].filter((n) => !away.skills.has(n));
+    sayLoopParts(ctx);
     pruneCopies(ctx, ctx.skillsDir, ctx.manifest.retired.skills, 'skill', 'retired upstream', { keepTracked: true, keep: retiredKeep(ctx, 'skill', ctx.skillsDir) });
     pruneCopies(ctx, agentsDir, ctx.manifest.retired.agents, 'agent', 'retired upstream', { keepTracked: true, keep: retiredKeep(ctx, 'agent', agentsDir) });
     if (ctx.routes.skills)

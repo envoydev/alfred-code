@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { defaultPicks, selectionText } from '../scripts/default-selection/apply.mts';
 import { parseArgs } from '../scripts/install/args.mts';
+import { loadManifest } from '../scripts/install/manifest.mts';
 import { skipWithout, releaseExport, updateInstalled } from '../scripts/seed-sandbox.mts';
 import path from 'node:path';
 import { OLD_TAGS, TS_PROJECT, agentsOf, cleanup, expected, graph, manifest, recs, run, sandbox, skillsOf, snapshot } from '../scripts/default-selection-sandbox.mts';
@@ -139,11 +140,14 @@ for (const tag of OLD_TAGS)
             assert.ok(held.length > expected(['typescript']).skills.length, 'the old install holds the whole library');
             updateInstalled(box.repo);
             const after = skillsOf(box.repo);
-            assert.deepEqual(held.filter((name) => !after.includes(name)), [], 'no skill is dropped');
-            assert.ok(after.length >= held.length);
+            // a renamed skill is held under the name it has now: the three quality loops are one
+            const { renamed } = loadManifest(path.resolve(import.meta.dirname, '..'));
+            const kept = [...new Set(held.map((name) => renamed.skills[name] ?? name))];
+            assert.deepEqual(kept.filter((name) => !after.includes(name)), [], 'no skill is dropped');
+            assert.ok(after.length >= kept.length);
             const again = run(box, ['install', '--scope', 'project']);
             assert.match(again, /selection: kept/);
-            assert.deepEqual(held.filter((name) => !skillsOf(box.repo).includes(name)), [], 'a plain install over it drops nothing either');
+            assert.deepEqual(kept.filter((name) => !skillsOf(box.repo).includes(name)), [], 'a plain install over it drops nothing either');
         }
         finally { cleanup(box); }
     });

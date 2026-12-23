@@ -379,7 +379,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
                 for (const old of m.olds)
                     ctx.log(never
                         ? `  !! ${ctx.label}: settings.json still names skillOverrides ${old} (${quoted(inheritedOverrides[old])}) - it has no key after the merge, ${to} has no per-part switch; ${takes || `nothing set in ${ctx.label}`}`
-                        : `  ${ctx.label}: settings.json still names skillOverrides ${old} (${quoted(inheritedOverrides[old])}) - not carried, ${to} holds ${partsWord(to, renamed)} captures; ${takes || `nothing set in ${ctx.label} - a project-scope update applies the rule there`}`);
+                        : `  ${ctx.label}: settings.json still names skillOverrides ${old} (${quoted(inheritedOverrides[old])}) - not carried, ${to} holds ${partsWord(to, renamed)} parts; ${takes || `nothing set in ${ctx.label} - a project-scope update applies the rule there`}`);
                 continue;
             }
             (ctx.data.skillOverrides ??= {})[to] = m.value;

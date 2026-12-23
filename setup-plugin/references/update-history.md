@@ -57,12 +57,12 @@ unasked - `.alfred/browser` goes once its last engine has moved.
 
 ## in 2.5.0 - the code-quality loop, one .gitignore, auto-mode, the tools skip the data root
 
-The code-quality loop is `/loop-code-quality` (its row is in the table below): update
+The code-quality loop is `/loop-quality code` (its row is in the table below): update
 carries its pick and `skillOverrides` value, prunes the old copy and prints its `renamed: skill` line.
 The architecture assessment is `<docs-path>/quality/ARCHITECTURE-ASSESSMENT.md`: update moves an existing
 `quality/ASSESSMENT.md` there (`docs migration (architecture quality)`) and re-points a generated rule naming it.
-`/loop-code-quality` now works a code-quality assessment by tier, with the `loops/`
-prompts as its rules; `/loop-code-quality staged` is the stage-by-stage run a project may rely on.
+`/loop-quality code` now works a code-quality assessment by tier, with the `loops/`
+prompts as its rules; `/loop-quality code staged` is the stage-by-stage run a project may rely on.
 
 **One `.gitignore`.** The data root's file carries every rule, the docs' included: update rewrites it and
 removes the stack's own nested ones (`docs root: ... removed`, `gitignore: ... removed`) - the docs root's, `history/`'s,
@@ -227,9 +227,9 @@ who asks about a name the log did not print.
 | `/project-agent-capabilities` | `/capture-awareness` |
 | `/project-stack-usage-analyzer` | `/capture-usage-report` |
 | `/project-first-look` | `/capture-first-look` |
-| `/project-quality-loop` | `/loop-code-quality` |
-| `/project-architecture-quality-loop` | `/loop-architecture-quality` |
-| `/project-test-coverage-loop` | `/loop-test-coverage-quality` |
+| `/project-quality-loop` | `/loop-quality code-quality` |
+| `/project-architecture-quality-loop` | `/loop-quality architecture-quality` |
+| `/project-test-coverage-loop` | `/loop-quality test-coverage-quality` |
 | `/project-commit-checkpoint` | `/habits-commit-checkpoint` |
 | `/alfred-capture-claude-md` | `/habits-adjust-agents-md` |
 | `/alfred-habits-adjust-claude-md` | `/habits-adjust-agents-md` |
@@ -265,9 +265,9 @@ who asks about a name the log did not print.
 | `/alfred-issue-diagnoser` | `/issue-diagnoser` |
 | `/alfred-issue-signatures-ci` | `/issue-signatures-ci` |
 | `/alfred-issue-signatures-runtime` | `/issue-signatures-runtime` |
-| `/alfred-loop-architecture-quality` | `/loop-architecture-quality` |
-| `/alfred-loop-quality` | `/loop-code-quality` |
-| `/alfred-loop-test-coverage` | `/loop-test-coverage-quality` |
+| `/alfred-loop-architecture-quality` | `/loop-quality architecture-quality` |
+| `/alfred-loop-quality` | `/loop-quality code-quality` |
+| `/alfred-loop-test-coverage` | `/loop-quality test-coverage-quality` |
 | `/alfred-task-build-from-scratch` | `/task-build-from-scratch` |
 | `/alfred-task-design` | `/task-design` |
 | `/alfred-task-implement` | `/task-implement` |
@@ -276,7 +276,6 @@ who asks about a name the log did not print.
 | `/alfred-task-verify-code` | `/task-verify-code` |
 | `/alfred-task-verify-plan` | `/task-verify-plan` |
 | `/alfred-task-version-upgrade` | `/task-version-upgrade` |
-| `/loop-quality` | `/loop-code-quality` |
 | `/capture-agent-awareness` | `/capture-awareness` |
 | `/capture-project-awareness` | `/capture-awareness` |
 | `/capture-related-projects` | `/capture-awareness` |
@@ -543,14 +542,14 @@ and selection line across and prunes the old copies, one `renamed:` line each - 
 | `/capture-architecture-quality` | `/capture-quality architecture-quality` |
 | `/capture-code-quality` | `/capture-quality code-quality` |
 | `/capture-test-coverage` | `/capture-quality test-coverage-quality` |
-| `/loop-test-coverage` | `/loop-test-coverage-quality` |
+| `/loop-test-coverage` | `/loop-quality test-coverage-quality` |
 
 A part runs by its topic word: `/capture-quality architecture-quality`, `/capture-quality code-quality` and
 `/capture-quality test-coverage-quality` (`architecture`, `code` and `coverage` work too). `/capture-quality` alone runs
 all three behind one question per part. A `skillOverrides` value is carried only when every part's old names agree;
 otherwise update names each one it left, and you set `capture-quality` yourself. Update never writes your account's
 `~/.claude/settings.json`: an override there under an old name stops matching anything, so re-key it to
-`capture-quality` or `loop-test-coverage-quality` by hand.
+`capture-quality` or `loop-quality` by hand.
 
 The coverage doc moves with it: `quality/test-coverage/COVERAGE.md` (and a `test-coverage/` folder an older install kept)
 becomes `quality/COVERAGE-QUALITY.md`, its `raw/` results `quality/coverage-raw/`, one `layout:` line each; a file of your
@@ -1771,3 +1770,22 @@ The update copies the hooks and skill scripts an install holds again, so they ta
 guards again.
 
 Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - the three quality loops become loop-quality
+
+**One command runs the quality loops, by type and by project.** Both `/capture-quality` and `/loop-quality` take `[types] [projects] [target]`.
+
+| Before | Now |
+|---|---|
+| `/loop-code-quality` | `/loop-quality code-quality` |
+| `/loop-architecture-quality` | `/loop-quality architecture-quality` |
+| `/loop-test-coverage-quality` | `/loop-quality test-coverage-quality` |
+
+- The short words `code`, `architecture` and `tests` name the same three types, and a target follows the type: `/loop-quality code src`. The staged run is `/loop-quality code staged`.
+- **`/loop-quality` with no type runs all three.** Before 2.5.0 that name was the code loop alone; type `/loop-quality code` for it.
+- In a workspace root the command asks for the projects, or takes them typed: `/loop-quality code app, backend`. `all` is every included project.
+- `.` is the root's own code, for a root that holds source beside its projects: `/loop-quality code .`. `all` does not hold it.
+- It commits only where you type it: `/loop-quality all commit after each type`.
+- An open RESUME BLOCK of an old loop: type the new command with the same target. For a staged one type `/loop-quality code staged`, then say in a message of its own to go on from `RUN-STATE.md`. Your quality docs, decision log and `loops/` prompts are unchanged.
+- `skillOverrides` for the three carry over only where all three held the same value. An override in your account settings is yours to rename.
+- `/capture-quality <word>` where the word is no type and no path is now refused with the types named, in place of a run of all three.

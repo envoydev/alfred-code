@@ -2243,10 +2243,12 @@ test('settings-writer: with keepOwn a stack seed at its local ledger row moves t
 test('settings-writer: the stale-row pass re-keys a renamed skillOverrides key in settings.json where it sits and adds nothing', () =>
 {
     const renamed = (require('../scripts/install/manifest.mts') as typeof import('../scripts/install/manifest.mts')).loadManifest(path.join(import.meta.dirname, '..')).renamed;
-    const old = Object.keys(renamed.skills).find((k) => renamed.skills[k] === 'loop-code-quality') as string;
+    // a rename into a skill with no parts: a part's old key carries only where every part agrees
+    const merged = new Set(Object.keys(renamed.topics).map((k) => renamed.skills[k]));
+    const [old, now] = Object.entries(renamed.skills).find(([, to]) => !merged.has(to)) as [string, string];
     const p = pair({ env: { MINE: '1' }, skillOverrides: { [old]: 'off' } }, {});
     const r = write(p.localFile, { keepOwn: true, sharedFile: p.sharedFile, renamed });
-    assert.deepStrictEqual(p.shared(), { env: { MINE: '1' }, skillOverrides: { 'loop-code-quality': 'off' } });
+    assert.deepStrictEqual(p.shared(), { env: { MINE: '1' }, skillOverrides: { [now]: 'off' } });
     assert.ok(r.logs.some((l) => l.includes('settings.json: the stack\'s stale rows removed (the stack writes settings.local.json)')), r.logs.join('\n'));
 });
 

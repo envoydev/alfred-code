@@ -132,8 +132,8 @@ test('A4: a flow skill whose last ask template is left unterminated goes red', (
 
 test('A4: the three flow skills each carry ask templates, and every one passes check 61', () => {
     // audit 2026-10-14 SKF-06: the three loops, task-implement and task-build-from-scratch joined - auto-mode answers only a marked ask
-    assert.deepStrictEqual([...ASK_FLOW_SKILLS].sort(), ['capture-awareness', 'capture-quality', 'habits-adjust-agents-md', 'habits-commit-checkpoint', 'issue-diagnoser', 'loop-architecture-quality', 'loop-code-quality', 'loop-quality',
-        'loop-test-coverage-quality', 'task-build-from-scratch', 'task-design', 'task-implement', 'task-solve', 'task-solve-cross', 'task-verify-plan', 'task-version-upgrade']);
+    assert.deepStrictEqual([...ASK_FLOW_SKILLS].sort(), ['capture-awareness', 'capture-quality', 'habits-adjust-agents-md', 'habits-commit-checkpoint', 'issue-diagnoser', 'loop-quality',
+        'task-build-from-scratch', 'task-design', 'task-implement', 'task-solve', 'task-solve-cross', 'task-verify-plan', 'task-version-upgrade']);
     for (const name of ASK_FLOW_SKILLS) {
         const found = asks(skillText(name));
         assert.ok(found.length >= (['habits-adjust-agents-md', 'task-design'].includes(name) ? 1 : 2), `${name}: ${found.length} ask template(s)`);
@@ -229,7 +229,7 @@ test('full spec: the solve flow states the checklist, runs the check script and 
     // stack audit 2026-10-20 row 13: +1 task-solve (judgment item), +1 issue-diagnoser (4a / 4c close), task-version-upgrade pinned at 5;
     // usage audit 2026-11-03 U28: +1 task-solve (the step-5 findings stop); N04 2026-11-27: +1 task-solve (the asked-push twin); burn-down R127: +1 capture-quality (the unstamped stop)
     assert.deepStrictEqual(ASK_FLOW_TEMPLATES, { 'task-solve': 12, 'task-solve-cross': 5, 'issue-diagnoser': 5, 'habits-adjust-agents-md': 3,
-        'loop-architecture-quality': 10, 'loop-code-quality': 10, 'loop-test-coverage-quality': 8, 'loop-quality': 6, 'capture-quality': 11, 'capture-awareness': 3, 'task-implement': 11, 'task-build-from-scratch': 5,
+        'loop-quality': 6,'capture-quality': 11, 'capture-awareness': 3, 'task-implement': 11, 'task-build-from-scratch': 5,
         'task-version-upgrade': 5, 'task-design': 1, 'task-verify-plan': 2, 'habits-commit-checkpoint': 5 });
     for (const name of ['task-solve', 'task-solve-cross']) {
         const core = fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8');
@@ -286,7 +286,7 @@ const MARKED_ASKS = [
     { file: 'stack/skills/mode-output-scoring/SKILL.md', firstLine: "The <output> scored <S>/100 (level <n>); the next revision can reach at most <ceiling> - <the needs line, why it stopped, or nothing closable left>. How should it go on?", recommended: "Answer the open decisions (Recommended)" },
     { file: 'stack/skills/task-implement/SKILL.md', firstLine: "<task> FAILED: <why>.", recommended: "Stop and report (Recommended)" },
     { file: 'stack/skills/task-implement/SKILL.md', firstLine: "Both write routes refused the approval stamp: <the refusal>.", recommended: "Retry the stamp (Recommended)" },
-    { file: 'stack/skills/loop-code-quality/SKILL.md', firstLine: "Both write routes refused the approval stamp: <the refusal>.", recommended: "Retry the stamp (Recommended)" }
+    { file: 'stack/skills/loop-quality/references/substantial-tier.md', firstLine: "Both write routes refused the approval stamp: <the refusal>.", recommended: "Retry the stamp (Recommended)" }
 ];
 test('the seat-first asks keep their marks', () => {
     for (const u of MARKED_ASKS) {

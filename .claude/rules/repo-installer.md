@@ -253,7 +253,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   `tool-ignores:` line (`<file>=created|appended`) is what it wrote: a block the user took out stays out, a file the user
   deleted is not made again, a folder a line of the project's own already ignores leaves the block (both, and the block
   leaves the file), an edit inside the block is rewritten, and uninstall takes the block back - and a file the stack
-  made, once nothing else is left in it. An ESLint flat config is code the installer never edits: `loop-code-quality`
+  made, once nothing else is left in it. An ESLint flat config is code the installer never edits: `/loop-quality code`
   leaves a finding under either folder out of its gate and report instead.
 - **`.mcp.json` is never written since 2.10.1** - the stack registers no server. The retire path only takes an older
   release's rows out, where the ledger or the exact shipped shape vouches for them, and gives the file back its bytes

@@ -213,7 +213,7 @@ The stores and what each holds, where the docs root and the data root live, and 
 - **Two stores, split by durability** (hard rule). The committed architecture docs
   (`<docs-path>/awareness/ARCHITECTURE-AWARENESS.md` + `references/`, owned by
   `capture-awareness`'s architecture part; `architecture/` before 3.5.0, moved by `docs.migrateArchitecture`) are the DURABLE truth every seat reads to orient, refreshed
-  deliberately (that part or `loop-architecture-quality`), never after each change. The
+  deliberately (that part or `/loop-quality architecture`), never after each change. The
   preferences live in `<docs-path>/preferences/`: the code style in `PROJECT-CODE-PREFERENCES.md` (owned by
   `capture-awareness`'s project-code-style part), the user's own `PERSONAL-`, `PERSONAL-CODE-`, `ARCHITECTURE-` and `GIT-PREFERENCES.md`
   (owned by `capture-preferences`; the install seeds the git doc from `git-seed.md`, its consent, checkpoint, safety, attribution and

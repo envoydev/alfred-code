@@ -474,7 +474,7 @@ test('check 35: a Companions list, a Points-at line, a routes-to sentence and a 
 // resolvers, so every install is missing at least two of them.
 test('check 36: an agent name is cited under the same absence rule as a skill name', () => {
     const recs = {
-        always: { skills: ['loop-architecture-quality'] },
+        always: { skills: ['loop-quality'] },
         general: { agents: ['related-project-analyzer'] },
         stacks: {
             aspnet: { agents: ['dotnet-build-error-resolver'] },
@@ -488,7 +488,7 @@ test('check 36: an agent name is cited under the same absence rule as a skill na
     assert.deepStrictEqual([...optionalAgents(recs, graph, seats)], ['related-project-analyzer']);
 
     const closures = seedClosures(recs, graph);
-    const absent = absentAgentsFor(closures, 'skills', 'loop-architecture-quality', seats);
+    const absent = absentAgentsFor(closures, 'skills', 'loop-quality', seats);
     assert.ok(absent.has('dotnet-build-error-resolver') && absent.has('ng-build-error-resolver'));
 
     const body = 'A red routes to the matching resolver (dotnet-build-error-resolver / ng-build-error-resolver).\n';
@@ -1782,13 +1782,13 @@ test('check 65: a sentence may end on an old home; an extension is another name'
     assert.deepStrictEqual(of('a <docs-path>/plans.md file\n'), [], 'plans.md is not the plans/ folder');
 });
 
-// 2026-10-29: capture-quality holds the three quality captures and the coverage loop is loop-test-coverage-quality; a
+// 2026-10-29: capture-quality holds the three quality captures, and loop-quality the three loops; a
 // text naming an old name sends the model to a skill the update pruned, or to the coverage doc's old home. The skill
 // tokens come from the rename map, so these tests feed a map of invented names (the real old names live only there).
 const RETIRED_MAP = {
-    renamedSkills: { 'old-cov-capture': 'capture-quality', 'old-code-capture': 'capture-quality', 'old-cov-loop': 'loop-test-coverage-quality', 'old-other': 'task-solve' },
-    renamedTopics: { 'old-cov-capture': 'test-coverage-quality' },
-    umbrellaParts: { 'capture-quality': ['architecture-quality', 'code-quality', 'test-coverage-quality'] },
+    renamedSkills: { 'old-cov-capture': 'capture-quality', 'old-code-capture': 'capture-quality', 'old-cov-loop': 'loop-quality', 'old-other': 'task-solve' },
+    renamedTopics: { 'old-cov-capture': 'test-coverage-quality', 'old-cov-loop': 'test-coverage-quality' },
+    umbrellaParts: { 'capture-quality': ['architecture-quality', 'code-quality', 'test-coverage-quality'], 'loop-quality': ['architecture-quality', 'code-quality', 'test-coverage-quality'] },
 };
 test('check 70 flags each retired token', () => {
     const of = (text: string): string[] => lintRetiredQuality([{ file: 'stack/skills/x/SKILL.md', text }], RETIRED_MAP);
@@ -1796,9 +1796,9 @@ test('check 70 flags each retired token', () => {
     assert.strictEqual(hit.length, 1);
     assert.match((hit[0] ?? ''), /^stack\/skills\/x\/SKILL\.md:2 names the retired old-cov-capture - use `capture-quality test-coverage-quality` \(check 70\)$/);
     assert.match((of('the old-code-capture skill\n')[0] ?? ''), /use `capture-quality` \(check 70\)$/, 'a merged name with no topic row');
-    assert.match((of('run /old-cov-loop\n')[0] ?? ''), /use `loop-test-coverage-quality` \(check 70\)$/);
+    assert.match((of('run /old-cov-loop\n')[0] ?? ''), /use `loop-quality test-coverage-quality` \(check 70\)$/);
     assert.deepStrictEqual(of('run /old-other\n'), [], 'a rename into another skill is not check 70\'s');
-    assert.deepStrictEqual(of('run /loop-test-coverage-quality and /capture-quality\n'), [], 'the new names pass');
+    assert.deepStrictEqual(of('run /loop-quality and /capture-quality\n'), [], 'the new names pass');
     assert.strictEqual(of('writes COVERAGE.md\n').length, 1);
     assert.deepStrictEqual(of('writes COVERAGE-QUALITY.md\n'), [], 'the new doc name passes');
     assert.strictEqual(of('reads quality/test-coverage/COVERAGE\n').length, 1);
@@ -1809,13 +1809,13 @@ test('check 70 flags each retired token', () => {
 
 test('check 70 reads its skill tokens from the shipped rename map by default', () => {
     const { renamed } = loadManifest(path.join(import.meta.dirname, '..'));
-    const merged = Object.keys(renamed.skills).filter((k) => ['capture-quality', 'loop-test-coverage-quality'].includes((renamed.skills[k] ?? '')));
+    const merged = Object.keys(renamed.skills).filter((k) => ['capture-quality', 'loop-quality'].includes((renamed.skills[k] ?? '')));
     assert.ok(merged.length >= 4, `the map merges the quality names: ${merged}`);
     for (const name of merged)
     {
         const hit = lintRetiredQuality([{ file: 'stack/rules/r.md', text: `run /${name}\n` }]);
         assert.strictEqual(hit.length, 1, name);
-        const use = renamed.skills[name] === 'capture-quality' ? `capture-quality${renamed.topics[name] ? ` ${renamed.topics[name]}` : ''}` : 'loop-test-coverage-quality';
+        const use = `${renamed.skills[name]}${renamed.topics[name] ? ` ${renamed.topics[name]}` : ''}`;
         assert.ok((hit[0] ?? '').endsWith(`use \`${use}\` (check 70)`), hit[0]);
     }
 });
@@ -1918,7 +1918,7 @@ test('check 70b holds the router and renamedTopics to QUALITY_TOPICS', () => {
         '| code-quality | `code-quality`, `code` | a | b |',
         ...(coverage === null ? [] : [`| test-coverage-quality | ${coverage} | a | b |`])].join('\n') + '\n';
     const renamedTopics = { 'old-code-capture': 'code-quality', 'old-cov-capture': 'test-coverage-quality' };
-    const renamedSkills = { 'old-code-capture': 'capture-quality', 'old-cov-capture': 'capture-quality', 'old-cov-loop': 'loop-test-coverage-quality' };
+    const renamedSkills = { 'old-code-capture': 'capture-quality', 'old-cov-capture': 'capture-quality', 'old-cov-loop': 'loop-quality' };
     const ok = { routerText: router('`test-coverage-quality`, `test-coverage`, `coverage`, `tests`, `test`'), topics, renamedTopics, renamedSkills };
     assert.deepStrictEqual(lintQualityTopics(ok), [], 'the matching inputs');
     const missing = lintQualityTopics({ ...ok, routerText: router('`test-coverage-quality`, `test-coverage`') });

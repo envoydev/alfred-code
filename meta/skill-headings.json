@@ -564,19 +564,10 @@
       "8a8a027ac016cc2d",
       "d8416dc496b67543"
     ],
-    "loop-architecture-quality": [
-      "cf8392ace3aa558e"
-    ],
-    "loop-code-quality": [
-      "addb765dc470c359"
-    ],
     "loop-quality": [
       "0f9b25a892fc3a3e",
       "6237d8f128275940",
       "c5b1fa02a3e77996"
-    ],
-    "loop-test-coverage-quality": [
-      "ff4247622b36933d"
     ],
     "markdown-style": [
       "24d9d3007b646a71",

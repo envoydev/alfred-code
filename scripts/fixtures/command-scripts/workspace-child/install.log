@@ -18,18 +18,15 @@ agents: claude,cursor (default - both)
 ==> installed-only: adopting skill capture-awareness - always shipped by this release and absent here
 ==> installed-only: adopting skill capture-preferences - always shipped by this release and absent here
 ==> installed-only: adopting skill capture-quality - always shipped by this release and absent here
-==> installed-only: adopting skill loop-architecture-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill habits-commit-checkpoint - always shipped by this release and absent here
 ==> installed-only: adopting skill issue-diagnoser - always shipped by this release and absent here
 ==> installed-only: adopting skill habits-adjust-agents-md - always shipped by this release and absent here
 ==> installed-only: adopting skill task-implement - always shipped by this release and absent here
-==> installed-only: adopting skill loop-code-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill task-design - always shipped by this release and absent here
 ==> installed-only: adopting skill task-solve-cross - always shipped by this release and absent here
 ==> installed-only: adopting skill task-solve - always shipped by this release and absent here
 ==> installed-only: adopting skill mode-auto-run - always shipped by this release and absent here
 ==> installed-only: adopting skill loop-quality - always shipped by this release and absent here
-==> installed-only: adopting skill loop-test-coverage-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill task-verify-code - always shipped by this release and absent here
 ==> installed-only: adopting skill task-verify-plan - always shipped by this release and absent here
 ==> installed-only: adopting skill review-code - always shipped by this release and absent here
@@ -47,7 +44,7 @@ agents: claude,cursor (default - both)
 ==> installed-only: required: skill dotnet-web-error-handling - required by agent aspnet-implementer
 ==> keep-pins: snapshotted model/effort from 1 file(s)
 ==>   skill removed (dropped): npm
-==> plugins carry 1 entr(ies); library copied: 38 skill(s), 1 agent(s)
+==> plugins carry 1 entr(ies); library copied: 35 skill(s), 1 agent(s)
 ==> skill [library]: capture-awareness
 ==> skill [library]: capture-preferences
 ==> skill [library]: capture-quality
@@ -69,10 +66,7 @@ agents: claude,cursor (default - both)
 ==> skill [library]: habits-root-cause
 ==> skill [library]: habits-test-first
 ==> skill [library]: issue-diagnoser
-==> skill [library]: loop-architecture-quality
-==> skill [library]: loop-code-quality
 ==> skill [library]: loop-quality
-==> skill [library]: loop-test-coverage-quality
 ==> skill [library]: markdown-style
 ==> skill [library]: mode-auto-run
 ==> skill [library]: mode-output-scoring
@@ -175,7 +169,7 @@ agents: claude,cursor (default - both)
 ==>   stamp: <root>/.claude/alfred-code.stamp @ <hash>
 ==>   workspace: 2 values equal to the workspace's removed from .alfred/variables.json (ALFRED_CODE_SCORING, ALFRED_CODE_SCORING_LEVEL) - 1 kept as this project's own (ALFRED_CODE_DOCS_VERSIONING)
 ==>   workspace: ALFRED_CODE_DOCS_VERSIONING 'git' removed from .alfred/variables.json - the stack's seed; the workspace answers 'git'
-==>   installed/refreshed this run - skills=38, plugins=1, hooks=21, agents=1, rules=7; keep-pins=on
+==>   installed/refreshed this run - skills=35, plugins=1, hooks=21, agents=1, rules=7; keep-pins=on
 ==>   1 step(s) reported a failure above - the rest of the run completed
-==> report: .: added 42 (skill capture-awareness, skill capture-preferences, skill capture-quality, skill csharp, skill docs-as-code, skill dotnet-data-access, skill dotnet-realtime, skill dotnet-web-backend, ...), updated 0, removed 12 (skill npm, rule markdown-docs.md, rule alfred-preferences, rule markdown-docs, claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[aA][gG][eE][nN][tT][sS].[mM][dD], claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[dD][oO][cC][sS]-[rR][oO][oO][tT].[mM][dD], claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[iI][nN][tT][eE][rR][aA][cC][tT][iI][oO][nN].[mM][dD], claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[nN][aA][vV][iI][gG][aA][tT][iI][oO][nN].[mM][dD], ...), kept, yours 1 (skill my-team-notes)
+==> report: .: added 39 (skill capture-awareness, skill capture-preferences, skill capture-quality, skill csharp, skill docs-as-code, skill dotnet-data-access, skill dotnet-realtime, skill dotnet-web-backend, ...), updated 0, removed 12 (skill npm, rule markdown-docs.md, rule alfred-preferences, rule markdown-docs, claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[aA][gG][eE][nN][tT][sS].[mM][dD], claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[dD][oO][cC][sS]-[rR][oO][oO][tT].[mM][dD], claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[iI][nN][tT][eE][rR][aA][cC][tT][iI][oO][nN].[mM][dD], claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[nN][aA][vV][iI][gG][aA][tT][iI][oO][nN].[mM][dD], ...), kept, yours 1 (skill my-team-notes)
 ==> new session needed: rule files and agents load when a session starts - start one (or /clear) to pick them up

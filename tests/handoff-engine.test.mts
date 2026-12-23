@@ -249,6 +249,6 @@ test('every worktree brief names the bus by the main checkout\'s path', () =>
 {
     const skills = path.join(import.meta.dirname, '..', 'stack', 'skills');
     const files = fs.readdirSync(skills).map((d) => path.join(skills, d, 'references', 'domain-trio-protocol.md')).filter((f) => fs.existsSync(f));
-    assert.ok(files.length >= 5, files.join('\n'));
+    assert.ok(files.length >= 3, files.join('\n'));
     for (const f of files) assert.match(fs.readFileSync(f, 'utf8'), /A worktree brief carries its own step zero\.[^\n]*`node <main root>\/\.claude\/hooks\/handoff\.js`/, f);
 });
