@@ -88,7 +88,7 @@ const NOT_ASKING_RE = /\b(?:stop|hold|wait|halt|pause|cancel|abort|kill|hang on|
 const GO_RE = new RegExp(`${CLAUSE}(?:go(?: ahead)?(?=\\s*(?:[.!,]|$|(?:with|and|now|please)\\b))|(?:build|implement|dispatch|start)\\s+(?:it|this|them|plan|now|the (?:plan|build|seats|agents))\\b|build(?=\\s*(?:[.!]|$)))`, 'i');
 // a word that resumes counts only with no object or the build's own: 'continue with the docs' is about the docs
 const RESUME_RE = new RegExp(`${CLAUSE}(?:go on|continue|carry on|resume|proceed)\\b`, 'gi');
-const goesAhead = (text: string): boolean => !/\?\s*$/.test(text)
+export const goesAhead = (text: string): boolean => !/\?\s*$/.test(text)
   && (GO_RE.test(text) || ownOrNone(text, RESUME_RE, /^with\b[ \t]*/i) || /\b(?:do not|don['\u2019]?t) stop\b/i.test(text));
 // a whole typed message that only says yes; an answer to an ask never counts by it
 const BARE_GO_RE = /^\s*(?:(?:ok|okay)[\s,]+)?(?:yes|approved|(?:yes[\s,]+)?do it)(?:[\s,]+please)?\s*[.!]*\s*$/i;

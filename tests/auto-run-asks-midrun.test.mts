@@ -155,7 +155,18 @@ test('a stop followed by a message typed mid-run still ends the run', () =>
         assert.deepStrictEqual(runAfter(sid, (t) => add(t, [first, ...work, queued('thanks')])), ENDED, sid);
 });
 
-test('a stop older than the run marker holds: an earlier run\'s stop, or a new run typed after it', () =>
+test('a later typed go-ahead lifts the stop, and a later task does not (branch review M2)', () =>
+{
+    for (const [i, go] of ['go on', 'ok, continue', 'go ahead'].entries())
+    {
+        assert.deepStrictEqual(runAfter(`mid-lift-${i}`, (t) => add(t, [typedRow(STOP), typedRow(go), ...work])), HELD, go);
+        answered(`mid-lift-ask-${i}`, [typedRow(STOP), typedRow(go)]);
+    }
+    assert.deepStrictEqual(runAfter('mid-lift-again', (t) => add(t, [typedRow(STOP), typedRow('go on'), typedRow(STOP), ...work])), ENDED);
+    assert.deepStrictEqual(runAfter('mid-lift-task', (t) => add(t, [typedRow(STOP), typedRow('now fix the footer'), ...work])), ENDED);
+});
+
+test('a stop older than the run marker holds:an earlier run\'s stop, or a new run typed after it', () =>
 {
     assert.deepStrictEqual(runAfter('mid-end-old', (t) => add(t, [typedRow(STOP), ...work], -60000)), HELD);
     assert.deepStrictEqual(runAfter('mid-end-new', (t, p) =>

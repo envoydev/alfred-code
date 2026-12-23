@@ -265,13 +265,22 @@ function blockStateFile(ctx: StopContractContext) {
 // marker (never a newer stamp, see `stampCutoffMs`) that starts the answers again. A row with no timestamp cannot be shown
 // older, so it reads as current. Pure: rows are parsed objects.
 function stoppedSinceStamp(ctx: StopContractContext, transcriptRows: Row[] | null | undefined, stampMtimeMs: number) {
-  return (transcriptRows || []).some((o) => {
+  // newest first: a go-ahead typed after the stop lifts it, by the reader the plan approval uses
+  for (const o of transcriptRows || []) {
     const text = typedText(o, ctx.harnessPrompt);
-    if (text === null) return false;
+    if (text === null) continue;
     const at = Date.parse(o.timestamp ?? '');
-    if (Number.isFinite(at) && at <= stampMtimeMs) return false;
-    return !/^\s*Stop hook feedback:/.test(text) && stopsRun(text);   // a hold's own text is the harness's, never a stop
-  });
+    if (Number.isFinite(at) && at <= stampMtimeMs) continue;
+    if (/^\s*Stop hook feedback:/.test(text)) continue;   // a hold's own text is the harness's, never a stop
+    if (stopsRun(text)) return true;
+    if (liftsStop(text)) return false;
+  }
+  return false;
+}
+// A helper that will not load lifts nothing.
+function liftsStop(text: string): boolean {
+  try { return (requireHere('./auto-approval.mts') as typeof import('./auto-approval.mts')).goesAhead(text); }
+  catch { return false; }
 }
 
 // The reader for it: the typed rows back to the first USER row older than the stamp (a message typed mid-run never ends the

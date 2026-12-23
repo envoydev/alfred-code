@@ -215,8 +215,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   label says yes to the act the gate holds. A picked or typed no takes an earlier pick back, for the act its question asks
   alone (`takenBack`, `pickedNo`). The shell and file dispatchers refuse a call past half of their row's time limit, before
   the next guard, and name the guard and the seconds spent (`DEADLINE_MS`): a call the harness kills at the limit leaves no
-  reason and no row. A run ends on a stop typed since its marker was written (`endRunOnTypedStop`, `scoringStopText`), so a later
-  message never takes the stop back and a later typed run, with its newer marker, is held again. A hand-written stamp (task-solve's, no `session:` line) is never held there. The compaction point is no runtime act: Claude Code reads `autoCompactWindow` when
+  reason and no row. A run ends on a stop typed since its marker was written (`endRunOnTypedStop`, `scoringStopText`), and a later
+  typed go-ahead ('go on', 'continue', read by the plan approval's `goesAhead`) lifts it - any other later message leaves
+  it standing; a later typed run, with its newer marker, is held again. A hand-written stamp (task-solve's, no `session:` line) is never held there. The compaction point is no runtime act: Claude Code reads `autoCompactWindow` when
   claude launches (measured 2026-10-14 on 2.1.299: written mid-session it changed nothing, set before the start it
   compacted at 76k of a 100k window; a /clear keeps the launch's window - 2026-11-19, a session cleared 21 s after the mode was saved compacted at 967.6k of 1M; re-measured the same day on 2.1.328 with a 100k window saved mid-session: the /clear-started session reached 193k with no compaction, the next launch compacted at 73.8k), so the mode block's writer sets it per model where the checkout compacts instead
   (`ALFRED_CODE_AUTO_COMPACT=1`; `mode-settings.mts writeModes`, `fresh-session-window.mts compactWindowSeeds`, `repo-installer.md`). **Compact instead** (the user's
