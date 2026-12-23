@@ -1,8 +1,9 @@
 // A PLAN APPROVAL AUTO-RUN ANSWERED opens the seats of that plan (session fixes, B9): the run marker is closed by then, so
 // the dispatch gate refused them and the model wrote a stamp by hand. The ask hook records the plan and its call, and the
 // gate believes the record only where the transcript holds that call, naming that plan, and an answer a hook gave. The
-// record alone proves nothing: the model can write it. The approval holds only while nothing took it back: a later ask
-// that names the plan, a plan stamp with no consent, a completed plan, a stale record, a message of the person that takes it
+// record alone proves nothing: the model can write it. While a message holds it back, auto-run answers no ask that names the
+// plan, and the person's own pick on such an ask opens it again. The approval holds only while nothing took it back: a later
+// ask that names the plan and was not approved, a plan stamp with no consent, a completed plan, a stale record, a message of the person that takes it
 // back (typed, queued, given with a rejected call, or an answer to any ask).
 // Every failed or partial read is a refusal.
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ import path from 'node:path';
 import { approvalPath, planFiles, planIdOf, statePath } from './layout.mts';
 import { safeSession } from './hook-prelude-constants.mts';
 import type { Row } from './hook-prelude-constants.mts';
-import { answerSource, autoEventOf, queuedText, stampStale } from './hook-prelude-approval.mts';
+import { answerSource, autoEventOf, byUser, queuedText, stampStale } from './hook-prelude-approval.mts';
 import { ASK_NEEDLE, isTypedCandidate, tsOfRow, typedRowText } from './hook-prelude-transcript.mts';
 import { readStatus } from './plan-status-store.mts';
 
@@ -62,7 +63,9 @@ const STOP_RES = [
   new RegExp(`${CLAUSE}(?:not yet|not now)\\b`, 'i'),
   /^\s*(?:(?:no|nope)[ ,]+)?(?:no|nope|later|don['\u2019]?t|do not)\s*[.!]*\s*$/i,
   /\b(?:do not|don['\u2019]?t|never|not)\s+(?:\w+\s+)?(?:build|start|implement|dispatch|proceed|continue|begin|go ahead|run (?:it|that|the (?:plan|build|seats)))\b/i,
-  /\b(?:go(?:ing)? back|chang(?:e|ed|ing) (?:my|our) mind|tak(?:e|ing) (?:(?:it|that|my [\w-]+) )?back|back to the drawing board|scratch that|never ?mind|interrupted by user)\b/i,
+  /\b(?:go(?:ing)? back|tak(?:e|ing) (?:(?:it|that|my [\w-]+) )?back|back to the drawing board|scratch that|interrupted by user)\b/i,
+  // 'never mind' or a changed mind about the approval, the build or the plan
+  /\b(?:never ?mind|chang(?:e|ed|ing) (?:my|our) mind)(?: (?:about|on))? (?:(?:the|my|that|this) )?(?:approval|go[- ]ahead|yes|ok|okay|seats?|agents?|build(?:ing)?|plan|one)\b/i,
   /\b(?:undo|withdraw|revoke|retract)(?:ing)? (?:my|the|that|this) (?:approval|go[- ]ahead|ok|okay|yes)\b/i,
   /\b(?:drop|scrap)\s+(?:the|this|that|my)\s+plan\b|\bnot\s+(?:this|that)\s+(?:plan|one)\b/i,
   // a refusal of the approval or of the seats
@@ -70,6 +73,14 @@ const STOP_RES = [
   /\b(?:without(?:\s+(?:the|any))?|no)\s+(?:sub)?(?:seats?|agents?)\b|\bbuild (?:it|this) (?:yourself|in this session)\b/i,
 ];
 const CHANGE_RE = /\b(?:change|revise|redo|rewrite|rework|update|edit|amend|split)\s+(?:the|this|that|my)\s+plan\b|\bplan\s+(?:is wrong|needs)\b|\binstead\b[^.!?\n]{0,120}\bplan\b|\bplan\b[^.!?\n]{0,120}\binstead\b|\bchanges? needed\b|\b(?:add|put|include|append)\b[^.!?\n]{0,120}\b(?:to|in|into)\s+(?:the|this|that|my)\s+plan\b|\bplan\s+(?:misses|is missing|lacks)\b/i;
+// 'never mind' and a changed mind stop with no object or the build's own; about another thing, the first takes nothing back and
+// the second is a change (branch review G3)
+const NEVER_MIND_RE = /\bnever ?mind\b/gi;
+const CHANGED_MIND_RE = /\bchang(?:e|ed|ing) (?:my|our) mind\b/i;
+// a message that only praises the plan, says it was read or asks to see it: the whole message, nothing beside it
+const ONLY_LOOKS_RE = /^\s*(?:(?:ok|okay|so|great|thanks|cool)\b[\s,.!-]*)*(?:(?:(?:that['’]?s )?(?:a )?(?:nice|good|great|solid|clear|excellent) plan|the plan (?:looks|is|seems|reads) (?:(?:very|really) )?(?:good|great|solid|fine|nice|clear)|i(?:['’]ve| have)? (?:just )?(?:read|seen|checked|reviewed) (?:the|your|this|that) plan|(?:(?:can|could) (?:you|i) )?(?:show|send|open|link|give|see)(?: me)? (?:the|your|this|that) plan(?: (?:page|file|link))?))(?:[\s,.!-]*\b(?:thanks|thank you|please))?[\s.!?]*$/i;
+// 'wait, what is in task 3?' is a question, as the ask gate reads it: the word that opens it is no stop
+const ASKING_LEAD_RE = /^\s*(?:wait|hold on|hang on)\s*,\s*/i;
 // one plain question holds nothing; a stop or a change word makes it more than a question
 const QUESTION_RE = /^\s*(?:how|what|where|when|which|who|is|are|did|does|has)\b(?:[^.!?;\n]|\.(?!\s))*\?\s*$/i;
 const NOT_ASKING_RE = /\b(?:stop|hold|wait|halt|pause|cancel|abort|kill|hang on|call off|drop|scrap|undo|withdraw|revoke|retract|back|mind|no|not|never|don['\u2019]?t|change|revise|redo|rewrite|rework|update|edit|amend|split|instead|wrong|add|put|miss(?:es|ing)?)\b/i;
@@ -86,11 +97,15 @@ const wordOf = (planId: string) => new RegExp(`(?<![\\w-])${planId.replace(/\./g
 // the plan's page, file or ticks are not the plan as a thing to build
 const PLAN_PART_RE = /\bplan(?:['\u2019]s)?[ -](?:page|file|ticks?|status|progress|estimates?)\b/gi;
 type Kind = 'stop' | 'change' | '';
-function takenBack(said: string, planId: string): Kind {
-  const text = said.replace(wordOf(planId), 'plan').replace(PLAN_PART_RE, ' ');
-  if (QUESTION_RE.test(text) && !NOT_ASKING_RE.test(text)) return '';
-  if (stopsBuild(text) || STOP_RES.some((re) => re.test(text)) || autoEventOf(said) === 'off') return 'stop';
-  if (CHANGE_RE.test(text)) return 'change';
+export function takenBack(said: string, planId: string): Kind {
+  const named = said.replace(wordOf(planId), 'plan');
+  if (ONLY_LOOKS_RE.test(named)) return '';
+  const text = named.replace(PLAN_PART_RE, ' ');
+  const asked = text.replace(ASKING_LEAD_RE, '');
+  if (QUESTION_RE.test(asked) && !NOT_ASKING_RE.test(asked)) return '';
+  if (stopsBuild(text) || ownOrNone(text, NEVER_MIND_RE, /^about\b[ \t]*/i) || ownOrNone(text, new RegExp(CHANGED_MIND_RE, 'gi'), /^(?:about|on)\b[ \t]*/i)
+    || STOP_RES.some((re) => re.test(text)) || autoEventOf(said) === 'off') return 'stop';
+  if (CHANGE_RE.test(text) || CHANGED_MIND_RE.test(text)) return 'change';
   if (!/\bplan\b/i.test(text) || goesAhead(text)) return '';
   return (text.toLowerCase().match(/[\p{L}\p{N}'\u2019]+/gu) ?? []).every((w) => GO_WORDS.has(w)) ? '' : 'stop';
 }
@@ -134,23 +149,21 @@ function personSaid(row: Row, planId: string, calls: Map<string, string>): strin
     ? Object.entries(answers).flatMap(([question, answer]) => (about(question) || about(String(answer)) ? [String(answer)] : [])) : [])];
 }
 
-// The newest call that names the plan is the recorded one, a hook answered it with a label that names seats, and nothing
-// the person said since the first such call holds it back. Returns the plan paths the call named (else none), and the time
-// of a change of the plan that the plan file must be newer than.
-function standing(transcript: string, records: Recorded[], planId: string): { named: string[], changed: number } {
-  const none = { named: [], changed: 0 };
+type Ask = ReturnType<typeof asksNaming>[number];
+// What the transcript says of the plan's approval: whether a message holds it (and which), and when the newest call naming the
+// plan was approved - by a hook's recorded answer, or by the person's own pick (null: neither). null where the read is partial.
+type Said = { ask: Ask, held: Kind, by: string, heldAt: number, changed: number, approved: number | null };
+function readSaid(transcript: string, records: Recorded[], planId: string): Said | null {
   const lines = fs.readFileSync(transcript, 'utf8').split('\n');
-  if (lines.pop() !== '') return none;   // the last row is still being written
+  if (lines.pop() !== '') return null;   // the last row is still being written
   const asks = asksNaming(lines, planId);
   const ask = asks.at(-1);
-  const record = ask && records.findLast((r) => r.toolUseId === ask.id);
-  if (!ask || !record || !ask.named.length) return none;
-  const at = typeof record.at === 'string' ? Date.parse(record.at) : NaN;
-  if (!Number.isFinite(at) || at > Date.now() || stampStale(at, transcript)) return none;
+  if (!ask) return null;
   // a message queued before the first call counts from the first record
-  const since = Math.min(at, ...records.map((r) => Date.parse(String(r.at))).filter(Number.isFinite));
-  let answered = false;
+  const since = Math.min(...records.map((r) => Date.parse(String(r.at))).filter(Number.isFinite));
+  let approved: number | null = null;
   let held: Kind = '';
+  let by = '';
   let heldAt = 0;
   let changed = 0;
   const calls = new Map<string, string>();   // the tool of each call, by its id
@@ -158,21 +171,60 @@ function standing(transcript: string, records: Recorded[], planId: string): { na
     const inside = i > asks[0]!.at;
     if (!inside && !isTypedCandidate(line) && !line.includes('"queued_command"')) continue;
     const row = parsed(line);
-    if (!row) { if (i > ask.at && line.trim()) return none; continue; }
+    if (!row) { if (i > ask.at && line.trim()) return null; continue; }
     for (const b of blocksOf(row)) if (b.type === 'tool_use') calls.set(String(b.id), String(b.name));
     for (const said of inside || tsOfRow(row) >= since ? personSaid(row, planId, calls) : []) {
       const kind = takenBack(said, planId);
       if (kind === 'change') { heldAt = i; changed = tsOfRow(row) || Date.now(); }
-      if (kind) held = held === 'stop' ? 'stop' : kind;
+      if (kind) { if (held !== 'stop' || kind === 'stop') by = said; held = held === 'stop' ? 'stop' : kind; }
       else if (held && (goesAhead(said.replace(wordOf(planId), 'plan')) || (BARE_GO_RE.test(said) && !!(typedRowText(row) || queuedText(row))))) held = '';
     }
+    if (row.type !== 'user' || (answerSource(row) !== 'hook' && !byUser(row))) continue;
     const answers = (row.toolUseResult as { answers?: Record<string, unknown> } | undefined)?.answers;
-    if (i > ask.at && row.type === 'user' && answerSource(row) === 'hook'
-      && blocksOf(row).some((b) => b.type === 'tool_result' && b.tool_use_id === ask.id && !b.is_error)
-      && ask.named.some((q) => namesSeats(answers?.[q]))) answered = true;
+    for (const one of asks) {
+      if (!blocksOf(row).some((b) => b.type === 'tool_result' && b.tool_use_id === one.id && !b.is_error) || !one.named.some((q) => namesSeats(answers?.[q]))) continue;
+      // the person's own pick opens the plan again, whatever was said before it
+      if (byUser(row)) { held = ''; if (one === ask) approved = tsOfRow(row); }
+      else if (one === ask && i > ask.at) {
+        const record = records.findLast((r) => r.toolUseId === ask.id);
+        if (record) approved = Date.parse(String(record.at));
+      }
+    }
   }
-  if (!answered || held === 'stop' || (held === 'change' && ask.at < heldAt)) return none;
+  return { ask, held, by, heldAt, changed, approved };
+}
+
+// The newest call that names the plan was approved and nothing said since holds it back. Returns the plan paths the call named
+// (else none), and the time of a change of the plan that the plan file must be newer than.
+function standing(transcript: string, records: Recorded[], planId: string): { named: string[], changed: number } {
+  const none = { named: [], changed: 0 };
+  const said = readSaid(transcript, records, planId);
+  if (!said || !said.ask.named.length) return none;
+  const { ask, held, heldAt, changed, approved: at } = said;
+  if (at === null || !Number.isFinite(at) || at > Date.now() || stampStale(at, transcript)) return none;
+  if (held === 'stop' || (held === 'change' && ask.at < heldAt)) return none;
   return { named: ask.named.map((q) => spansOf(q)[0]![1]!), changed: held ? changed : 0 };
+}
+
+// This session's records of one plan; [] where there is no file yet. A file that is there and cannot be read throws.
+function recordsFor(root: string, session: unknown, planId: string): Recorded[] {
+  return recordsOf(recordFile(root, session)).filter((r) => r.planId === planId && typeof r.toolUseId === 'string' && r.toolUseId !== '');
+}
+// The message that holds an approval of this plan back, '' where the hold cannot be read, null where nothing holds it.
+export function heldBy(root: string, payload: Payload, planId: string): string | null {
+  let records: Recorded[];
+  try { records = recordsFor(root, payload.session_id, planId); } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : ''; }
+  if (!records.length) return null;
+  try {
+    const said = readSaid(String(payload.transcript_path || ''), records, planId);
+    return !said ? '' : said.held ? said.by : null;
+  } catch { return ''; }
+}
+// True where one of these questions names a plan whose approval is held back: auto-run answers no such ask.
+export function asksHeldPlan(root: string, payload: Payload, questions: string[]): boolean {
+  let ids: Set<string>;
+  try { ids = new Set(recordsOf(recordFile(root, payload.session_id)).map((r) => String(r.planId || '')).filter(Boolean)); } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
+  return [...ids].some((id) => questions.some((q) => q.search(wordOf(id)) >= 0) && heldBy(root, payload, id) !== null);
 }
 
 // A plan stamp of this plan that holds any word but consent took the approval back.
@@ -199,7 +251,7 @@ function completed(files: string[], planId: string): boolean {
 
 export function autoApproved(root: string, payload: Payload, planId: string): boolean {
   try {
-    const records = recordsOf(recordFile(root, payload.session_id)).filter((r) => r.planId === planId && typeof r.toolUseId === 'string' && r.toolUseId !== '');
+    const records = recordsFor(root, payload.session_id, planId);
     if (!records.length || stampRefuses(root, planId)) return false;
     const { named, changed } = standing(String(payload.transcript_path || ''), records, planId);
     if (!named.length) return false;

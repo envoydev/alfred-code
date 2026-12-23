@@ -989,6 +989,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     A plan auto-run approved opens its own seats between runs (`auto-approval.mts`): the ask hook's record
     `state/sessions/AUTO-APPROVED-<session>.jsonl`, the transcript's call and its hook-sourced answer must all agree, and
     nothing took it back since (the person's words, a later ask naming the plan, its stamp, its completion, age).
+    Branch review G3 (2026-12-23): a message that only praises the plan, says it was read or asks to see it takes nothing
+    back, nor a 'wait, what ...?' question or a 'never mind' about another thing; a changed mind about another thing is a
+    change. While a message holds an approval back, auto-run answers no ask that names the plan (shown, or parked where
+    the person is away); their own pick opens it, and the seat's refusal names the message and no stamp to write.
     Its `no-execution-verdict` probe (audit 2026-10-10) was dropped in the deep hooks review 2026-10-16: 85 rows nobody
     read, and an 8MB transcript read on every main-session Agent call (+23ms on a 226MB transcript).
     A diagnoser CALLER (the payload's `agent_type`, bare or house-prefixed) dispatches only `evidence-gatherer` -

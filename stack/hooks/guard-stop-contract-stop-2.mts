@@ -482,6 +482,23 @@ function recordApprovals(ctx: StopContractContext, answers: Record<string, strin
   } catch { /* no record */ }
 }
 
+// Whether an ask names a plan whose approval a message holds back. A missing helper answers as before: the dispatch gate
+// reads the same helper and refuses the seats without it.
+function heldPlanAsk(ctx: StopContractContext, input: ToolInput): boolean {
+  try {
+    const { asksHeldPlan } = require('./auto-approval.mts') as typeof import('./auto-approval.mts');
+    const questions = (Array.isArray(input.questions) ? input.questions : []).map((q) => String((q && q.question) || ''));
+    return asksHeldPlan(process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || process.cwd(), ctx.payload, questions);
+  } catch { return false; }
+}
+// Nobody to show an ask to. A failed read is away: the ask parks and nothing is answered.
+function awayFromAsk(ctx: StopContractContext): boolean {
+  try {
+    const { userAway, heardLately } = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+    return userAway(ctx.payload) && !heardLately(ctx.payload);
+  } catch { return true; }
+}
+
 export function entryRun6(ctx: StopContractContext): void {
 ctx.autoAskWaits = false;   // set where an auto-run ask waits for the user: the notes block below tells the model the answer is theirs
 if (ctx.autoRun) {
@@ -489,7 +506,15 @@ if (ctx.autoRun) {
   const waited: Why = {};
   const denied = classifierDeniedThisTurn(ctx.payload.transcript_path, ctx.payload.tool_use_id);
   if (denied) { waited.text = 'an ask after the auto-mode classifier denied a call - the denial is the user\'s to settle'; waited.route = 'park'; }
-  const answers = denied ? null : autoAnswers(ctx, input.questions, waited, () => typedCovers(ctx));
+  let answers = denied ? null : autoAnswers(ctx, input.questions, waited, () => typedCovers(ctx));
+  // A plan approval a message holds back is the person's (branch review G3): neither answered nor left to the run.
+  let shown = false;   // the person is there: the ask goes to them
+  if ((answers || waited.route === 'decide') && heldPlanAsk(ctx, input)) {
+    answers = null;
+    waited.text = 'a plan approval a later message holds back - their own pick opens it';
+    waited.route = 'park';
+    shown = !awayFromAsk(ctx);
+  }
   // A throw in the route keeps the ask with the user: it is never answered or denied on a half-read verdict (the catch below).
   let routed = false;
   try {
@@ -498,7 +523,7 @@ if (ctx.autoRun) {
       if (consents && typedCovers(ctx)) denyAutoAsk(ctx, input, 'auto-ask-covered', COVERED_TEXT, 'the user\'s typed word covers it');
       else if (consents) denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(COMMIT_CONSENT_WHY), COMMIT_CONSENT_WHY);
     } else if (waited.route === 'decide') denyAutoAsk(ctx, input, 'auto-ask-decided', DECIDE_TEXT, waited.text || 'no reason recorded');
-    else denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(waited.text || 'no reason recorded') + (waited.note ? ` ${waited.note}` : ''), waited.text || 'no reason recorded', Boolean(waited.note));
+    else if (!shown) denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(waited.text || 'no reason recorded') + (waited.note ? ` ${waited.note}` : ''), waited.text || 'no reason recorded', Boolean(waited.note));
     routed = true;
   } catch { routed = false; }
   if (answers && routed) {

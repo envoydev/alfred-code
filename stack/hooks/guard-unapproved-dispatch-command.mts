@@ -422,6 +422,23 @@ if (isImplementer) {
   let approvedByRun = false;
   try { approvedByRun = noRunMarker && !!planId && (require('./auto-approval.mts') as typeof import('./auto-approval.mts')).autoApproved(ctx.root, ctx.payload, planId); } catch { approvedByRun = false; }
   if (approvedByRun) answer(ctx);
+  // A message took back an approval auto-run had given: the refusal names it, and names no stamp to write (branch review G3).
+  let takenBy = '';
+  try {
+    if (noRunMarker && planId) {
+      const said = (require('./auto-approval.mts') as typeof import('./auto-approval.mts')).heldBy(ctx.root, ctx.payload, planId) || '';
+      takenBy = said && (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).redactShapes(said.replace(/\s+/g, ' ').trim()).slice(0, QUOTE_CAP);
+    }
+  } catch { takenBy = ''; }
+  if (takenBy) {
+    global.BLOCK_DETAIL = { branch: 'implementer-taken-back' };
+    blockCall(ctx.payload, 'route',
+      `Blocked: dispatch of ${seat} - the user's message "${takenBy}" took back the approval of plan ${planId}, so its seats stay closed.\n` +
+      `Ask again through ONE AskUserQuestion that names the plan, its Plan: line included: auto-run leaves that ask to the\n` +
+      `user, and their own pick opens the seats. Write no approval stamp for it, and do not build the seat's work inline.`,
+      'put the plan to the user again through ONE AskUserQuestion - their own pick opens the seats',
+    );
+  }
   const needed = planStamp || rootStamp;
   global.BLOCK_DETAIL = { branch: needed.stale ? 'implementer-stale-stamp' : autoSpent ? 'implementer-auto-spent' : 'implementer-unapproved' };
   blockCall(ctx.payload, 'route',

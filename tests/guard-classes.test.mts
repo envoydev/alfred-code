@@ -35,7 +35,7 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/guard-read-whole-file-rules.mts': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/guard-secret-value-command.mts': { route: 11, critical: 1, routine: 0 },
   'stack/hooks/guard-stop-contract-command.mts': { route: 4, critical: 0, routine: 0 },   // the fourth: the re-sent approval over an unshown diff, a second blind-ask deny that names its route (kg-findings D5.6, 4d0dc9407)
-  'stack/hooks/guard-unapproved-dispatch-command.mts': { route: 7, critical: 0, routine: 0 },
+  'stack/hooks/guard-unapproved-dispatch-command.mts': { route: 8, critical: 0, routine: 0 },   // the eighth: the seat of a plan whose approval a later message took back (branch review G3)
   'stack/hooks/guard-ungated-commit-command.mts': { route: 16, critical: 2, routine: 0 },   // the fourteenth: the budget-spent refusal of a timed-out staged read (field-fixes W1.2); the fifteenth: refuseNoLayout, a copy of the gate with no layout.mts; the sixteenth: refuseBarred, the newest message against a commit a receipt would pass
   // The one route site is the screen row's deny of typed text that is a critical command or a stored line.
   'stack/hooks/guard-web-command-command.mts': { route: 1, critical: 1, routine: 0 },
