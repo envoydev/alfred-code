@@ -93,6 +93,10 @@ export function stopsRun(prompt: unknown) {
 // (a mid-run Stop keeps the list for it).
 export const PARKED_LEAD = "Parked for you this run - print each under 'Left for you':";
 export const PARKED_NAME_CHARS = 80;
+// What the hold asks beside the list, after its WHOLE_ANSWER tail.
+export const PARKED_TAIL = 'Print each at the end of that answer, and write \'not needed any more\' beside an act that no longer applies.';
+// A shorter word of an act names no script or file of its own.
+export const PARKED_PATH_CHARS = 6;
 // An act as the list prints it: credential values masked and line breaks joined (a row an older release wrote, or a hand, may hold either).
 export const listedAct = (row: Record<string, unknown>) => (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).redactShapes(String(row.act || '')).replace(/\s*[\r\n]+\s*/g, ' ');
 // Clears the list once a Stop has printed it or asked for it; the one place that removes it. With `untilMs` only the rows written at

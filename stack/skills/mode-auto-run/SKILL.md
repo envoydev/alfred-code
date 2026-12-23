@@ -47,6 +47,7 @@ A guard block goes by its class:
   reach it by another command, and list its command under 'Left for you' in the close. The turn's end prints the list.
   When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a
   prompt. Never hand them a command to type.
+- The system clears a scratchpad: a parked delete there needs no line under 'Left for you'.
 - At the first parked act of a run, send one push notification (PushNotification, where this session has it):
   'Auto-run parked: <act>'. When a seat's report names a parked act and no push was sent this run, send one.
 - A seat never prompts (level `high` aside): its blocks deny or park, and its report says 'Parked for the user: <act>'.

@@ -8,8 +8,8 @@ import { createRequire } from 'node:module';
 import type { AskQuestion, AssistantRow, Exposure, ParkedState, Payload, ScanInto, ScanState, Subject, Usage } from './guard-stop-contract-types.mts';
 import { messageOf, readTail } from './guard-stop-contract-io.mts';
 import { ASKED_HEAD_RE, ASK_ABOVE_RE, ASK_ROW_STEP_MS, ASK_ROW_WAIT_MS, DEFER_ANSWER_RE, POINTER_VERB_RE, QUOTED_RE, SHOWN_MIN, SUBJECT_NOUN, approvalSubject, clauseStart, stemOf } from './guard-stop-contract-closes.mts';
-import { ANY_ANSWER_RE, PARKED_LEAD, PARKED_NAME_CHARS, ROTATE_ANSWER_RE, RUN_CLOSE_PAIRS, SCAN_COLD_BYTES, closeLabel, heldMarkTime, isRotateBlock, listedAct, parkedClear, requestRecord, visibleRow } from './guard-stop-contract-credentials.mts';
-import { ANSWER_RESULT_RE, isTypedTurn, resultText, rowText } from './guard-stop-contract-patterns.mts';
+import { ANY_ANSWER_RE, PARKED_LEAD, PARKED_NAME_CHARS, PARKED_PATH_CHARS, PARKED_TAIL, ROTATE_ANSWER_RE, RUN_CLOSE_PAIRS, SCAN_COLD_BYTES, closeLabel, heldMarkTime, isRotateBlock, listedAct, parkedClear, requestRecord, visibleRow } from './guard-stop-contract-credentials.mts';
+import { ANSWER_RESULT_RE, WHOLE_ANSWER, isTypedTurn, resultText, rowText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { DECISION_OFFER_RE } from './guard-stop-contract-runs.mts';
 import { walkBack, progressOf } from './guard-stop-contract-steps-2.mts';
@@ -339,6 +339,19 @@ const runLive = (ctx: StopContractContext, input: Payload) => {
   return Boolean(stamp && stamp.live && stamp.session && /^AUTO\b/.test(stamp.first));
 };
 
+// A close prints an act in its own form: backticks and quotes are dropped and space runs joined on both sides.
+const plainAct = (text: string) => text.replace(/[`'"\u2018\u2019\u201c\u201d]/g, '').replace(/\s+/g, ' ');
+// The scripts and file paths an act names: a word with a `/` or an extension, long enough to be its own.
+const pathWords = (act: string) => plainAct(act).split(' ').map((w) => w.replace(/^--?[\w-]+=/, '').replace(/^[(]+|[),.:;]+$/g, ''))
+  .filter((w) => !w.startsWith('-') && w.length >= PARKED_PATH_CHARS && (w.includes('/') || /\.[A-Za-z0-9]{1,8}$/.test(w)));
+// True where the close names `act`: its first PARKED_NAME_CHARS characters anywhere in `body`, or in `list` (the 'Left for you'
+// text - a path under 'Done:' says what was worked on, not what waits) a script or path of it that no act of `others` holds.
+export function actNamed(body: string, list: string, act: string, others: string[]): boolean {
+  if (plainAct(body).includes(plainAct(act).slice(0, PARKED_NAME_CHARS))) return true;
+  const listed = new Set(pathWords(list));
+  return pathWords(act).some((word) => listed.has(word) && !others.some((other) => pathWords(other).includes(word)));
+}
+
 export function parkedState(ctx: StopContractContext, input: Payload, text: unknown): ParkedState {
   const none: ParkedState = { acts: false, unnamed: [] };
   try {
@@ -346,7 +359,9 @@ export function parkedState(ctx: StopContractContext, input: Payload, text: unkn
     if (runLive(ctx, input) && !closesRun(ctx, text)) return none;
     const rows = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).parkedRows(input);
     const body = String(text || '');
-    return { acts: rows.length > 0, unnamed: rows.filter((row) => !body.includes(listedAct(row).slice(0, PARKED_NAME_CHARS))) };
+    const list = leftForYouOf(body);
+    const acts = rows.map(listedAct);
+    return { acts: rows.length > 0, unnamed: rows.filter((_row, i) => !actNamed(body, list, acts[i]!, acts.filter((a) => a !== acts[i]))) };
   } catch { return none; }
 }
 
@@ -358,7 +373,7 @@ export function parkedHoldText(ctx: StopContractContext, input: Payload, text: u
   try { const mark = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
   // One line for each act and guard: a retry of one act parks it again under a new tool call, and the list kept both rows.
   const lines = [...new Set(unnamed.map((row) => `- ${listedAct(row)} (${row.guard || 'guard'})`))];
-  return `${PARKED_LEAD}\n${lines.join('\n')}`;
+  return `${PARKED_LEAD}\n${lines.join('\n')}\n${WHOLE_ANSWER} ${PARKED_TAIL}`;
 }
 
 // The held pass: this cycle's hold asked for the list (its mark stands), or the text names every act. A mark clears the rows that

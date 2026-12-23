@@ -13,7 +13,7 @@
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import type { ParkVerdict } from './permission-park-types.mts';
+import type { ParkFacts, ParkVerdict } from './permission-park-types.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./permission-park.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -24,14 +24,26 @@ type Prelude = typeof import('./hook-prelude.mts');
 type Constants = typeof import('./permission-park-constants.mts');
 type Decide = typeof import('./permission-park-decide.mts');
 type Effects = typeof import('./permission-park-effects.mts');
+type Shell = typeof import('./permission-park-shell.mts');
 
 // The answer for allow, as code.claude.com/docs/en/hooks gives it under 'PermissionRequest decision control'.
 const ALLOW_LINE = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } });
 const denyLine = (message: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message } } });
 
+// The scratchpad hint for a parked Bash call, else ''.
+function scratchHint(payload: Payload, facts: ParkFacts | undefined): string
+{
+    const command = (payload.tool_input as { command?: unknown } | null | undefined)?.command;
+    if (!facts || payload.tool_name !== 'Bash' || typeof command !== 'string') return '';
+    const { onlyScratchDelete } = require('./permission-park-shell.mts') as Shell;
+    const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+    if (!onlyScratchDelete(command, facts, text(payload.session_id), text(payload.scratchpad_dir))) return '';
+    return (require('./permission-park-constants.mts') as Constants).SCRATCH_DELETE_HINT;
+}
+
 // The one JSON line for a verdict, or '' where the prompt is left to show. A park writes its row first; the push line joins the
 // message only where the row says this is the run's first park. A sibling that does not load throws: the caller shows the prompt.
-export function answer(payload: Payload, verdict: ParkVerdict, env: NodeJS.ProcessEnv): string
+export function answer(payload: Payload, verdict: ParkVerdict, env: NodeJS.ProcessEnv, facts?: ParkFacts): string
 {
     if (verdict === 'allow') return ALLOW_LINE;
     if (verdict !== 'park') return '';
@@ -40,7 +52,7 @@ export function answer(payload: Payload, verdict: ParkVerdict, env: NodeJS.Proce
     try
     {
         const { first, act } = prelude.parkAct(payload, { guard: HOOK, cls: 'routine', reason: 'parked for the user' }, env);
-        return denyLine(parkMessage(act) + (first ? ` ${prelude.pushLine(act)}` : ''));
+        return denyLine(parkMessage(act) + scratchHint(payload, facts) + (first ? ` ${prelude.pushLine(act)}` : ''));
     }
     catch { return denyLine(parkMessage(prelude.actOf(payload))); }
 }
@@ -57,7 +69,8 @@ function main(): void
         if (prelude.cursorStandDown(payload, ENTRY_FILE) || prelude.standDown('permission-park')) return;
         const { decide } = require('./permission-park-decide.mts') as Decide;
         const { gatherFacts } = require('./permission-park-effects.mts') as Effects;
-        const line = answer(payload as Payload, decide(gatherFacts(payload as Payload, process.env)), process.env);
+        const facts = gatherFacts(payload as Payload, process.env);
+        const line = answer(payload as Payload, decide(facts), process.env, facts);
         if (line) process.stdout.write(line);
     }
     catch { /* the prompt shows as today */ }

@@ -131,6 +131,19 @@ test('a live away window answers', () =>
     assert.strictEqual(answerOf(shell.stdout).hookSpecificOutput.decision.behavior, 'deny', 'a PowerShell call always parks');
 });
 
+test('a parked command whose one parked part deletes a scratch folder says to send the rest without it', () =>
+{
+    const p = project();
+    const scratch = `/private/tmp/claude-501/s/${p.sid}/scratchpad`;
+    const said = (command: string, extra: Payload = {}): string => answerOf(run(p, payloadOf(p, 'Bash', { command }, extra)).stdout).hookSpecificOutput.decision.message ?? '';
+    const HINT = 'send the rest of this command without the delete';
+    assert.ok(said(`rm -r ${scratch}/run1 && ls src`).includes(HINT));
+    assert.ok(said('ls src; rm -rf "/custom/pad/a b"', { scratchpad_dir: '/custom/pad' }).includes(HINT));
+    for (const command of ['rm -r /private/tmp/other && ls src', `rm -r ${scratch} && ls src`, `rm -r ${scratch}/../x && ls src`, `rm -r ${scratch}/run1 /etc/hosts && ls src`,
+        `rm -r ${scratch}/run1 && curl https://example.com/a`, `rm -r ${scratch}/run1`])
+        assert.ok(!said(command).includes(HINT), command);
+});
+
 test('the user present', () =>
 {
     const p = project();
