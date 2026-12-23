@@ -8,8 +8,9 @@ import { createRequire } from 'node:module';
 import type { AskQuestion, AssistantRow, Exposure, ParkedState, Payload, ScanInto, ScanState, Subject, Usage } from './guard-stop-contract-types.mts';
 import { messageOf, readTail } from './guard-stop-contract-io.mts';
 import { ASKED_HEAD_RE, ASK_ABOVE_RE, ASK_ROW_STEP_MS, ASK_ROW_WAIT_MS, DEFER_ANSWER_RE, POINTER_VERB_RE, QUOTED_RE, SHOWN_MIN, SUBJECT_NOUN, approvalSubject, clauseStart, stemOf } from './guard-stop-contract-closes.mts';
-import { ANY_ANSWER_RE, PARKED_LEAD, PARKED_NAME_CHARS, PARKED_PATH_CHARS, PARKED_TAIL, ROTATE_ANSWER_RE, RUN_CLOSE_PAIRS, SCAN_COLD_BYTES, closeLabel, heldMarkTime, isRotateBlock, listedAct, parkedClear, requestRecord, visibleRow } from './guard-stop-contract-credentials.mts';
-import { ANSWER_RESULT_RE, WHOLE_ANSWER, isTypedTurn, resultText, rowText } from './guard-stop-contract-patterns.mts';
+import { ANY_ANSWER_RE, PARKED_LEAD, PARKED_NAME_CHARS, PARKED_PATH_CHARS, PARKED_TAIL, PARKED_WORD_CHARS, FENCE_RE, FENCE_SHOWN_RE, ROTATE_ANSWER_RE, RUNS_PATH_RE, RUN_CLOSE_PAIRS, SCAN_COLD_BYTES, closeLabel, heldMarkTime, isRotateBlock, listedAct, parkedClear, requestRecord, visibleRow } from './guard-stop-contract-credentials.mts';
+import { ANSWER_RESULT_RE, LEFT_EMPTY_RE, LEFT_MARKS_RE, WHOLE_ANSWER, isTypedTurn, resultText, rowText, typedWords } from './guard-stop-contract-patterns.mts';
+import { namesOwnStep } from './guard-stop-contract-stop-2.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { DECISION_OFFER_RE } from './guard-stop-contract-runs.mts';
 import { walkBack, progressOf } from './guard-stop-contract-steps-2.mts';
@@ -288,12 +289,18 @@ function splitLeft(text: string): { kept: string; left: string } {
   const left: string[] = [];
   let inside = false;
   let said = false;
+  // the next line with text after each line, found once from the end
+  const after: string[] = [];
+  for (let i = lines.length - 1, next = ''; i >= 0; i -= 1) {
+    after[i] = next;
+    if (lines[i]!.trim()) next = lines[i]!;
+  }
   lines.forEach((line, i) => {
     if (LEFT_HEAD_RE.test(line)) {
       inside = true;
       said = line.replace(LEFT_HEAD_RE, '').replace(/[*_\s]/g, '') !== '';
     } else if (inside && !line.trim()) {
-      const next = lines.slice(i + 1).find((l) => l.trim()) ?? '';
+      const next = after[i] ?? '';
       inside = !said || (ITEM_LINE_RE.test(next) && !NEXT_LABEL_RE.test(next));
     } else if (inside) {
       if (NEXT_LABEL_RE.test(line) || (said && !ITEM_LINE_RE.test(line) && !/^\s/.test(line))) inside = false;
@@ -303,20 +310,35 @@ function splitLeft(text: string): { kept: string; left: string } {
   });
   return { kept: kept.join('\n'), left: left.join('\n') };
 }
-// A generic offer in the list ('push develop. Say the word and I push.') is still an ask: the close is then read whole.
+// A section that asks ('?' outside quotes), offers ('push develop. Say the word and I push.') or names the run's own next step
+// is still judged: the close is then read whole.
 export const withoutLeftForYou = (text: string): string => {
   const { kept, left } = splitLeft(text);
-  return DECISION_OFFER_RE.test(left) ? text : kept;
+  return DECISION_OFFER_RE.test(left) || typedWords(left).includes('?') || namesOwnStep(leftValue(left)) ? text : kept;
 };
 export const leftForYouOf = (text: string): string => splitLeft(text).left;
+// The section without its label lines.
+const leftValue = (left: string): string => left.split('\n').map((l) => l.replace(LEFT_HEAD_RE, '')).join('\n');
+// A value that names nothing ('none', '(none)', 'all done'), or nothing at all.
+const emptyValue = (left: string): boolean => {
+  const said = leftValue(left).replace(LEFT_MARKS_RE, ' ').replace(/\s+/g, ' ').trim();
+  return !said || LEFT_EMPTY_RE.test(said);
+};
 
 // What a close is read from. A fenced span is payload (a quoted close template), so it is blanked - unless the close is that
 // fence: the text outside holds no close label and names no template, and the fence holds a whole pair of labels.
 export function closeRead(text: unknown): string {
-  const fences: string[] = [];
-  const outside = String(text || '').replace(/(`{3,}|~{3,})([\s\S]*?)(?:\1|$)/g, (_all, _mark, body: string) => { fences.push(body); return ' '; });
-  if (RUN_CLOSE_PAIRS.flat().some((name) => closeLabel(name!).test(outside)) || /will read|template/i.test(outside)) return outside;
-  return [outside, ...fences.filter((f) => RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(f))))].join('\n');
+  const whole = String(text || '');
+  let last: { tag: string; body: string; from: number; to: number } | null = null;
+  const outside = whole.replace(FENCE_RE, (all: string, _mark: string, tag: string, body: string, end: string, at: number) => {
+    last = { tag: end ? tag.trim() : 'unclosed', body, from: at, to: at + all.length };
+    return ' ';
+  });
+  const fence = last as { tag: string; body: string; from: number; to: number } | null;
+  if (!fence || fence.tag || whole.slice(fence.to).trim() || RUN_CLOSE_PAIRS.flat().some((name) => closeLabel(name!).test(outside))) return outside;
+  const lead = whole.slice(0, fence.from).trimEnd();
+  if (FENCE_SHOWN_RE.test(lead.slice(lead.lastIndexOf('\n') + 1))) return outside;
+  return RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(fence.body))) ? `${outside}\n${fence.body}` : outside;
 }
 
 // A solve-task stop prints its fields at every stop, so a `Progress:` short of its total is a stop mid-run, never the close
@@ -325,8 +347,8 @@ export function closesRun(ctx: StopContractContext, text: unknown) {
   const t = closeRead(text);
   const progress = progressOf(ctx, t);
   if (progress && progress.n < progress.m) {
-    const said = leftForYouOf(t).replace(/^[^:\n]*:/, '').replace(/[*_\s.-]+/g, ' ').trim();
-    if (!said || /^(?:none|nothing|n\/?a)\b/i.test(said)) return false;
+    const left = leftForYouOf(t);
+    if (emptyValue(left) || namesOwnStep(leftValue(left))) return false;
   }
   return RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(t)));
 }
@@ -342,14 +364,21 @@ const runLive = (ctx: StopContractContext, input: Payload) => {
 // A close prints an act in its own form: backticks and quotes are dropped and space runs joined on both sides.
 const plainAct = (text: string) => text.replace(/[`'"\u2018\u2019\u201c\u201d]/g, '').replace(/\s+/g, ' ');
 // The scripts and file paths an act names: a word with a `/` or an extension, long enough to be its own.
-const pathWords = (act: string) => plainAct(act).split(' ').map((w) => w.replace(/^--?[\w-]+=/, '').replace(/^[(]+|[),.:;]+$/g, ''))
+const pathWords = (act: string) => plainAct(act).split(' ').filter((w) => w.length <= PARKED_WORD_CHARS).map((w) => w.replace(/^--?[\w-]+=/, '').replace(/^[(]+|[),.:;]+$/g, ''))
   .filter((w) => !w.startsWith('-') && w.length >= PARKED_PATH_CHARS && (w.includes('/') || /\.[A-Za-z0-9]{1,8}$/.test(w)));
+// The script or file an act RUNS: its first word through an interpreter, else a './' path. '' for any other act.
+const ranPath = (act: string): string => {
+  const [, path = ''] = RUNS_PATH_RE.exec(plainAct(act)) ?? [];
+  return pathWords(path)[0] ?? '';
+};
 // True where the close names `act`: its first PARKED_NAME_CHARS characters anywhere in `body`, or in `list` (the 'Left for you'
-// text - a path under 'Done:' says what was worked on, not what waits) a script or path of it that no act of `others` holds.
+// text - a path under 'Done:' says what was worked on, not what waits) the path it runs, where no act of `others` holds it.
+// A list whose value names nothing lists neither.
 export function actNamed(body: string, list: string, act: string, others: string[]): boolean {
-  if (plainAct(body).includes(plainAct(act).slice(0, PARKED_NAME_CHARS))) return true;
-  const listed = new Set(pathWords(list));
-  return pathWords(act).some((word) => listed.has(word) && !others.some((other) => pathWords(other).includes(word)));
+  const nothing = list !== '' && emptyValue(list);
+  if (plainAct(nothing ? body.replace(list, ' ') : body).includes(plainAct(act).slice(0, PARKED_NAME_CHARS))) return true;
+  const word = ranPath(act);
+  return !nothing && word !== '' && pathWords(list).includes(word) && !others.some((other) => pathWords(other).includes(word));
 }
 
 export function parkedState(ctx: StopContractContext, input: Payload, text: unknown): ParkedState {

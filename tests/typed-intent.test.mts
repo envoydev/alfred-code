@@ -26,11 +26,12 @@ test('stopsRun reads a polite stop and a stop of all the work', () =>
         assert.strictEqual(stopsRun(t), false, t);
 });
 
-test('typedQuestion reads a question behind a lead word and in the last sentence', () =>
+test('typedQuestion reads a question behind a lead word, and nothing but questions', () =>
 {
-    for (const t of ['So why does the export fail?', 'But is the cache cleared?', 'Can we move the report to a folder?', 'The report looks odd. Is that expected?', 'you said it runs, does it?'])
+    for (const t of ['So why does the export fail?', 'But is the cache cleared?', 'Can we move the report to a folder?', 'Is that expected? Why did it change?'])
         assert.strictEqual(typedQuestion(t), true, t);
-    for (const t of ['Well, can you fix the export?', 'ok could you add a test?', 'I read it. can you change it?', 'Fix the export. Does it need a flag? Add one.'])
+    for (const t of ['Well, can you fix the export?', 'ok could you add a test?', 'I read it. can you change it?', 'Fix the export. Does it need a flag? Add one.',
+        'The report looks odd. Is that expected?', 'you said it runs, does it?', 'Fix the export, ok?'])
         assert.strictEqual(typedQuestion(t), false, t);
 });
 

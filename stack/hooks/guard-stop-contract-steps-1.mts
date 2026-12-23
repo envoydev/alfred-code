@@ -105,7 +105,7 @@ export function userCommandHandoff(ctx: StopContractContext, text: string): bool
 
 // 'tell me when you are in', 'then tell me you ...': a report of the user's own act. A clause that names an act or a choice of
 // either side ('when you want it pushed', 'when you have signed in and I'll push') is not one.
-const OWN_ACT_CLAUSE_RE = /\b(?:(?:then\s+)?(?:tell|let)\s+me\s+(?:know\s+)?(?:when|that|once)\s+you|then\s+(?:tell|let)\s+me\s+(?:know\s+)?you)\b(?![^.?!\n]*\b(?:i|i'll|we|me|it|want|would|wish|like|prefer|need|ready|happy|ok|okay|fine|approve|agree|decide)\b)[^.?!\n]*/gi;
+const OWN_ACT_CLAUSE_RE = /\b(?:(?:then\s+)?(?:tell|let)\s+me\s+(?:know\s+)?(?:when|that|once)\s+you|then\s+(?:tell|let)\s+me\s+(?:know\s+)?you)\b(?![^.?!\n]*\b(?:pick(?:ed)?|accept(?:ed)?|ch(?:oose|osen)|select(?:ed)?|review(?:ed)?|whether|i|i'll|we|me|it|want|would|wish|like|prefer|need|ready|happy|ok|okay|fine|approve|agree|decide)\b)[^.?!\n]*/gi;
 
 export function proseAsk(ctx: StopContractContext, text: string) {
   const said = ctx.userStepClose ? blankUserDone(text) : text;
@@ -199,6 +199,7 @@ function readLaunches(ctx: StopContractContext): LaunchScan | null {
     if (!line) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; } // the partial first line of the window
+    if (!o || typeof o !== 'object') continue;
     const content = o.message && o.message.content;
     if (o.type === 'assistant') {
       if (!Array.isArray(content)) continue;

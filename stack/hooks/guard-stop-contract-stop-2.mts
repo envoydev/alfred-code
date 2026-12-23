@@ -9,7 +9,7 @@ import type { Scan } from './guard-ungated-commit-types.mts';
 import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
 import { DONE_RE, FRESH_RE, PENDING_RE, closeProse, handBackText, pendingItems, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
 import { ASK_ABOVE_RE, RESUME_ABOVE_RE, RESUME_HANDOFF_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
-import { LEFT_ADVICE, STARTS_NEXT_RE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk } from './guard-stop-contract-patterns.mts';
+import { LEFT_ADVICE, OWN_NEXT_RE, STARTS_NEXT_RE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk } from './guard-stop-contract-patterns.mts';
 import type { AskQ } from './guard-stop-contract-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
@@ -62,6 +62,10 @@ function ownStep(lines: string[]): string {
     }
   }
   return '';
+}
+// True where a 'Left for you' value names the run's own step, not what waits for the user.
+export function namesOwnStep(value: string): boolean {
+  return ownStep(value.split('\n')) !== '' || (!USERS_WORD_RE.test(value) && OWN_NEXT_RE.test(value));
 }
 // True where a reply names work of the run that is still to come: a next step of the run's own, or a pending item. A bare
 // 'next step' outside the reader's forms is a word of an answer ('the next step reads an empty column').
@@ -268,7 +272,7 @@ export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
     'finished?" from the user 2-22 minutes later. Per alfred-interaction.md, put the pending decision (continue or stop,\n' +
     'which deliverable next) through ONE AskUserQuestion call with the options you already\n' +
     'have in mind, recommended one marked. An uncommitted diff is held for the user\'s review:\n' +
-    'a commit waits for their own word (GIT-PREFERENCES.md), and a commit or publish choice is\n' +
+    'a commit waits for their own OK (GIT-PREFERENCES.md), and a commit or publish choice is\n' +
     'habits-commit-checkpoint\'s own ask, marked as its template marks it - one mark in every\n' +
     'home (audit 2026-10-10 C18, 5e550031: three homes marked three options, the user\n' +
     'overrode the mark 3 of 3 times). A deferred item either side still owes - a check the user runs, an id\n' +

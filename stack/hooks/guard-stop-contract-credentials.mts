@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import type { Payload } from './guard-stop-contract-types.mts';
+import { typedWords } from './guard-stop-contract-patterns.mts';
 const require = createRequire(import.meta.url);
 export const ROTATE_RE = /\b(rotate|revoke|purge|scrub|regenerate)\b[^\n]{0,120}\b(credential|token|secret|key|dsn|password|api[- ]?key|history)\b/i;
 // A third shape, and the one the two above could not see: the USER pastes the credential into
@@ -74,18 +75,20 @@ export const AUTO_CONTINUE_CAP = 50;
 // The two label pairs the run closes print: the auto-run close (`Done:` ... `Left for you:`) and the solve-task fields
 // (`Result:` ... `Leftovers:`). Each label opens its own line, so a progress note's inline 'Done: stage 2' is no close.
 export const RUN_CLOSE_PAIRS = Object.freeze([['Done', 'Left for you'], ['Result', 'Leftovers']]);
-export const closeLabel = (name: string) => new RegExp(`(?:^|\\n)\\s*(?:[-*+]\\s*)?\\**${name}\\**\\s*:`, 'i');
+export const closeLabel = (name: string) => new RegExp(`(?:^|\\n)[^\\S\\n]*(?:[-*+]\\s*)?\\**${name}\\**\\s*:`, 'i');
 // A TYPED STOP ENDS THE RUN (session audit 2026-11-27, A2d; S03 'Stay paused': the user typed 'stop everything until I ask' and
 // the run held every Stop and answered every ask after it). A prompt aimed at the run itself ends it as a run close does: the
 // whole prompt is a stop word, or it holds a run-directed phrase. A stop word aimed at something else ('stop the dev server',
 // 'add a pause button') is no stop, and a negation before the verb ('do not stop everything') never is.
 export const STOP_WORD_RE = /^\s*(?:(?:ok|okay|please)\b[\s,]*)*(?:stop|pause|wait|halt)(?:[\s,]+(?:now|please|it))*\s*[.!]*\s*$/i;
 export const STOP_NEGATED_RE = /\b(?:don'?t|do not|never|not|no need to|without)\s+(?:\w+\s+)?(?:stop|pause|halt|wait)\b/i;
-export const STOP_RUN_RE = /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:stop|pause|halt)(?:[\s,]+(?:now|please|for\s+(?:a|one)\s+(?:second|sec|moment|minute|min|bit|while|hour|day)))*\s*(?:[.!?]*\s*$|,)|\b(?:stop|pause|halt)\s+all\s+(?:the\s+)?(?:tasks|work|agents|runs)\b|\b(?:stop|pause|halt|hold)\s+everything\b|\b(?:stop|pause|halt|end|cancel)\s+(?:the|this)\s+run(?![\w-])|\bstop\s+auto[- ]?run\b|\b(?:stop|pause|halt|wait)\b[^.?!\n]{0,24}?\buntil\s+I\s+(?:ask|say|tell|type)\b/i;
+// 'stop all ...' counts only where it opens a clause and asks nothing
+export const STOP_ALL_RE = /(?:^|[.!;:,\n]|\b(?:and|then)\b)\s*(?:(?:ok|okay|please|now|just)\b[\s,]*)*(?:stop|pause|halt)\s+all\s+(?:the\s+)?(?:tasks|work|agents|runs)\b(?![^.!?\n]*\?)/i;
+export const STOP_RUN_RE = /^\s*(?:(?:ok|okay|hey|please)\b[\s,]*)*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:stop|pause|halt)(?:[\s,]+(?:right\s+now|now|please|for\s+(?:a|one)\s+(?:second|sec|moment|minute|min|bit|while|hour|day)))*\s*(?:[.!?]*\s*$|,)|\b(?:stop|pause|halt|hold)\s+everything\b|\b(?:stop|pause|halt|end|cancel)\s+(?:the|this)\s+run(?![\w-])|\bstop\s+auto[- ]?run\b|\b(?:stop|pause|halt|wait)\b[^.?!\n]{0,24}?\buntil\s+I\s+(?:ask|say|tell|type)\b/i;
 export function stopsRun(prompt: unknown) {
-  const text = String(prompt || '').replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, ' ');
+  const text = typedWords(prompt);
   if (STOP_NEGATED_RE.test(text)) return false;
-  return STOP_WORD_RE.test(text) || STOP_RUN_RE.test(text);
+  return STOP_WORD_RE.test(text) || STOP_RUN_RE.test(text) || STOP_ALL_RE.test(text);
 }
 // The parked list (guard prompt classes, 2026-12-03; hook-prelude.mts parkedRows / clearParked / parkedHeldFile). A park is a guard's
 // act held for the user under auto-run; the close must print each under 'Left for you'. A row counts as printed when its `act`'s first
@@ -97,6 +100,13 @@ export const PARKED_NAME_CHARS = 80;
 export const PARKED_TAIL = 'Print each at the end of that answer, and write \'not needed any more\' beside an act that no longer applies.';
 // A shorter word of an act names no script or file of its own.
 export const PARKED_PATH_CHARS = 6;
+// ...and a longer one is no path (the trim of its end would not be linear).
+export const PARKED_WORD_CHARS = 300;
+// An act that runs a file: through an interpreter, else by its './' path.
+export const RUNS_PATH_RE = /^(?:(?:node|bash|sh|zsh|pwsh|powershell|python3?)(?: -[\w-]+)* |(?=\.\/))(\S+)/;
+// A fence with its language tag and, where it closes, its closing mark; and the words of a line that only shows or defers one.
+export const FENCE_RE = /(`{3,}|~{3,})([^\n]*)\n?([\s\S]*?)(?:(\1)|$)/g;
+export const FENCE_SHOWN_RE = /\b(?:will|examples?|templates?|formats?|log|last|old|shows?|shown|print\w*|like this|read)\b/i;
 // An act as the list prints it: credential values masked and line breaks joined (a row an older release wrote, or a hand, may hold either).
 export const listedAct = (row: Record<string, unknown>) => (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).redactShapes(String(row.act || '')).replace(/\s*[\r\n]+\s*/g, ' ');
 // Clears the list once a Stop has printed it or asked for it; the one place that removes it. With `untilMs` only the rows written at
@@ -112,15 +122,22 @@ export function heldMarkTime(mark: string) {
 // A WISH TO BE ASKED in the user's own request (session fixes, ruling 2): 'ask me ... questions', an imperative 'ask questions'
 // opening a clause, 'I want questions' / 'questions, not guesses' and 'let me answer'. Quoted text, fences and a negated clause
 // ('no need to ask me questions') are no wish. A typed command's row opens with its tags, so only its arguments are read.
-export const ASK_WISH_RE = /\bask\s+me\s+(?:[\w-]+\s+){0,3}?questions?\b|(?<=(?:^|[.!?;:,\n]|\b(?:and|then|please))\s*)ask\s+(?:(?:some|a few|any|clarifying)\s+)?questions?\b|\b(?:want|need|prefer)\s+questions?\b|\bquestions?,\s*not\s+(?:guess\w*|assumptions?)\b|\blet\s+me\s+answer\b/gi;
+// 'ask me ... questions' counts only as an imperative, 'want questions' only where 'questions' ends the clause (or before
+// ', not'), and 'let me answer' only at its clause's end.
+export const ASK_WISH_RE = /\bask\s+me\s+(?:[\w-]+\s+){0,3}?questions?\b|(?<=(?:^|[.!?;:,\n]|\b(?:and|then|please)| -)\s*)ask\s+(?:(?:some|a few|any|clarifying)\s+)?questions?\b|\b(?:want|need|prefer)\s+questions?\b(?=\s*(?:[.!?;:\n]|$|- |,\s*not\b))|\bquestions?,\s*not\s+(?:guess\w*|assumptions?)\b|\blet\s+me\s+answer\b(?=\s*(?:[.!?;:,\n]|$|- ))/gi;
+export const ASK_CLAUSE_RE = /[.!?;:,\n]| - |\b(?:and|but|then)\b/i;
+// What may stand before an imperative 'ask me' in its clause, a condition included ('if something is not clear ask me').
+export const ASK_LEAD_RE = /^\s*(?:(?:please|so|also|ok|okay|first|now|just|feel free to|(?:can|could|would) you(?: please)?)\b\s*)*$/i;
+export const ASK_CONDITION_RE = /^\s*(?:if|when)\b/i;
+export const ASK_FEWER_RE = /\b(?:fewer|less|zero|too many)\b/i;
 export const ASK_NEGATED_RE = /\b(?:no|not|never|without|cannot|stop)\b|n['\u2019]t\b/i;
-const QUOTED_WISH_RE = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)|`[^`\n]*`|"[^"\n]*"|\u201c[^\u201d\n]*\u201d|\u2018[^\u2019\n]*\u2019|(?<!\p{L})'[^'\n]*'(?!\p{L})/gu;
 export function asksForQuestions(prompt: unknown): boolean {
-  const raw = String(prompt || '');
-  const typed = /^\s*<command-(?:message|name)>/.test(raw) ? (/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(raw)?.[1] ?? '') : raw;
-  const text = typed.replace(QUOTED_WISH_RE, ' ');
+  const text = typedWords(prompt);
   return [...text.matchAll(ASK_WISH_RE)].some((m) => {
-    const clause = text.slice(0, m.index).split(/[.!?;,\n]|\b(?:and|but|then)\b/i).pop() ?? '';
-    return !ASK_NEGATED_RE.test(`${clause}${/^(?:ask|let)\b/i.test(m[0]) ? m[0] : ''}`);
+    // the last 200 characters hold the match's clause
+    const clause = text.slice(Math.max(0, m.index - 200), m.index).split(ASK_CLAUSE_RE).pop() ?? '';
+    const condition = ASK_CONDITION_RE.test(clause);
+    if (/^ask me\b/i.test(m[0]) && !(condition || ASK_LEAD_RE.test(clause)) || ASK_FEWER_RE.test(m[0])) return false;
+    return !ASK_NEGATED_RE.test(`${condition ? '' : clause}${/^(?:ask|let)\b/i.test(m[0]) ? m[0] : ''}`);
   });
 }

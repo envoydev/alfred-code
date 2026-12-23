@@ -43,6 +43,21 @@ export const INTERRUPT_ROW_RE = /^\s*\[Request interrupted by user/;
 export const SKIPPED_CALL_RE = /^\s*\[Tool call skipped: your task was stopped/;
 // The tail of each auto-run hold text: a short second message would hide the answer the hold was about.
 export const WHOLE_ANSWER = 'Send your whole last answer again with this fixed: the user sees only the new message.';
+// A typed prompt's own words: a command's arguments, without pasted, quoted and fenced text, space runs joined. A prompt past
+// TYPED_CAP is judged on its first and last half. Each pattern here stops at its own opener, so a run of openers is linear.
+export const TYPED_CAP = 20000;
+const PASTED_RE = /<pasted_content\b[\s\S]*?(?:<\/pasted_content\b[^>]*>|$)/g;
+const QUOTED_TYPED_RE = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)|`[^`\n]*`|"[^"\n]*"|\u201c[^\u201c\u201d\n]*\u201d|\u2018[^\u2018\u2019\n]*\u2019|(?<!\p{L})'[^'\n]*'(?!\p{L})/gu;
+export function typedWords(prompt: unknown): string {
+  let raw = String(prompt || '');
+  if (raw.length > TYPED_CAP) raw = `${raw.slice(0, TYPED_CAP / 2)}\n${raw.slice(-TYPED_CAP / 2)}`;
+  const typed = /^\s*<command-(?:message|name)>/.test(raw) ? (/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(raw)?.[1] ?? '') : raw;
+  return typed.replace(/[^\S\n]+/g, ' ').replace(PASTED_RE, ' ').replace(/^ ?>.*$/gm, ' ').replace(QUOTED_TYPED_RE, ' ').replace(/ ?\n\s*/g, '\n');
+}
+// A 'Left for you' value that names nothing, read without its marks; and the run's own step said in the first person.
+export const LEFT_MARKS_RE = /[`'"\u2018\u2019\u201c\u201d()[\]{}*_.\u2013\u2014-]+/g;
+export const LEFT_EMPTY_RE = /^(?:none|nothing|n ?\/ ?a|not applicable|no items|no action(?: needed)?|0|all clear|all done)\b/i;
+export const OWN_NEXT_RE = /\bI\b[^.?!\n]{0,80}\bnext\b|\bI (?:still )?(?:have|need) to\b|\bmine to do\b/i;
 // An announcement the next-step reader misses: the step is named first ('Stage 3 starts next').
 export const STARTS_NEXT_RE = /\b(?:stage|step|task|phase|part|batch)[ \t]+[\w.]+[ \t]+(?:starts|begins|follows|runs|comes|is)[ \t]+next\b/i;
 export const LEFT_ADVICE = 'Write such a \'Left for you\' line as \'<act> - needs your OK: reply "<exact words>"\'.';
@@ -465,7 +480,7 @@ export function gradeUnderPass(question: unknown)
 // opening a sentence inside a one-line question (audit 2026-10-10 C01, 5e550063: 5 of 5 compliant asks wrote them inline).
 // The three solve-task close fields, in order (a declaration, so the Stop branch of `main` above can call it).
 export function missingFields(t: string): string[] {
-  const field = (name: string) => new RegExp(`(?:^|\\n|[.;!?)]\\s+|\\s[-|]\\s+)\\s*(?:[-*+]\\s*)?\\**${name}\\**\\s*:`, 'i');
+  const field = (name: string) => new RegExp(`(?:^|\\n|[.;!?)]\\s+|\\s[-|]\\s+)[^\\S\\n]*(?:[-*+]\\s*)?\\**${name}\\**\\s*:`, 'i');
   return ['Result', 'Progress', 'Leftovers'].filter((name) => !field(name).test(t));
 }
 export function fieldsStamped(t: string) {
@@ -498,10 +513,11 @@ export function flowReceiptsOwed(flow: FlowFacts, text: string, questions: Array
     owed.push('`Passes: risk <v> | scope <v> | existence <v> | edges <v> | soundness <v>` (the approval after `task-verify-plan`, its line as written)');
   }
   const solveClose = flow.completed !== null && flow.completed > flow.askAt && !flow.typedAfter;
-  const crossClose = /(?:^|\n)\s*\**final gate\**\s*:/i.test(text) && /(?:^|\n)\s*\**lanes\**\s*:/i.test(text);
+  // `[^\S\n]` after a line's start: `\s` there reads a run of blank lines once per line
+  const crossClose = /(?:^|\n)[^\S\n]*\**final gate\**\s*:/i.test(text) && /(?:^|\n)[^\S\n]*\**lanes\**\s*:/i.test(text);
   // `notes purged:` since the handoff bus (2026-10-24); an older skill copy's `memories purged:` still closes
   if ((solveClose || crossClose) && !has(/\b(?:notes|memories) purged\**\s*:/i)) owed.push('`notes purged: <names|none>` (the close)');
-  if (crossClose && !has(/(?:^|\n)\s*\**ceilings\**\s*:/i)) owed.push('`ceilings: <rows filed under known ceilings, or none>` (the cross close report)');
+  if (crossClose && !has(/(?:^|\n)[^\S\n]*\**ceilings\**\s*:/i)) owed.push('`ceilings: <rows filed under known ceilings, or none>` (the cross close report)');
   return owed;
 }
 // A SMALL solve-task run's close (its one stop, `Size: small`) whose `Result:` line carries no `review:` field - the
@@ -517,7 +533,7 @@ export function flowReceiptsOwed(flow: FlowFacts, text: string, questions: Array
 // Returns null, or { size, from: 'text' | 'stated' | 'size check' | 'floor' }.
 export function smallCloseOwesReview(flow: FlowFacts, text: string): CycleSize | null {
   if (!flow.flow || flow.cross) return null;
-  const lines = [...String(text).matchAll(/(?:^|\n|[.;!?)]\s+|\s[-|]\s+)\s*(?:[-*+]\s*)?\**Result\**\s*:([^\n]*)/gi)].map((m) => (m[1] ?? '').split(/\**(?:Progress|Leftovers)\**\s*:/i)[0] ?? '');
+  const lines = [...String(text).matchAll(/(?:^|\n|[.;!?)]\s+|\s[-|]\s+)[^\S\n]*(?:[-*+]\s*)?\**Result\**\s*:([^\n]*)/gi)].map((m) => (m[1] ?? '').split(/\**(?:Progress|Leftovers)\**\s*:/i)[0] ?? '');
   if (!lines.length || lines.some((l) => /\breview\**\s*:/i.test(l))) return null;
   if (/\bSize\**\s*:\s*\**\s*small\b/i.test(text)) return { size: 'small', from: 'text' };
   if (/\bSize\**\s*:\s*\**\s*(?:trivial|standard|cross)\b/i.test(text)) return null;

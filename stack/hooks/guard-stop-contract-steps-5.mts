@@ -162,7 +162,8 @@ export function newestUserPrompt(ctx: StopContractContext): { key: string; text:
 // The newest typed prompt asks to be asked (asksForQuestions): read once per run. An unread prompt is no wish.
 export function askedFor(ctx: StopContractContext): boolean {
   if (ctx.askedForMemo === undefined) {
-    try { ctx.askedForMemo = asksForQuestions(newestTypedPrompt(ctx)); } catch { ctx.askedForMemo = false; }
+    // past a hold's own feedback row, which is no prompt of theirs
+    try { ctx.askedForMemo = asksForQuestions(newestUserPrompt(ctx).text); } catch { ctx.askedForMemo = false; }
   }
   return ctx.askedForMemo;
 }
@@ -186,8 +187,9 @@ export function interruptedLast(ctx: StopContractContext): boolean {
       if (queuedPrompt(o) !== null) return false;
       if (!o || o.type !== 'user' || !o.message || o.isMeta || o.isSidechain || o.isCompactSummary) return undefined;
       const c = o.message.content;
-      const said = [rowText(o), ...(Array.isArray(c) ? c.filter((b: Block | null) => b?.type === 'tool_result').map((b: Block) => resultText(b)) : [])];
-      return said.some((t) => INTERRUPT_ROW_RE.test(t) || SKIPPED_CALL_RE.test(t));
+      // the interrupt words are the user's row alone: a tool result may quote them out of a file
+      const results = Array.isArray(c) ? c.filter((b: Block | null) => b?.type === 'tool_result').map((b: Block) => resultText(b)) : [];
+      return INTERRUPT_ROW_RE.test(rowText(o)) || [rowText(o), ...results].some((t) => SKIPPED_CALL_RE.test(t));
     }, false);
   } catch { return false; }
 }
