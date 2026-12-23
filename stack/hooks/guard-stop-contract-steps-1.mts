@@ -100,7 +100,7 @@ export function userCommandHandoff(ctx: StopContractContext, text: string): bool
   if (!bang && !USER_RUN_RE.test(lead)) return false;
   if (!USER_ONLY_RE.test(`${lead}\n${last[2] ?? ''}`)) return false;
   if (/\?/.test(`${lead}\n${after}`.replace(QUESTION_NOISE_RE, ' '))) return false;
-  ctx.userStepRest = head.slice(0, head.length - lead.length).replace(/(`{3,}|~{3,})[\s\S]*?\1/g, ' ');
+  ctx.userStepRest = head.slice(0, head.length - lead.length).replace(/((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[\s\S]*?\1/g, ' ');
   return true;
 }
 

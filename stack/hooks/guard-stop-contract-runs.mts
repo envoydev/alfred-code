@@ -205,7 +205,7 @@ export function proseAskMatch(text: string): string | null {
 // line a `! ` command, or the paragraph that introduces it naming their own terminal. The '?' test reads that paragraph
 // and the text after the block, with inline code and URLs blanked ('`$?`', '/?setup=1' ask nothing). Fences pair as the
 // close's `prose` pairs them, so a '~~~' block reads the same as a '```' one.
-export const HANDOFF_FENCE_RE = /(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\1/g;
+export const HANDOFF_FENCE_RE = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[^\n]*\n([\s\S]*?)\1/g;
 export const USER_RUN_RE = /\b(?:run|create|type|enter|execute|log\s?in|sign\s+in)\b[^.\n]{0,80}\b(?:in your (?:own )?terminal|with (?:the |a )?`?!`? prefix)\b|\bin your (?:own )?terminal\b[^.\n]{0,40}\b(?:run|type|enter|execute)\b/i;
 export const QUESTION_NOISE_RE = /`[^`\n]*`|\bhttps?:\/\/\S+/g;
 // ...and only a step the model's tools cannot do: a password, a login, a code or an interactive terminal named in the lead
@@ -375,7 +375,9 @@ export const STATUS_QUESTION_RE = /\b(?:how (?:long|much (?:longer|time))|time (
 // A request in question form ('could you fix the build?'), 'please ...' and 'Fix it, ok?' are the user's word for the work
 // (the `communication` rule's section 3), so what is in doubt is no question.
 export const TYPED_LEAD_RE = /^(?:\W*(?:so|but|and|ok|okay|well)\b)+\W*/i;
-export const TYPED_OPEN_RE = /^\W*(?:what|why|how|where|when|which|who|is|are|do|does|did|have|has|(?:can|could) we)\b/i;
+export const TYPED_OPEN_RE = /^\W*(?:what|why|how|where|when|which|who|is|are|was|were|do|does|did|have|has|(?:can|could|should|shall) we)\b/i;
+// One sentence of a wh-word alone, or one whose verb follows it, asks without its '?' ('why does it fail').
+export const TYPED_BARE_RE = /^\W*(?:what|why|how|where|when|which|who)(?:['\u2019]s)?(?:\W*$|\s+(?:is|are|was|were|do|does|did|has|have|can|could|should|would|will)\b)/i;
 export const TYPED_ASKS_RE = /\?[^\p{L}\p{N}?]*$/u;
 export const TYPED_ORDER_RE = /\b(?:can|could|would|will) you\b|\bplease\b|(?:[,;:]|\b(?:and|then)\b) ?(?:go|fix|run|add|build|write|make|update|remove|delete|push|commit|continue|check|show|tell|change|use|create|load|start|finish|apply|merge|test)\b/i;
 export const TYPED_WH_RE = /^\W*(?:what|why|how|where|when|which|who)\b/i;
@@ -407,7 +409,8 @@ export function onlyHandoffPending(closeTail: string) {
 }
 export function typedQuestion(prompt: unknown) {
   const sentences = typedWords(prompt).split(/(?<=[.!?])\s+|\n+/).map((s) => s.replace(TYPED_LEAD_RE, '')).filter((s) => /\w/.test(s));
-  return sentences.length > 0 && sentences.every((s) => TYPED_OPEN_RE.test(s) && TYPED_ASKS_RE.test(s) && !TYPED_ORDER_RE.test(s));
+  const asks = (s: string): boolean => TYPED_ASKS_RE.test(s) || (sentences.length === 1 && TYPED_BARE_RE.test(s));
+  return sentences.length > 0 && sentences.every((s) => TYPED_OPEN_RE.test(s) && asks(s) && !TYPED_ORDER_RE.test(s));
 }
 // The narrow reading, for the one release that asks for no read-only turn (the done close's 'typed-question'): the prompt's
 // first word opens the question. A bare '?' at the end ('Anything left?') releases no done close that names a pending step.

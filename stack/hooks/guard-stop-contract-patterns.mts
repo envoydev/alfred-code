@@ -43,14 +43,20 @@ export const INTERRUPT_ROW_RE = /^\s*\[Request interrupted by user/;
 export const SKIPPED_CALL_RE = /^\s*\[Tool call skipped: your task was stopped/;
 // The tail of each auto-run hold text: a short second message would hide the answer the hold was about.
 export const WHOLE_ANSWER = 'Send your whole last answer again with this fixed: the user sees only the new message.';
-// A typed prompt's own words: a command's arguments, without pasted, quoted and fenced text, space runs joined. A prompt past
-// TYPED_CAP is judged on its first and last half. Each pattern here stops at its own opener, so a run of openers is linear.
-export const TYPED_CAP = 20000;
+// A typed prompt's own words: a command's arguments, without pasted, quoted and fenced text, space runs joined. Each pattern
+// here stops at its own opener, and a fence opens with its whole run of marks, so a long run of openers is linear.
 const PASTED_RE = /<pasted_content\b[\s\S]*?(?:<\/pasted_content\b[^>]*>|$)/g;
-const QUOTED_TYPED_RE = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)|`[^`\n]*`|"[^"\n]*"|\u201c[^\u201c\u201d\n]*\u201d|\u2018[^\u2018\u2019\n]*\u2019|(?<!\p{L})'[^'\n]*'(?!\p{L})/gu;
+const QUOTED_TYPED_RE = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[\s\S]*?(?:\1|$)|`[^`\n]*`|"[^"\n]*"|\u201c[^\u201c\u201d\n]*\u201d|\u2018[^\u2018\u2019\n]*\u2019|(?<!\p{L})'[^'\n]*'(?!\p{L})/gu;
+// Long text in pieces that overlap, for a pattern whose cost grows faster than the text: every word stays read.
+const PIECE = 20000;
+const OVERLAP = 500;
+export function textPieces(text: string): string[] {
+  const pieces = [text.slice(0, PIECE)];
+  for (let from = PIECE - OVERLAP; from + OVERLAP < text.length; from += PIECE - OVERLAP) pieces.push(text.slice(from, from + PIECE));
+  return pieces;
+}
 export function typedWords(prompt: unknown): string {
-  let raw = String(prompt || '');
-  if (raw.length > TYPED_CAP) raw = `${raw.slice(0, TYPED_CAP / 2)}\n${raw.slice(-TYPED_CAP / 2)}`;
+  const raw = String(prompt || '');
   const typed = /^\s*<command-(?:message|name)>/.test(raw) ? (/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(raw)?.[1] ?? '') : raw;
   return typed.replace(/[^\S\n]+/g, ' ').replace(PASTED_RE, ' ').replace(/^ ?>.*$/gm, ' ').replace(QUOTED_TYPED_RE, ' ').replace(/ ?\n\s*/g, '\n');
 }

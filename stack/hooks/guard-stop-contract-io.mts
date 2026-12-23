@@ -8,7 +8,7 @@ export const codeOf = (err: unknown): unknown => (typeof err === 'object' && err
 // one answer, and one auto-answer ledger row holds a whole ask, so the lines are counted against the ENTRIES of each row's
 // `detail.answers`. A fenced span is a quoted template, never a line of the close. The one reply-line pattern of this hook.
 export const AUTO_LINE_RE = /^[ \t]*(?:[-*+][ \t]+)?\**auto\**[ \t]*:[^\n]*->/gim;
-export const AUTO_LINE_FENCE_RE = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g;
+export const AUTO_LINE_FENCE_RE = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[\s\S]*?(?:\1|$)/g;
 export const AUTO_LINE_NOTE = 'The close lists an `auto:` answer that the hook ledger does not hold: no auto-run answer is on record for this - say what really happened.';
 // True when the reply's `auto:` lines outnumber the answers the auto-answer rows hold (rows are ledger rows, any kind). An auto-ask-decided row
 // holds one entry per question the run was told to decide itself (D1.1), so its `auto:` lines are on record too.

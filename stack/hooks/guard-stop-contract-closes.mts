@@ -49,7 +49,7 @@ export const RESUME_PICK_RE = /"="\s*(?:resume|start|continue|run|open|move|hand
 export const RESUME_ABOVE_RE = /\b(?:paste(?:-ready)?|resume)\s+(?:block|command|prompt)\s+above\b|\bpaste\b[^.;:\n]{0,40}\b(?:block|command|prompt)\s+above\b/i;
 export const ASK_ABOVE_RE = /\b(?:the\s+)?(?:(?:paste(?:-ready)?|resume)\s+)?(?:block|command|prompt)\s+above\b/gi;
 export function fencedPasteShown(t: unknown) {
-  const re = /(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n[ \t]*\1/g;
+  const re = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[^\n]*\n([\s\S]*?)\n[ \t]*\1/g;
   for (let m = re.exec(String(t || '')); m; m = re.exec(String(t || ''))) if ((m[2] ?? '').trim()) return true;
   return false;
 }
@@ -61,7 +61,7 @@ export const RESUME_HANDOFF_RE = /\/clear\b|\b(?:fresh|new) (?:session|chat|conv
 // (null). Below NEUTRAL_LATIN_SHARE the close is read on its neutral signals alone - 0.7 mirrors the prelude's 30% rule.
 export const NEUTRAL_LATIN_SHARE = 0.7;
 export function latinShare(text: unknown) {
-  const prose = String(text || '').replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, ' ').replace(/`[^`\n]*`/g, ' ')
+  const prose = String(text || '').replace(/((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[\s\S]*?(?:\1|$)/g, ' ').replace(/`[^`\n]*`/g, ' ')
     .replace(/\b[a-z][\w+.-]*:\/\/\S+/gi, ' ').replace(/(?:[\w.~-]*[/\\])+[\w.-]+/g, ' ');
   const letters = prose.match(/\p{L}/gu) || [];
   if (letters.length < 40) return null;
