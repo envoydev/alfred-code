@@ -61,6 +61,21 @@ test('with the wish to be asked, a loss is shown', () =>
     assert.strictEqual(v.verdict, undefined);
 });
 
+// M3 (branch review): a local command and a `!` line are no prompt, so the wish to be asked stands past them.
+test('the wish to be asked stands past /model and a shell line', () =>
+{
+    const command = (name: string): string => `<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n<command-args>opus</command-args>`;
+    const after = { model: [command('model'), '<local-command-stdout>Set model to opus</local-command-stdout>'], bang: ['<bash-input>git status</bash-input>', '<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>'] };
+    for (const [name, rows] of Object.entries(after))
+    {
+        const p = project();
+        const sid = `loss-m3-${name}`;
+        autoStamp(p, sid);
+        const r = send(p, sid, [q('Which date format?', ['ISO 8601 (Recommended)', 'Locale'])], typedAgo([typedRow('Rework the page. Ask me questions where you are unsure'), ...rows.map((text) => typedRow(text))]));
+        assert.strictEqual(decision(r), undefined, `${name}: ${reason(r)}`);
+    }
+});
+
 // G4 (branch review of the session fixes): a code thing named by its identifier is judged as the code thing.
 const NAMED: Array<[string, string]> = [
     ['helper', 'formatOld()'], ['function', 'formatOld'], ['component', 'OldTable'], ['CSS class', '.old-row'], ['method', 'parseRow()'], ['prop', 'isLegacy'],
