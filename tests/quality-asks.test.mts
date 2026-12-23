@@ -7,6 +7,7 @@ import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 isolateHookSuite();
 const { commitConsentPick, isProjectAsk } = await import('../stack/hooks/guard-stop-contract-steps-4.mts');
+const { pickedNoHolds } = await import('../stack/hooks/guard-ungated-commit-receipts.mts');
 const { OWN_FILES_WORDS } = await import('../stack/hooks/quality-run-units.mts');
 const SKILLS = path.join(import.meta.dirname, '..', 'stack', 'skills');
 const read = (rel: string): string => fs.readFileSync(path.join(SKILLS, rel), 'utf8');
@@ -31,6 +32,32 @@ test('the project ask is its own question alone, whatever its projects are calle
     for (const label of ['Commit and push all', 'Merge into main', 'Delete the old folders', 'Push now (Recommended)'])
         assert.strictEqual(ask(`${opening}?`, ['app', label]), false, label);
     assert.match(read('capture-quality/SKILL.md'), /An `own:` line: put its words behind the question/);
+});
+// Review T7-T8 round 2, R3 and R9: what a picked no to each of the stack's own asks holds back - [a commit, a push].
+const NO_HOLDS: Record<string, [boolean, boolean]> = {
+    'Raw transcripts would land in <data root>/statistics/usage-report/ of <the projects named>, a folder git can commit. Keep them out of the bundle.': [false, false],
+    'The .slnx lists every project and builds. Delete the old .sln now: two solution files make auto-detection ambiguous.': [false, false],
+    'The review left <n> BLOCKER / <m> MATERIAL open. Fix them before the commit?': [false, false],
+    'Commit <N files - the session\'s own paths> on <branch>? <VERIFIED phrase>.': [true, false],
+    'Publish <the commit set> to <remote>/<branch>? It leaves this machine for CI and everyone on the branch.': [false, true],
+    'You asked for this push: <the commit set> goes to <remote>/<branch>. It leaves this machine for CI and everyone on the branch.': [false, true],
+    'The commits going out carry <n> BLOCKER / <m> MATERIAL the review left open. Push them?': [false, true],
+    '<N> files uncommitted. Commit?': [true, false],
+    'Commit each finished type locally?': [true, false],
+    'The first milestone is green and the scaffold is uncommitted. Commit it on this machine?': [true, false],
+    'The feature is done and verified; the diff is uncommitted. Commit it on this machine?': [true, false],
+    '<sha> on <branch> (<N> commits) is not pushed to <remote><; merge <A> before <B> - why>.': [false, true],
+    'You asked for this push: <sha> to <remote>.': [false, true],
+    'The lanes landed and the final gate signed off; the diff is uncommitted. Commit it on this machine?': [true, false],
+    '<N> upgrade stage(s) landed, uncommitted (<suite green | stopped at stage <k>>). Commit them on this machine?': [true, false],
+};
+test('a picked no to each of the stack\'s own asks holds back the act that ask puts', () =>
+{
+    const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.md') ? [path.join(dir, e.name)] : []);
+    const asked = [...new Set(walk(SKILLS).flatMap((f) => askBlocks(fs.readFileSync(f, 'utf8')).map((b) => b.question)).filter((q) => /\b(?:commit\w*|uncommitted|push\w*|publish\w*)\b/i.test(q)))];
+    assert.deepStrictEqual(asked.filter((q) => !(q in NO_HOLDS)), [], 'a new ask: state what a no to it holds');
+    assert.deepStrictEqual(Object.fromEntries(asked.map((q) => [q, [pickedNoHolds(q, 'Hold', 'COMMIT-GATE'), pickedNoHolds(q, 'Hold', 'PUSH-GATE')]])),
+        Object.fromEntries(asked.map((q) => [q, NO_HOLDS[q]])));
 });
 test('a doc\'s state stands on the unit\'s line, never in a question', () =>
 {

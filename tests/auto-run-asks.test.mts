@@ -533,6 +533,32 @@ test('the project ask takes the script\'s own words behind the question, on eith
         shown(`proj-own-${i}`, q(`${PROJECTS}? ${tail}`, ['app (Recommended)', 'libs/merge'], true));
 });
 
+// Review T7-T8 R8: a label with a space names a folder only where the workspace joins one by that path.
+test('a project ask label with a space is a joined project\'s path, or the ask is parked', () =>
+{
+    const workspaceOf = (name: string, names: string[]) =>
+    {
+        const p = live(name);
+        const record = (dir: string, value: object) => { fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(dir, '.alfred', 'workspace.json'), JSON.stringify(value)); };
+        record(p.root, { children: names, includedChildren: names });
+        for (const child of names) record(path.join(p.root, child), { parent: '..' });
+        return p;
+    };
+    const ask = q(`${PROJECTS}?`, ['my app (Recommended)', 'web'], true);
+    const joined = workspaceOf('proj-space', ['my app', 'web']);
+    const present = send(joined, 'proj-space', [ask], typedAgo());
+    assert.notStrictEqual(decision(present), 'deny', present.stdout);
+    assert.strictEqual(kinds(joined, 'proj-space', 'auto-ask-waits').length, 1);
+    const elsewhere = workspaceOf('proj-other', ['web']);
+    const lone = live('proj-nospace');
+    for (const [p, name] of [[elsewhere, 'proj-other'], [lone, 'proj-nospace']] as const)
+        for (const [i, label] of ['my app', 'Wipe the database', 'Drop all tables', 'Deploy to production'].entries())
+        {
+            const r = send(p, name, [q(`${PROJECTS}?`, [label, 'web'], true)], typedAgo());
+            assert.strictEqual(decision(r), 'deny', `${name} ${i}: ${label} ${r.stdout}`);
+        }
+});
+
 // The opening words alone decide nothing: a pick that could be read as an act parks as any other ask.
 test('an ask that opens like the project ask and offers an act is an ordinary ask', () =>
 {

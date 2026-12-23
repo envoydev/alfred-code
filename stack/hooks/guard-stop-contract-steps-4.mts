@@ -401,17 +401,21 @@ const PASSIVE_COMMIT_AHEAD_RE = /\b(?:will|would|can|could|shall|should|must|may
 
 // The project ask of a workspace run (the quality skills): the user typed the command a moment ago. It opens nothing by itself, so
 // every question of the call must be it and no more: the skill's question, then at most ' (k of n)' and the words of the script's `own:`
-// line. Its options are folder names, so a label with no space is a name whatever word it is; one with a space may not read as an act.
+// line. Its options are folder names, so a label with no space is a name whatever word it is; one with a space is a name only where the
+// workspace joins a folder by that path, and parks the ask where the folders cannot be read.
 const OWN_FILES = String.raw`type '\.' for this folder's own files\.?`;
 const COUNT = String.raw`\(\d+ of \d+\)`;
 const PROJECT_ASK_RE = new RegExp(String.raw`^\s*waits for you:\s*which projects should this run on\?(?:(?:\s+${COUNT})?(?:\s+${OWN_FILES})?|\s+${OWN_FILES}\s+${COUNT})\s*$`, 'i');
-const PROJECT_ACT_RE = /(?<![\w./-])(?:push(?:es|ed|ing)?|merg(?:e[sd]?|ing)|delet(?:e[sd]?|ing|ion)|remov(?:e[sd]?|al|ing))(?![\w./-])/i;
-export const isProjectAsk = (questions: unknown): boolean => Array.isArray(questions) && questions.length > 0
+// The folders a workspace joins, as quality-run.js reads them from here; none where that cannot be read, so the ask parks.
+export function joinedProjects(root: string): string[] {
+  try { return (requireHere('./quality-run-units.mts') as typeof import('./quality-run-units.mts')).hereOf(root).place.projects.map((p) => p.path); } catch { return []; }
+}
+export const isProjectAsk = (questions: unknown, joined: () => readonly string[] = () => []): boolean => Array.isArray(questions) && questions.length > 0
   && questions.every((q) => q?.multiSelect === true && typeof q.question === 'string' && PROJECT_ASK_RE.test(q.question.replace(/[\u2018\u2019]/g, "'"))
     && (Array.isArray(q.options) ? q.options : []).every((o: AskOption | null) =>
     {
       const label = String(o?.label ?? '').replace(MARK_TAIL_RE, '').trim();
-      return !/\s/.test(label) || (!PROJECT_ACT_RE.test(label) && !commitConsentPick(q.question, label));
+      return !/\s/.test(label) || joined().includes(label.replace(/^'(.*)'$/, '$1'));
     }));
 
 // The commit consent of one picked label, whatever its lead (D1.5). A confirm-word label ('Yes', 'Go ahead', 'Do it', 'Approve') names no act of

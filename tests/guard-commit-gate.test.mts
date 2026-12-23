@@ -16,6 +16,8 @@ import { GIT_BUDGET_MS, gitTimedOut } from '../stack/hooks/guard-ungated-commit-
 import { must } from '../scripts/test-assert.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { forty, runIn, scratchRepo } from './auto-run-fixture.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
+import { hookCpuMs } from './cpu-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // ownTmp: the suite and every hook it spawns make their temp dirs under one dir of their own, removed after the run.
 isolateHookSuite({ ownTmp: true });
@@ -4117,4 +4119,59 @@ test('a no the person picks after the quoted words holds against authorized:, un
   assert.equal(run('words-again', no, typed('2026-10-10T09:30:00Z', 'commit after each type')).status, 0, 'the words typed again after the no');
   assert.equal(run('other-ask', pick('2026-10-10T09:20:00Z', 'Tear the containers down?', 'No')).status, 0, 'a no on a question that names no commit');
   assert.equal(run('by-hook', pick('2026-10-10T09:20:00Z', asked, 'Leave everything uncommitted', 'hook')).status, 0, 'a hook\'s answer is nobody\'s no');
+});
+
+// Round 2 of the review (R2, R3, R9, R10, R11): which picked no takes a typed commit back.
+function noAfterWords() {
+  const dir = scratchRepo();
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
+  const typed = (ts: string, text: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: text } });
+  const review = { type: 'assistant', timestamp: '2026-10-10T09:10:00Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
+  const pick = (ts: string, question: string, label: string, source: string | null = 'user_temporary') => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] },
+    ...userPick(source), toolUseResult: { answers: { [question]: label } } });
+  const run = (name: string, later: Row[], quote = 'commit after each type', words = quote) => {
+    const tp = writeTranscript(dir, name, [typed('2026-10-10T09:00:00Z', words), review, resultRow('2026-10-10T09:12:00Z'), ...later], { quotesTyped: false });
+    writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED the checkpoint', auth: `authorized: "${quote}"` }));
+    return gateWith(dir, 'git commit -am x', { transcript_path: tp });
+  };
+  return { typed, pick, run };
+}
+const askedIn = (skill: string, label: RegExp): string[] => askBlocks(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', skill, 'SKILL.md'), 'utf8'))
+  .filter((b) => b.options.some((o) => label.test(o.label))).map((b) => b.question.replace(/<[^>]*>/g, '7'));
+
+test('a no picked on the close ask of the loop holds against authorized:', () => {
+  const { pick, run } = noAfterWords();
+  const [close = ''] = askedIn('loop-quality', /^Hold - review the diff first$/);
+  assert.match(close, /Commit\?$/);
+  assert.equal(run('close-hold', [pick('2026-10-10T09:20:00Z', close, 'Hold - review the diff first')]).status, 2, close);
+});
+test('a no to a push, or to a question that only mentions a commit, takes no commit words back', () => {
+  const { pick, run } = noAfterWords();
+  const pushes = [...askedIn('habits-commit-checkpoint', /^Hold - push later/), ...askedIn('task-solve', /^Hold - push later/)];
+  assert.equal(pushes.length, 4, pushes.join('\n'));
+  const side = ['Put the ticket id in the commit message?', 'Run the full suite before I commit?', 'Stash the other files before the commit?', 'Install commitlint?', 'Rework the landing page too?'];
+  for (const [i, question] of [...pushes, ...side].entries()) {
+    const r = run(`side-${i}`, [pick('2026-10-10T09:20:00Z', question, i < pushes.length ? 'Hold - push later' : 'No')]);
+    assert.equal(r.status, 0, `${question}\n${r.stderr}`);
+  }
+});
+test('every picked no but a hook\'s counts, and only a message that asks renews the words', () => {
+  const { typed, pick, run } = noAfterWords();
+  const asked = 'Commit each finished type locally?';
+  assert.equal(run('no-source', [pick('2026-10-10T09:20:00Z', asked, 'Leave everything uncommitted', null)]).status, 2, 'an older client names no source');
+  const no = pick('2026-10-10T09:20:00Z', asked, 'Do not commit');
+  assert.equal(run('show', [no, typed('2026-10-10T09:30:00Z', 'show me the last commit')], 'commit', 'code commit').status, 2);
+  assert.equal(run('again', [no, typed('2026-10-10T09:30:00Z', 'commit it')], 'commit', 'code commit').status, 0);
+});
+// The check costs nothing where no picked no is in the transcript. Where one is, it reads turns newest first and no further than a
+// fixed number of characters, so turns that name the act and ask for nothing cost a bounded amount.
+test('300 long turns cost the gate little more for the check of a picked no', () => {
+  const { typed, pick, run } = noAfterWords();
+  const turns = Array.from({ length: 300 }, (_, i) => typed(`2026-10-10T10:${String(i % 60).padStart(2, '0')}:00Z`, 'why did the last commit round it wrong? '.repeat(600).slice(0, 20000)));
+  const no = pick('2026-10-10T09:20:00Z', 'Commit each finished type locally?', 'No');
+  const spent = (name: string, rows: Row[], status: number) => Math.min(...[0, 1, 2].map((k) => hookCpuMs(() => assert.equal(run(`${name}-${k}`, rows).status, status, name))));
+  const without = spent('long-none', turns, 0);
+  const held = spent('long-no', [no, ...turns], 2);
+  assert.ok(held <= without * 1.3, `${held} ms against ${without} ms`);
+  assert.equal(run('long-yes', [no, ...turns, typed('2026-10-10T11:30:00Z', 'commit it')]).status, 0, 'the newest turn is read first');
 });

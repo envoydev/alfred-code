@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { PR_STOPPED, REVIEW_NAMED_RE, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, pickedNo, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
+import { CONSENT_PR, CONSENT_VERB, PR_STOPPED, REVIEW_NAMED_RE, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, pickedNoHolds, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, pickedNo, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { quoteTyped, receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
@@ -186,7 +186,8 @@ export function transcriptScan(ctx: UngatedCommitContext) {
           for (const [question, a] of Object.entries(answers)) for (const one of [a, ...String(a).split(/,\s*/)]) if (normQuote(one)) picks.push([question, String(one)]);
           const labels = picks.map(([, one]) => normQuote(one));
           if (labels.length) ctx._scan.answers.push({ at, ts: tsOf(row), labels, picks, text: Object.values(answers).map(String).join(', '),
-            user: (() => { try { return prelude().byUser(row) === true; } catch { return false; } })() });   // D25: who gave it
+            user: (() => { try { return prelude().byUser(row) === true; } catch { return false; } })(),   // D25: who gave it
+            hook: (() => { try { return prelude().answerSource(row).startsWith('hook'); } catch { return false; } })() });
         }
       }
       // a seat's own result: a review seat's report, unless it is a background seat's launch notice (a report past 1MB
@@ -458,21 +459,29 @@ export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string
   return { asked, at, takenBack: back && !at };
 }
 
-// The same for an `authorized:` quote: does a no the person PICKED stand after the newest turn or answer that holds the quoted
-// words? A typed refusal is read by the newest-turn checks. Words typed again after a no open the act again.
+// For an `authorized:` quote: does a no the person PICKED still stand? Every picked no but a hook's counts; a typed refusal is read
+// by the newest-turn checks. A later picked yes lifts it, or a later typed message that asks for the act itself - the quoted
+// words typed again are one. No turn is read where no picked no stands, and only a turn with an act word after it.
 export function quoteTakenBack(ctx: UngatedCommitContext, quote: string, gate: string | undefined): boolean {
   const scan = transcriptScan(ctx);
-  const holds = (part: Partial<typeof scan>) => quoteTyped(ctx, quote, { typedRaw: [], answers: [], ...part } as unknown as typeof scan, gate);
-  const since = Math.max(0, ...scan.typedRaw.filter((t) => holds({ typedRaw: [t] })).map((t) => t.ts),
-    ...scan.answers.filter((a) => a.user && holds({ answers: [a] })).map((a) => a.ts));
-  // words with no time cannot be ordered against a no (every row of a real transcript carries its time)
-  return since > 0 && refusedSince(ctx, since, quote, gate, true);
+  let no = 0;
+  for (const a of scan.answers) if (!a.hook && a.ts > no && a.picks?.some(([question, one]) => pickedNoHolds(question, one, gate, quote))) no = a.ts;
+  if (!no) return false;
+  if (scan.answers.some((a) => a.user && a.ts > no && a.picks?.some(([question, one]) => pickConsents(question, one, gate)))) return false;
+  // newest first, so a yes typed last ends the reading. Past YES_SEARCH_MAX characters read, the no stands and the run asks again.
+  let read = 0;
+  return !scan.typedRaw.findLast((t) => {
+    const said = t.said ?? t.text;
+    if (!(t.ts > no) || t.notice || !(CONSENT_VERB.test(said) || CONSENT_PR.test(said) || madePrAsk(said))) return false;
+    read += said.length;
+    return read <= YES_SEARCH_MAX && readTurn(said, gate).asks;
+  });
 }
+const YES_SEARCH_MAX = 400_000;
 
 // Does a no stand after `since`, the person's own pick (0 where only a hook picked it)? A no is a typed refusal of the act, or
-// a no picked on a question that names it. A person's later typed or picked yes lifts it. `picksOnly`: a person's picked no
-// alone counts as a no.
-function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, gate: string | undefined, picksOnly = false): boolean {
+// a no picked on a question that names it. A person's later typed or picked yes lifts it.
+function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, gate: string | undefined): boolean {
   const scan = transcriptScan(ctx);
   const words: Array<{ ts: number, no: boolean }> = [];
   const pr = namesPr(label);
@@ -480,11 +489,11 @@ function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, 
   for (const t of scan.typedRaw) {
     if (!(t.ts > since)) continue;
     const read = readTurn(t.said ?? t.text, gate);
-    if (read.refused || (pr && (read.prRefused || PR_STOPPED.test(t.said ?? t.text)))) { if (!picksOnly) words.push({ ts: t.ts, no: true }); }
+    if (read.refused || (pr && (read.prRefused || PR_STOPPED.test(t.said ?? t.text)))) words.push({ ts: t.ts, no: true });
     else if (read.asks && !t.notice) words.push({ ts: t.ts, no: false });
   }
   for (const a of scan.answers) {
-    if (!(a.ts > since) || (picksOnly && !a.user)) continue;
+    if (!(a.ts > since)) continue;
     for (const [question, one] of a.picks || []) {
       if (pickedNo(question, one, gate, String(label))) words.push({ ts: a.ts, no: true });
       else if (a.user && pickConsents(question, one, gate)) words.push({ ts: a.ts, no: false });
