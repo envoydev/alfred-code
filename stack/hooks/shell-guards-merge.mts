@@ -22,6 +22,8 @@ export function parseOut(stdout: unknown): { json: HookJson | null; invalid: boo
     catch { return { json: null, invalid: true }; }
 }
 
+const NOT_RUN_RE = /^alfred-code [\w-]+: [^\n]* did not run\b[^\n]*$/m;
+
 // deny > defer > ask > allow (code.claude.com/docs/en/agent-sdk/hooks, 'Register multiple hooks').
 const RANK: Record<string, number> = { allow: 1, ask: 2, defer: 3, deny: 4 };
 export const firstLine = (text: unknown): string => String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
@@ -133,6 +135,9 @@ export function combine(results: GuardResult[]): Combined
             notes.push(`${r.guard} hook error (non-blocking): ${firstLine(r.stderr) || (invalid ? 'its output is not valid JSON' : `exit ${r.code}`)}`);
             continue;
         }
+        // A guard that answered at exit 0 and could not run one of its checks: its line would be dropped with its stderr.
+        const skipped = r.code === 0 ? NOT_RUN_RE.exec(String(r.stderr || ''))?.[0] : undefined;
+        if (skipped) notes.push(skipped);
         if (reason !== null) { blocks.push({ text: reason, exit: false }); continue; }
         if (hso.updatedInput && typeof hso.updatedInput === 'object' && !Array.isArray(hso.updatedInput)) inputs.push(hso.updatedInput);
         // beside a block, an ask rides as the full reason the model would get on a decline, when the ask is a block ask

@@ -398,7 +398,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   repository's worktree deeper than one level under the target, or a `chmod` where `core.fileMode` is false; an untracked
   link is no work. With the module missing or broken a forced `git worktree remove` asks (the raw-text reader names it
   too, where `shell-writes.mts` is gone) and so does a recursive `rm` whose own word is a folder holding a `.git` file; a
-  removal then says on stderr that the worktree check did not run. **What holds it, and for how long** (`run-words.mts`):
+  removal then says on stderr that the worktree check did not run, which the dispatcher hands on as a note
+  (`shell-guards-merge.mts`). **What holds it, and for how long** (`run-words.mts`):
   a refusal or limit on changing, deleting or discarding, an ask-me-first, unreadable text, a declined prompt or an ask
   with no answer holds for the session; a stop (an interrupt included) holds until the next go-ahead or message that asks
   for work (a closed shape: a work verb with its object, 'can you' before one, or the next item - never what the person

@@ -47,6 +47,13 @@ for (const how of ['absent', ...Object.keys(BROKEN)])
         }).stderr;
         assert.match(said('rm -rf build'), /^[^\n]*the worktree check did not run[^\n]*\n$/);
         assert.strictEqual(said('ls -la'), '', 'a command that removes nothing says nothing');
+        // the dispatcher drops a guard's stderr at exit 0, so it hands this line on as a note
+        const noted = (command: string): string => spawnSync(process.execPath, [shell], {
+            cwd: fx.proj, encoding: 'utf8', env: { ...process.env, HOME: fx.home, USERPROFILE: fx.home, CLAUDE_PROJECT_DIR: fx.proj },
+            input: JSON.stringify({ cwd: fx.proj, session_id: s.sid, hook_event_name: 'PreToolUse', ...bash(command) }),
+        }).stdout;
+        assert.match(String(JSON.parse(noted('rm -rf build') || '{}').systemMessage), /the worktree check did not run/);
+        assert.doesNotMatch(noted('ls -la'), /did not run/);
         assert.ok(['ask', 'deny'].includes(verdict(fx, shell, s, bash(`git -C ${dir} checkout -- app.js`))), 'a discard still asks');
     });
 
