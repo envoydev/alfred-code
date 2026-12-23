@@ -279,7 +279,7 @@ function stoppedSinceStamp(ctx: StopContractContext, transcriptRows: Row[] | nul
 }
 // A helper that will not load lifts nothing.
 function liftsStop(text: string): boolean {
-  try { return (requireHere('./auto-approval.mts') as typeof import('./auto-approval.mts')).goesAhead(text); }
+  try { return (requireHere('./auto-approval.mts') as typeof import('./auto-approval.mts')).liftsHold(text); }
   catch { return false; }
 }
 

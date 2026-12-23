@@ -466,7 +466,9 @@ test('a hook source anywhere but the row\'s own is refused', () =>
 
 // --- G3 (branch review of the session fixes): praise and small remarks take nothing back, and a held approval goes to the user
 const VERDICTS: Array<['' | 'change' | 'stop', string[]]> = [
-    ['', ['wait, what is in task 3?', 'wait, did you read the ADR?', 'hang on, is that the right branch?', 'never mind the lint warnings', 'nice plan', 'the plan looks solid',
+    // behind 'wait' only a question that opens with a question word holds nothing: the two yes-or-no questions are stops
+    ['stop', ['wait, did you read the ADR?', 'hang on, is that the right branch?']],
+    ['', ['wait, what is in task 3?', 'never mind the lint warnings','nice plan', 'the plan looks solid',
         'good plan, thanks', 'where is the plan saved?', 'show me the plan', 'open the plan page', 'send me the plan link', 'I read the plan', 'which model runs the plan?',
         'instead of a modal use a page', 'wait for the CI run on develop, then build', 'pause the music widget', 'it doesn\'t need to start with the API']],
     ['change', ['I changed my mind about the colour, make it blue', 'add a note to the plan about refunds']],
