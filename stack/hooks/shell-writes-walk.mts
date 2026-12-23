@@ -1,9 +1,9 @@
 // shell-writes-walk.mts - the command walker: one pass over a command into its words and operators (parseShell, groupsAsCuts).
 // A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
-import type { AssignEvent, Body, Cmd, Ctx,Elem, LexResult, Parsed, PFrame, Reading, Redir, Span, StackEntry } from './shell-writes-constants.mts';
+import type { AssignEvent, Body, Cmd, Ctx, Elem,LexResult, Parsed, PFrame, Reading, Redir, Span, StackEntry } from './shell-writes-constants.mts';
 import { lexShell } from './shell-writes-lex.mts';
 import { quotedSpans, sortedByStart, spanTest } from './shell-writes-quote.mts';
-import { bodiesOf, bodyLookup,cdsOf, commandWordsOf } from './shell-writes-words.mts';
+import { bodiesOf, bodyLookup, cdsOf, commandWordsOf } from './shell-writes-words.mts';
 
 // ---- the command walker ------------------------------------------------------------------------------------------
 // ONE pass over a command (heredoc bodies and comments blanked, continuations joined) into its words and operators,
