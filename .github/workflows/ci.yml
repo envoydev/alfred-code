@@ -61,3 +61,25 @@ jobs:
           package-manager-cache: false
       - run: npm install --no-audit --no-fund
       - run: npm test -- --test-shard=${{ matrix.shard }}
+
+  # The floor itself: the job above takes a later Node 26, so only this one proves that 26.0.0 runs the suite.
+  # Ubuntu alone, since what changes with the release is Node's own behaviour. It stays below the job above: the local
+  # gate takes the first `node-version` of this file as CI's major.
+  floor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: git show-ref --verify --quiet refs/heads/main || git branch main origin/main
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.0.0'
+          package-manager-cache: false
+      - run: npm install --no-audit --no-fund
+      - run: npm test -- --test-shard=${{ matrix.shard }}

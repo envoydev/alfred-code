@@ -26,7 +26,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AskMatch, CommitMatch, GitSafe, Payload, Prelude, WriteFn } from './guard-ungated-commit-types.mts';
-import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PUBLISH_VERB, prelude, pushDry, newestTurnBars, receiptMayOpen, trivialConsent } from './guard-ungated-commit-receipts.mts';
+import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PREPARED_PR, PREPARE_HINT, PUBLISH_VERB, prelude, pushDry, newestTurnBars, receiptMayOpen, trivialConsent } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { COMMIT_HARM, runsFirst, publishVerb, receiptRead } from './guard-ungated-commit-steps-1.mts';
 import { transcriptScan } from './guard-ungated-commit-steps-2.mts';
@@ -402,6 +402,7 @@ if (ctx.publishMatch) {
           : r.problem
             ? `Blocked: ${ctx.shown} - the publish receipt at ${r.gate} does not hold: ${r.problem}.\n`
             : `Blocked: ${ctx.shown} without the publish gate receipt.\n`) +
+          (PREPARED_PR.test(transcriptScan(ctx).typedRaw.findLast((t) => !t.notice)?.text || '') ? `The latest message: ${PREPARE_HINT}.\n` : '') +
           `A publish leaves this machine for good. Run habits-commit-checkpoint's publish half (load it): say what goes to\n` +
           `which branch, get the user's answer, then write ${r.write} with the skill's scripts/receipt.js (\`push\`) - it\n` +
           `fills head: and spec: from git:\n` +
@@ -457,7 +458,7 @@ refuseNoLayout();
 // text is never read), and past the total the scan stops adding text but keeps every hit it found.
 // The two shapes are COPIES of guard-secret-value-words.mts, pinned by meta/shared-rules.json
 // (credential-literal-shapes, credential-literal-pem). No g flag.
-const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
+const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
 ctx.SECRET_SHAPE = SECRET_SHAPE;
 const PEM_PRIVATE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;
 ctx.PEM_PRIVATE = PEM_PRIVATE;

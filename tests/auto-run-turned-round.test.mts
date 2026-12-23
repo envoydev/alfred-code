@@ -136,15 +136,15 @@ test('reads in a run worktree of this repository pass, of another repository ask
     holds(verdict(fx, OUTSIDE, s, readTool(path.join(far, 'app.js'))), 'another repository');
 });
 
-test('removing a worktree that holds uncommitted work asks, a clean one or ignored files alone do not', () =>
+test('removing a worktree that holds uncommitted work asks, a clean one or ignored build output alone do not', () =>
 {
     const fx = fixture();
-    fs.writeFileSync(path.join(fx.proj, '.gitignore'), '*.log\n.worktrees/\n');
+    fs.writeFileSync(path.join(fx.proj, '.gitignore'), '*.tmp\n.worktrees/\n');
     git(fx.proj, 'add', '.gitignore');
     git(fx.proj, 'commit', '-qm', 'ignore');
     const commands = (dir: string) => [`git worktree remove --force ${dir}`, `rm -rf ${dir}`];
     const clean = tree(fx);
-    fs.writeFileSync(path.join(clean.dir, 'build.log'), 'x\n');
+    fs.writeFileSync(path.join(clean.dir, 'build.log.tmp'), 'x\n');
     for (const command of commands(clean.dir)) passes(verdict(fx, RM, session(fx, [], { auto: false }), bash(command)), `clean: ${command}`);
     const dirty = tree(fx);
     change(dirty.app);

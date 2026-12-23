@@ -2,6 +2,7 @@
 // consent always parks. Split from auto-run-asks.test.mts (the shared set-up is auto-run-asks-fixture.mts). Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert';
+import { cpuMs } from './cpu-fixture.mts';
 import { approvalClause } from '../stack/hooks/guard-stop-contract-patterns.mts';
 import { type Question, q, typedAgo, send, reason, answers, kinds, live, assertParked, COMMIT_WHY } from './auto-run-asks-fixture.mts';
 
@@ -122,7 +123,7 @@ test('D1.2: what stays parked beside a plan approval - a bare commit question, a
     const commit = live('d12e');
     assertParked(commit, 'd12e', send(commit, 'd12e', [q('Commit the change now?', ['Approve (Recommended)', 'Not yet'])], typedAgo()), COMMIT_WHY);
     const wipe = live('d12f');
-    assertParked(wipe, 'd12f', send(wipe, 'd12f', [q('Which next?', ['Clean up (Recommended)', 'Keep'], true, 'removes the old folders')], typedAgo()), 'a deletion or an overwrite');
+    assertParked(wipe, 'd12f', send(wipe, 'd12f', [q('Which next?', ['Clean up (Recommended)', 'Keep'], true, 'removes the old folders')], typedAgo()), 'a loss - discarded work, a guard off or deleted data');
     const yes = live('d12g');
     assertParked(yes, 'd12g', send(yes, 'd12g', [q('Commit the fix?', ['Yes please (Recommended)', 'Not yet'])], typedAgo()), COMMIT_WHY);
     const push = live('d12h');
@@ -134,9 +135,8 @@ test('D1.2: what stays parked beside a plan approval - a bare commit question, a
 test('D1.2: a tail of 20,000 spaces after the approve clause is read in linear time', () =>
 {
     const question = `Approve the plan?${' '.repeat(20000)}It commits each task.`;
-    const started = performance.now();
-    const cut = approvalClause(question);
-    const ms = performance.now() - started;
+    let cut = '';
+    const cpu = cpuMs(() => { cut = approvalClause(question); });
     assert.strictEqual(cut, 'Approve the plan?');
-    assert.ok(ms < 100, `approvalClause took ${ms.toFixed(1)} ms`);
+    assert.ok(cpu < 100, `approvalClause took ${cpu.toFixed(1)} ms of CPU`);
 });

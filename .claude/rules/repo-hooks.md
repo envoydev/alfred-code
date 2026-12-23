@@ -202,7 +202,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   Its refusal is read only where it opens with `<cross-session-message` or '[SYSTEM NOTIFICATION' and its origin is absent
   or `human` (`REFUSING_OPENER_RE`): that one ends an older word, for the receipt route and a large commit too, and every
   other harness row is passed over whole. The other readers
-  take the whole text. A run ends on a stop typed since its marker was written (`endRunOnTypedStop`, `scoringStopText`), so a later
+  take the whole text. A yes to a commit, a push or a merge is a closed shape and a no is read wide, and no function serves
+  both: an act on nothing refuses it ('commit nothing', `NOTHING_OBJECT`), a file name or a compound name is no act word
+  (`nameRole`), 'make a PR' or 'produce a PR' opens the push only as the whole message (`madePrAsk`), 'prepare a PR' never
+  does (`PREPARED_PR`), and a receipt's picked label counts only where an ask of this session was answered with it and the
+  label says yes to the act the gate holds. A picked or typed no takes an earlier pick back, for the act its question asks
+  alone (`takenBack`, `pickedNo`). The shell and file dispatchers refuse a call past half of their row's time limit, before
+  the next guard, and name the guard and the seconds spent (`DEADLINE_MS`): a call the harness kills at the limit leaves no
+  reason and no row. A run ends on a stop typed since its marker was written (`endRunOnTypedStop`, `scoringStopText`), so a later
   message never takes the stop back and a later typed run, with its newer marker, is held again. A hand-written stamp (task-solve's, no `session:` line) is never held there. The compaction point is no runtime act: Claude Code reads `autoCompactWindow` when
   claude launches (measured 2026-10-14 on 2.1.299: written mid-session it changed nothing, set before the start it
   compacted at 76k of a 100k window; a /clear keeps the launch's window - 2026-11-19, a session cleared 21 s after the mode was saved compacted at 967.6k of 1M; re-measured the same day on 2.1.328 with a 100k window saved mid-session: the /clear-started session reached 193k with no compaction, the next launch compacted at 73.8k), so the mode block's writer sets it per model where the checkout compacts instead
@@ -379,14 +386,25 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   one whose folder name, or parent folder's name where that is not the repository, stands in the command, the one the
   `rm` runs in aside, and every one where the command lists the worktrees; a variable that every mention in the command
   fills from one `mktemp` call that makes its folder is no worktree), with one 10 s deadline for its git calls. Its
-  limits: it does not read `xargs rm -rf`, `find -exec` or `-delete`, `trash`, an interpreter's delete, PowerShell
+  A `find` with `-delete` and no test is read as a recursive `rm` of its start points. Its
+  limits: it does not read `xargs rm -rf`, `find -exec`, a `find -delete` with a test, `trash`, an interpreter's delete, PowerShell
   `Remove-Item`, a removal inside a script, `rm -rf <tree>/src`, `rm -rf "$DIR"` with `DIR` set before the command, another
   repository's worktree deeper than one level under the target, or a `chmod` where `core.fileMode` is false; an untracked
   link is no work. A missing or broken module judges no
-  removal, but for a forced `git worktree remove`, which then asks. It stands on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain
-  asks (so the route ends at a compaction), and a refusal in the words the guard knows, in any message but a push-only
-  one, holds everything. No word of
-  a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
+  removal, but for a forced `git worktree remove`, which then asks. **What holds it, and for how long** (`run-words.mts`):
+  a refusal or limit on changing, deleting or discarding, an ask-me-first, unreadable text, a declined prompt or an ask
+  with no answer holds for the session; a stop (an interrupt included) holds until the next go-ahead or message that asks
+  for work (a closed shape: a work verb with its object, 'can you' before one, or the next item - never what the person
+  says they will do); every other message only makes older work older. Older is by the clock and by place in the file, both, and
+  it holds for every file, in a worktree or not. `run-messages.mts` reads the whole transcript through `run-scan.mts`,
+  whatever its size, past compactions: every row is parsed, so ids, parents and boundary links are the row's own fields;
+  a summary row is no person's word; a torn row, a parent that is nowhere, or a boundary whose logical parent is absent
+  and whose preserved segment does not hang from a row read before it gives no run. Nothing is kept between calls (a
+  kept answer is a file the run could plant), and the scan's own 20 s deadline ends in an ask. A removal of a worktree
+  also asks where it, or an initialised submodule of it, holds an ignored file or a skip-worktree / assume-unchanged
+  file, auto-run on or off. Skipped are a build folder git ignores as a whole (`REBUILT_DIR_RE`, `bin/` not among them)
+  and a generated file by its ending (`REBUILT_FILE_RE`), both in `guard-catastrophic-rm-trees.mts`. The ask names up to
+  three and the true count; a submodule git cannot read asks. No word of a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
   and a folder named in `AllowWriteOutside` needs no ask. Any doubt or missing module of the route asks, all
   are `HOOK_MODULES` modules, and the route is not consulted by the secret, web-code, force-push or commit guards. No
   shipped text hands the user a `!` command (lint check 75).
@@ -461,6 +479,11 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   A dispatcher run past 1,000ms, timed from its own process start, writes one `mode: probe`, `kind: slow` row with each
   guard's ms, its own checks' and the boot's (`slowProbe`, audit 2026-10-14 HK15: 86 runs of 1s or more in a week, max
   12,086ms, and no row named the guard) - read a week of them before any guard's budget is tuned.
+  Both dispatchers also keep a clock (`DEADLINE_MS`, half of the row's own limit): before each guard, a run past it,
+  counted from the process start, refuses the call with its own text ('the machine is slow ... send the same call once
+  more') and writes the slow row there, `detail.branch: deadline` naming the guard. A guard's earlier deny stands alone.
+  One guard stuck inside one call is still killed by Claude Code, which `onFailure: "block"` turns into a refusal with
+  no reason (21 calls on a starved machine died so after 112-437 s).
   The nine guards with a file-tool row ride ONE hook the same way, `file-guards.js` (2.1.5 M3: a Read or a Write paid
   three node processes): the read guard, the secret guard, the data-class guard, the post-compaction hold, the config and cross-project guards,
   docs-session, preferences-session and the rule loader (`rules-session.js`: the touch record behind the summary line and, on an edit tool, the key lines of the path rules matching the file, once per session, actor and file), each
@@ -821,10 +844,17 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `.sample` / `.template` / `.dist` name): the masker shows every value of one a command names, a Read of one
     is blocked and `--redacted` of one masks every live value, whatever its keys; a diff
     of one and a walk's line out of one take the store's rule. EXACT TEXT ONLY: an encoded, split or reversed print is not
-    caught - leak protection, never a wall. Past `MASK_BUDGET_MS` (5 s from process start) `stdout` becomes `output
-    withheld: the masker ran out of time` and `stderr` empty (`mask-withheld`); a throw while it reads or masks gives
-    `output withheld: the masker failed` and one `mask-error` row naming the error's class (hooks audit 2026-11-19 B6-S1:
-    a crash exited 1, and a failed PostToolUse hook left the output unmasked); an image and empty output pass; a
+    caught - leak protection, never a wall. Past `MASK_BUDGET_MS` (5 s from process start) `stdout` becomes `The command
+    ran. Check the files it changed before you run it again. output withheld: the masker ran out of time` and `stderr`
+    empty (`mask-withheld`). The budget is a HARD limit: the value read and the line pass run under a `vm` time limit,
+    which stops a loop or one regex call where it stands, since a hook killed at its 10 s leaves the output as printed.
+    UNDER THE NODE FLOOR the entry itself answers a PostToolUse call, and one it cannot read, with a withheld text and
+    exit 0; every other call fails with the floor line (`onFailure: "block"` blocks PreToolUse). A throw while it reads or masks gives `output withheld: the masker
+    failed` and one `mask-error` row naming the error's class (hooks audit 2026-11-19 B6-S1:
+    a crash exited 1, and a failed PostToolUse hook left the output unmasked). NO PATTERN here may cost the square of a
+    line's length (G2-16: a padded or dotted line of 30 to 60 KB took 8 to 50 s and lost an edit script's output, and a
+    glob word with many stars took minutes): an unanchored pattern starts only where a match can start, a lazy part ends
+    on a non-space, and nothing is capped, since a cap would skip; an image and empty output pass; a
     `tool_response` that is no object with string `stdout` and `stderr` passes with one `mask-shape` probe row; a run past
     `MASK_SLOW_MS` (1 s) writes one `mask-slow` row with its ms and the files read. A `mask` row carries the count, the
     sources (`named`, `well-known`, `store`, `env`, `shape`), file basenames and ms - never a value (`ledgerRow`,

@@ -31,8 +31,8 @@
 //   corrected strings (I3, 2.1.4 audit; the 2026-10-17 usage audit). The fresh-session DENIAL this matcher used
 //   to carry is gone for good: it fired mid-response and cost the user a red block every turn.
 // PreToolUse (SubagentHandback) wiring: the output-scoring seal - the grader's report is written, sealed, into the score
-//   file it names (sealScorecard). Then a seat whose own transcript shows a shell still running, unnamed in its report,
-//   is held once (leftoverHoldText); the hook stops nothing.
+//   file it names (sealScorecard). Before that, a seat whose own transcript shows a shell still running, unnamed in its
+//   report, is held once per shell (leftoverHoldText) and nothing is sealed; the hook stops nothing.
 // exit 2 = block (stderr fed back); exit 0 = allow. Fail-open on anything unparseable.
 import crypto from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
@@ -242,7 +242,7 @@ ctx.POINTER_ABOVE_RE = POINTER_ABOVE_RE;
 //              own text could ever have caught it. The values existed only in a tool_result.
 // The token VALUE is never read into a variable, never logged and never printed - only its shape
 // is matched, and the denial names the shape alone.
-const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
+const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
 ctx.SECRET_SHAPE = SECRET_SHAPE;
 ctx.SCAN = null;
 
@@ -264,12 +264,13 @@ function parkedHold(input: Payload, text: unknown) {
 }
 
 if (ctx.payload.hook_event_name === 'PreToolUse' && ctx.payload.tool_name === 'SubagentHandback') {
-  sealScorecard(ctx, ctx.payload.tool_input && ctx.payload.tool_input.message);
+  // the hold first: a held hand-back seals nothing, so the report that goes out is the one sealed
   const left = leftoverHoldText(ctx);
   if (left) {
     process.stderr.write(left);
     process.exit(2); // guard-ask: Stop hold
   }
+  sealScorecard(ctx, ctx.payload.tool_input && ctx.payload.tool_input.message);
   process.exit(0);
 }
 if (ctx.payload.hook_event_name === 'SubagentStop') {

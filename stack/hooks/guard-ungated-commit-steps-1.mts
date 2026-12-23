@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { execFileSync, execSync } from 'node:child_process';
 import path from 'node:path';
 import type { Call, Cmd, ForgeAct, Heredoc, PublishMatch, Scan, TurnView, Word } from './guard-ungated-commit-types.mts';
-import { ELLIPSIS_GAP, GENERIC_CONSENT, GIT_READS, LAYOUT_MISSING_TEXT, LOOP_WORDS, MANIFESTS, MERGE_PIPE_TOOLS, MERGE_TEXT_TOOLS, POSITIVE_IDIOM, PUBLISH_VERB, REVIEW_NAMED_RE, STOP_BEFORE, actIsNoun, actNegated, actSlices, clauseBoundsOf, gitReadSubstitution, isOwnAct, matchKey, partPlace, plainCall, prelude, pushPlain, straightText, targetText, turnView, writesNothing } from './guard-ungated-commit-receipts.mts';
+import { ELLIPSIS_GAP, GENERIC_CONSENT, GIT_READS, LAYOUT_MISSING_TEXT, LOOP_WORDS, MANIFESTS, MERGE_PIPE_TOOLS, MERGE_TEXT_TOOLS, POSITIVE_IDIOM, PUBLISH_VERB, REVIEW_NAMED_RE, STOP_BEFORE, actIsNoun, actNegated, actSlices, clauseBoundsOf, clearFile, gitReadSubstitution, isOwnAct, matchKey, nameRole, partPlace, plainCall, prelude, pushPlain, straightText, targetText, turnView, writesNothing } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 
 export const COMMIT_HARM = (ctx: UngatedCommitContext, c: string): { why: string, advice: string } | null =>
@@ -351,17 +351,22 @@ function actRefusedIn(ctx: UngatedCommitContext, view: TurnView, from: number, t
     view.clean = view.raw.replace(POSITIVE_IDIOM, (m) => ' '.repeat(m.length));
     view.bounds = clauseBoundsOf(view.clean);
   }
+  // act words of a name ('src/commit.ts') are no place for a quoted word, unless a word of its own stands in the place too
+  let names = 0;
+  let words = 0;
   for (const scanner of ctx.ACT_SCANNERS) {
     scanner.lastIndex = from;
     for (let m = scanner.exec(view.clean); m && m.index + m[0].length <= to; m = scanner.exec(view.clean)) {
       const slices = actSlices(view.clean, (view.bounds as number[]), m);
       // 'hold off on the push' names the noun after a stop word: that is the refusal, not a noun use
       const word = m[0].trim();
+      const role = nameRole(view.clean, m);
+      if (role === 'word') words++; else names++;
       if (!(isOwnAct(view.gate, word, slices.after) || GENERIC_CONSENT.test(word)) || (actIsNoun(slices, m) && !STOP_BEFORE.test(slices.before))) continue;
-      if (actNegated(view.clean, (view.bounds as number[]), m, slices)) return true;
+      if (actNegated(view.clean, (view.bounds as number[]), m, slices) && !(role === 'name' && clearFile(view.clean, m))) return true;
     }
   }
-  return false;
+  return names > 0 && words === 0;
 }
 
 // Each part sits at its first place that no refusal covers, after the end of the one before it: one pass, no backtracking.

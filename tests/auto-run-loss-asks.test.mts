@@ -34,11 +34,9 @@ for (const [question, label, description] of LOSSES)
     });
 }
 
-const EVERYDAY = ['Delete the unused helper', 'Remove the dead code', 'Drop the old test', 'Disable the button while saving', 'Skip the optional check of the date', 'Revert to the simpler layout',
-    'Reset the form after save', 'Turn off the animation', 'Delete the empty line', 'Remove the console log', 'Drop the extra column from the CSV output', 'Skip the slow example in the docs',
-    'Disable the autocomplete on the field', 'Turn off dark mode by default', 'Revert the wording of the heading', 'Overwrite the generated report', 'Reset the counter on a new day',
-    'Discard duplicate rows while parsing', 'Remove the trailing comma', 'Delete the commented out block', 'Remove the table of contents', 'Add a skip link to the page', 'Clean the input before the parse',
-    'Remove the volume slider', 'Rename the backup helper', 'Add a test for the reset button', 'Drop the second argument', 'Keep the local changes', 'Keep the guard on', 'Do not switch off the hook'];
+const EVERYDAY = ['Delete the unused helper', 'Remove the dead code', 'Drop the old test', 'Disable the button while saving', 'Delete the empty line', 'Remove the console log',
+    'Skip the slow example in the docs', 'Discard duplicate rows while parsing', 'Add a skip link to the page', 'Clean the input before the parse', 'Rename the backup helper',
+    'Add a test for the reset button', 'Drop the second argument', 'Keep the local changes', 'Keep the guard on', 'Do not switch off the hook'];
 for (const label of EVERYDAY)
 {
     test(`answered: '${label}'`, () =>
@@ -46,6 +44,14 @@ for (const label of EVERYDAY)
         const v = verdict('Which one?', label) as { verdict: unknown; why: string };
         assert.strictEqual(v.verdict, 'allow', v.why);
     });
+}
+
+// Everyday asks that wait since a loss verb parks and only the closed list of code things releases it.
+for (const label of ['Skip the optional check of the date', 'Revert to the simpler layout', 'Reset the form after save', 'Turn off the animation', 'Drop the extra column from the CSV output',
+    'Disable the autocomplete on the field', 'Turn off dark mode by default', 'Revert the wording of the heading', 'Overwrite the generated report', 'Reset the counter on a new day',
+    'Remove the trailing comma', 'Delete the commented out block', 'Remove the table of contents', 'Remove the volume slider'])
+{
+    test(`parked, its object off the list: '${label}'`, () => assert.strictEqual((verdict('Which one?', label) as { verdict: unknown }).verdict, 'deny'));
 }
 
 test('with the wish to be asked, a loss is shown', () =>

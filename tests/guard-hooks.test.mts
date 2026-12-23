@@ -44,7 +44,9 @@ const hookSpawn = (args: string[], options: SpawnSyncOptionsWithStringEncoding):
 // and the user typed 'commit it': a trivial commit needs that word too (N01, 2026-11-27)
 // and 'push it': a receipt's authorized: quote counts only as the user's own words (C3, 2026-11-27)
 const typedUser = (text: string, timestamp = '2000-01-01T00:00:00Z') => ({ type: 'user', timestamp, message: { role: 'user', content: text } });
-const REVIEWED = reviewedTranscript(TMP, [JSON.stringify(typedUser('push it')), JSON.stringify(typedUser('commit it', '2026-11-27T09:00:00Z'))]);
+// an answered: receipt names a label an ask of this session was answered with
+const answeredRow = (label: string) => ({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Go on?': label } } });
+const REVIEWED = reviewedTranscript(TMP, [JSON.stringify(typedUser('push it')), JSON.stringify(answeredRow('Commit now')), JSON.stringify(typedUser('commit it', '2026-11-27T09:00:00Z'))]);
 const BIG = path.join(import.meta.dirname, 'guard-hooks.test.mts'); // a real, long file in this repo - this test file, which stays long
 
 // What the hook decided, as one word (hook-test-env.mts verdictOf): 0 a pass, 'ask' or 'deny' a converted guard's block, 2 a
@@ -363,13 +365,13 @@ test('swap 1 rotate: an exposure the secret guard asked about is consented, any 
   assert.equal(stop().status, 0, 'the guard asked about this call: the exposure is consented');
   rows(askRow('toolu_other'), askRow('toolu_t9', { mode: undefined, decision: 'ask' }));
   assert.equal(stop().status, 0, 'the block row of an ask (decision: ask) is the consent too');
-  // the scan state carries the exposure's call id under v 2; a v 1 file (an older release's, no id in it) is read cold
+  // the scan state carries the exposure's call id under v 3; a v 1 file (an older release's, no id in it) is read cold
   const stateFile = path.join(logDir, must(fs.readdirSync(logDir).find((f) => /^guard-stop-scan-s1-/.test(f))));
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  assert.deepStrictEqual([state.v, state.user.id], [2, 'toolu_t9']);
+  assert.deepStrictEqual([state.v, state.user.id], [3, 'toolu_t9']);
   fs.writeFileSync(stateFile, JSON.stringify({ ...state, v: 1, user: { at: state.user.at, key: state.user.key } }));
   assert.equal(stop().status, 0, 'a v 1 scan state is read cold: the same verdict with the ask row');
-  assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).v, 2, 'and rewritten as v 2');
+  assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).v, 3, 'and rewritten as v 3');
   fs.writeFileSync(stateFile, JSON.stringify({ ...state, v: 1, user: { at: state.user.at, key: state.user.key } }));
   fs.rmSync(ledger);
   asksRotation('a v 1 scan state, no ask row');
@@ -1191,6 +1193,7 @@ test('guard-ungated-commit: an option label THIS run wrote is not the user askin
     JSON.parse(REVIEW_ROW),
     typedUser('ok commit it and push'),
     { type: 'assistant', message: { id: 'q1', content: [{ type: 'tool_use', id: 'u1', name: 'AskUserQuestion', input: { questions: [{ question: 'Next?', options: [{ label: 'Commit now (Recommended)', description: 'land it' }, { label: 'Hold', description: 'wait' }] }] } }] } },
+    answeredRow('Commit now (Recommended)'),
   ]);
   const body = (auth: string) => `VERIFIED the checkpoint\n${auth}\nhead: ${head}\nspec: 3 files\nlive-probe: npm test\nformat: npx prettier --check - clean over 3 staged files\nfindings: none\n`;
   const gateT = () => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: tp },

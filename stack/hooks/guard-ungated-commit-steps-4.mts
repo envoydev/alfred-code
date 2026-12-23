@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import type { Answer, BarSet, CommitMatch, ReceiptOpts, Scan, Verdict } from './guard-ungated-commit-types.mts';
-import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, QUOTED, WAIVER_WORDS, consentIn, foreignQuote, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
+import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS, consentIn, foreignQuote, matchKey, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, labelKey, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
+import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, pickedAt, cutFromConsent, noAskProblem, pickRouteLoads, PICK_ROUTE_FILE, labelKey, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
 import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase } from './guard-ungated-commit-steps-3.mts';
 import { sessionId, trivialLedger, sweepLedgers } from './guard-ungated-commit-start.mts';
@@ -33,6 +33,19 @@ function unbornBranchProblem(ctx: UngatedCommitContext, named: string | null): s
     return 'the refs could not be read (git for-each-ref failed) - a receipt with no unborn-branch: line cannot be matched to this first commit';
   }
   return refs ? 'this receipt carries no unborn-branch: line and the repository already holds a commit - write the receipt again with scripts/receipt.js; if this refusal repeats, run /alfred-code:update to refresh the habits-commit-checkpoint skill' : null;
+}
+
+// The typed message a quote starts with whole, where the rest of the quote is a note added inside the marks: one line,
+// cut at a word under 60 characters. '' where no typed message starts it.
+function typedStart(scan: Scan, quote: string): string {
+  const key = matchKey(quote).toLowerCase();
+  const said = scan.typedRaw.findLast((t) => {
+    const own = t.notice || t.unread ? '' : matchKey(t.text).toLowerCase();
+    return own !== '' && key.startsWith(`${own} `);
+  });
+  if (!said) return '';
+  const line = said.text.replace(/\s+/g, ' ').trim();
+  return line.length <= 60 ? line : line.slice(0, 61).replace(/\s+\S*$/, '').slice(0, 60);
 }
 
 // One judge, two routes. The receipt written as its own file and the receipt written inside the
@@ -92,6 +105,8 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (authorized) r.quote = authorized;
   else if (answered) r.answered = answered;
   if (authorized) {
+    const madeHint = opts && opts.gate === 'PUSH-GATE' && /\b(?:make|produce)\s+(?:(?:a|an|the)\s+)?(?:pr|pull[ -]request)\b/i.test(authorized)
+      ? ' - \'make a PR\' counts only where the whole message asks for it: ask the user to say \'open the PR\'' : '';
     if (!consents(authorized)) {
       const verbs = opts && opts.gate === 'PUSH-GATE'
         ? "publish verb left standing (push, merge, release, ship) and opens no pull request - a commit-only answer ('commit it') consents to no push, and a generic yes counts only when no commit-only act is named"
@@ -99,7 +114,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       r.problem = authorized.length > CONSENT_QUOTE_CAP
         ? `the authorized: quote runs past ${CONSENT_QUOTE_CAP} characters - a consent is the user's own answer, quoted; this is no answer`
         : foreignQuote(authorized) ? `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is not in English${FOREIGN_HINT}`
-        : `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) carries no ${verbs} - a negation, a stop, a deferral or 'myself' in its clause refuses the verb; it records the user saying something, not the user asking for THIS act${answerHint(ctx)}`;
+        : `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) carries no ${verbs} - a negation, a stop, a deferral or 'myself' in its clause refuses the verb; it records the user saying something, not the user asking for THIS act${opts && opts.gate === 'PUSH-GATE' && PREPARED_PR.test(authorized) ? ` - ${PREPARE_HINT}` : ''}${madeHint}${answerHint(ctx)}`;
       return r;
     }
     if (isOwnOptionLabel(ctx, authorized)) {
@@ -107,7 +122,17 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       return r;
     }
     if (!quoteTyped(ctx, authorized, transcriptScan(ctx), opts && opts.gate)) {
-      r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is not in any message the user typed - quote the user's own words, or ask`;
+      const only = typedStart(transcriptScan(ctx), authorized);
+      // the advice names a quote only where that quote would pass here
+      const passing = only && consents(only) && !isOwnOptionLabel(ctx, only) && quoteTyped(ctx, only, transcriptScan(ctx), opts && opts.gate)
+        && (!(opts && opts.gate === 'PUSH-GATE') || cutFromConsent(ctx, only, 'PUSH-GATE'));
+      r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is not in any message the user typed - ${passing ? `the user typed only "${only}" - write authorized: "${only}" and put the question on the VERIFIED line`
+        : only ? 'the words the user did type ask for no such act - ask the user with AskUserQuestion' : 'quote the user\'s own words, or ask'}${madeHint}`;
+      return r;
+    }
+    // a quote that pushes is read in the message it is cut from, so a cut can leave no refusal behind
+    if (opts && opts.gate === 'PUSH-GATE' && !cutFromConsent(ctx, authorized, 'PUSH-GATE')) {
+      r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is cut from a message that, read whole, does not ask for this push - ask the user with AskUserQuestion, then write \`answered: <the chosen label>\`${madeHint}`;
       return r;
     }
   } else if (answered) {
@@ -120,11 +145,26 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     // file it takes in changed after the answer, so the review found nothing to fix. A file changed after it - a review
     // fix - asks again (feedback 2026-12-07: a publish the user had approved asked again for its commit after a clean
     // review). Judged only when the answer and a review are both in the transcript; a review before the answer passes.
-    const at = answeredAt(ctx, answered);
+    const { asked, at, takenBack } = pickedAt(ctx, answered, opts && opts.gate);
+    if (!asked) {
+      r.problem = noAskProblem(ctx, 'pick', answered);
+      return r;
+    }
+    if (!at && !pickRouteLoads()) {
+      r.problem = `the picked option (${JSON.stringify(answered).slice(0, 60)}) could not be read: ${PICK_ROUTE_FILE} could not be loaded beside this hook - run /alfred-code:update, or quote the user's typed words`;
+      return r;
+    }
+    if (!at) {
+      const act = opts && opts.gate === 'PUSH-GATE' ? 'push' : 'commit';
+      const picked = `the picked option (${JSON.stringify(answered).slice(0, 60)})`;
+      r.problem = takenBack ? `${picked} was taken back by a newer answer or message of the user - ask again before the ${act}`
+        : `${picked} was not a yes to this ${act} - ask again with an option that names the ${act}, or quote the user's typed words`;
+      return r;
+    }
     const reviews = transcriptScan(ctx).reviews.filter((t) => t > 0);
     let changed: string[] = [];
     let unmeasured = false;
-    try { if (at && reviews.length && Math.min(...reviews) > at) changed = changedSince(ctx, at, !!opts && opts.gate === 'PUSH-GATE'); } catch (e) {
+    try { if (reviews.length && Math.min(...reviews) > at) changed = changedSince(ctx, at, !!opts && opts.gate === 'PUSH-GATE'); } catch (e) {
       // A timeout refuses the act through the caller. Any other failure - an unborn HEAD, no repo, a read past its buffer - leaves
       // the receipt's pick unmeasured, and an unmeasured pick is no consent to the act: refuse it, never let the throw end the hook.
       if (ctx.gitTimedOut(e)) throw e;

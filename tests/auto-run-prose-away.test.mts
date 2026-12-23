@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HOLD_TAIL, HOOK, TMP, live, project, rowsOf, toolResult, toolUse, typedAgo, typedRow, type Project, type Row } from './auto-run-asks-fixture.mts';
 import { transcript as fixtureTranscript } from './auto-run-fixture.mts';
+import { cpuMs } from './cpu-fixture.mts';
 import { proseAskMatch } from '../stack/hooks/guard-stop-contract-runs.mts';
 
 const MAY_I = 'The report folder sits outside the project. May I read it? If yes, type go.';
@@ -419,9 +420,8 @@ test('a 100,000-character line is read in under a second', () =>
 {
     for (const text of ['may i '.repeat(17000), `> ${'if yes, type '.repeat(8000)}`, `${' '.repeat(100000)}may i`])
     {
-        const from = Date.now();
-        proseAskMatch(text);
-        assert.ok(Date.now() - from < 1000, `${Date.now() - from} ms for ${text.slice(0, 20)}`);
+        const cpu = cpuMs(() => proseAskMatch(text));
+        assert.ok(cpu < 1000, `${Math.round(cpu)} ms of CPU for ${text.slice(0, 20)}`);
     }
 });
 

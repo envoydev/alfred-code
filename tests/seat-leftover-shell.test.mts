@@ -71,7 +71,73 @@ test('a report that names the id passes at once', () => passes(seat(moved())('Do
 test('a report that names another id does not pass', () => assert.strictEqual(seat(moved())('Done. b10 stays up.').status, 2));
 test('a launch with its completion notice passes', () => passes(seat([...moved(), notice('b1')])()));
 test('a notice of another shell does not end this one', () => assert.strictEqual(seat([...moved(), notice('b9')])().status, 2));
-test('a moved shell then TaskStop passes', () => passes(seat([...moved(), call('u2', 'TaskStop', { task_id: 'b1' })])()));
+test('a moved shell then TaskStop passes', () => passes(seat([...moved(), call('u2', 'TaskStop', { task_id: 'b1' }), result('u2', 'Successfully stopped task: b1')])()));
+const failed = (id: string, content: string): Row => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: true }] } });
+const held = (rows: Row[]) => assert.strictEqual(seat(rows)().status, 2);
+test('a TaskStop that failed, or has no result, stops nothing', () =>
+{
+    held([...moved(), call('u2', 'TaskStop', { task_id: 'b1' }), failed('u2', 'Error: no permission')]);
+    held([...moved(), call('u2', 'TaskStop', { task_id: 'b1' })]);
+});
+test('a kill that worked ends it, under either name', () =>
+{
+    for (const name of ['KillBash', 'KillShell']) passes(seat([...moved(), call('u2', name, { shell_id: 'b1' }), result('u2', 'killed')])());
+});
+
+const output = (status: string): Row[] => [call('u3', 'TaskOutput', { task_id: 'b1' }),
+    result('u3', `<retrieval_status>success</retrieval_status>\n<task_id>b1</task_id>\n<status>${status}</status>`, { task: { task_id: 'b1', status } })];
+test('a TaskOutput that says the task ended ends it, and one that says running does not', () =>
+{
+    for (const status of ['completed', 'failed', 'killed']) passes(seat([...moved(), ...output(status)])());
+    held([...moved(), ...output('running')]);
+});
+
+const noticeText = (status: string) => `<task-notification>\n<task-id>b1</task-id>\n<status>${status}</status>\n</task-notification>`;
+const userText = (content: string): Row => ({ type: 'user', message: { role: 'user', content } });
+test('a wrapped or indented notice ends it', () =>
+{
+    passes(seat([...moved(), userText(`<system-reminder>\n${noticeText('completed')}\n</system-reminder>`)])());
+    passes(seat([...moved(), userText(`\n    ${noticeText('failed')}`)])());
+});
+test('a running notice ends nothing, nor does one in the seat\'s own text', () =>
+{
+    held([...moved(), userText(noticeText('running'))]);
+    held([...moved(), { type: 'assistant', message: { id: 'm9', content: [{ type: 'text', text: noticeText('completed') }] } }]);
+});
+
+test('a Monitor whose result carries a task id counts, and its end is seen', () =>
+{
+    const rows = [call('u1', 'Monitor', { command: 'tail -f app.log' }), result('u1', 'Monitor started (task m1, timeout 1000ms).', { taskId: 'm1' })];
+    assert.match(seat(rows)().stderr, /m1 - tail -f app\.log/);
+    passes(seat([...rows, notice('m1')])());
+    passes(seat([call('u1', 'Monitor', { command: 'tail -f app.log' }), failed('u1', 'Error: not started')])());
+});
+
+test('a second shell is told too, and each is told once', () =>
+{
+    const stop = seat(moved());
+    assert.strictEqual(stop().status, 2);
+    const later = [...moved('npm run api', 'b7')].map((r) => JSON.stringify(r).replaceAll('"u1"', '"u7"'));
+    fs.appendFileSync(path.join(TMP, `left-${n}`, 'subagents', `agent-a${n}.jsonl`), `${later.join('\n')}\n`);
+    const second = stop();
+    assert.strictEqual(second.status, 2, second.stderr);
+    assert.match(second.stderr, /b7 - npm run api/);
+    assert.doesNotMatch(second.stderr, /b1 - /);
+    passes(stop());
+});
+
+test('the text offers to end the process', () => assert.match(seat(moved())().stderr, /Stop it \(TaskStop, or end its process\), or name it in your report if it must stay up\./));
+
+test('a scoring seat held once seals its second report', () =>
+{
+    const stop = seat(moved());
+    const file = path.join(PROJECT, '.alfred', 'state', 'sessions', 'scoring', `left-${n}`, 'card.score.md');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const scoring = (text: string) => stop(`score-file: ${file}\n\n${text}\n`, { agent_type: 'output-scoring' });
+    assert.strictEqual(scoring('Scored: 90/100').status, 2);
+    passes(scoring('Scored: 80/100'));
+    assert.match(fs.readFileSync(file, 'utf8'), /Scored: 80\/100/);
+});
 test('a result that only quotes the words starts no shell', () =>
     passes(seat([call('u1', 'Bash', { command: 'cat notes' }), result('u1', 'The log says: moved to the background (ID: b1)')])()));
 

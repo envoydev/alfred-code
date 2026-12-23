@@ -1,10 +1,13 @@
 // guard-ungated-commit-steps-2.mts - the nested functions of `main`, lifted to module scope; each takes the call's context first.
 // A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
+import { PR_STOPPED, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, pickedNo, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
+import { quoteTyped, receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
+
+const requireHere = createRequire(import.meta.url);
 
 export function transcriptScan(ctx: UngatedCommitContext) {
   if (ctx._scan) return ctx._scan;
@@ -116,9 +119,10 @@ export function transcriptScan(ctx: UngatedCommitContext) {
         }
         const answers = row && row.toolUseResult && row.toolUseResult.answers;
         if (answers && typeof answers === 'object') {
-          const labels = [];
-          for (const a of Object.values(answers)) for (const one of [a, ...String(a).split(/,\s*/)]) if (normQuote(one)) labels.push(normQuote(one));
-          if (labels.length) ctx._scan.answers.push({ at, ts: tsOf(row), labels, text: Object.values(answers).map(String).join(', '),
+          const picks: Array<[string, string]> = [];
+          for (const [question, a] of Object.entries(answers)) for (const one of [a, ...String(a).split(/,\s*/)]) if (normQuote(one)) picks.push([question, String(one)]);
+          const labels = picks.map(([, one]) => normQuote(one));
+          if (labels.length) ctx._scan.answers.push({ at, ts: tsOf(row), labels, picks, text: Object.values(answers).map(String).join(', '),
             user: (() => { try { return prelude().byUser(row) === true; } catch { return false; } })() });   // D25: who gave it
         }
       }
@@ -337,7 +341,7 @@ export function answeredWaiver(ctx: UngatedCommitContext, line: string | null | 
   if (!m) return null;
   const label = (m[1] as string).trim();
   if (!WAIVER_WORDS.test(label)) return { problem: `the answered: waiver (${JSON.stringify(label).slice(0, 60)}) skips no review - its label names the skip ('Skip the review and commit')` };
-  if (!answeredAt(ctx, label)) return { problem: `the answered: waiver (${JSON.stringify(label).slice(0, 60)}) matches no ask answered in this session${answerHint(ctx)}` };
+  if (!answeredAt(ctx, label)) return { problem: noAskProblem(ctx, 'waiver', label) };
   if (!answeredAt(ctx, label, true)) return { problem: 'the answered: waiver was picked by no person (a hook gave that answer) - a skipped review needs the user' };
   // fail closed: a throw, or a prelude with no unattendedStrict, reads as nobody present (a skipped review needs the user)
   let nobody = true;
@@ -354,6 +358,95 @@ export function answeredAt(ctx: UngatedCommitContext, label: unknown, own?: bool
   let at = 0;
   for (const a of transcriptScan(ctx).answers) if (a.ts > at && a.labels.includes(want) && (!own || a.user)) at = a.ts;
   return at;
+}
+
+// The receipt's own `answered:` pick: the same, with the quote marks dropped on both sides, so a label that holds one
+// ('Commit the user's fix') matches its own ask. A label no ask holds is the model's text, never the user's consent.
+// `asked`: an ask holds the label. `at`: when the latest answer holding it as a yes to this gate's act landed, else 0.
+// `takenBack`: the label was a yes, and a newer answer or typed message took it back.
+export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string | undefined): { asked: boolean, at: number, takenBack: boolean } {
+  const key = (text: unknown) => normQuote(labelKey(text));
+  const want = key(label);
+  const scan = transcriptScan(ctx);
+  const yes = (question: string, one: string) => pickConsents(question, one, gate);
+  let asked = false;
+  let at = 0;
+  let byPerson = 0;
+  let back = false;
+  for (const a of scan.answers) {
+    for (const [question, one] of a.picks || []) {
+      if (key(one) !== want) continue;
+      asked = true;
+      if (!yes(question, one)) continue;
+      if (takenBack(scan.answers, question, yes)) back = true;
+      else {
+        at = Math.max(at, a.ts);
+        if (a.user) byPerson = Math.max(byPerson, a.ts);
+      }
+    }
+  }
+  if (at && refusedSince(ctx, byPerson, label, gate)) return { asked, at: 0, takenBack: true };
+  return { asked, at, takenBack: back && !at };
+}
+
+// Does a no stand after `since`, the person's own pick (0 where only a hook picked it)? A no is a typed refusal of the act, or
+// a no picked on a question that names it. A person's later typed or picked yes lifts it.
+function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, gate: string | undefined): boolean {
+  const scan = transcriptScan(ctx);
+  const words: Array<{ ts: number, no: boolean }> = [];
+  const pr = namesPr(label);
+  // only what came after the pick is read: a long turn before it costs nothing
+  for (const t of scan.typedRaw) {
+    if (!(t.ts > since)) continue;
+    const read = readTurn(t.said ?? t.text, gate);
+    if (read.refused || (pr && (read.prRefused || PR_STOPPED.test(t.said ?? t.text)))) words.push({ ts: t.ts, no: true });
+    else if (read.asks && !t.notice) words.push({ ts: t.ts, no: false });
+  }
+  for (const a of scan.answers) {
+    if (!(a.ts > since)) continue;
+    for (const [question, one] of a.picks || []) {
+      if (pickedNo(question, one, gate, String(label))) words.push({ ts: a.ts, no: true });
+      else if (a.user && pickConsents(question, one, gate)) words.push({ ts: a.ts, no: false });
+    }
+  }
+  return words.sort((a, b) => a.ts - b.ts).at(-1)?.no === true;
+}
+
+// Is the message a quote is cut from itself a yes to the gate's act? A cut can leave the refusal behind ('do not open a PR'
+// quoted as 'open a PR'), so some turn, or a person's answer, holding the quote must read as a consent and no refusal whole.
+export function cutFromConsent(ctx: UngatedCommitContext, quote: string, gate: string): boolean {
+  const scan = transcriptScan(ctx);
+  const holds = (part: Partial<typeof scan>) => quoteTyped(ctx, quote, { typedRaw: [], answers: [], ...part } as unknown as typeof scan, gate);
+  return scan.typedRaw.some((t) => holds({ typedRaw: [t] }) && readTurn(t.text, gate, quote).asks)
+    || scan.answers.some((a) => a.user && holds({ answers: [a] })
+      && (readTurn(a.text, gate, quote).asks || (a.picks || []).some(([question, one]) => pickConsents(question, one, gate))));
+}
+
+// Is this pick a yes to the gate's act? Read as the ask's own route reads a pick (commitConsentPick): the label's own act
+// words, or, for a confirm word ('Yes', 'OK', 'Do it'), the question's. A hold, or a label that names no act, is no yes.
+// The route reads a commit consent, so for a push the same words must be a push consent too: the label's where the label
+// names the act itself ('Commit only' stays none), else the question's. A reader that cannot load or run is no yes.
+export function pickConsents(question: string, label: string, gate: string | undefined): boolean {
+  // 'Make the PR' asks for the publish as a typed message does, by the same whole-message shape
+  if (gate === 'PUSH-GATE' && madePrAsk(bareLabel(label))) return true;
+  try {
+    const { commitConsentPick } = pickRoute();
+    if (gate !== 'PUSH-GATE') return commitConsentPick(question, label);
+    if (commitConsentPick('', label)) return consentIn(label, gate);
+    return commitConsentPick(question, label) && consentIn(`${question} ${label}`, gate);
+  } catch { return false; }
+}
+
+export const PICK_ROUTE_FILE = 'guard-stop-contract-steps-4.mts';
+const pickRoute = () => requireHere(`./${PICK_ROUTE_FILE}`) as typeof import('./guard-stop-contract-steps-4.mts');
+export function pickRouteLoads(): boolean {
+  try { return typeof pickRoute().commitConsentPick === 'function'; } catch { return false; }
+}
+
+// One text for a waiver and a receipt pick that no ask holds, with its way out. The transcript is read up to
+// TRANSCRIPT_SCAN_MAX, and a resumed or other session's ask is not in it.
+export function noAskProblem(ctx: UngatedCommitContext, what: string, label: string): string {
+  return `the answered: ${what} (${JSON.stringify(label).slice(0, 60)}) matches no ask answered in this session that could be read here - ask again, or quote the user's typed words${answerHint(ctx)}`;
 }
 
 export function reviewsNotRun(ctx: UngatedCommitContext, line: unknown) {
