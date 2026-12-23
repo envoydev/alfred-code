@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { isolateHookSuite } from '../scripts/hook-test-env.mts';
+import { askText, isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { MANY, RM, bash, fixture, gitDid, holds, passes, repo, session, verdict, type Fixture } from './auto-run-acts-fixture.mts';
 import { git } from './cross-read-fixture.mts';
 
@@ -162,6 +162,49 @@ test('a variable that only ever holds a mktemp answer is no worktree', () =>
         `T=$(mktemp -d); eval T=${w}; rm -rf "$T"`, `T=$(mktemp -d); read T < ${w}/name; rm -rf "$T"`, `T=$(mktemp -d); for T in ${w}; do rm -rf "$T"; done`,
         `T=$(mktemp -d; echo ${w}); rm -rf "$T"`, `T=$(mktemp -u ${w}); rm -rf "$T"`, `T=$(mktemp "--dry-run" ${w}); rm -rf "$T"`,`T=$(mktemp -d) rm -rf "$T" ${w}/app.js; rm -rf "$T" ${w}`])
         holds(judged(fx, command), command);
+});
+
+test('a worktree named by its own folder is the only one judged', () =>
+{
+    const fx = fixture();
+    const clean = tree(fx);
+    const dirty = tree(fx);
+    change(dirty.app);
+    const w = `.worktrees/${clean.name}`;
+    for (const command of [`rm -rf "$(git rev-parse --show-toplevel)/${w}"`, `gone() { rm -rf "$1"; }; gone ${w}`,
+        `for w in ${clean.name}; do rm -rf ".worktrees/$w"; done`, `cp ${w}/app.js src/ && rm -rf "$BUILD_DIR"`, `rm -rf ${w}`, `W=${clean.name}; rm -rf ".worktrees/$W"`,
+        'ls .worktrees; rm -rf "$TMPOUT"', 'ls .worktrees; rm -rf "$TMPOUT"/*', 'd() { rm -rf "$1"; }; ls .worktrees; d "$TMPOUT"',
+        'ls .worktrees; for f in $LIST; do rm -rf "$f"; done', 'ls .worktrees; D=build; rm -rf "$D/$X"'])
+        passes(judged(fx, command), command);
+});
+
+test('the folder above the worktrees counts where the rm or what fills its variable names it', () =>
+{
+    const fx = fixture();
+    const t = tree(fx);
+    change(t.app);
+    for (const command of ['for d in .worktrees/*; do rm -rf "$d"; done', 'ls .worktrees | while read w; do rm -rf ".worktrees/$w"; done',
+        'D=.worktrees; rm -rf "$D/$X"', 'git worktree list | while read w rest; do rm -rf "$w"; done', 'A=.worktrees; B="$A"; rm -rf "$B/$X"',
+        'D=$(pick); ls .worktrees; rm -rf "$D"', 'for d in $(ls -d .worktrees/*); do rm -rf "$d"; done', 'ls .worktrees; read -r d; rm -rf "$d"',
+        'ls .worktrees; read; rm -rf "$REPLY"', 'set -- .worktrees/*; rm -rf "$1"', 'd() { rm -rf "$1"; }; d .worktrees/*',
+        ': ${D:=.worktrees}; rm -rf "$D"','ls .worktrees; D=$(pick); rm -rf "$D/x"', 'cd .worktrees && rm -rf "$w"'])
+        holds(judged(fx, command), command);
+});
+
+test('the ask counts the files of the worktree it judged, not of its sibling', () =>
+{
+    const fx = fixture();
+    const one = tree(fx);
+    const two = tree(fx);
+    change(one.app);
+    for (const extra of ['more.js', 'other.js']) change(path.join(one.dir, extra));
+    change(two.app);
+    const command = `for w in ${two.name}; do rm -rf ".worktrees/$w"; done`;
+    const run = spawnSync(process.execPath, [RM], {
+        cwd: fx.proj, encoding: 'utf8', env: { ...process.env, HOME: fx.home, USERPROFILE: fx.home, CLAUDE_PROJECT_DIR: fx.proj },
+        input: JSON.stringify({ cwd: fx.proj, session_id: off(fx).sid, hook_event_name: 'PreToolUse', ...bash(command) }),
+    });
+    assert.match(askText(run), /in 1 file\(s\)/);
 });
 
 test('a removal by a name judges the one worktree it fits', () =>
