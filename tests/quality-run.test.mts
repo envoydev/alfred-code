@@ -1,0 +1,574 @@
+// quality-run.test.mts - quality-run.js: the units of a run, its state file, live runs and the hand-off, over temp workspaces.
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { openParts } from '../stack/hooks/quality-run-store.mts';
+import { splitAsk, unitIds } from '../stack/hooks/quality-run-units.mts';
+import { realLong } from '../scripts/test-paths.mts';
+
+const SCRIPT = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'quality-run.js');
+const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'quality-run-')));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+const BASE_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^ALFRED_CODE_|^CLAUDE_|^GIT_/.test(k)));
+let seq = 0;
+const put = (file: string, text: string): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const install = (dir: string, record: object | null): void =>
+{
+    fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
+    put(path.join(dir, '.claude', 'alfred-code.stamp'), 'version: 3.29.0\n');
+    if (record) put(path.join(dir, '.alfred', 'workspace.json'), JSON.stringify(record));
+};
+// A root with `names` joined; `included` are the ones it includes.
+function workspace(names: string[], included = names): { root: string; at: (name: string) => string }
+{
+    const root = path.join(TMP, `w-${seq++}`);
+    install(root, { children: names, includedChildren: included });
+    for (const name of names) install(path.join(root, name), { parent: path.posix.relative(name, '.') || '..' });
+    return { root, at: (name) => path.join(root, ...name.split('/')) };
+}
+const account = (): string => path.join(TMP, `acct-${seq++}`);
+const session = (acct: string, sid: string, minutesAgo = 0): void =>
+{
+    const file = path.join(acct, 'projects', 'p', `${sid}.jsonl`);
+    put(file, '{}\n');
+    const at = new Date(Date.now() - minutesAgo * 60000);
+    fs.utimesSync(file, at, at);
+};
+const run = (cwd: string, acct: string, sid: string, ...args: string[]) =>
+{
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_CONFIG_DIR: acct, CLAUDE_CODE_SESSION_ID: sid } });
+    return { code: r.status, out: r.stdout.trim().split('\n'), err: r.stderr.trim() };
+};
+const idOf = (out: string[]): string => String(out.find((l) => l.startsWith('run: '))).slice(5);
+const loop = (raw: string): string[] => ['plan', '--skill', 'loop', '--', raw];
+
+test('no question of the project ask holds one option', () =>
+{
+    assert.deepStrictEqual([2, 5, 9, 13, 16].map(splitAsk), [[2], [3, 2], [3, 3, 3], [4, 3, 3, 3], [4, 4, 4, 4]]);
+    for (let n = 2; n <= 16; n++) assert.ok(splitAsk(n).every((k) => k >= 2 && k <= 4) && splitAsk(n).length <= 4, String(n));
+});
+test('the project ask at 0, 1, 2, 16 and 17 included projects', () =>
+{
+    const acct = account();
+    const names = (n: number) => Array.from({ length: n }, (_, i) => `p${i + 1}`);
+    const none = run(workspace(names(2), []).root, acct, 's1', ...loop(''));
+    assert.deepStrictEqual([none.code, none.err], [2, 'no project of this workspace is included: include one with /alfred-code:configure']);
+    const one = run(workspace(names(2), ['p2']).root, acct, 's1', ...loop('code'));
+    assert.ok(one.out.includes('note: one included project, p2: it runs there'), one.out.join('\n'));
+    const two = run(workspace(names(2)).root, acct, 's1', ...loop('code'));
+    assert.deepStrictEqual(two.out, ['ask: projects', 'question: 1 of 1 | p1 | p2']);
+    assert.strictEqual(run(workspace(names(16)).root, acct, 's1', ...loop('')).out.length, 5);
+    const many = run(workspace(names(17)).root, acct, 's1', ...loop('code commit'));
+    assert.strictEqual(many.code, 2);
+    assert.match(many.err, /^17 projects are included, more than one ask holds: p1, .*p17\ntype: \/loop-quality code <projects, joined by commas> commit$/);
+});
+test('the picked projects, the order of the units and their ids', () =>
+{
+    const w = workspace(['app', 'web/admin']);
+    const r = run(w.root, account(), 's1', 'plan', '--skill', 'loop', '--projects', 'app,web/admin', '--', 'tests, architecture');
+    const units = r.out.filter((l) => l.startsWith('unit: ')).map((l) => l.split(' | '));
+    assert.deepStrictEqual(units.map((u) => [u[0], u[1], u[2], u[3], u[5]]), [
+        ['unit: 1', 'app', w.at('app'), 'architecture', 'id loop-quality-architecture-app'], ['unit: 2', 'app', w.at('app'), 'tests', 'id loop-quality-tests-app'],
+        ['unit: 3', 'web/admin', w.at('web/admin'), 'architecture', 'id loop-quality-architecture-web-admin'], ['unit: 4', 'web/admin', w.at('web/admin'), 'tests', 'id loop-quality-tests-web-admin']]);
+    assert.strictEqual(units[0]?.[4], 'absent', 'the doc state stands on the line');
+    assert.ok(r.out.includes('commit: ask'));
+    const files = fs.readdirSync(path.join(w.root, '.alfred', 'state', 'quality-runs'));
+    assert.deepStrictEqual(files, [`${idOf(r.out)}.json`]);
+});
+test('two projects that slug alike get two ids, and each is a plan id', async () =>
+{
+    const { PLAN_ID } = await import('../stack/hooks/layout.mts');
+    const ids = unitIds(['web/admin', 'web-admin', 'my app'], 'code');
+    assert.strictEqual(new Set(ids).size, 3);
+    for (const id of ids) assert.match(id, PLAN_ID);
+    assert.deepStrictEqual(unitIds([''], 'code'), ['loop-quality-code']);
+});
+test('the map is due before code, and never twice for the loop\'s architecture part', () =>
+{
+    const w = workspace(['app']);
+    assert.match(String(run(w.root, account(), 's1', ...loop('code app')).out.at(-1)), /\| map due \(/);
+    assert.doesNotMatch(run(w.root, account(), 's1', ...loop('architecture,code app')).out.join('\n'), /map due/);
+    assert.match(run(w.root, account(), 's1', 'plan', '--skill', 'capture', '--', 'architecture app').out.join('\n'), /\| map due \(/);
+});
+test('an architecture unit that was skipped or blocked leaves the map to the next part that reads it', () =>
+{
+    for (const skill of ['loop', 'capture'])
+        for (const state of ['skipped', 'blocked', 'done'])
+        {
+            const w = workspace(['app']);
+            const acct = account();
+            const planned = run(w.root, acct, 's1', 'plan', '--skill', skill, '--', 'architecture,code,tests app').out;
+            assert.deepStrictEqual(planned.filter((l) => l.startsWith('unit: ')).map((l) => l.includes('| map due (')), [skill === 'capture', false, false], skill);
+            run(w.root, acct, 's1', 'set', idOf(planned), '1', state, '--note', 'x');
+            assert.strictEqual(/^unit: 2 .*\| map due \(/.test(String(run(w.root, acct, 's1', 'next', idOf(planned)).out[0])), state !== 'done', `${skill} ${state}`);
+        }
+});
+test('next, set, baseline and rounds; a fourth round is refused', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    const id = idOf(run(w.root, acct, 's1', ...loop('code,tests app')).out);
+    assert.deepStrictEqual(run(w.root, acct, 's1', 'set', id, '1', '--baseline', 'abcdef1').out, ['baseline abcdef1']);
+    assert.deepStrictEqual(run(w.root, acct, 's1', 'set', id, '1', '--round', '2').out, ['round 2']);
+    assert.match(String(run(w.root, acct, 's1', 'next', id).out[0]), /^unit: 1 .*\| baseline abcdef1 \| round 2/);
+    assert.deepStrictEqual([run(w.root, acct, 's1', 'set', id, '1', '--round', '4').code, run(w.root, acct, 's1', 'set', id, '9', 'done', '--note', 'x').code], [2, 2]);
+    run(w.root, acct, 's1', 'set', id, '1', 'blocked', '--note', 'red baseline');
+    assert.deepStrictEqual(run(w.root, acct, 's1', 'next', id).out.slice(1), ['left: 1', 'blocked: 1 | app | code | red baseline']);
+    fs.rmSync(w.at('app'), { recursive: true });
+    assert.deepStrictEqual(run(w.root, acct, 's1', 'next', id).out, ['done', 'left: 0', 'blocked: 1 | app | code | red baseline', 'blocked: 2 | app | tests | the project folder is gone']);
+});
+test('a live run holds its project at 59 minutes and not at 61; an unreadable transcript counts as live', () =>
+{
+    const w = workspace(['app', 'backend']);
+    const acct = account();
+    session(acct, 's1', 59);
+    session(acct, 's2');
+    run(w.root, acct, 's1', ...loop('code app'));
+    const held = run(w.root, acct, 's2', ...loop('code app'));
+    assert.strictEqual(held.code, 2);
+    assert.match(held.err, /^app is held by another session \(s1\), last write 59 minutes ago/);
+    const beside = run(w.root, acct, 's2', ...loop('code backend'));
+    assert.strictEqual(beside.code, 0, beside.err);
+    assert.ok(beside.out.some((l) => /^note: app has a live run in another session/.test(l)));
+    session(acct, 's1', 61);
+    assert.strictEqual(run(w.root, acct, 's2', ...loop('code app')).code, 0);
+    const lost = workspace(['app']);
+    run(lost.root, account(), 'gone', ...loop('code app'));
+    assert.match(run(lost.root, acct, 's2', ...loop('code app')).err, /its transcript cannot be read/);
+});
+test('a run started in a child holds the project for the root, and the root\'s for the child', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    run(w.at('app'), acct, 's1', ...loop('code'));
+    assert.strictEqual(run(w.root, acct, 's2', ...loop('code app')).code, 2);
+    const other = workspace(['app']);
+    run(other.root, acct, 's1', ...loop('code app'));
+    assert.strictEqual(run(other.at('app'), acct, 's2', ...loop('code')).code, 2);
+});
+// One workspace with `app`, three working sessions, and the calls of a hand-off.
+function handOff(raw: string)
+{
+    const w = workspace(['app']);
+    const acct = account();
+    for (const s of ['s1', 's2', 's3']) session(acct, s);
+    const id = idOf(run(w.root, acct, 's1', ...loop(raw)).out);
+    const call = (sid: string, ...args: string[]) => run(w.root, acct, sid, ...args);
+    return { acct, id, call, resume: (sid: string, words = 'resume') => call(sid, 'resume', '--skill', 'loop', '--', words), release: (sid: string) => call(sid, 'release', id).out[0] };
+}
+const TYPE = '/loop-quality resume';
+test('resume: same session, a live run refused, anyway, a released run once, a dead run', () =>
+{
+    const { acct, id, call, resume, release } = handOff('code app commit after each type');
+    call('s1', 'set', id, '--mode', 'DELEGATED', '--said', 'Dispatch the stack seats');
+    assert.deepStrictEqual(resume('s1').out.slice(0, 3), [`run: ${id}`, 'mode: DELEGATED - "Dispatch the stack seats"', 'commit: typed yes'], 'the same session keeps what was typed in it');
+    assert.match(resume('s2').err, /is held by another session \(s1\), last write 0 minutes ago/);
+    release('s1');
+    assert.strictEqual(resume('s2', 'resume commit after each type').out[2], 'commit: typed yes');
+    assert.strictEqual(resume('s3').code, 2, 'the hand-off is taken once');
+    assert.strictEqual(resume('s3', 'resume anyway').code, 0);
+    session(acct, 's3', 61);
+    assert.strictEqual(resume('s2').code, 0, 'a dead run is taken over');
+});
+test('resume takes the session\'s own run, then the newest handed off, then the newest dead one, and a live one last', () =>
+{
+    const w = workspace(['app', 'backend', 'web']);
+    const acct = account();
+    for (const s of ['s1', 's2', 's3', 's4']) session(acct, s);
+    const start = (sid: string, raw: string) => idOf(run(w.root, acct, sid, ...loop(raw)).out);
+    const resume = (sid: string, words = 'resume') => run(w.root, acct, sid, 'resume', '--skill', 'loop', '--', words);
+    // The hooks read the types of the same run, before the script takes it.
+    const both = (sid: string) => { const parts = openParts(w.root, 'loop', sid); return [parts, idOf(resume(sid).out)]; };
+    const older = start('s1', 'code app');
+    const newer = start('s2', 'tests backend');
+    const held = resume('s3');
+    assert.deepStrictEqual([held.code, openParts(w.root, 'loop', 's3')], [2, ['test-coverage-quality']]);
+    assert.match(held.err, new RegExp(`^run ${newer} is held by another session \\(s2\\), .*'/loop-quality resume anyway'`), 'none handed off: the newest live one is named');
+    run(w.root, acct, 's1', 'release', older);
+    assert.deepStrictEqual(both('s2'), [['test-coverage-quality'], newer], 'its own goes first');
+    assert.deepStrictEqual(both('s3'), [['code-quality'], older], 'the older one was handed off, and the newer one is live');
+    const third = start('s1', 'architecture web');
+    session(acct, 's1', 61);
+    assert.deepStrictEqual(both('s4'), [['architecture-quality'], third], 'the dead one');
+    session(acct, 's5');
+    assert.strictEqual(idOf(resume('s5', 'resume anyway').out), third, 'each is live: the newest');
+});
+test('the typed commit words stay in the hand-off line until newer ones are typed, and open nothing in a new session', () =>
+{
+    const { id, call, resume, release } = handOff('code app commit after each type');
+    assert.strictEqual(release('s1'), `${TYPE} commit after each type`);
+    assert.strictEqual(resume('s2').out[1], 'commit: ask', 'a stored yes is no answer of this session');
+    assert.strictEqual(release('s2'), `${TYPE} commit after each type`, 'a plain resume keeps the words');
+    assert.strictEqual(resume('s3', 'resume do not commit').out[1], 'commit: typed no');
+    assert.strictEqual(release('s3'), `${TYPE} do not commit`);
+    assert.strictEqual(resume('s1', 'resume commit').out[1], 'commit: typed yes');
+    assert.strictEqual(release('s1'), `${TYPE} commit`);
+    resume('s2');
+    assert.deepStrictEqual(call('s2', 'set', id, '--commit', 'no').out, ['commit: asked no']);
+    assert.strictEqual(release('s2'), TYPE, 'an answer of no is not handed on as a yes');
+    const plain = handOff('code app');
+    assert.strictEqual(plain.release('s1'), TYPE);
+    assert.strictEqual(plain.resume('s2').out[1], 'commit: none');
+});
+test('a picked project goes by its exact path, one named like a type word included', () =>
+{
+    const w = workspace(['code', 'app', 'tests', 'extra'], ['code', 'app', 'tests']);
+    const acct = account();
+    session(acct, 's1');
+    const picked = (list: string) => run(w.root, acct, 's1', 'plan', '--skill', 'loop', '--projects', list, '--', 'code');
+    const projects = (list: string) => picked(list).out.filter((l) => l.startsWith('unit: ')).map((l) => l.split(' | ')[1]);
+    for (const [list, want] of [['code', ['code']], ['code,app', ['code', 'app']], ['"tests", code', ['tests', 'code']], ['app,app', ['app']]] as const) assert.deepStrictEqual(projects(list), want, list);
+    assert.match(picked('coverage').err, /^'coverage' is no joined project: the joined ones are code, app, tests, extra$/);
+    assert.match(picked('extra').err, /^extra is joined but not included/);
+    const unit = (cwd: string, ...args: string[]) => run(cwd, acct, 's1', 'unit', ...args);
+    assert.match(String(unit(w.root, 'code', 'code').out[0]), /^unit: - \| code \| .* \| code \| absent \| id loop-quality-code-code$/);
+    assert.match(String(unit(w.root, 'tests', 'tests').out[0]), /\| id loop-quality-tests-tests$/);
+    for (const at of ['.', 'code']) assert.match(String(unit(w.at('code'), 'code', at).out[0]), /^unit: - \| \. \| .* \| id loop-quality-code$/);
+    assert.deepStrictEqual([unit(w.at('code'), 'code', 'app').code, unit(w.root, 'code').code], [2, 2]);
+});
+test('the answers of the opening ask reach a second and a third session, and a typed mode is no sign that the ask was put', () =>
+{
+    const w = workspace(['app', 'backend']);
+    const acct = account();
+    for (const s of ['s1', 's2', 's3']) session(acct, s);
+    const call = (sid: string, ...args: string[]) => run(w.root, acct, sid, ...args);
+    const resume = (sid: string) => call(sid, 'resume', '--skill', 'capture', '--', 'resume').out;
+    const id = idOf(call('s1', 'plan', '--skill', 'capture', '--', 'code,tests INLINE app, backend').out);
+    const lines = (out: string[]) => out.filter((l) => l.startsWith('unit: '));
+    call('s1', 'release', id);
+    const due = resume('s2');
+    assert.deepStrictEqual([due[1], due[2], lines(due).length], ['mode: INLINE - "typed with the command"', 'opening: due', 4], 'stopped before the ask: each open unit is shown');
+    assert.deepStrictEqual(call('s2', 'set', id, '2', '--answer', 'report').out, ['unit 2: answers report']);
+    assert.deepStrictEqual(call('s2', 'set', id, '4', '--answer', 'bar', '80').out, ['unit 4: answers bar 80% line']);
+    assert.ok(resume('s2').includes('opening: due'), 'a stored answer alone does not end the ask');
+    assert.deepStrictEqual(call('s2', 'set', id, '--opened').out, ['opening: done']);
+    call('s2', 'set', id, '1', 'skipped', '--note', 'the person skipped it');
+    call('s2', 'release', id);
+    const next = resume('s3');
+    assert.deepStrictEqual([next[1], next[2], lines(next).length], ['mode: INLINE - "typed with the command"', 'opening: done', 1]);
+    assert.match(String(next[3]), /^unit: 2 \| app \| .* \| tests \| absent \| .* \| answers report$/);
+    call('s3', 'set', id, '2', 'done', '--note', 'reported');
+    call('s3', 'set', id, '3', 'done', '--note', '2 findings');
+    assert.match(String(call('s3', 'next', id).out[0]), /^unit: 4 \| backend \| .* \| answers bar 80% line$/);
+    call('s3', 'set', id, '4', 'done', '--note', 'below the bar');
+    assert.deepStrictEqual(call('s3', 'next', id).out, ['done', 'left: 0', 'ended: 1 | app | code | skipped | the person skipped it', 'ended: 2 | app | tests | done | reported', 'ended: 3 | backend | code | done | 2 findings', 'ended: 4 | backend | tests | done | below the bar']);
+});
+test('an answer its unit does not take is refused, and nothing is stored', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    const of = (skill: string) => idOf(run(w.root, acct, 's1', 'plan', '--skill', skill, '--', 'architecture,code,tests app').out);
+    const [capture, loop1] = [of('capture'), of('loop')];
+    const set = (id: string, ...args: string[]) => run(w.root, acct, 's1', 'set', id, ...args);
+    for (const [id, args, why] of [
+        [capture, ['1', '--answer', 'bar', '80'], /^'bar' is no answer for this unit: architecture in capture-quality takes full$/], [capture, ['2', '--answer', 'report'], /code in capture-quality takes full$/],
+        [capture, ['1', '--answer', 'reuse'], /takes full$/], [loop1, ['1', '--answer', 'full'], /architecture in loop-quality takes reuse, recompute$/], [loop1, ['2', '--answer', 'recompute'], /code in loop-quality takes none$/],
+        [loop1, ['3', '--answer', 'report'], /tests in loop-quality takes bar, suite$/], [loop1, ['3', '--answer'], /^'' is no answer/],
+        ...['0', '101', '80.5', '80%', '-1', '', '80 lines', '080'].map((bar) => [loop1, ['3', '--answer', 'bar', bar], /^--answer bar takes a whole number from 1 to 100/] as const),
+        [loop1, ['3', '--answer', 'suite', 'skip'], /^--answer suite takes run or unmeasured$/], [capture, ['1', '--answer', 'full', 'please'], /^--answer full takes no word behind it$/],
+        [loop1, ['--opened'], /^the run has no mode yet/]] as const)
+    {
+        const r = set(id, ...args);
+        assert.strictEqual(r.code, 2, args.join(' '));
+        assert.match(r.err, why);
+    }
+    for (const id of [capture, loop1]) assert.doesNotMatch(fs.readFileSync(path.join(w.root, '.alfred', 'state', 'quality-runs', `${id}.json`), 'utf8'), /"answers"|"opened": true/);
+    for (const bar of ['1', '100', '80 branch']) assert.strictEqual(set(loop1, '3', '--answer', 'bar', bar).code, 0, bar);
+    assert.deepStrictEqual(set(loop1, '3', '--answer', 'suite', 'unmeasured').out, ['unit 3: answers bar 80% branch, suite unmeasured'], 'a newer bar replaces the older one, a suite stands beside it');
+    assert.deepStrictEqual([set(capture, '3', '--answer', 'report').out, set(capture, '3', '--answer', 'full').out], [['unit 3: answers report'], ['unit 3: answers full']]);
+    assert.deepStrictEqual(set(loop1, '--mode', 'DELEGATED', '--said', 'Dispatch the stack seats', '--opened').out, ['mode: DELEGATED', 'opening: done'], 'one call where the mode is the last answer');
+});
+test('a capture that a loop calls reads the bar of the loop\'s unit and a recompute as a full run, and no answer of another session', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1');
+    const id = idOf(run(w.root, acct, 's1', ...loop('architecture,tests app')).out);
+    run(w.root, acct, 's1', 'set', id, '1', '--answer', 'reuse');
+    run(w.root, acct, 's1', 'set', id, '2', '--answer', 'bar', '80');
+    const unit = (sid: string, type: string) => String(run(w.root, acct, sid, 'unit', type, 'app').out[0]);
+    assert.match(unit('s1', 'tests'), /\| answers bar 80% line$/);
+    assert.doesNotMatch(unit('s1', 'architecture') + unit('s1', 'code') + unit('s2', 'tests'), /answers/, 'a reuse is the loop\'s own');
+    run(w.root, acct, 's1', 'set', id, '1', '--answer', 'recompute');
+    assert.match(unit('s1', 'architecture'), /\| answers full$/);
+    // The form without a run is for one project: a typed command that reached it would drop the others with no word.
+    for (const words of [['app, backend'], ['app,', 'backend']])
+    {
+        const r = run(w.root, acct, 's1', 'unit', 'tests', ...words);
+        assert.deepStrictEqual([r.code, r.err], [2, 'unit takes one project, not app, backend: a command the person typed goes through plan']);
+    }
+});
+test('a project with no test runner: its tests unit comes first until the runner stands, then the order goes on', () =>
+{
+    const w = workspace(['app', 'backend']);
+    const acct = account();
+    session(acct, 's1');
+    const call = (...args: string[]) => run(w.root, acct, 's1', ...args);
+    const id = idOf(call(...loop('architecture,code,tests app, backend')).out);
+    const next = () => String(call('next', id).out[0]);
+    assert.match(next(), /^unit: 1 \| app \| .* \| architecture /);
+    assert.deepStrictEqual(call('set', id, '3', '--first').out, ['unit 3: first, for the test runner']);
+    call('set', id, '3', '--baseline', 'abcdef1');
+    assert.match(next(), /^unit: 3 \| app \| .* \| tests \| .* \| id loop-quality-tests-app \| baseline abcdef1 \| runner first$/);
+    assert.match(String(call('resume', '--skill', 'loop', '--own').out.find((l) => l.startsWith('unit: '))), /^unit: 3 .* \| baseline abcdef1 \| runner first$/, 'a compaction in the middle of it');
+    assert.deepStrictEqual(call('set', id, '3', '--first', 'done').out, ['unit 3: open, in its own turn']);
+    call('set', id, '1', '--baseline', 'abcdef2');
+    assert.match(next(), /^unit: 1 .* \| baseline abcdef2$/);
+    for (const n of ['1', '2']) call('set', id, n, 'done', '--note', 'SATISFIED');
+    assert.match(next(), /^unit: 3 \| app \| .* \| id loop-quality-tests-app$/, 'its own turn starts with no baseline, so the work between is not in its sweep');
+    const capture = idOf(call('plan', '--skill', 'capture', '--', 'tests app').out);
+    for (const args of [[id, '2', '--first'], [id, '3', '--first', 'later'], [capture, '1', '--first']]) assert.match(call('set', ...args).err, /^--first takes the tests unit of a loop, and 'done' behind it once the runner stands$/, args.join(' '));
+});
+test('a staged run is handed off with the command release prints, and goes on as staged in the new session', () =>
+{
+    const { id, call, resume, release } = handOff('code staged app commit after each type');
+    call('s1', 'set', id, '1', '--baseline', 'abcdef1');
+    call('s1', 'set', id, '--mode', 'INLINE', '--said', 'In this session', '--opened');
+    const again = (words: string) => call('s2', 'plan', '--skill', 'loop', '--', words);
+    assert.match(again('code staged app').err, /^app is held by another session/, 'the typed command starts a second run, which the first one refuses');
+    const typed = String(release('s1'));
+    assert.strictEqual(typed, '/loop-quality resume commit after each type');
+    assert.match(again('code staged app RUN-STATE.md, stage 3').err, /'RUN-STATE\.md' is no quality type/, 'words for the reader of the block are no arguments');
+    const next = resume('s2', typed.slice('/loop-quality '.length)).out;
+    assert.deepStrictEqual(next.slice(0, 3), [`run: ${id}`, 'mode: INLINE - "In this session"', 'commit: typed yes']);
+    assert.strictEqual(next[3], 'opening: done');
+    assert.match(String(next[4]), /^unit: 1 \| app \| .* \| staged \| baseline abcdef1 /);
+});
+test('a root\'s own code runs as \'.\', beside its projects and outside them', () =>
+{
+    const w = workspace(['app', 'web', 'web/admin']);
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    const own = (r: { out: string[] }) => r.out.filter((l) => l.startsWith('own: '));
+    assert.deepStrictEqual(own(run(w.root, acct, 's1', ...loop('code'))), [], 'no git: nothing is named');
+    const git = (...args: string[]) => assert.strictEqual(spawnSync('git', args, { cwd: w.root, env: BASE_ENV }).status, 0, args.join(' '));
+    put(path.join(w.at('app'), 'src', 'a.ts'), '');
+    fs.rmSync(path.join(w.at('app'), '.git'), { recursive: true });
+    git('init', '-q'); git('add', 'app');
+    assert.deepStrictEqual(own(run(w.root, acct, 's1', ...loop('code'))), [], 'each tracked file is a project\'s');
+    put(path.join(w.root, 'src', 'b.ts'), '');
+    git('add', 'src');
+    assert.deepStrictEqual(run(w.root, acct, 's1', ...loop('code')).out, ['ask: projects', 'own: type \'.\' for this folder\'s own files', 'question: 1 of 1 | app | web | web/admin']);
+    const typed = run(w.root, acct, 's1', ...loop('code ., app'));
+    const units = typed.out.filter((l) => l.startsWith('unit: ')).map((l) => l.split(' | '));
+    assert.deepStrictEqual(units.map((u) => [u[1], u[2], u[5]]), [['.', w.root, 'id loop-quality-code'], ['app', w.at('app'), 'id loop-quality-code-app']]);
+    assert.ok(units[0]?.includes('leave out app, web'), typed.out.join('\n'));
+    assert.ok(!units[1]?.some((f) => f.startsWith('leave out')));
+    assert.match(run(w.root, acct, 's2', ...loop('code .')).err, / is held by another session \(s1\)/);
+    assert.ok(run(w.root, acct, 's2', ...loop('code web')).out.some((l) => /^note: app has a live run/.test(l)), 'the root\'s run holds no other project');
+    const picked = run(w.root, acct, 's1', 'plan', '--skill', 'capture', '--projects', '.', '--', 'tests');
+    assert.match(String(picked.out.at(-1)), /^unit: 1 \| \. \| .* \| tests \| absent \| id loop-quality-tests \| leave out app, web$/);
+    assert.match(String(run(w.root, acct, 's1', 'unit', 'code', '.').out[0]), /^unit: - \| \. \| .* \| id loop-quality-code \| leave out app, web/);
+    for (const word of ['app/src', './app/src/a.ts', 'src/../app/src', 'app/*/*.ts']) assert.match(run(w.root, acct, 's1', ...loop(`code . ${word}`)).err, /lies in a joined project: name that project in place of '\.'$/, word);
+    assert.match(run(w.root, acct, 's1', ...loop('code . src/*.ts')).out.join('\n'), /\| leave out app, web \| target src\/\*\.ts/);
+});
+test('a capture prints no commit line, and a mode typed with the command is printed', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    assert.doesNotMatch(run(w.root, acct, 's1', 'plan', '--skill', 'capture', '--', 'app').out.join('\n'), /^commit:/m);
+    assert.strictEqual(run(w.root, acct, 's1', ...loop('code INLINE app')).out[1], 'mode: INLINE - "typed with the command"');
+});
+test('a run of a root in the middle holds its project for the root above it, and the other way round', () =>
+{
+    const w = workspace(['web', 'web/admin']);
+    put(path.join(w.root, '.alfred', 'workspace.json'), JSON.stringify({ children: ['web'], includedChildren: ['web'] }));
+    put(path.join(w.at('web'), '.alfred', 'workspace.json'), JSON.stringify({ parent: '..', children: ['admin'], includedChildren: ['admin'] }));
+    put(path.join(w.at('web/admin'), '.alfred', 'workspace.json'), JSON.stringify({ parent: '..' }));
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    const low = idOf(run(w.at('web'), acct, 's1', ...loop('code admin')).out);
+    assert.match(run(w.root, acct, 's2', ...loop('code web/admin')).err, /^web\/admin is held by another session/);
+    run(w.at('web'), acct, 's1', 'set', low, '1', 'done', '--note', 'x');
+    assert.strictEqual(run(w.root, acct, 's2', ...loop('code web/admin')).code, 0);
+    assert.strictEqual(run(w.at('web'), acct, 's1', ...loop('code admin')).code, 2);
+    assert.strictEqual(run(w.at('web'), acct, 's1', ...loop('code .')).code, 0);
+    assert.match(run(w.root, acct, 's2', ...loop('code web')).err, /^web is held by another session \(s1\)/, 'its own code is that project from above');
+});
+test('a session with no id is held off by its own open run, and by another\'s', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    assert.strictEqual(run(w.root, acct, '', ...loop('code app')).code, 0);
+    assert.match(run(w.root, acct, '', ...loop('code app')).err, /^app is held by another session \(no id\), its transcript cannot be read/);
+    assert.strictEqual(run(w.root, acct, '', 'resume', '--skill', 'loop', '--', 'resume anyway').code, 0);
+});
+test('two calls at the same moment: never both run on one project, and a call that stepped back leaves nothing', async () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    const at = (sid: string, ...args: string[]) => new Promise<number>((done) =>
+    {
+        spawn(process.execPath, [SCRIPT, ...args], { cwd: w.root, stdio: 'ignore', env: { ...BASE_ENV, CLAUDE_CONFIG_DIR: acct, CLAUDE_CODE_SESSION_ID: sid } }).on('close', (code) => done(code ?? 1));
+    });
+    const dir = path.join(w.root, '.alfred', 'state', 'quality-runs');
+    for (let i = 0; i < 8; i++)
+    {
+        const sids = ['a', 'b', 'c'].map((s) => `${s}${i}`);
+        for (const s of sids) session(acct, s);
+        const codes = await Promise.all(sids.map((s) => at(s, ...loop('code app'))));
+        const won = codes.filter((c) => c === 0).length;
+        assert.ok(won <= 1, `${won} of three plans ran`);
+        assert.strictEqual(fs.readdirSync(dir).length, won, 'only the run that holds the project has a file');
+        fs.rmSync(dir, { recursive: true });
+    }
+});
+test('a call that finds another run after its own write takes its file back, or gives a resumed run back as it was', () =>
+{
+    // A stand-in for the other session: a preload that writes its run file the moment this process has written its own.
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    const dir = path.join(w.root, '.alfred', 'state', 'quality-runs');
+    const id = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    const other = { ...JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8')), id: '20260101-000000-beef' };
+    const racer = path.join(TMP, 'racer.cjs');
+    put(racer, `const fs = require('node:fs'); const rename = fs.renameSync; let done = false;
+fs.renameSync = (a, b) => { rename(a, b); if (!done) { done = true; fs.writeFileSync(${JSON.stringify(path.join(dir, '20260101-000000-beef.json'))}, ${JSON.stringify(JSON.stringify(other))}); } };
+require('node:module').syncBuiltinESMExports();`);
+    const raced = (...args: string[]) => spawnSync(process.execPath, ['--require', racer, SCRIPT, ...args], { cwd: w.root, encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_CONFIG_DIR: acct, CLAUDE_CODE_SESSION_ID: 's2' } });
+    run(w.root, acct, 's1', 'release', id);
+    const released = fs.readFileSync(path.join(dir, `${id}.json`), 'utf8');
+    const resumed = raced('resume', '--skill', 'loop', '--', 'resume');
+    assert.deepStrictEqual([resumed.status, resumed.stdout], [2, '']);
+    assert.match(resumed.stderr, /^another session took a project of this run at the same moment, and this call stepped back: type the command again/);
+    assert.strictEqual(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8'), released);
+    fs.rmSync(dir, { recursive: true });
+    assert.strictEqual(raced(...loop('code app')).status, 2);
+    assert.deepStrictEqual(fs.readdirSync(dir), ['20260101-000000-beef.json']);
+});
+test('a session that lost its run writes nothing to it, and a release is cleared by the same session\'s next step', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    const id = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    run(w.root, acct, 's1', 'release', id);
+    run(w.root, acct, 's1', 'next', id);
+    assert.strictEqual(run(w.root, acct, 's2', 'resume', '--skill', 'loop', '--', 'resume').code, 2, 'the mark was cleared');
+    run(w.root, acct, 's2', 'resume', '--skill', 'loop', '--', 'resume anyway');
+    const late = run(w.root, acct, 's1', 'set', id, '1', 'done', '--note', 'x');
+    assert.deepStrictEqual([late.code, /belongs to another session now/.test(late.err)], [2, true]);
+    assert.match(String(run(w.root, acct, 's2', 'next', id).out[0]), /^unit: 1 /);
+});
+test('a broken run file is named and passed over; none at all is said', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1');
+    put(path.join(w.root, '.alfred', 'state', 'quality-runs', '20260101-000000-abcd.json'), '{"id":');
+    const none = run(w.root, acct, 's1', 'resume', '--skill', 'loop', '--', 'resume');
+    assert.strictEqual(none.code, 2);
+    assert.match(none.err, /^no unfinished loop-quality run is here: type the command again \(20260101-000000-abcd\.json cannot be read\)$/);
+    assert.strictEqual(run(w.root, acct, 's1', ...loop('code app')).code, 0);
+});
+test('after a compaction `resume --own` takes the run this session took last, finished or not, and no other session\'s', () =>
+{
+    const w = workspace(['app', 'backend', 'web']);
+    const acct = account();
+    for (const s of ['s1', 's2']) session(acct, s);
+    session(acct, 'dead', 61);
+    const call = (sid: string, ...args: string[]) => run(w.root, acct, sid, ...args);
+    const own = (sid: string) => call(sid, 'resume', '--skill', 'loop', '--own');
+    const text = (id: string) => fs.readFileSync(path.join(w.root, '.alfred', 'state', 'quality-runs', `${id}.json`), 'utf8');
+    const dead = idOf(call('dead', ...loop('architecture web')).out);
+    const before = text(dead);
+    const none = own('s1');
+    assert.deepStrictEqual([none.code, text(dead)], [2, before], 'no run of this session: another\'s dead one is not taken');
+    assert.match(none.err, /^this session has no loop-quality run here, and no other was taken: /);
+    const id = idOf(call('s1', ...loop('code,tests app')).out);
+    call('s1', 'set', id, '1', '--baseline', 'abcdef1');
+    assert.deepStrictEqual(own('s1').out.slice(0, 3), [`run: ${id}`, 'commit: ask', 'opening: due'], 'its own open run');
+    assert.match(own('s1').out.join('\n'), /\nunit: 1 \| app .* \| baseline abcdef1\b/);
+    call('s1', 'set', id, '1', 'done', '--note', 'SATISFIED, abc1234');
+    call('s1', 'set', id, '2', 'blocked', '--note', 'red');
+    const ended = text(id);
+    const closing = own('s1');
+    assert.deepStrictEqual(closing.out.slice(-4), ['done', 'left: 0', 'ended: 1 | app | code | done | SATISFIED, abc1234', 'blocked: 2 | app | tests | red'], 'finished: the close goes on');
+    assert.deepStrictEqual([idOf(closing.out), text(id), text(dead)], [id, ended, before], 'nothing is claimed or written');
+    // The hooks read the types of the run a typed resume goes on with, as before.
+    assert.deepStrictEqual(openParts(w.root, 'loop', 's1'), ['architecture-quality']);
+    assert.strictEqual(idOf(call('s1', 'resume', '--skill', 'loop', '--', 'resume').out), dead, 'the person\'s resume still takes the dead one');
+    assert.strictEqual(idOf(own('s1').out), dead, 'taken later than the finished one, though planned before it');
+    // A run that went to another session is not replaced by an older one of this session.
+    call('s2', 'resume', '--skill', 'loop', '--', 'resume anyway');
+    assert.match(own('s1').err, new RegExp(`^run ${dead} belongs to another session now`));
+    call('s2', 'release', dead);
+    assert.match(own('s2').err, new RegExp(`^run ${dead} was handed off: .*/loop-quality resume$`), 'a hand-off is not taken back');
+    assert.strictEqual(own('').code, 2, 'a session with no id has no run of its own');
+});
+test('a typed resume with no open run says how the last one ended, and a plan typed again takes the place of its untouched one', () =>
+{
+    const { id, call, resume } = handOff('code app');
+    call('s1', 'set', id, '1', 'done', '--note', 'SATISFIED, uncommitted');
+    assert.match(resume('s2').err, new RegExp(`^no unfinished loop-quality run is here: type the command again - the last one, ${id}, ended: app code done \\(SATISFIED, uncommitted\\)$`));
+    const again = [1, 2].map(() => idOf(call('s1', ...loop('tests app')).out));
+    assert.strictEqual(call('s1', 'next', String(again[0])).out.some((l) => l.startsWith('unit:')), false, 'the first of two was never worked on');
+    call('s1', 'set', String(again[1]), '1', '--round', '1');
+    const third = idOf(call('s1', ...loop('tests app')).out);
+    assert.match(String(call('s1', 'next', String(again[1])).out[0]), /\| round 1$/, 'a run that was worked on stays');
+    assert.strictEqual(idOf(call('s1', 'resume', '--skill', 'loop', '--own').out), third);
+});
+test('an apostrophe reaches the reader, a link out of the project is refused, a broken record stops the run', () =>
+{
+    const w = workspace(['app']);
+    put(path.join(w.at('app'), 'it\'s here', 'a.ts'), '');
+    fs.mkdirSync(path.join(TMP, 'outside'), { recursive: true });
+    fs.symlinkSync(path.join(TMP, 'outside'), path.join(w.at('app'), 'link'), 'junction');
+    const acct = account();
+    const ok = run(w.root, acct, 's1', ...loop('code app "it\'s here" don\'t commit'));
+    assert.match(ok.out.join('\n'), /commit: typed no[\s\S]*\| target "it's here"/);
+    assert.match(run(w.root, acct, 's1', ...loop('code app link')).err, /is outside the project/);
+    put(path.join(w.root, '.alfred', 'workspace.json'), '{');
+    assert.match(run(w.root, acct, 's1', ...loop('code app')).err, /^the workspace file cannot be read: /);
+});
+// The folder of the run files as one that takes no write; `open` gives it back.
+const locked = (dir: string): (() => void) => { fs.chmodSync(dir, 0o555); return () => fs.chmodSync(dir, 0o755); };
+const NOTE = /^note: the run file (?:was not written|is gone|cannot be read)\b.* call no next, set, resume or release/;
+test('a write that fails gives the whole list to go on from, on each call', { skip: process.platform === 'win32' }, () =>
+{
+    const w = workspace(['app']);
+    const dir = path.join(w.root, '.alfred', 'state', 'quality-runs');
+    const acct = account();
+    for (const s of ['s1', 's2']) session(acct, s);
+    const call = (sid: string, ...args: string[]) => run(w.root, acct, sid, ...args);
+    put(dir, 'a file where the folder should be');
+    const planned = call('s1', ...loop('code,tests app'));
+    assert.deepStrictEqual([planned.code, NOTE.test(String(planned.out[1])), planned.out.filter((l) => l.startsWith('unit: ')).length], [0, true, 2]);
+    const next = call('s1', 'next', idOf(planned.out));
+    assert.deepStrictEqual([next.code, NOTE.test(next.out.join('\n')), next.out.length], [0, true, 1], 'the next call does not stop the run');
+    assert.strictEqual(call('s1', 'resume', '--skill', 'loop', '--own').code, 2, 'a compaction ends it');
+    fs.rmSync(dir);
+    const id = idOf(call('s1', ...loop('architecture,code,tests app')).out);
+    call('s1', 'set', id, '1', 'skipped', '--note', 'no');
+    const open = locked(dir);
+    try
+    {
+        const set = call('s1', 'set', id, '2', 'done', '--note', 'SATISFIED');
+        assert.deepStrictEqual([set.code, set.out[0], NOTE.test(String(set.out[1]))], [0, 'unit 2: done', true]);
+        assert.deepStrictEqual(set.out.slice(2).map((l) => l.split(' | ')[0]), ['unit: 3', 'left: 1', 'ended: 1', 'ended: 2'], 'the list holds what the file missed');
+        assert.match(call('s1', 'resume', '--skill', 'loop', '--own').err, /^the run file cannot be written \(.*, so run .* ends here: by the file app code, app tests are open/);
+        assert.match(call('s1', 'release', id).err, /^the run file cannot be written \(.*, so no session can go on with run .*: app code, app tests are open/);
+        // A run of a dead session, taken by a session that cannot write it: no refusal in the name of a third one.
+        session(acct, 's1', 61);
+        const taken = call('s2', 'resume', '--skill', 'loop', '--', 'resume');
+        assert.deepStrictEqual([taken.code, taken.out.filter((l) => l.startsWith('unit: ')).length, taken.out.some((l) => NOTE.test(l))], [0, 2, true]);
+    }
+    finally { open(); }
+    session(acct, 's1');
+    fs.writeFileSync(path.join(dir, `${id}.json`), '{"id":');
+    assert.match(String(call('s1', 'set', id, '3', 'done', '--note', 'x').out[0]), /^note: the run file cannot be read/);
+    fs.rmSync(path.join(dir, `${id}.json`));
+    assert.match(String(call('s1', 'next', id).out[0]), /^note: the run file is gone/);
+    assert.match(call('s1', 'release', id).err, /^the run file is gone, so no session can go on with run /);
+    assert.strictEqual(call('s1', 'next', 'app').code, 2, 'a word that is no run id is refused');
+    const last = idOf(call('s1', ...loop('code app')).out);
+    call('s1', 'set', last, '1', 'done', '--note', 'SATISFIED');
+    const shut = locked(dir);
+    try { assert.strictEqual(call('s1', 'resume', '--skill', 'loop', '--own').out.at(-1), 'ended: 1 | app | code | done | SATISFIED', 'a finished run needs no write'); }
+    finally { shut(); }
+});

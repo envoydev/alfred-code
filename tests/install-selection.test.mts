@@ -123,7 +123,7 @@ test('derive: skills, agents, rules and hooks are read off disk', () =>
 
 test('derive: the plan-status engine is never read back as a hook pick (PF1)', () =>
 {
-    const dir = target({ hooks: ['docs-session', 'plan-status', 'handoff'] });
+    const dir = target({ hooks: ['docs-session', 'plan-status', 'handoff', 'quality-run'] });
     assert.deepStrictEqual(sel.deriveFromDisk({ claudeDir: dir, knownPlugins: [] }).filter((l) => l.startsWith('hook ')), ['hook docs-session']);
 });
 
