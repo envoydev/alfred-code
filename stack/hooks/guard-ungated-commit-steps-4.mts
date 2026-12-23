@@ -365,7 +365,9 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     // a loop-quality run proves its types for the projects it ran on alone, and its bare name only where each type ended
     const ran = [...transcriptScan(ctx).elsewhere].map((where) => ` - a loop-quality run here ${where}`).join('');
     const whole = notRun.includes('loop-quality') ? ' - loop-quality alone asks for every type of the run to have ended: name the types that did' : '';
-    r.problem = `the VERIFIED line names ${notRun.join(', ')}, but no run of ${notRun.length > 1 ? 'them' : 'it'} in this session reached its result line (\`Findings:\`, a loop's \`Outcome:\`) - a launched, refused or unfinished review is not this review, nor another skill's load. ${words.length ? words.join('').slice(3) : ask + route}${unit}${ran}${whole}. If this review is carried from an earlier cycle say so: \`carried: <cycle id>, reviewed <date>\``;
+    // a unit whose result line stands and that has no verdict: the call that records it
+    const record = [...transcriptScan(ctx).asks].map((call) => ` - its unit has no recorded verdict: ${call}`).join('');
+    r.problem = `the VERIFIED line names ${notRun.join(', ')}, but no run of ${notRun.length > 1 ? 'them' : 'it'} in this session reached its result line (\`Findings:\`, a loop's \`Outcome:\`) - a launched, refused or unfinished review is not this review, nor another skill's load. ${words.length ? words.join('').slice(3) : ask + route}${unit}${record}${ran}${whole}. If this review is carried from an earlier cycle say so: \`carried: <cycle id>, reviewed <date>\``;
     r.branch = 'review-unproven';
     return r;
   }

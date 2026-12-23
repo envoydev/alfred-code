@@ -1,5 +1,6 @@
 // quality-run-store.mts - the state file of a quality run, `<data root>/state/quality-runs/<run id>.json`: read, write, sweep, and
 // whether another session still works on it. An engine (HOOK_ENGINES): it imports the layout alone, never the prelude.
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,7 +9,23 @@ import * as layout from './layout.mts';
 import type { Skill } from './quality-args.mts';
 
 export type UnitState = 'open' | 'done' | 'blocked' | 'skipped';
-export interface Unit { n: number; project: string; root: string; part: string; id: string; state: UnitState; note: string; baseline: string; round: number; leave?: string[]; answers?: string[]; first?: boolean; by?: string }
+export interface Unit { n: number; project: string; root: string; part: string; id: string; state: UnitState; note: string; baseline: string; round: number; leave?: string[]; answers?: string[]; first?: boolean; verdict?: string; verdictAt?: string; verdictBy?: string }
+// The unit in work: the first open one, a runner that goes first before the rest.
+export const inWork = (units: readonly Unit[]): Unit | undefined => [...units].sort((a, b) => Number(Boolean(b.first)) - Number(Boolean(a.first))).find((u) => u.state === 'open');
+// A unit's verdict is the record the commit gate reads. It is of the work as it stood, so a new start takes it away.
+export const VERDICTS: readonly string[] = ['SATISFIED', 'PLATEAU', 'CAPPED'];
+export const unsaid = (unit: Unit): void => { delete unit.verdict; delete unit.verdictAt; delete unit.verdictBy; };
+// Records it on the unit in work of a loop that has started; returns why not, '' where it did.
+export function recordVerdict(run: Run, unit: Unit, word: string): string
+{
+    if (run.skill !== 'loop') return '--verdict is a loop\'s: a capture run has none';
+    if (!VERDICTS.includes(word)) return `--verdict takes ${VERDICTS.join(', ').replace(/, (?=[^,]+$)/, ' or ')}`;
+    if (unit.state !== 'open') return `unit ${unit.n} is ${unit.state}: a verdict is recorded on the unit in work`;
+    if (unit !== inWork(run.units)) return `unit ${unit.n} is not the unit in work: unit ${inWork(run.units)?.n} is`;
+    if (!unit.baseline && !unit.round) return `unit ${unit.n} has not started: set --baseline or --round first`;
+    Object.assign(unit, { verdict: word, verdictAt: new Date().toISOString(), verdictBy: run.session });
+    return '';
+}
 export interface Run
 {
     id: string; at: string; skill: Skill; root: string; args: string; target: string; staged: boolean;
@@ -30,6 +47,8 @@ export type Stamp = Pick<Taker, 'at' | 'n'>;
 export const LIVE_MINUTES = 120;
 const LOCK_STALE_MS = 30000;
 const GUARD_UNNAMED_MS = 4000;
+const AHEAD_MS = 5000;
+const START_SLACK_MS = 2000;
 const SWEEP_MS = 7 * 24 * 60 * 60 * 1000;
 const RUN_FILE = /^\d{8}-\d{6}-[0-9a-f]{4}\.json$/;
 
@@ -78,14 +97,32 @@ export function runsOf(root: string): { runs: Run[]; broken: string[]; unread: s
 }
 const pause = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 const ended = (pid: number): boolean => { try { process.kill(pid, 0); return false; } catch (err) { return (err as NodeJS.ErrnoException).code === 'ESRCH'; } };
-// The lock's text where its process is gone or it outlived any call; null where it stands or cannot be read.
+// A pid given to another process since: that one started after the file was written. `ps` alone tells a start without a slow shell, so on
+// Windows such a pid holds until the file is old.
+const startsSeen = new Map<string, boolean>();
+function reused(pid: number, written: number): boolean
+{
+    if (process.platform === 'win32' || Date.now() - written < START_SLACK_MS) return false;
+    const key = `${pid}:${written}`;
+    const known = startsSeen.get(key);
+    if (known !== undefined) return known;
+    // `etime` is [[days-]hours:]minutes:seconds, the same in every locale.
+    const got = /^\s*(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)\s*$/.exec(spawnSync('ps', ['-o', 'etime=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000, windowsHide: true }).stdout ?? '');
+    if (!got) return false;
+    const [days, hours, minutes, seconds] = got.slice(1).map((n) => Number(n ?? 0)) as [number, number, number, number];
+    const taken = Date.now() - (((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000 > written + START_SLACK_MS;
+    startsSeen.set(key, taken);
+    return taken;
+}
+// No holder: the process is gone or its pid is another's, or the file is older than any call, or dated ahead of the clock.
+const abandoned = (pid: number, written: number): boolean => { const age = Date.now() - written; return (pid > 0 && (ended(pid) || reused(pid, written))) || age > LOCK_STALE_MS || age < -AHEAD_MS; };
+// The lock's text where nobody holds it; null where it stands or cannot be read.
 function staleLock(file: string): string | null
 {
     try
     {
         const text = fs.readFileSync(file, 'utf8');
-        const pid = Number.parseInt(text, 10);
-        return (pid > 0 && ended(pid)) || Date.now() - fs.statSync(file).mtimeMs > LOCK_STALE_MS ? text : null;
+        return abandoned(Number.parseInt(text, 10), fs.statSync(file).mtimeMs) ? text : null;
     }
     catch { return null; }
 }
@@ -96,8 +133,9 @@ function clearGuard(guard: string): void
     try
     {
         const [pid] = fs.readdirSync(guard);
-        const age = Date.now() - fs.statSync(guard).mtimeMs;
-        if (pid === undefined ? age <= GUARD_UNNAMED_MS : !ended(Number(pid)) && age <= LOCK_STALE_MS) return;
+        const written = fs.statSync(guard).mtimeMs;
+        const age = Date.now() - written;
+        if (pid === undefined ? age <= GUARD_UNNAMED_MS && age >= -AHEAD_MS : !abandoned(Number(pid), written)) return;
         if (pid !== undefined) fs.rmSync(path.join(guard, pid), { force: true });
         fs.rmdirSync(guard);
     }

@@ -1023,10 +1023,13 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     reviewer seat (`codeReviewRan`) - unless the receipt says `carried:`; a PUSH line names what is published and is not
     judged (a side agent's note and the user's ruling 'Need any review run', 2026-10-22: `VERIFIED the checkpoint` passed
     with no review at all).
-    A `loop-quality` call proves by its run file alone (`quality-run-proof.mts`, a `HOOK_ENGINES` engine the gate
-    requires): the run that call planned or took - this session's takes between it and the next such call - and of it
-    the units that are done, or the started unit in work with its own `Outcome:` line, in the repository of the act.
-    Its words prove nothing, since two calls with the same words are two runs (2026-12-23).
+    `loop-quality` proves by the run files alone (`quality-run-proof.mts`, a `HOOK_ENGINES` engine the gate requires):
+    of every run this session took, the units in the act's repository that carry a recorded verdict (`quality-run.js set
+    <run id> <n> --verdict`, on the unit in work once it started) and are done, or in work in a run not handed off,
+    recorded by this session or an earlier taker. A result line of that type must stand in the transcript as a
+    cross-check and is never the proof: a count of printed lines was opened by a reprint or a closing line three reviews
+    running (2026-12-23). The review's time against the edits is the verdict's. Typed `alfred-loop-quality` with words a
+    run took is judged the same, else as the old code loop.
     The newest review of the code must also have STARTED after the last change to every file the commit takes in (2s
     slack, the receipt check's): its time is the transcript row's `timestamp` (`lastCodeReviewMs`; a plan review never
     counts), and a file whose mtime is later is named, `review-code` on it asked for (`editedAfterReview`). A file gone

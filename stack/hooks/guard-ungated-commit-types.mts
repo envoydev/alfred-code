@@ -11,7 +11,7 @@ export type ReceiptOpts = { gate: string, countAgainstTree: boolean, touchedProj
 export type Verdict = { waived: boolean, verified: boolean, problem: string | null, branch?: string, next?: string, quote?: string, answered?: string };
 export type ReviewSnapshot = { files: Record<string, unknown>, id?: unknown, ts?: unknown };
 export type CodeReview = { ts: number, targets: string[] | null, args?: string, base?: string };
-export type ScanCall = { id: string, at: number, seat: boolean, review: string | null, ts: number, apply: (ended: readonly string[]) => void, ended?: string[], seen?: boolean, byRun?: boolean };
+export type ScanCall = { id: string, at: number, seat: boolean, review: string | null, ts: number, apply: (ended: readonly string[]) => void, ended?: string[], seen?: boolean, loop?: { name: string, args: string, base: string, typed: boolean } | undefined };
 export type Proof = { at: number, kind: string, after: number, parts: string[] };
 export type PendingReceipt = { at: number, ts: number, cmd: string };
 export type ReceiptCall = PendingReceipt & { endTs: number, wrote: boolean };
@@ -33,6 +33,7 @@ export type Scan = {
   unprovenAt: Array<{ review: string, ts: number }>,
   // the loop-quality runs that ran on another repository than this act's
   elsewhere: Set<string>,
+  asks: Set<string>,
 };
 export type TurnView = { raw: string, gate: string | undefined, clean: string | null, bounds: number[] | null };
 export type ActSlices = { z: number, clause: string, before: string, after: string };

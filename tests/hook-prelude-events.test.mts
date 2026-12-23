@@ -66,7 +66,10 @@ test('a run proves the types its result lines name, and a receipt line asks for 
         [Q, ' - tests', [T]], [Q, ' on tests', [T]], [Q, ' for code and tests', [C, T]], [Q, ' architecture passed, tests passed', [A]], [Q, ' run (tests)', [T]], [Q, ' with code', [C]], [Q, ' all types', [Q]],
         [Q, '\u2019s tests', [T]], [Q, ' app tests', [T]], [Q, ' **tests**', [T]], [Q, ' `tests`', [T]], [Q, ' (all: architecture, code, tests)', [A, C, T]], [Q, ' unit tests', [Q]], [Q, ' code/tests', [C, T]],
         // a test result is no type, unless it stands right behind the name or is joined to another type
-        [Q, ' code passed, tests green', [C]], [Q, ' code on app, npm test 40/40', [C]], [Q, ' code: all tests pass', [C]], [Q, ' code, tests ok', [C]], [Q, ' code, tests: 40/40', [C]],
+        [Q, ' code passed, tests green', [C]], [Q, ' code on app, npm test 40/40', [C]], [Q, ' code: all tests pass', [C]], [Q, ' code, tests ok', [C, T]], [Q, ' code, tests: 40/40', [C, T]],
+        // a comma between two type words joins them
+        [Q, ' architecture, code, tests passed', [A, C, T]], [Q, ' architecture, code, and tests passed', [A, C, T]], [Q, ' code passed, tests added', [C]], [Q, ' code, 40 tests', [C]], [Q, ' code, 12 new tests', [C]], [Q, ' code - 3 tests', [C]],
+        [Q, ' code and tests added', [C, T]],
         [Q, ' code, 40/40', [C]], [Q, ' code, test suite green', [C]], [Q, ' code, the full tests passed', [C]], [Q, ' code, unit tests 214 pass', [C]], [Q, ' code + npm test', [C]],
         [Q, ' code and tests passed', [C, T]], [Q, ' tests passed', [T]], [Q, ' passed for code and tests', [C, T]], [Q, ': tests passed', [T]], [Q, ' on tests passed', [T]],
         [Q, ' passed', [Q], 'VERIFIED tests green, '], [Q, ', tests pass', [Q]], [Q, ' code | tests 40/40', [C]],

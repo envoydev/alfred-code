@@ -10,7 +10,7 @@ import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
 const require = createRequire(import.meta.url);
-// The code loop's spelling before 2.2.0 wrote no run file: it proves by its result line, as the other older loops do.
+// The code loop's spelling before 2.2.0: with words no run took, it proves by its result line, as the other older loops do.
 const OLD_CODE_LOOP = /(?:^|:)alfred-loop-quality$/i;
 
 // The repository a folder is in, a linked worktree the same as its main one; '' where git cannot say.
@@ -18,25 +18,46 @@ function repositoryOf(ctx: UngatedCommitContext, dir: string): string {
   try { return fs.realpathSync.native(path.resolve(dir, execFileSync(...ctx.gitSafe(['rev-parse', '--git-common-dir'], { cwd: dir, timeout: ctx.gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim())); } catch { return ''; }
 }
 
-// What a loop-quality call proves in the repository this act is in: the types its run held there and those whose units count
-// (quality-run-proof.mts). null where it proves none: a run on another repository, no run that is surely this call's, no unit ended.
-function ranHere(ctx: UngatedCommitContext, base: string, calls: { at: number[], lines: string[] }, i: number, ended: readonly string[]): { types: string, met: string[] } | null {
-  let units: Array<{ root: string, part: string, counts: boolean }> | null = null;
-  try { units = (require('./quality-run-proof.mts') as typeof import('./quality-run-proof.mts')).provenBy(base, String(ctx.payload.session_id ?? ''), calls, i, ended); } catch { units = null; }
-  if (!units) return null;
+// The loop-quality calls of the session are proven together, by the run files: every run this session took, a type for each unit in the
+// act's repository whose verdict counts (quality-run-proof.mts) and whose result line stands somewhere in the transcript. The line is a
+// cross-check alone. Returns the calls judged here; one call by the old spelling is left to the old code loop where no run took its
+// words. A run file or a module that cannot be read proves nothing.
+function proveRuns(ctx: UngatedCommitContext, calls: ScanCall[], lines: ReadonlySet<string>): Set<ScanCall> {
+  let judged = calls.filter((k) => k.loop && !OLD_CODE_LOOP.test(k.loop.name));
+  let runs: import('./quality-run-proof.mts').Taken[] = [];
+  try {
+    const proof = require('./quality-run-proof.mts') as typeof import('./quality-run-proof.mts');
+    const me = String(ctx.payload.session_id ?? '');
+    runs = [...new Map(calls.flatMap((k) => (k.loop ? proof.takenRuns(k.loop.base, me) : [])).map((run) => [run.id, run])).values()];
+    judged = calls.filter((k) => k.loop && (!OLD_CODE_LOOP.test(k.loop.name) || runs.some((run) => proof.sameWords(run.args, k.loop?.args ?? ''))));
+  } catch { runs = []; }
+  const call = judged[0]?.loop;
+  if (!call) return new Set();
   const here = repositoryOf(ctx, ctx.root);
   // one git call a folder, however many units lie in it
-  const repos = new Map([...new Set(units.map((u) => u.root))].map((dir) => [dir, repositoryOf(ctx, dir)]));
-  const all = units.map((u) => ({ ...u, repo: repos.get(u.root) ?? '' }));
-  const mine = here ? all.filter((u) => u.repo === here) : [];
-  const counted = all.filter((u) => u.counts);
-  if (!mine.length && counted.length) {
-    const blind = here ? counted.find((u) => !u.repo)?.root : ctx.root;
+  const repos = new Map([...new Set(runs.flatMap((run) => run.units.map((u) => u.root)))].map((dir) => [dir, repositoryOf(ctx, dir)]));
+  const short: Record<string, string> = { 'architecture-quality': 'architecture', 'code-quality': 'code', 'test-coverage-quality': 'tests' };
+  const counted = runs.flatMap((run) => run.units).filter((u) => u.at > 0 && lines.has(u.part));
+  let held = false;
+  for (const run of runs) {
+    const mine = here ? run.units.filter((u) => repos.get(u.root) === here) : [];
+    held ||= mine.length > 0;
+    for (const u of mine) if (u.ask && lines.has(u.part)) ctx._scan.asks.add(u.ask);
+    const ended = mine.filter((u) => u.at > 0 && lines.has(u.part));
+    if (!ended.length) continue;
+    for (const met of ctx.reviewsMet(call.name, [...new Set(mine.map((u) => short[u.part] ?? ''))].join(', '), ended.map((u) => u.part))) ctx._scan.ran.add(met);
+    // the review's time is its verdict's: an edit behind that was not reviewed
+    const ts = Math.max(...ended.map((u) => u.at));
+    ctx._scan.reviews.push(ts);
+    if (judged.some((k) => k.loop?.typed)) ctx._scan.typedDone.push(ts);
+    ctx._scan.codeReviews.push({ ts, targets: ctx.reviewTargets(call.name, run.args, run.root), args: run.args, base: run.root });
+    for (const k of judged) if (k.id) ctx._scan.done.add(k.id);
+  }
+  if (!held && counted.length) {
+    const blind = here ? counted.find((u) => !repos.get(u.root))?.root : ctx.root;
     ctx._scan.elsewhere.add(blind ? `ran, but git cannot name the repository of ${path.basename(blind)}` : `ran on ${[...new Set(counted.map((u) => path.basename(u.root)))].join(', ')}, not on ${path.basename(ctx.root)}`);
   }
-  const met = [...new Set(mine.filter((u) => u.counts).map((u) => u.part))];
-  const short: Record<string, string> = { 'architecture-quality': 'architecture', 'code-quality': 'code', 'test-coverage-quality': 'tests' };
-  return met.length ? { types: [...new Set(mine.map((u) => short[u.part] ?? ''))].join(', '), met } : null;
+  return new Set(judged);
 }
 
 export function transcriptScan(ctx: UngatedCommitContext) {
@@ -47,7 +68,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
   // answer, its labels and when it landed; done: the tool_use ids of the review calls that counted; typedDone: when each
   // typed review that counted started.
   ctx._scan = { ran: new Set(), labels: new Set(), typed: [], typedRaw: [], reviews: [], reviewSeat: false, codeReviews: [], answers: [], refused: new Set(),
-    done: new Set(), typedDone: [], unprovenFindings: [], unprovenAt: [], elsewhere: new Set() };
+    done: new Set(), typedDone: [], unprovenFindings: [], unprovenAt: [], elsewhere: new Set(), asks: new Set() };
   const tp = ctx.payload.transcript_path;
   if (!tp) return ctx._scan;
   // A Skill or seat call counts once the scan is done, and only when its result was no error: a call another hook
@@ -61,9 +82,6 @@ export function transcriptScan(ctx: UngatedCommitContext) {
   // report of a seat dispatched after the call (review-code and review-security hand a large change to one).
   const calls: ScanCall[] = [];
   const proofs: Proof[] = [];
-  // filled once every row is read; a call's `apply` reads them
-  const loops: number[] = [];
-  const loopCalls: { at: number[], lines: string[] } = { at: [], lines: [] };
   const seatIds = new Set();
   const seatDone = new Set();
   const agentAt = new Map();
@@ -142,11 +160,9 @@ export function transcriptScan(ctx: UngatedCommitContext) {
             const seat = b.name !== 'Skill' && ctx.REVIEW_SEAT.test(named);
             const review = b.name === 'Skill' && ctx.REVIEW_SKILL.test(named.trim()) ? ctx.reviewKind(named) : null;
             if (seat && b.id) seatIds.add(String(b.id));
-            const byRun = review === 'loop-quality' && !OLD_CODE_LOOP.test(named.trim());
-            calls.push({ id: b.id ? String(b.id) : '', at: at + i, seat, review, ts, byRun, apply: (ended) => {
-              const run = byRun ? ranHere(ctx, base, loopCalls, loops.indexOf(at + i), ended ?? []) : undefined;
-              if (run === null) return;
-              if (b.name === 'Skill') for (const met of ctx.reviewsMet(named, run ? run.types : b.input.args, run ? run.met : ended)) ctx._scan.ran.add(met);
+            const loop = review === 'loop-quality' ? { name: named.trim(), args: String(b.input.args ?? ''), base, typed: false } : undefined;
+            calls.push({ id: b.id ? String(b.id) : '', at: at + i, seat, review, ts, loop, apply: (ended) => {
+              if (b.name === 'Skill') for (const met of ctx.reviewsMet(named, b.input.args, ended)) ctx._scan.ran.add(met);
               if (seat) { ctx._scan.reviews.push(ts); ctx._scan.reviewSeat = true; ctx._scan.codeReviews.push({ ts, targets: ctx.briefTargets(b.input.prompt, base) }); }
               if (review) ctx._scan.reviews.push(ts);
               if (review && review !== 'verify-plan') ctx._scan.codeReviews.push({ ts, targets: ctx.reviewTargets(named, b.input.args, base), args: String(b.input.args || ''), base });
@@ -259,11 +275,9 @@ export function transcriptScan(ctx: UngatedCommitContext) {
           const review = ctx.reviewKind(name);
           const typedArgs = (/<command-args>([\s\S]*?)<\/command-args>/.exec(text) || [])[1];
           const base = row.cwd || ctx.projectDir || ctx.root;
-          const byRun = review === 'loop-quality' && !OLD_CODE_LOOP.test(String(name));
-          calls.push({ id: '', at, seat: false, review, ts, byRun, apply: (ended) => {
-            const run = byRun ? ranHere(ctx, base, loopCalls, loops.indexOf(at), ended ?? []) : undefined;
-            if (run === null) return;
-            for (const met of ctx.reviewsMet(name, run ? run.types : typedArgs, run ? run.met : ended)) ctx._scan.ran.add(met);
+          const loop = review === 'loop-quality' ? { name: String(name), args: String(typedArgs ?? ''), base, typed: true } : undefined;
+          calls.push({ id: '', at, seat: false, review, ts, loop, apply: (ended) => {
+            for (const met of ctx.reviewsMet(name, typedArgs, ended)) ctx._scan.ran.add(met);
             ctx._scan.reviews.push(ts);
             ctx._scan.typedDone.push(ts);
             if (review !== 'verify-plan') ctx._scan.codeReviews.push({ ts, targets: ctx.reviewTargets(name, typedArgs, base), args: String(typedArgs || ''), base });
@@ -333,13 +347,9 @@ export function transcriptScan(ctx: UngatedCommitContext) {
     const top = open[open.length - 1];
     if (top && ctx.reviewProof(top.review) === (e.proof as Proof).kind && (!(e.proof as Proof).after || (e.proof as Proof).after > top.at)) proven.add(open.pop());
   }
-  // the loop-quality calls in order, and the types printed behind any of them: what a call's run is matched and judged by
-  const quality = reviewCalls.filter((k) => k.byRun);
-  loops.push(...quality.map((k) => k.at));
-  loopCalls.at = quality.map((k) => k.ts);
-  loopCalls.lines = quality.flatMap((k) => k.ended ?? []);
+  const byRun = proveRuns(ctx, reviewCalls, new Set(proofs.filter((p) => p.kind === 'outcome').flatMap((p) => p.parts)));
   for (const k of calls) {
-    if (k.id && ctx._scan.refused.has(k.id)) continue;
+    if (byRun.has(k) || (k.id && ctx._scan.refused.has(k.id))) continue;
     if (k.seat && !seatDone.has(k.id)) continue;   // a seat still running, or one whose result is not on record
     if (k.review && !proven.has(k)) continue;      // a review skill with no result line yet
     if (k.id) ctx._scan.done.add(k.id);

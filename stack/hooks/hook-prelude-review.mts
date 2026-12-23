@@ -188,9 +188,10 @@ function typesIn(text: string): Array<[string, string]>
 }
 // A test RESULT names no type: a test command or a kind of test, and 'tests green' or 'tests: 40/40'. An outcome is a claim all the
 // same where it stands right behind the name, or joined to another type ('code and tests passed').
-const TEST_RUN = /\b(?:npm|pnpm|yarn|bun|dotnet|cargo|go|node[ \t]+--)[ \t]*(?:run[ \t]+)?tests?\b|\btest[ \t]+suites?\b|\b(?:unit|integration|e2e|full)[ \t]+tests?\b/gi;
-const TEST_OUTCOME = /\btests?\b[ \t]*:?[ \t]*(?:\d+|(?:(?:are|all|now|still)[ \t]+)*(?:green|pass(?:es|ed|ing)?|ok)\b)/gi;
-const JOINED = /(?:architecture|code|tests?)[*_`]*[ \t]*(?:and|&|\+|\/)[ \t*_`]*$/i;
+const TEST_RUN = /\b(?:npm|pnpm|yarn|bun|dotnet|cargo|go|node[ \t]+--)[ \t]*(?:run[ \t]+)?tests?\b|\btest[ \t]+suites?\b|\b(?:unit|integration|e2e|full)[ \t]+tests?\b|\b\d+[ \t]+(?:new[ \t]+)?tests?\b/gi;
+const TEST_OUTCOME = /\btests?\b[ \t]*:?[ \t]*(?:\d+|(?:(?:are|all|now|still)[ \t]+)*(?:green|pass(?:es|ed|ing)?|ok|added)\b)/gi;
+// a comma between two type words joins them as 'and' does; a word between it and the first ('code passed, tests') parts them
+const JOINED = /(?:architecture|code|tests?)[*_`]*[ \t]*(?:,[ \t]*(?:and\b|&)?|and|&|\+|\/)[ \t*_`]*$/i;
 const RIGHT_BEHIND = /^(?:['\u2019]s)?[^A-Za-z,|]*(?:(?:on|for)[^A-Za-z,|]+)?$/;
 const noResults = (text: string, behindName: boolean): string => text.replace(TEST_RUN, ' ')
     .replace(TEST_OUTCOME, (hit, at: number, all: string) => (JOINED.test(all.slice(0, at)) || (behindName && RIGHT_BEHIND.test(all.slice(0, at))) ? hit : ' '));

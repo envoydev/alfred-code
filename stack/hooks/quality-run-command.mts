@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { low } from './workspace-file.mts';
 import { PARTS, SHORT, pathsOf, quoteWord, readArgs, type Skill } from './quality-args.mts';
-import { clearRefused, dropRun, isLive, isRunId, lastOf, markRefused, newRunId, nextTaken, readRun, refusedOf, runToResume, runsDir, runsOf, sessionId, stampOf, sweep, transcriptOf, unfinished, unwritable, withLock, writeRun, type Run, type Stamp, type UnitState } from './quality-run-store.mts';
+import { VERDICTS, clearRefused, dropRun, recordVerdict, unsaid, isLive, isRunId, lastOf, markRefused, newRunId, nextTaken, readRun, refusedOf, runToResume, runsDir, runsOf, sessionId, stampOf, sweep, transcriptOf, unfinished, unwritable, withLock, writeRun, type Run, type Stamp, type UnitState } from './quality-run-store.mts';
 import { Refusal, brokenHolds, brokenIn, fileNote, handOffLine, handedOn, heldLine, hereOf, holdsOn, idOf, joinedAt, leaveOut, lostHolds, markGone, nameOf, notWritten, openOf, projectsOf, refuse, rootOf, say, sayAnswers, sayRun, sayState, tidy, unitLine, withAnswer, type Here, type Line } from './quality-run-units.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./quality-run.js', import.meta.url));
@@ -165,7 +165,14 @@ function change(here: Here, id: string, rest: string[]): void
     const round = value('--round');
     const answer = value('--answer');
     const first = value('--first');
-    if (answer !== undefined)
+    const verdict = value('--verdict');
+    if (verdict !== undefined)
+    {
+        const why = recordVerdict(run, unit, verdict);
+        if (why) return refuse(why);
+        say(`unit ${unit.n}: verdict ${verdict}`);
+    }
+    else if (answer !== undefined)
     {
         unit.answers = withAnswer(unit, run.skill, answer, tidy(rest.slice(rest.indexOf('--answer') + 2).join(' ')));
         say(`unit ${unit.n}: answers ${unit.answers.join(', ')}`);
@@ -182,6 +189,7 @@ function change(here: Here, id: string, rest: string[]): void
     {
         if (!/^[0-9a-f]{7,64}$/i.test(baseline)) return refuse('--baseline takes a commit sha');
         unit.baseline = baseline;
+        unsaid(unit);
         say(`baseline ${baseline}`);
     }
     else if (round !== undefined)
@@ -189,13 +197,17 @@ function change(here: Here, id: string, rest: string[]): void
         if (!/^[1-3]$/.test(round)) return refuse(`--round takes 1 to ${MAX_ROUNDS}: the cap holds over all sessions`);
         if (Number(round) < unit.round) return refuse(`unit ${unit.n} is at round ${unit.round}: a lower round is refused, since the cap holds over all sessions`);
         unit.round = Number(round);
+        unsaid(unit);
         say(`round ${round}`);
     }
     else
     {
         const state = rest[1];
         if (state !== 'done' && state !== 'blocked' && state !== 'skipped') return refuse('set takes done, blocked or skipped, --baseline <sha>, --round <k> or --answer <kind>');
-        Object.assign(unit, { state, by: run.session });
+        // Where the file takes no write, no verdict could be recorded: the step goes on to say so, with the whole list.
+        if (state === 'done' && run.skill === 'loop' && !unit.verdict && !unwritable(run.root)) return refuse(`unit ${unit.n} has no verdict: record it first - set ${run.id} ${unit.n} --verdict <${VERDICTS.join('|')}>`);
+        if (state !== 'done') unsaid(unit);
+        unit.state = state;
         unit.note = tidy(value('--note') ?? '');
         say(`unit ${unit.n}: ${state}`);
     }

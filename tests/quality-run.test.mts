@@ -38,7 +38,19 @@ const session = (acct: string, sid: string, minutesAgo = 0): void =>
     const at = new Date(Date.now() - minutesAgo * 60000);
     fs.utimesSync(file, at, at);
 };
+// A loop unit is done only with a verdict, so `run` records one before each `done`; `exact` is the call alone. A verdict the engine
+// refuses changes nothing, and the `done` behind it says why.
 const run = (cwd: string, acct: string, sid: string, ...args: string[]) =>
+{
+    const [command, id, n, state] = args;
+    if (command === 'set' && state === 'done')
+    {
+        const verdict = () => exact(cwd, acct, sid, 'set', String(id), String(n), '--verdict', 'SATISFIED');
+        if (/has not started/.test(verdict().err)) { exact(cwd, acct, sid, 'set', String(id), String(n), '--round', '1'); verdict(); }
+    }
+    return exact(cwd, acct, sid, ...args);
+};
+const exact = (cwd: string, acct: string, sid: string, ...args: string[]) =>
 {
     const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_CONFIG_DIR: acct, CLAUDE_CODE_SESSION_ID: sid } });
     return { code: r.status, out: r.stdout.trim().split('\n'), err: r.stderr.trim() };
@@ -947,6 +959,42 @@ require('node:module').syncBuiltinESMExports();`);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(fs.readFileSync(lock, 'utf8').endsWith(' another'), 'another call\'s lock stands');
 });
+test('a verdict is recorded on the unit in work of a loop alone, and a loop unit is done only with one', () =>
+{
+    const w = workspace(['app', 'backend']);
+    const acct = account();
+    session(acct, 's1');
+    const call = (...args: string[]) => exact(w.root, acct, 's1', ...args);
+    const id = idOf(call(...loop('code, tests app')).out);
+    const unit = (n: number) => stored(w.root, id).units[n - 1];
+    const set = (...args: string[]) => call('set', id, ...args);
+    assert.match(set('1', '--verdict', 'SATISFIED').err, /unit 1 has not started: set --baseline or --round first/);
+    set('1', '--round', '1');
+    assert.match(set('1', '--verdict', 'BLOCKED').err, /--verdict takes SATISFIED, PLATEAU or CAPPED/);
+    set('2', '--round', '1');
+    assert.match(set('2', '--verdict', 'CAPPED').err, /unit 2 is not the unit in work: unit 1 is/);
+    const bare = set('1', 'done');
+    assert.deepStrictEqual([bare.code, unit(1).state], [2, 'open']);
+    assert.match(bare.err, new RegExp(`set ${id} 1 --verdict <SATISFIED\\|PLATEAU\\|CAPPED>`));
+    for (const again of [['--round', '2'], ['--baseline', 'abc1234']])
+    {
+        assert.deepStrictEqual(set('1', '--verdict', 'SATISFIED').out, ['unit 1: verdict SATISFIED']);
+        assert.deepStrictEqual([unit(1).verdict, unit(1).verdictBy, Number.isFinite(Date.parse(unit(1).verdictAt))], ['SATISFIED', 's1', true]);
+        set('1', ...again);
+        assert.strictEqual(unit(1).verdict, undefined, again[0]);
+    }
+    set('1', '--verdict', 'PLATEAU');
+    set('1', 'done', '--note', 'PLATEAU');
+    assert.strictEqual(unit(1).verdict, 'PLATEAU');
+    assert.match(set('1', '--verdict', 'CAPPED').err, /unit 1 is done/);
+    set('2', '--verdict', 'CAPPED');
+    set('2', 'blocked');
+    assert.strictEqual(unit(2).verdict, undefined);
+    const capture = idOf(call('plan', '--skill', 'capture', '--', 'code app').out);
+    call('set', capture, '1', '--round', '1');
+    assert.match(call('set', capture, '1', '--verdict', 'SATISFIED').err, /--verdict is a loop's/);
+    assert.strictEqual(call('set', capture, '1', 'done', '--note', 'x').code, 0);
+});
 test('a call killed while it took a stale lock away costs the next one seconds, and its leftovers go', () =>
 {
     const dead = String(spawnSync(process.execPath, ['-e', '']).pid);
@@ -972,6 +1020,36 @@ test('a call killed while it took a stale lock away costs the next one seconds, 
     assert.strictEqual(run(w.root, acct, 's1', ...loop('code app')).code, 0);
     for (const name of [...gone, 'claim.lock.break']) assert.ok(!fs.existsSync(at(name)), name);
     assert.ok(fs.existsSync(at(kept)), 'a live call\'s file stays');
+});
+test('a lock or a guard dated in the future is stale, and so is one whose pid another process has taken', { timeout: 120000 }, () =>
+{
+    const dead = String(spawnSync(process.execPath, ['-e', '']).pid);
+    const acct = account();
+    session(acct, 's1');
+    const stuck = (name: string, pid: string, seconds: number, guard = false, limit = 12000) =>
+    {
+        const w = workspace(['app']);
+        const lock = path.join(runsAt(w.root), 'claim.lock');
+        put(lock, `${pid} 0a`);
+        const at = new Date(Date.now() + seconds * 1000);
+        fs.utimesSync(lock, at, at);
+        if (guard) { fs.mkdirSync(`${lock}.break`); fs.utimesSync(`${lock}.break`, at, at); }
+        const from = Date.now();
+        const r = spawnSync(process.execPath, [SCRIPT, ...loop('code app')], { cwd: w.root, encoding: 'utf8', timeout: limit, env: { ...BASE_ENV, CLAUDE_CONFIG_DIR: acct, CLAUDE_CODE_SESSION_ID: 's1' } });
+        return { code: r.status, ms: Date.now() - from, name };
+    };
+    for (const got of [stuck('a lock from the future', String(process.pid), 3600), stuck('a guard from the future', dead, 3600, true)])
+        assert.strictEqual(got.code, 0, `${got.name}: ${got.ms} ms`);
+    if (process.platform === 'win32') return;
+    const later = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+    try
+    {
+        const got = stuck('a pid taken after the lock was made', String(later.pid), -15);
+        assert.strictEqual(got.code, 0, `${got.name}: ${got.ms} ms`);
+        const holder = stuck('a holder older than its lock', String(later.pid), 0, false, 7000);
+        assert.strictEqual(holder.code, null, `${holder.name}: ${holder.ms} ms`);
+    }
+    finally { later.kill(); }
 });
 test('with a stale lock lying there, two calls never both act, however late one takes it away', async () =>
 {
