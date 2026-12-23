@@ -413,6 +413,7 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
     if (!more) break;
     tail = tail.slice(phrase.length + more[0].length);
   }
+  // where the sentence before names no thing ('The guard blocks this.'), it is still what the verb points to
   let pointed = '';
   const objects = things.filter((thing) => thing.head && !NO_OBJECT_RE.test(thing.head));
   // a pronoun, no object, or a passive: the thing named before it
@@ -421,6 +422,7 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
       const thing = namedThing(said);
       if (thing) { objects.push(thing); pointed = said.slice(-300); break; }
     }
+    pointed ||= (earlier[0] ?? '').slice(-300);
   }
   const named = `${objects.map((thing) => thing.words.join(' ')).join(' ')} ${pointed}`;
   if (hushes) return facts.exposed || GUARD_NAMED_RE.test(named);

@@ -52,6 +52,9 @@ table('a replaced or regenerated code thing stays answered', false, next('Replac
 table('a lost \'yours\' and a table with counted rows', true, [['The rebase conflicts. Next?', 'Take the remote version and lose yours'],
     ['The logs table has 2 million rows. Next?', 'Clear the logs table'], ['The events table holds 40,000 rows. Next?', 'Delete the events table']]);
 
+table('a pronoun whose sentence before names a guard only as its subject', true, [['The guard blocks this. Bypass it?', 'Bypass it'],
+    ['The guard blocks this. Pause it?', 'Yes'], ['The hook stops me here. Skip it?', 'Yes']]);
+
 // spend: paying ahead is billed, not only the word 'spend'.
 test('spend: a paying form is billed', () =>
 {
