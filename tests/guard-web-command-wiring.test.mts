@@ -46,7 +46,7 @@ test('the screen row fails closed on both routes, the record row stays fail-open
 test("the clipboard row rides the secret masker's PostToolUse process", () =>
 {
     const masker = read('stack/hooks/guard-secret-value-steps.mts'); // the masker's run moved here with its clipboard line (Rule L, task H4)
-    assert.match(masker, /try \{ \(require\(pathMod\.join\(import\.meta\.dirname, 'guard-web-command-command\.mts'\)\) as typeof import\('\.\/guard-web-command-command\.mts'\)\)\.clipboardFromMasker\((?:\w+\.)?payload as never\); \} catch/, 'a require inside a try');
+    assert.match(masker, /try \{ withinBudget\(ctx, \(\) => \(require\(pathMod\.join\(import\.meta\.dirname, 'guard-web-command-command\.mts'\)\) as typeof import\('\.\/guard-web-command-command\.mts'\)\)\.clipboardFromMasker\((?:\w+\.)?payload as never\)\); \} catch/, 'a require inside a try, under the masker\'s time limit');
     assert.match(manifest.hooks.find((row) => row.file === 'guard-secret-value.js' && row.matcher === '@PostToolUse:Bash')?.note ?? '', /clipboard row rides this process/);
 });
 

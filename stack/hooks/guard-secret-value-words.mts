@@ -37,8 +37,10 @@ const LONG_DIGIT_RUN = /\d{4}/;
 export const SHORT_VALUE_MAX = 3;
 // A store value of one character is never masked, whatever its key (`PIN=7` would hide every standalone 7); two or more are.
 export const STORE_VALUE_MIN = 2;
-// The value shapes the stack's credentials take - the owner of `credential-literal-shapes` (meta/shared-rules.json); each site there copies this line.
-export const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
+// The lookbehind in the `eyJ` branch keeps a long `eyJ-eyJ-...` run to one scan: only the first start in a run is tried,
+// and it covers every later one.
+// The value shapes the stack's credentials take -the owner of `credential-literal-shapes` (meta/shared-rules.json); each site there copies this line.
+export const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
 // A credential file is small - a settings.json is under 10 KB - so the cap costs this gate nothing
 // on the files it exists for. Past it a file is judged by its FIRST MAX_BYTES, and a Read naming
 // `offset` / `limit` by the lines it asks for (audit 2026-10-30 HK-07: a 600KB dotenv and a 910KB
@@ -157,7 +159,9 @@ export const storeValueMasked = (key: unknown, value: string) => isLive(value) &
 const EMBEDDED_PAIR = /((?:^|[;,])\s*(?:password|pwd)\s*=\s*)([^;,]*)/gi;
 // L1-11: a pair after a blank (`host=db user=app password=x`, libpq's DSN) ends at the next blank; the `;` and `,` pairs above keep their own reading.
 const EMBEDDED_SPACE_PAIR = /((?<=[^;,\s])\s+(?:password|pwd)\s*=\s*)(?!<set \()([^;,\s]*)/gi;
-export const EMBEDDED_URL = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)([^@\s/]+)(?=@)/gi;
+// The scheme is read backwards from the `://`, not forwards from each word boundary: a long `a.b.c...` run cost the square
+// of its length, and the masker's time with it (G2-16). Group 1 starts at the `://`; the scheme before it stays as written.
+export const EMBEDDED_URL = /(:\/\/(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s:/@]*:)([^@\s/]+)(?=@)/gi;
 // A `Bearer <token>` under any key (SG1 Change 1; RFC 6750 section 2.1's b64token): the space excused the whole value
 // as a sample, so the token alone is judged - a known shape, or a credential-like token with no sample tell.
 const EMBEDDED_BEARER = /(\bBearer +)([A-Za-z0-9\-._~+/]+=*)(?![A-Za-z0-9\-._~+/=$%{#])/gi;
@@ -267,7 +271,7 @@ const PEM_BEGIN_LINE = /^\s*-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\s*$/;
 export const GPG_PRIVATE = /^\s*(?:Key:\s*)?\((?:\d+:)?(?:protected-)?private-key\b/m;
 const PPK_HEAD = /^PuTTY-User-Key-File-\d+:/;
 export const HCL_BLOCK = /^\s*([\w-]+)((?:\s+"[^"]*")*)\s*\{\s*$/;
-const YAML_KEY_LINE = /^\s*(?:"[^"]*"|'[^']*'|[^\s#'"{}[\]|>!&*%@,=][^#=]*?)\s*:(?:\s|$)/;
+const YAML_KEY_LINE = /^\s*(?:"[^"]*"|'[^']*'|[^\s#'"{}[\]|>!&*%@,=][^#=]*?)(?<!\s)\s*:(?:\s|$)/;
 export const baseOf = (file: unknown): string => pathMod.basename(String(file));
 export const extOf = (file: unknown): string => { const b = baseOf(file); const i = b.lastIndexOf('.'); return i > 0 ? b.slice(i + 1).toLowerCase() : ''; };
 export function kindByName(file: string): string | null {

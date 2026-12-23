@@ -79,7 +79,16 @@ export function expandBraces(p: string): string[] {
   }
 }
 const GLOB_CHARS = /[*?[]/;
-const globToRe = (pat: string) => new RegExp('^' + pat.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]') + '$');
+const globPart = (part: string) => part.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\?/g, '[^/]');
+// Each star but the last is settled at its part's first match and never revisited (a lookahead read back by its number),
+// so a word with many stars costs one pass over a name: with plain `[^/]*` it cost the masker minutes (G2-16). Every part
+// is of one fixed width, so the first match is as good as any. A star inside `[...]` keeps the plain spelling.
+const globToRe = (pat: string) => {
+  if (/\[[^\]]*\*/.test(pat)) return new RegExp('^' + globPart(pat).replace(/\*/g, '[^/]*') + '$');
+  const [head, ...rest] = pat.split(/\*+/).map(globPart) as [string, ...string[]];
+  const tail = rest.pop();
+  return new RegExp(`^${head}${rest.map((part, i) => `(?=([^/]*?${part}))\\${i + 1}`).join('')}${tail === undefined ? '' : `[^/]*${tail}`}$`);
+};
 // `cat .env*` and `cat .claude/*.json` name the file as surely as spelling it out. ONE directory
 // listing per glob token - the first anchor that has a match wins, and only the LAST path component
 // may glob (a glob in a directory component would need a walk, and this hook runs on every Bash call).

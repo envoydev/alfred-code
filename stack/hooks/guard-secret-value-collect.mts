@@ -28,9 +28,11 @@ function lineRedactor(): LineRedactor {
   // a config file by its extension, a dotfile or a file with no extension (`.pgpass`, `.kube/config`, `credentials`)
   const CONFIG_FILE = /(?:^|\/)(?:\.env[^/]*|[^/.]+|\.[^/.]+|[^/]*\.(?:json|jsonc|json5|ya?ml|ini|toml|properties|conf|config|cfg|cnf|env|tfvars|tf|hcl|xml|pubxml|publishsettings|ppk))$/i;
   const JSON_PAIR = /("((?:[^"\\]|\\.)*)"\s*:\s*")((?:[^"\\]|\\.)*)"/g;
-  const YAML_PAIR = /^(\s*(?:-\s+)?)(:?[A-Za-z_][\w.-]*|"[^"]*"|'[^']*')(\s*:\s+)(['"]?)([^\s'"#][^#]*?)\4(\s*(?:#.*)?)$/;
+  // A value ends on a non-space: the tail is then tried once per run of blanks, not once per blank in it, which cost the
+  // square of a padded line's length (G2-16). The same matches as before.
+  const YAML_PAIR = /^(\s*(?:-\s+)?)(:?[A-Za-z_][\w.-]*|"[^"]*"|'[^']*')(\s*:\s+)(['"]?)([^\s'"#][^#]*?)\4(?<!\s)(\s*(?:#.*)?)$/;
   const YAML_ENV_ITEM = /^(\s*-\s+)([A-Za-z_][\w.-]*)=(.*)$/;
-  const INI_STREAM_PAIR = /^(\s*)([A-Za-z_][\w.-]*|\/\/[^=\s]+)(\s*=\s*)(.*?)\s*$/;
+  const INI_STREAM_PAIR = /^(\s*)([A-Za-z_][\w.-]*|\/\/[^=\s]+)(\s*=\s*)((?:.*?\S)?)\s*$/;
   const NONE = new Set<string>();
   let file: string | null = null;
   let kind: string | null = null;
@@ -42,7 +44,7 @@ function lineRedactor(): LineRedactor {
   // A line of the project's `.sensitive-data` (audit 2026-10-20 H3: a diff of it or a walk through it printed every value
   // raw, though the start line says a printed value is masked): every live value whatever its key, and a line that is no
   // `KEY=value` pair whole - the store is the user's, its format no promise.
-  const SENSITIVE_PAIR = /^(\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=\s*)(.*?)\s*$/;
+  const SENSITIVE_PAIR = /^(\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=\s*)((?:.*?\S)?)\s*$/;
   const SENSITIVE_PREFIX = /^(?:[A-Za-z]:)?(?:[^\s:]*:)?(?:[^\s:]*[\\/])?(\.sensitive-data|\.secrets|\.env(?:\.[^\s:\\/]+)?)(?::\d+){0,2}[:-]/;
   // A3: a pair of the data root's store (not a dotenv, not the key file) is masked only where its key names a credential or its value looks like one
   const sensitiveBody = (body: string, store: boolean = false) => {
@@ -156,7 +158,8 @@ export function appendRow(build: () => object): void {
 // credential verdicts): PostToolUseFailure takes no replacement output - a stated ceiling - and Cursor replaces
 // output for MCP tools alone.
 export const msOr = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
-export const WITHHELD = 'output withheld: the masker ran out of time';
+// It says first that the command ran: a model that saw no output could run an edit a second time (G2-16).
+export const WITHHELD = 'The command ran. Check the files it changed before you run it again. output withheld: the masker ran out of time';
 export const WITHHELD_FAILED = 'output withheld: the masker failed';
 export const spentMs = () => Math.round(process.uptime() * 1000);
 const JSON_CONFIG = /(?:^|[\\/])(?:\.mcp\.json|\.claude[\\/]settings[^\\/]*\.json)$/i;

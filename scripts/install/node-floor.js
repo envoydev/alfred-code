@@ -8,17 +8,15 @@ const { NODE_FLOOR_RANGE, FLOOR, VERSION_SHAPE, FLOOR_LINE, NODE_FLOOR_INLINE } 
 /**
  * Says whether a Node version is under the floor.
  * @param {unknown} version - A version as `process.versions.node` or `node -v` spells it, with or without a leading 'v'.
- * @returns {string | null} The one line naming the version and the floor, or null at or above the floor and for a version that does not parse.
+ * @param {string} [execPath] - The Node that runs, named in the line.
+ * @returns {string | null} The one line naming the version, its path and the floor, or null at or above the floor and for a version that does not parse.
  */
-function nodeFloorLine(version)
+function nodeFloorLine(version, execPath = process.execPath)
 {
     if (typeof version !== 'string') return null;
     const found = VERSION_SHAPE.exec(version.trim());
     if (!found) return null;
-    const [major, minor, patch] = [Number(found[1]), Number(found[2]), Number(found[3])];
-    const onFloor = major > FLOOR.major
-        || (major === FLOOR.major && (minor > FLOOR.minor || (minor === FLOOR.minor && patch >= FLOOR.patch)));
-    return onFloor ? null : FLOOR_LINE(`${found[1]}.${found[2]}.${found[3]}`);
+    return Number(found[1]) >= FLOOR.major ? null : FLOOR_LINE(`${found[1]}.${found[2]}.${found[3]}`, execPath);
 }
 
 /**

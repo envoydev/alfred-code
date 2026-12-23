@@ -147,7 +147,8 @@
                 "args": [
                   "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-data-class.js"
                 ],
-                "timeout": 10
+                "timeout": 30,
+                "onFailure": "block"
               }
             ]
           },
@@ -160,7 +161,8 @@
                 "args": [
                   "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-data-class.js"
                 ],
-                "timeout": 10
+                "timeout": 30,
+                "onFailure": "block"
               }
             ]
           },
@@ -201,7 +203,8 @@
                 "args": [
                   "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-unapproved-dispatch.js"
                 ],
-                "timeout": 10
+                "timeout": 30,
+                "onFailure": "block"
               }
             ]
           },

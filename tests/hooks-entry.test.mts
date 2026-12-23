@@ -95,7 +95,7 @@ test('the block is a valid plugin hooks object: node launcher, timeout 10 (30 fo
                 // Each dispatcher runs its guards in one process: their 10s each, summed.
                 const script = scriptOf(h).split(' ')[0] ?? '';
                 const expected = event === 'Stop' && /^(check-turn-build|history-session)\.js$/.test(script) ? 60
-                    : event === 'PreToolUse' && /^guard-(ungated-commit|cross-project-write|config-protection)\.js$/.test(script) ? 30   // the fail-closed MCP rows
+                    : event === 'PreToolUse' && /^guard-(ungated-commit|cross-project-write|config-protection|data-class|unapproved-dispatch)\.js$/.test(script) ? 30   // the fail-closed rows
                     : event === 'PreToolUse' && script === 'guard-stop-contract.js' ? 20   // room for the 4 s blind-approval wait (ASK_ROW_WAIT_MS)
                     : script === 'shell-guards.js' ? 10 * dispatcher.GUARDS.length
                     : script === 'file-guards.js' ? 10 * fileDispatcher.GUARDS.length
@@ -324,21 +324,24 @@ test('only the two dispatchers, the secret guard\'s read row, the MCP commit, wr
     // the write guard's and the config guard's own MCP file-tool rows: a filesystem server's write that could not be judged would land
     const mcpRow = (file: string) => (block.PreToolUse ?? []).find((b) => b.matcher?.startsWith('^mcp__') && b.hooks.some((h) => scriptOf(h) === file));
     const [crossWrite, configGate] = [mcpRow('guard-cross-project-write.js'), mcpRow('guard-config-protection.js')];
+    // the data-class and dispatch guards: no other hook matched a web call or a Task call, so a crash let it through
+    const fellOpen = (block.PreToolUse ?? []).flatMap((b) => b.hooks.map(scriptOf).filter((s) => s === 'guard-data-class.js' || s === 'guard-unapproved-dispatch.js').map((s) => `PreToolUse ${b.matcher} ${s}`));
+    assert.strictEqual(fellOpen.length, 3, fellOpen.join(' | '));
     assert.deepStrictEqual(flagged.sort(), [`PreToolUse ${crossWrite?.matcher} block guard-cross-project-write.js`, `PreToolUse ${configGate?.matcher} block guard-config-protection.js`,`PreToolUse ${dispatcher.MATCHER} block shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} block file-guards.js`,
         `PreToolUse ${secretRead?.matcher} block guard-secret-value.js`, `PreToolUse ${secretResource?.matcher} block guard-secret-value.js`, `PreToolUse ${commitGate?.matcher} block guard-ungated-commit.js`,
-        `PreToolUse ${webScreen?.matcher} block guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} block guard-web-command.js`].sort());
+        `PreToolUse ${webScreen?.matcher} block guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} block guard-web-command.js`, ...fellOpen.map((row) => row.replace(' guard', ' block guard'))].sort());
     const core = JSON.stringify(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')));
-    // The generated entry carries it on eleven rows: the two dispatchers, the secret guard's read row and its ReadMcpResourceTool row, the MCP rows of the
+    // The generated entry carries it on fourteen rows: the data-class and dispatch rows, the two dispatchers, the secret guard's read row and its ReadMcpResourceTool row, the MCP rows of the
     // commit gate, the write guard and the config guard, the web-command guard's screen row and MCP shell row, and the two Bash rows of the setup-plugin
     // gates (run-dir-gate, guard-layer-table). The layer-table's AskUserQuestion rows keep none.
-    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 11, 'the generated entry carries it on eleven rows');
+    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 14, 'the generated entry carries it on fourteen rows');
     const entry = (JSON.parse(core) as { entries: { hooks: Record<string, { matcher?: string; hooks: { args?: string[]; onFailure?: string; timeout?: number }[] }[]> }[] }).entries[0];
     const blocking = Object.entries(entry?.hooks ?? {}).flatMap(([event, groups]) => groups.flatMap((g) => g.hooks.filter((h) => h.onFailure === 'block')
         .map((h) => `${event} ${g.matcher} ${(h.args ?? []).join(' ').replace(/^\$\{CLAUDE_PLUGIN_ROOT\}\/(stack|setup-plugin)\/hooks\//, '')}`)));
     assert.deepStrictEqual(blocking.sort(), [`PreToolUse ${crossWrite?.matcher} guard-cross-project-write.js`, `PreToolUse ${configGate?.matcher} guard-config-protection.js`,
         `PreToolUse ${dispatcher.MATCHER} shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} file-guards.js`,
         `PreToolUse ${secretRead?.matcher} guard-secret-value.js`, `PreToolUse ${secretResource?.matcher} guard-secret-value.js`, 'PreToolUse ^mcp__.* guard-ungated-commit.js', 'PreToolUse Bash guard-layer-table.js', 'PreToolUse Bash run-dir-gate.js',
-        `PreToolUse ${webScreen?.matcher} guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} guard-web-command.js`].sort());
+        `PreToolUse ${webScreen?.matcher} guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} guard-web-command.js`, ...fellOpen].sort());
     const askRows = (entry?.hooks.PreToolUse ?? []).filter((g) => g.matcher === 'AskUserQuestion').flatMap((g) => g.hooks);
     assert.ok(askRows.length > 0 && askRows.every((h) => h.onFailure === undefined), 'the layer-table AskUserQuestion rows keep the default');
     // A fail-closed row's bound is its host's: the setup gates' Bash rows take the shell dispatcher's (they run beside it on every Bash call) and the
@@ -508,19 +511,22 @@ test('HK-21: the file dispatcher blocks on failure; a healthy cold one never fai
         fs.mkdirSync(path.dirname(file), { recursive: true });
         const fileCmd = hookCommand('file-guards.js', '').command;
         const dispatchCmd = hookCommand('guard-unapproved-dispatch.js', '').command;
-        const mine = { type: 'command', command: 'node my-own-read-hook.js', timeout: 5, onFailure: 'block' };
+        const stopCmd = hookCommand('guard-stop-contract.js', '').command;
+        const mine ={ type: 'command', command: 'node my-own-read-hook.js', timeout: 5, onFailure: 'block' };
         fs.writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: [
             { matcher: fileDispatcher.MATCHER, hooks: [{ type: 'command', command: fileCmd, timeout: 80 }] },
-            { matcher: 'Task|Agent|SendMessage', hooks: [{ type: 'command', command: dispatchCmd, timeout: 10, onFailure: 'block' }] },
+            { matcher: 'Task|Agent|SendMessage', hooks: [{ type: 'command', command: dispatchCmd, timeout: 10 }] },
+            { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: stopCmd, timeout: 20, onFailure: 'block' }] },
             { matcher: 'Read', hooks: [mine] }] } }));
         const specs = [...fileDispatcher.GUARDS.map(([g, tools]) => ({ file: `${g}.js`, matcher: tools.join('|') })),
-            { file: 'guard-unapproved-dispatch.js', matcher: 'Task|Agent|SendMessage' }];
+            { file: 'guard-unapproved-dispatch.js', matcher: 'Task|Agent|SendMessage' }, { file: 'guard-stop-contract.js', matcher: 'AskUserQuestion' }];
         const opts = { file, catalog: JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env, migrations: {}, log: () => {}, note: () => {}, hookSpecs: specs };
         writeSettings(opts);
         const data: SettingsFile = JSON.parse(fs.readFileSync(file, 'utf8'));
         const entries = (data.hooks.PreToolUse ?? []).flatMap((e) => e.hooks);
         assert.deepStrictEqual(entries.filter((h) => h.command === fileCmd).map((h) => h.onFailure), ['block'], 'backfilled onto the file dispatcher');
-        assert.deepStrictEqual(entries.filter((h) => h.command === dispatchCmd).map((h) => h.onFailure), [undefined], 'taken off an entry the table no longer names');
+        assert.deepStrictEqual(entries.filter((h) => h.command === dispatchCmd).map((h) => [h.onFailure, h.timeout]), [['block', 30]], 'an older install\'s dispatch guard takes it, with 30 s');
+        assert.deepStrictEqual(entries.filter((h) => h.command === stopCmd).map((h) => h.onFailure), [undefined], 'taken off an entry the table no longer names');
         assert.deepStrictEqual(data.hooks.PreToolUse?.find((e) => e.matcher === 'Read')?.hooks, [mine], 'the user\'s own hook keeps its key');
         const before = fs.readFileSync(file, 'utf8');
         writeSettings(opts);
