@@ -13,7 +13,7 @@ import type { Row, Subject } from './guard-stop-contract-types.mts';
 // cycle stacked /mode-output-scoring. A `Scored:` line after the newest trigger clears it only when a rounds.log the
 // script wrote holds a release or a final since the cycle opened (R34). Returns the owed trigger's words or null, the
 // cycle's key, and whether the receipt was there but unbacked.
-export const SCORED_RE = /(?:^|\n)\s*\**Scored\**:\s*\d+\/100/;
+export const SCORED_RE = /(?:^|\n)[^\S\n]*\**Scored\**:\s*\d+\/100/;
 export const DIAGNOSER_RE = /(?:^|:)issue-diagnoser-(?:ci|runtime)$/;
 // a plan file under work/plans/: the folder's own Markdown, `<feature>/<feature>.md`
 export const PLAN_FILE_RE = /^([^/]+)\/\1\.md$/i;

@@ -214,7 +214,7 @@ export function execLineMissed(ctx: StopContractContext) {
   }
   if (!loaded) return null;
   const first = b >= 0 ? rows[b] : null;
-  return { missed: !/(?:^|\n|[.;!?]\s+)\s*(?:[-*+]\s*)?\**Execution\**\s*:/i.test(text), turnKey: first ? String(first.uuid || first.timestamp || 'turn') : 'noturn' };
+  return { missed: !/(?:^|\n|[.;!?]\s+)[^\S\n]*(?:[-*+]\s*)?\**Execution\**\s*:/i.test(text), turnKey: first ? String(first.uuid || first.timestamp || 'turn') : 'noturn' };
 }
 
 // A file the no-strategy probe counts: inside the project, outside the temp tree (the session scratchpad included), and

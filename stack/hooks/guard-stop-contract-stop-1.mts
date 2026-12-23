@@ -421,7 +421,7 @@ export function stopRun3(ctx: StopContractContext): void {
     try {
       const ex = execLineMissed(ctx);
       const safe = (s: unknown) => String(s).replace(/[^a-zA-Z0-9-]/g, '_').slice(-80);
-      const probed = ex && ex.missed && !/(?:^|\n|[.;!?]\s+)\s*(?:[-*+]\s*)?\**Execution\**\s*:/i.test(ctx.prose)
+      const probed = ex && ex.missed && !/(?:^|\n|[.;!?]\s+)[^\S\n]*(?:[-*+]\s*)?\**Execution\**\s*:/i.test(ctx.prose)
         && `${ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-execline-${safe(ctx.payload.session_id || 'nosession')}-${safe(ex.turnKey)}.probed`;
       if (probed && !fs.existsSync(probed)) {
         try { fs.writeFileSync(probed, new Date().toISOString()); } catch { /* a lost marker logs the turn twice at most */ }
@@ -445,7 +445,7 @@ export function stopRun3(ctx: StopContractContext): void {
         try { fs.writeFileSync(flowStateFile(ctx), JSON.stringify({ ...f, postCloseLogged: f.completed })); } catch { /* logs once more at most */ }
         ledgerRow(ctx, { tool: '', mode: 'probe', kind: 'post-close-edit',
           reason: 'probe: a source edit after the plan\'s Completed stamp, with no new plan file - logged, not held',
-          detail: { file: f.editAfterFile, ungated: /(?:^|\n)\s*(?:[-*+]\s*)?\**ungated\**\s*:/i.test(ctx.prose) } });
+          detail: { file: f.editAfterFile, ungated: /(?:^|\n)[^\S\n]*(?:[-*+]\s*)?\**ungated\**\s*:/i.test(ctx.prose) } });
       }
     } catch { /* no flow state - no row */ }
   }
