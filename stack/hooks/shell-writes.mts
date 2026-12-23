@@ -227,7 +227,7 @@ function gitTextIn(raw: unknown, cwd: string): GitText {
   // The second readings of a command with a function: each only adds. A git call a header hid joins the calls, and one
   // that cannot be read is a doubt.
   const others: NonNullable<GitText['others']> = [];
-  let readings = parsed && !parsed.tooDeep ? secondReadings(text) : [];
+  let readings = parsed && !parsed.tooDeep && !parsed.cmds.some((cmd) => cmd.long) ? secondReadings(text) : [];
   if (readings.length && tooHeavy((parsed as Parsed).cmds)) { markUnread(0); readings = []; }
   for (const reading of readings) {
     try {
@@ -280,7 +280,8 @@ export function scanShell(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
   if (opts.depth) return scanShellIn(rawCommand, opts);
   try {
     const first = scanShellIn(rawCommand, opts);
-    let readings = first.second || [];
+    // a chain past the bound is unread already, and a second reading could only say so again
+    let readings = (first.cmds || []).some((cmd) => cmd.long) ? [] : first.second || [];
     if (readings.length && tooHeavy(first.cmds || [])) {
       first.unread.push({ at: 0, why: 'a command too long for a second reading of its functions', path: opts.path || null });
       readings = [];
@@ -347,6 +348,7 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
   const command = joinContinuations(blankComments(blankHeredocs(raw, heredocs)));
   const P = parseShell(command, { reading: opts.reading });
   if (P.tooDeep) return empty(`subshells nested past ${MAX_NEST}`);
+  if (P.cmds.some((cmd) => cmd.long)) run.unread.push({ at: 0, why: 'more command prefixes than the guard reads', path: opts.path || null });
   const assigns = P.assigns;
   // the second readings this command, or a script it runs, calls for
   const second = new Set(secondReadings(command));

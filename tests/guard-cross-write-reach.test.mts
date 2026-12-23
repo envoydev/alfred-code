@@ -78,6 +78,22 @@ test('mv -t names the folder it writes into, which is no source', () => {
   expect('pass', ['mv -t build tests/small.ts', 'mv lnk build/moved']);
 });
 
+test('a function called right after its definition, and used nowhere else, did run', () => {
+  // (two levels up from the root is outside the workspace, so the reading where the body did not run would ask)
+  expect('pass', [
+    ...['rm', 'touch', 'rm -rf'].map((verb) => `go() { cd src; }; go; ${verb} ../../build/a.txt`),
+    'go() { cd src; }; go; echo x > ../../build/c.txt', 'go() { cd src; }; go; cp small.ts ../../build/',
+    'go() {\n  cd src\n}\ngo\nls > ../../build/ls.txt', 'go() { cd src && ls; }; go; rm ../../build/a.txt',
+    `D=${OUT}; d() { D=build; }; d; rm $D/a.txt`, 'OUT=""; parse() { OUT=build; }; parse; rm -rf "$OUT/x"', 'DIR=.; use() { DIR=build; }; use; rm -rf "$DIR/x"',
+  ]);
+  // no plain call, another use of the name, a command in between, a call that may not run, a subshell body
+  expect('stopped', [
+    'go() { cd src; }; rm ../../build/a.txt', 'go() { cd src; }; false && go; rm ../../build/a.txt', 'go() { cd src; }; go | cat; rm ../../build/a.txt',
+    'go() { cd src; }; rm ../../build/a.txt; go', 'go() { cd src; }; trap go EXIT; go; rm ../../build/a.txt', 'go() { cd src; }; go & rm ../../build/a.txt',
+    'go() { [ -d src ] && cd src; }; go; rm ../../build/a.txt', 'go() { return; cd src; }; go; rm ../../build/a.txt', 'go() ( cd src ); go; rm ../../build/a.txt',
+  ]);
+});
+
 test('a link that is moved away, or copied beside, takes no write with it', { skip: process.platform === 'win32' }, () => {
   expect('pass', [
     'mv lnk lnk.old && mkdir lnk', 'mv -t build lnk',
@@ -205,8 +221,11 @@ const defs = (body: string) => [`function d { ${body}; }; d`, `d() { ${body}; };
 const ROOT = shellPath(at('ws/api'));
 
 test('a function body changes no value and no folder for sure: both readings of a write are judged', () => {
-  const after = (before: string, body: string, rest: string) => defs(body).map((d) => `${before}; ${d.replace(/[;\n]d$/, '')}\n${rest}`);
+  // the call may not run, so the body is sure of nothing
+  const after = (before: string, body: string, rest: string) => defs(body).map((d) => `${before}; ${d.replace(/([;\n]) ?d$/, '$1 false && d')}\n${rest}`);
   expect('stopped', [
+    // a plain call, but `local` leaves the outer value
+    `D=~; d() { local D=build; }; d; rm -rf $D`, `D=${OUT}; d() { local D=build; ls $D; }; d; rm -rf $D/x`,
     ...after(`D=${OUT}`, 'D=build', 'rm $D/a.txt'), ...after(`D=${OUT}`, 'local D=build; ls $D', 'rm -rf $D/x'),
     ...after('D=/', 'D=build', 'rm -rf $D'), ...after('D=~', 'local D=build', 'rm -rf $D'), ...after(`D=${ROOT}`, 'D=build', 'rm -rf $D'),
     ...after('R=rm', 'R=echo', `$R ${OUT}/a.txt`), ...after(`cd ${OUT}`, `cd ${ROOT}`, 'rm a.txt'), ...after(`pushd ${OUT}`, 'popd', 'rm a.txt'),

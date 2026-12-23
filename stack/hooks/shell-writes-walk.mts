@@ -1,6 +1,6 @@
 // shell-writes-walk.mts - the command walker: one pass over a command into its words and operators (parseShell, groupsAsCuts).
 // A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
-import type { AssignEvent, Cmd, Ctx, Elem, LexResult, Parsed, PFrame, Reading, Redir, Span, StackEntry } from './shell-writes-constants.mts';
+import type { AssignEvent, Body, Cmd,Ctx, Elem, LexResult, Parsed, PFrame, Reading, Redir, Span, StackEntry } from './shell-writes-constants.mts';
 import { lexShell } from './shell-writes-lex.mts';
 import { quotedSpans, sortedByStart, spanTest } from './shell-writes-quote.mts';
 import { bodiesOf, bodyLookup,cdsOf, commandWordsOf } from './shell-writes-words.mts';
@@ -76,6 +76,28 @@ export function tooHeavy(cmds: Cmd[]): boolean {
   let held = 0;
   for (const cmd of cmds) held += cmd.cands.length * cmd.words.length;
   return held > HEAVY;
+}
+// A plain `{ }` body whose one name is called by the next command, and written nowhere else, did run: the first reading is
+// the true one for it. No call is resolved - the name counts as a word wherever it stands, a quoted one too.
+// Not plain: a part of it may not run, or what it sets may not outlive it.
+const NOT_PLAIN = /\b(?:local|declare|typeset|return|exit|if|case|while|until|for|select)\b|\||(?<!&)&(?!&)|[({]|&&[^;\n]*(?:=|\b(?:cd|pushd|popd)\b)/;
+const PLAIN_SPAN = 500; // a longer body is not looked through: nested ones would cost their square
+const NEXT_COMMAND =/[ \t\r]*[;\n][ \t\r\n]*/y;
+const PLAIN_ARG = /[ \t]+[\w./-]+/y;
+const COMMAND_END = /[ \t\r]*(?:;|\n|&&|$)/y;
+function markRan(command: string, bodies: Body[]): void {
+  const uses = new Map<string, number>();
+  for (const [word] of command.matchAll(/[^\s;&|(){}<>"'`$=]+/g)) uses.set(word, (uses.get(word) || 0) + 1);
+  for (const body of bodies) {
+    const name = body.names.length === 1 ? body.names[0] as string : '';
+    if (!name || command[body.from] !== '{' || uses.get(name) !== 2 || body.to - body.from > PLAIN_SPAN || NOT_PLAIN.test(command.slice(body.from + 1, body.to))) continue;
+    NEXT_COMMAND.lastIndex = body.to + 1;
+    if (!NEXT_COMMAND.test(command) || !command.startsWith(name, NEXT_COMMAND.lastIndex)) continue;
+    let at = NEXT_COMMAND.lastIndex + name.length;
+    for (PLAIN_ARG.lastIndex = at; PLAIN_ARG.test(command);) at = PLAIN_ARG.lastIndex;
+    COMMAND_END.lastIndex = at;
+    body.ran = COMMAND_END.test(command);
+  }
 }
 export function parseShell(command: string, opts: { assigns?: Map<string, string>; reading?: Reading | undefined } = {}): Parsed {
   const headers = !!opts.reading;
@@ -362,7 +384,13 @@ export function parseShell(command: string, opts: { assigns?: Map<string, string
   const assignEvents: AssignEvent[] = [];
   const bodies = opts.reading === 'bodies' ? bodiesOf(command, spans.concat(lex.comments)) : [];
   const bodyAt = bodies.length ? bodyLookup(bodies) : undefined;
-  const bodyEnd = bodyAt ? (at: number): number | undefined => bodyAt(at)?.to : undefined;
+  if (bodyAt) markRan(command, bodies);
+  // the end of the innermost body around `at` that is not sure to have run
+  const bodyEnd = bodyAt ? (at: number): number | undefined => {
+    let body = bodyAt(at);
+    while (body?.ran) body = body.outer;
+    return body?.to;
+  } : undefined;
   for (let k = 0; k < cmds.length; k++) {
     const c = cmds[k] as Cmd;
     c.end = c.frame ? c.frame.close : undefined;

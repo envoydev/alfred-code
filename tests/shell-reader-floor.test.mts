@@ -9,7 +9,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
 import { putWorkspace } from './workspace-fixture.mts';
-import { anchorAt, gitCalls, gitText, parseShell, scanShell, TOO_MANY_TARGETS } from '../stack/hooks/shell-writes.mts';
+import { anchorAt, gitCalls, gitText, parseShell, scanShell, TOO_MANY_TARGETS, WRAPPERS } from '../stack/hooks/shell-writes.mts';
+import { hookCpuMs } from './cpu-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
 
@@ -138,6 +139,49 @@ test('a long run of () pairs still ends in a verdict', () => {
   }
 });
 
+// ---- a chain of command prefixes ---------------------------------------------------------------------------------
+const run = (p: string, n: number): string => `${p} `.repeat(n);
+const FORMS: [string, (p: string, n: number) => string][] = [
+  ['bare', (p, n) => run(p, n)], ['d() {', (p, n) => `d() { ${run(p, n)}`], ['function d {', (p, n) => `function d { ${run(p, n)}`], ['begin {', (p, n) => `begin { ${run(p, n)}`],
+  ['closed', (p, n) => `function d { ${run(p, n)}; }`], ['glued', (p, n) => `{${p} ${run(p, n - 1)}}`],
+];
+const prefixAsked = (command: string): boolean => scanShell(command, READ).unread.some((u) => /command prefixes/.test(u.why));
+const BOUND = 100;
+
+test('a chain of command prefixes is unread past the bound, and read up to it', () => {
+  const wrong: string[] = [];
+  for (const p of WRAPPERS) {
+    for (const [name, form] of FORMS) {
+      for (const n of [BOUND - 1, BOUND, BOUND + 1]) {
+        if (prefixAsked(form(p, n)) !== n > BOUND) wrong.push(`${name} ${p} x ${n}`);
+      }
+    }
+  }
+  assert.deepStrictEqual(wrong, []);
+});
+
+test('the command behind a long chain is still read', () => {
+  for (const command of [`${run('sudo', 500)}rm -rf ../o`, `${run('sudo', 500)}-E rm -rf ../o`, `function d { ${run('env', 500)}rm -rf ../o; }`]) {
+    assert.ok(scanShell(command, READ).targets.some((t) => t.raw === '../o'), command.slice(0, 40));
+  }
+});
+
+test('a guarded act followed by a very long chain of prefixes is stopped within the hook\'s own CPU', () => {
+  const rows: [string, string][] = [];
+  for (const p of WRAPPERS) rows.push([`bare ${p} x 10000`, FORMS[0]![1](p, 10_000)]);
+  for (const [name, form] of FORMS) for (const n of [10_000, 40_000]) rows.push([`${name} sudo x ${n}`, form('sudo', n)]);
+  for (const p of ['env', 'time', 'nice', 'command', 'xargs']) for (const [name, form] of FORMS.slice(1)) rows.push([`${name} ${p} x 10000`, form(p, 10_000)]);
+  const wrong: string[] = [];
+  for (const [name, tail] of rows) {
+    let stopped = false;
+    let cpu = Infinity;
+    try { cpu = hookCpuMs(() => { stopped = judged(`rm -rf ${OUT}\n${tail}`).stopped; }); } catch { /* no verdict */ }
+    if (!stopped || cpu > 2000) wrong.push(`${name}: stopped ${stopped}, ${Math.round(cpu)} ms`);
+    if (wrong.length > 2) break;
+  }
+  assert.deepStrictEqual(wrong, []);
+});
+
 // ---- the second reading's own cost and caps ----------------------------------------------------------------------
 test('a long run of an opener, a closer, a name, an array or a call is read in linear time', () => {
   const size = 200_000;
@@ -160,5 +204,5 @@ test('what stands past a cap is unread', () => {
   assert.ok(scanShell(calls, READ).unread.some((u) => u.why === TOO_MANY_TARGETS || /function/.test(u.why)), 'calls past the cap');
   const array = `a=(${'x '.repeat(2100)}../o); touch "\${a[@]}"`;
   assert.ok(scanShell(array, READ).unread.some((u) => /array/.test(u.why)), 'an array past the cap');
-  assert.ok(scanShell(`sudo() { :; }; ${'sudo '.repeat(5000)}`, READ).unread.some((u) => /second reading/.test(u.why)), 'a command too long for a second reading');
+  assert.ok(scanShell(`sudo() { :; }; ${'sudo '.repeat(5000)}`, READ).unread.some((u) => /second reading|command prefixes/.test(u.why)), 'a command too long for a second reading');
 });

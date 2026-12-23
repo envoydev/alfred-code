@@ -19,7 +19,7 @@ export interface LexMemo { text: string | null; out: LexResult | null }
 export interface Redir { op: string; at: number; target: Tok | null }
 export interface PFrame { kind: string; open: number; close: number | undefined; parent: PFrame | null; cmdFrom: number; cmdTo: number | undefined }
 export interface Elem { from: number; to: number; cmds: Cmd[] }
-export interface Cmd { words: Tok[]; redirs: Redir[]; frame: PFrame | null; stage: number; elem: Elem | null; cands: Cand[]; index: number; end: number | undefined }
+export interface Cmd { words: Tok[]; redirs: Redir[]; frame: PFrame | null; stage: number; elem: Elem | null; cands: Cand[]; index: number; end: number | undefined; long?: boolean }
 export interface PatternState { cmd: Cmd | null; from: number; cmdFrom: number; seen: boolean; paren?: boolean }
 export interface Ctx { cmd: Cmd | null; from: number; cmds: Cmd[]; frame: PFrame | null; stage: number; kwOnly: boolean; pattern: PatternState | null; cases: number; caseAt: { cmd: Cmd; at: number } | null }
 export interface StackEntry { frame: PFrame; ctx: Ctx; wStart: number; redir: Redir | null; region: number[] }
@@ -27,7 +27,7 @@ export interface StackEntry { frame: PFrame; ctx: Ctx; wStart: number; redir: Re
 export interface AssignEvent { at: number; kind: string; name: string; value: string; raw?: string; prefix?: boolean; bound?: undefined; until?: number }
 // A function's body in the command text, [from, to), and the names it is defined as.
 // `outer`: the body around it; `named`: itself or the nearest one around it that has a name.
-export interface Body { from: number; to: number; names: string[]; outer?: Body | undefined; named?: Body | undefined }
+export interface Body { from: number; to: number; names: string[]; outer?: Body | undefined; named?: Body | undefined; ran?: boolean }
 // A second reading of a command, by name (parseShell): it may only add to the first.
 export type Reading = 'headers' | 'bodies';
 export interface Cd { 0?: string | undefined; 1?: string | undefined; index: number; end: number | undefined; pushd?: boolean | undefined; popd?: boolean | undefined }

@@ -216,6 +216,10 @@ export class Cand {
   get argv(): string[] { return this._argv || (this._argv = this.args.map(dqTok)); }
 }
 const FINDS = new Set(['find', 'gfind']);
+const CHAIN_MAX = 100;
+const CHAIN_TAIL = 20;
+const CHAIN_EVALS = 1;
+const CHAIN_HEAD = 4;
 const LOOKUP_FLAG = /^-[pvV]*[vV][pvV]*$/; // `command -v`, `-V`, `-pv`: a lookup, no run
 export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: AssignEvent[], headers = false, bodyEnd?: (at: number) => number | undefined): Cand[] {
   const w = cmd.words;
@@ -234,6 +238,23 @@ export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: A
   let k = 0;
   const chain: string[] = [];
   const cand = (at: number, via: string | null): Cand => { const word = dq(at); const c = new Cand(cmd, at, word, normCmd(word, assigns), via, chain.length ? chain.slice() : NO_CHAIN); out.push(c); return c; };
+  // Each command word holds the words after it, so a chain of prefixes costs their square. Past CHAIN_MAX the words are
+  // walked and not held, but for the last few (the command behind the chain), and the command says it is too long to read.
+  const late: [number, string | null][] = [];
+  let prefixes = 0;
+  let evals = 0;
+  const seen = (at: number, via: string | null): string => {
+    const name = normCmd(dq(at), assigns);
+    // an `eval` is read again as a script of the words after it, which finds the ones inside: the first is enough
+    if (name === 'eval' && ++evals > CHAIN_EVALS) return name;
+    if (out.length < CHAIN_MAX) cand(at, via); else late.push([at, via]);
+    return name;
+  };
+  const prefix = (name: string): void => {
+    wrapper = name;
+    prefixes++;
+    if (chain.length < CHAIN_MAX || !chain.includes(name)) chain.push(name);
+  };
   const lead = events.length; // the leading assignments: a PREFIX of the command word after them (`H=/x rm $H` expands the old H)
   for (; k < w.length; k++) {
     const raw = (w[k] as Tok).raw;
@@ -249,9 +270,9 @@ export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: A
         if (raw === 'function') { k++; continue; }
       }
       if (headers && /^(?:begin|process|end)$/i.test(raw) && (w[k + 1] as Tok | undefined)?.raw === '{') continue;
-      const c = cand(k, null);
-      if (WRAPPERS.has(c.name)) { wrapper = c.name; maybeValue = false; chain.push(c.name); afterFlag = false; continue; }
-      if (RUN_TOOLS.has(c.name) && w[k + 1] && dq(k + 1) === 'run') { wrapper = c.name; chain.push(c.name); afterFlag = false; k++; continue; }
+      const name = seen(k, null);
+      if (WRAPPERS.has(name)) { prefix(name); maybeValue = false; afterFlag = false; continue; }
+      if (RUN_TOOLS.has(name) && w[k + 1] && dq(k + 1) === 'run') { prefix(name); afterFlag = false; k++; continue; }
       break;
     }
     const word = dq(k);
@@ -263,11 +284,17 @@ export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: A
     if (wrapper === 'command' && !maybeValue && LOOKUP_FLAG.test(word)) { lookup = true; break; }
     if (word.startsWith('-')) { afterFlag = true; continue; }
     if (/^\d[\w.]*$/.test(word) || ASSIGN.test(raw)) { afterFlag = false; continue; }
-    const c = cand(k, wrapper);
-    if (WRAPPERS.has(c.name)) { wrapper = c.name; maybeValue = afterFlag; chain.push(c.name); afterFlag = false; continue; }
-    if (RUN_TOOLS.has(c.name) && w[k + 1] && dq(k + 1) === 'run') { wrapper = c.name; chain.push(c.name); afterFlag = false; k++; continue; }
+    const name = seen(k, wrapper);
+    if (WRAPPERS.has(name)) { maybeValue = afterFlag; prefix(name); afterFlag = false; continue; }
+    if (RUN_TOOLS.has(name) && w[k + 1] && dq(k + 1) === 'run') { prefix(name); afterFlag = false; k++; continue; }
     if (afterFlag) { afterFlag = false; continue; } // perhaps the flag's value: the next word may be the command
     break;
+  }
+  for (const [at, via] of late.slice(-CHAIN_TAIL)) cand(at, via);
+  if (prefixes > CHAIN_MAX || late.length > CHAIN_TAIL) {
+    cmd.long = true;
+    // unread now, so only the first words and the last are held: each one is read over the whole command again
+    if (out.length > CHAIN_HEAD + CHAIN_TAIL) out.splice(CHAIN_HEAD, out.length - CHAIN_HEAD - CHAIN_TAIL);
   }
   // A runner the lists above do not name (`xcrun git push`, `bundle exec`, `op run --`, `direnv exec .`, `flock`,
   // `setsid`): a bare `git` word after a head that only prints, reads or edits data is the call, so a runner the
