@@ -185,6 +185,31 @@ for (const [kind, question] of [['large', 'Commit now?'], ['small', 'Shall I com
 }
 test('P2 a No to the PR question takes back a pick that names the PR', () => { assert.equal(openPick('push', 'Make a PR', later('Open a PR too?', 'No')), false); });
 
+// Q1: making, creating or adding the commit is the commit; with another object it is another act
+for (const question of ['Create the commit?', 'Make the commit now?', 'Add a commit for the docs?', 'Make a new commit?']) {
+  test(`Q1 No to "${question}" takes the pick back`, () => {
+    assert.deepEqual([openPick('small', 'Commit now', later(question, 'No')), openPick('large', 'Commit now', later(question, 'No'))], [false, false]);
+  });
+}
+for (const question of ['Amend the commit?', 'Squash the commits?', 'Add a trailer to the commit?', 'Make the commit message shorter?']) {
+  test(`Q1 the commit stands after No to "${question}"`, () => { assert.equal(openPick('large', 'Commit now', later(question, 'No')), true); });
+}
+// Q2: the question's act against the acts the picked label names
+for (const [label, question] of [['Merge it', 'Merge it now?'], ['Merge the PR', 'Merge the PR to main?'], ['Publish now', 'Publish it now?']] as const) {
+  test(`Q2 No to "${question}" takes "${label}" back`, () => { assert.equal(openPick('push', label, later(question, 'No')), false); });
+}
+test('Q2 a push pick stands after No to a merge', () => { assert.equal(openPick('push', 'Push now', later('Merge it to main as well?', 'No')), true); });
+// Q3: a typed stop of the pull request
+for (const label of ['Open a PR', 'Make a PR', 'Make the PR (Recommended)', 'Produce the PR']) {
+  for (const stop of ['wait, no PR yet', 'no PR yet', 'no PR for now', 'not the PR yet']) {
+    test(`Q3 typed "${stop}" takes back "${label}"`, () => { assert.equal(openPick('push', label, typed(stop, '10:05:00')), false); });
+  }
+}
+test('Q3 a push pick stands after "no PR yet", and a PR pick after "there is no PR yet, so make one"', () => {
+  assert.equal(openPick('push', 'Push now', typed('no PR yet', '10:05:00')), true);
+  assert.equal(openPick('push', 'Open a PR', typed('there is no PR yet, so make one', '10:05:00')), true);
+});
+
 // P3: the other noes
 for (const no of ['Don\'t commit', 'Don\u2019t commit', 'Not now', 'Cancel']) {
   for (const kind of ['small', 'large'] as const) {

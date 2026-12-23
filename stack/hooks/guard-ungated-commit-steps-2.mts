@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, pickedNo, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
+import { PR_STOPPED, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, pickedNo, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { quoteTyped, receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
@@ -399,13 +399,13 @@ function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, 
   for (const t of scan.typedRaw) {
     if (!(t.ts > since)) continue;
     const read = readTurn(t.said ?? t.text, gate);
-    if (read.refused || (read.prRefused && pr)) words.push({ ts: t.ts, no: true });
+    if (read.refused || (pr && (read.prRefused || PR_STOPPED.test(t.said ?? t.text)))) words.push({ ts: t.ts, no: true });
     else if (read.asks && !t.notice) words.push({ ts: t.ts, no: false });
   }
   for (const a of scan.answers) {
     if (!(a.ts > since)) continue;
     for (const [question, one] of a.picks || []) {
-      if (pickedNo(question, one, gate, pr)) words.push({ ts: a.ts, no: true });
+      if (pickedNo(question, one, gate, String(label))) words.push({ ts: a.ts, no: true });
       else if (a.user && pickConsents(question, one, gate)) words.push({ ts: a.ts, no: false });
     }
   }

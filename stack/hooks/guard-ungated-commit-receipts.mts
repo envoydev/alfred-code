@@ -582,25 +582,32 @@ export const underExcluded = (file: string, excluded: string[]) => excluded.some
 // a 'Hold', 'No' or 'Not yet' picked on a question that names the act refuses it, whatever question the yes answered
 const NO_PICK = /^\s*(?:hold|no|not yet|not now|cancel)(?![\w-])/i;
 const QUESTION_LEAD = String.raw`^\s*(?:(?:and|also|so|ok|now|then)[\s,]+)*(?:(?:shall|should|can|may)\s+(?:i|we)\s+|(?:do you want|want|would you like)\s+(?:me\s+)?to\s+)?(?:(?:also|now|then)\s+)?`;
+// 'create the commit', 'add a new commit': the object is the commit itself, so making, creating or adding it is the commit
+const COMMIT_MADE = String.raw`(?!\s+(?:(?:a|an|the|this|that|one|another|new|single)\s+){0,2}commits?(?![\w-]|${NOUN_AFTER.source.slice(1)}))`;
 // Does the question's asking sentence open with another act than this gate's ('Force push?', 'Include it in the commit?'), with
-// no act of this gate joined to it ('Commit and push?')? Where that cannot be told, it asks this act.
-function asksOtherAct(question: string, gate: string | undefined, pr: boolean) {
+// no act of this gate joined to it ('Commit and push?')? `picked` is the label taken back: the pull request or the merge it
+// names is its own act too. Where that cannot be told, the question asks this act.
+function asksOtherAct(question: string, gate: string | undefined, picked: string) {
   const asked = question.split(/(?<=[.!?])\s+/).filter(Boolean).at(-1) || '';
   const push = gate === 'PUSH-GATE';
-  const opens = push && pr ? '|open|create|make' : '';
-  const other = `${push ? 'commit' : 'push|release|publish'}|merge|force|include|add|squash|amend|bump|split|reword|update|delete|tag|rebase${opens ? '' : '|open|create|make'}`;
+  const opens = push && namesPr(picked) ? '|open|create|make' : '';
+  const merges = !push || !/\bmerge/i.test(picked) ? '|merge' : '';
+  const makes = opens ? '' : push ? '|open|create|make' : `|open|(?:create|make|add)${COMMIT_MADE}`;
+  const other = `${push ? 'commit|add' : 'push|release|publish'}${merges}|force|include|squash|amend|bump|split|reword|update|delete|tag|rebase${makes}`;
   const own = push ? `push|publish|release|ship|merge${opens}` : 'commit|land';
   return new RegExp(`${QUESTION_LEAD}(?:${other})\\b`, 'i').test(asked) && !new RegExp(String.raw`(?:\b(?:and|then)|[&+,/])\s*(?:(?:then|also)\s+)?(?:${own})\b`, 'i').test(asked);
 }
+// A typed stop of the pull request, a clause of its own: 'no PR yet', 'wait, no PR for now', 'not the PR yet'.
+export const PR_STOPPED = new RegExp(String.raw`(?:^|[.!?;,:\n]|\bbut\b)\s*(?:(?:wait|ok|okay|no|hold on|and)[\s,]+)*(?:no|not)\s+(?:(?:a|the|any)\s+)?${PR_NOUN}\s+(?:yet|for\s+now)(?=\s*(?:[.!?;,:\n]|$))`, 'i');
 // A label that names a pull request, opened or made.
 export const bareLabel = (label: unknown) => String(label).replace(/\s*\(recommended\)\s*$/i, '');
 export const namesPr = (label: unknown) => CONSENT_PR.test(String(label)) || madePrAsk(bareLabel(label));
-export function pickedNo(question: string, label: string, gate: string | undefined, pr = false) {
+export function pickedNo(question: string, label: string, gate: string | undefined, picked = '') {
   const said = normQuote(label).replace(CURLY_APOSTROPHE, "'");
   const act = gate === 'PUSH-GATE' ? 'push' : 'commit';
   if (!NO_PICK.test(said) && !new RegExp(String.raw`^don'?t\s+${act}(?![\w-])`, 'i').test(said)) return false;
   return (gate === 'PUSH-GATE' ? /\b(?:push|publish|release|ship|merge|PR\b|pull[\s-]?request)/i : /\b(?:commit|land)/i).test(question)
-    && !asksOtherAct(question, gate, pr) && !consentIn(said, gate);
+    && !asksOtherAct(question, gate, picked) && !consentIn(said, gate);
 }
 // The trivial-diff exit skips the verify receipt only, never the user's word (N01, 2026-11-27: a one-line commit went through
 // with none). Consent is read from the LATEST typed turn alone - a sentence the commit reading takes - or from a picked
