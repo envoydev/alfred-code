@@ -1,4 +1,4 @@
-// A version as `node --version` or an nvm folder spells it ('v26.13.1', '26.13.1'), split into its numeric parts; a
+// A version as `node --version` or an nvm folder spells it ('v26.0.0', '26.0.0'), split into its numeric parts; a
 // part that is not a number reads as NaN.
 export function versionParts(version: unknown): number[]
 {

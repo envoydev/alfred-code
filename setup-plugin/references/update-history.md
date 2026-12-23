@@ -1741,3 +1741,14 @@ Nothing to do in an installed project beyond the update.
   as they are.
 
 Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - any Node 26
+
+**The stack now runs on any Node 26, from 26.0.0. Before, it needed 26.13.1 or newer.** Node 25 and older still stop, with
+one line that names the floor, your Node and the path of the Node that ran. An `nvm use` in another terminal can move
+the Node under an open session, and then each hook refuses its call. So that line says to check `node --version` and to
+switch back with `nvm use 26`.
+
+The update copies the hooks and skill scripts an install holds again, so they take the new check.
+
+Nothing to do in an installed project beyond the update.
