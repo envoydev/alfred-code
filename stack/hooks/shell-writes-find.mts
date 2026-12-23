@@ -4,7 +4,7 @@
 // import each other in one direction.
 import { type Cmd, FOLLOWS_AND_WRITES, MAX_ALL_TARGETS, MAX_TARGETS, TOO_MANY_TARGETS, type WritesOpts, type WriteTarget } from './shell-writes-constants.mts';
 import { SHELLS } from './shell-writes-carried.mts';
-import { dequote } from './shell-writes-quote.mts';
+import { dequote, shellWords } from './shell-writes-quote.mts';
 import { normCmd, parseShell, type Tok, WRAPPERS } from './shell-writes-walk.mts';
 import { Cand, commandIndex } from './shell-writes-words.mts';
 
@@ -25,18 +25,20 @@ const SCRIPT_FLAG = /^-[a-zA-Z]*c$/;
 const WRITE_OPERATORS = new Set(['>', '>>', '>|', '&>', '&>>', '<>']);
 const ASSIGNMENT = /^([A-Za-z_]\w*)=([\s\S]*)$/;
 const IDENTIFIER = /^[A-Za-z_]\w*$/;
+const EVERY_ELEMENT = /^\$\{([A-Za-z_]\w*)\[[@*]\]\}$/;
+const ELEMENT =/^([A-Za-z_]\w*)\[[^\]]*\]\+?=([\s\S]*)$/;
 const VARIABLE = /^\$\{?([A-Za-z_]\w*)\}?/;
 // A word that starts with a positional parameter: whole (`$1`, `${1}`, `$@`, fish's `$argv`), or opening an expansion (`${1%.md}`).
 const POSITION = /^\$(?:\{(\d+|[@*])\}|(\d)|([@*]|argv\b))/;
 const PARTIAL = /^\$\{(\d+|[@*])/;
 const SUBSTITUTION = /^(?:\$\(|`)\s*([\w.-]*)/;
 // A function a script defines, and the head of an array it sets: `name=(` or `name+=(`.
-const FUNCTION = /(?:^|[\s;&|({}])(?:function[ \t]|[^\s;&|(){}<>$="'`]+[ \t]*\([ \t]*\))/;
+const FUNCTION = /(?:^|[\s;&|({}])(?:function[ \t]|[^\s;&|(){}<>$="'`]+[ \t]*\([ \t\r\n]*\))/;
 const ARRAY = /(?<!\w)([A-Za-z_]\w*)\+?=\(/g;
 // An array longer than this, or never closed, is taken to hold the match: its words are not read again for each head.
 const ARRAY_SPAN = 4000;
 // What a match stands as, and what its `basename` does: a name in the folder the script runs in.
-const MATCH = '{}';
+export const MATCH = '{}';
 const NAME = 'matched-name';
 const CD_NAMES = new Set(['cd', 'pushd']);
 // The verbs that take away or change what a pipe feeds them, and those that write it anywhere (read inside a find's script).
@@ -168,12 +170,19 @@ function standsFor(word: string, s: Script): string {
   return value === MATCH ? MATCH : value + word.slice(named[0].length);
 }
 // Each array of a script with its words, up to the bracket that closes it, found in one pass.
-function arraysOf(script: string): { name: string; words: string; at: number }[] {
+export function arraysOf(script: string): { name: string; words: string; at: number }[] {
   const open: number[] = [];
   const closes = new Map<number, number>();
+  let quote = '';
   for (let i = 0; i < script.length; i++) {
-    if (script[i] === '(') open.push(i);
-    else if (script[i] === ')' && open.length) closes.set(open.pop() as number, i);
+    const c = script[i];
+    // a `)` quoted, escaped or in a comment closes nothing
+    if (c === '\\' && quote !== "'") { i++; continue; }
+    if (quote) { if (c === quote) quote = ''; continue; }
+    if (c === '"' || c === "'") quote = c;
+    else if (c === '#' && (i === 0 || ' \t\n;('.includes(script[i - 1] as string))) { const end = script.indexOf('\n', i); i = end < 0 ? script.length : end; }
+    else if (c === '(') open.push(i);
+    else if (c === ')' && open.length) closes.set(open.pop() as number, i);
   }
   return [...script.matchAll(ARRAY)].map((m) => {
     const from = m.index + m[0].length;
@@ -196,7 +205,8 @@ const bind = (s: Script, name: string, value: string | null): void => { if (s.na
 function bindings(inner: Cand, s: Script): void {
   const argv = inner.argv;
   if (inner.name === 'for') { if (argv[1] !== 'in' || argv.slice(2).some((a) => refers(a, s))) bind(s, argv[0] ?? '', MATCH); }
-  else if (inner.name === 'read') { for (const word of argv) if (IDENTIFIER.test(word)) bind(s, word, MATCH); }
+  // `read -a`, `mapfile`, `readarray` and `a[0]=...` fill an array with words that are not read here: it keeps the doubt
+  else if (inner.name === 'read' || inner.name === 'mapfile' || inner.name === 'readarray') { for (const word of argv) if (IDENTIFIER.test(word)) bind(s, word, MATCH); }
   else if (inner.name === 'printf' && argv[0] === '-v') bind(s, argv[1] ?? '', MATCH);
   else if (inner.name === 'shift' || (inner.name === 'set' && argv.includes('--'))) s.shifted = true;
 }
@@ -217,6 +227,8 @@ function scriptTargets(run: { script: string; params: string[] }, writes: Writes
     for (const word of cmd.words) {
       const set = ASSIGNMENT.exec(word.raw);
       if (set) bind(s, set[1] as string, valueOf(dequote(set[2] as string), s));
+      const element = set ? null : ELEMENT.exec(word.raw);
+      if (element && refers(dequote(element[2] as string), s)) bind(s, element[1] as string, MATCH);
     }
     // every array set up to here whose words refer to the match
     const end = cmd.words.at(-1)?.e ?? run.script.length;
@@ -331,7 +343,12 @@ function feedsOf(cmds: Cmd[], command: string, targets: WriteTarget[]): Feed[] {
     const cmd = cmds[i] as Cmd;
     for (const c of cmd.cands) {
       const argv = c.name === 'for' ? c.argv : [];
-      const words = argv.slice(2);
+      // `for f in "${a[@]}"` loops over the words the command gave the array
+      const words = argv.slice(2).flatMap((w) => {
+        const name = EVERY_ELEMENT.exec(w)?.[1];
+        const held = name && command.includes('=(') ? arraysOf(command).filter((a) => a.name === name && a.words !== MATCH).flatMap((a) => shellWords(a.words)) : [];
+        return held.length ? held.slice(0, MAX_TARGETS) : [w];
+      });
       if (argv[1] === 'in' && words.every((w) => !UNREADABLE.test(w))) feeds.push({ name: argv[0] as string, words, at: (cmd.words[c.at] as Tok).s });
     }
     const find = cmd.cands.find((c) => FIND_VERBS.has(c.name));
@@ -358,6 +375,7 @@ export function followFeeds(cmds: Cmd[], command: string, targets: WriteTarget[]
     const named = VARIABLE.exec(t.raw);
     const feed = named && !assigns.has(named[1] as string) ? feeds.findLast((f) => f.name === named[1] && f.at < t.index) : undefined;
     if (!named || !feed) out.push(t);
+    else if (!feed.words.length) out.push(t); // a loop over nothing feeds nothing: the name keeps what it held
     else for (const word of feed.words) { if (out.length > MAX_ALL_TARGETS) break; out.push({ ...t, raw: word + t.raw.slice(named[0].length) }); }
     if (out.length > MAX_ALL_TARGETS) break;
   }

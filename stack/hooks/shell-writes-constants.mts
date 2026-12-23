@@ -23,9 +23,12 @@ export interface Cmd { words: Tok[]; redirs: Redir[]; frame: PFrame | null; stag
 export interface PatternState { cmd: Cmd | null; from: number; cmdFrom: number; seen: boolean; paren?: boolean }
 export interface Ctx { cmd: Cmd | null; from: number; cmds: Cmd[]; frame: PFrame | null; stage: number; kwOnly: boolean; pattern: PatternState | null; cases: number; caseAt: { cmd: Cmd; at: number } | null }
 export interface StackEntry { frame: PFrame; ctx: Ctx; wStart: number; redir: Redir | null; region: number[] }
-export interface AssignEvent { at: number; kind: string; name: string; value: string; raw?: string; prefix?: boolean; bound?: undefined }
+// `until`: where the function body holding the assignment ends - past it the value is only a possible one.
+export interface AssignEvent { at: number; kind: string; name: string; value: string; raw?: string; prefix?: boolean; bound?: undefined; until?: number }
+// A function's body in the command text, [from, to), and the names it is defined as.
+export interface Body { from: number; to: number; names: string[]; outer?: Body | undefined }
 export interface Cd { 0?: string | undefined; 1?: string | undefined; index: number; end: number | undefined; pushd?: boolean | undefined; popd?: boolean | undefined }
-export interface Parsed { command: string; spans: Span[]; inQuotes: (i: number) => boolean; cmds: Cmd[]; elems: Elem[]; frames: PFrame[]; tooDeep: boolean; assigns: Map<string, string>; assignEvents: AssignEvent[]; cds: Cd[] }
+export interface Parsed { command: string; spans: Span[]; inQuotes: (i: number) => boolean; cmds: Cmd[]; elems: Elem[]; frames: PFrame[]; tooDeep: boolean; assigns: Map<string, string>; assignEvents: AssignEvent[]; cds: Cd[]; bodies?: Body[]; bodyAt?: ((at: number) => Body | undefined) | undefined; bodyEnd?: (at: number) => number | undefined; unsure?: boolean }
 export interface WrapperFlags { value: string; long?: RegExp; operands?: number; assigns?: boolean; split?: string }
 export interface Pushed { dir: string | null; rest: Pushed | null }
 export interface AnchorFrame { end: number; cwd: string | null; pushed: Pushed | null; rest: AnchorFrame | null }
@@ -67,7 +70,7 @@ export interface MakefileRead { rules: Map<string, MakeRule>; vars: Map<string, 
 export interface MakefileUnread { unread: true; path: string; why: string }
 export type MakefileInfo = MakefileRead | MakefileUnread;
 export interface ScriptCwd { text: string; cwd: string }
-export interface ScanOpts { run?: Run | undefined; cwd?: string | null | undefined; files?: boolean | undefined; aliases?: boolean | undefined; landing?: boolean | undefined; finds?: boolean | undefined; depth?: number | undefined; path?: string | null | undefined; budget?: Budget | undefined; home?: string | undefined; project?: string | null | undefined }
+export interface ScanOpts { run?: Run | undefined; cwd?: string | null | undefined; files?: boolean | undefined; aliases?: boolean | undefined; landing?: boolean | undefined; finds?: boolean | undefined; depth?: number | undefined; path?: string | null | undefined; budget?: Budget | undefined; home?: string | undefined; project?: string | null | undefined; loose?: boolean | undefined }
 export interface RunnerLine { text: string; mapped: boolean; bound?: boolean; at?: number; end?: number }
 export interface SensitiveRun { text: string; cwd: string | null }
 export interface SensitiveRuns extends Array<SensitiveRun> { unread?: boolean }
@@ -95,9 +98,9 @@ export interface AliasOk { error?: undefined; map: Map<string, string>; run: (ar
 export type AliasTable = AliasErr | AliasOk
 export interface AliasPass { text: string; reps: [number, number, number][]; unread: number }
 export interface GitRegion { from: number; to: number; cwd: string; trail: number[] }
-export interface GitText { command: string; parsed: Parsed | null; calls: GitCall[]; regions: GitRegion[]; unreadAt: number; callDir: (call: GitCall) => string | null; literalAt: (name: string, at: number) => string | null; vars: ShellVars | null; orderOf: (a: number, b: number) => number; failed?: string }
+export interface GitText { command: string; parsed: Parsed | null; calls: GitCall[]; regions: GitRegion[]; unreadAt: number; callDir: (call: GitCall) => string | null; literalAt: (name: string, at: number) => string | null; vars: ShellVars | null; orderOf: (a: number, b: number) => number; failed?: string; other?: { parsed: Parsed; vars: ShellVars } | undefined }
 export interface ScannedScript { at: number; path: string | null; cmds: Cmd[]; expandVars: (t: string, at?: number) => string; cds: Cd[]; carried: ScannedScript[]; runtimes: RuntimeScript[] }
-export interface ShellScan { command: string; quoted: Span[]; inQuotes: (i: number) => boolean; expandVars: (t: string, at?: number) => string; cds: Cd[]; targets: WriteTarget[]; gitWrites: number[]; aliasUnreadAt: number; unread: Unread[]; cmds?: Cmd[]; carried?: ScannedScript[]; runtimes?: RuntimeScript[] }
+export interface ShellScan { command: string; quoted: Span[]; inQuotes: (i: number) => boolean; expandVars: (t: string, at?: number) => string; cds: Cd[]; targets: WriteTarget[]; gitWrites: number[]; aliasUnreadAt: number; unread: Unread[]; cmds?: Cmd[]; carried?: ScannedScript[]; runtimes?: RuntimeScript[]; unsure?: boolean }
 
 // THE SHELL ROUTE - every tool whose payload carries a shell `tool_input.command`. The PowerShell tool is the
 // same route under a second name (122 PowerShell calls measured in a 115-session corpus with no gate on any,

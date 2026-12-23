@@ -449,20 +449,29 @@ export function targetWipes(t: string, dir: string | null | undefined): string |
 export function parsedWipe(read: GitRead | null | undefined): string | false
 {
     if (!read || !read.parsed || !read.vars) return false;
-    for (const cmd of read.parsed.cmds)
+    // a function body is sure of nothing: the second reading, its body run in place, is judged too
+    for (const { parsed, vars } of [{ parsed: read.parsed, vars: read.vars }, ...(read.other ? [read.other] : [])])
     {
-        for (const c of cmd.cands)
+        for (const cmd of parsed.cmds)
         {
-            if (c.name !== 'rm' || !hasRecursive(c.argv)) continue;
-            let options = true;
-            for (let i = 0; i < c.argv.length; i++)
+            for (const c of cmd.cands)
             {
-                const w = (c.argv[i] as string);
-                if (options && w === '--') { options = false; continue; }
-                if (options && w.startsWith('-') && w !== '-') continue;
-                const at = (c.args[i] as { s: number }).s;
-                const hit = targetWipes(read.vars.expand(w, at), read.vars.pwdAt(at));
-                if (hit) return hit;
+                if (c.name !== 'rm' || !hasRecursive(c.argv)) continue;
+                let options = true;
+                for (let i = 0; i < c.argv.length; i++)
+                {
+                    const w = (c.argv[i] as string);
+                    if (options && w === '--') { options = false; continue; }
+                    if (options && w.startsWith('-') && w !== '-') continue;
+                    const at = (c.args[i] as { s: number }).s;
+                    // a body's `$1` / `$@` is each word its calls hand over, judged where the call stands
+                    const held = reader().callWords(parsed, w, at);
+                    for (const word of [{ raw: w, at }, ...(held ? held.words : [])])
+                    {
+                        const hit = targetWipes(vars.expand(word.raw, word.at), vars.pwdAt(word.at));
+                        if (hit) return hit;
+                    }
+                }
             }
         }
     }

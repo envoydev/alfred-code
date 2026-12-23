@@ -3,7 +3,7 @@
 import type { AssignEvent, Cmd, Ctx, Elem, LexResult, Parsed, PFrame, Redir, Span, StackEntry } from './shell-writes-constants.mts';
 import { lexShell } from './shell-writes-lex.mts';
 import { quotedSpans, sortedByStart, spanTest } from './shell-writes-quote.mts';
-import { cdsOf, commandWordsOf } from './shell-writes-words.mts';
+import { bodiesOf, bodyLookup,cdsOf, commandWordsOf } from './shell-writes-words.mts';
 
 // ---- the command walker ------------------------------------------------------------------------------------------
 // ONE pass over a command (heredoc bodies and comments blanked, continuations joined) into its words and operators,
@@ -60,7 +60,8 @@ export function normCmd(word: string, assigns?: Map<string, string> | null): str
   return FOLDS_CASE ? base.toLowerCase() : base;
 }
 
-export function parseShell(command: string, opts: { assigns?: Map<string, string> } = {}): Parsed {
+// `loose` reads a function body as plain commands, run in place: the second reading of a command that defines one.
+export function parseShell(command: string, opts: { assigns?: Map<string, string>; loose?: boolean | undefined } = {}): Parsed {
   const n = command.length;
   const lex = lexShell(command, false, false); // the caller blanked its heredoc bodies
   const spans = sortedByStart(lex.spans);
@@ -87,8 +88,18 @@ export function parseShell(command: string, opts: { assigns?: Map<string, string
     }
     return ctx.cmd;
   };
+  let glued = 0; // zsh braces glued to a word (`{rm a}`) that are still open
   const endWord = (i: number): void => {
     if (wStart < 0) return;
+    // zsh runs `{rm a}` as a group: the glued brace is a word of its own, and its closer is no part of the last one
+    if (!redir && command[wStart] === '{' && i - wStart > 1 && (!ctx.cmd || ctx.kwOnly || ctx.cmd.words[0]?.raw === 'function')) {
+      const rest = command.slice(wStart + 1, i);
+      if (rest[0] !== '}' && !rest.includes(',') && !rest.includes('..')) { cmdOf().words.push(new Tok(command, wStart, wStart + 1, lex)); wStart++; glued++; }
+    }
+    if (glued && command[i - 1] === '}') {
+      const open = command.indexOf('{', wStart);
+      if (open < 0 || open >= i - 1) { glued--; i--; if (i <= wStart) { wStart = -1; return; } }
+    }
     const t = new Tok(command, wStart, i, lex);
     wStart = -1;
     if (redir) { redir.target = t; const cmd = cmdOf(); if (cmd.redirs === NO_REDIRS) cmd.redirs = []; cmd.redirs.push(redir); redir = null; return; }
@@ -332,12 +343,16 @@ export function parseShell(command: string, opts: { assigns?: Map<string, string
   endElem(n, n);
   const assigns = opts.assigns || new Map<string, string>();
   const assignEvents: AssignEvent[] = [];
+  const bodies = opts.loose ? [] : bodiesOf(command, spans.concat(lex.comments));
+  const bodyAt = bodies.length ? bodyLookup(bodies) : undefined;
+  const bodyEnd = bodyAt ? (at: number): number | undefined => bodyAt(at)?.to : undefined;
   for (let k = 0; k < cmds.length; k++) {
     const c = cmds[k] as Cmd;
     c.end = c.frame ? c.frame.close : undefined;
-    c.cands = commandWordsOf(c, assigns, assignEvents);
+    c.cands = commandWordsOf(c, assigns, assignEvents, bodyEnd);
   }
   const P: Parsed = { command, spans, inQuotes, cmds, elems, frames, tooDeep, assigns, assignEvents, cds: [] };
+  if (bodyEnd) { P.bodies = bodies; P.bodyAt = bodyAt; P.bodyEnd = bodyEnd;P.unsure = assignEvents.some((e) => e.until !== undefined); }
   P.cds = cdsOf(P);
   return P;
 }
