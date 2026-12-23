@@ -31,7 +31,8 @@
 //   corrected strings (I3, 2.1.4 audit; the 2026-10-17 usage audit). The fresh-session DENIAL this matcher used
 //   to carry is gone for good: it fired mid-response and cost the user a red block every turn.
 // PreToolUse (SubagentHandback) wiring: the output-scoring seal - the grader's report is written, sealed, into the score
-//   file it names (sealScorecard). It never decides.
+//   file it names (sealScorecard). Then a seat whose own transcript shows a shell still running, unnamed in its report,
+//   is held once (leftoverHoldText); the hook stops nothing.
 // exit 2 = block (stderr fed back); exit 0 = allow. Fail-open on anything unparseable.
 import crypto from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
@@ -45,7 +46,7 @@ import { fencedPasteShown } from './guard-stop-contract-closes.mts';
 import { LEGACY_PART, ROTATE_ASK_HEAD, ROTATE_RE, parkedClear } from './guard-stop-contract-credentials.mts';
 import { USER_STEP_REASON, fieldsStamped } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { ledgerRow, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
+import { ledgerRow, proseAsk, liveBackgroundWork, leftoverHoldText } from './guard-stop-contract-steps-1.mts';
 import { readOnlyTurn, userQuestion, resumePickedThisTurn, workSinceTyped } from './guard-stop-contract-steps-2.mts';
 import { parkedState, parkedHoldText, endRunOnClose, redactShapes, blockDetail, breadcrumb, sealScorecard, closeRead } from './guard-stop-contract-steps-3.mts';
 import { runStoppedNow } from './guard-stop-contract-steps-4.mts';
@@ -264,6 +265,11 @@ function parkedHold(input: Payload, text: unknown) {
 
 if (ctx.payload.hook_event_name === 'PreToolUse' && ctx.payload.tool_name === 'SubagentHandback') {
   sealScorecard(ctx, ctx.payload.tool_input && ctx.payload.tool_input.message);
+  const left = leftoverHoldText(ctx);
+  if (left) {
+    process.stderr.write(left);
+    process.exit(2); // guard-ask: Stop hold
+  }
   process.exit(0);
 }
 if (ctx.payload.hook_event_name === 'SubagentStop') {
