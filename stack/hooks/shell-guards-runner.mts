@@ -17,6 +17,10 @@ export const globals: { BLOCK_DETAIL?: unknown; BLOCK_VERDICT?: VerdictRecord | 
 export const PROTECTIVE = new Set(['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value', 'guard-web-command']);
 
 // ---- one guard, in-process ----------------------------------------------------------------------
+// A guard whose command runs as it loads and ends there: a load that comes back judged nothing, and its thin entry asks.
+const ENDS_AT_LOAD = new Set(['guard-cross-project-write']);
+const guardOf = (file: string): string => path.basename(file).replace(/(?:-command\.mts|\.js|\.mts)$/, '');
+
 // A guard's exit, thrown through its own stack so nothing after `process.exit` runs. Not an Error: a
 // guard's generic `catch (e)` has no message to act on, and whatever it tries after an exit is dropped.
 class GuardExit
@@ -192,11 +196,12 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
             {
                 loaded = await import(pathToFileURL(code).href + '?run=' + (++guardRuns));
                 const older = loaded !== null && 'ran' in loaded && !('LOADED_WHOLE' in loaded);
-                if (source.includes('.LOADED_WHOLE') && !older && loaded?.LOADED_WHOLE !== true) loaded = null;
+                if (ENDS_AT_LOAD.has(guardOf(file)) || (source.includes('.LOADED_WHOLE') && !older && loaded?.LOADED_WHOLE !== true)) loaded = null;
             }
             catch (importError)
             {
-                if (file.endsWith('.mts') || !PROTECTIVE.has(path.basename(file).replace(/(?:-command\.mts|\.js|\.mts)$/, ''))) throw importError;
+                const fallback = PROTECTIVE.has(guardOf(file)) || ENDS_AT_LOAD.has(guardOf(file));
+                if (importError instanceof GuardExit || file.endsWith('.mts') || !fallback) throw importError;
             }
         }
         if (loaded)
@@ -206,6 +211,8 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
         else
         {
             compiled = compileGuard(file, source);
+            // an import that judged nothing may have read the call: the entry reads it again
+            stdinRead = false;
             compiled.fn.call(mod.exports, mod.exports, req, mod, file, path.dirname(file));
         }
         // Fell off the end: the process would exit with whatever exitCode it set.

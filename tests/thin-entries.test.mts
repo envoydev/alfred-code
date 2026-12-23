@@ -45,9 +45,10 @@ test('every thin entry checks the Node floor first, then turns on the compile ca
 
 // A PROTECTIVE entry - the rm, secret and force-push guards, the shell and file dispatchers that run them, the web-command guard - loads its
 // .mts inside a try: a command file that is missing or broken must ask, and an uncaught require is an exit 1 that lets the call pass.
-const PROTECTIVE_ENTRIES = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'shell-guards', 'file-guards', 'guard-web-command'];
-// `loaded` is the marker of a whole command file (entry-command-whole.test.mts); the credential guard's still says `true`.
-const GUARDED_LOAD = /^try \{ module\.exports = require\('\.\/([\w.-]+)\.mts'\); loaded = (?:true|module\.exports\.LOADED_WHOLE === true); \}$/m;
+const PROTECTIVE_ENTRIES = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'shell-guards', 'file-guards', 'guard-web-command', 'guard-cross-project-write'];
+// `loaded` is the marker of a whole command file (entry-command-whole.test.mts); the credential guard's still says `true`. The
+// cross-project guard's command ends the process as it loads, so its entry asks whenever the load comes back.
+const GUARDED_LOAD = /^try \{ module\.exports = require\('\.\/([\w.-]+)\.mts'\); (?:loaded = (?:true|module\.exports\.LOADED_WHOLE === true); )?\}$/m;
 
 test('every protective entry checks the Node floor, then the compile cache, then loads its one .mts module inside a try with an ask fallback', () =>
 {
@@ -62,18 +63,19 @@ test('every protective entry checks the Node floor, then the compile cache, then
         assert.ok(floorAt >= 0 && floorAt < cacheAt && cacheAt < load.index, `${rel}: the floor check, the compile cache line and the load are out of order`);
         assert.equal(load[1], `${name}-command`, `${rel}: loads another module`);
         assert.deepEqual([...source.matchAll(/require\('\.\/([\w.-]+)\.mts'\)/g)].map((m) => m[1]).filter((module) => module !== 'hook-prelude'), [`${name}-command`], `${rel}: loads another module than its command`);
-        assert.match(source, /if \(!loaded\) askWithoutCommand\(\);/, `${rel}: no ask where the command did not load`);
+        const asks = name === 'guard-cross-project-write' ? /^askWithoutCommand\(\);$/m : /if \(!loaded\) askWithoutCommand\(\);/;
+        assert.match(source, asks, `${rel}: no ask where the command did not load`);
     }
 });
 
-test('the three guard entries carry one ask fallback, equal but for the guard name', () =>
+test('the guard entries carry one ask fallback, equal but for the guard name', () =>
 {
     const bodyOf = (name: string): string =>
     {
         const source = sourceOf(path.join('stack', 'hooks', `${name}.js`));
         return source.slice(source.indexOf('function askWithoutCommand()')).split(name).join('<guard>');
     };
-    const [first, ...rest] = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push'].map(bodyOf);
+    const [first, ...rest] = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-cross-project-write'].map(bodyOf);
     assert.ok(first && first.includes('askOrBlock'), 'the fallback asks through the prelude');
     for (const body of rest) assert.equal(body, first);
 });
