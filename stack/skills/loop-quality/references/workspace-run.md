@@ -41,7 +41,7 @@ Record it: `node .claude/hooks/quality-run.js set <run id> --commit <yes|no>`. W
 
 - **After a compaction** in a run, its close included: `node .claude/hooks/quality-run.js resume --skill loop --own`, by yourself. It takes this session's last run and no other, and prints what a resumed run prints. `done` with the `ended:` and `blocked:` lines means the close is left: go on with it, and ask again only what this chat holds no answer to. Where no `run:` line was printed yet, run `plan` again with the typed words.
 - **A `note:` that names the run file** (not written, gone, not readable), on any call: the run goes on without it. Work the `unit:` lines behind the note in their order, with none there the last ones printed. Call no `next`, `set`, `resume` or `release` again: the answers, baselines, rounds and each unit's note stay in this chat, where its captures read their answers too. Such a run is not handed off, so no fresh-session ask: a guard that asks gets 'Continue here'. With units open its close names the command for them, `/loop-quality <types> <projects> <target>`. A compaction ends it: say which units are done, which are open and what is uncommitted.
-- **Exit 2 that says the run belongs to another session:** no fix and no commit any more. Name the files this session left uncommitted, and stop.
+- **Exit 2 that says the run belongs to, or is held by, another session:** no fix and no commit any more. Name the files this session left uncommitted, and stop.
 - **Exit 2 that says it was handed off:** end on the RESUME BLOCK again, with the command in that line.
 - **A call of the script that was cut off:** the same call again.
 
@@ -60,7 +60,7 @@ Record it: `node .claude/hooks/quality-run.js set <run id> --commit <yes|no>`. W
 - A finished unit with a commit yes: `habits-commit-checkpoint`, run with the project's root named. Without one it stays uncommitted, and the next unit's baseline is the `git stash create` sha; its baseline line names that work, so a red caused there is known. A project with no git makes no commit and says why.
 - A unit that ends BLOCKED or fails its gate is set `blocked` with its reason and its APPROVED stamp deleted, and the next one starts, uncommitted work or not. A BLOCKED one's shipped fixes are first committed as `SKILL.md` step 3 says.
 - No ask stands between units but the fresh-session one, where a hook says a fresh session pays back. On 'fresh', the RESUME BLOCK of `references/loop-mechanics.md`.
-- A unit that starts again after a compaction or a resume keeps the baseline and the rounds `next` prints. Only its capture runs anew.
+- A unit that starts again after a compaction or a resume keeps the baseline and the rounds `next` prints. Only its capture runs anew; one with a `verdict` has ended its loop and goes on at its stamp and commit.
 
 ## The close
 

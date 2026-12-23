@@ -9,7 +9,7 @@ The seat briefs (step 2) and the report's field rules (step 3).
 
 ## The report
 
-One line per field, a table where a field lists several items - the close is an answer like any other and the answer budget caps prose.
+One line per field, a table where a field lists several items.
 
 - `**Outcome**: <architecture | code | tests> <SATISFIED | PLATEAU | CAPPED | BLOCKED> on round <n>` - first; the commit gate takes that type as run. A session that ends on the fresh-session option with fixable findings left is a LOOP handoff, not CAPPED.
 - **Resolved** - each finding, its tier, and the change that closed it.
@@ -24,7 +24,7 @@ One line per field, a table where a field lists several items - the close is an 
 
 ## The RESUME BLOCK
 
-First `set <run id> <n> --note '<the open sweep findings and deferred items, each file:line>'` on the open unit: the final report names them. Then run `release <run id>` and close with the command it prints, alone in its fence - the Stop hook holds any other shape:
+First `set <run id> <n> --note '<the open sweep findings and deferred items, each file:line>'` on the open unit: the next session works the fixable ones, and the report names the rest. Then run `release <run id>` and close with the command it prints, alone in its fence - the Stop hook holds any other shape:
 
 In <the folder this session started in>, type `/clear`, then send:
 

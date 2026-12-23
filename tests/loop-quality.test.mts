@@ -126,7 +126,8 @@ test('the architecture and code parts end on a run with coverage where the proje
 test('no run answers a commit question or takes over another session\'s run by itself', () =>
 {
     const body = read('SKILL.md');
-    assert.match(body, /`resume anyway` in it is the person's word to type, never yours/);
+    assert.match(body, /`resume anyway` in any line is the person's word to type, never yours/);
+    assert.match(read('references/workspace-run.md'), /belongs to, or is held by, another session/);
     assert.match(body, /`typed no` or `asked no`: no commit and no close ask/);
     assert.match(body, /No run answers a commit question for the user/);
     assert.match(body, /uncommitted work and no typed or asked no, the commit decision is the ask below/);
@@ -140,7 +141,12 @@ test('a deferred item ends no unit blocked, and a hand-off keeps what is open', 
     assert.match(read('references/loop-mechanics.md'), /set <run id> <n> --note '<the open sweep findings and deferred items, each file:line>'[^\n]*release <run id>/);
     assert.match(body, /Call `next` before each unit and after each `set`; `done` is the close/);
     assert.match(body, /any entry declined this run/);
-    assert.match(body, /A later round here takes the last capture as its list/);
+    // Round 2, R1: only the tests part ends a round on a capture, so only it may reuse the last one.
+    assert.doesNotMatch(body, /takes the last capture as its list/);
+    assert.match(read('references/test-coverage-quality.md'), /A later round here takes the last capture as its list/);
+    assert.match(body, /a `note` is what was left open, its fixable ones work to do/);
+    assert.match(body, /its receipt `VERIFIED review-code passed`/);
+    assert.match(read('references/workspace-run.md'), /one with a `verdict` has ended its loop/);
     assert.match(body, /in `--said` or `--note`: `'\\''`/);
     assert.match(read('references/code-quality.md'), /SATISFIED only where every stage was, CAPPED where one capped, else PLATEAU/);
     assert.match(read('references/workspace-run.md'), /no decision record is newer/);

@@ -31,12 +31,12 @@ node .claude/hooks/quality-run.js next <run id>
 node .claude/hooks/quality-run.js set <run id> <n> <done|blocked|skipped> --note '<one line>'
 ```
 
-- Exit 2 on `plan` or `resume`: print its line, and stop - `resume anyway` in it is the person's word to type, never yours. On a later call, do what its line says. Exit 1: print it, and stop.
+- Exit 2 on `plan` or `resume`: print its line, and stop. On a later call, do what its line says. `resume anyway` in any line is the person's word to type, never yours. Exit 1: print it, and stop.
 - Else one `unit:` line per unit (a type on a project): its absolute root, doc's state and id - the `<plan id>` below.
 - `ask: projects`, `leave out`, two or more units, a project below this folder, a `current` architecture or `absent` tests unit, a resumed run, a `run file` note or a line that names another session: first Read `references/workspace-run.md`.
 - `commit: typed yes`: a finished unit is committed through `habits-commit-checkpoint`, unasked. `typed no` or `asked no`: no commit and no close ask; the close prints the typed command with `commit after each type`. `none`: the close's ask decides. `ask`: that reference puts it. No run answers a commit question for the user.
 - `mode:`: the person chose it, so no mode ask. `note:`: print it. `left:` counts the open units, `done` means none; each `blocked:` or `ended:` line is one for the close. `set` prints back its write.
-- Behind a unit's id: `target` goes to its captures; `staged` is the code part's; `baseline` and `round` are step 1's; `seats: inline` runs the unit INLINE; `map due (<state>)` means `capture-awareness` with `architecture <mode> --project <absolute root> <target>` before the unit, once the mode is known; `verdict` and `note` are what it already holds, for the report.
+- Behind a unit's id: `target` goes to its captures; `staged` is the code part's; `baseline` and `round` are step 1's; `seats: inline` runs the unit INLINE; `map due (<state>)` means `capture-awareness` with `architecture <mode> --project <absolute root> <target>` before the unit, once the mode is known; a `note` is what was left open, its fixable ones work to do.
 - Per unit: Read its part's file, work steps 1 to 3, then `set` it. The part file's rules join the step it names. Call `next` before each unit and after each `set`; `done` is the close.
 
 ## Execution modes
@@ -69,8 +69,7 @@ The fresh-session guard held the capture at <N>k; a fresh session restarts at <M
 - 'Continue here' - the same Skill call again
 ```
 
-The capture's output is the work list: the Must-fix entries, each with a tier; counts are outputs, never targets. The Worth-knowing and Deliberate-tradeoff buckets, and any entry declined this run, are left alone - never 'fix' a recorded choice. A later round here takes the last capture as its list.
-
+The capture's output is the work list: the Must-fix entries, each with a tier; counts are outputs, never targets. The Worth-knowing and Deliberate-tradeoff buckets, and any entry declined this run, are left alone - never 'fix' a recorded choice.
 ### 2. TRIAGE + FIX by tier
 Take the open findings in the part's order. A user preference's breach (its rule `<doc>-PREFERENCES.md#<id>`) is fixed like any other; one whose fix sweeps many modules - wrap every external package - is structural, taken one module per round. Route each by its tier:
 
@@ -83,9 +82,9 @@ Keep the build and tests green across the round: after each fix batch, re-run th
 Read `references/loop-mechanics.md` now - the report's field rules are this step's gate. Decide off the set the capture returned this round, not by eye - do not re-run it mid-decision. On a LOOP verdict, run the fresh-session ask (Bounded and honest) before the next round. The round verdict line carries the ask's receipt - `next: fresh-session | continue - "<the user's answer, verbatim>"` - and that receipt can only come from the AskUserQuestion answer; a verdict line without it is an unfinished step 3:
 
 - **SATISFIED** - no fixable (small/substantial) finding remains; only recorded tradeoffs and declined or deferred items are left.
-- **PLATEAU** - the fixable set equals the previous round's and none is now resolvable - stop rather than re-run identically.
+- **PLATEAU** - the fixable set equals the previous round's and none is now resolvable.
 - **CAPPED** - you reached the round cap.
-- **BLOCKED** - the unit cannot go on (a red or refusal nothing here clears): report and stop. Shipped fixes with a commit yes: `review-code` over them, then the checkpoint.
+- **BLOCKED** - the unit cannot go on (a red or refusal nothing here clears): report and stop. Shipped fixes with a commit yes: `review-code` over them, then the checkpoint, its receipt `VERIFIED review-code passed`.
 
 On STOP, when any fix shipped: the final build + tests, then Read `references/anti-gaming-sweep.md` and run its four commands against the unit's baseline. A finding in the stack's own files (`.alfred/`, `.claude/`) counts in neither the gate nor the report. Then reconcile ONCE by the part file's line, past the fresh-session trigger through the same choice as step 1. Substituting anything lighter goes through this ask first:
 
@@ -106,7 +105,7 @@ A commit's receipt line names every type whose unit wrote a file in it ('loop-qu
 When the last unit's report closes with uncommitted work and no typed or asked no, the commit decision is the ask below, never a prose 'your call' bullet. The same close names what this round's runs started and still have up - a Docker container or compose stack, seeded integration-test data, a background process - and puts tear-down-vs-keep through AskUserQuestion, in a call of its own (started-nothing is said plainly):
 
 ```ask
-<N> files changed, uncommitted.
+<N> files uncommitted. Commit?
 - 'Commit now (Recommended)' - `habits-commit-checkpoint`, whole
 - 'Hold - review the diff first' - nothing committed
 ```

@@ -117,7 +117,7 @@ A run that shipped nothing skips the sweep and the reconcile - there is no drift
 When the report closes with uncommitted work and no next round queued, delete the round's APPROVED stamp first - every implementer and verifier has returned, and the checkpoint's generic security seat bounces off a live one (an AUTO stamp stays with its owner, and the checkpoint runs that half inline) - then the commit decision is the ask below, never a prose 'your call' bullet. The same close names what this round's runs started and still have up - a Docker container or compose stack, seeded integration-test data, a background process - and puts tear-down-vs-keep through the same AskUserQuestion call (started-nothing is said plainly, and what the round did not start is never touched):
 
 ```ask
-<N> files changed, uncommitted.
+<N> files uncommitted. Commit?
 - 'Commit now (Recommended)' - `habits-commit-checkpoint`, whole
 - 'Hold - review the diff first' - nothing committed
 ```

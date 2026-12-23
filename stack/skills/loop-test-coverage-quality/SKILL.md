@@ -97,7 +97,7 @@ On STOP, when any fix shipped: Read `references/anti-gaming-sweep.md` and run it
 Then the final report - one line per field, a table for the per-surface numbers (the close is an answer like any other and the answer budget caps prose; tables are exempt): `**Outcome**: <SATISFIED | PLATEAU | CAPPED | BLOCKED> on round <n>` first, the line the commit gate reads as the run's end; per-surface coverage before -> after; each weak point resolved (tier + the change that closed it); the deferred items; the reconciled docs' state; the build + tests baseline at stop; `Anti-gaming: <clean | what was reverted>` (the sweep's verdict; `n/a - no fix shipped` when none did); and `notes purged: <names|none>`, fold-first (the trio reference's receipt, restated here because a loop round does not load that reference). When the report closes with uncommitted work and no next round queued, delete the round's APPROVED stamp first - every implementer and verifier has returned, and the checkpoint's generic security seat bounces off a live one (an AUTO stamp stays with its owner, and the checkpoint runs that half inline) - then the commit decision is the ask below, never a prose 'your call' bullet, which drifts unresolved while the uncommitted set grows. The same close names what this round's runs started and still have up - a Docker container or compose stack, seeded integration-test data, a background process - and puts tear-down-vs-keep through the same AskUserQuestion call (started-nothing is said plainly, and what the round did not start is never touched):
 
 ```ask
-<N> files changed, uncommitted.
+<N> files uncommitted. Commit?
 - 'Commit now (Recommended)' - `habits-commit-checkpoint`, whole
 - 'Hold - review the diff first' - nothing committed
 ```

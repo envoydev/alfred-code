@@ -8,7 +8,7 @@ What differs from `SKILL.md` for this part, by its step.
 
 INVOKE `capture-quality` with `test-coverage-quality <DELEGATED|INLINE> [<project>] <target>`, the project only in a run from a workspace root: the Skill tool, never its protocol replayed from memory. Where no Skill tool exists, say the coverage capture cannot run here and stop. The instrumented run stays the capture's, in the main session, in BOTH modes: a coverage run never enters a dispatch brief.
 
-The work list is `<docs-path>/quality/COVERAGE-QUALITY.md`'s weak points, each with a tier and a simplify-testing action. The requirement and exclusions come from the doc.
+The work list is `<docs-path>/quality/COVERAGE-QUALITY.md`'s weak points, each with a tier and a simplify-testing action. The requirement and exclusions come from the doc. A later round here takes the last capture as its list.
 
 ## 2. TRIAGE + FIX
 
