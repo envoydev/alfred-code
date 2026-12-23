@@ -91,6 +91,58 @@ test('a quote cut out of a path is not the word the user typed', () => {
   }
 });
 
+// The rule holds for every act verb, and for that act alone. A large change on both gates, the receipt quoting the typed turn.
+function largeAct(gate: 'commit' | 'push') {
+  const base = fs.mkdtempSync(path.join(TMP, 'b-'));
+  const repo = path.join(base, 'repo');
+  spawnSync('git', ['init', '-q', '--bare', path.join(base, 'remote.git')]);
+  spawnSync('git', ['clone', '-q', path.join(base, 'remote.git'), repo]);
+  const g = (...a: string[]) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  g('config', 'user.email', 't@example.com'); g('config', 'user.name', 'test');
+  fs.writeFileSync(path.join(repo, 'seed.txt'), 'seed\n');
+  g('add', '-A'); g('commit', '-qm', 'seed'); g('branch', '-M', 'main'); g('push', '-q', '-u', 'origin', 'main');
+  fs.writeFileSync(path.join(repo, 'a.txt'), Array.from({ length: 80 }, (_, i) => `line ${i}`).join('\n'));
+  g('add', '-A');
+  if (gate === 'push') g('commit', '-qm', 'second');
+  return { repo, head: g('rev-parse', 'HEAD').stdout.trim() };
+}
+const LARGE = { commit: largeAct('commit'), push: largeAct('push') };
+function opens(gate: 'commit' | 'push', turn: string): boolean {
+  const { repo, head } = LARGE[gate];
+  const tp = path.join(TMP, `t-${++n}.jsonl`);
+  fs.writeFileSync(tp, `${[REVIEW_ROW, JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: turn } })].join('\n')}\n`);
+  const receipt = path.join(repo, '.alfred', 'state', 'approvals', gate === 'push' ? 'PUSH-GATE' : 'COMMIT-GATE');
+  fs.mkdirSync(path.dirname(receipt), { recursive: true });
+  fs.writeFileSync(receipt, `VERIFIED review-code\nauthorized: "${turn}"\nhead: ${head}\nspec: ${gate === 'push' ? '1 commit' : '1 files - a.txt'}\nlive-probe: NOT RUN - fixture\nformat: none configured - clean over 1 staged files\nfindings: none\n`);
+  const r = legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `object-${n}`, tool_name: 'Bash', tool_input: { command: gate === 'push' ? 'git push' : 'git commit -m x' }, cwd: repo, transcript_path: tp }),
+    cwd: repo, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: repo } }));
+  assert.ok(r.status === 0 || r.status === 2, String(r.stderr));
+  return r.status === 0;
+}
+// turn, opens the commit, opens the push
+const TURNS: Array<[string, boolean, boolean]> = [
+  ['commit and push nothing', true, false],
+  ['commit and push none of it', true, false],
+  ['commit and push neither', true, false],
+  ['commit and push no files', true, false],
+  ['commit and merge not a single branch', true, false],
+  ['commit and publish absolutely nothing', true, false],
+  ['push nothing', false, false],
+  ['commit nothing, push the tag', false, true],
+  ['push nothing else', true, true],
+  ['push it, nothing more', true, true],
+  ['commit it, nothing else', true, false],
+  ['commit and push, nothing else to do', true, true],
+  ['push no matter what', true, true],
+];
+for (const [turn, commit, push] of TURNS) {
+  test(`each act by itself: ${turn}`, () => {
+    assert.equal(opens('commit', turn), commit, 'the commit');
+    assert.equal(opens('push', turn), push, 'the push');
+  });
+}
+
 for (const text of NOTHING) {
   test(`refused: ${text}`, () => {
     assert.equal(consentIn(text, 'COMMIT-GATE'), false, 'consentIn');

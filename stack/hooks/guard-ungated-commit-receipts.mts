@@ -280,9 +280,10 @@ export function actIsNoun({ clause, before, after }: ActSlices, m: RegExpExecArr
   if ((NOUN_BEFORE.test(before) && !ACT_BEFORE.test(before)) || WHY_CLAUSE.test(clause)) return true;
   return /^commit$/i.test(m[0].trim()) && NOUN_AFTER.test(after);
 }
-// A commit verb whose object is nothing ('commit nothing', 'commit none of it', 'commit no files') refuses the commit it
-// names, like 'do not commit'. 'no matter what' and 'no questions asked' are no object.
-export const NOTHING_OBJECT = /^\s+(?:(?:absolutely|literally|exactly|strictly|precisely)\s+)?(?:nothing\b|none\b|neither\b|no\s+(?!matter\b|questions?\s+asked\b)\p{L}|not\s+an?\s+\p{L})/iu;
+// An act verb whose object is nothing ('commit nothing', 'push none of it', 'merge no branch') refuses the act it names, like
+// 'do not push', and only that act. 'nothing else' and 'nothing more' say what the act leaves out, not that it takes nothing;
+// 'no matter what' and 'no questions asked' are no object.
+export const NOTHING_OBJECT = /^\s+(?:(?:absolutely|literally|exactly|strictly|precisely)\s+)?(?:nothing\b(?!\s+(?:else|more)\b)|none\b|neither\b|no\s+(?!matter\b|questions?\s+asked\b)\p{L}|not\s+an?\s+\p{L})/iu;
 // Is this act verb match refused: a negation, a stop, a deferral, the user keeping the act, a bare 'no' answer after it,
 // or a commit of nothing.
 export function actNegated(clean: string, bounds: number[], m: RegExpExecArray, slices: ActSlices) {
@@ -290,7 +291,7 @@ export function actNegated(clean: string, bounds: number[], m: RegExpExecArray, 
   const nk = boundAfter(bounds, z);
   const nextEnd = nk < bounds.length ? bounds[nk] : undefined;
   const answeredNo = nextEnd !== undefined && ANSWERED_NO.test(clean.slice(z, nextEnd));
-  return answeredNo || (CLASS_COMMIT.test(m[0].trim()) && NOTHING_OBJECT.test(after)) || NEGATION_BEFORE.test(before) || STOP_BEFORE.test(before) || NEGATION_AFTER.test(after)
+  return answeredNo || NOTHING_OBJECT.test(after) || NEGATION_BEFORE.test(before) || STOP_BEFORE.test(before) || NEGATION_AFTER.test(after)
     || BARE_NO_AFTER.test(after) || DEFERRAL_CLAUSE.test(clause) || (CI_DEFERRAL.test(clause) && !MERGE_VERB.test(m[0].trim())) || (REVIEW_DEFERRAL.test(clause) && CLASS_PUSH.test(m[0].trim())) || USER_KEEPS.test(clause);
 }
 // Is this act word part of a name? A file or a compound ('fix src/commit.ts', 'hooks/commit-gate', 'commit-api') asks for
