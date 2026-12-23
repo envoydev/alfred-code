@@ -92,7 +92,9 @@ const typeQuoteOf = (body: string) => {
   typedQuotes.add(said);
   typeQuotes();
 };
-const typeQuotes = () => fs.writeFileSync(REVIEWED, `${[REVIEW_ROW, ...typedQuoteRows(), REVIEWED_TYPED].join('\n')}\n`);
+// Some rows quote a hold, so the last of them asks for the push again: the newest word on a push is a yes.
+const PUSH_AGAIN = JSON.stringify({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: 'push it' } });
+const typeQuotes = () => fs.writeFileSync(REVIEWED, `${[REVIEW_ROW, ...typedQuoteRows(), PUSH_AGAIN, REVIEWED_TYPED].join('\n')}\n`);
 typeQuotes();
 const writeReceipt = (dir: string, name: string, body: string) => {
   const flow = path.join(dir, '.alfred', 'docs', 'flow');
@@ -1477,7 +1479,7 @@ test('guard-ungated-commit: git behind a runner the parser does not list is stil
 // ---------------------------------------------------------------------------------------------
 const writeTranscript = (dir: string, name: string, rows: Array<string | Row>, { quotesTyped = true } = {}) => {
   const tp = path.join(dir, `${name}.jsonl`);
-  fs.writeFileSync(tp, [...(quotesTyped ? typedQuoteRows() : []), ...rows.map((r) => (typeof r === 'string' ? r : JSON.stringify(r)))].join('\n') + '\n');
+  fs.writeFileSync(tp, [...(quotesTyped ? [...typedQuoteRows(), PUSH_AGAIN] : []), ...rows.map((r) => (typeof r === 'string' ? r : JSON.stringify(r)))].join('\n') + '\n');
   return tp;
 };
 const commitReceipt = (head: string, over: ReceiptPieces = {}) => [

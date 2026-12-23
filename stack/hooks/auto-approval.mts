@@ -12,7 +12,7 @@ import { approvalPath, planFiles, planIdOf, statePath } from './layout.mts';
 import { safeSession } from './hook-prelude-constants.mts';
 import type { Row } from './hook-prelude-constants.mts';
 import { answerSource, autoEventOf, byUser, queuedText, stampStale } from './hook-prelude-approval.mts';
-import { ASK_NEEDLE, isTypedCandidate, tsOfRow, typedRowText } from './hook-prelude-transcript.mts';
+import { ASK_NEEDLE, isTypedCandidate, rejectedWords, tsOfRow, typedRowText } from './hook-prelude-transcript.mts';
 import { readStatus } from './plan-status-store.mts';
 
 type Payload = { session_id?: unknown, transcript_path?: unknown };
@@ -126,8 +126,6 @@ function asksNaming(lines: string[], planId: string): { at: number, id: string, 
   });
 }
 
-// anchored near the start, so a long failed output is read once
-const REJECTED_RE = /^[\s\S]{0,400}?\btool use was rejected\b[\s\S]*?the user said:[ \t]*\n([\s\S]*)$/i;
 // The person's own words in a row: typed, queued, given with a rejected call, or an answer to any ask that no hook gave.
 // The last two count by themselves only where the ask or the call was about the plan or the build (a seat dispatch, or one
 // not found); elsewhere only where the words name them: a 'No' to 'Delete the old branch?' is about the branch.
@@ -139,8 +137,7 @@ function personSaid(row: Row, planId: string, calls: Map<string, string>): strin
   if (row.type !== 'user' || row.isSidechain || answerSource(row) === 'hook') return [];
   const rejected = blocksOf(row).flatMap((b) => {
     if (b.type !== 'tool_result' || !b.is_error) return [];
-    const body = Array.isArray(b.content) ? (b.content as { text?: unknown }[]).map((c) => String(c?.text || '')).join('\n') : String(b.content || '');
-    const words = REJECTED_RE.exec(body)?.[1]?.replace(/\n\s*Note: The user's next message[\s\S]*$/i, '');
+    const words = rejectedWords(b.content);
     const call = calls.get(String(b.tool_use_id));
     return words && (!call || /^(?:Agent|Task)$/.test(call) || about(words)) ? [words] : [];
   });

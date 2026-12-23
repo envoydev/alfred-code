@@ -602,6 +602,8 @@ function asksOtherAct(question: string, gate: string | undefined, picked: string
 }
 // A typed stop of the pull request, a clause of its own: 'no PR yet', 'wait, no PR for now', 'not the PR yet'.
 export const PR_STOPPED = new RegExp(String.raw`(?:^|[.!?;,:\n]|\bbut\b)\s*(?:(?:wait|ok|okay|no|hold on|and)[\s,]+)*(?:no|not)\s+(?:(?:a|the|any)\s+)?${PR_NOUN}\s+(?:yet|for\s+now)(?=\s*(?:[.!?;,:\n]|$))`, 'i');
+// 'no PR' as its own clause: 'commit and push, no PR'.
+export const NO_PR = new RegExp(String.raw`(?:^|[.!?;,:\n])\s*(?:and\s+)?no\s+${PR_NOUN}(?:\s+please)?(?=\s*(?:[.!?;,:\n]|$))`, 'i');
 // A label that names a pull request, opened or made.
 export const bareLabel = (label: unknown) => String(label).replace(/\s*\(recommended\)\s*$/i, '');
 export const namesPr = (label: unknown) => CONSENT_PR.test(String(label)) || madePrAsk(bareLabel(label));
@@ -618,7 +620,8 @@ export function pickedNo(question: string, label: string, gate: string | undefin
 // The raw text is split at sentence ends, since normQuote joins the lines of a message into one. `takesExcluded` says
 // whether the commit takes in a path the turn leaves out; the stop hook knows no file set and passes none.
 export function trivialConsent(scan: Scan, takesExcluded: (excluded: string[]) => boolean = () => false) {
-  const last = scan.typedRaw[scan.typedRaw.length - 1];
+  // a kept row that is no turn (a harness row, the words of a rejected call) is the latest one only where it refuses the commit
+  const last = scan.typedRaw.findLast((t) => !t.notice || refusesCommit(t.said ?? t.text));
   if (last) {
     // a sentence that refuses the commit ('do not commit yet') takes the whole turn's consent: a later 'commit it' in it is a plan, not the word
     const { excluded } = withoutExclusions(last.text);

@@ -99,6 +99,18 @@ if (ctx.publishMatch && ctx.publishMatch.git && ctx.forgeLib && ctx.forgeLib.cla
   try { ctx.chainedPublish = ctx.forgeLib.classifyCommand(ctx.command, ctx.gitCwd, { parsed: ctx.parsed }).filter((a) => a && a.strength === 'known' && ctx.forgeLib!.PUBLISH.has(a.concept)); }
   catch { ctx.chainedPublish = []; }
 }
+// The pull request a call opens, whether or not it can push (`--head` names a branch a remote holds).
+ctx.createsPr = null;
+if (PUSH_GATE_ON && ctx.forgeLib) {
+  let opened: ForgeAct | null | undefined = null;
+  try {
+    opened = ctx.isMcpCall ? ctx.forgeLib.classify(ctx.payload) : ctx.parsed ? ctx.forgeLib.classifyCommand(ctx.command, ctx.gitCwd, { parsed: ctx.parsed }).find((r) => r.concept === ctx.forgeLib!.CONCEPTS.CREATE) : null;
+  } catch { opened = null; }
+  if (opened && opened.strength === 'known' && opened.concept === ctx.forgeLib.CONCEPTS.CREATE) {
+    ctx.createsPr = ctx.isMcpCall ? { at: 0, act: String(ctx.payload.tool_name).replace(/^mcp__/, '') }
+      : { at: opened.at as number, act: ctx.command.slice(opened.at, opened.end).trim().replace(/\s+/g, ' ') };
+  }
+}
 if (!PUSH_GATE_ON) {
   ctx.publishMatch = null;
   ctx.askMatch = null;
@@ -127,7 +139,7 @@ ctx.projectDir = process.env.CLAUDE_PROJECT_DIR || '';
 ctx.callDir = ctx.gitRead.callDir;
 // the FIRST of the acts anchors the repo - everything before it moved the cwd
 const firstAct = (([ctx.commitMatch && (ctx.commitMatch.call || { at: ctx.commitMatch.index, dirs: [] }),
-  ctx.publishMatch && (ctx.publishMatch.call || { at: ctx.publishMatch.index, dirs: [] }), ctx.addCalls[0]].filter(Boolean) as Array<{ at: number }>).sort((a, b) => a.at - b.at)[0] as { at: number });
+  ctx.publishMatch && (ctx.publishMatch.call || { at: ctx.publishMatch.index, dirs: [] }), ctx.createsPr && { at: ctx.createsPr.at, dirs: [] }, ctx.addCalls[0]].filter(Boolean) as Array<{ at: number }>).sort((a, b) => a.at - b.at)[0] as { at: number });
 ctx.root = ctx.callDir(firstAct);
 ctx.gitTop = topOf(ctx, ctx.root);
 if (ctx.projectDir && ctx.gitTop && ctx.gitTop === topOf(ctx, ctx.projectDir)) ctx.root = ctx.projectDir;

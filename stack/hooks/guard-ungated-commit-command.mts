@@ -29,7 +29,7 @@ import type { AskMatch, CommitMatch, GitSafe, Payload, Prelude, WriteFn } from '
 import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PREPARED_PR, PREPARE_HINT, PUBLISH_VERB, prelude, pushDry, newestTurnBars, receiptMayOpen, trivialConsent } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { COMMIT_HARM, runsFirst, publishVerb, receiptRead } from './guard-ungated-commit-steps-1.mts';
-import { transcriptScan } from './guard-ungated-commit-steps-2.mts';
+import { prRefusedLast, pushRefused, transcriptScan } from './guard-ungated-commit-steps-2.mts';
 import { budgetSpent, receiptOpts, sessionStartMs, takenExcluded } from './guard-ungated-commit-steps-3.mts';
 import { holdsWord, judgeReceipt, readReceipt, recordTrivial, unprovenWord } from './guard-ungated-commit-steps-4.mts';
 import { sameBlockSeen, stagedFindings } from './guard-ungated-commit-steps-5.mts';
@@ -227,12 +227,23 @@ function forgeAsk(r: AskMatch) {
   blockCall(ctx.payload, 'critical', `Blocked: ${what} - a forge call the stack cannot classify (${r.why}); approve only if it merges, pushes and ` +
     `releases nothing, since a publish needs the checkpoint's receipt.\n${fix}`);
 }
-if (!ctx.commitMatch && !ctx.publishMatch) { if (ctx.askMatch) forgeAsk(ctx.askMatch); process.exit(0); }
+if (!ctx.commitMatch && !ctx.publishMatch && !ctx.createsPr) { if (ctx.askMatch) forgeAsk(ctx.askMatch); process.exit(0); }
 
 entryRun2(ctx);
 
 ctx.docsRoot = docsRootEnv();
 entryRun3(ctx);
+
+// Opening a pull request where the user's message refused one: judged by the act alone, with or without a push in it.
+if (ctx.createsPr) {
+  let refused = true;
+  try { refused = prRefusedLast(ctx); } catch (e) { refuseTimedOut(e, ctx.payload, ctx.createsPr.act, ctx); }
+  if (refused) {
+    blockCall(ctx.payload, 'route', `Blocked: ${ctx.createsPr.act} - the user's message refuses the pull request, so none is opened. A push that message asks for still passes. Ask with AskUserQuestion, the recommended option first: 'Open the PR (Recommended)'.`,
+      'leave the pull request unopened, or ask the user');
+  }
+  if (!ctx.commitMatch && !ctx.publishMatch) { if (ctx.askMatch) forgeAsk(ctx.askMatch); process.exit(0); }
+}
 
 // The newest message against a commit: the path it leaves out that the commit takes in, else a refusal of the commit (the
 // `refusals` reading, newestTurnBars). '' where neither bars it.
@@ -417,6 +428,15 @@ if (ctx.publishMatch) {
     }
   }
   entryRun5(ctx, act);
+  // A receipt quotes the message that asked: a later no of the user still stands against it. A read that fails refuses.
+  if (ctx.gated) {
+    let refused = true;
+    try { refused = pushRefused(ctx, ctx.merges.length > 0 || !(isGitPush || ctx.publishMatch.opens)); } catch (e) { refuseTimedOut(e, ctx.payload, act, ctx); }
+    if (refused) {
+      blockCall(ctx.payload, 'route', `Blocked: ${ctx.shown} - the user's latest word on the push refuses it, so no earlier yes opens it. Ask with AskUserQuestion, the recommended option first: 'Push now (Recommended)'.`,
+        'ask the user, and publish on their yes');
+    }
+  }
   for (const { m, at, shown: mergeAct } of ctx.merges) {
     let text = ctx.command.slice(0, at);
     try { text += `\n${fs.readFileSync(receiptRead(ctx, 'PUSH-GATE'), 'utf8')}`; } catch { /* no file: the atomic receipt alone */ }

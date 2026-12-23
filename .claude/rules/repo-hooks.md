@@ -1266,7 +1266,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     (`newestTurnBars`, the in-command receipt included): where it refuses the ACT in `consentIn`'s own sense, or leaves out
     a file the commit takes in, a large commit's receipt does not open it unless a person's later answer consents. A large
     commit has its review, so there 'commit' as a noun is blanked in every sentence. A commit of docs-root and state files
-    alone still needs no word, except where the newest message leaves one of them out. **A typed row of any length is read**, a user
+    alone still needs no word, except where the newest message leaves one of them out. **A later no beats an earlier yes on a
+    publish too** (`pushRefused`, every gated publish, after its receipt): the newest typed turn or picked option that says
+    yes or no to publishing decides, so a 'do not push yet' after 'push it' refuses until a later yes, and a later sentence
+    of one message lifts its own refusal. A refused force push refuses nothing, nor a refused merge where the call merges
+    nothing; a no that names another branch holds. **A pull request the message refuses is not opened** (`prRefusedLast`:
+    `gh pr create`, `glab mr create`, a forge tool that opens one, `--head` ones included), until a later turn or pick asks
+    for the pull request. **The words given with a rejected call are the person's**: they are read as a typed message for a
+    refusal and never for a consent. **A typed row of any length is read**, a user
     row and a message typed while the model works alike; a tool-result row is skipped on a raw test, without a parse. A row
     that does not parse is the newest turn with its text unread: it consents to nothing, shuts the small receipt route and
     holds no large commit. A picture with no text reads the same in both hooks (`typedRowText`): one picture is no turn,

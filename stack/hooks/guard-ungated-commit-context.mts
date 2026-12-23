@@ -19,6 +19,7 @@ export type UngatedCommitContext = {
   commitCall: Call | undefined;
   commitMatch: { index: number; call: Call; opaque: boolean; } | { index: number; call: { at: number; stop: number; sub: string; argv: never[]; dirs: {}[]; config: never[]; configEnv: never[]; gitDir: null; workTree: null; opaque: boolean; xargs: boolean; }; opaque: boolean; } | { index: number; call: null; opaque: boolean; } | null;
   publishMatch: PublishMatch | null;
+  createsPr: { at: number, act: string } | null;
   askMatch: AskMatch | null;
   forgeLib: ForgeLib | null;
   isMcpCall: boolean;
