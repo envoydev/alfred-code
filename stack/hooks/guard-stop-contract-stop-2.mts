@@ -10,7 +10,7 @@ import type { Scan } from './guard-ungated-commit-types.mts';
 import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
 import { DONE_RE, FRESH_RE, PENDING_RE, closeProse, handBackText, pendingItems, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
 import { ASK_ABOVE_RE, RESUME_ABOVE_RE, RESUME_HANDOFF_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
-import { LEFT_ADVICE, OWN_NEXT_RE, STARTS_NEXT_RE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk, isPlanApproval } from './guard-stop-contract-patterns.mts';
+import { LEFT_ADVICE, STARTS_NEXT_RE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk, isPlanApproval } from './guard-stop-contract-patterns.mts';
 import type { AskQ } from './guard-stop-contract-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
@@ -64,9 +64,26 @@ function ownStep(lines: string[]): string {
   }
   return '';
 }
+// Each item is judged by its opening, after a leading 'none' sentence: the run's own act ('I'll fix', 'next I run', 'then stage
+// 4', 'stage 4 comes next') is the run's, anything else is the user's ('set the key, then I'll run the test'). 'reply', 'say'
+// or 'type' with a quote is the user's whatever follows.
+const NONE_LEAD_RE = /^(?:none|nothing|nada|n\/a)\b[^.;!?\n]{0,60}?(?:[.;!?]\s+|\s[-\u2013\u2014]\s+)/i;
+const OWN_OPEN_RE = /^(?:(?:and|so|now|then|after that),? )*(?:I(?:['\u2019]ll| will| am| still (?:have|need) to| (?:have|need) to| go on| continue| run| fix)\b(?! (?:wait\w*|blocked|stuck|not|hold|stop|leave|never)\b)|I (?!(?:need|have|want|can|could|would|will|am|don|did|was|do not)\b)[\w'\u2019]+\b[^.\n]{0,60}\bnext\b|next,? I\b|mine to do\b|still (?:to (?:do|run)|mine)\b|(?:stage|step|phase) [\w.]+,? (?:next|is mine)\b|(?:stages?|steps?|tasks?|phases?|parts?|batch(?:es)?) [\w.]+(?:(?: and | ?, ?| ?- ?)[\w.]+)*(?: (?:starts?|begins?|follows?|runs?|comes?|is|are) [^,;\n]{0,20}?\bnext\b| ?[.!]?$))/i;
+// 'the tests, I run them now', 'the tests are mine to do'
+const OWN_TAIL_RE = /^[^,;\n]{0,40}(?:, I [\w'\u2019]+ (?:it|them) (?:now|next)\b|\b(?:is|are) (?:still )?mine to do\b)/i;
+const SAID_WORD_RE = /\b(?:reply|say|type)\b[^\n]{0,20}?["'`\u2018\u201c]/i;
+// The bare 'stage 4' of 'then stage 4' needs its lead.
+const THEN_STAGE_RE = /^(?:and |so )?then (?:on to )?(?:stage|step|phase) /i;
+// An act of the run's that waits for the user's ('I will watch the CI run after it') is no step of its own.
+const AFTER_USERS_RE = /\b(?:after (?:it|that|this|you)|once (?:you|it is|that is)|when you|until you)\b/i;
+function opensOwn(item: string): boolean {
+  const said = bare(item).replace(NONE_LEAD_RE, '');
+  return !SAID_WORD_RE.test(said) && !AFTER_USERS_RE.test(said) && (OWN_OPEN_RE.test(said) || THEN_STAGE_RE.test(said) || OWN_TAIL_RE.test(said));
+}
 // True where a 'Left for you' value names the run's own step, not what waits for the user.
 export function namesOwnStep(value: string): boolean {
-  return ownStep(value.split('\n')) !== '' || (!USERS_WORD_RE.test(value) && OWN_NEXT_RE.test(value));
+  const lines = value.split('\n');
+  return ownStep(lines) !== '' || lines.some(opensOwn);
 }
 // True where a reply names work of the run that is still to come: a next step of the run's own, or a pending item. A bare
 // 'next step' outside the reader's forms is a word of an answer ('the next step reads an empty column').

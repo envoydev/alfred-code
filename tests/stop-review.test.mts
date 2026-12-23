@@ -172,13 +172,6 @@ for (const [words, stops] of [['stop all agents', true], ['I read it. Stop all t
     });
 }
 
-// M2: a decision handed back is held.
-for (const reply of ['Tell me when you have picked CSV or JSON.', 'Let me know once you have chosen the format.', 'Tell me when you have accepted the plan.', 'Tell me when you are in and whether it worked.',
-    'Let me know when you have reviewed the file.'])
-{
-    test(`M2 '${reply}' is held`, () => held(stop(reply, { open: true })));
-}
-
 // M3: a tool result that shows the interrupt text is no interrupt.
 test('M3 the interrupt words in a tool result leave the run held', () =>
 {

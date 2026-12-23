@@ -234,7 +234,7 @@ export function stopRun2(ctx: StopContractContext): void {
   // deliverable (measured: DONE_RE matched `green` and PENDING_RE matched `NOT pushed`, both inside
   // the fence; replay exit 2 at both window tiers). the answer hook's proseOf() strips
   // fences the same way - this is the same rule for the contract check.
-  ctx.prose = ctx.text.replace(/(`{3,})[\s\S]*?\1/g, ' ');
+  ctx.prose = ctx.text.replace(/(?<!`)(```+)(?!`)[\s\S]*?\1/g, ' ');
   // Under auto-run the acts listed under 'Left for you' are the user's: no question, hand-back or pending step is read there.
   const judged = (() => { try { return autoHolds(ctx) ? withoutLeftForYou(ctx.prose) : ctx.prose; } catch { return ctx.prose; } })();
   ctx.tail = judged.slice(-1500); // the offer lives at the end of the turn

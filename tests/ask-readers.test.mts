@@ -18,7 +18,7 @@ function verdict(question: string, label: string, description = 'd'): { answered
     return { answered: decision(r) === 'allow', why: reason(r) };
 }
 
-for (const [text, billed] of [['Sort the Spend column', false], ['Spend by region', false], ['Spend $5 on the run', true], ['Shall I spend tokens on a second pass?', true],
+for (const [text, billed] of [['Sort the Spend column', false], ['Add a chart of spend by region', false], ['Spend $5 on the run', true], ['Shall I spend tokens on a second pass?', true],
     ['This takes five billed runs.', true], ['It may spend up to 10 dollars.', true]] as const)
 {
     test(`spend: '${text}' is ${billed ? 'billed' : 'not billed'}`, () => assert.strictEqual(autoBilled(text, { label: 'Yes' }), billed));

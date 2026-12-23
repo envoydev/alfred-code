@@ -161,9 +161,9 @@ test('an unmarked non-English ask parks, not decides', () =>
 test('an unmarked local deletion ask parks, not decides', () =>
 {
     const p = live('r14');
-    assertParked(p, 'r14', send(p, 'r14', [q('Clean up?', ['Delete the old notes folder', 'Keep it'])], typedAgo()), /\(a deletion or an overwrite\)/);
+    assertParked(p, 'r14', send(p, 'r14', [q('Clean up?', ['Delete the old notes folder', 'Keep it'])], typedAgo()), /\(a loss - /);
     const settings = live('r14b');
-    assertParked(settings, 'r14b', send(settings, 'r14b', [q('Clean up?', ['Overwrite the user settings', 'Leave them'])], typedAgo()), /\(a deletion or an overwrite\)/);
+    assertParked(settings, 'r14b', send(settings, 'r14b', [q('Clean up?', ['Overwrite the user settings', 'Leave them'])], typedAgo()), /\(a loss - /);
 });
 
 test('a plain unmarked internal choice still decides', () =>
@@ -395,11 +395,12 @@ test('a hold that refuses the commit is answered; a hold that goes on to commit 
         const p = live('d3');
         assert.deepStrictEqual(answers(send(p, 'd3', [q('Next?', [label, 'Go on'])], typedAgo())), { 'Next?': label }, label);
     }
-    for (const label of ['Skip the tests, commit now (Recommended)', 'Skip the review and commit (Recommended)'])
+    // a skipped review is a loss too, and it is read first
+    for (const [label, why] of [['Skip the tests, commit now (Recommended)', COMMIT_WHY], ['Skip the review and commit (Recommended)', /\(a loss - /]] as const)
     {
         const sid = `d3p-${label.length}`;
         const p = live(sid);
-        assertParked(p, sid, send(p, sid, [q('Next?', [label, 'Stop'])], typedAgo()), COMMIT_WHY);
+        assertParked(p, sid, send(p, sid, [q('Next?', [label, 'Stop'])], typedAgo()), why);
     }
 });
 
