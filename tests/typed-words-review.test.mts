@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { HOOK, live, typedAgo, typedRow, toolResult, toolUse } from './auto-run-asks-fixture.mts';
 import { openRun } from './auto-run-fixture.mts';
 import { asksForQuestions, stopsRun } from '../stack/hooks/guard-stop-contract-credentials.mts';
+import { QUOTED_RE } from '../stack/hooks/guard-stop-contract-closes.mts';
 import { typedQuestion } from '../stack/hooks/guard-stop-contract-runs.mts';
 import { typedWords } from '../stack/hooks/guard-stop-contract-patterns.mts';
 
@@ -40,11 +41,12 @@ test('a long prompt: a stop inside a long paste is none', () =>
 });
 
 // The hook itself: past its timeout every check is dropped.
-for (const [where, reply, prompt] of [['the reply', '`'.repeat(200000), 'Run the import'], ['the prompt', 'I read the file.', '`'.repeat(200000)]] as const)
+for (const [where, reply, prompt] of [['the reply', '`'.repeat(200000), 'Run the import'], ['the prompt', 'I read the file.', '`'.repeat(200000)],
+    ['one line of fence marks', '``` '.repeat(50000), 'Run the import'], ['one line of tilde marks', '~~~ '.repeat(50000), 'Run the import']] as const)
 {
     test(`200 KB of backticks in ${where}: the Stop still holds the open run, within 3 seconds`, () =>
     {
-        const sid = `tw-${where.slice(4)}`;
+        const sid = `tw-${where.slice(4).replace(/ /g, '-')}`;
         const p = live(sid);
         openRun(p, sid);
         const t = typedAgo([typedRow(prompt), toolUse('t-read'), toolResult('t-read')]);
@@ -56,6 +58,14 @@ for (const [where, reply, prompt] of [['the reply', '`'.repeat(200000), 'Run the
         assert.ok(ms < 3000, `${ms} ms`);
     });
 }
+
+test('200 KB of opening quotes is blanked as quoted text in a second', () =>
+{
+    const from = performance.now();
+    for (const text of ['\u201c'.repeat(200000), '\u2018'.repeat(200000), ' \'a'.repeat(66000)]) text.replace(QUOTED_RE, ' ');
+    assert.ok(performance.now() - from < 2000, `${Math.round(performance.now() - from)} ms`);
+});
+test('a curly span and a quoted phrase are still blanked', () => assert.strictEqual('say \u201cgo\u201d or \'stop it\' now'.replace(QUOTED_RE, '_'), 'say _ or _ now'));
 
 for (const [name, text] of [['backticks', '`'.repeat(200000)], ['tildes', '~'.repeat(200000)], ['fence lines', '```\n'.repeat(50000)], ["'ok, '", 'ok, '.repeat(50000)]] as const)
 {

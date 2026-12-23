@@ -205,7 +205,7 @@ export function proseAskMatch(text: string): string | null {
 // line a `! ` command, or the paragraph that introduces it naming their own terminal. The '?' test reads that paragraph
 // and the text after the block, with inline code and URLs blanked ('`$?`', '/?setup=1' ask nothing). Fences pair as the
 // close's `prose` pairs them, so a '~~~' block reads the same as a '```' one.
-export const HANDOFF_FENCE_RE = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[^\n]*\n([\s\S]*?)\1/g;
+export const HANDOFF_FENCE_RE = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[^\n`~]*\n([\s\S]*?)\1/g;
 export const USER_RUN_RE = /\b(?:run|create|type|enter|execute|log\s?in|sign\s+in)\b[^.\n]{0,80}\b(?:in your (?:own )?terminal|with (?:the |a )?`?!`? prefix)\b|\bin your (?:own )?terminal\b[^.\n]{0,40}\b(?:run|type|enter|execute)\b/i;
 export const QUESTION_NOISE_RE = /`[^`\n]*`|\bhttps?:\/\/\S+/g;
 // ...and only a step the model's tools cannot do: a password, a login, a code or an interactive terminal named in the lead

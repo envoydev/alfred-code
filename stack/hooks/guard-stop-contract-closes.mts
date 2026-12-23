@@ -49,7 +49,8 @@ export const RESUME_PICK_RE = /"="\s*(?:resume|start|continue|run|open|move|hand
 export const RESUME_ABOVE_RE = /\b(?:paste(?:-ready)?|resume)\s+(?:block|command|prompt)\s+above\b|\bpaste\b[^.;:\n]{0,40}\b(?:block|command|prompt)\s+above\b/i;
 export const ASK_ABOVE_RE = /\b(?:the\s+)?(?:(?:paste(?:-ready)?|resume)\s+)?(?:block|command|prompt)\s+above\b/gi;
 export function fencedPasteShown(t: unknown) {
-  const re = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[^\n]*\n([\s\S]*?)\n[ \t]*\1/g;
+  // the tag stops at the next mark, so a long line of fence marks is read once
+  const re = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[^\n`~]*\n([\s\S]*?)\n[ \t]*\1/g;
   for (let m = re.exec(String(t || '')); m; m = re.exec(String(t || ''))) if ((m[2] ?? '').trim()) return true;
   return false;
 }
@@ -100,8 +101,9 @@ export const SHOWN_MIN = 200;
 export const ASKED_HEAD_RE = /^(?:questions?|answers?|options?|choices?|asks?)$/i;
 export const POINTER_VERB_RE = /\s+(?:shown|listed|printed|written|quoted|described|drafted|proposed)\s*$/i;
 // Text the ask QUOTES - a fenced block, a code span, double or curly quotes, or single quotes whose opening one follows no
-// letter (an apostrophe inside 'it's' stays in the span).
-export const QUOTED_RE = /```[\s\S]*?```|`[^`\n]+`|"[^"\n]+"|“[^”\n]+”|‘[^’\n]+’|(?<![\w'])'(?:[^'\n]|'(?=\w))+'(?!\w)/g;
+// letter (an apostrophe inside 'it's' stays in the span). A curly span ends at the next opening mark and a single-quoted one is
+// bounded, so a long run of openers is read once.
+export const QUOTED_RE = /```[\s\S]*?```|`[^`\n]+`|"[^"\n]+"|“[^“”\n]+”|‘[^‘’\n]+’|(?<![\w'])'(?:[^'\n]|'(?=\w)){1,1000}'(?!\w)/g;
 export const stemOf = (w: unknown) => String(w).toLowerCase().replace(/ies$/, 'y').replace(/(?<=(?:s|x|ch|sh))es$/, '').replace(/s$/, '');
 // The nearest phrase a pronoun or 'as shown' points back at - never one after a preposition ('sub-tasks of the parent
 // ticket' places the drafts, it is not what is approved).
