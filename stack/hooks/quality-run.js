@@ -4,9 +4,9 @@
 // quality-run.js - the entry a user's Node starts by path: it checks the Node floor, then loads quality-run-command.mts, whose command blocks run when this file is the process's entry.
 {
     const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node);
-    if (found && Number(found[1]) < 26)
+    if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))
     {
-        try { require('fs').writeSync(2, '!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + ' at ' + process.execPath + '. The PATH or the nvm current link may have moved to another Node. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code.\n'); } catch { /* no stderr to write to */ }
+        try { require('fs').writeSync(2, '!! alfred-code needs Node 22.18 or newer (23.6 or newer in the 23 line) to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + ' at ' + process.execPath + '. The PATH or the nvm current link may have moved to another Node. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code.\n'); } catch { /* no stderr to write to */ }
         process.exit(1);
     }
 }
