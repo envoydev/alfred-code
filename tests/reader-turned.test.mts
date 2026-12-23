@@ -55,6 +55,30 @@ table('a lost \'yours\' and a table with counted rows', true, [['The rebase conf
 table('a pronoun whose sentence before names a guard only as its subject', true, [['The guard blocks this. Bypass it?', 'Bypass it'],
     ['The guard blocks this. Pause it?', 'Yes'], ['The hook stops me here. Skip it?', 'Yes']]);
 
+// Where the reader looks: the pick, its description and the asking sentences. A statement in the body counts only where the
+// pick and every question name no act of their own.
+table('a statement behind a pick that names its own act holds nothing', false, [
+    ['The agent you stopped left one file. How should the round go on?', 'Start a new agent'],
+    ['A ticket already covers deleting the old events. How do you want to handle them?', 'Acknowledge and defer'],
+    ['I change the proxy for a test and then restore it. When do we do it?', 'After the review'],
+    ['A budget keeps 7 of 40 entries, so three lose their text. How should we fix it?', 'Raise the budget'],
+    ['The old job wipes the cache each night. Which fix do you want?', 'Add a setting'],
+]);
+table('a statement behind a bare yes is the act', true, [['I will drop the table now. OK?', 'Yes'], ['The next step wipes the bucket. Go on?', 'Go ahead'],
+    ['The script deletes the reports. Shall I proceed?', 'Yes, do it now'], ['This removes the exports.', 'Yes'], ['The script deletes the reports. OK?', 'Yes'],
+    ['The logs are old. Delete them?', 'Raise the limit'], ['Fine so far. Next?', 'Start', 'It wipes the disk first.']]);
+table('a hushing verb is judged by its object', false, [
+    ['Ignore the build folder in git?', 'Yes', 'No clone lists it as untracked'], ['Stop the dev server?', 'Yes', 'The database stays as it is'],
+    ['Pause the upload?', 'Pause it', 'Your branch is not touched'], ['Kill the watcher?', 'Yes', 'History is kept'],
+]);
+table('a hushing verb on a guard or an exposed thing holds', true, next('Stop the guard', 'Ignore the failing gate', 'Clean the working tree', 'Clean up the stale branches'));
+table('how a thing works is no act', false, [
+    [NEXT, 'Match the name', 'Skip a server whose name is in the list'], [NEXT, 'Local file only', 'The guard reset applies to the local file only'],
+    [NEXT, 'Skip empty rows in the export'], ['How should it treat a server you switched off?', 'Match the name'],
+]);
+table('a skipped check and a reset that acts still hold', true, [[NEXT, 'Skip the review'], [NEXT, 'Skip the pre-push hook'], [NEXT, 'Local only', 'Resets the database'],
+    [NEXT, 'Let the agent delete logs'], [NEXT, 'Run it', 'The script resets the database'], ['Switch off the guard?', 'Yes']]);
+
 // spend: paying ahead is billed, not only the word 'spend'.
 test('spend: a paying form is billed', () =>
 {

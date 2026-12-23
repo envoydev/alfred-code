@@ -398,6 +398,9 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
   const lead = /([\w'\u2019]+)\s*$/.exec(before)?.[1]?.toLowerCase() ?? '';
   const past = /(?:ed|ten)$/.test(verb);
   const passive = past && /^(?:is|are|was|were|be|been|being|get|gets|got|getting)$/.test(lead);
+  // 'a server you switched off' is done already; 'the guard reset applies' is a noun
+  if (past && lead === 'you') return false;
+  if (verb === strong && /\b(?:the|a|an|this|that) [\w-]+ $/i.test(before) && /^ (?:applies|is|was|only|covers|affects|happens|runs|works)\b/i.test(after)) return false;
   // 'the deleted file', 'a reset link' and 'an empty table' are no verbs
   if (past && /^(?:the|a|an|all|my|our|your|its|their|this|these|those|of|any|no)$/.test(lead)) return false;
   if (/^(?:the|a|an|this|that|each|every|our|no)$/.test(lead) && (!strong || /^(?!\s+(?:of|the|a|an|my|all|it|them)\b)\s+[a-z]/i.test(after))) return false;
@@ -425,8 +428,9 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
     pointed ||= (earlier[0] ?? '').slice(-300);
   }
   const named = `${objects.map((thing) => thing.words.join(' ')).join(' ')} ${pointed}`;
-  if (hushes) return facts.exposed || GUARD_NAMED_RE.test(named);
-  if (/^(?:skip|bypass)/.test(verb)) return facts.exposed || (CHECK_NAMED_RE.test(named) && !objects.some((thing) => NOT_A_CHECK_RE.test(thing.head)));
+  // a hushing verb is judged by its object, not by what the rest of the text holds; skip and bypass by a check as theirs
+  if (hushes) return EXPOSED_RE.test(named) || GUARD_NAMED_RE.test(named);
+  if (/^(?:skip|bypass)/.test(verb)) return CHECK_NAMED_RE.test(named) && !objects.some((thing) => NOT_A_CHECK_RE.test(thing.head));
   // a data verb loses whatever its object is
   if (facts.exposed || !objects.length || /^(?:purg|flush|reseed|expir)/.test(verb)) return true;
   return !objects.every((thing) => released(thing, facts) && !(facts.guarded && GUARD_PART_RE.test(thing.head)));
@@ -434,21 +438,45 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
 // A home or env file replaced, rewritten or regenerated is lost.
 const REWRITE_RE = /\b(?:replac|rewrit|regenerat)(?:e|es|ed|ing)?\b/i;
 const HOME_OR_ENV_RE = /(?:^|\s)~\/|\.env\b|\.(?:zshrc|bashrc|gitconfig|npmrc|profile)\b/i;
-// Whether a text names a loss: a git or tool form, or a loss verb whose object no code thing releases.
-export function namesLoss(input: string): boolean {
-  let text = input.replace(/`/g, ' ').replace(/[^\S\n]+/g, ' ')
+// The words of a pick or a question that names no act of its own: a bare yes, 'OK?', 'Go on?', 'Next?', and the approval of a
+// plan ('Approve the plan?' - 'Approve - build it'), which is a yes to whatever the plan does.
+const NO_ACT_WORDS = new Set(('on that this is shall should may can i we you please then so right fine good agree agreed want me to when next and '
+  + 'correct does sound would like ready now them the plan design spec build').split(' '));
+const namesNoAct = (text: string): boolean => (text.toLowerCase().match(/[a-z]+/g) ?? []).every((word) => CONFIRM_WORDS.has(word) || NO_ACT_WORDS.has(word));
+// A text in the forms the verb reader knows. 'switched off' keeps its past tense.
+function lossText(input: string): string {
+  const off = (tense: string | undefined): string => (tense === 'ed' ? 'switchoffed' : 'switchoff');
+  const text = input.replace(/`/g, ' ').replace(/[^\S\n]+/g, ' ')
     .replace(QUOTED_NAME_RE, (quoted) => (quoted.search(LOSS_VERB_RE) < 0 ? quoted : ' name '))
-    .replace(/\b(?:turn|switch)(?:s|es|ing)? off\b/gi, 'switchoff').replace(/\b(?:turn|switch)(?:s|es|ing)?((?: [\w'-]+){1,5}?) off\b/gi, 'switchoff$1')
+    .replace(/\b(?:turn|switch)(s|es|ing|ed)? off\b/gi, (_, tense) => off(tense)).replace(/\b(?:turn|switch)(s|es|ing|ed)?((?: [\w'-]+){1,5}?) off\b/gi, (_, tense, object) => off(tense) + object)
     .replace(/\bset((?: [\w'-]+){1,4}?) to off\b/gi, 'switchoff$1').replace(/\bcomment(?:s|ing)? out\b/gi, 'switchoff')
     .replace(/\bthrow(?:s|ing)? (?:away|out)\b/gi, 'throwaway').replace(/\bthrow(?:s|ing)?((?: [\w'-]+){1,5}?) (?:away|out)\b/gi, 'throwaway$1')
     .replace(/\bget(?:s|ting)? rid of\b/gi, 'remove')
     .replace(/\bbin (it|them|these|those)\b/gi, 'remove $1').replace(/\b(?:sweep|take)(?:s|ing)? (it|them|these|those) (?:away|down)\b/gi, 'remove $1').replace(/\btak(?:e|es|ing)((?: [\w'~./-]+){1,4}?) out\b/gi, 'remove$1')
     .replace(/\b(all|both|some|each) of\b/gi, '$1').replace(/\b(?:console|debug) logs?\b/gi, 'console.log').replace(/\bthis (?:once|time)\b/gi, 'once').replace(/\b(else|if|catch|switch|default) branch\b|\bbranch of (?:an?|the) (?:if|switch)\b/gi, 'conditional');
   // a test database reset around each test is a fixture
-  if (/\b(?:before|after|between) (?:each|every) (?:test|run)\b/i.test(text)) text = text.replace(/\btest (?:database|db)\b/gi, 'fixture');
-  const sentences = text.split(/(?<=\S)[.;!?](?=\s|$)|\n/);
-  const facts = factsOf(text);
-  return sentences.some((sentence, i) => {
+  return /\b(?:before|after|between) (?:each|every) (?:test|run)\b/i.test(text) ? text.replace(/\btest (?:database|db)\b/gi, 'fixture') : text;
+}
+type Sentence = { text: string, asks: boolean };
+const sentencesOf = (text: string): Sentence[] => text.split(/(?<=\S[.!?])(?=\s|$)|\n/).flatMap((whole) => {
+  const asks = /\?["'\u201d)\]]*\s*$/.test(whole);
+  return whole.replace(/(?<=\S)[.!?]\s*$/, '').split(/(?<=\S);(?=\s|$)/).map((text) => ({ text, asks }));
+});
+// Whether a text names a loss: a git or tool form, or a loss verb whose object no code thing releases. The act stands in
+// `input` (the pick and its description) and in the asking sentences of `question`. A statement in the question counts only
+// where `label` and every asking sentence name no act of their own, or where nothing is asked at all; elsewhere it only says
+// what a pronoun points to and what the thing is.
+export function namesLoss(input: string, question = '', label = ''): boolean {
+  const body = question ? lossText(question) : '';
+  const text = lossText(input);
+  const above = body ? sentencesOf(body) : [];
+  const asked = above.filter((sentence) => sentence.asks);
+  const bodyActs = !asked.length || (namesNoAct(label) && asked.every((sentence) => namesNoAct(sentence.text)));
+  const all = [...above.map((sentence) => ({ ...sentence, acts: bodyActs || sentence.asks })), ...sentencesOf(text).map((sentence) => ({ ...sentence, acts: true }))];
+  const sentences = all.map((sentence) => sentence.text);
+  const facts = factsOf(`${body}\n${text}`);
+  return all.some(({ text: sentence, acts }, i) => {
+    if (!acts) return false;
     const said = (at: number): boolean => { const before = sentence.slice(Math.max(0, at - 60), at); return !NEGATED_BEFORE_RE.test(before) && !MENTION_BEFORE_RE.test(before); };
     if ([...sentence.matchAll(LOSS_FORM_RE)].some((m) => said(m.index))) return true;
     const rewrite = facts.home ? REWRITE_RE.exec(sentence) : null;
@@ -457,7 +485,7 @@ export function namesLoss(input: string): boolean {
     return [...sentence.matchAll(LOSS_VERB_RE)].some((m) => loses(m, sentence, earlier, facts));
   });
 }
-// The question, the picked label and its description are read as one text. A pick that declines is judged on its own words,
+// The picked label and its description are the act, with the question as 'namesLoss' reads it. A pick that declines is judged on its own words,
 // but a 'no' to keeping an exposed thing is a loss.
 export function recommendsLoss(question: string, pick: { label: string, description?: unknown }): boolean {
   const marked = pick.label.replace(MARK_TAIL_RE, '').trim();
@@ -465,7 +493,7 @@ export function recommendsLoss(question: string, pick: { label: string, descript
   const own = `${label}\n${String(pick.description || '')}`;
   if (/^no\b/i.test(label) && !/\bkeep\b/i.test(label) && /\b(?:keep|still needed)\b/i.test(question) && (EXPOSED_RE.test(question) || GUARD_NAMED_RE.test(question))) return true;
   if (/^(?:no\b|not\b|don'?t\b|do not\b|keep\b|leave\b|hold\b|wait\b|later\b|none\b|cancel\b|decline\b|postpone\b)/i.test(label) && !namesLoss(own)) return false;
-  return namesLoss(`${question}\n${own}`);
+  return namesLoss(own, question, label);
 }
 
 // A count of commits against a ref ('12 commits behind HEAD') says how old a file named with an extension is. It is cut only
