@@ -306,8 +306,7 @@ guardCrossProjectWriteState.gitAt = new Map(); // a folder -> whether it holds a
 // A module that is missing or broken passes nothing.
 function goesOnAlone(abs: string): boolean {
   try {
-    return (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeWrite(guardCrossProjectWriteState.payload, abs)
-      || (require('./prompt-asked.mts') as typeof import('./prompt-asked.mts')).promptWrite(guardCrossProjectWriteState.payload, abs);
+    return (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeWrite(guardCrossProjectWriteState.payload, abs);
   } catch { return false; }
 }
 function block(what: string, shown: string, abs: string = shown, verb?: string) {

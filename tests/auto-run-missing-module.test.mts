@@ -11,7 +11,7 @@ import { bash, edit, fixture, gitDid, readTool, session, verdict, write } from '
 isolateHookSuite({ ownTmp: true });
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const MODULES = ['run-made.mts', 'prompt-asked.mts', 'discard-consent.mts', 'run-messages.mts', 'run-made-rows.mts', 'own-lines.mts'];
+const MODULES = ['run-made.mts', 'discard-consent.mts', 'run-messages.mts', 'run-made-rows.mts', 'own-lines.mts'];
 
 // The worktree-removal check is no unasked route: without its module a forced `git worktree remove` asks, since nothing
 // else judges it, every other removal gets the verdict of before the check came, and the guard judges every other command
@@ -68,7 +68,6 @@ for (const module of MODULES)
                     verdict(fx, file, s, write(path.join(dir, 'fresh.txt'))),
                     verdict(fx, file, s, edit(notes)),
                 ];
-                // The write into the run's worktree stands on run-made alone: without the prompt route it still passes.
-                got.forEach((one, i) => assert.ok(auto && i === 4 && module === 'prompt-asked.mts' ? one === '0' : one === 'ask' || one === 'deny', `auto ${auto}, act ${i}: ${one}`));
+                got.forEach((one, i) => assert.ok(one === 'ask' || one === 'deny', `auto ${auto}, act ${i}: ${one}`));
             }
         });

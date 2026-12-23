@@ -1,4 +1,4 @@
-// No word of a prompt opens an act (T13 fix pass 4): the consent-by-words route is out, and prompt-asked.mts is a stub.
+// No word of a prompt opens an act (T13 fix pass 4): the consent-by-words route is out.
 // Every input an earlier build passed, or was reviewed for, keeps the guard's own verdict through the wired entries.
 import test from 'node:test';
 import assert from 'node:assert';

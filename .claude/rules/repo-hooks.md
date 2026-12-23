@@ -387,8 +387,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   asks (so the route ends at a compaction), and a refusal in the words the guard knows, in any message but a push-only
   one, holds everything. No word of
   a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
-  and a folder named in `AllowWriteOutside` needs no ask. `prompt-asked.mts` is a stub that says no, kept for the one call
-  left in the outside guard's write half. Any doubt or missing module of the route asks, all
+  and a folder named in `AllowWriteOutside` needs no ask. Any doubt or missing module of the route asks, all
   are `HOOK_MODULES` modules, and the route is not consulted by the secret, web-code, force-push or commit guards. No
   shipped text hands the user a `!` command (lint check 75).
   `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `variables.json`;
