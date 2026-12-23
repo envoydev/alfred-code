@@ -57,6 +57,21 @@ for (const left of ['(none)', 'nothing yet', 'all done', 'set the API key', "say
     closed(`5 of 5 with '${left}' closes the run`, close(left, 'Progress: 5 of 5\n'));
 }
 
+// A value that opens with a none word is empty unless an act for the user follows: an unfinished run stays open.
+for (const left of ['none - stage 4 starts next', 'none, all good', 'no steps', 'nothing right now', 'stage 4 comes next', 'nada', 'n/a for this stage', 'none; all five files are in',
+    'nothing - no decision is open', 'none (the script is fixed)'])
+{
+    held(`3 of 5 with '${left}' keeps the run open`, close(left, 'Progress: 3 of 5\n'));
+}
+for (const left of ['none, but the key is still needed', 'nothing except the push', 'none apart from the tag', 'none (push develop yourself)', 'none - set the API key', 'nothing: you pick the name'])
+{
+    closed(`3 of 5 with '${left}' closes the run`, close(left, 'Progress: 3 of 5\n'));
+}
+for (const left of ['push develop. I will not push on my own.', 'set the key in .env, then I\'ll run the live test'])
+{
+    closed(`5 of 5 with '${left}' closes the run`, close(left, 'Progress: 5 of 5\n'));
+}
+
 // A fence is the close after a line that only tells what was done.
 const FENCE = '```\nDone: the loader.\nLeft for you: none\n```';
 closed('a fence after \'I read the parser and fixed it.\' closes the run', `I read the parser and fixed it.\n${FENCE}`);

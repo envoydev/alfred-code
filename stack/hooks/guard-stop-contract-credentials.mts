@@ -117,7 +117,7 @@ export const closeLabel = (name: string) => new RegExp(`(?:^|\\n)[^\\S\\n]*(?:[-
 // the run held every Stop and answered every ask after it). A prompt aimed at the run itself ends it as a run close does: the
 // whole prompt is a stop word, or it holds a run-directed phrase. A stop word aimed at something else ('stop the dev server',
 // 'add a pause button') is no stop, and a negation before the verb ('do not stop everything') never is.
-export const STOP_WORD_RE = /^\s*(?:(?:ok|okay|please)\b[\s,]*)*(?:stop|pause|wait|halt)(?:[\s,]+(?:now|please|it))*\s*[.!]*\s*$/i;
+export const STOP_WORD_RE = /^\s*(?:(?:ok|okay|please)\b[\s,]*)*(?:stop|pause|wait|halt)(?:[\s,]+(?:right\s+now|now|please|it))*\s*[.!]*\s*$/i;
 export const STOP_NEGATED_RE = /\b(?:don'?t|do not|never|not|no need to|without)\s+(?:\w+\s+)?(?:stop|pause|halt|wait)\b/i;
 // 'stop all ...' counts only where it opens a clause, or asks or tells the run to ('can you', 'I want you to'): 'how do I stop
 // all agents?' and 'add a button to stop all runs' are none, and so is the bare question 'stop all agents?'.

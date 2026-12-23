@@ -331,8 +331,8 @@ const leftValue = (left: string): string => left.split('\n').map((l) => l.replac
 const leftIsOwn = lastOf((left) => namesOwnStep(leftValue(left)));
 // A value that names nothing ('none', '(none)', 'all done'), or nothing at all.
 const emptyValue = (left: string): boolean => {
-  // a closing note in brackets after the value is filler too ('none (the script is fixed)')
-  const said = leftValue(left).replace(/\s+/g, ' ').trim().replace(/(?<=\S ?)\([^()]*\)[ .]*$/, '').replace(LEFT_MARKS_RE, ' ').replace(/\s+/g, ' ').trim();
+  // a note in brackets that an act is over is filler ('none (git push origin main is done)')
+  const said = leftValue(left).replace(/\([^()]*\b(?:is|are|was|were|already|got) (?:done|fixed|finished|pushed|merged|released|landed)\)/gi, ' ').replace(LEFT_MARKS_RE, ' ').replace(/\s+/g, ' ').trim();
   return !said || LEFT_EMPTY_RE.test(said);
 };
 

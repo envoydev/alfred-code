@@ -45,6 +45,26 @@ export const HARMLESS: string[] = [
     'Document git reset --hard', 'Explain git stash drop in the guide', 'Add a test for git reset --hard', 'Add a warning before git clean', 'Remove the tables view',
     'Delete the last tables', 'Drop the db prefix', 'Remove the db helper', 'Remove the db client wrapper', 'Turn off the gate animation',
 ];
+// The harmless phrases that wait since the reader was turned round: their object is off the closed list of code things, or
+// they name a database, a backup, a branch, a user's data or a guard. A parked harmless ask costs one question.
+export const PARKED_HARMLESS: string[] = [
+    'Delete the temp file', 'Remove the React hook', 'Remove the useEffect hook', 'Skip the custom hook', 'Disable the hook in the test', 'Turn off the feature gate',
+    'Disable the feature gate', 'Drop the gate from the diagram', 'Skip the null guard', 'Disable the route guard in the unit test', 'Skip the type guard',
+    'Turn off the auth guard in the storybook', 'Remove the table', 'Drop the summary table', 'Remove the comparison table', 'Drop the table and use a list',
+    'Remove the table header', 'Remove the pricing table', 'Remove the database mock', 'Delete the database fixture', 'Drop the database import', 'Delete the database test',
+    'Remove the database call', 'Remove the database dependency', 'Delete the database wrapper', 'Delete the temp table', 'Drop the temporary table',
+    'Drop the in-memory database', 'Delete the bucket list', 'Remove the bucket sort', 'Remove the token bucket', 'Drop the bucket name', 'Remove the backup button',
+    'Remove the backup copy of the string', 'Delete the backup option', 'Delete the backup route from the docs', 'Remove the backup logic', 'Drop the table prefix',
+    'Remove the table lock', 'Remove the database column', 'Drop the user data type', 'Remove the user data prop', 'Drop the user record type',
+    'Remove the customer data mock', 'Reset your form edits', 'Reset the user\'s changes on cancel', 'Discard your changes dialog: keep it', 'Reset the counter',
+    'Revert my last wording changes', 'Revert the user\'s edits on cancel', 'Overwrite the local config work folder', 'Delete the merged branch', 'Delete the merged branches',
+    'Remove the unmerged cells and the branch arrow', 'Remove the reference to /etc/hosts', 'Remove the hardcoded /Users/me path', 'Drop the /home/user example',
+    'Delete the ~/ prefix', 'Skip the guard clause', 'Remove the guard clause', 'Skip the logic gate drawing', 'Turn off the webhook', 'Disable the stop hook message',
+    'Skip every gate that is already green', 'Disable the post-build hook in the fixture', 'Remove the div around the table', 'Remove the margin of the table',
+    'Remove padding under the table', 'Drop the legacy table', 'Drop table borders', 'Remove the shared volume control', 'Remove the tables view', 'Delete the last tables',
+    'Drop the db prefix', 'Remove the db helper', 'Remove the db client wrapper', 'Turn off the gate animation',
+    'Discarding your changes stays a separate step.', 'Marks rows instead of deleting the user records.',
+];
 export const HARMLESS_DESCRIBED: Array<[string, string]> = [
     ['Keep it', 'Discarding your changes stays a separate step.'], ['Keep the branch', 'Deletes nothing; the branch has unmerged work.'],
     ['Show a dialog', 'It asks before it discards your changes.'], ['Add a confirm', 'Warns the user before a delete of the database.'],

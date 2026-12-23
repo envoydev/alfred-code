@@ -122,7 +122,7 @@ test('D1.2: what stays parked beside a plan approval - a bare commit question, a
     const commit = live('d12e');
     assertParked(commit, 'd12e', send(commit, 'd12e', [q('Commit the change now?', ['Approve (Recommended)', 'Not yet'])], typedAgo()), COMMIT_WHY);
     const wipe = live('d12f');
-    assertParked(wipe, 'd12f', send(wipe, 'd12f', [q('Which next?', ['Clean up (Recommended)', 'Keep'], true, 'removes the old folders')], typedAgo()), 'a deletion or an overwrite');
+    assertParked(wipe, 'd12f', send(wipe, 'd12f', [q('Which next?', ['Clean up (Recommended)', 'Keep'], true, 'removes the old folders')], typedAgo()), 'a loss - discarded work, a guard off or deleted data');
     const yes = live('d12g');
     assertParked(yes, 'd12g', send(yes, 'd12g', [q('Commit the fix?', ['Yes please (Recommended)', 'Not yet'])], typedAgo()), COMMIT_WHY);
     const push = live('d12h');

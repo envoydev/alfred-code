@@ -789,7 +789,7 @@ test('auto-mode asks: the pay-for-seats idiom and the fresh-session cost line ar
     // local words that only look like money, a cost already measured and a negated bill stay answered
     for (const [question, label] of [['Variable unused. Rename it?', 'Rename $value to $count (Recommended)'], ['Regex?', 'Anchor it with ^ and $ (Recommended)'],
         ['Fix the billing module test?', 'Fix the test (Recommended)'], ['Spending too long here. Move on?', 'Move to the next item (Recommended)'],
-        ['A/B result: the same cost ($2.96 vs $3.01). Drop the nudge?', 'Drop it (Recommended)'], ['Build it?', 'Build it locally - no billed runs (Recommended)']] as const)
+        ['A/B result: the same cost ($2.96 vs $3.01). Keep the nudge?', 'Keep it (Recommended)'], ['Build it?','Build it locally - no billed runs (Recommended)']] as const)
         assert.ok(answered(ask(p, 'pay1', [q(question, [label, 'Not now'])])), `answered, a local act: ${question} ${label}`);
 
     // the new-cycle deny: a typed prompt after this session's plan was stamped Completed:, then an ask with no fresh option

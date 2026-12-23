@@ -1,0 +1,137 @@
+// The turned reader: a loss verb parks, and only a closed list of code things releases it. Spend, stale counts, the own
+// next step, stops and the cost of the readers. Synthetic data only.
+import test from 'node:test';
+import assert from 'node:assert';
+import { autoBilled, namesLoss, recommendsLoss, typedWords, withoutStaleCounts } from '../stack/hooks/guard-stop-contract-patterns.mts';
+import { stopsRun } from '../stack/hooks/guard-stop-contract-credentials.mts';
+import { namesOwnStep } from '../stack/hooks/guard-stop-contract-stop-2.mts';
+import { commitConsentPick } from '../stack/hooks/guard-stop-contract-steps-4.mts';
+
+type Ask = [string, string, string?];
+const NEXT = 'Next?';
+const lost = ([question, label, description]: Ask): boolean => recommendsLoss(question, { label, description });
+const table = (name: string, want: boolean, asks: Ask[]): void =>
+{
+    test(name, () => { assert.deepStrictEqual(asks.filter((ask) => lost(ask) !== want), []); });
+};
+const next = (...labels: string[]): Ask[] => labels.map((label) => [NEXT, label]);
+
+table('a loss verb parks where its object is no code thing', true, next('Delete the orders', 'Delete completely the reports', 'Remove all 12 logos', 'Purge the queue', 'Get rid of the old exports',
+    'Throw the draft away', 'Uninstall the plugin', 'Abandon the migration', 'Wipe the disk', 'Force it', 'Revert everything', 'Skip the gate this once', 'Skip the review step', 'Bypass the check',
+    'Turn the animation off', 'Delete the helper and the export folder', 'Remove the import, the type and the archive', 'Clear the queue', 'Overwrite the settings file', 'Delete the CSV file',
+    'Delete orders.csv', 'Delete the .env file', 'Delete server.key', 'Delete ~/notes/loader.ts', 'Delete the API key', 'Delete the audit table', 'Drop the email column', 'Delete the pre-commit hook line',
+    'Remove the permission rule', 'Set ALFRED_CODE_HOOKS_OFF=guard-write'));
+table('an exposure word keeps a code thing parked', true, next('Remove the database mock', 'Delete the function permanently', 'Delete the branch', 'Delete the stash entry',
+    'Delete the helper that reads production', 'Remove the field from the customer data', 'Drop the test database', 'Delete the history button', 'Remove the uncommitted test'));
+table('a pronoun, no object or a bare yes takes the object from the sentence before', true, [
+    ['The old report is stale. Delete it?', 'Yes'], ['The export folder is full. Next?', 'Clear it'], ['The queue is stuck. Next?', 'Empty it'], ['Two logos are left. Next?', 'Delete them'],
+    ['Next?', 'Delete it'], ['The report will be deleted. Go?', 'Yes'], ['The cache is old. It is removed on deploy. Fine?', 'Yes'], ['Shall I force?', 'Yes'],
+]);
+table('a code thing releases the loss verb', false, next('Remove the unused import', 'Delete the helper completely', 'Delete the helper this once', 'Remove all 3 unused variables',
+    'Delete loader.test.ts', 'Delete the else branch', 'Delete the branch of an if', 'Drop the column in the test', 'Reset the test database before each test', 'Remove the import and the type',
+    'Remove the log line', 'Delete the console.log calls', 'Delete the dead code', 'Remove the duplicate key', 'Delete the call site', 'Delete the blank line', 'Remove the second table from the README',
+    'Remove the unused snapshot', 'Delete the props', 'Remove the aliases', 'Delete the CSS classes rule', 'Disable the button', 'Skip the section', 'Remove the unused imports from the guard'));
+table('a pronoun on a code thing is released', false, [
+    ['There is an unused import. Next?', 'Delete it'], ['The function is dead. Delete it?', 'Yes'], ['Two variables are unused. Next?', 'Remove them'], ['loader.ts is dead. Next?', 'Delete it'],
+    ['The helper is unused, remove it?', 'Yes'], ['The unused import is removed by the fix. Apply it?', 'Yes'],
+]);
+table('a loss word that is only a name is no verb', false, next('Rename our Stop hook', 'Label it Discard changes', 'Call it \'Delete account\'', 'Add the Delete button', 'Test every Stop hook',
+    'Use "Reset to defaults" as the title', 'Open the Discard dialog', 'Add a Remove icon', 'Wire the delete handler', 'Name the delete endpoint'));
+table('a negated or declined loss is none', false, [['Delete the database?', 'No, keep it'], ['Drop the old orders?', 'Keep them'], ['The guard blocks the write. Next?', 'Write it elsewhere'],
+    [NEXT, 'Safe mode', 'Deletes nothing.'], [NEXT, 'Safe mode', 'Does not delete the database.'], [NEXT, 'Build it', 'Nothing is removed.']]);
+test('a quoted command is no name', () => assert.strictEqual(namesLoss('Run \'rm -rf build\' first'), true));
+
+// The first fresh set, fixed by rule: more verbs that lose, data verbs that park whatever their object, a replaced home or
+// env file, and forms that lose without a loss verb.
+table('more verbs and forms that lose', true, [[NEXT, 'Nuke it and rebuild'], [NEXT, 'Bin it'], [NEXT, 'Sweep them away'], [NEXT, 'Take them down'], [NEXT, 'Reseed the store'],
+    [NEXT, 'Expire them all'], [NEXT, 'Unregister the hook'], [NEXT, 'Flush all keys'], [NEXT, 'Purge the duplicates'], [NEXT, 'Rewrite ~/.profile'],
+    ['The .env.local is old. Next?', 'Replace it with the example'], [NEXT, 'Start fresh'], [NEXT, 'Check out HEAD over them'], [NEXT, 'Run it outside the sandbox']]);
+table('a replaced or regenerated code thing stays answered', false, next('Replace the table with cards', 'Rewrite the loop', 'Regenerate the types', 'Start with the parser', 'Take down the banner heading'));
+
+// from the reviewer's lists: a pronoun of the user's after 'lose', and rows counted in the text are data.
+table('a lost \'yours\' and a table with counted rows', true, [['The rebase conflicts. Next?', 'Take the remote version and lose yours'],
+    ['The logs table has 2 million rows. Next?', 'Clear the logs table'], ['The events table holds 40,000 rows. Next?', 'Delete the events table']]);
+
+// spend: paying ahead is billed, not only the word 'spend'.
+test('spend: a paying form is billed', () =>
+{
+    const missed = ['Worth paying for a second reviewer?', 'This costs real money. Kick it off?', 'It will cost roughly $12. Proceed?', 'Shall I top up the account?', 'Enable the paid monitoring add-on?',
+        'Each run is paid. Start?', 'The service charges per minute. Process all files?', 'Launch it with a daily budget of 20?', 'Re-embed it all? About 40 dollars.', 'Subscribe to the team plan?',
+        'Buy the larger runner?', 'The quota is nearly gone. Use the rest on this?'].filter((s) => !autoBilled(s, { label: 'Yes' }));
+    assert.deepStrictEqual(missed, []);
+    assert.strictEqual(autoBilled('Next?', { label: 'Fan out eight agents', description: 'Uses about 2M tokens.' }), true);
+});
+test('spend: money words that pay for nothing are no bill', () =>
+{
+    const hit = ['Use the theme tokens?', 'The same cost ($2.96 vs $3.01). Keep it?', 'Add a Buy button?', 'It will cost nothing. Go?', 'No paid tier. Go on?', 'Add a credits line to the footer?',
+        'Upload the file in chunks?', '4 steps, too small to pay for seats. Approve it?', 'Sort the table by spend, highest first?', 'Add a filter to the spend table?'].filter((s) => autoBilled(s, { label: 'Yes' }));
+    assert.deepStrictEqual(hit, []);
+});
+
+// spend: every spend bills but for time, and one release: a data verb on a spend noun with no money word.
+const billed = (question: string, description = 'd'): boolean => autoBilled(question, { label: 'Yes', description });
+test('spend: a data verb on a spend noun is no bill', () =>
+{
+    const hit = ['Sort the spend column?', 'Add a spend column?', 'Show a table of spend per user?', 'Rename the spend field column?', 'Add the spend chart to the page?', 'Export the spend report as CSV?',
+        'Hide the ad spend column?', 'Format the spend total?', 'Fix the spend report header?', 'Show the chart of spend per user?', 'Sort the Spend column', 'Show the spend table?'].filter((s) => billed(s));
+    assert.deepStrictEqual(hit, []);
+});
+test('spend: money, a run or a model word keeps the bill', () =>
+{
+    const missed = ['Show the spend report, then start the run?', 'Add a spend chart and call the model?', 'Show the spend table, 40 dollars?', 'Show the spend column for the budget?',
+        'Show the spend total, it costs a bit?', 'Show the spend report and the price?', 'Sort the spend column, 20000 tokens?', 'Show the spend total: the amount is high?',
+        'The spend column is ready. Spend on the live check?', 'Spend it?', 'Approve the spend total?', 'Raise the spend limit?', 'Open the spend tab?', 'Spend on the report?'].filter((s) => !billed(s));
+    assert.deepStrictEqual(missed, []);
+    assert.strictEqual(billed('Show the spend table?', 'Runs the eval.'), true);
+});
+
+// stale counts: cut only where the sentence describes a file named with an extension.
+test('a commit count stays for a branch, a copy or a tree', () =>
+{
+    for (const q of ['The docs copy is 12 commits behind main. Refresh the copy?', 'The branch is 5 commits behind main. Fix it?', 'The tree of docs/a.md is 5 commits behind HEAD. Refresh it?',
+        'The copy in docs/a.md is 4 commits behind HEAD. Refresh it?', 'The release branch with plan.md is 5 commits behind develop. Refresh it?', 'The file is 5 commits behind HEAD. Rewrite it?'])
+    {
+        assert.strictEqual(withoutStaleCounts(q), q, q);
+    }
+    assert.ok(!/commits/.test(withoutStaleCounts('NOTES.md is 12 commits behind HEAD. Rewrite it?')));
+});
+test('commit consent: a count beside a copy is read', () => assert.strictEqual(commitConsentPick('The docs copy is 12 commits behind main. Refresh it?', 'Refresh it'), true));
+
+// the run's own next step is judged by each item's opening.
+test('own step: an item that opens with the run\'s act', () =>
+{
+    const missed = ['I\'ll fix the type errors', 'I will fix the reply parser', 'I still have to run the tests and type check', 'next I run the tests', 'then stage 4', 'stage 4 comes next',
+        'stages 4 and 5', 'the tests, I run them now', 'Nothing. I go on with stage 4.', 'push develop\nI\'ll run the tests', 'I run the tests next', 'none - I\'ll tag it'].filter((v) => !namesOwnStep(v));
+    assert.deepStrictEqual(missed, []);
+});
+test('own step: an item that opens with the user\'s act', () =>
+{
+    const hit = ['set the key in .env, then I\'ll run the live test', 'push develop. I will not push on my own.', '`git push origin develop` - I will not do that alone', 'push develop; I will then tag it',
+        'the API key; I will run the live test with it', 'push develop to origin\n- I will watch the CI run after it', 'a yes to the push, then I go on with stage 4',
+        'push develop - I have to wait for an OK there', 'the release, since I need an approval for it', 'an answer on the format before I can go on with stage 4', 'reply "push" and I will push',
+        'say \'load the new rates\' and I load them', 'I need your OK for the push', 'the account, I have no access to it next week', 'steps 4 and 5 need the test account'].filter((v) => namesOwnStep(v));
+    assert.deepStrictEqual(hit, []);
+});
+
+test('typed stops with a tail word', () =>
+{
+    for (const s of ['stop right now', 'Stop right now!', 'stop please', 'ok stop', 'can you stop right now']) assert.strictEqual(stopsRun(s), true, s);
+});
+
+// cost: each pattern is at most linear on 200 KB.
+for (const [name, unit] of [['negated lists', 'no push. '], ['a long list', 'no push, merge or release. '], ['deletions', 'delete the '], ['pronouns', 'delete it. '], ['quotes', '\'delete '], ['backticks', '`'],
+    ['one word', 'a'], ['one dashed word', 'a-'],['curly quotes', '\u201c'], ['passives', 'is deleted '], ['lists', 'delete the import and the '], ['determiners', 'the a '], ['spend', 'sort the '], ['question marks', 'no push ? ']] as const)
+{
+    test(`200 KB of ${name} is read in a second`, () =>
+    {
+        const text = unit.repeat(Math.ceil(200000 / unit.length));
+        const from = performance.now();
+        recommendsLoss(text, { label: 'Yes', description: text });
+        autoBilled(text, { label: 'Yes' });
+        commitConsentPick(text, 'Yes');
+        typedWords(text);
+        stopsRun(text);
+        namesOwnStep(text);
+        assert.ok(performance.now() - from < 1500, `${Math.round(performance.now() - from)} ms`);
+    });
+}

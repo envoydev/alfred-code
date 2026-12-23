@@ -328,7 +328,11 @@ function holdLabel(ctx: StopContractContext, label: unknown)
 
 const LOSS_WHY = 'a loss - discarded work, a guard off or deleted data';
 
-const withoutNegatedLists = (text: string): string => text.replace(NEGATED_ACT_LIST_RE, ' ');
+// A negated list stands for nothing only where no '?' follows it.
+const withoutNegatedLists = (text: string): string => {
+  const asked = text.lastIndexOf('?');
+  return text.replace(NEGATED_ACT_LIST_RE, (list: string, at: number) => (at + list.length > asked ? ' ' : list));
+};
 
 // A plan approval's closing 'Plan: `<path>.md`' names the plan and asks for nothing, so an id that holds an outward word
 // ('release-notes') parks no approval. Cut only where it is the one such span, ends the question, holds no space and gives
