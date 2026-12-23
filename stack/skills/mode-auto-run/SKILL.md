@@ -42,7 +42,7 @@ A guard block goes by its class:
 - A block that leads 'Not asked - take this route instead: <route>' is a deny: take the route.
 - A critical act (a credential shown, work discarded, a write outside the project, a protective guard switched off, a
   force-push to a protected branch) asks the user while they are present. It is parked when they are away (10 minutes
-  with no typed message) or the guard level is `low`. A routine act is parked.
+  with no typed or queued message and no answered ask) or the guard level is `low`. A routine act is parked.
 - A block that opens '<guard>: parked for the user - ...' is a parked act: do the work that does not need it, never
   reach it by another command, and list its command under 'Left for you' in the close. The turn's end prints the list.
   When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a
@@ -130,6 +130,9 @@ Decisions auto-run made for you:
 Left for you: <each outward act, each parked act, each NOT RUN and why> | none
 Start here: <one act of about 15 minutes: the first failed task's `git switch wip/...` and its next try, else the top Left for you act> | nothing waits
 ```
+
+Where auto-run made a product choice, the first line of the close names it: `Auto-run chose <choice> for <question>`.
+The full list stays under 'Decisions auto-run made for you'.
 
 The close ends the run: its `Done:` and `Left for you:` lines tell the Stop hook to remove the run marker, as the
 contract's item (7) says. Never delete the marker yourself and never ask the user to - Claude Code's auto mode can
