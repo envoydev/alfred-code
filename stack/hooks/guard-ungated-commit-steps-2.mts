@@ -1,10 +1,13 @@
 // guard-ungated-commit-steps-2.mts - the nested functions of `main`, lifted to module scope; each takes the call's context first.
 // A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
+import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, consentIn, harnessRow, normQuote, prelude, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
+
+const requireHere = createRequire(import.meta.url);
 
 export function transcriptScan(ctx: UngatedCommitContext) {
   if (ctx._scan) return ctx._scan;
@@ -116,9 +119,10 @@ export function transcriptScan(ctx: UngatedCommitContext) {
         }
         const answers = row && row.toolUseResult && row.toolUseResult.answers;
         if (answers && typeof answers === 'object') {
-          const labels = [];
-          for (const a of Object.values(answers)) for (const one of [a, ...String(a).split(/,\s*/)]) if (normQuote(one)) labels.push(normQuote(one));
-          if (labels.length) ctx._scan.answers.push({ at, ts: tsOf(row), labels, text: Object.values(answers).map(String).join(', '),
+          const picks: Array<[string, string]> = [];
+          for (const [question, a] of Object.entries(answers)) for (const one of [a, ...String(a).split(/,\s*/)]) if (normQuote(one)) picks.push([question, String(one)]);
+          const labels = picks.map(([, one]) => normQuote(one));
+          if (labels.length) ctx._scan.answers.push({ at, ts: tsOf(row), labels, picks, text: Object.values(answers).map(String).join(', '),
             user: (() => { try { return prelude().byUser(row) === true; } catch { return false; } })() });   // D25: who gave it
         }
       }
@@ -358,12 +362,33 @@ export function answeredAt(ctx: UngatedCommitContext, label: unknown, own?: bool
 
 // The receipt's own `answered:` pick: the same, with the quote marks dropped on both sides, so a label that holds one
 // ('Commit the user's fix') matches its own ask. A label no ask holds is the model's text, never the user's consent.
-export function askedAt(ctx: UngatedCommitContext, label: unknown): number {
+// `asked`: an ask holds the label. `at`: when the latest answer holding it as a yes to this gate's act landed, else 0.
+export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string | undefined): { asked: boolean, at: number } {
   const key = (text: unknown) => normQuote(labelKey(text));
   const want = key(label);
+  let asked = false;
   let at = 0;
-  for (const a of transcriptScan(ctx).answers) if (a.ts > at && a.labels.some((l) => key(l) === want)) at = a.ts;
-  return at;
+  for (const a of transcriptScan(ctx).answers) {
+    for (const [question, one] of a.picks || []) {
+      if (key(one) !== want) continue;
+      asked = true;
+      if (a.ts > at && pickConsents(question, one, gate)) at = a.ts;
+    }
+  }
+  return { asked, at };
+}
+
+// Is this pick a yes to the gate's act? Read as the ask's own route reads a pick (commitConsentPick): the label's own act
+// words, or, for a confirm word ('Yes', 'OK', 'Do it'), the question's. A hold, or a label that names no act, is no yes.
+// The route reads a commit consent, so for a push the same words must be a push consent too: the label's where the label
+// names the act itself ('Commit only' stays none), else the question's. A reader that cannot load or run is no yes.
+export function pickConsents(question: string, label: string, gate: string | undefined): boolean {
+  try {
+    const { commitConsentPick } = requireHere('./guard-stop-contract-steps-4.mts') as typeof import('./guard-stop-contract-steps-4.mts');
+    if (gate !== 'PUSH-GATE') return commitConsentPick(question, label);
+    if (commitConsentPick('', label)) return consentIn(label, gate);
+    return commitConsentPick(question, label) && consentIn(`${question} ${label}`, gate);
+  } catch { return false; }
 }
 
 // One text for a waiver and a receipt pick that no ask holds, with its way out. The transcript is read up to

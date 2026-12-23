@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { Answer, BarSet, CommitMatch, ReceiptOpts, Scan, Verdict } from './guard-ungated-commit-types.mts';
 import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS, consentIn, foreignQuote, matchKey, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, askedAt, noAskProblem, labelKey, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
+import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, pickedAt, noAskProblem, labelKey, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
 import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase } from './guard-ungated-commit-steps-3.mts';
 import { sessionId, trivialLedger, sweepLedgers } from './guard-ungated-commit-start.mts';
@@ -134,9 +134,14 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     // file it takes in changed after the answer, so the review found nothing to fix. A file changed after it - a review
     // fix - asks again (feedback 2026-12-07: a publish the user had approved asked again for its commit after a clean
     // review). Judged only when the answer and a review are both in the transcript; a review before the answer passes.
-    const at = askedAt(ctx, answered);
-    if (!at) {
+    const { asked, at } = pickedAt(ctx, answered, opts && opts.gate);
+    if (!asked) {
       r.problem = noAskProblem(ctx, 'pick', answered);
+      return r;
+    }
+    if (!at) {
+      const act = opts && opts.gate === 'PUSH-GATE' ? 'push' : 'commit';
+      r.problem = `the picked option (${JSON.stringify(answered).slice(0, 60)}) was not a yes to this ${act} - ask again with an option that names the ${act}, or quote the user's typed words`;
       return r;
     }
     const reviews = transcriptScan(ctx).reviews.filter((t) => t > 0);
