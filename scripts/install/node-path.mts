@@ -5,7 +5,7 @@
 // `<nvm dir>/current/bin` is warned too: each `nvm use` moves that one link for every shell.
 import fs from 'node:fs';
 import path from 'node:path';
-import { WIN32, PATH_DELIMITER, NVM_DIR_REL, NVM_VERSIONS_REL, NVM_CURRENT_BIN_REL, NODE_BIN, VERSION_FOLDER, NVM_HOME_BASE, NVM_ALIAS_REL, NVM_DEFAULT_ALIAS, NVM_NEWEST_ALIAS, NVM_ALIAS_STEPS, NO_SUCH_FILE, INSTALLED_VERSION, VERSION_PREFIX, WARNING, CURRENT_LINK_WARNING } from './node-path-constants.mts';
+import { WIN32, PATH_DELIMITER, NVM_DIR_REL, NVM_VERSIONS_REL, NVM_CURRENT_BIN_REL, NODE_BIN, VERSION_FOLDER, NVM_HOME_BASE, NVM_ALIAS_REL, NVM_DEFAULT_ALIAS, NVM_NEWEST_ALIAS, NVM_STABLE_ALIAS, NVM_ALIAS_STEPS, NO_SUCH_FILE, INSTALLED_VERSION, VERSION_PREFIX, WARNING, CURRENT_LINK_WARNING } from './node-path-constants.mts';
 
 type Realpath = (value: string) => unknown;
 type ReadFile = (file: string) => unknown;
@@ -134,7 +134,7 @@ export function nvmDefaultVersion(dir: string, read: ReadFile = readText, list: 
     const value = defaultAliasValue(dir, read);
     if (value === null) return null;
     const prefix = VERSION_PREFIX.exec(value)?.[1];
-    if (value !== NVM_NEWEST_ALIAS && prefix === undefined) return null;
+    if (value !== NVM_NEWEST_ALIAS && value !== NVM_STABLE_ALIAS && prefix === undefined) return null;
     let names: unknown;
     try { names = list(path.posix.join(dir, NVM_VERSIONS_REL)); }
     catch { return null; }

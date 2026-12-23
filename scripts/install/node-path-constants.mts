@@ -11,10 +11,12 @@ export const NODE_BIN = 'node';
 // One folder of nvm's versions directory, as nvm names it ('v24.11.0'); the folder name is echoed into the session.
 export const VERSION_FOLDER = /^[\w.-]+$/;
 export const NVM_HOME_BASE = '~/.nvm';
-// nvm's alias files: `<nvm dir>/alias/<name>`, followed from 'default'. 'node' names the newest installed version.
+// nvm's alias files: `<nvm dir>/alias/<name>`, followed from 'default'. 'node' names the newest installed version, and so
+// does 'stable', nvm's older built-in name for it.
 export const NVM_ALIAS_REL = 'alias';
 export const NVM_DEFAULT_ALIAS = 'default';
 export const NVM_NEWEST_ALIAS = 'node';
+export const NVM_STABLE_ALIAS = 'stable';
 export const NVM_ALIAS_STEPS = 10;
 export const NO_SUCH_FILE = 'ENOENT';
 export const INSTALLED_VERSION = /^v(\d+)\.(\d+)\.(\d+)$/;

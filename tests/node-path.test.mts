@@ -138,6 +138,7 @@ test('a default alias that starts the running version gives no line', () =>
         [{ default: 'v26.13.1\n' }, ['v26.13.1']],
         [{ default: '26' }, ['v24.11.0', 'v26.13.1']],
         [{ default: 'node' }, ['v24.11.0', 'v26.13.1']],
+        [{ default: 'stable\n' }, ['v24.11.0', 'v26.13.1']],
         [{ default: 'lts/*', 'lts/*': 'lts/krypton', 'lts/krypton': 'v26.13.1' }, ['v26.13.1']],
     ];
     for (const [aliases, installed] of rows) assert.equal(onDefault(aliases, installed), null, JSON.stringify(aliases));
