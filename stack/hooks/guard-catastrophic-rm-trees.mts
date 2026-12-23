@@ -1,11 +1,12 @@
 // A WORKTREE REMOVED WITH UNCOMMITTED WORK: a forced `git worktree remove` and a recursive `rm` of a linked worktree throw
 // that work away as surely as a discard does. A worktree whose `git status --porcelain` lists anything but an untracked
-// link, or gives no answer, asks. So does one that holds an ignored file no tool makes again (REBUILT_RE), or a file git
-// was told not to look at (skip-worktree, assume-unchanged): neither shows in the status. Under auto-run the run's own
-// work goes (run-made.mts), never an ignored or hidden file. A glob takes a tree only where it can match it or a folder
-// above it. An `rm` of a word nobody can read judges the linked worktrees whose folder, or folder above, the command names, and every one where the command lists
-// them. A removal by `xargs` or `find -exec` names no folder here and is not read, and neither is another repository's
-// worktree deeper than one level under the target.
+// link, or gives no answer, asks. So does one that holds, itself or in a submodule, an ignored file (a build folder
+// ignored as a whole and a generated file aside) or a file git was told not to look at (skip-worktree,
+// assume-unchanged): neither shows in the status. Under auto-run the run's own work goes (run-made.mts), never an
+// ignored or hidden file. A `find` that deletes all it walks counts as a recursive `rm`. A glob takes a tree only where
+// it can match it or a folder above it. An `rm` of a word nobody can read judges the linked worktrees whose folder, or
+// folder above, the command names, and every one where the command lists them. A removal by `xargs` or `find -exec` is
+// not read, and neither is another repository's worktree deeper than one level under the target.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -35,22 +36,30 @@ const MAKES_NOTHING_RE = /\s(?:-[a-zA-Z]*u|--dr[a-z-]*)/;
 // The file systems that take a name in either case.
 const CASELESS = process.platform === 'darwin' || process.platform === 'win32';
 const UNREAD_ROW = 'git cannot say what this worktree holds';
-// What a tool makes again: a dependency or build output folder anywhere in the path, or a generated file. The one list.
-const REBUILT_RE = /(?:^|\/)(?:node_modules|dist|build|out|bin|obj|target|coverage|TestResults|\.angular|\.next|\.nuxt|\.cache|\.turbo|\.vite|\.gradle|\.nuget|__pycache__|\.pytest_cache|\.venv|venv)(?:\/|$)|(?:\.log\.tmp|\.tsbuildinfo|\.pyc|(?:^|\/)\.DS_Store)$/;
+// What a tool makes again. The one list: a dependency or build output folder, skipped only where git ignores that folder
+// as a whole (its row ends in '/'), and a generated file by its ending. `bin/` is not one: people keep scripts there.
+const REBUILT_DIR_RE = /(?:^|\/)(?:node_modules|dist|build|out|obj|target|coverage|TestResults|\.angular|\.next|\.nuxt|\.cache|\.turbo|\.vite|\.gradle|\.nuget|__pycache__|\.pytest_cache|\.venv|venv)\/$/;
+const REBUILT_FILE_RE = /(?:\.log\.tmp|\.tsbuildinfo|\.pyc|(?:^|\/)\.DS_Store)$/;
 // How many ignored or hidden files the ask names.
 const UNSEEN_NAMED = 3;
+const SHOWN_MAX = 70;
+// The index of a large repository, with each entry's mode.
+const INDEX_BUFFER = 64 * 1024 * 1024;
+// What `find` takes before its start points, and the only words after them that leave a `-delete` deleting everything.
+const FIND_OPTION_RE = /^-(?:[HLPEXxs]+|O\d*)$/;
+const FIND_NO_TEST_RE = /^-(?:delete|depth|d|xdev|mount|follow|print0?|noleaf|ignore_readdir_race)$/;
 const DEADLINE_MS = 10000;
 const CALL_MS = 5000;
 const MAX_BUFFER = 8 * 1024 * 1024;
 
 // One deadline for every git call of one judged command, the clearance under auto-run included.
 let deadline = 0;
-const gitAt = (cwd: string): GitRun => (argv) =>
+const gitAt = (cwd: string, maxBuffer = MAX_BUFFER): GitRun => (argv) =>
 {
     const left = deadline - Date.now();
     if (left <= 0) throw new Error('past the deadline');
     const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
-    return execFileSync(...prelude.gitSafe(argv, { cwd, timeout: Math.min(left, CALL_MS), killSignal: 'SIGKILL', maxBuffer: MAX_BUFFER, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })).toString();
+    return execFileSync(...prelude.gitSafe(argv, { cwd, timeout: Math.min(left, CALL_MS), killSignal: 'SIGKILL', maxBuffer, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })).toString();
 };
 
 const isLinked = (file: string): boolean => { try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; } };
@@ -151,6 +160,25 @@ function madeByMktemp(read: GitRead, word: string, at: number): boolean
         && MKTEMP_RE.test(String(event.raw)) && !MAKES_NOTHING_RE.test(String(event.raw)));
 }
 
+// Which words of a `find` call are its start points, where it deletes everything it walks: `-delete` and no test. A call
+// with any test is left alone. Null is such a call, an empty list one that walks the folder it runs in.
+function findStarts(argv: string[], name: string): number[] | null
+{
+    let i = argv[0] === name ? 1 : 0;
+    while (i < argv.length && FIND_OPTION_RE.test(argv[i] as string)) i++;
+    const starts: number[] = [];
+    for (; i < argv.length && !/^[-(!]/.test(argv[i] as string); i++) starts.push(i);
+    const rest = argv.slice(i);
+    if (!rest.includes('-delete')) return null;
+    for (let at = 0; at < rest.length; at++)
+    {
+        if (/^-(?:min|max)depth$/.test(rest[at] as string)) at++;
+        else if (!FIND_NO_TEST_RE.test(rest[at] as string)) return null;
+    }
+    return starts;
+}
+
+// The worktrees a recursive `rm`, or a `find` that deletes all it walks, takes.
 function removedByRm(read: GitRead, cwd: string, known: Map<string, string[] | null>): string[]
 {
     const out: string[] = [];
@@ -158,11 +186,13 @@ function removedByRm(read: GitRead, cwd: string, known: Map<string, string[] | n
     {
         for (const c of cmd.cands)
         {
-            if (c.name !== 'rm' || !c.argv.some((w: string) => RECURSIVE_RE.test(w))) continue;
+            const found = c.name === 'find' ? findStarts(c.argv, c.name) : null;
+            if (!found && (c.name !== 'rm' || !c.argv.some((w: string) => RECURSIVE_RE.test(w)))) continue;
+            if (found && !found.length) out.push(...takenBy('.', read.vars?.pwdAt((c.args[0] as { s: number } | undefined)?.s ?? 0) ?? cwd, known, read.command));
             for (let i = 0; i < c.argv.length; i++)
             {
                 const word = c.argv[i] as string;
-                if (NOT_AN_OPERAND_RE.test(word) || (i === 0 && word === c.name)) continue;
+                if (found ? !found.includes(i) : NOT_AN_OPERAND_RE.test(word) || (i === 0 && word === c.name)) continue;
                 const at = (c.args[i] as { s: number }).s;
                 const written = String(read.vars?.expand(word, at) ?? word);
                 if (written && !madeByMktemp(read, written, at)) out.push(...takenBy(written, read.vars?.pwdAt(at) ?? cwd, known, read.command));
@@ -210,19 +240,41 @@ function workIn(dir: string): string[]
     catch { return [UNREAD_ROW]; }
 }
 
-// What the status does not show and a removal takes: ignored files, and the files git was told not to look at. The first
-// few, as '!!' rows, which no unasked route clears.
+// What the status does not show and a removal takes: ignored files, and the files git was told not to look at, in the
+// worktree and in each initialised submodule, nested ones too. It throws where one cannot be read.
+function unseen(dir: string, under: string): string[]
+{
+    // git answers for the folder above where a submodule's own `.git` is no repository.
+    if (under && realOf(gitAt(dir)(['rev-parse', '--show-toplevel']).trim()) !== realOf(dir)) throw new Error('a submodule git cannot read');
+    const ignored = gitAt(dir)(['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching']).split('\0')
+        .filter((row) => row.startsWith('!! ')).map((row) => row.slice(3))
+        .filter((name) => !REBUILT_DIR_RE.test(name) && !REBUILT_FILE_RE.test(name) && !isLinked(path.join(dir, name.replace(/\/$/, ''))));
+    // `-v` tags an assume-unchanged file in lower case and a skip-worktree one 'S'; `-s` gives the mode, 160000 a submodule.
+    const index = gitAt(dir, INDEX_BUFFER)(['ls-files', '-v', '-s', '-z']).split('\0').filter(Boolean)
+        .map((row) => ({ tag: row.charAt(0), mode: row.slice(2, 8), name: row.slice(row.indexOf('\t') + 1) }));
+    const hidden = index.filter((entry) => /[a-zS]/.test(entry.tag) && entry.mode !== '160000' && fs.existsSync(path.join(dir, entry.name))).map((entry) => entry.name);
+    const subs = new Set(index.filter((entry) => entry.mode === '160000' && fs.existsSync(path.join(dir, entry.name, '.git'))).map((entry) => entry.name));
+    return [...[...ignored, ...hidden].map((name) => under + name), ...[...subs].flatMap((sub) => unseen(path.join(dir, sub), `${under}${sub}/`))];
+}
+
+// A name as the ask shows it: a control or format character is spelled out, a long one keeps its end so the count still
+// fits the prompt's sentence, and one that would end that sentence stands in backticks.
+function shown(name: string): string
+{
+    const spelled = name.replace(/[\p{Cc}\p{Cf}\u2028\u2029`]/gu, (char) => `\\u{${(char.codePointAt(0) as number).toString(16)}}`);
+    const cut = spelled.length > SHOWN_MAX ? `\u2026${spelled.slice(1 - SHOWN_MAX)}` : spelled;
+    return /[.!?](?:\s|$)/.test(cut) ? `\`${cut}\`` : cut;
+}
+
+// One '!!' row, which no unasked route clears: up to three names and the true count.
 function unseenIn(dir: string): string[]
 {
-    const git = gitAt(dir);
-    const ignored = git(['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching']).split('\0')
-        .filter((row) => row.startsWith('!! ')).map((row) => row.slice(3));
-    // `-v` tags an assume-unchanged file in lower case and a skip-worktree one 'S'.
-    const hidden = git(['ls-files', '-v', '-z']).split('\0')
-        .filter((row) => /^[a-zS] /.test(row)).map((row) => row.slice(2)).filter((name) => fs.existsSync(path.join(dir, name)));
-    const found = [...ignored.filter((name) => !REBUILT_RE.test(name) && !isLinked(path.join(dir, name.replace(/\/$/, '')))), ...hidden];
-    const rows = found.slice(0, UNSEEN_NAMED).map((name) => `!! ${name}`);
-    return found.length > UNSEEN_NAMED ? [...rows, `!! and ${found.length - UNSEEN_NAMED} more ignored or hidden`] : rows;
+    const found = unseen(dir, '');
+    if (!found.length) return [];
+    const named = found.slice(0, UNSEEN_NAMED).map(shown).join(', ');
+    const kind = found.some((name) => name.endsWith('/')) ? 'entries' : found.length === 1 ? 'file' : 'files';
+    const more = found.length - UNSEEN_NAMED;
+    return [more > 0 ? `!! ${named} and ${more.toLocaleString('en-US')} more ignored or hidden ${kind}` : `!! ${named} (ignored or hidden)`];
 }
 
 // What the command's removals would lose: one loss for each worktree that holds uncommitted work.

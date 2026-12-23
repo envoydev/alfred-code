@@ -31,7 +31,7 @@ function boundaryHolds(row: ReadRow, chain: Chain): boolean
     if (typeof logical === 'string' && chain.has(logical)) return true;
     const { headUuid, tailUuid } = row.compactMetadata?.preservedSegment ?? {};
     const above = typeof headUuid === 'string' ? chain.get(headUuid) : null;
-    return typeof tailUuid === 'string' && chain.has(tailUuid) && typeof above === 'string' && chain.has(above);
+    return typeof tailUuid === 'string' && chain.has(tailUuid) && typeof above === 'string' && above !== headUuid && chain.has(above);
 }
 
 // What the whole file says. `person` is handed each row a person could have written and answers false where it cannot be

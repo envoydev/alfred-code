@@ -79,19 +79,32 @@ const STOP_RES: RegExp[] = [
     /^(?:not yet|one (?:sec|second|moment|minute)|give me a (?:sec|second|moment|minute)|that is enough|that's enough|keep waiting)\b/,
 ];
 
-// What ends a stop beside a go-ahead: a message that asks for work. A remark, a reaction and a question do not.
-const WORK = String.raw`(?:go|continue|proceed|resume|carry|keep going|do|redo|try|retry|start|begin|finish|complete|fix|add|write|update|make|run|rerun|build|implement|create|change|edit|refactor|rename|move|remove|delete|revert|clean|format|lint|tidy|test|check|verify|review|investigate|debug|solve|handle|apply|use|take|pick|work|commit|push|merge|release|bump|ship|deploy|install|upgrade|port|convert|wire|split|extract|replace|document|open|set|enable|disable|turn)`;
-const ASKED_RES: RegExp[] = [
-    new RegExp(String.raw`^(?:(?:yes|yep|sure|fine|good|great|nice|perfect|cool|thanks|right|alright|then|also|next|now|and|so|please|ok|okay|go and)\b[ ,!:]*)*${WORK}\b`),
-    new RegExp(String.raw`\b(?:(?:can|could|would|will) you|i (?:want|need|would like) (?:you )?to|let us|let's|you can|you may|you should)(?: please| also| now| just)* ${WORK}\b`),
-    /\b(?:now|next|on to|onto)\b[ :,]*(?:the )?(?:next|other|second|following|remaining|last) (?:one|task|item|step|topic|file|test)\b|^next\b[ :,]+(?:the|up)\b/,
+// What ends a stop beside a go-ahead: a message that asks for work, in a closed shape. A clause opens with a work verb
+// and gives it an object, or asks 'you' for such a verb, or names the next piece of work. A remark, a reaction, a
+// question and what the person says they will do themselves do not.
+const WORK = String.raw`(?:go|continue|proceed|resume|carry|keep going|do|redo|try|retry|start|begin|finish|complete|fix|repair|add|write|update|make|run|rerun|build|implement|create|change|edit|refactor|rename|move|remove|delete|revert|clean|format|lint|tidy|test|check|verify|review|investigate|debug|look into|speed up|solve|handle|apply|use|take|pick|work|commit|push|merge|release|bump|ship|deploy|install|upgrade|port|convert|wire|split|extract|replace|document|open|set|enable|disable|turn)`;
+const OBJECT = String.raw`(?:(?:the|a|an|this|that|these|those|it|them|all|each|every|both|pathx|\d+)\b|\w+_\w+|\w+\(\)|(?:task|step|item|option|topic|point|phase) #?\d+)`;
+const PARTICLES = String.raw`(?: (?:back|ahead|over|through|up|down|out|off|into|at|in|on|to|for|with|again|now|also|just))*`;
+// The verb is the sentence's subject, or is about the reader: 'build is broken', 'take your time', 'take a break'.
+const NO_ORDER = String.raw`(?! (?:is|was|looks|seems|has|you|your time|a (?:break|rest|minute|moment|second|sec|nap))\b)`;
+const OPENS_RES: RegExp[] = [
+    new RegExp(String.raw`^${WORK}\b${NO_ORDER}${PARTICLES} ${OBJECT}`),
+    // The object behind one name: 'use sqlite for this'.
+    new RegExp(String.raw`^(?!go )${WORK}\b${NO_ORDER} [\w.-]+ (?:for|on|to|with) ${OBJECT}`),
+    /^(?:go on|go ahead|continue|proceed|resume|carry on|keep going)(?: now| then| please)*$/,
 ];
+const ASKS_YOU_RE = new RegExp(String.raw`\b(?:(?:can|could|would|will) you|i (?:want|need|would like) you to)(?: please| also| now| just)* ${WORK}\b`);
+const NEXT_RE = /^(?:(?:ok|okay|yes|now|and|then|so|perfect|good|great)\b[ ,!]*)*(?:on to |onto )?(?:next\b[ :,]+(?:the|up)\b|(?:the )?next (?:one|task|item|step|topic|file|test)\b(?! (?:is|was|looks|seems|has)\b))/;
+const LEAD_RE = /^(?:(?:yes|yep|sure|fine|good|great|nice|perfect|cool|thanks|right|alright|then|also|next|now|and|so|please|ok|okay|instead|go and)\b[ ,!:]*)+/;
 const NEGATED_RE = new RegExp(String.raw`\b${NEG}\b`);
-const asksWork = (sentence: string): boolean => sentence.split(/, | - |: /).some((clause) =>
+// A warning, not an order: 'run that again and i am gone'.
+const AND_I_RE = /\b(?:and|or) i\b/;
+const asksWork = (sentence: string): boolean => !AND_I_RE.test(sentence) && (NEXT_RE.test(sentence) || sentence.split(/, | - |: /).some((clause) =>
 {
     const bare = clause.trim();
-    return !NEGATED_RE.test(bare) && ASKED_RES.some((re) => re.test(bare.replace(OPENERS_RE, '')) || re.test(bare));
-});
+    const order = bare.replace(OPENERS_RE, '').replace(LEAD_RE, '').replace(OPENERS_RE, '');
+    return !NEGATED_RE.test(bare) && (ASKS_YOU_RE.test(bare) || OPENS_RES.some((re) => re.test(order)));
+}));
 
 // A path starts after no slash of its own, so a long run of slashes is read once and not from each of its places.
 const PATH_RE = /`[^`\n]+`|(?<![\w.\\/])(?:[~.]{0,2}[\\/])?[\w.@-]*[\\/][\w.@\\/-]*\w|\b[\w-]+\.(?:[cm]?[jt]sx?|json|md|ya?ml|toml|lock|css|scss|html?|py|cs|csproj|sql|sh|ps1|txt|env|xml|ini|cfg)\b|(?<!\w)\.[a-z][\w-]+\b/g;
