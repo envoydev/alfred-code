@@ -6,7 +6,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { appendedCopy } from '../scripts/seed-sandbox.mts';
 import { spawnSync } from 'node:child_process';
 import { G, HOOKS, TMP, shell } from './shell-writes-fixture.mts';
 
@@ -100,12 +100,11 @@ test('review 15, 7: a reader failure reaches every consumer as unread', () => {
   const unread = shell.carriedScripts('bash -c "git push"', bad).unread ?? [];
   assert.ok(unread.length && unread.every((u) => u.force), 'the carried entry is forced');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r15-'));
-  const stub = path.join(dir, 'stub.mjs');
-  // an ES module's exports cannot be replaced from outside: a load hook appends the reassignment to the module's own source
+  // an ES module's exports cannot be replaced from outside: the reassignment is appended to the module in a copy of the hooks
   const swapped = "\n;gitText = (raw, cwd) => failedRead(raw, cwd, new RangeError('x'));\n";
-  fs.writeFileSync(stub, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/stack/hooks/shell-writes.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(swapped)} } : r; } });\n`);
+  const copy = path.join(appendedCopy(path.join(dir, 'copy'), 'stack/hooks/shell-writes.mts', swapped, ['stack/hooks']), 'stack', 'hooks');
   // run in a project of its own, so a block row lands in the temp dir, never the checkout's ledger
-  const guard = (command: string) => verdictOf(spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, path.join(HOOKS, 'guard-protected-force-push.js')], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8' }));
+  const guard = (command: string) => verdictOf(spawnSync(process.execPath, [path.join(copy, 'guard-protected-force-push.js')], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8' }));
   try {
     assert.strictEqual(guard('git push --force origin main'), 'ask', 'a failed read of a push blocks');
     assert.strictEqual(guard('npm test'), 0, 'a failed read naming no push passes');

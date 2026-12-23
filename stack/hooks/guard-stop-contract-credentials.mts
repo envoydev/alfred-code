@@ -176,7 +176,7 @@ export function heldMarkTime(mark: string) {
 // opening a clause, 'I want questions' / 'questions, not guesses' and 'let me answer'. Quoted text, fences and a negated clause
 // ('no need to ask me questions') are no wish. A typed command's row opens with its tags, so only its arguments are read.
 // The false readings are named one by one: a mail or a call to answer, a question type, and too many or fewer questions.
-export const ASK_WISH_RE = /\bask\s+me\s+(?:[\w-]+\s+){0,3}?questions?\b|(?<=(?:^|[.!?;:,\n]|\b(?:and|then|please)| -)\s*)ask\s+(?:(?:some|a few|any|clarifying)\s+)?questions?\b|\b(?:want|need|prefer)\s+questions?\b(?!\s+types?\b)|\bquestions?,\s*not\s+(?:guess\w*|assumptions?)\b|\blet\s+me\s+answer\b(?!\s+(?:the|that|this|my|your)\s+(?:e-?mail|mail|message|phone|door|call)\b)/gi;
+export const ASK_WISH_RE = /\bask\s+me\s+(?:[\w-]+\s+){0,3}?questions?\b|(?=ask)(?<=(?:^|[.!?;:,\n]|\b(?:and|then|please)| -)\s*)ask\s+(?:(?:some|a few|any|clarifying)\s+)?questions?\b|\b(?:want|need|prefer)\s+questions?\b(?!\s+types?\b)|\bquestions?,\s*not\s+(?:guess\w*|assumptions?)\b|\blet\s+me\s+answer\b(?!\s+(?:the|that|this|my|your)\s+(?:e-?mail|mail|message|phone|door|call)\b)/gi;
 export const ASK_CLAUSE_RE = /[.!?;:,\n]| - |\b(?:and|but|then)\b/i;
 export const ASK_CONDITION_RE = /^\s*(?:if|when)\b/i;
 export const ASK_FEWER_RE = /\b(?:fewer|less|zero|too many)\b/i;

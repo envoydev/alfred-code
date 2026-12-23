@@ -533,7 +533,9 @@ export const EXCLUSION_PLACED_LIST = exclusionList(EXCLUSION_PLACED_ITEM);
 export const EXCLUSION_VERB = String.raw`(?:do not|don'?t|never)`;
 export const EXCLUSION_PLACE = String.raw`(?:(?:the|any|this|a)[ \t]+)?commits?\b`;
 // Three forms, one item list: 'do not commit <items>', 'no <items> in the commit', 'do not include <items> in the commit'.
-export const EXCLUSION = new RegExp(String.raw`(?<=(?:^|[.!?;,\n]|\b(?:and|but))[ \t]*(?:[-*\u2022][ \t]+)?)(?:please[ \t]+)?(?:${EXCLUSION_VERB}[ \t]+commit[ \t]+(${EXCLUSION_LIST})|no[ \t]+(${EXCLUSION_PLACED_LIST})[ \t]+in[ \t]+${EXCLUSION_PLACE}|${EXCLUSION_VERB}[ \t]+(?:include|add|put)[ \t]+(${EXCLUSION_PLACED_LIST})[ \t]+(?:in|to)[ \t]+${EXCLUSION_PLACE})`, 'gi');
+// The leading look-ahead is the first letter of 'please', 'do', "don't", 'never' and 'no': Node 22 and 23 otherwise walk
+// the look-behind back over a run of spaces from every position of it, and the hook passed its time limit.
+export const EXCLUSION = new RegExp(String.raw`(?=[pdn])(?<=(?:^|[.!?;,\n]|\b(?:and|but))[ \t]*(?:[-*\u2022][ \t]+)?)(?:please[ \t]+)?(?:${EXCLUSION_VERB}[ \t]+commit[ \t]+(${EXCLUSION_LIST})|no[ \t]+(${EXCLUSION_PLACED_LIST})[ \t]+in[ \t]+${EXCLUSION_PLACE}|${EXCLUSION_VERB}[ \t]+(?:include|add|put)[ \t]+(${EXCLUSION_PLACED_LIST})[ \t]+(?:in|to)[ \t]+${EXCLUSION_PLACE})`, 'gi');
 // the list ends its sentence or its line: a next line that reads as the same sentence ('...\nor anything') is no end
 export const EXCLUSION_END = /^[ \t]*(?:$|[.!?;](?=\s|$)|\n(?=\s*(?:$|\n|[-*\u2022]\s|\d+[.)]\s|[A-Z])))/;
 export const EXCLUSION_SPLIT = /[ \t]*,[ \t]*(?:(?:and|or)[ \t]+)?|[ \t]+(?:and|or)[ \t]+/i;

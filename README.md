@@ -187,6 +187,7 @@ you set one by hand:
 Outside the project:
 
 - **Node 22.18 or newer** (23.6 or newer in the 23 line). An older Node stops with a line that names the floor.
+  Node 22 and 23 work, and each command costs about 0.3 s more than on Node 24 or newer.
 - **Claude Code 2.1.296 or newer.** Older clients record no 'a person answered' mark, so under auto-run no answer to a
   guard's question opens it.
 - **Cursor.** Keep Cursor Settings -> Agents -> Third-Party Imports ('Include Third-Party Plugins, Skills, and Other
