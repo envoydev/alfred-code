@@ -2883,6 +2883,77 @@ test('G2-18: words and hashes above an END line with no BEGIN are no key', () =>
   }
 });
 
+// The unit is the RUN of key text: in a block, every run as wide as the first body run, wherever it stands on its line.
+const stampOf = (i: number) => `2026-12-23T14:20:0${i % 10}.${100 + i}Z`;
+const wideBody = () => [...keyBody(5), 'Ab12cd=='];
+const RECORDS: Array<[string, (l: string, i: number) => string]> = [
+  ['a console log with fields', (l, i) => `${stampOf(i)}\tINFO\tapp/main.go:12\t${l}\t{"pid": 1, "caller": "main.go:12", "host": "web-1"}`],
+  ['an indent and a JSON field', (l) => `    ${l}","level":"info"}`],
+  ['a diff mark and two fields', (l, i) => `+${l}","stream":"stdout","time":"${stampOf(i)}"}`],
+  ['a JSON message and words', (l, i) => `{"ts":"${stampOf(i)}","msg":"${l} some words`],
+  ['docker json-file', (l, i) => JSON.stringify({ log: `${l}\n`, stream: 'stdout', time: stampOf(i) })],
+  ['bunyan', (l, i) => JSON.stringify({ name: 'app', pid: 12, level: 30, msg: l, time: stampOf(i), v: 0 })],
+  ['a python record', (l, i) => JSON.stringify({ asctime: stampOf(i), levelname: 'INFO', message: l })],
+  ['the message first', (l, i) => JSON.stringify({ message: l, level: 'info', time: stampOf(i) })],
+  ['table columns', (l) => `| 7 | ${l} | RSA | 2048 |`],
+];
+
+test('G2-18: a run of the block\'s width is hidden whatever stands around it on its line', () => {
+  const body = wideBody();
+  for (const [what, form] of RECORDS) noneOf(printedKey(`${block(PKCS8, body).map(form).join('\n')}\n`).got, body, what);
+});
+
+test('G2-18: a line of another source closes no block, and is printed as it is', () => {
+  const body = [...keyBody(8), 'Ab12cd=='];
+  const [head, rest] = [body.slice(0, 3), body.slice(3)];
+  for (const [what, prefix, other] of [['compose', 'web-1  | ', 'db-1   | ready to accept connections'], ['an indent', '  ', '  GET / 200 in 3 ms'], ['bare', '', 'GET / 200 in 3 ms'], ['a blank line', '', '']] as const) {
+    const lines = [prefix + armourLine('BEGIN', PKCS8), ...head.map((l) => prefix + l), other, ...rest.map((l) => prefix + l)];
+    const { got } = printedKey(`${lines.join('\n')}\n`);
+    noneOf(got, body, what);
+    assert.ok(got.includes(other), `${what}: the other line stays`);
+  }
+  const far = keyBody(2);
+  const beyond = printedKey([armourLine('BEGIN', PKCS8), far[0], ...Array.from({ length: 150 }, () => 'a line of words'), far[1], ''].join('\n'));
+  assert.ok(beyond.got.includes(far[1] as string), 'past the bound of lines with no run the block is closed');
+});
+
+test('G2-18: two or more runs of one width above an END line are the tail, whatever stands around them', () => {
+  const body = keyBody(5);
+  const tail = [...body, armourLine('END', PKCS8)];
+  for (const after of ['$', ' |', ' │', ';', '+}', '-]', '^M', '<br>', ' */'])
+    for (const before of ['', '| ', 'web-1  | ']) noneOf(printedKey(`${tail.map((l) => before + l + after).join('\n')}\n`).got, body, `${JSON.stringify(before)} and ${JSON.stringify(after)}`);
+  noneOf(printedKey(`${tail.map((l, i) => `${i % 2 ? 'stdout DEBUG | ' : 'stderr | '}${l}`).join('\n')}\n`).got, body, 'a prefix that changes its words');
+  for (const [what, form] of RECORDS) noneOf(printedKey(`${tail.map(form).join('\n')}\n`).got, body, what);
+  const short = [...keyBody(3), 'Ab12cd=='];
+  for (const [what, form] of RECORDS) noneOf(printedKey(`${[...short, armourLine('END', PKCS8)].map(form).join('\n')}\n`).got, short, `${what}, a short last line`);
+});
+
+test('G2-18: public keys, sums and hashes under a BEGIN line print as before', () => {
+  const ssh = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${'Gq7Rz'.repeat(8)} made-up@example`;
+  const rsa = `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ${'Gq7Rz'.repeat(8)} made-up@example`;
+  // another armour's BEGIN is a new BEGIN: its body is not this block's
+  const certificate = [armourLine('BEGIN', PKCS8), 'and some words', armourLine('BEGIN', 'CERTIFICATE'), ...keyBody(3), armourLine('END', 'CERTIFICATE'), ''].join('\n');
+  assert.ok(printedKey(certificate).got === certificate, 'a certificate under a mentioned BEGIN prints as before');
+  for (const line of [ssh, rsa, '0af19c3b'.repeat(8), `${'0af19c3b'.repeat(8)}  dist/app.tar.gz`, '7BE5FF58'.repeat(5)]) {
+    const text = `${[armourLine('BEGIN', PKCS8), line, ''].join('\n')}`;
+    assert.ok(printedKey(text).got === text, `printed as written: ${line.slice(0, 20)}`);
+  }
+});
+
+// No body line is left by any pairing of a print's prefix and ending, the block whole or cut at either end.
+test('G2-18: every prefix and ending, whole and cut, leaves no body line', () => {
+  const body = [...keyBody(5), 'Ab12cdEf34gh=='];
+  const lines = block(PKCS8, body);
+  const befores: Array<(i: number) => string> = [() => '', (i) => `${stampOf(i)} `, (i) => `[+${i}.5s] `, (i) => (i % 2 ? 'INFO  app - ' : 'DEBUG app - '), () => 'web-1  | ', () => '{"log":"', (i) => `${i + 8}:1  `, () => '    ', () => '+', () => `${ESC}[32m`];
+  const afters = ['', ' |', '$', '"}', '\\n","stream":"stdout","time":"2026-12-23T14:20:01.1Z"}', '\tkey', ' // note', '</span></td>', `${ESC}[0m |`, ' some more words that go on', ' source=main.go:12 pid=1', '%', '\t{"pid": 1}'];
+  const cuts: Array<[string, string[], string[]]> = [['whole', lines, body], ['cut at the end', lines.slice(0, -2), body.slice(0, -1)], ['cut at the start', lines.slice(2), body.slice(1)]];
+  for (const [cut, part, hidden] of cuts)
+    befores.forEach((before, b) => {
+      for (const after of afters)
+        noneOf(maskText(`${part.map((l, i) => before(i) + l + after).join('\n')}\n`, new Map()).text, hidden, `${cut}, prefix ${b}, ${JSON.stringify(after)}`);
+    });
+});
+
 // A hook Claude Code kills for time leaves the output as printed, so no reading of a block may cost a line's square.
 test('G2-18: hostile text under a BEGIN line or above an END line is read in one pass', () => {
   const [begin, end] = [armourLine('BEGIN', PKCS8), armourLine('END', PKCS8)];
@@ -2893,6 +2964,8 @@ test('G2-18: hostile text under a BEGIN line or above an END line is read in one
     ['mark lines', (n) => `${begin}\n${fill('| |\n', n)}`], ['quote and blanks', (n) => `${'-'.repeat(5)}"${fill(' ', n)}`], ['line-end openings', (n) => `${'-'.repeat(5)}${fill('<br', n)}`],
     ['long runs', (n) => `${begin}\n${fill('abcdefgh12345678', n)}`], ['prefixed END lines', (n) => fill(`web-1  | ${end}\n`, n)], ['a tail behind a prefix', (n) => `${fill(`web-1  | ${'aB3d'.repeat(16)}\n`, n)}web-1  | ${end}\n`],
     ['BEGIN lines', (n) => fill(`${begin}\n`, n)], ['BEGIN and headers', (n) => fill(`${begin}\nVersion: 1\n\n`, n)],
+    ['END lines behind a run', (n) => fill(`${'aBcD'.repeat(10)} ${end}\n`, n)], ['one line of runs', (n) => `${begin}\n${fill(`${'aB3d'.repeat(10)} and `, n)}\n`],
+    ['wide runs and words', (n) => `${fill(`say ${'aB3d'.repeat(16)} now\n`, n)}${end}\n`],
   ];
   for (const [what, make] of shapes) {
     grows((size) => {
