@@ -1735,9 +1735,10 @@ Nothing to do in an installed project beyond the update.
 
 ## after 3.28.0 - asking to produce or make a pull request now opens its push
 
-- 'produce a PR' and 'make a PR' count as your request to publish, like 'open the PR'. 'prepare a PR' still does
-  not: it can mean the text only, and the refusal names what to say instead.
-- 'do not produce a PR' and 'make no PR' refuse the push.
+- 'produce a PR' and 'make a PR' count as your request to publish, like 'open the PR', when a sentence is that
+  request: 'make a PR', 'commit and then make a PR'. A question, a condition, a quote or a later 'no' keeps the push
+  closed. 'prepare a PR' still does not: it can mean the text only, and the refusal names what to say instead.
+- 'do not produce a PR' and 'make no PR' open no pull request; a plain 'push' beside them still counts.
 
 Nothing to do in an installed project beyond the update.
 
