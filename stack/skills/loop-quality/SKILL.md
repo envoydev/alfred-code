@@ -7,6 +7,7 @@ disable-model-invocation: true
 # Quality Loop - Analyze, Triage, Fix (Deliberate)
 
 Each round a capture judges the project and writes its doc fresh. The doc is never yours to write or prune.
+
 | Part | Topic words | Its own rules |
 |---|---|---|
 | architecture-quality | `architecture-quality`, `architecture` | `references/architecture-quality.md` |

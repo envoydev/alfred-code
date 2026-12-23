@@ -1,6 +1,7 @@
 # The tests part
 
 What differs from `SKILL.md` for this part, by its step.
+
 **Boundary.** Each task's tests are part of its done (`habits-done-gate`); this loop only catches coverage up.
 
 ## 1. ANALYZE
@@ -14,7 +15,8 @@ The work list is `<docs-path>/quality/COVERAGE-QUALITY.md`'s weak points, each w
 - Take weak points in leverage order. 'No test infrastructure' goes FIRST, early under this unit's `n` and id (`references/workspace-run.md`): propose the runner the stack's house testing skill records as default (else the framework's documented one, cited), and on approval wire the runner + coverage output and land first tests. It and a testability refactor are **substantial**.
 - **small** (missing tests on existing seams) - the brief names the module, the uncovered symbols and the behavior each test must pin. DELEGATED dispatches each brief to the matching `<stack>-implementer`, exactly as the roster spells it, up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5). Tests assert behavior - a test written to touch lines is gamed coverage, not progress.
 - A testability refactor stays behavior-preserving - the existing suite is green before and after.
-- A fix that rewrites or deletes an EXISTING spec flagged `red-check pending` (the spec's name promises a behavior the audit says it never guards) runs the red-check FIRST: temporarily break that behavior and run the spec.  - **Still green** proves the flag: fix the spec and require RED against the same break before restoring.
+- A fix that rewrites or deletes an EXISTING spec flagged `red-check pending` (the spec's name promises a behavior the audit says it never guards) runs the red-check FIRST: temporarily break that behavior and run the spec.
+  - **Still green** proves the flag: fix the spec and require RED against the same break before restoring.
   - **Goes red** means a false positive: leave the spec and report the disproof in the outcome, so the reconcile records `red-check: disproved <date>` on the entry.
 
 ## 3. LOOP or STOP
