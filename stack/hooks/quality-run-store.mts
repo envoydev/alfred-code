@@ -21,9 +21,10 @@ export interface Run
     // Each session that took the run, by `plan` or `resume`: the run a session took last is the one it works on.
     takers: { session: string; at: string }[];
 }
-// A second session may take a run after 60 minutes with no write. The longest silent stretch with a command running, over this repo's own
-// session transcripts on 2026-12-23, was just under that: 59.8 minutes. A question left unanswered can be silent for hours.
-const LIVE_MINUTES = 60;
+// A second session may take a run after 120 minutes with no write. The longest silent stretch with a command running, over this repo's own
+// session transcripts on 2026-12-23, was 59.8 minutes. A question left unanswered can be silent for hours: the run is then taken, and the
+// first session's next `set` is refused.
+const LIVE_MINUTES = 120;
 const SWEEP_MS = 7 * 24 * 60 * 60 * 1000;
 const RUN_FILE = /^\d{8}-\d{6}-[0-9a-f]{4}\.json$/;
 

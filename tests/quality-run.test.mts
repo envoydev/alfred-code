@@ -120,21 +120,27 @@ test('next, set, baseline and rounds; a fourth round is refused', () =>
     fs.rmSync(w.at('app'), { recursive: true });
     assert.deepStrictEqual(run(w.root, acct, 's1', 'next', id).out, ['done', 'left: 0', 'blocked: 1 | app | code | red baseline', 'blocked: 2 | app | tests | the project folder is gone']);
 });
-test('a live run holds its project at 59 minutes and not at 61; an unreadable transcript counts as live', () =>
+test('a live run holds its project at 119 minutes and not at 120 or 121; an unreadable transcript counts as live', () =>
 {
     const w = workspace(['app', 'backend']);
     const acct = account();
-    session(acct, 's1', 59);
+    session(acct, 's1', 119);
     session(acct, 's2');
     run(w.root, acct, 's1', ...loop('code app'));
     const held = run(w.root, acct, 's2', ...loop('code app'));
     assert.strictEqual(held.code, 2);
-    assert.match(held.err, /^app is held by another session \(s1\), last write 59 minutes ago/);
+    assert.match(held.err, /^app is held by another session \(s1\), last write 119 minutes ago/);
     const beside = run(w.root, acct, 's2', ...loop('code backend'));
     assert.strictEqual(beside.code, 0, beside.err);
     assert.ok(beside.out.some((l) => /^note: app has a live run in another session/.test(l)));
-    session(acct, 's1', 61);
-    assert.strictEqual(run(w.root, acct, 's2', ...loop('code app')).code, 0);
+    for (const minutes of [120, 121])
+    {
+        const free = workspace(['app']);
+        run(free.root, acct, 's1', ...loop('code app'));
+        session(acct, 's1', minutes);
+        const taken = run(free.root, acct, 's2', ...loop('code app'));
+        assert.strictEqual(taken.code, 0, `${minutes}: ${taken.err}`);
+    }
     const lost = workspace(['app']);
     run(lost.root, account(), 'gone', ...loop('code app'));
     assert.match(run(lost.root, acct, 's2', ...loop('code app')).err, /its transcript cannot be read/);
@@ -171,7 +177,7 @@ test('resume: same session, a live run refused, anyway, a released run once, a d
     assert.strictEqual(resume('s2', 'resume commit after each type').out[2], 'commit: typed yes');
     assert.strictEqual(resume('s3').code, 2, 'the hand-off is taken once');
     assert.strictEqual(resume('s3', 'resume anyway').code, 0);
-    session(acct, 's3', 61);
+    session(acct, 's3', 121);
     assert.strictEqual(resume('s2').code, 0, 'a dead run is taken over');
 });
 test('resume takes the session\'s own run, then the newest handed off, then the newest dead one, and a live one last', () =>
@@ -192,7 +198,7 @@ test('resume takes the session\'s own run, then the newest handed off, then the 
     assert.deepStrictEqual(both('s2'), [['test-coverage-quality'], newer], 'its own goes first');
     assert.deepStrictEqual(both('s3'), [['code-quality'], older], 'the older one was handed off, and the newer one is live');
     const third = start('s1', 'architecture web');
-    session(acct, 's1', 61);
+    session(acct, 's1', 121);
     assert.deepStrictEqual(both('s4'), [['architecture-quality'], third], 'the dead one');
     session(acct, 's5');
     assert.strictEqual(idOf(resume('s5', 'resume anyway').out), third, 'each is live: the newest');
@@ -471,7 +477,7 @@ test('after a compaction `resume --own` takes the run this session took last, fi
     const w = workspace(['app', 'backend', 'web']);
     const acct = account();
     for (const s of ['s1', 's2']) session(acct, s);
-    session(acct, 'dead', 61);
+    session(acct, 'dead', 121);
     const call = (sid: string, ...args: string[]) => run(w.root, acct, sid, ...args);
     const own = (sid: string) => call(sid, 'resume', '--skill', 'loop', '--own');
     const text = (id: string) => fs.readFileSync(path.join(w.root, '.alfred', 'state', 'quality-runs', `${id}.json`), 'utf8');
@@ -554,7 +560,7 @@ test('a write that fails gives the whole list to go on from, on each call', { sk
         assert.match(call('s1', 'resume', '--skill', 'loop', '--own').err, /^the run file cannot be written \(.*, so run .* ends here: by the file app code, app tests are open/);
         assert.match(call('s1', 'release', id).err, /^the run file cannot be written \(.*, so no session can go on with run .*: app code, app tests are open/);
         // A run of a dead session, taken by a session that cannot write it: no refusal in the name of a third one.
-        session(acct, 's1', 61);
+        session(acct, 's1', 121);
         const taken = call('s2', 'resume', '--skill', 'loop', '--', 'resume');
         assert.deepStrictEqual([taken.code, taken.out.filter((l) => l.startsWith('unit: ')).length, taken.out.some((l) => NOTE.test(l))], [0, 2, true]);
     }
