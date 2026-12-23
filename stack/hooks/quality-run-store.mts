@@ -65,44 +65,77 @@ export function readRun(root: string, id: string): Run | null
 export const later = (a: Stamp, b: Stamp): number => (a.n && b.n ? a.n - b.n : 0) || a.at.localeCompare(b.at);
 export const stampOf = (run: Run): Stamp => run.takers?.at(-1) ?? { at: run.at };
 export const nextTaken = (runs: readonly Run[]): number => Math.max(0, ...runs.flatMap((run) => (run.takers ?? []).map((t) => Number(t.n) || 0))) + 1;
-export function runsOf(root: string): { runs: Run[]; broken: string[] }
+// `unread`: why the folder cannot be listed. Only a folder that is not there holds no run.
+export function runsOf(root: string): { runs: Run[]; broken: string[]; unread: string }
 {
     let names: string[] = [];
-    try { names = fs.readdirSync(runsDir(root)).filter((name) => RUN_FILE.test(name)).sort().reverse(); } catch { /* no run here yet */ }
+    let unread = '';
+    try { names = fs.readdirSync(runsDir(root)).filter((name) => RUN_FILE.test(name)).sort().reverse(); }
+    catch (err) { const { code } = err as NodeJS.ErrnoException; if (code !== 'ENOENT') unread = code ?? 'unknown error'; }
     const read = names.map((name) => ({ name, run: readRun(root, name.slice(0, -5)) }));
-    return { runs: read.flatMap((r) => (r.run ? [r.run] : [])).sort((a, b) => later(stampOf(b), stampOf(a))), broken: read.filter((r) => !r.run).map((r) => r.name) };
+    return { runs: read.flatMap((r) => (r.run ? [r.run] : [])).sort((a, b) => later(stampOf(b), stampOf(a))), broken: read.filter((r) => !r.run).map((r) => r.name), unread };
 }
 const pause = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 const ended = (pid: number): boolean => { try { process.kill(pid, 0); return false; } catch (err) { return (err as NodeJS.ErrnoException).code === 'ESRCH'; } };
-// A lock whose process is gone, or that outlived any call.
-function staleLock(file: string): boolean
+// The lock's text where its process is gone or it outlived any call; null where it stands or cannot be read.
+function staleLock(file: string): string | null
 {
-    try { const pid = Number(fs.readFileSync(file, 'utf8')); return (pid > 0 && ended(pid)) || Date.now() - fs.statSync(file).mtimeMs > LOCK_STALE_MS; }
-    catch { return false; }
+    try
+    {
+        const text = fs.readFileSync(file, 'utf8');
+        const pid = Number.parseInt(text, 10);
+        return (pid > 0 && ended(pid)) || Date.now() - fs.statSync(file).mtimeMs > LOCK_STALE_MS ? text : null;
+    }
+    catch { return null; }
+}
+// One call at a time takes a stale lock away. Under its guard the lock is judged again, renamed to a name of its own, checked and only
+// then removed, so a lock another call has just made is never taken for the old one.
+function breakLock(file: string): void
+{
+    const guard = `${file}.break`;
+    try { fs.mkdirSync(guard); }
+    catch
+    {
+        try { if (Date.now() - fs.statSync(guard).mtimeMs > LOCK_STALE_MS) fs.rmdirSync(guard); } catch { /* its owner removed it */ }
+        return;
+    }
+    try
+    {
+        const text = staleLock(file);
+        if (text === null) return;
+        const aside = `${file}.${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`;
+        fs.renameSync(file, aside);
+        if (fs.readFileSync(aside, 'utf8') !== text) fs.linkSync(aside, file);
+        fs.rmSync(aside, { force: true });
+    }
+    catch { /* the next round judges what is there */ }
+    finally { try { fs.rmdirSync(guard); } catch { /* aged out by another call */ } }
 }
 // One call at a time reads the runs of a workspace, judges them and writes. Where no lock can be made the call runs without one: the
 // write that follows fails too and says why, and `claim` still reads the others again after its own write.
 export function withLock<T>(root: string, busy: (file: string) => never, work: () => T): T
 {
     const file = path.join(runsDir(root), 'claim.lock');
+    // The pid says whether the holder lives; the random part parts two calls, so a call removes no lock but its own.
+    const token = `${process.pid} ${crypto.randomBytes(8).toString('hex')}`;
     const until = Date.now() + LOCK_STALE_MS + 10000;
     let held = false;
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); } catch { return work(); }
     while (!held)
     {
-        try { fs.writeFileSync(file, String(process.pid), { flag: 'wx' }); held = true; }
+        try { fs.writeFileSync(file, token, { flag: 'wx' }); held = true; }
         catch (err)
         {
             const { code } = err as NodeJS.ErrnoException;
             // Windows answers EPERM for a file that another process is removing.
             if (code !== 'EEXIST' && !(code === 'EPERM' && process.platform === 'win32')) break;
-            if (staleLock(file)) try { fs.rmSync(file, { force: true }); } catch { /* another call removed it */ }
+            if (staleLock(file) !== null) breakLock(file);
             if (Date.now() > until) busy(file);
             pause(20);
         }
     }
     try { return work(); }
-    finally { if (held) try { fs.rmSync(file, { force: true }); } catch { /* the next call reads it as stale */ } }
+    finally { if (held) try { if (fs.readFileSync(file, 'utf8') === token) fs.rmSync(file, { force: true }); } catch { /* the next call reads it as stale */ } }
 }
 // The run a refusal named to a session: its `resume anyway` takes that one.
 const refusedFile = (root: string, me: string): string => path.join(runsDir(root), `${me}.refused`);

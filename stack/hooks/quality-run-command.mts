@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { low } from './workspace-file.mts';
 import { PARTS, SHORT, pathsOf, quoteWord, readArgs, type Skill } from './quality-args.mts';
 import { clearRefused, dropRun, isLive, isRunId, lastOf, markRefused, newRunId, nextTaken, readRun, refusedOf, runToResume, runsDir, runsOf, sessionId, stampOf, sweep, transcriptOf, unfinished, unwritable, withLock, writeRun, type Run, type Stamp, type UnitState } from './quality-run-store.mts';
-import { Refusal, brokenHolds, brokenIn, fileNote, handOffLine, handedOn, heldLine, hereOf, holdsOn, idOf, joinedAt, leaveOut, markGone, nameOf, notWritten, openOf, projectsOf, refuse, rootOf, say, sayAnswers, sayRun, sayState, tidy, unitLine, withAnswer, type Here, type Line } from './quality-run-units.mts';
+import { Refusal, brokenHolds, brokenIn, fileNote, handOffLine, handedOn, heldLine, hereOf, holdsOn, idOf, joinedAt, leaveOut, lostHolds, markGone, nameOf, notWritten, openOf, projectsOf, refuse, rootOf, say, sayAnswers, sayRun, sayState, tidy, unitLine, withAnswer, type Here, type Line } from './quality-run-units.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./quality-run.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
@@ -84,6 +84,15 @@ function plan(skill: Skill, raw: string, picked: string): void
 }
 
 const takenBack = (run: Run): string => `run ${run.id} belongs to another session now: type '/${run.skill}-quality resume anyway' to take it back`;
+// A step on a run whose file is lost goes on from the list only where no other run holds a project of the workspace.
+function lost(here: Here, id: string, why: string): string
+{
+    const me = sessionId();
+    const { held, by } = lostHolds(here, id, me);
+    if (!held) return why;
+    if (by) markRefused(by.root, me, by.id);
+    return refuse(`the run file ${why}, and ${held}`);
+}
 // The run a step names, held to the session that owns it and to no later holder of its projects; a step taken after a release says the
 // session went on by itself. A string is why its file cannot be read: gone or broken.
 function ownRun(here: Here, command: string, id: string): Run | string
@@ -93,9 +102,9 @@ function ownRun(here: Here, command: string, id: string): Run | string
     if (!run)
     {
         const inFolder = (dir: string): boolean => fs.existsSync(path.join(runsDir(dir), `${id}.json`));
-        if (inFolder(here.root)) return 'cannot be read';
+        if (inFolder(here.root)) return lost(here, id, 'cannot be read');
         const at = here.folders.find(inFolder);
-        return at ? refuse(`run ${id} lies at ${at}: call it from there - cd ${quoteWord(at)}, then node ${quoteWord(ENTRY_FILE)} ${command} ${id}`) : 'is gone';
+        return at ? refuse(`run ${id} lies at ${at}: call it from there - cd ${quoteWord(at)}, then node ${quoteWord(ENTRY_FILE)} ${command} ${id}`) : lost(here, id, 'is gone');
     }
     const me = sessionId();
     if (run.session !== me)

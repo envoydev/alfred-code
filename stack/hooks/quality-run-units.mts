@@ -67,7 +67,7 @@ function joinedOf(root: string): Joined[]
     {
         const dir = path.join(root, ...at.split('/').filter(Boolean));
         const { state, file, view } = wsRead(wsDir(dir, process.env));
-        if (state === 'garbage' && !at) refuse(`the workspace file cannot be read: ${file} - mend it, then type the command again`);
+        if (state === 'garbage') unreadable(file);
         for (const rel of view.children)
         {
             const below = at ? `${at}/${rel}` : rel;
@@ -126,6 +126,20 @@ function rootsAbove(dir: string): string[]
         at = up;
     }
 }
+// Every install above a folder whose record names projects, whatever the records between say: a run typed there can reach into the
+// folder. A garbage record on the way stops the run.
+function installsAbove(dir: string): string[]
+{
+    const found: string[] = [];
+    for (let at = path.dirname(dir); at !== path.dirname(at); at = path.dirname(at))
+    {
+        if (!fs.existsSync(path.join(at, '.claude', 'alfred-code.stamp'))) continue;
+        const { state, file, view } = wsRead(wsDir(at, process.env));
+        if (state === 'garbage') unreadable(file);
+        if (view.children.length) found.push(at);
+    }
+    return found;
+}
 // `outer` is the outermost root, where the lock of the run files lies; `folders` is each folder of that workspace that can hold one.
 export interface Here { root: string; top: string; outer: string; folders: string[]; place: Place }
 export function hereOf(start: string): Here
@@ -134,8 +148,11 @@ export function hereOf(start: string): Here
     const own = joinedOf(root);
     const above = rootsAbove(root);
     const top = own.length ? '' : above.at(-1) ?? '';
-    const outer = above.at(-1) ?? root;
-    const folders = [...new Map([root, ...above, ...joinedOf(outer).map((p) => dirOf(outer, p.path))].map((dir) => [layout.pathKey(dir), dir])).values()];
+    const roots = [...above, ...installsAbove(root)];
+    // Each of them lies above `root`, so the shortest path is the outermost.
+    const outer = roots.reduce((out, dir) => (dir.length < out.length ? dir : out), root);
+    const joined = [outer, ...roots].flatMap((at) => joinedOf(at).map((p) => dirOf(at, p.path)));
+    const folders = [...new Map([root, ...roots, ...joined].map((dir) => [layout.pathKey(dir), dir])).values()];
     const place: Place = {
         kind: own.length ? 'root' : top ? 'child' : 'lone', root: top || root, projects: own.length ? own : top ? joinedOf(top) : [], fold: (text) => low(text),
         self: top ? path.relative(top, root).split(path.sep).join('/') : path.basename(root),
@@ -163,7 +180,10 @@ export function brokenHolds(folders: readonly string[], except: string, now = Da
 {
     const notes: string[] = [];
     for (const dir of folders)
-        for (const name of runsOf(dir).broken.filter((n) => n !== `${except}.json`))
+    {
+        const { broken, unread } = runsOf(dir);
+        if (unread) return { held: `${runsDir(dir)} cannot be listed (${unread}), so its runs count as held: mend it, then type the command again`, by: null, notes };
+        for (const name of broken.filter((n) => n !== `${except}.json`))
         {
             const file = path.join(runsDir(dir), name);
             let written = 0;
@@ -172,7 +192,20 @@ export function brokenHolds(folders: readonly string[], except: string, now = Da
             if (minutes < LIVE_MINUTES) return { held: `${file} cannot be read and was written ${minutes} minute${minutes === 1 ? '' : 's'} ago, so its projects count as held: delete that file to free them`, by: null, notes };
             notes.push(`note: ${name} cannot be read and holds nothing now`);
         }
+    }
     return { held: '', by: null, notes };
+}
+// A run whose own file is lost names no project, so any other live run of the workspace holds it off.
+export function lostHolds(here: Here, id: string, me: string, now = Date.now()): Holds
+{
+    const broken = brokenHolds(here.folders, id, now);
+    if (broken.held) return broken;
+    const other = here.folders.flatMap((dir) => runsOf(dir).runs)
+        .filter((run) => run.id !== id && !(me && run.session === me) && unfinished(run) && isLive(run, now))
+        .sort((a, b) => later(stampOf(b), stampOf(a)))[0];
+    const open = other?.units.find((u) => u.state === 'open');
+    if (!other || !open) return broken;
+    return { held: heldLine(path.relative(here.outer, open.root).split(path.sep).join('/') || path.basename(open.root), other, now), by: other, notes: broken.notes };
 }
 // The other sessions' live runs on an open unit of `run`, and those on another project. With `after`, a session that acts on a run it
 // holds, or takes the run a refusal named, yields only to one that took a project later: an older one is refused at its own next call.

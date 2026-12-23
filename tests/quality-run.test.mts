@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { openParts } from '../stack/hooks/quality-run-store.mts';
 import { splitAsk, unitIds } from '../stack/hooks/quality-run-units.mts';
 import { realLong } from '../scripts/test-paths.mts';
+import { dataIgnoreText } from '../stack/mcp/data-root.mts';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'quality-run.js');
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'quality-run-')));
@@ -783,13 +784,17 @@ test('a write that fails gives the whole list to go on from, on each call', { sk
     const acct = account();
     for (const s of ['s1', 's2']) session(acct, s);
     const call = (sid: string, ...args: string[]) => run(w.root, acct, sid, ...args);
-    put(dir, 'a file where the folder should be');
-    const planned = call('s1', ...loop('code,tests app'));
-    assert.deepStrictEqual([planned.code, NOTE.test(String(planned.out[1])), planned.out.filter((l) => l.startsWith('unit: ')).length], [0, true, 2]);
-    const next = call('s1', 'next', idOf(planned.out));
-    assert.deepStrictEqual([next.code, NOTE.test(next.out.join('\n')), next.out.length], [0, true, 1], 'the next call does not stop the run');
-    assert.strictEqual(call('s1', 'resume', '--skill', 'loop', '--own').code, 2, 'a compaction ends it');
-    fs.rmSync(dir);
+    fs.mkdirSync(dir, { recursive: true });
+    const shutFirst = locked(dir);
+    try
+    {
+        const planned = call('s1', ...loop('code,tests app'));
+        assert.deepStrictEqual([planned.code, NOTE.test(String(planned.out[1])), planned.out.filter((l) => l.startsWith('unit: ')).length], [0, true, 2]);
+        const next = call('s1', 'next', idOf(planned.out));
+        assert.deepStrictEqual([next.code, NOTE.test(next.out.join('\n')), next.out.length], [0, true, 1], 'the next call does not stop the run');
+        assert.strictEqual(call('s1', 'resume', '--skill', 'loop', '--own').code, 2, 'a compaction ends it');
+    }
+    finally { shutFirst(); }
     const id = idOf(call('s1', ...loop('architecture,code,tests app')).out);
     call('s1', 'set', id, '1', 'skipped', '--note', 'no');
     const open = locked(dir);
@@ -818,4 +823,159 @@ test('a write that fails gives the whole list to go on from, on each call', { sk
     const shut = locked(dir);
     try { assert.strictEqual(call('s1', 'resume', '--skill', 'loop', '--own').out.at(-1), 'ended: 1 | app | code | done | SATISFIED', 'a finished run needs no write'); }
     finally { shut(); }
+});
+
+test('git ignores the lock, the refusal markers and the run files under the data root the installer writes', () =>
+{
+    let n = 0;
+    for (const scope of ['project', 'user', 'local'])
+        for (const mode of ['git', 'local'])
+            for (const docsPath of ['.alfred/docs', 'docs'])
+            {
+                const repo = path.join(TMP, `ignore-${n++}`);
+                spawnSync('git', ['init', '-q', repo]);
+                put(path.join(repo, '.alfred', '.gitignore'), dataIgnoreText({ root: '.alfred', docsPath, mode, scope }));
+                const names = ['claim.lock', 'claim.lock.break/x', 'claim.lock.1-0a.tmp', 's1.refused', '20260101-000000-abcd.json'].map((name) => `.alfred/state/quality-runs/${name}`);
+                const r = spawnSync('git', ['-C', repo, 'check-ignore', ...names], { encoding: 'utf8' });
+                assert.deepStrictEqual(r.stdout.trim().split('\n'), names, `${scope} ${mode} ${docsPath}: ${r.stderr}`);
+            }
+});
+test('a step whose run file is lost is refused while another run holds a project here', () =>
+{
+    for (const lose of [(file: string) => fs.rmSync(file), (file: string) => fs.writeFileSync(file, '{"id":')])
+    {
+        const w = workspace(['app', 'backend']);
+        const acct = account();
+        session(acct, 's1'); session(acct, 's2');
+        const id = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+        lose(fileOf(w.root, id));
+        if (fs.existsSync(fileOf(w.root, id))) age(fileOf(w.root, id), 121);
+        const other = idOf(run(w.root, acct, 's2', ...loop('code app')).out);
+        for (const args of [['next', id], ['set', id, '1', '--round', '1'], ['release', id]])
+        {
+            const r = run(w.root, acct, 's1', ...args);
+            assert.strictEqual(r.code, 2, `${args[0]}: ${r.out.join('\n')}`);
+            assert.ok(r.err.startsWith('the run file ') && r.err.includes(`app is held by another session (s2)`) && r.err.includes(other), r.err);
+        }
+    }
+});
+test('every root above a folder is searched, whatever the records between say', () =>
+{
+    const held = (name: string, holder: string, cwd: string, acct: string, words: string) =>
+    {
+        session(acct, 's1'); session(acct, 's2');
+        const first = run(holder, acct, 's1', ...loop(words));
+        assert.strictEqual(first.code, 0, `${name}: ${first.err}`);
+        const second = run(cwd, acct, 's2', ...loop('code'));
+        assert.strictEqual(second.code, 2, `${name}: ${second.out.join('\n')}`);
+        assert.match(second.err, /is held by another session \(s1\)/, name);
+    };
+    const refused = workspace(['app']);
+    put(path.join(refused.at('app'), '.alfred', 'workspace.json'), JSON.stringify({ parent: '../..' }));
+    held('a refused parent', refused.root, refused.at('app'), account(), 'code app');
+    const unlisted = workspace(['backend']);
+    install(unlisted.at('app'), { parent: '..' });
+    held('a parent that does not list the child', unlisted.root, unlisted.at('app'), account(), 'code .');
+    const low = workspace(['web/admin']);
+    install(low.at('web'), {});
+    put(path.join(low.at('web/admin'), '.alfred', 'workspace.json'), JSON.stringify({ parent: '..' }));
+    held('a root that lists a grandchild', low.root, low.at('web/admin'), account(), 'code web/admin');
+});
+test('a garbage record at any depth of the folders a run touches stops the run', () =>
+{
+    const w = workspace(['web']);
+    install(w.at('web'), { parent: '..', children: ['admin'], includedChildren: ['admin'] });
+    install(w.at('web/admin'), { parent: '..' });
+    const record = path.join(w.at('web'), '.alfred', 'workspace.json');
+    put(record, '{"ch');
+    const acct = account();
+    session(acct, 's1');
+    for (const cwd of [w.root, w.at('web/admin')])
+    {
+        const r = run(cwd, acct, 's1', ...loop('code'));
+        assert.strictEqual(r.code, 2, r.out.join('\n'));
+        assert.ok(r.err.startsWith(`the workspace file cannot be read: ${record}`), r.err);
+    }
+});
+test('a runs folder that cannot be listed holds, and is named', () =>
+{
+    const stopped = (r: { code: number | null; out: string[]; err: string }, dir: string) =>
+    {
+        assert.strictEqual(r.code, 2, r.out.join('\n'));
+        assert.ok(r.err.includes(`${dir} cannot be listed`), r.err);
+    };
+    const w = workspace(['app', 'backend']);
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    const id = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    put(runsAt(w.at('backend')), 'a file in the folder\'s place');
+    stopped(run(w.root, acct, 's1', 'next', id), runsAt(w.at('backend')));
+    stopped(run(w.root, acct, 's2', ...loop('code backend')), runsAt(w.at('backend')));
+    stopped(resumeAs(w.root, acct, 's1'), runsAt(w.at('backend')));
+    const own = workspace(['app']);
+    put(runsAt(own.root), 'a file in the folder\'s place');
+    stopped(run(own.root, acct, 's1', ...loop('code app')), runsAt(own.root));
+    stopped(run(own.root, acct, 's1', 'next', id), runsAt(own.root));
+});
+test('a call removes no lock but the one it made', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1');
+    const lock = path.join(runsAt(w.root), 'claim.lock');
+    const swap = path.join(TMP, 'swap.cjs');
+    put(swap, `const fs = require('node:fs'); const rename = fs.renameSync;
+fs.renameSync = (a, b) => { rename(a, b); if (String(b).endsWith('.json')) fs.writeFileSync(${JSON.stringify(lock)}, process.pid + ' another'); };
+require('node:module').syncBuiltinESMExports();`);
+    const r = spawnSync(process.execPath, ['--require', swap, SCRIPT, ...loop('code app')], { cwd: w.root, encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_CONFIG_DIR: acct, CLAUDE_CODE_SESSION_ID: 's1' } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(fs.readFileSync(lock, 'utf8').endsWith(' another'), 'another call\'s lock stands');
+});
+test('with a stale lock lying there, two calls never both act, however late one takes it away', async () =>
+{
+    // The first call is held at the moment it takes the lock away, and both at their write.
+    const slow = path.join(TMP, 'slow.cjs');
+    put(slow, `const fs = require('node:fs');
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const { RM = 0, WR = 0 } = process.env;
+let taken = false, wrote = false;
+for (const name of ['rmSync', 'renameSync'])
+{
+    const real = fs[name];
+    fs[name] = (file, ...rest) => { if (String(file).endsWith('claim.lock') && !taken) { taken = true; nap(+RM); } return real(file, ...rest); };
+}
+const write = fs.writeFileSync;
+fs.writeFileSync = (file, ...rest) => { if (/\\.json\\.\\d+\\.tmp$/.test(String(file)) && !wrote) { wrote = true; nap(+WR); } return write(file, ...rest); };
+require('node:module').syncBuiltinESMExports();`);
+    const go = (cwd: string, acct: string, sid: string, RM: number, WR: number, args: string[]) => new Promise<number>((done) =>
+    {
+        spawn(process.execPath, ['--require', slow, SCRIPT, ...args], { cwd, stdio: 'ignore', env: { ...BASE_ENV, CLAUDE_CONFIG_DIR: acct, CLAUDE_CODE_SESSION_ID: sid, RM: String(RM), WR: String(WR) } }).on('close', (code) => done(code ?? 1));
+    });
+    const dead = String(spawnSync(process.execPath, ['-e', '']).pid);
+    for (const kind of ['next and plan', 'resume and resume', 'plan and plan'])
+    {
+        let both = 0;
+        for (let i = 0; i < 10; i++)
+        {
+            const w = workspace(['app']);
+            const acct = account();
+            session(acct, 's1'); session(acct, 's2'); session(acct, 's3', 500);
+            let one = loop('code app'), two = loop('code app');
+            if (kind === 'next and plan')
+            {
+                const id = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+                run(w.root, acct, 's1', 'release', id);
+                one = ['next', id];
+            }
+            if (kind === 'resume and resume')
+            {
+                run(w.root, acct, 's3', ...loop('code app'));
+                one = two = ['resume', '--skill', 'loop', '--', 'resume'];
+            }
+            put(path.join(runsAt(w.root), 'claim.lock'), dead);
+            const codes = await Promise.all([go(w.root, acct, 's1', 300, 600, one), go(w.root, acct, 's2', 0, 500, two)]);
+            if (codes.every((c) => c === 0)) both++;
+        }
+        assert.strictEqual(both, 0, `${kind}: both calls ran`);
+    }
 });
