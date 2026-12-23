@@ -104,7 +104,7 @@ test('review 15, 7: a reader failure reaches every consumer as unread', () => {
   const swapped = "\n;gitText = (raw, cwd) => failedRead(raw, cwd, new RangeError('x'));\n";
   const copy = path.join(appendedCopy(path.join(dir, 'copy'), 'stack/hooks/shell-writes.mts', swapped, ['stack/hooks']), 'stack', 'hooks');
   // run in a project of its own, so a block row lands in the temp dir, never the checkout's ledger
-  const guard = (command: string) => verdictOf(spawnSync(process.execPath, [path.join(copy, 'guard-protected-force-push.js')],{ cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8' }));
+  const guard = (command: string) => verdictOf(spawnSync(process.execPath, [path.join(copy, 'guard-protected-force-push.js')], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8' }));
   try {
     assert.strictEqual(guard('git push --force origin main'), 'ask', 'a failed read of a push blocks');
     assert.strictEqual(guard('npm test'), 0, 'a failed read naming no push passes');

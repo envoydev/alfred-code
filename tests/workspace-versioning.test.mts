@@ -15,7 +15,7 @@ import * as variablesModule from '../scripts/install/variables.mts';
 import * as selection from '../scripts/install/selection.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { heldFile, heldValues } from './variables-fixture.mts';
-import { appendedCopy, seedRun, POSIX_ONLY }from '../scripts/seed-sandbox.mts';
+import { appendedCopy, seedRun, POSIX_ONLY } from '../scripts/seed-sandbox.mts';
 
 type Env = Record<string, string>;
 type Log = (line: string) => void;

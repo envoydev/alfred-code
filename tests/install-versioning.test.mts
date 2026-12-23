@@ -12,7 +12,7 @@ import * as stampLib from '../scripts/install/stamp-command.mts';
 import { effectiveVersioning } from '../scripts/install/versioning/effects.mts';
 import { rankVersioning, seedLeaves, chainAnswers } from '../scripts/install/versioning/rank.mts';
 import * as ws from '../scripts/install/workspace.mts';
-import { appendedCopy, seedRun, POSIX_ONLY,outAt, stepAt } from '../scripts/seed-sandbox.mts';
+import { appendedCopy, seedRun, POSIX_ONLY, outAt, stepAt } from '../scripts/seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { heldValues } from './variables-fixture.mts';
 
@@ -282,7 +282,7 @@ test('an install reads the docs versioning seed rule once, through the ranked ad
 {
     const log = path.join(TMP, 'seed-spy.log');
     const loaded = path.join(TMP, 'seed-spy.loaded');
-    const installer = docsStandIn(path.join(TMP, 'seed-spy'),`\n;{ process.getBuiltinModule('node:fs').writeFileSync(${JSON.stringify(loaded)}, 'x'); const real = docsVersioningSeed; docsVersioningSeed = (...args) => { process.getBuiltinModule('node:fs').appendFileSync(${JSON.stringify(log)}, 'x'); return real(...args); }; }\n`);
+    const installer = docsStandIn(path.join(TMP, 'seed-spy'), `\n;{ process.getBuiltinModule('node:fs').writeFileSync(${JSON.stringify(loaded)}, 'x'); const real = docsVersioningSeed; docsVersioningSeed = (...args) => { process.getBuiltinModule('node:fs').appendFileSync(${JSON.stringify(log)}, 'x'); return real(...args); }; }\n`);
     const { steps } = seedRun(['install'], 'skill javascript\n', {
         seed: installer,
         each: (repo) => heldValues(path.join(repo, '.alfred')),
@@ -295,7 +295,7 @@ test('an install reads the docs versioning seed rule once, through the ranked ad
 // P1 (parked fixes): when the advice read fails, the run seeds no docs versioning, and its note says so and that the next run seeds it.
 test('a failed advice read says no docs versioning is seeded this run and that the next run seeds it', POSIX_ONLY, () =>
 {
-    const installer = docsStandIn(path.join(TMP, 'advice-fail'),`\n;docsVersioningAdvice = () => { throw new Error('advice down'); };\n`);
+    const installer = docsStandIn(path.join(TMP, 'advice-fail'), `\n;docsVersioningAdvice = () => { throw new Error('advice down'); };\n`);
     const { outs, steps } = seedRun(['install', 'update'], 'skill javascript\n', {
         seed: [installer, INSTALLER],
         each: (repo) => heldValues(path.join(repo, '.alfred')),

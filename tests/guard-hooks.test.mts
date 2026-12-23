@@ -267,7 +267,7 @@ test('guard-catastrophic-rm: a lesser harm never speaks alone for a command that
 const wrappedRmGuard = (into: string, name: string, wrapper: string, part: string) =>
   path.join(appendedCopy(into, `stack/hooks/${part}`, `\n;{ const real = ${name}; ${name} = ${wrapper}; }\n`, ['stack/hooks']), 'stack', 'hooks', 'guard-catastrophic-rm.js');
 test('guard-catastrophic-rm: a throw while naming the target still blocks, under the command opening (T7 review Minor 2)', () => {
-  const guard = wrappedRmGuard(path.join(TMP, 'throw-on-naming'),'groupsAsCuts', "(...args) => { if (new Error().stack.includes('wipeTargetOf')) { process.stderr.write('stub threw\\n'); throw new Error('naming failed'); } return real(...args); }", 'shell-writes-walk.mts');
+  const guard = wrappedRmGuard(path.join(TMP, 'throw-on-naming'), 'groupsAsCuts', "(...args) => { if (new Error().stack.includes('wipeTargetOf')) { process.stderr.write('stub threw\\n'); throw new Error('naming failed'); } return real(...args); }", 'shell-writes-walk.mts');
   const r = hookSpawn([guard],
     { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, cwd: TMP }), encoding: 'utf8' });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
@@ -277,7 +277,7 @@ test('guard-catastrophic-rm: a throw while naming the target still blocks, under
 
 test('guard-catastrophic-rm: a throw while reading the rm half beside a discard still asks about the discard (final re-review)', () => {
   const dir = scratchRepo();
-  const guard = wrappedRmGuard(path.join(TMP, 'throw-on-wipe'),'blankHeredocs', "(...args) => { if (new Error().stack.includes('wipeReason')) { process.stderr.write('stub threw\\n'); throw new Error('wipe read failed'); } return real(...args); }", 'shell-writes-quote.mts');
+  const guard = wrappedRmGuard(path.join(TMP, 'throw-on-wipe'), 'blankHeredocs', "(...args) => { if (new Error().stack.includes('wipeReason')) { process.stderr.write('stub threw\\n'); throw new Error('wipe read failed'); } return real(...args); }", 'shell-writes-quote.mts');
   const r = hookSpawn([guard],
     { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git checkout -- a.txt' }, cwd: dir }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
