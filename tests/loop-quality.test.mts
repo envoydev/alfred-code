@@ -13,6 +13,8 @@ const SHARED = ['SKILL.md', 'references/loop-mechanics.md', 'references/anti-gam
 // The old skill's body and the references its every run read, in bytes at v3.28.0.
 const OLD: Record<string, number> = { 'architecture-quality': 30456, 'code-quality': 27755, 'test-coverage-quality': 20349 };
 
+// The bar counts what a run of one part always reads. It leaves out `references/workspace-run.md`, which a run of several units, of a
+// project below the folder, with a `current` architecture or `absent` tests unit, or resumed, reads too.
 test('one part loads at most 110% of what its old skill loaded', () =>
 {
     for (const [part, old] of Object.entries(OLD))
@@ -115,7 +117,33 @@ test('the architecture and code parts end on a run with coverage where the proje
     {
         const text = read(`references/${part}.md`);
         assert.match(text, /\*\*A coverage limit\.\*\*/, part);
-        assert.match(text, /before its commit/, part);
+        // Review T7-T8 M1: the verdict and the sweep stand before the commit too, so tests added later than them were in neither.
+        assert.match(text, /once, as the final build \+ tests, before the sweep/, part);
     }
     assert.doesNotMatch(read('references/test-coverage-quality.md'), /\*\*A coverage limit\.\*\*/, 'its own capture measures');
+});
+// Review T7-T8: the stops a run may not answer, and what a unit keeps over a round, a hand-off and a compaction.
+test('no run answers a commit question or takes over another session\'s run by itself', () =>
+{
+    const body = read('SKILL.md');
+    assert.match(body, /`resume anyway` in it is the person's word to type, never yours/);
+    assert.match(body, /`typed no` or `asked no`: no commit and no close ask/);
+    assert.match(body, /No run answers a commit question for the user/);
+    assert.match(body, /uncommitted work and no typed or asked no, the commit decision is the ask below/);
+    assert.match(body, /in a call of its own/);
+});
+test('a deferred item ends no unit blocked, and a hand-off keeps what is open', () =>
+{
+    const body = read('SKILL.md');
+    assert.match(body, /only recorded tradeoffs and declined or deferred items are left/);
+    assert.match(body, /\*\*BLOCKED\*\* - the unit cannot go on[^\n]*`review-code` over them, then the checkpoint/);
+    assert.match(read('references/loop-mechanics.md'), /set <run id> <n> --note '<the open sweep findings and deferred items, each file:line>'[^\n]*release <run id>/);
+    assert.match(body, /Call `next` before each unit and after each `set`; `done` is the close/);
+    assert.match(body, /any entry declined this run/);
+    assert.match(body, /A later round here takes the last capture as its list/);
+    assert.match(body, /in `--said` or `--note`: `'\\''`/);
+    assert.match(read('references/code-quality.md'), /SATISFIED only where every stage was, CAPPED where one capped, else PLATEAU/);
+    assert.match(read('references/workspace-run.md'), /no decision record is newer/);
+    assert.match(read('references/workspace-run.md'), /`multiSelect: true` on every question/);
+    assert.match(body, /^description: "[^\n]*code has a staged mode/m);
 });

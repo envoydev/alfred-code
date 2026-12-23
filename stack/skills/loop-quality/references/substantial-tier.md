@@ -42,4 +42,4 @@ Read before the first one of a run. `<plan id>` is the unit's own, the `id` on i
   - 'Decline' - <the tradeoff kept>
   ```
 
-  A structural rework the user has not approved is flagged in the final report, not attempted. **decline or defer adds the entry to this run's declined set** - an in-context list only, never written to a file: the same finding reappearing later this run (a sweep, the next round's fresh capture) is checked against it and skipped without a second ask. A fresh session starts clean and may ask again - an undecided finding stays undecided until someone writes it to the decision log.
+  A structural rework the user has not approved is flagged in the final report, not attempted. **decline or defer adds the entry to this run's declined set**, as does any declined entry of another tier - an in-context list only, never written to a file: the same finding reappearing later this run (a sweep, the next round's fresh capture) is checked against it and skipped without a second ask. A fresh session starts clean and may ask again - an undecided finding stays undecided until someone writes it to the decision log.

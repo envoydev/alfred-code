@@ -1853,7 +1853,7 @@
         },
         {
           "file": "stack/skills/loop-quality/references/test-coverage-quality.md",
-          "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), routes a red build/test"
+          "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5)"
         },
         {
           "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
@@ -2624,7 +2624,7 @@
         },
         {
           "file": "stack/skills/loop-quality/SKILL.md",
-          "marker": "tear-down-vs-keep through the same AskUserQuestion call"
+          "marker": "tear-down-vs-keep through AskUserQuestion, in a call of its own"
         },
         {
           "file": "stack/skills/loop-code-quality/SKILL.md",

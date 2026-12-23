@@ -24,7 +24,7 @@ One line per field, a table where a field lists several items - the close is an 
 
 ## The RESUME BLOCK
 
-Run `release <run id>` and close with the command it prints, alone in its fence - the Stop hook holds any other shape:
+First `set <run id> <n> --note '<the open sweep findings and deferred items, each file:line>'` on the open unit: the final report names them. Then run `release <run id>` and close with the command it prints, alone in its fence - the Stop hook holds any other shape:
 
 In <the folder this session started in>, type `/clear`, then send:
 

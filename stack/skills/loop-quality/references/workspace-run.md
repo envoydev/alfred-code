@@ -2,7 +2,7 @@
 
 ## The projects
 
-`ask: projects`: put ONE multi-select call, one question per `question:` line with that line's projects, ` (k of n)` behind each question where there are several. Then run `plan` again with `--projects '<the picked paths, joined by commas>'` before `--`. Nothing picked: say so in one line, and stop. Under auto-run with the user away the hook parks this ask: the close prints the command with a project list to type.
+`ask: projects`: put ONE call, `multiSelect: true` on every question, one question per `question:` line with that line's projects, ` (k of n)` behind each question where there are several. Then run `plan` again with `--projects '<the picked paths, joined by commas>'` before `--`. Nothing picked: say so in one line, and stop. Under auto-run with the user away the hook parks this ask: the close prints the command with a project list to type.
 
 ```ask
 waits for you: which projects should this run on?
@@ -14,7 +14,7 @@ An `own:` line: put its words behind the question. `.` is this folder's own code
 
 ## The opening call
 
-Print the `unit:` lines. Then ONE call with two questions at most: the mode question of `SKILL.md`, left out where a `mode:` line stands, and the architecture part's reuse ask where an architecture unit's doc is current. For several projects that ask is one question, 'Reuse the current ones as the work list (Recommended)' / 'Recompute them all'; a project whose assessment is not current is captured either way. A tests unit with no doc: the bar question the coverage part of `capture-quality` asks, one per such project, four per call, in one more call right behind it, with run-it-or-record-unmeasured for a suite that cannot run here. So no unit asks in the middle of a run.
+Print the `unit:` lines. Then ONE call with two questions at most: the mode question of `SKILL.md`, left out where a `mode:` line stands, and the architecture part's reuse ask where an architecture unit's doc is current and no decision record is newer. For several projects that ask is one question, 'Reuse the current ones as the work list (Recommended)' / 'Recompute them all'; a project whose assessment is not current is captured either way. A tests unit with no doc: the bar question the coverage part of `capture-quality` asks, one per such project, four per call, in one more call right behind it, with run-it-or-record-unmeasured for a suite that cannot run here. So no unit asks in the middle of a run.
 
 Store each answer at once, so a hand-off keeps it - behind `node .claude/hooks/quality-run.js`:
 
@@ -58,7 +58,7 @@ Record it: `node .claude/hooks/quality-run.js set <run id> --commit <yes|no>`. W
 
 - The note of `set <run id> <n> done` is the unit's Outcome with its commit sha or `uncommitted`: the close of a later session has nothing else of it.
 - A finished unit with a commit yes: `habits-commit-checkpoint`, run with the project's root named. Without one it stays uncommitted, and the next unit's baseline is the `git stash create` sha; its baseline line names that work, so a red caused there is known. A project with no git makes no commit and says why.
-- A unit that ends BLOCKED or fails its gate is set `blocked` with its reason and its APPROVED stamp deleted, and the next one starts, uncommitted work or not.
+- A unit that ends BLOCKED or fails its gate is set `blocked` with its reason and its APPROVED stamp deleted, and the next one starts, uncommitted work or not. A BLOCKED one's shipped fixes are first committed as `SKILL.md` step 3 says.
 - No ask stands between units but the fresh-session one, where a hook says a fresh session pays back. On 'fresh', the RESUME BLOCK of `references/loop-mechanics.md`.
 - A unit that starts again after a compaction or a resume keeps the baseline and the rounds `next` prints. Only its capture runs anew.
 

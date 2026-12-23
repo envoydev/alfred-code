@@ -1,13 +1,12 @@
 ---
 name: loop-quality
-description: "Use when asked to run the quality loop, or to improve architecture, code or test coverage in rounds. Manual, /-only. Not for a capture alone."
+description: "Use when asked to run the quality loop, or improve architecture, code or coverage in rounds; code has a staged mode. Manual, /-only. Not for a capture."
 disable-model-invocation: true
 ---
 
 # Quality Loop - Analyze, Triage, Fix (Deliberate)
 
-You drive a deliberate loop that improves a project by type. Each round a capture judges the project and writes its doc fresh. The doc is never yours to write or prune. Measurements: `references/evidence.md`, an audit appendix, not a run-time load.
-
+Each round a capture judges the project and writes its doc fresh. The doc is never yours to write or prune.
 | Part | Topic words | Its own rules |
 |---|---|---|
 | architecture-quality | `architecture-quality`, `architecture` | `references/architecture-quality.md` |
@@ -23,7 +22,7 @@ You drive a deliberate loop that improves a project by type. Each round a captur
 
 ## The run
 
-`quality-run.js` reads the words, never you. Run it from the session's start folder, all typed behind the command as ONE single-quoted string (`'` inside it: `'\''`):
+`quality-run.js` reads the words, never you. Run it from the session's start folder, all typed behind the command as ONE single-quoted string (`'` inside it, or in `--said` or `--note`: `'\''`):
 
 ```bash
 node .claude/hooks/quality-run.js plan --skill loop -- '<the words>'  # `resume` typed: resume --skill loop -- '<the words>'; a compaction: resume --skill loop --own
@@ -31,13 +30,13 @@ node .claude/hooks/quality-run.js next <run id>
 node .claude/hooks/quality-run.js set <run id> <n> <done|blocked|skipped> --note '<one line>'
 ```
 
-- Exit 2 on `plan` or `resume`: print its line, and stop. On a later call, do what its line says. Exit 1: print it, and stop.
+- Exit 2 on `plan` or `resume`: print its line, and stop - `resume anyway` in it is the person's word to type, never yours. On a later call, do what its line says. Exit 1: print it, and stop.
 - Else one `unit:` line per unit (a type on a project): its absolute root, doc's state and id - the `<plan id>` below.
 - `ask: projects`, `leave out`, two or more units, a project below this folder, a `current` architecture or `absent` tests unit, a resumed run, a `run file` note or a line that names another session: first Read `references/workspace-run.md`.
-- `commit: typed yes`: a finished unit is committed through `habits-commit-checkpoint`, unasked. `typed no`: no commit and no close ask. `none`: the close's ask decides. `ask`: that reference puts it.
+- `commit: typed yes`: a finished unit is committed through `habits-commit-checkpoint`, unasked. `typed no` or `asked no`: no commit and no close ask; the close prints the typed command with `commit after each type`. `none`: the close's ask decides. `ask`: that reference puts it. No run answers a commit question for the user.
 - `mode:`: the person chose it, so no mode ask. `note:`: print it. `left:` counts the open units, `done` means none; each `blocked:` or `ended:` line is one for the close. `set` prints back its write.
-- Behind a unit's id: `target` goes to its captures; `staged` is the code part's; `baseline` and `round` are step 1's; `seats: inline` runs the unit INLINE; `map due (<state>)` means `capture-awareness` with `architecture <mode> --project <absolute root> <target>` before the unit.
-- Per unit: Read its part's file, work steps 1 to 3, then `set` it. The part file's rules join the step it names.
+- Behind a unit's id: `target` goes to its captures; `staged` is the code part's; `baseline` and `round` are step 1's; `seats: inline` runs the unit INLINE; `map due (<state>)` means `capture-awareness` with `architecture <mode> --project <absolute root> <target>` before the unit, once the mode is known; `verdict` and `note` are what it already holds, for the report.
+- Per unit: Read its part's file, work steps 1 to 3, then `set` it. The part file's rules join the step it names. Call `next` before each unit and after each `set`; `done` is the close.
 
 ## Execution modes
 DELEGATED vs INLINE keys on dispatch capability, not file presence: with no agent files, or no Agent tool, it is INLINE. When dispatch is available, ask ONE question before ANALYZE and hold the answer for the run, every unit of it - the captures inherit it and never re-ask; the mark sits on the mode the `habits-execution-strategy` verdict picks (`parallel seats` moves it to the seats, listed first):
@@ -69,7 +68,7 @@ The fresh-session guard held the capture at <N>k; a fresh session restarts at <M
 - 'Continue here' - the same Skill call again
 ```
 
-The capture's output is the work list: the Must-fix entries, each with a tier; counts are outputs, never targets. The Worth-knowing and Deliberate-tradeoff buckets are left alone - never 'fix' a recorded choice.
+The capture's output is the work list: the Must-fix entries, each with a tier; counts are outputs, never targets. The Worth-knowing and Deliberate-tradeoff buckets, and any entry declined this run, are left alone - never 'fix' a recorded choice. A later round here takes the last capture as its list.
 
 ### 2. TRIAGE + FIX by tier
 Take the open findings in the part's order. A user preference's breach (its rule `<doc>-PREFERENCES.md#<id>`) is fixed like any other; one whose fix sweeps many modules - wrap every external package - is structural, taken one module per round. Route each by its tier:
@@ -82,10 +81,10 @@ Keep the build and tests green across the round: after each fix batch, re-run th
 ### 3. LOOP or STOP
 Read `references/loop-mechanics.md` now - the report's field rules are this step's gate. Decide off the set the capture returned this round, not by eye - do not re-run it mid-decision. On a LOOP verdict, run the fresh-session ask (Bounded and honest) before the next round. The round verdict line carries the ask's receipt - `next: fresh-session | continue - "<the user's answer, verbatim>"` - and that receipt can only come from the AskUserQuestion answer; a verdict line without it is an unfinished step 3:
 
-- **SATISFIED** - no fixable (small/substantial) finding remains; only recorded tradeoffs and user-declined structural items are left.
+- **SATISFIED** - no fixable (small/substantial) finding remains; only recorded tradeoffs and declined or deferred items are left.
 - **PLATEAU** - the fixable set equals the previous round's and none is now resolvable - stop rather than re-run identically.
 - **CAPPED** - you reached the round cap.
-- **BLOCKED** - only structural findings remain and the user has not approved a rework - report and stop.
+- **BLOCKED** - the unit cannot go on (a red or refusal nothing here clears): report and stop. Shipped fixes with a commit yes: `review-code` over them, then the checkpoint.
 
 On STOP, when any fix shipped: the final build + tests, then Read `references/anti-gaming-sweep.md` and run its four commands against the unit's baseline. A finding in the stack's own files (`.alfred/`, `.claude/`) counts in neither the gate nor the report. Then reconcile ONCE by the part file's line, past the fresh-session trigger through the same choice as step 1. Substituting anything lighter goes through this ask first:
 
@@ -103,7 +102,7 @@ Then, whatever the commit answer, delete the unit's APPROVED stamp, before its c
 
 A commit's receipt line names every type whose unit wrote a file in it ('loop-quality architecture, code and tests passed'): a type it does not name covers nothing.
 
-When the last unit's report closes with uncommitted work, the commit decision is the ask below, never a prose 'your call' bullet. The same close names what this round's runs started and still have up - a Docker container or compose stack, seeded integration-test data, a background process - and puts tear-down-vs-keep through the same AskUserQuestion call (started-nothing is said plainly):
+When the last unit's report closes with uncommitted work and no typed or asked no, the commit decision is the ask below, never a prose 'your call' bullet. The same close names what this round's runs started and still have up - a Docker container or compose stack, seeded integration-test data, a background process - and puts tear-down-vs-keep through AskUserQuestion, in a call of its own (started-nothing is said plainly):
 
 ```ask
 <N> files changed, uncommitted.
@@ -132,5 +131,4 @@ This round started <what is still up>.
 
 ## Rules
 - The main session is the only orchestrator: every seat it dispatches carries no Agent tool, so the fan-out stays flat; analysis and fix are separate dispatches from here.
-- Keep this skill orchestration only: the judgment lives in the captures, the build knowledge in the domain seats and the house skills.
 - No loop pushes.

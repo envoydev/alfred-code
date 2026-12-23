@@ -35,7 +35,7 @@ The work list is the assessment's Must-fix weaknesses, each with a remediation a
 
 ## 3. LOOP or STOP
 
-- **A coverage limit.** Where the project's own config sets one (a threshold in the test runner's config, a gate in CI), the final test run of a unit that shipped a fix is the project's own command with coverage, once, before its commit. A limit the unit broke is a red like any other: add the missing tests, never lower the limit. The project sets none: nothing to run, and nothing to say.
+- **A coverage limit.** Where the project's own config sets one (a threshold in the test runner's config, a gate in CI), the final test run of a unit that shipped a fix is the project's own command with coverage, once, as the final build + tests, before the sweep. A limit the unit broke is a red like any other: add the missing tests, never lower the limit. The project sets none: nothing to run, and nothing to say.
 - Reconcile: `capture-awareness` with the same words as step 1 (its UPDATE path - the diff since the `Captured:` stamp) so the map picks up the shipped boundaries, then `capture-quality` so the assessment reflects the code. This run's declined set still applies. A 'targeted reconcile' and a hand edit are both substitutes: they go through the ask.
 - **Docs** in the report: `ARCHITECTURE-AWARENESS.md: UPDATE`, `quality/ARCHITECTURE-ASSESSMENT.md: recomputed`, or `skipped - nothing shipped`. Neither doc is EDITED by this loop; a touch on either in a loop-authored diff is a defect. The docs hook asks no loop seat about the assessment, and the session's close skips an entry the stop's recompute already rewrote - only a change made after that recompute is asked.
 - **Deferred** also names the accepted tradeoffs left alone.
