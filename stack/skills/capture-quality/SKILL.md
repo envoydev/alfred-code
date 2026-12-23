@@ -6,7 +6,7 @@ description: "Use when asked about test coverage, or to assess how good the code
 # Quality - the architecture, the code and the test coverage, judged
 
 Three deliberate captures share this skill. Each part is a reference the run reads and follows; the first word picks
-one part, and the typed command with no topic word runs all three behind one ask.
+the parts, and the typed command with no topic word runs all three behind one ask.
 
 | Part | Topic words | Writes | Seats |
 |---|---|---|---|
@@ -16,13 +16,12 @@ one part, and the typed command with no topic word runs all three behind one ask
 
 ## When to use
 
-- A topic word picks one part: `/capture-quality coverage src/api`, `/capture-quality code`,
-  `/capture-quality architecture`.
-- The chain of all three runs only on the typed `/capture-quality` with no topic word, or a request that asks in words
-  for all the quality captures. A description match runs the one part the request names.
-- The chain asks first - one call, one question per part plus the mode - and no part asks its run gate again.
+- `/capture-quality [types] [projects] [target]`: types and projects are lists joined by commas or 'and' - `/capture-quality code`,
+  `/capture-quality code,architecture app, backend`, `/capture-quality coverage src/api`. No type runs all three, one after another.
+- At a workspace root the person picks the projects, or types them. In any other folder the run is for that project.
+- One ask opens the run and answers every part's run gate. A description match runs the types the request names.
 - Not for fixing the findings or raising coverage (the quality loops: `/loop-architecture-quality`,
-  `/loop-code-quality`, `/loop-test-coverage-quality`), building the architecture map (the awareness capture's architecture part), recording
+  `/loop-code-quality`, `/loop-test-coverage-quality`), building the architecture map alone (the awareness capture's architecture part), recording
   the code style, a security audit (the security-auditor seat) or one diff (task-verify-code, review-code). Each part's
   own `## When to use` names the rest of its boundary.
 - A part's run gate is there because a conversational question - 'what are the risks here?', 'what is our
@@ -32,95 +31,61 @@ one part, and the typed command with no topic word runs all three behind one ask
 
 **Modes.** Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands (`/alfred-code:mode:auto-run on`, `/alfred-code:mode:scoring on`); each stays on, new sessions included, until its off command, and a hook line on each prompt says which are on. Under the hook's auto-run contract, follow it. With no hook line (hooks off, a host that runs none), a mode is on only when the user said so in this conversation and holds for this conversation: under auto-run each stop takes its `(Recommended)` option while the user is away (no typed prompt in the last 10 minutes), listed in the close, one whose question opens 'waits for you:' waits, nothing goes outward, no fresh-session hand-off; under scoring this run's output is graded before it is handed over. A `--mode-*` token after the command is no part of the request and switches nothing: drop it and say the mode commands replaced it.
 
-## 1. The topic word
+## 1. The run
 
-Read the arguments in this order.
+`quality-run.js` reads the words, never you. Run it from the folder the session started in, with every word the person typed behind the command as ONE single-quoted string (a `'` inside it is written `'\''`):
 
-1. Drop a `--mode-*` token (a retired flag).
-2. Take the first remaining word, compared whole and case-insensitively against the table's topic words. A word
-   holding `/`, `\` or `.` never matches, because it is a path.
-3. A match picks that part. A mode word next (section 4) marks a calling flow; every word after it is the part's own
-   arguments - the scope or target the part reads.
-4. No match: who started the load decides.
-   - The user's message is the typed `/capture-quality` command, or asks in words for all the quality captures: the
-     chain runs (section 3), and every remaining word is the target handed to each part it runs.
-   - Otherwise the model loaded the skill on a request (a description match). The part is the one the request names,
-     matched against the table's Writes and topic words ('what is our coverage?' names the coverage part). When it
-     names none, or more than one, ONE single-select question picks the part, the part closest to the request's words
-     first and Recommended. The chain never runs on a description match, because three full runs are never what one
-     question asked for.
-   - On a description match the remaining words are a target only when they name a path that exists. Otherwise there is
-     no target, so 'test coverage' never becomes a scope.
+```bash
+node .claude/hooks/quality-run.js plan --skill capture -- '<the words>'
+```
 
-   The part's own run gate still applies on a description match, because no calling flow started it (section 4).
-
-| Arguments | Result |
-|---|---|
-| `coverage` | the coverage part, no target |
-| `Coverage src/api` | the coverage part, target `src/api` |
-| `coverage/` | the chain, target `coverage/` |
-| `coverages` | the chain, target `coverages` |
-| empty, or a `--mode-*` token only, the user's message the typed command | the chain, no target |
-| empty, a description match on 'what is our test coverage?' | the coverage part, no target, its run gate asked |
-| `test coverage`, a description match on 'how is our test coverage?' | the coverage part, no target (no path named `test`) |
-| empty, a description match on 'assess the quality of this service' | ONE question: code-quality (Recommended), architecture-quality, test-coverage-quality |
-
-The part pick, when a description match names none of the parts or more than one - the other two in table order:
+- `resume` as the first word: `node .claude/hooks/quality-run.js resume --skill capture -- '<the words>'`. It prints `run: <id>`, the stored `mode:`, `opening: done` or `opening: due`, then the next unit as `next` does.
+  - `opening: done`: every question has its answer. Go to section 3 and ask nothing.
+  - `opening: due`: the run stopped before its opening ask was answered, a typed mode or not. It prints each open unit: put section 2's call over them, without a question whose answer stands on a `mode:` line or behind `answers`.
+- After a compaction in a run, its close included: `node .claude/hooks/quality-run.js resume --skill capture --own`, by yourself. It takes this session's last run and no other, and prints the same lines; `done` with the `ended:` and `blocked:` lines means the close is left. Where no `run:` line was printed yet, run `plan` again with the typed words.
+- Exit 2: print its line, and stop. The line says what clears it, and `resume anyway` in it is the person's word to type, never yours.
+  - A live run of another session, or a project one holds (written within 120 minutes): stop; the person waits, or takes it over.
+  - `belongs to another session now`: write no doc any more, and name the docs this session wrote.
+  - `was handed off`: end on the block of section 5 again.
+  - `call it from there`: run the call the line prints, and go on.
+  - `the run file cannot be written ... ends here`: say what is done and what is left.
+  - `release` that says `go on here`, or close with the command: do as it says.
+- A `note:` that names the run file (not written, gone, not readable), on any call: the run goes on without it. Work the `unit:` lines behind the note in their order, with none there the last ones printed. Call no `next`, `set`, `resume` or `release` again: the answers and each unit's note stay in this chat. A compaction ends such a run: say which units are done and which are open.
+- A call of the script that was cut off: the same call again.
+- A description match: hand the script the types the request names, joined by commas, and a path only where it exists - 'how is our test coverage?' is `coverage`. A request that names no type gets this question first, the part closest to its words marked:
 
 ```ask
-Which quality capture should run? The request names none of the three parts, or more than one.
+Which quality capture should run? The request names none of the three parts.
 - '<the part closest to the request's words> (Recommended)' - its Writes or topic words come nearest the request
 - '<the next part in table order>' - writes <its doc>
 - '<the last part in table order>' - writes <its doc>
 ```
 
-## 2. One part
+- `ask: projects`: put ONE multi-select call, one question per `question:` line with that line's projects, ` (k of n)` behind each question where there are several. Then run `plan` again with `--projects '<the picked paths, joined by commas>'` before `--`. Nothing picked: say so in one line, and stop.
 
-The part runs alone, with its target, by its own reference - its run gate, mode ask, steps and REPORT as written there:
+```ask
+waits for you: which projects should this run on?
+- '<the first project> (Recommended)' - <its path>
+- '<the next project>' - <its path>
+```
 
-- architecture-quality: read `references/architecture-quality.md` and follow it. Alone, it runs section 3 step 1's
-  state block first: its INLINE verify-and-rewrite path keys on the `architecture-quality:` line that block prints.
-  - `references/architecture-quality-doc-shape.md` - the findings gate, the buckets and the doc's shape, read before JUDGE.
-- code-quality: read `references/code-quality.md` and follow it.
-  - `references/code-quality-doc-shape.md` - the rule sources, the findings gate and the doc's shape, read before JUDGE.
-- test-coverage-quality: read `references/test-coverage-quality.md` and follow it.
-  - `references/test-coverage-quality-weak-points.md` - the exclusions, the findings gate and the buckets, read at ANALYZE.
+  An `own:` line: put its words behind the question. `.` is this folder's own code, never an option, and a typed `.` goes into the picked list as it stands. Under auto-run with the user away the hook parks this ask: the close prints the command with a project list to type.
+- Otherwise it prints `run: <id>` and one `unit:` line per unit, in run order: number, project (`.` for this one), absolute root, type, the doc's state, the id, then `leave out` (section 3) and a typed `target`, which goes to the part. Print those lines, and a `note:` line as it stands; no question repeats a state. A `mode:` line is the mode the person typed: leave the mode question out. A unit with `map due` gets the architecture map first: `capture-awareness` with `architecture <mode> --project <absolute root> <target>`. A state of `unknown` means the state script is missing: read it as absent where the doc is missing, else as stale.
 
-Each part's contract file is read in full at its step, never from the part's mention alone.
+A call by another flow names its project and starts no run: `<type> <DELEGATED|INLINE> <project> <target>`, with no project in a lone one. Take the root, the state and the `answers` of the calling loop's unit from the one `unit: -` line of `node .claude/hooks/quality-run.js unit <type> '<project>'` (`.` in a lone project, and for a root's own code; in a loop without its run file the answers stand in this chat), skip section 2, and run that one part (section 3).
 
-## 3. The chain
+## 2. The opening ask
 
-With no topic word on the typed command, ask once, then run the chosen parts in table order.
+ONE AskUserQuestion call: one question per type the run holds, from the template of its state, and the mode question where dispatch is available (with none, every part runs INLINE). It is each part's run gate and mode answer, so no part asks again. Store each answer at once, so a hand-off keeps it - behind `node .claude/hooks/quality-run.js`:
 
-1. The state script. It has TWO homes - this skill's copy under `.claude/skills/`, or the stack's plugin cache, where
-   the newest version is taken - so resolve and run it in one block from the project root:
+- the mode, or INLINE where nobody was asked: `set <run id> --mode <DELEGATED|INLINE> --said '<the answer>'`
+- 'Run it in full' and 'Run every project in full', on each unit of the type: `set <run id> <n> --answer full`
+- 'Report from the existing ... only', the same: `set <run id> <n> --answer report`. A project with no doc is set `skipped`, its note 'no doc to report from'.
+- 'Skip it', the same: `set <run id> <n> skipped --note 'the person skipped it'`
+- a coverage bar: `set <run id> <n> --answer bar <1-100>`, with `branch`, `function` or `statement` behind it where the bar is not on lines; a suite that cannot run here: `set <run id> <n> --answer suite <run|unmeasured>`
+- last, when no question is open: `set <run id> --opened`
 
-   ```bash
-   QS=.claude/skills/capture-quality/scripts/quality-state.js
-   [ -f "$QS" ] || QS=$(for d in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/*/*; do   # one glob: zsh aborts the loop when any named glob matches nothing
-     PN=${d%/*}; PN=${PN##*/}; [ "$PN" = alfred-code ] || continue
-     f="$d/stack/skills/capture-quality/scripts/quality-state.js"
-     [ -f "$f" ] && [ ! -e "$d/.orphaned_at" ] && printf '%s\t%s\n' "$(basename "$d")" "$f"
-   done 2>/dev/null | sort -V | tail -1 | cut -f2)
-   if [ -n "$QS" ]; then node "$QS"; else echo "quality-state: absent"; fi
-   ```
-
-   It prints one line per part - `absent`, `unstamped`, `current <branch>@<sha>` or `stale <branch>@<sha> (<why>)`.
-   `quality-state: absent` means neither home has it: say so, and read each part as `absent` where its doc is missing
-   and `stale (state unknown)` where it exists - never compare stamps to git by hand.
-2. Put ONE AskUserQuestion call:
-   - one question per part, single-select, filled from the template below that matches its state line;
-   - a fourth question, the mode template, only when dispatch is available. With no dispatch every part runs INLINE
-     and the question is not asked.
-
-   The answer is each part's run gate and mode answer: no part asks either again.
-3. Run each part whose answer is not 'Skip it' by reading its reference and following it, in table order, with the
-   chain's target and mode.
-4. Close with one line per part (section 5).
-
-No part recommends a skip. The two assessments keep no zero-drift shortcut, because a changed rule, an accepted
-decision or a shipped fix changes the answer even when the code did not; the coverage part's own update gate
-recommends the re-measure and keeps its report-only answer.
+A Recommended option of a doc's question is not stored: the unit's state says what it does. A question the idle timeout closed has no answer: store none and leave `--opened` out, so a `resume` puts it again.
 
 For `absent`, any part:
 
@@ -141,7 +106,7 @@ For `unstamped`, any part:
 For `stale`, the two assessments:
 
 ```ask
-<DOC> is stale (<why>). Refresh it?
+<DOC> is stale. Refresh it?
 - 'Refresh it (Recommended)' - the part's full run; <DOC> is replaced
 - 'Skip it' - <DOC> stays as it is
 ```
@@ -154,10 +119,10 @@ CODE-ASSESSMENT.md is current at this HEAD. Run it again?
 - 'Skip it' - CODE-ASSESSMENT.md stays as it is
 ```
 
-For `stale` or `current`, the coverage part - its own update gate, with its report-only answer kept:
+For `stale` or `current`, the coverage part:
 
 ```ask
-COVERAGE-QUALITY.md is <stale (<why>)|current at this HEAD>. Re-measure every surface and reconcile it?
+COVERAGE-QUALITY.md is <stale|current at this HEAD>. Re-measure every surface and reconcile it?
 - 'Re-measure and reconcile (Recommended)' - each surface's suite runs once, its raw files are replaced
 - 'Report from the existing COVERAGE-QUALITY.md only' - nothing runs, nothing is written; the close reports from the doc
 - 'Skip it' - nothing runs for test-coverage-quality
@@ -172,6 +137,25 @@ ARCHITECTURE-ASSESSMENT.md is current at this HEAD. Verify and rewrite it, run i
 - 'Skip it' - ARCHITECTURE-ASSESSMENT.md stays as it is
 ```
 
+Several projects whose docs of one type differ in state, the two assessments:
+
+```ask
+Run <part> on <n> projects? Their docs differ in state.
+- 'What each project needs (Recommended)' - each takes its own state's recommended option
+- 'Run every project in full' - a full run on each
+- 'Skip it' - nothing runs for <part>
+```
+
+The same, the coverage part:
+
+```ask
+Run <part> on <n> projects? Their docs differ in state.
+- 'What each project needs (Recommended)' - a first run or a re-measure, by each project's own state
+- 'Run every project in full' - every surface of each is measured again
+- 'Report from the existing docs only' - nothing runs; a project with no doc is named
+- 'Skip it' - nothing runs for test-coverage-quality
+```
+
 The mode question:
 
 ```ask
@@ -180,30 +164,40 @@ Run the chosen parts through their analyzer seats or in this session?
 - 'In this session' - navigation-tools-first and bounded, no dispatch
 ```
 
-- The architecture part's verify-and-rewrite path dispatches nothing, so it runs in this session whatever the mode
-  answer.
-- 'Refresh it' and 'Run it again' are each part's full run - for the coverage part, its UPDATE path.
-- A chain that picks the coverage part with no coverage doc asks that part's first-capture questions (the % bar, and
-  the run-it-or-record-unmeasured decision where a suite cannot run) in ONE more AskUserQuestion call, right after the
-  chain ask and before any part runs - never deferred to the middle of the run.
-- The mode answer reaches the coverage part only on a first capture: its update analysis is INLINE by its own rule.
-- Under auto-run (the hook's contract, or the user's word with no hook line), each question takes its Recommended
-  option; one that waits for the user is parked and listed in the close.
-- The chain is one skill load. The parts are read, not re-invoked: no fresh-session gate fires between parts.
+- No part recommends a skip. The two assessments keep no zero-drift shortcut, because a changed rule, an accepted decision or a shipped fix changes the answer even when the code did not.
+- Every project that gets its first coverage doc needs its % bar: ONE more call right behind the opening one, the coverage part's own bar question per such project, its path in the question, four per call. Where a suite cannot run here (Docker is down, a red baseline), the same call asks to run it or to record it unmeasured. So no part asks in the middle of a run.
+- The architecture part's verify-and-rewrite path dispatches nothing, so it runs in this session whatever the mode. The mode reaches the coverage part only on a first capture: its update analysis is INLINE by its own rule.
+- Under auto-run each question takes its Recommended option; one that waits for the user is parked and listed in the close.
+
+## 3. The units
+
+Until it prints `done`: `node .claude/hooks/quality-run.js next <run id>` before the unit's first write, run that unit's part, then `node .claude/hooks/quality-run.js set <run id> <n> <done|blocked|skipped> --note '<one line>'`. On exit 2 write nothing (section 1). A unit that stops is set `blocked` with its reason, and the next one starts. `left: <n>` counts the open units, and each `blocked:` line is one for the close; behind `done`, so is each `ended:` line. `set` prints back what it wrote.
+
+- **`answers` behind a unit is what the person picked,** so its part asks nothing. `full`: the whole run, whatever the state. `report`: nothing runs and nothing is written; its REPORT comes from the doc. `bar 80% line`: the bar to judge against. `suite run`: start what the suite needs; `suite unmeasured`: record it as unmeasured. With none of the first two the state decides: `current` architecture is verified and rewritten, each other one runs.
+- **The project is the unit's.** `<docs-path>` is that project's own docs root. Every file path is absolute under the unit's root, and every command runs there in a subshell, so this session's folder does not move: `( cd '<absolute root>' && <command> )`. Each seat brief carries `project: <absolute root>`. A unit marked `seats: inline` runs INLINE. In a lone project the root is the folder you are in.
+- **`leave out <paths>`: the unit is this root's own code,** project `.`. Its docs are the root's, and no file under those paths, which are its joined projects, is listed, read, measured or named in the doc: every seat brief carries the words, `capture-awareness` gets them right behind its root, a test run names only the root's own suites, and each `git diff` and `git status` takes `-- . ':(exclude)<path>'` for each.
+- architecture-quality: read `references/architecture-quality.md` and follow it.
+  - `references/architecture-quality-doc-shape.md` - the findings gate, the buckets and the doc's shape, read before JUDGE.
+- code-quality: read `references/code-quality.md` and follow it.
+  - `references/code-quality-doc-shape.md` - the rule sources, the findings gate and the doc's shape, read before JUDGE.
+- test-coverage-quality: read `references/test-coverage-quality.md` and follow it.
+  - `references/test-coverage-quality-weak-points.md` - the exclusions, the findings gate and the buckets, read at ANALYZE.
+
+Each part's contract file is read in full at its step, never from the part's mention alone, and read once for all projects. The run is one skill load: no fresh-session gate fires between parts. After a compaction `resume --own` (section 1) names the unit to start again, with its answers.
 
 ## 4. Callers
 
-- A calling flow hands `<topic> <DELEGATED|INLINE> <target>`. A mode word right after the topic marks a run a flow
-  started: it skips the part's run gate and mode ask, and inherits the mode.
-- A person may type the same form, and has then chosen.
+- A calling flow's Skill call hands `<type> <DELEGATED|INLINE> <project> <target>`; the project only at a workspace root. The mode word marks the run as started by a flow: no project ask, no opening ask, no run file, and the part inherits the mode.
+- A command the person typed always goes through `plan` (section 1), one with a mode word and a project too: its mode word only takes the mode question away. The form without a run is a calling flow's alone.
 
 ## 5. The close
 
-One part: its REPORT, as its reference writes it. The chain: one line per part in table order, then each part's REPORT
-below it.
+One unit: its REPORT, as its reference writes it. Several: the blocked units first, then one line per unit in run order, `<project> <type>: ran - <its REPORT block's first line> | skipped | blocked - <why>`, then each REPORT below. A unit an earlier session ended has its line from the note on its `ended:` line.
+
+A run that stops with units open, or a person who picks a fresh session: run `node .claude/hooks/quality-run.js release <run id>`, and end the close with these lines, the command it printed alone in its fence. Without the release the next session is refused while this one counts as live. A run without its file has no release: name the command for the open units, `/capture-quality <types> <projects> <target>`, in its place:
+
+In <the folder this session started in>, type `/clear`, then send:
 
 ```text
-architecture-quality: ran - <its REPORT block's first line> | skipped | stopped - <why>
-code-quality: ran - <...> | skipped | stopped - <why>
-test-coverage-quality: ran - <...> | skipped | stopped - <why>
+<the printed command>
 ```

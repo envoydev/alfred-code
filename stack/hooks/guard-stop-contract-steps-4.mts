@@ -399,6 +399,12 @@ export const commitConsentLabel = (label: string): boolean =>
 // committed' describe a past act - and the park is the safe side of a doubt: it holds the pick for the user, the gate's own reader stays as it is.
 const PASSIVE_COMMIT_AHEAD_RE = /\b(?:will|would|can|could|shall|should|must|may|going to|ready to|about to|to)\s+be\s+(?:committed|pushed|merged|published|released|shipped|landed)\b/i;
 
+// The project ask of a workspace run (the quality skills): the user typed the command a moment ago. It opens nothing by itself, and
+// every question of the call must be it.
+const PROJECT_ASK_RE = /^\s*waits for you:\s*which projects should this run on\b/i;
+export const isProjectAsk = (questions: unknown): boolean => Array.isArray(questions) && questions.length > 0
+  && questions.every((q) => typeof q?.question === 'string' && PROJECT_ASK_RE.test(q.question));
+
 // The commit consent of one picked label, whatever its lead (D1.5). A confirm-word label ('Yes', 'Go ahead', 'Do it', 'Approve') names no act of
 // its own, so the question is read with it, as outwardAsk reads it: only a commit word in the question makes it a consent. A hold-lead label is
 // read in what its held clauses leave, and only where the label as written is no refusal either ('Don't commit' leaves 'commit' but refuses it).

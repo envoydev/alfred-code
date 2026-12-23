@@ -269,9 +269,11 @@ test('SKF-24: no skill names a shipped rule by its retired baseline name', () =>
 
 test('SKC-02: a lone architecture-quality run reads the state block its lighter path keys on', () =>
 {
-    const one = flat(section(skill('capture-quality'), '2\\. One part'));
-    assert.match(one, /architecture-quality: read `references\/architecture-quality\.md` and follow it\. Alone, it runs section 3 step 1's state block first/);
-    assert.match(flat(read('stack/skills/capture-quality/references/architecture-quality.md')), /when the state script \(capture-quality's chain block\) reports `architecture-quality: current`/);
+    const units = flat(section(skill('capture-quality'), '3\\. The units'));
+    assert.match(units, /architecture-quality: read `references\/architecture-quality\.md` and follow it\./);
+    // the state stands on the unit's line, which the script prints before any part runs
+    assert.match(flat(section(skill('capture-quality'), '1\\. The run')), /one `unit:` line per unit, in run order: number, project \(`\.` for this one\), absolute root, type, the doc's state/);
+    assert.match(flat(read('stack/skills/capture-quality/references/architecture-quality.md')), /when the state script \(the unit's line\) reports `architecture-quality: current`/);
 });
 
 test('SKC-03: capture-quality no longer promises the conversational code-quality route', () =>
@@ -293,7 +295,7 @@ test('SKC-04/05: the capture routers name each part\'s load-time references', ()
 {
     for (const [name, refs] of Object.entries(PART_REFS))
     {
-        const one = section(skill(name), '2\\. One part');
+        const one = section(skill(name), name === 'capture-quality' ? '3\\. The units' : '2\\. One part');
         for (const r of refs)
         {
             assert.ok(fs.existsSync(path.join(ROOT, `stack/skills/${name}/references/${r}.md`)), `${name}/${r}.md exists`);
@@ -402,7 +404,7 @@ test('SKC-20/21/23: no callee names its callers, no step cited by number, no bar
 {
     assert.doesNotMatch(flat(section(skill('capture-quality'), '4\\. Callers')), /loop-/);
     assert.doesNotMatch(flat(section(skill('capture-awareness'), '4\\. Callers')), /loop-/);
-    assert.match(flat(section(skill('capture-quality'), '4\\. Callers')), /A calling flow hands `<topic> <DELEGATED\|INLINE> <target>`/);
+    assert.match(flat(section(skill('capture-quality'), '4\\. Callers')), /A calling flow's Skill call hands `<type> <DELEGATED\|INLINE> <project> <target>`/);
     assert.doesNotMatch(skill('habits-test-first'), /`habits-root-cause`, step \d/);
     assert.match(skill('habits-test-first'), /its 'Fix at the root, test first' step/);
     assert.match(skill('habits-root-cause'), /\*\*Fix at the root, test first\.\*\*/, 'the named step exists');

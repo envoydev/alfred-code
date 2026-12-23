@@ -137,7 +137,7 @@ test('C43: one vocabulary cell per role, no probe after the first write, one san
     assert.match(flat(read('stack/skills/capture-awareness/references/architecture-report-fields.md')), /one cell per row of the roles table/);
     assert.match(flat(read('stack/skills/capture-awareness/references/architecture.md')), /no seat dispatch and no source read either/);
     const caq = flat(read('stack/skills/capture-quality/references/architecture-quality.md'));
-    assert.match(caq, /when the state script \(capture-quality's chain block\) reports `architecture-quality: current`, VERIFY \+ REWRITE/);
+    assert.match(caq, /when the state script \(the unit's line\) reports `architecture-quality: current` and carries no `answers full`, VERIFY \+ REWRITE/);
     assert.match(caq, /a run whose HEAD moved - the loop's reconcile after shipped fixes included - runs in full/);
 });
 

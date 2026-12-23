@@ -16,7 +16,7 @@ import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
 import { lastAssistantMessage, shownSinceTyped, approvalOverNothingShown, redactShapes, blockDetail, breadcrumb, closesRun } from './guard-stop-contract-steps-3.mts';
 import { userQuestion, askJustAnswered, askRefusedThisTurn, freshAskAnsweredThisTurn, readOnlyTurn } from './guard-stop-contract-steps-2.mts';
-import { lastBlockCtx, recordBlockCtx, typedStopSinceStamp, stampCutoffMs, autoAnswers, commitConsentPick, commitGateReader, COMMIT_CONSENT_WHY } from './guard-stop-contract-steps-4.mts';
+import { lastBlockCtx, recordBlockCtx, typedStopSinceStamp, stampCutoffMs, autoAnswers, commitConsentPick, commitGateReader, isProjectAsk, COMMIT_CONSENT_WHY } from './guard-stop-contract-steps-4.mts';
 import { postCycleReoffer, markCycleOffered, flowFieldNotes, flowState } from './guard-stop-contract-steps-6.mts';
 import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt, newestUserPrompt, newestConsentText, askedFor } from './guard-stop-contract-steps-5.mts';
 
@@ -495,7 +495,12 @@ if (ctx.autoRun) {
   const waited: Why = {};
   const denied = classifierDeniedThisTurn(ctx.payload.transcript_path, ctx.payload.tool_use_id);
   if (denied) { waited.text = 'an ask after the auto-mode classifier denied a call - the denial is the user\'s to settle'; waited.route = 'park'; }
-  const answers = denied ? null : autoAnswers(ctx, input.questions, waited, () => typedCovers(ctx));
+  // The project ask of a workspace run shows while the user is present. A presence that cannot be read counts as away: the ask is
+  // parked, and the close prints the command to type.
+  let present = false;
+  try { present = !denied && isProjectAsk(input.questions) && !ctx.awayNow(ctx.payload); } catch { present = false; }
+  if (present) waited.text = 'the projects of a workspace run';
+  const answers = denied || present ? null : autoAnswers(ctx, input.questions, waited, () => typedCovers(ctx));
   // A throw in the route keeps the ask with the user: it is never answered or denied on a half-read verdict (the catch below).
   let routed = false;
   try {
@@ -503,7 +508,7 @@ if (ctx.autoRun) {
       const consents = Object.entries(answers).some(([question, label]) => commitConsentPick(question, label));
       if (consents && typedCovers(ctx)) denyAutoAsk(ctx, input, 'auto-ask-covered', COVERED_TEXT, 'the user\'s typed word covers it');
       else if (consents) denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(COMMIT_CONSENT_WHY), COMMIT_CONSENT_WHY);
-    } else if (waited.route === 'decide') denyAutoAsk(ctx, input, 'auto-ask-decided', DECIDE_TEXT, waited.text || 'no reason recorded');
+    } else if (present) { /* neither answered nor denied */ } else if (waited.route === 'decide') denyAutoAsk(ctx, input, 'auto-ask-decided', DECIDE_TEXT, waited.text || 'no reason recorded');
     else denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(waited.text || 'no reason recorded') + (waited.note ? ` ${waited.note}` : ''), waited.text || 'no reason recorded', Boolean(waited.note));
     routed = true;
   } catch { routed = false; }

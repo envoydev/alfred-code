@@ -28,7 +28,7 @@ The measurements behind these rules live in `references/architecture-quality-evi
 
 ## Execution modes
 
-**Run gate - a run no calling flow started asks first.** The run dispatches seats and replaces ARCHITECTURE-ASSESSMENT.md, and a conversational 'what are the risks here?' can match this skill. So unless a mode word follows the topic (a calling flow started this run) or capture-quality's chain ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run.
+**Run gate - a run no calling flow started asks first.** The run dispatches seats and replaces ARCHITECTURE-ASSESSMENT.md, and a conversational 'what are the risks here?' can match this skill. So unless a mode word follows the topic (a calling flow started this run) or capture-quality's opening ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run.
 
 ```ask
 Run a fresh architecture assessment and replace ARCHITECTURE-ASSESSMENT.md?
@@ -36,7 +36,7 @@ Run a fresh architecture assessment and replace ARCHITECTURE-ASSESSMENT.md?
 - 'Answer from the existing ARCHITECTURE-ASSESSMENT.md only' - nothing dispatched, nothing written; with no ARCHITECTURE-ASSESSMENT.md yet the run stops here
 ```
 
-DELEGATED vs INLINE keys on dispatch capability, not file presence - agent files on disk with no Agent tool to dispatch them is still INLINE. When dispatch is available, ask ONE question before GATHER, via AskUserQuestion - hunt weaknesses and strengths via architecture-analyzer seats (recommend it: the cheap seats absorb the reads), or in-session? - unless a calling flow (a mode word after the topic) or the chain ask already picked the run's mode, which is inherited, never re-asked.
+DELEGATED vs INLINE keys on dispatch capability, not file presence - agent files on disk with no Agent tool to dispatch them is still INLINE. When dispatch is available, ask ONE question before GATHER, via AskUserQuestion - hunt weaknesses and strengths via architecture-analyzer seats (recommend it: the cheap seats absorb the reads), or in-session? - unless a calling flow (a mode word after the topic) or the opening ask already picked the run's mode, which is inherited, never re-asked.
 
 ```ask
 Hunt the weaknesses and strengths of <the modules> through the architecture-analyzer seats or in this session?
@@ -45,7 +45,7 @@ Hunt the weaknesses and strengths of <the modules> through the architecture-anal
 ```
 
 - **DELEGATED** - dispatch architecture-analyzer per module as below; reasoning and writing stay here.
-- **INLINE** (chosen, or no dispatch, or a scope too small to fan out): characterize the modules yourself, navigation-tools-first and bounded, and continue at JUDGE identically. Its one lighter path: when the state script (capture-quality's chain block) reports `architecture-quality: current`, VERIFY + REWRITE - re-measure every recorded entry against the code, fold in the decisions accepted since, then the same whole-file Write. The run gate then takes this form; a run whose HEAD moved - the loop's reconcile after shipped fixes included - runs in full:
+- **INLINE** (chosen, or no dispatch, or a scope too small to fan out): characterize the modules yourself, navigation-tools-first and bounded, and continue at JUDGE identically. Its one lighter path: when the state script (the unit's line) reports `architecture-quality: current` and carries no `answers full`, VERIFY + REWRITE - re-measure every recorded entry against the code, fold in the decisions accepted since, then the same whole-file Write. The run gate then takes this form; a run whose HEAD moved - the loop's reconcile after shipped fixes included - runs in full:
 
 ```ask
 ARCHITECTURE-ASSESSMENT.md is as of this HEAD on a clean tree. Verify and rewrite it, or run the assessment in full?

@@ -7657,10 +7657,6 @@
         {
           "file": "stack/skills/task-solve-cross/references/full-spec.md",
           "marker": "[ ! -e \"$d/.orphaned_at\" ]"
-        },
-        {
-          "file": "stack/skills/capture-quality/SKILL.md",
-          "marker": "[ ! -e \"$d/.orphaned_at\" ]"
         }
       ]
     },
@@ -8257,12 +8253,12 @@
       "_note": "The two quality captures' run-gate sentence and the receipt rows they share verbatim (stack audit 2026-10-20 SKC2-06); each keeps its own Findings gate wording and extra rows.",
       "owner": {
         "file": "stack/skills/capture-quality/references/architecture-quality.md",
-        "marker": "So unless a mode word follows the topic (a calling flow started this run) or capture-quality's chain ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run."
+        "marker": "So unless a mode word follows the topic (a calling flow started this run) or capture-quality's opening ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run."
       },
       "sites": [
         {
           "file": "stack/skills/capture-quality/references/code-quality.md",
-          "marker": "So unless a mode word follows the topic (a calling flow started this run) or capture-quality's chain ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run."
+          "marker": "So unless a mode word follows the topic (a calling flow started this run) or capture-quality's opening ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run."
         },
         {
           "file": "stack/skills/capture-quality/references/architecture-quality.md",
@@ -9187,7 +9183,7 @@
       "_note": "The umbrella routers' load rule (phase 1 of 2026-10-29 for capture-quality, phase 3 for capture-awareness): who started the load decides what a run with no topic word does - the typed command (or a request in words for the whole set) runs the chain, a description match runs the one part the request names and never the chain. Copied into each router, never pointed at.",
       "owner": {
         "file": "stack/skills/capture-quality/SKILL.md",
-        "marker": "The chain never runs on a description match"
+        "marker": "A description match: hand the script the types the request names"
       },
       "sites": [
         {
@@ -9200,7 +9196,7 @@
       "_note": "The umbrella routers' calling-flow mark: a mode word (DELEGATED or INLINE) right after the topic word marks a run a flow started - the part skips its run gate and its seats-or-inline ask and inherits the mode; a person may type the same form. Copied into each router.",
       "owner": {
         "file": "stack/skills/capture-quality/SKILL.md",
-        "marker": "A mode word next (section 4) marks a calling flow"
+        "marker": "The mode word marks the run as started by a flow"
       },
       "sites": [
         {
