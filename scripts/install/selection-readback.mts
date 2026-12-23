@@ -97,9 +97,6 @@ export function adoptHooks({ lines, catalog = [], shippedBefore = [], skip = [],
 // log line: `installed-only` on the update's read-back, `selection` on an install's --selection.
 export function adoptAlways({ lines, always = {}, log = () => {}, deny = [], coreOn = false, label = 'installed-only', workspaceRoot = false }: { lines: string[]; always?: Record<string, string[] | undefined> | undefined; log?: Logger | undefined; deny?: unknown; coreOn?: boolean | undefined; label?: string | undefined; workspaceRoot?: boolean | undefined }): string[]
 {
-    // A workspace's top root with no rule line at all has lost them to a member's run, so the locked rules come back there.
-    const lost = workspaceRoot && !lines.some((l) => l.startsWith('rule ')) && Boolean(always.rules?.length);
-    if (lost) log('  !! workspace: this root held no rule - the always-on rules are put back. A stack rule it picked beyond these is recorded nowhere: add it with /alfred-code:configure');
     const out = [...lines];
     const denied = new Set((Array.isArray(deny) ? deny : []).map(stackSeat).filter(Boolean));
     const adopt = (category: string, name: string) =>
@@ -108,7 +105,8 @@ export function adoptAlways({ lines, always = {}, log = () => {}, deny = [], cor
         out.push(`${category} ${name}`);
         log(`${label}: adopting ${category} ${name} - always shipped by this release and absent here`);
     };
-    if (lost || out.some((l) => l.startsWith('rule '))) for (const name of always.rules || []) adopt('rule', name);
+    // A workspace's top root takes the locked rules with no rule line at all: a member's run can have taken them from it.
+    if (workspaceRoot || out.some((l) => l.startsWith('rule '))) for (const name of always.rules || []) adopt('rule', name);
     if (out.some((l) => /^(skill|rule) /.test(l))) for (const name of always.skills || []) adopt('skill', name);
     if (coreOn) for (const name of always.agents || []) if (!denied.has(name)) adopt('agent', name);
     return out;
