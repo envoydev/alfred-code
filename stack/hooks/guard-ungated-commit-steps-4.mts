@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { Answer, BarSet, CommitMatch, ReceiptOpts, Scan, Verdict } from './guard-ungated-commit-types.mts';
 import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS, consentIn, foreignQuote, matchKey, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, askedAt, noAskProblem, labelKey, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
+import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, askedAt, noAskProblem, labelKey, reviewsNotRun, typeWords, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
 import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase } from './guard-ungated-commit-steps-3.mts';
 import { sessionId, trivialLedger, sweepLedgers } from './guard-ungated-commit-start.mts';
@@ -350,6 +350,8 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   // family - the rename left this arm matching nothing, so a receipt naming the loop minted consent.
   const notRun = field('carried') ? [] : reviewsNotRun(ctx, first);
   if (notRun.length) {
+    // a type read from a word of the line: name the word, and ask for no report that may never have been made
+    const words = typeWords(ctx, first, notRun);
     // each review's own result line; a text block is one result line, and the receipt writer stands in for Findings only
     const kinds = new Set(notRun.map((n) => ctx.reviewProof(n)));
     const lineName = kinds.size > 1 ? 'result line (`Findings:`, a loop\'s `Outcome:`)' : kinds.has('outcome') ? '`Outcome:` line' : '`Findings:` line';
@@ -358,11 +360,12 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       : `A review you finished: print the review's report in your reply - its ${lineName} as text, never only in thinking - then commit again`;
     const route = kinds.size === 1 && kinds.has('findings') ? ` - or ${receiptRoute(notRun.length)}` : '';
     // a type's old loop is now a unit of loop-quality, and its report line names the type
-    const unit = notRun.some((n) => /^loop-(?!quality$)/.test(n)) ? ' - a /loop-quality unit of that type meets it, once its report opens on \'**Outcome**: <type> <verdict>\'' : '';
+    const shape = '\'**Outcome**: code SATISFIED on round 1\'';
+    const unit = notRun.some((n) => /^loop-(?!quality$)/.test(n)) ? ` - a unit of /loop-quality counts by its own result line, the type first: ${shape}` : '';
     // a loop-quality run proves its types for the projects it ran on alone, and its bare name only where each type ended
-    const ran = [...transcriptScan(ctx).elsewhere].map((where) => ` - a loop-quality run here ran on ${where}`).join('');
+    const ran = [...transcriptScan(ctx).elsewhere].map((where) => ` - a loop-quality run here ${where}`).join('');
     const whole = notRun.includes('loop-quality') ? ' - loop-quality alone asks for every type of the run to have ended: name the types that did' : '';
-    r.problem = `the VERIFIED line names ${notRun.join(', ')}, but no run of ${notRun.length > 1 ? 'them' : 'it'} in this session reached its result line (\`Findings:\`, a loop's \`Outcome:\`) - a launched, refused or unfinished review is not this review, nor another skill's load. ${ask}${route}${unit}${ran}${whole}. If this review is carried from an earlier cycle say so: \`carried: <cycle id>, reviewed <date>\``;
+    r.problem = `the VERIFIED line names ${notRun.join(', ')}, but no run of ${notRun.length > 1 ? 'them' : 'it'} in this session reached its result line (\`Findings:\`, a loop's \`Outcome:\`) - a launched, refused or unfinished review is not this review, nor another skill's load. ${words.length ? words.join('').slice(3) : ask + route}${unit}${ran}${whole}. If this review is carried from an earlier cycle say so: \`carried: <cycle id>, reviewed <date>\``;
     r.branch = 'review-unproven';
     return r;
   }

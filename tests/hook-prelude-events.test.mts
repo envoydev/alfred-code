@@ -50,7 +50,8 @@ test('a run proves the types its result lines name, and a receipt line asks for 
         ['**Outcome**: SATISFIED on round 1', []], ['**Outcome**: app code SATISFIED', []], ['the Outcome: code', []], ['**Outcome**: code **SATISFIED**', [c]], ['Outcome: code CAPPED.', [c]],
         // no verdict that ends a type, right behind one type: nothing ended
         ['Outcome: tests are green', []], ['**Outcome**: architecture, code and tests - not started', []], ['**Outcome**: tests <verdict> on round <k>', []], ['**Outcome**: code BLOCKED on round 1', []],
-        ['**Outcome**: code satisfied', []], ['| Outcome | code SATISFIED or CAPPED |', []], ['**Outcome**: code SATISFIED/PLATEAU', []], ['**Outcome**: <type> <verdict>', []]] as const)
+        ['**Outcome**: code satisfied', []], ['**Outcome**: code: SATISFIED on round 1', [c]], ['**Outcome**: code (app) SATISFIED on round 1', [c]], ['**Outcome**: code - SATISFIED on round 1', [c]], ['**Outcome**: `code` SATISFIED', [c]],
+        ['**Outcome**: SATISFIED - code, round 1', []], ['**Outcome**: code SATISFIED, PLATEAU, CAPPED or BLOCKED', []], ['**Outcome**: code SATISFIED on round <k>', []], ['**Outcome**: <type> SATISFIED', []], ['**Outcome**: code SATISFIED on round 1, tests still open', [c]],['| Outcome | code SATISFIED or CAPPED |', []], ['**Outcome**: code SATISFIED/PLATEAU', []], ['**Outcome**: <type> <verdict>', []]] as const)
     {
         assert.deepStrictEqual(outcomeParts(text), parts, text);
         if (parts.length) assert.match(text, REVIEW_PROOF.outcome);
@@ -62,8 +63,13 @@ test('a run proves the types its result lines name, and a receipt line asks for 
         ['alfred-loop-quality', undefined, [], []], ['alfred-code:alfred-loop-quality', 'tests', [t], [Q, T]], ['alfred-loop-quality', undefined, [c], [C]]] as const)
         assert.deepStrictEqual(reviewsMet(name, args, ended), met, `${name} ${args ?? ''}`);
     for (const [name, after, asked, before] of [[Q, ' passed', [Q]], [Q, ' code passed', [C]], [Q, ': tests - 2 rounds', [T]], [Q, ' (code, tests) passed', [C, T]], [Q, ' architecture+code. Tests are green', [A, C]], [Q, ' over src/code', [Q]],
-        [Q, ' - tests', [T]], [Q, ' on tests', [T]], [Q, ' for code and tests', [C, T]], [Q, ' architecture passed, tests passed', [A, T]], [Q, ' run (tests)', [T]], [Q, ' with code', [C]], [Q, ' all types', [Q]],
-        [Q, '\u2019s tests', [T]], [Q, ' app tests', [T]], [Q, ' **tests**', [T]], [Q, ' `tests`', [T]], [Q, ' (all: architecture, code, tests)', [A, C, T]], [Q, ' unit tests', [T]], [Q, ' code/tests', [C, T]],
+        [Q, ' - tests', [T]], [Q, ' on tests', [T]], [Q, ' for code and tests', [C, T]], [Q, ' architecture passed, tests passed', [A]], [Q, ' run (tests)', [T]], [Q, ' with code', [C]], [Q, ' all types', [Q]],
+        [Q, '\u2019s tests', [T]], [Q, ' app tests', [T]], [Q, ' **tests**', [T]], [Q, ' `tests`', [T]], [Q, ' (all: architecture, code, tests)', [A, C, T]], [Q, ' unit tests', [Q]], [Q, ' code/tests', [C, T]],
+        // a test result is no type, unless it stands right behind the name or is joined to another type
+        [Q, ' code passed, tests green', [C]], [Q, ' code on app, npm test 40/40', [C]], [Q, ' code: all tests pass', [C]], [Q, ' code, tests ok', [C]], [Q, ' code, tests: 40/40', [C]],
+        [Q, ' code, 40/40', [C]], [Q, ' code, test suite green', [C]], [Q, ' code, the full tests passed', [C]], [Q, ' code, unit tests 214 pass', [C]], [Q, ' code + npm test', [C]],
+        [Q, ' code and tests passed', [C, T]], [Q, ' tests passed', [T]], [Q, ' passed for code and tests', [C, T]], [Q, ': tests passed', [T]], [Q, ' on tests passed', [T]],
+        [Q, ' passed', [Q], 'VERIFIED tests green, '], [Q, ', tests pass', [Q]], [Q, ' code | tests 40/40', [C]],
         [Q, ' passed', [T], 'VERIFIED tests '], [Q, ' code', [C], 'VERIFIED npm test passes; '], [Q, ' passed', [Q], 'VERIFIED '],
         [A, ' code', [A]], ['review-code', '', ['review-code']], ['alfred-loop-quality', ' passed', [C]], ['alfred-code:alfred-loop-quality', ' tests', [C]]] as const)
         assert.deepStrictEqual(reviewsAsked(name, after, before), asked, `${before ?? ''}${name}${after}`);

@@ -146,6 +146,23 @@ test('a project named by a caller: both files take --project <absolute root>, an
     assert.ok(checkpoint.includes('is no sibling repo'), 'a joined project the command names is committed');
 });
 
+test('--rule --project really writes, and writes at the project it names alone', () =>
+{
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'rule-project-'));
+    const caller = fs.mkdtempSync(path.join(os.tmpdir(), 'rule-caller-'));
+    const doc = path.join(project, '.alfred', 'docs', 'awareness', 'AGENTS-AWARENESS.md');
+    fs.mkdirSync(path.dirname(doc), { recursive: true });
+    fs.writeFileSync(doc, '# Agents\n');
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    delete env.ALFRED_CODE_DOCS_PATH; delete env.ALFRED_CODE_DATA_PATH; delete env.CLAUDE_PROJECT_DIR;
+    const r = spawnSync(process.execPath, [path.join(DIR, 'scripts', 'awareness-state.js'), '--rule', '--project', project], { cwd: caller, env, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+    const rule = fs.readFileSync(path.join(project, '.claude', 'rules', 'alfred-awareness.md'), 'utf8');
+    assert.match(rule, /AGENTS-AWARENESS\.md/);
+    assert.deepStrictEqual(fs.readdirSync(caller), [], 'the folder it was called from holds nothing');
+    for (const dir of [project, caller]) fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('the run book: the eight sections in reading order, each addressable by a stable id', () =>
 {
     const doc = skeleton();

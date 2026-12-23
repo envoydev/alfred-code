@@ -36,6 +36,7 @@ export type UngatedCommitContext = {
   outcomeParts: (text: unknown) => string[];
   reviewsMet: (name: unknown, args: unknown, ended?: readonly string[]) => string[];
   reviewsAsked: (name: unknown, after: unknown, before?: unknown) => Array<string | null>;
+  reviewsRead: (name: unknown, after: unknown, before?: unknown) => Array<[string, string]>;
   REVIEW_SKILL: RegExp;
   REVIEW_SEAT: RegExp;
   reviewTargets: (name: unknown, args: unknown, base: string) => string[] | null;

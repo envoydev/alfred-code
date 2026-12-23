@@ -8,7 +8,7 @@ import * as layout from './layout.mts';
 import type { Skill } from './quality-args.mts';
 
 export type UnitState = 'open' | 'done' | 'blocked' | 'skipped';
-export interface Unit { n: number; project: string; root: string; part: string; id: string; state: UnitState; note: string; baseline: string; round: number; leave?: string[]; answers?: string[]; first?: boolean }
+export interface Unit { n: number; project: string; root: string; part: string; id: string; state: UnitState; note: string; baseline: string; round: number; leave?: string[]; answers?: string[]; first?: boolean; by?: string }
 export interface Run
 {
     id: string; at: string; skill: Skill; root: string; args: string; target: string; staged: boolean;
@@ -29,6 +29,7 @@ export type Stamp = Pick<Taker, 'at' | 'n'>;
 // first session's next `set` is refused.
 export const LIVE_MINUTES = 120;
 const LOCK_STALE_MS = 30000;
+const GUARD_UNNAMED_MS = 4000;
 const SWEEP_MS = 7 * 24 * 60 * 60 * 1000;
 const RUN_FILE = /^\d{8}-\d{6}-[0-9a-f]{4}\.json$/;
 
@@ -88,19 +89,31 @@ function staleLock(file: string): string | null
     }
     catch { return null; }
 }
+// The guard of a stale lock goes once the process that made it is gone, which the one file in it names; one with no name yet is given a
+// few seconds.
+function clearGuard(guard: string): void
+{
+    try
+    {
+        const [pid] = fs.readdirSync(guard);
+        const age = Date.now() - fs.statSync(guard).mtimeMs;
+        if (pid === undefined ? age <= GUARD_UNNAMED_MS : !ended(Number(pid)) && age <= LOCK_STALE_MS) return;
+        if (pid !== undefined) fs.rmSync(path.join(guard, pid), { force: true });
+        fs.rmdirSync(guard);
+    }
+    catch { /* its owner, or another call, removed it */ }
+}
 // One call at a time takes a stale lock away. Under its guard the lock is judged again, renamed to a name of its own, checked and only
 // then removed, so a lock another call has just made is never taken for the old one.
 function breakLock(file: string): void
 {
     const guard = `${file}.break`;
+    const mine = path.join(guard, String(process.pid));
     try { fs.mkdirSync(guard); }
-    catch
-    {
-        try { if (Date.now() - fs.statSync(guard).mtimeMs > LOCK_STALE_MS) fs.rmdirSync(guard); } catch { /* its owner removed it */ }
-        return;
-    }
+    catch { return clearGuard(guard); }
     try
     {
+        fs.writeFileSync(mine, '');
         const text = staleLock(file);
         if (text === null) return;
         const aside = `${file}.${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -109,7 +122,7 @@ function breakLock(file: string): void
         fs.rmSync(aside, { force: true });
     }
     catch { /* the next round judges what is there */ }
-    finally { try { fs.rmdirSync(guard); } catch { /* aged out by another call */ } }
+    finally { try { fs.rmSync(mine, { force: true }); fs.rmdirSync(guard); } catch { /* aged out by another call */ } }
 }
 // One call at a time reads the runs of a workspace, judges them and writes. Where no lock can be made the call runs without one: the
 // write that follows fails too and says why, and `claim` still reads the others again after its own write.
@@ -215,6 +228,9 @@ export function sweep(root: string, now: number): void
     for (const name of names)
     {
         const file = path.join(runsDir(root), name);
-        try { if ((RUN_FILE.test(name) || /\.(?:tmp|refused)$/.test(name)) && now - fs.statSync(file).mtimeMs > SWEEP_MS) fs.rmSync(file, { force: true }); } catch { /* left for the next plan */ }
+        if (name === 'claim.lock.break') { clearGuard(file); continue; }
+        // a half-written file names the process that wrote it: with that one gone, nobody finishes it
+        const writer = Number(/(?:^|\.)(\d+)(?:-[0-9a-f]+)?\.tmp$/.exec(name)?.[1] ?? 0);
+        try { if ((writer > 0 && ended(writer)) || ((RUN_FILE.test(name) || /\.(?:tmp|refused)$/.test(name)) && now - fs.statSync(file).mtimeMs > SWEEP_MS)) fs.rmSync(file, { force: true }); } catch { /* left for the next plan */ }
     }
 }

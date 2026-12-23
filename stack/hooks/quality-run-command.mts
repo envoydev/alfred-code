@@ -195,7 +195,7 @@ function change(here: Here, id: string, rest: string[]): void
     {
         const state = rest[1];
         if (state !== 'done' && state !== 'blocked' && state !== 'skipped') return refuse('set takes done, blocked or skipped, --baseline <sha>, --round <k> or --answer <kind>');
-        unit.state = state;
+        Object.assign(unit, { state, by: run.session });
         unit.note = tidy(value('--note') ?? '');
         say(`unit ${unit.n}: ${state}`);
     }
@@ -300,23 +300,6 @@ function unit(type: string | undefined, project: string): void
     const mine = (loop && loop.session === sessionId() && unfinished(loop) ? loop.units : []).find((u) => u.root === root && u.part === part);
     const line: Line = { project: at, root, part, id: idOf(here, at, part), leave: leaveOut(here, at), answers: handedOn(mine?.answers) };
     say(unitLine(line, { skill: 'loop', root: here.root, target: '', staged: false, units: [] }));
-}
-// The folders a loop-quality call ran on, for the commit gate: by the run files this session took, else by the words of the call. null
-// where neither says, and such a run proves no type.
-export function ranOn(cwd: string, raw: string, me: string): string[] | null
-{
-    const here = hereOf(cwd);
-    const got = readArgs('loop', raw, here.place);
-    const resumed = got.ok && got.read.resume ? lastOf(here.root, 'loop', me) : null;
-    const mine = resumed ? [resumed] : me ? runsOf(here.root).runs.filter((run) => run.skill === 'loop' && run.takers?.some((t) => t.session === me) && tidy(run.args) === tidy(raw)) : [];
-    if (mine.length) return mine.flatMap((run) => run.units.map((u) => u.root));
-    if (!got.ok) return null;
-    // Outside a root, the run is the project's of the folder it was typed in.
-    if (here.place.kind !== 'root') return [here.root];
-    if (got.read.resume) return null;
-    const open = here.place.projects.filter((p) => p.included && p.ok).map((p) => p.path);
-    const named = got.read.projects.length ? got.read.projects : open.length === 1 ? open : [];
-    return named.length ? named.map((p) => rootOf(here, p)) : null;
 }
 export function main(argv: readonly string[]): number
 {

@@ -126,17 +126,18 @@ function rootsAbove(dir: string): string[]
         at = up;
     }
 }
-// Every install above a folder whose record names projects, whatever the records between say: a run typed there can reach into the
-// folder. A garbage record on the way stops the run.
+// Every install above a folder whose record names the folder, or one it lies in, whatever the records between say: a run typed there can
+// reach into it. One that names neither is no concern of this run; a garbage record cannot say, and stops it.
 function installsAbove(dir: string): string[]
 {
     const found: string[] = [];
+    const inside = layout.pathKey(dir);
     for (let at = path.dirname(dir); at !== path.dirname(at); at = path.dirname(at))
     {
         if (!fs.existsSync(path.join(at, '.claude', 'alfred-code.stamp'))) continue;
         const { state, file, view } = wsRead(wsDir(at, process.env));
         if (state === 'garbage') unreadable(file);
-        if (view.children.length) found.push(at);
+        if (view.children.some((child) => lies(inside, layout.pathKey(dirOf(at, child))))) found.push(at);
     }
     return found;
 }

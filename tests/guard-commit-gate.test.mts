@@ -2061,7 +2061,9 @@ test('2026-10-22 review proof: a VERIFIED line naming a review needs a run of th
     const done = resultRow(undefined, /^loop-/.test(now) ? `**Outcome**: ${renamed.topics[old] ?? now.replace(/^loop-/, '')} SATISFIED on round 1` : 'Findings: none');
     const typed = writeTranscript(dir, `old-${old}`, [...plus, { type: 'user', message: { role: 'user', content: `<command-name>/${old}</command-name>` } }, done]);
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${now} passed` }));
-    assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: typed }).status, 0, `a typed /${old} is a ${now} run`);
+    // 'loop-quality' is today's run of several types: typed, it proves by the run file of its session
+    if (old === 'loop-quality') tookRun(dir, `typed-${old}`, [[dir, 'c:done']]);
+    assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: typed, session_id: `typed-${old}` }).status, 0, `a typed /${old} is a ${now} run`);
     const today = writeTranscript(dir, `new-${old}`, [...plus, skill('a', now), done]);
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${old} passed` }));
     assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: today }).status, 0, `a receipt naming ${old} is met by ${now}`);
@@ -2229,6 +2231,20 @@ test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () =
 
 // A line that names an old loop, or loop-quality with a type, needs a unit of that type that ended: its own result line names the type.
 // loop-quality alone needs any unit that ended. `loop-code-quality` meets loop-quality as it did when that was its older name.
+// The run file of a quality run `sid` took, at `root`: a unit as `[folder, '<a|c|t>:<state>']` (`work` is an open unit that has started),
+// a done one closed by `by`; `takers` are the sessions that took it, in order.
+let runSeq = 0;
+const TYPE = { a: 'architecture-quality', c: 'code-quality', t: 'test-coverage-quality' } as const;
+const tookRun = (root: string, sid: string, units: ReadonlyArray<readonly [string, string]>, { takers = [sid], by = sid, at = '2026-12-22T10:00:00.000Z' } = {}) => {
+  const n = ++runSeq;
+  const id = `20261222-100000-${n.toString(16).padStart(4, '0')}`;
+  const file = path.join(root, '.alfred', 'state', 'quality-runs', `${id}.json`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ id, at, skill: 'loop', root: fs.realpathSync.native(root), args: 'x', target: '', staged: false, mode: '', modeSaid: '', commit: '', commitFrom: '', typedCommit: '', opened: true,
+    session: takers.at(-1), transcript: '', released: '', takers: takers.map((session) => ({ session, at, n })),
+    units: units.map(([dir, unit], i) => { const [type, state] = unit.split(':') as [keyof typeof TYPE, string]; return { n: i + 1, project: '', root: fs.realpathSync.native(dir), part: TYPE[type], id: 'x', state: state === 'work' ? 'open' : state, note: '', baseline: '', round: state === 'work' ? 1 : 0, ...(state === 'done' ? { by } : {}) }; }) }));
+};
+
 test('a loop-quality run meets the types of its units that ended, and no other', () => {
   const dir = scratchRepo();
   const ended = (...units: string[]) => units.map((unit) => resultRow(undefined, `**Outcome**: ${unit} on round 1\n**Resolved** - x`));
@@ -2236,31 +2252,37 @@ test('a loop-quality run meets the types of its units that ended, and no other',
   const called = (name: string, args: string) => ({ type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 't1', name: 'Skill', input: { skill: name, args } }] } });
   const typed = (name: string, args: string) => ({ type: 'user', message: { role: 'user', content: `<command-name>/${name}</command-name>\n<command-args>${args}</command-args>` } });
   const reviewed = [called('review-code', ''), resultRow(undefined, 'Findings: none')];
-  const rows: Array<[string, Row[], string[], string[]]> = [
-    ['one of three ended', [typed(Q, ''), ...ended('architecture SATISFIED')], [A, 'loop-quality architecture'],
-      [Q, C, T, 'loop-quality tests', 'loop-quality architecture, code', 'loop-quality: tests', 'loop-quality - tests', 'loop-quality on tests', 'loop-quality for code and tests', 'loop-quality architecture passed, tests passed',
+  // each row: the transcript, the units of the run each loop-quality call planned, the lines that open the commit and those that do not
+  const rows: Array<[string, Row[], string[], string[], string[]]> = [
+    ['one of three ended', [typed(Q, ''), ...ended('architecture SATISFIED')], ['a:done c:open t:open'], [A, 'loop-quality architecture'],
+      [Q, C, T, 'loop-quality tests', 'loop-quality architecture, code', 'loop-quality: tests', 'loop-quality - tests', 'loop-quality on tests', 'loop-quality for code and tests', 'loop-quality architecture and tests passed',
         'loop-quality run (tests)', 'loop-quality with code', 'loop-quality all types', 'loop-quality\u2019s tests', 'loop-quality app tests', 'loop-quality **tests**', 'loop-quality `tests`',
         'loop-quality (all: architecture, code, tests)', 'tests loop-quality', 'loop-quality unit tests']],
-    ['two ended and one blocked', [typed(Q, ''), ...ended('architecture SATISFIED'), ...reviewed, ...ended('code PLATEAU'), resultRow(undefined, 'Blocked: app tests - red baseline')], [A, C, 'loop-quality architecture and code', 'npm test passes; loop-quality code'], [T, Q]],
-    ['each ended, in one text', [typed(Q, 'all'), resultRow(undefined, '**Outcome**: architecture SATISFIED on round 1\n\n**Outcome**: code SATISFIED on round 1\n\n**Outcome**: tests SATISFIED on round 1')], [Q, A, C, T], []],
-    ['a line that names no type', [typed(Q, 'tests'), ...ended('SATISFIED')], [], [Q, T, A, C]],
-    ['a type the run does not hold', [called(Q, 'tests'), ...ended('code SATISFIED')], [], [Q, C, T]],
-    ['the one type of the run ended', [typed(Q, 'code'), ...ended('code SATISFIED')], [Q, C, 'loop-quality code'], [T]],
-    ['blocked, on an Outcome line', [typed(Q, 'code'), resultRow(undefined, '**Outcome**: code BLOCKED on round 1')], [], [Q, C]],
-    // a resumed run held types this session cannot read, so the bare name waits for all of them
-    ['a resumed run', [typed(Q, 'resume'), ...ended('tests SATISFIED')], [T], [Q, C]],
-    ['launched, nothing ended', [typed(Q, 'code')], [], [Q, C]],
-    ['the old code loop', [typed(C, ''), ...ended('SATISFIED')], [C, Q], [A]],
-    ['the old architecture loop', [typed(A, ''), ...ended('SATISFIED')], [A], [Q, C]],
-    ['an old loop behind a new one', [typed(Q, 'tests'), ...ended('tests SATISFIED'), typed(A, ''), ...ended('code SATISFIED')], [Q, T, A], [C]],
-    ['alfred-loop-quality, another type ended', [typed('alfred-loop-quality', 'tests'), ...ended('tests SATISFIED')], [T], [C, 'alfred-loop-quality']],
-    ['alfred-loop-quality, the code type ended', [typed('alfred-loop-quality', 'code'), ...ended('code SATISFIED')], [C, 'alfred-loop-quality'], [T]],
+    ['two ended and one blocked', [typed(Q, ''), ...ended('architecture SATISFIED'), ...reviewed, ...ended('code PLATEAU'), resultRow(undefined, 'Blocked: app tests - red baseline')], ['a:done c:done t:blocked'], [A, C, 'loop-quality architecture and code', 'npm test passes; loop-quality code', 'loop-quality code passed, tests green'], [T, Q]],
+    ['each ended, in one text', [typed(Q, 'all'), resultRow(undefined, '**Outcome**: architecture SATISFIED on round 1\n\n**Outcome**: code SATISFIED on round 1\n\n**Outcome**: tests SATISFIED on round 1')], ['a:done c:done t:done'], [Q, A, C, T], []],
+    ['the unit in work, with its own line', [typed(Q, 'code, tests'), ...ended('code SATISFIED')], ['c:work t:open'], [C], [T, Q]],
+    ['a line for a unit not yet in work', [typed(Q, 'code, tests'), ...ended('tests SATISFIED')], ['c:work t:open'], [], [T, C, Q]],
+    ['a line for a unit not started', [typed(Q, 'code'), ...ended('code SATISFIED')], ['c:open'], [], [C, Q]],
+    ['a line that names no type', [typed(Q, 'tests'), ...ended('SATISFIED')], ['t:open'], [], [Q, T, A, C]],
+    ['a type the run does not hold', [called(Q, 'tests'), ...ended('code SATISFIED')], ['t:open'], [], [Q, C, T]],
+    ['the one type of the run ended', [typed(Q, 'code'), ...ended('code SATISFIED')], ['c:done'], [Q, C, 'loop-quality code'], [T]],
+    ['blocked, on an Outcome line', [typed(Q, 'code'), resultRow(undefined, '**Outcome**: code BLOCKED on round 1')], ['c:blocked'], [], [Q, C]],
+    ['no run file for the call', [typed(Q, 'code'), ...ended('code SATISFIED')], [], [], [Q, C]],
+    ['one call, two runs taken', [typed(Q, 'code'), ...ended('code SATISFIED')], ['c:done', 'c:done'], [], [Q, C]],
+    ['launched, nothing ended', [typed(Q, 'code')], ['c:open'], [], [Q, C]],
+    ['the old code loop', [typed(C, ''), ...ended('SATISFIED')], [], [C, Q], [A]],
+    ['the old architecture loop', [typed(A, ''), ...ended('SATISFIED')], [], [A], [Q, C]],
+    ['an old loop behind a new one', [typed(Q, 'tests'), ...ended('tests SATISFIED'), typed(A, ''), ...ended('code SATISFIED')], ['t:done'], [Q, T, A], [C]],
+    ['alfred-loop-quality, another type ended', [typed('alfred-loop-quality', 'tests'), ...ended('tests SATISFIED')], ['t:done'], [T], [C, 'alfred-loop-quality']],
+    ['alfred-loop-quality, the code type ended', [typed('alfred-loop-quality', 'code'), ...ended('code SATISFIED')], ['c:done'], [C, 'alfred-loop-quality'], [T]],
   ];
-  for (const [name, turns, met, unmet] of rows) {
-    const tp = writeTranscript(dir, name.replace(/\W+/g, '-'), turns);
+  for (const [name, turns, runs, met, unmet] of rows) {
+    const sid = name.replace(/\W+/g, '-');
+    runs.forEach((units) => tookRun(dir, sid, units.split(' ').map((u) => [dir, u] as const)));
+    const tp = writeTranscript(dir, sid, turns);
     for (const line of [...met, ...unmet]) {
       writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${line} passed` }));
-      const r = gateWith(dir, 'git commit -am x', { transcript_path: tp });
+      const r = gateWith(dir, 'git commit -am x', { transcript_path: tp, session_id: sid });
       assert.equal(r.status, met.includes(line) ? 0 : 2, `${name} against '${line}': ${r.stderr.slice(0, 300)}`);
       if (!met.includes(line)) assert.match(r.stderr, /but no run of/);
     }
@@ -2289,18 +2311,65 @@ test('a loop-quality run proves its types for the projects it ran on, and for no
   };
   const opens = (r: { status: number | null; stderr: string }, name: string) => assert.equal(r.status, 0, `${name}: ${r.stderr.slice(0, 400)}`);
   const refused = (r: { status: number | null; stderr: string }, name: string, says: RegExp) => { assert.equal(r.status, 2, name); assert.match(r.stderr, says, name); };
-  opens(commit('named', app, [typed('code app', root), done]), 'the named project');
-  refused(commit('other', backend, [typed('code app', root), done]), 'another project', /loop-quality run here ran on app, not on backend/);
-  opens(commit('in-child', app, [typed('code', app), done]), 'typed in a project with no list');
-  refused(commit('in-child-other', backend, [typed('code', app), done]), 'typed in another project', /ran on app, not on backend/);
-  refused(commit('no-list', app, [typed('code', root), done]), 'a root whose picks cannot be read', /but no run of/);
-  refused(commit('no-words', app, [typed('code nowhere', root), done]), 'words that name no project', /but no run of/);
-  // the picks of the project ask are read from the run file of this session
-  const plan = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'stack', 'hooks', 'quality-run.js'), 'plan', '--skill', 'loop', '--projects', 'app', '--', 'code'],
-    { cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'picked-1' } });
-  assert.equal(plan.status, 0, plan.stderr);
-  opens(commit('picked', app, [typed('code', root), done], { session_id: 'picked-1' }), 'the picked project');
-  refused(commit('picked-other', backend, [typed('code', root), done], { session_id: 'picked-1' }), 'the project that was not picked', /ran on app, not on backend/);
+  const call = (name: string, repo: string, sid: string, rows: Row[] = [typed('code', root), done]) => commit(name, repo, rows, { session_id: sid });
+  tookRun(root, 'one', [[app, 'c:done']]);
+  opens(call('app', app, 'one'), 'the project the run was on');
+  refused(call('other', backend, 'one'), 'another project', /loop-quality run here ran on app, not on backend/);
+  refused(call('no-file', app, 'none', [typed('code app', root), done]), 'words alone', /but no run of/);
+  // only the units that ended: two projects of one run, and one line
+  tookRun(root, 'both', [[app, 'c:done'], [backend, 'c:open']]);
+  opens(call('both-app', app, 'both'), 'the unit that ended');
+  refused(call('both-backend', backend, 'both'), 'the unit that did not', /but no run of it/);
+  // two runs of the same words, the second only planned: each call has its own run
+  tookRun(root, 'twice', [[app, 'c:done']]);
+  tookRun(root, 'twice', [[backend, 'c:open']]);
+  const twice = [typed('code', root), done, typed('code', root)];
+  refused(call('twice-backend', backend, 'twice', twice), 'the run that only planned', /but no run of/);
+  // a resume: the units an earlier session ended, and the one in work here with its line
+  tookRun(root, 'r2', [[app, 'c:done'], [backend, 't:open']], { takers: ['r1', 'r2'], by: 'r1' });
+  opens(call('resumed', app, 'r2', [typed('resume', root), done]), 'a resumed run');
+  refused(call('resumed-backend', backend, 'r2', [typed('resume', root), done]), 'a resumed run, its open unit', /but no run of/);
+  tookRun(root, 'r3', [[app, 'c:done'], [backend, 'c:work']], { takers: ['r1', 'r3'], by: 'r1' });
+  opens(call('resumed-work', backend, 'r3', [typed('resume', root), done]), 'the unit in work after a resume');
+  // the same session: the line of the unit it closed itself is not the line of the one in work
+  tookRun(root, 'r4', [[app, 'c:done'], [backend, 'c:work']]);
+  refused(call('own-line', backend, 'r4'), 'another unit\'s line', /but no run of/);
+  opens(call('own-line-two', backend, 'r4', [typed('code', root), done, done]), 'its own line behind it');
+  // handed on: the run another session took gives its open units nothing here
+  tookRun(root, 'h1', [[app, 'c:open']], { takers: ['h1', 'h2'] });
+  refused(call('handed', app, 'h1'), 'a unit handed on', /but no run of/);
+  // with times, a call's run is the one taken between it and the next: a refused call takes none
+  const at = (ts: string, row: Row) => ({ ...row, timestamp: `2026-12-22T${ts}Z` });
+  tookRun(root, 'timed', [[app, 'c:done']], { at: '2026-12-22T10:05:00.000Z' });
+  opens(call('timed', app, 'timed', [at('10:00:00', typed('code nowhere', root)), at('10:04:00', typed('code', root)), done]), 'the take behind its own call');
+  refused(call('timed-early', app, 'timed', [at('10:06:00', typed('code', root)), done]), 'a take from before the call', /but no run of/);
+  // a linked worktree of the project is its repository
+  tookRun(root, 'tree', [[app, 'c:done']]);
+  const tree = path.join(root, 'app-wt');
+  spawnSync('git', ['-C', app, 'worktree', 'add', '-q', tree, '-b', 'wt']);
+  for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(tree, `${f}.txt`), forty());
+  opens(call('worktree', tree, 'tree'), 'a linked worktree');
+  if (process.platform === 'win32') return;
+  const shim = fs.mkdtempSync(path.join(os.tmpdir(), 'no-common-dir-'));
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(shim, 'git'), `#!/bin/sh\ncase "$*" in *git-common-dir*) exit 1;; esac\nexec ${real} "$@"\n`, { mode: 0o755 });
+  const tp = writeTranscript(root, 'mute', [typed('code', root), done]);
+  writeReceipt(app, 'COMMIT-GATE', commitReceipt(headOf(app), { first: `VERIFIED ${C} passed` }));
+  const mute = runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: tp, cwd: app, session_id: 'one' }, { env: { ...process.env, CLAUDE_PROJECT_DIR: app, PATH: `${shim}${path.delimiter}${process.env.PATH}` }, cwd: app });
+  fs.rmSync(shim, { recursive: true });
+  refused(mute, 'git cannot name the repository', /git cannot name the repository of app/);
+  assert.doesNotMatch(mute.stderr, /not on app/);
+});
+// What the refusal says of a type it read out of the line: the word, and the ';' that takes it out of the claim.
+test('a refused type names the word it was read from, and pushes for no report that was not made', () => {
+  const dir = scratchRepo();
+  tookRun(dir, 'word', [[dir, 'c:done']]);
+  const tp = writeTranscript(dir, 'word', [{ type: 'user', message: { role: 'user', content: '<command-name>/loop-quality</command-name>\n<command-args>code</command-args>' } }, resultRow(undefined, '**Outcome**: code SATISFIED on round 1')]);
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED loop-quality code/coverage passed' }));
+  const r = gateWith(dir, 'git commit -am x', { transcript_path: tp, session_id: 'word' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /'coverage' was read as the loop-test-coverage-quality type - where it claimed no run, split the line with ';' before it/);
+  assert.doesNotMatch(r.stderr, /print the review's report|meets it/);
 });
 
 // 2026-10-22, a side agent's note on the fix above: a VERIFIED line naming NO review skipped that check, so `VERIFIED the

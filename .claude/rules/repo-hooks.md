@@ -1023,6 +1023,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     reviewer seat (`codeReviewRan`) - unless the receipt says `carried:`; a PUSH line names what is published and is not
     judged (a side agent's note and the user's ruling 'Need any review run', 2026-10-22: `VERIFIED the checkpoint` passed
     with no review at all).
+    A `loop-quality` call proves by its run file alone (`quality-run-proof.mts`, a `HOOK_ENGINES` engine the gate
+    requires): the run that call planned or took - this session's takes between it and the next such call - and of it
+    the units that are done, or the started unit in work with its own `Outcome:` line, in the repository of the act.
+    Its words prove nothing, since two calls with the same words are two runs (2026-12-23).
     The newest review of the code must also have STARTED after the last change to every file the commit takes in (2s
     slack, the receipt check's): its time is the transcript row's `timestamp` (`lastCodeReviewMs`; a plan review never
     counts), and a file whose mtime is later is named, `review-code` on it asked for (`editedAfterReview`). A file gone

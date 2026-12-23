@@ -187,6 +187,19 @@ test('--root reads another project and leaves the current folder alone; a missin
     assert.match(from(['--root']), /^quality-state: failed \(no folder at --root/);
 });
 
+test('a --without outside the root, or a git read that fails, is never current; a --root that is a file is named', () =>
+{
+    const root = repo();
+    put(root, CODE, asOf(git(root, 'rev-parse', 'HEAD')));
+    const out = (args: string[]): string => execFileSync(process.execPath, [SCRIPT, ...args], { cwd: root, env: ENV, encoding: 'utf8' });
+    for (const outside of ['../side', path.join(TMP, 'away'), '.'])
+        assert.match(String(out(['--root', root, '--without', outside]).split('\n')[1]), /^code-quality: stale .*\(--without names no folder inside the project\)$/, outside);
+    put(root, '.git/index', 'garbage');
+    assert.match(String(out(['--root', root]).split('\n')[1]), /^code-quality: stale .*\(git failed\)$/);
+    const file = path.join(root, CODE);
+    assert.strictEqual(out(['--root', file]).trim(), `quality-state: failed (${file} is not a folder)`);
+});
+
 test('--without keeps a joined project out of the root\'s state, tracked or a repository of its own', () =>
 {
     const root = repo();

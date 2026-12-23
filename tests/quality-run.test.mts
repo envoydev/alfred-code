@@ -873,13 +873,29 @@ test('every root above a folder is searched, whatever the records between say', 
     const refused = workspace(['app']);
     put(path.join(refused.at('app'), '.alfred', 'workspace.json'), JSON.stringify({ parent: '../..' }));
     held('a refused parent', refused.root, refused.at('app'), account(), 'code app');
-    const unlisted = workspace(['backend']);
-    install(unlisted.at('app'), { parent: '..' });
-    held('a parent that does not list the child', unlisted.root, unlisted.at('app'), account(), 'code .');
     const low = workspace(['web/admin']);
     install(low.at('web'), {});
     put(path.join(low.at('web/admin'), '.alfred', 'workspace.json'), JSON.stringify({ parent: '..' }));
     held('a root that lists a grandchild', low.root, low.at('web/admin'), account(), 'code web/admin');
+});
+test('a root above that does not list this project stops nothing here, and one that cannot say does', () =>
+{
+    const w = workspace(['backend']);
+    install(w.at('app'), {});
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    const free = (name: string) => { const r = run(w.at('app'), acct, 's2', ...loop('code')); assert.strictEqual(r.code, 0, `${name}: ${r.err}`); };
+    assert.strictEqual(run(w.root, acct, 's1', ...loop('code .')).code, 0);
+    free('its live run');
+    put(path.join(runsAt(w.at('backend')), '20261222-100000-abcd.json'), '{"id');
+    free('the cut run file of its child');
+    put(path.join(w.at('backend'), '.alfred', 'workspace.json'), '{"ch');
+    free('the garbage record of its child');
+    const record = path.join(w.root, '.alfred', 'workspace.json');
+    put(record, '{"ch');
+    const r = run(w.at('app'), acct, 's2', ...loop('code'));
+    assert.strictEqual(r.code, 2, r.out.join('\n'));
+    assert.ok(r.err.startsWith(`the workspace file cannot be read: ${record}`), r.err);
 });
 test('a garbage record at any depth of the folders a run touches stops the run', () =>
 {
@@ -930,6 +946,32 @@ require('node:module').syncBuiltinESMExports();`);
     const r = spawnSync(process.execPath, ['--require', swap, SCRIPT, ...loop('code app')], { cwd: w.root, encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_CONFIG_DIR: acct, CLAUDE_CODE_SESSION_ID: 's1' } });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(fs.readFileSync(lock, 'utf8').endsWith(' another'), 'another call\'s lock stands');
+});
+test('a call killed while it took a stale lock away costs the next one seconds, and its leftovers go', () =>
+{
+    const dead = String(spawnSync(process.execPath, ['-e', '']).pid);
+    const acct = account();
+    session(acct, 's1');
+    for (const left of [dead, '']) // killed with its pid written, and before that
+    {
+        const w = workspace(['app']);
+        const guard = path.join(runsAt(w.root), 'claim.lock.break');
+        put(path.join(runsAt(w.root), 'claim.lock'), dead);
+        fs.mkdirSync(guard);
+        if (left) put(path.join(guard, left), '');
+        const from = Date.now();
+        const r = run(w.root, acct, 's1', ...loop('code app'));
+        assert.strictEqual(r.code, 0, r.err);
+        assert.ok(Date.now() - from < 12000, `${left || 'no pid'}: ${Date.now() - from} ms`);
+    }
+    const w = workspace(['app']);
+    const at = (name: string) => path.join(runsAt(w.root), name);
+    const gone = [`x.json.${dead}.tmp`, `claim.lock.${dead}-0a1b.tmp`, `${dead}.tmp`];
+    const kept = `x.json.${process.pid}.tmp`;
+    for (const name of [...gone, kept, `claim.lock.break/${dead}`]) put(at(name), '');
+    assert.strictEqual(run(w.root, acct, 's1', ...loop('code app')).code, 0);
+    for (const name of [...gone, 'claim.lock.break']) assert.ok(!fs.existsSync(at(name)), name);
+    assert.ok(fs.existsSync(at(kept)), 'a live call\'s file stays');
 });
 test('with a stale lock lying there, two calls never both act, however late one takes it away', async () =>
 {

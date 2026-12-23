@@ -88,7 +88,6 @@ test('a navigation lookup is a read: a designer\'s or verifier\'s first symbol l
     finally { p.rm(); }
 });
 
-// 2026-10-22, the user's ruling 'Hold both, steer off Grep': a Grep or an LSP call reads code as a Read does, so a judge that
 // A session record an older version wrote holds one `part`, 'chain' for every type: the run it records reads the docs as before.
 test('a record from before the update is read by its part', () =>
 {
@@ -107,6 +106,7 @@ test('a record from before the update is read by its part', () =>
     finally { p.rm(); }
 });
 
+// 2026-10-22, the user's ruling 'Hold both, steer off Grep': a Grep or an LSP call reads code as a Read does, so a judge that
 // greps instead of locating no longer skips the parts its start could not hold - and a held Grep says to locate instead.
 test('a Grep or an LSP call is a read: a judge\'s first one is held like its first Read, and a held Grep steers to the navigation server', () =>
 {

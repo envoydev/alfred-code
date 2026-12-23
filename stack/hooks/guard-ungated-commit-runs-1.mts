@@ -160,6 +160,7 @@ ctx.reviewKind = reviewWords.reviewKind || (() => null);
 ctx.outcomeParts = reviewWords.outcomeParts || (() => []);
 ctx.reviewsMet = reviewWords.reviewsMet || ((name) => [ctx.bareSkill(name)]);
 ctx.reviewsAsked = reviewWords.reviewsAsked || ((name) => [ctx.reviewKind(name)].filter(Boolean));
+ctx.reviewsRead = reviewWords.reviewsRead || (() => []);
 ctx.REVIEW_SKILL = reviewWords.REVIEW_SKILL || NEVER;
 ctx.REVIEW_SEAT = reviewWords.REVIEW_SEAT || NEVER;
 ctx.reviewTargets = reviewWords.reviewTargets || (() => []);

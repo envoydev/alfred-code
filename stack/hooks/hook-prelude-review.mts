@@ -156,8 +156,10 @@ export function qualityParts(skill: unknown, args: unknown, open: (skill: 'captu
 // that way. The verdicts that end a type are the loop skills' own; BLOCKED ends none, and a line that offers two is a template.
 const ENDING = 'SATISFIED|PLATEAU|CAPPED';
 const OUTCOME_LINES = /^[ \t>|*_-]*Outcome(?:\*\*|__)?[ \t]*(?::|\||-[ \t])(.*)$/gm;
-const ENDED = new RegExp(`^[\\s*_|\`]*([A-Za-z-]+)[*_\`]*[ \\t]+[*_\`]*(?:${ENDING})\\b(?![*_\`]*[ \\t]*(?:/|\\||or\\b)[ \\t]*[*_\`]*(?:${ENDING}|BLOCKED))`);
-export const outcomeParts = (text: unknown): string[] => [...String(text ?? '').matchAll(OUTCOME_LINES)].flatMap((m) => namedParts(ENDED.exec(String(m[1]))?.[1] ?? ''));
+// Between the two: a project in brackets, then ':' or ' -'. A line that holds a placeholder is a template too.
+const ENDED = new RegExp(`^[\\s*_|\`]*([A-Za-z-]+)[*_\`]*(?:[ \\t]*\\([^)\\n]*\\))?(?:[ \\t]*:|[ \\t]+-)?[ \\t]+[*_\`]*(?:${ENDING})\\b(?![*_\`]*[ \\t]*(?:/|\\||,|or\\b)[ \\t]*[*_\`]*(?:${ENDING}|BLOCKED))`);
+const PLACEHOLDER = /<(?:k|n|type|verdict|round|unit|project)>/i;
+export const outcomeParts = (text: unknown): string[] => [...String(text ?? '').matchAll(OUTCOME_LINES)].flatMap((m) => (PLACEHOLDER.test(String(m[1])) ? [] : namedParts(ENDED.exec(String(m[1]))?.[1] ?? '')));
 // What a run of a review proves to the commit gate. A loop-quality run proves the older loop of each type it holds whose own unit ended
 // (`ended`, by the result lines), and its own name only where every one of them did; a resume's types cannot be read here, so it waits
 // for each. The older code loop still proves `loop-quality`, which was its name.
@@ -171,27 +173,40 @@ export function reviewsMet(name: unknown, args: unknown, ended: readonly string[
     const done = held.filter((part) => ended.includes(part));
     return [...(done.length === held.length ? [b] : []), ...done.map((part) => `loop-${part}`)];
 }
-// The types a text holds anywhere: a word that is one, or a 'code/tests' whose every piece is. A path is none.
-function typesIn(text: string): string[]
+// The types a text holds anywhere, each with the word it was read from: a word that is one, or a 'code/tests' whose every piece is. A
+// path is none.
+function typesIn(text: string): Array<[string, string]>
 {
-    const found = new Set((text.match(/[\w./-]+/g) ?? []).flatMap((word) =>
+    const found = new Map<string, string>();
+    for (const word of text.match(/[\w./-]+/g) ?? [])
     {
-        const types = word.replace(/^[./-]+|[./-]+$/g, '').split('/').map((piece) => namedParts(piece)[0] ?? '');
-        return types.every(Boolean) ? types : [];
-    }));
-    return PARTS.filter((part) => found.has(part));
+        const pieces = word.replace(/^[./-]+|[./-]+$/g, '').split('/');
+        const types = pieces.map((piece) => namedParts(piece)[0] ?? '');
+        if (types.every(Boolean)) types.forEach((type, i) => { if (!found.has(type)) found.set(type, pieces[i] as string); });
+    }
+    return PARTS.flatMap((part) => (found.has(part) ? [[part, found.get(part) as string] as [string, string]] : []));
 }
-// What a receipt's line asks for where it names a review. For `loop-quality`, each type in the clause that names it, before the name and
-// behind it. `alfred-loop-quality` was the code loop, so it asks for the code type.
-export function reviewsAsked(name: unknown, after: unknown, before: unknown = ''): string[]
+// A test RESULT names no type: a test command or a kind of test, and 'tests green' or 'tests: 40/40'. An outcome is a claim all the
+// same where it stands right behind the name, or joined to another type ('code and tests passed').
+const TEST_RUN = /\b(?:npm|pnpm|yarn|bun|dotnet|cargo|go|node[ \t]+--)[ \t]*(?:run[ \t]+)?tests?\b|\btest[ \t]+suites?\b|\b(?:unit|integration|e2e|full)[ \t]+tests?\b/gi;
+const TEST_OUTCOME = /\btests?\b[ \t]*:?[ \t]*(?:\d+|(?:(?:are|all|now|still)[ \t]+)*(?:green|pass(?:es|ed|ing)?|ok)\b)/gi;
+const JOINED = /(?:architecture|code|tests?)[*_`]*[ \t]*(?:and|&|\+|\/)[ \t*_`]*$/i;
+const RIGHT_BEHIND = /^(?:['\u2019]s)?[^A-Za-z,|]*(?:(?:on|for)[^A-Za-z,|]+)?$/;
+const noResults = (text: string, behindName: boolean): string => text.replace(TEST_RUN, ' ')
+    .replace(TEST_OUTCOME, (hit, at: number, all: string) => (JOINED.test(all.slice(0, at)) || (behindName && RIGHT_BEHIND.test(all.slice(0, at))) ? hit : ' '));
+// What a receipt's line asks for where it names a review, each with the word that asked for it ('' for the name itself). For
+// `loop-quality`, each type in the clause that names it, before the name and behind it. `alfred-loop-quality` was the code loop, so it
+// asks for the code type.
+export function reviewsRead(name: unknown, after: unknown, before: unknown = ''): Array<[string, string]>
 {
-    if (/(?:^|:)alfred-loop-quality$/i.test(String(name ?? '').trim())) return ['loop-code-quality'];
+    if (/(?:^|:)alfred-loop-quality$/i.test(String(name ?? '').trim())) return [['loop-code-quality', '']];
     const kind = reviewKind(name);
-    if (kind !== 'loop-quality') return [kind];
+    if (kind !== 'loop-quality') return [[kind, '']];
     const clause = /[.;]\s|\n/;
-    const parts = typesIn(`${String(before ?? '').split(clause).at(-1) ?? ''} ${String(after ?? '').split(clause)[0] ?? ''}`);
-    return parts.length ? parts.map((part) => `loop-${part}`) : [kind];
+    const parts = typesIn(`${noResults(String(before ?? '').split(clause).at(-1) ?? '', false)} ${noResults(String(after ?? '').split(clause)[0] ?? '', true)}`);
+    return parts.length ? parts.map(([part, word]) => [`loop-${part}`, word]) : [[kind, '']];
 }
+export const reviewsAsked = (name: unknown, after: unknown, before: unknown = ''): string[] => reviewsRead(name, after, before).map(([kind]) => kind);
 // A review the checkpoint names: the house verify skills and loops, review-code and review-security, or a verifier /
 // reviewer seat - never Claude Code's built-in reviews (2026-10-22, the user's ruling 'use ours').
 export const REVIEW_SKILL = /(?:^|:)(?:(?:project-|task-)?verify-(?:code|plan)|quality-loop|(?:alfred-)?loop-(?:quality|code-quality|architecture-quality|test-coverage(?:-quality)?)|review-(?:code|security))$/i;
