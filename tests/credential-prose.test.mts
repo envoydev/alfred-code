@@ -145,7 +145,37 @@ const TODOS = [
     '#### Topic: revoke token flows', 'Revoke the token on uninstall.', 'Revoke the token on user removal.', 'The scheduler can purge the job history every week.',
     'Purge stale cache keys on deploy: purge the cache key each hour.', 'Rotate the session key at midnight each day.', 'The rule in the policy: rotate the root password every 6 months.',
 ];
-test('the to-dos that were released stay released', () => assert.deepStrictEqual(TODOS.filter((t) => !credentialTodo(t)), []));
+// a release is a closed shape: an exposure word anywhere, or a person in the prose, holds it
+const TURNED = [
+    'A debug statement wrote it to the console. Rotate the key on every change.',
+    'The smoke test reports it in its failure text. Add a task to revoke the token.',
+    'The SMTP password was among the lines returned. Rotate the password each quarter.',
+    'The screen displays it. Regenerate the key every 90 days.',
+    'The bearer came back in the curl response. Revoke the token on logout.',
+    'The live value is now in the history file. Rotate the key every year.',
+    'It was read from the env file. Rotate the key every month.',
+    'It was unmasked in the pod description. Rotate the signing key each quarter.',
+    'It went out by mistake. Rotate the key every 90 days.',
+    'I saw it. Rotate the key every 90 days.',
+    'Your screenshot has it. Regenerate the password on change.',
+    'Rotate the key every 90 days, as it matters to me.',
+    'Rotate OPENAI_API_KEY now.',
+    'The API_TOKEN line is there. Revoke the token each month.',
+];
+test('held: an exposure word, a person or a name with an underscore', () => assert.deepStrictEqual(TURNED.filter((t) => credentialTodo(t)), []));
+
+test('held: a transcript rewritten in place and longer', () =>
+{
+    const filler = say('x'.repeat(4000));
+    const file = transcript([typed, filler, say(RELEASED[0]!)]);
+    const s = session(RELEASED[0]!, [], { transcript_path: file });
+    released(s);
+    // the value now stands inside the part already scanned, and the file is longer than before
+    fs.writeFileSync(file, [...toolRows(shape()), filler, say(RELEASED[0]!), say(RELEASED[0]!)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    held(s);
+});
+
+test('the to-dos that were released stay released',() => assert.deepStrictEqual(TODOS.filter((t) => !credentialTodo(t)), []));
 
 // The 'named' route needs a whole read of the session that saw no value at all.
 const toolRows = (value: string): Row[] => [typed, { type: 'assistant', message: { id: 'r', content: [{ type: 'tool_use', id: 'u1', name: 'Bash', input: { command: 'cat notes' } }] } },

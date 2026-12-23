@@ -228,21 +228,25 @@ export function credentialScan(ctx: StopContractContext): ScanInto & { read: boo
   try {
     const st = fs.statSync(p);
     const file = scanStateFile(ctx, p);
+    const bytes = (from: number, to: number) => {
+      const b = Buffer.alloc(to - from);
+      const fd = fs.openSync(p, 'r');
+      try { if (fs.readSync(fd, b, 0, b.length, from) !== b.length) throw new Error('the transcript was read in part'); } finally { fs.closeSync(fd); }
+      return b;
+    };
+    // the last bytes before the read point: a file rewritten in place and longer no longer holds them there
+    const tailAt = (end: number) => bytes(Math.max(0, end - 64), end).toString('base64');
     let state: ScanState | null = null;
     try {
       const o = JSON.parse(fs.readFileSync(file, 'utf8'));
       seen = !!o && o.path === p && (o.seen === true || o.any >= 0);
-      if (o && o.v === 3 && o.path === p && o.ino === st.ino && Number.isInteger(o.scanned) && o.scanned <= st.size && Number.isInteger(o.lines)) state = o;
+      if (o && o.v === 3 && o.path === p && o.ino === st.ino && Number.isInteger(o.scanned) && o.scanned <= st.size && Number.isInteger(o.lines) && o.tail === tailAt(o.scanned)) state = o;
     } catch { /* absent or torn: a cold scan */ }
     if (!state) {
       const from = Math.max(0, st.size - SCAN_COLD_BYTES);
-      state = { v: 3, path: p, ino: st.ino, scanned: from, lines: 0, whole: from === 0, parsed: false, seen, ...empty };
+      state = { v: 3, path: p, ino: st.ino, scanned: from, tail: '', lines: 0, whole: from === 0, parsed: false, seen, ...empty };
     }
-    const buf = Buffer.alloc(st.size - state.scanned);
-    const fd = fs.openSync(p, 'r');
-    let got: number;
-    try { got = fs.readSync(fd, buf, 0, buf.length, state.scanned); } finally { fs.closeSync(fd); }
-    if (got !== buf.length) throw new Error('the transcript was read in part');
+    const buf = bytes(state.scanned, st.size);
     const cut = buf.lastIndexOf(10) + 1;
     const done = cut ? buf.toString('utf8', 0, cut).split('\n') : [];
     done.pop();   // the empty string after the last newline
@@ -251,6 +255,7 @@ export function credentialScan(ctx: StopContractContext): ScanInto & { read: boo
     state.seen ||= state.any >= 0;
     state.lines += done.length;
     state.scanned += cut;
+    state.tail = tailAt(state.scanned);
     try { const tmp = `${file}.${process.pid}`; fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, file); } catch { /* the next run scans cold */ }
     const result = { user: state.user, any: state.any, block: state.block, answer: state.answer, read: state.whole && state.parsed, seen: state.seen };
     if (cut < buf.length) scanRow(ctx, buf.toString('utf8', cut), state.lines, result);

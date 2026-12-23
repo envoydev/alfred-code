@@ -41,7 +41,7 @@ export type AskQuestion = { question?: unknown, header?: unknown, options?: unkn
 /** the first credential shape a transcript shows in a user row or a tool result (credentialScan) */
 export type Exposure = { at: number, key: string, id: string | null };
 export type ScanInto = { user: Exposure | null, any: number, block: number, answer: number };
-export type ScanState = ScanInto & { v: number, path: string, ino: number, scanned: number, lines: number, whole: boolean, parsed: boolean, seen: boolean };
+export type ScanState = ScanInto & { v: number, path: string, ino: number, scanned: number, tail: string, lines: number, whole: boolean, parsed: boolean, seen: boolean };
 /** a transcript row that carries a message (turnWork and execLineMissed keep only those) */
 export type MessageRow = Row & { message: NonNullable<Row['message']> };
 export type ParkedState = { acts: boolean, unnamed: Array<Record<string, unknown>> };
