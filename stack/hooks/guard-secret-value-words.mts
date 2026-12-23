@@ -125,7 +125,8 @@ export const unnumbered = (name: unknown): string => {
     let at = end;
     while (at > 0 && s.charCodeAt(at - 1) >= 48 && s.charCodeAt(at - 1) <= 57) at--;
     if (at === end || s.slice(Math.max(0, at - 4), at).toLowerCase() === 'auth') return s.slice(0, end);
-    end = at > 0 && '_-.:'.includes(s[at - 1] as string) ? at - 1 : at;
+    // .NET's environment spelling of an array item puts two (`Smtp__Password__1`)
+    end = at > 0 && '_-.:'.includes(s[at - 1] as string) ? (s.startsWith('__', at - 2) ? at - 2 : at - 1) : at;
   }
 };
 export const isSampleValue = (key: unknown, v: unknown): boolean => {
@@ -134,7 +135,10 @@ export const isSampleValue = (key: unknown, v: unknown): boolean => {
   if (MODE_WORDS.has(s) || ORIGIN_URL.test(s)) return true;
   const name = unnumbered(key);
   if (BARE_KEY.test(name) && !credentialLike(s)) return true;
-  return [String(key), name].some((k) => s.toLowerCase() === k.toLowerCase()) || /\s/.test(s) || TEMPLATE_VALUE.test(s) || s.startsWith('MII')
+  return [String(key), name].some((k) => s.toLowerCase() === k.toLowerCase())
+    // a form's second field: `password2 = password1`, as `password = password`
+    || (name !== String(key) && /^\D+\d{1,2}$/.test(s) && unnumbered(s).toLowerCase() === name.toLowerCase())
+    || /\s/.test(s) || TEMPLATE_VALUE.test(s) || s.startsWith('MII')
     || /^(?:true|false|yes|no|on|off|null|none|nil)$/i.test(s) // a switch (`auth: true`), not a secret
     || FILE_PATH.test(s) // where a key lives (`ssl_certificate_key /etc/nginx/site.key;`, `SSH_KEY=~/.ssh/id_rsa`), not the key
     || (NON_ASCII.test(s) && !SECRET_SHAPE.test(s))
@@ -171,9 +175,10 @@ export const storeValueMasked = (key: unknown, value: string) => isLive(value) &
 // `DATABASE_URL`), so the key test never saw it. Measured: a Staging Postgres and Redis password printed raw
 // in the redacted view whose header promised no value enters the chat. The value is judged like any other -
 // a `${VAR}` placeholder or a template word is not live - and only the password part is masked.
-const EMBEDDED_PAIR = /((?:^|[;,])\s*(?:password|pwd)\s*=\s*)([^;,]*)/gi;
+// The name is taken with its number (`Password2`), which `unnumbered` reads: group 2 is the name, group 3 the value.
+const EMBEDDED_PAIR = /((?:^|[;,])\s*((?:password|pwd)(?:[_.:-]{0,2}\d+)?(?:[_.:-]{1,2}\d+)*)\s*=\s*)([^;,]*)/gi;
 // L1-11: a pair after a blank (`host=db user=app password=x`, libpq's DSN) ends at the next blank; the `;` and `,` pairs above keep their own reading.
-const EMBEDDED_SPACE_PAIR = /((?<=[^;,\s])\s+(?:password|pwd)\s*=\s*)(?!<set \()([^;,\s]*)/gi;
+const EMBEDDED_SPACE_PAIR = /((?<=[^;,\s])\s+((?:password|pwd)(?:[_.:-]{0,2}\d+)?(?:[_.:-]{1,2}\d+)*)\s*=\s*)(?!<set \()([^;,\s]*)/gi;
 // The scheme is read backwards from the `://`, not forwards from each word boundary: a long `a.b.c...` run cost the square
 // of its length, and the masker's time with it (G2-16). Group 1 starts at the `://`; the scheme before it stays as written.
 export const EMBEDDED_URL = /(:\/\/(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s:/@]*:)([^@\s/]+)(?=@)/gi;
@@ -182,12 +187,13 @@ export const EMBEDDED_URL = /(:\/\/(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s:/@]*:)([^@\
 const EMBEDDED_BEARER = /(\bBearer +)([A-Za-z0-9\-._~+/]+=*)(?![A-Za-z0-9\-._~+/=$%{#])/gi;
 const bearerToken = (t: string) => isLive(t) && (SECRET_SHAPE.test(t) || (credentialLike(t) && holdsCredential('password', t)));
 export const embeddedCredential = (v: unknown) => typeof v === 'string'
-  && ([...v.matchAll(EMBEDDED_PAIR), ...v.matchAll(EMBEDDED_SPACE_PAIR), ...v.matchAll(EMBEDDED_URL)].some((m) => holdsCredential('password', m[2]))
+  && ([...v.matchAll(EMBEDDED_PAIR), ...v.matchAll(EMBEDDED_SPACE_PAIR)].some((m) => holdsCredential(m[2], m[3]))
+    || [...v.matchAll(EMBEDDED_URL)].some((m) => holdsCredential('password', m[2]))
     || [...v.matchAll(EMBEDDED_BEARER)].some((m) => bearerToken(m[2] as string)));
 export const maskBearer = (v: string, mask: (value: string) => string): string => v.replace(EMBEDDED_BEARER, (all, head, tok) => (bearerToken(tok) ? head + mask(tok) : all));
 export const maskEmbedded = (v: string, mask: (value: string) => string): string => maskBearer(v
-  .replace(EMBEDDED_PAIR, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all))
-  .replace(EMBEDDED_SPACE_PAIR, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all))
+  .replace(EMBEDDED_PAIR, (all, head, name, val) => (holdsCredential(name, val) ? head + mask(val) : all))
+  .replace(EMBEDDED_SPACE_PAIR, (all, head, name, val) => (holdsCredential(name, val) ? head + mask(val) : all))
   .replace(EMBEDDED_URL, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all)), mask);
 // A file-SHAPE tell: a basename ending .example / .sample / .template / .dist ships the KEYS, never
 // the values - judging it blocks the one file a session legitimately reads to learn what to fill in.

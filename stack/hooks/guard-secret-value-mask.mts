@@ -46,8 +46,9 @@ export function maskXmlLine(line: string, mask: Masker, creds: Set<string>, file
   return line;
 }
 // ---- a private key block in printed output (G2-18) ------------------------------------------------------------------
-// Read over the whole text, not line by line: a block cut short hides only the base64 lines it has, and one with no
-// BEGIN is known by the END under it. A bare BEGIN line was shown before this, its first dash read as a diff's `-`.
+// Read over the whole text, not line by line. A BEGIN line opens a block, and in it every line that can be key text is
+// hidden, whatever stands before or after it; a line of words ends the block. A block with no BEGIN is known by the END
+// under it. A bare BEGIN line was shown before this, its first dash read as a diff's `-`.
 const KEY_ARMOUR = `-----(?:BEGIN|END) (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`;
 const KEY_BEGIN = new RegExp(KEY_ARMOUR.replace('(?:BEGIN|END)', 'BEGIN'));
 const KEY_END = new RegExp(KEY_ARMOUR.replace('(?:BEGIN|END)', 'END'));
@@ -58,72 +59,151 @@ const LINE_PREFIX = /^(?:[ \t]*\d+(?:\t|→)|\S*[:-])?[ \t]*(?:[+<>-]+[ \t]*)?/;
 const ONLY_PREFIX = new RegExp(`${LINE_PREFIX.source}["'\`]?$`);
 // A body line: base64 (or a PGP checksum), with the quotes, written newlines and joining marks of a string around it.
 const BODY_LINE = /^["'`]?([A-Za-z0-9+/]+={0,2}|=[A-Za-z0-9+/]{4})(?:\\+[rn])*["'`]?[ \t]*(?:[+,\\.]+[ \t]*)?$/;
-// What may follow BEGIN on its own line where the body starts below it; anything else there makes it a mention.
-const BEGIN_REST = /^(?:\\+[rn])*["'`]?[ \t]*(?:[+,\\.]+[ \t]*)?$/;
 const ARMOUR_HEADER = /(?:^|[\t :+<>-])(?:Proc-Type|DEK-Info|Version|Comment|MessageID|Hash|Charset):(?:[ \t]|$)/;
-// The shortest first line a block with no END under it is taken at: a word such as `EOF` behind a BEGIN is no key.
-const FIRST_BODY_MIN = 16;
-// The head of a BEGIN line read as a prefix of the lines under it (a log stamp, a `svc-1  | `), up to this length.
+// Where a print moves on to another commit or file, and a block with it.
+const NEXT_SECTION = /^(?:commit [0-9a-f]{7,}\b|diff --git |(?:\+\+\+|---) [ab]\/)/;
+// Colour codes, and the spaces a copied page holds: taken off a line before it is judged.
+const COLOUR = /\x1b\[[0-?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+const UNICODE_SPACE = /[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]/g;
+const ODD_CHAR = /[\x1b\x80-\uffff]/;
+const plain = (line: string) => (ODD_CHAR.test(line) ? line.replace(COLOUR, '').replace(UNICODE_SPACE, ' ') : line).trimEnd();
+// Marks that hold letters or digits and are no text: a written newline, `cat -v`'s CR, a tag, an entity.
+const MARKS = /\^M|(?<!\\)\\+[rnt]|<\/?[A-Za-z][^<>]{0,40}>|&#?\w{1,8};/g;
+const RUNS = /[A-Za-z0-9+/=]+/g;
+const LETTER_OR_DIGIT = /[A-Za-z0-9]/;
+// A run long enough to be key text, both letter cases in it (a commit hash has one): BODY_RUN_MIN characters with a
+// digit or a `+` among them, or SURE_RUN_MIN. A shorter run of letters alone is a name in code, such as `loadTheNextThing`.
+const LONG_RUNS = /[A-Za-z0-9+/]{16,}/g;
+const BODY_RUN_MIN = 16;
+const SURE_RUN_MIN = 32;
+// A short token with no other text on its line is the last line of a body; this short, a line number.
+const LONE_TOKEN_MIN = 4;
+// The head of a BEGIN or END line read as a prefix of the body lines (a log stamp, a `svc-1  | `), up to this length.
 const HEAD_MAX = 200;
 export const KEY_LINE = '<private key line>';
 // The collected value that is an armour line alone (a dotenv reader's first line of a key): no secret, and masking it
 // first would leave the block with no BEGIN to read the body by.
 export const ARMOUR_ONLY = /^\s*["'`]?-----(?:BEGIN|END) [A-Z0-9 ]*-----(?:\\+[rn])*["'`]?\s*$/;
-export type KeyLines = { hidden: Map<number, string>, blocks: number[] };
-// its own end blanks are optional: a blank line behind a stamp is printed without them
-const headPattern = (head: string) => new RegExp(`^${head.trimEnd().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\d+/g, '\\d+')}[ \\t]*`);
-function bodyOf(line: string, head: RegExp | null): { prefix: string, data: string | null, rest: string } {
-  const text = line.trimEnd();
-  const own = head && head.exec(text);
-  const prefix = own && (own[0].length === text.length || BODY_LINE.test(text.slice(own[0].length))) ? own[0] : (LINE_PREFIX.exec(text) as RegExpExecArray)[0];
-  const rest = text.slice(prefix.length);
-  return { prefix, data: (BODY_LINE.exec(rest) || [])[1] ?? null, rest };
+// its numbers and blanks may differ from line to line, and a blank line behind a stamp is printed with no end blanks
+const headPattern = (head: string) => new RegExp(`^${head.trimEnd().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[ \t]+/g, '[ \\t]+').replace(/\d+/g, '\\d+')}[ \\t]*`);
+const prefixOf = (text: string, head: RegExp | null): string => (head && head.exec(text)?.[0]) ?? (LINE_PREFIX.exec(text) as RegExpExecArray)[0];
+const mixedCase = (data: string) => /[a-z]/.test(data) && /[A-Z]/.test(data);
+const keyRunAt = (text: string): number => {
+  for (const m of text.matchAll(LONG_RUNS)) if (mixedCase(m[0]) && (m[0].length >= SURE_RUN_MIN || /[0-9+]/.test(m[0]))) return m.index;
+  return -1;
+};
+const tokensOf = (text: string) => [...text.matchAll(RUNS)].filter((m) => LETTER_OR_DIGIT.test(m[0]));
+// One line inside an open block: key text (`keep` is what stays before the placeholder, `sure` that it can be nothing
+// else), marks alone, or text.
+function inBlock(text: string, head: RegExp | null): { keep: string, sure: boolean } | 'marks' | 'text' {
+  const prefix = prefixOf(text, head);
+  const run = keyRunAt(text);
+  const upTo = (at: number) => text.slice(0, Math.min(prefix.length, run < 0 ? at : Math.min(at, run)));
+  const data = BODY_LINE.exec(text.slice(prefix.length))?.[1];
+  if (data !== undefined) return { keep: upTo(prefix.length), sure: data.length >= BODY_RUN_MIN };
+  if (run >= 0) return { keep: upTo(run), sure: true };
+  const bare = text.replace(MARKS, (mark) => ' '.repeat(mark.length));
+  const own = tokensOf(bare.slice(prefix.length));
+  if (!own.length && head?.test(text)) return 'marks'; // a blank line behind the block's own stamp
+  const [only, second] = own.length ? own : tokensOf(bare).filter((m) => m[0].length >= LONE_TOKEN_MIN);
+  if (second) return 'text';
+  if (!only) return 'marks';
+  return { keep: upTo(own.length ? prefix.length + only.index : only.index), sure: only[0].length >= BODY_RUN_MIN };
 }
-// The lines of a text (split on `\n`) that are a private key's body, each with the prefix it keeps, and for each block
-// the index of its BEGIN line, -1 where it has none.
-export function keyLines(lines: string[]): KeyLines {
+const mixedDigit = (data: string) => mixedCase(data) && /\d/.test(data);
+// How many of the lines above an END with no BEGIN, nearest first, are key text: full lines of one length (a diff's mark
+// may take one character off), only the last one shorter, and a first one cut in its middle. Words and hashes are none.
+function tailLines(data: string[]): number {
+  const from = /^=[A-Za-z0-9+/]{4}$/.test(data[0] ?? '') ? 1 : 0; // a PGP checksum
+  const last = data[from];
+  const above = data[from + 1];
+  if (last === undefined) return from;
+  let n = from + 1;
+  if (above !== undefined && above.length >= SURE_RUN_MIN && mixedCase(above) && last.length <= above.length + 1) {
+    while (n < data.length && Math.abs((data[n] as string).length - above.length) <= 1 && mixedCase(data[n] as string)) n++;
+  } else if (!(last.length >= SURE_RUN_MIN && mixedCase(last))) {
+    return (last.endsWith('=') && last.length % 4 === 0) || (last.length >= BODY_RUN_MIN && mixedDigit(last)) ? n : from;
+  }
+  const cut = data[n];
+  return cut !== undefined && cut.length < (data[n - 1] as string).length && cut.length >= BODY_RUN_MIN && mixedDigit(cut) ? n + 1 : n;
+}
+// The lines that are a private key's body, each with what stays before the placeholder, and for each block the index of
+// its BEGIN line, -1 where it has none.
+function keyLines(lines: string[]): { hidden: Map<number, string>, blocks: number[] } {
   const hidden = new Map<number, string>();
   const blocks: number[] = [];
-  lines.forEach((line, i) => {
+  const texts = lines.map(plain);
+  texts.forEach((line, i) => {
     const begin = KEY_BEGIN.exec(line);
-    if (begin && BEGIN_REST.test(line.slice(begin.index + begin[0].length).trimEnd())) {
+    const end = KEY_END.exec(line);
+    if (begin && !end) {
       const head = begin.index && begin.index <= HEAD_MAX ? headPattern(line.slice(0, begin.index)) : null;
       const found: Array<[number, string]> = [];
       let headers: Array<[number, string]> = []; // hidden only where a body line or the END follows them
       const keep = () => { for (const h of headers) found.push(h); headers = []; };
-      let first = 0;
+      let sure = false;
       let ended = false;
-      // blank lines and armour headers are read over wherever they stand, so no base64 behind one shows
-      for (let j = i + 1; j < lines.length; j++) {
-        const next = lines[j] as string;
+      for (let j = i + 1; j < texts.length; j++) {
+        const next = texts[j] as string;
         if (KEY_END.test(next)) { ended = true; keep(); break; }
-        if (KEY_BEGIN.test(next)) break; // the next block's own, so each line is read for one BEGIN
+        if (KEY_BEGIN.test(next) || NEXT_SECTION.test(next)) break; // each line is read for one BEGIN
         // a header before its value is read as one: `Version: x` would pass for a body line past its prefix
-        if (ARMOUR_HEADER.test(next)) { headers.push([j, (LINE_PREFIX.exec(next) as RegExpExecArray)[0]]); continue; }
-        const b = bodyOf(next, head);
-        if (b.data !== null) { first ||= b.data.length; keep(); found.push([j, b.prefix]); continue; }
-        if (b.rest) break;
+        if (ARMOUR_HEADER.test(next)) { headers.push([j, prefixOf(next, null)]); continue; }
+        const read = inBlock(next, head);
+        if (read === 'text') break;
+        if (read === 'marks') continue;
+        sure ||= read.sure;
+        keep();
+        found.push([j, read.keep]);
       }
-      if (first && (ended || first >= FIRST_BODY_MIN)) { for (const [j, prefix] of found) hidden.set(j, prefix); blocks.push(i); }
+      if (found.length && (sure || ended)) { for (const [j, stays] of found) hidden.set(j, stays); blocks.push(i); }
     }
-    const end = KEY_END.exec(line);
-    // a long head is no prefix, and the anchored pattern is tried on a short one only
-    if (!end || end.index > HEAD_MAX || !ONLY_PREFIX.test(line.slice(0, end.index))) return;
-    const head = end.index ? headPattern(line.slice(0, end.index)) : null;
-    let added = false;
+    if (!end || end.index > HEAD_MAX) return;
+    // the END line's prefix counts where it is a print's own, or the lines above it carry the same shape of it
+    const before = line.slice(0, end.index);
+    const bare = ONLY_PREFIX.test(before);
+    const head = end.index ? headPattern(before) : null;
+    const rows: Array<[number, string, string]> = [];
     let joined = false;
     for (let j = i - 1; j >= 0; j--) {
       if (hidden.has(j)) { joined = true; break; }
-      const b = bodyOf(lines[j] as string, head);
-      if (b.data === null) break;
-      hidden.set(j, b.prefix);
-      added = true;
+      const above = texts[j] as string;
+      if (!bare && !head?.test(above)) break;
+      const prefix = prefixOf(above, head);
+      const data = BODY_LINE.exec(above.slice(prefix.length))?.[1];
+      if (data === undefined) break;
+      rows.push([j, prefix, data]);
     }
-    if (added && !joined) blocks.push(-1);
+    // under a hidden line every one is that block's own
+    const n = joined ? rows.length : tailLines(rows.map((r) => r[2]));
+    for (const [j, prefix] of rows.slice(0, n)) hidden.set(j, prefix);
+    if (n && !joined) blocks.push(-1);
   });
   return { hidden, blocks };
 }
-export const hideKeyLine = (line: string, prefix: string) => `${prefix}${KEY_LINE}${line.endsWith('\r') ? '\r' : ''}`;
+// What ends a line, written any way a print writes it, the items of a JSON or Python list included.
+const LINE_END = /(\n|\r(?!\n|$)|<br[ \t]*\/?>|%0D%0A|%0[AD]|&#(?:1[03]|x0*[AD]);|[\f\u2028\u2029]|["'][ \t]*,[ \t]*["'])/i;
+// The text with each private key body line hidden. `whole` holds the lines that are nothing else, which no other pass
+// reads; `blocks` the line each block opens on, -1 where it has no BEGIN.
+export function hideKeyBlocks(text: string): { text: string, whole: Set<number>, blocks: number[] } {
+  const parts = text.split(LINE_END);
+  const segments = parts.filter((part, k) => k % 2 === 0);
+  const { hidden, blocks } = keyLines(segments);
+  const lineOf: number[] = [];
+  const whole = new Set<number>();
+  let line = 0;
+  segments.forEach((segment, i) => {
+    lineOf.push(line);
+    const stays = hidden.get(i);
+    const [before, after] = [parts[2 * i - 1], parts[2 * i + 1]];
+    if (stays !== undefined) {
+      parts[2 * i] = `${stays}${KEY_LINE}${segment.endsWith('\r') ? '\r' : ''}`;
+      if ((before === undefined || before === '\n') && (after === undefined || after === '\n')) whole.add(line);
+    }
+    if (after === '\n') line++;
+  });
+  return { text: parts.join(''), whole, blocks: blocks.map((i) => (i < 0 ? -1 : lineOf[i] as number)) };
+}
 // A key on one line: the newlines written out (`\n` in JSON or an env value, doubled once per quoting) or turned to
 // blanks (`echo $KEY`).
 const INLINE_BODY = /(?:(?:Proc-Type|DEK-Info|Version|Comment|MessageID|Hash|Charset):[^\\\n-]*(?:-(?!----)[^\\\n-]*)*|\\+[rnt/]|[A-Za-z0-9+/=]+|[ \t]+)*/y;

@@ -2827,6 +2827,93 @@ test('G2-18: a key of any length is hidden to its end, with its END far down or 
   }
 });
 
+const ESC = String.fromCharCode(27);
+test('G2-18: inside an open block a key line is hidden whatever stands before or after it', () => {
+  const body = [...keyBody(3), 'Ab12cd=='];
+  const lines = block(PKCS8, body);
+  const befores = ['', '+', '| ', '# ', '[ERROR] 2026-12-23 14:20:01,123 - ', 'svc  | ', `${ESC}[32m+`, '{+', '[-', '\u00a0\u00a0', '\u2003', '<li>', '    "msg": "'];
+  const afters = ['$', ' |', ' │', ' ║', ';', `${ESC}[0m`, `${ESC}[0m${ESC}[K`, '+}', '-]', '^M', '</li>', '<br>', ' */'];
+  for (const before of befores) {
+    for (const after of afters) {
+      const { got } = printedKey(`${lines.map((l) => before + l + after).join('\n')}\n`);
+      noneOf(got, body, `${JSON.stringify(before)} and ${JSON.stringify(after)}`);
+    }
+  }
+  const git = lines.map((l) => `${ESC}[32m+${ESC}[m${ESC}[32m${l}${ESC}[m`);
+  noneOf(printedKey(`${git.join('\n')}\n`).got, body, 'git show in colour');
+  const porcelain = lines.map((l) => `+${l}\n~`);
+  noneOf(printedKey(`${porcelain.join('\n')}\n`).got, body, 'git word-diff porcelain');
+  const bat = lines.map((l, i) => ` ${i + 7}   │ ${l}`);
+  noneOf(printedKey(`${bat.join('\n')}\n`).got, body, 'bat');
+  // a commit's own lines end a block, as they did
+  const log = printedKey([armourLine('BEGIN', PKCS8), ...body.slice(0, 3), `commit ${'0af1'.repeat(10)}`, 'Author: a made-up one', ''].join('\n'));
+  assert.ok(log.got.includes(`commit ${'0af1'.repeat(10)}`), 'the commit line stays');
+});
+
+test('G2-18: line ends written another way are read as line ends', () => {
+  const body = keyBody(3);
+  const lines = block(PKCS8, body);
+  for (const sep of ['<br>', '<br />', '%0A', '%0D%0A', '&#10;', '&#xA;', '\r', '\u2028', '\f'])
+    noneOf(printedKey(`x=${lines.join(sep)}\n`).got, body, JSON.stringify(sep));
+  noneOf(printedKey(`${JSON.stringify({ pem: lines })}\n`).got, body, 'a JSON list');
+  noneOf(printedKey(`pem = ['${lines.join("', '")}']\n`).got, body, 'a Python list');
+});
+
+test('G2-18: the tail of a key behind a log prefix is hidden', () => {
+  const body = [...keyBody(3), 'Ab12cd=='];
+  const tail = [...body, armourLine('END', PKCS8)];
+  const forms: Array<[string, (l: string, i: number) => string]> = [
+    ['compose', (l) => `web-1  | ${l}`],
+    ['syslog', (l, i) => `Dec 23 14:20:0${i} h app[12]: ${l}`],
+    ['a workflow stamp', (l, i) => `2026-12-23T14:20:0${i}.1234567Z ${l}`],
+    ['psql', (l) => `    | ${l}`],
+  ];
+  for (const [what, form] of forms) noneOf(printedKey(`${tail.map(form).join('\n')}\n`).got, body, what);
+  noneOf(printedKey(`${['=Ab3+', armourLine('END', PKCS8)].join('\n')}\n`).got, ['=Ab3+'], 'a checksum alone');
+  noneOf(printedKey(`${[...keyBody(2), '=Ab3+', armourLine('END', PKCS8)].join('\n')}\n`).got, [...keyBody(2), '=Ab3+'], 'a checksum under the body');
+});
+
+test('G2-18: words and hashes above an END line with no BEGIN are no key', () => {
+  const end = armourLine('END', PKCS8);
+  const shown = [['README', 'LICENSE'], ['node_modules', 'package', 'README', 'deploymentconfigurations', 'internationalization'],
+    ['0af19c3b'.repeat(5), '7be5ff58'.repeat(5)], ['a.ts', 'b', 'README']];
+  for (const lines of shown) {
+    const text = `${[...lines, end].join('\n')}\n`;
+    assert.ok(printedKey(text).got === text, `printed as written: ${lines[0]}`);
+  }
+});
+
+// A hook Claude Code kills for time leaves the output as printed, so no reading of a block may cost a line's square.
+test('G2-18: hostile text under a BEGIN line or above an END line is read in one pass', () => {
+  const [begin, end] = [armourLine('BEGIN', PKCS8), armourLine('END', PKCS8)];
+  const fill = (unit: string, size: number) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
+  const shapes: Array<[string, (size: number) => string]> = [
+    ['tags', (n) => `${begin}\n${fill('<a', n)}`], ['entities', (n) => `${begin}\n${fill('&#', n)}`], ['words', (n) => `${begin}\n${fill('a ', n)}`],
+    ['backslashes', (n) => `${begin}\n${fill('\\', n)}`], ['colour openings', (n) => `${begin}\n${fill(`${ESC}]`, n)}`], ['a colour code unclosed', (n) => `${begin}\n${ESC}[${fill(';', n)}`],
+    ['mark lines', (n) => `${begin}\n${fill('| |\n', n)}`], ['quote and blanks', (n) => `${'-'.repeat(5)}"${fill(' ', n)}`], ['line-end openings', (n) => `${'-'.repeat(5)}${fill('<br', n)}`],
+    ['long runs', (n) => `${begin}\n${fill('abcdefgh12345678', n)}`], ['prefixed END lines', (n) => fill(`web-1  | ${end}\n`, n)], ['a tail behind a prefix', (n) => `${fill(`web-1  | ${'aB3d'.repeat(16)}\n`, n)}web-1  | ${end}\n`],
+    ['BEGIN lines', (n) => fill(`${begin}\n`, n)], ['BEGIN and headers', (n) => fill(`${begin}\nVersion: 1\n\n`, n)],
+  ];
+  for (const [what, make] of shapes) {
+    grows((size) => {
+      const text = make(size);
+      const ms = timed(() => { maskText(text, new Map()); });
+      assert.ok(ms < 1000, `${what}: ${size} characters took ${Math.round(ms)} ms`);
+      return ms;
+    });
+  }
+});
+
+test('G2-18: the number rule holds wherever a name is judged', () => {
+  const v = NUMBERED_PW;
+  const lines = [`     3\tpassword1=${v}`, `  + password1 = "${v}"`, `const password1 = '${v}';`, `docker run -e password1=${v} img`, `declare -x password1="${v}"`, `user=a PASSWORD_1=${v}`,
+    `PWD2=${v}`, `pwd2=${v}`, `Server=h;Uid=a;Password2=${v};`, `Server=h;Pwd2=${v};`, `host=db password2=${v}`,
+    `Smtp:Password:1=${v}`, `Smtp:Password:1: ${v}`,`--db-password-2=${v}`, `DB_PASSWORD__1=${v}`, `Smtp__Password__1=${v}`];
+  for (const line of lines) assert.ok(!printedKey(`${line}\n`).got.includes(v), line.replace(v, '...'));
+  for (const line of ['password2 = password1', 'password1 = password', 'PWD=/home/a/project', 'OLDPWD=/tmp/a', 'key_1=enter', 'MAX_TOKENS_4=4096'])
+    assert.ok(printedKey(`${line}\n`).got === `${line}\n`, `printed as written: ${line}`);
+});
+
 test('G2-18: a numbered name\'s value is collected from a named file, and judged by --presence and --redacted as the plain name', () => {
   const fx = maskFixture();
   const [a, b, c] = ['Aa1' + 'numbered'.repeat(2), 'Bb2' + 'numbered'.repeat(2), 'Cc3' + 'numbered'.repeat(2)];

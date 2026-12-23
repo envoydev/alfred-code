@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { guardSecretValueState } from './guard-secret-value-state.mts';
 import type { LineRedactor, Payload, PrintedValue, ValueSource } from './guard-secret-value-types.mts';
 import { docsRootEnv } from './guard-secret-value-base.mts';
-import { ARMOUR_ONLY, SECRET_SHAPE_G, hideInlineKeys, hideKeyLine, keyLines, maskFormatText, maskQuotedEmbedded, maskXmlLine, maskable, pgpassCut } from './guard-secret-value-mask.mts';
+import { ARMOUR_ONLY, SECRET_SHAPE_G, hideInlineKeys, hideKeyBlocks, maskFormatText, maskQuotedEmbedded, maskXmlLine, maskable, pgpassCut } from './guard-secret-value-mask.mts';
 import { HCL_ATTR, HTPASSWD_LINE, PPK_PRIVATE, SPACED_LINE, otherPairs, pgpassSplit } from './guard-secret-value-pairs.mts';
 import { accountDir, realOf } from './guard-secret-value-paths.mts';
 import { WORD_CHAR } from './guard-secret-value-stores.mts';
@@ -17,7 +17,7 @@ const require = createRequire(import.meta.url);
 // its header). Masked: a credential-shaped key's value in a JSON pair, a
 // dotenv line, a YAML pair or an INI / properties / .npmrc pair - in a config file the diff header names, or anywhere
 // when no header was seen (`git show HEAD:<file>`) - a URL's password everywhere, a connection string's `Password=`
-// in config files and a known credential SHAPE anywhere (a private key's lines are `keyLines`', over the whole text). A
+// in config files and a known credential SHAPE anywhere (a private key's lines are `hideKeyBlocks`', over the whole text). A
 // diff's own prefix (`+`, `-`, ` `, `< `, `> `) stays. A declaration, so `maskText` can call it; everything it
 // reads is initialised above this line.
 function lineRedactor(): LineRedactor {
@@ -30,9 +30,10 @@ function lineRedactor(): LineRedactor {
   const JSON_PAIR = /("((?:[^"\\]|\\.)*)"\s*:\s*")((?:[^"\\]|\\.)*)"/g;
   // A value ends on a non-space: the tail is then tried once per run of blanks, not once per blank in it, which cost the
   // square of a padded line's length (G2-16). The same matches as before.
-  const YAML_PAIR = /^(\s*(?:-\s+)?)(:?[A-Za-z_][\w.-]*|"[^"]*"|'[^']*')(\s*:\s+)(['"]?)([^\s'"#][^#]*?)\4(?<!\s)(\s*(?:#.*)?)$/;
+  // A .NET array item's name ends in `:<n>` (`Smtp:Password:1`), and only such a name holds a colon here.
+  const YAML_PAIR = /^(\s*(?:-\s+)?)([A-Za-z_][\w-]*(?::\d{1,4})+(?=\s*:)|:?[A-Za-z_][\w.-]*|"[^"]*"|'[^']*')(\s*:\s+)(['"]?)([^\s'"#][^#]*?)\4(?<!\s)(\s*(?:#.*)?)$/;
   const YAML_ENV_ITEM = /^(\s*-\s+)([A-Za-z_][\w.-]*)=(.*)$/;
-  const INI_STREAM_PAIR = /^(\s*)([A-Za-z_][\w.-]*|\/\/[^=\s]+)(\s*=\s*)((?:.*?\S)?)\s*$/;
+  const INI_STREAM_PAIR = /^(\s*)([A-Za-z_][\w-]*(?::\d{1,4})+(?=\s*=)|[A-Za-z_][\w.-]*|\/\/[^=\s]+)(\s*=\s*)((?:.*?\S)?)\s*$/;
   const NONE = new Set<string>();
   let file: string | null = null;
   let kind: string | null = null;
@@ -117,7 +118,8 @@ function lineRedactor(): LineRedactor {
   // A search prints `path:12:text` (or `path:text`, or `path-12-text` around a match): the pair rules read the text, so
   // a line the whole-line pass left alone is tried again past its prefix - unless that pass moved the reader's state
   // (a header, a PEM or key-block opening): the second try would read the opening line as the block's first line.
-  const GREP_PREFIX = /^(?:[A-Za-z]:)?[^\s:]+(?::\d+){0,2}[:-]/;
+  // never cut at the separator of a name's number: `--db-password-2=` reads on as `password-2=`, not as `2=`
+  const GREP_PREFIX = /^(?:[A-Za-z]:)?[^\s:]+(?::\d+){0,2}[:-](?!\d+\s*[=:])/;
   const state = () => `${file}\n${gpg}${ppk}`;
   const grepLine = (raw: string) => {
     const was = state();
@@ -217,16 +219,15 @@ export function maskText(text: unknown, values: Map<string, ValueSource>): { tex
   // a whole token only (card item 4): a mask inside a word left the letters around it, which gave the value away
   const token = (v: string) => `${WORD_CHAR.test(v[0] as string) ? '(?<![A-Za-z0-9_])' : ''}${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${WORD_CHAR.test(v[v.length - 1] as string) ? '(?![A-Za-z0-9_])' : ''}`;
   if (list.length) out = out.replace(new RegExp(list.map(token).join('|'), 'g'), (v) => { hits.push(values.get(v) as ValueSource); return `<set (${v.length} chars)>`; });
-  // a private key's body lines are known from the whole text (`keyLines`) and never reach the line pass; a key on one
-  // line is hidden in what that pass leaves. A block counts as one value, none where the pass masked its BEGIN line.
-  const lines = out.split('\n');
-  const keys = out.includes('-----') ? keyLines(lines) : { hidden: new Map<number, string>(), blocks: [] };
+  // a private key's body lines are known from the whole text (`hideKeyBlocks`) and a line that is one never reaches the
+  // line pass; a key on one line is hidden in what that pass leaves. A block counts as one value, none where the pass
+  // masked its BEGIN line.
+  const keys = out.includes('-----') ? hideKeyBlocks(out) : { text: out, whole: new Set<number>(), blocks: [] };
   const shapes = lineRedactor();
   const taken = new Set<number>();
   let inline = 0;
-  out = lines.map((l, i) => {
-    const prefix = keys.hidden.get(i);
-    if (prefix !== undefined) return hideKeyLine(l, prefix);
+  out = keys.text.split('\n').map((l, i) => {
+    if (keys.whole.has(i)) return l;
     const was = shapes.masked();
     const shown = hideInlineKeys(shapes.line(l));
     if (shapes.masked() > was) taken.add(i);
