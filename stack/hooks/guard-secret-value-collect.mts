@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { guardSecretValueState } from './guard-secret-value-state.mts';
 import type { LineRedactor, Payload, PrintedValue, ValueSource } from './guard-secret-value-types.mts';
 import { docsRootEnv } from './guard-secret-value-base.mts';
-import { PEM_END, SECRET_SHAPE_G, maskFormatText, maskQuotedEmbedded, maskXmlLine, maskable, pgpassCut } from './guard-secret-value-mask.mts';
+import { ARMOUR_ONLY, SECRET_SHAPE_G, hideInlineKeys, hideKeyLine, keyLines, maskFormatText, maskQuotedEmbedded, maskXmlLine, maskable, pgpassCut } from './guard-secret-value-mask.mts';
 import { HCL_ATTR, HTPASSWD_LINE, PPK_PRIVATE, SPACED_LINE, otherPairs, pgpassSplit } from './guard-secret-value-pairs.mts';
 import { accountDir, realOf } from './guard-secret-value-paths.mts';
 import { WORD_CHAR } from './guard-secret-value-stores.mts';
@@ -14,10 +14,10 @@ import { JSONISH_FILE, TRANSLATION_PATH, isKeyStore, jsonDoc, jsonPairs, readTex
 import { COMMENT_LINE, DOTENV_FILE, DOTENV_LINE, EMBEDDED_URL, GPG_PRIVATE, KEY_FILE, LINES, MAX_BYTES, PEM_PRIVATE, SECRET_SHAPE, SHORT_VALUE_MAX, TEMPLATE_FILE, baseOf, defaultOf, holdsCredential, hostCredential, isLive, isSecretsStore, keyHidesValue, kindByName, maskBearer, maskEmbedded, storeValueMasked, typeWord, unquote } from './guard-secret-value-words.mts';
 const require = createRequire(import.meta.url);
 // The output masker's line pass (`maskText` below). One per text: it carries the file a diff section is about (from
-// its header) and whether it is inside a PEM private key. Masked: a credential-shaped key's value in a JSON pair, a
+// its header). Masked: a credential-shaped key's value in a JSON pair, a
 // dotenv line, a YAML pair or an INI / properties / .npmrc pair - in a config file the diff header names, or anywhere
 // when no header was seen (`git show HEAD:<file>`) - a URL's password everywhere, a connection string's `Password=`
-// in config files, a known credential SHAPE anywhere, and every line between a PEM private key's BEGIN and END. A
+// in config files and a known credential SHAPE anywhere (a private key's lines are `keyLines`', over the whole text). A
 // diff's own prefix (`+`, `-`, ` `, `< `, `> `) stays. A declaration, so `maskText` can call it; everything it
 // reads is initialised above this line.
 function lineRedactor(): LineRedactor {
@@ -36,10 +36,9 @@ function lineRedactor(): LineRedactor {
   const NONE = new Set<string>();
   let file: string | null = null;
   let kind: string | null = null;
-  let pem = false;
   let gpg = false;
   let ppk = 0;
-  const reset = (f: string | null) => { file = f; kind = f ? kindByName(f) : null; pem = false; gpg = false; ppk = 0; };
+  const reset = (f: string | null) => { file = f; kind = f ? kindByName(f) : null; gpg = false; ppk = 0; };
   const keyLine = (pre: string, cr: string) => { masked++; return `${pre}<private key line>${cr}`; };
   // A line of the project's `.sensitive-data` (audit 2026-10-20 H3: a diff of it or a walk through it printed every value
   // raw, though the start line says a printed value is masked): every live value whatever its key, and a line that is no
@@ -66,11 +65,6 @@ function lineRedactor(): LineRedactor {
     if (sp && !TEMPLATE_FILE.test(sp[1] as string)) return `${sp[0]}${sensitiveBody(text.slice(sp[0].length), sp[1] !== KEY_FILE && !DOTENV_FILE.test(sp[1] as string))}${cr}`;
     const [, pre, body] = text.match(/^((?:[+\- ]|[<>] )?)([\s\S]*)$/) as [string, string, string];
     if (kind === 'sensitive') return `${pre}${sensitiveBody(body, isSecretsStore(file as string))}${cr}`;
-    if (pem) {
-      if (PEM_END.test(body)) pem = false;
-      else if (body.trim()) return keyLine(pre, cr);
-      return raw;
-    }
     if (gpg || ppk > 0) {
       if (ppk > 0) ppk--;
       return body.trim() ? keyLine(pre, cr) : raw;
@@ -118,14 +112,13 @@ function lineRedactor(): LineRedactor {
       out = maskBearer(out.replace(EMBEDDED_URL, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all)), mask);
     }
     out = out.replace(SECRET_SHAPE_G, (x) => mask(x));
-    if (PEM_PRIVATE.test(out) && !PEM_END.test(out)) pem = true;
     return `${pre}${out}${cr}`;
   };
   // A search prints `path:12:text` (or `path:text`, or `path-12-text` around a match): the pair rules read the text, so
   // a line the whole-line pass left alone is tried again past its prefix - unless that pass moved the reader's state
   // (a header, a PEM or key-block opening): the second try would read the opening line as the block's first line.
   const GREP_PREFIX = /^(?:[A-Za-z]:)?[^\s:]+(?::\d+){0,2}[:-]/;
-  const state = () => `${file}\n${pem}${gpg}${ppk}`;
+  const state = () => `${file}\n${gpg}${ppk}`;
   const grepLine = (raw: string) => {
     const was = state();
     const first = line(raw);
@@ -220,11 +213,25 @@ export function valuesOf(file: string, { every = false }: { every?: boolean } = 
 export function maskText(text: unknown, values: Map<string, ValueSource>): { text: string, count: number, hits: ValueSource[] } {
   const hits: ValueSource[] = [];
   let out = String(text);
-  const list = [...values.keys()].sort((a, b) => b.length - a.length);
+  const list = [...values.keys()].filter((v) => !ARMOUR_ONLY.test(v)).sort((a, b) => b.length - a.length);
   // a whole token only (card item 4): a mask inside a word left the letters around it, which gave the value away
   const token = (v: string) => `${WORD_CHAR.test(v[0] as string) ? '(?<![A-Za-z0-9_])' : ''}${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${WORD_CHAR.test(v[v.length - 1] as string) ? '(?![A-Za-z0-9_])' : ''}`;
   if (list.length) out = out.replace(new RegExp(list.map(token).join('|'), 'g'), (v) => { hits.push(values.get(v) as ValueSource); return `<set (${v.length} chars)>`; });
+  // a private key's body lines are known from the whole text (`keyLines`) and never reach the line pass; a key on one
+  // line is hidden in what that pass leaves. A block counts as one value, none where the pass masked its BEGIN line.
+  const lines = out.split('\n');
+  const keys = out.includes('-----') ? keyLines(lines) : { hidden: new Map<number, string>(), blocks: [] };
   const shapes = lineRedactor();
-  out = out.split('\n').map((l) => shapes.line(l)).join('\n');
-  return { text: out, count: hits.length + shapes.masked(), hits };
+  const taken = new Set<number>();
+  let inline = 0;
+  out = lines.map((l, i) => {
+    const prefix = keys.hidden.get(i);
+    if (prefix !== undefined) return hideKeyLine(l, prefix);
+    const was = shapes.masked();
+    const shown = hideInlineKeys(shapes.line(l));
+    if (shapes.masked() > was) taken.add(i);
+    inline += shown.count;
+    return shown.text;
+  }).join('\n');
+  return { text: out, count: hits.length + shapes.masked() + inline + keys.blocks.filter((begin) => !taken.has(begin)).length, hits };
 }

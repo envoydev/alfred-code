@@ -2624,3 +2624,218 @@ test('fix pass 1: a budget of 0 ends withheld, whatever was printed', () => {
   assert.strictEqual(answer(r).updatedToolOutput.stdout, WITHHELD);
   assert.ok(!r.out.includes(JWT));
 });
+
+// G2-18: a private key block printed bare was shown - the diff-prefix rule took its first dash for a `-`. Every block
+// here is made up and put together from pieces at run time.
+const armourLine = (word: 'BEGIN' | 'END', kind: string) => `${'-'.repeat(5)}${word} ${kind}${'-'.repeat(5)}`;
+const KEY_KINDS = ['', 'ENCRYPTED ', 'RSA ', 'EC ', 'DSA ', 'OPENSSH '].map((k) => `${k}PRIVATE ${'KEY'}`).concat(`PGP PRIVATE ${'KEY'} BLOCK`);
+const keyBody = (n: number, width = 64) => Array.from({ length: n }, (_, i) => `Fk${i}` + 'q7+Rz/'.repeat(12).slice(0, width - 3));
+const PKCS8 = `PRIVATE ${'KEY'}`;
+const block = (kind: string, body: string[], head: string[] = []) => [armourLine('BEGIN', kind), ...head, ...body, armourLine('END', kind)];
+const noneOf = (got: string, body: string[], what: string) => assert.strictEqual(body.filter((l) => got.includes(l)).length, 0, `${what}: ${body.filter((l) => got.includes(l)).length} of ${body.length} body lines shown`);
+function printedKey(text: string): { got: string; note: string } {
+  const r = masked('node print-it.js', { response: said(text) });
+  if (r.out === '') return { got: text, note: '' };
+  const out = answer(r).updatedToolOutput;
+  return { got: out.stdout, note: out.stderr };
+}
+const oneValue = (note: string, what: string) => assert.match(note, /^# credential guard: 1 credential value\(s\)/, `${what}: one value, got ${note.slice(0, 50)}`);
+
+test('G2-18: the body of every private key armour is hidden, bare or indented, with LF or CRLF, as one value', () => {
+  const body = [...keyBody(3), 'Ab12cd=='];
+  for (const kind of KEY_KINDS) {
+    for (const [what, indent, eol] of [['bare', '', '\n'], ['indented', '    ', '\n'], ['CRLF', '', '\r\n']] as const) {
+      const pgp = kind.startsWith('PGP');
+      const lines = block(kind, pgp ? [...body, '=Ab3+'] : body, pgp ? ['Version: made up 1', 'Comment: not a key', ''] : []);
+      const { got, note } = printedKey(lines.map((l) => indent + l).join(eol) + eol);
+      noneOf(got, body, `${kind} ${what}`);
+      assert.ok(got.includes(armourLine('BEGIN', kind)) && got.includes(armourLine('END', kind)), `${kind} ${what}: both markers stay`);
+      oneValue(note, `${kind} ${what}`);
+    }
+  }
+  const legacy = printedKey(block(`RSA ${PKCS8}`, body, ['Proc-Type: 4,ENCRYPTED', `DEK-Info: AES-128-CBC,${'0AF1'.repeat(8)}`, '']).join('\n') + '\n');
+  noneOf(legacy.got, body, 'an encrypted legacy key');
+  oneValue(legacy.note, 'an encrypted legacy key');
+  // the smallest input: BEGIN and one line of 16 characters
+  const least = 'Ab3'.repeat(5) + 'Z';
+  const small = printedKey(`${armourLine('BEGIN', PKCS8)}\n${least}\n`);
+  assert.ok(!small.got.includes(least), 'BEGIN and one line of 16');
+  oneValue(small.note, 'BEGIN and one line of 16');
+});
+
+test('G2-18: a key behind a line number, a diff mark, a file name or a log stamp is hidden, the prefix kept', () => {
+  const body = keyBody(3);
+  const lines = block(PKCS8, body);
+  const forms: Array<[string, (l: string, i: number) => string]> = [
+    ['cat -n', (l, i) => `${String(i + 1).padStart(6)}\t${l}`],
+    ['grep -n', (l, i) => `${i + 7}:${l}`],
+    ['grep -n context', (l, i) => `${i + 7}-${l}`],
+    ['a diff +', (l) => `+${l}`],
+    ['a diff -', (l) => `-${l}`],
+    ['a diff context', (l) => ` ${l}`],
+    ['a combined diff', (l) => `++${l}`],
+    ['a file name', (l) => `keys/id.pem:${l}`],
+    ['a file name and number', (l, i) => `keys/id.pem:${i + 1}:${l}`],
+    ['a file name, context', (l, i) => `keys/id-2.pem-${i + 1}-${l}`],
+    ['a log stamp', (l, i) => `2026-01-02T03:04:0${i}Z ${l}`],
+    ['a quoted list', (l) => `  '${l}',`],
+    ['a string joined by +', (l) => `  "${l}\\n" +`],
+  ];
+  for (const [what, form] of forms) {
+    const printed = lines.map(form);
+    const { got, note } = printedKey(printed.join('\n') + '\n');
+    noneOf(got, body, what);
+    assert.strictEqual(got.split('\n')[0], printed[0], `${what}: the BEGIN line stays`);
+    oneValue(note, what);
+  }
+  assert.match(printedKey(lines.map((l, i) => `${i + 7}:${l}`).join('\n')).got, /^8:<private key line>$/m, 'the line number stays');
+});
+
+test('G2-18: a key on one line with the newlines written out, or turned to spaces, is hidden as one value', () => {
+  const body = keyBody(3);
+  const lines = block(PKCS8, body);
+  const slashed = body.map((l) => l.split('/').join('\\/'));
+  const forms: Array<[string, string, string[]]> = [
+    ['a JSON value', JSON.stringify({ private_key: lines.join('\n') + '\n', id: 'x' }), body],
+    ['a JSON value in JSON', JSON.stringify(JSON.stringify({ k: lines.join('\n') })), body],
+    ['escaped slashes', `{"k":"${block(PKCS8, slashed).join('\\n')}"}`, slashed],
+    ['an env value', `SIGNER=${lines.join('\\n')}`, body],
+    ['written CRLF', `value: ${lines.join('\\r\\n')}`, body],
+    ['spaces for newlines', lines.join(' '), body],
+    ['one line, cut', `"${lines.slice(0, 3).join('\\n')}`, body.slice(0, 2)],
+    ['one line, tail', `${body.slice(1).join('\\n')}\\n${armourLine('END', PKCS8)}\\n"}`, body.slice(1)],
+  ];
+  for (const [what, text, hidden] of forms) {
+    const { got, note } = printedKey(`${text}\n`);
+    noneOf(got, hidden, what);
+    oneValue(note, what);
+  }
+});
+
+test('G2-18: a cut block hides the base64 lines it has, and the reading stops at the first other line', () => {
+  const body = keyBody(3);
+  const cut = printedKey([armourLine('BEGIN', PKCS8), ...body, 'and then some prose', 'Ab3'.repeat(8), ''].join('\n'));
+  noneOf(cut.got, body, 'no END');
+  assert.ok(cut.got.includes('and then some prose') && cut.got.includes('Ab3'.repeat(8)), 'the lines past the first other one stay');
+  oneValue(cut.note, 'no END');
+  const tail = printedKey(['some prose', ...body, 'Zz9=', armourLine('END', PKCS8), 'after', ''].join('\n'));
+  noneOf(tail.got, [...body, 'Zz9='], 'no BEGIN');
+  assert.ok(tail.got.startsWith('some prose\n') && tail.got.includes('\nafter'), 'the rest stays');
+  oneValue(tail.note, 'no BEGIN');
+  const diffed = printedKey([armourLine('BEGIN', PKCS8), ...body, '\\ No newline at end of file', 'Zz9=', armourLine('END', PKCS8)].map((l) => (l.startsWith('\\') ? l : `+${l}`)).join('\n'));
+  noneOf(diffed.got, [...body, 'Zz9='], 'a line between');
+});
+
+test('G2-18: a key read from a named dotenv across lines is hidden, whole or cut', () => {
+  const body = keyBody(3);
+  const lines = block(PKCS8, body);
+  maskFixture().w('keys/.env', `SIGNER_KEY="${lines.join('\n')}"\n`);
+  for (const [what, printed] of [['whole', lines], ['cut', lines.slice(0, 3)]] as const) {
+    const r = masked('cat keys/.env', { response: said(`SIGNER_KEY="${printed.join('\n')}\n`) });
+    const got = answer(r).updatedToolOutput;
+    noneOf(got.stdout, body, what);
+    oneValue(got.stderr, what);
+  }
+});
+
+test('G2-18: a certificate, a public key, a request and BEGIN words with no body behind them print as before', () => {
+  const body = keyBody(3);
+  const shown: Array<[string, string[]]> = [
+    ['a certificate', block('CERTIFICATE', body)],
+    ['a public key', block(`PUBLIC ${'KEY'}`, body)],
+    ['a certificate request', block('CERTIFICATE REQUEST', body)],
+    ['a PGP public block', block(`PGP PUBLIC ${'KEY'} BLOCK`, body)],
+    ['a literal in code', [`const head = '${armourLine('BEGIN', PKCS8)}';`, 'const next = loadTheNextThing();', `if (x.endsWith('${armourLine('END', PKCS8)}')) stop();`]],
+    ['a regex', [`const PEM = /${armourLine('BEGIN', '(?:RSA )?' + PKCS8)}/;`, 'abcdefghijklmnopqrstuvwxyz']],
+    ['a shell grep', [`grep -q -- '${armourLine('BEGIN', PKCS8)}' "$f"`, 'done']],
+    ['prose', [`The ${armourLine('BEGIN', PKCS8)} line opens it and ${armourLine('END', PKCS8)} closes it.`, 'abcdefghijklmnopqrstuvwxyz']],
+    ['prose on a line of its own', [armourLine('BEGIN', PKCS8), 'is the first line of a PKCS8 file.']],
+    ['a short word behind it', [armourLine('BEGIN', PKCS8), 'EOF']],
+    ['both markers, nothing between', [armourLine('BEGIN', PKCS8), armourLine('END', PKCS8)]],
+    ['an elided body', block(PKCS8, ['...'])],
+  ];
+  for (const [what, lines] of shown) {
+    const text = `${lines.join('\n')}\n`;
+    assert.ok(printedKey(text).got === text, `${what}: printed as written`);
+    const marked = `${lines.map((l) => `+${l}`).join('\n')}\n`;
+    assert.ok(printedKey(marked).got === marked, `${what}, in a diff`);
+  }
+});
+
+test('G2-18: a reader of key blocks that throws withholds the output', () => {
+  const pre = preload('mask-armour-fault.js', "const has = String.prototype.includes;\nString.prototype.includes = function (s, ...a) { if (s === '-----' && has.call(this, 'ARMOUR-FAULT')) throw new TypeError('made to fail'); return has.call(this, s, ...a); };\n");
+  const body = keyBody(2);
+  const r = masked('cat notes.txt', { response: said(`ARMOUR-FAULT\n${block(PKCS8, body).join('\n')}\n`), pre });
+  assert.strictEqual(r.status, 0, r.err);
+  assert.strictEqual(answer(r).updatedToolOutput.stdout, 'output withheld: the masker failed');
+  noneOf(r.out, body, 'the answer');
+});
+
+// G2-18: a trailing number, with or without `_` `-` `.` `:` before it, is taken off before a name is judged.
+const NUMBERED_PW = 'Vq8' + 'nL3xT6'.repeat(2);
+test('G2-18: a numbered name is judged as the name without its number - printed pairs, JSON, YAML and .NET keys', () => {
+  const v = NUMBERED_PW;
+  const hidden = [`DB_PASSWORD_4=${v}`, `API_KEY2=${v}`, `db-password-2: ${v}`, `"Password.3": "${v}",`, `  "Smtp:Password:1": "${v}"`, `client_secret_2_1=${v}`, `userPass2=${v}`, `requirepass_2=${v}`];
+  for (const line of hidden) {
+    const { got } = printedKey(`${line}\n`);
+    assert.strictEqual(got, `${line.replace(v, SET(v))}\n`, line.replace(v, '...'));
+  }
+  const shown = [`MAX_TOKENS_4=${v}`, `KEY_WORD_1=${v}`, `PASSWORD_MIN_LENGTH_8=${v}`, `SIGNING_KEY_2=${v}`, `"publicKey2": "${v}",`, `IdOrKey2=${v}`, `sha256=${v}`, `key_2: short`,
+    'DB_PASSWORD_4=', 'DB_PASSWORD_4=${DB_PASSWORD}', 'DB_PASSWORD_4=changeme', 'DB_PASSWORD_4: db_password', '"password2": "Password"'];
+  for (const line of shown) assert.ok(printedKey(`${line}\n`).got === `${line}\n`, `printed as written: ${line.replace(v, '...')}`);
+});
+
+test('G2-18: a number glued to `auth` names a protocol, and its value prints as before', () => {
+  const v = NUMBERED_PW;
+  const shown = ['oauth2: enabled', 'OAUTH2_ENABLED=true', `auth2=${v}`, `AUTH2=${v}`, `OAuth2: ${v}`, `"oauth2": "${v}",`, `github_oauth2=${v}`, `oauth2_2: ${v}`];
+  for (const line of shown) assert.ok(printedKey(`${line}\n`).got === `${line}\n`, `printed as written: ${line.replace(v, '...')}`);
+  for (const line of [`AUTH_TOKEN_2=${v}`, `OAUTH_CLIENT_SECRET2=${v}`, `AUTH_2=${v}`, `oauth2_token_1=${v}`])
+    assert.strictEqual(printedKey(`${line}\n`).got, `${line.replace(v, SET(v))}\n`, line.replace(v, '...'));
+});
+
+test('G2-18: a cut block reads over blank lines and armour headers, so no base64 behind one shows', () => {
+  const body = keyBody(4);
+  const [a, b, c, d] = body as [string, string, string, string];
+  const pgp = `PGP PRIVATE ${'KEY'} BLOCK`;
+  const forms: Array<[string, string[]]> = [
+    ['a blank line first', [armourLine('BEGIN', PKCS8), '', a, b, c, d]],
+    ['a blank line inside', [armourLine('BEGIN', PKCS8), a, b, '', c, d]],
+    ['Proc-Type and DEK-Info', [armourLine('BEGIN', `RSA ${PKCS8}`), 'Proc-Type: 4,ENCRYPTED', `DEK-Info: AES-128-CBC,${'0AF1'.repeat(8)}`, '', a, b, c, d]],
+    ['a PGP Version header', [armourLine('BEGIN', pgp), 'Version: made up 1', "Comment: someone's key", '', a, b, c, d]],
+    ['a header inside', [armourLine('BEGIN', pgp), a, b, 'Version: made up 1', '', c, d]],
+    ['in a diff', ['', armourLine('BEGIN', PKCS8), a, b, '', c, d].map((l) => `+${l}`)],
+    ['behind a log stamp', [armourLine('BEGIN', PKCS8), 'Version: made up 1', '', a, b, '', c, d].map((l, i) => `2026-01-02T03:04:0${i % 10}Z ${l}`.trimEnd())],
+  ];
+  for (const [what, lines] of forms) {
+    const { got, note } = printedKey(`${[...lines, 'and then some prose'].join('\n')}\n`);
+    noneOf(got, body, what);
+    assert.ok(got.includes('and then some prose'), `${what}: the reading stops there`);
+    oneValue(note, what);
+  }
+  const oneLine = [armourLine('BEGIN', pgp), 'Version: made up 1', "Comment: someone's key - v2", '', a, b].join('\\n');
+  noneOf(printedKey(`{"k":"${oneLine}"}\n`).got, [a, b], 'one line, headers');
+  const after = printedKey([armourLine('BEGIN', PKCS8), a, '', 'Version: 2', 'and prose', ''].join('\n'));
+  assert.ok(after.got.includes('Version: 2\n'), 'a header with no body behind it stays');
+});
+
+test('G2-18: a key of any length is hidden to its end, with its END far down or missing', () => {
+  const body = keyBody(600);
+  for (const [what, lines] of [['END after 600 lines', block(PKCS8, body)], ['no END', block(PKCS8, body).slice(0, -1)]] as const) {
+    const { got, note } = printedKey(`${lines.join('\n')}\n`);
+    noneOf(got, body, what);
+    oneValue(note, what);
+  }
+});
+
+test('G2-18: a numbered name\'s value is collected from a named file, and judged by --presence and --redacted as the plain name', () => {
+  const fx = maskFixture();
+  const [a, b, c] = ['Aa1' + 'numbered'.repeat(2), 'Bb2' + 'numbered'.repeat(2), 'Cc3' + 'numbered'.repeat(2)];
+  fx.w('num/app.json', JSON.stringify({ DB_PASSWORD_4: a, Smtp: { 'Password:1': b }, 'db-password-2': c, MAX_TOKENS_4: 'plain-words-here' }, null, 2) + '\n');
+  const r = masked('cat num/app.json', { response: said(`got ${a} ${b} ${c} plain-words-here\n`) });
+  assert.strictEqual(answer(r).updatedToolOutput.stdout, `got ${SET(a)} ${SET(b)} ${SET(c)} plain-words-here\n`);
+  const file = path.join(fx.project, 'num', 'app.json');
+  assert.strictEqual(presence(file, 'DB_PASSWORD_4').stdout, `DB_PASSWORD_4=set (${a.length} chars)\n`);
+  const view = cli('--redacted', file).stdout;
+  assert.ok(![a, b, c].some((x) => view.includes(x)) && view.includes('plain-words-here'), 'the redacted view');
+  assert.strictEqual(read(file), 2, 'a Read of it is refused, as for the plain name');
+});

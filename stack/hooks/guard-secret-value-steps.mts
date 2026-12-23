@@ -12,7 +12,7 @@ import { ENTRY_FILE } from './guard-secret-value-base.mts';
 import { WITHHELD, WITHHELD_FAILED, appendRow, maskText, pathFragments, spentMs, valuesOf } from './guard-secret-value-collect.mts';
 import { accountDir, candidatePaths, realOf } from './guard-secret-value-paths.mts';
 import { MASK_MIN, OUTPUT_MASK_MIN, dataRootRel, denyStores, secretChain, sensitiveChain, sensitiveFile } from './guard-secret-value-stores.mts';
-import { KEY_FILE, SECRET_KEY_RE, STORE_VALUE_MIN, baseOf, holdsCredential, isPlaceholder, isSampleValue } from './guard-secret-value-words.mts';
+import { KEY_FILE, SECRET_KEY_RE, STORE_VALUE_MIN, baseOf, holdsCredential, isPlaceholder, isSampleValue, unnumbered } from './guard-secret-value-words.mts';
 import type { SecretValueContext } from './guard-secret-value-context.mts';
 const require = createRequire(import.meta.url);
 
@@ -103,7 +103,7 @@ function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = tru
   let stores: string[] = [];
   try { stores = denyStores().map((s) => s.file); } catch { /* no chain reader */ }
   for (const f of stores.concat([project, cwd].flatMap((d) => [d, pathMod.resolve(d, dataRootRel())]).concat(guardSecretValueState.HOME, accountDir()).filter(Boolean).map((d) => pathMod.join(d, KEY_FILE)))) take(f, true, 'store');
-  for (const [k, v] of Object.entries(process.env)) if (SECRET_KEY_RE.test(k) && holdsCredential(k, v)) add(k, v as string, 'env', null);
+  for (const [k, v] of Object.entries(process.env)) if (SECRET_KEY_RE.test(unnumbered(k)) && holdsCredential(k, v)) add(k, v as string, 'env', null);
   return { values, files: [...files] };
 }
 
