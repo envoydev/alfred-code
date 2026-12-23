@@ -80,6 +80,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-web-command.js': { [MARKER.blockCall]: 1 }, // the entry's ask where the command file did not load
   // the thin entries of the protective guards and of the dispatchers that run them: each asks where its command file did not load (a failed load is no pass)
   'stack/hooks/guard-catastrophic-rm.js': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-cross-project-write.js': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-secret-value.js': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-protected-force-push.js': { [MARKER.blockCall]: 1 },
   'stack/hooks/shell-guards.js': { [MARKER.blockCall]: 1 },

@@ -49,6 +49,7 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/guard-catastrophic-rm.js': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/guard-secret-value.js': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/guard-protected-force-push.js': { route: 0, critical: 1, routine: 0 },
+  'stack/hooks/guard-cross-project-write.js': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/shell-guards.js': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/file-guards.js': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/file-guards-command.mts': { route: 0, critical: 1, routine: 0 },
