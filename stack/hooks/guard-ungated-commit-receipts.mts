@@ -199,8 +199,9 @@ export const PREPARE_HINT = 'preparing a pull request asks for its text, not the
 //     sorted clause bounds, so the reader stays linear in the quote;
 //   - ENGLISH ONLY (deep hooks review 2026-10-16, the user's ruling): a quote holding any letter outside ASCII is no
 //     consent - the Ukrainian lists it replaced read 'committed it, don't push' and 'I committed the changes, check them'
-//     (written in Ukrainian) as consent. The denial says to ask instead: a picked option is `answered: <label>`,
-//     whatever language the user answered in.
+//     (written in Ukrainian) as consent. A picked option is `answered: <label>`, and its label is read in English too: the
+//     refusal of one with no English act word says so and how to word it ('Commit now - Jetzt committen'). A foreign label
+//     never counts by itself, since 'Nicht committen' cannot be told from a yes (branch review G1).
 export const QUOTED = /"([^"\n]*)"|“([^”\n]*)”|'([^'\n]*)'|‘([^’\n]*)’/;
 export const CLAUSE_END = /[!?;,:]|\.(?![\\/])|\s[-\u2013\u2014]\s|\s(?:but|then)\s/gi;
 export const POSITIVE_IDIOM = /\b(?:don'?t forget(?: to)?|no (?:need|problem|issues?|worries|rush)(?: to \w+)?|never mind|not sure [^,.;]*? but|(?:i )?don'?t mind)\b/gi;

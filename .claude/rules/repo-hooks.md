@@ -1162,7 +1162,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     the tree alone.
     The consent lists read ENGLISH ONLY (deep hooks review 2026-10-16, the user's ruling): a quote holding any letter
     outside ASCII is no consent (`foreignQuote` - the Ukrainian lists it replaced read 'committed it, don't push' as
-    consent), and the denial says to ask instead. A waiver can be a picked option too - `WAIVED - answered: <label>`,
+    consent), and the denial says to ask instead. A picked commit or push label is read in English too, and the refusal of
+    one with no English act word, or with a foreign letter, says so and how to word it (branch review G1: a foreign label
+    never counts by itself, since 'Nicht committen' cannot be told from a yes). A waiver can be a picked option too - `WAIVED - answered: <label>`,
     `format:` / `findings: skipped - answered: <label>` (`answeredWaiver`) - when the label skips the review in the waiver
     words, an ask THIS session answered carries it, and the run is not unattended (auto-mode answers its own Recommended
     option, and a skipped review is never the run's call). That presence read is `unattendedStrict`: a failed stamp or transcript read counts as nobody present and refuses a picked waiver, where `unattended` reads the same failure as someone present.

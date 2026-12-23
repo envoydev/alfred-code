@@ -127,6 +127,24 @@ for (const gate of ['commit', 'push'] as const) {
     }
   }
 }
+// G1 (branch review of the session fixes): a picked label with no English act word is refused, and the refusal says why and what to do.
+const FOREIGN: Record<Gate, { alone: string[], joined: string, noes: string[] }> = {
+  commit: { alone: ['Jetzt committen', 'Так, закоміть', 'Sí, haz el commit ya'], joined: 'Commit now - Jetzt committen', noes: ['Nicht committen', 'Do not commit - Nicht committen'] },
+  push: { alone: ['Jetzt pushen', 'Опублікувати'], joined: 'Push now - Jetzt pushen', noes: ['Nicht pushen', 'Do not push - Nicht pushen'] },
+};
+for (const gate of ['commit', 'push'] as const) {
+  test(`${gate}: a label in another language is refused with the way out, and one with an English act word passes`, () => {
+    for (const label of FOREIGN[gate].alone) {
+      const r = run(gate, 'large', `answered: ${label}`, picked(Q[gate], label));
+      assert.equal(r.status, 2, `${label}: ${r.stderr}`);
+      assert.match(String(r.stderr), /the gate reads English only/, label);
+      assert.ok(String(r.stderr).includes(`as in '${FOREIGN[gate].joined}'`), String(r.stderr));
+    }
+    const yes = run(gate, 'large', `answered: ${FOREIGN[gate].joined}`, picked(Q[gate], FOREIGN[gate].joined));
+    assert.equal(yes.status, 0, String(yes.stderr));
+    for (const label of FOREIGN[gate].noes) assert.equal(run(gate, 'large', `answered: ${label}`, picked(Q[gate], label)).status, 2, label);
+  });
+}
 test('a confirm word under a push question is no consent to the commit-only gate the other way round', () => {
   refusedPick(run('push', 'large', 'answered: Yes', picked(Q.commit, 'Yes')));
 });
