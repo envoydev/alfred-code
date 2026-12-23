@@ -144,7 +144,7 @@ export const PARKED_WORD_CHARS = 300;
 export const RUNS_PATH_RE = /^(?:(?:node|bash|sh|zsh|pwsh|powershell|python3?)(?: -[\w-]+)* |(?=\.\/))(\S+)/;
 // A fence with its language tag and, where it closes, its closing mark; and the words of a line that only shows or defers one.
 export const FENCE_RE = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))([^\n]*)\n?([\s\S]*?)(?:(\1)|$)/g;
-export const FENCE_SHOWN_RE = /\b(?:will|examples?|templates?|formats?|log|last|old|shows?|shown|print\w*|like this|read)\b/i;
+export const FENCE_SHOWN_RE = /\b(?:will|examples?|templates?|formats?|log|last|old|shows?|shown|print\w*|like this)\b/i;
 // An act as the list prints it: credential values masked and line breaks joined (a row an older release wrote, or a hand, may hold either).
 export const listedAct = (row: Record<string, unknown>) => (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).redactShapes(String(row.act || '')).replace(/\s*[\r\n]+\s*/g, ' ');
 // Clears the list once a Stop has printed it or asked for it; the one place that removes it. With `untilMs` only the rows written at

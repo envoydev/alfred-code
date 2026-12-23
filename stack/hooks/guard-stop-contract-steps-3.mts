@@ -324,7 +324,8 @@ export const leftForYouOf = (text: string): string => splitLeft(text).left;
 const leftValue = (left: string): string => left.split('\n').map((l) => l.replace(LEFT_HEAD_RE, '')).join('\n');
 // A value that names nothing ('none', '(none)', 'all done'), or nothing at all.
 const emptyValue = (left: string): boolean => {
-  const said = leftValue(left).replace(LEFT_MARKS_RE, ' ').replace(/\s+/g, ' ').trim();
+  // a closing note in brackets after the value is filler too ('none (the script is fixed)')
+  const said = leftValue(left).replace(/\s+/g, ' ').trim().replace(/(?<=\S ?)\([^()]*\)[ .]*$/, '').replace(LEFT_MARKS_RE, ' ').replace(/\s+/g, ' ').trim();
   return !said || LEFT_EMPTY_RE.test(said);
 };
 
@@ -345,14 +346,14 @@ export function closeRead(text: unknown): string {
 }
 
 // A solve-task stop prints its fields at every stop, so a `Progress:` short of its total is a stop mid-run, never the close
-// (review 2026-11-27, findings 1 and 3) - unless its 'Left for you' names what waits for the user.
+// (review 2026-11-27, findings 1 and 3) - unless its 'Left for you' names what waits for the user. At any progress, and with
+// none, a 'Left for you' that names the run's own next step is no close.
 export function closesRun(ctx: StopContractContext, text: unknown) {
   const t = closeRead(text);
   const progress = progressOf(ctx, t);
-  if (progress && progress.n < progress.m) {
-    const left = leftForYouOf(t);
-    if (emptyValue(left) || namesOwnStep(leftValue(left))) return false;
-  }
+  const left = leftForYouOf(t);
+  if (namesOwnStep(leftValue(left))) return false;
+  if (progress && progress.n < progress.m && emptyValue(left)) return false;
   return RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(t)));
 }
 

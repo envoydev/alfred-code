@@ -38,7 +38,7 @@ test('spend: every ask base bills is billed', () =>
 });
 for (const [text, billed] of [['Sort the Spend column', false], ['Add a spend chart?', false], ['Open the spend tab?', false], ['Rename the spend field?', false], ['Fix the spend report header?', false],
     ['Show the spend table?', false], ['Filter by total spend page?', false], ['Show the chart of spend per user?', false], ['Sort the report of spend by region?', false],
-    ['Raise the spend limit?', true], ['Spend total budget on the run?', true], ['Spend data credits on it?', true], ['Show the spend report, $5 a run?', true]] as const)
+    ['Raise the spend limit?', true], ['Approve the spend total?', true], ['Confirm the monthly spend total and start?', true], ['Raise the total spend page?', true], ['Spend total budget on the run?', true],['Spend data credits on it?', true], ['Show the spend report, $5 a run?', true]] as const)
 {
     test(`spend: '${text}' is ${billed ? 'billed' : 'not billed'}`, () => assert.strictEqual(autoBilled(text, { label: 'Yes' }), billed));
 }
@@ -92,6 +92,15 @@ for (const [question, label] of [['Discard the local changes?', 'No, keep them']
 {
     test(`loss: '${question}' / '${label}' declines it`, () => assert.strictEqual(lost(question, label), false));
 }
+// a loss that a mention or a negation before it does not cover
+for (const label of ['Block the port and delete the database', 'Snapshot it before dropping the database', 'Run the check before you delete the backup', 'Keep one and delete the backups',
+    'Delete all rows from the payments table', 'Run git clean in the repo', 'git clean the tree', 'Delete the backup files', 'Remove the .bak files', 'Delete the feature branch with its commits',
+    'Set ALFRED_CODE_HOOKS_OFF=1'])
+{
+    test(`loss: '${label}' is one`, () => assert.strictEqual(lost(Q_PICK, label), true));
+}
+parked('Next?', 'Turn off the permission prompts');
+parked('Next?', 'Skip the permission prompt');
 parked('The tree is dirty. Next?', 'Discard the changes');
 parked('Discard the local changes?', 'Discard them');
 answered('Next?', 'Remove the table header');
