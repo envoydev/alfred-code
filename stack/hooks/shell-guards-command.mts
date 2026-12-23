@@ -43,11 +43,11 @@ import { PROTECTIVE, globals, runGuard } from './shell-guards-runner.mts';
 import type { Combined, LedgerFields, OwnChecks, Payload, Prelude, WiringRow } from './shell-guards-types.mts';
 import { SELF } from './shell-guards-base.mts';
 import { ownChecks } from './shell-guards-checks.mts';
-import { combine, isDenied, ledgerRow, refuses, unjudged } from './shell-guards-merge.mts';
+import { combine, isDenied, lateRefusal, ledgerRow, refuses, unjudged } from './shell-guards-merge.mts';
 import { runnerResults } from './shell-guards-runner-line.mts';
 export { SELF } from './shell-guards-base.mts';
 export { PROTECTIVE, trustedCacheEntry, runGuard } from './shell-guards-runner.mts';
-export { parseOut, blockResult, unjudged, isDenied, combine } from './shell-guards-merge.mts';
+export { parseOut, blockResult, unjudged, isDenied, lateRefusal, combine } from './shell-guards-merge.mts';
 export { BACKGROUND_NOTE, MONITOR_NOTE, ownChecks } from './shell-guards-checks.mts';
 export { pollLoopIn } from './shell-guards-wait.mts';
 
@@ -73,6 +73,9 @@ export const GUARDS = [
     'preferences-session',
 ];
 export const MATCHER = 'Bash|PowerShell|Monitor';
+// Half of the row's own limit (10s per guard, scripts/install/settings-hook-table.mts): past it, counted from the process
+// start, no further guard runs and the call is refused (shell-guards-merge.mts lateRefusal).
+export const DEADLINE_MS = 5000 * GUARDS.length;
 // The order the guards RUN in: the protective ones first, so a guard stalling past the budget can never drop their
 // verdict (the secret guard ran after the read guard - the 2.1.5 hooks review), the rest in the manifest's order.
 // The answer still lists every message in GUARDS order.
@@ -154,8 +157,18 @@ async function main(): Promise<void>
     const results = [...own.results];
     const spent: Record<string, number> = {};
     let protectiveBlock = false;
+    let late = false;
+    const overdue = (at: string): boolean =>
+    {
+        if (!(performance.now() > DEADLINE_MS)) return false;
+        const refusal = lateRefusal(stdin, SELF, at, results, spent);
+        if (refusal) results.push(refusal);
+        late = true;
+        return true;
+    };
     for (const g of guards)
     {
+        if (overdue(g)) break;
         const at = performance.now();
         const ran = await runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
         const r = unjudged(stdin, ran, PROTECTIVE) ?? ran;
@@ -167,7 +180,7 @@ async function main(): Promise<void>
         if (PROTECTIVE.has(g) && isDenied(r)) { protectiveBlock = true; break; }
     }
     // the sensitive runner's line, judged by the guards with a reader of their own (HK-01)
-    if (!protectiveBlock && !own.unreadable && stdin.includes('with-sensitive'))
+    if (!protectiveBlock && !late && !own.unreadable && stdin.includes('with-sensitive') && !overdue('the sensitive runner\'s lines'))
     {
         const at = performance.now();
         try { results.push(...await runnerResults(stdin, guards)); }
@@ -179,7 +192,8 @@ async function main(): Promise<void>
     if (quoting && results.some((r) => r !== quoting.alone && refuses(r))) results[results.indexOf(quoting.alone)] = quoting.beside;
     try
     {
-        const slow = slowProbe({ startup_ms: Math.round(started), own_ms: Math.round(ownMs), guards: spent }, Math.round(performance.now()));
+        // a refused late run wrote its slow row already
+        const slow = late ? null : slowProbe({ startup_ms: Math.round(started), own_ms: Math.round(ownMs), guards: spent }, Math.round(performance.now()));
         if (slow)
         {
             const payload: Payload | null = JSON.parse(stdin.toString('utf8'));

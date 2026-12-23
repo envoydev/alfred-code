@@ -454,6 +454,11 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   A dispatcher run past 1,000ms, timed from its own process start, writes one `mode: probe`, `kind: slow` row with each
   guard's ms, its own checks' and the boot's (`slowProbe`, audit 2026-10-14 HK15: 86 runs of 1s or more in a week, max
   12,086ms, and no row named the guard) - read a week of them before any guard's budget is tuned.
+  Both dispatchers also keep a clock (`DEADLINE_MS`, half of the row's own limit): before each guard, a run past it,
+  counted from the process start, refuses the call with its own text ('the machine is slow ... send the same call once
+  more') and writes the slow row there, `detail.branch: deadline` naming the guard. A guard's earlier deny stands alone.
+  One guard stuck inside one call is still killed by Claude Code, which `onFailure: "block"` turns into a refusal with
+  no reason (21 calls on a starved machine died so after 112-437 s).
   The nine guards with a file-tool row ride ONE hook the same way, `file-guards.js` (2.1.5 M3: a Read or a Write paid
   three node processes): the read guard, the secret guard, the data-class guard, the post-compaction hold, the config and cross-project guards,
   docs-session, preferences-session and the rule loader (`rules-session.js`: the touch record behind the summary line and, on an edit tool, the key lines of the path rules matching the file, once per session, actor and file), each

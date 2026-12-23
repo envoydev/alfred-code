@@ -42,6 +42,7 @@ interface ShellGuards
 {
     runGuard: (file: string, stdin: Buffer) => Promise<GuardResult>;
     isDenied: (result: GuardResult) => boolean;
+    lateRefusal: (stdin: Buffer, self: string, at: string, results: GuardResult[], spent: Record<string, number>) => GuardResult | null;
     unjudged: (stdin: Buffer, result: GuardResult, protective: ReadonlySet<string>) => GuardResult | null;
     combine: (results: GuardResult[]) => Verdict;
     exitWithVerdict: (verdict: Verdict) => void;
@@ -66,6 +67,9 @@ export const GUARDS: [string, string[]][] = [
     ['rules-session', ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']],
 ];
 export const NAMES = GUARDS.map(([g]) => g);
+// Half of the row's own limit (10s per guard, scripts/install/settings-hook-table.mts): past it, counted from the process
+// start, no further guard runs and the call is refused (shell-guards-merge.mts lateRefusal).
+export const DEADLINE_MS = 5000 * GUARDS.length;
 export const TOOLS = new Map(GUARDS);
 export const SELF = 'file-guards';
 // Every file tool, in one order, so a matcher built from any set of guards reads the same way.
@@ -175,9 +179,18 @@ async function main(): Promise<void>
     try { shell = require(path.join(import.meta.dirname, 'shell-guards-command.mts')) as ShellGuards; }
     catch { askWithoutRuntime(call, guards); }
     const results: GuardResult[] = [];
+    const spent: Record<string, number> = {};
     for (const g of guards)
     {
+        const at = performance.now();
+        if (at > DEADLINE_MS)
+        {
+            const refusal = shell.lateRefusal(stdin, SELF, g, results, spent);
+            if (refusal) results.push(refusal);
+            break;
+        }
         const ran = await shell.runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
+        spent[g] = Math.round(performance.now() - at);
         const r = shell.unjudged(stdin, ran, PROTECTIVE) ?? ran; // a protective guard that gave no answer judged nothing: an ask, never a pass
         results.push(r);
         // A protective deny is a correct answer alone, so it is answered now (shell-guards.js, 2.1.5 M2); an ask is not.
