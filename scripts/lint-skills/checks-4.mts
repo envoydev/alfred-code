@@ -386,6 +386,9 @@ export function lintUmbrellaTopics({ umbrellas, renamedTopics, renamedSkills }: 
     }
     return out;
 }
+// 76. A catalog skill on `retired.skills` is removed from every install by the update's prune, right after it was copied.
+export const lintRetiredLive = (catalog: readonly string[], retired: readonly string[]): string[] => catalog.filter((name) => retired.includes(name))
+    .map((name) => `${name} is a catalog skill and on retired.skills: the update would remove the live copy (check 76)`);
 // Every tracked text file: `git ls-files` when `root` is a repo's top level, else a walk of the
 // tree (the clean export the gate runs in has no .git), node_modules and .git skipped. A file
 // holding a NUL byte is binary and skipped.

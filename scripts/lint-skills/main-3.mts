@@ -16,7 +16,7 @@ import { lintRealpathPins } from './pins.mts';
 import { errorMessage, localSkillDirs, lintSharedRules } from './checks-1.mts';
 import { lintWorkflows, workflowFiles, lintReferencePointers, lintSkillHeadings, checkSkillScriptMarkers, lintSeatRowsServerFree, lintReferenceContents } from './checks-2.mts';
 import { setupAskFiles, lintSetupAskPresence, lintAskTemplates, lintFlowAskPresence, lintPageScripts, lintHtmlSeatPins } from './checks-3.mts';
-import { lintRetiredNames, stackTextFiles, lintLegacyNames, lintOldLocations, lintOldVariablesName, lintOldVariablesDocs, lintSuperpowersCites, lintBangHandoff, lintRetiredQuality, lintUmbrellaTopics, repoTextFiles } from './checks-4.mts';
+import { lintRetiredNames, stackTextFiles, lintLegacyNames, lintOldLocations, lintOldVariablesName, lintOldVariablesDocs, lintSuperpowersCites, lintBangHandoff, lintRetiredQuality, lintUmbrellaTopics, repoTextFiles, lintRetiredLive } from './checks-4.mts';
 import { flag } from './findings.mts';
 import type { LintContext } from './context.mts';
 
@@ -274,7 +274,7 @@ export function tailChecks(): void
             let routerText = '';
             try { routerText = fs.readFileSync(path.join(SKILLS_DIR, name, 'SKILL.md'), 'utf8'); }
             catch { flag(`umbrellaParts ${name}: no stack/skills/${name}/SKILL.md (check 70b)`); }
-            return { name, routerText, parts, ...(name === 'capture-quality' ? { topics: QUALITY_TOPICS } : {}) };
+            return { name, routerText, parts, ...(['capture-quality', 'loop-quality'].includes(name) ? { topics: QUALITY_TOPICS } : {}) };
         });
         for (const finding of lintUmbrellaTopics({ umbrellas, renamedTopics: renamed.topics, renamedSkills: renamed.skills })) flag(finding);
     }
@@ -284,5 +284,10 @@ export function tailChecks(): void
     for (const finding of lintSuperpowersCites(repoTextFiles())) flag(finding);
     // 75. No shipped text hands the user a `!` command.
     for (const finding of lintBangHandoff(repoTextFiles())) flag(finding);
+    // 76. No catalog skill is also on the retired list.
+    {
+        const { catalogs, retired } = loadManifest(ROOT);
+        for (const finding of lintRetiredLive(catalogs.skills.map((e) => e.split('|').pop() ?? ''), retired.skills)) flag(finding);
+    }
     for (const finding of lintMarketplaceSchema()) flag(finding);
 }

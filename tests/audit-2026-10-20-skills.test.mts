@@ -124,7 +124,7 @@ test('C22 + C32: capture closes offer the next command here, then after /clear; 
     assert.match(impl, /offer one where a hook's fresh-session text says it pays back with the cache warm/);
     const reg = sharedRules.rules['fresh-option-mark'];
     assert.ok(reg && reg.owner.file === 'stack/skills/task-solve/SKILL.md', 'the shared line is registered, task-solve its owner');
-    assert.equal(reg.sites.length, 8, 'every other copy is a site');
+    assert.equal(reg.sites.length, 9, 'every other copy is a site');
     for (const rel of ['capture-awareness/references/architecture.md', 'capture-quality/references/architecture-quality.md', 'capture-quality/references/code-quality.md'])
         assert.match(flat(read(`stack/skills/${rel}`)), /After the dispatch, end the turn: each hand-back arrives on its own/, rel);
 });

@@ -69,6 +69,7 @@
    "task-solve-cross",
    "task-solve",
    "mode-auto-run",
+   "loop-quality",
    "loop-test-coverage-quality",
    "task-verify-code",
    "task-verify-plan",

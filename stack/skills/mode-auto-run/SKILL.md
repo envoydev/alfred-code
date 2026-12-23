@@ -87,7 +87,7 @@ Say the route in one line before the work, and say the `Permissions (...)` line 
    - A `cross` size, whose row names `/task-solve-cross`, is the user's command: one `Left for you:` line,
      `/task-solve-cross <request>`, and the close.
 2. **Another user-typed flow's job** - a version upgrade (`/task-version-upgrade`), a build from scratch
-   (`/task-build-from-scratch`), a diagnosis (`/issue-diagnoser`), a quality loop (`/loop-code-quality`,
+   (`/task-build-from-scratch`), a diagnosis (`/issue-diagnoser`), a quality loop (`/loop-quality`, `/loop-code-quality`,
    `/loop-architecture-quality`, `/loop-test-coverage-quality`), a capture (`/capture-awareness`, `/capture-preferences`,
    `/capture-awareness project-code-style`, `/capture-usage-report`), a change across several parts (`/task-solve-cross`). Not
    run here: one `Left for you:` line, `/<that flow> <request>`, and the close.
