@@ -4,9 +4,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentsLine, agentsOf, claudeServed } from '../../stack/hooks/layout-variables.mts';
+import { agentsLine, agentsOf, claudeServed, variablesUnread } from '../../stack/hooks/layout-variables.mts';
 import { dataRootOf } from '../../stack/mcp/data-root.mts';
-import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
+import type { AgentsRead, UnreadVariables } from '../../stack/hooks/layout-variables.mts';
 
 /** The stamp's `told-tracked` entry for a team value that held against any `--agents`, equal or differing. */
 export const AGENTS_ASKED = 'agents-asked';
@@ -14,6 +14,21 @@ export const AGENTS_ASKED = 'agents-asked';
 /** The saved value as the run reads it: all layers, the account folder named by `configDir`, or the installer's own rule when it is unset (HOME, else USERPROFILE: stamp-install.mts `accountDir`, as layout-variables.mts reads it). */
 export const readAgents = (projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined }): AgentsRead =>
     agentsOf(projectRoot, { env: o.configDir ? { CLAUDE_CONFIG_DIR: o.configDir } : {}, dataRoot: o.dataRoot });
+
+/**
+ * The team's value alone, the 'shared' layers: the checkout's variables.json and settings.json, then the workspace members - never
+ * a developer's settings.local.json or account file. `configDir` is passed as readAgents passes it, so the workspace switch is
+ * read from the same account file.
+ */
+export const teamAgents = (projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined }): AgentsRead =>
+    agentsOf(projectRoot, { env: o.configDir ? { CLAUDE_CONFIG_DIR: o.configDir } : {}, dataRoot: o.dataRoot, layers: 'shared' });
+
+/**
+ * The variables file whose choice the run cannot know (there, and unreadable or unparseable), or null. `team` asks for the files
+ * teamAgents reads, else for readAgents' ones; the account file is named as both of them pass it.
+ */
+export const unreadAgents = (projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined; team: boolean }): UnreadVariables | null =>
+    variablesUnread(projectRoot, { env: o.configDir ? { CLAUDE_CONFIG_DIR: o.configDir } : {}, dataRoot: o.dataRoot, layers: o.team ? 'shared' : 'all' });
 
 /**
  * The data folder the agents read looks in: `.alfred`, or the root the project's stamp names (an older install's folder until

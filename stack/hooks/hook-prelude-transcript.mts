@@ -90,6 +90,30 @@ function windowStartAt(file: string): number | null
     }
     catch { return null; }
 }
+// The first value `find` gives for the whole lines of a tail window, the narrow one first, else 0; 0 for a failed read too.
+// `wider` says a wider window follows, so `find` may give 0 to have it read.
+export function fromTail(file: string, find: (lines: string[], wider: boolean) => number): number
+{
+    let size: number;
+    try { size = fs.statSync(file).size; } catch { return 0; }
+    for (const [at, span] of TRANSCRIPT_WINDOWS.entries())
+    {
+        const start = Math.max(0, size - span);
+        let text: string;
+        try
+        {
+            const fd = fs.openSync(file, 'r');
+            try { const buf = Buffer.alloc(size - start); fs.readSync(fd, buf, 0, buf.length, start); text = buf.toString('utf8'); }
+            finally { fs.closeSync(fd); }
+        }
+        catch { return 0; }
+        const lines = text.split('\n');
+        if (start > 0) lines.shift();   // cut mid-row
+        const found = find(lines, start > 0 && at < TRANSCRIPT_WINDOWS.length - 1);
+        if (found || start === 0) return found;
+    }
+    return 0;
+}
 // Plain typed text: it opens with no tag but the ones of a typed command. A teammate's, a hook's or a paste's text does.
 const opensPlain = (text: string): boolean => !/^\s*<(?!\/?command-(?:message|name|args)>)/.test(text);
 // The timestamp (ms) of the newest typed row in the transcript's tail windows, else 0.
@@ -108,32 +132,19 @@ function saidPlain(row: Row | null): string
         : origin === undefined || origin === 'human' ? typedRowText(row) : '';
     return text.trim() && !harnessPrompt(text) && opensPlain(text) ? text : '';
 }
+// The time of the newest row in the tail windows that `candidate` lets through and `textOf` reads a text from, else 0.
 function newestAt(file: string, candidate: (line: string) => boolean, textOf: (row: Row | null) => string): number
 {
-    let size: number;
-    try { size = fs.statSync(file).size; } catch { return 0; }
-    for (const span of TRANSCRIPT_WINDOWS)
+    return fromTail(file, (lines) =>
     {
-        const start = Math.max(0, size - span);
-        let text: string;
-        try
-        {
-            const fd = fs.openSync(file, 'r');
-            try { const buf = Buffer.alloc(size - start); fs.readSync(fd, buf, 0, buf.length, start); text = buf.toString('utf8'); }
-            finally { fs.closeSync(fd); }
-        }
-        catch { return 0; }
-        const lines = text.split('\n');
-        if (start > 0) lines.shift();   // cut mid-row
         for (let i = lines.length - 1; i >= 0; i--)
         {
             if (!candidate(lines[i] ?? '')) continue;
             const row = rowOf(lines[i] ?? '');
             if (textOf(row)) return tsOfRow(row);
         }
-        if (start === 0) return 0;
-    }
-    return 0;
+        return 0;
+    });
 }
 // --- TRANSCRIPT READS (audit 2026-10-30 HK-03, FA-4) ----------------------------------------------------------------
 // The auto-run stamp's proof reads the transcript's typed rows and the AskUserQuestion answers below. A receipt file is no
@@ -204,7 +215,7 @@ export function typedRowText(row: Row | null | undefined): string
     return text.trim() && !harnessPrompt(text) && !LOCAL_ONLY_RE.test(text) ? text : '';
 }
 const normLabel = (t: unknown): string => String(t).replace(/\s*\(recommended\)\s*$/i, '').replace(/["'“‘”’]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-const tsOfRow = (row: Row | null | undefined): number => { const t = Date.parse(String(row && row.timestamp)); return Number.isFinite(t) ? t : 0; };
+export const tsOfRow = (row: Row | null | undefined): number => { const t = Date.parse(String(row && row.timestamp)); return Number.isFinite(t) ? t : 0; };
 // An answered ask's labels (each answer and its comma-split parts), or null for no answer row or one the idle timeout closed.
 export function answerLabelsOf(row: Row | null | undefined): string[] | null
 {

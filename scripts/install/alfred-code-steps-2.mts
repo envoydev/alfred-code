@@ -29,7 +29,7 @@ import * as links from './links.mts';
 import * as variables from './variables.mts';
 import { chainValueOf, effectiveVersioning } from './versioning/effects.mts';
 import * as agentFolders from './agent-folders/effects.mts';
-import { KEY as DOCS_VERSIONING_KEY } from './versioning/constants.mts';
+import { HELD_SOURCES, KEY as DOCS_VERSIONING_KEY } from './versioning/constants.mts';
 import { readJson } from './json-file.mts';
 import { BRAND } from './brand.mts';
 import { envOf, hookDisabled } from '../../stack/hooks/hook-prelude.mts';
@@ -102,12 +102,14 @@ export function listsStep(ctx: InstallerContext): void
         let early = null;
         try
         {
-            early = effectiveVersioning({ projectRoot: ctx.projectRoot, scope: ctx.args.scope, docsPath: copy.resolveDocsRoot(ctx.projectRoot, ctx.args.scope), dataRoot: ctx.dataInfo.root, env: ctx.env, flag: ctx.args.docsVersioning,
-                reseed: ctx.docsReseed, ledgerRows: ((ctx.priorLedger || {}).env || {})[layout.VARIABLES_LEDGER] || {}, answeredEnv: null }).value;
+            const got = effectiveVersioning({ projectRoot: ctx.projectRoot, scope: ctx.args.scope, docsPath: copy.resolveDocsRoot(ctx.projectRoot, ctx.args.scope), dataRoot: ctx.dataInfo.root, env: ctx.env, flag: ctx.args.docsVersioning,
+                reseed: ctx.docsReseed, ledgerRows: ((ctx.priorLedger || {}).env || {})[layout.VARIABLES_LEDGER] || {}, answeredEnv: null });
+            // Unread, only an answer the run holds itself stands, as in the second pass (versioningStep).
+            early = ctx.heldUnread && !HELD_SOURCES.includes(got.source) ? null : got.value;
         }
         catch (err) { note(ctx, `the docs versioning could not be read for the agent folders (${(err as Error).message}) - they stay as they are`); }
         ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: (m: string) => log(ctx, m), rt: ctx.rt,
-            told: ctx.stampFile ? stampLayer.readToldTracked(ctx.stampFile) : [], created: ctx.stampFile ? stampLayer.readCreatedDirs(ctx.stampFile) : [] }, { versioning: early, cursor: ctx.agents.cursor,
+            told: ctx.stampFile ? stampLayer.readToldTracked(ctx.stampFile) : [], created: ctx.stampFile ? stampLayer.readCreatedDirs(ctx.stampFile) : [] }, { versioning: ctx.agentsDoubt === 'git' ? null : early, cursor: ctx.agents.cursor,
             cursorDirLater: Object.keys(stampLayer.readCursorRules(ctx.stampFile || null)).length > 0 });
     }
     ctx.homes = { skills: links.homeOf(ctx.projectRoot, 'skills', { rt: ctx.rt, write: writes }), agents: links.homeOf(ctx.projectRoot, 'agents', { rt: ctx.rt, write: writes }) };
@@ -345,7 +347,7 @@ export function layersAndStamp(ctx: InstallerContext): void
         // Workspace layering: prepare's answer, this run's own --add lines, and whether its read-back was blind.
         workspace: ctx.wsPrep, userAdds: ctx.userAdds, workspaceBlind: ctx.readBlind, installedBefore: ctx.installedBefore,
         // The run's choice of agents, and the answered keys it already holds (agents-step.mts).
-        agents: ctx.agents, ...(ctx.answeredEnv ? { answeredEnv: ctx.answeredEnv } : {}),
+        agents: ctx.agents, agentsTeam: ctx.agentsTeam, agentsMine: ctx.agentsMine, agentsServed: ctx.agentsServed, agentsOwnHeld: ctx.agentsOwnHeld, agentsUnread: ctx.agentsUnread, nameHold: ctx.nameHold, agentsDoubt: ctx.agentsDoubt, heldUnread: ctx.heldUnread, ...(ctx.answeredEnv ? { answeredEnv: ctx.answeredEnv } : {}),
     };
     const layerCtx = ctxInit as Ctx;
     // The store's rename (item 3), after the context: the retired copies this same update prunes are judged by its own prune test.

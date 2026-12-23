@@ -4,11 +4,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { fileMissing } from './hook-prelude-constants.mts';
+import { fileMissing, isPlainObject } from './hook-prelude-constants.mts';
 import type { ApprovalStamp, Env, ModeFlags, Payload, Row, Stamp } from './hook-prelude-constants.mts';
 import { layout } from './hook-prelude-layout.mts';
 import { envOf } from './hook-prelude-gates.mts';
-import { ANSWER_NEEDLE, ASK_NEEDLE, AUTO_NEEDLE, answerLabelsOf, isTypedCandidate, linesWith, rowOf, typedRowText } from './hook-prelude-transcript.mts';
+import { ANSWER_NEEDLE, ASK_NEEDLE, AUTO_NEEDLE, LOCAL_ONLY_RE, answerLabelsOf, fromTail, harnessPrompt, isTypedCandidate, linesWith, rowOf, tsOfRow,
+    typedRowText } from './hook-prelude-transcript.mts';
 import { modeFlags } from './hook-prelude-modes.mts';
 
 const require = createRequire(import.meta.url);
@@ -128,6 +129,45 @@ const askCallIds = (row: Row | null | undefined): string[] => { const c = row &&
     return Array.isArray(c) ? c.filter((b) => b && b.type === 'tool_use' && b.name === 'AskUserQuestion' && typeof b.id === 'string').map((b) => b.id) : []; };
 const resultIds = (row: Row | null | undefined): string[] => { const c = row && row.type === 'user' && row.message && row.message.content;
     return Array.isArray(c) ? c.filter((b) => b && b.type === 'tool_result' && typeof b.tool_use_id === 'string').map((b) => b.tool_use_id) : []; };
+// A message the user typed while a turn ran is a `queued_command` attachment, never a typed row. Only origin `human`
+// counts, with text of its own: a task notice, a seat's message and a hook's text are no person.
+function queuedByUser(row: Row | null): boolean
+{
+    const att = row && row.type === 'attachment' && !row.isMeta && !row.isSidechain && isPlainObject(row.attachment) ? row.attachment : null;
+    if (!att || att.type !== 'queued_command' || !isPlainObject(att.origin) || att.origin.kind !== 'human') return false;
+    const prompt: unknown = att.prompt;
+    const text = typeof prompt === 'string' ? prompt
+        : Array.isArray(prompt) ? prompt.map((part) => (isPlainObject(part) && part.type === 'text' && typeof part.text === 'string' ? part.text : '')).join('\n') : '';
+    return text.trim() !== '' && !harnessPrompt(text) && !LOCAL_ONLY_RE.test(text);
+}
+// The time (ms) of the newest sign of the user that is no typed row: an answer they gave to an AskUserQuestion call, or a
+// message of theirs queued mid-run. 0 where there is none or the read fails.
+export function userHeardAt(file: string): number
+{
+    return fromTail(file, (lines, wider) =>
+    {
+        // The window's ask calls, read once and only where it holds an answer: a walk back per answer is quadratic, and a
+        // guard that runs past its timeout lets the call through.
+        let asked: Set<string> | null = null;
+        for (let i = lines.length - 1; i >= 0; i--)
+        {
+            const line = lines[i] ?? '';
+            if (line.includes('"queued_command"'))
+            {
+                const row = rowOf(line);
+                if (queuedByUser(row)) return tsOfRow(row);
+            }
+            if (!line.includes(ANSWER_NEEDLE) || !line.includes('"tool_result"')) continue;
+            const row = rowOf(line);
+            if (!row || row.isMeta || row.isSidechain || !byUser(row) || answerLabelsOf(row) === null) continue;
+            const calls: Set<string> = asked ??= new Set(lines.filter((l) => l.includes(ASK_NEEDLE)).flatMap((l) => askCallIds(rowOf(l))));
+            if (resultIds(row).some((id) => calls.has(id))) return tsOfRow(row);
+            // Its call may lie further back than this window: an older message must not stand for this answer.
+            if (wider) return 0;
+        }
+        return 0;
+    });
+}
 // The AUTO stamp's proof (HK-03). A stamp the start hook wrote names its session and records the transcript's size when
 // it was written (`transcript-size:`); it counts when a typed row turning auto-run on sits near that offset - the prompt
 // row lands just before the hook on some builds and just after it on others, and the model's Skill route writes it up to

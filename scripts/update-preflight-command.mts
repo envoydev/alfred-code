@@ -37,10 +37,17 @@
 //                                           (the instruction file's name: the install's, the files', the stamp's
 //                                           answer, a CLAUDE.local.md, and what the update does - seeds.mts
 //                                           instructionsFileLine; a project install only)
-//   agents: <claude|cursor|claude,cursor> (saved) | absent, not asked | absent, asked
-//            (the ALFRED_CODE_AGENTS value as the installer reads it - the workspace chain and the account settings.json too; `asked` once the stamp's told-tracked lists
-//            `agents-asked`; a malformed value reads `absent` and a `!! <error>` line follows - the ask's answer repairs
-//            it; update asks only on `absent, not asked`; a project install only)
+//   agents: <claude|cursor|claude,cursor> (saved) | absent, not asked | absent, asked | invalid, not asked | invalid, asked
+//           | invalid, account (a team project with no team key: the bad value is in the account file, nothing is asked)
+//           | unknown - <file> cannot be read (<reason>)
+//            (the ALFRED_CODE_AGENTS value as the installer reads it - the workspace chain and the account settings.json too;
+//            `asked` once the stamp's told-tracked lists `agents-asked`; a malformed value reads `invalid` and a
+//            `!! <error> (in <file>)` line follows; `unknown` stands in place of the default where a file there cannot be read;
+//            update asks only on `absent, not asked` and `invalid, not asked`, and the answer, `--agents`, repairs a bad team
+//            value. In a team project where the developer holds a value the line is the team's, with `yours <value>`,
+//            `yours invalid` or `yours unknown - <file> cannot be read (<reason>)` added; `--agents` does not repair a
+//            developer's bad value, `--agents-mine` does. A `variables: <file> cannot be read (<reason>)` line follows a value
+//            from settings.local.json outside a team project; a project install only)
 //   env-keys: <comma-separated key names>   (or 'env-keys: none')
 //   workspace: role-ask <case> <rel>        (the tree around the project changed since its role was answered: never,
 //                                           above, rejoin, parent-gone or between - install/workspace.mts roleAsk, whose
@@ -109,7 +116,8 @@ import * as selection from './install/selection.mts';
 import * as settingsLib from './install/settings.mts';
 import { versionTag } from './install/source.mts';
 import * as stampLib from './install/stamp-command.mts';
-import { AGENTS_ASKED, claudeServedAt, readAgents } from './install/agents-read.mts';
+import { AGENTS_ASKED, claudeServedAt, teamAgents } from './install/agents-read.mts';
+import { agentsPlace, agentsShown, choiceUnknown, teamTracked } from './install/agents-mine.mts';
 import * as ws from './install/workspace.mts';
 import type { Migration, Settings, Renamed, Inventory } from './update-preflight-types.mts';
 import { arg, readJson } from './update-preflight-io.mts';
@@ -263,7 +271,15 @@ function runLogMode(logFile: string): void
 // The docs-move ask plans against that folder, where the docs sit now, and names `.alfred/docs`, where the run lands them.
 const dataRootNow = (root: string, stampFile?: string) => dataRootOf({ projectDir: path.resolve(root), stampFile }).root;
 // The agents gate of the name line, read as the installer reads it (`agents:` line below): never from an exported ALFRED_CODE_AGENTS.
-const claudeServed = (root: string, stampFile?: string): boolean => claudeServedAt(path.resolve(root), { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) });
+// In a team project the name is the team's choice, so its value alone decides - never a developer's own or account value. A
+// choice this run cannot know counts as served, so the line never says `update=agents-only` on it.
+const claudeServed = (root: string, stampFile?: string): boolean =>
+{
+    const at = path.resolve(root);
+    const where = { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) };
+    if (choiceUnknown(at, where)) return true;
+    return teamTracked(at, where.dataRoot) ? teamAgents(at, where).claude : claudeServedAt(at, where);
+};
 
 function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir: string; stampFile: string }): string
 {
@@ -280,13 +296,27 @@ function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir:
     return `docs-move: none (${p.state === 'none' && !p.keys.length ? 'no leftover ALFRED_CODE_DOCS_PATH' : p.why})`;
 }
 
-/** The `agents:` line of the full read: the saved value, or whether the guided ask has been put to this project (the stamp's `agents-asked` mark). */
+/**
+ * The `agents:` line: the saved value, or whether the guided ask has been put to this project (the stamp's `agents-asked` mark). In a
+ * team project where the developer holds a value, or may (their file cannot be read), the line is the team's with `yours` added.
+ */
 function agentsLines({ root, stampFile }: { root: string; stampFile: string }): string
 {
-    const read = readAgents(path.resolve(root), { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) });
-    if (read.saved && read.error === '') return `agents: ${read.value} (saved)`;
-    const line = `agents: absent, ${stampLib.readToldTracked(stampFile).includes(AGENTS_ASKED) ? 'asked' : 'not asked'}`;
-    return read.error === '' ? line : `${line}\n!! ${read.error}`;
+    const at = path.resolve(root);
+    const o = { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) };
+    const shown = agentsShown(at, o);
+    const read = shown.team && (shown.mine || shown.mineUnread) ? shown.team : shown.full;
+    const mine = shown.mineUnread || (shown.mine ? (shown.mine.error === '' ? shown.mine.value : 'invalid') : '');
+    const yours = mine === '' ? '' : `yours ${mine}`;
+    const after = yours === '' ? '' : ` (${yours})`;
+    const bad = [read, shown.mine].flatMap((r) => (r && r.error !== '' ? [`!! ${r.error} (in ${agentsPlace(at, o.dataRoot, r)})`] : []));
+    const notes = [...new Set([...bad, shown.note])].filter((line) => line !== '').map((line) => `\n${line}`).join('');
+    if (shown.unread) return `agents: ${shown.unread}${after}${notes}`;
+    if (read.saved && read.error === '') return `agents: ${read.value} (saved${yours === '' ? '' : `; ${yours}`})${notes}`;
+    const state = read.error === '' ? 'absent' : 'invalid';
+    // An invalid account value in a team project with no team key: the walk asks nothing about the team over it.
+    if (shown.team && read.error !== '' && agentsPlace(at, o.dataRoot, read) === 'the account settings.json') return `agents: invalid, account${after}${notes}`;
+    return `agents: ${state}, ${stampLib.readToldTracked(stampFile).includes(AGENTS_ASKED) ? 'asked' : 'not asked'}${after}${notes}`;
 }
 
 function runRespellMode(): void

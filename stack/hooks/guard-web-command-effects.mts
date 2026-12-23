@@ -1,12 +1,15 @@
-// The web-command guard's one file that touches the disk: the per-session state files in the sessions folder.
-// A record or a mark is a new file, never a rewrite, so parallel calls cannot lose each other's lines.
+// The web-command guard's one file that touches the disk: the per-session state files in the sessions folder, and the look at
+// a note's path. A record or a mark is a new file, never a rewrite, so parallel calls cannot lose each other's lines.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { neverSetUp, sweepStale, verdictFields } from './hook-prelude.mts';
 import { statePath, statsPath } from './layout.mts';
+import { nativePath } from './shell-writes.mts';
+import { foldName } from './guard-web-command-powershell.mts';
 import {
-    FILE_EXTENSION, FILE_TAIL, HEX_BYTES, HOOK, HOOK_BLOCKS, LEDGER_REASON_MAX, MARK_INFIX, MARK_REFRESH_MS, MAX_FILES, NAME_RETRIES, NO_SESSION, PREFIX, PRUNE_MS, SESSION_UNSAFE, SESSIONS_KIND, STATE_VERSION,
+    FILE_EXTENSION, FILE_TAIL, HEX_BYTES, HOOK, HOOK_BLOCKS, LEDGER_REASON_MAX, MARK_INFIX, MARK_REFRESH_MS, MAX_FILES, NAME_RETRIES, NO_SESSION, NOTE_LIST_ENDING, NOTE_LIST_FOLDER, NOTE_REFUSED_PARTS, PREFIX, PRUNE_MS, SESSION_UNSAFE, SESSIONS_KIND,
+    STATE_VERSION,
 } from './guard-web-command-constants.mts';
 import type { Env, MarkKind, Payload, WebIo, WebMark, WebRecord, WebState } from './guard-web-command-types.mts';
 
@@ -43,6 +46,53 @@ function asMark(value: unknown): WebMark | null
 {
     if (!isObject(value) || value.version !== STATE_VERSION || typeof value.at !== 'number') return null;
     return typeof value.mark === 'string' && MARK_KINDS.has(value.mark) ? { version: STATE_VERSION, at: value.at, mark: value.mark as MarkKind } : null;
+}
+
+// What `lstat` says of a path, or null where nothing is there. Any other error reaches the caller.
+function lookAt(file: string): fs.Stats | null
+{
+    try { return fs.lstatSync(file); }
+    catch (error)
+    {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+// The path a write to `file` lands on: the real path of its nearest existing parent, and the folders still to be made. A
+// parent that is there but has no real path (a link to nothing) throws.
+function landing(file: string): string
+{
+    const missing = [path.basename(file)];
+    let parent = path.dirname(file);
+    while (lookAt(parent) === null && path.dirname(parent) !== parent)
+    {
+        missing.unshift(path.basename(parent));
+        parent = path.dirname(parent);
+    }
+    return path.join(fs.realpathSync(parent), ...missing);
+}
+
+// Whether a note written to `target` from `cwd` is inert: no dot folder or folder that runs its files on the way, and the
+// file is absent, or a plain one with no execute bit and one link. Anything it cannot tell is not inert.
+export function inertNote(target: string, cwd: string): boolean
+{
+    try
+    {
+        const native = nativePath(target);
+        // `..` is resolved by the disk after a link, never by the text; on Windows a `/` path no mount names is not found here
+        if (!path.isAbsolute(cwd) || native.split(/[\\/]/).includes('..') || (process.platform === 'win32' && native.startsWith('/'))) return false;
+        const file = landing(path.resolve(cwd, native));
+        const parts = file.split(/[\\/]/).map((part) => foldName(part).replace(/(?<=[^. ])[. ]+$/, ''));   // Windows drops a trailing dot or space
+        if (parts.some((part) => part.startsWith('.') || NOTE_REFUSED_PARTS.has(part))) return false;
+        if (parts.at(-1)?.endsWith(NOTE_LIST_ENDING) && parts.at(-2) === NOTE_LIST_FOLDER) return false;
+        const found = lookAt(file);
+        return found === null || (found.isFile() && (found.mode & 0o111) === 0 && found.nlink === 1);
+    }
+    catch
+    {
+        return false;
+    }
 }
 
 // A name that says mark holds a mark and one that says record holds a record: a session called 's1-mark' never

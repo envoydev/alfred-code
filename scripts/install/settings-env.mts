@@ -5,6 +5,9 @@ import { csvEntryKey, addCsvEntry } from './settings-csv.mts';
 export { csvEntryKey, addCsvEntry } from './settings-csv.mts';
 import { BY_STACK_KEY, HOOKS_OFF_KEY, REMOVED_LINE } from './hooks-off-constants.mts';
 import type { FileState } from './hooks-off-types.mts';
+import { AGENTS_KEY, AGENTS_VALUES, shownAgents } from '../../stack/hooks/layout-variables.mts';
+import { AGENTS_MINE_REMOVE } from './agents-mine.mts';
+import { keptMineLine } from './variables.mts';
 
 const RENAME_CHAIN_MAX = 8;
 // The name a key ends on after every rename in `renameTo`.
@@ -177,8 +180,8 @@ function applyHooksOffMerge(env: Env, beneath: Env, { rows, hashOf, ...rest }: H
 // `seeds` (a joined child, workspace.mts envPlan): the keys a seed may fill - the workspace hands a child the rest (D4 step
 // 5), and a decision this run took (a flag, the hooks walk's answer) is written whatever it says. `seedLabel` names the
 // file a seed is said to land in (writeSettings moves the stack's variables into variables.json).
-export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPath, autoCompact = null, memory = null, agents = null, hooksOff, hooksAnswered, hooksOffInputs = null, renamedHooks = {},
-    inherited, overlay, log, label = 'settings.json', overlayLabel = 'settings.local.json', stackWrote = null, seeds = null, seedLabel = null, chain = null }: { catalog: CatalogRow[], migrations: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, agents?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean | undefined, hooksOffInputs?: HooksOffMergeInputs | null | undefined, renamedHooks?: Record<string, string> | undefined, inherited?: Env | null | undefined, overlay?: Env | null | undefined, log: Log, label?: string | undefined, overlayLabel?: string | undefined, stackWrote?: ((label: string, key: string, value: unknown) => boolean) | null | undefined, seeds?: ((key: string) => boolean) | null | undefined, seedLabel?: ((key: string) => string) | null | undefined, chain?: Chain | null | undefined }): boolean
+export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPath, autoCompact = null, memory = null, agents = null, agentsMine = null, agentsTeam = false, hooksOff, hooksAnswered, hooksOffInputs = null, renamedHooks = {},
+    inherited, overlay, log, label = 'settings.json', overlayLabel = 'settings.local.json', stackWrote = null, seeds = null, seedLabel = null, chain = null }: { catalog: CatalogRow[], migrations: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, agents?: Decision | null | undefined, agentsMine?: string | null | undefined, agentsTeam?: boolean | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean | undefined, hooksOffInputs?: HooksOffMergeInputs | null | undefined, renamedHooks?: Record<string, string> | undefined, inherited?: Env | null | undefined, overlay?: Env | null | undefined, log: Log, label?: string | undefined, overlayLabel?: string | undefined, stackWrote?: ((label: string, key: string, value: unknown) => boolean) | null | undefined, seeds?: ((key: string) => boolean) | null | undefined, seedLabel?: ((key: string) => string) | null | undefined, chain?: Chain | null | undefined }): boolean
 {
     // Where a seed is said to land: a moved key goes to variables.json (writeSettings' split), the rest to this file.
     const seedAt = (key: string): string => (seedLabel ? seedLabel(key) : label);
@@ -197,7 +200,8 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
     const present = (key: string): boolean => key in env || key in beneath;
     // Where a decision about `key` lands: the overlay when it holds the key, else this file.
     // A decision's line names the file the value lands in: a moved key's is variables.json (seedLabel), as its seed line says.
-    const at = (key: string): Landing => (held !== null && isStackKey(key) && key in held ? { into: held, lab: overlayLabel, mine: false } : { into: env, lab: seedAt(key), mine: true });
+    // In a team project the overlay's agents value is one developer's own (3g), so --agents, the team's answer, never lands on it.
+    const at = (key: string): Landing => (held !== null && isStackKey(key) && key in held && !(agentsTeam && key === AGENTS_KEY) ? { into: held, lab: overlayLabel, mine: false } : { into: env, lab: seedAt(key), mine: true });
     // This file and the overlay, each with its label and whether a change here marks this file changed.
     const files: [Env, string, boolean][] = held ? [[env, label, true], [held, overlayLabel, false]] : [[env, label, true]];
 
@@ -271,6 +275,32 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
         if (old !== agents.value) { into.ALFRED_CODE_AGENTS = agents.value; if (mine) changed = true; }
         log(`  ${lab} env: ALFRED_CODE_AGENTS ${old === undefined ? 'absent' : `'${old}'`} -> '${agents.value}'`
             + ` (--agents${old === agents.value ? ', unchanged' : ''})`);
+    }
+
+    // 3g. ONE DEVELOPER'S OWN CHOICE (`--agents-mine`, a team project): into the overlay where the run set one aside (project and
+    // user scope), else this file - settings.local.json at local scope. `team` takes out one of the three literals alone.
+    if (agentsMine)
+    {
+        const into = held ?? env;
+        const old = into[AGENTS_KEY];
+        const where = `${label} env: ${AGENTS_KEY}`;
+        if (agentsMine !== AGENTS_MINE_REMOVE)
+        {
+            if (old !== agentsMine)
+            {
+                into[AGENTS_KEY] = agentsMine;
+                changed = true;
+                log(`  ${where} ${old === undefined ? 'absent' : shownAgents(String(old))} -> '${agentsMine}' (--agents-mine)`);
+            }
+        }
+        else if (old === undefined || old === null || old === '') log('agents: no choice of yours is held here - nothing removed');
+        else if (AGENTS_VALUES.includes(String(old)))
+        {
+            delete into[AGENTS_KEY];
+            changed = true;
+            log(`  ${where} '${old}' removed (--agents-mine team) - the team's value serves you again`);
+        }
+        else log(keptMineLine(where, old));
     }
 
     // 4. SEEDS - absent-only, from the catalog, which is the one list. `seeds` narrows them: a joined child seeds only what

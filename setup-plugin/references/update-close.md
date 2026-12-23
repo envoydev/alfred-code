@@ -83,7 +83,7 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   has one `report:` line per level: this project's carries `.`, and each updated child's comes under its row in WORKSPACE, below.
 - **SEATS** - the grep's `seats:` line verbatim: where the agents come from on this route, so an absent
   `.claude/agents` reads as the plugin route, not a loss.
-- **AGENTS** - the grep's `agents:` line verbatim (`agents: <value> (saved|--agents|default - both)`), and its `!! variables: ALFRED_CODE_AGENTS` line where present: a tracked `variables.json` at local scope held the team's value, so the answer was dropped - tell the user to change it with the team. An `auto-compact: Claude Code is not served` line goes in too, verbatim.
+- **AGENTS** - the grep's every `agents:` line verbatim (`agents: <value> (saved|--agents|default - both)`, then `agents: <value> (yours, .claude/settings.local.json)` where a value of the user's own serves), each `!! agents:` line, and its `!! variables: ALFRED_CODE_AGENTS` line where present: a tracked `variables.json` at local scope held the team's value, so the answer was dropped - tell the user to change it with the team, or, to choose for themselves alone, to run `/alfred-code:configure` ('Choose for this machine only', the installer's `--agents-mine`). An `auto-compact: Claude Code is not served` line goes in too, verbatim.
 - **ENVIRONMENT** - the installer prints one line per env change, named by the file the scope writes
   (`settings.local.json env: <old> renamed to <new>`, `<key> removed (retired ...)`,
   `<key> seeded (<value>)`, `<key> <old> -> '<new>'`). Report those lines; when there are none, say 'env: nothing
@@ -143,13 +143,15 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   `mcp data:` line. No block: say nothing.
 - **RESTART / WARN** - the `--log` call's `restart: yes|no` (a report LINE, not a question) and every `warn: <line>` (a
   fail-soft that fell back and continued - not a re-run trigger), verbatim.
-- **FOLLOW-UPS** - the `context7-local removed`, `node comes from one nvm version folder`
-  (the Node-pin warning, with its whole fix text), `claude-hud has no status line yet` and `!! <spec> <version> is under its
-  safe floor` lines (a plugin the pass left under its manifest row's `floor` - claude-hud below 0.15.0 carries two HIGH
+- **FOLLOW-UPS** - the `context7-local removed`, `node comes from one nvm version folder`,
+  `node comes from nvm's current link` (the two Node-pin warnings, each with its whole fix text),
+  `claude-hud has no status line yet` and `!! <spec> <version> is under its safe floor` lines (a plugin the pass left under its manifest row's `floor` - claude-hud below 0.15.0 carries two HIGH
   advisories; its update command is in the line), verbatim when caught, once each here (the last two also arrive as `warn:` lines).
-- **VALIDATE** - step 2's `validate: yes` (the version delta spans more than one release) or
+- **VALIDATE** - step 2's `validate: yes` (the version delta spans more than one release) adds a
+  `/alfred-code:validate` suggestion-card row with that reason. A line
   `policy-rev: stale ...` (the installed usage-policy rule's stamped revision is behind the shipped
-  skill's, or carries none) each add a `/alfred-code:validate` suggestion-card row with that reason. Both absent adds
+  skill's, or carries none) adds a `/capture-awareness` suggestion-card row with that reason: validate never
+  rewrites that rule. Both absent adds
   nothing. Update prunes only what upstream deleted; what this project stopped needing is validate's pass. The
   `/alfred-code:validate` suggestion row reads `in a new session (/clear first)` after an update in the same chat, since
   validate reads the install this run just changed.
@@ -170,7 +172,7 @@ installed) as the USER's next step when step 2's `changed-here:` line shows `ski
 THAT number alone (the installer re-copies every file every run, so any other gate is always true; the generated
 inventory stamps each skill's first sentence, which drifts with content-only updates). A `changed-here: not counted`
 line (a capped compare, which cannot say what moved) also names `/capture-awareness`, since a renamed seat or skill may
-sit in the files it did not count. Never invoke it from this run - the line is the user's to run, and no guard stops a
+sit in the files it did not count, or on a `policy-rev: stale` line. Never invoke it from this run - the line is the user's to run, and no guard stops a
 Skill call of it; the report line is the mechanism. Name `/capture-awareness project` as well when the log
 holds `the run book is RUN-AND-DEBUG-AWARENESS.md` - the project info and resources docs are new, and only that part
 writes them.
@@ -183,7 +185,9 @@ itself a deliberate run - any capture, a loop - carries a fresh-session note bes
 started here it re-sends this walk's history on every one of its turns'. Under a restart row the note reads 'run it
 in the session the restart opens' instead - one action, not two the user can order wrongly. No AskUserQuestion over
 them - and read that narrowly: **it forbids an ask about the FOLLOW-UPS, nothing else**; the asks the steps mandate
-(new items, the prune confirm, a guard hook's adoption, git hygiene) are unaffected. Close with this line, verbatim,
+(new items, the prune confirm, a guard hook's adoption, git hygiene) are unaffected. Under the card, print
+`Done: <old> -> <new>` and `Left for you: <the follow-ups, or none>`, each on its own line: an auto-run reads the two and
+asks for no second close. Close with this line, verbatim,
 as the LAST line of the message - nothing after it:
 'Nothing is pending on this run - these are yours to run when you choose.' The stop-contract
 guard reads that sentence as a finished close; without it a 'done + next step' card is blocked as a stall.

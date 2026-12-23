@@ -6,6 +6,7 @@ import { blankComments, blankHeredocs, isVar, joinContinuations, SED_SCRIPT, SED
 import { FOLDS_CASE, parseShell, type Tok } from './shell-writes-walk.mts';
 import type { Cand } from './shell-writes-words.mts';
 import { extractsHere, gitDestinations, gitPathWrites, verbDestinations } from './shell-writes-verbs.mts';
+import { findTargets } from './shell-writes-find.mts';
 
 // ---- the write rules ---------------------------------------------------------------------------------------------
 // Only WRITE-shaped commands are considered, and only the paths they actually write to. Read-shaped commands (cat,
@@ -119,6 +120,7 @@ function psOutTargets(row: PsRow, words: string[]): string[] {
 const FS_CHANGE = new Set(['rm', 'rmdir', 'mkdir', 'touch', 'truncate', 'chmod', 'chown', 'rimraf', 'unlink', 'shred', 'trash', 'trash-put']);
 const SHRED_VALUE = new Set(['-n', '--iterations', '-s', '--size']);
 const COPY_VERBS = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
+const TRAILING_SWITCH = /^(?:-[vfinrRpaudl]+|--(?:verbose|force|interactive|no-clobber|recursive|update|archive))$/;
 const IN_PLACE = /^-[A-Za-z]*i(?![A-Za-z0-9_])/;
 // sed's own argument grammar (GNU and BSD): which words are its in-place TARGETS. The script is the first operand unless
 // -e / -f (or --expression / --file) name it, so every other operand is a file, whatever its text looks like - reading
@@ -158,8 +160,10 @@ export const isFileRedir = (r: Redir): r is Redir & { target: Tok } => !!r.targe
 // The target words of one command word, as { raw, index, what, verb, argv }: `raw` dequoted, `index` where the command
 // word (or the redirect) stands, `argv` the command's own words (a copy's sources, an extract's archive - the config
 // guard reads what a copy or extract LANDS through `copyPlan` / `tarPlan` / `unzipPlan`). `opts.landing` also reports an
-// extract with no destination as one into the working folder (`.`), which only a caller asking for it reads.
+// extract with no destination as one into the working folder (`.`), which only a caller asking for it reads. `opts.finds`
+// reads what a `find` deletes or edits under its start points (shell-writes-find.mts), for the caller that asks for it.
 export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts = {}): void {
+  const before = out.length;
   const index = (cmd.words[c.at] as Tok).s;
   const name = c.name;
   const lower = name.toLowerCase();
@@ -193,8 +197,10 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     }
   } else if (COPY_VERBS.has(name)) {
     const args = c.argv;
-    // the destination ends the argument list; with `-t <dir>` / `--target-directory` it is named first (review M3)
-    if (args.length >= 2 && plain(args[args.length - 1] as string)) push((args[args.length - 1] as string), 'a copy/move destination');
+    // the destination ends the argument list, any switch written after it aside (GNU reads `mv a dir -v` so); with
+    // `-t <dir>` / `--target-directory` it is named first (review M3)
+    const last = args.findLastIndex((a) => !TRAILING_SWITCH.test(a));
+    if (last >= 1 && plain(args[last] as string)) push((args[last] as string), 'a copy/move destination');
     if (name !== 'rsync') {
       for (let i = 0; i < args.length; i++) {
         const a = args[i] as string;
@@ -247,6 +253,7 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     for (const t of dests) push(t, 'a download, extract or patch destination');
     if (opts.landing && !dests.length && extractsHere(lower, c.argv)) push('.', 'an extract into the working folder');
   }
+  if (opts.finds) findTargets(cmd, c, out, before, writesOf, opts.nest);
 }
 
 // ---- git calls: the ONE finder both guards read ------------------------------------------------------------------

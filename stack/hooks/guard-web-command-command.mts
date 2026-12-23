@@ -22,7 +22,7 @@
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import type { Block, Payload, ShellOptions, WebIo } from './guard-web-command-types.mts';
+import type { Block, NoteCheck, Payload, ShellOptions, WebIo } from './guard-web-command-types.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-web-command.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -156,9 +156,17 @@ export function clipboardFromMasker(payload: Payload): void
     catch { /* the masker's own answer never waits on this row */ }
 }
 
+// The look at a note's path, from the call's own folder; with no effects file or no `cwd` there is none, so no exemption.
+function noteCheck(payload: Payload): NoteCheck | undefined
+{
+    const files = effects();
+    const cwd = typeof payload.cwd === 'string' ? payload.cwd : '';
+    return files === null || cwd === '' ? undefined : (target) => files.inertNote(target, cwd);
+}
+
 // The shell row: a critical command, else a command that repeats a line this session read from the web, else a command the
 // reader could not finish that holds a downloader, clipboard or decoder word. Null lets the call pass.
-export function onShell(payload: Payload, io: WebIo, { unread = false, appleScript = false }: ShellOptions = {}): Block | null
+export function onShell(payload: Payload, io: WebIo, { unread = false, appleScript = false, notes = false }: ShellOptions = {}): Block | null
 {
     const command = commandOf(payload);
     try
@@ -167,7 +175,7 @@ export function onShell(payload: Payload, io: WebIo, { unread = false, appleScri
         const l = lines();
         const reader = critical();
         if (c === null || l === null || reader === null) return fallbackBlock(command, c, payload);
-        const kind = appleScript ? reader.appleScriptBodies(command).map((body) => reader.criticalKind(body)).find((found) => found !== null) ?? null : reader.criticalKind(command);
+        const kind = appleScript ? reader.appleScriptBodies(command).map((body) => reader.criticalKind(body)).find((found) => found !== null) ?? null : reader.criticalKind(command, notes && !unread ? noteCheck(payload) : undefined);
         if (kind !== null) return asBlock(kind, said(c, c.CRITICAL_TEXT[kind], kind, payload));
         const hit = l.storedHit(command, io.read(sessionOf(payload)));
         if (hit !== null) return asBlock(hit.kind, said(c, storedNote(c, hit.source), hit.kind, payload));
@@ -310,7 +318,7 @@ function judge(payload: Payload, c: Constants, input: { oversize: boolean }, who
     // A shell result is the clipboard row's, which the secret masker's process runs; this entry keeps web results only.
     if (event === c.EVENT_POST) return { out: c.SHELL_TOOLS.has(tool) ? '' : onRecord(payload, io), block: null };
     // A call too large to parse was read by its head, and the reader has not seen all of it.
-    if (event === c.EVENT_PRE && c.SHELL_TOOLS.has(tool)) return { out: '', block: onShell(payload, io, { unread: input.oversize }) };
+    if (event === c.EVENT_PRE && c.SHELL_TOOLS.has(tool)) return { out: '', block: onShell(payload, io, { unread: input.oversize, notes: tool === 'Bash' }) };
     if (event === c.EVENT_PRE && c.MCP_SHELL_TOOL.test(tool)) return { out: '', block: onMcpShell(payload, io, input.oversize || !whole) };
     if (event === c.EVENT_PRE && tool.startsWith(c.MCP_PREFIX)) return { out: '', block: onScreen(payload, io, { unread: input.oversize || !whole }) };
     return { out: '', block: null };

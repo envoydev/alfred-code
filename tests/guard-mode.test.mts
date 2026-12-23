@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
+import { answerRows, appendRows, queuedRow } from './presence-rows-fixture.mts';
 isolateHookSuite();
 // The prelude applies the stack's variables at load: it stays a call after the env lines below.
 const require = createRequire(import.meta.url);
@@ -27,10 +28,11 @@ interface Prelude
     guardLevel: (env: NodeJS.ProcessEnv) => string;
     classOf: (guardClass?: string) => string;
     awayNow: (payload: Payload, env: NodeJS.ProcessEnv) => boolean;
+    unattended: (payload: Payload, env: NodeJS.ProcessEnv) => boolean;
     GUARD_CLASSES: readonly string[];
     AWAY_AFTER_MS: number;
 }
-const { guardMode, guardLevel, classOf, awayNow, GUARD_CLASSES, AWAY_AFTER_MS } = require('../stack/hooks/hook-prelude.mts') as Prelude;
+const { guardMode, guardLevel, classOf, awayNow, unattended, GUARD_CLASSES, AWAY_AFTER_MS } = require('../stack/hooks/hook-prelude.mts') as Prelude;
 
 const MINUTE_MS = 60 * 1000;
 let counter = 0;
@@ -169,6 +171,93 @@ test('awayNow: level low is away at once; else the user is away only past AWAY_A
     assert.strictEqual(awayNow(here.input, { ...here.env, ALFRED_CODE_GUARD_LEVEL: 'low' }), true);
     const gone = away();
     assert.strictEqual(awayNow(gone.input, gone.env), true);
+});
+
+// An answered ask and a message typed mid-run are presence too: the newest typed row is half an hour old.
+const stale = (rows: object[]) => { const run = autoRun(30 * MINUTE_MS); appendRows(String(run.input.transcript_path), rows); return run; };
+const RESULT_TIMED_OUT = 'No response after 60s - the user may be away from keyboard';
+
+test('awayNow: a recent answer of the user or a message typed mid-run is presence; nothing else is', () =>
+{
+    const table: ReadonlyArray<readonly [string, object[], boolean]> = [
+        ['an answer 1 minute old, source user', answerRows(MINUTE_MS), false],
+        ['source user_temporary', answerRows(MINUTE_MS, { source: 'user_temporary' }), false],
+        ['source hook', answerRows(MINUTE_MS, { source: 'hook' }), true],
+        ['no source', answerRows(MINUTE_MS, {}), true],
+        ['11 minutes old', answerRows(11 * MINUTE_MS), true],
+        ['an answer dated after now', answerRows(-5 * MINUTE_MS), true],
+        ['closed by Claude Code, result text', answerRows(MINUTE_MS, { source: 'user', result: { answers: { 'Go on?': 'x' }, note: RESULT_TIMED_OUT } }), true],
+        ['closed by Claude Code, afkTimeoutMs', answerRows(MINUTE_MS, { source: 'user', result: { answers: {}, afkTimeoutMs: 60000 } }), true],
+        ['rejected: an error row with no answers', answerRows(MINUTE_MS, { source: 'user', error: true }), true],
+        ['a result of a tool that is no ask', answerRows(MINUTE_MS, { source: 'user', tool: 'Bash' }), true],
+        ['a result with no call in the transcript', answerRows(MINUTE_MS).slice(1), true],
+        ['an answer on a meta row', answerRows(MINUTE_MS, { source: 'user', meta: true }), true],
+        ['an answer on a sidechain row', answerRows(MINUTE_MS, { source: 'user', sidechain: true }), true],
+        ['queued, a text part whose text is no string', [queuedRow(MINUTE_MS, { origin: 'human', prompt: [{ type: 'text', text: { a: 1 } }] })], true],
+        ['an answer with no call, after a queued message', [queuedRow(2 * MINUTE_MS), ...answerRows(MINUTE_MS).slice(1)], false],
+        ['a queued message 1 minute old, by the user', [queuedRow(MINUTE_MS)], false],
+        ['a queued message with its prompt as blocks', [queuedRow(MINUTE_MS, { origin: 'human', prompt: [{ type: 'text', text: 'look' }] })], false],
+        ['queued, 11 minutes old', [queuedRow(11 * MINUTE_MS)], true],
+        ['queued, no origin', [queuedRow(MINUTE_MS, {})], true],
+        ['queued, another agent', [queuedRow(MINUTE_MS, { origin: 'peer' })], true],
+        ['queued, a task notice', [queuedRow(MINUTE_MS, { origin: 'task-notification', prompt: '<task-notification>done</task-notification>' })], true],
+        ['queued, the harness text under a human origin', [queuedRow(MINUTE_MS, { origin: 'human', prompt: '<task-notification>done</task-notification>' })], true],
+        ['queued, a local command output', [queuedRow(MINUTE_MS, { origin: 'human', prompt: '<bash-stdout>done</bash-stdout>' })], true],
+        ['queued, blank text', [queuedRow(MINUTE_MS, { origin: 'human', prompt: '  ' })], true],
+        ['queued, no prompt', [queuedRow(MINUTE_MS, { origin: 'human', prompt: undefined })], true],
+        ['queued, a meta row', [queuedRow(MINUTE_MS, { origin: 'human', meta: true })], true],
+        ['queued, a sidechain row', [queuedRow(MINUTE_MS, { origin: 'human', sidechain: true })], true],
+    ];
+    for (const [name, rows, gone] of table)
+    {
+        const run = stale(rows);
+        assert.strictEqual(awayNow(run.input, run.env), gone, name);
+        assert.strictEqual(guardMode(run.input, run.env, 'critical'), gone ? 'park' : 'ask', name);
+        assert.strictEqual(guardMode(run.input, run.env, 'routine'), 'park', `${name}: a routine act parks`);
+        assert.strictEqual(unattended(run.input, run.env), true, `${name}: unattended reads no answer`);
+    }
+});
+
+test('awayNow: a torn row, a missing transcript and level low stay away', () =>
+{
+    const torn = stale([]);
+    fs.appendFileSync(String(torn.input.transcript_path), '{"type":"user","toolUseResult":{"answers":\n{"type":"attachment","attachment":{"type":"queued_command"\n');
+    assert.strictEqual(awayNow(torn.input, torn.env), true);
+    assert.strictEqual(awayNow({ ...torn.input, transcript_path: path.join(TMP, 'none.jsonl') }, torn.env), true);
+    const answered = stale(answerRows(MINUTE_MS));
+    assert.strictEqual(awayNow(answered.input, { ...answered.env, ALFRED_CODE_GUARD_LEVEL: 'low' }), true);
+});
+
+test('awayNow: an answer far behind a long reply is still read', () =>
+{
+    const long = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(400 * 1024) }] } };
+    const run = stale([...answerRows(MINUTE_MS), long]);
+    assert.strictEqual(awayNow(run.input, run.env), false);
+});
+
+test('awayNow: an older queued message does not hide a newer answer whose call the narrow window does not hold', () =>
+{
+    const long = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(400 * 1024) }] } };
+    const [call, answer] = answerRows(MINUTE_MS) as [object, object];
+    const run = stale([call, long, queuedRow(11 * MINUTE_MS), answer]);
+    assert.strictEqual(awayNow(run.input, run.env), false);
+});
+
+// A guard that runs past its timeout lets the call through, so the read stays linear. The control holds the same rows with a
+// hook as their source, which are parsed and never looked up: the two differ by the lookup of each answer's call alone.
+test('awayNow: thousands of answers with no call cost no more than the same rows a hook answered', () =>
+{
+    const orphans = (source: string) => Array.from({ length: 6000 }, () => ({ ...answerRows(MINUTE_MS, { source })[1], padding: 'x'.repeat(600) }));
+    const timed = (source: string) =>
+    {
+        const run = stale(orphans(source));
+        const at = performance.now();
+        assert.strictEqual(awayNow(run.input, run.env), true, source);
+        return performance.now() - at;
+    };
+    const control = timed('hook');
+    const got = timed('user');
+    assert.ok(got < 5 * control + 500, `${Math.round(got)} ms against ${Math.round(control)} ms`);
 });
 
 test('guardMode: a plugin walk under auto-run asks the user, never parks', () =>

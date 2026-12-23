@@ -80,6 +80,72 @@ test('remove-nested takes the folder\'s own stack files and keeps its edited cop
     assert.strictEqual(got.newCalls, 0, 'no claude call was made');
 });
 
+// The developer's own agents value has no ledger row: a literal is the stack's to take back from a child too, any other is theirs.
+for (const [value, left] of [['cursor', undefined], ['Cursor', 'Cursor']] as const)
+    test(`remove-nested ${left === undefined ? 'takes a literal' : 'keeps a non-literal'} own agents value out of the child's settings.local.json`, POSIX_ONLY, () =>
+    {
+        const got = withNested((repo, run) =>
+        {
+            const local = path.join(repo, 'pkg', '.claude', 'settings.local.json');
+            const data = (fs.existsSync(local) ? JSON.parse(fs.readFileSync(local, 'utf8')) : {}) as { env?: Record<string, string> };
+            fs.writeFileSync(local, `${JSON.stringify({ ...data, env: { ...data.env, MY_KEY: 'mine', ALFRED_CODE_AGENTS: value } }, null, 2)}\n`);
+            const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+            return { ran, env: (JSON.parse(fs.readFileSync(local, 'utf8')) as { env?: Record<string, string> }).env ?? {} };
+        });
+        assert.strictEqual(got.ran.code, 0, got.ran.out);
+        assert.strictEqual(got.env.ALFRED_CODE_AGENTS, left, got.ran.out);
+        assert.strictEqual(got.env.MY_KEY, 'mine');
+    });
+
+// A literal the stack would take back stays where the file is not the run's to write: left on purpose, so the removal is done.
+// A linked file never gets here: the verb refuses it before anything moves (workspace-nested-hard.test.mts).
+const realGit = execFileSync('/bin/sh', ['-c', 'command -v git || true'], { encoding: 'utf8' }).trim();
+const HELD_FILES: [string, RegExp, (local: string, repo: string, work: string) => void][] = [
+    ['tracked by git', /is tracked by git/, (local, repo) => void execFileSync('git', ['add', '-f', '--', local], { cwd: repo })],
+    ['unanswered by git', /git could not say whether \.claude\/settings\.local\.json is tracked - to take it out by hand/, (_local, _repo, work) =>
+        fs.writeFileSync(path.join(work, 'bin', 'git'),
+            `#!/bin/sh\ncase "$*" in *ls-files*--error-unmatch*settings.local.json*) exit 128;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 })],
+    ['not writable', /is not writable - to take it out by hand/, (local) => fs.chmodSync(local, 0o400)],
+];
+for (const [what, why, hold] of HELD_FILES)
+    test(`remove-nested finishes where the file holding the own agents value is ${what}`, POSIX_ONLY, () =>
+    {
+        const got = withNested((repo, run, work) =>
+        {
+            const pkg = path.join(repo, 'pkg');
+            const local = path.join(pkg, '.claude', 'settings.local.json');
+            // Nothing else of the stack's is in the file, so the value is the only thing the run would write it for.
+            fs.writeFileSync(local, '{ "env": { "ALFRED_CODE_AGENTS": "cursor" } }\n');
+            hold(local, repo, work);
+            const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+            return { ran, text: fs.readFileSync(local, 'utf8'), stampGone: !fs.existsSync(path.join(pkg, '.claude', 'alfred-code.stamp')) };
+        });
+        assert.strictEqual(got.ran.code, 0, got.ran.out);
+        assert.ok(got.stampGone, got.ran.out);
+        assert.match(got.ran.out, /^remove-nested: pkg kept pkg\/\.claude\/settings\.local\.json - env\.ALFRED_CODE_AGENTS /m);
+        assert.match(got.ran.out, why);
+        assert.doesNotMatch(got.ran.out, /^!! /m);
+        assert.match(got.text, /"ALFRED_CODE_AGENTS": "cursor"/);
+    });
+
+test('remove-nested keeps the stamp and exits 1 where a step failed beside a kept own agents value', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const pkg = path.join(repo, 'pkg');
+        const local = path.join(pkg, '.claude', 'settings.local.json');
+        fs.writeFileSync(local, '{ "env": { "ALFRED_CODE_AGENTS": "cursor" } }\n');
+        execFileSync('git', ['add', '-f', '--', local], { cwd: repo });
+        fs.writeFileSync(path.join(pkg, '.claude', 'settings.json'), '{ broken\n');
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, stampStays: fs.existsSync(path.join(pkg, '.claude', 'alfred-code.stamp')) };
+    });
+    assert.strictEqual(got.ran.code, 1, got.ran.out);
+    assert.ok(got.stampStays, got.ran.out);
+    assert.match(got.ran.out, /^!! remove-nested: pkg - .*settings\.json/m);
+    assert.match(got.ran.out, /a step above did not finish/);
+});
+
 test('remove-nested twice: the second run refuses with no stamp and changes nothing', POSIX_ONLY, () =>
 {
     const got = withNested((repo, run) =>

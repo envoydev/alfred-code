@@ -58,32 +58,144 @@ export function namedFindOverCap(text: string, name: string, folded: boolean): {
     if (/^[-(!\\|;&]/.test(w)) { if (/^-[HLP]$/.test(w)) continue; break; }
     starts.push(w.replace(/^["']|["']$/g, ''));
   }
+  const roots: string[] = [];
+  for (const start of starts.length ? starts : ['.']) {
+    const root = isVar(start) ? null : resolvedPath(start);
+    if (root) roots.push(root);
+  }
+  const found = walkNamed(roots, name, folded);
+  return found === 'unsure' ? null : found;
+}
+// The walk itself. 'unsure' when it could not see every entry (past the cap, a folder it cannot list): a caller that
+// lets a command through on a clean walk must not take that for one. With `all`, every match is printed by one command,
+// so `node_modules` is walked too and the matches are summed against the cap; else the first match past it answers.
+export function walkNamed(roots: string[], name: string, folded: boolean, all = false): { file: string, why: string } | 'unsure' | null {
   const want = folded ? name.toLowerCase() : name;
   let seen = 0;
-  for (const start of starts.length ? starts : ['.']) {
-    if (isVar(start)) continue;
-    const root = resolvedPath(start);
-    if (!root) continue;
+  let unsure = false;
+  let count = 0;
+  let lines = 0;
+  let bytes = 0;
+  const together = (file: string, total: string, cap: string) => ({ file, why: `${total}${count > 1 ? ` with ${count - 1} more of that name` : ''}, past the ${cap} cap` });
+  for (const root of roots) {
     const stack = [root];
     while (stack.length) {
       const dir = (stack.pop() as string);
       let entries: import('fs').Dirent[] = [];
-      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { unsure = true; continue; }
       for (const e of entries) {
-        if (++seen > NAMED_FIND_CAP) return null;
+        if (++seen > NAMED_FIND_CAP) return 'unsure';
         const p = pathMod.join(dir, e.name);
-        if (e.isDirectory()) { if (e.name !== '.git' && e.name !== 'node_modules') stack.push(p); continue; }
+        if (e.isDirectory()) { if (e.name !== '.git' && (all || e.name !== 'node_modules')) stack.push(p); continue; }
         if ((folded ? e.name.toLowerCase() : e.name) !== want) continue;
         let size = 0;
-        try { size = fs.statSync(p).size; } catch { continue; }
+        try { size = fs.statSync(p).size; } catch { unsure = true; continue; }
+        count++;
         if (GATED_EXT.test(p)) {
           const lc = size > 8 * 1024 * 1024 ? Infinity : lineCountOf(p);
-          if (lc > THRESHOLD) return { file: p, why: `${lc === Infinity ? 'over 8MB' : `${lc} lines`}, past the ${THRESHOLD}-line cap` };
-        } else if (size > BIG_BYTES) return { file: p, why: `${size} bytes, past the ${BIG_BYTES}-byte cap` };
+          lines = all ? lines + lc : lc;
+          if (lines > THRESHOLD) return together(p, lines === Infinity ? 'over 8MB' : `${lines} lines`, `${THRESHOLD}-line`);
+        } else {
+          bytes = all ? bytes + size : size;
+          if (bytes > BIG_BYTES) return together(p, `${bytes} bytes`, `${BIG_BYTES}-byte`);
+        }
       }
     }
   }
-  return null;
+  return unsure ? 'unsure' : null;
+}
+// A listing substitution that is one find for one literal name, with the folders it searches - or null, and the caller
+// keeps it a sweep. Null whenever the find could print anything else, or a folder it searches is not known for certain:
+// a second substitution, an operator or any test or action outside the list, a `-o` or negation, a markdown name (one
+// per skill folder), an unknown folder at the call (`base`), or a start point that is no plain existing directory.
+const FIND_TESTS = new Set(['-name', '-iname', '-type', '-maxdepth', '-mindepth', '-path', '-ipath', '-newer', '-size', '-mtime', '-mmin']);
+const PLAIN_PATH = /^[^$`'"~*?[\]{}\\]+$/;
+// The words that move a shell: one the scan did not count as a move (in an `eval`, quotes, a heredoc) hides the folder.
+const MOVE_WORD = /(?:^|[\s;&|({'"])(?:cd|pushd|popd|chdir|set-location|sl)(?=$|[\s;&|)'"])/gi;
+// A `cd` with no folder goes home, which the scan's anchor does not follow.
+const BARE_CD = /(?:^|[;&|\n(])[ \t]*cd[ \t]*(?=$|[;&|\n)])/;
+// What opens a block whose body may not run (an `if`, a loop, a `case`, a group or a function's `{`), wherever the word
+// stands, and what closes one, at the start of a command alone: a doubt leaves the block open.
+const BLOCK_OPENERS = /(?<=^|[\s;&|()])(?:if|for|while|until|select|case|repeat|foreach|\{)(?=\s|\(|$)/g;
+// the lookbehind stands after the word, so it reads back only where a closer is, never from every blank of a long run
+const BLOCK_CLOSERS = /(?:fi|done|esac|\})(?<=(?:^|[;&\n])[ \t]*(?:fi|done|esac|\}))(?=$|[\s;&|)])/g;
+const ARRAY = /=\(([^()]*)\)/g;
+// Where each opener and each closer stands, outside quotes; a line of an array (`a=(` ... `)`) closes nothing.
+function blocksOf(command: string, inQuotes: (i: number) => boolean): { opened: number[], closed: number[] } {
+  const arrays = [...command.matchAll(ARRAY)].map((m) => [m.index, m.index + m[0].length] as const);
+  const places = (words: RegExp): number[] => [...command.matchAll(words)].map((m) => m.index).filter((i) => !inQuotes(i));
+  let k = 0;
+  const closed = places(BLOCK_CLOSERS).filter((i) => {
+    while (k < arrays.length && (arrays[k] as readonly [number, number])[1] <= i) k++;
+    return k === arrays.length || (arrays[k] as readonly [number, number])[0] > i;
+  });
+  return { opened: places(BLOCK_OPENERS), closed };
+}
+// How many of the sorted places stand before `index`.
+function countBefore(places: number[], index: number): number {
+  let low = 0;
+  let high = places.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if ((places[mid] as number) < index) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+// The folder the shell stands in at `index` of the command, as shell-writes.mts's scan follows its `cd`s, or null where
+// it cannot be trusted: no scan, a call inside a quoted script or a heredoc body, a `cd` that may not have run (inside an
+// open block or subshell, or after `||`, `&&`, `|` or a keyword, on its line or the one above) or that moves only a
+// pipeline stage or a background job, a bare `cd`, or one it cannot follow.
+export function baseAt(command: string, index: number, cwd: string): string | null {
+  const shell = guardReadWholeFileState.shellWrites;
+  if (!shell) return null;
+  const scan = shell.scanShell(command, {});
+  if (scan.inQuotes(index) || scan.command.slice(index, index + 3) !== command.slice(index, index + 3)) return null;
+  if (BARE_CD.test(scan.command.slice(0, index))) return null;
+  if ((command.slice(0, index).match(MOVE_WORD)?.length ?? 0) !== scan.cds.filter((cd) => cd.index < index).length) return null;
+  let blocks: { opened: number[], closed: number[] } | undefined;
+  for (const cd of scan.cds) {
+    if (cd.index >= index || (cd.end !== undefined && cd.end < index)) continue; // later, or in a subshell already closed
+    if (!Number.isInteger(cd.index)) return null; // a move inside a carried script, such as an `eval`
+    blocks ??= blocksOf(scan.command, scan.inQuotes);
+    if (cd.end !== undefined || countBefore(blocks.opened, cd.index) > countBefore(blocks.closed, cd.index)) return null;
+    // read backwards from the `cd`: a pattern anchored at the end would walk every blank run of a long command once per blank
+    let at = cd.index;
+    while (at > 0 && (scan.command[at - 1] === ' ' || scan.command[at - 1] === '\t')) at--;
+    if (at > 0 && scan.command[at - 1] !== ';' && scan.command[at - 1] !== '\n') return null;
+    while (at > 0 && /\s/.test(scan.command[at - 1] as string)) at--;
+    if (/(?:&&|\|&?)$/.test(scan.command.slice(Math.max(0, at - 2), at))) return null;
+    if (/^[^;&|\n()]*(?:(?<!\|)\|(?!\|)|(?<!&)&(?!&))/.test(scan.command.slice(cd.index))) return null;
+  }
+  return shell.anchorAt(scan.cds, index, cwd, (t) => guardReadWholeFileState.nativePath(shell.unquote(t)));
+}
+export function soleNamedFind(seg: string, match: string, base: string | null): { name: string, folded: boolean, roots: string[] } | null {
+  if (base === null) return null;
+  const body = match.match(/(\$\(|`)\s*find\s([\s\S]*)([)`])$/);
+  if (!body || (body[1] === '`') !== (body[3] === '`') || /\$\(|`|<\(/.test(seg.replace(match, ''))) return null;
+  const words = (body[2] as string).replace(/\s2>[ \t]*\/dev\/null(?=\s|$)/g, ' ').trim().split(/\s+/);
+  if (!words.every((w) => /^(?:'[^']*'|"[^"$\\]*"|[^'"$\\;&|<>(),!{}]+)$/.test(w))) return null;
+  const plain = words.map((w) => w.replace(/^["']|["']$/g, ''));
+  let i = 0;
+  while (i < plain.length && !(plain[i] as string).startsWith('-')) i++;
+  const starts = i ? plain.slice(0, i) : ['.'];
+  const names: Array<{ name: string, folded: boolean }> = [];
+  for (; i < plain.length; i += 2) {
+    const test = plain[i] as string;
+    const value = plain[i + 1];
+    if (!FIND_TESTS.has(test) || value === undefined) return null;
+    if (test === '-name' || test === '-iname') names.push({ name: value, folded: test === '-iname' });
+  }
+  const only = names.length === 1 ? names[0] : undefined;
+  if (!only || !only.name || /[*?[\]]/.test(only.name) || /\.md\b/i.test(only.name)) return null;
+  const roots: string[] = [];
+  for (const start of starts) {
+    if (!PLAIN_PATH.test(start)) return null;
+    const root = pathMod.resolve(base, guardReadWholeFileState.nativePath(start));
+    try { if (!fs.statSync(root).isDirectory()) return null; } catch { return null; }
+    roots.push(root);
+  }
+  return { ...only, roots };
 }
 // The files a glob names, expanded one path segment at a time the way the shell does (a dotfile only for a segment
 // opening with a dot), from the first anchor holding its literal head. Null when it cannot be sized: `**`, a bracket

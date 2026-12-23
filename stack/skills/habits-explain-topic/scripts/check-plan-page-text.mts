@@ -1,6 +1,6 @@
 // The language check: the visible words of the page, one sentence at a time. The plan's own quotes, code, diagrams
 // and the head are not the page's words, so they are left out.
-import { BLOCK_ELEMENTS, CLASS, FIRST_WORDS, HIDDEN_TEXT_ELEMENTS, LIMIT_WORDS, SENTENCE_BREAK, WORD_MARK } from './check-plan-page-constants.mts';
+import { BLOCK_ELEMENTS, CLASS, EXAMPLE_LABEL, FIRST_WORDS, HIDDEN_TEXT_ELEMENTS, LIMIT_WORDS, SENTENCE_BREAK, WORD_MARK } from './check-plan-page-constants.mts';
 import { classesOf, decodeEntities } from './check-plan-page-html.mts';
 import type { PageElement, Token } from './check-plan-page-types.mts';
 
@@ -26,7 +26,8 @@ export function languageProblems(tokens: Token[], elements: PageElement[]): stri
     {
         for (const sentence of buffer.trim().split(SENTENCE_BREAK))
         {
-            const parts = sentence.split(/\s+/).filter(Boolean);
+            // White space first: a label over two source lines is one label.
+            const parts = sentence.replace(/\s+/g, ' ').replace(EXAMPLE_LABEL, '').split(' ').filter(Boolean);
             const words = parts.filter((part) => WORD_MARK.test(part)).length;
             const limit = bufferInStep ? LIMIT_WORDS.step : LIMIT_WORDS.page;
             if (words > limit) out.push(`language: ${words} words in one sentence (at most ${limit}): '${parts.slice(0, FIRST_WORDS).join(' ')} ...'`);

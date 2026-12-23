@@ -113,6 +113,31 @@ export const PS_FLAG_VALUES: ReadonlySet<string> = new Set(['bypass', 'unrestric
 // Commands that run text given as an argument, each argument judged again: a quoted script, a remote command.
 export const RUNNER_COMMANDS: ReadonlySet<string> = new Set(['powershell', 'pwsh', 'cmd', 'start-process', 'saps', 'start', 'ssh', 'wsl', 'invoke-command', 'icm']);
 
+// A command that only writes a note (`withoutUnreadNotes`), an allowlist. One token of it: blanks, a line break, `;`, `&&`,
+// a heredoc or output operator, a word quoted whole, or a bare word of literal characters. Anything else is a doubt.
+export const NOTE_TOKEN = /([ \t]+)|(\n|;|&&)|(<<-|<<|>>|>)|('[^'\\\n\r]*'|"[^"$`\\!\n\r]*"|[\p{L}\p{N}_./+@:,=%~-]+)/uy;
+export const NOTE_WRITE_OPS: ReadonlySet<string> = new Set(['>', '>>']);
+export const NOTE_STRIP_OP = '<<-';
+export const NOTE_HEREDOC_OPS: ReadonlySet<string> = new Set(['<<', NOTE_STRIP_OP]);
+// The heredoc tag must be quoted, so the shell expands nothing in the body.
+export const NOTE_TAG = /^(['"])([A-Za-z_][\w.-]*)\1$/;
+export const NOTE_CAT = 'cat';
+export const NOTE_MKDIR = 'mkdir';
+export const NOTE_MKDIR_FLAG = '-p';
+export const NOTE_GIT = 'git';
+export const NOTE_GIT_VERB = 'add';
+// A file with any other ending, or none, is no note: a later call can run it, and no guard reads it then.
+export const NOTE_ENDING = /\.(?:md|markdown|txt|rst|adoc)$/i;
+// Note endings on files that a build tool runs or an agent takes its orders from.
+export const NOTE_REFUSED_NAME = /(?:^|\/)(?:cmakelists\.txt|(?:requirements|constraints)[^/]*\.txt|claude\.md|claude\.local\.md|agents\.md|skill\.md)$/i;
+// pip reads every `.txt` of a folder with this name as a list to install.
+export const NOTE_LIST_FOLDER = 'requirements';
+export const NOTE_LIST_ENDING = '.txt';
+// Folders whose files something runs or loads by itself, beside every dot folder.
+export const NOTE_REFUSED_PARTS: ReadonlySet<string> = new Set(['hooks', 'cron.d', 'profile.d', 'launchagents', 'launchdaemons']);
+// A body that opens this way is a script, whatever its file is called.
+export const NOTE_SHEBANG = '#!';
+
 // Persistence steps.
 export const LAUNCHCTL_VERBS: ReadonlySet<string> = new Set(['load', 'bootstrap', 'submit']);
 export const CRONTAB_USER_FLAG = '-u';

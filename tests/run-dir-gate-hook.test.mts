@@ -102,6 +102,7 @@ test('the apply-plan calls from a snapshot are allowed, and the printed run: lin
     const plan = `plan --repo "${own}/repo" --installed "${own}/installed.json" --selection "${own}/selection.txt" --picked "${own}/final.json" --scope project --delta-out "${own}/delta.out" --keep-pins`;
     assert.equal(allowed(apply(plan)), 'allow', 'plan');
     assert.equal(allowed(apply(`${plan} --kept-for-child 'skill npm' --other-changes 2`)), 'allow', 'plan with a kept-for-child line and a count');
+    assert.equal(allowed(apply(`${plan} --other-changes none`)), 'allow', 'plan with no environment row accepted');
     assert.equal(allowed(apply(`report --for validate --log "${own}/install.log" --delta "${own}/delta.out"`)), 'allow', 'report');
     silent(run(payload(fx, apply(`plan --repo "${own}/repo" --installed "${fx.cwd}/installed.json" --selection "${own}/selection.txt" --picked "${own}/final.json" --scope project --delta-out "${own}/delta.out"`))), 'an installed file outside the run dir prompts');
     silent(run(payload(fx, apply(`plan --repo "${own}/repo" --installed "${own}/installed.json" --selection "${own}/selection.txt" --picked "${own}/final.json" --scope project --delta-out "${fx.cwd}/delta.out"`))), 'a delta file outside the run dir prompts');

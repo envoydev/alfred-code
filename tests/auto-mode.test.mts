@@ -2659,12 +2659,12 @@ test('mode command: anything but on or off changes nothing', () =>
 
 // R7: a scoring command with a bad end - a missing number after round(s), an unknown word, a word where a number goes - says what the command takes
 const SCORING_CMD = '/alfred-code:mode:scoring';
-const SCORING_GRAMMAR = '[mode] scoring takes on or off, then a level from 60 to 100, then level [stall], rounds <n> or <n>, then floor last after on - nothing changed';
+const SCORING_GRAMMAR = '[mode] scoring takes on or off, then a level from 60 to 100, then level [stall], stall <n>, rounds <n> or <n>, then floor last after on - nothing changed';
 test('mode command: a scoring line with a bad end says the grammar and changes nothing', () =>
 {
     const p = project();
     const t = transcript();
-    for (const text of ['on 90 rounds', 'on 90 round x', 'on 90 level x', 'on 90 sideways', 'on 90 level 3 4', 'off 90 5 level', 'ON 90 stall 3', 'on 90 floor floor', 'off floor', 'on floor 90'])
+    for (const text of ['on 90 rounds', 'on 90 round x', 'on 90 level x', 'on 90 sideways', 'on 90 level 3 4', 'off 90 5 level', 'ON 90 stall x', 'on 90 floor floor', 'off floor', 'on floor 90'])
         assert.strictEqual(modeLine(p, 'x3', `${SCORING_CMD} ${text}`, t), SCORING_GRAMMAR, text);
     assert.strictEqual(modeLine(p, 'x3', `<command-name>${SCORING_CMD}</command-name>\n<command-args>on 90 rounds</command-args>`, t), SCORING_GRAMMAR, 'the tagged form too');
     assert.strictEqual(modeLine(p, 'x3', `${SCORING_CMD} /task-solve x`, t), TYPE_ALONE, 'a second command keeps the old line');

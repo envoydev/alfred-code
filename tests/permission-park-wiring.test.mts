@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
+import { answerRows, appendRows, queuedRow } from './presence-rows-fixture.mts';
 isolateHookSuite();
 for (const key of Object.keys(process.env)) if (key.startsWith('ALFRED_CODE_')) delete process.env[key];
 delete process.env.CLAUDE_PLUGIN_ROOT;
@@ -139,6 +140,33 @@ test('the user present', () =>
     assert.deepStrictEqual(rowsOf(p), []);
     const read2 = run(p, payloadOf(p, 'Read', { file_path: 'src/a.ts' }, {}, 2));
     assert.strictEqual(read2.stdout, '');
+});
+
+test('an answer of the user keeps the prompt on screen', () =>
+{
+    const fetch = { url: 'https://example.com/a' };
+    const timedOut = { answers: { 'Go on?': 'x' }, afkTimeoutMs: 60000 };
+    const table: ReadonlyArray<readonly [string, object[], boolean]> = [
+        ['the user answered a minute ago', answerRows(60000), true],
+        ['the user typed a message mid-run a minute ago', [queuedRow(60000)], true],
+        ['a hook answered', answerRows(60000, { source: 'hook' }), false],
+        ['Claude Code closed the ask', answerRows(60000, { source: 'user', result: timedOut }), false],
+        ['the answer is 11 minutes old', answerRows(11 * 60000), false],
+    ];
+    for (const [name, rows, here] of table)
+    {
+        for (const [tool, input] of [['WebFetch', fetch], ['Read', { file_path: 'src/a.ts' }]] as const)
+        {
+            const p = project();
+            const payload = payloadOf(p, tool, input, {}, 30);
+            appendRows(String(payload.transcript_path), rows);
+            const r = run(p, payload);
+            assert.strictEqual(r.status, 0, `${name}: ${r.stderr}`);
+            if (here) assert.strictEqual(r.stdout, '', `${name}, ${tool}: the prompt stays, nothing is allowed`);
+            else if (tool === 'Read') assert.strictEqual(r.stdout.trim(), ALLOW, `${name}: answered as before`);
+            else assert.strictEqual(answerOf(r.stdout).hookSpecificOutput.decision.behavior, 'deny', `${name}: parked as before`);
+        }
+    }
 });
 
 test('a seat', () =>

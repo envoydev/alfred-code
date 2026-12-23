@@ -125,6 +125,23 @@ test('native-rule-unpicked: with ALFRED_CODE_AGENTS=cursor a marked copy left fr
     assert.match(r.out, /^native-rule-unpicked: \.claude\/rules\/alfred-security\.md - a native file of a rule, and Claude Code is not served here \(ALFRED_CODE_AGENTS\); \/alfred-code:update removes it$/m, r.out);
     assert.doesNotMatch(r.out, /native-rule-missing/, r.out);
 });
+test('native-rule-unpicked: with Claude Code not served, a copy git tracks or cannot answer for is no row', POSIX_ONLY, () =>
+{
+    const git = (repo: string, ...a: string[]): void => void execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
+    const ghost = (repo: string): void => fs.writeFileSync(at(repo, '.claude', 'rules', 'alfred-ghost.md'), nativeRules.withMarker('# ghost\n'));
+    const tracked = broken((repo) =>
+    {
+        git(repo, 'init', '-q');
+        git(repo, 'add', '-f', '.claude/rules/alfred-security.md');
+        ghost(repo);
+        saveAgents(repo, 'cursor');
+    });
+    assert.doesNotMatch(tracked.out, /alfred-security\.md/, tracked.out);
+    assert.match(tracked.out, /^native-rule-unpicked: \.claude\/rules\/alfred-ghost\.md - /m, tracked.out);
+    // A `.git` git cannot follow: the probe fails, so no copy is known to be untracked.
+    const unanswered = broken((repo) => { fs.rmSync(at(repo, '.git'), { recursive: true, force: true }); fs.writeFileSync(at(repo, '.git'), 'gitdir: nowhere\n'); saveAgents(repo, 'cursor'); });
+    assert.doesNotMatch(unanswered.out, /native-rule-unpicked/, unanswered.out);
+});
 test('native-rule-unpicked: a marked file of a rule no longer picked keeps the unpicked reason while Claude Code is served', POSIX_ONLY, () =>
 {
     const r = broken((repo) => fs.writeFileSync(at(repo, '.claude', 'rules', 'alfred-ghost.md'), nativeRules.withMarker('# ghost\n')));

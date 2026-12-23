@@ -13,6 +13,9 @@ export const RANK = Object.freeze({
     seed: 'seed',
 });
 
+/** The answers a run holds itself, or reads from a file it could read: over an unread variables file only these stand. */
+export const HELD_SOURCES: readonly string[] = Object.freeze([RANK.flag, RANK.carry, RANK.own]);
+
 // The notices (spec D6b, D7). The marker sits on the data root's `.gitignore` head line; a told entry records a value said once.
 export const MARKER_PATTERN = new RegExp(`${KEY}=(${Object.values(VALUES).join('|')})`);
 export const SHARED_SCOPES = Object.freeze(['project', 'user']);

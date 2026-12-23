@@ -12,7 +12,7 @@ import { RULE_SEL } from './install-store-fixture.mts';
 
 // The members of ./install/native-rules.mts this file uses, typed by hand: the module is plain JavaScript whose inferred
 // types do not hold in a test that feeds it hostile and partial input.
-interface NativeResult { written: string[]; updated: string[]; kept: string[] }
+interface NativeResult { written: string[]; updated: string[]; kept: string[]; skipped: string[]; stale: string[] }
 interface PruneResult { removed: string[]; kept: string[] }
 type SourceOf = (name: string) => string | null;
 interface NativeRules
@@ -23,7 +23,7 @@ interface NativeRules
     pruneNative(options: { projectRoot: string; keep: string[]; childName: string | null; shipped: string[]; sourceOf: SourceOf; log: (line: string) => void }): PruneResult;
     nativeNames(options: { projectRoot: string; library: { rules: Record<string, string> }; ownPicks: string[]; memberPicks: string[]; chainRoots: string[]; child?: boolean }): string[];
     ensureChildWins(options: { projectRoot: string; hasChildren: boolean }): boolean;
-    syncNative(options: { projectRoot: string; rulesDir: string; child: null | { holders: string[]; parentLines: string[] }; listedRules: string[]; heldRules: string[]; library: { rules: Record<string, string> }; shippedRules: string[]; hasChildren: boolean; serve?: boolean; log: (line: string) => void }): { written: string[]; updated: string[]; kept: string[]; removed: string[]; names: string[] };
+    syncNative(options: { projectRoot: string; rulesDir: string; child: null | { holders: string[]; parentLines: string[] }; listedRules: string[]; heldRules: string[]; library: { rules: Record<string, string> }; shippedRules: string[]; hasChildren: boolean; serve?: boolean; tracked?: (rel: string) => boolean; writable?: (rel: string) => boolean; childTracked?: (rel: string) => boolean; keepAll?: boolean; log: (line: string) => void }): { written: string[]; updated: string[]; kept: string[]; removed: string[]; names: string[] };
 }
 const native = nativeImport as NativeRules;
 
@@ -72,13 +72,13 @@ test('writeNative writes a picked rule with the marker and rewrites nothing on a
     const logs: string[] = [];
     const names = ['typescript-conventions', 'alfred-security'];
     const first = native.writeNative({ projectRoot: root, names, sourceOf, log: (l: string) => logs.push(l) });
-    assert.deepStrictEqual(first, { written: names, updated: [], kept: [] });
+    assert.deepStrictEqual(first, { written: names, updated: [], kept: [], skipped: [], stale: [] });
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'alfred-security.md'), 'utf8'), `${MARKER}\nBe safe.\n`);
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'typescript-conventions.md'), 'utf8'),
         `---\npaths: ["**/*.ts"]\n---\n${MARKER}\nUse strict.\n`);
     const before = fs.statSync(rulesAt(root, 'alfred-security.md')).mtimeMs;
     const second = native.writeNative({ projectRoot: root, names, sourceOf, log: (l: string) => logs.push(l) });
-    assert.deepStrictEqual(second, { written: [], updated: [], kept: [] });
+    assert.deepStrictEqual(second, { written: [], updated: [], kept: [], skipped: [], stale: [] });
     assert.strictEqual(fs.statSync(rulesAt(root, 'alfred-security.md')).mtimeMs, before, 'the file is not rewritten');
     assert.deepStrictEqual(logs, []);
 });
@@ -92,7 +92,7 @@ test('writeNative rewrites a marked file whose store text moved on and says upda
     assert.ok(source !== null);
     fs.writeFileSync(source, 'two\n');
     const result = native.writeNative({ projectRoot: root, names: ['a'], sourceOf, log: () => {} });
-    assert.deepStrictEqual(result, { written: [], updated: ['a'], kept: [] });
+    assert.deepStrictEqual(result, { written: [], updated: ['a'], kept: [], skipped: [], stale: [] });
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'a.md'), 'utf8'), `${MARKER}\ntwo\n`);
 });
 
@@ -103,7 +103,7 @@ test('a rule file without the marker is the user\'s: kept and named', () =>
     put(rulesAt(root, 'typescript-conventions.md'), 'mine');
     const logs: string[] = [];
     const result = native.writeNative({ projectRoot: root, names: ['typescript-conventions'], sourceOf, log: (l: string) => logs.push(l) });
-    assert.deepStrictEqual(result, { written: [], updated: [], kept: ['typescript-conventions'] });
+    assert.deepStrictEqual(result, { written: [], updated: [], kept: ['typescript-conventions'], skipped: [], stale: [] });
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'typescript-conventions.md'), 'utf8'), 'mine');
     assert.strictEqual(logs.length, 1);
     const [logged] = logs;
@@ -116,7 +116,7 @@ test('writeNative skips a name the store has no file for', () =>
 {
     const root = project();
     const result = native.writeNative({ projectRoot: root, names: ['ghost'], sourceOf: () => null, log: () => {} });
-    assert.deepStrictEqual(result, { written: [], updated: [], kept: [] });
+    assert.deepStrictEqual(result, { written: [], updated: [], kept: [], skipped: [], stale: [] });
     assert.ok(!fs.existsSync(rulesAt(root, 'ghost.md')));
 });
 
@@ -319,6 +319,68 @@ test('syncNative: serve false in a child removes <child>.<rule>.md at the stack 
     assert.ok(!fs.existsSync(rulesAt(child, 'api.alfred-a.md')));
     assert.strictEqual(fs.readFileSync(rulesAt(child, 'api.alfred-b.md'), 'utf8'), 'what the user wrote\n');
     assert.match(lines.join('\n'), /rule kept, yours: \.claude\/rules\/api\.alfred-b\.md/);
+});
+
+const KEPT_TRACKED = '  rule kept: .claude/rules/alfred-a.md - git tracks it, or could not say it does not - the team\'s copy stays';
+
+test('pruneUnserved keeps and names a tracked marked copy', () =>
+{
+    const { root, opts } = syncFixture(); const lines: string[] = []; const asked: string[] = [];
+    const done = native.syncNative({ ...opts((l) => lines.push(l)), serve: false, tracked: (rel) => { asked.push(rel); return true; } });
+    assert.deepStrictEqual(asked, ['.claude/rules/alfred-a.md']);
+    assert.deepStrictEqual(done.removed, []);
+    assert.ok(!done.kept.includes('alfred-a'), 'the team\'s copy is not counted as kept, yours');
+    assert.ok(lines.includes(KEPT_TRACKED), lines.join('\n'));
+    assert.ok(fs.existsSync(rulesAt(root, 'alfred-a.md')));
+});
+
+test('pruneUnserved with tracked: () => false removes the marked copy as today', () =>
+{
+    const { root, opts } = syncFixture(); const lines: string[] = [];
+    const done = native.syncNative({ ...opts((l) => lines.push(l)), serve: false, tracked: () => false });
+    assert.deepStrictEqual(done.removed, ['alfred-a']);
+    assert.ok(!fs.existsSync(rulesAt(root, 'alfred-a.md')));
+    assert.ok(lines.some((l) => l.startsWith('rule removed: .claude/rules/alfred-a.md - ')), lines.join('\n'));
+});
+
+test('syncNative skips a copy whose path git does not ignore', () =>
+{
+    const { root, opts } = syncFixture(); const asked: string[] = [];
+    const done = native.syncNative({ ...opts(() => {}), writable: (rel) => { asked.push(rel); return false; } });
+    assert.deepStrictEqual(done.written, []);
+    assert.ok(!fs.existsSync(rulesAt(root, 'alfred-b.md')));
+    assert.deepStrictEqual(asked, ['.claude/rules/alfred-b.md'], 'the unchanged copy needs no answer');
+});
+
+// A developer's value served where the team's is not: an unpicked copy the team commits is not deleted either.
+test('syncNative served: a tracked marked copy the project no longer picks stays', () =>
+{
+    const { root, opts } = syncFixture(); const lines: string[] = [];
+    put(rulesAt(root, 'alfred-old.md'), native.withMarker('Old.\n'));
+    const done = native.syncNative({ ...opts((l) => lines.push(l)), tracked: () => true });
+    assert.deepStrictEqual(done.removed, []);
+    assert.ok(fs.existsSync(rulesAt(root, 'alfred-old.md')), lines.join('\n'));
+});
+
+// A child's `<child>.<rule>.md` at the stack's text is removed by its own path, which no marked-copy answer covers.
+test('syncNative: childTracked keeps a child copy at the stack text, and keepAll removes nothing and names nothing', () =>
+{
+    for (const extra of [{ childTracked: () => true }, { keepAll: true }])
+    {
+        const root = project();
+        store(root, { 'alfred-a': 'Rule A.\n' });
+        const child = path.join(root, 'api');
+        put(rulesAt(child, 'api.alfred-a.md'), 'Rule A.\n');
+        put(rulesAt(child, 'alfred-a.md'), native.withMarker('Rule A.\n'));
+        const lines: string[] = [];
+        const options = { projectRoot: child, rulesDir: path.join(child, '.alfred', 'stack', 'rules'), child: { holders: [root], parentLines: [] }, listedRules: [], heldRules: [],
+            library: { rules: { 'alfred-a': 'x' } }, shippedRules: ['alfred-a'], hasChildren: false, serve: false, tracked: () => false, log: (l: string) => lines.push(l) };
+        const done = native.syncNative({ ...options, ...extra });
+        assert.ok(fs.existsSync(rulesAt(child, 'api.alfred-a.md')), lines.join('\n'));
+        assert.strictEqual(fs.existsSync(rulesAt(child, 'alfred-a.md')), 'keepAll' in extra);
+        assert.deepStrictEqual(done.kept, []);
+        assert.strictEqual(lines.some((l) => l.includes('api.alfred-a.md - git tracks it')), 'childTracked' in extra, lines.join('\n'));
+    }
 });
 
 // Agent targets, Task 8: the whole run. A left-out Claude Code takes the marked copies out, keeps the store and the user's file, and adding it back writes them again.

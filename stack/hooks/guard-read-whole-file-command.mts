@@ -18,7 +18,7 @@ import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import { CAP, escapeRe, rangeCap } from './guard-read-whole-file-rules.mts';
 import type { SpanFile } from './guard-read-whole-file-types.mts';
 import { JudgeBudget, navHint, stripHeredocsOf, treeState } from './guard-read-whole-file-heredoc.mts';
-import { assignsOf, expandWith, globFiles, lineCountOf, namedFindOverCap, resolveLineCount, sizeOf, smallFiles } from './guard-read-whole-file-size.mts';
+import { assignsOf, baseAt, expandWith, globFiles, lineCountOf, namedFindOverCap, resolveLineCount, sizeOf, smallFiles, soleNamedFind, walkNamed } from './guard-read-whole-file-size.mts';
 import { lineHolding, quoteFilled, redirectedGroups, unquotedMatch, wholeFiles } from './guard-read-whole-file-verbs.mts';
 import { BIG_BYTES, GATED_EXT, LOAD_NAV, SWEEP_EXT_ANY, THRESHOLD } from './guard-read-whole-file-constants.mts';
 import { segmentSpan, spanFiles } from './guard-read-whole-file-spans.mts';
@@ -183,6 +183,17 @@ guardReadWholeFileState.loopMemo = { command: null, echoes: false };
 // A `cat` / `nl` / `tac` handed a substitution that lists files (`cat $(find src -name '*.ts')`, `` cat `git ls-files` ``)
 // prints every one it lists: the glob sweep spelled as a command.
 const SUBST_SWEEP = /\b(?:cat|nl|tac|bat)\s+(?:-\w+\s+)*["']?(?:\$\(|`)\s*(?:find|fd|ls|git\s+ls-files|rg\s+--files)\b[^)`]*[)`]/;
+// The one block of a find that names a file too big to print whole, for the `-exec cat` form and the substitution form.
+function blockNamedFind(sweep: string, found: { file: string, why: string }): void {
+  global.BLOCK_DETAIL = { branch: 'named-find-dump', file: pathMod.basename(found.file) };
+  blockCall(guardReadWholeFileState.payload, 'route',
+    `Blocked: ${sweep} prints ${found.file} whole - ${found.why}.\n` +
+    `The find names the file, but the cat after it prints every line, which is the whole-file read the Read gate\n` +
+    `blocks. Locate what you need first (the navigation tools - LSP documentSymbol / goToDefinition - or grep -n for a\n` +
+    `pattern), then read only the ranges that matter. Where the navigation tools are deferred, load them first with\n` + LOAD_NAV,
+    `locate what you need first with grep -n '<pattern>', then read only that range`,
+  );
+}
 // ---- Shell matcher: a whole-file dump via cat/sed is the Read block routed around ----
 // SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.mts's one list,
 // shipped beside this hook on both routes. A copy that runs before it lands judges by the payload's shape - a
@@ -269,16 +280,7 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
     // a 900-line file whole). Found under the find's start points, a bounded walk; one over THRESHOLD lines or BIG_BYTES is
     // the dump the Read half blocks.
     const bigNamed = namedOne && !counted ? namedFindOverCap(sweepText, (namedFind[3] as string), namedFind[1] === 'i') : null;
-    if (bigNamed) {
-      global.BLOCK_DETAIL = { branch: 'named-find-dump', file: pathMod.basename(bigNamed.file) };
-      blockCall(guardReadWholeFileState.payload, 'route',
-        `Blocked: ${sweep} prints ${bigNamed.file} whole - ${bigNamed.why}.\n` +
-        `The find names the file, but the cat after it prints every line, which is the whole-file read the Read gate\n` +
-        `blocks. Locate what you need first (the navigation tools - LSP documentSymbol / goToDefinition - or grep -n for a\n` +
-        `pattern), then read only the ranges that matter. Where the navigation tools are deferred, load them first with\n` + LOAD_NAV,
-        `locate what you need first with grep -n '<pattern>', then read only that range`,
-      );
-    }
+    if (bigNamed) blockNamedFind(sweep, bigNamed);
     if (loop || (!namedOne && !counted && SWEEP_EXT_ANY.test(sweepText))) {
       global.BLOCK_DETAIL = loop ? { branch: 'sweep', var: loop.var, operand: loop.operand } : { branch: 'sweep', shape: sweep };
       blockCall(guardReadWholeFileState.payload, 'route',
@@ -352,7 +354,13 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
     files.push(...wholeFiles(seg, filled, hseg));
     // A substitution that lists files hands every one to the dump verb (`cat $(find src -name '*.ts')`).
     const subSweep = unquotedMatch(seg, hseg, SUBST_SWEEP);
-    if (subSweep && SWEEP_EXT_ANY.test(subSweep[0])) {
+    // ... unless it is a find that names one file: that file is sized, as `-exec cat` sizes it. A find the guard cannot
+    // size whole stays the sweep.
+    const stands = subSweep ? baseAt(String(input.command || ''), at + subSweep.index, guardReadWholeFileState.payload.cwd || guardReadWholeFileState.anchorDirs[0] || process.cwd()) : null;
+    const sole = subSweep ? soleNamedFind(seg, subSweep[0], stands) : null;
+    const named = sole ? walkNamed(sole.roots, sole.name, sole.folded, true) : 'unsure';
+    if (named && named !== 'unsure') blockNamedFind('a listing substitution', named);
+    if (subSweep && named === 'unsure' && SWEEP_EXT_ANY.test(subSweep[0])) {
       global.BLOCK_DETAIL = { branch: 'sweep', shape: 'substitution' };
       blockCall(guardReadWholeFileState.payload, 'route',
         `Blocked: a listing substitution (${subSweep[0].slice(0, 120)}) hands every file it names to the dump verb - a whole-file sweep.\n` +

@@ -20,6 +20,7 @@ import { nativePath, resolveOn } from '../stack/hooks/shell-writes-constants.mts
 import { variablesTrust } from '../stack/hooks/variables-trust.mts';
 import { AGENTS_KEY, CURSOR_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
 import { agentsDataRoot, readAgents } from './install/agents-read.mts';
+import { agentsView } from './install/agents-mine.mts';
 import { FOLDER, IGNORE_FILE } from './install/agent-folders/constants.mts';
 import { isStackTextIn } from './install/agent-folders/plan.mts';
 import * as variables from './install/variables.mts';
@@ -337,6 +338,16 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
     const allow = allowRow(root, env, account);
     if (allow.row) out.push(allow.row);
     notes.push(...allow.notes);
+    // Every view of these rows prints the notes (validate, configure, the plain listing): the two agents lines, or a choice that
+    // cannot be known. The one line of a plain read is no note.
+    const view = agentsView(root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(root) });
+    if (!view.asBefore) notes.push(...view.lines);
+    // Where the team's value is good a bad one is the developer's own: the offered write is theirs, never the team's file.
+    const team = view.shown.team;
+    if (team && team.error === '')
+    {
+        for (const row of out) if (row.key === AGENTS_KEY && row.state === 'invalid') row.fix = `${team.value} --mine`;
+    }
     return { rows: out, notes };
 }
 

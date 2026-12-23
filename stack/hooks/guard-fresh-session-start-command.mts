@@ -213,6 +213,11 @@ guardFreshSessionStartState.fresh.use(guardFreshSessionStartState.payload);
 // 2026-10-21 G3, 77 of 77 compacted seats in transcripts): the model, the snapshot pointer, the hold and the offer are
 // the main session's, so none of them is written or said there.
 if (guardFreshSessionStartState.EVENT === 'SessionStart' && guardFreshSessionStartState.payload.agent_id) process.exit(0);
+// The compacted content left the context, so the read guard's range cap starts again for the main session.
+if (guardFreshSessionStartState.EVENT === 'SessionStart' && String(guardFreshSessionStartState.payload.source || '') === 'compact') {
+  try { (require('./guard-read-whole-file-rules.mts') as typeof import('./guard-read-whole-file-rules.mts')).markRangesCompacted(guardFreshSessionStartState.payload.session_id); }
+  catch { /* an install without the read guard has no count to restart */ }
+}
 // E1-3: the copied twins wired as this session begins - a twin written later is not yielded to (hook-prelude.mts
 // writeTwinSnapshot). A compaction is the same session and wiring, so its start leaves the file.
 if (guardFreshSessionStartState.EVENT === 'SessionStart' && String(guardFreshSessionStartState.payload.source || '') !== 'compact' && guardFreshSessionStartState.payload.session_id) {

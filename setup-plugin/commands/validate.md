@@ -405,7 +405,7 @@ dormancy alone is never a removal argument.
 
 Step 8's accepted environment rows
 are applied here too - the `accept` value of each MISSING and INVALID one with ONE `node "$TMP/repo/scripts/variables.js" set --root . --scope
-<scope> <KEY>=<value> ...`, which writes each where it takes effect and names the file; an OLD NAME or RETIRED key as a
+<scope> <KEY>=<value> ...`, which writes each where it takes effect and names the file (an `accept` that ends `--mine` is the developer's own value, never in that call: run `node "$TMP/repo/scripts/variables.js" set --root . --scope <scope> <KEY>=<value> ... --mine` for those rows alone); an OLD NAME or RETIRED key as a
 merge on the settings file that holds it, touching ONLY those keys (a RETIRED key that folds - its `accept` reads `add <entry> to <into>, then drop`, and its `reason` names `fold <into>=<entry>` - adds the entry to its `into` csv first, so the switch it held stays off) - and named in the post-check the same way an added
 artifact is. An accepted
 MISSING `ALFRED_CODE_DOCS_VERSIONING` row is the one exception: never fold it into that
@@ -447,8 +447,8 @@ It closes the selection, writes `$TMP/selection.txt` beside `final.json`, and pr
 
   It derives each accepted change against step 1's read-back, writes the raw delta to `$TMP/delta.out` (one `add <line>` /
   `drop <line>` per change, or `none`, then the `kept-off` and `keep-parked` lines) and prints `nothing to apply` - say so,
-  run nothing - or `run: <the installer call>`. `--other-changes <n>` is the number of environment rows accepted in step 8
-  (`none` with no environment row accepted means there is nothing to apply). Each drop line the keep above took out of
+  run nothing - or `run: <the installer call>`. `--other-changes <n>` is the number of environment rows accepted in step 8 - a count,
+  or none (a `none` delta with no environment row accepted means there is nothing to apply). Each drop line the keep above took out of
   the drop set - a `!!` keep, or a user-scope plugin row, which takes no keep call (that file's two cases) - is one
   `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's
   `--drop` flag is left off. After it come the lines the run leaves OFF: `kept-off <line>` (a switched-off item the

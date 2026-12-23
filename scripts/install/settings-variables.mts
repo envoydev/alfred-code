@@ -22,7 +22,7 @@ const heldElsewhereLine = (rel: string): string => `  !! variables: ${rel} was n
 // under variables.json. A value variables.json cannot hold (it spans lines) or that reads back otherwise stays in the settings
 // file, out of variables.json (where it would win, D4 step 3), and so does every key when the file cannot be written; one
 // `!!` line names them. Returns the keys that left `env`.
-export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false, refuseTracked = false, outcome }: { vars: typeof variables, file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean, refuseTracked?: boolean, outcome?: { unwritten: boolean } }): string[]
+export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false, refuseTracked = false, unread = false, outcome }: { unread?: boolean, vars: typeof variables, file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean, refuseTracked?: boolean, outcome?: { unwritten: boolean } }): string[]
 {
     const want: Record<string, string> = {};
     for (const [key, value] of Object.entries(plain(env) ? env : {})) if (MOVED.has(key)) want[key] = String(value);
@@ -32,7 +32,8 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     for (const key of unfit) if (Object.hasOwn(fileValues, key)) updates[key] = null;
     for (const [key, value] of Object.entries(want)) if (!unfit.includes(key) && !(key in fileValues && sameValue(key, fileValues[key], value))) updates[key] = value;
     const order = catalog.map((r) => r.key);
-    const done = Object.keys(updates).length ? vars.write(file, updates, { order, refuseTracked }) : { changed: false };
+    // A file that gives no values is not written even where there is nothing to write: read as done, its ledger rows would go.
+    const done = Object.keys(updates).length ? vars.write(file, updates, { order, refuseTracked }) : unread ? { changed: false, why: 'unreadable' as const } : { changed: false };
     // A write that waited out a conversion lands in the held file: that file is read back and named.
     const wrote = done.file ?? file;
     const rel = path.join(path.basename(path.dirname(wrote)), path.basename(wrote)).split(path.sep).join('/');
@@ -56,13 +57,16 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
         const keptText = kept.length ? `${kept.join(', ')} stay in ${label}` : '';
         if (done.why === 'held-elsewhere') log(heldElsewhereLine(rel));
         else if (done.why === 'malformed' || done.why === 'unreadable')
-            log((done.why === 'malformed' ? malformed : unreadable)([keptText, waiting.length ? `${waiting.length} key(s) wait for the next update` : ''].filter(Boolean).join(' and ')));
+        {
+            // The run has said the file gives no values (variablesStep): a second line only where a key waits or stays.
+            if (!unread || waiting.length || kept.length) log((done.why === 'malformed' ? malformed : unreadable)([keptText, waiting.length ? `${waiting.length} key(s) wait for the next update` : ''].filter(Boolean).join(' and ')));
+        }
         else log(unwritable(`nothing moved; ${kept.length ? `${keptText}, ` : ''}${waiting.length} key(s) wait for the next update - run it again`));
         return [];
     }
     if (done.why === 'tracked')
     {
-        log(`  !! variables: ${rel} is tracked here - the keys are kept in ${label}; change it with the team (no ${path.basename(wrote)}.local yet)`);
+        log(`  !! variables: ${rel} is tracked here - the keys are kept in ${label}; change it with the team`);
         return [];
     }
     if (done.why)

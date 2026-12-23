@@ -60,7 +60,7 @@ test('validate view: an old name moves the value; with a mode it names the mode 
     assert.deepStrictEqual(cells(plain, 'ALFRED_CODE_SCORING_LEVEL'), ['1', 'ALFRED_CODE_SCORING_LEVEL', 'OLD NAME', '75', 'move ALFRED_CODE_SCORER_LEVEL -> ALFRED_CODE_SCORING_LEVEL',
         'ALFRED_CODE_SCORER_LEVEL is the old name - accepting moves the value, nothing is reset']);
     const mode = validateView(view([row('ALFRED_CODE_SCORING', 'renamed-from', { detail: 'ALFRED_CODE_SCORER; mode /alfred-code:mode:scoring', value: '1', old: { key: 'ALFRED_CODE_SCORER', value: '0', source: 'own' } })]));
-    assert.match(mode, /ALFRED_CODE_SCORER is the old name - accepting moves the value, nothing is reset; then type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]/);
+    assert.match(mode, /ALFRED_CODE_SCORER is the old name - accepting moves the value, nothing is reset; then type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\]/);
 });
 
 test('validate view: retired drops the key; a fold adds its entry to the csv first', () =>
@@ -204,7 +204,7 @@ test('configure view: an old name is an ask that moves the value; with a mode it
         row('ALFRED_CODE_SCORING', 'renamed-from', { detail: 'ALFRED_CODE_SCORER; mode /alfred-code:mode:scoring', value: '1', old: { key: 'ALFRED_CODE_SCORER', value: '0', source: 'own' } })]));
     assert.strictEqual(cells(out, 'ALFRED_CODE_HISTORY')[3], '5 (old name ALFRED_CODE_OLD_HISTORY - accepting moves the value)');
     assert.strictEqual(cells(out, 'ALFRED_CODE_HISTORY')[4], 'keep (recommended); change - the new value via Other', 'no answer the body never gave');
-    assert.match(out, /ALFRED_CODE_SCORING\s+\| old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]/);
+    assert.match(out, /ALFRED_CODE_SCORING\s+\| old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\]/);
     assert.match(out, /^asks: 1 in 1 calls/m);
 });
 

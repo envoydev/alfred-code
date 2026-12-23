@@ -91,25 +91,41 @@ export function carryMemberRows({ claudeDir, priorSettings = {}, workspaceRows }
     return out;
 }
 
+/**
+ * A settings file the writer does not take. `kind` says why, so no caller reads the message's words; `message` is the writer's own
+ * line. `data` is the parsed object where only its hooks block is at fault, for a reader of another key.
+ */
+export class SettingsError extends Error
+{
+    kind: 'unreadable' | 'json' | 'top' | 'hooks';
+    data: Settings | undefined;
+    constructor(message: string, kind: SettingsError['kind'], data?: Settings)
+    {
+        super(message);
+        this.kind = kind;
+        this.data = data;
+    }
+}
+
 export function readSettings(file: string): SettingsRead
 {
     if (!fs.existsSync(file)) return { data: {}, existed: false, text: null };
     // Re-verify 3 S9: a file that cannot be read is named by its read error, never as bad JSON.
     let raw;
     try { raw = fs.readFileSync(file, 'utf8'); }
-    catch (err) { throw new Error(`${path.basename(file)} could not be read (${(err as NodeJS.ErrnoException).code || (err as Error).message}) - left untouched; fix it and re-run`); }
+    catch (err) { throw new SettingsError(`${path.basename(file)} could not be read (${(err as NodeJS.ErrnoException).code || (err as Error).message}) - left untouched; fix it and re-run`, 'unreadable'); }
     // An empty file holds nothing to lose: no settings yet, as docs.mts reads it too (release matrix 2026-10-20).
     if (!raw.trim()) return { data: {}, existed: true, text: raw };
     let parsed;
     try { parsed = parseJson(raw); }
-    catch (err) { throw new Error(`${path.basename(file)} is not valid JSON (${(err as Error).message}) - left untouched; fix it and re-run`); }
+    catch (err) { throw new SettingsError(`${path.basename(file)} is not valid JSON (${(err as Error).message}) - left untouched; fix it and re-run`, 'json'); }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-        throw new Error(`${path.basename(file)} top level is not an object - left untouched`);
+        throw new SettingsError(`${path.basename(file)} top level is not an object - left untouched`, 'top');
     // A hooks block Claude Code cannot read is the user's to fix, like bad JSON: the writer would throw half-way through it
     // (a null entry, an event that is no list - the 2026-10-16 matrix), or wire nothing beside a list and say nothing.
     const where = hooksShapeError(parsed.hooks);
     if (where)
-        throw new Error(`${path.basename(file)} hooks block is not the shape Claude Code reads (${where}) - left untouched; fix it and re-run`);
+        throw new SettingsError(`${path.basename(file)} hooks block is not the shape Claude Code reads (${where}) - left untouched; fix it and re-run`, 'hooks', parsed as Settings);
     return { data: parsed, existed: true, text: raw };
 }
 

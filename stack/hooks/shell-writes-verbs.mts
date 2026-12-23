@@ -41,6 +41,9 @@ export function verbDestinations(verb: string, argv: string[]): string[] {
     out.push(...tarDestinations(argv));
   } else if (verb === 'patch') {
     out.push(...patchDestinations(argv));
+  } else if (verb === 'sort') {
+    // `-o <file>`, alone or ending a cluster of sort's own flags (`-uo`), so PowerShell's `Sort-Object -Property` names none
+    walk((i) => longValue(argv, i, ['--output']) || flagValue(argv, i, 'o', 'bdfghiMnRrVcCmsuz'));
   }
   return out;
 }

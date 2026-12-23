@@ -82,7 +82,7 @@ It prints, in order:
   CLAUDE.local.md, and the verdict. Only `ask-rename`, `ask` and `ask-local` are asked, below; `record-claude` and
   `agents-only` are passed unasked.
 - `agents: <claude|cursor|claude,cursor> (saved)`, `agents: absent, not asked` or `agents: absent, asked` - which agents
-  alfred serves; only `absent, not asked` is asked, below.
+  alfred serves; also `invalid`, `unknown - ...`, `yours <v>` ends. Ask a `not asked` line, never an `absent` one with `yours`; on `invalid, account` say its `!!` line.
 - `env-keys: <names>` - the scope's settings `env` KEY NAMES before the run, the before-state step 7 diffs against.
   Names only: the script never prints a value, and neither do you. An `unattended: on` line closes the output: nobody answers this run, and
   `/alfred-code:init`'s Unattended rule (references/init-bootstrap.md) answers every ask below.
@@ -161,15 +161,15 @@ none of the stack's and nothing moved: ask again from the names it lists. Unatte
 `--docs-root-move move`: a move loses nothing (git renames
 where tracked); say the `docs root: moved` line and that `git mv <to>/<entry> <from>/<entry>` command in the close, so the team can move one back.
 
-**The agents - ONE ask, on `agents: absent, not asked` only, BEFORE the name ask below.** Run `cat "$TMP/repo/setup-plugin/references/agents-ask.md"` in a call of its own and ask its template in its own AskUserQuestion call, ahead of the shared call; its 'On update' section holds the rest. Unattended, it asks nothing and writes no mark.
+**The agents - ONE ask, on `agents: absent, not asked` or `agents: invalid, not asked` only, BEFORE the name ask.** Team `invalid` at `local`: say `!!`. Run `cat "$TMP/repo/setup-plugin/references/agents-ask.md"` alone and ask its template in its own AskUserQuestion call, ahead of the shared call; its 'On update' section holds the rest. Unattended, it asks nothing and writes no mark.
 
-**The instruction file's name - ONE ask, on `update=ask-rename`, `update=ask` or `update=ask-local` only.** Before the installer runs, in
-the same AskUserQuestion call as the other asks (one question each): read
+**The instruction file's name - ONE ask, on `update=ask-rename`, `update=ask` or `update=ask-local` only, and not on a `yours` value without `claude`.** Before the installer runs, in
+the same AskUserQuestion call as the other asks: read
 `"$TMP/repo/setup-plugin/references/instructions-place.md"` and ask the name template its `update=` rule names - never
 the place, which is configure's. The answer is `--instructions-file agents|claude` on the installer call of whichever
 path runs (`update=agents-only`, or an answer that left Claude Code out: `--instructions-file agents`, unasked, a `CLAUDE.md` kept as it is - `instructions-place.md`; `update=record-claude`: `--instructions-file claude`, unasked, said in one line; `update=ask-local`'s 'Keep the
 AGENTS.md answer' passes none and is asked again while the CLAUDE.local.md is there); the stamp records any other
-answer, so the next update asks no more. The log names each rename. Unattended, take the Recommended option (a rename keeps every byte
+answer. Unattended, take the Recommended option (a rename keeps every byte
 and its git history) - except on `update=ask-local`, which takes 'Keep the AGENTS.md answer': the Recommended one writes over
 the user's own answer, and an unattended run replaces nothing of theirs.
 
@@ -239,7 +239,7 @@ claude-hud is installed - this run or already - and no settings file this projec
 never a second grep (a tail is ~75% boilerplate):
 
 ```bash
-grep -E 'installed/refreshed this run|mcp servers:|mcp data:|mcp pruned:|mcp [A-Za-z0-9_.-]+: (the|kept)|add it back:|is installed at [a-z]+ scope, not this run|is parked here - kept|plugin [A-Za-z0-9_.-]+:|plugin pruned|installed-only: (required|adopting|keeping|adding|dropping|every hook|the stamp predates)|agent kept:|agents: (claude|cursor)|auto-compact: Claude Code is not served|roster:|names nothing this release ships|was dropped from this install|settings(\.local)?\.json( env)?:|renamed:|docs (migration|domain|root|move)|data root:|layout:|session status:|\.git/info/exclude: |!!|overwriting a hand-edited copy|context7-local removed|has no status line yet|node comes from one nvm version folder|plugin moved \[|taking over a copy|seats:|report: \.:|new session needed:' "$TMP/install.log"
+grep -E 'installed/refreshed this run|mcp servers:|mcp data:|mcp pruned:|mcp [A-Za-z0-9_.-]+: (the|kept)|add it back:|is installed at [a-z]+ scope, not this run|is parked here - kept|plugin [A-Za-z0-9_.-]+:|plugin pruned|installed-only: (required|adopting|keeping|adding|dropping|every hook|the stamp predates)|agent kept:|agents: (claude|cursor)|auto-compact: Claude Code is not served|roster:|names nothing this release ships|was dropped from this install|settings(\.local)?\.json( env)?:|renamed:|docs (migration|domain|root|move)|data root:|layout:|session status:|\.git/info/exclude: |!!|overwriting a hand-edited copy|context7-local removed|has no status line yet|node comes from one nvm version folder|node comes from nvm.s current link|plugin moved \[|taking over a copy|seats:|report: \.:|new session needed:' "$TMP/install.log"
 ```
 
 Add a marker when the report needs another fact, never a call. The RESTART row and any
@@ -247,7 +247,7 @@ fail-soft `!!` are not judged from that dump - the script that prints `changed:`
 and the same call reads the rest of the run, `update-close.md` (steps 6-8):
 
 ```bash
-node "$TMP/repo/scripts/update-preflight.js" --log "$TMP/install.log" --hooks <step 2's changed: hooks=N> --running <RESOLVED's running=, else ?> ; cat "$TMP/repo/setup-plugin/references/update-close.md"
+node "$TMP/repo/scripts/update-preflight.js" --log "$TMP/install.log" --hooks <step 2's changed: hooks=N> --running <RESOLVED's running=, else '?'> ; cat "$TMP/repo/setup-plugin/references/update-close.md"
 ```
 
 Paste `restart: yes|no`, every `warn: <line>`, and its `renamed:` / `pruned:` lines verbatim - step 7 reads them, not

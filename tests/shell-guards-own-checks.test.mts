@@ -27,6 +27,115 @@ test('audit 2026-10-10 C14: under zsh a tool-owned glob and a bare =word are quo
   // the guards judge the fixed command: the commit gate still blocks an unreceipted commit, and nothing else changes
   assert.equal(own(dir, 'echo ===== && git commit -am x', ZSH).verdict, 'ask', 'a block wins over the quoting');
 });
+const AUTO_QUOTED: Array<[string, string, string]> = [
+  ['a tool-owned glob', 'grep -n --include=*.ts foo a.txt', "grep -n --include='*.ts' foo a.txt"],
+  ['a bare =word', 'echo =====', "echo '====='"],
+];
+for (const [label, command, quoted] of AUTO_QUOTED) {
+  test(`in auto permission mode ${label} is given back quoted, not rewritten`, () => {
+    const dir = project('zshauto-');
+    const res = own(dir, command, { ...ZSH, mode: 'auto' });
+    assert.equal(res.verdict, 'deny');
+    assert.equal(res.command, null, 'no updatedInput');
+    assert.ok(res.text.split('\n').includes(quoted), `the quoted command on its own line: ${res.text}`);
+    const rows = rowsIn(dir).filter((x) => x.detail?.branch === 'zsh-quote');
+    assert.equal(rows.length, 1, 'one row');
+    assert.equal(rows[0]?.mode, undefined, 'a block row');
+    assert.equal(rows[0]?.detail?.permissionMode, 'auto');
+  });
+}
+test('outside auto mode a bare =word is still rewritten, and a quoted glob passes in auto mode', () => {
+  const dir = project('zshauto-');
+  for (const mode of ['default', 'acceptEdits', undefined]) {
+    assert.equal(own(dir, 'echo =====', { ...ZSH, ...(mode ? { mode } : {}) }).command, "echo '====='", String(mode));
+  }
+  const res = own(dir, "grep -n --include='*.ts' foo a.txt", { ...ZSH, mode: 'auto' });
+  assert.deepEqual([res.verdict, res.command], [0, null]);
+});
+test('in auto permission mode the quoted command is given beside the commit gate\'s own reason', () => {
+  const dir = project('zshauto-');
+  const gate = own(dir, "echo '=====' && git commit -am x", { ...ZSH, mode: 'auto' });
+  const reason = /Blocked: git commit[^\n]*/.exec(gate.text)?.[0];
+  assert.ok(reason, `the gate blocks the quoted command alone: ${gate.text}`);
+  const res = own(dir, 'echo ===== && git commit -am x', { ...ZSH, mode: 'auto' });
+  assert.equal(res.verdict, 'deny');
+  assert.ok(res.text.split('\n').includes("echo '=====' && git commit -am x"), res.text);
+  assert.ok(res.text.includes(reason), res.text);
+  assert.ok(res.text.indexOf(reason) < res.text.indexOf("echo '=====' && git"), `the gate's reason first: ${res.text}`);
+  assert.doesNotMatch(res.text, /Run it quoted|run the command with the bare pattern quoted/, 'nothing recommends running what another guard refuses');
+  assert.equal(res.command, null);
+});
+test('in auto permission mode a poll loop beside a bare glob is not recommended to run either', () => {
+  const dir = project('zshauto-');
+  const res = own(dir, 'until grep -q READY run.log; do sleep 5; done; echo =====', { ...ZSH, mode: 'auto' });
+  assert.equal(res.verdict, 'deny');
+  assert.ok(res.text.indexOf('FOREGROUND wait') >= 0 && res.text.indexOf('FOREGROUND wait') < res.text.indexOf("echo '====='"), res.text);
+  assert.doesNotMatch(res.text, /Run it quoted|run the command with the bare pattern quoted/);
+});
+test('in auto permission mode the bare glob is a deny at every guard level', () => {
+  for (const level of ['high', 'medium', 'low']) {
+    const dir = project('zshauto-');
+    const res = own(dir, 'echo =====', { env: { ...ZSH.env, ALFRED_CODE_GUARD_LEVEL: level }, mode: 'auto' });
+    assert.equal(res.verdict, 'deny', level);
+    assert.ok(res.text.split('\n').includes("echo '====='"), `${level}: ${res.text}`);
+    assert.doesNotMatch(res.text, /credential is masked/);
+  }
+});
+test('in auto permission mode a credential shape in the quoted command is masked', () => {
+  const dir = project('zshauto-');
+  const made = 'made-up-pass';
+  const res = own(dir, `echo ===== https://user:${made}@example.test/x`, { ...ZSH, mode: 'auto' });
+  assert.ok(!res.text.includes(made) && !res.asked.includes(made), res.text);
+  assert.match(res.text, /echo '=====' https:\/\/[^\n]*<redacted>/);
+  assert.match(res.text, /A credential is masked here: put your own value back before you run it\./);
+});
+test('in auto permission mode a masked credential beside another refusal recommends no run', () => {
+  const dir = project('zshauto-');
+  const made = `ghp_${'a1B2'.repeat(9)}`;
+  const res = own(dir, `echo ===== ${made}`, { ...ZSH, mode: 'auto' });
+  assert.equal(res.verdict, 'deny');
+  assert.ok(!res.text.includes(made), res.text);
+  assert.match(res.text, /A credential is masked here\./);
+  assert.doesNotMatch(res.text, /put your own value back|before you run it|Run it quoted|run the command with the bare pattern quoted/);
+});
+test('under zsh only a =word that no command name follows is quoted: =ls is the path of ls', () => {
+  const dir = project('zsh-');
+  for (const command of ['echo =ls', 'echo =/bin/ls', 'echo =_x', 'echo =.x', 'echo =7z'])
+    assert.equal(own(dir, command, ZSH).command, null, `left as written: ${command}`);
+  assert.equal(own(dir, 'echo =ls', { ...ZSH, mode: 'auto' }).verdict, 0);
+  assert.equal(own(dir, 'echo ==x', ZSH).command, "echo '==x'");
+});
+// A command the guards cannot read inside the hook's time is refused unread: a hook that times out lets the call through.
+const LIMIT = 256 * 1024;
+const TOO_LONG = /too long to read/;
+const filled = (length: number): string => `echo ${'a '.repeat(length)}`.slice(0, length);
+const note = (head: string, size: number, rest = ''): string => `${head}\n${'plain words\n'.repeat(Math.ceil(size / 12))}EOF${rest}`;
+test('a shell command of the length limit is judged, and one over it is refused unread', () => {
+  const dir = project('long-');
+  assert.equal(own(dir, filled(LIMIT)).verdict, 0);
+  const over = own(dir, filled(LIMIT + 1));
+  assert.equal(over.verdict, 'deny');
+  assert.match(over.text, TOO_LONG);
+  assert.ok(rowsIn(dir).some((x) => !x.mode && x.detail?.branch === 'too-long'), 'a block row');
+});
+test('rm of 100,000 names is refused inside 10 seconds', () => {
+  const dir = project('long-');
+  const at = Date.now();
+  const res = own(dir, `rm ${Array.from({ length: 100_000 }, (_, i) => `f${i}`).join(' ')}`);
+  assert.ok(Date.now() - at < 10_000, `answered in ${Date.now() - at} ms`);
+  assert.equal(res.verdict, 'deny');
+  assert.match(res.text, TOO_LONG);
+});
+test('a note body the parse does not read is no part of the length', () => {
+  const dir = project('long-');
+  for (const command of [note("cat > notes.md <<'EOF'", 300_000), note("mkdir -p docs && cat >> docs/n.md <<'EOF'", 300_000, '\ngit add docs/n.md')])
+    assert.equal(own(dir, command).verdict, 0, command.slice(0, 60));
+});
+test('a body the parse reads counts: fed to a shell, unquoted, or written to a file the command runs', () => {
+  const dir = project('long-');
+  for (const command of [note("bash <<'EOF'", 300_000), note('cat > notes.md <<EOF', 300_000), note("cat <<'EOF' | sh", 300_000), note("cat > b.sh <<'EOF'", 300_000, '\nsh b.sh')])
+    assert.match(own(dir, command).text, TOO_LONG, command.slice(0, 40));
+});
 test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is blocked, naming the background routes', () => {
   const dir = project('poll-');
   const r = own(dir, 'until grep -q READY run.log; do sleep 5; done');

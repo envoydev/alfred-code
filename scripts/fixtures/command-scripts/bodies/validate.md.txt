@@ -362,7 +362,7 @@ table of the actionable rows only - an install whose env already matches gets th
 - **MODE KEYS** - the nine mode keys (`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`, `ALFRED_CODE_SCORING`,
   `ALFRED_CODE_SCORING_LEVEL`, `ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_SCORING_END`, `ALFRED_CODE_SCORING_STALL`, `ALFRED_CODE_SCORING_FLOOR`, `ALFRED_CODE_GUARD_LEVEL`) are the user's typed modes, no MISSING or INVALID row. A mode key is
   reported as a mode with its state, never a value to fix, and named with its command (`/alfred-code:mode:auto-run on|off`,
-  `/alfred-code:mode:auto-compact on|off`, `/alfred-code:mode:scoring on|off [level] [level [stall] | rounds <n> | <n>]`, `/alfred-code:mode:guard-level high|medium|low`, typed alone on its line):
+  `/alfred-code:mode:auto-compact on|off`, `/alfred-code:mode:scoring on|off [level] [level [stall] | stall <n> | rounds <n> | <n>]`, `/alfred-code:mode:guard-level high|medium|low`, typed alone on its line):
   `variables.js set` refuses a mode key, and one refused key drops the whole call.
 
 Consent exactly like the artifact layers - one AskUserQuestion round, a typed answer picking rows by number - then

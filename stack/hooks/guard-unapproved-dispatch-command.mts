@@ -469,13 +469,13 @@ blockCall(ctx.payload, 'route',
   `Blocked: dispatch of ${seat} while a flow is active (${liveStamp.file} is stamped).\n` +
     `A stamped run dispatches its NAMED domain seats - a generic seat carries none of the\n` +
     `seat's pins, preloads, or trap-lists, and silently bypasses the implementer gate.\n` +
-    `Use the matching named seat (or a read-only seat like Explore for pure research).\n` +
+    `Use the matching named seat (\`evidence-gatherer\`, where installed, to gather facts, or a read-only seat like Explore for pure research).\n` +
     `Never delete or edit the stamp to get past this - it is the user's consent to the run. If this\n` +
     `generic dispatch is deliberate work outside that run, ask the user through ONE AskUserQuestion\n` +
     `whether the run is over: 'Keep the run going (Recommended)' - use a named seat instead; 'End the run' -\n` +
     `the run's own close then deletes its run marker (auto-run itself ends only with the user's /alfred-code:mode:auto-run off),\n` +
     `and the dispatch goes after it.`,
-  'dispatch the matching named seat instead of the generic one',
+  'dispatch the matching named seat (evidence-gatherer, where installed, to gather facts) instead of the generic one',
 );
 }
 if (IS_MAIN) main();

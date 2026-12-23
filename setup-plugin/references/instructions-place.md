@@ -19,7 +19,7 @@ Ask the template for each case, the name first, both in ONE call - never an impr
 
 ## The name
 
-**`update=agents-only`, or an agents answer in this run that left Claude Code out: no name ask.** Cursor reads `AGENTS.md` and not `CLAUDE.md`, so the walk skips the ask and passes `--instructions-file agents`. A `CLAUDE.md` the project already keeps stays as it is; say in one line that Cursor does not read it. Init asks its agents question before this name ask (`agents-ask.md`), so Claude Code left out skips it there too.
+**`update=agents-only`, or a team answer in this run (`--agents`) that left Claude Code out: no name ask.** An answer for this machine only (`--agents-mine`) passes no `--instructions-file` and skips no ask, since the name is the team's. Cursor reads `AGENTS.md` and not `CLAUDE.md`, so the walk skips the ask and passes `--instructions-file agents`. A `CLAUDE.md` the project already keeps stays as it is; say in one line that Cursor does not read it. Init asks its agents question before this name ask (`agents-ask.md`), so Claude Code left out skips it there too.
 
 **`local=yes` with `files=none` or `files=claude` and `answer=none`: no name ask.** A CLAUDE.local.md keeps every
 AGENTS.md unread - Claude Code reads one only while no CLAUDE.md or CLAUDE.local.md sits beside or above it - so the

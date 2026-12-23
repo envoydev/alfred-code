@@ -7,6 +7,9 @@ import { valueHash } from './stamp-command.mts';
 import * as settingsKeys from './settings-keys.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import * as variables from './variables.mts';
+import { AGENTS_KEY, AGENTS_VALUES } from '../../stack/hooks/layout-variables.mts';
+import { localIsLink, localTracked } from './agents-mine.mts';
+import { TRACKED_LOCAL, localUnusable } from './settings-targets.mts';
 import type { Rows, Log, Settings, LedgerRows, Env } from './settings-types.mts';
 import { readSettings, putFile, WRITTEN } from './settings-files.mts';
 import { finalName, isStackKey } from './settings-env.mts';
@@ -77,6 +80,44 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
     return { moved: true };
 }
 
+// Why uninstall leaves the developer's settings file as it is, or '': a link would be written through to a file of the user's,
+// a tracked one is the team's (under any case of its name), and an unanswered git is not a 'no'.
+function keptWhy(file: string): string
+{
+    const at = '.claude/settings.local.json is';
+    if (localIsLink(file)) return `${at} a link`;
+    const unusable = localUnusable(file);
+    if (unusable) return `${at} ${unusable}`;
+    const root = path.dirname(path.dirname(file));
+    const state = localTracked(root);
+    if (state === 'tracked') return `${at} ${TRACKED_LOCAL}`;
+    // No answer inside a repository may hide a tracked file; outside one there is nothing to track.
+    const unsure = (state === 'unknown' && inRepository(root)) || variables.trackedState(file) === 'unknown';
+    return unsure ? 'git could not say whether .claude/settings.local.json is tracked' : '';
+}
+
+function inRepository(dir: string): boolean
+{
+    let at = path.resolve(dir);
+    while (!fs.existsSync(path.join(at, '.git')) && path.dirname(at) !== at) at = path.dirname(at);
+    return fs.existsSync(path.join(at, '.git'));
+}
+
+// D16: the developer's own agents value (--agents-mine) has no ledger row. One of the three literals is the stack's to take
+// back, wherever it came from; any other value is the user's.
+function takeAgentsBack(file: string, env: Record<string, unknown>, log: Log): boolean
+{
+    if (!Object.hasOwn(env, AGENTS_KEY)) return false;
+    const held = env[AGENTS_KEY];
+    const where = `settings.local.json env: ${AGENTS_KEY}`;
+    const byHand = ` - to take it out by hand, delete the ${AGENTS_KEY} key from .claude/settings.local.json`;
+    if (typeof held !== 'string' || !AGENTS_VALUES.includes(held)) { log(`${variables.keptMineLine(where, held)}${byHand}`); return false; }
+    const why = keptWhy(file);
+    if (why) { log(`  !! ${where} kept - ${why}${byHand}`); return false; }
+    delete env[AGENTS_KEY];
+    return true;
+}
+
 // R10 UNINSTALL, the settings half: every env key, deny entry and hook wiring the ledger lists for a
 // file, at the value it recorded - a value changed since is the user's and stays, said by its length
 // only. The .mcp.json approvals of the servers uninstall removed go with them. A file the ledger names
@@ -106,6 +147,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
         const attr = ((ledger.settings || {})[name]) || {};
         // Review finding 12: a file the ledger names nothing in was never the stack's to tidy or delete.
         const named = !only && (Object.keys(keys).length > 0 || denies.length > 0 || ids.size > 0 || Object.keys(attr).length > 0);
+        const developers = !only && name === 'settings.local.json';
         let data: Settings;
         let fileText;
         try { ({ data, text: fileText } = readSettings(file)); }
@@ -128,6 +170,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
                 if (!isStackKey(key) || !Object.hasOwn(data.env, key) || (typed && (key === HOOKS_OFF_KEY || key === BY_STACK_KEY))) continue;
                 if (valueHash(data.env[key]) !== hash)
                 {
+                    if (developers && key === AGENTS_KEY) continue; // takeAgentsBack below answers for it
                     stays(name, `env.${key}`, ` (${String(data.env[key]).length} chars)`);
                     // A value changed since the stack wrote it is all the user's: the record says so for a reinstall.
                     if (key === HOOKS_OFF_KEY && !only && scope !== 'user' && typeof data.env[key] === 'string' && data.env[BY_STACK_KEY] !== '') { data.env[BY_STACK_KEY] = ''; changed = true; }
@@ -138,6 +181,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
                 changed = true;
                 removed += 1;
             }
+            if (developers && takeAgentsBack(file, data.env, log)) { changed = true; removed += 1; }
             if (changed && !Object.keys(data.env).length) delete data.env;
         }
         const perms = plain(data.permissions) ? data.permissions : null;

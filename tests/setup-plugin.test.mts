@@ -7,7 +7,7 @@ import path from 'node:path';
 import graph from '../meta/stack-graph.json' with { type: 'json' };
 import { MODE_KEYS, VARIABLE_KEYS } from '../stack/hooks/layout.mts';
 import { isolateHookSuite, legacyBlock } from '../scripts/hook-test-env.mts';
-import { WARNING } from '../scripts/install/node-path-constants.mts';
+import { WARNING, CURRENT_LINK_WARNING } from '../scripts/install/node-path-constants.mts';
 import * as plugins from '../scripts/install/plugins-command.mts';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
@@ -80,7 +80,7 @@ test('the mode commands: user-typed only, on|off (a level word for guard-level),
         const body = text.slice(text.indexOf('\n---\n', 4) + 5);
         assert.match(fm, /^disable-model-invocation: true$/m, `${name}: only the user types it`);
         // mode commands v2 stage 3: scoring takes a level, then the rounds, after on|off
-        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\] \[floor\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m, 'auto-compact': /^argument-hint: on\|off \[window\]$/m }[name] || /^argument-hint: on\|off$/m;
+        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\] \[floor\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m, 'auto-compact': /^argument-hint: on\|off \[window\]$/m }[name] || /^argument-hint: on\|off$/m;
         assert.match(fm, hint, `${name}: the argument hint`);
         assert.match(fm, new RegExp(`^description: .*/alfred-code:mode:${name} ${typed}`, 'm'), `${name}: the description names the typed form`);
         assert.ok(body.split('\n').filter((l) => l.trim()).length <= 12, `${name}: a body of at most 12 lines`);
@@ -1091,10 +1091,10 @@ test('a renamed mode key is acted on as a rename first, then named with its mode
     // The two walks read the rename from `variables.js env --for`: the move first, then the mode command for the renamed key.
     const renamed = { rows: [{ key: 'ALFRED_CODE_SCORING', state: 'renamed-from', detail: 'ALFRED_CODE_SCORER; mode /alfred-code:mode:scoring', value: '1', source: 'own', ridesWith: '-', what: 'grades', old: { key: 'ALFRED_CODE_SCORER', value: '0', source: 'own' } } satisfies EnvRow], notes: [] };
     const validateRow = validateView(renamed).split('\n').find((l) => l.includes('OLD NAME')) ?? '';
-    assert.match(validateRow, /move ALFRED_CODE_SCORER -> ALFRED_CODE_SCORING.*then type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]/, 'validate offers the move, then names the mode command');
+    assert.match(validateRow, /move ALFRED_CODE_SCORER -> ALFRED_CODE_SCORING.*then type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\]/, 'validate offers the move, then names the mode command');
     assert.doesNotMatch(validateView(renamed), /^mode: ALFRED_CODE_SCORING = /m, 'validate: an old name is no mode-first row');
     const configure = configureView(renamed);
-    assert.match(configure, /old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]/, 'configure reports the move and names the mode command');
+    assert.match(configure, /old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\]/, 'configure reports the move and names the mode command');
     assert.match(configure, /^asks: 0 in 0 calls/m, 'configure asks nothing for it');
     for (const name of ['configure', 'validate']) assert.ok(!flat(cmdBody(name)).includes('is a mode row first'), `${name}: no mode-first wording`);
 });
@@ -1733,7 +1733,8 @@ test(`C15: update is a ${UPDATE_ROUTER_CAP}-char router that opens on its model 
     assert.match(flatRouter, /two calls, each with no chain[^`]*first `node "\$TMP\/repo\/scripts\/install\/stamp\.js" state \.`, then `cat "\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/update-walk\.md"`/, 'the stamp read and the walk read are two calls, so each passes the run-dir gate');
     assert.doesNotMatch(flatRouter, /state \. ; cat/, 'no call chains the stamp read with a plugin-root cat');
     assert.match(flatRouter, /step 3's `--log` call as `update-walk\.md` writes it, which also reads `update-close\.md` from `\$TMP\/repo`/, 'the close rides the --log call, read from the run dir');
-    assert.match(refBody('update-walk'), /--running <RESOLVED's running=, else \?> ; cat "\$TMP\/repo\/setup-plugin\/references\/update-close\.md"/, 'the walk\'s --log call reads the close');
+    // The `?` is quoted: unquoted it is a glob in zsh.
+    assert.match(refBody('update-walk'), /--running <RESOLVED's running=, else '\?'> ; cat "\$TMP\/repo\/setup-plugin\/references\/update-close\.md"/, 'the walk\'s --log call reads the close');
     const body = updateBody();
     const afterTitle = body.slice(body.indexOf('# Update Alfred Code'));
     assert.match(afterTitle, /^# Update Alfred Code[^\n]*\n\n## 0\. Where to run it\n\n\*\*The model gate comes first - before any tool call and before reading further\.\*\*/, 'the gate is the body\'s first section');
@@ -2263,7 +2264,7 @@ test('validate: the nine mode keys are reported as modes with their command and 
     const modes = MODE_KEYS.map((key) => ({ key, state: 'mode', detail: `/alfred-code:mode:${/GUARD_LEVEL/.test(key) ? 'guard-level' : /AUTO_COMPACT/.test(key) ? 'auto-compact' : /AUTO_RUN/.test(key) ? 'auto-run' : 'scoring'}`, value: '1', source: 'own', ridesWith: '-', what: 'w' }) satisfies EnvRow);
     const printed = validateView({ rows: [{ key: 'K', state: 'introduced', detail: '', value: '1', source: 'default', ridesWith: '-', what: 'w', fix: '1' }, ...modes], notes: [] });
     for (const key of MODE_KEYS) assert.match(printed, new RegExp(`^mode: ${key} = 1 - `, 'm'), `the view reports ${key} as a mode`);
-    for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [level [stall] | rounds <n> | <n>]', '/alfred-code:mode:guard-level high|medium|low'])
+    for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [level [stall] | stall <n> | rounds <n> | <n>]', '/alfred-code:mode:guard-level high|medium|low'])
         assert.ok(printed.includes(command), `the view names ${command}`);
     assert.match(step8, /`variables\.js set` refuses a mode key, and one refused key drops the whole call/, 'step 8 says one refused key drops the call');
     assert.match(step10, /never in that `variables\.js set`/, 'step 10 keeps every mode key out of the set call');
@@ -2444,6 +2445,24 @@ test('the workspace greps carry the set-aside row, and the two workspace referen
     }
 });
 
+// A stale usage-policy rule is fixed by a re-capture, which validate never does; and the report names its own 'Done' and
+// 'Left for you' lines, so an auto-run's close is not asked for a second time.
+test('update-close sends a stale policy to /capture-awareness and prints Done and Left for you above the last line', () => {
+    const close = flat(refBody('update-close'));
+    const bullet = close.slice(close.indexOf('- **VALIDATE**'), close.indexOf('- **OWED**'));
+    assert.match(bullet, /`policy-rev: stale \.\.\.`[^.]*`\/capture-awareness` suggestion-card row/, 'the stale rule names the re-capture');
+    assert.match(bullet, /`validate: yes`[^.]*`\/alfred-code:validate` suggestion-card row/, 'the version span keeps the validate row');
+    assert.match(close, /also names `\/capture-awareness`[^.]*or on a `policy-rev: stale` line/, 'the close gate names the stale line too');
+    assert.doesNotMatch(bullet, /each add a `\/alfred-code:validate`/);
+    const last = close.indexOf("'Nothing is pending on this run - these are yours to run when you choose.'");
+    for (const line of ['`Done: <old> -> <new>`', '`Left for you: <the follow-ups, or none>`'])
+    {
+        const at = close.indexOf(line);
+        assert.ok(at >= 0 && at < last, `${line} stands above the last line`);
+    }
+    assert.match(close, /as the LAST line of the message - nothing after it: 'Nothing is pending/, 'the pinned sentence stays last');
+});
+
 // Triage D 9b: a capped compare prints `changed-here: not counted`, so the close cannot tell whether skills or seats moved.
 // It names /capture-awareness for that line too, as the user's own next step.
 test('update-close names /capture-awareness for a `changed-here: not counted` line, and the workspace plan names a stale child policy', () => {
@@ -2461,15 +2480,22 @@ test('update-close names /capture-awareness for a `changed-here: not counted` li
 test('the update walk grep keeps the Node-pin warning line, and the close lists it as a follow-up', () => {
     const grep = /grep -E '([^']*)' "\$TMP\/install\.log"/.exec(refBody('update-walk'));
     assert.ok(grep, 'the post-install grep');
-    const line = `==>   ${WARNING('v1.0.0')}`;
-    assert.match(line, new RegExp(grep[1] ?? ''), 'the grep matches the warning line');
+    for (const line of [`==>   ${WARNING('v1.0.0')}`, `==>   ${CURRENT_LINK_WARNING('v1.0.0')}`])
+        assert.match(line, new RegExp(grep[1] ?? ''), 'the grep matches the warning line');
     assert.match(flat(refBody('update-close')), /\*\*FOLLOW-UPS\*\*[^*]*`node comes from one nvm version folder`/, 'the FOLLOW-UPS list names the warning');
+    assert.match(flat(refBody('update-close')), /\*\*FOLLOW-UPS\*\*[^*]*`node comes from nvm's current link`/, 'and its current-link twin');
 });
 
 // Triage D 13c: every `claude plugin` call of the resolve step is bounded, and the bound's `!!` line shows past a call's own redirect.
 const protocolBash = () => [...refBody('source-protocol').matchAll(/```bash\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const protocolPs = () => [...refBody('source-protocol-powershell').matchAll(/```powershell\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const ROW = '[{"id":"alfred-code@envoydev","scope":"user","version":"1.0.0"}]';
+// How long a stalled stub sleeps. A run the bound ended stays under half of it however slow the machine starts a shell; a run that
+// waited the stall out cannot.
+const STALL_S = 200;
+const ENDED_AT_THE_BOUND_MS = STALL_S * 1000 / 2;
+// Past the limit above, so a run that waits reaches the time check and fails there.
+const SPAWN_TIMEOUT_MS = 150000;
 function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bound: number | string, noPerl = false, extra: Record<string, string> = {}): { ms: number; stderr: string; stdout: string; status: number | null }
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-'));
@@ -2482,9 +2508,9 @@ function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bo
         fs.writeFileSync(path.join(entry, 'setup-plugin', '.claude-plugin', 'plugin.json'), '{"version":"1.0.0"}');
         const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
         // `exec sleep`: one process, so the alarm that ends it also closes the pipe a `$(...)` reads.
-        const body = stub === 'stall' ? 'exec sleep 200'
+        const body = stub === 'stall' ? `exec sleep ${STALL_S}`
             : stub === 'row-fast' ? `case "$2" in list) echo '${ROW}';; esac; exit 0`
-                : `case "$2" in list) echo '${ROW}'; exit 0;; esac; exec sleep 200`;
+                : `case "$2" in list) echo '${ROW}'; exit 0;; esac; exec sleep ${STALL_S}`;
         fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
         const work = path.join(dir, 'work'); fs.mkdirSync(work);
         const file = path.join(dir, shell === 'pwsh' ? 'step.ps1' : 'step.sh');
@@ -2505,7 +2531,7 @@ function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bo
         delete env['CLAUDE_CODE_SESSION_ID'];
         const args = shell === 'pwsh' ? ['-NoProfile', '-File', file] : [file];
         const t0 = Date.now();
-        const r = spawnSync(shell, args, { cwd: work, env, encoding: 'utf8', timeout: 90000 });
+        const r = spawnSync(shell, args, { cwd: work, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT_MS });
         return { ms: Date.now() - t0, stderr: `${r.stderr}`, stdout: `${r.stdout}`, status: r.status };
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -2551,11 +2577,11 @@ test('13c: the PowerShell resolve ends at the bound on a stalled claude and pars
     const seen = `${stalled.stdout}${stalled.stderr}`;
     assert.match(seen, /!! claude plugin list --json did not answer in 3s/, seen);
     assert.match(seen, /!! claude plugin marketplace update envoydev did not answer in 3s/, seen);
-    assert.ok(stalled.ms < 3000 * 2 + 2 * 2000 + 8000, `took ${stalled.ms} ms`);
+    assert.ok(stalled.ms < ENDED_AT_THE_BOUND_MS, `took ${stalled.ms} ms`);
     // A job starts a new PowerShell, slow on a loaded machine: the answering `list` call gets the wider bound (see the bash runs above).
     const stuck = watchdogRun('pwsh', 'row-stall', PWSH_ROW_STALL_BOUND);
     assert.match(`${stuck.stdout}${stuck.stderr}`, new RegExp(`!! claude plugin update alfred-code@envoydev --scope user -y did not answer in ${PWSH_ROW_STALL_BOUND}s`));
-    assert.ok(stuck.ms < 2 * PWSH_ROW_STALL_BOUND * 1000 + 15000, `the stalled update took ${stuck.ms} ms`);
+    assert.ok(stuck.ms < ENDED_AT_THE_BOUND_MS, `the stalled update took ${stuck.ms} ms`);
     const fast = watchdogRun('pwsh', 'row-fast', 120);
     assert.ok(fast.ms < 60000, `a fast claude took ${fast.ms} ms`);   // the bound is 120 s: a PowerShell start is slow on a loaded machine, a wait of the bound is not
     assert.match(fast.stdout, /running=1\.0\.0 key=envoydev/, `the fast list reached ConvertFrom-Json: ${fast.stdout}${fast.stderr}`);
@@ -2690,13 +2716,14 @@ test('agents ask: init reads agents-ask.md in the install-phase cat and passes -
 {
     assert.match(cmdBody('init'), /init-install\.md`.*stack-detection\.md`.*agents-ask\.md` in ONE Bash `cat`/s);
     const install = refBody('init-install');
-    assert.match(install, /alfred-code\.js" install [^`]*(?<!\[)--agents claude\|cursor\|claude,cursor(?!\])/);
+    // Bracketed: a second empty answer over a set or unreadable team value passes no flag (agents-ask.md).
+    assert.match(install, /alfred-code\.js" install [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
     assert.ok(Buffer.byteLength(install) <= 30491);
     assert.match(install, /agents-ask\.md/, 'the install phase names the ask file');
     assert.match(install, /'Compact and go on' passes `--auto-compact on` to the installer and every other answer `--auto-compact off` \(without Claude Code: no such option, no flag - `agents-ask\.md`\), never/, 'one reading of the Cursor-only trigger question, the flags first');
     assert.doesNotMatch(install, /Skipped without Claude Code/);
     assert.ok(install.indexOf('agents-ask.md') < install.indexOf('**Screen A'), 'the agents ask comes before screen A');
-    assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 1);
+    assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 5);
 });
 
 test('agents ask: agents-ask.md holds the one multi-select template and the rules around its answer', () =>
@@ -2704,7 +2731,8 @@ test('agents ask: agents-ask.md holds the one multi-select template and the rule
     const text = refBody('agents-ask');
     assert.match(text, /multiSelect: true/);
     const asks = askLines(text);
-    assert.strictEqual(asks.length, 1);
+    // The team question first; configure's four team-project asks follow it (agents-ask-templates.test.mts pins those).
+    assert.strictEqual(asks.length, 5);
     const [question, ...options] = asks[0] ?? [];
     assert.match(question ?? '', /^Which agents should alfred serve in this project\? Pick one or both - the choice is the project's, shared through \.alfred\/variables\.json\.$/);
     assert.strictEqual(options.length, 2, 'two options, no both option');
@@ -2730,6 +2758,9 @@ test('agents ask: update asks only on absent, not asked, before the name verdict
     assert.match(walk, /^- `agents: <claude\|cursor\|claude,cursor> \(saved\)`/m, 'the preflight bullet names the line');
     assert.match(flat, /agents: absent, not asked/);
     assert.match(flat, /agents: absent, asked/);
+    // A malformed team value reads `invalid` with the same mark, and the ask that repairs it still fires.
+    assert.match(flat, /ONE ask, on `agents: absent, not asked` or `agents: invalid, not asked` only/);
+    assert.match(refBody('agents-ask').replace(/\s*\n\s*/g, ' '), /`agents: absent, not asked` or `agents: invalid, not asked` only/);
     assert.match(walk, /cat "\$TMP\/repo\/setup-plugin\/references\/agents-ask\.md"/);
     assert.match(walk, /alfred-code\.js" update [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
     assert.doesNotMatch(walk, /alfred-code\.js" update [^`]*(?<!\[)--agents/, 'optional on update: brackets, so update mode never requires it');
