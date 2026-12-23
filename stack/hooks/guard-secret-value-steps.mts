@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import pathMod from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import vm from 'node:vm';
 import { guardSecretValueState } from './guard-secret-value-state.mts';
 import type { LedgerDetail, ParsedShell, Payload, ToolResponse, ValueSource } from './guard-secret-value-types.mts';
 import { ENTRY_FILE } from './guard-secret-value-base.mts';
@@ -106,6 +107,15 @@ function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = tru
   return { values, files: [...files] };
 }
 
+// The hook has 10 s, and one Claude Code kills there leaves the output as printed. So the read and the line pass run
+// under a hard time limit: it stops a loop or one regex call where it stands, and no catch inside can swallow it.
+const OUT_OF_TIME = 'ERR_SCRIPT_EXECUTION_TIMEOUT';
+function withinBudget<T>(ctx: SecretValueContext, run: () => T): T {
+  const left = Math.floor(ctx.MASK_BUDGET_MS - spentMs());
+  if (left < 1) throw Object.assign(new Error('the masker ran out of time'), { code: OUT_OF_TIME });
+  return vm.runInNewContext('run()', { run }, { timeout: left }) as T;
+}
+
 // the output masker of main: the PostToolUse and PostToolUseFailure branch
 export function postRun(ctx: SecretValueContext): void {
   const res = guardSecretValueState.payload.tool_response as ToolResponse;
@@ -129,7 +139,7 @@ export function postRun(ctx: SecretValueContext): void {
   if (!ctx.posted) { if (typeof guardSecretValueState.payload.error === 'string') observe(guardSecretValueState.payload.error); done(); }
   // The web-command guard's clipboard row rides this process: a row of its own would add a node start to every Bash call. What a
   // clipboard reader printed is kept as a page, state only; PowerShell results never reach here, the known miss.
-  try { (require(pathMod.join(import.meta.dirname, 'guard-web-command-command.mts')) as typeof import('./guard-web-command-command.mts')).clipboardFromMasker(guardSecretValueState.payload as never); } catch { /* the web-command files are absent */ }
+  try { withinBudget(ctx, () => (require(pathMod.join(import.meta.dirname, 'guard-web-command-command.mts')) as typeof import('./guard-web-command-command.mts')).clipboardFromMasker(guardSecretValueState.payload as never)); } catch { /* the web-command files are absent, or the time ran out: the masking below then withholds */ }
   if (res && res.isImage === true) done();
   if (!shaped) {
     const type = res === null ? 'null' : Array.isArray(res) ? 'array' : typeof res;
@@ -140,20 +150,24 @@ export function postRun(ctx: SecretValueContext): void {
   const answer = (stdout: string, stderr: string) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: { ...res, stdout, stderr } } }));
   // A throw here would exit 1, and a failed PostToolUse hook leaves the result as it was - unmasked. It withholds the
   // output instead, as the time budget does (audit 2026-11-19 B6-S1); the row names the error's class, never its text.
-  let got: ReturnType<typeof collectValues>;
-  let out: ReturnType<typeof maskText>;
-  let err: ReturnType<typeof maskText>;
+  const withhold = () => { ledgerRow(ctx, 'probe', { kind: 'mask-withheld' }); answer(WITHHELD, ''); done(); };
+  let masked: [ReturnType<typeof maskText>, ReturnType<typeof maskText>] | null = null;
   try {
-    got = collectValues(ctx, guardSecretValueState.payload);
-    files = got.files.length;
-    if (spentMs() > ctx.MASK_BUDGET_MS) { ledgerRow(ctx, 'probe', { kind: 'mask-withheld' }); answer(WITHHELD, ''); done(); }
-    out = maskText(res.stdout, got.values);
-    err = maskText(res.stderr, got.values);
+    masked = withinBudget(ctx, () => {
+      const got = collectValues(ctx, guardSecretValueState.payload);
+      files = got.files.length;
+      // the values are partial past the budget, so nothing is masked from them
+      if (spentMs() > ctx.MASK_BUDGET_MS) return null;
+      return [maskText(res.stdout, got.values), maskText(res.stderr, got.values)];
+    });
   } catch (e) {
+    if ((e as { code?: unknown } | null)?.code === OUT_OF_TIME) withhold();
     ledgerRow(ctx, 'probe', { kind: 'mask-error', error: String((e && (e as { name?: unknown }).name) || 'Error').slice(0, 40) });
     answer(WITHHELD_FAILED, '');
     done();
   }
+  if (!masked) withhold();
+  const [out, err] = masked as [ReturnType<typeof maskText>, ReturnType<typeof maskText>];
   const count = out.count + err.count;
   if (count) { // the masker answers only when it masked something
     const hits = out.hits.concat(err.hits);

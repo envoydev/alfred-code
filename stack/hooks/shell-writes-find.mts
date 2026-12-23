@@ -30,6 +30,11 @@ const VARIABLE = /^\$\{?([A-Za-z_]\w*)\}?/;
 const POSITION = /^\$(?:\{(\d+|[@*])\}|(\d)|([@*]|argv\b))/;
 const PARTIAL = /^\$\{(\d+|[@*])/;
 const SUBSTITUTION = /^(?:\$\(|`)\s*([\w.-]*)/;
+// A function a script defines, and the head of an array it sets: `name=(` or `name+=(`.
+const FUNCTION = /(?:^|[\s;&|({}])(?:function[ \t]|[^\s;&|(){}<>$="'`]+[ \t]*\([ \t]*\))/;
+const ARRAY = /(?<!\w)([A-Za-z_]\w*)\+?=\(/g;
+// An array longer than this, or never closed, is taken to hold the match: its words are not read again for each head.
+const ARRAY_SPAN = 4000;
 // What a match stands as, and what its `basename` does: a name in the folder the script runs in.
 const MATCH = '{}';
 const NAME = 'matched-name';
@@ -162,6 +167,20 @@ function standsFor(word: string, s: Script): string {
   if (!named || value === undefined || value === null) return word;
   return value === MATCH ? MATCH : value + word.slice(named[0].length);
 }
+// Each array of a script with its words, up to the bracket that closes it, found in one pass.
+function arraysOf(script: string): { name: string; words: string; at: number }[] {
+  const open: number[] = [];
+  const closes = new Map<number, number>();
+  for (let i = 0; i < script.length; i++) {
+    if (script[i] === '(') open.push(i);
+    else if (script[i] === ')' && open.length) closes.set(open.pop() as number, i);
+  }
+  return [...script.matchAll(ARRAY)].map((m) => {
+    const from = m.index + m[0].length;
+    const to = closes.get(from - 1);
+    return { name: m[1] as string, words: to === undefined || to - from > ARRAY_SPAN ? MATCH : script.slice(from, to), at: m.index };
+  });
+}
 // Whether any part of a word is the match.
 const refers = (word: string, s: Script): boolean => word.includes(MATCH) || word.split(/(?=\$|`)/).some((piece) => standsFor(piece, s).startsWith(MATCH));
 // What a name set to `value` stands for.
@@ -187,14 +206,23 @@ function bindings(inner: Cand, s: Script): void {
 function scriptTargets(run: { script: string; params: string[] }, writes: Writes, index: number, nest: number): WriteTarget[] {
   if (nest > 1) return [unreadMark(index, TOO_DEEP)];
   const out: WriteTarget[] = [];
-  const s: Script = { params: run.params, names: new Map(), shifted: false };
+  // in a script that defines a function, `$1` may be the function's own, so it may be the match
+  const s: Script = { params: run.params, names: new Map(), shifted: FUNCTION.test(run.script) };
+  const arrays = arraysOf(run.script);
   const fed: WriteTarget = { raw: MATCH, index, what: 'a filesystem change', verb: 'rm' };
   let moved = false;
+  let next = 0;
   for (const cmd of parseShell(run.script).cmds) {
     if (splitsString(cmd.words.map((w) => dequote(w.raw)))) out.push(unreadMark(index, SPLIT_STRING));
     for (const word of cmd.words) {
       const set = ASSIGNMENT.exec(word.raw);
       if (set) bind(s, set[1] as string, valueOf(dequote(set[2] as string), s));
+    }
+    // every array set up to here whose words refer to the match
+    const end = cmd.words.at(-1)?.e ?? run.script.length;
+    for (; next < arrays.length && (arrays[next] as { at: number }).at < end; next++) {
+      const { name, words } = arrays[next] as { name: string; words: string };
+      if (refers(words, s)) bind(s, name, MATCH);
     }
     const found: WriteTarget[] = [];
     for (const r of cmd.redirs) if (r.target && WRITE_OPERATORS.has(r.op)) found.push({ raw: dequote(r.target.raw), index, what: 'a shell redirection', verb: '>' });

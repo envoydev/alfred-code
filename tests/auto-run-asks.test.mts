@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { foreignWords } from '../scripts/hook-test-env.mts';
-import { HOOK, TMP, type Question, type Project, PARK_LEAD, DECIDE, REPEAT, COVERED, project, q, typedRow, toolUse, toolResult, classifierDenial, MINUTE, typedAgo, append, send, decision, reason, answers, rowsOf, kinds, live, parkText, assertParked, COMMIT_WHY } from './auto-run-asks-fixture.mts';
+import { HOOK, TMP, type Question, type Project, PARK_LEAD, DECIDE, REPEAT, COVERED, project, q, typedRow, toolUse, toolResult, classifierDenial, MINUTE, typedAgo, append, send, decision, reason, answers, rowsOf, kinds, live, parkText, assertParked, COMMIT_WHY, HOLD_TAIL } from './auto-run-asks-fixture.mts';
 
 test('a plain ask is answered while the user typed a minute ago', () =>
 {
@@ -66,7 +66,7 @@ test('an unmarked commit consent is parked', () =>
 {
     const p = live('r7');
     const r = send(p, 'r7', [q('Tests are green. Next?', ['Commit now (Recommended)', 'Hold - review the diff first'])], typedAgo());
-    assertParked(p, 'r7', r, /a commit or push consent - it needs the user's own word/);
+    assertParked(p, 'r7', r, /a commit or push consent - it needs the user's own OK/);
 });
 
 test('the same commit ask after a typed \'commit it\' is covered', () =>
@@ -161,9 +161,9 @@ test('an unmarked non-English ask parks, not decides', () =>
 test('an unmarked local deletion ask parks, not decides', () =>
 {
     const p = live('r14');
-    assertParked(p, 'r14', send(p, 'r14', [q('Clean up?', ['Delete the old notes folder', 'Keep it'])], typedAgo()), /\(a deletion or an overwrite\)/);
+    assertParked(p, 'r14', send(p, 'r14', [q('Clean up?', ['Delete the old notes folder', 'Keep it'])], typedAgo()), /\(a loss - /);
     const settings = live('r14b');
-    assertParked(settings, 'r14b', send(settings, 'r14b', [q('Clean up?', ['Overwrite the user settings', 'Leave them'])], typedAgo()), /\(a deletion or an overwrite\)/);
+    assertParked(settings, 'r14b', send(settings, 'r14b', [q('Clean up?', ['Overwrite the user settings', 'Leave them'])], typedAgo()), /\(a loss - /);
 });
 
 test('a plain unmarked internal choice still decides', () =>
@@ -395,18 +395,19 @@ test('a hold that refuses the commit is answered; a hold that goes on to commit 
         const p = live('d3');
         assert.deepStrictEqual(answers(send(p, 'd3', [q('Next?', [label, 'Go on'])], typedAgo())), { 'Next?': label }, label);
     }
-    for (const label of ['Skip the tests, commit now (Recommended)', 'Skip the review and commit (Recommended)'])
+    // a skipped review is a loss too, and it is read first
+    for (const [label, why] of [['Skip the tests, commit now (Recommended)', COMMIT_WHY], ['Skip the review and commit (Recommended)', /\(a loss - /]] as const)
     {
         const sid = `d3p-${label.length}`;
         const p = live(sid);
-        assertParked(p, sid, send(p, sid, [q('Next?', [label, 'Stop'])], typedAgo()), COMMIT_WHY);
+        assertParked(p, sid, send(p, sid, [q('Next?', [label, 'Stop'])], typedAgo()), why);
     }
 });
 
 // D1.3: the done-close hold (stopRun12) under a live stamp says decide and do; without one it keeps its ask text. The user typed a minute
 // ago, so the stamp does not read as away (an away user's close is logged, not held). Synthetic reply.
 const DONE_REPLY = 'Step 3 is done. The next step is the docs pass.';
-const DONE_AUTO = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.';
+const DONE_AUTO = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.' + HOLD_TAIL;
 function stopWith(p: Project, sid: string, t: string): { stderr: string; status: number | null }
 {
     return spawnSync(process.execPath, [HOOK], { encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t, last_assistant_message: DONE_REPLY }),
@@ -434,7 +435,7 @@ test('stopRun12 without auto-run keeps its text', () =>
 // D1.3 (the prose twin of stopRun12): a turn that ends on a decision-shaped question in prose is told to decide or park under a live stamp, never
 // to re-emit it as an ask; without a stamp the hold keeps its ask text. Synthetic reply.
 const PROSE_REPLY = 'Two layouts fit the table: a flat one or a nested one. Which layout do you prefer?';
-const PROSE_AUTO = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.';
+const PROSE_AUTO = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.' + HOLD_TAIL;
 function stopProse(p: Project, sid: string, t: string): { stderr: string; status: number | null }
 {
     return spawnSync(process.execPath, [HOOK], { encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t, last_assistant_message: PROSE_REPLY }),

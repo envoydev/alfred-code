@@ -306,8 +306,7 @@ guardCrossProjectWriteState.gitAt = new Map(); // a folder -> whether it holds a
 // A module that is missing or broken passes nothing.
 function goesOnAlone(abs: string): boolean {
   try {
-    return (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeWrite(guardCrossProjectWriteState.payload, abs)
-      || (require('./prompt-asked.mts') as typeof import('./prompt-asked.mts')).promptWrite(guardCrossProjectWriteState.payload, abs);
+    return (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeWrite(guardCrossProjectWriteState.payload, abs);
   } catch { return false; }
 }
 function block(what: string, shown: string, abs: string = shown, verb?: string) {
@@ -508,7 +507,8 @@ function seedDangling(abs: string): void {
 // link to anything but a folder; and `rm lnk && ln -s build lnk`, whose `ln` runs only once the link is gone.
 const removedAt = new Map<string, number>();
 function isFolder(abs: string): boolean {
-  try { return fs.statSync(abs).isDirectory(); } catch { return false; }
+  // only a path that is not there is no folder: any other error keeps the doubt
+  try { return fs.statSync(abs).isDirectory(); } catch (e) { return (e as { code?: string }).code !== 'ENOENT'; }
 }
 function replacesLink(abs: string, index: number, what: string, verb?: string, argv?: string[], covers = false): boolean {
   if (linkOnly(verb, argv)) { if (verb !== 'ln') removedAt.set(abs, index); return true; }

@@ -31,7 +31,8 @@
 //   corrected strings (I3, 2.1.4 audit; the 2026-10-17 usage audit). The fresh-session DENIAL this matcher used
 //   to carry is gone for good: it fired mid-response and cost the user a red block every turn.
 // PreToolUse (SubagentHandback) wiring: the output-scoring seal - the grader's report is written, sealed, into the score
-//   file it names (sealScorecard). It never decides.
+//   file it names (sealScorecard). Before that, a seat whose own transcript shows a shell still running, unnamed in its
+//   report, is held once per shell (leftoverHoldText) and nothing is sealed; the hook stops nothing.
 // exit 2 = block (stderr fed back); exit 0 = allow. Fail-open on anything unparseable.
 import crypto from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
@@ -45,14 +46,14 @@ import { fencedPasteShown } from './guard-stop-contract-closes.mts';
 import { LEGACY_PART, ROTATE_ASK_HEAD, ROTATE_RE, parkedClear } from './guard-stop-contract-credentials.mts';
 import { USER_STEP_REASON, fieldsStamped } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { ledgerRow, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
+import { ledgerRow, proseAsk, liveBackgroundWork, leftoverHoldText } from './guard-stop-contract-steps-1.mts';
 import { readOnlyTurn, userQuestion, resumePickedThisTurn, workSinceTyped } from './guard-stop-contract-steps-2.mts';
-import { parkedState, parkedHoldText, endRunOnClose, redactShapes, blockDetail, breadcrumb, sealScorecard } from './guard-stop-contract-steps-3.mts';
+import { parkedState, parkedHoldText, endRunOnClose, redactShapes, blockDetail, breadcrumb, sealScorecard, closeRead } from './guard-stop-contract-steps-3.mts';
 import { runStoppedNow } from './guard-stop-contract-steps-4.mts';
-import { endRunOnTypedStop, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
+import { askedFor, autoHolds, endRunOnTypedStop, interruptedLast, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
 import { flowState, solveStepSinceTyped, solveTaskCycle } from './guard-stop-contract-steps-6.mts';
 import { entryRun1, entryRun2, entryRun3, subRun1, entryRun4, stopRun1, stopRun2, stopRun3, stopRun4, stopRun5, stopRun6 } from './guard-stop-contract-stop-1.mts';
-import { stopRun7, stopRun8, stopRun9, stopRun10, stopRun11, stopRun12, stopRun13, entryRun5, askRun1, entryRun6, askRun2, askRun3 } from './guard-stop-contract-stop-2.mts';
+import { namesRunWork, stopRun7, stopRun8, stopRun9, stopRun10, stopRun11, stopRun12, stopRun13, entryRun5, askRun1, entryRun6, askRun2, askRun3 } from './guard-stop-contract-stop-2.mts';
 import { askRun4, askRun5, askRun6, askRun7, askRun8, scoringStopText } from './guard-stop-contract-stop-3.mts';
 export { unrecordedAutoLines } from './guard-stop-contract-io.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-stop-contract.js', import.meta.url));
@@ -241,7 +242,7 @@ ctx.POINTER_ABOVE_RE = POINTER_ABOVE_RE;
 //              own text could ever have caught it. The values existed only in a tool_result.
 // The token VALUE is never read into a variable, never logged and never printed - only its shape
 // is matched, and the denial names the shape alone.
-const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
+const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
 ctx.SECRET_SHAPE = SECRET_SHAPE;
 ctx.SCAN = null;
 
@@ -263,6 +264,12 @@ function parkedHold(input: Payload, text: unknown) {
 }
 
 if (ctx.payload.hook_event_name === 'PreToolUse' && ctx.payload.tool_name === 'SubagentHandback') {
+  // the hold first: a held hand-back seals nothing, so the report that goes out is the one sealed
+  const left = leftoverHoldText(ctx);
+  if (left) {
+    process.stderr.write(left);
+    process.exit(2); // guard-ask: Stop hold
+  }
   sealScorecard(ctx, ctx.payload.tool_input && ctx.payload.tool_input.message);
   process.exit(0);
 }
@@ -298,7 +305,7 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // With nobody at the terminal (hook-prelude.mts unattended - print mode, never an SDK session) the ask
   // cannot be answered and only replaced the final answer (pilot 3, 2 of 12 finals): one ledger row per
   // exposure records it instead, keyed on the row that exposed it, and the close stands.
-  if (ctx.exposure && ctx.unattended(ctx.payload)) {
+  if (ctx.exposure && (ctx.exposure.route === 'named' || ctx.unattended(ctx.payload))) {
     stopRun4(ctx);
   } else if (ctx.exposure) {
     // Which of the two routes found the credential, in the ledger row - they are tuned separately.
@@ -325,7 +332,7 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // still out: a progress note over a running seat ('Chain A's fix delta is done ... Waiting on chain B') is no close,
   // and the fields belong to the close that comes after the notice (audit 2026-10-20 C02, 5e550086, 5e550096).
   if (!ctx.continuation && ctx.autoLive(ctx.payload) && (DONE_RE.test(ctx.closeDone) || /\b(?:built|verified|implemented|pushed|merged|shipped)\b/i.test(ctx.closeDone))
-    && !fieldsStamped(ctx.prose) && solveTaskCycle(ctx) && (solveStepSinceTyped(flowState(ctx)) || workSinceTyped(ctx, flowState(ctx).typedAt)) && liveBackgroundWork(ctx) !== true && !runStoppedNow(ctx, ctx.payload) && !(typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx))) {
+    && !fieldsStamped(closeRead(ctx.text)) && solveTaskCycle(ctx) && (solveStepSinceTyped(flowState(ctx)) || workSinceTyped(ctx, flowState(ctx).typedAt)) && liveBackgroundWork(ctx) !== true && !runStoppedNow(ctx, ctx.payload) && !(typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx))) {
     stopRun5(ctx);
     process.exit(2); // guard-ask: Stop hold
   }
@@ -341,21 +348,30 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // per run marker, and the AUTO_CONTINUE_CAP-th Stop passes with one `auto-continue-cap` row (audit 2026-10-14 HK05, the
   // user's ruling: 50); a new marker counts from 0 again.
   const autoStamp = ctx.payload.agent_id ? null : ctx.stampOf(ctx.payload);
-  // a live auto-run stamp for this session, no typed stop and no plugin walk: the holds then say decide or park, never ask (D1.3)
-  const autoHolds = (): boolean => !!(autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first)) && !runStoppedNow(ctx, ctx.payload) && !ctx.pluginWalk(ctx.payload);
   const autoMarker = autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first) ? ctx.runMarkerOf(ctx.payload) : null;
   let markerStat = null;
   try { markerStat = autoMarker ? fs.statSync(autoMarker) : null; } catch { markerStat = null; }
   // The parked list's hold runs last among the holds: a close met every check above first, and a hold that fired carried the list itself.
   parkedHold(ctx.payload, ctx.text);
-  if (markerStat && endRunOnClose(ctx, ctx.payload, ctx.prose)) process.exit(0);
+  if (markerStat && endRunOnClose(ctx, ctx.payload, ctx.text)) process.exit(0);
   if (markerStat && endRunOnTypedStop(ctx, ctx.payload, autoMarker, markerStat.mtimeMs)) process.exit(0);
-  if (markerStat) {
+  // a turn the user stopped is not sent back to the run
+  if (markerStat && interruptedLast(ctx)) {
+    ledgerRow(ctx, { tool: '', mode: 'auto', kind: 'auto-interrupted', reason: 'auto-run: the user stopped the turn - not held' });
+    process.exit(0);
+  }
+  // The run's own hold says 'never put as an ask', so it stands aside where the user asked to be asked and the reply asks: the
+  // marker stays, and the Stop goes on to the attended holds below. So it does for a read-only answer to a typed question,
+  // where the holds below still read an offer. An answer that names work still to come is held as any other reply.
+  const holdsRun = !!markerStat && !(askedFor(ctx) && (proseAsk(ctx, ctx.tail) || ctx.endsOnQuestion))
+    && !(!ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx) && !namesRunWork(ctx.text));
+  if (holdsRun) {
     stopRun6(ctx, autoStamp, markerStat, autoMarker);
     process.exit(2); // guard-ask: Stop hold
   }
   // read for every close now, an away one included: a failed read is no live stamp
-  const awayAuto = (() => { try { return autoHolds(); } catch { return false; } })();
+  const awayAuto = (() => { try { return autoHolds(ctx); } catch { return false; } })();
+  ctx.ownActWait = awayAuto && readOnlyTurn(ctx);
   if (stopRun7(ctx, awayAuto)) {
     if (ctx.doneClose && !proseAsk(ctx, ctx.tail)) stopRun12(ctx, true);
     else stopRun13(ctx, true);
@@ -388,10 +404,10 @@ if (ctx.payload.hook_event_name === 'Stop') {
   }
   stopRun11(ctx, answeredReadOnly, openQuestion);
   if (ctx.doneClose && !proseAsk(ctx, ctx.tail)) {
-    stopRun12(ctx, autoHolds());
+    stopRun12(ctx, autoHolds(ctx));
     process.exit(2); // guard-ask: Stop hold
   }
-  stopRun13(ctx, autoHolds());
+  stopRun13(ctx, autoHolds(ctx));
   process.exit(2); // guard-ask: Stop hold
 }
 

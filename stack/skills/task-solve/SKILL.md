@@ -111,17 +111,17 @@ On `standard`, the same check decides this step - `references/full-spec.md` hold
 
 Its `path: gated` is final. Its `path: merged` you may raise to gated, never lower.
 
-On `path: merged`, steps 1 and 2 are ONE step, run by `references/full-spec.md`. Step 3's read and its `habits-execution-strategy` load come first (`mechanics: read` in `Result:`), then the audit's eight-field block printed as recorded through `gate` - never the bare verdict. Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Then ONE approval ask in place of step 3's:
+On `path: merged`, steps 1 and 2 are ONE step, run by `references/full-spec.md`. Step 3's read and its `habits-execution-strategy` load come first (`mechanics: read` in `Result:`), then the audit's eight-field block printed as recorded through `gate` - never the bare verdict. Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Then ONE ask in place of step 3's:
 
 ```ask
-Full spec - designed and audited in one step (<the Passes: line>; <the Gated: verdict>). Build it as planned <in this session | through the seats>: <the mode-fit reason>.
+Full spec - designed and audited in one step (<the Passes: line>; <the Gated: verdict>). Build it as planned <in this session | through the seats>: <the mode-fit reason>. Plan: `<plan path>`
 - 'Build as planned - in this session (Recommended)' - <why the tasks fit one chat>
 - 'Build as planned - dispatch the agent seats' - <independent tasks that build in parallel>
 - 'Build as planned - dispatch the seats one at a time' - <4+ serial cards in one tree>
 - 'Not yet - changes needed' - edit the plan, or I ask what to change
 ```
 
-The stamps are step 2's and 3's (`gate`, `approve --mode <session|agents|serial>`), and the mark follows step 3's mode-fit rule.
+Stamps as steps 2 and 3 (`gate`, `approve --mode <session|agents|serial>`), and the mark follows step 3's mode-fit rule.
 
 ## The steps
 
@@ -152,7 +152,7 @@ line names: a POINTER for the user to type, never a call.
    options each NAMING the mode:
 
    ```ask
-   The plan is gated. Build it <in this session | through the seats>: <the mode-fit reason>.
+   The plan is gated. Build it <in this session | through the seats>: <the mode-fit reason>. Plan: `<plan path>`
    - 'Approve - build in this session (Recommended)' - <why the tasks fit one chat>
    - 'Approve - dispatch the agent seats' - <independent tasks that build in parallel>
    - 'Approve - dispatch the seats one at a time' - <4+ serial cards in one tree>

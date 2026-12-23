@@ -6491,32 +6491,32 @@
       "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses. The stop contract copies it to redact what it logs, hook-prelude.js to mask a parked act (redactShapes), memory.js to redact what the session start injects, and instrument-tool-usage.js to mask its detail hints.",
       "owner": {
         "file": "stack/hooks/guard-secret-value-words.mts",
-        "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+        "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
       },
       "sites": [
         {
           "file": "scripts/credential-shapes.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
           "file": "stack/hooks/guard-ungated-commit-command.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
           "file": "stack/hooks/history-base.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
           "file": "stack/hooks/guard-stop-contract-command.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
           "file": "stack/hooks/instrument-tool-usage-command.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
           "file": "stack/hooks/hook-prelude-host.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         }
       ]
     },
@@ -7150,164 +7150,164 @@
       "_note": "The Node floor check an entry an install copies opens with: it cannot require scripts/install/node-floor.js from a user's project, so it carries this copy of NODE_FLOOR_INLINE (scripts/install/node-floor-constants.js), held equal to nodeFloorLine by scripts/node-floor.test.mts.",
       "owner": {
         "file": "scripts/install/node-floor-constants.js",
-        "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        "marker": "if (found && Number(found[1]) < 26)"
       },
       "sites": [
         {
           "file": "stack/hooks/check-turn-build.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/communication-reminder.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/docs-session.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/docs.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/file-guards.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/forge-session.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-catastrophic-rm.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-config-protection.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-cross-project-write.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-data-class.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-fresh-session-start.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-protected-force-push.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-read-whole-file.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-secret-value.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-stop-contract.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-unapproved-dispatch.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-ungated-commit.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/guard-web-command.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/handoff.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/history-session.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/history.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/instrument-tool-usage.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/plan-status.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/preferences-session.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/rules-session.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/secrets-run.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/hooks/shell-guards.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/capture-awareness/scripts/awareness-state.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/capture-preferences/scripts/preferences.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/capture-preferences/scripts/tools.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/capture-quality/scripts/quality-state.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/capture-usage-report/scripts/bundle-gate.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/capture-usage-report/scripts/transcript-view.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/dev-log-convert/scripts/total-time.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/habits-commit-checkpoint/scripts/receipt.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/habits-explain-topic/scripts/check-plan-page.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/task-solve-cross/scripts/spec-check.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         },
         {
           "file": "stack/skills/task-solve/scripts/spec-check.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && Number(found[1]) < 26)"
         }
       ]
     },

@@ -367,9 +367,10 @@ const stampState = rootStamp.state;
 // approves no seat: the stamp reads as absent here. A torn or garbage marker still counts as open; its `skill:` line is
 // the run's skill. A hand-written AUTO (no `session:` line) and the plan stamps are read as before.
 let runSkill: string | null = null;
+let noRunMarker = false;
 if (stampState && stampState.live && stampState.session && /^AUTO\b/.test(rootStamp.first)) {
   const marker = runMarkerFile ? runMarkerFile(ctx.root, ctx.payload.session_id) : null;
-  if (!marker || !fs.existsSync(marker)) rootStamp.first = '';
+  if (!marker || !fs.existsSync(marker)) { rootStamp.first = ''; noRunMarker = true; }
   else {
     try { runSkill = (/^skill:[ \t]*(\S+)/m.exec(fs.readFileSync(marker, 'utf8').slice(0, MARKER_HEAD)) || [])[1] || ''; } catch { runSkill = ''; }
   }
@@ -416,6 +417,11 @@ if (isImplementer) {
       'put the question to the user again through ONE AskUserQuestion when they are back, and write the stamp from their answer');
   }
   if (approving) answer(ctx);
+  // Between runs, the plan auto-run approved still opens its own seats: the ask hook's record and the transcript's call
+  // and hook-sourced answer agree (auto-approval.mts). A missing helper refuses.
+  let approvedByRun = false;
+  try { approvedByRun = noRunMarker && !!planId && (require('./auto-approval.mts') as typeof import('./auto-approval.mts')).autoApproved(ctx.root, ctx.payload, planId); } catch { approvedByRun = false; }
+  if (approvedByRun) answer(ctx);
   const needed = planStamp || rootStamp;
   global.BLOCK_DETAIL = { branch: needed.stale ? 'implementer-stale-stamp' : autoSpent ? 'implementer-auto-spent' : 'implementer-unapproved' };
   blockCall(ctx.payload, 'route',

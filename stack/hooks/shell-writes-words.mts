@@ -60,6 +60,8 @@ export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: A
     if (!wrapper) {
       if (ASSIGN.test(raw)) { noteAssign(assigns, events, (w[k] as Tok)); continue; }
       if (KEYWORDS.has(raw)) continue;
+      // `function name {`: neither word is a command, so the body's first one is still read
+      if (raw === 'function') { k++; continue; }
       const c = cand(k, null);
       if (WRAPPERS.has(c.name)) { wrapper = c.name; maybeValue = false; chain.push(c.name); afterFlag = false; continue; }
       if (RUN_TOOLS.has(c.name) && w[k + 1] && dq(k + 1) === 'run') { wrapper = c.name; chain.push(c.name); afterFlag = false; k++; continue; }

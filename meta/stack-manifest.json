@@ -868,7 +868,7 @@
       "file": "guard-stop-contract.js",
       "matcher": "SubagentHandback",
       "event": "",
-      "note": "PreToolUse SubagentHandback: seal an output-scoring seat's report into its score file (mode-output-scoring); never decides"
+      "note": "PreToolUse SubagentHandback: seal an output-scoring seat's report into its score file (mode-output-scoring); and hold a seat, once per shell, that leaves one running and does not name it"
     },
     {
       "file": "guard-fresh-session-start.js",

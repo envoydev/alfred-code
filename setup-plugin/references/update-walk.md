@@ -212,7 +212,7 @@ any `installed-only: required:` additions. **One fixed capture form, always** - 
 the call itself (the shared contract is in `source-protocol.md`'s 'Capture the installer's own output'):
 
 - **Any OS:** `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add "<category> <name>"]... [--drop "<category> <name>"]... --keep-pins [--docs-versioning git|local] [--docs-root-move move [--docs-root-leave <entry>,...]] [--instructions-file agents|claude] [--agents claude|cursor|claude,cursor] 2>&1 | tee "$TMP/install.log"`
-- **`ALFRED_CODE_SEED=shell`** - the resolve line reported `seed=shell` (`ALFRED_CODE_SEED` set to `shell`). The frozen OS twin is gone, so it no longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
+- **`ALFRED_CODE_SEED=shell`** - the resolve line reported `seed=shell` (`ALFRED_CODE_SEED` set to `shell`). Print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
 
 `<scope>` comes from `node "$TMP/repo/scripts/install/stamp.js" scope .` (`project`, `user` or `local`).
 `--keep-pins` is the default here - a fast refresh must not
@@ -236,7 +236,7 @@ claude-hud is installed - this run or already - and no settings file this projec
 `/alfred-code:init` in the close when it prints.
 
 **ONE post-install read.** Everything the report needs is in the log - take it in a single call, never a tail and
-never a second grep (a tail is ~75% boilerplate):
+never a second grep:
 
 ```bash
 grep -E 'installed/refreshed this run|mcp servers:|mcp data:|mcp pruned:|mcp [A-Za-z0-9_.-]+: (the|kept)|add it back:|is installed at [a-z]+ scope, not this run|is parked here - kept|plugin [A-Za-z0-9_.-]+:|plugin pruned|installed-only: (required|adopting|keeping|adding|dropping|every hook|the stamp predates)|agent kept:|agents: (claude|cursor)|auto-compact: Claude Code is not served|roster:|names nothing this release ships|was dropped from this install|settings(\.local)?\.json( env)?:|renamed:|docs (migration|domain|root|move)|data root:|layout:|session status:|\.git/info/exclude: |!!|overwriting a hand-edited copy|context7-local removed|has no status line yet|node comes from one nvm version folder|node comes from nvm.s current link|plugin moved \[|taking over a copy|seats:|report: \.:|new session needed:' "$TMP/install.log"

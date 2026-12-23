@@ -498,3 +498,10 @@ test('the interaction rule names that skill as the first action', () =>
     const interaction = squash(read('stack/rules/alfred-interaction.md'));
     assert.match(interaction, /the FIRST action is the `habits-evaluate-proposal` Skill call, before /);
 });
+
+test('the auto-run close opens with the product choices auto-run made', () =>
+{
+    const body = read('stack/skills/mode-auto-run/SKILL.md');
+    const close = squash(body.slice(body.indexOf('## The close')));
+    assert.ok(close.includes('Where auto-run made a product choice, the first line of the close names it'), 'the close names a product choice first');
+});

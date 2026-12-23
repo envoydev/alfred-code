@@ -131,6 +131,12 @@ export const EVAL_FLAG = /^-[A-Za-z]*[ceEprC][A-Za-z]*$|^--(?:eval|print|command
 export const EVAL_WORD = /^(?:eval|exec)$/;
 
 export const parkMessage = (act: string): string => `alfred-code permission-park: parked for the user - ${act}. Do the work that does not need it, and list it under Left for you.`;
+// Added where the one parked part of a shell call deletes a folder of the session's own scratchpad: a hint, never an allow.
+export const SCRATCH_DELETE_HINT = ' The delete is in the session\'s scratchpad, which the system clears: send the rest of this command without the delete.';
+export const COMMAND_SPLIT = /\s*(?:&&|;|\r?\n)\s*/;
+export const DELETE_PART = /^rm(?:\s+(?:-[A-Za-z]+|--))*\s+((?:"[^"]+"|'[^']+'|[^\s"']+)(?:\s+(?:"[^"]+"|'[^']+'|[^\s"']+))*)$/;
+export const OPERAND = /"[^"]+"|'[^']+'|[^\s"']+/g;
+export const UNREADABLE_PATH = /[$`*?[{]|(?:^|\/)\.\.(?:\/|$)|[|&<>]/;
 
 // The PreToolUse commands the stack's copy route writes into a project's settings, string for string: the hook file in the project's
 // hooks folder through the `$CLAUDE_PROJECT_DIR` placeholder, quoted, with no argument (scripts/install/settings-hooks.mts

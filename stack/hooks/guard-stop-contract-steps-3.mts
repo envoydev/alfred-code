@@ -8,9 +8,11 @@ import { createRequire } from 'node:module';
 import type { AskQuestion, AssistantRow, Exposure, ParkedState, Payload, ScanInto, ScanState, Subject, Usage } from './guard-stop-contract-types.mts';
 import { messageOf, readTail } from './guard-stop-contract-io.mts';
 import { ASKED_HEAD_RE, ASK_ABOVE_RE, ASK_ROW_STEP_MS, ASK_ROW_WAIT_MS, DEFER_ANSWER_RE, POINTER_VERB_RE, QUOTED_RE, SHOWN_MIN, SUBJECT_NOUN, approvalSubject, clauseStart, stemOf } from './guard-stop-contract-closes.mts';
-import { ANY_ANSWER_RE, PARKED_LEAD, PARKED_NAME_CHARS, ROTATE_ANSWER_RE, RUN_CLOSE_PAIRS, SCAN_COLD_BYTES, closeLabel, heldMarkTime, isRotateBlock, listedAct, parkedClear, requestRecord, visibleRow } from './guard-stop-contract-credentials.mts';
-import { ANSWER_RESULT_RE, isTypedTurn, resultText, rowText } from './guard-stop-contract-patterns.mts';
+import { ANY_ANSWER_RE, PARKED_LEAD, PARKED_NAME_CHARS, PARKED_PATH_CHARS, PARKED_TAIL, PARKED_WORD_CHARS, FENCE_RE, FENCE_SHOWN_RE, ROTATE_ANSWER_RE, RUNS_PATH_RE, RUN_CLOSE_PAIRS, SCAN_COLD_BYTES, closeLabel, heldMarkTime, isRotateBlock, listedAct, parkedClear, requestRecord, visibleRow } from './guard-stop-contract-credentials.mts';
+import { ANSWER_RESULT_RE, LEFT_EMPTY_RE, LEFT_MARKS_RE, WHOLE_ANSWER, isTypedTurn, resultText, rowText, typedWords } from './guard-stop-contract-patterns.mts';
+import { namesOwnStep } from './guard-stop-contract-stop-2.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
+import { DECISION_OFFER_RE } from './guard-stop-contract-runs.mts';
 import { walkBack, progressOf } from './guard-stop-contract-steps-2.mts';
 import { hookBlocksFile, ledgerRow } from './guard-stop-contract-steps-1.mts';
 const require = createRequire(import.meta.url);
@@ -212,35 +214,55 @@ function scanRow(ctx: StopContractContext, line: string, n: number, into: ScanIn
   if (seen.includes('"tool_result"') || /"type"\s*:\s*"user"/.test(seen)) into.user = { at: n, key: crypto.createHash('sha1').update(line).digest('hex').slice(0, 16), id: (/"tool_use_id"\s*:\s*"([\w-]{1,128})"/.exec(line) || [])[1] || null };
 }
 
-function credentialScan(ctx: StopContractContext) {
+const parsesRow = (line: string): boolean => { try { const row: unknown = JSON.parse(line); return !!row && typeof row === 'object'; } catch { return false; } };
+
+// 'Nothing found' and 'cannot be read' give the same positions, so the result says how far to trust them: `read` - the
+// whole file was scanned from byte 0, this run or before, and held a row; `seen` - a shape was in it at any scan, one a
+// shortened or replaced file no longer holds included.
+export function credentialScan(ctx: StopContractContext): ScanInto & { read: boolean, seen: boolean } {
   if (ctx.SCAN) return ctx.SCAN;
   const empty: ScanInto = { user: null, any: -1, block: -1, answer: -1 };
   const p = ctx.payload.transcript_path;
-  if (!p) return (ctx.SCAN = empty);
+  if (!p) return (ctx.SCAN = { ...empty, read: false, seen: false });
+  let seen = false;
   try {
     const st = fs.statSync(p);
     const file = scanStateFile(ctx, p);
+    const bytes = (from: number, to: number) => {
+      const b = Buffer.alloc(to - from);
+      const fd = fs.openSync(p, 'r');
+      try { if (fs.readSync(fd, b, 0, b.length, from) !== b.length) throw new Error('the transcript was read in part'); } finally { fs.closeSync(fd); }
+      return b;
+    };
+    // the last bytes before the read point: a file rewritten in place and longer no longer holds them there
+    const tailAt = (end: number) => bytes(Math.max(0, end - 64), end).toString('base64');
     let state: ScanState | null = null;
     try {
       const o = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (o && o.v === 2 && o.path === p && o.ino === st.ino && Number.isInteger(o.scanned) && o.scanned <= st.size && Number.isInteger(o.lines)) state = o;
+      seen = !!o && o.path === p && (o.seen === true || o.any >= 0);
+      if (o && o.v === 3 && o.path === p && o.ino === st.ino && Number.isInteger(o.scanned) && o.scanned <= st.size && Number.isInteger(o.lines) && o.tail === tailAt(o.scanned)) state = o;
     } catch { /* absent or torn: a cold scan */ }
-    if (!state) state = { v: 2, path: p, ino: st.ino, scanned: Math.max(0, st.size - SCAN_COLD_BYTES), lines: 0, ...empty };
-    const buf = Buffer.alloc(st.size - state.scanned);
-    const fd = fs.openSync(p, 'r');
-    try { fs.readSync(fd, buf, 0, buf.length, state.scanned); } finally { fs.closeSync(fd); }
+    if (!state) {
+      const from = Math.max(0, st.size - SCAN_COLD_BYTES);
+      state = { v: 3, path: p, ino: st.ino, scanned: from, tail: '', lines: 0, whole: from === 0, parsed: false, seen, ...empty };
+    }
+    const buf = bytes(state.scanned, st.size);
     const cut = buf.lastIndexOf(10) + 1;
     const done = cut ? buf.toString('utf8', 0, cut).split('\n') : [];
     done.pop();   // the empty string after the last newline
     done.forEach((line, i) => scanRow(ctx, line, state.lines + i, state));
+    state.parsed ||= done.some(parsesRow);
+    state.seen ||= state.any >= 0;
     state.lines += done.length;
     state.scanned += cut;
+    state.tail = tailAt(state.scanned);
     try { const tmp = `${file}.${process.pid}`; fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, file); } catch { /* the next run scans cold */ }
-    const result = { user: state.user, any: state.any, block: state.block, answer: state.answer };
+    const result = { user: state.user, any: state.any, block: state.block, answer: state.answer, read: state.whole && state.parsed, seen: state.seen };
     if (cut < buf.length) scanRow(ctx, buf.toString('utf8', cut), state.lines, result);
+    result.seen ||= result.any >= 0;
     return (ctx.SCAN = result);
   } catch {
-    return (ctx.SCAN = empty);
+    return (ctx.SCAN = { ...empty, read: false, seen });
   }
 }
 
@@ -276,12 +298,86 @@ export function rotateAskAnswered(ctx: StopContractContext) {
   return answer >= 0 && answer > any;
 }
 
-// A fenced span is payload (a quoted close template), and a solve-task stop prints its fields at every stop, so a
-// `Progress:` short of its total is a stop mid-run, never the close (review 2026-11-27, findings 1 and 3).
+// The 'Left for you' sections of a close, apart from the rest. A section runs from its label to the next `<Label>:` line or the
+// end. A plain unindented line ends it too once it holds a value or an item, so a question put under the list is kept.
+const LEFT_HEAD_RE = /^\s*(?:[-*+]\s+|#{1,6}\s+)?\**Left for you\**(?:\s*\(\d+\))?\**\s*:/i;
+const NEXT_LABEL_RE = /^(?:\**[A-Z][\w' -]{0,30}?\**\s*:|\s*(?:[-*+]\s+)?\**(?:Done|Result|Progress|Leftovers|Not run|Deferred by you)\**\s*:)/;
+const ITEM_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+\S/;
+// One Stop asks for the same section many times, and a long one costs: each reading keeps its last answer.
+const lastOf = <T,>(read: (text: string) => T): ((text: string) => T) => {
+  let last: { text: string; value: T } | undefined;
+  return (text) => (last && last.text === text ? last : (last = { text, value: read(text) })).value;
+};
+const splitLeft = lastOf(readLeft);
+function readLeft(text: string): { kept: string; left: string } {
+  const lines = text.split('\n');
+  const kept: string[] = [];
+  const left: string[] = [];
+  let inside = false;
+  let said = false;
+  // the next line with text after each line, found once from the end
+  const after: string[] = [];
+  for (let i = lines.length - 1, next = ''; i >= 0; i -= 1) {
+    after[i] = next;
+    if (lines[i]!.trim()) next = lines[i]!;
+  }
+  lines.forEach((line, i) => {
+    if (LEFT_HEAD_RE.test(line)) {
+      inside = true;
+      said = line.replace(LEFT_HEAD_RE, '').replace(/[*_\s]/g, '') !== '';
+    } else if (inside && !line.trim()) {
+      const next = after[i] ?? '';
+      inside = !said || (ITEM_LINE_RE.test(next) && !NEXT_LABEL_RE.test(next));
+    } else if (inside) {
+      if (NEXT_LABEL_RE.test(line) || (said && !ITEM_LINE_RE.test(line) && !/^\s/.test(line))) inside = false;
+      else said = true;
+    }
+    (inside ? left : kept).push(line);
+  });
+  return { kept: kept.join('\n'), left: left.join('\n') };
+}
+// A section that asks ('?' outside quotes), offers ('push develop. Say the word and I push.') or names the run's own next step
+// is still judged: the close is then read whole.
+export const withoutLeftForYou = (text: string): string => {
+  const { kept, left } = splitLeft(text);
+  return DECISION_OFFER_RE.test(left) || typedWords(left).includes('?') || leftIsOwn(left) ? text : kept;
+};
+export const leftForYouOf = (text: string): string => splitLeft(text).left;
+// The section without its label lines.
+const leftValue = (left: string): string => left.split('\n').map((l) => l.replace(LEFT_HEAD_RE, '')).join('\n');
+const leftIsOwn = lastOf((left) => namesOwnStep(leftValue(left)));
+// A value that names nothing ('none', '(none)', 'all done'), or nothing at all.
+const emptyValue = (left: string): boolean => {
+  // a note in brackets that an act is over is filler ('none (git push origin main is done)')
+  const said = leftValue(left).replace(/\([^()]*\b(?:is|are|was|were|already|got) (?:done|fixed|finished|pushed|merged|released|landed)\)/gi, ' ').replace(LEFT_MARKS_RE, ' ').replace(/\s+/g, ' ').trim();
+  return !said || LEFT_EMPTY_RE.test(said);
+};
+
+// What a close is read from. A fenced span is payload (a quoted close template), so it is blanked - unless the close is that
+// fence: the text outside holds no close label and names no template, and the fence holds a whole pair of labels.
+export function closeRead(text: unknown): string {
+  const whole = String(text || '');
+  let last: { tag: string; body: string; from: number; to: number } | null = null;
+  const outside = whole.replace(FENCE_RE, (all: string, _mark: string, tag: string, body: string, end: string, at: number) => {
+    last = { tag: end ? tag.trim() : 'unclosed', body, from: at, to: at + all.length };
+    return ' ';
+  });
+  const fence = last as { tag: string; body: string; from: number; to: number } | null;
+  if (!fence || fence.tag || whole.slice(fence.to).trim() || RUN_CLOSE_PAIRS.flat().some((name) => closeLabel(name!).test(outside))) return outside;
+  const lead = whole.slice(0, fence.from).trimEnd();
+  if (FENCE_SHOWN_RE.test(lead.slice(lead.lastIndexOf('\n') + 1))) return outside;
+  return RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(fence.body))) ? `${outside}\n${fence.body}` : outside;
+}
+
+// A solve-task stop prints its fields at every stop, so a `Progress:` short of its total is a stop mid-run, never the close
+// (review 2026-11-27, findings 1 and 3) - unless its 'Left for you' names what waits for the user. At any progress, and with
+// none, a 'Left for you' that names the run's own next step is no close.
 export function closesRun(ctx: StopContractContext, text: unknown) {
-  const t = String(text || '').replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, ' ');
+  const t = closeRead(text);
   const progress = progressOf(ctx, t);
-  if (progress && progress.n < progress.m) return false;
+  const left = leftForYouOf(t);
+  if (leftIsOwn(left)) return false;
+  if (progress && progress.n < progress.m && emptyValue(left)) return false;
   return RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(t)));
 }
 
@@ -293,6 +389,26 @@ const runLive = (ctx: StopContractContext, input: Payload) => {
   return Boolean(stamp && stamp.live && stamp.session && /^AUTO\b/.test(stamp.first));
 };
 
+// A close prints an act in its own form: backticks and quotes are dropped and space runs joined on both sides.
+const plainAct = (text: string) => text.replace(/[`'"\u2018\u2019\u201c\u201d]/g, '').replace(/\s+/g, ' ');
+// The scripts and file paths an act names: a word with a `/` or an extension, long enough to be its own.
+const pathWords = (act: string) => plainAct(act).split(' ').filter((w) => w.length <= PARKED_WORD_CHARS).map((w) => w.replace(/^--?[\w-]+=/, '').replace(/^[(]+|[),.:;]+$/g, ''))
+  .filter((w) => !w.startsWith('-') && w.length >= PARKED_PATH_CHARS && (w.includes('/') || /\.[A-Za-z0-9]{1,8}$/.test(w)));
+// The script or file an act RUNS: its first word through an interpreter, else a './' path. '' for any other act.
+const ranPath = (act: string): string => {
+  const [, path = ''] = RUNS_PATH_RE.exec(plainAct(act)) ?? [];
+  return pathWords(path)[0] ?? '';
+};
+// True where the close names `act`: its first PARKED_NAME_CHARS characters anywhere in `body`, or in `list` (the 'Left for you'
+// text - a path under 'Done:' says what was worked on, not what waits) the path it runs, where no act of `others` holds it.
+// A list whose value names nothing lists neither.
+export function actNamed(body: string, list: string, act: string, others: string[]): boolean {
+  const nothing = list !== '' && emptyValue(list);
+  if (plainAct(nothing ? body.replace(list, ' ') : body).includes(plainAct(act).slice(0, PARKED_NAME_CHARS))) return true;
+  const word = ranPath(act);
+  return !nothing && word !== '' && pathWords(list).includes(word) && !others.some((other) => pathWords(other).includes(word));
+}
+
 export function parkedState(ctx: StopContractContext, input: Payload, text: unknown): ParkedState {
   const none: ParkedState = { acts: false, unnamed: [] };
   try {
@@ -300,7 +416,9 @@ export function parkedState(ctx: StopContractContext, input: Payload, text: unkn
     if (runLive(ctx, input) && !closesRun(ctx, text)) return none;
     const rows = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).parkedRows(input);
     const body = String(text || '');
-    return { acts: rows.length > 0, unnamed: rows.filter((row) => !body.includes(listedAct(row).slice(0, PARKED_NAME_CHARS))) };
+    const list = leftForYouOf(body);
+    const acts = rows.map(listedAct);
+    return { acts: rows.length > 0, unnamed: rows.filter((_row, i) => !actNamed(body, list, acts[i]!, acts.filter((a) => a !== acts[i]))) };
   } catch { return none; }
 }
 
@@ -312,7 +430,7 @@ export function parkedHoldText(ctx: StopContractContext, input: Payload, text: u
   try { const mark = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
   // One line for each act and guard: a retry of one act parks it again under a new tool call, and the list kept both rows.
   const lines = [...new Set(unnamed.map((row) => `- ${listedAct(row)} (${row.guard || 'guard'})`))];
-  return `${PARKED_LEAD}\n${lines.join('\n')}`;
+  return `${PARKED_LEAD}\n${lines.join('\n')}\n${WHOLE_ANSWER} ${PARKED_TAIL}`;
 }
 
 // The held pass: this cycle's hold asked for the list (its mark stands), or the text names every act. A mark clears the rows that

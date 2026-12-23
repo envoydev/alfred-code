@@ -37,7 +37,7 @@ export type StopContractContext = {
   RESULT_LABEL_RE: RegExp;
   OWED_LABEL_RE: RegExp;
   PROGRESS_RE: RegExp;
-  SCAN: ScanInto | null;
+  SCAN: (ScanInto & { read: boolean, seen: boolean }) | null;
   partOff: (hook: string, part: string) => boolean;
   ROTATE_ASK_ON: boolean;
   NOT_A_RUN_RE: RegExp;
@@ -56,6 +56,11 @@ export type StopContractContext = {
   // whether a done-close exemption fires on this close, and what an away done hold matched ('' for every other hold)
   doneExempted: () => boolean;
   awayStep: string;
+  // memos of askedFor / autoHolds (guard-stop-contract-steps-5.mts), unset until the first read
+  askedForMemo?: boolean;
+  autoHoldsMemo?: boolean;
+  // auto-run and a turn that changed nothing: a wait on the user's own act is no ask (proseAsk)
+  ownActWait?: boolean;
   exposure: { route: string, key?: string } | null;
   pointsAbove: boolean;
   AUTO_OUTWARD_RE: RegExp;

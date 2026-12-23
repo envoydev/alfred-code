@@ -168,6 +168,7 @@ export function walkBack<T>(ctx: StopContractContext, start: () => (o: Row) => T
       if (!rawRow.trim()) continue;
       let o;
       try { o = JSON.parse(rawRow); } catch { const unread = bad?.(rawRow); if (unread !== undefined) return unread; continue; }
+      if (!o || typeof o !== 'object') continue;
       const v = visit(o);
       if (v !== undefined) return v;
     }

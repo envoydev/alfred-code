@@ -70,7 +70,7 @@ const urlPairs: PairReader = (lines, meaningful) => {
 // kubeconfig), a `- KEY=VALUE` item is a pair of its own (a compose environment list), a block scalar (`key: |`) is
 // one value, and a one-line flow map (`{user: a, password: b}`) its pairs. A Kubernetes Secret's `data` /
 // `stringData` values are credentials by position, and so are bundler's host keys (`BUNDLE_GEMS__EXAMPLE__COM`).
-export const YAML_KEY = /^("((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|((?:[^\s#'"{}[\]|>!&*%@,]|-(?=\S))[^#]*?))\s*:(?:\s+(.*?))?\s*$/;
+export const YAML_KEY = /^("((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|((?:[^\s#'"{}[\]|>!&*%@,]|-(?=\S))[^#]*?))(?<!\s)\s*:(?:\s+((?:.*?\S)?))?\s*$/;
 const YAML_ITEM = /^-(?:\s+|$)/;
 export const YAML_BLOCK = /^[|>][+-]?\d*(?:\s+#.*)?$/;
 export const yamlScalar = (raw: unknown): string | null => {
@@ -78,7 +78,7 @@ export const yamlScalar = (raw: unknown): string | null => {
   if (/^\*/.test(v)) return null; // an alias carries no value of its own
   if (/^"/.test(v)) { const m = v.match(/^"((?:[^"\\]|\\.)*)"/); return m ? (m[1] as string) : v.slice(1); }
   if (/^'/.test(v)) { const m = v.match(/^'((?:[^']|'')*)'/); return m ? (m[1] as string).replace(/''/g, "'") : v.slice(1); }
-  return v.replace(/\s+#.*$/, '').trim();
+  return v.replace(/(?<!\s)\s+#.*$/, '').trim();
 };
 const BUNDLER_HOST = /^BUNDLE_(?!BUILD__|MIRROR__)\S*__\S+$/;
 // a list's items are credentials when the list is named for them, singular or plural (`tokens:`, `api_keys:`)
@@ -126,7 +126,8 @@ function yamlPairs(lines: string[], meaningful: string[], text: string, file: st
     }
     const flow = rest.match(/^\{(.*)\}\s*(?:#.*)?$/);
     if (flow) {
-      for (const part of (flow[1] as string).split(',')) { const f = part.match(/^\s*([^:]+?)\s*:\s*(.*?)\s*$/); if (f) push(`${path}.${unquote(f[1] as string)}`, unquote(f[1] as string), yamlScalar(f[2])); }
+      // split at the colon, never by a pattern: blanks around a part cost a pattern the square of their length (G2-16)
+      for (const part of (flow[1] as string).split(',')) { const at = part.indexOf(':'); if (at > 0) { const name = unquote(part.slice(0, at).trim() || part.slice(at - 1, at)); push(`${path}.${name}`, name, yamlScalar(part.slice(at + 1).trim())); } }
       continue;
     }
     const v = yamlScalar(rest);
@@ -162,7 +163,9 @@ export function xmlAttrPairs(attrText: string | undefined): Array<[string, strin
 export const xmlMaster = (file: unknown, name: string) => /^settings-security\.xml$/i.test(baseOf(file)) && name === 'master';
 function xmlPairs(lines: string[], meaningful: string[], text: string, file: string): Pair[] {
   const out: Pair[] = [];
-  const stack: Array<{ name: string, child: boolean }> = [];
+  // each open element keeps its own nested path, so a deep or unclosed file is one pass
+  const stack: Array<{ name: string, child: boolean, path: string }> = [];
+  const under = (name: string) => { const top = stack[stack.length - 1]; return top ? `${top.path}.${name}` : name; };
   let buf = '';
   for (const m of text.matchAll(XML_TOKEN)) {
     if (m[1] !== undefined) { buf += m[1]; continue; }
@@ -173,25 +176,26 @@ function xmlPairs(lines: string[], meaningful: string[], text: string, file: str
       const top = stack.pop();
       const v = buf.trim();
       if (top && !top.child && v) {
-        const p = [...stack.map((s) => s.name), top.name].join('.');
         const mode = xmlMaster(file, top.name) ? 'pos' : undefined;
-        out.push([p, v, mode]);
+        out.push([top.path, v, mode]);
         if (stack.length) out.push([top.name, v, mode]);
       }
       buf = '';
       continue;
     }
-    if (stack.length) (stack[stack.length - 1] as { name: string, child: boolean }).child = true;
-    const parent = stack.map((s) => s.name);
+    const open = stack[stack.length - 1];
+    if (open) open.child = true;
     for (const [k, v, attr] of xmlAttrPairs(m[4])) {
       const own = attr === 'value' || attr === 'connectionString' ? k : `${name}.${k}`;
-      out.push([[...parent, own].join('.'), v]);
+      out.push([under(own), v]);
       out.push([k, v]);
     }
-    if (!m[5]) stack.push({ name, child: false });
+    if (!m[5]) stack.push({ name, child: false, path: under(name) });
     buf = '';
   }
-  return out.filter((p, i, all) => all.findIndex((q) => q[0] === p[0] && q[1] === p[1]) === i);
+  // the first of each (name, value) pair stays; the name's length keeps the two apart in one key
+  const seen = new Set<string>();
+  return out.filter((p) => { const key = `${p[0].length}:${p[0]}${p[1]}`; return !seen.has(key) && Boolean(seen.add(key)); });
 }
 // HCL: a block's labels (or its type when it has none) are its segment - `credentials "app.terraform.io" { token =
 // "..." }` is `app.terraform.io.token` - and only a QUOTED value is a value: `password = var.db_password` is an

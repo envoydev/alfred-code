@@ -19,7 +19,7 @@ const typed = (text: string): string => JSON.stringify({ type: 'user', timestamp
 const COMMIT_LABEL = 'Commit with the findings named';
 const PUSH_LABEL = 'Push with the findings named';
 // an answered: receipt names a label an ask of this session was answered with
-const answer = (label: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:01:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Go on?': label } } });
+const answer = (label: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:01:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { [`Go on: ${label}?`]: label } } });
 const REVIEWED = reviewedTranscript(TMP, [...['commit it', 'push it'].map(typed), ...[COMMIT_LABEL, PUSH_LABEL, 'Commit now'].map(answer)]);
 
 const forty = () => Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');

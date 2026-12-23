@@ -3136,7 +3136,9 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   assert.equal(byHook.status, 2, 'a hook picked the skip');
   assert.match(byHook.stderr, /the answered: waiver was picked by no person \(a hook gave that answer\) - a skipped review needs the user/);
   assert.equal(waive(tpOf('d25-user', 'user_temporary')).status, 0, 'the user picked the skip');
-  const consentTp = tpOf('d25-consent', 'hook', 'Push (Recommended)', 'Push now?');   // the transcript first: a receipt older than the session is absent
+  // no other test's typed quotes here: one of them refuses a push, and a hook's pick lifts no person's no
+  const consentTp = writeTranscript(dir, 'd25-consent', [{ type: 'user', timestamp: '2026-11-13T10:00:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] },
+    ...userPick('hook'), toolUseResult: { answers: { 'Push now?': 'Push (Recommended)' } } }], { quotesTyped: false });   // the transcript first: a receipt older than the session is absent
   writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { auth: 'answered: Push (Recommended)' }));
   const consent = gateWith(dir, 'git push', { transcript_path: consentTp });
   assert.equal(consent.status, 0, `the answered: consent reads every answer, a hook's too\n${consent.stderr}`);

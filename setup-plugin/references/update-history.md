@@ -1535,6 +1535,7 @@ which Node runs by stripping the types. Under the floor, `init`, `update` and ea
 that names your Node and the floor, before they write anything, and the session start says the same.
 
 Update Node to 26.13.1 or newer before you run the update (`node --version` shows yours). Report the line if it shows.
+Since the release after 3.28.0 any Node 26 serves, so there you need no update from an older 26.
 
 ## after 3.24.0 - a guard for commands a web page hands Claude
 
@@ -1735,9 +1736,15 @@ Nothing to do in an installed project beyond the update.
 
 ## after 3.28.0 - asking to produce or make a pull request now opens its push
 
-- 'produce a PR' and 'make a PR' count as your request to publish, like 'open the PR'. 'prepare a PR' still does
-  not: it can mean the text only, and the refusal names what to say instead.
-- 'do not produce a PR' and 'make no PR' refuse the push.
+- 'produce a PR' and 'make a PR' count as your request to publish, like 'open the PR', when the whole message is that
+  request: 'make a PR', 'commit and make a PR', 'can you make a PR?', with at most a 'thanks' or 'looks good' beside
+  it. Any other sentence, a quote or a condition keeps the push closed. A picked 'Make the PR' counts too.
+  'prepare a PR' still does not: it can mean the text only, and the refusal names what to say instead.
+- 'do not produce a PR' and 'make no PR' open no pull request; a plain 'push' beside them still counts.
+- A 'yes' or 'go ahead' beside a commit word asks for no push. 'do not commit' refuses whatever follows it
+  with no space ('do not commit.ts files').
+- A 'Hold', 'No' or 'Not yet' you pick on a question about the same act takes an earlier picked yes back, and a
+  hook's own pick never lifts your no.
 
 Nothing to do in an installed project beyond the update.
 
@@ -1747,5 +1754,20 @@ Nothing to do in an installed project beyond the update.
   fails: it cannot start, crashes or runs out of time. Before, the write went through. Both rows get 30 seconds, up
   from 10, so a slow start refuses nothing. The update puts both on a copy-route install's rows; your own hooks stay
   as they are.
+
+Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - any Node 26
+
+**The stack now runs on any Node 26, from 26.0.0. Before, it needed 26.13.1 or newer.** Node 25 and older still stop, with
+one line that names the floor, your Node and the path of the Node that ran. An `nvm use` in another terminal can move
+the Node under an open session, and then each hook refuses its call. So that line says that tool calls stay blocked, and
+that you act in your own terminal: `nvm use 26`, or install Node 26. A command already running then has its output
+withheld, never printed unmasked. The guards on web calls and on subagent calls are wired with `onFailure: "block"`
+(the rows in tests/floor-blocks.test.mts). A very long output or data file that the masker cannot read in time is
+withheld too.
+
+The update copies the hooks and skill scripts an install holds again, so they take the new check, and wires the two
+guards again.
 
 Nothing to do in an installed project beyond the update.

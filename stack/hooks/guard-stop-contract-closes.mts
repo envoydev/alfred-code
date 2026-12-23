@@ -13,7 +13,7 @@ import type { Row, Subject } from './guard-stop-contract-types.mts';
 // cycle stacked /mode-output-scoring. A `Scored:` line after the newest trigger clears it only when a rounds.log the
 // script wrote holds a release or a final since the cycle opened (R34). Returns the owed trigger's words or null, the
 // cycle's key, and whether the receipt was there but unbacked.
-export const SCORED_RE = /(?:^|\n)\s*\**Scored\**:\s*\d+\/100/;
+export const SCORED_RE = /(?:^|\n)[^\S\n]*\**Scored\**:\s*\d+\/100/;
 export const DIAGNOSER_RE = /(?:^|:)issue-diagnoser-(?:ci|runtime)$/;
 // a plan file under work/plans/: the folder's own Markdown, `<feature>/<feature>.md`
 export const PLAN_FILE_RE = /^([^/]+)\/\1\.md$/i;
@@ -49,7 +49,8 @@ export const RESUME_PICK_RE = /"="\s*(?:resume|start|continue|run|open|move|hand
 export const RESUME_ABOVE_RE = /\b(?:paste(?:-ready)?|resume)\s+(?:block|command|prompt)\s+above\b|\bpaste\b[^.;:\n]{0,40}\b(?:block|command|prompt)\s+above\b/i;
 export const ASK_ABOVE_RE = /\b(?:the\s+)?(?:(?:paste(?:-ready)?|resume)\s+)?(?:block|command|prompt)\s+above\b/gi;
 export function fencedPasteShown(t: unknown) {
-  const re = /(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n[ \t]*\1/g;
+  // the tag stops at the next mark, so a long line of fence marks is read once
+  const re = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[^\n`~]*\n([\s\S]*?)\n[ \t]*\1/g;
   for (let m = re.exec(String(t || '')); m; m = re.exec(String(t || ''))) if ((m[2] ?? '').trim()) return true;
   return false;
 }
@@ -61,7 +62,7 @@ export const RESUME_HANDOFF_RE = /\/clear\b|\b(?:fresh|new) (?:session|chat|conv
 // (null). Below NEUTRAL_LATIN_SHARE the close is read on its neutral signals alone - 0.7 mirrors the prelude's 30% rule.
 export const NEUTRAL_LATIN_SHARE = 0.7;
 export function latinShare(text: unknown) {
-  const prose = String(text || '').replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, ' ').replace(/`[^`\n]*`/g, ' ')
+  const prose = String(text || '').replace(/((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[\s\S]*?(?:\1|$)/g, ' ').replace(/`[^`\n]*`/g, ' ')
     .replace(/\b[a-z][\w+.-]*:\/\/\S+/gi, ' ').replace(/(?:[\w.~-]*[/\\])+[\w.-]+/g, ' ');
   const letters = prose.match(/\p{L}/gu) || [];
   if (letters.length < 40) return null;
@@ -100,8 +101,9 @@ export const SHOWN_MIN = 200;
 export const ASKED_HEAD_RE = /^(?:questions?|answers?|options?|choices?|asks?)$/i;
 export const POINTER_VERB_RE = /\s+(?:shown|listed|printed|written|quoted|described|drafted|proposed)\s*$/i;
 // Text the ask QUOTES - a fenced block, a code span, double or curly quotes, or single quotes whose opening one follows no
-// letter (an apostrophe inside 'it's' stays in the span).
-export const QUOTED_RE = /```[\s\S]*?```|`[^`\n]+`|"[^"\n]+"|“[^”\n]+”|‘[^’\n]+’|(?<![\w'])'(?:[^'\n]|'(?=\w))+'(?!\w)/g;
+// letter (an apostrophe inside 'it's' stays in the span). A curly span ends at the next opening mark and a single-quoted one is
+// bounded, so a long run of openers is read once.
+export const QUOTED_RE = /```[\s\S]*?```|`[^`\n]+`|"[^"\n]+"|“[^“”\n]+”|‘[^‘’\n]+’|(?<![\w'])'(?:[^'\n]|'(?=\w)){1,1000}'(?!\w)/g;
 export const stemOf = (w: unknown) => String(w).toLowerCase().replace(/ies$/, 'y').replace(/(?<=(?:s|x|ch|sh))es$/, '').replace(/s$/, '');
 // The nearest phrase a pronoun or 'as shown' points back at - never one after a preposition ('sub-tasks of the parent
 // ticket' places the drafts, it is not what is approved).
@@ -120,6 +122,7 @@ export function addressed(t: string, at: number) {
   return lead === '' || /\b(?:please|then|and|or|now|so|i|i'll|i'd|we|we'll|let's|you|to)$/.test(lead)
     || /\b(?:i|we|you)\s+(?:will|can|could|should|would|shall|may|might)$/.test(lead) || /\b(?:shall|should|can|could|may|do)\s+(?:i|we)$/.test(lead);
 }
+const APPROVAL_CONDITION_RE = /\b(?:until|unless|before|once)\s+you\s+$/i;
 // The thing an approval names, from the approval verb's OWN object (U04): after 'approve' / 'post ...', or before 'as
 // shown' / 'shown above' / 'is ready' / '<the thing> above' in the same clause; a pronoun object ('posting them as
 // shown') takes the nearest thing named before it. { noun } or null when the text holds no addressed approval.
@@ -127,7 +130,9 @@ export function approvalSubject(t: string): Subject | null {
   for (const m of t.matchAll(new RegExp(APPROVAL_ASK_RE.source, 'gi'))) {
     const word = m[0].toLowerCase();
     if (/^(?:approve|post|file|publish|send)\b/.test(word)) {
-      if (!addressed(t, m.index)) continue;
+      // 'until you approve' says when something happens; a later match may still ask
+      // the condition first, on its last words alone: `addressed` reads the whole text before the match
+      if (APPROVAL_CONDITION_RE.test(t.slice(Math.max(0, m.index - 20), m.index)) || !addressed(t, m.index)) continue;
       const after = t.slice(m.index + (/^\w+/.exec(m[0])?.[0] ?? '').length);
       const end = after.search(/[.?!;:\n]/);
       const rest = end < 0 ? after : after.slice(0, end);

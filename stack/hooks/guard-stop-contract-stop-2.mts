@@ -4,12 +4,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import type { AskOption, ToolInput, Why } from './guard-stop-contract-types.mts';
 import type { Scan } from './guard-ungated-commit-types.mts';
 import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
-import { DONE_RE, FRESH_RE, PENDING_RE, handBackText, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
+import { DONE_RE, FRESH_RE, PENDING_RE, closeProse, handBackText, pendingItems, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
 import { ASK_ABOVE_RE, RESUME_ABOVE_RE, RESUME_HANDOFF_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
-import { AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk } from './guard-stop-contract-patterns.mts';
+import { LEFT_ADVICE, STARTS_NEXT_RE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk, isPlanApproval } from './guard-stop-contract-patterns.mts';
 import type { AskQ } from './guard-stop-contract-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
@@ -17,7 +18,7 @@ import { lastAssistantMessage, shownSinceTyped, approvalOverNothingShown, redact
 import { userQuestion, askJustAnswered, askRefusedThisTurn, freshAskAnsweredThisTurn, readOnlyTurn } from './guard-stop-contract-steps-2.mts';
 import { lastBlockCtx, recordBlockCtx, typedStopSinceStamp, stampCutoffMs, autoAnswers, commitConsentPick, commitGateReader, COMMIT_CONSENT_WHY } from './guard-stop-contract-steps-4.mts';
 import { postCycleReoffer, markCycleOffered, flowFieldNotes, flowState } from './guard-stop-contract-steps-6.mts';
-import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt, newestUserPrompt, newestConsentText } from './guard-stop-contract-steps-5.mts';
+import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt, newestUserPrompt, newestConsentText, askedFor } from './guard-stop-contract-steps-5.mts';
 
 // An away done close the run can go on from by itself: it names the run's own next step, or a draft that waits for the approval the
 // run gives. A step named on the 'Left for you' line, or in the list under it, is the user's.
@@ -62,6 +63,33 @@ function ownStep(lines: string[]): string {
     }
   }
   return '';
+}
+// Each item is judged by its opening, after a leading 'none' sentence: the run's own act ('I'll fix', 'next I run', 'then stage
+// 4', 'stage 4 comes next') is the run's, anything else is the user's ('set the key, then I'll run the test'). 'reply', 'say'
+// or 'type' with a quote is the user's whatever follows.
+const NONE_LEAD_RE = /^(?:none|nothing|nada|n\/a)\b[^.;!?\n]{0,60}?(?:[.;!?]\s+|\s[-\u2013\u2014]\s+)/i;
+const OWN_OPEN_RE = /^(?:(?:and|so|now|then|after that),? )*(?:I(?:['\u2019]ll| will| am| still (?:have|need) to| (?:have|need) to| go on| continue| run| fix)\b(?! (?:wait\w*|blocked|stuck|not|hold|stop|leave|never)\b)|I (?!(?:need|have|want|can|could|would|will|am|don|did|was|do not)\b)[\w'\u2019]+\b[^.\n]{0,60}\bnext\b|next,? I\b|mine to do\b|still (?:to (?:do|run)|mine)\b|(?:stage|step|phase) [\w.]+,? (?:next|is mine)\b|(?:stages?|steps?|tasks?|phases?|parts?|batch(?:es)?) [\w.]+(?:(?: and | ?, ?| ?- ?)[\w.]+)*(?: (?:starts?|begins?|follows?|runs?|comes?|is|are) [^,;\n]{0,20}?\bnext\b| ?[.!]?$))/i;
+// 'the tests, I run them now', 'the tests are mine to do'
+const OWN_TAIL_RE = /^[^,;\n]{0,40}(?:, I [\w'\u2019]+ (?:it|them) (?:now|next)\b|\b(?:is|are) (?:still )?mine to do\b)/i;
+const SAID_WORD_RE = /\b(?:reply|say|type)\b[^\n]{0,20}?["'`\u2018\u201c]/i;
+// The bare 'stage 4' of 'then stage 4' needs its lead.
+const THEN_STAGE_RE = /^(?:and |so )?then (?:on to )?(?:stage|step|phase) /i;
+// An act of the run's that waits for the user's ('I will watch the CI run after it') is no step of its own.
+const AFTER_USERS_RE = /\b(?:after (?:it|that|this|you)|once (?:you|it is|that is)|when you|until you)\b/i;
+function opensOwn(item: string): boolean {
+  const said = bare(item).replace(NONE_LEAD_RE, '');
+  return !SAID_WORD_RE.test(said) && !AFTER_USERS_RE.test(said) && (OWN_OPEN_RE.test(said) || THEN_STAGE_RE.test(said) || OWN_TAIL_RE.test(said));
+}
+// True where a 'Left for you' value names the run's own step, not what waits for the user.
+export function namesOwnStep(value: string): boolean {
+  const lines = value.split('\n');
+  return ownStep(lines) !== '' || lines.some(opensOwn);
+}
+// True where a reply names work of the run that is still to come: a next step of the run's own, or a pending item. A bare
+// 'next step' outside the reader's forms is a word of an answer ('the next step reads an empty column').
+export function namesRunWork(text: string): boolean {
+  const prose = closeProse(text);
+  return ownStep(text.split('\n')) !== '' || STARTS_NEXT_RE.test(prose) || pendingItems(prose).some((m) => !/^next steps?$/i.test(m[0]));
 }
 // The approval words of a sentence that asks the user's approval of a draft, else ''.
 function approvalWait(lines: string[]): string {
@@ -117,7 +145,7 @@ function countAwayHold(ctx: StopContractContext): number {
 // wakes the run itself. 'capped' is a hold past AWAY_HOLD_CAP. A throw reads as no hold: the close is logged and passes.
 function awayHold(ctx: StopContractContext): 'hold' | 'pass' | 'capped' {
   try {
-    if (ctx.partOff('guard-stop-contract', 'away-hold') || closesRun(ctx, ctx.prose)) return 'pass';
+    if (ctx.partOff('guard-stop-contract', 'away-hold') || closesRun(ctx, ctx.text)) return 'pass';
     if (!ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestUserPrompt(ctx).text) && readOnlyTurn(ctx)) return 'pass';
     if (!proseAsk(ctx, ctx.tail) && !ctx.endsOnQuestion) {
       ctx.awayStep = runGoesOn(ctx.prose);
@@ -250,7 +278,7 @@ export function stopRun11(ctx: StopContractContext, answeredReadOnly: boolean, o
   }
 }
 
-const DONE_AUTO_TEXT = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.';
+const DONE_AUTO_TEXT = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.\n' + `${LEFT_ADVICE} ${WHOLE_ANSWER}`;
 
 // Under auto-run (`autoOn`) the hold says decide and do: an ask would only be answered or parked by the ask route (D1.3).
 export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
@@ -262,7 +290,7 @@ export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
     'finished?" from the user 2-22 minutes later. Per alfred-interaction.md, put the pending decision (continue or stop,\n' +
     'which deliverable next) through ONE AskUserQuestion call with the options you already\n' +
     'have in mind, recommended one marked. An uncommitted diff is held for the user\'s review:\n' +
-    'a commit waits for their own word (GIT-PREFERENCES.md), and a commit or publish choice is\n' +
+    'a commit waits for their own OK (GIT-PREFERENCES.md), and a commit or publish choice is\n' +
     'habits-commit-checkpoint\'s own ask, marked as its template marks it - one mark in every\n' +
     'home (audit 2026-10-10 C18, 5e550031: three homes marked three options, the user\n' +
     'overrode the mark 3 of 3 times). A deferred item either side still owes - a check the user runs, an id\n' +
@@ -276,7 +304,7 @@ export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
   );
 }
 
-const PROSE_AUTO_TEXT = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.';
+const PROSE_AUTO_TEXT = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.\n' + `${LEFT_ADVICE} ${WHOLE_ANSWER}`;
 
 // Under auto-run (`autoOn`) the hold says decide or park: an ask would only be answered or parked by the ask route (D1.3).
 export function stopRun13(ctx: StopContractContext, autoOn: boolean): void {
@@ -385,6 +413,12 @@ ctx.autoRun = autoStampHere && !walkHere && !runStopped;
 ctx.autoAnswer = ctx.autoRun;
 if (runStopped) ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-stopped', reason: 'auto-run answers no ask after the user typed a stop - it goes to the user until the next run starts' });
 if (walkHere) ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-walk-asks', reason: `auto-run answers no ask inside a plugin's ${walkHere} walk - it goes to the user` });
+// The user asked to be asked (askedFor): every ask of that request is theirs, whatever it asks for. The stamp and the run
+// marker stay, and no guard reads this.
+if (ctx.autoRun && askedFor(ctx)) {
+  ctx.autoRun = ctx.autoAnswer = false;
+  ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-asked-for', reason: 'auto-run answers no ask: the user\'s request asks for questions - it goes to the user' });
+}
 }
 
 export function askRun1(ctx: StopContractContext): void {
@@ -403,7 +437,7 @@ export function askRun1(ctx: StopContractContext): void {
 const PARK_TEXT = (why: string): string => `Not asked - auto-run is on and this act waits for the user (${why}). Leave it undone, list it under 'Left for you' with what it needs, and go on with the work that does not need it.`;
 const DECIDE_TEXT = 'Not asked - auto-run is on. Decide it yourself: take the option you would recommend (for a multi-select, the set you would recommend), log it in the close as auto: <question> -> <choice>, and go on.';
 const REPEAT_TEXT = 'Not asked again - stop asking: write the park line for this act under Left for you (or take your own pick for a decide ask) and go on.';
-const COVERED_TEXT = 'Not asked - your word covers it: do it without an ask.';
+const COVERED_TEXT = 'Not asked - the user already gave the OK for it: do it without an ask.';
 
 // The commit gate reads the newest typed turn alone, so the hook agrees with it: the user's own word to commit covers the ask.
 function typedCovers(ctx: StopContractContext): boolean {
@@ -440,6 +474,20 @@ function denyAutoAsk(ctx: StopContractContext, input: ToolInput, kind: string, t
   process.exit(0);
 }
 
+const require = createRequire(import.meta.url);
+// An answered plan approval that names seats and one plan is recorded for the dispatch gate. A missing helper or a write
+// that fails changes nothing: the gate then refuses the seats, as before.
+function recordApprovals(ctx: StopContractContext, answers: Record<string, string>): void {
+  try {
+    const { recordAutoApproval, planNamedBy, namesSeats } = require('./auto-approval.mts') as typeof import('./auto-approval.mts');
+    const root = process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || process.cwd();
+    for (const [question, label] of Object.entries(answers)) {
+      const planId = isPlanApproval(question, label) && namesSeats(label) ? planNamedBy(question) : '';
+      if (planId && ctx.payload.tool_use_id) recordAutoApproval(root, ctx.payload.session_id, { planId, toolUseId: ctx.payload.tool_use_id });
+    }
+  } catch { /* no record */ }
+}
+
 export function entryRun6(ctx: StopContractContext): void {
 ctx.autoAskWaits = false;   // set where an auto-run ask waits for the user: the notes block below tells the model the answer is theirs
 if (ctx.autoRun) {
@@ -468,6 +516,7 @@ if (ctx.autoRun) {
       const text = qs.flatMap((q) => (q ? [String(q.question || ''), String(q.header || ''), ...(q.options || []).flatMap((o: AskOption | null) => (o ? [String(o.label || ''), String(o.description || '')] : []))] : [])).join('\n');
       fieldNotes = flowFieldNotes(ctx, qs, text, turnProseBeforeAsk(ctx));
     } catch { /* fail-open: the answer goes out without the note */ }
+    recordApprovals(ctx, answers);
     ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-answer', reason: 'auto-mode: answered with the Recommended option',
       detail: { answers: Object.fromEntries(Object.entries(answers).map(([question, label]) => [redactShapes(ctx, question), redactShapes(ctx, label)])) } });
     process.stdout.write(JSON.stringify({ hookSpecificOutput: {

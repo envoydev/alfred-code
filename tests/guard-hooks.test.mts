@@ -365,13 +365,13 @@ test('swap 1 rotate: an exposure the secret guard asked about is consented, any 
   assert.equal(stop().status, 0, 'the guard asked about this call: the exposure is consented');
   rows(askRow('toolu_other'), askRow('toolu_t9', { mode: undefined, decision: 'ask' }));
   assert.equal(stop().status, 0, 'the block row of an ask (decision: ask) is the consent too');
-  // the scan state carries the exposure's call id under v 2; a v 1 file (an older release's, no id in it) is read cold
+  // the scan state carries the exposure's call id under v 3; a v 1 file (an older release's, no id in it) is read cold
   const stateFile = path.join(logDir, must(fs.readdirSync(logDir).find((f) => /^guard-stop-scan-s1-/.test(f))));
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  assert.deepStrictEqual([state.v, state.user.id], [2, 'toolu_t9']);
+  assert.deepStrictEqual([state.v, state.user.id], [3, 'toolu_t9']);
   fs.writeFileSync(stateFile, JSON.stringify({ ...state, v: 1, user: { at: state.user.at, key: state.user.key } }));
   assert.equal(stop().status, 0, 'a v 1 scan state is read cold: the same verdict with the ask row');
-  assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).v, 2, 'and rewritten as v 2');
+  assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).v, 3, 'and rewritten as v 3');
   fs.writeFileSync(stateFile, JSON.stringify({ ...state, v: 1, user: { at: state.user.at, key: state.user.key } }));
   fs.rmSync(ledger);
   asksRotation('a v 1 scan state, no ask row');

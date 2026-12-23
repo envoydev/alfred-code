@@ -1,6 +1,7 @@
 // guard-stop-contract-steps-1.mts - the nested functions of `main`, lifted to module scope; each takes the call's context first.
 // A part of guard-stop-contract-command.mts, whose `main` it was lifted out of (Rule L); it loads once beside it. What the hook is for: see the command file's head.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Block, Launch, LaunchScan, Prelude, ToolInput } from './guard-stop-contract-types.mts';
@@ -8,6 +9,7 @@ import { codeOf, readTail } from './guard-stop-contract-io.mts';
 import { AFTER_WAIT_RE, BANG_LEAD_RE, DEFERRED_RE, DIFF_HOLD_RE, FINITE_WATCH_RE, FORGE_READ_RE, GATED_STEP_RE, GIT_LIST_FORM, GIT_LIST_SUB, GIT_SAFE_SUB, HANDOFF_FENCE_RE, MONITOR_END_RE, NEVER_ENDS_EXTRA_RE, NEVER_ENDS_RE, OFFER_TAIL_RE, QUESTION_NOISE_RE, READ_HEAD_RE, RUNNING_NOUN_RE, SETTLED_STATUS, SHELL_GRAMMAR_RE, SHELL_TOOL_RE, THIRD_PARTY_RE, USER_ONLY_RE, USER_RUN_RE, WAKE_RE, backgroundStale, blankUserDone, handsBackAhead, itemIsAWait, pendingItems, pendingProse, proseAskMatch, sentenceAt, serverText } from './guard-stop-contract-runs.mts';
 import { ANSWER_RESULT_RE, isTypedTurn, resultText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
+import { autoHolds } from './guard-stop-contract-steps-5.mts';
 const require = createRequire(import.meta.url);
 
 // C16: when this session's run began (the run marker's `at:` line, else its mtime); 0 with no marker - the session's start.
@@ -98,12 +100,17 @@ export function userCommandHandoff(ctx: StopContractContext, text: string): bool
   if (!bang && !USER_RUN_RE.test(lead)) return false;
   if (!USER_ONLY_RE.test(`${lead}\n${last[2] ?? ''}`)) return false;
   if (/\?/.test(`${lead}\n${after}`.replace(QUESTION_NOISE_RE, ' '))) return false;
-  ctx.userStepRest = head.slice(0, head.length - lead.length).replace(/(`{3,}|~{3,})[\s\S]*?\1/g, ' ');
+  ctx.userStepRest = head.slice(0, head.length - lead.length).replace(/((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[\s\S]*?\1/g, ' ');
   return true;
 }
 
+// 'tell me when you are in', 'then tell me you ...': a report of the user's own act. A clause that names an act or a choice of
+// either side ('when you want it pushed', 'when you have signed in and I'll push') is not one.
+const OWN_ACT_CLAUSE_RE = /\b(?:(?:then\s+)?(?:tell|let)\s+me\s+(?:know\s+)?(?:when|that|once)\s+you|then\s+(?:tell|let)\s+me\s+(?:know\s+)?you)\b(?![^.?!\n]*\b(?:pick(?:ed)?|accept(?:ed)?|ch(?:oose|osen)|select(?:ed)?|review(?:ed)?|whether|i|i'll|we|me|it|want|would|wish|like|prefer|need|ready|happy|ok|okay|fine|approve|agree|decide)\b)[^.?!\n]*/gi;
+
 export function proseAsk(ctx: StopContractContext, text: string) {
-  return proseAskMatch(ctx.userStepClose ? blankUserDone(text) : text) !== null;
+  const said = ctx.userStepClose ? blankUserDone(text) : text;
+  return proseAskMatch(ctx.ownActWait ? said.replace(OWN_ACT_CLAUSE_RE, ' ') : said) !== null;
 }
 
 const forgeActs = (ctx: StopContractContext, c: unknown) => { try { return ctx.forgeLib ? ctx.forgeLib.classifyCommand(String(c || ''), process.cwd()) : null; } catch { return null; } };
@@ -131,6 +138,16 @@ export function registeredWork(ctx: StopContractContext) {
     if (type === 'shell') return !serverShell(ctx, String(t.command || ''));
     return /^(?:subagent|workflow|teammate|cloud session|mcp task|monitor)$/.test(type);
   });
+}
+
+// A background shell that will end and report (a test run, a build): the part of liveBackgroundWork that is no seat.
+export function shellRunLive(ctx: StopContractContext) {
+  if (ctx.payload.hook_event_name !== 'Stop') return false;
+  if (Array.isArray(ctx.payload.background_tasks)) {
+    return ctx.payload.background_tasks.some((t) => !!t && typeof t === 'object' && String(t.type || '').toLowerCase() === 'shell'
+      && !SETTLED_STATUS.test(String(t.status || '')) && !serverShell(ctx, String(t.command || '')));
+  }
+  return !!launchScan(ctx)?.live.some((l) => SHELL_TOOL_RE.test(l.name));
 }
 
 // Is a seat of the type `re` names still out - a `subagent` entry of the Stop registry not yet settled? The scoring
@@ -163,6 +180,82 @@ function launchScan(ctx: StopContractContext): LaunchScan | null | undefined {
   return ctx.launchScanMemo;
 }
 
+// The shells a seat's own transcript shows as still running (session fixes, B6): a launch, a command moved to the
+// background past its timeout, or a Monitor, with no end seen. An end is a notice or a TaskOutput result with an ended
+// status, or a stop that worked. A transcript that cannot be read names none.
+const MOVED_SHELL_RE = /^Command (?:running in background with ID: |[^\n]{0,120}?moved to the background \(ID: )([\w-]+)/;
+const MONITOR_SHELL_RE = /^Monitor started \(task ([\w-]+)/;
+const ENDED_STATUS_RE = /^(?:completed|failed|killed|stopped)$/;
+const STATUS_TAG_RE = /<status>\s*(\w+)\s*<\/status>/;
+export function leftoverShells(transcriptFile: string): { id: string, command: string }[] {
+  const commands = new Map<string, string>();
+  const running = new Map<string, string>();
+  const asks = new Map<string, string>();   // a TaskOutput or a stop call -> the id it names
+  const stops = new Set<string>();
+  // a notice stands alone, wrapped or indented; a `running` one is an event and ends nothing
+  const ended = (text: unknown) => {
+    for (const part of String(text || '').split('<task-notification>').slice(1)) {
+      const notice = part.split('</task-notification>')[0]!;
+      const id = /<task-id>([\w-]+)<\/task-id>/.exec(notice)?.[1];
+      if (id && ENDED_STATUS_RE.test(STATUS_TAG_RE.exec(notice)?.[1] ?? '')) running.delete(id);
+    }
+  };
+  try {
+    for (const line of fs.readFileSync(transcriptFile, 'utf8').split('\n')) {
+      let o;
+      try { o = JSON.parse(line); } catch { continue; }
+      if (!o || typeof o !== 'object') continue;
+      if (o.attachment?.type === 'queued_command') ended(o.attachment.prompt);
+      const content = o.message?.content;
+      const own = o.type === 'assistant';   // the seat's own words are no notice
+      if (typeof content === 'string' && !own) ended(content);
+      for (const b of Array.isArray(content) ? content : []) {
+        if (b?.type === 'text') { if (!own) ended(b.text); }
+        else if (b?.type === 'tool_use') {
+          if (b.name === 'Bash' || b.name === 'PowerShell' || b.name === 'Monitor') commands.set(b.id, String(b.input?.command || ''));
+          else if (/^(?:TaskOutput|TaskStop|KillBash|KillShell)$/.test(b.name)) {
+            asks.set(b.id, String(b.input?.task_id || b.input?.shell_id || b.input?.bash_id || ''));
+            if (b.name !== 'TaskOutput') stops.add(b.id);
+          }
+        } else if (b?.type === 'tool_result' && !b.is_error) {
+          const told = o.toolUseResult;
+          if (commands.has(b.tool_use_id)) {
+            const text = resultText(b);
+            const id = told?.backgroundTaskId || told?.taskId || (MOVED_SHELL_RE.exec(text) || MONITOR_SHELL_RE.exec(text))?.[1];
+            if (id) running.set(String(id), commands.get(b.tool_use_id)!);
+          } else if (asks.has(b.tool_use_id)
+            && (stops.has(b.tool_use_id) || ENDED_STATUS_RE.test(String(told?.task?.status || STATUS_TAG_RE.exec(resultText(b))?.[1] || '')))) {
+            running.delete(asks.get(b.tool_use_id)!);
+          }
+        }
+      }
+    }
+  } catch { return []; }
+  return [...running].map(([id, command]) => ({ id, command }));
+}
+
+// The text that holds a hand-back once per seat and shell while it runs and the report does not name it, else ''. It
+// stops nothing. A marker that cannot be written holds nothing: the hold would come back on every try.
+export function leftoverHoldText(ctx: StopContractContext): string {
+  try {
+    const { transcript_path: main, session_id: sid, agent_id: agent, tool_input: input } = ctx.payload;
+    const file = (require('./agent-cap.mts') as typeof import('./agent-cap.mts')).subagentTranscript(main, sid, agent);
+    const report = String(input?.message || '');
+    const left = file ? leftoverShells(file).filter((s) => !new RegExp(`(?<![\\w-])${s.id}(?![\\w-])`).test(report)) : [];
+    const safe = (s: unknown) => String(s).replace(/[^a-zA-Z0-9-]/g, '_').slice(-80);
+    const untold = left.filter((s) => {
+      try {
+        fs.writeFileSync(`${ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-leftover-${safe(agent)}-${safe(s.id)}.told`, new Date().toISOString(), { flag: 'wx' });
+        return true;
+      } catch { return false; }
+    });
+    if (!untold.length) return '';
+    const { redactShapes } = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+    return untold.map((s) => `This seat started a shell that still runs: ${s.id} - ${redactShapes(s.command).replace(/\s*[\r\n]+\s*/g, ' ').slice(0, 200)}.\n`).join('')
+      + 'Stop it (TaskStop, or end its process), or name it in your report if it must stay up. Then hand back again.\n';
+  } catch { return ''; }
+}
+
 function readLaunches(ctx: StopContractContext): LaunchScan | null {
   const p = ctx.payload.transcript_path;
   if (!p) return null;
@@ -183,6 +276,7 @@ function readLaunches(ctx: StopContractContext): LaunchScan | null {
     if (!line) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; } // the partial first line of the window
+    if (!o || typeof o !== 'object') continue;
     const content = o.message && o.message.content;
     if (o.type === 'assistant') {
       if (!Array.isArray(content)) continue;
@@ -252,6 +346,8 @@ function readLaunches(ctx: StopContractContext): LaunchScan | null {
 }
 
 export function ownWorkRunning(ctx: StopContractContext, closeTail: string, tail: string) {
+  // under auto-run live work is read first: a hand-back beside it asks nobody, and the work's notice wakes the run
+  if (autoHolds(ctx) && liveBackgroundWork(ctx) === true) return true;
   const held = closeTail.replace(DIFF_HOLD_RE, ' ');
   // the forward read, as the done half's own: a parenthetical aside or a past report is no hand-back over the work in
   // flight ('(the routing fix already shipped, so only the default flip is yours)' beside three running fix agents -

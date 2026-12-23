@@ -54,7 +54,7 @@ const MARKER = Object.freeze({
 });
 // The marker count each file carries today, by marker. A site added to a Stop branch or a CLI usage exit changes one on purpose.
 const EXPECTED_MARKERS = Object.freeze({
-  'stack/hooks/guard-stop-contract-command.mts': { [MARKER.stop]: 13, [MARKER.fallback]: 1, [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-stop-contract-command.mts': { [MARKER.stop]: 14, [MARKER.fallback]: 1, [MARKER.blockCall]: 1 },
   // an ask under auto-run is answered or denied, never shown (2026-12-19, D1): its deny is no guard block, so it stays outside askOrBlock
   'stack/hooks/guard-stop-contract-stop-2.mts': { [MARKER.autoRun]: 1 },
   'stack/hooks/shell-guards-merge.mts': { [MARKER.combine]: 1, [MARKER.fallback]: 1 },

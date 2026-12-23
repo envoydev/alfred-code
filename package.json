@@ -22,7 +22,7 @@
     "mcp"
   ],
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.0.0"
   },
   "scripts": {
     "lint": "node scripts/lint-skills.mts",

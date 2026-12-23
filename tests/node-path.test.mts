@@ -64,14 +64,21 @@ test('a running node at the floor or above is named as the default, one under it
 {
     const at = (version: string, over: NvmPathInput = {}): string => warned({ execPath: `${HOME}/.nvm/versions/node/${version}/bin/node`, ...over });
     const link: NvmPathInput = { pathEnv: `${CURRENT_BIN}:/usr/bin`, exists: (p) => p === `${CURRENT_BIN}/node` };
-    for (const version of ['v26.13.1', 'v27.0.0'])
+    for (const version of ['v26.0.0', 'v26.13.1', 'v27.0.0'])
     {
         const number = version.slice(1).replaceAll('.', '\\.');
         assert.match(at(version), new RegExp(`run 'nvm alias default ${number}', and keep that version until a newer Node 26 is the default\\.$`), version);
         assert.match(at(version, link), new RegExp(`then run 'nvm alias default ${number}'\\. Keep the line`), version);
     }
-    assert.match(at('v26.13.0'), /run 'nvm install 26', then 'nvm alias default 26'\./);
-    assert.match(at('v26.13.0', link), /run 'nvm install 26', then 'nvm alias default 26'\./);
+    assert.match(at('v25.99.99'), /run 'nvm install 26', then 'nvm alias default 26'\./);
+    assert.match(at('v25.99.99', link), /run 'nvm install 26', then 'nvm alias default 26'\./);
+});
+
+test('an nvm folder that holds 26.0.0 alone is served by the default 26, and kept by name without it', () =>
+{
+    const execPath = `${HOME}/.nvm/versions/node/v26.0.0/bin/node`;
+    assert.equal(call({ execPath, ...nvmDisk({ default: '26' }, ['v26.0.0']) }), null);
+    assert.match(warned({ execPath, ...nvmDisk({}, ['v26.0.0']) }), /run 'nvm alias default 26\.0\.0', and keep that version/);
 });
 
 test('the current link is named only where it is the first PATH entry that holds a node', () =>

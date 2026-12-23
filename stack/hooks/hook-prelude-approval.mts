@@ -50,6 +50,20 @@ export const autoRunStanding = (root: string, strict = false): boolean | undefin
 // How long auto-run lasts, for the banner, the run contract and the Stop hold: the standing variable carries into new
 // sessions, a /mode-auto-run <request> stamp lasts its session (stage 3's final review, finding 7).
 export const autoLasts = (root: string): string => (root && autoRunStanding(root) ? 'auto-run stays on, new sessions included, until' : 'auto-run stays on for the session until');
+// The rule a stamp with no session line goes stale by: older than 8h, or written before this session's transcript was
+// born (unknown birth: the age alone). The auto-run approval record goes stale by it too (auto-approval.mts).
+export function stampStale(writtenMs: number, transcriptPath: unknown): boolean
+{
+    if (Date.now() - writtenMs > AUTO_STAMP_MAX_MS) return true;
+    if (typeof transcriptPath !== 'string' || !transcriptPath) return false;
+    try
+    {
+        const t = fs.statSync(transcriptPath);
+        const born = t.birthtimeMs && t.birthtimeMs !== t.ctimeMs ? t.birthtimeMs : 0;
+        return born !== 0 && writtenMs < born;
+    }
+    catch { return false; /* no transcript - the age cap decides */ }
+}
 // The approval stamp's state for this payload: its path, first line, named session and whether it is live. null when absent.
 // With `planId`, that plan's own stamp (<data root>/state/approvals/<plan id>/APPROVAL, layout.mts approvalPath); without
 // it, the root one - auto-mode's, and a pre-2.8.0 skill copy's.
@@ -79,23 +93,8 @@ export function approvalStamp(input?: Payload | null, env?: Env, planId?: string
         const first = (text.split('\n')[0] ?? '').trim();
         const session = (/^session:[ \t]*(\S+)/m.exec(text) || [])[1] || '';
         const skill = (/^skill:[ \t]*(\S+)/m.exec(text) || [])[1] || '';
-        const age = Date.now() - stamp.mtimeMs;
-        let live;
-        if (session) live = age <= SESSION_STAMP_MAX_MS && String(payload.session_id || '') === session;
-        else
-        {
-            live = age <= AUTO_STAMP_MAX_MS;
-            if (live && typeof payload.transcript_path === 'string' && payload.transcript_path)
-            {
-                try
-                {
-                    const t = fs.statSync(payload.transcript_path);
-                    const born = t.birthtimeMs && t.birthtimeMs !== t.ctimeMs ? t.birthtimeMs : 0;
-                    if (born && stamp.mtimeMs < born) live = false;
-                }
-                catch { /* no transcript - the age cap decides */ }
-            }
-        }
+        let live = session ? Date.now() - stamp.mtimeMs <= SESSION_STAMP_MAX_MS && String(payload.session_id || '') === session
+            : !stampStale(stamp.mtimeMs, payload.transcript_path);
         // The root AUTO stamp is the user's waiver only where the transcript shows the user typing it (audit 2026-10-30
         // HK-03): a stamp the model wrote by hand opened the dispatch gate and the stop contract's ask answering. A plan's
         // own stamp is a workflow gate and keeps the rule above.
@@ -110,9 +109,11 @@ export function autoStampLive(input?: Payload | null, env?: Env, strict = false)
     return Boolean(stamp && stamp.live && /^AUTO\b/.test(stamp.first));
 }
 // 'on' / 'off' when a typed line switches auto-run (the one parser), else null.
-const autoEventOf = (text: string): string | null => { const f = modeFlags(text); return f.family && f.autoRun ? f.autoRun : null; };
-// Whether a person gave an answer row's answer (D25): its own `permissionDecision.source` (2.1.323) opens `user`, never `hook`.
-export const byUser = (row: Row | null | undefined): boolean => { const s = row && row.permissionDecision && row.permissionDecision.source; return typeof s === 'string' && s.startsWith('user'); };
+export const autoEventOf = (text: string): string | null => { const f = modeFlags(text); return f.family && f.autoRun ? f.autoRun : null; };
+// Who answered an answer row: its own `permissionDecision.source` (2.1.323), else ''. The one reader of it.
+export const answerSource = (row: Row | null | undefined): string => { const s = row && row.permissionDecision && row.permissionDecision.source; return typeof s === 'string' ? s : ''; };
+// Whether a person gave an answer row's answer (D25): the source opens `user`, never `hook`.
+export const byUser = (row: Row | null | undefined): boolean => answerSource(row).startsWith('user');
 // 'on' / 'off' when a transcript line is a typed row switching auto-run, else null: the one typed-line read every judge of
 // auto-run shares. With `session`, a row naming another session is none.
 export function typedAutoEvent(line: Buffer | string, session?: string): string | null
@@ -130,15 +131,15 @@ const askCallIds = (row: Row | null | undefined): string[] => { const c = row &&
 const resultIds = (row: Row | null | undefined): string[] => { const c = row && row.type === 'user' && row.message && row.message.content;
     return Array.isArray(c) ? c.filter((b) => b && b.type === 'tool_result' && typeof b.tool_use_id === 'string').map((b) => b.tool_use_id) : []; };
 // A message the user typed while a turn ran is a `queued_command` attachment, never a typed row. Only origin `human`
-// counts, with text of its own: a task notice, a seat's message and a hook's text are no person.
-function queuedByUser(row: Row | null): boolean
+// counts, with text of its own: a task notice, a seat's message and a hook's text are no person. That text, else ''.
+export function queuedText(row: Row | null): string
 {
     const att = row && row.type === 'attachment' && !row.isMeta && !row.isSidechain && isPlainObject(row.attachment) ? row.attachment : null;
-    if (!att || att.type !== 'queued_command' || !isPlainObject(att.origin) || att.origin.kind !== 'human') return false;
+    if (!att || att.type !== 'queued_command' || !isPlainObject(att.origin) || att.origin.kind !== 'human') return '';
     const prompt: unknown = att.prompt;
     const text = typeof prompt === 'string' ? prompt
         : Array.isArray(prompt) ? prompt.map((part) => (isPlainObject(part) && part.type === 'text' && typeof part.text === 'string' ? part.text : '')).join('\n') : '';
-    return text.trim() !== '' && !harnessPrompt(text) && !LOCAL_ONLY_RE.test(text);
+    return text.trim() !== '' && !harnessPrompt(text) && !LOCAL_ONLY_RE.test(text) ? text : '';
 }
 // The time (ms) of the newest sign of the user that is no typed row: an answer they gave to an AskUserQuestion call, or a
 // message of theirs queued mid-run. 0 where there is none or the read fails.
@@ -155,7 +156,7 @@ export function userHeardAt(file: string): number
             if (line.includes('"queued_command"'))
             {
                 const row = rowOf(line);
-                if (queuedByUser(row)) return tsOfRow(row);
+                if (queuedText(row)) return tsOfRow(row);
             }
             if (!line.includes(ANSWER_NEEDLE) || !line.includes('"tool_result"')) continue;
             const row = rowOf(line);

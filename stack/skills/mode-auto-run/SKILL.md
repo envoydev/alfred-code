@@ -24,11 +24,12 @@ Two acts go on alone, on what this run made, so run them and do not park them yo
 - a discard, or a removal of a worktree it added, that loses only work its Write or Edit calls made since the user's
   newest message, a bare 'yes' or 'go on' included;
 - a write by Write, Edit, MultiEdit or NotebookEdit into a worktree it added after the user's newest message, a bare
-  go-ahead aside, or onto a file it created, where nobody else has written. A file that runs by itself or steers
-  something (a shell profile, a hook, a workflow, agent settings) asks even so.
+  go-ahead aside, or onto a file it created and wrote since that message, where nobody else has written. A file that
+  runs by itself or steers something (a shell profile, a hook, a workflow, agent settings) asks even so.
 
-A refusal in the words the guard knows ends both, in any message, one about pushing alone aside, and so does a
-compaction.
+A message against changing, deleting or discarding, or asking to be asked first, ends both for the session, and a
+'stop' or 'wait' holds both until the user's next go-ahead or message that asks for work. A worktree removal asks
+where it holds ignored files, build output aside.
 
 No word of a prompt opens an act. A read, create or edit outside the project that the user asked for is still parked or
 asked: set it aside, do the rest, and list it at the end. A folder the user names in `AllowWriteOutside` needs no ask.
@@ -42,11 +43,12 @@ A guard block goes by its class:
 - A block that leads 'Not asked - take this route instead: <route>' is a deny: take the route.
 - A critical act (a credential shown, work discarded, a write outside the project, a protective guard switched off, a
   force-push to a protected branch) asks the user while they are present. It is parked when they are away (10 minutes
-  with no typed message) or the guard level is `low`. A routine act is parked.
+  with no typed or queued message and no answered ask) or the guard level is `low`. A routine act is parked.
 - A block that opens '<guard>: parked for the user - ...' is a parked act: do the work that does not need it, never
   reach it by another command, and list its command under 'Left for you' in the close. The turn's end prints the list.
   When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a
   prompt. Never hand them a command to type.
+- The system clears a scratchpad: a parked delete there needs no line under 'Left for you'.
 - At the first parked act of a run, send one push notification (PushNotification, where this session has it):
   'Auto-run parked: <act>'. When a seat's report names a parked act and no push was sent this run, send one.
 - A seat never prompts (level `high` aside): its blocks deny or park, and its report says 'Parked for the user: <act>'.
@@ -129,6 +131,9 @@ Decisions auto-run made for you:
 Left for you: <each outward act, each parked act, each NOT RUN and why> | none
 Start here: <one act of about 15 minutes: the first failed task's `git switch wip/...` and its next try, else the top Left for you act> | nothing waits
 ```
+
+Where auto-run made a product choice, the first line of the close names it: `Auto-run chose <choice> for <question>`.
+The full list stays under 'Decisions auto-run made for you'.
 
 The close ends the run: its `Done:` and `Left for you:` lines tell the Stop hook to remove the run marker, as the
 contract's item (7) says. Never delete the marker yourself and never ask the user to - Claude Code's auto mode can

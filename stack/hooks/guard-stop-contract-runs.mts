@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import type { Block, Edit, Row, StrategyFacts, ToolInput } from './guard-stop-contract-types.mts';
-import { resultText } from './guard-stop-contract-patterns.mts';
+import { resultText, typedWords } from './guard-stop-contract-patterns.mts';
 const require = createRequire(import.meta.url);
 // --- build and test runs: one classifier for the two method triggers -----------------------------
 // A command is a build or test run when one of its segments STARTS with a known runner, after env
@@ -205,7 +205,7 @@ export function proseAskMatch(text: string): string | null {
 // line a `! ` command, or the paragraph that introduces it naming their own terminal. The '?' test reads that paragraph
 // and the text after the block, with inline code and URLs blanked ('`$?`', '/?setup=1' ask nothing). Fences pair as the
 // close's `prose` pairs them, so a '~~~' block reads the same as a '```' one.
-export const HANDOFF_FENCE_RE = /(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\1/g;
+export const HANDOFF_FENCE_RE = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[^\n`~]*\n([\s\S]*?)\1/g;
 export const USER_RUN_RE = /\b(?:run|create|type|enter|execute|log\s?in|sign\s+in)\b[^.\n]{0,80}\b(?:in your (?:own )?terminal|with (?:the |a )?`?!`? prefix)\b|\bin your (?:own )?terminal\b[^.\n]{0,40}\b(?:run|type|enter|execute)\b/i;
 export const QUESTION_NOISE_RE = /`[^`\n]*`|\bhttps?:\/\/\S+/g;
 // ...and only a step the model's tools cannot do: a password, a login, a code or an interactive terminal named in the lead
@@ -354,7 +354,12 @@ export const FINITE_WATCH_RE = /\bgh\s+(?:run\s+watch|pr\s+checks\b[^;&|\n]*--wa
 export const SHELL_ARITH_RE = /\$\(\((?:[^()]|\([^()]*\))*\)\)/g;
 export const SHELL_ASSIGN_RE = /(?:^|[;&|\s])[A-Za-z_]\w*=(?:\$\([^)]*\)|"[^"]*"|'[^']*'|\S+)/g;
 export const SHELL_VAR_RE = /\$\{?[A-Za-z_]\w*\}?/g;
-export const serverText = (c: unknown) => String(c || '').replace(SHELL_ARITH_RE, ' ').replace(SHELL_ASSIGN_RE, ' ').replace(SHELL_VAR_RE, ' ');
+// A folder a call runs in ('--prefix packages/server', '-C', '--cwd', 'cd') and the stack's own plan and receipt scripts are no
+// server's name either ('plan-status.js start').
+export const SHELL_FOLDER_RE = /((?:(?<![\w-])(?:--prefix|--cwd)(?:=|\s+))|(?<![\w-])-C\s+|(?<![\w./-])cd\s+)(?:"[^"]*"|'[^']*'|[^\s;&|)]+)/g;
+export const OWN_SCRIPT_RE = /(?<![^\s;&|])[^\s;&|]*\b(?:plan-status|receipt)\.js\b[^;&|\n]*/g;
+export const serverText = (c: unknown) => String(c || '').replace(SHELL_ARITH_RE, ' ').replace(SHELL_ASSIGN_RE, ' ').replace(SHELL_VAR_RE, ' ')
+  .replace(SHELL_FOLDER_RE, '$1.').replace(OWN_SCRIPT_RE, ' ');
 // A background shell launched at `launchedAtMs` is stale past BACKGROUND_STALE_MS; a launch with no readable time is never
 // stale. The call's `timeout` bounds a foreground call and no background shell (a 600000 ms ceiling at 15 min is no end), so a
 // background launch ignores it; a launch that is no background one keeps its own timeout.
@@ -365,12 +370,17 @@ export function backgroundStale(input: ToolInput | null | undefined, launchedAtM
 }
 // The user's own status or time question ('How much time is left?', 'Any ETA?') - read by the done-close's status-question release.
 export const STATUS_QUESTION_RE = /\b(?:how (?:long|much (?:longer|time))|time (?:is )?left|eta|status|still (?:running|going|working)|done yet|how far)\b[^?\n]*\?\s*$/i;
-// The user's own typed QUESTION (session audit 2026-11-27 B12, S04: a done reply to 'What opened topics we have?' was held as a
-// done close with a pending step): it opens with a wh-word, or ends on '?' and opens with is/are/do/does/did/have/has. A request
-// in question form ('could you fix the build?', 'would you ...', 'will you ...', 'can you ...'), 'please ...' and 'do it' are
-// not one: the `communication` rule's section 3 reads them as the user's word for the work.
+// The user's own typed QUESTION, and nothing but one (session audit 2026-11-27 B12; the review of 2026-12-23): past a lead word
+// ('so', 'but', 'well') each sentence opens with a wh-word, an auxiliary or 'can we' / 'could we', ends on '?' and orders no work.
+// A request in question form ('could you fix the build?'), 'please ...' and 'Fix it, ok?' are the user's word for the work
+// (the `communication` rule's section 3), so what is in doubt is no question.
+export const TYPED_LEAD_RE = /^(?:\W*(?:so|but|and|ok|okay|well)\b)+\W*/i;
+export const TYPED_OPEN_RE = /^\W*(?:what|why|how|where|when|which|who|is|are|was|were|do|does|did|have|has|(?:can|could|should|shall) we)\b/i;
+// One sentence of a wh-word alone, or one whose verb follows it, asks without its '?' ('why does it fail').
+export const TYPED_BARE_RE = /^\W*(?:what|why|how|where|when|which|who)(?:['\u2019]s)?(?:\W*$|\s+(?:is|are|was|were|do|does|did|has|have|can|could|should|would|will)\b)/i;
+export const TYPED_ASKS_RE = /\?[^\p{L}\p{N}?]*$/u;
+export const TYPED_ORDER_RE = /\b(?:can|could|would|will) you\b|\bplease\b|(?:[,;:]|\b(?:and|then)\b) ?(?:go|fix|run|add|build|write|make|update|remove|delete|push|commit|continue|check|show|tell|change|use|create|load|start|finish|apply|merge|test)\b|(?<!\b(?:to|i|we|you|they|should|would|can|could|does|did) )\bdo it[\s.!]*$/i;
 export const TYPED_WH_RE = /^\W*(?:what|why|how|where|when|which|who)\b/i;
-export const TYPED_AUX_RE = /^\W*(?:is|are|do|does|did|have|has)\b/i;
 export const TYPED_REQUEST_RE = /^\W*(?:please\b|(?:can|could|would|will)\s+you\b|do\s+it\b)/i;
 export const DECISION_OFFER_RE = /\b(?:your call|up to you|over to you|say the word)\b/i;
 // A close that hands the user a finished deliverable to send, post or paste ('copy below', 'ready to send', 'paste it into
@@ -398,9 +408,17 @@ export function onlyHandoffPending(closeTail: string) {
   return handed;
 }
 export function typedQuestion(prompt: unknown) {
+  const sentences = typedWords(prompt).split(/(?<=[.!?])\s+|\n+/).map((s) => s.replace(TYPED_LEAD_RE, '')).filter((s) => /\w/.test(s));
+  const asks = (s: string): boolean => TYPED_ASKS_RE.test(s) || (sentences.length === 1 && TYPED_BARE_RE.test(s));
+  return sentences.length > 0 && sentences.every((s) => TYPED_OPEN_RE.test(s) && asks(s) && !TYPED_ORDER_RE.test(s));
+}
+// The narrow reading, for the one release that asks for no read-only turn (the done close's 'typed-question'): the prompt's
+// first word opens the question. A bare '?' at the end ('Anything left?') releases no done close that names a pending step.
+export const TYPED_AUX_RE = /^\W*(?:is|are|do|does|did|have|has)\b/i;
+export function openingQuestion(prompt: unknown) {
   const text = String(prompt || '').trim();
   if (!text || TYPED_REQUEST_RE.test(text)) return false;
-  return TYPED_WH_RE.test(text) || (TYPED_AUX_RE.test(text) && /\?[\W_]*$/.test(text));
+  return TYPED_WH_RE.test(text) || (TYPED_AUX_RE.test(text) && TYPED_ASKS_RE.test(text));
 }
 // A forge READ - a change request's or a pipeline's state, through any CLI, API call or MCP tool - backs remote state.
 export const FORGE_READ_RE = /\bgh\s+(?:pr|run|api|repo)\b/;

@@ -18,7 +18,7 @@ test('a prompt that consents and excludes a path covers the commit ask', () => {
 test('the same prompt with no consent parks the commit ask', () => {
   const p = live('x2');
   const r = send(p, 'x2', ask(), typedAgo([typedRow(prompt('- Keep the change small.'))]));
-  assertParked(p, 'x2', r, /a commit or push consent - it needs the user's own word/);
+  assertParked(p, 'x2', r, /a commit or push consent - it needs the user's own OK/);
 });
 
 // The stop hook reads the newest turn as the gate does: by block type, a row of any length.

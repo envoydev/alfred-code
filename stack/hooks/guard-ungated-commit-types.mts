@@ -16,7 +16,7 @@ export type ScanCall = { id: string, at: number, seat: boolean, review: string |
 export type Proof = { at: number, kind: string, after: number, parts: string[] };
 export type PendingReceipt = { at: number, ts: number, cmd: string };
 export type ReceiptCall = PendingReceipt & { endTs: number, wrote: boolean };
-export type Answer = { ts: number, labels: string[], text: string, user: boolean, at?: number };
+export type Answer = { ts: number, labels: string[], text: string, user: boolean, at?: number, picks?: Array<[question: string, label: string]> };
 /** What the transcript scan found. */
 export type Scan = {
   ran: Set<string>,

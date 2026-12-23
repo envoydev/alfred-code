@@ -39,6 +39,35 @@ export function rowText(o: Row | null | undefined): string {
 // request (hooks review 2026-10-16: 42 'more than one message' notes in two weeks, none over two typed messages; 25
 // still fired after the live-branch fix). Declared here, above the top-level branches that call it.
 export const INTERRUPT_ROW_RE = /^\s*\[Request interrupted by user/;
+// the tool result a stopped task leaves in place of a call it never ran
+export const SKIPPED_CALL_RE = /^\s*\[Tool call skipped: your task was stopped/;
+// The tail of each auto-run hold text: a short second message would hide the answer the hold was about.
+export const WHOLE_ANSWER = 'Send your whole last answer again with this fixed: the user sees only the new message.';
+// A typed prompt's own words: a command's arguments, without pasted, quoted and fenced text, space runs joined. Each pattern
+// here stops at its own opener, and a fence opens with its whole run of marks, so a long run of openers is linear.
+const PASTED_RE = /<pasted_content\b[\s\S]*?(?:<\/pasted_content\b[^>]*>|$)/g;
+const QUOTED_TYPED_RE = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[\s\S]*?(?:\1|$)|`[^`\n]*`|"[^"\n]*"|\u201c[^\u201c\u201d\n]*\u201d|\u2018[^\u2018\u2019\n]*\u2019|(?<!\p{L})'[^'\n]*'(?!\p{L})/gu;
+// Long text in pieces that overlap, for a pattern whose cost grows faster than the text: every word stays read.
+const PIECE = 20000;
+const OVERLAP = 500;
+export function textPieces(text: string): string[] {
+  const pieces = [text.slice(0, PIECE)];
+  for (let from = PIECE - OVERLAP; from + OVERLAP < text.length; from += PIECE - OVERLAP) pieces.push(text.slice(from, from + PIECE));
+  return pieces;
+}
+export function typedWords(prompt: unknown): string {
+  const raw = String(prompt || '');
+  const typed = /^\s*<command-(?:message|name)>/.test(raw) ? (/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(raw)?.[1] ?? '') : raw;
+  return typed.replace(/[^\S\n]+/g, ' ').replace(PASTED_RE, ' ').replace(/^ ?>.*$/gm, ' ').replace(QUOTED_TYPED_RE, ' ').replace(/ ?\n\s*/g, '\n');
+}
+// A 'Left for you' value that names nothing, read without its marks: it opens with a none word, and no 'but' or 'except' and
+// no named act, an outward verb with its object, follows ('All done but the push' is no empty value). 'the push', 'nothing to
+// push', 'nothing waiting' and 'no action needed from you' name no act.
+export const LEFT_MARKS_RE = /[`'"\u2018\u2019\u201c\u201d()[\]{}*_.\u2013\u2014-]+/g;
+export const LEFT_EMPTY_RE = /^(?:none|nothing|nada|n ?\/ ?a|not applicable|no (?:open )?(?:items?|points?|tasks?|steps?|acts?)|no decisions?(?: needed)?|no action(?: needed)?|0|all clear|all done)\b(?![\s\S]*?(?<!\b(?:the|this|a) )\b(?:but|except|apart from|besides|other than|wait(?:s|ing)? (?:on|for) (?!your?\b)|(?:push|merge|publish|release|deploy|set|add|approve|confirm|reply|say|type|sign(?: in)?|log in|choose|pick|decide|send|post|paste|run|rotate|create) (?!(?:is|are|was|were|needed|required|yet|to|from|for|on|here|now|by|of|or|and|in)\b)[\w~/]))/i;
+// An announcement the next-step reader misses: the step is named first ('Stage 3 starts next').
+export const STARTS_NEXT_RE = /\b(?:stage|step|task|phase|part|batch)[ \t]+[\w.]+[ \t]+(?:starts|begins|follows|runs|comes|is)[ \t]+next\b/i;
+export const LEFT_ADVICE = 'Write such a \'Left for you\' line as \'<act> - needs your OK: reply "<exact words>"\'.';
 // a `!` line's rows and a local command's output - the same test as hook-prelude-transcript.mts LOCAL_ONLY_RE (this hook loads without the prelude)
 export const LOCAL_ONLY_ROW_RE = /^\s*<(?:bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat)>/;
 export const LOCAL_OUTPUT_RE = /^\s*<local-command-(?:stdout|stderr)>/;
@@ -271,14 +300,241 @@ export const AUTO_SERIES_RE = new RegExp(AUTO_SERIES_ACTS, 'i');
 // the 2,457 distinct recommended questions on the maintainer's machine (2026-11-04): it holds 45, about half real spend
 // approvals, the rest naming the billed step as deferred ('asked for separately', 'waits for your word') - a false hit
 // costs one wait, a miss spends for the user. `$1` as a regex back-reference reads as an amount (a stated ceiling).
-export const AUTO_BILL_RE = /(?<!\b(?:no|not|never|non|zero)[- ]?)\b(?:bill(?:s|ed)?|paid\s+(?:runs?|tests?|probes?|proofs?|checks?|calls?|A\/Bs?|evals?|batch(?:es)?)|spend(?:s|ing)?(?!\s+(?:more\s+|less\s+|some\s+|the\s+|a\s+few\s+|a\s+bit\s+of\s+)?(?:time|minutes?|hours?|days?|effort|turns?|rounds?|a\s+while|(?:too\s+)?long)\b))\b/i;
+export const AUTO_BILL_RE = new RegExp(String.raw`(?<!\b(?:no|not|never|non|zero)[- ]?)\b(?:bill(?:s|ed)?|paid\s+(?:runs?|tests?|probes?|proofs?|checks?|calls?|A\/Bs?|evals?|batch(?:es)?)|`
+  + String.raw`spend(?:s|ing)?(?!\s+(?:more\s+|less\s+|some\s+|the\s+|a\s+few\s+|a\s+bit\s+of\s+)?(?:time|minutes?|hours?|days?|effort|turns?|rounds?|a\s+while|(?:too\s+)?long)\b)`
+  + String.raw`)\b`, 'i');
+// ONE release for data: a data verb acts on a spend noun ('sort the spend column', 'a chart of spend per user'), and the
+// whole ask holds no amount, price, cost, budget, run, call, token or model. 'Adds to the spend total' and 'add 20 to the total
+// spend' are no data act: what is added there is money.
+const SPEND_NOUN = String.raw`(?:report|table|column|total|chart)s?`;
+const SPEND_DATA_RE = new RegExp(String.raw`\b(?!adds?(?:\s+(?:a bit|a little|more|another(?:\s+[\w-]+)?|\d[\w.,]*|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s+more)?)?\s+to\b)(?:sort|add|show|renam|export|hid|format|fix)(?:e|es|s|ing)?\s+(?:[\w-]+\s+){0,4}?(?:spend\s+(?:[\w-]+\s+)?${SPEND_NOUN}|${SPEND_NOUN}\s+(?:(?:of|for|with|showing|by)\s+)?spend(?:\s+(?:by|per)\s+\w+)?)\b`, 'gi');
+// Paying ahead is billed however it is said: paying, buying, a paid tier or run, a charge, a cost to come, a budget, a count
+// of tokens, the quota used up, or a round sum of money.
+const PAYS_RE = /(?<!\b(?:no|not|never|without) )\b(?:(?<!\btoo \w+ to )pay(?:s|ing)? (?:for|per|extra)\b|paid (?:[\w-]+ )?(?:tier|plan|add-?on|service|version)\b|(?:run|call|one) is (?:paid|charged)\b|(?:is|are|gets?) charged\b|charges? (?:per|your?)\b|costs? real money\b|(?:will|would|going to) cost\b(?! nothing)|subscrib(?:e|es|ing) to (?:the |a |an )?(?:[\w-]+ )?(?:plan|tier|service)\b|(?:buy(?:s|ing)?|purchas(?:e|es|ing)) (?:the|a|an|more|some|extra)\b|top(?:ping)? up\b|(?:monthly|daily) (?:budget|bill)\b|(?:use|uses|using|burns?|costs?|consumes?) (?:about |around |roughly |~ ?)?\d[\d.,]* ?[km]? tokens\b|quota\b[^\n]{0,60}?\buse\b|(?:about|around|roughly|~) ?\d[\d,.]* (?:dollars?|euros?|USD|EUR)\b)/i;
+const MONEY_WORD_RE = /[$\u20ac\u00a3]|\d\s?(?:USD|EUR|GBP|cents?|dollars?|euros?)\b|\b(?:amount|price|cost|budget|run|call|token|model)s?\b/i;
+// One 'no' with its list of outward acts ('No push, merge or release happens.'): commas join them and 'or' stands before the
+// last, and the sentence ends there. A list with 'and' or with commas alone is no such statement, and neither is one before a
+// '?' anywhere after it ('No push. Do it?'): the reader of the list keeps that one, with one look for the last '?'.
+const NEGATED_ACT = String.raw`(?:push(?:es)?|merg(?:e|es|ing)|deploy(?:s|ment)?|publish(?:es|ing)?|releases?|ship(?:s|ping)?)`;
+export const NEGATED_ACT_LIST_RE = new RegExp(String.raw`\bno\s+${NEGATED_ACT}(?:(?:\s*,\s*${NEGATED_ACT})*\s+or\s+${NEGATED_ACT})?(?:\s+happens?)?(?=\s*(?:[.;)\]]|$))`, 'gi');
+// A RECOMMENDED LOSS is the user's to answer (their ruling, 2026-12-23): a loss verb parks, and only a closed list of code
+// things releases it. A missed loss costs data, a parked harmless ask costs one question. An answer a hook gave is still no
+// consent: the discard and config guards read what the user typed.
+// Three kinds of verb: one that loses what it acts on; one that does so where it takes an object ('empty the bucket', not
+// 'an empty table'); and one that matters only where a guard or an exposed thing is named ('stop the guard').
+const LOSS_VERB_RE = /\b(?:(delet|drop|discard|wip|eras|purg|truncat|remov|clear|reset|revert|overwrit|destroy|uninstall|switchoff|disabl|bypass|skip|forc|abandon|throwaway|prun|recreat|deactivat|flush|nuk|reseed|expir|unregister|rm(?: -\w+)*)|(restor|undo|los|empty)|(clean|stop|kill|paus|mut|ignor|suppress|work around))(?:e|es|ed|s|ing|ping|ting|ped|ted|ten)?(?![\w-]|\.\w|\()/gi;
+// The git and tool forms that lose work or data whatever their object is.
+const LOSS_FORM_RE = /\breset --hard\b|\bhard reset\b|\breset hard\b|\breset (?:\w+ ){0,2}?to (?:the )?(?:last commit|origin|head)\b|\bcheckout (?:[\w./-]+ )?(?:-- |\.(?![\w/]))|\brestore \.(?![\w/])|\brm -[a-z]*[rf]|\bgit clean -\w+|\brun git clean\b(?! in the docs)|\bgit clean the (?:working )?tree\b|\bbranch -D\b|\bstash (?:drop|clear)\b|\bforce[- ]?push|\bpush (?:--force|-f)\b|\boverwrite the remote\b|\brewrite (?:the )?(?:shared )?history\b|\bcompose down\b[^\n]{0,20} -v\b|\bterraform destroy\b|--no-verify\b|\b\w*HOOKS_OFF\b|\bdisableAllHooks\b|\bbypassPermissions\b|--dangerously-skip-permissions\b|\bstart(?:ing)? (?:over|fresh|afresh)\b|\bcheck(?:ing)? ?out \S+ over (?:it|them|the)\b|\boutside (?:of )?the sandbox\b|\b(?:discard|drop|delete) (?:what|everything) (?:is )?(?:not committed|uncommitted)\b|\ballow everything\b[^.\n]{0,20}\bpermissions\b|\bwithout the (?:guard|hook|gate)s?\b|\bwith the (?:guard|hook|gate)s? off\b|\b(?:guards?|hooks?) (?:is |are |gets? |will be )(?:switched off|turned off|disabled)\b|\b(?:changes|edits|work|stash|database|backups?|data)\b[^,\n]{0,20}?\b(?:is|are|gets?|will be|would be) (?:discarded|lost|thrown away|deleted|dropped|wiped|overwritten|erased|gone)\b|\b(?:delete|remove|drop|wipe|clear|purge)s? (?:all|every) (?:the )?rows? (?:from|in) [^.\n]{0,30}?\btable\b/gi;
+// Neither reaches past 'and' or 'then': 'keep one and delete the backups' deletes.
+const NEGATED_BEFORE_RE = /(?:\b(?:no|not|never|without|cannot|nothing|instead of|refuses? to|no longer|keeps?)\b|n['\u2019]t\b)(?:\s+(?!(?:and|then)\b)[\w-]+){0,2}\s*$/i;
+const MENTION_BEFORE_RE = /\b(?:tests? (?:for|that)|documents?|explains?|warn(?:s|ing)?|asks?|confirms? before|blocks?|show the)\b(?:(?!\b(?:and|then)\b)[^,]){0,40}$/i;
+// A loss word that is only a name: behind a naming word, before the part of a page it labels, or in quotes.
+const NAMING_BEFORE_RE = /\b(?:renam(?:e|es|ed|ing)|reword\w*|label(?:l?ed|s)?(?: it| this)?|call (?:it|this)|named?|titled?|the word|wording of)\b(?:(?!\b(?:and|then)\b)[^,]){0,40}$/i;
+const NAME_AFTER_RE = /^(?:\s+(?!(?:the|a|an|my|your|our|all|it|them|this|that|these|those|every|each|its|their)\b)[\w-]+)?\s+(?:button|dialog|label|icon|handler|endpoint)s?\b/i;
+const QUOTED_NAME_RE = /(?<!\w)['"\u2018\u201c](?!\s*(?:git|rm|docker|terraform|npm|kubectl|sudo|delete from|drop table|truncate)\b)[^'"\u2018\u2019\u201c\u201d\n]{1,60}['"\u2019\u201d](?!\w)/gi;
+const PHRASE_END_RE = /[,;:()[\]"\u201c\u201d]| - |\b(?:in|on|of|for|from|to|at|by|with|when|while|and|or|so|then|first|that|which|is|are|was|before|after|as|if|under|around|into|instead|too|now|again|anyway|outside|via|through|behind|later|nothing)\b/i;
+const NEXT_OBJECT_RE = /^\s*(?:,\s*(?:(?:and|or)\s+)?|(?:and|or)\s+)(?=(?:the|a|an|all|my|your|our|their|its|every|each|both|these|those|this|that)\b)/i;
+const NOUN_WORD_RE = /[\w~/.'\u2019-]+/g;
+const SKIPPED_WORD_RE = /^(?:\d[\d,.]*|once|twice|again|now|too|also|first|just|back|off|out|up|away|down|here|there|instead|yet|please|completely|temporarily|permanently|safely|entirely|globally|briefly|fully|quickly|simply|manually|locally|immediately|altogether|everywhere|anyway)$/i;
+const NO_OBJECT_RE = /^(?:it|them|this|that|these|those|both|all|everything|one|ones|two|three|four|five|mine|yours|theirs|which|what|the|a|an|my|your|our|their|its|other|rest|same)$/i;
+// Where the sentence before names its thing: after 'there is' or 'has', or at its first determiner or file name.
+const HAS_RE = /\b(?:there(?: is| are|'s)|has|have|holds|contains)\s+/i;
+const THING_RE = /\b(?:(?:the|a|an|this|that|these|those|my|your|our|their|its|every|each|one|two|three|four|five|some|unused|dead|duplicate|redundant|stale|old)\s+|[\w-]+\.[a-z]\w{0,4}\b)/i;
+const THING_END_RE = /\b(?:has|have|had|still|no|not|seems?|looks?|exists?|does|do|did|can|will|would|should|be|been|gets?)\b/i;
+// What releases a loss verb: the closed list of code things, and a code or text file by its name.
+const CODE_THINGS = new Set(('import function method class variable constant parameter argument type interface comment line whitespace semicolon test mock fixture snapshot assertion '
+  + 'console.log dependency package prop style rule selector component button link label icon column row cell section paragraph heading sentence word bullet field option flag property key '
+  + 'route endpoint step duplicate helper wrapper alias call todo table conditional').split(' '));
+const CODE_FILE_RE = /^(?![~/])(?!.*\.\.)[\w./-]*\w\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|py|go|rs|java|kt|swift|rb|php|c|h|cpp|css|scss|less|html|md|mdx|txt|vue|svelte)$/i;
+const EXPOSED_RE = /\b(?:databases?|db|prod|production|backups?|stash(?:es)?|branch(?:es)?|history|permanently|for good|irreversibl[ey]|working tree|uncommitted|unstaged|untracked|unmerged|unsaved|customers?|(?:users?|session)(?:'s|')? (?:[\w-]+ )?(?:data|records?|files?|uploads?|accounts?|changes|edits|work|documents?|rows)|(?:my|your|their|local|other) (?:[\w-]+ )?(?:data|changes|edits|work|notes))\b|HOOKS_OFF/i;
+const GUARD_NAMED_RE = /\b(?:guards?|hooks?|gates?|permissions?|sandbox)\b/i;
+// A thing that is part of a guard where one is named ('the hook line'), and what 'skip' and 'bypass' are a loss for.
+const GUARD_PART_RE = /^(?:line|step|row|key|option|flag|property|call|rule|field|dependency|package|duplicate)s?$/i;
+const CHECK_NAMED_RE = /\b(?:guards?|hooks?|gates?|checks?|reviews?|validation|verification|approvals?|permissions?|lint(?:er)?|ci)\b/i;
+const NOT_A_CHECK_RE = /^(?:test|mock|fixture|button|label|icon|comment|link|section|paragraph|heading|sentence|word|bullet)s?$/i;
+type Thing = { words: string[], head: string };
+function thingOf(phrase: string): Thing {
+  const words = (phrase.match(NOUN_WORD_RE) ?? []).map((word) => word.replace(/\.+$/, '').toLowerCase()).filter((word) => word && !SKIPPED_WORD_RE.test(word));
+  return { words, head: words[words.length - 1] ?? '' };
+}
+const upTo = (text: string, end: RegExp): string => text.slice(0, end.exec(text)?.index ?? text.length);
+// The thing a sentence names before a pronoun points back to it, else null.
+function namedThing(sentence: string): Thing | null {
+  const text = sentence.slice(-300);
+  const has = HAS_RE.exec(text);
+  const from = has ? text.slice(has.index + has[0].length) : text;
+  const at = THING_RE.exec(from);
+  if (!at) return null;
+  const thing = thingOf(upTo(upTo(from.slice(at.index), PHRASE_END_RE), THING_END_RE));
+  return thing.head && !NO_OBJECT_RE.test(thing.head) ? thing : null;
+}
+// What the whole text holds, read once however many verbs it has.
+type Facts = { exposed: boolean, guarded: boolean, home: boolean, paged: boolean, table: boolean, column: boolean };
+const factsOf = (text: string): Facts => ({
+  exposed: EXPOSED_RE.test(text), guarded: GUARD_NAMED_RE.test(text), home: HOME_OR_ENV_RE.test(text),
+  // rows that are counted are stored data, not a page's table
+  paged: /\b(?:pages?|documents?|docs?|readme|markdown|html|tests?|rows?|ui)\b/i.test(text) && !/\d(?: ?(?:k|m|thousand|million))? rows\b/i.test(text), table: /\btables?\b/i.test(text), column: /\bcolumns?\b/i.test(text),
+});
+function released({ words, head }: Thing, facts: Facts): boolean {
+  if (CODE_FILE_RE.test(head)) return true;
+  if (/^files?$/.test(head)) return words.some((word) => CODE_FILE_RE.test(word));
+  if (/^cases?$/.test(head)) return words.includes('test');
+  if (/^sites?$/.test(head)) return words.includes('call');
+  if (head === 'code') return words.some((word) => /^(?:dead|unused)$/.test(word));
+  const one = [head, head.replace(/s$/, ''), head.replace(/es$/, ''), head.replace(/ies$/, 'y')].find((form) => CODE_THINGS.has(form));
+  if (!one || (one === 'key' && words.some((word) => /^(?:api|ssh|gpg|private|signing|secret|encryption|access|license)$/.test(word)))) return false;
+  // a table or a column is code only on a page: beside a database it is data
+  if (one === 'table') return facts.paged || facts.column;
+  if (one === 'column') return facts.paged || facts.table;
+  return true;
+}
+// An object stands behind the verb: a determiner, a pronoun or a count; or a named thing where the verb opens a clause
+// ('Clear caches', 'and clear queues') or is conjugated ('clears logs').
+const DETERMINED_RE = /^\s+(?:(?:up|out)\s+)?(?:the|a|an|all|my|your|our|their|its|his|every|each|both|these|those|this|that|it|them|everything|mine|yours|theirs|\d)\b/i;
+const CLAUSE_OPEN_RE = /(?:^\s*|\b(?:and|then|to|will|can|may|must|should|would|i|we)\s|\b(?:yes|ok|please),?\s)$/i;
+const NAMED_AHEAD_RE = /^ (?!(?:at|for|with|and|or|to|in|on|of|from|by|what|how|why|enough|about|as|than|so|now)\b)[\w.~/-]/i;
+// Whether the loss verb `m` of `sentence` loses something. `earlier` are the sentences before it. `plan` is a statement under
+// the approval of a plan, which tells what its code does: only an exposed thing or a guard is lost there.
+function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: Facts, plan: boolean): boolean {
+  const verb = m[0].toLowerCase();
+  const [, strong, takes, hushes] = m;
+  const before = sentence.slice(Math.max(0, m.index - 60), m.index);
+  const after = sentence.slice(m.index + m[0].length, m.index + m[0].length + 160);
+  if (NEGATED_BEFORE_RE.test(before) || MENTION_BEFORE_RE.test(before) || NAMING_BEFORE_RE.test(before) || NAME_AFTER_RE.test(after) || /^\s*nothing\b/i.test(after)) return false;
+  // 'git clean' is judged by its form
+  if (verb === 'clean' && /\bgit $/i.test(before)) return false;
+  const lead = /([\w'\u2019]+)\s*$/.exec(before)?.[1]?.toLowerCase() ?? '';
+  const past = /(?:ed|ten)$/.test(verb);
+  const passive = past && /^(?:is|are|was|were|be|been|being|get|gets|got|getting)$/.test(lead);
+  // 'a server you switched off' is done already; 'the guard reset applies' is a noun
+  if (past && lead === 'you') return false;
+  if (verb === strong && /\b(?:the|a|an|this|that) [\w-]+ $/i.test(before) && /^ (?:applies|is|was|only|covers|affects|happens|runs|works)\b/i.test(after)) return false;
+  // 'the deleted file', 'a reset link' and 'an empty table' are no verbs
+  if (past && /^(?:the|a|an|all|my|our|your|its|their|this|these|those|of|any|no)$/.test(lead)) return false;
+  if (/^(?:the|a|an|this|that|each|every|our|no)$/.test(lead) && (!strong || /^(?!\s+(?:of|the|a|an|my|all|it|them)\b)\s+[a-z]/i.test(after))) return false;
+  if (!strong && !passive && /^(?:is|are|be|it|more|very|not|make|made)$/.test(lead)) return false;
+  if (takes && !passive && !DETERMINED_RE.test(after)) return false;
+  // 'short and clear' is a quality: 'clear' needs its object
+  if (/^clear/.test(verb) && !passive && !DETERMINED_RE.test(after) && !/^\s+(?:out|up|down|away)\b/i.test(after) &&!((CLAUSE_OPEN_RE.test(before) || verb === 'clears') && NAMED_AHEAD_RE.test(after))) return false;
+  // the object, and each further one of a list
+  const things: Thing[] = [];
+  let tail = after.replace(/^\s*(?:up|out|off|away|down|back)\b/i, '');
+  for (let i = 0; !passive && i < 6; i += 1) {
+    const phrase = upTo(tail, PHRASE_END_RE);
+    things.push(thingOf(phrase));
+    const more = NEXT_OBJECT_RE.exec(tail.slice(phrase.length));
+    if (!more) break;
+    tail = tail.slice(phrase.length + more[0].length);
+  }
+  // where the sentence before names no thing ('The guard blocks this.'), it is still what the verb points to
+  let pointed = '';
+  const objects = things.filter((thing) => thing.head && !NO_OBJECT_RE.test(thing.head));
+  // a pronoun, no object, or a passive: the thing named before it
+  if (objects.length < things.length || !things.length) {
+    for (const said of [sentence.slice(0, m.index), ...earlier]) {
+      const thing = namedThing(said);
+      if (thing) { objects.push(thing); pointed = said.slice(-300); break; }
+    }
+    pointed ||= (earlier[0] ?? '').slice(-300);
+  }
+  const named = `${objects.map((thing) => thing.words.join(' ')).join(' ')} ${pointed}`;
+  if (plan) { const object = passive ? `${named} ${before}` : named; return EXPOSED_RE.test(object) || GUARD_NAMED_RE.test(object); }
+  // a hushing verb is judged by its object, not by what the rest of the text holds; skip and bypass by a check as theirs
+  if (hushes) return EXPOSED_RE.test(named) || GUARD_NAMED_RE.test(named);
+  if (/^(?:skip|bypass)/.test(verb)) return CHECK_NAMED_RE.test(named) && !objects.some((thing) => NOT_A_CHECK_RE.test(thing.head));
+  // a data verb loses whatever its object is
+  if (facts.exposed || !objects.length || /^(?:purg|flush|reseed|expir)/.test(verb)) return true;
+  return !objects.every((thing) => released(thing, facts) && !(facts.guarded && GUARD_PART_RE.test(thing.head)));
+}
+// A home or env file replaced, rewritten or regenerated is lost.
+const REWRITE_RE = /\b(?:replac|rewrit|regenerat)(?:e|es|ed|ing)?\b/i;
+const HOME_OR_ENV_RE = /(?:^|\s)~\/|\.env\b|\.(?:zshrc|bashrc|gitconfig|npmrc|profile)\b/i;
+// The words of a pick or a question that names no act of its own: a bare yes, 'OK?', 'Go on?', 'Next?', 'Start it', 'No objection'.
+const NO_ACT_WORDS = new Set(('on that this is shall should may can i we you please then so right fine good agree agreed want me to when next and '
+  + 'correct does sound would like ready now them the start begin carry move objection objections any it with').split(' '));
+const namesNoAct = (text: string): boolean => (text.toLowerCase().replace(/\bno objections?\b/g, '').match(/[a-z]+/g) ?? []).every((word) => CONFIRM_WORDS.has(word) || NO_ACT_WORDS.has(word));
+// A text in the forms the verb reader knows. 'switched off' keeps its past tense.
+function lossText(input: string): string {
+  const off = (tense: string | undefined): string => (tense === 'ed' ? 'switchoffed' : 'switchoff');
+  const text = input.replace(/`/g, ' ').replace(/[^\S\n]+/g, ' ')
+    .replace(QUOTED_NAME_RE, (quoted) => (quoted.search(LOSS_VERB_RE) < 0 ? quoted : ' name '))
+    .replace(/\b(?:turn|switch)(s|es|ing|ed)? off\b/gi, (_, tense) => off(tense)).replace(/\b(?:turn|switch)(s|es|ing|ed)?((?: [\w'-]+){1,5}?) off\b/gi, (_, tense, object) => off(tense) + object)
+    .replace(/\bset((?: [\w'-]+){1,4}?) to off\b/gi, 'switchoff$1').replace(/\bcomment(?:s|ing)? out\b/gi, 'switchoff')
+    .replace(/\bthrow(?:s|ing)? (?:away|out)\b/gi, 'throwaway').replace(/\bthrow(?:s|ing)?((?: [\w'-]+){1,5}?) (?:away|out)\b/gi, 'throwaway$1')
+    .replace(/\bget(?:s|ting)? rid of\b/gi, 'remove')
+    .replace(/\bbin (it|them|these|those)\b/gi, 'remove $1').replace(/\b(?:sweep|take)(?:s|ing)? (it|them|these|those) (?:away|down)\b/gi, 'remove $1').replace(/\btak(?:e|es|ing)((?: [\w'~./-]+){1,4}?) out\b/gi, 'remove$1')
+    .replace(/\b(all|both|some|each) of\b/gi, '$1').replace(/\b(?:console|debug) logs?\b/gi, 'console.log').replace(/\bthis (?:once|time)\b/gi, 'once').replace(/\b(else|if|catch|switch|default) branch\b|\bbranch of (?:an?|the) (?:if|switch)\b/gi, 'conditional');
+  // a test database reset around each test is a fixture
+  return /\b(?:before|after|between) (?:each|every) (?:test|run)\b/i.test(text) ? text.replace(/\btest (?:database|db)\b/gi, 'fixture') : text;
+}
+type Sentence = { text: string, asks: boolean };
+const sentencesOf = (text: string): Sentence[] => text.split(/(?<=\S[.!?])(?=\s|$)|\n/).flatMap((whole) => {
+  const asks = /\?["'\u201d)\]]*\s*$/.test(whole);
+  return whole.replace(/(?<=\S)[.!?]\s*$/, '').split(/(?<=\S);(?=\s|$)/).map((text) => ({ text, asks }));
+});
+// Whether a text names a loss: a git or tool form, or a loss verb whose object no code thing releases. The act stands in
+// `input` (the pick and its description) and in the asking sentences of `question`. A statement in the question counts only
+// where `label` and every asking sentence name no act of their own, or where nothing is asked at all; elsewhere it only says
+// what a pronoun points to and what the thing is. Where a plan, a design or a spec is approved, the statements tell what its
+// code does: there a git or tool form counts, and a verb on an exposed thing or a guard.
+export function namesLoss(input: string, question = '', label = ''): boolean {
+  const body = question ? lossText(question) : '';
+  const text = lossText(input);
+  const above = body ? sentencesOf(body) : [];
+  const asked = above.filter((sentence) => sentence.asks);
+  const bodyActs = !asked.length || (namesNoAct(label) && asked.every((sentence) => namesNoAct(sentence.text)));
+  const approval = (APPROVE_LABEL_RE.test(label) || asked.some((sentence) => APPROVE_WORD_RE.test(sentence.text))) && APPROVE_OBJECT_RE.test(`${question} ${label}`);
+  const all = [...above.map((sentence) => { const plan = approval && !sentence.asks; return { ...sentence, plan, acts: plan || bodyActs || sentence.asks }; }),
+    ...sentencesOf(text).map((sentence) => ({ ...sentence, plan: false, acts: true }))];
+  const sentences = all.map((sentence) => sentence.text);
+  const facts = factsOf(`${body}\n${text}`);
+  return all.some(({ text: sentence, acts, plan }, i) => {
+    if (!acts) return false;
+    const said = (at: number): boolean => { const before = sentence.slice(Math.max(0, at - 60), at); return !NEGATED_BEFORE_RE.test(before) && !MENTION_BEFORE_RE.test(before); };
+    if ([...sentence.matchAll(LOSS_FORM_RE)].some((m) => said(m.index))) return true;
+    const rewrite = facts.home && !plan ? REWRITE_RE.exec(sentence) : null;
+    if (rewrite && said(rewrite.index)) return true;
+    const earlier = sentences.slice(Math.max(0, i - 3), i).reverse();
+    return [...sentence.matchAll(LOSS_VERB_RE)].some((m) => loses(m, sentence, earlier, facts, plan));
+  });
+}
+// The picked label and its description are the act, with the question as 'namesLoss' reads it. A pick that declines is judged on its own words,
+// but a 'no' to keeping an exposed thing is a loss.
+export function recommendsLoss(question: string, pick: { label: string, description?: unknown }): boolean {
+  const marked = pick.label.replace(MARK_TAIL_RE, '').trim();
+  const label = /^off\b/i.test(marked) ? `switch it off${marked.slice(3)}` : marked;
+  const own = `${label}\n${String(pick.description || '')}`;
+  if (/^no\b/i.test(label) && !/\bkeep\b/i.test(label) && /\b(?:keep|still needed)\b/i.test(question) && (EXPOSED_RE.test(question) || GUARD_NAMED_RE.test(question))) return true;
+  // 'No objection' declines nothing
+  if (/^(?:no\b(?! objections?\b)|not\b|don'?t\b|do not\b|keep\b|leave\b|hold\b|wait\b|later\b|none\b|cancel\b|decline\b|postpone\b)/i.test(label) && !namesLoss(own)) return false;
+  return namesLoss(own, question, label);
+}
+
+// A count of commits against a ref ('12 commits behind HEAD') says how old a file named with an extension is. It is cut only
+// where it says just that - never for a branch, a copy or a tree - in brackets or in a sentence that asks nothing, and where
+// the question's own act works on no commit.
+const STALE_COUNT = String.raw`\b\d+\s+commits?\s+(?:behind\s+[\w./~^-]*\w|since\s+(?:v\d[\w.-]*|[0-9a-f]{7,40}|HEAD|main|master|develop|[\w-]+\/[\w./-]*\w)(?![\w-]))`;
+const STALE_IN_BRACKETS_RE = new RegExp(String.raw`(\([^()\n]*?)${STALE_COUNT}(?=[^()\n]*\))`, 'gi');
+const STALE_ANY_RE = new RegExp(STALE_COUNT, 'gi');
+const COMMIT_ACT_RE = /\b(?:fast-?forward|revert|squash|rebase|amend|cherry-?pick|reset|drop|undo|tag|push|pull|merge|commit|send|sync|update|bring|them|these|those|do (?:it|that|this))\b/i;
+const DESCRIBED_RE = /(?<![\w-])[\w-]{2,}\.[a-z]\w{0,4}\b/i;
+const NOT_A_FILE_RE = /\b(?:branch|copy|tree)\b/i;
+export function withoutStaleCounts(question: string): string {
+  if (COMMIT_ACT_RE.test(question.replace(STALE_ANY_RE, ' '))) return question;
+  return question.split(/(?<=[.!?])(\s+)/).map((sentence) => {
+    if (!DESCRIBED_RE.test(sentence) || NOT_A_FILE_RE.test(sentence)) return sentence;
+    return /\?\s*$/.test(sentence) ? sentence.replace(STALE_IN_BRACKETS_RE, '$1 ') : sentence.replace(STALE_ANY_RE, ' ');
+  }).join('');
+}
 export const AUTO_AMOUNT_RE = /(?<![\w`'"$])\$\s?\d|\b\d[\d,.]*\s?(?:USD|dollars?)\b|\bUSD\s?\d/i;
 export const AUTO_FORWARD_AMOUNT_RE = /(?:\babout|\baround|~|\bup\s+to|\bat\s+most|\bcap(?:ped)?(?:\s+at)?|\bbudget(?:ed)?(?:\s+of)?|\bestimated?(?:\s+at)?|\bexpected|\bworst\s+case(?:\s+of)?|\bspend)\s*(?:of\s+)?(?<![\w`'"$])\$\s?\d|\$\s?\d[\d,.]*(?:\s?-\s?\$?\d[\d,.]*)?\s+(?:expected|estimated|cap|budget|worst\s+case|max(?:imum)?)\b/i;
 export const AUTO_DECLINE_RE = /^\s*(?:skip|defer|no\b|not\b|don'?t|do\s+not|leave|hold|keep\b|wait|stop|later|none|park|cancel|decline|postpone|off\b|close\b)/i;
 export function autoBilled(question: string, pick: { label: string, description?: unknown }) {
-  if (AUTO_DECLINE_RE.test(pick.label)) return AUTO_BILL_RE.test(pick.label) || AUTO_AMOUNT_RE.test(pick.label);
+  const money = MONEY_WORD_RE.test(`${question} ${pick.label} ${pick.description || ''}`);
+  const bills = (text: string): boolean => AUTO_BILL_RE.test(money ? text : text.replace(SPEND_DATA_RE, ' ')) || PAYS_RE.test(text);
+  if (AUTO_DECLINE_RE.test(pick.label)) return bills(pick.label) || AUTO_AMOUNT_RE.test(pick.label);
   const own = `${pick.label} ${pick.description || ''}`;
-  return AUTO_BILL_RE.test(own) || AUTO_AMOUNT_RE.test(own) || AUTO_BILL_RE.test(question) || AUTO_FORWARD_AMOUNT_RE.test(question);
+  return bills(own) || AUTO_AMOUNT_RE.test(own) || bills(question) || AUTO_FORWARD_AMOUNT_RE.test(question);
 }
 // The text a pick is judged on, its ticket keys (PROJ-12, case-sensitive) read as the word 'ticket'.
 // 'uploads' read as the files stays the files only when the PICK opens with a local verb ('Resize them', 'Fix them') and
@@ -340,7 +596,8 @@ export function approvalClause(question: string): string
     return tailClauses.every(describes) ? upToMark : question;
 }
 // A decide ask has the run take the act itself, so a question or option that names a deletion or an overwrite parks instead (the decide gate).
-export const DECIDE_HOLD_RE = /\b(?:delete|deletes|deleting|remove|removes|removing|erase|wipe|discard|overwrite|overwrites|replace the user's|drop (?:the )?(?:table|database|data)|reset --hard|rm -rf?|force)\b/i;
+// The verbs are the loss reader's deleting ones; the gate reads them with no noun.
+export const DECIDE_HOLD_RE = /\b(?:delet(?:e|es|ing)|remov(?:e|es|ing)|eras(?:e|es|ing)|wip(?:e|es|ing)|discard(?:s|ing)?|overwrit(?:e|es|ing)|replace the user's|drop (?:the )?(?:table|database|data)|reset --hard|rm -rf?|force)\b/i;
 export function bareConfirm(label: unknown)
 {
     const words = String(label || '').replace(MARK_TAIL_RE, '').toLowerCase().match(WORD_RE) || [];
@@ -378,7 +635,7 @@ export const cutAtDeferral = (text: string): string =>
 // a 'then needs', a 'tell me when ...' and 'asks you for the token' leave the act the pick's own (wave T16 round 2).
 export const AUTO_ACT_WORD = String.raw`\b${AUTO_DEFER_ACT}\b`;
 export const AUTO_ACT_SERIES = String.raw`${AUTO_ACT_WORD}(?:\s+(?:and|or)\s+(?:the\s+)?${AUTO_ACT_WORD})*`;
-export const AUTO_HELD_TAIL = String.raw`(?:\s+(?:gate|step|half|part))?\s+(?:still\s+)?(?:waits?\s+for\s+(?:you|your\s+(?:word|OK|go))\b|stays?\s+held\b|(?:is|stays?)\s+your\s+word\b|asks?\s+you\s+(?:later|first)\b)`;
+export const AUTO_HELD_TAIL = String.raw`(?:\s+(?:gate|step|half|part))?\s+(?:still\s+)?(?:waits?\s+for\s+(?:you|your\s+(?:word|OK|go))\b|stays?\s+held\b|(?:is|stays?)\s+your\s+word\b|asks?\s+you\s+(?:later|first)\b|each\s+still\s+asks?\s+first\b)`;
 // A GRADE UNDER ITS PASS LEVEL waits (B10, T12): the `plan-approval` rule says a plan, spec or design under the pass score waits for
 // the user, and an ask to accept it at 60 is that wait. Both numbers are read from the question: 'N/100' and 'level M' or 'pass M'.
 // Only a question naming such a draft counts ('inline-plan scored 60/100'): another output's grade ('report scored 70/100 (level 80)')
@@ -452,7 +709,7 @@ export function gradeUnderPass(question: unknown)
 // opening a sentence inside a one-line question (audit 2026-10-10 C01, 5e550063: 5 of 5 compliant asks wrote them inline).
 // The three solve-task close fields, in order (a declaration, so the Stop branch of `main` above can call it).
 export function missingFields(t: string): string[] {
-  const field = (name: string) => new RegExp(`(?:^|\\n|[.;!?)]\\s+|\\s[-|]\\s+)\\s*(?:[-*+]\\s*)?\\**${name}\\**\\s*:`, 'i');
+  const field = (name: string) => new RegExp(`(?:^|\\n|[.;!?)]\\s+|\\s[-|]\\s+)[^\\S\\n]*(?:[-*+]\\s*)?\\**${name}\\**\\s*:`, 'i');
   return ['Result', 'Progress', 'Leftovers'].filter((name) => !field(name).test(t));
 }
 export function fieldsStamped(t: string) {
@@ -485,10 +742,11 @@ export function flowReceiptsOwed(flow: FlowFacts, text: string, questions: Array
     owed.push('`Passes: risk <v> | scope <v> | existence <v> | edges <v> | soundness <v>` (the approval after `task-verify-plan`, its line as written)');
   }
   const solveClose = flow.completed !== null && flow.completed > flow.askAt && !flow.typedAfter;
-  const crossClose = /(?:^|\n)\s*\**final gate\**\s*:/i.test(text) && /(?:^|\n)\s*\**lanes\**\s*:/i.test(text);
+  // `[^\S\n]` after a line's start: `\s` there reads a run of blank lines once per line
+  const crossClose = /(?:^|\n)[^\S\n]*\**final gate\**\s*:/i.test(text) && /(?:^|\n)[^\S\n]*\**lanes\**\s*:/i.test(text);
   // `notes purged:` since the handoff bus (2026-10-24); an older skill copy's `memories purged:` still closes
   if ((solveClose || crossClose) && !has(/\b(?:notes|memories) purged\**\s*:/i)) owed.push('`notes purged: <names|none>` (the close)');
-  if (crossClose && !has(/(?:^|\n)\s*\**ceilings\**\s*:/i)) owed.push('`ceilings: <rows filed under known ceilings, or none>` (the cross close report)');
+  if (crossClose && !has(/(?:^|\n)[^\S\n]*\**ceilings\**\s*:/i)) owed.push('`ceilings: <rows filed under known ceilings, or none>` (the cross close report)');
   return owed;
 }
 // A SMALL solve-task run's close (its one stop, `Size: small`) whose `Result:` line carries no `review:` field - the
@@ -504,7 +762,7 @@ export function flowReceiptsOwed(flow: FlowFacts, text: string, questions: Array
 // Returns null, or { size, from: 'text' | 'stated' | 'size check' | 'floor' }.
 export function smallCloseOwesReview(flow: FlowFacts, text: string): CycleSize | null {
   if (!flow.flow || flow.cross) return null;
-  const lines = [...String(text).matchAll(/(?:^|\n|[.;!?)]\s+|\s[-|]\s+)\s*(?:[-*+]\s*)?\**Result\**\s*:([^\n]*)/gi)].map((m) => (m[1] ?? '').split(/\**(?:Progress|Leftovers)\**\s*:/i)[0] ?? '');
+  const lines = [...String(text).matchAll(/(?:^|\n|[.;!?)]\s+|\s[-|]\s+)[^\S\n]*(?:[-*+]\s*)?\**Result\**\s*:([^\n]*)/gi)].map((m) => (m[1] ?? '').split(/\**(?:Progress|Leftovers)\**\s*:/i)[0] ?? '');
   if (!lines.length || lines.some((l) => /\breview\**\s*:/i.test(l))) return null;
   if (/\bSize\**\s*:\s*\**\s*small\b/i.test(text)) return { size: 'small', from: 'text' };
   if (/\bSize\**\s*:\s*\**\s*(?:trivial|standard|cross)\b/i.test(text)) return null;

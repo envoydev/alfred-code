@@ -6,10 +6,10 @@ import path from 'node:path';
 import { resultsOf } from './own-lines.mts';
 import type { TranscriptRow } from './discard-consent.mts';
 
-// One call's time: its own row's, and its result row's.
-export interface Span { from: number; to: number }
+// One call's time: its own row's, and its result row's; `place` is where the call's row stands in the file.
+export interface Span { from: number; to: number; place: number }
 // One Write or Edit of a file and when it was called; `tool` '' is a call whose outcome is not known.
-export interface Op { tool: string; input: Input; created: boolean; original: unknown; from: number }
+export interface Op { tool: string; input: Input; created: boolean; original: unknown; from: number; place: number }
 export interface Made { trees: Map<string, Span>; created: Set<string>; wrote: Map<string, Span>; ops: Map<string, Op[]> }
 interface Input { command?: string; file_path?: string; content?: unknown; old_string?: unknown; new_string?: unknown; replace_all?: unknown; edits?: unknown; run_in_background?: boolean }
 
@@ -106,6 +106,8 @@ export function madeBy(rows: TranscriptRow[], judged: unknown): Made
         const content = row && row.type === 'assistant' && row.message && row.message.content;
         if (!Array.isArray(content)) continue;
         const cwd = typeof row.cwd === 'string' && path.isAbsolute(row.cwd) ? row.cwd : null;
+        // A row with no place stands before every message, so what it made is not the run's to take.
+        const place = (row as { place?: number }).place ?? -1;
         for (const block of content)
         {
             if (!block || block.type !== 'tool_use' || !block.input || (judged && block.id === judged)) continue;
@@ -122,12 +124,12 @@ export function madeBy(rows: TranscriptRow[], judged: unknown): Made
                 if (real === null) continue;
                 const created = block.name === 'Write' && done?.result?.type === 'create';
                 const original = (done?.result as { originalFile?: unknown } | undefined)?.originalFile;
-                made.ops.set(real, [...made.ops.get(real) ?? [], { tool: done ? String(block.name) : '', input, created, original, from: Date.parse(String(row.timestamp)) }]);
-                if (done) made.wrote.set(real, { from: Date.parse(String(row.timestamp)), to: done.at });
+                made.ops.set(real, [...made.ops.get(real) ?? [], { tool: done ? String(block.name) : '', input, created, original, from: Date.parse(String(row.timestamp)), place }]);
+                if (done) made.wrote.set(real, { from: Date.parse(String(row.timestamp)), to: done.at, place });
                 if (created) made.created.add(real);
             }
             if (!done || block.name !== 'Bash' || input.run_in_background) continue;
-            const span = { from: Date.parse(String(row.timestamp)), to: done.at };
+            const span = { from: Date.parse(String(row.timestamp)), to: done.at, place };
             const add = TREE_ADD_RE.exec(command);
             const dir = add ? folderOf(folderOf(cwd, add[1]), add[2]) : null;
             if (dir !== null) made.trees.set(dir, span);

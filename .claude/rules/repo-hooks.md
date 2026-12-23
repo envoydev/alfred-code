@@ -116,7 +116,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   itself and no hook sees it (measured 2.1.322), so `/mode-auto-run <request>` and the mode keys set by hand are the
   switches. THE MODE BLOCK (mode commands v2 stage 3, 3.11.0): each command writes its key into the env of the
   checkout's own settings.local.json through `mode-settings.mts writeModes` (`repo-installer.md`, 'The mode block') -
-  `auto-run on` writes `ALFRED_CODE_AUTO_RUN=1` and `ALFRED_CODE_AUTO_COMPACT=1`, `scoring on|off [level] [level [stall] | rounds <n> | <n>]` the
+  `auto-run on` writes `ALFRED_CODE_AUTO_RUN=1` and `ALFRED_CODE_AUTO_COMPACT=1`, `scoring on|off [level] [level [stall] | stall <n> | rounds <n> | <n>]` the
   scoring keys (three) - and the mode stays on, new sessions included, until its off; every hook reads it through
   `layout.applyVariables`, and an auto-run `1` counts only from the checkout's own untracked file
   (`mode-settings.mts autoRunHeld` / `hook-prelude-approval.mts autoRunStanding`: a tracked or unvouched one is said, never taken). A joined child with no value of its own reads each mode key from the nearest workspace member that holds it, that member's mode file before its `variables.json` (`layout.inheritedModes`, `mode-settings.mts autoRunInherited`), an inherited `1` under the same untracked-and-vouched bar, and every state line names the member (`ON (from <rel>)`, `inherited from <rel>`). A session started in a child's sub-folder reads the child's chain: `layout.applyVariables` first resolves the folder it is handed to the project that owns it (`owningProject`, the nearest folder up to the git top holding the install record), and the mode file stays the one Claude Code reads for the launch folder (`modeFile`).
@@ -172,6 +172,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   in real transcripts the narrowed pattern drops 91 hits, all of those shapes or a `/purchases/` path, and adds none);
   under a live auto-run stamp of this session (`autoRun`) the new-cycle fresh-option deny and the fresh-session note
   route stand down too, so no deny turns an auto-answered ask into one that waits; the other two routes: PARK (a question opening 'waits for you:' that is no approval (where each waiting question states a design or product reason in its first sentence `WAIT_DESIGN_RE`, and no held word `WAIT_HELD_RE`, no undo verb beside its object `WAIT_UNDO_RE`, no fact only the user knows `USER_FACT_RE` and nothing `decideGate` holds is in the ask, the deny adds `WAIT_DESIGN_HINT`: ask a design choice without the prefix, and D1 answers it; part `guard-stop-contract:wait-hint`), an outward pick, a billed run, an ask the English list cannot read, a commit or push consent the typed prompt did not give: `auto-ask-parked`) and DECIDE (a question with no single mark - a multi-select, a doubled or missing mark, a grade under its pass level - that `decideGate` finds nothing held in: `DECIDE_HOLD_RE` deletion or overwrite, an outward act, a billed run, unreadable text and a consent option all park it, and a decide beside a parking question parks the whole ask; the deny says 'take the option you would recommend' and the run logs `auto: <question> -> <choice>`, an `auto-ask-decided` row). A commit or push consent the user's typed word already covers is `auto-ask-covered` ('your word covers it'): the gate's `trivialConsent` counts a person's answer only, never this hook's own answer. The loop guard (`spendAutoDeny`, a marker per ask, typed prompt and work cycle) turns the same ask sent again with no work between into one `auto-ask-repeat` row and a 'stop asking' deny. A throw anywhere in the route keeps the ask with the user: it is never denied on a half-read verdict. A print-mode run (`printMode`) is still answered; with no prelude nothing is routed. Claude Code's own idle timeout (`afkTimeoutMs`, above) closes an ask the user does see, as before;
+  where the newest typed prompt asks for questions (`asksForQuestions`), auto-run answers no ask of that request
+  (`auto-ask-asked-for`), and a turn that puts a question is not sent back to the run;
+  an ask that recommends a loss is parked (`LOSS_RE`): work not the run's discarded, a guard switched off, or stored
+  data, a backup, unmerged work or a folder outside the project deleted;
   and it sends a Stop back to the run while the stamp is live for this session AND its run marker stands
   (`auto-continue`, bounded by the Stop chain's `workSince`: held again only after a tool call; counted per marker beside
   the chain marker, `<marker>.auto` keyed `<session>@<marker mtime>`, and the 50th Stop passes with one
@@ -198,7 +202,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   Its refusal is read only where it opens with `<cross-session-message` or '[SYSTEM NOTIFICATION' and its origin is absent
   or `human` (`REFUSING_OPENER_RE`): that one ends an older word, for the receipt route and a large commit too, and every
   other harness row is passed over whole. The other readers
-  take the whole text. A run ends on a stop typed since its marker was written (`endRunOnTypedStop`, `scoringStopText`), so a later
+  take the whole text. A yes to a commit, a push or a merge is a closed shape and a no is read wide, and no function serves
+  both: an act on nothing refuses it ('commit nothing', `NOTHING_OBJECT`), a file name or a compound name is no act word
+  (`nameRole`), 'make a PR' or 'produce a PR' opens the push only as the whole message (`madePrAsk`), 'prepare a PR' never
+  does (`PREPARED_PR`), and a receipt's picked label counts only where an ask of this session was answered with it and the
+  label says yes to the act the gate holds. A picked or typed no takes an earlier pick back, for the act its question asks
+  alone (`takenBack`, `pickedNo`). The shell and file dispatchers refuse a call past half of their row's time limit, before
+  the next guard, and name the guard and the seconds spent (`DEADLINE_MS`): a call the harness kills at the limit leaves no
+  reason and no row. A run ends on a stop typed since its marker was written (`endRunOnTypedStop`, `scoringStopText`), so a later
   message never takes the stop back and a later typed run, with its newer marker, is held again. A hand-written stamp (task-solve's, no `session:` line) is never held there. The compaction point is no runtime act: Claude Code reads `autoCompactWindow` when
   claude launches (measured 2026-10-14 on 2.1.299: written mid-session it changed nothing, set before the start it
   compacted at 76k of a 100k window; a /clear keeps the launch's window - 2026-11-19, a session cleared 21 s after the mode was saved compacted at 967.6k of 1M; re-measured the same day on 2.1.328 with a 100k window saved mid-session: the /clear-started session reached 193k with no compaction, the next launch compacted at 73.8k), so the mode block's writer sets it per model where the checkout compacts instead
@@ -305,7 +316,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   carries it too (audit 2026-10-30 HK-21, the plan's ruling: a crashed `file-guards.js` let a Read of a credential file
   through), so a broken install blocks every Read, Edit, Write and Grep as well; the secret guard's own
   filesystem-server row carries it too (hooks audit 2026-11-19 B6-S3), and so does the commit gate's own
-  `^mcp__.*` row (`guard-ungated-commit.js`, the user's pick of 2026-12-09, in `BLOCK_ON_FAILURE`). The plugin entry sets it
+  `^mcp__.*` row (`guard-ungated-commit.js`, the user's pick of 2026-12-09, in `BLOCK_ON_FAILURE`). So do the
+  `^mcp__.*` file-tool rows of `guard-cross-project-write.js` and `guard-config-protection.js`, at 30 s each. The plugin entry sets it
   also on the two Bash PreToolUse rows of the setup gates, `run-dir-gate.js` and `guard-layer-table.js`
   (`build-marketplace.mts`; they are no copy-route hooks, so `BLOCK_ON_FAILURE` does not list them); the layer-table's
   `AskUserQuestion` rows keep the default, since a slow hook there would stop the user's own answers. Every other hook
@@ -316,10 +328,11 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   the dispatchers' `onFailure: "block"` refuses every shell and file call. The core's `library-stamp.js` says so once, on a
   `startup` SessionStart only (not a resume, compact or clear), and init and update print the same line, both from
   `scripts/install/node-path.mts` (`nvmPathWarning`, pure, read from the plugin's own tree and failing open to no line where an
-  older layout lacks it). It reads `process.execPath` and the PATH at that start: no `~/.nvm/current/bin/node` that exists on
-  the PATH (a dangling link does not count) is the whole test. What it does not cover: Windows, fnm, Volta, asdf and a node
+  older layout lacks it). It reads `process.execPath`, the PATH and nvm's alias files at that start: a node from one
+  version folder gets no line only where nvm's default starts that version, and one reached through
+  `~/.nvm/current/bin` is warned too. What it does not cover: Windows, fnm, Volta, asdf and a node
   moved by hand, and a user who sees the line and keeps the versioned node - the hooks then fail as before, and the fix stays the
-  user's shell profile (`export NVM_SYMLINK_CURRENT=true`, `nvm alias default <version>`, `nvm use default`).
+  user's lasting default, `nvm alias default <version>` (`NVM_SYMLINK_CURRENT` is no longer advised).
   A GUARD ASKS BEFORE IT BLOCKS (guards ask instead of block, 2026-11-25): every PreToolUse block goes through
   `askOrBlock(input, reason, { env, guard })` in `hook-prelude.mts`, the one place a block decides - with `canAsk(input, env)`,
   `blockVerdict` and `blockExitCode` beside it - and each guard's own `blockCall` is one call to it. A block that names a safe route is a deny with the route, never an ask;
@@ -350,7 +363,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   reason and marks them handed before it answers, so a Yes would run the change before the docs reach the model and a No
   would drop them (hooks audit 2026-11-29 B12-PS1). `canAsk` never reads the auto-run stamp, so the park decision sits
   in `guardMode` (at level `high` nothing parks): under auto-run a routine act parks always,
-  and a critical act parks when the user is away (10 minutes with no typed message) or at level `low`.
+  and a critical act parks when the user is away (`awayNow`: 10 minutes with no typed or queued message and no answered
+  ask, `userHeardAt` / `heardLately`) or at level `low`.
   **A parked act is asked again** (2026-12-22): `parkAct` also appends `{ ts, key }` to `<parked file>.seen` (the key a
   sha256 of the tool name and the whole command or path, at most 200 rows, never cleared by `clearParked`; the sweep
   takes old `.seen` files and never the parked list). A routine act whose key was parked before the user's newest plain
@@ -372,16 +386,26 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   one whose folder name, or parent folder's name where that is not the repository, stands in the command, the one the
   `rm` runs in aside, and every one where the command lists the worktrees; a variable that every mention in the command
   fills from one `mktemp` call that makes its folder is no worktree), with one 10 s deadline for its git calls. Its
-  limits: it does not read `xargs rm -rf`, `find -exec` or `-delete`, `trash`, an interpreter's delete, PowerShell
+  A `find` with `-delete` and no test is read as a recursive `rm` of its start points. Its
+  limits: it does not read `xargs rm -rf`, `find -exec`, a `find -delete` with a test, `trash`, an interpreter's delete, PowerShell
   `Remove-Item`, a removal inside a script, `rm -rf <tree>/src`, `rm -rf "$DIR"` with `DIR` set before the command, another
   repository's worktree deeper than one level under the target, or a `chmod` where `core.fileMode` is false; an untracked
   link is no work. A missing or broken module judges no
-  removal, but for a forced `git worktree remove`, which then asks. It stands on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain
-  asks (so the route ends at a compaction), and a refusal in the words the guard knows, in any message but a push-only
-  one, holds everything. No word of
-  a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
-  and a folder named in `AllowWriteOutside` needs no ask. `prompt-asked.mts` is a stub that says no, kept for the one call
-  left in the outside guard's write half. Any doubt or missing module of the route asks, all
+  removal, but for a forced `git worktree remove`, which then asks. **What holds it, and for how long** (`run-words.mts`):
+  a refusal or limit on changing, deleting or discarding, an ask-me-first, unreadable text, a declined prompt or an ask
+  with no answer holds for the session; a stop (an interrupt included) holds until the next go-ahead or message that asks
+  for work (a closed shape: a work verb with its object, 'can you' before one, or the next item - never what the person
+  says they will do); every other message only makes older work older. Older is by the clock and by place in the file, both, and
+  it holds for every file, in a worktree or not. `run-messages.mts` reads the whole transcript through `run-scan.mts`,
+  whatever its size, past compactions: every row is parsed, so ids, parents and boundary links are the row's own fields;
+  a summary row is no person's word; a torn row, a parent that is nowhere, or a boundary whose logical parent is absent
+  and whose preserved segment does not hang from a row read before it gives no run. Nothing is kept between calls (a
+  kept answer is a file the run could plant), and the scan's own 20 s deadline ends in an ask. A removal of a worktree
+  also asks where it, or an initialised submodule of it, holds an ignored file or a skip-worktree / assume-unchanged
+  file, auto-run on or off. Skipped are a build folder git ignores as a whole (`REBUILT_DIR_RE`, `bin/` not among them)
+  and a generated file by its ending (`REBUILT_FILE_RE`), both in `guard-catastrophic-rm-trees.mts`. The ask names up to
+  three and the true count; a submodule git cannot read asks. No word of a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
+  and a folder named in `AllowWriteOutside` needs no ask. Any doubt or missing module of the route asks, all
   are `HOOK_MODULES` modules, and the route is not consulted by the secret, web-code, force-push or commit guards. No
   shipped text hands the user a `!` command (lint check 75).
   `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `variables.json`;
@@ -430,7 +454,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   (`--include=` / `--exclude=` / `--exclude-dir=`, `-name` / `-path` and their `i` forms, a brace list expanded one
   word per alternative) and a bare word opening with `=` (`=====`, a `==` outside `[[ ]]` / `(( ))`) are single-quoted
   and every guard judges the fixed command (`updatedInput`, a guard's own rewrite of it wins; zsh aborts the whole
-  command on either - 44 aborted scans in one session); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
+  command on either - 44 aborted scans in one session; in `auto` permission mode no input is changed: the call is denied
+  at every guard level and the command given back quoted); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
   `tail -f` / `-F` / `--follow` - and on the PowerShell tool a `while` / `do` loop that runs `Start-Sleep` or a
   `Get-Content -Wait`, read with its strings and comments blanked and no bound (hooks audit 2026-11-29 B13-RG1) - is
   blocked, naming `run_in_background` and the Monitor tool (a `while read` loop, a
@@ -675,12 +700,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     literal span on the file (`head -n 9999`, `sed -n 1,99999p`, `tail -n +2`, PowerShell's `Get-Content -TotalCount` /
     `-Tail`, a row of the range cap like a head or tail span - hooks audit 2026-11-29 B7-RG1) is a dump when it prints
     past THRESHOLD lines and more than half the file; a glob of any
-    sweep extension (`cat skills/*/SKILL.md`) and a listing substitution (`cat $(find ...)`) are sweeps; any other
+    sweep extension (`cat skills/*/SKILL.md`) and a listing substitution (`cat $(find ...)`) are sweeps (one `find` for one
+    literal name in known plain folders is sized instead); any other
     extension printed whole to the terminal past BIG_BYTES is blocked, as the Read half blocks it (route gap S2), unless a
     program reads the output (`| jq`). On the Read half a rendered image (PNG, JPEG, GIF, WebP - its pixels, at most 4,784
     visual tokens, are sent, never its bytes: platform.claude.com/docs/en/build-with-claude/vision) and a PDF Read naming
     `pages` pass the size test, extensions match in any case, and the 60% range cap is a per-session log of ranges
     appended before each verdict and replayed in order, keyed by real path, so parallel Reads cannot each pass it.
+    The main session's compaction restarts its count (`markRangesCompacted`, called by the fresh-session start hook).
     Audit 2026-10-10 C11: a row counts only for its own actor (the main session, or a seat by `agent_id`) and file
     version (mtime and line count); the cap does not bind `code-quality-analyzer` (bare or `alfred-code:`, by the payload's
     `agent_type` beside an `agent_id` - audit 2026-10-14 HK16, the user's ruling: its 85 runs made 143 of a week's 277
@@ -817,10 +844,17 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `.sample` / `.template` / `.dist` name): the masker shows every value of one a command names, a Read of one
     is blocked and `--redacted` of one masks every live value, whatever its keys; a diff
     of one and a walk's line out of one take the store's rule. EXACT TEXT ONLY: an encoded, split or reversed print is not
-    caught - leak protection, never a wall. Past `MASK_BUDGET_MS` (5 s from process start) `stdout` becomes `output
-    withheld: the masker ran out of time` and `stderr` empty (`mask-withheld`); a throw while it reads or masks gives
-    `output withheld: the masker failed` and one `mask-error` row naming the error's class (hooks audit 2026-11-19 B6-S1:
-    a crash exited 1, and a failed PostToolUse hook left the output unmasked); an image and empty output pass; a
+    caught - leak protection, never a wall. Past `MASK_BUDGET_MS` (5 s from process start) `stdout` becomes `The command
+    ran. Check the files it changed before you run it again. output withheld: the masker ran out of time` and `stderr`
+    empty (`mask-withheld`). The budget is a HARD limit: the value read and the line pass run under a `vm` time limit,
+    which stops a loop or one regex call where it stands, since a hook killed at its 10 s leaves the output as printed.
+    UNDER THE NODE FLOOR the entry itself answers a PostToolUse call, and one it cannot read, with a withheld text and
+    exit 0; every other call fails with the floor line (`onFailure: "block"` blocks PreToolUse). A throw while it reads or masks gives `output withheld: the masker
+    failed` and one `mask-error` row naming the error's class (hooks audit 2026-11-19 B6-S1:
+    a crash exited 1, and a failed PostToolUse hook left the output unmasked). NO PATTERN here may cost the square of a
+    line's length (G2-16: a padded or dotted line of 30 to 60 KB took 8 to 50 s and lost an edit script's output, and a
+    glob word with many stars took minutes): an unanchored pattern starts only where a match can start, a lazy part ends
+    on a non-space, and nothing is capped, since a cap would skip; an image and empty output pass; a
     `tool_response` that is no object with string `stdout` and `stderr` passes with one `mask-shape` probe row; a run past
     `MASK_SLOW_MS` (1 s) writes one `mask-slow` row with its ms and the files read. A `mask` row carries the count, the
     sources (`named`, `well-known`, `store`, `env`, `shape`), file basenames and ms - never a value (`ledgerRow`,
@@ -940,6 +974,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     from `layout.planFiles`, so a plan folder spends the waiver through its `status.json` - `completedAt` set, the file
     newer than the stamp and at most `SPENT_SCAN_BYTES` - and an unreadable one is no evidence (R31); the flat
     `Completed:` read is the marked flat branch, and an older `layout.mts` copy keeps the flat loop.
+    A plan auto-run approved opens its own seats between runs (`auto-approval.mts`): the ask hook's record
+    `state/sessions/AUTO-APPROVED-<session>.jsonl`, the transcript's call and its hook-sourced answer must all agree.
     Its `no-execution-verdict` probe (audit 2026-10-10) was dropped in the deep hooks review 2026-10-16: 85 rows nobody
     read, and an 8MB transcript read on every main-session Agent call (+23ms on a 226MB transcript).
     A diagnoser CALLER (the payload's `agent_type`, bare or house-prefixed) dispatches only `evidence-gatherer` -
@@ -1368,6 +1404,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     Edit's `originalFile` held a JWT the secret guard had kept out of context, pilot 3) - with a short-lived link's own
     token blanked first (`withoutShortLived`, the secret guard's rule), so a ten-minute media link in a Jira read asks
     no rotation.
+    A rotation to-do in prose (a product task or a rule, no exposure word near: `credentialTodo`) is logged once and
+    not held; any other mention holds, and a value the model was sent decides first.
     Audit 2026-10-20 H9: the done-close's PENDING half reads no single-quoted span and no parenthetical right after a sha or
     a code span (`QUOTED_OUTPUT_RE`: '15f00b6c (not pushed)' quoted git's own line and held a finished close, session
     5e550012); the same words unquoted still hold. Each done-close exemption is one named entry of `DONE_EXEMPTIONS`, and
@@ -1566,6 +1604,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     docs-session, the one sibling that denies a hand-back, asks only a seat whose own writes changed a watched file, and
     the scoring seat holds no write tool (audit 2026-10-30 HK-28, ruled not reproduced; the replay is in
     `docs-session.test.mts`).
+    A seat that hands back with a background shell its report does not name is held once (`leftoverHoldText`); the hook
+    stops nothing.
     PLAN FOLDERS (PF1, 3.12; R23-R25): the flow state is `v: 11`, a kept `v: 10` read again from the start. A folder
     plan's close is the RESULT of a shell call whose command runs `plan-status.js ... complete` (`completeCall`, the
     newest such call's id): its `plan-status: complete ok - plan <id> (<rel>)` line sets what the flat `Completed:`
@@ -1691,7 +1731,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     registration name - audit 2026-11-03 SYS-02, the write half of HK-26, and batch 74 for the last two; one more node start on those calls only) - a write outside
     the project root is blocked (file tools and shell routes: redirection, `tee`, in-place `sed`/`perl`,
     `cp`/`mv` destination, `rm`/`unlink`/`shred`/`trash`/`trash-put`/`mkdir`/`chmod` (E1-2c), `git -C <other>` mutating, `cd <other>` then a write);
-    the change goes to a task card under `<docs-path>/work/cross-project-tasks/`. A read past the boundary asks too, through the read half (THE READ HALF, below). THE WORKSPACE IS
+    the change goes to a task card under `<docs-path>/work/cross-project-tasks/`.
+    A `find` that deletes or edits past the boundary asks as the same `rm` does. One that follows links (`-L`, `-follow`)
+    and writes asks as `critical`, and a link that leads out of the project is judged where it lands.
+    A read past the boundary asks too, through the read half (THE READ HALF, below). THE WORKSPACE IS
     THE BOUNDARY (the owner, 2026-11-11): a project joined to a workspace writes anywhere under the workspace's TOP member
     - the root, a sibling, a project below - with no ask (`workspaceTop`: the last member of `layout.workspaceChain`, real
     path; the switch off, a parent whose record does not point back, a record that cannot be read and a top that
@@ -1801,7 +1844,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     for HOME, at most 3 paths then `and <n> more`. THE SEAT TEXT: a subagent (`agent_id`) sees the same verdict, and after a No its
     own model text, 'A subagent does not read outside its session's workspace: stop this step and say in your result which files
     past it you needed - the main session asks the user.' Where nobody can answer the ask is a deny with the same reason. Block rows:
-    branch `read-outside`, `search-outside` for a search root (Grep, Glob and the shell search verbs), basenames only, never a content. THE SWITCH:
+    branch `read-outside`, `search-outside` for a search root (Grep, Glob and the shell search verbs), basenames only, never a content.
+    A `cd ..` that only steps back out of a `cd` into an unknown variable reads nothing, in a loop too (`stepsBack`). THE SWITCH:
     `guard-cross-project-write:read` in `ALFRED_CODE_HOOKS_OFF` (`partOff`) turns this half off alone; every stand-down of the guard
     does too, and a copy with no `cross-read.mts` beside it reads nothing (it is in `HOOK_MODULES`). The read half adds no variable of its own: it takes the user's list above. No sweep marker:
     every block goes through `blockCall`. KNOWN LIMITS:
@@ -1889,7 +1933,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `shell-guards.js`) asks on a critical command - a downloader, a clipboard reader or `base64 -d` feeding an interpreter
     stage or a substitution, `powershell -enc`, `mshta` or `regsvr32` with a URL, `osascript` with `do shell script` - and
     on a command that repeats a stored line of 12 characters or more (class `critical`; `guardMode` decides ask, park or
-    deny, unchanged); the SCREEN row (PreToolUse on any server's `app_*`, `write_clipboard`, `type`, `key`, `hold_key`,
+    deny, unchanged). A Bash command that only writes a note (quoted-tag heredocs into inert note files, `mkdir -p`,
+    `git add`) is read without the note's body (`withoutUnreadNotes`, `inertNote`); a carried script gets no exemption;
+    the SCREEN row (PreToolUse on any server's `app_*`, `write_clipboard`, `type`, `key`, `hold_key`,
     `open_application`, `request_access` and `computer_batch`) denies typed or clipboard text that is a critical command or a
     stored line (class `route`) and asks on a terminal app opened, named or typed into, a run key, and a paste or Enter within
     10 minutes of a terminal mark or a lure record - read-only `app_*` calls (`app_screenshot`, `app_zoom`,
@@ -1958,7 +2004,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;
-    `autoRunFor` is on, `userAway` is true (the newest typed prompt is 10 minutes old or more; guard level `low` does NOT
+    `autoRunFor` is on, `userAway` is true and `heardLately` false (the newest typed prompt, answered ask and queued message are each 10 minutes old or more; guard level `low` does NOT
     count as away here), the guard level is not `high`, no plugin walk runs, and the mode is `default`, `acceptEdits` or
     `auto` (`dontAsk`, `plan` and `bypassPermissions` step aside, so do `AskUserQuestion` and `ExitPlanMode`). Outside it the
     hook prints nothing. Files: the entry `permission-park.js`; `-command.mts` (the gates, `main`, the output line, the park
@@ -2059,8 +2105,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     session's timeout marker and a note that it is no answer - no approval, consent or pick, re-ask when the user is
     back; the next answered ask or typed prompt clears the marker.
     THE SCORING'S LINES (mode-output-scoring, spec 2026-10-24 5.2 / 5.12; the switch a command since 2026-11-12):
-    `/alfred-code:mode:scoring on|off [level] [level [stall] | rounds <n> | <n>] [floor]` (`modeFlags`; the last word `floor` writes `ALFRED_CODE_SCORING_FLOOR=1`, any other on or off line writes `0`) writes
-    the mode block's `ALFRED_CODE_SCORING` (and `_LEVEL`, 60 to 100, `_ROUNDS`, 1 to 10, `_END`, `rounds` or `level`, and `_STALL`, 1 to 10 - none of the last four is seeded; the tail after on|off is a level, then `level [stall]`, `round(s) <n>` or a bare number for rounds, and anything else, a number out of range included, changes nothing and says why; `scoringTail`), counts for its own prompt, and is answered with the
+    `/alfred-code:mode:scoring on|off [level] [level [stall] | stall <n> | rounds <n> | <n>] [floor]` (`modeFlags`; the last word `floor` writes `ALFRED_CODE_SCORING_FLOOR=1`, any other on or off line writes `0`) writes
+    the mode block's `ALFRED_CODE_SCORING` (and `_LEVEL`, 60 to 100, `_ROUNDS`, 1 to 10, `_END`, `rounds` or `level`, and `_STALL`, 1 to 10 - none of the last four is seeded; the tail after on|off is a level, then `level [stall]`, `stall <n>` (read as `level <n>`), `round(s) <n>` or a bare number for rounds, and anything else, a number out of range included, changes nothing and says why; `scoringTail`), counts for its own prompt, and is answered with the
     context's first line - `[mode] alfred-code: scoring <level> rounds <r>` (or `<level> level <s>`; `off (<level> rounds <r> kept)` when off), `[mode] scoring could not be saved:
     <why> - nothing changed` or `[mode] scoring is not available here: <reason>`; while on, every typed prompt - and a compaction's start, which drops injected text -
     carries one `alfred-code: scoring <level> rounds <r> (<source>[, auto-run]) ...` line (`<level> level <s>` in level mode) naming the listed

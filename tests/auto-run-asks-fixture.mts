@@ -27,7 +27,9 @@ export const PARK_LEAD = 'Not asked - auto-run is on and this act waits for the 
 export const PARK_TAIL = '). Leave it undone, list it under \'Left for you\' with what it needs, and go on with the work that does not need it.';
 export const DECIDE = 'Not asked - auto-run is on. Decide it yourself: take the option you would recommend (for a multi-select, the set you would recommend), log it in the close as auto: <question> -> <choice>, and go on.';
 export const REPEAT = 'Not asked again - stop asking: write the park line for this act under Left for you (or take your own pick for a decide ask) and go on.';
-export const COVERED = 'Not asked - your word covers it: do it without an ask.';
+export const COVERED = 'Not asked - the user already gave the OK for it: do it without an ask.';
+// how each auto-run Stop hold text ends
+export const HOLD_TAIL = '\nWrite such a \'Left for you\' line as \'<act> - needs your OK: reply "<exact words>"\'. Send your whole last answer again with this fixed: the user sees only the new message.';
 
 export function project(): Project
 {
@@ -84,4 +86,4 @@ export function assertParked(p: Project, sid: string, r: { stdout: string }, why
     assert.strictEqual(kinds(p, sid, 'auto-ask-parked').length, 1, 'one auto-ask-parked row');
     assert.strictEqual(kinds(p, sid, 'auto-ask-decided').length, 0, 'no decided row');
 }
-export const COMMIT_WHY = 'a commit or push consent - it needs the user\'s own word';
+export const COMMIT_WHY = 'a commit or push consent - it needs the user\'s own OK';

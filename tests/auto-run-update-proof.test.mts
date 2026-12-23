@@ -82,7 +82,7 @@ for (const route of ['copy', 'plugin'])
                 }
                 const copies = path.join(proj, '.claude', 'hooks');
                 const after = JSON.parse(fs.readFileSync(file, 'utf8')) as Held;
-                return { after, modules: ['run-made.mts', 'prompt-asked.mts', 'run-messages.mts', 'run-made-rows.mts', 'own-lines.mts', 'guard-catastrophic-rm-trees.mts'].map((m) => fs.existsSync(path.join(copies, m))), got: behaviours(proj, route === 'copy' ? copies : path.join(ROOT, 'stack', 'hooks')) };
+                return { after, modules: ['run-made.mts', 'run-messages.mts', 'run-made-rows.mts', 'run-scan.mts', 'run-words.mts', 'own-lines.mts', 'guard-catastrophic-rm-trees.mts'].map((m) => fs.existsSync(path.join(copies, m))), got: behaviours(proj, route === 'copy' ? copies : path.join(ROOT, 'stack', 'hooks')) };
             },
         });
         const updated = steps[1] as Step;
@@ -90,7 +90,7 @@ for (const route of ['copy', 'plugin'])
         assert.strictEqual(after.spinnerTipsEnabled, false, outs[1]);
         assert.ok(after.env?.['ALFRED_CODE_HOOKS_OFF']?.split(',').includes(OFF), `ALFRED_CODE_HOOKS_OFF stays (${after.env?.['ALFRED_CODE_HOOKS_OFF']})`);
         assert.ok(after.hooks?.PreToolUse?.some((h) => JSON.stringify(h) === JSON.stringify(OWN_HOOK)), 'the own hook stays');
-        assert.deepStrictEqual(updated.modules, route === 'copy' ? [true, true, true, true, true, true] : [false, false, false, false, false, false], `the new modules\n${outs[1]}`);
+        assert.deepStrictEqual(updated.modules, Array.from({ length: 7 }, () => route === 'copy'), `the new modules\n${outs[1]}`);
         assert.deepStrictEqual(updated.got?.map((v) => v === '0'), [true, false, false], `${updated.got}`);
     });
 }
