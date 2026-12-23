@@ -1734,6 +1734,12 @@ Nothing to do in an installed project beyond the update.
   worktree whose folder, or folder above, the command names, or about every one where the command lists them. Not read:
   `xargs`, `find`, `trash`, an interpreter's delete, PowerShell `Remove-Item`, a script, `rm -rf <tree>/src`, a `$DIR` set
   before the command, another repository's worktree deeper than one level, and a `chmod` where `core.fileMode` is false.
+- A question you type mid-run is answered, and the run then goes on. A 'stop' you take back with 'go on' or 'continue'
+  no longer ends the run. `/model` or a `!` line leaves your 'ask me questions' standing.
+- Removing unused code stays answered when the code has a name. Praise or a small remark keeps a plan approval, and a
+  held approval is shown to you. Making a repo public, a run on production and reading a token now wait for you.
+- A park no longer promises a prompt where none can come: guard level low, or `ALFRED_CODE_GUARD_ASK=0`.
+- A picked label in another language still opens no commit or push; the refusal now says to add an English act word.
 
 ## after 3.28.0 - asking to produce or make a pull request now opens its push
 
@@ -1741,7 +1747,10 @@ Nothing to do in an installed project beyond the update.
   request: 'make a PR', 'commit and make a PR', 'can you make a PR?', with at most a 'thanks' or 'looks good' beside
   it. Any other sentence, a quote or a condition keeps the push closed. A picked 'Make the PR' counts too.
   'prepare a PR' still does not: it can mean the text only, and the refusal names what to say instead.
-- 'do not produce a PR' and 'make no PR' open no pull request; a plain 'push' beside them still counts.
+- 'do not produce a PR' and 'make no PR' open no pull request; a plain 'push' beside them still counts. `gh pr create`
+  and `glab mr create` are now refused then too, until you ask for the pull request.
+- Your newest word on a push stands: 'do not push yet' after 'push it' refuses until you say push again. A reason you
+  type when you reject a call counts as your words, for a no only.
 - A 'yes' or 'go ahead' beside a commit word asks for no push. 'do not commit' refuses whatever follows it
   with no space ('do not commit.ts files').
 - A 'Hold', 'No' or 'Not yet' you pick on a question about the same act takes an earlier picked yes back, and a
