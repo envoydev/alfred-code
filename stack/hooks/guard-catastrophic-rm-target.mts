@@ -449,8 +449,8 @@ export function targetWipes(t: string, dir: string | null | undefined): string |
 export function parsedWipe(read: GitRead | null | undefined): string | false
 {
     if (!read || !read.parsed || !read.vars) return false;
-    // a function body is sure of nothing: the second reading, its body run in place, is judged too
-    for (const { parsed, vars } of [{ parsed: read.parsed, vars: read.vars }, ...(read.other ? [read.other] : [])])
+    // the second readings of a command with a function are judged too: each can only add a doubt
+    for (const { parsed, vars } of [{ parsed: read.parsed, vars: read.vars }, ...(read.others || [])])
     {
         for (const cmd of parsed.cmds)
         {
@@ -466,6 +466,7 @@ export function parsedWipe(read: GitRead | null | undefined): string | false
                     const at = (c.args[i] as { s: number }).s;
                     // a body's `$1` / `$@` is each word its calls hand over, judged where the call stands
                     const held = reader().callWords(parsed, w, at);
+                    if (held && held.cut) return 'more of what a function is handed than the guard reads';
                     for (const word of [{ raw: w, at }, ...(held ? held.words : [])])
                     {
                         const hit = targetWipes(vars.expand(word.raw, word.at), vars.pwdAt(word.at));

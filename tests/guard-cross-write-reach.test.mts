@@ -78,6 +78,16 @@ test('mv -t names the folder it writes into, which is no source', () => {
   expect('pass', ['mv -t build tests/small.ts', 'mv lnk build/moved']);
 });
 
+test('a link that is moved away, or copied beside, takes no write with it', { skip: process.platform === 'win32' }, () => {
+  expect('pass', [
+    'mv lnk lnk.old && mkdir lnk', 'mv -t build lnk',
+    each('cp "$1" "$(pwd)/build/"'), each('cp "$1" "$(pwd)/build/"', 'src'),
+  ]);
+  expect('stopped', [
+    'mv lnk lnk.old; mkdir lnk/x', 'mv lnk lnk.old && cp build/a.txt lnk/', each('rm "$(pwd)/a.txt"', OUT, '', '-execdir'),
+  ]);
+});
+
 test('a script of a find that deletes the match by another name is stopped', () => {
   expect('stopped', [
     each('p="$1"; q="$p"; rm "$q"'),

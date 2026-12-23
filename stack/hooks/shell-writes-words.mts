@@ -27,8 +27,8 @@ function noteAssign(assigns: Map<string, string>, events: AssignEvent[], tok: To
   return true;
 }
 // ---- function bodies ---------------------------------------------------------------------------------------------
-// A body may never run, run later or run twice, so it changes nothing for sure: parseShell clips its cds and marks its
-// assignments, and scanShell judges a write for that reading and, beside it, for the one where the body ran in place.
+// A body may never run, run later or run twice. The first reading takes it in place; the 'bodies' reading clips its cds
+// and marks its assignments, and scanShell adds what that reading alone names.
 // Every spelling of a header: `name() {`, `name () (`, `function name [name ...] [()] {`, zsh's `name() cmd` and
 // `() {`, and PowerShell's `filter name {`; the brace may stand on a later line.
 const HEADER = /(?<![^\s;&|(){}])(?:function|filter)(?=[ \t\\])|\([ \t\r\n\\]*\)/gi;
@@ -62,12 +62,19 @@ export function bodiesOf(command: string, masked: Span[]): Body[] {
     while (i < n && (text[i] === ' ' || text[i] === '\t' || text[i] === '\r' || (text[i] === '\\' && text[i + 1] === '\n'))) i += text[i] === '\\' ? 2 : 1;
     return i;
   };
-  // past blanks, newlines and `()` pairs: where a body's opener would stand
-  const toOpener = (i: number): number => {
+  // past blanks, newlines and `()` pairs: where a body's opener would stand. The last stretch walked is kept: a run of
+  // pairs asks from each of them, and walking it each time was quadratic.
+  let walkedFrom = -1;
+  let walkedTo = -1;
+  const toOpener = (from: number): number => {
+    if (walkedFrom >= 0 && from >= walkedFrom && from <= walkedTo) return walkedTo;
+    let i = from;
     for (;;) {
       i = blank(i);
       if (text[i] === '\n') { i++; continue; }
       if (text[i] === '(') { const j = blank(i + 1); if (text[j] === ')') { i = j + 1; continue; } }
+      walkedFrom = from;
+      walkedTo = i;
       return i;
     }
   };
@@ -127,7 +134,7 @@ export function bodyLookup(bodies: Body[]): (at: number) => Body | undefined {
   const closeTo = (q: number): void => {
     while (open.length && (open[open.length - 1] as Body).to <= q) { const b = open.pop() as Body; from.push(b.to); held.push(open[open.length - 1]); }
   };
-  for (const b of [...bodies].sort((x, y) => x.from - y.from)) { closeTo(b.from); b.outer = open[open.length - 1]; open.push(b); from.push(b.from); held.push(b); }
+  for (const b of [...bodies].sort((x, y) => x.from - y.from)) { closeTo(b.from); b.outer = open[open.length - 1]; b.named = b.names.length ? b : b.outer?.named; open.push(b); from.push(b.from); held.push(b); }
   closeTo(Infinity);
   return (at) => {
     let lo = 0;
@@ -139,8 +146,9 @@ export function bodyLookup(bodies: Body[]): (at: number) => Body | undefined {
 // The words a body's positional parameter can name: one per call of its function, from the calls' own words. A word the
 // command text cannot give (`d $(cat list)`) is `unread`. Null where `word` holds no positional or no body holds it.
 const POSITIONAL = /\$\{?([@*]|[1-9])(?::?[-?=][^}]*)?\}?|\$args(?:\[(\d+)\])?/i;
-interface Calls { byName: Map<string, { s: number; c: Cand }[]>; read: Map<string, CallWords | null>; work: number }
-export interface CallWords { words: { raw: string; at: number }[]; unread: boolean }
+interface Calls { byName: Map<string, { s: number; c: Cand; size: number }[]>; read: Map<Body, Map<string, CallWords | null>>; names: Map<Body, string[]>; work: number }
+// `unread`: a call hands over a word the command text cannot give. `cut`: calls stand past a cap, read by no one.
+export interface CallWords { words: { raw: string; at: number }[]; unread: boolean; cut: boolean }
 // The calls of every defined name that hand it words (a header's own `d` hands none), listed once per command, and each
 // word's answer kept: thousands of bodies and thousands of calls stay linear. Past CALL_WORK the rest is unread.
 const CALL_WORK = 200_000;
@@ -148,43 +156,47 @@ const callCache = new WeakMap<Parsed, Calls>();
 function callsOf(P: Parsed): Calls {
   let calls = callCache.get(P);
   if (calls) return calls;
-  calls = { byName: new Map(), read: new Map(), work: 0 };
+  calls = { byName: new Map(), read: new Map(), names: new Map(), work: 0 };
   for (const b of P.bodies as Body[]) for (const name of b.names) calls.byName.set(name.toLowerCase(), []);
-  for (const cmd of P.cmds) for (const c of cmd.cands) if (c.at + 1 < cmd.words.length) calls.byName.get(c.word.toLowerCase())?.push({ s: (cmd.words[c.at] as Tok).s, c });
+  for (const cmd of P.cmds) for (const c of cmd.cands) if (c.at + 1 < cmd.words.length) calls.byName.get(c.word.toLowerCase())?.push({ s: (cmd.words[c.at] as Tok).s, c, size: cmd.words.length - c.at });
   callCache.set(P, calls);
   return calls;
 }
 export function callWords(P: Parsed, word: string, at: number): CallWords | null {
   const m = P.bodyAt ? POSITIONAL.exec(word) : null;
   if (!m) return null;
-  let body = (P.bodyAt as (at: number) => Body | undefined)(at);
-  while (body && !body.names.length) body = body.outer;
+  const body = (P.bodyAt as (at: number) => Body | undefined)(at)?.named;
   if (!body) return null;
   const calls = callsOf(P);
-  // a call in the function's own body hands on a word that is unread anyway, so the answer is the name's, not the body's
-  const key = `${body.names.join(' ')}\0${word}`;
-  let out = calls.read.get(key);
+  let read = calls.read.get(body);
+  if (!read) calls.read.set(body, (read = new Map()));
+  let out = read.get(word);
   if (out !== undefined) return out;
+  let names = calls.names.get(body);
+  if (!names) calls.names.set(body, (names = [...new Set(body.names.map((n) => n.toLowerCase()))]));
   const which = m[1] !== undefined ? (/\d/.test(m[1]) ? Number(m[1]) - 1 : -1) : (m[2] !== undefined ? Number(m[2]) : -1);
   // each word is judged where its call stands: that folder, those values, the loop that feeds it
   const words: CallWords['words'] = [];
   const seen = new Set<string>();
   let unread = false;
-  for (const name of body.names) {
-    for (const { s, c } of calls.byName.get(name.toLowerCase()) as { s: number; c: Cand }[]) {
-      if (words.length >= MAX_TARGETS) break;
-      if (++calls.work > CALL_WORK) { unread = true; break; }
+  let cut = false;
+  for (const name of names) {
+    if (cut || ++calls.work > CALL_WORK) { cut = true; break; }
+    for (const { s, c, size } of calls.byName.get(name) as { s: number; c: Cand; size: number }[]) {
+      // the work is the call's own words and the word each of them is put into
+      calls.work += size + (word.length >> 6);
+      if (words.length >= MAX_TARGETS || calls.work > CALL_WORK) { cut = true; break; }
       for (const a of which < 0 ? c.argv : c.argv.slice(which, which + 1)) {
         if (/\$\(|`/.test(a)) { unread = true; continue; }
         const raw = word.slice(0, m.index) + a + word.slice(m.index + m[0].length);
         // with no cd and no expansion, one spelling is one judgement wherever it is called
         if (!P.cds.length && !a.includes('$')) { if (seen.has(raw)) continue; seen.add(raw); }
-        if (words.length < MAX_TARGETS) words.push({ raw, at: s });
+        if (words.length < MAX_TARGETS) words.push({ raw, at: s }); else cut = true;
       }
     }
   }
-  out = words.length || unread ? { words, unread } : null;
-  calls.read.set(key, out);
+  out = words.length || unread || cut ? { words, unread, cut } : null;
+  read.set(word, out);
   return out;
 }
 // The command words of one simple command: { at (its index in words), name (normalised), word (dequoted), via (the
@@ -205,7 +217,7 @@ export class Cand {
 }
 const FINDS = new Set(['find', 'gfind']);
 const LOOKUP_FLAG = /^-[pvV]*[vV][pvV]*$/; // `command -v`, `-V`, `-pv`: a lookup, no run
-export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: AssignEvent[], bodyEnd?: (at: number) => number | undefined): Cand[] {
+export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: AssignEvent[], headers = false, bodyEnd?: (at: number) => number | undefined): Cand[] {
   const w = cmd.words;
   let brace = -1; // the next `{` word, found once
   const braceAfter = (k: number): number => {
@@ -230,12 +242,13 @@ export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: A
       if (KEYWORDS.has(raw)) continue;
       // a header's words are no command, so the body's first one is still read: `function a b {`, `function -T d {`,
       // PowerShell's `filter d {` and its `begin` / `process` / `end` blocks
-      if (/^(?:function|filter)$/i.test(raw)) {
+      // (second readings alone: the first one keeps the header's words, as 3.28.0 did)
+      if (headers && /^(?:function|filter)$/i.test(raw)) {
         const open = braceAfter(k);
         if (open >= 0) { k = open; continue; }
         if (raw === 'function') { k++; continue; }
       }
-      if (/^(?:begin|process|end)$/i.test(raw) && (w[k + 1] as Tok | undefined)?.raw === '{') continue;
+      if (headers && /^(?:begin|process|end)$/i.test(raw) && (w[k + 1] as Tok | undefined)?.raw === '{') continue;
       const c = cand(k, null);
       if (WRAPPERS.has(c.name)) { wrapper = c.name; maybeValue = false; chain.push(c.name); afterFlag = false; continue; }
       if (RUN_TOOLS.has(c.name) && w[k + 1] && dq(k + 1) === 'run') { wrapper = c.name; chain.push(c.name); afterFlag = false; k++; continue; }
@@ -322,7 +335,7 @@ export function commandIndex(words: string[], tokenize: (text: string) => string
   for (let n = 0; n < 16 && k < words.length; n++) {
     const w = wordOf(words[k]);
     if (OPENERS.test(w) || ASSIGN.test(w)) { k++; n--; continue; }
-    // a function's header: its body's first word is the command
+    // a function's header: its body's first word is the command (no guard judges a header word, so none is lost)
     if (/^(?:function|filter)$/i.test(w)) {
       const open = words.indexOf('{', k);
       if (open >= 0) { k = open + 1; n--; continue; }
@@ -376,12 +389,10 @@ const POPD_VERBS = new Set(['popd', 'pop-location']);
 export function cdsOf(P: Parsed): Cd[] {
   const cds: Cd[] = [];
   for (const cmd of P.cmds) {
-    // a cd in a function body moves no more than a subshell's would: it ends with the body
+    // in the reading where no body ran, a cd in one moves no more than a subshell's would
     const endOf = (at: number): number | undefined => {
       const body = P.bodyEnd?.(at);
-      if (body === undefined || (cmd.end !== undefined && cmd.end <= body)) return cmd.end;
-      P.unsure = true;
-      return body;
+      return body === undefined || (cmd.end !== undefined && cmd.end <= body) ? cmd.end : body;
     };
     for (const c of cmd.cands) {
       const verb = c.name.toLowerCase();

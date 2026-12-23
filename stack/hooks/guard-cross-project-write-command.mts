@@ -513,10 +513,13 @@ function isFolder(abs: string): boolean {
 function replacesLink(abs: string, index: number, what: string, verb?: string, argv?: string[], covers = false): boolean {
   if (linkOnly(verb, argv)) { if (verb !== 'ln') removedAt.set(abs, index); return true; }
   if (verb === 'git') return covers;
-  if (verb !== 'mv' && verb !== 'ln') return false;
-  if (what !== 'a copy/move destination') return verb === 'mv';
+  // `rm lnk && ln -s build lnk`, `mv lnk old && mkdir lnk`: what runs only once the link is gone makes its own
   const gone = removedAt.get(abs);
-  if (verb === 'ln' && gone !== undefined && /^[^;&|\n]*&&[ \t]*$/.test(guardCrossProjectWriteState.scan.command.slice(gone, index))) return true;
+  const freed = gone !== undefined && /^[^;&|\n]*&&[ \t]*$/.test(guardCrossProjectWriteState.scan.command.slice(gone, index));
+  if (verb === 'mkdir') return freed;
+  if (verb !== 'mv' && verb !== 'ln') return false;
+  if (what !== 'a copy/move destination') { if (verb === 'mv') removedAt.set(abs, index); return verb === 'mv'; }
+  if (verb === 'ln' && freed) return true;
   return !isFolder(abs);
 }
 function judge(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false) {

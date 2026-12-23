@@ -200,7 +200,9 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     // the destination ends the argument list, any switch written after it aside (GNU reads `mv a dir -v` so); with
     // `-t <dir>` / `--target-directory` it is named first (review M3)
     const last = args.findLastIndex((a) => !TRAILING_SWITCH.test(a));
-    if (last >= 1 && plain(args[last] as string)) push((args[last] as string), 'a copy/move destination');
+    // With `mv -t <dir>` the last word is a source: it is moved away, and the folder named by the flag is written into.
+    const movedLast = name === 'mv' && args.some((a) => /^(?:--target-directory(?:=|$)|-[A-Za-z]*t)/.test(a));
+    if (last >= 1 && plain(args[last] as string)) push((args[last] as string), movedLast ? 'a move OUT of another project' : 'a copy/move destination');
     if (name !== 'rsync') {
       for (let i = 0; i < args.length; i++) {
         const a = args[i] as string;

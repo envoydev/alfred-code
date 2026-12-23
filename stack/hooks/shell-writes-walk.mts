@@ -1,6 +1,6 @@
 // shell-writes-walk.mts - the command walker: one pass over a command into its words and operators (parseShell, groupsAsCuts).
 // A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
-import type { AssignEvent, Cmd, Ctx, Elem, LexResult, Parsed, PFrame, Redir, Span, StackEntry } from './shell-writes-constants.mts';
+import type { AssignEvent, Cmd, Ctx, Elem, LexResult, Parsed, PFrame, Reading, Redir, Span, StackEntry } from './shell-writes-constants.mts';
 import { lexShell } from './shell-writes-lex.mts';
 import { quotedSpans, sortedByStart, spanTest } from './shell-writes-quote.mts';
 import { bodiesOf, bodyLookup,cdsOf, commandWordsOf } from './shell-writes-words.mts';
@@ -60,8 +60,25 @@ export function normCmd(word: string, assigns?: Map<string, string> | null): str
   return FOLDS_CASE ? base.toLowerCase() : base;
 }
 
-// `loose` reads a function body as plain commands, run in place: the second reading of a command that defines one.
-export function parseShell(command: string, opts: { assigns?: Map<string, string>; loose?: boolean | undefined } = {}): Parsed {
+// With no `reading` the command is read as release 3.28.0 read it, a function body in place: the first reading, for every
+// caller. A second reading, asked for by name, may only ADD a target or a doubt to it: 'headers' reads the words behind a
+// function's header, and 'bodies' does too and takes no body as run.
+const PARENS = /\([ \t\r\n\\]*\)/;
+const HEADED = /(?<![\w-])(?:function|filter)(?=[ \t\\])|(?<![\w-])(?:begin|process|end)[ \t\r\n]*\{|(?:^|[;&|(\n]|(?<![\w-])(?:then|do|else))[ \t]*\{[^ \t\r\n}]/i;
+export function secondReadings(command: string): Reading[] {
+  if (HEADED.test(command)) return ['headers', 'bodies'];
+  return PARENS.test(command) ? ['bodies'] : [];
+}
+// Each command word holds the words after it, so a long run of wrappers costs their square, and a second reading
+// would hold all of it again: past this it is not read, and its caller says so.
+const HEAVY = 10_000_000;
+export function tooHeavy(cmds: Cmd[]): boolean {
+  let held = 0;
+  for (const cmd of cmds) held += cmd.cands.length * cmd.words.length;
+  return held > HEAVY;
+}
+export function parseShell(command: string, opts: { assigns?: Map<string, string>; reading?: Reading | undefined } = {}): Parsed {
+  const headers = !!opts.reading;
   const n = command.length;
   const lex = lexShell(command, false, false); // the caller blanked its heredoc bodies
   const spans = sortedByStart(lex.spans);
@@ -92,13 +109,13 @@ export function parseShell(command: string, opts: { assigns?: Map<string, string
   const endWord = (i: number): void => {
     if (wStart < 0) return;
     // zsh runs `{rm a}` as a group: the glued brace is a word of its own, and its closer is no part of the last one
-    if (!redir && command[wStart] === '{' && i - wStart > 1 && (!ctx.cmd || ctx.kwOnly || ctx.cmd.words[0]?.raw === 'function')) {
+    if (headers && !redir && command[wStart] === '{' && i - wStart > 1 && (!ctx.cmd || ctx.kwOnly || ctx.cmd.words[0]?.raw === 'function')) {
       const rest = command.slice(wStart + 1, i);
       if (rest[0] !== '}' && !rest.includes(',') && !rest.includes('..')) { cmdOf().words.push(new Tok(command, wStart, wStart + 1, lex)); wStart++; glued++; }
     }
     if (glued && command[i - 1] === '}') {
-      const open = command.indexOf('{', wStart);
-      if (open < 0 || open >= i - 1) { glued--; i--; if (i <= wStart) { wStart = -1; return; } }
+      // looked for in this word alone: a search to the next brace anywhere made a run of such words quadratic
+      if (!command.slice(wStart, i - 1).includes('{')) { glued--; i--; if (i <= wStart) { wStart = -1; return; } }
     }
     const t = new Tok(command, wStart, i, lex);
     wStart = -1;
@@ -343,17 +360,25 @@ export function parseShell(command: string, opts: { assigns?: Map<string, string
   endElem(n, n);
   const assigns = opts.assigns || new Map<string, string>();
   const assignEvents: AssignEvent[] = [];
-  const bodies = opts.loose ? [] : bodiesOf(command, spans.concat(lex.comments));
+  const bodies = opts.reading === 'bodies' ? bodiesOf(command, spans.concat(lex.comments)) : [];
   const bodyAt = bodies.length ? bodyLookup(bodies) : undefined;
   const bodyEnd = bodyAt ? (at: number): number | undefined => bodyAt(at)?.to : undefined;
   for (let k = 0; k < cmds.length; k++) {
     const c = cmds[k] as Cmd;
     c.end = c.frame ? c.frame.close : undefined;
-    c.cands = commandWordsOf(c, assigns, assignEvents, bodyEnd);
+    c.cands = commandWordsOf(c, assigns, assignEvents, headers, bodyEnd);
   }
   const P: Parsed = { command, spans, inQuotes, cmds, elems, frames, tooDeep, assigns, assignEvents, cds: [] };
-  if (bodyEnd) { P.bodies = bodies; P.bodyAt = bodyAt; P.bodyEnd = bodyEnd;P.unsure = assignEvents.some((e) => e.until !== undefined); }
+  if (bodyEnd) { P.bodies = bodies; P.bodyAt = bodyAt; P.bodyEnd = bodyEnd; }
   P.cds = cdsOf(P);
+  // The first reading also names the command words behind a header, after its own and after the cds and values were read:
+  // a word more for every guard to judge, and nothing 3.28.0 read is changed by it.
+  if (!headers && HEADED.test(command)) {
+    for (const c of cmds) {
+      const own = new Set(c.cands.map((x) => x.at));
+      for (const more of commandWordsOf(c, new Map(assigns), [], true)) if (!own.has(more.at)) c.cands.push(more);
+    }
+  }
   return P;
 }
 // A subshell or a group's own parens read as `;`, the same width: `(cd d && rm -rf x)` is `;cd d && rm -rf x;`, so a

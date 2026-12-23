@@ -19,15 +19,14 @@ import { anchorer } from './shell-writes-words.mts';
 // home), `opts.project` ($CLAUDE_PROJECT_DIR), `opts.regions` ([{ from, to, cwd }], gitText's carried scripts, each
 // starting from its own directory). Returns { expand(word, at), valueOf(name, at), pwdAt(at) }.
 const VAR_BINDERS = [
-  // `for D in;` loops over nothing and binds nothing
-  /\bfor\s+([A-Za-z_]\w*)\s+in\b(?![ \t]*(?:;|\n|$))/g, /\bselect\s+([A-Za-z_]\w*)\s+in\b/g, /\b([A-Za-z_]\w*)\+=/g, /\blet\s+([A-Za-z_]\w*)/g,
+  /\bfor\s+([A-Za-z_]\w*)\s+in\b/g,/\bselect\s+([A-Za-z_]\w*)\s+in\b/g, /\b([A-Za-z_]\w*)\+=/g, /\blet\s+([A-Za-z_]\w*)/g,
   /\(\(\s*([A-Za-z_]\w*)/g, /\bgetopts\s+\S+\s+([A-Za-z_]\w*)/g, /\bprintf\s+-v\s+([A-Za-z_]\w*)/g,
 ];
 const READ_WORDS = /\b(?:read|mapfile|readarray)\b([^;&|\n]*)/g;
 const VAR_DEPTH = 4;
 const CD_RESOLVE_MAX = 64;
 export function shellVars(P: Pick<Parsed, 'command' | 'cds' | 'assignEvents' | 'bodyEnd'> | null, opts: VarOpts = {}): ShellVars {
-  // a binder or a value inside a function body is not sure past it (the second reading takes it)
+  // in the reading where no body ran, a binder or a value inside one is not sure past it
   const inBody = (at: number): boolean => P?.bodyEnd?.(at) !== undefined;
   const home = opts.home !== undefined ? opts.home : homeDir();
   const events = (P && P.assignEvents) || [];

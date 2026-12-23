@@ -32,6 +32,8 @@ const VARIABLE = /^\$\{?([A-Za-z_]\w*)\}?/;
 const POSITION = /^\$(?:\{(\d+|[@*])\}|(\d)|([@*]|argv\b))/;
 const PARTIAL = /^\$\{(\d+|[@*])/;
 const SUBSTITUTION = /^(?:\$\(|`)\s*([\w.-]*)/;
+// `$(pwd)` is `$PWD` spelled as a call: the folder the script stands in, not a name made from the match.
+const PWD_CALL = /^(?:\$\(\s*pwd\s*\)|`\s*pwd\s*`)(?=\/|$)/;
 // A function a script defines, and the head of an array it sets: `name=(` or `name+=(`.
 const FUNCTION = /(?:^|[\s;&|({}])(?:function[ \t]|[^\s;&|(){}<>$="'`]+[ \t]*\([ \t\r\n]*\))/;
 const ARRAY = /(?<!\w)([A-Za-z_]\w*)\+?=\(/g;
@@ -170,7 +172,7 @@ function standsFor(word: string, s: Script): string {
   return value === MATCH ? MATCH : value + word.slice(named[0].length);
 }
 // Each array of a script with its words, up to the bracket that closes it, found in one pass.
-export function arraysOf(script: string): { name: string; words: string; at: number }[] {
+export function arraysOf(script: string): { name: string; words: string; at: number; long?: boolean }[] {
   const open: number[] = [];
   const closes = new Map<number, number>();
   let quote = '';
@@ -187,7 +189,9 @@ export function arraysOf(script: string): { name: string; words: string; at: num
   return [...script.matchAll(ARRAY)].map((m) => {
     const from = m.index + m[0].length;
     const to = closes.get(from - 1);
-    return { name: m[1] as string, words: to === undefined || to - from > ARRAY_SPAN ? MATCH : script.slice(from, to), at: m.index };
+    // `long`: closed, and past what is read (a bracket that closes nowhere in the text is no array of this command)
+    const long = to !== undefined && to - from > ARRAY_SPAN;
+    return { name: m[1] as string, words: to === undefined || long ? MATCH : script.slice(from, to), at: m.index, long };
   });
 }
 // Whether any part of a word is the match.
@@ -213,7 +217,8 @@ function bindings(inner: Cand, s: Script): void {
 // What a script run for a `find`'s matches writes. A target that is the match under any name (`standsFor`), or any
 // relative path after a `cd` into it, is `{}`; every other is judged as written. `eval` and `xargs` handed the match are a
 // delete of it. A script inside it is read once more (`nest`); deeper is unread.
-function scriptTargets(run: { script: string; params: string[] }, writes: Writes, index: number, nest: number): WriteTarget[] {
+// `inMatch`: the script runs in the match's folder (`-execdir`), so its own `$(pwd)` stays the match.
+function scriptTargets(run: { script: string; params: string[] }, writes: Writes, index: number, nest: number, inMatch = false): WriteTarget[] {
   if (nest > 1) return [unreadMark(index, TOO_DEEP)];
   const out: WriteTarget[] = [];
   // in a script that defines a function, `$1` may be the function's own, so it may be the match
@@ -249,12 +254,12 @@ function scriptTargets(run: { script: string; params: string[] }, writes: Writes
       if (inner.chain.includes('xargs') && (FED_WRITES.has(inner.name) || (inner.name === 'sed' && argv.some((a) => a.startsWith('-i'))))) found.push(fed);
       writes(cmd, inner, found, { finds: true, nest: nest + 1 });
       const nested = inner.via === 'find' ? undefined : scriptOf(inner);
-      if (nested) found.push(...scriptTargets({ script: nested.script, params: nested.params.map((p) => standsFor(p, s)) }, writes, index, nest + 1));
+      if (nested) found.push(...scriptTargets({ script: nested.script, params: nested.params.map((p) => standsFor(p, s)) }, writes, index, nest + 1, inMatch));
     }
     for (const t of found) {
       if (t.unread) { out.push({ ...t, index }); continue; }
       const temporary = s.names.get(VARIABLE.exec(t.raw)?.[1] ?? '') === null || SUBSTITUTION.exec(t.raw)?.[1] === 'mktemp';
-      out.push({ ...t, index, raw: moved && !temporary && !/^[/~]/.test(t.raw) ? MATCH : standsFor(t.raw, s) });
+      out.push({ ...t, index, raw: moved && !temporary && !/^[/~]/.test(t.raw) ? MATCH : standsFor(inMatch ? t.raw : t.raw.replace(PWD_CALL, '$PWD'), s) });
     }
     if (full(out, index)) break;
   }
@@ -278,7 +283,7 @@ function innerActions(cmd: Cmd, c: Cand, writes: Writes, out: WriteTarget[], ind
     const run = unwrapped(cmd, inner, writes, got);
     innerActions(cmd, run, writes, got, index, depth + 1);
     const script = run.argv.some((a) => a.includes(MATCH)) ? scriptOf(run) : undefined;
-    if (script) for (const t of scriptTargets(script, writes, index, 1)) got.push(t);
+    if (script) for (const t of scriptTargets(script, writes, index, 1, true)) got.push(t);
     for (const t of got) {
       if (full(out, index)) return;
       out.push(t);
@@ -308,7 +313,7 @@ export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number
   const inFolder = IN_FOLDER.test(dequote(cmd.words[c.at - 1]?.raw ?? ''));
   // only a script that was handed a match, or that runs in the match's folder
   const script = inFolder || run.argv.some((a) => a.includes(MATCH)) ? scriptOf(run) : undefined;
-  if (script) for (const t of scriptTargets(script, writes, index, nest)) mine.push(t);
+  if (script) for (const t of scriptTargets(script, writes, index, nest, inFolder)) mine.push(t);
   const unknown = starts.some((start) => UNREADABLE.test(start));
   for (const each of mine) {
     if (full(out, index)) return;
@@ -374,9 +379,9 @@ export function followFeeds(cmds: Cmd[], command: string, targets: WriteTarget[]
   for (const t of targets) {
     const named = VARIABLE.exec(t.raw);
     const feed = named && !assigns.has(named[1] as string) ? feeds.findLast((f) => f.name === named[1] && f.at < t.index) : undefined;
-    if (!named || !feed) out.push(t);
-    else if (!feed.words.length) out.push(t); // a loop over nothing feeds nothing: the name keeps what it held
-    else for (const word of feed.words) { if (out.length > MAX_ALL_TARGETS) break; out.push({ ...t, raw: word + t.raw.slice(named[0].length) }); }
+    // the word as written stays, since what a loop feeds only adds: the name may hold what the command inherited
+    out.push(t);
+    if (named && feed) for (const word of feed.words) { if (out.length > MAX_ALL_TARGETS) break; out.push({ ...t, raw: word + t.raw.slice(named[0].length) }); }
     if (out.length > MAX_ALL_TARGETS) break;
   }
   targets.length = 0;
