@@ -108,3 +108,14 @@ test('each line quality-run.js prints is explained in the text its reader has re
         assert.match(text, /that names the run file\W[^\n]*Work the `unit:` lines[^\n]*Call no `next`, `set`, `resume` or `release` again/, skill);
     }
 });
+
+test('the architecture and code parts end on a run with coverage where the project sets limits', () =>
+{
+    for (const part of ['architecture-quality', 'code-quality'])
+    {
+        const text = read(`references/${part}.md`);
+        assert.match(text, /\*\*A coverage limit\.\*\*/, part);
+        assert.match(text, /before its commit/, part);
+    }
+    assert.doesNotMatch(read('references/test-coverage-quality.md'), /\*\*A coverage limit\.\*\*/, 'its own capture measures');
+});

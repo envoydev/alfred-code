@@ -23,6 +23,7 @@ One capture, a Skill call: `capture-quality` with `code-quality <DELEGATED|INLIN
 
 ## 3. LOOP or STOP
 
+- **A coverage limit.** Where the project's own config sets one (a threshold in the test runner's config, a gate in CI), the final test run of a unit that shipped a fix is the project's own command with coverage, once, before its commit. A limit the unit broke is a red like any other: add the missing tests, never lower the limit. The project sets none: nothing to run, and nothing to say.
 - Reconcile: run the capture again so `<docs-path>/quality/CODE-ASSESSMENT.md` reflects the code as it now stands. This run's declined set still applies.
 - **Resolved** names each finding's rule. **Docs**: `quality/CODE-ASSESSMENT.md: recomputed`, or `skipped - nothing shipped`; the loop never EDITS that doc or a loops prompt, and a touch on either in a loop-authored diff is a defect.
 - **Mechanics** adds `bootstrap.md: <yes|n/a>` (`yes` when the run seeded the loops folder).
