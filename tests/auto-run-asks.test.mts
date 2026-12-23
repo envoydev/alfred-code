@@ -497,3 +497,39 @@ test('the project ask is parked for an away user, after a classifier denial, and
     const mixed = live('proj-mixed');
     assertParked(mixed, 'proj-mixed', send(mixed, 'proj-mixed', [ask, q('Push the branch?', ['Push (Recommended)', 'Hold'])], typedAgo()), /./);
 });
+
+test('the project ask shows to a present user at guard level low too', () =>
+{
+    const p = live('proj-low');
+    const r = send(p, 'proj-low', [q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true)], typedAgo(), { ALFRED_CODE_GUARD_LEVEL: 'low' });
+    assert.notStrictEqual(decision(r), 'deny', r.stdout);
+});
+
+// The opening words alone decide nothing: a pick that could be read as an act parks as any other ask.
+test('an ask that opens like the project ask and offers an act is an ordinary ask', () =>
+{
+    const asks: Array<[string, ReturnType<typeof q>]> = [
+        ['single select', q(`${PROJECTS}?`, ['app (Recommended)', 'backend'])],
+        ['a push', q(`${PROJECTS}? And push the branch to origin now?`, ['Push now (Recommended)', 'Hold'], true)],
+        ['a commit', q(`${PROJECTS}?`, ['app (Recommended)', 'Commit and push all'], true)],
+        ['a merge', q(`${PROJECTS}?`, ['app (Recommended)', 'Merge into main'], true)],
+        ['a deletion', q(`${PROJECTS}?`, ['app (Recommended)', 'Delete the old folders'], true)],
+    ];
+    for (const [i, [name, ask]] of asks.entries())
+    {
+        const p = live(`proj-act-${i}`);
+        assert.strictEqual(decision(send(p, `proj-act-${i}`, [ask], typedAgo())), 'deny', name);
+    }
+    // a project's folder may hold such a word
+    const p = live('proj-names');
+    assert.notStrictEqual(decision(send(p, 'proj-names', [q(`${PROJECTS}?`, ['push-api (Recommended)', 'libs/merge'], true)], typedAgo())), 'deny');
+});
+
+// A transcript longer than the widest tail window, with no typed prompt in it and no time on its first row, says nothing about the user.
+test('the project ask is parked where the transcript cannot say when the user was last there', () =>
+{
+    const p = live('proj-unread');
+    const t = typedAgo();
+    fs.appendFileSync(t, `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(64 * 1024) }] } })}\n`.repeat(140));
+    assert.strictEqual(decision(send(p, 'proj-unread', [q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true)], t)), 'deny');
+});

@@ -9,6 +9,7 @@ import { openParts } from '../stack/hooks/quality-run-store.mts';
 import { splitAsk, unitIds } from '../stack/hooks/quality-run-units.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { dataIgnoreText } from '../stack/mcp/data-root.mts';
+import { seedRun } from '../scripts/seed-sandbox.mts';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'quality-run.js');
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'quality-run-')));
@@ -57,6 +58,60 @@ const exact = (cwd: string, acct: string, sid: string, ...args: string[]) =>
 };
 const idOf = (out: string[]): string => String(out.find((l) => l.startsWith('run: '))).slice(5);
 const loop = (raw: string): string[] => ['plan', '--skill', 'loop', '--', raw];
+
+// An install lays a seat as a folder, `agents/<name>/<name>.md`, and a shared one as a link to it.
+test('a seat the root does not hold marks the unit inline, on an installed layout', () =>
+{
+    const { root, at } = workspace(['app']);
+    const acct = account();
+    const seats = (dir: string): string => path.join(dir, '.claude', 'agents');
+    seedRun('install', 'agent code-quality-analyzer\n', { inspect: (repo) => fs.cpSync(seats(repo), seats(at('app')), { recursive: true }) });
+    put(path.join(at('app'), '.alfred', 'stack', 'agents', 'linked-seat', 'linked-seat.md'), 'seat\n');
+    fs.symlinkSync(path.join(at('app'), '.alfred', 'stack', 'agents', 'linked-seat'), path.join(seats(at('app')), 'linked-seat'), 'junction');
+    const line = (): string => String(run(root, acct, 's1', 'unit', 'code', 'app').out.at(-1));
+    assert.match(line(), /\| seats: inline \((?=[^)]*code-quality-analyzer)(?=[^)]*linked-seat)[^)]*not at the root\)/);
+    fs.cpSync(seats(at('app')), seats(root), { recursive: true, dereference: true });
+    assert.doesNotMatch(line(), /seats: inline/, 'the root holds them');
+});
+
+test('a second plan of one session names its open run and still starts the new one', () =>
+{
+    const { root } = workspace(['app']);
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    const first = run(root, acct, 's1', ...loop('code app'));
+    assert.doesNotMatch(first.out.join('\n'), /is still open/);
+    run(root, acct, 's1', 'set', idOf(first.out), '1', '--round', '1');
+    const second = run(root, acct, 's1', ...loop('tests app'));
+    const notes = second.out.filter((l) => l.includes('is still open'));
+    assert.strictEqual(notes.length, 1, second.out.join('\n'));
+    assert.match(String(notes[0]), new RegExp(`^note: this session's run ${idOf(first.out)} is still open: .*next ${idOf(first.out)}.*release ${idOf(first.out)}`));
+    assert.notStrictEqual(idOf(second.out), idOf(first.out));
+    // two live runs of one session on a project are one note to another session
+    const other = run(root, acct, 's2', ...loop('code .'));
+    assert.strictEqual(other.out.filter((l) => l.startsWith('note: app has a live run')).length, 1, other.out.join('\n'));
+});
+
+test('a call from a folder that does not hold the run is printed whole, and runs as printed', () =>
+{
+    const { root, at } = workspace(['app']);
+    const acct = account();
+    session(acct, 's1');
+    const id = idOf(run(root, acct, 's1', ...loop('code app')).out);
+    const env = { ...BASE_ENV, CLAUDE_CONFIG_DIR: acct, CLAUDE_CODE_SESSION_ID: 's1' };
+    const call = (err: string): string => /call it from there - (cd .*)$/.exec(err)?.[1] ?? '';
+    const refused = run(at('app'), acct, 's1', 'set', id, '1', 'skipped', '--note', `the person's "pick" $HOME`);
+    assert.strictEqual(refused.code, 2);
+    assert.ok(call(refused.err), refused.err);
+    const ran = spawnSync('bash', ['-c', call(refused.err)], { cwd: TMP, encoding: 'utf8', env });
+    assert.strictEqual(ran.status, 0, `${call(refused.err)}\n${ran.stderr}`);
+    assert.strictEqual(stored(root, id).units[0].note, `the person's "pick" $HOME`);
+    // a word on two lines cannot stand in a printed line
+    const two = run(at('app'), acct, 's1', 'set', id, '1', 'skipped', '--note', 'one\ntwo');
+    assert.strictEqual(two.code, 2);
+    assert.match(two.err, /make the same call again from .*/);
+    assert.strictEqual(two.err.split('\n').length, 1, two.err);
+});
 
 test('no question of the project ask holds one option', () =>
 {
@@ -747,7 +802,7 @@ test('next, set and release from a project\'s folder name the root and the comma
     {
         const r = run(w.at('app'), acct, 's1', ...args);
         assert.strictEqual(r.code, 2, args.join(' '));
-        assert.ok(r.err.includes(w.root) && r.err.includes(`quality-run.js ${args[0]} ${id}`), r.err);
+        assert.ok(r.err.includes(w.root) && r.err.includes(`quality-run.js' ${args.join(' ')}`), r.err);
     }
 });
 test('a call with no session id acts on no run that another session took', () =>

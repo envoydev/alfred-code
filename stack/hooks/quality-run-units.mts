@@ -221,9 +221,9 @@ export function holdsOn(here: Here, run: Run, after: Stamp | null, now = Date.no
         .filter((other) => other.id !== run.id && !(run.session && other.session === run.session) && unfinished(other) && isLive(other, now) && (!after || later(stampOf(other), after) > 0))
         .sort((a, b) => later(stampOf(b), stampOf(a)));
     const notes = [...broken.notes];
+    const named = new Set<string>();
     for (const other of live)
     {
-        const named = new Set<string>();
         for (const unit of other.units.filter((u) => u.state === 'open'))
         {
             const name = path.relative(here.top || here.root, unit.root).split(path.sep).join('/') || path.basename(unit.root);
@@ -259,7 +259,14 @@ function statesOf(script: string, args: readonly string[], cwd: string): (part: 
     const out = fs.existsSync(file) ? spawnSync(process.execPath, [file, ...args], { cwd, encoding: 'utf8', timeout: 30000, windowsHide: true }).stdout ?? '' : '';
     return (part) => out.split('\n').find((l) => l.startsWith(`${part}: `))?.slice(part.length + 2).trim() ?? 'unknown';
 }
-const seatsAt = (dir: string): string[] => { try { return fs.readdirSync(path.join(dir, '.claude', 'agents')).filter((n) => n.endsWith('.md')).map((n) => n.slice(0, -3)); } catch { return []; } };
+// A seat is `<name>.md`, or the folder an install lays, `<name>/<name>.md`, links followed.
+function seatsAt(dir: string): string[]
+{
+    const agents = path.join(dir, '.claude', 'agents');
+    let entries: string[] = [];
+    try { entries = fs.readdirSync(agents); } catch { return []; }
+    return [...new Set(entries.flatMap((n) => (fs.existsSync(path.join(agents, n.endsWith('.md') ? n : `${n}/${n}.md`)) ? [n.replace(/\.md$/, '')] : [])))];
+}
 export type Line = Pick<Unit, 'project' | 'root' | 'part' | 'id'> & Partial<Unit>;
 export function unitLine(unit: Line, run: { skill: Skill; root: string; target: string; staged: boolean; units: readonly Line[] }): string
 {

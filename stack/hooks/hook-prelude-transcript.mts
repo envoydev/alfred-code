@@ -56,7 +56,7 @@ export const AWAY_AFTER_MS = 10 * 60 * 1000;
 // Whether the user is away under a live stamp: the newest row the user TYPED (typedRowText) in the transcript's tail
 // windows is AWAY_AFTER_MS old or more. No transcript, no typed row in the widest window, or one with no timestamp is
 // away - the stamp's old reading.
-export function userAway(input?: Payload | null, now = Date.now()): boolean
+export function userAway(input?: Payload | null, now = Date.now(), unreadAway = false): boolean
 {
     const file = input && typeof input === 'object' && typeof input.transcript_path === 'string' ? input.transcript_path : '';
     const at = file ? lastTypedAt(file) : 0;
@@ -65,7 +65,8 @@ export function userAway(input?: Payload | null, now = Date.now()): boolean
     // large tool output can push a minute-old prompt out of it: the user is away only where the window's own first row is old, never
     // on no reading (the ask then reaches the user).
     const first = file ? windowStartAt(file) : null;
-    return first === null ? true : first !== 0 && now - first >= AWAY_AFTER_MS;
+    // A first row with no time says nothing: a caller that must not show an ask on no reading passes `unreadAway`.
+    return first === null ? true : first === 0 ? unreadAway : now - first >= AWAY_AFTER_MS;
 }
 // The timestamp (ms) of the first complete row of the widest tail window when the transcript is longer than it (0 where that row has
 // none), else null: a transcript the window holds whole has no older prompt to find.

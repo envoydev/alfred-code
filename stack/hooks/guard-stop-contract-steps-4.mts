@@ -399,11 +399,17 @@ export const commitConsentLabel = (label: string): boolean =>
 // committed' describe a past act - and the park is the safe side of a doubt: it holds the pick for the user, the gate's own reader stays as it is.
 const PASSIVE_COMMIT_AHEAD_RE = /\b(?:will|would|can|could|shall|should|must|may|going to|ready to|about to|to)\s+be\s+(?:committed|pushed|merged|published|released|shipped|landed)\b/i;
 
-// The project ask of a workspace run (the quality skills): the user typed the command a moment ago. It opens nothing by itself, and
-// every question of the call must be it.
+// The project ask of a workspace run (the quality skills): the user typed the command a moment ago. It opens nothing by itself, so
+// every question of the call must be it, a multi-select with no option that reads as an act. A folder name may hold such a word.
 const PROJECT_ASK_RE = /^\s*waits for you:\s*which projects should this run on\b/i;
+const PROJECT_ACT_RE = /(?<![\w./-])(?:push(?:es|ed|ing)?|merg(?:e[sd]?|ing)|delet(?:e[sd]?|ing|ion)|remov(?:e[sd]?|al|ing))(?![\w./-])/i;
 export const isProjectAsk = (questions: unknown): boolean => Array.isArray(questions) && questions.length > 0
-  && questions.every((q) => typeof q?.question === 'string' && PROJECT_ASK_RE.test(q.question));
+  && questions.every((q) => q?.multiSelect === true && typeof q.question === 'string' && PROJECT_ASK_RE.test(q.question)
+    && (Array.isArray(q.options) ? q.options : []).every((o: AskOption | null) =>
+    {
+      const label = String(o?.label ?? '');
+      return !PROJECT_ACT_RE.test(label) && !commitConsentPick(q.question, label);
+    }));
 
 // The commit consent of one picked label, whatever its lead (D1.5). A confirm-word label ('Yes', 'Go ahead', 'Do it', 'Approve') names no act of
 // its own, so the question is read with it, as outwardAsk reads it: only a commit word in the question makes it a consent. A hold-lead label is

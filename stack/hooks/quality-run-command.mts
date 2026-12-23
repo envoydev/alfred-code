@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { low } from './workspace-file.mts';
 import { PARTS, SHORT, pathsOf, quoteWord, readArgs, type Skill } from './quality-args.mts';
-import { clearRefused, dropRun, recordVerdict, unsaid, verdictAsk, isLive, isRunId, lastOf, markRefused, newRunId, nextTaken, readRun, refusedOf, runToResume, runsDir, runsOf, sessionId, stampOf, sweep, transcriptOf, unfinished, unwritable, withLock, writeRun, type Run, type Stamp, type UnitState } from './quality-run-store.mts';
+import { clearRefused, dropRun, recordVerdict, unsaid, verdictAsk, isLive, isRunId, lastOf, markRefused, newRunId, nextTaken, quoted, readRun, refusedOf, runToResume, runsDir, runsOf, sessionId, stampOf, sweep, transcriptOf, unfinished, unwritable, withLock, writeRun, type Run, type Stamp, type UnitState } from './quality-run-store.mts';
 import { Refusal, brokenHolds, brokenIn, fileNote, handOffLine, handedOn, heldLine, hereOf, holdsOn, idOf, joinedAt, leaveOut, lostHolds, markGone, nameOf, notWritten, openOf, projectsOf, refuse, rootOf, say, sayAnswers, sayRun, sayState, tidy, unitLine, withAnswer, type Here, type Line } from './quality-run-units.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./quality-run.js', import.meta.url));
@@ -75,7 +75,9 @@ function plan(skill: Skill, raw: string, picked: string): void
         // A call that was cut off before it printed left a run nobody works on: the same command typed again takes its place.
         const untouched = (old: Run): boolean => !old.opened && !old.released && old.units.every((u) => u.state === 'open' && !u.baseline && !u.round && !u.answers);
         for (const old of taken.lost || !me ? [] : runsOf(here.root).runs) if (old.id !== run.id && old.session === me && old.skill === skill && old.args === raw && untouched(old)) dropRun(here.root, old.id);
-        return taken.notes;
+        // This session's own run that is still open stays, and is named once: a later `resume` could take it.
+        const open = me ? runsOf(here.root).runs.find((old) => old.id !== run.id && old.session === me && old.skill === skill && unfinished(old) && !old.released) : undefined;
+        return open ? [...taken.notes, `note: this session's run ${open.id} is still open: go on with it by 'next ${open.id}', or end it by 'release ${open.id}'`] : taken.notes;
     });
     say(`run: ${run.id}`);
     for (const note of notes) say(note);
@@ -95,7 +97,14 @@ function lost(here: Here, id: string, why: string): string
 }
 // The run a step names, held to the session that owns it and to no later holder of its projects; a step taken after a release says the
 // session went on by itself. A string is why its file cannot be read: gone or broken.
-function ownRun(here: Here, command: string, id: string): Run | string
+// A call to run from the folder that holds its run: every word, quoted for the shell. One with a control character cannot stand on a line.
+function callFrom(at: string, words: readonly string[]): string
+{
+    if (words.some((word) => /[\x00-\x1f\x7f]/.test(word))) return `make the same call again from ${at}`;
+    const args = words.map((word) => (/^[\w.:=-]+$/.test(word) ? word : quoted(word))).join(' ');
+    return `call it from there - cd ${quoted(at)} && node ${quoted(ENTRY_FILE)} ${args}`;
+}
+function ownRun(here: Here, words: readonly string[], id: string): Run | string
 {
     if (!isRunId(id)) return refuse(`'${id}' is no run id: the 'run:' line has it`);
     const run = readRun(here.root, id);
@@ -104,7 +113,7 @@ function ownRun(here: Here, command: string, id: string): Run | string
         const inFolder = (dir: string): boolean => fs.existsSync(path.join(runsDir(dir), `${id}.json`));
         if (inFolder(here.root)) return lost(here, id, 'cannot be read');
         const at = here.folders.find(inFolder);
-        return at ? refuse(`run ${id} lies at ${at}: call it from there - cd ${quoteWord(at)}, then node ${quoteWord(ENTRY_FILE)} ${command} ${id}`) : lost(here, id, 'is gone');
+        return at ? refuse(`run ${id} lies at ${at}: ${callFrom(at, words)}`) : lost(here, id, 'is gone');
     }
     const me = sessionId();
     if (run.session !== me)
@@ -123,7 +132,7 @@ function next(id: string): void
     const here = hereOf(process.cwd());
     const print = locked(here, () =>
     {
-        const run = ownRun(here, 'next', id);
+        const run = ownRun(here, ['next', id], id);
         if (typeof run === 'string') return () => say(fileNote(run));
         markGone(run);
         return save(run) ? () => printNext(run) : () => {};
@@ -137,7 +146,7 @@ function set(id: string, rest: string[]): void
 }
 function change(here: Here, id: string, rest: string[]): void
 {
-    const run = ownRun(here, 'set', id);
+    const run = ownRun(here, ['set', id, ...rest], id);
     if (typeof run === 'string') return say(fileNote(run));
     const value = (flag: string): string | undefined => { const at = rest.indexOf(flag); return at < 0 ? undefined : rest[at + 1] ?? ''; };
     const mode = value('--mode');
@@ -290,7 +299,7 @@ function release(id: string): void
     const here = hereOf(process.cwd());
     locked(here, () =>
     {
-        const run = ownRun(here, 'release', id);
+        const run = ownRun(here, ['release', id], id);
         if (typeof run === 'string') return refuse(`the run file ${run}, so no session can go on with run ${id}: go on here, or close with the command for what is left`);
         const why = writeRun(run.root, { ...run, released: new Date().toISOString() });
         if (why) return refuse(`the run file cannot be written (${why}), so no session can go on with run ${id}: ${openOf(run)}. Go on here, or close with the command for them`);

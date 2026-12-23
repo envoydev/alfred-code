@@ -498,7 +498,7 @@ if (ctx.autoRun) {
   // The project ask of a workspace run shows while the user is present. A presence that cannot be read counts as away: the ask is
   // parked, and the close prints the command to type.
   let present = false;
-  try { present = !denied && isProjectAsk(input.questions) && !ctx.awayNow(ctx.payload); } catch { present = false; }
+  try { present = !denied && isProjectAsk(input.questions) && !ctx.askerAway(ctx.payload); } catch { present = false; }
   if (present) waited.text = 'the projects of a workspace run';
   const answers = denied || present ? null : autoAnswers(ctx, input.questions, waited, () => typedCovers(ctx));
   // A throw in the route keeps the ask with the user: it is never answered or denied on a half-read verdict (the catch below).

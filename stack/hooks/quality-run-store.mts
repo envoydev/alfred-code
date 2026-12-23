@@ -17,7 +17,7 @@ export const inWork = (units: readonly Unit[]): Unit | undefined => [...units].s
 export const VERDICTS: readonly string[] = ['SATISFIED', 'PLATEAU', 'CAPPED'];
 export const unsaid = (unit: Unit): void => { delete unit.verdict; delete unit.verdictAt; delete unit.verdictBy; };
 const ENTRY_FILE = fileURLToPath(new URL('./quality-run.js', import.meta.url));
-const quoted = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`;
+export const quoted = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`;
 // A `set` on a unit as one command that runs as printed from any folder.
 const setCall = (run: Run, n: number): string => `cd ${quoted(run.root)} && node ${quoted(ENTRY_FILE)} set ${run.id} ${n}`;
 // The word the report gives goes behind it: no placeholder, which a shell reads as a redirect.
