@@ -9,10 +9,10 @@ import type { AssistantRow, Block, Fresh, Prelude } from './guard-stop-contract-
 import { AUTO_LINE_NOTE, unrecordedAutoLines } from './guard-stop-contract-io.mts';
 import { CLOCK_HOURS, DECISION_OFFER_RE, DELIVERABLE_HANDOFF_RE, DIFF_HOLD_RE, DONE_RE, GATED_STEP_RE, PENDING_RE, QUOTED_OUTPUT_RE, STATUS_QUESTION_RE, USER_ONLY_RE, WAITER_RE, blankLines, closeProse, doneClaim, doneProse, handsBack, handsBackAhead, nothingPending, onlyHandoffPending, openingQuestion, pendingProse, strategySkippedOverFiles, typedQuestion } from './guard-stop-contract-runs.mts';
 import { DEFERRED_BY_YOU_LINE_RE, DEFERRED_BY_YOU_RE, NEUTRAL_LATIN_SHARE, RESUME_HANDOFF_RE, WAIT_CLAIM_RE, fencedPasteShown, latinShare, noTestRule, rationalization, subagentOwnTools, testsDeclared } from './guard-stop-contract-closes.mts';
-import { AUTO_CONTINUE_CAP, ROTATE_RE } from './guard-stop-contract-credentials.mts';
+import { AUTO_CONTINUE_CAP, ROTATE_RE, credentialTodo } from './guard-stop-contract-credentials.mts';
 import { LEFT_ADVICE, WHOLE_ANSWER, missingFields } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { lastAssistantMessage, deferAnsweredThisTurn, secretExposure, askedExposure, rotateAskAnswered, parkedOnHeldPass, endRunOnClose, countAutoContinue, blockDetail, breadcrumb, sealScorecard, closeRead, withoutLeftForYou } from './guard-stop-contract-steps-3.mts';
+import { lastAssistantMessage, deferAnsweredThisTurn, secretExposure, askedExposure, rotateAskAnswered, transcriptRead, parkedOnHeldPass, endRunOnClose, countAutoContinue, blockDetail, breadcrumb, sealScorecard, closeRead, withoutLeftForYou } from './guard-stop-contract-steps-3.mts';
 import { autoHolds, settleAskFixed, flowStateFile, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
 import { runStartMs, autoAnswerRowsSince, ledgerRow, userCommandHandoff, registeredWork, seatLive, liveBackgroundWork, ownWorkRunning, answersOthersOpen, shellRunLive } from './guard-stop-contract-steps-1.mts';
 import { answersInfoRequest, scoringOwed, askJustAnswered, freshPickedThisTurn, turnUnread, progressOf } from './guard-stop-contract-steps-2.mts';
@@ -452,9 +452,13 @@ export function stopRun3(ctx: StopContractContext): void {
   // A live credential that has entered this session outranks every other close: it cannot be
   // undone by a later turn, and the transcript keeps the value whatever happens next. This branch
   // runs FIRST and fires on a clean close too - three measured exposures ended exactly there.
-  ctx.exposure = ctx.ROTATE_ASK_ON && !askJustAnswered(ctx) && !rotateAskAnswered(ctx)
-    ? (ROTATE_RE.test(ctx.prose) ? { route: 'close' } : (() => { const row = secretExposure(ctx); return row && !askedExposure(ctx, row) ? { route: 'shape', key: row.key } : null; })())
-    : null;
+  ctx.exposure = null;
+  if (!ctx.ROTATE_ASK_ON || askJustAnswered(ctx) || rotateAskAnswered(ctx)) return;
+  // a value the model was sent decides first; then a product to-do in prose, logged once, where the transcript was read
+  const shape = () => { const row = secretExposure(ctx); return row && !askedExposure(ctx, row) ? { route: 'shape', key: row.key } : null; };
+  if (!ROTATE_RE.test(ctx.prose)) ctx.exposure = shape();
+  else if (credentialTodo(ctx.prose) && transcriptRead(ctx)) ctx.exposure = shape() ?? { route: 'named' };
+  else ctx.exposure = { route: 'close' };
 }
 
 export function stopRun4(ctx: StopContractContext): void {
@@ -464,7 +468,8 @@ export function stopRun4(ctx: StopContractContext): void {
   if (!fs.existsSync(marker)) {
     try { fs.writeFileSync(marker, new Date().toISOString()); } catch { /* a lost marker logs the exposure twice at most */ }
     ledgerRow(ctx, { tool: '', mode: 'unattended', kind: 'rotate-ask',
-      reason: `skip: a credential entered this session (${ctx.exposure!.route === 'close' ? 'named for rotation in the close' : 'a shape the model was sent'}) and no person can answer here (print mode or auto-run) - logged, not held` });
+      reason: ctx.exposure!.route === 'named' ? 'skip: a to-do in prose, no value seen - logged, not held'
+        : `skip: a credential entered this session (${ctx.exposure!.route === 'close' ? 'named for rotation in the close' : 'a shape the model was sent'}) and no person can answer here (print mode or auto-run) - logged, not held` });
   }
 }
 

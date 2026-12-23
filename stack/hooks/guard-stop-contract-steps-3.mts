@@ -214,11 +214,12 @@ function scanRow(ctx: StopContractContext, line: string, n: number, into: ScanIn
   if (seen.includes('"tool_result"') || /"type"\s*:\s*"user"/.test(seen)) into.user = { at: n, key: crypto.createHash('sha1').update(line).digest('hex').slice(0, 16), id: (/"tool_use_id"\s*:\s*"([\w-]{1,128})"/.exec(line) || [])[1] || null };
 }
 
-function credentialScan(ctx: StopContractContext) {
+// `read` is true only where the file was read: 'nothing found' and 'cannot be read' give the same fields.
+export function credentialScan(ctx: StopContractContext): ScanInto & { read: boolean } {
   if (ctx.SCAN) return ctx.SCAN;
   const empty: ScanInto = { user: null, any: -1, block: -1, answer: -1 };
   const p = ctx.payload.transcript_path;
-  if (!p) return (ctx.SCAN = empty);
+  if (!p) return (ctx.SCAN = { ...empty, read: false });
   try {
     const st = fs.statSync(p);
     const file = scanStateFile(ctx, p);
@@ -238,13 +239,15 @@ function credentialScan(ctx: StopContractContext) {
     state.lines += done.length;
     state.scanned += cut;
     try { const tmp = `${file}.${process.pid}`; fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, file); } catch { /* the next run scans cold */ }
-    const result = { user: state.user, any: state.any, block: state.block, answer: state.answer };
+    const result = { user: state.user, any: state.any, block: state.block, answer: state.answer, read: true };
     if (cut < buf.length) scanRow(ctx, buf.toString('utf8', cut), state.lines, result);
     return (ctx.SCAN = result);
   } catch {
-    return (ctx.SCAN = empty);
+    return (ctx.SCAN = { ...empty, read: false });
   }
 }
+
+export const transcriptRead = (ctx: StopContractContext): boolean => credentialScan(ctx).read;
 
 // The newest row that put a credential shape in front of the model, as `{ at, key, id }`, or null. A token inside a link that
 // states an hour of life or less (hook-prelude.mts shortLivedLinks - a Jira media `?token=`, an S3 presigned URL) is that

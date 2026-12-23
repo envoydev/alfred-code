@@ -37,7 +37,7 @@ export type StopContractContext = {
   RESULT_LABEL_RE: RegExp;
   OWED_LABEL_RE: RegExp;
   PROGRESS_RE: RegExp;
-  SCAN: ScanInto | null;
+  SCAN: (ScanInto & { read: boolean }) | null;
   partOff: (hook: string, part: string) => boolean;
   ROTATE_ASK_ON: boolean;
   NOT_A_RUN_RE: RegExp;

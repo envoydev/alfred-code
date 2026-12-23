@@ -298,7 +298,7 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // With nobody at the terminal (hook-prelude.mts unattended - print mode, never an SDK session) the ask
   // cannot be answered and only replaced the final answer (pilot 3, 2 of 12 finals): one ledger row per
   // exposure records it instead, keyed on the row that exposed it, and the close stands.
-  if (ctx.exposure && ctx.unattended(ctx.payload)) {
+  if (ctx.exposure && (ctx.exposure.route === 'named' || ctx.unattended(ctx.payload))) {
     stopRun4(ctx);
   } else if (ctx.exposure) {
     // Which of the two routes found the credential, in the ledger row - they are tuned separately.
