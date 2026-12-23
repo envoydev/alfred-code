@@ -58,6 +58,28 @@ test('OS litter is neither copied nor hashed - in the source or in the installed
     fs.rmSync(f.root, { recursive: true, force: true });
 });
 
+// Node 23.6.0 to 24.0.0 leaves a dangling link where rmSync was told to remove it.
+test('a dangling link and a live folder link at a skill path are replaced, and the linked folder is kept', () =>
+{
+    const f = fixture();
+    fs.cpSync(path.join(f.src, 'stack/skills/demo'), path.join(f.src, 'stack/skills/other'), { recursive: true });
+    const theirs = path.join(f.root, 'theirs');
+    fs.mkdirSync(theirs);
+    fs.writeFileSync(path.join(theirs, 'mine.md'), 'mine\n');
+    fs.mkdirSync(f.skillsDir, { recursive: true });
+    fs.symlinkSync(path.join(f.root, 'gone'), path.join(f.skillsDir, 'demo'), 'junction');
+    fs.symlinkSync(theirs, path.join(f.skillsDir, 'other'), 'junction');
+    copyLibrary({ sourceDir: f.src, skillsDir: f.skillsDir, agentsDir: f.agentsDir, skills: ['demo', 'other'], stamped: null, log: () => {}, note: () => {} });
+    for (const name of ['demo', 'other'])
+    {
+        const at = path.join(f.skillsDir, name);
+        assert.ok(fs.lstatSync(at).isDirectory(), `${name} is a real folder`);
+        assert.ok(fs.existsSync(path.join(at, 'SKILL.md')), `${name} holds the stack's text`);
+    }
+    assert.deepEqual(fs.readdirSync(theirs), ['mine.md'], 'nothing was written through the link');
+    fs.rmSync(f.root, { recursive: true, force: true });
+});
+
 test('copies picks and returns their hashes', () =>
 {
     const f = fixture();

@@ -155,7 +155,7 @@ test('a node behind a link that moves between two calls: the second call is refu
     symlinkSync(onFloor, current);
     const first = call();
     assert.deepEqual([first.status, first.stderr], [0, '']);
-    unlinkSync(current);   // not rmSync: on Node 23.6.0 it refuses a link to a folder (ERR_FS_EISDIR)
+    unlinkSync(current);   // not rmSync: on Node 23.6.0 to 24.0.0 it refuses a link to a folder (ERR_FS_EISDIR)
     symlinkSync(under, current);
     const second = call();
     assert.deepEqual([second.status, second.stderr], [1, `${lineFor('22.17.1', path.join(under, 'node'))}\n`]);

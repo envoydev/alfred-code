@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { envOf } from '../../stack/hooks/hook-prelude.mts';
 import { RANK } from './versioning/constants.mts';
+import { removePath } from './remove-path.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -107,7 +108,7 @@ export function syncTree({ src, dest, render = null }: { src: string, dest: stri
             try { have = fs.lstatSync(d); } catch { /* absent */ }
             if (entry.isDirectory())
             {
-                if (have && !have.isDirectory()) fs.rmSync(d, { recursive: true, force: true });
+                if (have && !have.isDirectory()) removePath(d);
                 fs.mkdirSync(d, { recursive: true });
                 put(r);
                 continue;
@@ -130,7 +131,7 @@ export function syncTree({ src, dest, render = null }: { src: string, dest: stri
         for (const entry of entries)
         {
             const r = path.join(rel, entry.name);
-            if (!keep.has(r)) { fs.rmSync(path.join(dest, r), { recursive: true, force: true }); changed += 1; }
+            if (!keep.has(r)) { removePath(path.join(dest, r)); changed += 1; }
             else if (entry.isDirectory()) prune(r);
         }
     };
@@ -270,7 +271,7 @@ export function removeDropped({ drop = [], dirs, shipped, keep = () => false, lo
         if (kept && report) report.keep(category, name);
         if (kept && typeof kept === 'object') { if (kept.say) log(kept.say); continue; }
         if (kept) { log(`  ${category} kept (dropped, but the project's own - the stamp does not record it): ${name}`); continue; }
-        fs.rmSync(target, { recursive: true, force: true });
+        removePath(target);
         if (report) report.remove(category, name);
         log(`  ${category} removed (dropped): ${name}`);
     }
@@ -301,7 +302,7 @@ export function commonJsScope({ dir, stackFiles = [], log = () => {}, note = () 
     const stack = new Set(stackFiles);
     if (!names.some((f) => f.endsWith('.js') && stack.has(f)))
     {
-        if (ours) { fs.rmSync(file, { force: true }); log('  hooks marker removed: package.json (no stack copy left beside it)'); }
+        if (ours) { removePath(file); log('  hooks marker removed: package.json (no stack copy left beside it)'); }
         return ours ? 'pruned' : 'none';
     }
     if (ours) return 'current';
