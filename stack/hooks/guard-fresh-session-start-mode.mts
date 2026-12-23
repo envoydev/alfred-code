@@ -124,7 +124,7 @@ export function modePrompt() {
   const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
   const markerFile = pre.runMarkerFile(root, sid);
   // Of a parked session only its seen list goes: the parked list is a close's to print, however old.
-  if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-', 'PARKED-']) pre.sweepStale(nodePath.dirname(markerFile), prefix, prefix === 'PARKED-' ? { suffix: '.seen' } : {});
+  if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-', 'AUTO-APPROVED-', 'PARKED-']) pre.sweepStale(nodePath.dirname(markerFile), prefix, prefix === 'PARKED-' ? { suffix: '.seen' } : {});
   const flags = pre.modeFlags(prompt);
   let stamp = null;
   try { stamp = pre.approvalStamp({ ...guardFreshSessionStartState.payload, cwd: root }); } catch { stamp = null; }
