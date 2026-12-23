@@ -247,12 +247,13 @@ test('a quality run is read by its part: code and the chain review, architecture
         const marks = (s: string) => JSON.parse(fs.readFileSync(layoutLib.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
         const who = { agent_id: 'a1', agent_type: 'alfred-code:architecture-analyzer' };
         const archPush = (s: string) => String(out(p.hook({ hook_event_name: 'SubagentStart', session_id: s, ...who })).additionalContext || '');
-        for (const [args, review, arch, part] of [['code', true, false, 'code-quality'], ['architecture', true, true, 'architecture-quality'], ['coverage', false, false, 'test-coverage-quality'], ['', true, true, 'chain']])
+        const every = ['architecture-quality', 'code-quality', 'test-coverage-quality'];
+        for (const [args, review, arch, parts] of [['code', true, false, ['code-quality']], ['architecture', true, true, ['architecture-quality']], ['coverage', false, false, ['test-coverage-quality']], ['', true, true, every]] satisfies [string, boolean, boolean, string[]][])
         {
             const s = sid();
             assert.strictEqual(heldRead(p.hook(pre('Skill', { skill: 'capture-quality', args }, s))), review, `${args || 'chain'}: a review run`);
             assert.strictEqual(marks(s).run, 'capture-quality');
-            assert.strictEqual(marks(s).part, part, `${args || 'chain'}: its part`);
+            assert.deepStrictEqual(marks(s).parts, parts, `${args || 'chain'}: its types`);
             assert.strictEqual(/The user's architecture preferences/.test(archPush(s)), arch, `${args || 'chain'}: an architecture run`);
         }
         const typedArgs = (args: string, s: string) => ({ hook_event_name: 'UserPromptExpansion', session_id: s, expansion_type: 'slash_command', command_name: 'capture-quality', command_args: args, prompt: `/capture-quality ${args}` });
@@ -260,7 +261,7 @@ test('a quality run is read by its part: code and the chain review, architecture
         {
             const s = sid();
             assert.strictEqual(/put behaviour on the type/.test(String(out(p.hook(typedArgs(args, s))).additionalContext || '')), review, `typed ${args}: the code docs`);
-            assert.strictEqual(marks(s).part, part, `typed ${args}: its part`);
+            assert.deepStrictEqual(marks(s).parts, [part], `typed ${args}: its types`);
         }
         // an older copy still installed under a merged name: read from the rename map, its one home
         const { renamed } = loadManifest(path.join(import.meta.dirname, '..'));

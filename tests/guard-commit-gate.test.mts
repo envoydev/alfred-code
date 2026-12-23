@@ -2050,15 +2050,15 @@ test('2026-10-22 review proof: a VERIFIED line naming a review needs a run of th
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
   assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: none, session_id: 'sess-rc' }).status, 2, 'a ledger row for review-code is no run');
   // every old spelling the manifest renames into a review is a run of it, and a receipt naming one is met by today's run
-  const renamed = loadManifest(path.join(import.meta.dirname, '..')).renamed.skills;
+  const renamed = loadManifest(path.join(import.meta.dirname, '..')).renamed;
   const REVIEWS = /^(?:task-verify-(?:code|plan)|loop-(?:code-quality|architecture-quality|test-coverage(?:-quality)?)|review-(?:code|security))$/;
-  const rows = Object.entries(renamed).filter(([, now]) => REVIEWS.test(now));
+  const rows = Object.entries(renamed.skills).filter(([, now]) => REVIEWS.test(now));
   assert.ok(rows.length >= 11, 'the manifest renames the reviews');
   for (const [old, now] of rows) {
     // a plan review reads no code: its session ran one of the code too, so the named check is what these cases judge
     const plus = /verify-plan$/.test(now) ? [REVIEW_ROW] : [];
-    // a loop's result is its Outcome line, every other review's its Findings line
-    const done = resultRow(undefined, /^loop-/.test(now) ? '**Outcome**: SATISFIED on round 1' : 'Findings: none');
+    // a loop's result is its Outcome line, which names its type, every other review's its Findings line
+    const done = resultRow(undefined, /^loop-/.test(now) ? `**Outcome**: ${renamed.topics[old] ?? now.replace(/^loop-/, '')} SATISFIED on round 1` : 'Findings: none');
     const typed = writeTranscript(dir, `old-${old}`, [...plus, { type: 'user', message: { role: 'user', content: `<command-name>/${old}</command-name>` } }, done]);
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${now} passed` }));
     assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: typed }).status, 0, `a typed /${old} is a ${now} run`);
@@ -2227,6 +2227,39 @@ test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () =
   assert.match(unmet.stderr, /names loop-test-coverage-quality, but no run of it/);
 });
 
+// A line that names an old loop, or loop-quality with a type, needs a unit of that type that ended: its own result line names the type.
+// loop-quality alone needs any unit that ended. `loop-code-quality` meets loop-quality as it did when that was its older name.
+test('a loop-quality run meets the types of its units that ended, and no other', () => {
+  const dir = scratchRepo();
+  const ended = (...units: string[]) => units.map((unit) => resultRow(undefined, `**Outcome**: ${unit} on round 1\n**Resolved** - x`));
+  const Q = 'loop-quality', A = 'loop-architecture-quality', C = 'loop-code-quality', T = 'loop-test-coverage-quality';
+  const called = (name: string, args: string) => ({ type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 't1', name: 'Skill', input: { skill: name, args } }] } });
+  const typed = (name: string, args: string) => ({ type: 'user', message: { role: 'user', content: `<command-name>/${name}</command-name>\n<command-args>${args}</command-args>` } });
+  const reviewed = [called('review-code', ''), resultRow(undefined, 'Findings: none')];
+  const rows: Array<[string, Row[], string[], string[]]> = [
+    ['one of three ended', [typed(Q, ''), ...ended('architecture SATISFIED')], [Q, A, 'loop-quality architecture'], [C, T, 'loop-quality tests', 'loop-quality architecture, code']],
+    ['two ended and one blocked', [typed(Q, ''), ...ended('architecture SATISFIED'), ...reviewed, ...ended('code PLATEAU'), resultRow(undefined, 'Blocked: app tests - red baseline')], [A, C, 'loop-quality architecture and code'], [T]],
+    ['each ended, in one text', [typed(Q, 'all'), resultRow(undefined, '**Outcome**: architecture SATISFIED on round 1\n\n**Outcome**: code SATISFIED on round 1\n\n**Outcome**: tests SATISFIED on round 1')], [A, C, T], []],
+    ['a line that names no type', [typed(Q, 'tests app'), ...ended('SATISFIED')], [Q], [T, A, C]],
+    ['a type the run does not hold', [called(Q, 'tests app'), ...ended('code SATISFIED')], [Q], [C, T]],
+    ['one type on two projects, one ended', [typed(Q, 'code app, backend'), ...ended('code SATISFIED')], [C, 'loop-quality code'], [T]],
+    ['a resumed run', [typed(Q, 'resume'), ...ended('tests SATISFIED')], [Q, T], [C]],
+    ['launched, nothing ended', [typed(Q, 'code')], [], [Q, C]],
+    ['the old code loop', [typed(C, ''), ...ended('SATISFIED')], [C, Q], [A]],
+    ['the old architecture loop', [typed(A, ''), ...ended('SATISFIED')], [A], [Q, C]],
+    ['an old loop behind a new one', [typed(Q, 'tests'), ...ended('tests SATISFIED'), typed(A, ''), ...ended('code SATISFIED')], [T, A], [C]],
+  ];
+  for (const [name, turns, met, unmet] of rows) {
+    const tp = writeTranscript(dir, name.replace(/\W+/g, '-'), turns);
+    for (const line of [...met, ...unmet]) {
+      writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${line} passed` }));
+      const r = gateWith(dir, 'git commit -am x', { transcript_path: tp });
+      assert.equal(r.status, met.includes(line) ? 0 : 2, `${name} against '${line}': ${r.stderr.slice(0, 300)}`);
+      if (!met.includes(line)) assert.match(r.stderr, /but no run of/);
+    }
+  }
+});
+
 // 2026-10-22, a side agent's note on the fix above: a VERIFIED line naming NO review skipped that check, so `VERIFIED the
 // checkpoint` passed with no review in the session. The user's ruling 'Need any review run': any wording passes once a
 // review of the code ran; a carried review and the user's waiver need none. A whitespace-only diff needed none until the
@@ -2238,7 +2271,7 @@ test('review 2026-10-23: a prelude without the review words refuses what needs a
   const dir = scratchRepo();
   const hooks = fs.mkdtempSync(path.join(os.tmpdir(), 'old-prelude-'));
   for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts'))) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
-  const words = ['bareSkill', 'reviewKind', 'REVIEW_SKILL', 'REVIEW_SEAT', 'codeReviewCall', 'reviewTargets', 'reviewCovers', 'briefTargets', 'REVIEW_PROOF', 'reviewProof', 'REVIEW_SNAPSHOT', 'snapshotReview', 'readReviewSnapshots', 'heldByReview'];
+  const words = ['bareSkill', 'reviewKind', 'REVIEW_SKILL', 'REVIEW_SEAT', 'codeReviewCall', 'reviewTargets', 'reviewCovers', 'briefTargets', 'REVIEW_PROOF', 'reviewProof', 'REVIEW_SNAPSHOT', 'snapshotReview', 'readReviewSnapshots', 'heldByReview', 'outcomeParts', 'reviewsMet', 'reviewsAsked'];
   // an ES module's exports cannot be deleted after load: the copy declares each word without exporting it - or, where the word moved
   // to a part file, drops it from the `export { ... } from` list of hook-prelude.mts
   const preludeFile = path.join(hooks, 'hook-prelude.mts');

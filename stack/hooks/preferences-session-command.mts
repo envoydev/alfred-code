@@ -52,7 +52,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'node:url';
 import type { Context, Doc, EntryPush, HookInput, Marks, Prelude, RecordFiles, SeatDocs } from './preferences-session-types.mts';
 import { codeNeeds, codeReason, docRead, gitReason } from './preferences-session-needs.mts';
-import { ARCH_SEAT, CODE_DOCS, CODE_MIN_ROOM, DESIGN_RUN, EDIT_TOOLS, FS_COPY, FS_DRY_RUN, FS_PATH_KEYS, FS_WRITE, GIT_DOC, GREP_STEER, INLINE_CAP, JUDGE, NAV_EDIT, NAV_READ, PERSONAL_DOC, READ_PATH, runKinds } from './preferences-session-consts.mts';
+import { ARCH_SEAT, CODE_DOCS, CODE_MIN_ROOM, DESIGN_RUN, EDIT_TOOLS, FS_COPY, FS_DRY_RUN, FS_PATH_KEYS, FS_WRITE, GIT_DOC, GREP_STEER, INLINE_CAP, JUDGE, NAV_EDIT, NAV_READ, PERSONAL_DOC, READ_PATH, partsMarked, runKinds } from './preferences-session-consts.mts';
 import { inPrefs, readDoc } from './preferences-session-docs.mts';
 import { blockRow, dropRecord, loadMarks, readMarks, recordFiles, saveMarks } from './preferences-session-marks.mts';
 import { forgeLib, layout, prelude, shellReader } from './preferences-session-base.mts';
@@ -186,7 +186,7 @@ function seatHold(ctx: Context, input: HookInput, files: RecordFiles, marks: Mar
   const needs = codeNeeds(docs, marks, [], true);
   if (!needs.length) return false;
   if (!input.agent_id && !runLive(marks)) {
-    delete marks.run; delete marks.part; delete marks.runAt; delete marks.runFile; delete marks.runId;
+    delete marks.run; delete marks.parts; delete marks.part; delete marks.runAt; delete marks.runFile; delete marks.runId;
     saveMarks(files, marks);
     return false;
   }
@@ -256,7 +256,7 @@ function main(): void {
     // seat that can write gets the code docs and, with an agent_id, the read mark.
     const stack = stackSeat(ctx, input.agent_type);
     const named = ARCH_SEAT.test(stack) || JUDGE.test(stack);
-    const seat = seatDocs(ctx, input.agent_type, runKinds(main.run, main.part).arch && runLive(main))
+    const seat = seatDocs(ctx, input.agent_type, runKinds(main.run, partsMarked(main)).arch && runLive(main))
       || (!named && seatGetsPush(resolved, input.agent_type) ? { defs: CODE_DOCS, kind: 'code', hold: 'edit' } : null);
     const docs = seat ? seatPush(ctx, input.agent_id ? files : null, seat, seat.kind === 'architecture' ? { arch: true } : {}) : '';
     const text = [docs, tools, hostText()].filter(Boolean).join('\n\n');
@@ -271,7 +271,7 @@ function main(): void {
     recordRun(was, run, input);
     saveMarks(files, was);
     if (DESIGN_RUN.test(run)) { designPush(ctx, files, was, 'UserPromptExpansion'); return; }
-    if (!runKinds(run, was.part).review) return;
+    if (!runKinds(run, partsMarked(was)).review) return;
     const text = seatPush(ctx, files, { defs: CODE_DOCS, kind: 'code' });
     if (text) emit('UserPromptExpansion', { additionalContext: text });
     return;
@@ -288,7 +288,7 @@ function main(): void {
   const mark = (keys: string[]) => { const fresh = keys.filter((k) => !marks[k]); if (!fresh.length) return; for (const k of fresh) marks[k] = true; saveMarks(files, marks); };
   // Who reads against the docs: a seat by its type, the main session while a review run is on.
   const reader = () => (input.agent_id ? seatDocs(base, input.agent_type, !!marks.arch)
-    : runKinds(marks.run, marks.part).review ? { defs: CODE_DOCS, kind: 'code' } : null);
+    : runKinds(marks.run, partsMarked(marks)).review ?{ defs: CODE_DOCS, kind: 'code' } : null);
 
   if (name === 'Skill') {
     const run = input.agent_id ? '' : runOf(t.skill);
@@ -296,7 +296,7 @@ function main(): void {
     recordRun(marks, run, input);
     saveMarks(files, marks);
     if (DESIGN_RUN.test(run)) { designPush(ctx, files, marks, 'PreToolUse'); return; }
-    if (!runKinds(run, marks.part).review) return;
+    if (!runKinds(run, partsMarked(marks)).review) return;
     const needs = codeNeeds((CODE_DOCS.map((d) => readDoc(ctx, d)).filter(Boolean) as Doc[]), marks, [], true);
     if (!needs.length) return;
     const c = codeReason(ctx, needs, [], INLINE_CAP, true, 'review');

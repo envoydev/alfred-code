@@ -6,13 +6,13 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { MODE_LIKE_RE, WALK_TAIL_BYTES } from './hook-prelude-constants.mts';
+import { WALK_TAIL_BYTES } from './hook-prelude-constants.mts';
 import type { Env, GitSafeOptions, Review, Row, ScanBudget, SnapshotLimits, SnapshotOptions, SnapshotWhere, ToolResult } from './hook-prelude-constants.mts';
 import { layout } from './hook-prelude-layout.mts';
 import { envOf } from './hook-prelude-gates.mts';
 import { linesWith, rowOf } from './hook-prelude-transcript.mts';
 import { sweepStale } from './hook-prelude-stop.mts';
-import { QUALITY_TOPICS } from './quality-args.mts';
+import { PARTS, QUALITY_TOPICS, isResume, namedParts, partsOf } from './quality-args.mts';
 
 // THE SCAN BUDGET - how much a guard reads before it stops and judges the rest UNREAD, the one home every guard reads
 // (2.1.6 re-verify 3 R3-M3, R3-m4). A shell command a guard judges can carry scripts it reads from disk, git aliases it
@@ -119,6 +119,7 @@ export function reviewKind(s: unknown): string
     if (verify) return `verify-${verify[1]}`;
     if (/(?:^|-)loop(?:-|$)/.test(b))
     {
+        if (b === 'loop-quality') return b;
         if (/(?:^|-)architecture-quality(?:-|$)/.test(b)) return 'loop-architecture-quality';
         if (/(?:^|-)test-coverage(?:-|$)/.test(b)) return 'loop-test-coverage-quality';
         if (/(?:^|-)quality(?:-|$)/.test(b)) return 'loop-code-quality';
@@ -137,19 +138,43 @@ const OLD_PART: Array<[string, RegExp]> = [
     ['test-coverage-quality', /(?:^|-)test-coverage(?:-|$)/],
     ['code-quality', /(?:^|-)code-quality(?:-|$)/],
 ];
-// The part a capture-quality call runs: its first word past the mode flags, case-folded, looked up in QUALITY_TOPICS; a
-// word holding a path character, or none, is the chain. '' for any other skill.
-export function qualityPart(skill: unknown, args: unknown): string
+// The types a capture-quality or loop-quality call runs, in run order, by the one reader (quality-args.mts); every type where it names
+// none. On `resume` they are the run file's open ones, which `open` reads; a file it cannot read gives every type, the wider set. An
+// older capture's name is its one part. [] for any other skill, the three older loops included.
+export function qualityParts(skill: unknown, args: unknown, open: (skill: 'capture' | 'loop') => readonly string[] | null = () => null): string[]
 {
     const b = bareSkill(skill);
-    if (b !== 'capture-quality')
+    if (b !== 'capture-quality' && b !== 'loop-quality')
     {
         const hit = OLD_CAPTURE.test(b) && OLD_PART.find(([, re]) => re.test(b));
-        return hit ? hit[0] : '';
+        return hit ? [hit[0]] : [];
     }
-    const word = (String(args || '').trim().split(/\s+/).filter((w) => !MODE_LIKE_RE.test(w))[0] || '').toLowerCase();
-    if (!word || /[/\\.]/.test(word)) return 'chain';
-    return Object.keys(QUALITY_TOPICS).find((part) => QUALITY_TOPICS[part]?.includes(word)) || 'chain';
+    const raw = String(args ?? '');
+    return isResume(raw) ? [...(open(b === 'loop-quality' ? 'loop' : 'capture') ?? PARTS)] : partsOf(raw);
+}
+// The types the result lines of a text name: a unit of loop-quality opens its report with `**Outcome**: <type> <verdict>`.
+const OUTCOME_LINES = /^[ \t>|*_-]*Outcome(?:\*\*|__)?[ \t]*(?::|\||-[ \t])(.*)$/gm;
+export const outcomeParts = (text: unknown): string[] => [...String(text ?? '').matchAll(OUTCOME_LINES)].flatMap((m) => namedParts(String(m[1]).replace(/^[\s*_|]+/, '')));
+// What a run of a review proves to the commit gate. A loop-quality run proves itself, and the older loop of each type it holds whose own
+// unit ended (`ended`, by the result lines): the first unit's report proves no other type. A resume names no type, so its result lines alone
+// say. The code loop still proves `loop-quality`, which was its older name, and a run under `alfred-loop-quality` was the code loop.
+export function reviewsMet(name: unknown, args: unknown, ended: readonly string[] = []): string[]
+{
+    const b = bareSkill(name);
+    if (/(?:^|:)alfred-loop-quality$/i.test(String(name ?? '').trim())) return ['loop-code-quality', b];
+    if (reviewKind(b) === 'loop-code-quality') return [b, 'loop-quality'];
+    if (b !== 'loop-quality') return [b];
+    const raw = String(args ?? '');
+    return [b, ...(isResume(raw) ? PARTS : partsOf(raw)).filter((part) => ended.includes(part)).map((part) => `loop-${part}`)];
+}
+// What a receipt's line asks for where it names a review: `loop-quality` with types right behind it asks for each of them.
+export function reviewsAsked(name: unknown, after: unknown): string[]
+{
+    const kind = reviewKind(name);
+    if (kind !== 'loop-quality') return [kind];
+    const words = (String(after ?? '').split(/[.;]\s|\n/)[0] ?? '').replace(/[/+]/g, ',').replace(/[^\w\s,&-]+/g, ' ');
+    const parts = namedParts(words);
+    return parts.length ? parts.map((part) => `loop-${part}`) : [kind];
 }
 // A review the checkpoint names: the house verify skills and loops, review-code and review-security, or a verifier /
 // reviewer seat - never Claude Code's built-in reviews (2026-10-22, the user's ruling 'use ours').

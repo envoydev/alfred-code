@@ -2,7 +2,7 @@
 // A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 import fs from 'node:fs';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
+import { REVIEW_NAMED_RE, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow,normQuote, prelude, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
@@ -37,7 +37,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
   // A text block is one proof however many result lines it holds: a report's `**Findings:**` header and its closing
   // `Findings:` line are one review's (2026-11-04: counting every line let one report close two reviews).
   const proofsIn = (text: string, at: number, after = 0) => {
-    for (const [kind, re] of Object.entries(ctx.REVIEW_PROOF)) if (re.test(text)) proofs.push({ at, kind, after });
+    for (const [kind, re] of Object.entries(ctx.REVIEW_PROOF)) if (re.test(text)) proofs.push({ at, kind, after, parts: kind === 'outcome' ? ctx.outcomeParts(text) : [] });
   };
   const textOf = (c: unknown) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('\n') : '');
   // one message the user typed, a user row's or a queued one's, as consentSaid reads it for the stop hook too
@@ -106,8 +106,8 @@ export function transcriptScan(ctx: UngatedCommitContext) {
             const seat = b.name !== 'Skill' && ctx.REVIEW_SEAT.test(named);
             const review = b.name === 'Skill' && ctx.REVIEW_SKILL.test(named.trim()) ? ctx.reviewKind(named) : null;
             if (seat && b.id) seatIds.add(String(b.id));
-            calls.push({ id: b.id ? String(b.id) : '', at: at + i, seat, review, ts, apply: () => {
-              if (b.name === 'Skill') ctx._scan.ran.add(ctx.bareSkill(named));
+            calls.push({ id: b.id ? String(b.id) : '', at: at + i, seat, review, ts, apply: (ended) => {
+              if (b.name === 'Skill') for (const met of ctx.reviewsMet(named, b.input.args, ended)) ctx._scan.ran.add(met);
               if (seat) { ctx._scan.reviews.push(ts); ctx._scan.reviewSeat = true; ctx._scan.codeReviews.push({ ts, targets: ctx.briefTargets(b.input.prompt, base) }); }
               if (review) ctx._scan.reviews.push(ts);
               if (review && review !== 'verify-plan') ctx._scan.codeReviews.push({ ts, targets: ctx.reviewTargets(named, b.input.args, base), args: String(b.input.args || ''), base });
@@ -220,8 +220,8 @@ export function transcriptScan(ctx: UngatedCommitContext) {
           const review = ctx.reviewKind(name);
           const typedArgs = (/<command-args>([\s\S]*?)<\/command-args>/.exec(text) || [])[1];
           const base = row.cwd || ctx.projectDir || ctx.root;
-          calls.push({ id: '', at, seat: false, review, ts, apply: () => {
-            ctx._scan.ran.add(ctx.bareSkill(name));
+          calls.push({ id: '', at, seat: false, review, ts, apply: (ended) => {
+            for (const met of ctx.reviewsMet(name, typedArgs, ended)) ctx._scan.ran.add(met);
             ctx._scan.reviews.push(ts);
             ctx._scan.typedDone.push(ts);
             if (review !== 'verify-plan') ctx._scan.codeReviews.push({ ts, targets: ctx.reviewTargets(name, typedArgs, base), args: String(typedArgs || ''), base });
@@ -284,15 +284,19 @@ export function transcriptScan(ctx: UngatedCommitContext) {
       }
       continue;
     }
+    // A run of loop-quality ends once per unit, and each unit's result line names its type. Only its first line closes the call, as before;
+    // the types of each line go to the newest loop started before it, whatever other review stands open.
+    const loop = reviewCalls.filter((k) => ctx.reviewProof(k.review) === 'outcome' && k.at < e.at && (!(e.proof as Proof).after || (e.proof as Proof).after > k.at)).at(-1);
+    if (loop) loop.ended = [...(loop.ended ?? []), ...(e.proof as Proof).parts];
     const top = open[open.length - 1];
-    if (top && ctx.reviewProof(top.review) === (e.proof as Proof).kind && (!(e.proof as Proof).after || (e.proof as Proof).after > top.at)) proven.add(open.pop());
+    if (top &&ctx.reviewProof(top.review) === (e.proof as Proof).kind && (!(e.proof as Proof).after || (e.proof as Proof).after > top.at)) proven.add(open.pop());
   }
   for (const k of calls) {
     if (k.id && ctx._scan.refused.has(k.id)) continue;
     if (k.seat && !seatDone.has(k.id)) continue;   // a seat still running, or one whose result is not on record
     if (k.review && !proven.has(k)) continue;      // a review skill with no result line yet
     if (k.id) ctx._scan.done.add(k.id);
-    k.apply();
+    k.apply(k.ended ?? []);
   }
   // O9 (burn-down 2026-11-04): the Findings reviews run but never proven, by kind - a WAIVED refusal names none through a
   // VERIFIED line, so it names these and the receipt route instead of only the waiver words.
@@ -373,7 +377,9 @@ export function noAskProblem(ctx: UngatedCommitContext, what: string, label: str
 }
 
 export function reviewsNotRun(ctx: UngatedCommitContext, line: unknown) {
-  const named = reviewsNamed(ctx, line);
+  // what each name asks for, read with the words behind it: 'loop-quality tests' asks for the tests type, not for any run of the loop
+  const named = [...new Set([...String(line).matchAll(REVIEW_NAMED_RE)]
+    .flatMap((m) => ctx.reviewsAsked(m[0], String(line).slice(m.index + m[0].length))).filter((kind): kind is string => Boolean(kind)))];
   if (!named.length) return [];
   const ran = new Set([...transcriptScan(ctx).ran].map(ctx.reviewKind));
   return named.filter((n) => !ran.has(n));

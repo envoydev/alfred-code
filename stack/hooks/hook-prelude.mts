@@ -113,5 +113,5 @@ export { actOf, runIdOf, parkedFile, parkAct, parkedRows, parkedHeldFile, clearP
 export { verdictFields, blockVerdict, askOrBlock, blockExitCode, cursorStandDown, standDown } from './hook-prelude-verdict.mts';
 export { stopMarkerFile, stopHeldThisCycle, markStopHeld, STALE_MS, SWEEP_EVERY_MS, sweepStamp, leavesProject, sweepStale, capLog } from './hook-prelude-stop.mts';
 export { SCAN_LIMITS, scanBudget, tempRoots, gitSafe, askTimeoutMarker, toolResultOf, declinedByUser, bareSkill, reviewKind,
-    QUALITY_TOPICS, qualityPart, REVIEW_SKILL, REVIEW_SEAT, codeReviewCall, reviewTargets, reviewCovers, briefTargets,
+    QUALITY_TOPICS, qualityParts, outcomeParts, reviewsMet, reviewsAsked, REVIEW_SKILL, REVIEW_SEAT, codeReviewCall, reviewTargets, reviewCovers, briefTargets,
     REVIEW_PROOF, reviewProof, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview, HOUSE_DASH } from './hook-prelude-review.mts';

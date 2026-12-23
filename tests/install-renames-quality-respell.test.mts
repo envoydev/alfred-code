@@ -10,20 +10,20 @@ import { RENAMED, write, skill, inspect, QUALITY_TOPICS_OF, MERGED, UMB2, PLAIN,
 
 // Spec A4: beside an older skill copy the hooks read an old capture name by its words, never from a list - this file is
 // the test home allowed to spell the names.
-test('qualityPart reads every old capture spelling by its words, and agrees with the manifest\'s renamedTopics', async () =>
+test('qualityParts reads every old capture spelling by its words, and agrees with the manifest\'s renamedTopics', async () =>
 {
-    const { qualityPart } = await import('../stack/hooks/hook-prelude.mts');
+    const { qualityParts } = await import('../stack/hooks/hook-prelude.mts');
     for (const [old, part] of Object.entries(QUALITY_TOPICS_OF))
     {
-        assert.strictEqual(qualityPart(old, 'anything'), part, old);
-        assert.strictEqual(qualityPart(`alfred-code:${old}`, ''), part, `${old} namespaced`);
+        assert.deepStrictEqual(qualityParts(old, 'anything'), [part], old);
+        assert.deepStrictEqual(qualityParts(`alfred-code:${old}`, ''), [part], `${old} namespaced`);
     }
     for (const [old, part] of Object.entries(RENAMED.topics))
-        if (RENAMED.skills[old] === 'capture-quality') assert.strictEqual(qualityPart(old, ''), part, `${old} (renamedTopics)`);
-    // qualityPart is capture-quality's alone: no capture-architecture spelling reads as its architecture-quality part, the
-    // longer name never matched inside the shorter (spec section 4's boundary).
+        if (RENAMED.skills[old] === 'capture-quality') assert.deepStrictEqual(qualityParts(old, ''), [part], `${old} (renamedTopics)`);
+    // No capture-architecture spelling reads as capture-quality's architecture-quality part, the longer name never matched
+    // inside the shorter (spec section 4's boundary), and the three older loops hold no type.
     for (const other of ['capture-architecture', 'alfred-capture-architecture', 'project-architecture-analyzer', 'capture-project-code-style', 'capture-awareness', 'loop-code-quality', 'loop-architecture-quality', 'code-quality-analyzer', 'test-coverage-analyzer', 'task-solve'])
-        assert.strictEqual(qualityPart(other, 'code'), '', other);
+        assert.deepStrictEqual(qualityParts(other, 'code'), [], other);
 });
 // The coverage loop's first name, on an older copy, is the same review: one kind, one result-line proof (spec 4).
 test('the coverage loop\'s old name shares its new name\'s review kind and proof', async () =>

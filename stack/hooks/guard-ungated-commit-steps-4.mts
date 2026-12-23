@@ -357,7 +357,9 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       ? `Reviews you finished: print each review's report as text in a reply of its own - its ${lineName}, never only in thinking - then commit again`
       : `A review you finished: print the review's report in your reply - its ${lineName} as text, never only in thinking - then commit again`;
     const route = kinds.size === 1 && kinds.has('findings') ? ` - or ${receiptRoute(notRun.length)}` : '';
-    r.problem = `the VERIFIED line names ${notRun.join(', ')}, but no run of ${notRun.length > 1 ? 'them' : 'it'} in this session reached its result line (\`Findings:\`, a loop's \`Outcome:\`) - a launched, refused or unfinished review is not this review, nor another skill's load. ${ask}${route}. If this review is carried from an earlier cycle say so: \`carried: <cycle id>, reviewed <date>\``;
+    // a type's old loop is now a unit of loop-quality, and its report line names the type
+    const unit = notRun.some((n) => /^loop-(?!quality$)/.test(n)) ? ' - a /loop-quality unit of that type meets it, once its report opens on \'**Outcome**: <type> <verdict>\'' : '';
+    r.problem = `the VERIFIED line names ${notRun.join(', ')}, but no run of ${notRun.length > 1 ? 'them' : 'it'} in this session reached its result line (\`Findings:\`, a loop's \`Outcome:\`) - a launched, refused or unfinished review is not this review, nor another skill's load. ${ask}${route}${unit}.If this review is carried from an earlier cycle say so: \`carried: <cycle id>, reviewed <date>\``;
     r.branch = 'review-unproven';
     return r;
   }

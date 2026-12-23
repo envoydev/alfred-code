@@ -1,4 +1,4 @@
-// hook-prelude-events.test.mts - qualityPart, typedAutoEvent, autoRunFor, the idle-compaction reads, localOnlyRow and the session
+// hook-prelude-events.test.mts - qualityParts, the review words, typedAutoEvent, autoRunFor, the idle-compaction reads, localOnlyRow and the session
 // id pattern.
 import test from 'node:test';
 import assert from 'node:assert';
@@ -13,28 +13,52 @@ const SUITE = isolateHookSuite();
 // to process.env.
 const prelude = await import('../stack/hooks/hook-prelude.mts');
 
-// capture-quality holds three captures (2026-10-29): the topic word after its name picks the part a hook reads, and an
-// older copy's name keeps its part for the update's skew window.
-test('qualityPart reads the topic word', () => {
-    const { QUALITY_TOPICS, qualityPart } = prelude;
-    for (const [part, words] of Object.entries(QUALITY_TOPICS))
-        for (const word of words)
-        {
-            assert.strictEqual(qualityPart('capture-quality', word), part, word);
-            assert.strictEqual(qualityPart('capture-quality', word.toUpperCase()), part, `${word} case-folded`);
-        }
-    assert.strictEqual(qualityPart('capture-quality', 'coverage src/api'), 'test-coverage-quality');
-    assert.strictEqual(qualityPart('capture-quality', '--mode-auto-run-on code'), 'code-quality');
-    assert.strictEqual(qualityPart('capture-quality', '--auto-mode --mode-x coverage'), 'test-coverage-quality', 'every mode-like word is skipped');
-    for (const args of ['', '--mode-auto-run-on', 'coverage/', 'coverages', 'src/api', undefined])
-        assert.strictEqual(qualityPart('capture-quality', args), 'chain', String(args));
-    assert.strictEqual(qualityPart('alfred-code:capture-quality', 'code'), 'code-quality');
+// capture-quality holds three captures (2026-10-29) and loop-quality runs the same types: the words after the name pick the
+// types a hook reads, and an older capture copy's name keeps its part for the update's skew window.
+test('qualityParts reads the types of both skills', () => {
+    const { QUALITY_TOPICS, qualityParts } = prelude;
+    const every = Object.keys(QUALITY_TOPICS);
+    for (const skill of ['capture-quality', 'loop-quality', 'alfred-code:loop-quality'])
+    {
+        for (const [part, words] of Object.entries(QUALITY_TOPICS))
+            for (const word of words) assert.deepStrictEqual(qualityParts(skill, word.toUpperCase()), [part], `${skill} ${word}`);
+        assert.deepStrictEqual(qualityParts(skill, 'tests, architecture app'), ['architecture-quality', 'test-coverage-quality']);
+        assert.deepStrictEqual(qualityParts(skill, '--auto-mode --mode-x \tcoverage\n src/api'), ['test-coverage-quality']);
+        for (const args of ['', '--mode-auto-run-on', 'coverage/', 'coverages', 'src/api', undefined]) assert.deepStrictEqual(qualityParts(skill, args), every, String(args));
+    }
+    assert.deepStrictEqual(qualityParts('loop-code-quality', 'code'), []);
 });
-
-test('qualityPart: whitespace around args', () => {
-    const { qualityPart } = prelude;
-    assert.strictEqual(qualityPart('capture-quality', '  coverage'), 'test-coverage-quality');
-    assert.strictEqual(qualityPart('capture-quality', '\tcoverage\n'), 'test-coverage-quality');
+test('on resume the types are the run file\'s, and every type where it cannot be read', () => {
+    const { qualityParts, QUALITY_TOPICS } = prelude;
+    const asked: string[] = [];
+    assert.deepStrictEqual(qualityParts('loop-quality', 'resume commit', (s) => { asked.push(s); return ['code-quality']; }), ['code-quality']);
+    assert.deepStrictEqual(asked, ['loop']);
+    assert.deepStrictEqual(qualityParts('capture-quality', 'resume', () => null), Object.keys(QUALITY_TOPICS));
+});
+test('loop-quality is a review of its own kind, closed by its Outcome line', () => {
+    const { reviewKind, reviewProof, codeReviewCall } = prelude;
+    assert.strictEqual(reviewKind('alfred-code:loop-quality'), 'loop-quality');
+    assert.strictEqual(reviewKind('loop-code-quality'), 'loop-code-quality');
+    assert.strictEqual(reviewProof('loop-quality'), 'outcome');
+    assert.ok(codeReviewCall('Skill', 'loop-quality'));
+});
+test('a run proves the types its result lines name, and a receipt line asks for the types it names', () => {
+    const { outcomeParts, reviewsMet, reviewsAsked, REVIEW_PROOF } = prelude;
+    const Q = 'loop-quality', A = 'loop-architecture-quality', C = 'loop-code-quality', T = 'loop-test-coverage-quality';
+    const a = 'architecture-quality', c = 'code-quality', t = 'test-coverage-quality';
+    for (const [text, parts] of [['**Outcome**: code SATISFIED on round 1', [c]], ['**Outcome:** tests CAPPED on round 3', [t]], ['| Outcome | architecture PLATEAU on round 2 |', [a]], ['Resolved: x\n**Outcome**: code SATISFIED on round 1\n\n**Outcome**: tests SATISFIED on round 2', [c, t]],
+        ['**Outcome**: SATISFIED on round 1', []], ['**Outcome**: app code SATISFIED', []], ['the Outcome: code', []]] as const)
+    {
+        assert.deepStrictEqual(outcomeParts(text), parts, text);
+        if (parts.length) assert.match(text, REVIEW_PROOF.outcome);
+    }
+    for (const [name, args, ended, met] of [[Q, undefined, [a], [Q, A]], [Q, 'src/api commit after each type', [a, c, t], [Q, A, C, T]], [Q, '', [], [Q]], ['alfred-code:loop-quality', 'tests app', [t], [Q, T]], [Q, 'tests app', [c], [Q]],
+        [Q, 'tests, code app, backend', [c], [Q, C]], [Q, 'resume commit', [c], [Q, C]], [C, 'src', [], [C, Q]], [A, 'src', [], [A]], [T, '', [t], [T]], ['review-code', 'code', [c], ['review-code']]] as const)
+        assert.deepStrictEqual(reviewsMet(name, args, ended), met, `${name} ${args ?? ''}`);
+    // 'alfred-loop-quality' was the code loop, and its bare name reads as today's skill: it still proves what it ran.
+    for (const name of ['alfred-loop-quality', 'alfred-code:alfred-loop-quality']) assert.deepStrictEqual(reviewsMet(name, undefined, []), [C, Q], name);
+    for (const [name, after, asked] of [[Q, ' passed', [Q]], [Q, ' code passed', [C]], [Q, ': tests - 2 rounds', [T]], [Q, ' (code, tests) passed', [C, T]], [Q, ' architecture+code. Tests are green', [A, C]], [Q, ' over src/code', [Q]], [A, ' code', [A]], ['review-code', '', ['review-code']]] as const)
+        assert.deepStrictEqual(reviewsAsked(name, after), asked, `${name}${after}`);
 });
 
 test('the engine\'s mode-flag pattern is the prelude\'s', async () =>

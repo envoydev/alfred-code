@@ -11,8 +11,8 @@ export type ReceiptOpts = { gate: string, countAgainstTree: boolean, touchedProj
 export type Verdict = { waived: boolean, verified: boolean, problem: string | null, branch?: string, next?: string, quote?: string, answered?: string };
 export type ReviewSnapshot = { files: Record<string, unknown>, id?: unknown, ts?: unknown };
 export type CodeReview = { ts: number, targets: string[] | null, args?: string, base?: string };
-export type ScanCall = { id: string, at: number, seat: boolean, review: string | null, ts: number, apply: () => void, seen?: boolean };
-export type Proof = { at: number, kind: string, after: number };
+export type ScanCall = { id: string, at: number, seat: boolean, review: string | null, ts: number, apply: (ended: readonly string[]) => void, ended?: string[], seen?: boolean };
+export type Proof = { at: number, kind: string, after: number, parts: string[] };
 export type PendingReceipt = { at: number, ts: number, cmd: string };
 export type ReceiptCall = PendingReceipt & { endTs: number, wrote: boolean };
 export type Answer = { ts: number, labels: string[], text: string, user: boolean, at?: number };
@@ -80,6 +80,9 @@ export type Prelude = {
   byUser: (row: unknown) => boolean,
   bareSkill?: ((s: unknown) => string) | undefined,
   reviewKind?: ((s: unknown) => string) | undefined,
+  outcomeParts?: ((text: unknown) => string[]) | undefined,
+  reviewsMet?: ((name: unknown, args: unknown, ended?: readonly string[]) => string[]) | undefined,
+  reviewsAsked?: ((name: unknown, after: unknown) => string[]) | undefined,
   REVIEW_SKILL?: RegExp | undefined,
   REVIEW_SEAT?: RegExp | undefined,
   reviewTargets?: ((name: unknown, args: unknown, base: string) => string[] | null) | undefined,
