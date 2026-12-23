@@ -365,11 +365,13 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   holds aside; a redirect, a second hard link or a submodule recursion holds it. An existing file passes only where
   replaying the run's calls over `HEAD:<file>` (or over its creating Write) gives the text on disk to the character. Its
   git calls share one 10 s deadline. `guard-catastrophic-rm-trees.mts` asks for a removal over uncommitted work, with
-  or without auto-run. It reads a forced `git worktree remove` (any prefix of `--force`; a name, variable or glob judges
+  or without auto-run. It reads a forced `git worktree remove` (any prefix of `--force`; a name that is the last part of exactly
+  one linked worktree's path judges that one; any other name that is no worktree's path, a variable or a glob judges
   every linked worktree of the repository) and a recursive `rm` (each linked worktree at or under the target; a glob only
   where it can match the worktree or a folder above it, `<tree>/*` counting as the tree; a variable or substitution each
   one whose folder name, or parent folder's name where that is not the repository, stands in the command, the one the
-  `rm` runs in aside, and every one where the command lists the worktrees), with one 10 s deadline for its git calls. Its
+  `rm` runs in aside, and every one where the command lists the worktrees; a variable that every mention in the command
+  fills from one `mktemp` call that makes its folder is no worktree), with one 10 s deadline for its git calls. Its
   limits: it does not read `xargs rm -rf`, `find -exec` or `-delete`, `trash`, an interpreter's delete, PowerShell
   `Remove-Item`, a removal inside a script, `rm -rf <tree>/src`, `rm -rf "$DIR"` with `DIR` set before the command, another
   repository's worktree deeper than one level under the target, or a `chmod` where `core.fileMode` is false; an untracked

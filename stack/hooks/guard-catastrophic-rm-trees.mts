@@ -26,6 +26,11 @@ const UNJUDGED_RE = /\[[!^]|[()\\]|(?:^|\/)\.\.(?:\/|$)/;
 // A last part that names every entry of its folder: `*`, `.*`, `{*,.*}`.
 const EVERY_ENTRY_RE = /^(?:\*+|\.\*|\{[*?.,]+\})$/;
 const LISTING_RE = /\bworktree[ \t]+list\b/;
+// A word that is one variable and nothing else, and a value that is one `mktemp` call and nothing else.
+const ONE_VARIABLE_RE = /^\$(?:\{(\w+)\}|(\w+))$/;
+const MKTEMP_RE = /^("?)(?:\$\(\s*mktemp(?:\s[^()`$;&|<>\\\n'"]*)?\)|`\s*mktemp(?:\s[^()`$;&|<>\\\n'"]*)?`)\1$/;
+// `-u` and `--dry-run` make nothing: the answer may be a folder that is already there.
+const MAKES_NOTHING_RE = /\s(?:-[a-zA-Z]*u|--dr[a-z-]*)/;
 // The file systems that take a name in either case.
 const CASELESS = process.platform === 'darwin' || process.platform === 'win32';
 const UNREAD_ROW = 'git cannot say what this worktree holds';
@@ -128,6 +133,19 @@ function takenBy(written: string, base: string, known: Map<string, string[] | nu
     return found.filter((tree) => globTakes(path.relative(under, realOf(tree)), word.slice(cut)));
 }
 
+// Whether the word at `at` is a variable the command only ever fills from `mktemp`: a folder it just made. Any other
+// mention of the name may bind it (`read`, `for`, `eval`), and then nothing is known.
+function madeByMktemp(read: GitRead, word: string, at: number): boolean
+{
+    const [, braced, bare] = ONE_VARIABLE_RE.exec(word) ?? [];
+    const name = braced ?? bare;
+    if (!name) return false;
+    const sets = (read.parsed?.assignEvents ?? []).filter((event) => event.kind === 'set' && event.name === name);
+    const mentions = read.command.match(new RegExp(String.raw`(?<![\w$-])(?<!\$\{)${name}(?!\w)`, 'g')) ?? [];
+    return mentions.length === sets.length && sets.some((event) => event.at < at) && sets.every((event) => !event.prefix
+        && MKTEMP_RE.test(String(event.raw)) && !MAKES_NOTHING_RE.test(String(event.raw)));
+}
+
 function removedByRm(read: GitRead, cwd: string, known: Map<string, string[] | null>): string[]
 {
     const out: string[] = [];
@@ -142,15 +160,15 @@ function removedByRm(read: GitRead, cwd: string, known: Map<string, string[] | n
                 if (NOT_AN_OPERAND_RE.test(word) || (i === 0 && word === c.name)) continue;
                 const at = (c.args[i] as { s: number }).s;
                 const written = String(read.vars?.expand(word, at) ?? word);
-                if (written) out.push(...takenBy(written, read.vars?.pwdAt(at) ?? cwd, known, read.command));
+                if (written && !madeByMktemp(read, written, at)) out.push(...takenBy(written, read.vars?.pwdAt(at) ?? cwd, known, read.command));
             }
         }
     }
     return out;
 }
 
-// The worktrees a forced `git worktree remove` takes: the folder it names, else any of the repository's, since git also
-// takes a name and the shell fills a variable or a glob. `unread` is where git could not list them.
+// The worktrees a forced `git worktree remove` takes: the folder it names, else the one whose last part it is, else any
+// of the repository's, since the shell fills a variable or a glob. `unread` is where git could not list them.
 function removedByGit(read: GitRead, argvOf: (call: GitCall) => string[], known: Map<string, string[] | null>): { dirs: string[]; unread: string[] }
 {
     const out = { dirs: [] as string[], unread: [] as string[] };
@@ -163,10 +181,13 @@ function removedByGit(read: GitRead, argvOf: (call: GitCall) => string[], known:
         for (const word of words.length ? words : ['$'])
         {
             const dir = path.resolve(at, homed(word));
-            if (!UNREADABLE_RE.test(word) && !SPECIAL_RE.test(word) && isLinkedTree(dir)) { out.dirs.push(dir); continue; }
+            const plain = !UNREADABLE_RE.test(word) && !SPECIAL_RE.test(word);
+            if (plain && isLinkedTree(dir)) { out.dirs.push(dir); continue; }
             const listed = listedIn(at, known);
-            if (listed) out.dirs.push(...listed);
-            else out.unread.push(at);
+            if (!listed) { out.unread.push(at); continue; }
+            // git also takes a worktree by the last part of its path, where one alone ends in it.
+            const fits = plain ? listed.filter((tree) => path.basename(tree) === word) : [];
+            out.dirs.push(...(fits.length === 1 ? fits : listed));
         }
     }
     return out;

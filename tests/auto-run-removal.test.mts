@@ -146,3 +146,34 @@ test('a broken git asks only for a removal of a worktree, and a hanging one is b
     holds(judged(fx, 'rm -rf .worktrees', slow), 'past the deadline');
     assert.ok(Date.now() - started < 18000, `${Date.now() - started} ms`);
 });
+
+test('a variable that only ever holds a mktemp answer is no worktree', () =>
+{
+    const fx = fixture();
+    const t = tree(fx);
+    const u = tree(fx);
+    change(t.app);
+    change(u.app);
+    const w = `.worktrees/${t.name}`;
+    for (const command of [`T=$(mktemp -d) && cp ${w}/app.js "$T" && rm -rf "$T"`, `git -C ${w} status; T=$(mktemp -d); rm -rf "$T"`,
+        `cd ${w} && T=$(mktemp -d) && rm -rf "$T"`, `d="$(mktemp -d)"; ls ${w}; rm -rf "\${d}"`])
+        passes(judged(fx, command), command);
+    for (const command of [`T=$(mktemp -d); T=${w}; rm -rf "$T"`, `T=${w}; rm -rf "$T"; T=$(mktemp -d)`, `ls ${w}; rm -rf "$T"; T=$(mktemp -d)`,
+        `T=$(mktemp -d); eval T=${w}; rm -rf "$T"`, `T=$(mktemp -d); read T < ${w}/name; rm -rf "$T"`, `T=$(mktemp -d); for T in ${w}; do rm -rf "$T"; done`,
+        `T=$(mktemp -d; echo ${w}); rm -rf "$T"`, `T=$(mktemp -u ${w}); rm -rf "$T"`, `T=$(mktemp "--dry-run" ${w}); rm -rf "$T"`,`T=$(mktemp -d) rm -rf "$T" ${w}/app.js; rm -rf "$T" ${w}`])
+        holds(judged(fx, command), command);
+});
+
+test('a removal by a name judges the one worktree it fits', () =>
+{
+    const fx = fixture();
+    const t = tree(fx);
+    const u = tree(fx);
+    change(u.app);
+    passes(judged(fx, `git worktree remove --force ${t.name}`), 'the clean one by its name');
+    holds(judged(fx, `git worktree remove --force ${u.name}`), 'the dirty one by its name');
+    holds(judged(fx, 'git worktree remove --force nope'), 'a name that fits none');
+    holds(judged(fx, `git worktree remove --force ${t.name} ${u.name}`), 'both');
+    for (const under of ['a', 'b']) gitDid(fx.proj, ['worktree', 'add', '-b', `twin-${under}`, path.join(fx.proj, '.worktrees', under, 'twin')]);
+    holds(judged(fx, 'git worktree remove --force twin'), 'a name that fits two');
+});
