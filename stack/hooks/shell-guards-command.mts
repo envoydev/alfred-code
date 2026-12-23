@@ -222,3 +222,6 @@ export function exitWithVerdict(verdict: Combined): void
 
 // main starts after the thin entry has set module.exports: hook-prelude.mts reads require.main.exports.MATCHER while a guard runs.
 if (IS_MAIN) Promise.resolve().then(main).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });
+
+// The LAST statement: the entry and the runner take this file for loaded only with it, so a copy cut short is one that did not load.
+export const LOADED_WHOLE = true;

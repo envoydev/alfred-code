@@ -14,7 +14,7 @@
 // Node's compile cache keeps the type-stripped, compiled TypeScript between runs: a hook run took 98 ms without it, 40 ms with it (2026-12-07).
 try { require('node:module').enableCompileCache(require('node:path').join(require('node:os').tmpdir(), 'alfred-v8-modules')); } catch { /* only a Node with no enableCompileCache throws here; a dir it cannot write returns status FAILED and the entry loads uncached */ }
 let loaded = false;
-try { module.exports = require('./guard-catastrophic-rm-command.mts'); loaded = true; }
+try { module.exports = require('./guard-catastrophic-rm-command.mts'); loaded = module.exports.LOADED_WHOLE === true; }
 catch { /* the command did not load: the fallback below asks for a call this entry would have judged */ }
 if (!loaded) askWithoutCommand();
 

@@ -180,10 +180,18 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
         // A PROTECTIVE guard whose command file does not load (a syntax error, say) runs its thin entry by the compile route
         // instead: that entry asks for a risky command where nothing could read it, and an import error would end the run
         // as a non-blocking message with the call let through. Another guard keeps the failure as it was.
+        // An empty or cut command file imports with nothing in it. Where the entry checks for a whole file (its source, read
+        // above, names `LOADED_WHOLE`) and the import gives no `ran` - the guard's own run, its last statement before that
+        // marker - the guard is run by the compile route, which asks. `ran` and not the marker: a file that has it has
+        // started its main, which has read the payload the fallback would need.
         let loaded: { ran?: Promise<unknown> } | null = null;
         if (code)
         {
-            try { loaded = await import(pathToFileURL(code).href + '?run=' + (++guardRuns)); }
+            try
+            {
+                loaded = await import(pathToFileURL(code).href + '?run=' + (++guardRuns));
+                if (loaded && !('ran' in loaded) && source.includes('.LOADED_WHOLE')) loaded = null;
+            }
             catch (importError)
             {
                 if (file.endsWith('.mts') || !PROTECTIVE.has(path.basename(file).replace(/(?:-command\.mts|\.js|\.mts)$/, ''))) throw importError;

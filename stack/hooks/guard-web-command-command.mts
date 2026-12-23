@@ -371,3 +371,6 @@ export function main(): void
 }
 
 export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(main) : undefined;
+
+// The LAST statement: the entry and the runner take this file for loaded only with it, so a copy cut short is one that did not load.
+export const LOADED_WHOLE = true;

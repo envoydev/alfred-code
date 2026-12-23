@@ -178,6 +178,8 @@ async function main(): Promise<void>
     let shell: ShellGuards;
     try { shell = require(path.join(import.meta.dirname, 'shell-guards-command.mts')) as ShellGuards; }
     catch { askWithoutRuntime(call, guards); }
+    // an empty or cut copy loads with nothing in it
+    if ((shell as { LOADED_WHOLE?: boolean }).LOADED_WHOLE !== true) askWithoutRuntime(call, guards);
     const results: GuardResult[] = [];
     const spent: Record<string, number> = {};
     for (const g of guards)
@@ -199,4 +201,8 @@ async function main(): Promise<void>
     shell.exitWithVerdict(shell.combine(results.sort((a, b) => NAMES.indexOf(a.guard.replace(/\.js$/, '')) - NAMES.indexOf(b.guard.replace(/\.js$/, '')))));
 }
 
-if (IS_MAIN) main().catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });
+// main starts after this file has been read to its end, so a copy cut short never has it reading the payload the fallback needs.
+if (IS_MAIN) Promise.resolve().then(main).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });
+
+// The LAST statement: the entry takes this file for loaded only with it, so a copy cut short is one that did not load.
+export const LOADED_WHOLE = true;

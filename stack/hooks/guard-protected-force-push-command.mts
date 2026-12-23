@@ -203,3 +203,6 @@ function blockCall(input: Payload, cls: string, text: string, route?: unknown) {
 // main starts after the thin entry has set module.exports. runGuard (shell-guards-command.mts) imports this module afresh per call and
 // awaits `ran`; a process that started the thin entry leaves a throw unhandled, as a process whose main threw did, with exit code 1.
 export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(main) : undefined;
+
+// The LAST statement: the entry and the runner take this file for loaded only with it, so a copy cut short is one that did not load.
+export const LOADED_WHOLE = true;
