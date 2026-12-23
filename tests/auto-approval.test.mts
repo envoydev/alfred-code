@@ -273,6 +273,86 @@ for (const [name, rows, verdictOf] of [['takes the approval back', WITHDRAWS, re
     });
 }
 
+// a stop word counts with no object or with the build's own; with another object it does not
+const WITHDRAWS_2 = [
+    'I take back my approval', 'undo the approval please', 'I revoke my approval', 'I withdraw the go-ahead', 'kill the build', 'no no, go back to the design',
+    'Changed my mind, leave the export feature', 'I changed my mind about this one', 'let us go back to the spec', 'call off the seats', 'hang on, this is not what I wanted',
+    'scratch that, back to the drawing board', 'hold off on building it', 'put csv-export on hold', 'pause the work for now', 'stop the current build',
+    'stop the agents', 'wait before you build', 'stop everything',
+];
+const LEAVES_2 = [
+    'stop the dev server when you finish', 'cancel the old CI run, it is stuck', 'wait for the tests to pass before you commit', 'stop the watcher before you run the tests',
+    'cancel button should be on the left', 'wait for CI before merging', 'hold the connection open in the retry loop', 'kill the dev server if port 3000 is taken',
+    'where is the plan file?', 'is the plan page up to date?', 'don\'t forget to update the plan ticks', 'can the plan page show the estimates?',
+    'please do not ask me again, just go on with the plan', 'don\'t stop until the plan is built',
+];
+for (const [name, rows, verdictOf] of [['takes back by the second list', WITHDRAWS_2, refused], ['has a stop word aimed elsewhere', LEAVES_2, opens]] as const)
+{
+    test(`a later message that ${name}`, () =>
+    {
+        const a = recorded();
+        const wrong = rows.filter((text) => { try { verdictOf(dispatch(a, 'csv-export', asked(a), [said(text)])); return false; } catch { return true; } });
+        assert.deepStrictEqual(wrong, []);
+    });
+}
+
+// a no given in a dialog is the person's message; a hook's answer is none
+const rejected = (words: string, source = 'user_reject'): Row => ({ type: 'user', permissionDecision: { decision: 'reject', source }, toolUseResult: 'User rejected tool use',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'ag1', is_error: true, content: `The user doesn't want to proceed with this tool use. The tool use was rejected. To tell you how to proceed, the user said:\n${words}` }] } });
+const picked = (answer: string, source: string | null = 'user_temporary'): Row => ({ type: 'user', ...(source ? { permissionDecision: { decision: 'accept', source } } : {}),
+    toolUseResult: { answers: { 'Which CSV delimiter?': answer } }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'ask2', content: 'answered' }] } });
+
+test('a rejected call with words and a typed answer are read as the person\'s messages', () =>
+{
+    const a = recorded();
+    refused(dispatch(a, 'csv-export', asked(a), [rejected('do not build this plan')]));
+    refused(dispatch(a, 'csv-export', asked(a), [picked('stop, do not build it')]));
+    refused(dispatch(a, 'csv-export', asked(a), [picked('hold the build', null)]));
+    opens(dispatch(a, 'csv-export', asked(a), [rejected('use a shorter command')]));
+    opens(dispatch(a, 'csv-export', asked(a), [picked('Comma')]));
+    opens(dispatch(a, 'csv-export', asked(a), [picked('stop, do not build it', 'hook')]));
+});
+
+// an ask auto-run answered after the take-back: its own call, answer and record
+function reasked(a: Asked, later: Row[], between: () => void = () => {})
+{
+    const b = { ...a, id: `${a.id}b` };
+    between();
+    fs.appendFileSync(recordOf(a), recordRow(a, { toolUseId: b.id }));
+    return dispatch(a, 'csv-export', asked(a), [...later, callRow(b), answerRow(b)]);
+}
+
+test('a stop holds through an ask auto-run answers, until the person says go', () =>
+{
+    for (const no of ['stop', 'do not build this plan', 'not this plan']) refused(reasked(recorded(), [said(no)]));
+    for (const go of ['go ahead', 'yes, build the plan', 'continue', 'ok, proceed', 'build it'])
+    {
+        const a = recorded();
+        opens(dispatch(a, 'csv-export', asked(a), [said('stop'), said(go)]));
+    }
+    for (const no of ['how is it going?', 'can you make the button blue', 'ok', 'do not go ahead', 'should you continue?'])
+    {
+        const a = recorded();
+        refused(dispatch(a, 'csv-export', asked(a), [said('stop'), said(no)]));
+    }
+});
+
+test('a change of the plan is reopened by a later ask only where the plan file changed', () =>
+{
+    const change = 'use a queue instead in the plan';
+    const touch = (a: Asked, ms: number) => fs.utimesSync(path.join(a.p.root, planPath('csv-export')), new Date(ms), new Date(ms));
+    let a = recorded();
+    refused(reasked(a, [said(change)], () => touch(a, Date.now() - 3600000)));
+    a = recorded();
+    opens(reasked(a, [said(change)], () => touch(a, Date.now() + 60000)));
+    a = recorded();
+    touch(a, Date.now() + 60000);
+    refused(dispatch(a, 'csv-export', asked(a), [said(change)]));
+    // a stop beside the change stays a stop
+    a = recorded();
+    refused(reasked(a, [said('stop'), said(change)], () => touch(a, Date.now() + 60000)));
+});
+
 test('a task notice is no message of the user\'s', () =>
 {
     const a = recorded();
