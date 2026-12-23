@@ -383,16 +383,21 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   or without auto-run. It reads a forced `git worktree remove` (any prefix of `--force`; a name that is the last part of exactly
   one linked worktree's path judges that one; any other name that is no worktree's path, a variable or a glob judges
   every linked worktree of the repository) and a recursive `rm` (each linked worktree at or under the target; a glob only
-  where it can match the worktree or a folder above it, `<tree>/*` counting as the tree; a variable or substitution each
-  one whose folder name, or parent folder's name where that is not the repository, stands in the command, the one the
-  `rm` runs in aside, and every one where the command lists the worktrees; a variable that every mention in the command
-  fills from one `mktemp` call that makes its folder is no worktree), with one 10 s deadline for its git calls. Its
+  where it can match the worktree or a folder above it, `<tree>/*` counting as the tree; a variable or substitution
+  (`namedIn`), the one the `rm` runs in aside: every one where the command lists the worktrees, else those whose own
+  folder name stands in the command, else those whose parent folder's name - where that is not the repository - stands in
+  the word, in what the command fills its variables with (assignment, `for` list, call argument, through each other; the
+  whole command where `read` or anything unreadable fills one) or is the folder the command `cd`ed into; a variable the
+  command never fills names none; a variable that every mention in the command fills from one `mktemp` call that makes
+  its folder is no worktree), with one 10 s deadline for its git calls. An ignored row under the data root is read file by
+  file, `statistics/` and `state/sessions/` left out (`dataFiles`). Its
   A `find` with `-delete` and no test is read as a recursive `rm` of its start points. Its
   limits: it does not read `xargs rm -rf`, `find -exec`, a `find -delete` with a test, `trash`, an interpreter's delete, PowerShell
   `Remove-Item`, a removal inside a script, `rm -rf <tree>/src`, `rm -rf "$DIR"` with `DIR` set before the command, another
   repository's worktree deeper than one level under the target, or a `chmod` where `core.fileMode` is false; an untracked
-  link is no work. A missing or broken module judges no
-  removal, but for a forced `git worktree remove`, which then asks. **What holds it, and for how long** (`run-words.mts`):
+  link is no work. With the module missing or broken a forced `git worktree remove` asks (the raw-text reader names it
+  too, where `shell-writes.mts` is gone) and so does a recursive `rm` whose own word is a folder holding a `.git` file; a
+  removal then says on stderr that the worktree check did not run. **What holds it, and for how long** (`run-words.mts`):
   a refusal or limit on changing, deleting or discarding, an ask-me-first, unreadable text, a declined prompt or an ask
   with no answer holds for the session; a stop (an interrupt included) holds until the next go-ahead or message that asks
   for work (a closed shape: a work verb with its object, 'can you' before one, or the next item - never what the person
@@ -487,7 +492,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   no reason (21 calls on a starved machine died so after 112-437 s).
   A command file behind an entry with a fallback sets `LOADED_WHOLE` as its LAST statement, and `main` starts only with
   it: a copy left cut short or empty still loads with nothing in it, so without the marker the entry, the runner and the
-  file dispatcher take it for one that did not load, and ask.
+  file dispatcher take it for one that did not load, and ask. `guard-cross-project-write.js` has no marker: its command
+  runs as it loads and ends the process there, so its entry asks whenever the load comes back, the runner takes the same
+  route (`ENDS_AT_LOAD`), and the entry hands what the command read of the payload out again, so a cut file cannot eat it.
   The nine guards with a file-tool row ride ONE hook the same way, `file-guards.js` (2.1.5 M3: a Read or a Write paid
   three node processes): the read guard, the secret guard, the data-class guard, the post-compaction hold, the config and cross-project guards,
   docs-session, preferences-session and the rule loader (`rules-session.js`: the touch record behind the summary line and, on an edit tool, the key lines of the path rules matching the file, once per session, actor and file), each

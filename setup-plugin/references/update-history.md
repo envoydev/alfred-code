@@ -1730,10 +1730,16 @@ Nothing to do in an installed project beyond the update.
   on with the rest. A folder you name in `AllowWriteOutside` needs no ask.
 - With or without auto-run: a forced `git worktree remove` and a recursive `rm` of a worktree that holds uncommitted work
   now ask. A removal by a name that fits no single worktree judges them all, and a variable the command only fills from
-  `mktemp` judges none. A glob asks only where it can match a worktree or a folder above it. An `rm` of a variable asks about a
-  worktree whose folder, or folder above, the command names, or about every one where the command lists them. Not read:
-  `xargs`, `find`, `trash`, an interpreter's delete, PowerShell `Remove-Item`, a script, `rm -rf <tree>/src`, a `$DIR` set
-  before the command, another repository's worktree deeper than one level, and a `chmod` where `core.fileMode` is false.
+  `mktemp` judges none. A glob asks only where it can match a worktree or a folder above it. An `rm` of a variable asks about
+  every worktree where the command lists them, else about those whose own folder it names, else about those whose folder
+  above stands in the `rm`'s word or in what the command fills the variable with (the whole command where a `read` or the
+  like fills it). Not read: `xargs`, `find` with a test or `-exec`, `trash`, an interpreter's delete, PowerShell
+  `Remove-Item`, a script, `rm -rf <tree>/src`, a `$DIR` set before the command, another repository's worktree deeper than
+  one level, and a `chmod` where `core.fileMode` is false.
+- The stack's own `.alfred/statistics/` and `.alfred/state/sessions/` in a worktree are no work. Any other ignored file
+  under `.alfred/` still asks, by name.
+- A broken install asks where it used to pass: a write past the workspace when the write guard's own code does not load,
+  and a forced `git worktree remove` or an `rm -r` of a worktree when the worktree check does not load.
 
 ## after 3.28.0 - asking to produce or make a pull request now opens its push
 
@@ -1768,6 +1774,9 @@ that you act in your own terminal: `nvm use 26`, or install Node 26. A command a
 withheld, never printed unmasked. The guards on web calls and on subagent calls are wired with `onFailure: "block"`
 (the rows in tests/floor-blocks.test.mts). A very long output or data file that the masker cannot read in time is
 withheld too.
+
+3.28.0 told nvm users to set `NVM_SYMLINK_CURRENT=true` and put `~/.nvm/current/bin` on PATH. That advice is reversed:
+take both out of your shell profile and run `nvm alias default <version>`, as the run's warning now says.
 
 The update copies the hooks and skill scripts an install holds again, so they take the new check, and wires the two
 guards again.
