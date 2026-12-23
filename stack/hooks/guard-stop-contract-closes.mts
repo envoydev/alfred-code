@@ -129,7 +129,8 @@ export function approvalSubject(t: string): Subject | null {
     const word = m[0].toLowerCase();
     if (/^(?:approve|post|file|publish|send)\b/.test(word)) {
       // 'until you approve' says when something happens; a later match may still ask
-      if (!addressed(t, m.index) || APPROVAL_CONDITION_RE.test(t.slice(0, m.index))) continue;
+      // the condition first, on its last words alone: `addressed` reads the whole text before the match
+      if (APPROVAL_CONDITION_RE.test(t.slice(Math.max(0, m.index - 20), m.index)) || !addressed(t, m.index)) continue;
       const after = t.slice(m.index + (/^\w+/.exec(m[0])?.[0] ?? '').length);
       const end = after.search(/[.?!;:\n]/);
       const rest = end < 0 ? after : after.slice(0, end);

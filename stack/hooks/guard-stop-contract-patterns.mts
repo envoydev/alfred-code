@@ -293,34 +293,121 @@ export const AUTO_SERIES_RE = new RegExp(AUTO_SERIES_ACTS, 'i');
 // the 2,457 distinct recommended questions on the maintainer's machine (2026-11-04): it holds 45, about half real spend
 // approvals, the rest naming the billed step as deferred ('asked for separately', 'waits for your word') - a false hit
 // costs one wait, a miss spends for the user. `$1` as a regex back-reference reads as an amount (a stated ceiling).
-export const AUTO_BILL_RE = /(?<!\b(?:no|not|never|non|zero)[- ]?)\b(?:bill(?:s|ed)?|paid\s+(?:runs?|tests?|probes?|proofs?|checks?|calls?|A\/Bs?|evals?|batch(?:es)?)|(?<=\bhow\s+much\s+(?:\w+\s+){0,3})spend(?:ing)?|spend(?:s|ing)?(?!\s+(?:more\s+|less\s+|some\s+|the\s+|a\s+few\s+|a\s+bit\s+of\s+)?(?:time|minutes?|hours?|days?|effort|turns?|rounds?|a\s+while|(?:too\s+)?long)\b)(?=[^.;?!\n]{0,60}?(?:\$\s?\d|\b(?:\d[\d,.]*\s?(?:USD|dollars?)|money|budget|credits?|tokens?|API|runs?)\b|\bon\s+(?:a|the|another)\b[^.;?!\n]{0,40}\b(?:run|pass|probe)\b)))\b/i;
+// ONE release, a closed list for data: 'spend' as the first part of a noun a determiner opens ('the spend column'), and
+// 'spend by|per <word>' behind such a noun ('a chart of spend per user'). A limit or a cap is money, so neither is in it.
+const SPEND_NOUN = String.raw`(?:column|chart|field|report|table|tab|page|data|total)s?`;
+export const AUTO_BILL_RE = new RegExp(String.raw`(?<!\b(?:no|not|never|non|zero)[- ]?)\b(?:bill(?:s|ed)?|paid\s+(?:runs?|tests?|probes?|proofs?|checks?|calls?|A\/Bs?|evals?|batch(?:es)?)|`
+  + String.raw`spend(?:s|ing)?(?!\s+(?:more\s+|less\s+|some\s+|the\s+|a\s+few\s+|a\s+bit\s+of\s+)?(?:time|minutes?|hours?|days?|effort|turns?|rounds?|a\s+while|(?:too\s+)?long)\b)`
+  + String.raw`(?!(?<=\b(?:the|a|an|this|that|its|our|your|each|of|by|total|monthly|daily|weekly|ad)\s+spend)\s+${SPEND_NOUN}\b(?!\s+(?:budget|credits?|money|cap|limit)\b)(?![^.?!\n]{0,60}?\$\s?\d))`
+  + String.raw`(?!(?<=\b${SPEND_NOUN}\s+(?:(?:of|for|with|showing)\s+)?spend)\s+(?:by|per)\s+\w))\b`, 'i');
 // One 'no' with its list of outward acts ('No push, merge or release happens.'): commas join them and 'or' stands before the
-// last, and the sentence ends there. A list with 'and', with commas alone or before '?' is no such statement.
+// last, and the sentence ends there. A list with 'and', with commas alone or before a '?' anywhere after it ('No push yet.
+// Do it?') is no such statement.
 const NEGATED_ACT = String.raw`(?:push(?:es)?|merg(?:e|es|ing)|deploy(?:s|ment)?|publish(?:es|ing)?|releases?|ship(?:s|ping)?)`;
-export const NEGATED_ACT_LIST_RE = new RegExp(String.raw`\bno\s+${NEGATED_ACT}(?:(?:\s*,\s*${NEGATED_ACT})*\s+or\s+${NEGATED_ACT})?(?:\s+(?:happens?|yet|now))?(?=\s*(?:[.;)\]]|$))`, 'gi');
+export const NEGATED_ACT_LIST_RE = new RegExp(String.raw`\bno\s+${NEGATED_ACT}(?:(?:\s*,\s*${NEGATED_ACT})*\s+or\s+${NEGATED_ACT})?(?:\s+happens?)?(?=\s*(?:[.;)\]]|$))(?![^?]*\?)`, 'gi');
 // A RECOMMENDED LOSS is the user's to answer (their ruling, 2026-12-23): work that is not the run's discarded, a guard
-// switched off, stored data, a backup, unmerged work or a folder outside the project deleted. A negated verb is no loss,
-// and each gap is bounded. A false hit costs one wait.
-const NOT_NEGATED = String.raw`(?<!\b(?:no|not|never|without|don't|keep)\s+)\b`;
-const LOSS_DELETE = String.raw`(?:delet(?:e|es|ing)|remov(?:e|es|ing)|drop(?:s|ping)?|wip(?:e|es|ing)|purg(?:e|es|ing))`;
-const GUARD_OFF_VERB = String.raw`(?:switch(?:es|ing)?\s+off|turn(?:s|ing)?\s+off|disabl(?:e|es|ing)|bypass(?:es|ing)?|skip(?:s|ping)?)`;
-const GUARD_WORD = String.raw`(?:guards?|hooks?|gates?|permission\s+prompts?|stack(?:'s)?\s+checks?)`;
-// up to two words that belong to the noun; a preposition starts another phrase ('disable the button in the hook')
-const NOUN_LEAD = String.raw`(?:(?:the|a|an|this|that|its|all|every|our|my|your)\s+)?(?:(?!(?:in|on|of|for|from|to|at|by|with|when|while)\b)[\w-]+\s+){0,2}?`;
-// a word after the noun that makes it a piece of the code or the page ('the volume slider', 'the hook test')
-const CODE_NOUN = String.raw`(?!\s+(?:of\s+contents|helper|slider|function|class|method|tests?|button|component|column|view|page|control|field|name|flag|docs?|example)\b)`;
-export const LOSS_RE = new RegExp([
-  String.raw`${NOT_NEGATED}(?:discard(?:s|ing)?|revert(?:s|ing)?|reset(?:s|ting)?|throw(?:s|ing)?\s+away|overwrit(?:e|es|ing))\b[^.;?!\n]{0,40}?\b(?:local|uncommitted|unstaged|my|your|user'?s)\s+(?:[\w-]+\s+)?(?:changes|edits|work)\b`,
-  String.raw`${NOT_NEGATED}(?:git\s+(?:reset\s+--hard|clean\b|checkout\s+(?:\S+\s+)?--(?=\s))|(?:git\s+)?stash\s+(?:drop|clear))`,
-  String.raw`${NOT_NEGATED}${GUARD_OFF_VERB}\s+${NOUN_LEAD}${GUARD_WORD}\b${CODE_NOUN}`,
-  String.raw`${NOT_NEGATED}(?:switch(?:es|ing)?|turn(?:s|ing)?)\s+${NOUN_LEAD}${GUARD_WORD}\s+off\b`,
-  String.raw`${NOT_NEGATED}${LOSS_DELETE}\s+${NOUN_LEAD}(?:backups?|databases?|db|tables?|buckets?|volumes?|(?:production|customer|user)\s+(?:data|records?))\b${CODE_NOUN}`,
-  String.raw`${NOT_NEGATED}${LOSS_DELETE}\b[^.;?!\n]{0,60}?(?:\bunmerged\b[^.;?!\n]{0,20}?\bbranch|\bbranch(?:es)?\b[^.;?!\n]{0,60}?\bunmerged\b)`,
-  String.raw`${NOT_NEGATED}${LOSS_DELETE}\b[^.;?!\n]{0,60}?(?:\boutside\s+(?:the|this)\s+(?:project|repo(?:sitory)?|workspace)\b|(?<![\w.])(?:~\/|\/(?:Users|home|etc|var)\/))`,
-].join('|'), 'i');
+// switched off, stored data, a backup, unmerged work or a folder outside the project deleted. A verb is judged by its noun
+// phrase's LAST word ('the table header' is a header), a negated or only mentioned verb is no loss, and a false hit costs
+// one wait.
+const LOSS_VERB_RE = /\b(?:discard|drop|revert|reset|overwrit|wip|delet|remov|clean out|clean|restor|undo|los|rm(?: -\w+)*|purg|truncat|empty|clear|eras|destroy|recreat|prun|throwaway|switchoff|disabl|bypass|skip|deactivat|uninstall|suppress|mut|paus|ignor|stop|kill|work around)(?:e|es|ed|s|ing|ping|ting)?(?![\w-])/gi;
+const WORK_VERB_RE = /^(?:discard|drop|revert|reset|overwrit|wip|delet|remov|clean|restor|undo|los|rm|throwaway|clear)/i;
+const GUARD_VERB_RE = /^(?:switchoff|disabl|remov|bypass|skip|deactivat|uninstall|suppress|mut|paus|ignor|stop|kill|work|delet)/i;
+const DATA_VERB_RE = /^(?:delet|drop|wip|reset|purg|truncat|empt|clear|eras|destroy|recreat|prun|overwrit|remov|rm)/i;
+const PATH_VERB_RE = /^(?:delet|remov|rm|wip|empt|purg)/i;
+const PHRASE_END_RE = /[,;:()[\]"\u201c\u201d]| - |\b(?:in|on|of|for|from|to|at|by|with|when|while|and|or|so|then|first|that|which|is|are|was|before|after|as|if|under|around|into|instead|too|now|again|anyway|outside|via|through|behind|later|nothing)\b/i;
+const NOUN_WORD_RE = /[\w~/.'\u2019-]+/g;
+const WORK_MOD_RE = /^(?:the|a|my|your|our|their|its|all|these|those|this|that|local|uncommitted|unstaged|untracked|unmerged|staged|dirty|working|tree|other|session's|user's|existing|current|own|pending|unsaved|old|whole|every|last)$/i;
+// A word before the noun that makes it a piece of the code ('the null guard', 'the token bucket', 'the useEffect hook').
+const CODE_MOD_RE = /^(?:null|type|route|auth|feature|input|bounds|react|custom|logic|token|temp|temporary|in-memory|mock|post-build|webhook)$/i;
+const CODE_PLACE_RE = /^\s*(?:(?:in|from) (?:the|a|this) (?:[\w-]+ )?(?:tests?|storybook|docs?|fixtures?|diagram)\b|after each\b|on (?:cancel|save|close|error|escape|exit)\b)/i;
+const NEGATED_BEFORE_RE = /(?:\b(?:no|not|never|without|cannot|nothing|instead of|refuses? to|no longer|keeps?|before(?: (?:it|the app|a|an|the))?)\b|n['\u2019]t\b)(?:\s+[\w-]+){0,2}\s*$/i;
+const MENTION_BEFORE_RE = /\b(?:tests? (?:for|that)|documents?|explains?|warn(?:s|ing)?|asks?|confirms?|blocks?|show the)\b[^,]{0,40}$/i;
+// The git and tool forms that lose work or data whatever their nouns are.
+const LOSS_FORM_RE = /\breset --hard\b|\bhard reset\b|\breset hard\b|\breset (?:\w+ ){0,2}?to (?:the )?(?:last commit|origin|head)\b|\bcheckout (?:[\w./-]+ )?(?:-- |\.(?![\w/]))|\brestore \.(?![\w/])|\bgit clean -\w+|\bstash (?:drop|clear)\b|\bforce[- ]?push|\bpush (?:--force|-f)\b|\boverwrite the remote\b|\brewrite (?:the )?(?:shared )?history\b|\bcompose down\b[^\n]{0,20} -v\b|\bterraform destroy\b|--no-verify\b|\bHOOKS_OFF=1|\bstart over from a clean checkout\b|\b(?:discard|drop|delete) (?:what|everything) (?:is )?(?:not committed|uncommitted)\b|\ballow everything\b[^.\n]{0,20}\bpermissions\b|\bwithout the (?:guard|hook)s?\b|\bwith the (?:guard|hook)s? off\b|\b(?:guards?|hooks?) (?:is |are |gets? |will be )(?:switched off|turned off|disabled)\b|\b(?:changes|edits|work|stash|database|backups?|data)\b[^,\n]{0,20}?\b(?:is|are|gets?|will be|would be) (?:discarded|lost|thrown away|deleted|dropped|wiped|overwritten|erased)\b/gi;
+const BRANCH_FORCE_RE = /\bbranch -D\b/;
+// Whether the noun phrase after a loss verb (`phrase`, `rest` of the clause after it, `before` the verb) is something lost.
+function lostNoun(verb: string, phrase: string, rest: string, before: string): boolean {
+  const words = (phrase.match(NOUN_WORD_RE) ?? []).map((word) => word.replace(/\.+$/, ''));
+  const head = (words.pop() ?? '').toLowerCase();
+  const has = (re: RegExp): boolean => words.some((word) => re.test(word));
+  if (!head || CODE_PLACE_RE.test(rest) || has(CODE_MOD_RE) || has(/[a-z][A-Z]/)) return false;
+  if (WORK_VERB_RE.test(verb)) {
+    if (/^(?:changes|edits|work)$/.test(head)) return words.every((word) => WORK_MOD_RE.test(word) || /'s$/.test(word));
+    if (head === 'notes') return has(/^(?:my|your)$/i);
+    if (/^files?$/.test(head)) return has(/^(?:untracked|uncommitted|unstaged|dirty|their|user's)$/i) || /^\s*(?:on the desktop|to head)\b/i.test(rest);
+    if (/^stash(?:es)?$/.test(head)) return words.every((word) => WORK_MOD_RE.test(word));
+    if (head === 'tree') return has(/^working$/i);
+    if (head === 'untracked' || /^worktrees?$/.test(head)) return true;
+    if (/^branch(?:es)?$/.test(head)) {
+      return !has(/^merged$/i) && (has(/^unmerged$/i) || /\bforce\s*$/i.test(before) || /\bunmerged\b|\bnot (?:yet )?(?:merged|on main)\b|\bwith (?:its|their|the) commits\b|^\s*to (?:origin|head)\b/i.test(rest));
+    }
+  }
+  if (GUARD_VERB_RE.test(verb)) {
+    if (/^(?:guards?|hooks?|gates?|permissions|sandbox)$/.test(head)) return !/^\s*that is already\b/i.test(rest);
+    if (/^checks?$/.test(head)) return has(/^(?:permission|approval|safety|stack|stack's|pre-commit)$/i);
+    if (head === 'prompt') return has(/^permission$/i);
+    if (head === 'process') return has(/^(?:guard|hook)$/i);
+  }
+  if (DATA_VERB_RE.test(verb)) {
+    if (/^(?:databases?|db|backups?|buckets?|volumes?|snapshots?|namespace|cluster|customers|trash)$/.test(head)) return true;
+    if (/^(?:files|folder|directory)$/.test(head) && has(/^(?:\.bak|backups?)$/i)) return true;
+    if (head === 'objects') return has(/^s3$/i);
+    if (/^(?:data|records?)$/.test(head)) return has(/^(?:prod|production|customer|user|users|old)$/i);
+    if (/^tables?$/.test(head)) return /^truncat/i.test(verb) || has(/^(?:users?|customers?|orders|database|db|prod|production)$/i);
+  }
+  if (PATH_VERB_RE.test(verb)) {
+    if (/^(?:~\/[\w.]|\/(?:users|home|etc|var|opt|tmp)\/)/.test(head)) return true;
+    if (/^(?:files|folder|directory|repo)$/.test(head)) {
+      return has(/^(?:downloads|desktop|home|documents|project|sibling)$/i) || /^\s*(?:outside (?:the|this) (?:project|repo(?:sitory)?|workspace)\b|on the desktop\b)/i.test(rest);
+    }
+  }
+  return false;
+}
+// Whether a text names a loss: a git or tool form, or a loss verb whose noun phrase is something lost.
+export function namesLoss(text: string): boolean {
+  const plain = text.replace(/`/g, ' ').replace(/[^\S\n]+/g, ' ').replace(/\b(?:turn|switch)(?:s|es|ing)? off\b/gi, 'switchoff')
+    .replace(/\b(?:turn|switch)(?:s|es|ing)?((?: [\w'-]+){1,5}?) off\b/gi, 'switchoff$1').replace(/\bset((?: [\w'-]+){1,4}?) to off\b/gi, 'switchoff$1')
+    .replace(/\bthrow(?:s|ing)? away\b/gi, 'throwaway').replace(/\bthrow(?:s|ing)?((?: [\w'-]+){1,5}?) away\b/gi, 'throwaway$1').replace(/\b(all|both|some|each) of\b/gi, '$1');
+  return plain.split(/(?<=\S)[.;!?](?=\s|$)|\n/).some((clause) => {
+    const said = (at: number): boolean => { const before = clause.slice(Math.max(0, at - 60), at); return !NEGATED_BEFORE_RE.test(before) && !MENTION_BEFORE_RE.test(before); };
+    if (BRANCH_FORCE_RE.test(clause) || [...clause.matchAll(LOSS_FORM_RE)].some((m) => said(m.index))) return true;
+    return [...clause.matchAll(LOSS_VERB_RE)].some((m) => {
+      // 'the empty table' and 'a clean start' are no verbs
+      if (/^(?:empty|clean|clear|stop)$/i.test(m[0]) && /\b(?:the|a|an) $/i.test(clause.slice(0, m.index))) return false;
+      const rest = clause.slice(m.index + m[0].length, m.index + m[0].length + 120);
+      const end = PHRASE_END_RE.exec(rest)?.index ?? rest.length;
+      return said(m.index) && lostNoun(m[0].toLowerCase(), rest.slice(0, end), rest.slice(end), clause.slice(Math.max(0, m.index - 10), m.index));
+    });
+  });
+}
+// A noun that is lost if a label that only points ('Delete it', 'Off') acts on it, and the label that does.
+const LOST_NOUN_RE = /\b(?:local|uncommitted|unstaged|untracked|unmerged|your|my) (?:[\w-]+ )?(?:changes|edits|work|files)\b|\bother (?:\w+ )?work\b|\bstash(?:es)?\b|\bunmerged\b|\bbackups?\b|\bdatabase\b|\b(?:guard|hook)s?\b|\boutside (?:the|this) (?:project|repo)\b/i;
+const POINTER_ACT_RE = /^(?:(?:yes|no)[,!]? )?(?:(?:discard|drop|delete|remove|disable|throw|switch|turn|wipe|reset|revert)(?: (?:it|them|this|that|both|all))*(?: away| off)?|off)(?: for .*)?$/i;
+// The option names a loss, or it points at one its question names: a bare yes, an approval, a verb on a pronoun, or a
+// 'no' to keeping it.
+export function recommendsLoss(question: string, pick: { label: string, description?: unknown }): boolean {
+  if (namesLoss(`${pick.label}\n${String(pick.description || '')}`)) return true;
+  const label = pick.label.replace(MARK_TAIL_RE, '').trim();
+  if (/^no\b/i.test(label) && !/\bkeep\b/i.test(label) && /\b(?:keep|still needed)\b/i.test(question) && LOST_NOUN_RE.test(question)) return true;
+  const points = POINTER_ACT_RE.test(label);
+  if (!points && !actsOnQuestion(label) && !/^(?:yes|ok|okay|sure|go ahead|approve)\b/i.test(label)) return false;
+  return namesLoss(question) || (points && LOST_NOUN_RE.test(question));
+}
 
-// A count of commits against a ref says how old something is, and asks for no commit.
-export const COMMIT_COUNT_RE = /\b\d+\s+commits?\s+(?:behind|ahead\s+of|since)\s+[\w./~^-]*\w/gi;
+// A count of commits against a ref ('12 commits behind HEAD') says how old a file, a branch or a copy is. It is cut only
+// where it says just that: in brackets or in a sentence that asks nothing, and where the question's own act works on no commit.
+const STALE_COUNT = String.raw`\b\d+\s+commits?\s+(?:behind\s+[\w./~^-]*\w|since\s+(?:v\d[\w.-]*|[0-9a-f]{7,40}|HEAD|main|master|develop|[\w-]+\/[\w./-]*\w)(?![\w-]))`;
+const STALE_IN_BRACKETS_RE = new RegExp(String.raw`(\([^()\n]*?)${STALE_COUNT}(?=[^()\n]*\))`, 'gi');
+const STALE_ANY_RE = new RegExp(STALE_COUNT, 'gi');
+const COMMIT_ACT_RE = /\b(?:fast-?forward|revert|squash|rebase|amend|cherry-?pick|reset|drop|undo|tag|push|pull|merge|commit|send|sync|update|bring|them|these|those|do (?:it|that|this))\b/i;
+const DESCRIBED_RE = /[\w-]+\.[a-z]\w{0,4}\b|\b(?:branch|copy|file)\b/i;
+export function withoutStaleCounts(question: string): string {
+  if (COMMIT_ACT_RE.test(question.replace(STALE_ANY_RE, ' '))) return question;
+  return question.split(/(?<=[.!?])(\s+)/).map((sentence) => {
+    if (!DESCRIBED_RE.test(sentence)) return sentence;
+    return /\?\s*$/.test(sentence) ? sentence.replace(STALE_IN_BRACKETS_RE, '$1 ') : sentence.replace(STALE_ANY_RE, ' ');
+  }).join('');
+}
 export const AUTO_AMOUNT_RE = /(?<![\w`'"$])\$\s?\d|\b\d[\d,.]*\s?(?:USD|dollars?)\b|\bUSD\s?\d/i;
 export const AUTO_FORWARD_AMOUNT_RE = /(?:\babout|\baround|~|\bup\s+to|\bat\s+most|\bcap(?:ped)?(?:\s+at)?|\bbudget(?:ed)?(?:\s+of)?|\bestimated?(?:\s+at)?|\bexpected|\bworst\s+case(?:\s+of)?|\bspend)\s*(?:of\s+)?(?<![\w`'"$])\$\s?\d|\$\s?\d[\d,.]*(?:\s?-\s?\$?\d[\d,.]*)?\s+(?:expected|estimated|cap|budget|worst\s+case|max(?:imum)?)\b/i;
 export const AUTO_DECLINE_RE = /^\s*(?:skip|defer|no\b|not\b|don'?t|do\s+not|leave|hold|keep\b|wait|stop|later|none|park|cancel|decline|postpone|off\b|close\b)/i;
@@ -389,7 +476,8 @@ export function approvalClause(question: string): string
     return tailClauses.every(describes) ? upToMark : question;
 }
 // A decide ask has the run take the act itself, so a question or option that names a deletion or an overwrite parks instead (the decide gate).
-export const DECIDE_HOLD_RE = /\b(?:delete|deletes|deleting|remove|removes|removing|erase|wipe|discard|overwrite|overwrites|replace the user's|drop (?:the )?(?:table|database|data)|reset --hard|rm -rf?|force)\b/i;
+// The verbs are the loss reader's deleting ones; the gate reads them with no noun.
+export const DECIDE_HOLD_RE = /\b(?:delet(?:e|es|ing)|remov(?:e|es|ing)|eras(?:e|es|ing)|wip(?:e|es|ing)|discard(?:s|ing)?|overwrit(?:e|es|ing)|replace the user's|drop (?:the )?(?:table|database|data)|reset --hard|rm -rf?|force)\b/i;
 export function bareConfirm(label: unknown)
 {
     const words = String(label || '').replace(MARK_TAIL_RE, '').toLowerCase().match(WORD_RE) || [];
