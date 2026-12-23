@@ -43,6 +43,8 @@ export const INTERRUPT_ROW_RE = /^\s*\[Request interrupted by user/;
 export const SKIPPED_CALL_RE = /^\s*\[Tool call skipped: your task was stopped/;
 // The tail of each auto-run hold text: a short second message would hide the answer the hold was about.
 export const WHOLE_ANSWER = 'Send your whole last answer again with this fixed: the user sees only the new message.';
+// An announcement the next-step reader misses: the step is named first ('Stage 3 starts next').
+export const STARTS_NEXT_RE = /\b(?:stage|step|task|phase|part|batch)[ \t]+[\w.]+[ \t]+(?:starts|begins|follows|runs|comes|is)[ \t]+next\b/i;
 export const LEFT_ADVICE = 'Write such a \'Left for you\' line as \'<act> - needs your OK: reply "<exact words>"\'.';
 // a `!` line's rows and a local command's output - the same test as hook-prelude-transcript.mts LOCAL_ONLY_RE (this hook loads without the prelude)
 export const LOCAL_ONLY_ROW_RE = /^\s*<(?:bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat)>/;

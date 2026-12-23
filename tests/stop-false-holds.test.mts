@@ -122,6 +122,22 @@ test('15 an answer to a typed question leaves the open run unheld', () =>
     passes(x);
     assert.ok(stands(x), 'the marker stands');
 });
+const WORK: Array<[string, string, boolean]> = [
+    ['15b an answer alone', 'It fails because the date column is empty.', false],
+    ['15c an answer with a next step', 'It fails because the date column is empty. Next step: fix the reader.', true],
+    ['15d an answer with a stage that starts next', 'It fails because the date column is empty. Stage 3 starts next.', true],
+    ['15e the words of the answer, no announcement', 'It fails because the next step reads an empty column.', false],
+];
+for (const [name, reply, owed] of WORK)
+{
+    test(`${name}: ${owed ? 'held' : 'not held'} under an open run`, () =>
+    {
+        const x = stop(reply, { t: asked(WHY, READ), open: true });
+        if (owed) held(x);
+        else passes(x);
+        assert.ok(stands(x), 'the marker stands');
+    });
+}
 test('15a the same answer ending on an offer is held as an offer', () =>
 {
     const x = stop('The date is read as text. Shall I change the date format?', { t: asked(WHY, READ), open: true });
