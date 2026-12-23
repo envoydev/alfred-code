@@ -156,6 +156,23 @@ test('the rules that stand in one place keep their words', () =>
         ['references/anti-gaming-sweep.md', '2. `git diff -M <BASE>` - every remaining content hunk, paged deterministically until exhausted. Never cap it (`head`, first-N lines): a gamed bar past the cap is exactly the one that survives.'],
         ['references/anti-gaming-sweep.md', '3. `git ls-files --others --exclude-standard`, minus the paths in `<data root>/state/sessions/untracked-at-start-<HEAD sha>` (the record the session start wrote; absent = none to subtract) - the files untracked since the run began. A plain diff is blind to brand-new files, so a gamed bar added in one would never surface.'],
         ['references/anti-gaming-sweep.md', '4. Read each file left by 3 in full - it has no diff to page.'],
+        ['SKILL.md', 'The mode answer covers the WHOLE round - its fixes and its sweeps go to the seats, never inline under a DELEGATED answer.'],
+        ['SKILL.md', 'A unit opens with the green baseline (build + tests, command-first): a red one is fixed first through the matching resolver, or recorded.'],
+        ['SKILL.md', 'that receipt can only come from the AskUserQuestion answer; a verdict line without it is an unfinished step 3'],
+        ['SKILL.md', '- Make the smallest change that resolves each finding; a rewrite that introduces new ones makes the loop diverge.'],
+        ['SKILL.md', '- No loop pushes.'],
+        ['references/code-quality.md', 'Seats are always the NAMED domain seats, never a generic one.'],
+        ['references/code-quality.md', 'Every fix holds the fix discipline.'],
+        ['references/code-quality.md', 'is decided by the codebase\'s own precedent, never asked, and appended to `<docs-path>/quality/loops/DECISIONS.md` with that precedent.'],
+        ['references/code-quality.md', '**Before any brief** - trace each finding to its exact line with a deterministic locator'],
+        ['references/architecture-quality.md', 'only when the assessment\'s `As of:` sha is HEAD, the tree is clean and no decision record is newer than it.'],
+        ['references/architecture-quality.md', 'Sweep the code one lens at a time. DELEGATED: one architecture-analyzer seat per lens, each briefed with ONLY its lens plus the areas to read.'],
+        ['references/architecture-quality.md', 'Hold every fix against the assessment\'s Strengths list: a remediation whose entry names a strength tension is applied the way the entry preserves the strength, and a fix that turns out mid-round to erode a listed strength stops.'],
+        ['references/test-coverage-quality.md', 'The instrumented run stays the capture\'s, in the main session, in BOTH modes: a coverage run never enters a dispatch brief.'],
+        ['references/test-coverage-quality.md', 'runs the red-check FIRST: temporarily break that behavior and run the spec.'],
+        ['references/test-coverage-quality.md', 'never widen exclusions or lower the requirement - those two belong to the user, recorded in the doc.'],
+        ['references/loop-mechanics.md', '- **Deferred** - structural items the user declined or has not decided this run - never silently dropped.'],
+        ['references/loop-mechanics.md', '- **Proposed decisions** - each declined-but-recurring finding: the claim, the reason, what it costs. This loop never writes the decision log - a person accepts one by writing it.'],
     ];
     assert.deepStrictEqual(rules.filter(([file, words]) => !squash(file).includes(words)).map(([file, words]) => `${file}: ${words.slice(0, 40)}`), []);
 });
