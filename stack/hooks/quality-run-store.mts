@@ -44,6 +44,8 @@ export interface Run
     // `opened`: every question of the opening ask is answered. A stored mode is no such sign, since a person can type one with the command.
     opened: boolean;
     session: string; transcript: string; released: string; units: Unit[];
+    // The root the run was planned under. A file from before this field is read as the reading root's.
+    home?: string;
     // Each session that took the run, by `plan` or `resume`: the run a session took last is the one it works on, and of two sessions on
     // one project the later taker keeps it. `n` is one more than the highest number in any run file of the workspace.
     takers: Taker[];
@@ -76,7 +78,8 @@ const isRun = (value: unknown, id: string): value is Run =>
         && (run.takers === undefined || (Array.isArray(run.takers) && run.takers.every((t) => t && texts(t.session, t.at))))
         && Array.isArray(run.units) && run.units.every((u) => u && typeof u.n === 'number' && texts(u.root, u.project, u.part, u.state) && listOfText(u.leave) && listOfText(u.answers)));
 };
-// The run's root is where its file lies: a root that was renamed or moved takes its units along.
+// The run's root is where its file lies: a root that was renamed or moved takes its units along. Where the root it was planned
+// under still stands elsewhere (a data folder two projects share), the run stays that root's: `root` then differs from the one asked.
 export function readRun(root: string, id: string): Run | null
 {
     if (!isRunId(id)) return null;
@@ -84,6 +87,12 @@ export function readRun(root: string, id: string): Run | null
     {
         const run: unknown = JSON.parse(fs.readFileSync(path.join(runsDir(root), `${id}.json`), 'utf8'));
         if (!isRun(run, id)) return null;
+        if (typeof run.home === 'string' && layout.pathKey(run.home) !== layout.pathKey(root) && fs.existsSync(run.home))
+        {
+            run.root = run.home;
+            return run;
+        }
+        run.home = root;
         if (run.root !== root) for (const unit of run.units) unit.root = path.join(root, path.relative(run.root, unit.root));
         run.root = root;
         return run;
@@ -215,8 +224,30 @@ export function writeRun(root: string, run: Run): string
 {
     const file = path.join(runsDir(root), `${run.id}.json`);
     const temp = `${file}.${process.pid}.tmp`;
-    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(temp, `${JSON.stringify(run, null, 2)}\n`); fs.renameSync(temp, file); return ''; }
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(temp, `${JSON.stringify(run, null, 2)}\n`); fs.renameSync(temp, file); point(root, run); return ''; }
     catch (err) { try { fs.rmSync(temp, { force: true }); } catch { /* nothing was written */ } return (err as Error).message; }
+}
+// A unit reached through a link is also named in the data of its real folder: a session there reads no run file of this root.
+function point(root: string, run: Run): void
+{
+    for (const unit of run.units)
+    {
+        const real = layout.realpathOrSelf(unit.root);
+        if (real === unit.root || runsDir(real) === runsDir(root)) continue;
+        fs.mkdirSync(runsDir(real), { recursive: true });
+        fs.writeFileSync(path.join(runsDir(real), `${run.id}.at`), root);
+    }
+}
+// The runs of other roots that name this folder so. One whose file is gone or cannot be read says nothing here: its root holds it.
+export function pointedAt(folder: string): Run[]
+{
+    let names: string[] = [];
+    try { names = fs.readdirSync(runsDir(folder)).filter((name) => name.endsWith('.at')); } catch { return []; }
+    return names.flatMap((name) =>
+    {
+        try { const run = readRun(fs.readFileSync(path.join(runsDir(folder), name), 'utf8'), name.slice(0, -3)); return run ? [run] : []; }
+        catch { return []; }
+    });
 }
 // '' where the folder of the run files takes a write, else why it does not. The run's own file is not touched.
 export function unwritable(root: string): string
@@ -231,13 +262,14 @@ export const unfinished = (run: Run): boolean => run.units.some((u) => u.state =
 const takenAt = (run: Run, me: string): Stamp | null => (me ? run.takers?.findLast((t) => t.session === me) ?? (run.session === me ? { at: run.at } : null) : null);
 const newestFor = (me: string) => (a: Run, b: Run): number => later(takenAt(b, me) ?? { at: '' }, takenAt(a, me) ?? { at: '' });
 // The run this session took last, for `resume --own`: finished or not, and one that another session has taken since.
-export const lastOf = (root: string, skill: Skill, me: string): Run | null => runsOf(root).runs.filter((run) => run.skill === skill && takenAt(run, me)).sort(newestFor(me))[0] ?? null;
+export const lastOf = (root: string, skill: Skill, me: string): Run | null => runsOf(root).runs.filter((run) => run.skill === skill && takenAt(run, me))
+    .sort((a, b) => Number(b.root === root) - Number(a.root === root) || newestFor(me)(a, b))[0] ?? null;
 // The run a typed `resume` goes on with: this session's own open one, then the newest one handed off, then the newest one whose session
 // is dead, then the newest live one, which `resume` refuses without 'anyway'. The hooks take the same one, so they read the types of the
 // run that goes on.
 export function runToResume(root: string, skill: Skill, me: string, now = Date.now()): Run | null
 {
-    const open = runsOf(root).runs.filter((run) => run.skill === skill && unfinished(run));
+    const open = runsOf(root).runs.filter((run) => run.root === root && run.skill === skill && unfinished(run));
     return open.filter((run) => me && run.session === me).sort(newestFor(me))[0] ?? open.find((run) => run.released) ?? open.find((run) => !isLive(run, now)) ?? open[0] ?? null;
 }
 // The types that run still has to do, for the hooks; null where no run can be read, and the caller takes every type. `anyway` is a
@@ -245,7 +277,7 @@ export function runToResume(root: string, skill: Skill, me: string, now = Date.n
 export function openParts(root: string, skill: Skill, me: string, anyway = false): string[] | null
 {
     const named = anyway ? readRun(root, refusedOf(root, me)) : null;
-    const run = named && named.skill === skill && unfinished(named) ? named : runToResume(root, skill, me);
+    const run = named && named.root === root && named.skill === skill && unfinished(named) ? named : runToResume(root, skill, me);
     return run ? [...new Set(run.units.filter((u) => u.state === 'open').map((u) => u.part))] : null;
 }
 // The transcript a session writes, found by its id under the account folder; '' where there is none.
@@ -278,6 +310,6 @@ export function sweep(root: string, now: number): void
         if (name === 'claim.lock.break') { clearGuard(file); continue; }
         // a half-written file names the process that wrote it: with that one gone, nobody finishes it
         const writer = Number(/(?:^|\.)(\d+)(?:-[0-9a-f]+)?\.tmp$/.exec(name)?.[1] ?? 0);
-        try { if ((writer > 0 && ended(writer)) || ((RUN_FILE.test(name) || /\.(?:tmp|refused)$/.test(name)) && now - fs.statSync(file).mtimeMs > SWEEP_MS)) fs.rmSync(file, { force: true }); } catch { /* left for the next plan */ }
+        try { if ((writer > 0 && ended(writer)) || ((RUN_FILE.test(name) || /\.(?:tmp|refused|at)$/.test(name)) && now - fs.statSync(file).mtimeMs > SWEEP_MS)) fs.rmSync(file, { force: true }); } catch { /* left for the next plan */ }
     }
 }

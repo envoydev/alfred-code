@@ -9,7 +9,7 @@ import * as layout from './layout.mts';
 import { wsDir, wsRead } from './layout-chain.mts';
 import { covered, low } from './workspace-file.mts';
 import { PARTS, SHORT, pathsOf, quoteWord, statusLine, type ArgsRead, type Joined, type Place, type Skill } from './quality-args.mts';
-import { LIVE_MINUTES, isLive, lastWrite, later, runsDir, runsOf, stampOf, unfinished, type Run, type Stamp, type Unit } from './quality-run-store.mts';
+import { LIVE_MINUTES, isLive, lastWrite, later, runsDir, runsOf, stampOf, unfinished, pointedAt, type Run, type Stamp, type Unit } from './quality-run-store.mts';
 
 // A refusal: one line, exit 2.
 export class Refusal extends Error {}
@@ -87,13 +87,38 @@ function targetIn(base: string, word: string, apart: readonly string[]): ReturnT
     const under = (p: string, dir: string): boolean => { const at = layout.pathKey(p), key = layout.pathKey(dir); return at === key || at.startsWith(`${key}/`); };
     const judge = (paths: readonly string[]): ReturnType<Place['target']> => (!paths.every((p) => under(p, base)) ? 'outside'
         : paths.every((p) => apart.some((dir) => under(p, dir))) ? 'joined' : 'ok');
-    const abs = path.resolve(base, word);
-    const rel = path.relative(base, abs);
-    if (fs.existsSync(abs)) return judge([abs]);
+    const rel = path.relative(base, path.resolve(base, word));
+    const opened = openedBy(base, word);
+    if (fs.existsSync(opened)) return judge([layout.realpathOrSelf(opened)]);
     if (rel.startsWith('..') || path.isAbsolute(rel)) return 'outside';
-    if (!/[*?[{]/.test(word)) return 'absent';
-    try { const hits = fs.globSync(word, { cwd: base }); return hits.length ? judge(hits.map((hit) => path.join(base, hit))) : 'absent'; }
+    const { lit, rest } = splitGlob(word);
+    if (!rest) return 'absent';
+    const from = openedBy(base, lit);
+    if (!fs.existsSync(from)) return 'absent';
+    const at = layout.realpathOrSelf(from);
+    // A '..' behind a pattern cannot be followed to the file it opens.
+    if (judge([at]) === 'outside' || rest.split('/').includes('..')) return 'outside';
+    try { const hits = fs.globSync(rest, { cwd: at }); return hits.length ? judge(hits.map((hit) => layout.realpathOrSelf(path.join(at, hit)))) : 'absent'; }
     catch { return 'absent'; }
+}
+// What the file system opens for a word typed under `base`: a link is read before any '..' behind it, so the text is not folded first.
+const openedBy = (base: string, word: string): string => (!word ? base : path.isAbsolute(word) ? word : `${base}${path.sep}${word}`);
+// A word's literal folders, and the pattern behind them; '' for a word with none.
+function splitGlob(word: string): { lit: string; rest: string }
+{
+    const parts = word.split('/');
+    const at = parts.findIndex((part) => /[*?[{]/.test(part));
+    return at < 0 ? { lit: word, rest: '' } : { lit: parts.slice(0, at).join('/'), rest: parts.slice(at).join('/') };
+}
+function shownIn(base: string, word: string): string
+{
+    const { lit, rest } = splitGlob(word);
+    const opened = openedBy(base, lit);
+    if (!lit || !fs.existsSync(opened)) return word;
+    const realBase = layout.realpathOrSelf(base);
+    const real = layout.realpathOrSelf(opened);
+    if (real.toLowerCase() === path.join(realBase, path.relative(base, path.resolve(base, lit))).toLowerCase()) return word;
+    return [path.relative(realBase, real).split(path.sep).join('/'), rest].filter(Boolean).join('/') || '.';
 }
 const unreadable = (file: string): never => refuse(`the workspace file cannot be read: ${file} - mend it, then type the command again`);
 // The nearest folder above whose record lists `dir`, for a child whose own record names no parent; '' where none does.
@@ -158,6 +183,7 @@ export function hereOf(start: string): Here
         kind: own.length ? 'root' : top ? 'child' : 'lone', root: top || root, projects: own.length ? own : top ? joinedOf(top) : [], fold: (text) => low(text),
         self: top ? path.relative(top, root).split(path.sep).join('/') : path.basename(root),
         target: (project, word) => targetIn(dirOf(root, project), word, project ? [] : own.map((p) => dirOf(root, p.path))),
+        shown: (project, word) => shownIn(dirOf(root, project), word),
     };
     return { root, top, outer, folders, place };
 }
@@ -196,12 +222,15 @@ export function brokenHolds(folders: readonly string[], except: string, now = Da
     }
     return { held: '', by: null, notes };
 }
+// The runs that can hold a project of these folders: each folder's own, and those of another root that name it by its real path.
+// A run of another root that only shares a data folder holds nothing here.
+const runsAt = (folders: readonly string[]): Run[] => folders.flatMap((dir) => [...runsOf(dir).runs.filter((run) => run.root === dir), ...pointedAt(dir)]);
 // A run whose own file is lost names no project, so any other live run of the workspace holds it off.
 export function lostHolds(here: Here, id: string, me: string, now = Date.now()): Holds
 {
     const broken = brokenHolds(here.folders, id, now);
     if (broken.held) return broken;
-    const other = here.folders.flatMap((dir) => runsOf(dir).runs)
+    const other = runsAt(here.folders)
         .filter((run) => run.id !== id && !(me && run.session === me) && unfinished(run) && isLive(run, now))
         .sort((a, b) => later(stampOf(b), stampOf(a)))[0];
     const open = other?.units.find((u) => u.state === 'open');
@@ -210,14 +239,15 @@ export function lostHolds(here: Here, id: string, me: string, now = Date.now()):
 }
 // The other sessions' live runs on an open unit of `run`, and those on another project. With `after`, a session that acts on a run it
 // holds, or takes the run a refusal named, yields only to one that took a project later: an older one is refused at its own next call.
-// A session with no id owns nothing, so each run is another's to it.
+// A run made with no session id is held against every other run here, and a caller with no id may still go on with it: a harness
+// that gives none would else have no run at all.
 export function holdsOn(here: Here, run: Run, after: Stamp | null, now = Date.now()): Holds
 {
     const mine = run.units.filter((u) => u.state === 'open');
     if (!mine.length) return { held: '', by: null, notes: [] };
     const broken = brokenHolds(here.folders, run.id, now);
     if (broken.held) return broken;
-    const live = here.folders.flatMap((dir) => runsOf(dir).runs)
+    const live = runsAt(here.folders)
         .filter((other) => other.id !== run.id && !(run.session && other.session === run.session) && unfinished(other) && isLive(other, now) && (!after || later(stampOf(other), after) > 0))
         .sort((a, b) => later(stampOf(b), stampOf(a)));
     const notes = [...broken.notes];

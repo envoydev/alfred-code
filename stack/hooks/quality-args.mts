@@ -14,6 +14,8 @@ export interface Place
     projects: readonly Joined[];
     fold: (text: string) => string;
     target: (project: string, word: string) => 'ok' | 'absent' | 'outside' | 'joined';
+    // The word as the run prints it: a path through a link is written as the real one. Absent: as typed.
+    shown?: (project: string, word: string) => string;
 }
 export interface ArgsRead
 {
@@ -250,7 +252,7 @@ export function readArgs(skill: Skill, raw: string, place: Place): ArgsResult
             return no(other ? `two projects stand without a joiner before '${word}': join projects with a comma or 'and'`
                 : state === 'joined' ? `'${word}' lies in a joined project: name that project in place of '.'` : leftover(word));
         }
-        targets[i] = quoteWord(rel);
+        targets[i] = quoteWord(place.shown?.(project, rel) ?? rel);
     }
     return { ok: true, read: { ...read, projects: [...found], target: targets.join(' ') } };
 }

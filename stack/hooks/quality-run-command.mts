@@ -67,7 +67,7 @@ function plan(skill: Skill, raw: string, picked: string): void
         .map((unit, i) => ({ n: i + 1, ...unit }));
     const now = new Date();
     const run: Run = { id: newRunId(now), at: now.toISOString(), skill, root: here.root, args: raw, target: read.target, staged: read.staged, mode: read.mode, modeSaid: read.mode && 'typed with the command',
-        commit: read.commit, commitFrom: read.commit ? 'typed' : '', typedCommit: read.commitText, opened: false, session: me, transcript: transcriptOf(me), released: '', units, takers: [] };
+        commit: read.commit, commitFrom: read.commit ? 'typed' : '', typedCommit: read.commitText, opened: false, session: me, transcript: transcriptOf(me), released: '', units, takers: [], home: here.root };
     const notes = locked(here, () =>
     {
         run.takers = [{ session: me, at: now.toISOString(), n: takenNext(here) }];
@@ -75,13 +75,14 @@ function plan(skill: Skill, raw: string, picked: string): void
         const taken = claim(here, run, null, () => dropRun(here.root, run.id));
         // A call that was cut off before it printed left a run nobody works on: the same command typed again takes its place.
         const untouched = (old: Run): boolean => !old.opened && !old.released && old.units.every((u) => u.state === 'open' && !u.baseline && !u.round && !u.answers);
-        for (const old of taken.lost || !me ? [] : runsOf(here.root).runs) if (old.id !== run.id && old.session === me && old.skill === skill && old.args === raw && untouched(old)) dropRun(here.root, old.id);
+        for (const old of taken.lost || !me ? [] : runsOf(here.root).runs) if (old.root === here.root && old.id !== run.id && old.session === me && old.skill === skill && old.args === raw && untouched(old)) dropRun(here.root, old.id);
         // This session's own run that is still open stays, and is named once: a later `resume` could take it.
-        const open = me ? runsOf(here.root).runs.find((old) => old.id !== run.id && old.session === me && old.skill === skill && unfinished(old) && !old.released) : undefined;
+        const open = me ? runsOf(here.root).runs.find((old) => old.root === here.root && old.id !== run.id && old.session === me && old.skill === skill && unfinished(old) && !old.released) : undefined;
         return open ? [...taken.notes, `note: this session's run ${open.id} is still open: go on with it by 'next ${open.id}', or end it by 'set ${open.id} <n> skipped' on each open unit - 'release ${open.id}' hands it to a new session and does not end it`] : taken.notes;
     });
     say(`run: ${run.id}`);
     for (const note of notes) say(note);
+    if (!me) say('note: no session id - nothing tells two sessions apart, so another session with none can go on with this run');
     sayAnswers(run);
     for (const unit of units) say(unitLine(unit, run));
 }
@@ -96,6 +97,7 @@ function lost(here: Here, id: string, why: string): string
     if (by) markRefused(by.root, me, by.id);
     return refuse(`the run file ${why}, and ${held}`);
 }
+const elsewhere = (run: Run, here: Here): string => `run ${run.id} was planned under ${run.root}, and this folder is ${here.root}: go on there`;
 // The run a step names, held to the session that owns it and to no later holder of its projects; a step taken after a release says the
 // session went on by itself. A string is why its file cannot be read: gone or broken.
 // A call to run from the folder that holds its run: every word, quoted for the shell. One with a control character cannot stand on a line.
@@ -116,6 +118,7 @@ function ownRun(here: Here, words: readonly string[], id: string): Run | string
         const at = here.folders.find(inFolder);
         return at ? refuse(`run ${id} lies at ${at}: ${callFrom(at, words)}`) : lost(here, id, 'is gone');
     }
+    if (run.root !== here.root) return refuse(elsewhere(run, here));
     const me = sessionId();
     if (run.session !== me)
     {
@@ -239,6 +242,7 @@ function pickRun(here: Here, skill: Skill, anyway: boolean, me: string): Run
     if (named)
     {
         const run = readRun(here.root, named);
+        if (run && run.root !== here.root) return refuse(elsewhere(run, here));
         if (run && run.skill !== skill) return refuse(`run ${named} is a ${run.skill}-quality run: type '/${run.skill}-quality resume anyway'`);
         if (run && unfinished(run)) return run;
         clearRefused(here.root, me);
@@ -247,6 +251,8 @@ function pickRun(here: Here, skill: Skill, anyway: boolean, me: string): Run
     const run = runToResume(here.root, skill, me);
     if (run) return run;
     const { runs, broken } = runsOf(here.root);
+    const other = runs.find((r) => r.root !== here.root && r.skill === skill && unfinished(r));
+    if (other) return refuse(elsewhere(other, here));
     const last = runs.find((r) => r.skill === skill);
     return refuse(`no unfinished ${skill}-quality run is here: type the command again${brokenIn(broken)}${last ? ` - the last one, ${last.id}, ended: ${last.units.map((u) => `${nameOf(u)} ${u.state} (${u.note})`).join(', ')}` : ''}`);
 }
@@ -294,6 +300,7 @@ function resumeOwn(skill: Skill): void
     {
         const run = lastOf(root, skill, me);
         if (!run) return refuse(`this session has no ${skill}-quality run here, and no other was taken: with no 'run:' line printed yet, call plan with the typed words again; else end the run and say what is done and what is left${brokenIn(runsOf(root).broken)}`);
+        if (run.root !== here.root) return refuse(elsewhere(run, here));
         if (run.session !== me) return refuse(takenBack(run));
         if (run.released) return refuse(`run ${run.id} was handed off: in ${run.root}, type /clear, then send ${handOffLine(run)}`);
         const why = unfinished(run) ? unwritable(root) : '';
