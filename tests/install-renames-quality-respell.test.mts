@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as selection from '../scripts/install/selection.mts';
-import { seedRun, POSIX_ONLY } from '../scripts/seed-sandbox.mts';
-import { RENAMED, write, skill, inspect, QUALITY_TOPICS_OF, MERGED, UMB2, PLAIN, overridesWith, naming } from './install-renames-fixture.mts';
+import { seedRun, POSIX_ONLY, skipWithout } from '../scripts/seed-sandbox.mts';
+import { RENAMED, write, skill, shippedSkill, inspect, QUALITY_TOPICS_OF, MERGED, UMB2, PLAIN, overridesWith, naming } from './install-renames-fixture.mts';
 
 // Spec A4: beside an older skill copy the hooks read an old capture name by its words, never from a list - this file is
 // the test home allowed to spell the names.
@@ -128,11 +128,11 @@ test('seed: a local-scope update carries settings.json\'s old skillOverrides key
 // The bare name changed meaning: before 2.5.0 `/loop-quality` was the code loop, now it is all three types.
 const SAID = 'loop-quality: /loop-quality with no type now runs architecture, code and tests; /loop-quality code is the old /loop-code-quality'; // legacy
 const saidIn = (out: string) => out.split('\n').filter((l) => l.includes(SAID)).length;
-test('seed: an install with an old loop hears the change of meaning once', POSIX_ONLY, () =>
+test('seed: an install with an old loop hears the change of meaning once', skipWithout('v3.28.0'), () =>
 {
     const { outs } = seedRun(['install', 'update'], 'skill markdown-style\n', {
         args: [[], ['--installed-only']],
-        prepare: (repo: string) => write(repo, '.claude/skills/loop-code-quality/SKILL.md', skill('loop-code-quality')), // legacy
+        prepare: (repo: string) => write(repo, '.claude/skills/loop-code-quality/SKILL.md', shippedSkill('loop-code-quality', 'v3.28.0')), // legacy
     });
     assert.deepStrictEqual(outs.map(saidIn), [1, 0], outs.join('\n=====\n'));
 });

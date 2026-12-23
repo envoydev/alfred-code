@@ -2,10 +2,10 @@
 // Writes meta/skill-headings.json: per skill the stack ships, a hash of every SKILL.md heading (frontmatter `name` +
 // `description`) it has shipped under that folder name - every state of `stack/skills/<name>/SKILL.md` and the older
 // top-level `skills/<name>/SKILL.md` in git history, plus the working tree's. The installer's M3 test reads it to know
-// an older stack copy from a project's own skill (scripts/install/skill-headings.mts). Only names the stack ships now: a
-// renamed or retired name's copy is the rename and prune paths' (the manifest's `renamed` / `retired` rows), and its
-// old name stays out of shipped text. Append-only within a name: a hash already in the file stays, so a shallow clone
-// never drops history it cannot see.
+// an older stack copy from a project's own skill (scripts/install/skill-headings.mts). The headings of every skill and
+// seat name no longer shipped go into one list, `gone`, with no key: the prune of a renamed or retired name reads it, and
+// the old name stays out of shipped text (a heading carries its name inside the hash). Append-only: a hash already in the
+// file stays, so a shallow clone never drops history it cannot see.
 //
 //   node scripts/skill-headings.mts [--root <repo>]      (npm run skill-headings)
 import fs, { existsSync, realpathSync } from 'node:fs';
@@ -14,9 +14,23 @@ import * as rt from './install/runtime.mts';   // every external command through
 import { FILE, headingOf, headingHash } from './install/skill-headings.mts';
 
 const SKILL_PATH = /^(?:stack\/)?skills\/([^/]+)\/SKILL\.md$/;
+const AGENT_PATH = /^(?:(?:stack|claude)\/)?agents\/([^/]+)\.md$/;
 const ZERO = /^0+$/;
 
-function collect(root: string): Map<string, Set<string>>
+// One kind of item: where git history holds it, the name its path gives, and the file each shipped name has today.
+interface Kind { specs: string[]; pattern: RegExp; current: (root: string) => [string, string][] }
+const listed = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
+const SKILLS: Kind = {
+    specs: ['stack/skills/*/SKILL.md', 'skills/*/SKILL.md'], pattern: SKILL_PATH,
+    current: (root) => listed(path.join(root, 'stack', 'skills')).map((n): [string, string] => [n, path.join(root, 'stack', 'skills', n, 'SKILL.md')]),
+};
+const SEATS: Kind = {
+    specs: ['stack/agents/*.md', 'agents/*.md', 'claude/agents/*.md'], pattern: AGENT_PATH,
+    current: (root) => listed(path.join(root, 'stack', 'agents')).filter((f) => f.endsWith('.md')).map((f): [string, string] => [f.slice(0, -3), path.join(root, 'stack', 'agents', f)]),
+};
+
+// The headings of every name of a kind history or the tree holds, and the names the tree ships now.
+function collect(root: string, kind: Kind): { found: Map<string, Set<string>>; shipped: Set<string> }
 {
     const out = new Map<string, Set<string>>();
     const add = (name: string, text: string): void =>
@@ -27,12 +41,12 @@ function collect(root: string): Map<string, Set<string>>
         if (!hashes) { hashes = new Set(); out.set(name, hashes); }
         hashes.add(headingHash(heading));
     };
-    // Every blob either side of each change to a SKILL.md, keyed by its folder name.
+    // Every blob either side of each change to an item's file, keyed by its name.
     const blobs = new Map<string, string>();
     let raw = '';
     try
     {
-        raw = rt.execCommand('git', ['-C', root, 'log', '--all', '--format=', '--raw', '--no-abbrev', '--no-renames', '--', 'stack/skills/*/SKILL.md', 'skills/*/SKILL.md'],
+        raw = rt.execCommand('git', ['-C', root, 'log', '--all', '--format=', '--raw', '--no-abbrev', '--no-renames', '--', ...kind.specs],
             { encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] });
     }
     catch { raw = ''; }   // not a git checkout: the working tree's headings alone
@@ -40,7 +54,7 @@ function collect(root: string): Map<string, Set<string>>
     {
         const m = /^:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) [A-Z]\d*\t(.+)$/.exec(line);
         const [, before, after, changed] = m ?? [];
-        const p = changed === undefined ? null : SKILL_PATH.exec(changed);
+        const p = changed === undefined ? null : kind.pattern.exec(changed);
         const name = p?.[1];
         if (before === undefined || after === undefined || name === undefined) continue;
         for (const blob of [before, after]) if (!ZERO.test(blob)) blobs.set(blob, name);
@@ -62,56 +76,62 @@ function collect(root: string): Map<string, Set<string>>
             at = nl + 1 + size + 1;
         }
     }
-    const dir = path.join(root, 'stack', 'skills');
     const shipped = new Set<string>();
-    for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : [])
-    {
-        const file = path.join(dir, name, 'SKILL.md');
+    for (const [name, file] of kind.current(root))
         if (fs.existsSync(file)) { shipped.add(name); add(name, fs.readFileSync(file, 'utf8')); }
-    }
-    for (const name of [...out.keys()]) if (!shipped.has(name)) out.delete(name);
-    return out;
+    return { found: out, shipped };
 }
 
+const isHashes = (list: unknown): list is string[] => Array.isArray(list) && list.every((hash) => typeof hash === 'string');
+
 /**
- * The hashes the file already holds, per skill name.
- * @returns No entry where the file is absent or holds no `skills`.
- * @throws Error where the file is not JSON, or its `skills` is not an object of hash lists: rewritten from history
- * alone it would drop what a shallow clone cannot see.
+ * The hashes the file already holds: per skill name, and the list of the names no longer shipped.
+ * @returns Nothing where the file is absent or holds neither.
+ * @throws Error where the file is not JSON, or its `skills` is not an object of hash lists, or its `gone` not one list:
+ * rewritten from history alone it would drop what a shallow clone cannot see.
  */
-function readPrior(file: string): [string, string[]][]
+function readPrior(file: string): { skills: [string, string[]][]; gone: string[] }
 {
-    if (!fs.existsSync(file)) return [];
+    if (!fs.existsSync(file)) return { skills: [], gone: [] };
     const text = fs.readFileSync(file, 'utf8');
     let data: unknown;
     try { data = JSON.parse(text); }
     catch (err) { throw new Error(`${FILE} is not valid JSON - fix or delete it, then run again`, { cause: err }); }
-    const skills = typeof data === 'object' && data !== null && 'skills' in data ? data.skills : undefined;
-    if (skills === undefined || skills === null) return [];
+    const held = typeof data === 'object' && data !== null ? data : {};
+    const gone = ('gone' in held ? held.gone : undefined) ?? [];
+    if (!isHashes(gone)) throw new Error(`${FILE}: 'gone' is not a list of hashes - fix or delete it, then run again`);
+    const skills = 'skills' in held ? held.skills : undefined;
+    if (skills === undefined || skills === null) return { skills: [], gone };
     if (typeof skills !== 'object' || Array.isArray(skills)) throw new Error(`${FILE}: 'skills' is not an object of hash lists - fix or delete it, then run again`);
     const entries: [string, unknown][] = Object.entries(skills);
-    return entries.map(([name, list]): [string, string[]] =>
+    return { gone, skills: entries.map(([name, list]): [string, string[]] =>
     {
-        if (!Array.isArray(list) || !list.every((hash): hash is string => typeof hash === 'string')) throw new Error(`${FILE}: skills.${name} is not a list of hashes - fix or delete it, then run again`);
+        if (!isHashes(list)) throw new Error(`${FILE}: skills.${name} is not a list of hashes - fix or delete it, then run again`);
         return [name, list];
-    });
+    }) };
 }
 
 export function write(root: string): { file: string; changed: boolean; names: number; hashes: number }
 {
     const file = path.join(root, FILE);
     const prior = readPrior(file);
-    const found = collect(root);
-    for (const [name, list] of prior)
+    const { found, shipped } = collect(root, SKILLS);
+    const seats = collect(root, SEATS);
+    const gone = new Set(prior.gone);
+    const retire = (hashes: Iterable<string>): void => { for (const h of hashes) gone.add(h); };
+    for (const [name, hashes] of seats.found) if (!seats.shipped.has(name)) retire(hashes);
+    for (const [name, hashes] of found) if (!shipped.has(name)) { retire(hashes); found.delete(name); }
+    for (const [name, list] of prior.skills)
     {
         const hashes = found.get(name);
-        if (!hashes) continue;   // no longer shipped
+        if (!hashes) { retire(list); continue; }   // no longer shipped
         for (const h of list) hashes.add(h);
     }
     const skills = Object.fromEntries([...found].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([name, hashes]) => [name, [...hashes].sort()]));
     const data = {
-        about: 'GENERATED by scripts/skill-headings.mts (npm run skill-headings) - never edit by hand. Per skill the stack ships, the first 16 hex of sha256 over `name\\ndescription` (frontmatter values as written) of every SKILL.md heading the stack has shipped. The installer claims a same-named copy the stamp does not record when its heading hashes to one of these (M3, scripts/install/skill-headings.mts); lint check 64 fails when a current heading is missing.',
+        about: 'GENERATED by scripts/skill-headings.mts (npm run skill-headings) - never edit by hand. The first 16 hex of sha256 over `name\\ndescription` (frontmatter values as written): `skills` holds every SKILL.md heading each shipped skill has had, `gone` every heading of a skill or seat name no longer shipped. The installer claims a copy the stamp does not record when its heading hashes to one of these (M3, scripts/install/skill-headings.mts); lint check 64 fails when a current heading is missing.',
         skills,
+        gone: [...gone].sort(),
     };
     const text = `${JSON.stringify(data, null, 2)}\n`;
     const changed = !fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text;

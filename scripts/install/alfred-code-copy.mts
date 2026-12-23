@@ -294,7 +294,7 @@ export function retiredKeep(ctx: Ctx, kind: 'skill' | 'agent' | 'rule' | 'hook',
             : kind === 'skill' || kind === 'agent' ? recordOf(ctx.records, kind, bare(name)) : (libByKind[`${kind}s`] || {})[bare(name)];
         if (held) return library.hashItem(kind === 'agent' ? links.agentAt(dir, name) : path.join(dir, name)) === held ? false : 'edited since the stack wrote it, so it is yours - merge what you need, then remove it by hand';
         const claimed = kind === 'skill' ? skillClaim(ctx)(name)
-            : kind === 'agent' ? picked.agents.some((e) => e.split('@')[0] === bare(name)) || stackOwnName(names, 'agents', bare(name))
+            : kind === 'agent' ? picked.agents.some((e) => e.split('@')[0] === bare(name)) || seatClaim(ctx, names, dir, bare(name))
                 : renamedRuleClaim(ctx, dir, bare(name), lib.rules || {});
         return claimed ? false : UNRECORDED_RETIRED;
     };
@@ -303,9 +303,24 @@ export function retiredKeep(ctx: Ctx, kind: 'skill' | 'agent' | 'rule' | 'hook',
 // The reason `retiredKeep` gives for a retired copy no record vouches for; the move-aside step finds its items by it, and the log says it as `retired upstream, but <this>`.
 export const UNRECORDED_RETIRED = 'the stamp does not record it, so it is yours - remove it by hand if it is the stack\'s';
 
+// A name the stack renamed or retired is free for the project again: an item there is the stack's only by its words.
+const droppedNames = ({ renamed, retired }: Manifest, kind: 'skills' | 'agents'): Set<string> =>
+    new Set([...Object.keys(renamed[kind]), ...retired[kind].map((n) => n.replace(/\.md$/, ''))]);
+// The file's heading is one the stack shipped under a name it has dropped since.
+const droppedHeading = (past: Map<string, Set<string>>, heading: string | null): boolean =>
+    heading !== null && Boolean(past.get(skillHeadings.GONE)?.has(skillHeadings.headingHash(heading)));
+const headingAt = (file: string): string | null => skillHeadings.headingOf(readOrNull(file) ?? '');
+
+// The seat twin of the skill claim, for a seat no record holds.
+function seatClaim(ctx: Ctx, names: ReturnType<typeof stackNames>, dir: string, name: string): boolean
+{
+    if (!droppedNames(ctx.manifest, 'agents').has(name)) return stackOwnName(names, 'agents', name);
+    return droppedHeading(skillHeadings.pastHeadings(ctx.source.dir), headingAt(links.agentFile(dir, name)));
+}
+
 // M3: a skill folder already in `.claude/skills` the stack may treat as its own copy (`claims`) - the stamp
-// records it (a library hash, or a pick), only the stack uses the name (manifest.mts stackOwnName), or its
-// SKILL.md carries a heading the stack has shipped under that name (the frontmatter `name` and `description`, the
+// records it (a library hash, or a pick), only the stack uses the name (manifest.mts stackOwnName, and the name is
+// not one the stack renamed or retired), or its SKILL.md carries a heading the stack has shipped under that name (the frontmatter `name` and `description`, the
 // current one or a past one from meta/skill-headings.json: a copy whose body, references or tool spellings moved on
 // is still the stack's, and so is one copied before the stamp recorded skills; a project's own skill has words of its
 // own). Any other folder under a catalog name is the project's (`foreign`): never overwritten, pruned, dropped or read
@@ -317,18 +332,15 @@ export function skillTest({ skillsDir, stampFile, manifest, sourceDir }: { skill
     const recorded = new Set([...Object.keys(lib.skills || {}), ...picked.skills.map((e) => e.split('@')[0] ?? '')]);
     const names = stackNames(manifest);
     const past = skillHeadings.pastHeadings(sourceDir);
-    const heading = (file: string) =>
-    {
-        try { return skillHeadings.headingOf(fs.readFileSync(file, 'utf8')); } catch { return null; }
-    };
+    const dropped = droppedNames(manifest, 'skills');
     const stackText = (name: string) =>
     {
-        const theirs = heading(path.join(skillsDir, name, 'SKILL.md'));
+        const theirs = headingAt(path.join(skillsDir, name, 'SKILL.md'));
         if (!theirs) return false;
-        return theirs === heading(path.join(sourceDir, 'stack', 'skills', name, 'SKILL.md'))
-            || Boolean(past.get(name)?.has(skillHeadings.headingHash(theirs)));
+        return theirs === headingAt(path.join(sourceDir, 'stack', 'skills', name, 'SKILL.md'))
+            || Boolean(past.get(name)?.has(skillHeadings.headingHash(theirs))) || (dropped.has(name) && droppedHeading(past, theirs));
     };
-    const claims = (name: string) => recorded.has(name) || stackOwnName(names, 'skills', name) || stackText(name);
+    const claims = (name: string) => recorded.has(name) || (!dropped.has(name) && stackOwnName(names, 'skills', name)) || stackText(name);
     const foreign = (name: string) => fs.existsSync(path.join(skillsDir, name)) && !claims(name);
     return { claims, foreign };
 }

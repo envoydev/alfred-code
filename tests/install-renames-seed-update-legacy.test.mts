@@ -10,8 +10,8 @@ import { openingOf, openingHash, pastOpenings } from '../scripts/install/rule-op
 import * as selection from '../scripts/install/selection.mts';
 import { headingOf, headingHash, pastHeadings } from '../scripts/install/skill-headings.mts';
 import { installState } from '../scripts/install/stamp-command.mts';
-import { seedRun, POSIX_ONLY, outAt, present, stepAt } from '../scripts/seed-sandbox.mts';
-import { hashItem, ROOT, RENAMED, write, skill, renamedLines, inspect, V21, naming } from './install-renames-fixture.mts';
+import { seedRun, POSIX_ONLY, outAt, present, stepAt, skipWithout } from '../scripts/seed-sandbox.mts';
+import { hashItem, ROOT, RENAMED, write, skill, shipped, shippedSkill, renamedLines, inspect, V21, naming } from './install-renames-fixture.mts';
 
 const COPY_ROUTE = { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false', ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_MCPS_VIA_PLUGIN: 'false' };
 // M1: at local scope the shared settings.json is a file the run never writes - an old seat name only
@@ -40,13 +40,15 @@ test('seed update --installed-only --scope local (M1): an old seat deny only set
     }
 });
 // Shape 3: the full copy route - every skill and seat is a project copy under its old name.
-test('seed update --installed-only on the copy route: the old copies become new copies and none is left behind', POSIX_ONLY, () =>
+test('seed update --installed-only on the copy route: the old copies become new copies and none is left behind', skipWithout('v1.3.0'), () =>
 {
     const prepare = (repo: string) =>
     {
         write(repo, '.claude/rules/alfred-interaction.md');
-        for (const n of ['project-solve-task', 'project-verify-code', 'markdown-style']) write(repo, `.claude/skills/${n}/SKILL.md`, skill(n));
-        for (const n of ['ci-failure-diagnoser', 'security-auditor']) write(repo, `.claude/agents/${n}.md`, `---\nname: ${n}\n---\n`);
+        for (const n of ['project-solve-task', 'project-verify-code']) write(repo, `.claude/skills/${n}/SKILL.md`, shippedSkill(n));
+        write(repo, '.claude/skills/markdown-style/SKILL.md', skill('markdown-style'));
+        write(repo, '.claude/agents/ci-failure-diagnoser.md', shipped('agents/ci-failure-diagnoser.md'));
+        write(repo, '.claude/agents/security-auditor.md', '---\nname: security-auditor\n---\n');
         write(repo, '.claude/alfred-code.stamp', 'version: 1.3.0\nsha: 0000000\nhooks-route: copy\n');
     };
     const { result: r, out } = seedRun('update', 'skill markdown-style\n', { env: COPY_ROUTE, args: ['--installed-only'], prepare, inspect });
@@ -95,7 +97,7 @@ test('seed update --installed-only: a seat deny and a skillOverrides key under a
     assert.ok(!('explain-code-tutor' in (r.settings.skillOverrides || {})), JSON.stringify(r.settings.skillOverrides));
     assert.strictEqual(r.settings.env.MY_OWN_KEY, 'mine');
 });
-test('seed update: a retired skill name whose copy is git-tracked is kept and named, an untracked one is pruned', POSIX_ONLY, () =>
+test('seed update: a retired skill name whose copy is git-tracked is kept and named, an untracked one is pruned', skipWithout('v1.3.0'), () =>
 {
     const prepare = (repo: string) =>
     {
@@ -103,7 +105,7 @@ test('seed update: a retired skill name whose copy is git-tracked is kept and na
         write(repo, '.claude/skills/plugin-authoring/SKILL.md', skill('plugin-authoring'));
         // the ledger names the copy too: a second route prunes what the last run wrote and this release no longer ships
         write(repo, '.claude/alfred-code.stamp', `version: 2.0.0\nsha: 0000000\nhooks-route: copy\nmanaged-files: skills/plugin-authoring=${hashItem(path.join(repo, '.claude/skills/plugin-authoring'))}\n`);
-        write(repo, '.claude/skills/create-ticket/SKILL.md', skill('create-ticket'));
+        write(repo, '.claude/skills/create-ticket/SKILL.md', shippedSkill('create-ticket'));
         execFileSync('git', ['add', '-f', '.claude/skills/plugin-authoring/SKILL.md'], { cwd: repo });
     };
     const { steps, outs } = seedRun(['update', 'update'], '', { env: COPY_ROUTE, args: ['--installed-only'], prepare, each: inspect });
@@ -219,13 +221,14 @@ test('seed update (audit F2): a retired skill, seat or hook the record does not 
 // copies go, the stamp is written, and the project's own skill is neither touched nor recorded.
 function unstampedLegacy(repo: string)
 {
-    for (const n of ['project-solve-task', 'project-commit-checkpoint', 'project-stack-usage-analyzer', 'markdown-style']) write(repo, `.claude/skills/${n}/SKILL.md`, skill(n));
+    for (const n of ['project-solve-task', 'project-commit-checkpoint', 'project-stack-usage-analyzer']) write(repo, `.claude/skills/${n}/SKILL.md`, shippedSkill(n));
+    write(repo, '.claude/skills/markdown-style/SKILL.md', skill('markdown-style'));
     // M3: a generic catalog name carrying the stack's own heading (its shipped name and description) is the
     // stack's copy; `markdown-style` above, in words of its own, is the project's (a legacy tree cannot tell).
     write(repo, '.claude/skills/typescript/SKILL.md', fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'typescript', 'SKILL.md'), 'utf8').replace(/\n---\n[\s\S]*$/, '\n---\nan older body\n'));
     write(repo, '.claude/skills/my-own-helper/SKILL.md', skill('my-own-helper'));
     for (const n of ['guard-catastrophic-rm', 'guard-read-whole-file', 'hook-prelude']) write(repo, `.claude/hooks/${n}.js`, '// old\n');
-    write(repo, '.claude/agents/ci-failure-diagnoser.md', '---\nname: ci-failure-diagnoser\n---\n');
+    write(repo, '.claude/agents/ci-failure-diagnoser.md', shipped('agents/ci-failure-diagnoser.md'));
     write(repo, '.claude/rules/alfred-interaction.md');
     write(repo, '.claude/settings.json', JSON.stringify({
         env: { ALFRED_CODE_DOCS_PATH: '.claude/docs', MY_OWN_KEY: 'mine' },
@@ -233,7 +236,7 @@ function unstampedLegacy(repo: string)
             { matcher: 'Bash', hooks: [{ type: 'command', command: 'node my-own-check.js' }] }] },
     }, null, 2));
 }
-test('seed update --installed-only over an UNSTAMPED legacy install: picks under their new names, old copies gone, the project\'s own skill untouched, and a re-run is quiet', POSIX_ONLY, () =>
+test('seed update --installed-only over an UNSTAMPED legacy install: picks under their new names, old copies gone, the project\'s own skill untouched, and a re-run is quiet', skipWithout('v1.3.0'), () =>
 {
     const before = { state: null as string | null };
     // The first run installs the core and the locked three, so the re-run's listing names them - with no

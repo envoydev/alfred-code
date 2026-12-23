@@ -25,14 +25,20 @@ export function headingOf(text: unknown): string | null
 
 export const headingHash = (heading: string): string => crypto.createHash('sha256').update(heading).digest('hex').slice(0, 16);
 
+// The key the headings of the names no longer shipped sit under - skills and seats in one list, since a heading carries
+// its own name. No folder or seat can be named ''.
+export const GONE = '';
+
 // name -> Set of past heading hashes, from the source's shipped file; an empty map when it is absent or unreadable
 // (an older source: the current-heading test still runs).
 export function pastHeadings(sourceDir: string): Map<string, Set<string>>
 {
     try
     {
-        const data: { skills?: Record<string, string[]> } = JSON.parse(fs.readFileSync(path.join(sourceDir, FILE), 'utf8'));
-        return new Map(Object.entries(data.skills || {}).map(([name, list]): [string, Set<string>] => [name, new Set(list)]));
+        const data: { skills?: Record<string, string[]>; gone?: string[] } = JSON.parse(fs.readFileSync(path.join(sourceDir, FILE), 'utf8'));
+        const past = new Map(Object.entries(data.skills || {}).map(([name, list]): [string, Set<string>] => [name, new Set(list)]));
+        if (data.gone?.length) past.set(GONE, new Set(data.gone));
+        return past;
     }
     catch { return new Map(); }
 }

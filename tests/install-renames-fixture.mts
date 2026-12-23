@@ -12,7 +12,7 @@ import test from 'node:test';
 import { loadManifest } from '../scripts/install/manifest.mts';
 import * as library from '../scripts/install/library.mts';
 import { writeSettings } from '../scripts/install/settings.mts';
-import { present } from '../scripts/seed-sandbox.mts';
+import { present, releaseExport } from '../scripts/seed-sandbox.mts';
 
 // The renamed map a case hands the settings writer: the manifest's own, or one the case makes up.
 export interface RenamedMap
@@ -37,6 +37,10 @@ export const write = (repo: string, rel: string, text = 'x\n') =>
     fs.writeFileSync(path.join(repo, rel), text);
 };
 export const skill = (name: string) => `---\nname: ${name}\ndescription: "Use when testing."\n---\n\nbody\n`;
+// An old copy as the stack wrote it: a release's own file. Only words the stack shipped make an unrecorded item under a
+// renamed name the stack's - `skill()` above is a project's own. A case that calls it skips without the tag.
+export const shipped = (rel: string, tag = 'v1.3.0'): string => fs.readFileSync(path.join(present(releaseExport(tag), tag), 'stack', rel), 'utf8');
+export const shippedSkill = (name: string, tag?: string): string => shipped(`skills/${name}/SKILL.md`, tag);
 export const renamedLines = (out: unknown) => String(out).split('\n').filter((l) => /^==> renamed: /.test(l));
 // The installed state, read back after a run: the new stamp's picks and library lines, the copies
 // on disk, and the settings file.
