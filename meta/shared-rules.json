@@ -7150,164 +7150,164 @@
       "_note": "The Node floor check an entry an install copies opens with: it cannot require scripts/install/node-floor.js from a user's project, so it carries this copy of NODE_FLOOR_INLINE (scripts/install/node-floor-constants.js), held equal to nodeFloorLine by scripts/node-floor.test.mts.",
       "owner": {
         "file": "scripts/install/node-floor-constants.js",
-        "marker": "if (found && Number(found[1]) < 26)"
+        "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
       },
       "sites": [
         {
           "file": "stack/hooks/check-turn-build.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/communication-reminder.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/docs-session.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/docs.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/file-guards.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/forge-session.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-catastrophic-rm.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-config-protection.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-cross-project-write.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-data-class.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-fresh-session-start.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-protected-force-push.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-read-whole-file.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-secret-value.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-stop-contract.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-unapproved-dispatch.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-ungated-commit.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-web-command.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/handoff.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/history-session.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/history.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/instrument-tool-usage.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/plan-status.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/preferences-session.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/rules-session.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/secrets-run.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/shell-guards.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-awareness/scripts/awareness-state.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-preferences/scripts/preferences.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-preferences/scripts/tools.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-quality/scripts/quality-state.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-usage-report/scripts/bundle-gate.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-usage-report/scripts/transcript-view.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/dev-log-convert/scripts/total-time.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/habits-commit-checkpoint/scripts/receipt.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/habits-explain-topic/scripts/check-plan-page.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/task-solve-cross/scripts/spec-check.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/task-solve/scripts/spec-check.js",
-          "marker": "if (found && Number(found[1]) < 26)"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         }
       ]
     },

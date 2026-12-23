@@ -9,11 +9,11 @@ import type { NvmPathInput } from '../scripts/install/node-path.mts';
 import { seedRun, POSIX_ONLY } from '../scripts/seed-sandbox.mts';
 
 const HOME = '/Users/x';
-const VERSIONED = `${HOME}/.nvm/versions/node/v24.11.0/bin/node`;
+const VERSIONED = `${HOME}/.nvm/versions/node/v20.11.0/bin/node`;
 const CURRENT_BIN = `${HOME}/.nvm/current/bin`;
 const call = (over: NvmPathInput = {}): string | null => nvmPathWarning({
     execPath: VERSIONED,
-    pathEnv: `${HOME}/.nvm/versions/node/v24.11.0/bin:/usr/bin`,
+    pathEnv: `${HOME}/.nvm/versions/node/v20.11.0/bin:/usr/bin`,
     home: HOME,
     platform: 'darwin',
     exists: () => false,
@@ -36,10 +36,10 @@ test('node on a versioned nvm folder with no current link on PATH names the remo
 {
     const line = warned();
     assert.match(line, ONE_FOLDER);
-    assert.match(line, /\(~\/\.nvm\/versions\/node\/v24\.11\.0\)/);
+    assert.match(line, /\(~\/\.nvm\/versions\/node\/v20\.11\.0\)/);
     assert.match(line, /every alfred-code hook/);
     assert.match(line, /run 'nvm install 26', then 'nvm alias default 26'/, 'a Node under the floor is never advised as the default');
-    assert.doesNotMatch(line, /alias default 24|keep that version/);
+    assert.doesNotMatch(line, /alias default 20|keep that version/);
     assert.doesNotMatch(line, /NVM_SYMLINK_CURRENT|current\/bin/, 'the machine-wide link is no longer advised');
 });
 
@@ -56,7 +56,8 @@ test('a current link that holds a node and is on PATH is warned, with the way of
     assert.match(line, /every shell/);
     assert.match(line, /take out NVM_SYMLINK_CURRENT and ~\/\.nvm\/current\/bin, then run 'nvm install 26', then 'nvm alias default 26'\./);
     assert.match(line, /Keep the line that loads nvm, then start Claude Code from a new terminal\.$/);
-    assert.doesNotMatch(line, /alias default 24/);
+    assert.doesNotMatch(line, /alias default 20/);
+    assert.match(line, /so a switch in one terminal to a Node that is not 22\.18 or newer \(23\.6 or newer in the 23 line\) stops every alfred-code hook\./);
     assert.deepEqual(seen, [`${CURRENT_BIN}/node`]);
 });
 
@@ -64,14 +65,28 @@ test('a running node at the floor or above is named as the default, one under it
 {
     const at = (version: string, over: NvmPathInput = {}): string => warned({ execPath: `${HOME}/.nvm/versions/node/${version}/bin/node`, ...over });
     const link: NvmPathInput = { pathEnv: `${CURRENT_BIN}:/usr/bin`, exists: (p) => p === `${CURRENT_BIN}/node` };
-    for (const version of ['v26.0.0', 'v26.13.1', 'v27.0.0'])
+    for (const version of ['v22.18.0', 'v22.24.0', 'v23.6.0', 'v24.11.0', 'v25.0.0', 'v26.0.0', 'v26.13.1', 'v27.0.0'])
     {
         const number = version.slice(1).replaceAll('.', '\\.');
-        assert.match(at(version), new RegExp(`run 'nvm alias default ${number}', and keep that version until a newer Node 26 is the default\\.$`), version);
+        const major = version.slice(1).split('.')[0];
+        assert.match(at(version), new RegExp(`run 'nvm alias default ${number}', and keep that version until a newer Node ${major} is the default\\.$`), version);
         assert.match(at(version, link), new RegExp(`then run 'nvm alias default ${number}'\\. Keep the line`), version);
+        assert.doesNotMatch(at(version) + at(version, link), /nvm install/, `${version} serves: never told to move`);
     }
-    assert.match(at('v25.99.99'), /run 'nvm install 26', then 'nvm alias default 26'\./);
-    assert.match(at('v25.99.99', link), /run 'nvm install 26', then 'nvm alias default 26'\./);
+    for (const version of ['v20.19.0', 'v22.17.1', 'v23.0.0', 'v23.5.0'])
+    {
+        assert.match(at(version), /run 'nvm install 26', then 'nvm alias default 26'\./, version);
+        assert.match(at(version, link), /run 'nvm install 26', then 'nvm alias default 26'\./, version);
+    }
+});
+
+// The pick: an nvm folder that holds 22.18.0 alone is taken as it is, one that holds 22.17.1 alone is not.
+test('an nvm folder that holds 22.18.0 alone serves, and one that holds 22.17.1 alone does not', () =>
+{
+    const execPath = (version: string): string => `${HOME}/.nvm/versions/node/${version}/bin/node`;
+    assert.equal(call({ execPath: execPath('v22.18.0'), ...nvmDisk({ default: '22' }, ['v22.18.0']) }), null);
+    assert.match(warned({ execPath: execPath('v22.18.0'), ...nvmDisk({}, ['v22.18.0']) }), /run 'nvm alias default 22\.18\.0', and keep that version/);
+    assert.match(warned({ execPath: execPath('v22.17.1'), ...nvmDisk({}, ['v22.17.1']) }), /run 'nvm install 26', then 'nvm alias default 26'\./);
 });
 
 test('an nvm folder that holds 26.0.0 alone is served by the default 26, and kept by name without it', () =>
@@ -84,7 +99,7 @@ test('an nvm folder that holds 26.0.0 alone is served by the default 26, and kep
 test('the current link is named only where it is the first PATH entry that holds a node', () =>
 {
     const holding = (...dirs: string[]): NvmPathInput['exists'] => (file) => dirs.some((dir) => file === `${dir}/node`);
-    const own = `${HOME}/.nvm/versions/node/v24.11.0/bin`;
+    const own = `${HOME}/.nvm/versions/node/v20.11.0/bin`;
     for (const first of ['/usr/local/bin', own])
         assert.match(warned({ pathEnv: `${first}:${CURRENT_BIN}`, exists: holding(first, CURRENT_BIN) }), ONE_FOLDER, first);
     assert.match(warned({ pathEnv: `/empty::${CURRENT_BIN}:/usr/local/bin`, exists: holding(CURRENT_BIN, '/usr/local/bin') }), CURRENT_LINK);
@@ -184,12 +199,12 @@ test('missing or empty inputs give no line and never throw', () =>
 });
 
 const OPT_NVM = '/opt/nvm';
-const OPT_EXEC = `${OPT_NVM}/versions/node/v24.11.0/bin/node`;
+const OPT_EXEC = `${OPT_NVM}/versions/node/v20.11.0/bin/node`;
 
 test('L1-21: a custom NVM_DIR holding the node gets the warning, named with that folder', () =>
 {
-    const line = warned({ execPath: OPT_EXEC, nvmDir: OPT_NVM, pathEnv: `${OPT_NVM}/versions/node/v24.11.0/bin:/usr/bin` });
-    assert.match(line, /one nvm version folder \(\/opt\/nvm\/versions\/node\/v24\.11\.0\)/);
+    const line = warned({ execPath: OPT_EXEC, nvmDir: OPT_NVM, pathEnv: `${OPT_NVM}/versions/node/v20.11.0/bin:/usr/bin` });
+    assert.match(line, /one nvm version folder \(\/opt\/nvm\/versions\/node\/v20\.11\.0\)/);
     assert.match(line, /nvm alias default 26'/);
 });
 

@@ -16,7 +16,10 @@ function nodeFloorLine(version, execPath = process.execPath)
     if (typeof version !== 'string') return null;
     const found = VERSION_SHAPE.exec(version.trim());
     if (!found) return null;
-    return Number(found[1]) >= FLOOR.major ? null : FLOOR_LINE(`${found[1]}.${found[2]}.${found[3]}`, execPath);
+    const major = Number(found[1]);
+    const minor = FLOOR.lines[major];
+    const serves = major >= FLOOR.major || (minor !== undefined && Number(found[2]) >= minor);
+    return serves ? null : FLOOR_LINE(`${found[1]}.${found[2]}.${found[3]}`, execPath);
 }
 
 /**
