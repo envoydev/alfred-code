@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { foreignWords } from '../scripts/hook-test-env.mts';
+import { transcript as fixtureTranscript } from './auto-run-fixture.mts';
 import { HOOK, TMP, type Question, type Project, PARK_LEAD, DECIDE, REPEAT, COVERED, project, q, typedRow, toolUse, toolResult, classifierDenial, MINUTE, typedAgo, append, send, decision, reason, answers, rowsOf, kinds, live, parkText, assertParked, COMMIT_WHY, HOLD_TAIL } from './auto-run-asks-fixture.mts';
 
 test('a plain ask is answered while the user typed a minute ago', () =>
@@ -472,4 +473,27 @@ test('D5.6: under auto-run the blind-approval check never runs', () =>
     }
     const first = send(live('d56b'), 'd56b', ask, t);
     assert.strictEqual(decision(first), 'allow', first.stdout);
+});
+
+const PROJECTS = 'waits for you: which projects should this run on';
+test('the project ask of a workspace run shows to a present user and is never auto-answered', () =>
+{
+    const p = live('proj-present');
+    const r = send(p, 'proj-present', [q(`${PROJECTS}? Type '.' for this folder's own files. (1 of 2)`, ['app (Recommended)', 'backend'], true), q(`${PROJECTS}? (2 of 2)`, ['web', 'docs'], true)], typedAgo());
+    assert.notStrictEqual(decision(r), 'deny', r.stdout);
+    assert.strictEqual(answers(r), null);
+    assert.strictEqual(kinds(p, 'proj-present', 'auto-ask-waits').length, 1);
+});
+
+test('the project ask is parked for an away user, after a classifier denial, and beside another question', () =>
+{
+    const ask = q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true);
+    const away = live('proj-away');
+    const old = fixtureTranscript(TMP, []);
+    fs.writeFileSync(old, fs.readFileSync(old, 'utf8').trim().split('\n').map((l) => JSON.stringify({ ...JSON.parse(l), timestamp: new Date(Date.now() - 60 * MINUTE).toISOString() })).join('\n') + '\n');
+    assertParked(away, 'proj-away', send(away, 'proj-away', [ask], old), /which projects should this run on/);
+    const denied = live('proj-denied');
+    assertParked(denied, 'proj-denied', send(denied, 'proj-denied', [ask], typedAgo([toolUse('d1'), classifierDenial('d1')])), /classifier denied/);
+    const mixed = live('proj-mixed');
+    assertParked(mixed, 'proj-mixed', send(mixed, 'proj-mixed', [ask, q('Push the branch?', ['Push (Recommended)', 'Hold'])], typedAgo()), /./);
 });
