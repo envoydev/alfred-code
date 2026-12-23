@@ -1138,7 +1138,7 @@ test('guard-ungated-commit: the receipt states', () => {
   // the 2.0.0 loop names - `quality-loop` matched the 1.x spelling only, so a receipt naming the
   // renamed loop minted consent with no loop ever run
   receipt(full({ first: 'VERIFIED loop-code-quality round 2 gate' })); assert.equal(gateT('git commit -am x'), 'ask', 'a quality loop named but never called'); // legacy
-  receipt(full({ first: 'VERIFIED loop-architecture-quality stage 3' })); // legacy assert.equal(gateT('git commit -am x'), 'ask', 'the architecture loop too');
+  receipt(full({ first: 'VERIFIED loop-architecture-quality stage 3' })); assert.equal(gateT('git commit -am x'), 'ask', 'the architecture loop too'); // legacy
   // ... while a loop the user TYPED is a run of it: a slash invocation writes no Skill call at all
   // (measured: 4 of 4 slash-run loops, zero Skill events), only the harness's command row
   // a loop counts once its final report's Outcome line follows (2026-10-22)

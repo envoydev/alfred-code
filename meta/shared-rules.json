@@ -7566,23 +7566,6 @@
         }
       ]
     },
-    "loop-substantial-steps": {
-      "_note": "The quality loop's substantial-tier path - decompose, gate the plan, approve, (stamp,) build and verify (stack audit 2026-10-20 SKF2-04). The stamp step between them is held by the approval-stamp-* entries.",
-      "owner": {
-        "file": "stack/skills/loop-quality/references/substantial-tier.md",
-        "marker": "**substantial** (a designer-led multi-task change) - five steps in order, none of them optional: 1. **Decompose** - dispatch the domain solution-designer to turn the remediation into a decomposition. 2. **Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line. 3. **Get the user's approval on that plan before building** - never fan out against an unapproved plan."
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-quality/references/substantial-tier.md",
-          "marker": "**Build and verify** - fan the tasks out to the domain implementers, then gate the assembled result with the domain verifier, looping its punch-list back."
-        },
-        {
-          "file": "stack/skills/loop-quality/references/substantial-tier.md",
-          "marker": "**Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line."
-        }
-      ]
-    },
     "judgment-ask": {
       "_note": "A plan audit's `judgment` item - a tradeoff or a matter of taste, never a recorded preference's breach - keeps the plan unless the user picks the change: task-verify-plan owns the tag and its ask, and the solve flow puts the same ask at its gate stop. The two marked opposite options until skill audit 2026-10-20b FFL-6, so under auto-mode one item was applied or kept by whichever text the run followed.",
       "owner": {

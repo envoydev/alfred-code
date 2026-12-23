@@ -193,7 +193,7 @@ test('row 12: the stamp, loop-twin, quality-capture, coverage and size-row clust
     const { lintSharedRules } = require('../scripts/lint-skills.mts') as typeof import('../scripts/lint-skills.mts');
     const rules: Record<string, SharedRule> = JSON.parse(read('meta/shared-rules.json')).rules;
     const ids = ['approval-stamp-shape', 'approval-stamp-refused', 'approval-stamp-auto-carve-out', 'ask-idle-timeout-no-answer',
-        'no-stops-waiver-solve-flows', 'no-stops-points-to-auto-mode', 'loop-substantial-steps',
+        'no-stops-waiver-solve-flows', 'no-stops-points-to-auto-mode',
         'testing-coverage-mechanics', 'quality-capture-run-gate-and-receipt', 'size-first-trivial-row', 'dotnet-floor-line'];
     const sub: Record<string, SharedRule> = {};
     for (const id of ids)
@@ -257,7 +257,7 @@ test('row 15: the small wording fixes hold', () =>
     assert.doesNotMatch(read('stack/skills/dev-log-convert/SKILL.md'), /APV49/);
     const cov = flat(read('stack/skills/loop-quality/references/test-coverage-quality.md'));
     assert.doesNotMatch(cov, /Read its `SKILL\.md` from the installed skills directory|its SKILL\.md from the installed skills directory/);
-    assert.match(cov, /say the coverage capture cannot run here and stop/);
+    assert.match(cov, /Where no Skill tool exists, say the coverage capture cannot run here and stop\./);
     assert.doesNotMatch(flat(read('stack/skills/capture-awareness/references/architecture-doc-shapes.md')), /navigation baseline's \(the docs-root/);
 });
 

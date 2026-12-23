@@ -141,6 +141,24 @@ test('no run answers a commit question or takes over another session\'s run by i
     assert.match(body, /uncommitted work and no typed or asked no, the commit decision is the ask below/);
     assert.match(body, /in a call of its own/);
 });
+// Each rule stands in one file, so no registry entry holds its words (lint 24 wants two): these sentences are the check.
+test('the rules that stand in one place keep their words', () =>
+{
+    const squash = (rel: string): string => read(rel).replace(/\s+/g, ' ');
+    const rules: Array<[string, string]> = [
+        ['SKILL.md', 'The tier is the routing authority - do not silently upgrade a small finding into a rewrite, or downgrade a structural one to sneak it past the approval gate.'],
+        ['SKILL.md', 'A user preference\'s breach (its rule `<doc>-PREFERENCES.md#<id>`) is fixed like any other; one whose fix sweeps many modules - wrap every external package - is structural, taken one module per round.'],
+        ['SKILL.md', '**PLATEAU** - the fixable set equals the previous round\'s and none is now resolvable.'],
+        ['references/substantial-tier.md', 'Re-tier only through the ask: when the designer\'s findings SHRINK the item (\'this is actually small\'), the re-tier still routes through this ask before any implementer dispatch - a self-declared downgrade that proceeds on the old small-tier stamp is the silent downgrade this tiering forbids:'],
+        ['references/substantial-tier.md', '**substantial** (a designer-led multi-task change) - five steps in order, none of them optional: 1. **Decompose** - dispatch the domain solution-designer to turn the remediation into a decomposition. 2. **Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line. 3. **Get the user\'s approval on that plan before building** - never fan out against an unapproved plan.'],
+        ['references/substantial-tier.md', '5. **Build and verify** - fan the tasks out to the domain implementers, then gate the assembled result with the domain verifier, looping its punch-list back.'],
+        ['references/anti-gaming-sweep.md', '1. `git diff -M --stat <BASE>` - the shape of the run. Rename detection is not optional: a structure stage makes the diff rename-heavy, and a pure rename (R100, no content change) is verified by name alone.'],
+        ['references/anti-gaming-sweep.md', '2. `git diff -M <BASE>` - every remaining content hunk, paged deterministically until exhausted. Never cap it (`head`, first-N lines): a gamed bar past the cap is exactly the one that survives.'],
+        ['references/anti-gaming-sweep.md', '3. `git ls-files --others --exclude-standard`, minus the paths in `<data root>/state/sessions/untracked-at-start-<HEAD sha>` (the record the session start wrote; absent = none to subtract) - the files untracked since the run began. A plain diff is blind to brand-new files, so a gamed bar added in one would never surface.'],
+        ['references/anti-gaming-sweep.md', '4. Read each file left by 3 in full - it has no diff to page.'],
+    ];
+    assert.deepStrictEqual(rules.filter(([file, words]) => !squash(file).includes(words)).map(([file, words]) => `${file}: ${words.slice(0, 40)}`), []);
+});
 test('a deferred item ends no unit blocked, and a hand-off keeps what is open', () =>
 {
     const body = read('SKILL.md');
