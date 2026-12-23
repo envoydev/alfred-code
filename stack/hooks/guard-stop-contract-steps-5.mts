@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import type { Block, FlowFacts, Payload, Prelude } from './guard-stop-contract-types.mts';
 import { askQuestionsOf, readTail } from './guard-stop-contract-io.mts';
 import { ANY_ANSWER_RE, asksForQuestions } from './guard-stop-contract-credentials.mts';
-import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, cycleSourceFile, isTypedTurn, lineRow, queuedPrompt, resultText, rowText, typedText } from './guard-stop-contract-patterns.mts';
+import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, SKIPPED_CALL_RE, cycleSourceFile, isTypedTurn, lineRow, queuedPrompt, resultText, rowText, typedText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { declinedHookAsk, ledgerRow } from './guard-stop-contract-steps-1.mts';
 import { probeSourceFile, askFixedFile, commitGateReader, typedStopSinceStamp, runStoppedNow } from './guard-stop-contract-steps-4.mts';
@@ -176,6 +176,20 @@ export function autoHolds(ctx: StopContractContext): boolean {
       && !runStoppedNow(ctx, ctx.payload) && !ctx.pluginWalk(ctx.payload) && !askedFor(ctx);
   }
   return ctx.autoHoldsMemo;
+}
+
+// True when the newest thing of the user's side is their stop of the turn: the interrupt row, or the result a stopped task
+// leaves for a call it skipped. A later typed or queued message is newer and ends it.
+export function interruptedLast(ctx: StopContractContext): boolean {
+  try {
+    return walkBack(ctx, () => (o) => {
+      if (queuedPrompt(o) !== null) return false;
+      if (!o || o.type !== 'user' || !o.message || o.isMeta || o.isSidechain || o.isCompactSummary) return undefined;
+      const c = o.message.content;
+      const said = [rowText(o), ...(Array.isArray(c) ? c.filter((b: Block | null) => b?.type === 'tool_result').map((b: Block) => resultText(b)) : [])];
+      return said.some((t) => INTERRUPT_ROW_RE.test(t) || SKIPPED_CALL_RE.test(t));
+    }, false);
+  } catch { return false; }
 }
 
 // The words of the newest turn as the commit gate reads it (typedRowText), for the consent read: '' when there is none.

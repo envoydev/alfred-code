@@ -354,7 +354,12 @@ export const FINITE_WATCH_RE = /\bgh\s+(?:run\s+watch|pr\s+checks\b[^;&|\n]*--wa
 export const SHELL_ARITH_RE = /\$\(\((?:[^()]|\([^()]*\))*\)\)/g;
 export const SHELL_ASSIGN_RE = /(?:^|[;&|\s])[A-Za-z_]\w*=(?:\$\([^)]*\)|"[^"]*"|'[^']*'|\S+)/g;
 export const SHELL_VAR_RE = /\$\{?[A-Za-z_]\w*\}?/g;
-export const serverText = (c: unknown) => String(c || '').replace(SHELL_ARITH_RE, ' ').replace(SHELL_ASSIGN_RE, ' ').replace(SHELL_VAR_RE, ' ');
+// A folder a call runs in ('--prefix packages/server', '-C', '--cwd', 'cd') and the stack's own plan and receipt scripts are no
+// server's name either ('plan-status.js start').
+export const SHELL_FOLDER_RE = /((?:(?<![\w-])(?:--prefix|--cwd)(?:=|\s+))|(?<![\w-])-C\s+|(?<![\w./-])cd\s+)(?:"[^"]*"|'[^']*'|[^\s;&|)]+)/g;
+export const OWN_SCRIPT_RE = /[^\s;&|]*\b(?:plan-status|receipt)\.js\b[^;&|\n]*/g;
+export const serverText = (c: unknown) => String(c || '').replace(SHELL_ARITH_RE, ' ').replace(SHELL_ASSIGN_RE, ' ').replace(SHELL_VAR_RE, ' ')
+  .replace(SHELL_FOLDER_RE, '$1.').replace(OWN_SCRIPT_RE, ' ');
 // A background shell launched at `launchedAtMs` is stale past BACKGROUND_STALE_MS; a launch with no readable time is never
 // stale. The call's `timeout` bounds a foreground call and no background shell (a 600000 ms ceiling at 15 min is no end), so a
 // background launch ignores it; a launch that is no background one keeps its own timeout.

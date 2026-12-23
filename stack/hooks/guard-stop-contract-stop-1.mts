@@ -10,11 +10,11 @@ import { AUTO_LINE_NOTE, unrecordedAutoLines } from './guard-stop-contract-io.mt
 import { CLOCK_HOURS, DECISION_OFFER_RE, DELIVERABLE_HANDOFF_RE, DIFF_HOLD_RE, DONE_RE, GATED_STEP_RE, PENDING_RE, QUOTED_OUTPUT_RE, STATUS_QUESTION_RE, USER_ONLY_RE, WAITER_RE, blankLines, closeProse, doneClaim, doneProse, handsBack, handsBackAhead, nothingPending, onlyHandoffPending, openingQuestion, pendingProse, strategySkippedOverFiles, typedQuestion } from './guard-stop-contract-runs.mts';
 import { DEFERRED_BY_YOU_LINE_RE, DEFERRED_BY_YOU_RE, NEUTRAL_LATIN_SHARE, RESUME_HANDOFF_RE, WAIT_CLAIM_RE, fencedPasteShown, latinShare, noTestRule, rationalization, subagentOwnTools, testsDeclared } from './guard-stop-contract-closes.mts';
 import { AUTO_CONTINUE_CAP, ROTATE_RE } from './guard-stop-contract-credentials.mts';
-import { missingFields } from './guard-stop-contract-patterns.mts';
+import { LEFT_ADVICE, WHOLE_ANSWER, missingFields } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { lastAssistantMessage, deferAnsweredThisTurn, secretExposure, askedExposure, rotateAskAnswered, parkedOnHeldPass, endRunOnClose, countAutoContinue, blockDetail, breadcrumb, sealScorecard } from './guard-stop-contract-steps-3.mts';
-import { settleAskFixed, flowStateFile, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
-import { runStartMs, autoAnswerRowsSince, ledgerRow, userCommandHandoff, registeredWork, seatLive, liveBackgroundWork, ownWorkRunning, answersOthersOpen } from './guard-stop-contract-steps-1.mts';
+import { lastAssistantMessage, deferAnsweredThisTurn, secretExposure, askedExposure, rotateAskAnswered, parkedOnHeldPass, endRunOnClose, countAutoContinue, blockDetail, breadcrumb, sealScorecard, closeRead, withoutLeftForYou } from './guard-stop-contract-steps-3.mts';
+import { autoHolds, settleAskFixed, flowStateFile, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
+import { runStartMs, autoAnswerRowsSince, ledgerRow, userCommandHandoff, registeredWork, seatLive, liveBackgroundWork, ownWorkRunning, answersOthersOpen, shellRunLive } from './guard-stop-contract-steps-1.mts';
 import { answersInfoRequest, scoringOwed, askJustAnswered, freshPickedThisTurn, turnUnread, progressOf } from './guard-stop-contract-steps-2.mts';
 import { turnWork, execLineMissed } from './guard-stop-contract-steps-4.mts';
 import { flowState } from './guard-stop-contract-steps-6.mts';
@@ -162,7 +162,8 @@ export function stopRun1(ctx: StopContractContext): void {
       const pre = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
       const root = process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || process.cwd();
       const state = typeof pre.scoringState === 'function' ? pre.scoringState(root, ctx.payload.session_id) : null;
-      if (state && state.usable && !seatLive(ctx, /(?:^|:)output-scoring$/)) {
+      // a test run or a build still out wakes the session again: the grade is owed at that later Stop. Another seat is no grader.
+      if (state && state.usable && !seatLive(ctx, /(?:^|:)output-scoring$/) && !shellRunLive(ctx)) {
         const { owed, cycle, unbacked } = scoringOwed(ctx, state, pre, root);
         ctx.scoringOwes = Boolean(owed);
         const marker = owed ? pre.scoringHeldFile(root, ctx.payload.session_id) : null;
@@ -234,7 +235,9 @@ export function stopRun2(ctx: StopContractContext): void {
   // the fence; replay exit 2 at both window tiers). the answer hook's proseOf() strips
   // fences the same way - this is the same rule for the contract check.
   ctx.prose = ctx.text.replace(/(`{3,})[\s\S]*?\1/g, ' ');
-  ctx.tail = ctx.prose.slice(-1500); // the offer lives at the end of the turn
+  // Under auto-run the acts listed under 'Left for you' are the user's: no question, hand-back or pending step is read there.
+  const judged = (() => { try { return autoHolds(ctx) ? withoutLeftForYou(ctx.prose) : ctx.prose; } catch { return ctx.prose; } })();
+  ctx.tail = judged.slice(-1500); // the offer lives at the end of the turn
   ctx.userStepRest = '';
   ctx.userStepClose = userCommandHandoff(ctx, ctx.text);
   // C16: one note when the close's `auto:` lines outnumber the auto-answer rows since the run marker's start (the session's start
@@ -257,7 +260,7 @@ export function stopRun2(ctx: StopContractContext): void {
   }
   // The DONE half is read over the whole close, bounded at 16KB (re-verify 3 R3-m11: a done claim 1,600 characters up
   // hid a 'push when you say so' stall); the pending half, the question and the exemptions stay on the tail.
-  const closeWhole = closeProse(ctx.prose.slice(-16 * 1024));
+  const closeWhole = closeProse(judged.slice(-16 * 1024));
   // ... and the done/pending halves read it with code spans, paths and negations removed (see
   // closeProse): each of those cost a measured false block on a close that asked nothing.
   // A line opening `Deferred by you:` names what the user deferred through an ask answered THIS turn, and is nothing owed
@@ -471,7 +474,8 @@ export function stopRun5(ctx: StopContractContext): void {
     + 'prints them, because the morning reader has nothing else: restate the close with `Result:` (one line plus the\n'
     + 'artifact path), `Progress:` (<N> of <M> steps) and `Leftovers:` (what this run started and did not finish, or\n'
     + '`none`) - and a headline that agrees with the leftovers. Nothing else changes. missing: '
-    + missingFields(ctx.prose).map((n) => `\`${n}:\``).join(', '));
+    + missingFields(closeRead(ctx.text)).map((n) => `\`${n}:\``).join(', ')
+    + `\n${WHOLE_ANSWER}`);
 }
 
 export function stopRun6(ctx: StopContractContext, autoStamp: ReturnType<Prelude['approvalStamp']> | null, markerStat: import('node:fs').Stats | null, autoMarker: string | null): void {
@@ -509,8 +513,9 @@ export function autoCapRow(ctx: StopContractContext, nth: number, autoMarker: st
 export function autoContinueText(ctx: StopContractContext, autoMarker: string | null): string {
   return `auto-run is on and its run is not closed (${autoMarker} stands). This is a note to the model,\n`
     + 'not a question to the user: go on with the run\'s next step now, or close the run.\n'
-    + 'Take each stop\'s (Recommended) option and decide what you can yourself; an act that needs the user\'s word is left undone and listed under \'Left for you\', never put as an ask. If the run is finished,\n'
+    + 'Take each stop\'s (Recommended) option and decide what you can yourself; an act that needs the user\'s OK is left undone and listed under \'Left for you\', never put as an ask. If the run is finished,\n'
     + `print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the hook then removes ${autoMarker}, which ends this run; never delete it yourself and never ask the user to; ${(() => { try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).autoLasts(process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || ''); } catch { return 'auto-run stays on for the session until'; } })()}\n`
     + '/alfred-code:mode:auto-run off. If it waits on work this session started, end the turn with one line saying so; if the next\n'
-    + 'step needs the user - an ask that must wait, or an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - leave it undone and list it under \'Left for you\' in the close (for a series, one line covering the rest of it), go on with the steps that do not depend on it, and never restate it in prose.';
+    + 'step needs the user - an ask that must wait, or an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - leave it undone and list it under \'Left for you\' in the close (for a series, one line covering the rest of it), go on with the steps that do not depend on it, and never restate it in prose.\n'
+    + `${LEFT_ADVICE} ${WHOLE_ANSWER}`;
 }

@@ -39,6 +39,11 @@ export function rowText(o: Row | null | undefined): string {
 // request (hooks review 2026-10-16: 42 'more than one message' notes in two weeks, none over two typed messages; 25
 // still fired after the live-branch fix). Declared here, above the top-level branches that call it.
 export const INTERRUPT_ROW_RE = /^\s*\[Request interrupted by user/;
+// the tool result a stopped task leaves in place of a call it never ran
+export const SKIPPED_CALL_RE = /^\s*\[Tool call skipped: your task was stopped/;
+// The tail of each auto-run hold text: a short second message would hide the answer the hold was about.
+export const WHOLE_ANSWER = 'Send your whole last answer again with this fixed: the user sees only the new message.';
+export const LEFT_ADVICE = 'Write such a \'Left for you\' line as \'<act> - needs your OK: reply "<exact words>"\'.';
 // a `!` line's rows and a local command's output - the same test as hook-prelude-transcript.mts LOCAL_ONLY_RE (this hook loads without the prelude)
 export const LOCAL_ONLY_ROW_RE = /^\s*<(?:bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat)>/;
 export const LOCAL_OUTPUT_RE = /^\s*<local-command-(?:stdout|stderr)>/;

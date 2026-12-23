@@ -5,14 +5,14 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HOOK, TMP, live, project, rowsOf, toolResult, toolUse, typedAgo, typedRow, type Project, type Row } from './auto-run-asks-fixture.mts';
+import { HOLD_TAIL, HOOK, TMP, live, project, rowsOf, toolResult, toolUse, typedAgo, typedRow, type Project, type Row } from './auto-run-asks-fixture.mts';
 import { transcript as fixtureTranscript } from './auto-run-fixture.mts';
 import { proseAskMatch } from '../stack/hooks/guard-stop-contract-runs.mts';
 
 const MAY_I = 'The report folder sits outside the project. May I read it? If yes, type go.';
 const DONE_REPLY = 'Step 3 is done. The next step is the docs pass.';
-const DONE_AUTO = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.';
-const PROSE_AUTO = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.';
+const DONE_AUTO = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.' + HOLD_TAIL;
+const PROSE_AUTO = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.' + HOLD_TAIL;
 const AWAY_OFF = { ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract:away-hold' };
 
 // Every row reads as typed 20 minutes ago: the user is away.

@@ -8,6 +8,7 @@ import { codeOf, readTail } from './guard-stop-contract-io.mts';
 import { AFTER_WAIT_RE, BANG_LEAD_RE, DEFERRED_RE, DIFF_HOLD_RE, FINITE_WATCH_RE, FORGE_READ_RE, GATED_STEP_RE, GIT_LIST_FORM, GIT_LIST_SUB, GIT_SAFE_SUB, HANDOFF_FENCE_RE, MONITOR_END_RE, NEVER_ENDS_EXTRA_RE, NEVER_ENDS_RE, OFFER_TAIL_RE, QUESTION_NOISE_RE, READ_HEAD_RE, RUNNING_NOUN_RE, SETTLED_STATUS, SHELL_GRAMMAR_RE, SHELL_TOOL_RE, THIRD_PARTY_RE, USER_ONLY_RE, USER_RUN_RE, WAKE_RE, backgroundStale, blankUserDone, handsBackAhead, itemIsAWait, pendingItems, pendingProse, proseAskMatch, sentenceAt, serverText } from './guard-stop-contract-runs.mts';
 import { ANSWER_RESULT_RE, isTypedTurn, resultText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
+import { autoHolds } from './guard-stop-contract-steps-5.mts';
 const require = createRequire(import.meta.url);
 
 // C16: when this session's run began (the run marker's `at:` line, else its mtime); 0 with no marker - the session's start.
@@ -102,8 +103,13 @@ export function userCommandHandoff(ctx: StopContractContext, text: string): bool
   return true;
 }
 
+// 'tell me when you are in', 'then tell me you ...': a report of the user's own act. A clause that names an act or a choice of
+// either side ('when you want it pushed', 'when you have signed in and I'll push') is not one.
+const OWN_ACT_CLAUSE_RE = /\b(?:(?:then\s+)?(?:tell|let)\s+me\s+(?:know\s+)?(?:when|that|once)\s+you|then\s+(?:tell|let)\s+me\s+(?:know\s+)?you)\b(?![^.?!\n]*\b(?:i|i'll|we|me|it|want|would|wish|like|prefer|need|ready|happy|ok|okay|fine|approve|agree|decide)\b)[^.?!\n]*/gi;
+
 export function proseAsk(ctx: StopContractContext, text: string) {
-  return proseAskMatch(ctx.userStepClose ? blankUserDone(text) : text) !== null;
+  const said = ctx.userStepClose ? blankUserDone(text) : text;
+  return proseAskMatch(ctx.ownActWait ? said.replace(OWN_ACT_CLAUSE_RE, ' ') : said) !== null;
 }
 
 const forgeActs = (ctx: StopContractContext, c: unknown) => { try { return ctx.forgeLib ? ctx.forgeLib.classifyCommand(String(c || ''), process.cwd()) : null; } catch { return null; } };
@@ -131,6 +137,16 @@ export function registeredWork(ctx: StopContractContext) {
     if (type === 'shell') return !serverShell(ctx, String(t.command || ''));
     return /^(?:subagent|workflow|teammate|cloud session|mcp task|monitor)$/.test(type);
   });
+}
+
+// A background shell that will end and report (a test run, a build): the part of liveBackgroundWork that is no seat.
+export function shellRunLive(ctx: StopContractContext) {
+  if (ctx.payload.hook_event_name !== 'Stop') return false;
+  if (Array.isArray(ctx.payload.background_tasks)) {
+    return ctx.payload.background_tasks.some((t) => !!t && typeof t === 'object' && String(t.type || '').toLowerCase() === 'shell'
+      && !SETTLED_STATUS.test(String(t.status || '')) && !serverShell(ctx, String(t.command || '')));
+  }
+  return !!launchScan(ctx)?.live.some((l) => SHELL_TOOL_RE.test(l.name));
 }
 
 // Is a seat of the type `re` names still out - a `subagent` entry of the Stop registry not yet settled? The scoring
@@ -252,6 +268,8 @@ function readLaunches(ctx: StopContractContext): LaunchScan | null {
 }
 
 export function ownWorkRunning(ctx: StopContractContext, closeTail: string, tail: string) {
+  // under auto-run live work is read first: a hand-back beside it asks nobody, and the work's notice wakes the run
+  if (autoHolds(ctx) && liveBackgroundWork(ctx) === true) return true;
   const held = closeTail.replace(DIFF_HOLD_RE, ' ');
   // the forward read, as the done half's own: a parenthetical aside or a past report is no hand-back over the work in
   // flight ('(the routing fix already shipped, so only the default flip is yours)' beside three running fix agents -

@@ -1032,7 +1032,7 @@ test('auto-mode Stop: the run is sent back until its close deletes the run marke
     const held = stop('r1');
     assert.strictEqual(held.status, 2, 'a turn ending between steps is sent back');
     assert.match(held.stderr, /auto-run is on and its run is not closed/);
-    assert.match(held.stderr, /Take each stop's \(Recommended\) option and decide what you can yourself; an act that needs the user's word is left undone and listed under 'Left for you', never put as an ask\./,
+    assert.match(held.stderr, /Take each stop's \(Recommended\) option and decide what you can yourself; an act that needs the user's OK is left undone and listed under 'Left for you', never put as an ask\./,
         'the hold note takes the Recommended option and parks the rest, whether or not the user is here');
     assert.doesNotMatch(held.stderr, /put each ask to them|put that ask once now|waits for you\./, 'the hold note orders no ask');
     assert.doesNotMatch(held.stderr, /now, taking each stop's/, 'no unconditional pick is left in the hold note');

@@ -9,7 +9,7 @@ import type { Scan } from './guard-ungated-commit-types.mts';
 import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
 import { DONE_RE, FRESH_RE, PENDING_RE, handBackText, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
 import { ASK_ABOVE_RE, RESUME_ABOVE_RE, RESUME_HANDOFF_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
-import { AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk } from './guard-stop-contract-patterns.mts';
+import { LEFT_ADVICE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk } from './guard-stop-contract-patterns.mts';
 import type { AskQ } from './guard-stop-contract-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
@@ -117,7 +117,7 @@ function countAwayHold(ctx: StopContractContext): number {
 // wakes the run itself. 'capped' is a hold past AWAY_HOLD_CAP. A throw reads as no hold: the close is logged and passes.
 function awayHold(ctx: StopContractContext): 'hold' | 'pass' | 'capped' {
   try {
-    if (ctx.partOff('guard-stop-contract', 'away-hold') || closesRun(ctx, ctx.prose)) return 'pass';
+    if (ctx.partOff('guard-stop-contract', 'away-hold') || closesRun(ctx, ctx.text)) return 'pass';
     if (!ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestUserPrompt(ctx).text) && readOnlyTurn(ctx)) return 'pass';
     if (!proseAsk(ctx, ctx.tail) && !ctx.endsOnQuestion) {
       ctx.awayStep = runGoesOn(ctx.prose);
@@ -250,7 +250,7 @@ export function stopRun11(ctx: StopContractContext, answeredReadOnly: boolean, o
   }
 }
 
-const DONE_AUTO_TEXT = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.';
+const DONE_AUTO_TEXT = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.\n' + `${LEFT_ADVICE} ${WHOLE_ANSWER}`;
 
 // Under auto-run (`autoOn`) the hold says decide and do: an ask would only be answered or parked by the ask route (D1.3).
 export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
@@ -276,7 +276,7 @@ export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
   );
 }
 
-const PROSE_AUTO_TEXT = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.';
+const PROSE_AUTO_TEXT = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.\n' + `${LEFT_ADVICE} ${WHOLE_ANSWER}`;
 
 // Under auto-run (`autoOn`) the hold says decide or park: an ask would only be answered or parked by the ask route (D1.3).
 export function stopRun13(ctx: StopContractContext, autoOn: boolean): void {
@@ -409,7 +409,7 @@ export function askRun1(ctx: StopContractContext): void {
 const PARK_TEXT = (why: string): string => `Not asked - auto-run is on and this act waits for the user (${why}). Leave it undone, list it under 'Left for you' with what it needs, and go on with the work that does not need it.`;
 const DECIDE_TEXT = 'Not asked - auto-run is on. Decide it yourself: take the option you would recommend (for a multi-select, the set you would recommend), log it in the close as auto: <question> -> <choice>, and go on.';
 const REPEAT_TEXT = 'Not asked again - stop asking: write the park line for this act under Left for you (or take your own pick for a decide ask) and go on.';
-const COVERED_TEXT = 'Not asked - your word covers it: do it without an ask.';
+const COVERED_TEXT = 'Not asked - the user already gave the OK for it: do it without an ask.';
 
 // The commit gate reads the newest typed turn alone, so the hook agrees with it: the user's own word to commit covers the ask.
 function typedCovers(ctx: StopContractContext): boolean {

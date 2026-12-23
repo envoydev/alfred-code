@@ -11,6 +11,7 @@ import { ASKED_HEAD_RE, ASK_ABOVE_RE, ASK_ROW_STEP_MS, ASK_ROW_WAIT_MS, DEFER_AN
 import { ANY_ANSWER_RE, PARKED_LEAD, PARKED_NAME_CHARS, ROTATE_ANSWER_RE, RUN_CLOSE_PAIRS, SCAN_COLD_BYTES, closeLabel, heldMarkTime, isRotateBlock, listedAct, parkedClear, requestRecord, visibleRow } from './guard-stop-contract-credentials.mts';
 import { ANSWER_RESULT_RE, isTypedTurn, resultText, rowText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
+import { DECISION_OFFER_RE } from './guard-stop-contract-runs.mts';
 import { walkBack, progressOf } from './guard-stop-contract-steps-2.mts';
 import { hookBlocksFile, ledgerRow } from './guard-stop-contract-steps-1.mts';
 const require = createRequire(import.meta.url);
@@ -276,12 +277,57 @@ export function rotateAskAnswered(ctx: StopContractContext) {
   return answer >= 0 && answer > any;
 }
 
-// A fenced span is payload (a quoted close template), and a solve-task stop prints its fields at every stop, so a
-// `Progress:` short of its total is a stop mid-run, never the close (review 2026-11-27, findings 1 and 3).
+// The 'Left for you' sections of a close, apart from the rest. A section runs from its label to the next `<Label>:` line or the
+// end. A plain unindented line ends it too once it holds a value or an item, so a question put under the list is kept.
+const LEFT_HEAD_RE = /^\s*(?:[-*+]\s+|#{1,6}\s+)?\**Left for you\**(?:\s*\(\d+\))?\**\s*:/i;
+const NEXT_LABEL_RE = /^(?:\**[A-Z][\w' -]{0,30}?\**\s*:|\s*(?:[-*+]\s+)?\**(?:Done|Result|Progress|Leftovers|Not run|Deferred by you)\**\s*:)/;
+const ITEM_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+\S/;
+function splitLeft(text: string): { kept: string; left: string } {
+  const lines = text.split('\n');
+  const kept: string[] = [];
+  const left: string[] = [];
+  let inside = false;
+  let said = false;
+  lines.forEach((line, i) => {
+    if (LEFT_HEAD_RE.test(line)) {
+      inside = true;
+      said = line.replace(LEFT_HEAD_RE, '').replace(/[*_\s]/g, '') !== '';
+    } else if (inside && !line.trim()) {
+      const next = lines.slice(i + 1).find((l) => l.trim()) ?? '';
+      inside = !said || (ITEM_LINE_RE.test(next) && !NEXT_LABEL_RE.test(next));
+    } else if (inside) {
+      if (NEXT_LABEL_RE.test(line) || (said && !ITEM_LINE_RE.test(line) && !/^\s/.test(line))) inside = false;
+      else said = true;
+    }
+    (inside ? left : kept).push(line);
+  });
+  return { kept: kept.join('\n'), left: left.join('\n') };
+}
+// A generic offer in the list ('push develop. Say the word and I push.') is still an ask: the close is then read whole.
+export const withoutLeftForYou = (text: string): string => {
+  const { kept, left } = splitLeft(text);
+  return DECISION_OFFER_RE.test(left) ? text : kept;
+};
+export const leftForYouOf = (text: string): string => splitLeft(text).left;
+
+// What a close is read from. A fenced span is payload (a quoted close template), so it is blanked - unless the close is that
+// fence: the text outside holds no close label and names no template, and the fence holds a whole pair of labels.
+export function closeRead(text: unknown): string {
+  const fences: string[] = [];
+  const outside = String(text || '').replace(/(`{3,}|~{3,})([\s\S]*?)(?:\1|$)/g, (_all, _mark, body: string) => { fences.push(body); return ' '; });
+  if (RUN_CLOSE_PAIRS.flat().some((name) => closeLabel(name!).test(outside)) || /will read|template/i.test(outside)) return outside;
+  return [outside, ...fences.filter((f) => RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(f))))].join('\n');
+}
+
+// A solve-task stop prints its fields at every stop, so a `Progress:` short of its total is a stop mid-run, never the close
+// (review 2026-11-27, findings 1 and 3) - unless its 'Left for you' names what waits for the user.
 export function closesRun(ctx: StopContractContext, text: unknown) {
-  const t = String(text || '').replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, ' ');
+  const t = closeRead(text);
   const progress = progressOf(ctx, t);
-  if (progress && progress.n < progress.m) return false;
+  if (progress && progress.n < progress.m) {
+    const said = leftForYouOf(t).replace(/^[^:\n]*:/, '').replace(/[*_\s.-]+/g, ' ').trim();
+    if (!said || /^(?:none|nothing|n\/?a)\b/i.test(said)) return false;
+  }
   return RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(t)));
 }
 

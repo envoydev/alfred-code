@@ -362,7 +362,7 @@ function decideGate(ctx: StopContractContext, q: { question: string, options: Ar
 const requireHere = createRequire(import.meta.url);
 export const commitGateReader = (): typeof import('./guard-ungated-commit-receipts.mts') => requireHere('./guard-ungated-commit-receipts.mts');
 
-export const COMMIT_CONSENT_WHY = 'a commit or push consent - it needs the user\'s own word';
+export const COMMIT_CONSENT_WHY = 'a commit or push consent - it needs the user\'s own OK';
 const GENERIC_WORDS_RE = /\b(?:go ahead|do it|approve[ds]?|yes)\b/gi;
 // The same words without the g flag: `.test` on a g regex keeps lastIndex between calls.
 const HAS_GENERIC_WORD_RE = new RegExp(GENERIC_WORDS_RE.source, 'i');

@@ -47,9 +47,9 @@ import { USER_STEP_REASON, fieldsStamped } from './guard-stop-contract-patterns.
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
 import { readOnlyTurn, userQuestion, resumePickedThisTurn, workSinceTyped } from './guard-stop-contract-steps-2.mts';
-import { parkedState, parkedHoldText, endRunOnClose, redactShapes, blockDetail, breadcrumb, sealScorecard } from './guard-stop-contract-steps-3.mts';
+import { parkedState, parkedHoldText, endRunOnClose, redactShapes, blockDetail, breadcrumb, sealScorecard, closeRead } from './guard-stop-contract-steps-3.mts';
 import { runStoppedNow } from './guard-stop-contract-steps-4.mts';
-import { askedFor, autoHolds, endRunOnTypedStop, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
+import { askedFor, autoHolds, endRunOnTypedStop, interruptedLast, newestTypedPrompt } from'./guard-stop-contract-steps-5.mts';
 import { flowState, solveStepSinceTyped, solveTaskCycle } from './guard-stop-contract-steps-6.mts';
 import { entryRun1, entryRun2, entryRun3, subRun1, entryRun4, stopRun1, stopRun2, stopRun3, stopRun4, stopRun5, stopRun6 } from './guard-stop-contract-stop-1.mts';
 import { stopRun7, stopRun8, stopRun9, stopRun10, stopRun11, stopRun12, stopRun13, entryRun5, askRun1, entryRun6, askRun2, askRun3 } from './guard-stop-contract-stop-2.mts';
@@ -325,7 +325,7 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // still out: a progress note over a running seat ('Chain A's fix delta is done ... Waiting on chain B') is no close,
   // and the fields belong to the close that comes after the notice (audit 2026-10-20 C02, 5e550086, 5e550096).
   if (!ctx.continuation && ctx.autoLive(ctx.payload) && (DONE_RE.test(ctx.closeDone) || /\b(?:built|verified|implemented|pushed|merged|shipped)\b/i.test(ctx.closeDone))
-    && !fieldsStamped(ctx.prose) && solveTaskCycle(ctx) && (solveStepSinceTyped(flowState(ctx)) || workSinceTyped(ctx, flowState(ctx).typedAt)) && liveBackgroundWork(ctx) !== true && !runStoppedNow(ctx, ctx.payload) && !(typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx))) {
+    && !fieldsStamped(closeRead(ctx.text)) && solveTaskCycle(ctx) && (solveStepSinceTyped(flowState(ctx)) || workSinceTyped(ctx, flowState(ctx).typedAt)) && liveBackgroundWork(ctx) !== true && !runStoppedNow(ctx, ctx.payload) && !(typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx))) {
     stopRun5(ctx);
     process.exit(2); // guard-ask: Stop hold
   }
@@ -346,16 +346,25 @@ if (ctx.payload.hook_event_name === 'Stop') {
   try { markerStat = autoMarker ? fs.statSync(autoMarker) : null; } catch { markerStat = null; }
   // The parked list's hold runs last among the holds: a close met every check above first, and a hold that fired carried the list itself.
   parkedHold(ctx.payload, ctx.text);
-  if (markerStat && endRunOnClose(ctx, ctx.payload, ctx.prose)) process.exit(0);
+  if (markerStat && endRunOnClose(ctx, ctx.payload, ctx.text)) process.exit(0);
   if (markerStat && endRunOnTypedStop(ctx, ctx.payload, autoMarker, markerStat.mtimeMs)) process.exit(0);
+  // a turn the user stopped is not sent back to the run
+  if (markerStat && interruptedLast(ctx)) {
+    ledgerRow(ctx, { tool: '', mode: 'auto', kind: 'auto-interrupted', reason: 'auto-run: the user stopped the turn - not held' });
+    process.exit(0);
+  }
   // The run's own hold says 'never put as an ask', so it stands aside where the user asked to be asked and the reply asks: the
-  // marker stays, and the Stop goes on to the attended holds below.
-  if (markerStat && !(askedFor(ctx) && (proseAsk(ctx, ctx.tail) || ctx.endsOnQuestion))) {
+  // marker stays, and the Stop goes on to the attended holds below. So it does for a read-only answer to a typed question,
+  // where the holds below still read an offer.
+  const holdsRun = !!markerStat && !(askedFor(ctx) && (proseAsk(ctx, ctx.tail) || ctx.endsOnQuestion))
+    && !(!ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx));
+  if (holdsRun) {
     stopRun6(ctx, autoStamp, markerStat, autoMarker);
     process.exit(2); // guard-ask: Stop hold
   }
   // read for every close now, an away one included: a failed read is no live stamp
   const awayAuto = (() => { try { return autoHolds(ctx); } catch { return false; } })();
+  ctx.ownActWait = awayAuto && readOnlyTurn(ctx);
   if (stopRun7(ctx, awayAuto)) {
     if (ctx.doneClose && !proseAsk(ctx, ctx.tail)) stopRun12(ctx, true);
     else stopRun13(ctx, true);
