@@ -3,11 +3,14 @@
 // @ts-check
 'use strict';
 // guard-secret-value.js - the entry a user's Node starts by path: it checks the Node floor, then loads guard-secret-value-command.mts, whose command blocks run when this file is the process's entry.
+// The masker runs after the command, and a PostToolUse hook that fails leaves the output as printed. So on an old Node it
+// answers that call itself, before the floor lines below exit. It runs there on any Node from 10.
+if (parseInt(process.versions.node, 10) < 26) withholdOnOldNode();
 {
     const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node);
     if (found && Number(found[1]) < 26)
     {
-        try { require('fs').writeSync(2, '!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + ' at ' + process.execPath + '. The PATH or the nvm current link may have moved to another Node: check node --version, switch back with nvm use 26 (nvm install 26 where it is missing), then run the command again or restart Claude Code.\n'); } catch { /* no stderr to write to */ }
+        try { require('fs').writeSync(2, '!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + ' at ' + process.execPath + '. The PATH or the nvm current link may have moved to another Node. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code.\n'); } catch { /* no stderr to write to */ }
         process.exit(1);
     }
 }
@@ -17,6 +20,53 @@ let loaded = false;
 try { module.exports = require('./guard-secret-value-command.mts'); loaded = true; }
 catch { /* the command did not load: the fallback below asks for a call this entry would have judged */ }
 if (!loaded) askWithoutCommand();
+
+// Answers a PostToolUse call with the withheld text and exits 0. A payload that cannot be read, or that names no known
+// event, is answered the same way. Every other call returns, and the floor lines fail it.
+function withholdOnOldNode()
+{
+    const fs = require('fs');
+    // an argument is a command-line mode (--presence, --redacted), which reads no payload
+    if (require.main !== module || process.argv.length > 2) return;
+    let text = '';
+    try
+    {
+        const chunk = Buffer.alloc(65536);
+        const chunks = [];
+        const until = Date.now() + 2000;
+        for (;;)
+        {
+            let read = 0;
+            try { read = fs.readSync(0, chunk, 0, chunk.length, null); }
+            catch (e)
+            {
+                const code = /** @type {any} */ (e).code;
+                if (code === 'EAGAIN' && Date.now() < until) continue;
+                if (code !== 'EOF') throw e;
+            }
+            if (!read) break;
+            chunks.push(Buffer.from(chunk.slice(0, read)));
+        }
+        text = Buffer.concat(chunks).toString('utf8');
+    }
+    catch { /* a payload that cannot be read is withheld */ }
+    /** @type {any} */
+    let payload = null;
+    try { payload = JSON.parse(text); } catch { /* cut or garbage: the text is searched for the event below */ }
+    const event = payload && typeof payload === 'object' ? String(payload.hook_event_name) : '';
+    if (event === 'PreToolUse' || event === 'PostToolUseFailure' || event === 'SessionStart') return;
+    if (!payload && /"hook_event_name"\s*:\s*"PreToolUse"/.test(text)) return;
+    const response = (payload && payload.tool_response) || {};
+    /** @type {any} */
+    const output = {
+        stdout: 'The command ran. Check the files it changed before you run it again. output withheld: the hook needs Node 26 or newer to mask it, and this is Node ' + process.versions.node + ' at ' + process.execPath + '. In your own terminal, run nvm use 26 or install Node 26.',
+        stderr: '', interrupted: response.interrupted === true, isImage: false,
+    };
+    if (typeof response.noOutputExpected === 'boolean') output.noOutputExpected = response.noOutputExpected;
+    try { fs.writeSync(1, JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: output } })); }
+    catch { return; }
+    process.exit(0);
+}
 
 // The command file is missing or broken, so nothing judges the call: a crash here lets Claude Code pass it, so this asks instead (a seat's
 // call is denied). Only a PreToolUse call, and only as the process's entry. The csv opt-out stands it down.

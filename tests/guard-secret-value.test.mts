@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import url from 'node:url';
 import { askText, blockText, foreignWords, isolateHookSuite, legacyBlock, userPick, verdictOf } from '../scripts/hook-test-env.mts';
-import { maskText } from '../stack/hooks/guard-secret-value-collect.mts';
+import { maskText, valuesOf } from '../stack/hooks/guard-secret-value-collect.mts';
 import { grepWalkRefusal, walkCredentialFile } from '../stack/hooks/guard-secret-value-scan.mts';
 import { secretIn } from '../stack/hooks/guard-secret-value-text.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
@@ -1316,7 +1316,7 @@ function masked(command: string, opts: MaskedOpts = {}) {
   const session = `mask-${++maskSeq}`;
   const payload: Payload = { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, tool_response: response, session_id: session, cwd, ...opts.payload };
   if (response === null && !(opts.payload && 'tool_response' in opts.payload)) delete payload.tool_response;
-  const r = spawnSync(process.execPath, [...(opts.pre ? ['-r', opts.pre] : []), HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, [...(opts.pre ? ['-r', opts.pre] : []), HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
   let rows: HookRow[] = [];
   try { rows = fs.readFileSync(path.join(fx.project, '.alfred', 'statistics', 'hook-blocks', `${session}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { /* no row */ }
   return { status: r.status, out: r.stdout, err: r.stderr, rows, response };
@@ -2567,4 +2567,60 @@ test('G2-16: a glob word with many stars in a command holds the hook under 3 s a
   const ms = performance.now() - t;
   assert.strictEqual(answer(r).updatedToolOutput.stdout, `is ${SET(EDIT_PW)}\n`, 'the file behind the second glob was read');
   assert.ok(ms < 3000, `the hook took ${Math.round(ms)} ms`);
+});
+
+// The hook has 10 s, and a hook Claude Code kills there leaves the output as printed. Two shapes passed it: a run of
+// `eyJ-` and a file of unclosed XML tags. Four times the size may cost about four times the time, never sixteen.
+const timed = (fn: () => unknown): number => { const t = performance.now(); fn(); return performance.now() - t; };
+const grows = (at: (size: number) => number) => {
+  const small = Math.max(at(75_000), 25);
+  const big = at(300_000);
+  assert.ok(big < small * 10, `75 KB took ${Math.round(small)} ms, 300 KB took ${Math.round(big)} ms`);
+};
+const JWT = ['ey' + 'J' + 'hbGciOiJIUzI1'.repeat(2), 'ey' + 'J' + 'zdWIiOiIxMjM0'.repeat(2), 'c2ln'.repeat(8)].join('.');
+
+test('fix pass 1: a long run of token starts is one pass, and a token behind it is masked', () => {
+  grows((size) => {
+    let got = '';
+    const ms = timed(() => { got = maskText(`${'eyJ-'.repeat(size / 4)} ${JWT}\n`, new Map()).text; });
+    assert.ok(!got.includes(JWT), 'the token behind the run is masked');
+    return ms;
+  });
+});
+
+test('fix pass 1: a file of unclosed XML tags is one pass, and its password is still read', () => {
+  grows((size) => {
+    const file = path.join(fs.mkdtempSync(path.join(TMP, 'xml-')), 'deep.xml');
+    fs.writeFileSync(file, `<password>${EDIT_PW}</password>\n${'<a>'.repeat(size / 3)}\n`);
+    let got: { value: string }[] = [];
+    const ms = timed(() => { got = valuesOf(file, { every: true }); });
+    assert.ok(got.some((v) => v.value === EDIT_PW), 'the password is read');
+    return ms;
+  });
+});
+
+test('fix pass 1: the token pattern masks what it masked before, runs of starts included', () => {
+  const tail = JWT.slice(JWT.indexOf('.'));
+  for (const text of [`x ${JWT} y`, `eyJ-eyJ-${JWT}`, `eyJ_-${JWT}`, `abc-${JWT}`, `eyJshort-${JWT}`, `${'eyJ-'.repeat(50)}abcdefghij${tail}`]) {
+    const got = maskText(text, new Map()).text;
+    assert.ok(!got.includes(tail), text.slice(0, 40));
+  }
+});
+
+// The hard limit holds the read and the line pass, so an input nobody thought of ends as withheld, never as printed.
+test('fix pass 1: a line pass that runs past the budget is stopped and the output withheld', () => {
+  const pre = preload('mask-slow-pass.js', "global.MASK_BUDGET_MS = 1500;\nconst split = String.prototype.split;\nString.prototype.split = function (s, ...a) { if (s === '\\n' && String(this).startsWith('SLOW-PASS')) { for (;;) { /* a pass that never ends */ } } return split.call(this, s, ...a); };\n");
+  const r = masked('cat notes.txt', { response: said(`SLOW-PASS\nDB_PASSWORD=${EDIT_PW}\n`), pre });
+  assert.strictEqual(r.status, 0, r.err);
+  assert.deepStrictEqual([answer(r).updatedToolOutput.stdout, answer(r).updatedToolOutput.stderr], [WITHHELD, '']);
+  // past the slow mark too, so the run's own slow row follows
+  assert.deepStrictEqual(r.rows.map((x) => [x.mode, x.detail.kind]).filter(([, kind]) => kind !== 'mask-slow'), [['probe', 'mask-withheld']]);
+  assert.ok(!r.out.includes(EDIT_PW));
+});
+
+test('fix pass 1: a budget of 0 ends withheld, whatever was printed', () => {
+  const pre = preload('mask-no-budget.js', 'global.MASK_BUDGET_MS = 0;\n');
+  const r = masked('cat notes.txt', { response: said(`${'eyJ-'.repeat(30_000)} ${JWT}\n`), pre });
+  assert.strictEqual(answer(r).updatedToolOutput.stdout, WITHHELD);
+  assert.ok(!r.out.includes(JWT));
 });

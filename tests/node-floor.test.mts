@@ -11,7 +11,7 @@ import nodeFloor from '../scripts/install/node-floor.js';
 const { NODE_FLOOR_RANGE, NODE_FLOOR_INLINE, nodeFloorLine, exitUnderFloor } = nodeFloor;
 
 const PATH_OF_OLD = '/opt/old/bin/node';
-const lineFor = (version: string, execPath = PATH_OF_OLD) => `!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ${version} at ${execPath}. The PATH or the nvm current link may have moved to another Node: check node --version, switch back with nvm use 26 (nvm install 26 where it is missing), then run the command again or restart Claude Code.`;
+const lineFor = (version: string, execPath = PATH_OF_OLD) => `!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ${version} at ${execPath}. The PATH or the nvm current link may have moved to another Node. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code.`;
 const lineOf = (version: unknown) => nodeFloorLine(version, PATH_OF_OLD);
 
 test('the floor range is the one package.json carries', () =>

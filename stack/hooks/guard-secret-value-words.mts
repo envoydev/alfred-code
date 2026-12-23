@@ -37,8 +37,10 @@ const LONG_DIGIT_RUN = /\d{4}/;
 export const SHORT_VALUE_MAX = 3;
 // A store value of one character is never masked, whatever its key (`PIN=7` would hide every standalone 7); two or more are.
 export const STORE_VALUE_MIN = 2;
-// The value shapes the stack's credentials take - the owner of `credential-literal-shapes` (meta/shared-rules.json); each site there copies this line.
-export const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
+// The lookbehind in the `eyJ` branch keeps a long `eyJ-eyJ-...` run to one scan: only the first start in a run is tried,
+// and it covers every later one.
+// The value shapes the stack's credentials take -the owner of `credential-literal-shapes` (meta/shared-rules.json); each site there copies this line.
+export const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
 // A credential file is small - a settings.json is under 10 KB - so the cap costs this gate nothing
 // on the files it exists for. Past it a file is judged by its FIRST MAX_BYTES, and a Read naming
 // `offset` / `limit` by the lines it asks for (audit 2026-10-30 HK-07: a 600KB dotenv and a 910KB

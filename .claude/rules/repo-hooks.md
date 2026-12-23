@@ -824,7 +824,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     of one and a walk's line out of one take the store's rule. EXACT TEXT ONLY: an encoded, split or reversed print is not
     caught - leak protection, never a wall. Past `MASK_BUDGET_MS` (5 s from process start) `stdout` becomes `The command
     ran. Check the files it changed before you run it again. output withheld: the masker ran out of time` and `stderr`
-    empty (`mask-withheld`); a throw while it reads or masks gives `output withheld: the masker
+    empty (`mask-withheld`). The budget is a HARD limit: the value read and the line pass run under a `vm` time limit,
+    which stops a loop or one regex call where it stands, since a hook killed at its 10 s leaves the output as printed.
+    UNDER THE NODE FLOOR the entry itself answers a PostToolUse call, and one it cannot read, with a withheld text and
+    exit 0; every other call fails with the floor line (`onFailure: "block"` blocks PreToolUse). A throw while it reads or masks gives `output withheld: the masker
     failed` and one `mask-error` row naming the error's class (hooks audit 2026-11-19 B6-S1:
     a crash exited 1, and a failed PostToolUse hook left the output unmasked). NO PATTERN here may cost the square of a
     line's length (G2-16: a padded or dotted line of 30 to 60 KB took 8 to 50 s and lost an edit script's output, and a

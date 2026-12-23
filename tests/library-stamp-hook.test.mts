@@ -351,7 +351,7 @@ test('a hook copy with no node-path module beside it fails open: no line, no thr
 // the Node version the test names, so the real node is never touched.
 const VERSION_PRELOAD = path.join(PRELOAD_DIR, 'node-version.js');
 fs.writeFileSync(VERSION_PRELOAD, "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: process.env.FAKE_NODE_VERSION } });\n");
-const FLOOR_LINE_PATTERN = /alfred-code needs Node 26 or newer to load its TypeScript; this is Node 22\.12\.0 at .+\. The PATH or the nvm current link may have moved to another Node: check node --version, switch back with nvm use 26 \(nvm install 26 where it is missing\), then run the command again or restart Claude Code\./;
+const FLOOR_LINE_PATTERN = /alfred-code needs Node 26 or newer to load its TypeScript; this is Node 22\.12\.0 at .+\. The PATH or the nvm current link may have moved to another Node\. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code\./;
 
 function runFloor(f: Fixture, { source = 'startup', version = '22.12.0', plugin = true, hook = HOOK }: FloorOptions = {}): string
 {

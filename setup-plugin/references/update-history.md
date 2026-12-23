@@ -1535,6 +1535,7 @@ which Node runs by stripping the types. Under the floor, `init`, `update` and ea
 that names your Node and the floor, before they write anything, and the session start says the same.
 
 Update Node to 26.13.1 or newer before you run the update (`node --version` shows yours). Report the line if it shows.
+Since the release after 3.28.0 any Node 26 serves, so there you need no update from an older 26.
 
 ## after 3.24.0 - a guard for commands a web page hands Claude
 
@@ -1746,9 +1747,13 @@ Nothing to do in an installed project beyond the update.
 
 **The stack now runs on any Node 26, from 26.0.0. Before, it needed 26.13.1 or newer.** Node 25 and older still stop, with
 one line that names the floor, your Node and the path of the Node that ran. An `nvm use` in another terminal can move
-the Node under an open session, and then each hook refuses its call. So that line says to check `node --version` and to
-switch back with `nvm use 26`.
+the Node under an open session, and then each hook refuses its call. So that line says that tool calls stay blocked, and
+that you act in your own terminal: `nvm use 26`, or install Node 26. A command already running then has its output
+withheld, never printed unmasked. The guards on web calls and on subagent calls are wired with `onFailure: "block"`
+(the rows in tests/floor-blocks.test.mts). A very long output or data file that the masker cannot read in time is
+withheld too.
 
-The update copies the hooks and skill scripts an install holds again, so they take the new check.
+The update copies the hooks and skill scripts an install holds again, so they take the new check, and wires the two
+guards again.
 
 Nothing to do in an installed project beyond the update.

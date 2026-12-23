@@ -7,7 +7,7 @@
     const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node);
     if (found && Number(found[1]) < 26)
     {
-        try { require('fs').writeSync(2, '!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + ' at ' + process.execPath + '. The PATH or the nvm current link may have moved to another Node: check node --version, switch back with nvm use 26 (nvm install 26 where it is missing), then run the command again or restart Claude Code.\n'); } catch { /* no stderr to write to */ }
+        try { require('fs').writeSync(2, '!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + ' at ' + process.execPath + '. The PATH or the nvm current link may have moved to another Node. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code.\n'); } catch { /* no stderr to write to */ }
         process.exit(1);
     }
 }

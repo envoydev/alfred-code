@@ -9,7 +9,7 @@ const FLOOR = Object.freeze({ major: 26 });
 // 'v22.12.0', '22.12.0', '26.0.0-nightly2026', '22.12.0+build': the three numbers, any prefix 'v' and suffix dropped.
 const VERSION_SHAPE = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/;
 /** @param {string} version @param {string} execPath - The Node that ran, since a PATH can change between shells. */
-const FLOOR_LINE = (version, execPath) => `!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ${version} at ${execPath}. The PATH or the nvm current link may have moved to another Node: check node --version, switch back with nvm use 26 (nvm install 26 where it is missing), then run the command again or restart Claude Code.`;
+const FLOOR_LINE = (version, execPath) => `!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ${version} at ${execPath}. The PATH or the nvm current link may have moved to another Node. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code.`;
 
 // The canonical text of the pinned inline copy (`node-floor-inline`): an entry an install copies into a user's project
 // cannot require scripts/install/node-floor.js, so it opens with these lines, before any other require. Plain CommonJS
@@ -19,7 +19,7 @@ const NODE_FLOOR_INLINE = [
     '    const found = /^(\\d+)\\.(\\d+)\\.(\\d+)/.exec(process.versions.node);',
     '    if (found && Number(found[1]) < 26)',
     '    {',
-    "        try { require('fs').writeSync(2, '!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + ' at ' + process.execPath + '. The PATH or the nvm current link may have moved to another Node: check node --version, switch back with nvm use 26 (nvm install 26 where it is missing), then run the command again or restart Claude Code.\\n'); } catch { /* no stderr to write to */ }",
+    "        try { require('fs').writeSync(2, '!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + ' at ' + process.execPath + '. The PATH or the nvm current link may have moved to another Node. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code.\\n'); } catch { /* no stderr to write to */ }",
     '        process.exit(1);',
     '    }',
     '}',

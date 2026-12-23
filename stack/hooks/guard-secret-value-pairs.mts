@@ -163,7 +163,9 @@ export function xmlAttrPairs(attrText: string | undefined): Array<[string, strin
 export const xmlMaster = (file: unknown, name: string) => /^settings-security\.xml$/i.test(baseOf(file)) && name === 'master';
 function xmlPairs(lines: string[], meaningful: string[], text: string, file: string): Pair[] {
   const out: Pair[] = [];
-  const stack: Array<{ name: string, child: boolean }> = [];
+  // each open element keeps its own nested path, so a deep or unclosed file is one pass
+  const stack: Array<{ name: string, child: boolean, path: string }> = [];
+  const under = (name: string) => { const top = stack[stack.length - 1]; return top ? `${top.path}.${name}` : name; };
   let buf = '';
   for (const m of text.matchAll(XML_TOKEN)) {
     if (m[1] !== undefined) { buf += m[1]; continue; }
@@ -174,25 +176,26 @@ function xmlPairs(lines: string[], meaningful: string[], text: string, file: str
       const top = stack.pop();
       const v = buf.trim();
       if (top && !top.child && v) {
-        const p = [...stack.map((s) => s.name), top.name].join('.');
         const mode = xmlMaster(file, top.name) ? 'pos' : undefined;
-        out.push([p, v, mode]);
+        out.push([top.path, v, mode]);
         if (stack.length) out.push([top.name, v, mode]);
       }
       buf = '';
       continue;
     }
-    if (stack.length) (stack[stack.length - 1] as { name: string, child: boolean }).child = true;
-    const parent = stack.map((s) => s.name);
+    const open = stack[stack.length - 1];
+    if (open) open.child = true;
     for (const [k, v, attr] of xmlAttrPairs(m[4])) {
       const own = attr === 'value' || attr === 'connectionString' ? k : `${name}.${k}`;
-      out.push([[...parent, own].join('.'), v]);
+      out.push([under(own), v]);
       out.push([k, v]);
     }
-    if (!m[5]) stack.push({ name, child: false });
+    if (!m[5]) stack.push({ name, child: false, path: under(name) });
     buf = '';
   }
-  return out.filter((p, i, all) => all.findIndex((q) => q[0] === p[0] && q[1] === p[1]) === i);
+  // the first of each (name, value) pair stays; the name's length keeps the two apart in one key
+  const seen = new Set<string>();
+  return out.filter((p) => { const key = `${p[0].length}:${p[0]}${p[1]}`; return !seen.has(key) && Boolean(seen.add(key)); });
 }
 // HCL: a block's labels (or its type when it has none) are its segment - `credentials "app.terraform.io" { token =
 // "..." }` is `app.terraform.io.token` - and only a QUOTED value is a value: `password = var.db_password` is an
