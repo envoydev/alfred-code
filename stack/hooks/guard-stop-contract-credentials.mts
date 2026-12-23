@@ -6,42 +6,50 @@ import type { Payload } from './guard-stop-contract-types.mts';
 import { typedWords } from './guard-stop-contract-patterns.mts';
 const require = createRequire(import.meta.url);
 export const ROTATE_RE = /\b(rotate|revoke|purge|scrub|regenerate)\b[^\n]{0,120}\b(credential|token|secret|key|dsn|password|api[- ]?key|history)\b/i;
-// A CREDENTIAL TO-DO IN PROSE (the ruling of 2026-12-22): a match reads as a product task or a rule, with no exposure word
-// in its unit or the units beside it. A unit is a table row, a heading, or one sentence of another line. The released
-// shapes are the closed list; anything else holds.
-export const EXPOSED_RE = /\b(?:printed|pasted|exposed|leak(?:s|ed)?|shown|logged|committed|published|sent|shared|visible|compromised|pushed|checked[ -]in|hard-?coded|echoed|flagged)\b|\bpublic\b(?!\s+key\b)|\bin (?:the|a)\s+(?:[\w-]+\s+)?(?:chat|transcript|logs?|output)\b|\b(?:git|commit|repo|repository|branch|the|in|from)\s+history\b/i;
+// A CREDENTIAL TO-DO IN PROSE (the ruling of 2026-12-22): a match reads as a product task or a rule. A unit is a table
+// row, a heading, or one sentence of another line. The released shape is closed: no exposure word anywhere in the close,
+// and every unit that names a credential is itself such a to-do. Anything else holds.
+export const EXPOSED_RE = /\b(?:printed|pasted|exposed|leak(?:s|ed)?|shown|logged|committed|published|sent|shared|visible|compromised|pushed|checked[ -]in|hard-?coded|echoed|flagged|landed|revealed|dumped|uploaded|plain ?text)\b|\bpublic\b(?!\s+key\b)|\bin (?:the|a|this|that|my|our)\s+(?:[\w-]+\s+)?(?:chat|conversation|context|transcript|logs?|output)\b|\b(?:git|commit|repo|repository|branch|the|in|from)\s+history\b/i;
+const CREDENTIAL_NAMED_RE = /\b(?:credential|token|secret|key|dsn|password|api-?key)s?\b/i;
 export const CREDENTIAL_RULE_RE = /\bwhen(?:ever)?\s+(?:a|an|any|each|every)\s+\w|\bon\s+(?:(?:every|each|account|user|member|session|password)\s+)?(?:logout|sign-?out|delete|deletion|removal|expiry|uninstall|change)\b|\b(?:every|each)\s+(?:\d+\s+)?(?:hour|day|week|month|quarter|year)s?\b|\badd\s+a\s+(?:task|ticket|step|test|job)\s+to\b/i;
 const CREDENTIAL_NOW_RE = /\b(?:now|today|right away|asap|immediately|this session)\b/i;
 const PLAN_WORD_RE = /\b(?:task|step|item|area|topic|phase|milestone|status|state|effort)s?\b/i;
-type Unit = { text: string, line: number, from: number, plan: boolean };
-export function credentialTodo(prose: string): boolean {
-  const lines = String(prose).split('\n');
+type Unit = { text: string, from: number, plan: boolean, shaped?: boolean };
+function unitsOf(text: string, row: boolean, table: boolean): Unit[] {
+  if (row) return [{ text, from: 0, plan: table }];
+  if (/^\s*#{1,6}\s/.test(text)) return [{ text, from: 0, plan: PLAN_WORD_RE.test(text) }];
   const units: Unit[] = [];
+  let from = 0;
+  for (const part of text.split(/(?<=[.!?])(\s+)/)) {
+    if (part.trim()) units.push({ text: part, from, plan: false });
+    from += part.length;
+  }
+  return units;
+}
+// Each unit is judged once and walked with an index: a close of 200 KB in one unit ran past the hook's time.
+export function credentialTodo(prose: string): boolean {
+  if (EXPOSED_RE.test(prose)) return false;
+  const here = new RegExp(ROTATE_RE.source, 'iy');   // the match that starts at one verb
+  const at = (text: string, from: number) => { here.lastIndex = from; return here.test(text); };
   let table: boolean | null = null;   // inside a table: whether its first row names a plan's columns
-  lines.forEach((text, line) => {
-    const row = /^\s*\|/.test(text);
+  return String(prose).split('\n').every((line) => {
+    const row = /^\s*\|/.test(line);
     if (!row) table = null;
-    else if (table === null) table = PLAN_WORD_RE.test(text);
-    if (!text.trim()) return;
-    if (row) units.push({ text, line, from: 0, plan: table === true });
-    else if (/^\s*#{1,6}\s/.test(text)) units.push({ text, line, from: 0, plan: PLAN_WORD_RE.test(text) });
-    else {
-      let from = 0;
-      for (const part of text.split(/(?<=[.!?])(\s+)/)) {
-        if (part.trim()) units.push({ text: part, line, from, plan: false });
-        from += part.length;
-      }
+    else if (table === null) table = PLAN_WORD_RE.test(line);
+    if (!line.trim()) return true;
+    const units = unitsOf(line, row, table === true);
+    if (units.some((u) => CREDENTIAL_NAMED_RE.test(u.text) && !ROTATE_RE.test(u.text))) return false;
+    let i = 0;
+    for (const verb of line.matchAll(/\b(?:rotate|revoke|purge|scrub|regenerate)\b/gi)) {
+      if (!at(line, verb.index)) continue;
+      while (i < units.length - 1 && verb.index >= units[i]!.from + units[i]!.text.length) i += 1;
+      const unit = units[i]!;
+      if (!at(unit.text, verb.index - unit.from)) return false;
+      unit.shaped ??= !CREDENTIAL_NOW_RE.test(unit.text) && (unit.plan || CREDENTIAL_RULE_RE.test(unit.text));
+      if (!unit.shaped) return false;
     }
+    return true;
   });
-  const here = new RegExp(`^(?:${ROTATE_RE.source})`, 'i');
-  return lines.every((text, line) => [...text.matchAll(/\b(?:rotate|revoke|purge|scrub|regenerate)\b/gi)].every((verb) => {
-    if (!here.test(text.slice(verb.index))) return true;
-    const i = units.findIndex((u) => u.line === line && verb.index >= u.from && verb.index < u.from + u.text.length);
-    const unit = units[i];
-    if (!unit || !here.test(unit.text.slice(verb.index - unit.from))) return false;
-    if (CREDENTIAL_NOW_RE.test(unit.text) || !(unit.plan || CREDENTIAL_RULE_RE.test(unit.text))) return false;
-    return ![units[i - 1], unit, units[i + 1]].some((u) => u && EXPOSED_RE.test(u.text));
-  }));
 }
 // A third shape, and the one the two above could not see: the USER pastes the credential into
 // chat. Measured on the single bundle in the audited collection that had to ship with NO
@@ -70,7 +78,7 @@ export function visibleRow(line: string) {
 // them). The read is INCREMENTAL (hooks review 2026-10-16: re-reading the 64MB tail was ~450 ms of a 561 ms Stop on a
 // 114MB transcript, paid again by every Stop and every ask). One pass over the lines not scanned yet moves four
 // positions - the newest shape a user-role row put in front of the model (`user`, with its row's key and call id; the
-// state is `v: 2` since the id, an older file is scanned cold), the newest shape
+// state is `v: 3` since `whole`, `parsed` and `seen`, an older file is scanned cold), the newest shape
 // in any row (`any`), the newest rotate-ask block and the newest answer - kept as line numbers in a per-session state
 // file beside the hook's log (`guard-stop-scan-*`, swept with its markers). The state is reused only for the same file
 // (path and inode) at its scanned size or larger; a shrunk, replaced, torn or missing one is scanned cold. The row still

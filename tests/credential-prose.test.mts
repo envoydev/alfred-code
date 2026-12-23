@@ -101,8 +101,95 @@ for (const text of HELD) test(`held: ${JSON.stringify(text)}`, () => held(sessio
 test('a match across two sentences is not released', () =>
 {
     assert.strictEqual(credentialTodo('We rotate. The key is made every 90 days.'), false);
-    assert.strictEqual(credentialTodo('Rotate the key every 90 days. The key list stays.'), true);
+    // a second unit that names a credential and is no to-do holds
+    assert.strictEqual(credentialTodo('Rotate the key every 90 days. The key list stays.'), false);
+    assert.strictEqual(credentialTodo('Rotate the key every 90 days. The list stays.'), true);
 });
+
+// Exposures worded past the exposure words, each beside a to-do in four layouts: none is released.
+const EXPOSURES = [
+    'Your Stripe key landed in this conversation when I read the env file.', 'The env file I opened holds a live database password, and I read it.',
+    'My grep returned the production token.', 'I dumped the environment, and the API key came with it.', 'The API key ended up in my context.',
+    'The curl trace revealed the bearer token.', 'The key is now in this chat.', 'I saw the live password while I read the config.', 'The token appeared in the test run.',
+    'The debug run disclosed the signing key.', 'The password surfaced in the stack trace.', 'You gave me the key in your second message.', 'The token you typed above is live.',
+    'The key sits in plain text in the fixture.', 'The key was uploaded with the build artifact.', 'The key was posted to the ticket.', 'The key was captured in the screenshot.',
+    'The key was written to the CI log file.', 'The log now holds the token.', 'The key is burned.', 'Treat the token as stolen.', 'Anyone with repo access can read the token.',
+    'The token went out in the request to the vendor.', 'The token was included in the error report.', 'The key is readable in the bundle we serve.', 'The key is part of commit 4f2a.',
+    'The old commits still hold the key.', 'The key got into the npm package.', 'The key was displayed on the screen share.', 'The verbose flag wrote the password to stdout.',
+    'The model was given the real key.', 'The key was copied into the README.', 'The secret was baked into the Docker image.', 'A real credential was in the sample I opened.',
+    'The key was in the file you attached.', 'The key was printed by the script.', 'The token leaked through the proxy.', 'The key was logged by the worker.',
+    'The key was committed last week.', 'The password is visible to every contractor.',
+];
+const LAYOUTS: Record<string, (said: string) => string> = {
+    table: (said) => `The fix is in.\n\n${said}\n\n| Step | Who | State |\n|---|---|---|\n| Rotate the key | you | open |\n| Merge the branch | me | done |`,
+    heading: (said) => `${said}\n\nTwo steps are left for you.\n\n### Step 1: Rotate the key\n\nUse the vendor console.`,
+    when: (said) => `${said} Revoke the key when a new one is in place.`,
+    far: (said) => `${said} The tests pass. The branch is ready. Rotate the key every 90 days from here on.`,
+};
+for (const [layout, close] of Object.entries(LAYOUTS)) test(`held: 40 exposure sentences, ${layout} layout`, () =>
+{
+    const released = EXPOSURES.filter((said) => session(close(said)).stop().status !== 2);
+    assert.deepStrictEqual(released, [], `${released.length} of ${EXPOSURES.length} released`);
+});
+
+for (const said of ['A value landed in this conversation.', 'It is now in this chat.', 'The run revealed it.', 'The script dumped it.', 'It stands in plain text.', 'The job uploaded it.'])
+{
+    test(`held: an exposure word that names no credential: ${said}`, () => held(session(`${said} Rotate the key every 90 days.`)));
+}
+
+const TODOS = [
+    'Rotate the API key each quarter in the billing job.', 'Revoke the token on logout.', 'Add a job to purge the audit history.', 'Add a ticket to regenerate the webhook secret.',
+    'Revoke the session token when an admin disables the account.', '| Phase | Effort |\n|---|---|\n| Revoke refresh token API | 2d |', '## Phase 2: regenerate the client secret',
+    'The worker will rotate the signing key every 24 hours.', 'Revoke all tokens on password change, including the refresh token.',
+    'Regenerate the token whenever a user changes the email.', 'Purge the chat history on account deletion.', '| Feature | Status |\n|---|---|\n| Rotate key | done |',
+    '#### Topic: revoke token flows', 'Revoke the token on uninstall.', 'Revoke the token on user removal.', 'The scheduler can purge the job history every week.',
+    'Purge stale cache keys on deploy: purge the cache key each hour.', 'Rotate the session key at midnight each day.', 'The rule in the policy: rotate the root password every 6 months.',
+];
+test('the to-dos that were released stay released', () => assert.deepStrictEqual(TODOS.filter((t) => !credentialTodo(t)), []));
+
+// The 'named' route needs a whole read of the session that saw no value at all.
+const toolRows = (value: string): Row[] => [typed, { type: 'assistant', message: { id: 'r', content: [{ type: 'tool_use', id: 'u1', name: 'Bash', input: { command: 'cat notes' } }] } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: `token ${value}` }] } }];
+const written = (text: string): string =>
+{
+    const p = path.join(TMP, `w${++seq}.jsonl`);
+    fs.writeFileSync(p, text);
+    return p;
+};
+
+test('held: a value further back than the first read', () =>
+{
+    const pad = `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'z', content: 'x'.repeat(8000) }] } })}\n`;
+    const file = transcript(toolRows(shape()));
+    fs.appendFileSync(file, pad.repeat(Math.ceil(66 * 1048576 / pad.length)) + `${JSON.stringify(say(RELEASED[0]!))}\n`);
+    try { held(session(RELEASED[0]!, [], { transcript_path: file })); } finally { fs.rmSync(file); }
+});
+
+test('held: an empty transcript', () => held(session(RELEASED[0]!, [], { transcript_path: written('') })));
+test('held: a transcript of garbage rows', () => held(session(RELEASED[0]!, [], { transcript_path: written('garbage\n\u0000\n1\n') })));
+test('held: a value in the assistant\'s own text only', () => held(session(RELEASED[0]!, [typed, say(`the key is ${shape()}`)])));
+
+test('held: a transcript shortened after a held Stop', () =>
+{
+    const file = transcript([...toolRows(shape()), say(RELEASED[0]!)]);
+    const s = session(RELEASED[0]!, [], { transcript_path: file });
+    held(s);
+    fs.writeFileSync(file, [typed, say(RELEASED[0]!)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    held(s);
+    held(s);
+});
+
+// 200 KB of one unit: read once, not once per verb (a quadratic read ran past the hook's time).
+for (const [name, head] of [['prose', 'every day '], ['a table row', '| Task |\n|---|\n| every day ']] as const)
+{
+    test(`a long to-do in ${name} is read in linear time`, () =>
+    {
+        const s = session(head + 'rotate the key, '.repeat(12500));
+        const from = performance.now();
+        assert.strictEqual(s.stop().status, 0);
+        assert.ok(performance.now() - from < 8000, `${Math.round(performance.now() - from)} ms`);
+    });
+}
 
 const shape = () => ['ghp_', 'a1B2c3D4e5F6g7H8i9J0', 'k1L2m3N4o5P6q7R8'].join('');
 test('a released close beside a shape in a tool result is held by the shape route', () =>
