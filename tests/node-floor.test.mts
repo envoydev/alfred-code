@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import nodeFloor from '../scripts/install/node-floor.js';
@@ -155,7 +155,7 @@ test('a node behind a link that moves between two calls: the second call is refu
     symlinkSync(onFloor, current);
     const first = call();
     assert.deepEqual([first.status, first.stderr], [0, '']);
-    rmSync(current);
+    unlinkSync(current);   // not rmSync: on Node 23.6.0 it refuses a link to a folder (ERR_FS_EISDIR)
     symlinkSync(under, current);
     const second = call();
     assert.deepEqual([second.status, second.stderr], [1, `${lineFor('22.17.1', path.join(under, 'node'))}\n`]);
