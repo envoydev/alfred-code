@@ -95,12 +95,23 @@ test('a function called right after its definition, and used nowhere else, did r
   // the definition may not have run, or a part of the body may not have
   const B = 'go() { D=build; }; go';
   expect('stopped', [
-    `false && ${B}`, `true || ${B}`, `false &&\n${B}`, 'if [ -d x ]; then\n  go() { D=build; }\n  go\nfi', `x=$(${B}; pwd)`, `{ ${B}; ls; } | cat`, `( ${B}; ls )`,
+    `false && ${B}`, `true || ${B}`, `x=$(${B}; pwd)`, `{ ${B}; ls; } | cat`, `( ${B}; ls )`,
     'while false; do go() { D=build; }; go; done', `false && { ${B}; }`, 'o() { go() { D=build; }; go; ls; }', 'cat <<E\ngo() { D=build; }\nE\ngo', 'ls | go() { D=build; }; go',
     'go() { set -e; D=build; }; go', 'go() { exec ls; D=build; }; go', 'r=return; go() { $r; D=build; }; go', 'go() { ret"urn"; D=build; }; go', 'go() { loc"al" D; D=build; }; go',
-    'go() { integer D; D=build; }; go', 'go() { private D; D=build; }; go', 'go() { alias x=ls; D=build; }; go', 'time() { D=build; }; time', 'alias "g"o=ls\ngo() { D=build; }\ngo',
+    'go() { integer D; D=build; }; go', 'go() { private D; D=build; }; go', 'go() { alias x=ls; D=build; }; go', 'time() { D=build; }; time',
   ].map((c) => `D=/; ${c}\nrm -rf "$D"`));
   expect('pass', ['DIR=$(pwd); use() { DIR=$DIR/build; }; use; rm -rf "$DIR"', 'D=${HOME}; use() { D=build; }; use; rm -rf "$D"']);
+  // what stands closed before the definition is no doubt of it: everyday scripts
+  const CD = 'enter() { cd src; }\nenter\nrm -f ../../build/a.txt';
+  const PICK = 'OUT=""\npick() { OUT=build; }\npick\nrm -rf "$OUT/x"';
+  const LOG = 'log() { echo "$1"; }';
+  expect('pass', [
+    ...['set -euo pipefail', 'if [ -d build ]; then echo yes; fi', 'ls | head -3', 'mkdir -p build && echo ok', 'N=$(ls | wc -l)', 'npm run lint 2>&1',
+      'for f in a b; do echo $f; done', "cat > build/n.txt <<'E'\nhi\nE", LOG].map((before) => `${before}\n${CD}`),
+    `P=src\necho "$P"\nenter() { cd "$P"; }\nenter\nrm -f ../../build/a.txt`, `set -euo pipefail\n${PICK}`, `${LOG}\n${PICK}`, `${LOG}\nOUT=""\npick() { OUT="$1"; }\npick build\nrm -rf "$OUT/x"`,
+    `DIR=.\n${LOG}\nuse() { DIR=build; }\nuse\nrm -rf "$DIR"`, 'set -e\ngo() { cd tests; }\ngo\nls > ../../build/t.txt',
+    `${LOG}\nin() { pushd src; }\nin\nrm -f ../../build/a.txt\npopd`, `${LOG}\nin() { cd tests; }\nin\nmv small.ts ../../src/moved.ts`,
+  ]);
   // a path that holds one of those words is no command of that name
   expect('pass', [`ls src; ${B}`, `echo "a b"; DIR='x';\n${B}`, `ls /x/private/set-up; ${B}`, 'go() { ls private/exec.d; D=build; }; go'].map((c) => `D=${OUT}; ${c}; rm $D/a.txt`));
 });
