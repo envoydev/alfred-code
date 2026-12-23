@@ -11,7 +11,7 @@ import { bash, edit, fixture, gitDid, readTool, session, verdict, write } from '
 isolateHookSuite({ ownTmp: true });
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const MODULES = ['run-made.mts', 'prompt-asked.mts', 'discard-consent.mts', 'run-messages.mts', 'run-made-rows.mts', 'own-lines.mts'];
+const MODULES = ['run-made.mts', 'prompt-asked.mts', 'discard-consent.mts', 'run-messages.mts', 'run-made-rows.mts', 'run-scan.mts', 'run-words.mts','own-lines.mts'];
 
 // The worktree-removal check is no unasked route: without its module a forced `git worktree remove` asks, since nothing
 // else judges it, every other removal gets the verdict of before the check came, and the guard judges every other command

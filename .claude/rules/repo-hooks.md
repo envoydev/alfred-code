@@ -383,9 +383,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `Remove-Item`, a removal inside a script, `rm -rf <tree>/src`, `rm -rf "$DIR"` with `DIR` set before the command, another
   repository's worktree deeper than one level under the target, or a `chmod` where `core.fileMode` is false; an untracked
   link is no work. A missing or broken module judges no
-  removal, but for a forced `git worktree remove`, which then asks. It stands on `run-messages.mts`, which reads the live parent chain: a cut or compacted chain
-  asks (so the route ends at a compaction), and a refusal in the words the guard knows, in any message but a push-only
-  one, holds everything. No word of
+  removal, but for a forced `git worktree remove`, which then asks. **What holds it, and for how long** (`run-words.mts`):
+  a refusal or limit on changing, deleting or discarding, an ask-me-first, unreadable text, a declined prompt or an ask
+  with no answer holds for the session; a stop (an interrupt included) holds until the next go-ahead or request; every
+  other message only makes older work older. `run-messages.mts` reads the whole transcript through `run-scan.mts`,
+  whatever its size, past compactions: a summary row is no person's word, and a torn row, a parent that is nowhere or a
+  boundary with neither its logical parent nor its preserved tail before it gives no run. A record
+  (`<session folder>/alfred-code-run-read.jsonl`, under `projects/`, so writing it asks like a transcript) holds what was
+  read; a shorter, replaced or rewritten file, or a record of another shape, is read again from the start. No word of
   a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
   and a folder named in `AllowWriteOutside` needs no ask. `prompt-asked.mts` is a stub that says no, kept for the one call
   left in the outside guard's write half. Any doubt or missing module of the route asks, all

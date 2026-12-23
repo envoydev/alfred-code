@@ -27,8 +27,8 @@ Two acts go on alone, on what this run made, so run them and do not park them yo
   go-ahead aside, or onto a file it created, where nobody else has written. A file that runs by itself or steers
   something (a shell profile, a hook, a workflow, agent settings) asks even so.
 
-A refusal in the words the guard knows ends both, in any message, one about pushing alone aside, and so does a
-compaction.
+A message against changing, deleting or discarding, or asking to be asked first, ends both for the session, and a
+'stop' or 'wait' holds both until the user's next go-ahead or request.
 
 No word of a prompt opens an act. A read, create or edit outside the project that the user asked for is still parked or
 asked: set it aside, do the rest, and list it at the end. A folder the user names in `AllowWriteOutside` needs no ask.

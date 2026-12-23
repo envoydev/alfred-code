@@ -12,6 +12,7 @@ import { isSecretName } from './plan-status-wip.mts';
 import { CD_LEAD_RE, isLink, madeBy, realOf, replayed, within } from './run-made-rows.mts';
 import type { Made, Span } from './run-made-rows.mts';
 import { runOf } from './run-messages.mts';
+import { RECORD_NAME } from './run-scan.mts';
 import type { GuardPayload, Run } from './run-messages.mts';
 
 const require = createRequire(import.meta.url);
@@ -57,7 +58,9 @@ export const RUN_MADE_OFF = 'guard-run-made';
 function alwaysAsks(file: string): boolean
 {
     const posix = file.replace(/\\/g, '/');
-    return ALWAYS_ASK_RE.test(posix) || CREDENTIAL_NAME_RE.test(posix.slice(posix.lastIndexOf('/') + 1)) || isSecretName(posix);
+    const name = posix.slice(posix.lastIndexOf('/') + 1);
+    // The transcript reader's record is never the run's to write.
+    return ALWAYS_ASK_RE.test(posix) || CREDENTIAL_NAME_RE.test(name) || name.startsWith(RECORD_NAME) || isSecretName(posix);
 }
 
 const startsSomething = (file: string): boolean =>
@@ -145,8 +148,8 @@ const gitUntil = (until: number): GitIn => (cwd) => (argv) =>
 // unless the path, as named or as resolved, starts or steers something.
 function runsWrite(run: Run, abs: string, real: string, judged: unknown, gitAt: GitIn): boolean
 {
-    if (run.banAll) return false;
-    const made = madeBy(run.rows, judged);
+    if (run.held) return false;
+    const made = madeBy(run.rows([path.basename(real)]), judged);
     const found = inRunTree(real, made, gitAt);
     if (found)
     {
@@ -202,8 +205,8 @@ export function runMadeDiscard(payload: GuardPayload, losses: TreeLoss[], single
         const gitAt = gitUntil(until);
         const run = runOf(payload, 'guard-catastrophic-rm', RUN_MADE_OFF, 'run-made');
         const files = run && lostFiles(losses.filter((loss) => loss.rows.length), (cwd) => gitAt(cwd)(['rev-parse', '--show-toplevel']).trim());
-        if (!run || run.banAll || !files) return false;
-        const made = madeBy(run.rows, payload.tool_use_id);
+        if (!run || run.held || !files) return false;
+        const made = madeBy(run.rows(files.map((lost) => path.basename(lost.file))), payload.tool_use_id);
         const tracked = new Map<string, string[]>();
         for (const lost of files)
         {
