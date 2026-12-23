@@ -187,7 +187,8 @@ export const CONSENT_QUOTE_CAP = 1000;
 export const LINE_BREAKS = / ?[\r\n][\r\n ]*/g;
 export const SPACE_RUN = /[^\S\r\n]+/g;
 // A typed turn is judged one sentence at a time, so the cap above bounds a sentence and not a long message (N01, 2026-11-27).
-export const SENTENCE_END = /[.!?\n]+/;
+// A dot followed by a letter ends no sentence: it is the dot of a file name ('commit.ts').
+export const SENTENCE_END = /(?:[!?\n]|\.{2,}|\.(?!\p{L}))+/u;
 // A slash command the user typed opens with its tags; its words are the `<command-args>` ('' with none). Null for any other text.
 export function commandArgs(text: string): string | null {
   if (!/^\s*<(?:command-message|command-name)>/.test(text)) return null;
@@ -273,8 +274,28 @@ export function actNegated(clean: string, bounds: number[], m: RegExpExecArray, 
   const nk = boundAfter(bounds, z);
   const nextEnd = nk < bounds.length ? bounds[nk] : undefined;
   const answeredNo = nextEnd !== undefined && ANSWERED_NO.test(clean.slice(z, nextEnd));
-  return answeredNo || (CLASS_COMMIT.test(m[0].trim()) && NOTHING_OBJECT.test(after)) || NEGATION_BEFORE.test(before) ||STOP_BEFORE.test(before) || NEGATION_AFTER.test(after)
+  return answeredNo || (CLASS_COMMIT.test(m[0].trim()) && NOTHING_OBJECT.test(after)) || NEGATION_BEFORE.test(before) || STOP_BEFORE.test(before) || NEGATION_AFTER.test(after)
     || BARE_NO_AFTER.test(after) || DEFERRAL_CLAUSE.test(clause) || (CI_DEFERRAL.test(clause) && !MERGE_VERB.test(m[0].trim())) || (REVIEW_DEFERRAL.test(clause) && CLASS_PUSH.test(m[0].trim())) || USER_KEEPS.test(clause);
+}
+// Is this act word part of a name? A file or a compound ('fix src/commit.ts', 'hooks/commit-gate', 'commit-api') asks for
+// nothing and refuses nothing. 'name': it touches '/', '\', a hyphen or a dot followed by a letter, or stands in a quoted
+// path. 'tail': a hyphen compound it ends ('auto-commit'), which asks for nothing while 'never auto-commit' still refuses.
+// 'word': a word of its own, 're-commit' and act words joined to each other ('commit/push') included.
+export const JOINED_ACTS = /^(?:(?:commit(?:s|ting)?|push(?:es|ing)?|land|ship|merge|publish|release|and|or)(?:[\\/-]|$))+$/i;
+export const QUOTED_SPAN = /(?<![\p{L}\p{N}])(["'`])((?:(?!\1)[^\n])*)\1(?![\p{L}\p{N}])/gu;
+export function nameRole(text: string, m: RegExpExecArray): 'word' | 'name' | 'tail' {
+  const end = m.index + m[0].length;
+  const lead = text.slice(0, m.index);
+  const tail = text.slice(end);
+  const token = (/[\p{L}\p{N}_\\/-]*$/u.exec(lead) as RegExpExecArray)[0] + m[0] + (/^[\p{L}\p{N}_\\/-]*/u.exec(tail) as RegExpExecArray)[0];
+  const dotted = /^\.\p{L}/u.test(tail) || /(?:^|[\p{L}\p{N}\s])\.$/u.test(lead);
+  if (!dotted && ((/[\\/-]/.test(token) && JOINED_ACTS.test(token)) || /(?<![\p{L}\p{N}_.\\/-])re-$/iu.test(lead))) return 'word';
+  if (dotted || /[\\/]/.test(token) || tail.startsWith('-')) return 'name';
+  // a quoted or back-quoted span whose first word holds a slash is a path, spaces and all
+  for (const q of text.matchAll(QUOTED_SPAN)) {
+    if (q.index < m.index && end < q.index + q[0].length && /^[^\s\\/]*[\\/]/.test(q[2] as string)) return 'name';
+  }
+  return lead.endsWith('-') ? 'tail' : 'word';
 }
 export function consentIn(text: string, gate: string | undefined, detail?: { refused?: boolean } | null | undefined) {
   if (text.length > CONSENT_QUOTE_CAP || foreignQuote(text)) return false;
@@ -287,11 +308,12 @@ export function consentIn(text: string, gate: string | undefined, detail?: { ref
     for (const m of clean.matchAll(new RegExp(re.source, `${re.flags.replace('g', '')}g`))) {
       const slices = actSlices(clean, bounds, m);
       const { after } = slices;
-      if (actIsNoun(slices, m)) continue;
+      const role = re === CONSENT_VERB ? nameRole(clean, m) : 'word';
+      if (role === 'name' || actIsNoun(slices, m)) continue;
       const negated = actNegated(clean, bounds, m, slices);
       const word = m[0].trim();
       if (negated && isOwnAct(gate, word, after)) { if (detail) detail.refused = true; return false; }
-      if (negated || STATEMENT_AFTER.test(after)) continue;
+      if (negated || role === 'tail' || STATEMENT_AFTER.test(after)) continue;
       if (GENERIC_CONSENT.test(word)) genericHit = true;
       else if (gate !== 'PUSH-GATE' || CLASS_PUSH.test(word)) ownHit = true;
       else otherHit = true;
@@ -399,7 +421,7 @@ export function refusesCommit(text: string): boolean {
     const bounds = clauseBoundsOf(clean);
     for (const m of clean.matchAll(new RegExp(CONSENT_VERB.source, 'gi'))) {
       const slices = actSlices(clean, bounds, m);
-      if (!isOwnAct('COMMIT-GATE', m[0].trim(), slices.after) || (actIsNoun(slices, m) && !STOP_BEFORE.test(slices.before))) continue;
+      if (nameRole(clean, m) === 'name' || !isOwnAct('COMMIT-GATE', m[0].trim(), slices.after) || (actIsNoun(slices, m) && !STOP_BEFORE.test(slices.before))) continue;
       if (actNegated(clean, bounds, m, slices)) return true;
     }
   }
