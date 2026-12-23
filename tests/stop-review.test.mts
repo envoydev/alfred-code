@@ -75,7 +75,7 @@ for (const [name, reply] of [
 }
 test('I2 a fence that is the close closes the run', () => passes(stop(`The loader is in.\n${FENCE}`, { open: true, t: asked('Run the import', EDIT) })));
 
-// I3: only a question, and nothing but one, releases the open run.
+// I3: a question releases no open run.
 for (const words of ['Fix the export, ok?', 'When the tests pass, run the import and go on', 'What I need: a CSV export of the report', 'Where the date is missing, write a dash', 'Is it done? Then go on.',
     'How about you fix the export', 'Which means: go on with stage 3', 'Why does it fail, and fix it?', 'Please look at the export. Why does it fail?', 'Build the importer.\n> File exists. Overwrite?',
     'Fix this error:\n```\nError: file exists. Overwrite?\n```'])
@@ -89,7 +89,13 @@ for (const words of ['Fix the export, ok?', 'When the tests pass, run the import
 }
 for (const words of ['So why does the export fail?', 'Can we move the report to a folder?', 'Is it done? Why did the parser change?'])
 {
-    test(`I3 '${words}' stays a question`, () => passes(stop('I read the loader and the parser.', { open: true, t: asked(words, READ) })));
+    // turned round by the branch review's G2: the run is still open, so the answer is held once
+    test(`I3 '${words}' is answered and held once`, () =>
+    {
+        const x = stop('I read the loader and the parser.', { open: true, t: asked(words, READ) });
+        held(x);
+        assert.ok(stands(x));
+    });
 }
 test('I3 auto-run off: a request worded as a question is held as before', () =>
     held(stop('Which format do you want, CSV or JSON?', { auto: false, t: asked('Fix the export, ok?', READ) })));
