@@ -62,7 +62,9 @@ test('every protective entry checks the Node floor, then the compile cache, then
         assert.ok(load, `${rel}: the load is not inside a try`);
         assert.ok(floorAt >= 0 && floorAt < cacheAt && cacheAt < load.index, `${rel}: the floor check, the compile cache line and the load are out of order`);
         assert.equal(load[1], `${name}-command`, `${rel}: loads another module`);
-        assert.deepEqual([...source.matchAll(/require\('\.\/([\w.-]+)\.mts'\)/g)].map((m) => m[1]).filter((module) => module !== 'hook-prelude'), [`${name}-command`], `${rel}: loads another module than its command`);
+        // the cross-project entry also loads the shared reader first: its command goes on without it, and the call passes
+        const also = name === 'guard-cross-project-write' ? ['hook-prelude', 'shell-writes'] : ['hook-prelude'];
+        assert.deepEqual([...source.matchAll(/require\('\.\/([\w.-]+)\.mts'\)/g)].map((m) => m[1] as string).filter((module) => !also.includes(module)), [`${name}-command`], `${rel}: loads another module than its command`);
         const asks = name === 'guard-cross-project-write' ? /^askWithoutCommand\(\);$/m : /if \(!loaded\) askWithoutCommand\(\);/;
         assert.match(source, asks, `${rel}: no ask where the command did not load`);
     }

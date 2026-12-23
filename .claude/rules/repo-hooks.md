@@ -497,6 +497,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   file dispatcher take it for one that did not load, and ask. `guard-cross-project-write.js` has no marker: its command
   runs as it loads and ends the process there, so its entry asks whenever the load comes back, the runner takes the same
   route (`ENDS_AT_LOAD`), and the entry hands what the command read of the payload out again, so a cut file cannot eat it.
+  Its command also goes on without a shared reader that does not load, and the write passed: the entry and the runner load
+  `hook-prelude.mts` and `shell-writes.mts` first, and a failure there is a guard that did not load.
   The nine guards with a file-tool row ride ONE hook the same way, `file-guards.js` (2.1.5 M3: a Read or a Write paid
   three node processes): the read guard, the secret guard, the data-class guard, the post-compaction hold, the config and cross-project guards,
   docs-session, preferences-session and the rule loader (`rules-session.js`: the touch record behind the summary line and, on an edit tool, the key lines of the path rules matching the file, once per session, actor and file), each

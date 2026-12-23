@@ -20,6 +20,16 @@ export const PROTECTIVE = new Set(['guard-protected-force-push', 'guard-catastro
 // A guard whose command runs as it loads and ends there: a load that comes back judged nothing, and its thin entry asks.
 const ENDS_AT_LOAD = new Set(['guard-cross-project-write']);
 const guardOf = (file: string): string => path.basename(file).replace(/(?:-command\.mts|\.js|\.mts)$/, '');
+// Such a command also goes on without a shared reader that does not load, so its entry is what runs then: it asks.
+function readersLoad(file: string): boolean
+{
+    try
+    {
+        const beside = createRequire(file);
+        return typeof beside('./hook-prelude.mts').blockVerdict === 'function' && typeof beside('./shell-writes.mts').scanShell === 'function';
+    }
+    catch { return false; }
+}
 
 // A guard's exit, thrown through its own stack so nothing after `process.exit` runs. Not an Error: a
 // guard's generic `catch (e)` has no message to act on, and whatever it tries after an exit is dropped.
@@ -190,7 +200,7 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
         // the version before, left by an update that stopped half way: it has `ran` and never heard of the marker, its main
         // has started, and its own verdict counts. A file of this version declares the marker above `ran`.
         let loaded: { ran?: Promise<unknown>; LOADED_WHOLE?: boolean } | null = null;
-        if (code)
+        if (code && (!ENDS_AT_LOAD.has(guardOf(file)) || readersLoad(file)))
         {
             try
             {

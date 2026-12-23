@@ -1739,7 +1739,9 @@ Nothing to do in an installed project beyond the update.
 - The stack's own `.alfred/statistics/` and `.alfred/state/sessions/` in a worktree are no work. Any other ignored file
   under `.alfred/` still asks, by name.
 - A broken install asks where it used to pass: a write past the workspace when the write guard's own code does not load,
-  and a forced `git worktree remove` or an `rm -r` of a worktree when the worktree check does not load.
+  and a forced `git worktree remove` or an `rm -r` of a worktree when the worktree check does not load. Where the shared
+  readers (`shell-writes*`, `hook-prelude*`) do not load, the write guard asks about every call it judges, and blocks it
+  where `hook-prelude` cannot write the prompt: run the update again.
 
 ## after 3.28.0 - asking to produce or make a pull request now opens its push
 

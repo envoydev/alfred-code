@@ -26,6 +26,12 @@ try { require('node:module').enableCompileCache(require('node:path').join(requir
         return call === undefined ? (call = read(target, options)) : call;
     });
 }
+// The command goes on without a shared reader that does not load, and lets the call through. So they load here first,
+// and a reader that does not load is a guard that did not.
+let readers = false;
+try { readers = typeof require('./hook-prelude.mts').blockVerdict === 'function' && typeof require('./shell-writes.mts').scanShell === 'function'; }
+catch { /* the fallback below asks */ }
+if (readers)
 try { module.exports = require('./guard-cross-project-write-command.mts'); }
 catch { /* the command did not load: the fallback below asks for a call this entry would have judged */ }
 askWithoutCommand();

@@ -57,6 +57,33 @@ for (const how of ['absent', ...Object.keys(BROKEN)])
         assert.ok(['ask', 'deny'].includes(verdict(fx, shell, s, bash(`git -C ${dir} checkout -- app.js`))), 'a discard still asks');
     });
 
+// The write guard reads a command through the shared readers and goes on without one that does not load, so its entry and
+// the dispatcher load them first: there the guard did not load, and it asks.
+for (const reader of ['shell-writes.mts', 'hook-prelude.mts'])
+    for (const how of ['absent', 'empty', 'throwing'])
+        test(`${reader} ${how}: a Bash write outside the project asks`, () =>
+        {
+            const tree = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-')));
+            const hooks = path.join(tree, 'stack', 'hooks');
+            fs.cpSync(HOOKS, hooks, { recursive: true });
+            fs.cpSync(path.join(HOOKS, '..', '..', 'package.json'), path.join(tree, 'package.json'));
+            if (how === 'absent') fs.rmSync(path.join(hooks, reader));
+            else fs.writeFileSync(path.join(hooks, reader), BROKEN[how] as string);
+            const fx = fixture();
+            const s = session(fx, [], { auto: false, prompt: 'go on' });
+            const command = `echo x > ${path.join(fx.other, 'f.txt').replace(/\\/g, '/')}`;
+            for (const entry of ['guard-cross-project-write.js', 'shell-guards.js'])
+            {
+                // run straight: `verdict` would send either one through the dispatcher
+                const run = spawnSync(process.execPath, [path.join(hooks, entry)], {
+                    cwd: fx.proj, encoding: 'utf8', env: { ...process.env, HOME: fx.home, USERPROFILE: fx.home, CLAUDE_PROJECT_DIR: fx.proj },
+                    input: JSON.stringify({ cwd: fx.proj, session_id: s.sid, hook_event_name: 'PreToolUse', ...bash(command) }),
+                });
+                // held: a prompt, or exit 2 where the broken reader is the one that writes the prompt
+                assert.ok(run.status === 2 || /"permissionDecision":"(ask|deny)"/.test(run.stdout), `${entry}: ${run.status} ${run.stdout}`);
+            }
+        });
+
 // With the shared reader broken the guard reads the raw text, and a forced worktree removal is a harm it names there too.
 for (const how of ['absent', 'throwing'])
     test(`shell-writes.mts ${how}: a forced worktree removal asks`, () =>
@@ -75,8 +102,10 @@ for (const how of ['absent', 'throwing'])
         const s = session(fx, [], { auto: false, prompt: 'go on' });
         for (const command of [`git worktree remove --force ${dir}`, `git worktree remove -f ${dir}`, `git worktree remove -f -f ${dir}`, `git worktree remove -ff ${dir}`, `git -C ${fx.proj} worktree remove --f ${dir}`])
             assert.strictEqual(verdict(fx, rm, s, bash(command)), 'ask', command);
+        // the write guard does not load without the reader and asks by itself: it is switched off to read the rm guard alone
+        const alone = { env: { ALFRED_CODE_HOOKS_OFF: 'guard-cross-project-write' } };
         for (const command of [`git worktree remove ${dir}`, 'git worktree list', 'git worktree prune --force'])
-            assert.strictEqual(verdict(fx, rm, s, bash(command)), '0', command);
+            assert.strictEqual(verdict(fx, rm, s, bash(command), alone), '0', command);
     });
 
 for (const module of MODULES)
