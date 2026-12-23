@@ -19,7 +19,7 @@ questions in each project. To keep your old picks with no questions instead, see
 
 ## Before you start
 
-- Node 26 or newer (the release is tested on 26), git, and an up-to-date `claude` CLI (`claude --version`; `claude update` if behind).
+- Node 22.18 or newer (23.6 or newer in the 23 line; the release is tested on 26), git, and an up-to-date `claude` CLI (`claude --version`; `claude update` if behind).
 - Windows: Git for Windows, and Git Bash must find the same Node (`node --version` in Git Bash) - Claude Code runs its
   shell through it.
 - Close every Claude Code session open in the workspace.
