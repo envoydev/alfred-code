@@ -173,8 +173,14 @@ export function syncNative({ projectRoot, rulesDir, child, listedRules, heldRule
     const inherited = new Set(child ? child.parentLines.filter((l) => l.startsWith('rule ')).map((l) => l.slice(5)) : []);
     const stores = [rulesDir, ...chainRoots.map((root) => links.storeOf(root, 'rules'))];
     const sourceOf = (name: string) => stores.map((dir) => path.join(dir, `${name}.md`)).find((file) => fs.existsSync(file)) || null;
-    const names = nativeNames({ projectRoot, library, chainRoots, child: Boolean(child),
-        ownPicks: listedRules.filter((name) => !inherited.has(name)).map((name) => `rule/${name}`), memberPicks: heldRules.map((name) => `rule/${name}`) });
+    // A rule the parent lists and holds no file of yet (a root repaired after this child's run): the copy here stays until it does.
+    const waiting = child ? listedRules.filter((name) =>
+    {
+        const mine = path.join(rulesDirOf(projectRoot), `${name}.md`);
+        return inherited.has(name) && !chainRoots.some((root) => lstatOf(path.join(rulesDirOf(root), `${name}.md`))) && Boolean(lstatOf(mine)?.isFile()) && hasMarker(readText(mine));
+    }) : [];
+    const names = [...waiting, ...nativeNames({ projectRoot, library, chainRoots, child: Boolean(child),
+        ownPicks: listedRules.filter((name) => !inherited.has(name)).map((name) => `rule/${name}`), memberPicks: heldRules.map((name) => `rule/${name}`) })];
     const wrote = writeNative({ projectRoot, names, sourceOf, writable, log });
     const own: string[] = [];
     const pruned = pruneNative({ projectRoot, keep: names, childName: child ? path.basename(projectRoot) : null, shipped: shippedRules, sourceOf, generated, own, tracked, childTracked, keepAll, log });

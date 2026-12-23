@@ -1686,10 +1686,14 @@ Nothing to do in an installed project beyond the update.
 The child took the root's rules as its own, and the root's next update removed every one, the security rule included.
 Later updates did not bring them back.
 
-- The update and the install now put the always-on rules back at such a root, and say so.
-- A stack rule the root had picked beyond those is recorded nowhere once it is removed. Add it again with
-  `/alfred-code:configure`. A root that has not run its own update since the child's run still holds its rule files, and
-  keeps them all.
+- A root that lost them gets the always-on rules back from its update or its install, which says so. That holds with no
+  child joined any more, or with the workspace switched off.
+- A root that lost them while its `workspace.json` cannot be read and no child is named gets nothing until that file is
+  fixed.
+- A stack rule the root had picked beyond those is not put back. The update names it where a record still does. Add it
+  again with `/alfred-code:configure`.
+- A root that has not run its own update since the child's run keeps all its rules, a stack rule included.
+- A child updated before such a root keeps its always-on rule files until the root holds them.
 - A rule you dropped stays dropped. A project that is no workspace root is left as it is.
 
 What you do after the update: run `/alfred-code:update` at the workspace root, then in each child.

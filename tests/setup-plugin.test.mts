@@ -2474,6 +2474,8 @@ const ROW = '[{"id":"alfred-code@envoydev","scope":"user","version":"1.0.0"}]';
 // waited the stall out cannot.
 const STALL_S = 200;
 const ENDED_AT_THE_BOUND_MS = STALL_S * 1000 / 2;
+// Past the limit above, so a run that waits reaches the time check and fails there.
+const SPAWN_TIMEOUT_MS = 150000;
 function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bound: number | string, noPerl = false, extra: Record<string, string> = {}): { ms: number; stderr: string; stdout: string; status: number | null }
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-'));
@@ -2509,7 +2511,7 @@ function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bo
         delete env['CLAUDE_CODE_SESSION_ID'];
         const args = shell === 'pwsh' ? ['-NoProfile', '-File', file] : [file];
         const t0 = Date.now();
-        const r = spawnSync(shell, args, { cwd: work, env, encoding: 'utf8', timeout: 90000 });
+        const r = spawnSync(shell, args, { cwd: work, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT_MS });
         return { ms: Date.now() - t0, stderr: `${r.stderr}`, stdout: `${r.stdout}`, status: r.status };
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
