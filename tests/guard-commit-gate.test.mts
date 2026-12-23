@@ -2237,7 +2237,8 @@ test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () =
 let runSeq = 0;
 const TYPE = { a: 'architecture-quality', c: 'code-quality', t: 'test-coverage-quality' } as const;
 const tookRun = (root: string, sid: string, units: ReadonlyArray<readonly [string, string, string?, string[]?]>, { takers = [sid], by = sid, args = 'x', released = '', target = '', verdictAt = new Date(Date.now() + 60000).toISOString() } = {}) => {
-  const at = '2026-12-22T10:00:00.000Z';
+  // taken after every call a fixture writes, as a run is
+  const at = new Date().toISOString();
   const n = ++runSeq;
   const id = `20261222-100000-${n.toString(16).padStart(4, '0')}`;
   const file = path.join(root, '.alfred', 'state', 'quality-runs', `${id}.json`);
@@ -2389,9 +2390,9 @@ test('a loop-quality unit covers what its own type reviewed, as of its own verdi
   const FILES = ['src/a.ts', 'src/b.ts', 'other.ts', 'tests/a.test.ts', 'app/x.ts', 'backend/y.ts'];
   const world = (edits: Record<string, number> = {}, staged = FILES) => {
     const dir = realLong(scratchRepo());
-    for (const file of FILES) {
+    for (const file of new Set([...FILES, ...staged])) {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-      fs.writeFileSync(path.join(dir, file), forty());
+      fs.writeFileSync(path.join(dir, file), file === 'package.json' ? `{ "name": "a" }\n` : forty());
       fs.utimesSync(path.join(dir, file), new Date(at(edits[file] ?? 5)), new Date(at(edits[file] ?? 5)));
     }
     for (const file of ['a.txt', 'b.txt', 'c.txt']) fs.rmSync(path.join(dir, file));
@@ -2446,6 +2447,33 @@ test('a loop-quality unit covers what its own type reviewed, as of its own verdi
   tookRun(dir, 'q1', [[dir, 'c:done', at(60)]]);
   opens(commit(dir, 'q1', 'code ', { rows: [call(0), ...ask(1), ...lines('code')], over: answered }), 'the opening ask');
   held(commit(dir, 'q1', 'code ', { rows: [...ask(1), call(2), ...lines('code')], over: answered }), 'answered before the call', /answered before any review ran/);
+  // the run's start is its own call's, not an earlier loop call's that took nothing
+  dir = world({ 'src/a.ts': 30 });
+  tookRun(dir, 'q2', [[dir, 'c:done', at(60)]]);
+  const nothing = { type: 'user', timestamp: at(0), message: { role: 'user', content: '<command-name>/loop-quality</command-name>\n<command-args>code nope</command-args>' } };
+  held(commit(dir, 'q2', 'code ', { rows: [nothing, ...ask(1), call(10), ...lines('code')], over: answered }), 'an ask before the call that took the run', /answered before any review ran/);
+  // a target is read as plan stored it: a glob as a glob, and a path with a space as one
+  dir = world({ 'src/a.ts': 30, 'my dir/z.ts': 30 }, ['src/a.ts', 'src/b.ts', 'my dir/z.ts', 'tests/a.test.ts']);
+  tookRun(dir, 'g1', [[dir, 'c:done', at(60)]], { target: 'src/*.ts "my dir"' });
+  opens(commit(dir, 'g1', 'code '), 'a glob and a quoted path');
+  dir = world({ 'other.ts': 30 });
+  tookRun(dir, 'g2', [[dir, 'c:done', at(60)]], { target: 'src/*.ts' });
+  held(commit(dir, 'g2', 'code '), 'outside the glob', /other\.ts/);
+  // what a tests unit writes in ordinary work
+  const WRITES = ['vitest.config.ts', 'jest.config.js', 'playwright.config.ts', 'cypress.config.mjs', 'karma.conf.js', 'src/test-setup.ts', 'setup-tests.js', 'src/setupTests.ts', 'fixtures/order.ts', 'src/__fixtures__/order.ts', 'mocks/x.ts', 'src/OrderTest.php', 'src/a.test.vue', 'src/a.spec.svelte', 'src/order_test.ts'];
+  dir = world(Object.fromEntries(WRITES.map((file) => [file, 30])), [...WRITES, 'src/b.ts']);
+  two(dir, 'w1');
+  opens(commit(dir, 'w1', 'code and tests '), 'a tests unit\'s own files');
+  dir = world({ 'package.json': 30 }, ['package.json', 'src/b.ts']);
+  two(dir, 'w2');
+  held(commit(dir, 'w2', 'code and tests '), 'a manifest is product code', /package\.json/);
+  // a line that names a review and no loop is not carried by a loop unit
+  dir = world({ 'src/a.ts': 30 });
+  tookRun(dir, 'v1', [[dir, 'c:done', at(60)]]);
+  const reviewed = [{ type: 'user', timestamp: at(5), message: { role: 'user', content: '<command-name>/review-code</command-name>' } }, resultRow(at(8)), call(9), ...lines('code')];
+  held(commit(dir, 'v1', '', { rows: reviewed, over: { first: 'VERIFIED review-code passed' } }), 'review-code alone', /src\/a\.ts changed after/, /the code verdict counts where the line names code/);
+  opens(commit(dir, 'v1', '', { rows: reviewed, over: { first: 'VERIFIED review-code and loop-quality code passed' } }), 'the loop named beside it');
+  opens(commit(dir, 'v1', '', { rows: reviewed, over: { first: 'VERIFIED the checkpoint' } }), 'no review named');
   if (process.platform === 'win32') return;
   // the printed call runs as printed, with the word behind it, from any folder: the plugin's hooks and a copy in the project
   const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hook copy-')), 'hooks');

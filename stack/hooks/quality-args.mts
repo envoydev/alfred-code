@@ -74,6 +74,8 @@ function tokensOf(raw: string): Token[] | null
     }
     return out;
 }
+// The paths of a stored target, quotes off: it is written with `quoteWord`, and read by the same reader as the words typed.
+export const wordsOf = (raw: string): string[] => (tokensOf(raw) ?? []).filter((t) => !t.join).map((t) => t.text);
 const withoutFlags = (words: readonly Token[]): Token[] => words.filter((t) => t.quoted || !MODE_FLAG_RE.test(t.text));
 const partOf = (t: Token | undefined): string => (!t || t.quoted || t.join ? '' : PARTS.find((part) => QUALITY_TOPICS[part]?.includes(t.text.toLowerCase())) ?? '');
 // The longest list from `from` whose items `take` accepts, joined by commas, 'and' or '&'; `next` is the first word behind it.

@@ -41,6 +41,8 @@ function proveRuns(ctx: UngatedCommitContext, calls: ScanCall[], lines: Readonly
   const short: Record<string, string> = { 'architecture-quality': 'architecture', 'code-quality': 'code', 'test-coverage-quality': 'tests' };
   const counted = runs.flatMap((run) => run.units).filter((u) => u.at > 0 && lines.has(u.part));
   let held = false;
+  // when each run that proved something started: the newest loop call at or before it was taken, else the take itself
+  const starts: number[] = [];
   let proved = false;
   for (const run of runs) {
     const mine = here ? run.units.filter((u) => repos.get(u.root) === here) : [];
@@ -52,11 +54,12 @@ function proveRuns(ctx: UngatedCommitContext, calls: ScanCall[], lines: Readonly
     // each unit is a review of the files it covers, as of its own verdict: an edit behind that one was not reviewed by it
     for (const u of ended) ctx._scan.codeReviews.push({ ts: u.at, targets: [], loop: { part: u.part, under: u.under, covers: u.covers } });
     proved = true;
+    const own = judged.map((k) => k.ts).filter((ts) => ts > 0 && ts <= run.takenAt);
+    starts.push(own.length ? Math.max(...own) : run.takenAt);
   }
   // The consent order and the snapshots take the time the review started, as for every other loop: its call's.
   if (proved) {
-    const starts = judged.map((k) => k.ts).filter((ts) => ts > 0);
-    if (starts.length) ctx._scan.reviews.push(Math.min(...starts));
+    ctx._scan.reviews.push(...starts);
     ctx._scan.typedDone.push(...judged.filter((k) => k.loop?.typed).map((k) => k.ts));
     for (const k of judged) if (k.id) ctx._scan.done.add(k.id);
   }
@@ -521,9 +524,12 @@ function kindsNamed(ctx: UngatedCommitContext, line: unknown): string[] {
     .flatMap((m) => ctx.reviewsAsked(m[0], String(line).slice(m.index + m[0].length), String(line).slice(0, m.index))).filter((kind): kind is string => Boolean(kind)))];
 }
 
-// The loop-quality types a line claims, as unit parts; none where it names no loop.
-export function claimedParts(ctx: UngatedCommitContext, line: unknown): Set<string> {
-  return new Set(kindsNamed(ctx, line).flatMap((kind) => (kind === 'loop-quality' ? ['architecture-quality', 'code-quality', 'test-coverage-quality'] : /^loop-/.test(kind) ? [kind.slice(5)] : [])));
+// The loop-quality types a line claims, as unit parts: none where it names another review and no loop, so a loop unit carries no
+// other review's claim. null where it names no review at all, and every unit counts.
+export function claimedParts(ctx: UngatedCommitContext, line: unknown): Set<string> | null {
+  const kinds = kindsNamed(ctx, line);
+  if (!kinds.length) return null;
+  return new Set(kinds.flatMap((kind) => (kind === 'loop-quality' ? ['architecture-quality', 'code-quality', 'test-coverage-quality'] : /^loop-/.test(kind) ? [kind.slice(5)] : [])));
 }
 
 export function reviewsNotRun(ctx: UngatedCommitContext, line: unknown) {

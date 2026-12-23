@@ -93,13 +93,13 @@ export function sentSince(ctx: UngatedCommitContext, at: number): string[] {
   return out;
 }
 
-// `claimed`: the loop-quality types the receipt's line names. A unit of another type does not count for them.
-export function editedAfterReview(ctx: UngatedCommitContext, claimed: ReadonlySet<string> = new Set()) {
+// `claimed`: the loop-quality types the receipt's line names (null: it names no review). A unit of another type does not count.
+export function editedAfterReview(ctx: UngatedCommitContext, claimed: ReadonlySet<string> | null = null) {
   const set = commitSetFromBar(ctx);
   let top = set.top;
   try { top = fs.realpathSync.native(set.top); } catch { /* the path as git gave it */ }
   const all = timedCodeReviews(ctx);
-  const counts = (r: CodeReview) => !r.loop || !claimed.size || claimed.has(r.loop.part);
+  const counts = (r: CodeReview) => !r.loop || !claimed || claimed.has(r.loop.part);
   const reviews = all.filter(counts);
   const word = (part: string) => (part === 'test-coverage-quality' ? 'tests' : part.replace('-quality', ''));
   const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5);
