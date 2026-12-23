@@ -214,6 +214,14 @@ export function readArgs(skill: Skill, raw: string, place: Place): ArgsResult
         found.add('');
     }
     targets.push(...words.slice(list.next).filter((t) => !t.join).map((t) => t.text));
+    // A mode word counts directly behind the types alone: further on it is refused with the command in that order.
+    const lateAt = words.findIndex((t, i) => i >= at && !t.quoted && /^(?:DELEGATED|INLINE)$/.test(t.text) && !here(t));
+    if (!read.mode && lateAt >= 0)
+    {
+        const rest = words.slice(lead.next).filter((_, i) => i !== lateAt - lead.next).map((t) => (t.quoted ? quoteWord(t.text) : t.text)).join(' ').replace(/ ,/g, ',');
+        const command = [`/${skill}-quality`, read.parts.map((p) => SHORT[p]).join(','), words[lateAt]?.text, rest.replace(/^(?:,|&|and)\s+/i, ''), tail.text].filter(Boolean).join(' ');
+        return no(`'${words[lateAt]?.text}' stands behind the types and in front of the projects: ${command}`);
+    }
     if (targets.length && !found.size)
     {
         const usable = place.projects.filter((p) => p.included && p.ok);
@@ -227,6 +235,10 @@ export function readArgs(skill: Skill, raw: string, place: Place): ArgsResult
     {
         const own = place.kind === 'root' ? inside(word) : null;
         const rel = own && own.project.path === project ? own.rest : word;
+        // A path of one project that lies in a joined project below it is held to that project's status too.
+        const deeper = place.kind === 'root' && project ? inside(`${project}/${clean(rel)}/.`) : null;
+        const why = deeper && deeper.project.path !== project ? statusLine(deeper.project) : '';
+        if (why) return no(why);
         const state = place.target(project, rel);
         if (state === 'outside') return no(`'${word}' is outside the project: a target stays inside it`);
         if (state !== 'ok')

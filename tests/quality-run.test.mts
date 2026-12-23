@@ -419,7 +419,7 @@ test('two calls at the same moment: never both run on one project, and a call th
         const codes = await Promise.all(sids.map((s) => at(s, ...loop('code app'))));
         const won = codes.filter((c) => c === 0).length;
         assert.ok(won <= 1, `${won} of three plans ran`);
-        assert.strictEqual(fs.readdirSync(dir).length, won, 'only the run that holds the project has a file');
+        assert.strictEqual(fs.readdirSync(dir).filter((n) => n.endsWith('.json')).length, won, 'only the run that holds the project has a file');
         fs.rmSync(dir, { recursive: true });
     }
 });
@@ -466,7 +466,9 @@ test('a broken run file is named and passed over; none at all is said', () =>
     const w = workspace(['app']);
     const acct = account();
     session(acct, 's1');
-    put(path.join(w.root, '.alfred', 'state', 'quality-runs', '20260101-000000-abcd.json'), '{"id":');
+    const bad = path.join(w.root, '.alfred', 'state', 'quality-runs', '20260101-000000-abcd.json');
+    put(bad, '{"id":');
+    fs.utimesSync(bad, new Date(Date.now() - 121 * 60000), new Date(Date.now() - 121 * 60000));
     const none = run(w.root, acct, 's1', 'resume', '--skill', 'loop', '--', 'resume');
     assert.strictEqual(none.code, 2);
     assert.match(none.err, /^no unfinished loop-quality run is here: type the command again \(20260101-000000-abcd\.json cannot be read\)$/);
@@ -532,6 +534,245 @@ test('an apostrophe reaches the reader, a link out of the project is refused, a 
     put(path.join(w.root, '.alfred', 'workspace.json'), '{');
     assert.match(run(w.root, acct, 's1', ...loop('code app')).err, /^the workspace file cannot be read: /);
 });
+// A session acts on a unit only while no other live session holds that project, and each call checks it (review of 0937028b7).
+const runsAt = (root: string): string => path.join(root, '.alfred', 'state', 'quality-runs');
+const fileOf = (root: string, id: string): string => path.join(runsAt(root), `${id}.json`);
+const stored = (root: string, id: string) => JSON.parse(fs.readFileSync(fileOf(root, id), 'utf8'));
+const age = (file: string, minutes: number): void => { const at = new Date(Date.now() - minutes * 60000); fs.utimesSync(file, at, at); };
+const resumeAs = (cwd: string, acct: string, sid: string, words = 'resume', skill = 'loop') => run(cwd, acct, sid, 'resume', '--skill', skill, '--', words);
+
+test('a woken session is refused while a later one works, and the later one is not refused by the older', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1', 200); session(acct, 's2');
+    const first = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    const second = idOf(run(w.root, acct, 's2', ...loop('code app')).out);
+    session(acct, 's1');
+    const before = fs.readFileSync(fileOf(w.root, first), 'utf8');
+    for (const args of [['next', first], ['set', first, '1', 'done', '--note', 'x'], ['release', first], ['resume', '--skill', 'loop', '--own']])
+    {
+        const r = run(w.root, acct, 's1', ...args);
+        assert.deepStrictEqual([r.code, r.out], [2, ['']], args.join(' '));
+        assert.match(r.err, /^app is held by another session \(s2\), /, args.join(' '));
+    }
+    assert.strictEqual(fs.readFileSync(fileOf(w.root, first), 'utf8'), before);
+    assert.strictEqual(run(w.root, acct, 's2', 'next', second).code, 0);
+});
+test('a released run is not taken up again while another session holds its project, and stays released', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    const first = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    run(w.root, acct, 's1', 'release', first);
+    assert.strictEqual(run(w.root, acct, 's2', ...loop('code app')).code, 0);
+    for (const args of [['next', first], ['set', first, '1', '--baseline', 'abcdef1'], ['release', first]]) assert.strictEqual(run(w.root, acct, 's1', ...args).code, 2, args.join(' '));
+    assert.ok(stored(w.root, first).released);
+});
+test('a project holds what lies in it, and \'.\' holds only what its units may touch', () =>
+{
+    const w = workspace(['web', 'web/admin']);
+    const acct = account();
+    for (const s of ['s1', 's2']) session(acct, s);
+    const pair = (mine: string, theirs: string, from = w.root): number | null =>
+    {
+        fs.rmSync(runsAt(w.root), { recursive: true, force: true });
+        fs.rmSync(runsAt(w.at('web/admin')), { recursive: true, force: true });
+        assert.strictEqual(run(from, acct, 's1', ...loop(mine)).code, 0, mine);
+        return run(w.root, acct, 's2', ...loop(theirs)).code;
+    };
+    assert.deepStrictEqual([pair('code web', 'code web/admin'), pair('code web/admin', 'code web'), pair('code .', 'code web'), pair('code web/admin', 'code .')], [2, 2, 0, 0]);
+    assert.strictEqual(pair('code', 'code web', w.at('web/admin')), 2, 'a run typed in the folder below holds the one above');
+    assert.strictEqual(run(w.root, acct, 's3', ...loop('code web, web/admin')).code, 2);
+    fs.rmSync(runsAt(w.at('web/admin')), { recursive: true, force: true });
+    fs.rmSync(runsAt(w.root), { recursive: true, force: true });
+    assert.strictEqual(run(w.root, acct, 's1', ...loop('code web, web/admin')).code, 0, 'the units of one run do not hold each other');
+});
+test('a target inside a joined project that is not included reads as that project', () =>
+{
+    const w = workspace(['web', 'web/admin'], ['web']);
+    put(path.join(w.at('web/admin'), 'src', 'a.ts'), '');
+    const acct = account();
+    const why = run(w.root, acct, 's1', ...loop('code web/admin')).err;
+    assert.match(why, /^web\/admin is joined but not included/);
+    for (const raw of ['code web admin/src', 'code web admin', 'code web admin/src/*.ts', 'code web ./admin/src/a.ts']) assert.strictEqual(run(w.root, acct, 's1', ...loop(raw)).err, why, raw);
+});
+test('a run file that cannot be read holds the projects for the live limit, and is named afterwards', () =>
+{
+    const w = workspace(['app', 'backend']);
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    const id = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    const bad = path.join(runsAt(w.at('backend')), '20260101-000000-abcd.json');
+    put(bad, '{"id":');
+    const held = [run(w.root, acct, 's2', ...loop('code backend')), resumeAs(w.root, acct, 's2'), run(w.root, acct, 's1', 'next', id), run(w.root, acct, 's1', 'set', id, '1', '--round', '1')];
+    for (const r of held)
+    {
+        assert.strictEqual(r.code, 2);
+        assert.ok(r.err.includes(bad) && /delete that file/.test(r.err), r.err);
+    }
+    age(bad, 121);
+    const planned = run(w.root, acct, 's2', ...loop('code backend'));
+    assert.deepStrictEqual([planned.code, planned.out.includes('note: 20260101-000000-abcd.json cannot be read and holds nothing now')], [0, true], planned.err);
+    assert.ok(resumeAs(w.root, acct, 's1').out.includes('note: 20260101-000000-abcd.json cannot be read and holds nothing now'));
+});
+test('a run file with a field missing or wrong counts as unreadable; one with more fields is read', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1'); session(acct, 's2');
+    const id = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    const good = stored(w.root, id);
+    const unit = good.units[0];
+    const write = (value: object) => put(fileOf(w.root, id), JSON.stringify(value));
+    for (const [name, value] of Object.entries({ 'another id': { ...good, id: '20260101-000000-beef' }, 'no root': { ...good, root: undefined }, 'no project': { ...good, units: [{ ...unit, project: undefined }] }, 'no state': { ...good, units: [{ ...unit, state: 1 }] }, 'leave is text': { ...good, units: [{ ...unit, leave: 'app' }] }, 'takers is text': { ...good, takers: 'x' } }))
+    {
+        write(value);
+        assert.match(run(w.root, acct, 's2', ...loop('code app')).err, /cannot be read and was written/, name);
+    }
+    write({ ...good, later: { more: true } });
+    assert.match(run(w.root, acct, 's2', ...loop('code app')).err, /^app is held by another session \(s1\)/);
+});
+test('a chain with a broken link stops plan, resume and next; a child with no parent in its record finds its root', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    for (const s of ['s1', 's2']) session(acct, s);
+    const id = idOf(run(w.at('app'), acct, 's1', ...loop('code')).out);
+    const record = path.join(w.root, '.alfred', 'workspace.json');
+    const good = fs.readFileSync(record, 'utf8');
+    put(record, '{');
+    for (const r of [run(w.at('app'), acct, 's1', ...loop('code')), resumeAs(w.at('app'), acct, 's1'), run(w.at('app'), acct, 's1', 'next', id)])
+    {
+        assert.strictEqual(r.code, 2, r.out.join('\n'));
+        assert.ok(r.err.startsWith(`the workspace file cannot be read: ${record}`), r.err);
+    }
+    put(record, good);
+    fs.rmSync(runsAt(w.at('app')), { recursive: true });
+    fs.rmSync(path.join(w.at('app'), '.alfred', 'workspace.json'));
+    assert.strictEqual(run(w.root, acct, 's1', ...loop('code app')).code, 0);
+    assert.match(run(w.at('app'), acct, 's2', ...loop('code')).err, /^app is held by another session \(s1\)/);
+});
+test('the commit line counts every unit of the run', () =>
+{
+    const { id, call, resume, release } = handOff('code,tests app');
+    call('s1', 'set', id, '1', 'done', '--note', 'x');
+    release('s1');
+    assert.strictEqual(resume('s2').out[1], 'commit: ask');
+});
+test('the refusal names the run, and `resume anyway` takes that one and no other', () =>
+{
+    const w = workspace(['app', 'backend']);
+    const acct = account();
+    for (const s of ['s1', 's2', 's3']) session(acct, s);
+    const named = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    const refused = run(w.root, acct, 's2', ...loop('code app'));
+    assert.ok(refused.err.includes(`to take its run ${named} over`), refused.err);
+    run(w.root, acct, 's3', ...loop('code backend'));
+    assert.strictEqual(idOf(resumeAs(w.root, acct, 's2', 'resume anyway').out), named);
+    const late = run(w.root, acct, 's1', 'set', named, '1', 'done', '--note', 'x');
+    assert.strictEqual(late.code, 2);
+    assert.strictEqual(idOf(resumeAs(w.root, acct, 's1', 'resume anyway').out), named, 'the session that lost it takes it back by the same words');
+});
+test('a lower round than the stored one is refused', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    const id = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    const round = (k: string) => run(w.root, acct, 's1', 'set', id, '1', '--round', k);
+    assert.deepStrictEqual([round('2').code, round('1').code, round('2').code, stored(w.root, id).units[0].round], [0, 2, 0, 2]);
+    assert.match(round('1').err, /^unit 1 is at round 2: a lower round is refused/);
+});
+test('after a rename of the root the run goes on where its file lies', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    const id = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    const moved = `${w.root}-renamed`;
+    fs.renameSync(w.root, moved);
+    const r = run(moved, acct, 's1', 'next', id);
+    assert.ok(r.out[0]?.startsWith(`unit: 1 | app | ${path.join(moved, 'app')} | code |`), r.out.join('\n'));
+    assert.strictEqual(stored(moved, id).root, moved);
+});
+test('free text is stored and printed on one line with no control character', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    const id = idOf(run(w.root, acct, 's1', ...loop('tests app')).out);
+    const set = (...args: string[]) => run(w.root, acct, 's1', 'set', id, ...args);
+    set('--mode', 'INLINE', '--said', 'In\nthis \u0007 session ', '--opened');
+    assert.deepStrictEqual(set('1', '--answer', 'bar', ' 80\n', 'branch ').out, ['unit 1: answers bar 80% branch']);
+    set('1', 'done', '--note', 'a\n\tb\u001b[31m\u0085 c');
+    assert.deepStrictEqual([stored(w.root, id).modeSaid, stored(w.root, id).units[0].note], ['In this session', 'a b[31m c']);
+});
+test('taken last is the highest number in the file, not the clock; a file with no number goes by its time', () =>
+{
+    const w = workspace(['app', 'backend']);
+    const acct = account();
+    for (const s of ['s1', 's2', 's3']) session(acct, s);
+    const first = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    const second = idOf(run(w.root, acct, 's2', ...loop('code backend')).out);
+    const ahead = stored(w.root, first);
+    ahead.at = ahead.takers[0].at = '2099-01-01T00:00:00.000Z';
+    put(fileOf(w.root, first), JSON.stringify(ahead));
+    assert.ok(resumeAs(w.root, acct, 's3').err.startsWith(`run ${second} is held`));
+    for (const id of [first, second])
+    {
+        const old = stored(w.root, id);
+        delete old.takers[0].n;
+        put(fileOf(w.root, id), JSON.stringify(old));
+    }
+    assert.ok(resumeAs(w.root, acct, 's3').err.startsWith(`run ${first} is held`));
+});
+test('next, set and release from a project\'s folder name the root and the command for a run that lies there', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    const id = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    for (const args of [['next', id], ['set', id, '1', 'done', '--note', 'x'], ['release', id]])
+    {
+        const r = run(w.at('app'), acct, 's1', ...args);
+        assert.strictEqual(r.code, 2, args.join(' '));
+        assert.ok(r.err.includes(w.root) && r.err.includes(`quality-run.js ${args[0]} ${id}`), r.err);
+    }
+});
+test('a call with no session id acts on no run that another session took', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1');
+    const id = idOf(run(w.root, acct, 's1', ...loop('code app')).out);
+    for (const args of [['next', id], ['set', id, '1', 'done', '--note', 'x'], ['release', id]])
+    {
+        const r = run(w.root, acct, '', ...args);
+        assert.strictEqual(r.code, 2, args.join(' '));
+        assert.match(r.err, /^this call has no session id, and run /);
+    }
+});
+test('a mode word behind the projects is refused with where it goes and the command in order', () =>
+{
+    const w = workspace(['app', 'backend']);
+    const acct = account();
+    for (const [skill, raw, command] of [['loop', 'code app INLINE', '/loop-quality code INLINE app'], ['loop', 'code, tests app, backend DELEGATED do not commit', '/loop-quality code,tests DELEGATED app, backend do not commit'],
+        ['loop', 'app INLINE', '/loop-quality architecture,code,tests INLINE app'], ['capture', 'code app src DELEGATED', '/capture-quality code DELEGATED app src']] as const)
+    {
+        const mode = raw.includes('INLINE') ? 'INLINE' : 'DELEGATED';
+        const r = run(w.root, acct, 's1', 'plan', '--skill', skill, '--', raw);
+        assert.deepStrictEqual([r.code, r.err], [2, `'${mode}' stands behind the types and in front of the projects: ${command}`], raw);
+    }
+});
+test('a lock left by a process that ended does not stop the next call', () =>
+{
+    const w = workspace(['app']);
+    const lock = path.join(runsAt(w.root), 'claim.lock');
+    const dead = spawnSync(process.execPath, ['-e', '']).pid;
+    put(lock, String(dead));
+    const started = Date.now();
+    assert.strictEqual(run(w.root, account(), 's1', ...loop('code app')).code, 0);
+    assert.ok(Date.now() - started < 20000 && !fs.existsSync(lock));
+});
+
 // The folder of the run files as one that takes no write; `open` gives it back.
 const locked = (dir: string): (() => void) => { fs.chmodSync(dir, 0o555); return () => fs.chmodSync(dir, 0o755); };
 const NOTE = /^note: the run file (?:was not written|is gone|cannot be read)\b.* call no next, set, resume or release/;

@@ -18,13 +18,17 @@ export interface Run
     // `opened`: every question of the opening ask is answered. A stored mode is no such sign, since a person can type one with the command.
     opened: boolean;
     session: string; transcript: string; released: string; units: Unit[];
-    // Each session that took the run, by `plan` or `resume`: the run a session took last is the one it works on.
-    takers: { session: string; at: string }[];
+    // Each session that took the run, by `plan` or `resume`: the run a session took last is the one it works on, and of two sessions on
+    // one project the later taker keeps it. `n` is one more than the highest number in any run file of the workspace.
+    takers: Taker[];
 }
+export interface Taker { session: string; at: string; n?: number }
+export type Stamp = Pick<Taker, 'at' | 'n'>;
 // A second session may take a run after 120 minutes with no write. The longest silent stretch with a command running, over this repo's own
 // session transcripts on 2026-12-23, was 59.8 minutes. A question left unanswered can be silent for hours: the run is then taken, and the
 // first session's next `set` is refused.
-const LIVE_MINUTES = 120;
+export const LIVE_MINUTES = 120;
+const LOCK_STALE_MS = 30000;
 const SWEEP_MS = 7 * 24 * 60 * 60 * 1000;
 const RUN_FILE = /^\d{8}-\d{6}-[0-9a-f]{4}\.json$/;
 
@@ -33,25 +37,86 @@ export const newRunId = (now: Date): string => `${now.toISOString().replace(/[-:
 export const sessionId = (env: NodeJS.ProcessEnv = process.env): string => (/^[A-Za-z0-9-]+$/.test(env.CLAUDE_CODE_SESSION_ID ?? '') ? String(env.CLAUDE_CODE_SESSION_ID) : '');
 
 export const isRunId = (id: string): boolean => RUN_FILE.test(`${id}.json`);
-const isRun = (value: unknown): value is Run =>
+const texts = (...values: unknown[]): boolean => values.every((v) => typeof v === 'string');
+const listOfText = (value: unknown): boolean => value === undefined || (Array.isArray(value) && value.every((v) => typeof v === 'string'));
+// Every field a reader uses, checked; more fields than these (a newer version's) are read past.
+const isRun = (value: unknown, id: string): value is Run =>
 {
     const run = value as Partial<Run> | null;
-    return Boolean(run && typeof run.id === 'string' && typeof run.session === 'string' && typeof run.transcript === 'string' && (run.skill === 'capture' || run.skill === 'loop')
-        && Array.isArray(run.units) && run.units.every((u) => u && typeof u.root === 'string' && typeof u.part === 'string' && typeof u.state === 'string'));
+    return Boolean(run && run.id === id && texts(run.at, run.root, run.session, run.transcript) && (run.skill === 'capture' || run.skill === 'loop')
+        && (run.takers === undefined || (Array.isArray(run.takers) && run.takers.every((t) => t && texts(t.session, t.at))))
+        && Array.isArray(run.units) && run.units.every((u) => u && typeof u.n === 'number' && texts(u.root, u.project, u.part, u.state) && listOfText(u.leave) && listOfText(u.answers)));
 };
+// The run's root is where its file lies: a root that was renamed or moved takes its units along.
 export function readRun(root: string, id: string): Run | null
 {
     if (!isRunId(id)) return null;
-    try { const run: unknown = JSON.parse(fs.readFileSync(path.join(runsDir(root), `${id}.json`), 'utf8')); return isRun(run) ? run : null; }
+    try
+    {
+        const run: unknown = JSON.parse(fs.readFileSync(path.join(runsDir(root), `${id}.json`), 'utf8'));
+        if (!isRun(run, id)) return null;
+        if (run.root !== root) for (const unit of run.units) unit.root = path.join(root, path.relative(run.root, unit.root));
+        run.root = root;
+        return run;
+    }
     catch { return null; }
 }
+// Which of two takings came later: by their numbers, and by their times where a file has none.
+export const later = (a: Stamp, b: Stamp): number => (a.n && b.n ? a.n - b.n : 0) || a.at.localeCompare(b.at);
+export const stampOf = (run: Run): Stamp => run.takers?.at(-1) ?? { at: run.at };
+export const nextTaken = (runs: readonly Run[]): number => Math.max(0, ...runs.flatMap((run) => (run.takers ?? []).map((t) => Number(t.n) || 0))) + 1;
 export function runsOf(root: string): { runs: Run[]; broken: string[] }
 {
     let names: string[] = [];
     try { names = fs.readdirSync(runsDir(root)).filter((name) => RUN_FILE.test(name)).sort().reverse(); } catch { /* no run here yet */ }
     const read = names.map((name) => ({ name, run: readRun(root, name.slice(0, -5)) }));
-    return { runs: read.flatMap((r) => (r.run ? [r.run] : [])).sort((a, b) => String(b.at).localeCompare(String(a.at))), broken: read.filter((r) => !r.run).map((r) => r.name) };
+    return { runs: read.flatMap((r) => (r.run ? [r.run] : [])).sort((a, b) => later(stampOf(b), stampOf(a))), broken: read.filter((r) => !r.run).map((r) => r.name) };
 }
+const pause = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+const ended = (pid: number): boolean => { try { process.kill(pid, 0); return false; } catch (err) { return (err as NodeJS.ErrnoException).code === 'ESRCH'; } };
+// A lock whose process is gone, or that outlived any call.
+function staleLock(file: string): boolean
+{
+    try { const pid = Number(fs.readFileSync(file, 'utf8')); return (pid > 0 && ended(pid)) || Date.now() - fs.statSync(file).mtimeMs > LOCK_STALE_MS; }
+    catch { return false; }
+}
+// One call at a time reads the runs of a workspace, judges them and writes. Where no lock can be made the call runs without one: the
+// write that follows fails too and says why, and `claim` still reads the others again after its own write.
+export function withLock<T>(root: string, busy: (file: string) => never, work: () => T): T
+{
+    const file = path.join(runsDir(root), 'claim.lock');
+    const until = Date.now() + LOCK_STALE_MS + 10000;
+    let held = false;
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); } catch { return work(); }
+    while (!held)
+    {
+        try { fs.writeFileSync(file, String(process.pid), { flag: 'wx' }); held = true; }
+        catch (err)
+        {
+            const { code } = err as NodeJS.ErrnoException;
+            // Windows answers EPERM for a file that another process is removing.
+            if (code !== 'EEXIST' && !(code === 'EPERM' && process.platform === 'win32')) break;
+            if (staleLock(file)) try { fs.rmSync(file, { force: true }); } catch { /* another call removed it */ }
+            if (Date.now() > until) busy(file);
+            pause(20);
+        }
+    }
+    try { return work(); }
+    finally { if (held) try { fs.rmSync(file, { force: true }); } catch { /* the next call reads it as stale */ } }
+}
+// The run a refusal named to a session: its `resume anyway` takes that one.
+const refusedFile = (root: string, me: string): string => path.join(runsDir(root), `${me}.refused`);
+export function markRefused(root: string, me: string, id: string): void
+{
+    if (!me) return;
+    try { fs.mkdirSync(runsDir(root), { recursive: true }); fs.writeFileSync(refusedFile(root, me), id); } catch { /* `resume anyway` then picks by the run files alone */ }
+}
+export function refusedOf(root: string, me: string): string
+{
+    if (!me) return '';
+    try { const id = fs.readFileSync(refusedFile(root, me), 'utf8').trim(); return isRunId(id) ? id : ''; } catch { return ''; }
+}
+export function clearRefused(root: string, me: string): void { if (me) try { fs.rmSync(refusedFile(root, me), { force: true }); } catch { /* the sweep takes it */ } }
 // '' when the file stands; else why it does not. Written beside and renamed, so a reader never sees half a file.
 export function writeRun(root: string, run: Run): string
 {
@@ -69,9 +134,9 @@ export function unwritable(root: string): string
 }
 export function dropRun(root: string, id: string): void { try { fs.rmSync(path.join(runsDir(root), `${id}.json`), { force: true }); } catch { /* the sweep takes it */ } }
 export const unfinished = (run: Run): boolean => run.units.some((u) => u.state === 'open');
-// When `me` last took the run; '' where it never did.
-const takenAt = (run: Run, me: string): string => (me ? run.takers?.findLast((t) => t.session === me)?.at ?? (run.session === me ? run.at : '') : '');
-const newestFor = (me: string) => (a: Run, b: Run): number => takenAt(b, me).localeCompare(takenAt(a, me));
+// When `me` last took the run; null where it never did.
+const takenAt = (run: Run, me: string): Stamp | null => (me ? run.takers?.findLast((t) => t.session === me) ?? (run.session === me ? { at: run.at } : null) : null);
+const newestFor = (me: string) => (a: Run, b: Run): number => later(takenAt(b, me) ?? { at: '' }, takenAt(a, me) ?? { at: '' });
 // The run this session took last, for `resume --own`: finished or not, and one that another session has taken since.
 export const lastOf = (root: string, skill: Skill, me: string): Run | null => runsOf(root).runs.filter((run) => run.skill === skill && takenAt(run, me)).sort(newestFor(me))[0] ?? null;
 // The run a typed `resume` goes on with: this session's own open one, then the newest one handed off, then the newest one whose session
@@ -82,10 +147,12 @@ export function runToResume(root: string, skill: Skill, me: string, now = Date.n
     const open = runsOf(root).runs.filter((run) => run.skill === skill && unfinished(run));
     return open.filter((run) => me && run.session === me).sort(newestFor(me))[0] ?? open.find((run) => run.released) ?? open.find((run) => !isLive(run, now)) ?? open[0] ?? null;
 }
-// The types that run still has to do, for the hooks; null where no run can be read, and the caller takes every type.
-export function openParts(root: string, skill: Skill, me: string): string[] | null
+// The types that run still has to do, for the hooks; null where no run can be read, and the caller takes every type. `anyway` is a
+// typed `resume anyway`, which takes the run a refusal named.
+export function openParts(root: string, skill: Skill, me: string, anyway = false): string[] | null
 {
-    const run = runToResume(root, skill, me);
+    const named = anyway ? readRun(root, refusedOf(root, me)) : null;
+    const run = named && named.skill === skill && unfinished(named) ? named : runToResume(root, skill, me);
     return run ? [...new Set(run.units.filter((u) => u.state === 'open').map((u) => u.part))] : null;
 }
 // The transcript a session writes, found by its id under the account folder; '' where there is none.
@@ -115,6 +182,6 @@ export function sweep(root: string, now: number): void
     for (const name of names)
     {
         const file = path.join(runsDir(root), name);
-        try { if ((RUN_FILE.test(name) || name.endsWith('.tmp')) && now - fs.statSync(file).mtimeMs > SWEEP_MS) fs.rmSync(file, { force: true }); } catch { /* left for the next plan */ }
+        try { if ((RUN_FILE.test(name) || /\.(?:tmp|refused)$/.test(name)) && now - fs.statSync(file).mtimeMs > SWEEP_MS) fs.rmSync(file, { force: true }); } catch { /* left for the next plan */ }
     }
 }
