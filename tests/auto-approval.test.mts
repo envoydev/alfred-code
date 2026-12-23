@@ -9,6 +9,8 @@ import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { autoStamp, openRun } from './auto-run-fixture.mts';
 import { decision, project, q, reason, typedAgo } from './auto-run-asks-fixture.mts';
+import { namesSeats, SEAT_LABELS } from '../stack/hooks/auto-approval.mts';
+import { emptyStatus } from '../stack/hooks/plan-status-store.mts';
 isolateHookSuite({ ownTmp: true });
 
 const ASK_HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
@@ -26,28 +28,43 @@ const CROSS = (tail: string) => `The plan passed the audit. Approve it to build.
 let n = 0;
 type Asked = ReturnType<typeof answered>;
 
-// The ask through the hook with its tool_use_id; `dispatch` writes the transcript the harness would hold.
+const written = (file: string, text: string) =>
+{
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+};
+
+// The ask through the hook with its tool_use_id, beside the plan files it names; `dispatch` writes the harness's rows into
+// the same transcript, which was there before the record, as a session's own is.
 function answered(question: string, label = SEATS)
 {
     const p = project();
     const sid = `approval-${++n}`;
     autoStamp(p, sid);
     const id = `toolu_${n}`;
+    for (const [, span] of question.matchAll(/Plan: `(docs[^`]+)`/g)) written(path.join(p.root, span!), '# Plan\n\n- [ ] 1. Build it\n');
+    const file = typedAgo();
+    const base = fs.readFileSync(file, 'utf8');
     const out = spawnSync(process.execPath, [ASK_HOOK], { encoding: 'utf8', env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root },
-        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_use_id: id, session_id: sid, cwd: p.root, transcript_path: typedAgo(),
+        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_use_id: id, session_id: sid, cwd: p.root, transcript_path: file,
             tool_input: { questions: [q(question, [label, 'Not yet - changes needed'])] } }) });
     assert.strictEqual(out.status, 0, out.stderr);
-    return { p, sid, out, id, question, label };
+    return { p, sid, out, id, question, label, file, base };
 }
 const callRow = (a: Asked, question = a.question): Row => ({ type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: a.id, name: 'AskUserQuestion', input: { questions: [q(question, [a.label, 'No'])] } }] } });
 const answerRow = (a: Asked, source: string | null = 'hook', isError = false): Row => ({ type: 'user', ...(source ? { permissionDecision: { decision: 'accept', source } } : {}),
     toolUseResult: { answers: { [a.question]: a.label } }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: a.id, content: 'answered', ...(isError ? { is_error: true } : {}) }] } });
 
-function dispatch(a: Asked, plan: string, rows: Row[] | null = [callRow(a), answerRow(a)])
+const asked = (a: Asked): Row[] => [callRow(a), answerRow(a)];
+// `later` rows stand after the approval, stamped now; `tail` is appended as it is.
+function dispatch(a: Asked, plan: string, rows: Row[] | null = asked(a), later: Row[] = [], tail = '')
 {
     // the session's own transcript, its typed auto-run command first: what proves the AUTO stamp
-    const file = rows ? typedAgo(rows) : path.join(TMP, 'none.jsonl');
-    return spawnSync(process.execPath, [GATE], { encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: a.p.root, ALFRED_CODE_HOOK_LOG_DIR: a.p.root },
+    const file = rows ? a.file : path.join(TMP, 'none.jsonl');
+    const stamped = (list: Row[], at: number) => list.map((r) => `${JSON.stringify({ ...r, timestamp: new Date(at).toISOString() })}\n`).join('');
+    if (rows) fs.writeFileSync(file, a.base + stamped(rows, Date.now() - 60000) + stamped(later, Date.now()) + tail);
+    // the seat cap off: one session here dispatches many times
+    return spawnSync(process.execPath, [GATE], { encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: a.p.root, ALFRED_CODE_HOOK_LOG_DIR: a.p.root, ALFRED_CODE_HOOKS_OFF: 'guard-unapproved-dispatch:cap' },
         input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: a.sid, cwd: a.p.root, transcript_path: file,
             tool_input: { subagent_type: 'dotnet-implementer', description: 'Build task 1', prompt: `plan: ${plan}\nBuild task 1.` } }) });
 }
@@ -91,10 +108,20 @@ test('a plan id with an outward word is answered and opens its seats, in both fl
 
 test('another plan is refused', () => refused(dispatch(good(), 'other-plan')));
 
-test('a hand-written record with no call in the transcript is refused', () =>
+// A row that writes its own record: the good one opens first, so a gate that reads no record fails by its verdict.
+const recordRow = (a: Asked, over: Row = {}) => `${JSON.stringify({ planId: 'csv-export', toolUseId: a.id, at: new Date().toISOString(), ...over })}\n`;
+const recorded = () =>
 {
     const a = good();
-    fs.writeFileSync(recordOf(a), `${JSON.stringify({ planId: 'other-plan', toolUseId: 'toolu_none', at: new Date().toISOString() })}\n`);
+    written(recordOf(a), recordRow(a));
+    opens(dispatch(a, 'csv-export'));
+    return a;
+};
+
+test('a hand-written record with no call in the transcript is refused', () =>
+{
+    const a = recorded();
+    written(recordOf(a), recordRow(a, { planId: 'other-plan', toolUseId: 'toolu_none' }));
     refused(dispatch(a, 'other-plan'));
 });
 
@@ -141,9 +168,9 @@ test('an approval to build in this session writes no record', () =>
 
 test('another session\'s record, a garbage row and a torn row are refused', () =>
 {
-    const a = good();
-    const row = fs.readFileSync(recordOf(a), 'utf8');
-    fs.writeFileSync(recordOf({ ...a, sid: 'someone-else' }), row);
+    const a = recorded();
+    const row = recordRow(a);
+    written(recordOf({ ...a, sid: 'someone-else' }), row);
     for (const text of ['', 'not json\n', row.slice(0, 20), 'null\n'])
     {
         fs.writeFileSync(recordOf(a), text);
@@ -153,10 +180,141 @@ test('another session\'s record, a garbage row and a torn row are refused', () =
 
 test('with a run marker open the verdict is today\'s', () =>
 {
-    const a = good();
+    const a = recorded();
     fs.rmSync(recordOf(a));
     openRun(a.p, a.sid);
     opens(dispatch(a, 'csv-export', []));
+});
+
+// --- what takes an approval back
+const said = (text: string): Row => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: text } });
+const queued = (text: string, kind = 'human'): Row => ({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind }, prompt: text } });
+
+test('a later ask that names the plan takes the approval back', () =>
+{
+    const a = recorded();
+    for (const question of [SOLVE(planLine('csv-export')), 'Rebuild csv-export from the start?'])
+    {
+        const later: Row = { type: 'assistant', message: { id: 'm2', content: [{ type: 'tool_use', id: 'toolu_later', name: 'AskUserQuestion', input: { questions: [q(question, ['Yes', 'No'])] } }] } };
+        refused(dispatch(a, 'csv-export', asked(a), [later]));
+    }
+});
+
+test('a recorded call whose answer is no build label is refused', () =>
+{
+    const a = recorded();
+    refused(dispatch(a, 'csv-export', [callRow(a), answerRow({ ...a, label: 'Not yet - changes needed' })]));
+});
+
+test('a plan stamp that holds no consent refuses, and a consent stamp passes', () =>
+{
+    const a = recorded();
+    const stamp = path.join(a.p.root, '.alfred', 'state', 'approvals', 'csv-export', 'APPROVAL');
+    for (const text of ['DECLINED csv-export - "not this one"\n', 'REVOKED\n', 'on hold\n', ''])
+    {
+        written(stamp, text);
+        refused(dispatch(a, 'csv-export'));
+    }
+    written(stamp, 'APPROVED csv-export - "go"\n');
+    opens(dispatch(a, 'csv-export'));
+});
+
+test('a completed plan is refused, by its own line or its status file, and so is a plan that is gone', () =>
+{
+    const a = recorded();
+    const md = path.join(a.p.root, planPath('csv-export'));
+    const plan = fs.readFileSync(md, 'utf8');
+    written(md, `${plan}- [x] 1. Build it\n`);
+    opens(dispatch(a, 'csv-export'));
+    written(md, `${plan}\nCompleted: 2026-12-01\n`);
+    refused(dispatch(a, 'csv-export'));
+    written(md, plan);
+    const status = path.join(path.dirname(md), 'status.json');
+    for (const text of ['garbage', JSON.stringify({ ...emptyStatus('csv-export', '2026-12-01T10:00:00Z'), completedAt: '2026-12-01T10:00:00Z' })])
+    {
+        written(status, text);
+        refused(dispatch(a, 'csv-export'));
+    }
+    fs.rmSync(status);
+    fs.rmSync(md);
+    refused(dispatch(a, 'csv-export'));
+});
+
+test('a record with a stale, missing, unreadable or future time is refused', () =>
+{
+    const a = recorded();
+    for (const at of [new Date(Date.now() - 9 * 3600000).toISOString(), undefined, 'yesterday', new Date(Date.now() + 3600000).toISOString()])
+    {
+        written(recordOf(a), recordRow(a, { at }));
+        refused(dispatch(a, 'csv-export'));
+    }
+});
+
+const WITHDRAWS = [
+    'no', 'not yet', 'later', 'stop', 'wait', 'hold on', 'ok, stop there', 'actually hold off', 'cancel it', 'never mind', 'don\'t build yet', 'do not start the seats',
+    'change the plan first', 'not this plan', 'not that one', 'the plan is wrong', 'I have doubts about csv-export', 'what does the plan say about quotes?',
+    'do not go ahead', 'don\'t run it', 'no, don\'t', 'not yet, let me read it first',
+    '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>off</command-args>',
+];
+const LEAVES = [
+    'continue', 'ok', 'go on', 'do not forget the tests', 'the button is not blue', 'no need to ask again', 'add a stop button to the toolbar', 'don\'t stop until the tests pass',
+    'never commit the env file', 'use the other file instead', 'the last run was not green', 'there is no changelog yet', 'yes, build the plan', 'go ahead with the csv-export plan',
+];
+for (const [name, rows, verdictOf] of [['takes the approval back', WITHDRAWS, refused], ['leaves the approval standing', LEAVES, opens]] as const)
+{
+    test(`a later message that ${name}, typed or queued`, () =>
+    {
+        const a = recorded();
+        const wrong = rows.flatMap((text) => [said(text), queued(text)].flatMap((row) =>
+        {
+            try { verdictOf(dispatch(a, 'csv-export', asked(a), [row])); return []; } catch { return [`${row.type}: ${text}`]; }
+        }));
+        assert.deepStrictEqual(wrong, []);
+    });
+}
+
+test('a task notice is no message of the user\'s', () =>
+{
+    const a = recorded();
+    opens(dispatch(a, 'csv-export', asked(a), [queued('<task-notification>\n<status>stopped, no output</status>\n</task-notification>', 'task-notification')]));
+});
+
+test('a row cut short after the approval is refused', () =>
+{
+    const a = recorded();
+    refused(dispatch(a, 'csv-export', asked(a), [], '{"type":"user","message":{"content":"sto'));
+});
+
+test('a hook source anywhere but the row\'s own is refused', () =>
+{
+    const a = recorded();
+    const moved = answerRow(a, null);
+    refused(dispatch(a, 'csv-export', [callRow(a), { ...moved, toolUseResult: { ...moved.toolUseResult as Row, permissionDecision: { source: 'hook' } } }]));
+});
+
+// --- the labels that name seats are the templates' own
+test('the seat labels are the ones the plan asks of the two flows offer', () =>
+{
+    const found = new Set<string>();
+    for (const skill of ['task-solve', 'task-solve-cross'])
+    {
+        const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', skill, 'SKILL.md'), 'utf8');
+        for (const [, block] of text.matchAll(/^[ \t]*```ask[ \t]*\r?\n([\s\S]*?)^[ \t]*```/gm))
+        {
+            const [question, ...options] = block!.split('\n').map((l) => l.trim()).filter(Boolean);
+            // an ask that approves a build through seats ends on the Plan line
+            if (/^- '(?:Approve|Build as planned)[^']* seats|^- 'Approve and build/m.test(options.join('\n'))) assert.match(question!, /Plan: `<plan path>`$/, `${skill}: a plan ask with no Plan line`);
+            if (!/Plan: `<plan path>`$/.test(question!)) continue;
+            for (const option of options)
+            {
+                const label = (/^- '(.+?)' - /.exec(option)?.[1] || '').replace(/\s*\(Recommended\)$/, '');
+                if (label && !/in this session|^Not yet|fresh session|^Changes needed|^Change/i.test(label)) found.add(label);
+            }
+        }
+    }
+    assert.deepStrictEqual([...found].sort(), [...SEAT_LABELS].sort());
+    for (const label of SEAT_LABELS) assert.ok(namesSeats(`${label} (Recommended)`), label);
+    for (const label of ['Approve - review the seats first', 'Not yet - no seats', 'Approve - build in this session', 'approve and build']) assert.ok(!namesSeats(label), label);
 });
 
 // --- the ask alone
