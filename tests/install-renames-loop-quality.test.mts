@@ -157,6 +157,72 @@ test('beside a project\'s own loop-quality the change of meaning is not said, an
     }
 });
 
+// THE OVERRIDES AND THE ROWS that name an old loop. Each row starts from a v3.28.0 with all three switched off.
+const OFF = Object.fromEntries(OLD.map((n) => [n, 'off']));
+const settingsOf = (repo: string) => JSON.parse(text(path.join(repo, '.claude', 'settings.json')) || '{}') as { skillOverrides?: Record<string, string>; permissions?: Record<string, string[]> };
+const plantSettings = (repo: string, extra: Record<string, string[]> = {}): void =>
+{
+    const json = settingsOf(repo);
+    const permissions = { ...json.permissions };
+    for (const [key, rows] of Object.entries(extra)) permissions[key] = [...(permissions[key] ?? []), ...rows];
+    fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), JSON.stringify({ ...json, permissions, skillOverrides: { ...OFF } }));
+};
+const plantOwn = (repo: string, name: string): void =>
+{
+    const file = path.join(repo, '.claude', 'skills', name, 'SKILL.md');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `---\nname: ${name}\n---\nmy own loop\n`);
+};
+const overridesAfter = (before: (repo: string) => void) =>
+{
+    const { steps, outs } = seedRun(['install', 'update', 'update'], SEL, { ...over('project', 2), each: (repo, i) =>
+    {
+        if (i === 0) before(repo);
+        return settingsOf(repo).skillOverrides ?? {};
+    } });
+    return { after: steps[1], again: steps[2], outs: outs.map(String) };
+};
+
+test('a project\'s own loop-quality is never switched off by the old loops\' keys', skipWithout('v3.28.0'), () =>
+{
+    const { after, again, outs } = overridesAfter((repo) => { plantOwn(repo, 'loop-quality'); plantSettings(repo); });
+    assert.deepStrictEqual([after, again], [{}, {}], outs[1]);
+    assert.doesNotMatch(outs[1]!, /re-keyed/);
+    for (const old of OLD) assert.match(outs[1]!, new RegExp(`skillOverrides ${old} \\('off'\\) dropped - loop-quality is the project's own skill`), old);
+    // Nothing is called adopted that is not installed.
+    assert.doesNotMatch(outs[2]!, /adopting skill loop-quality/);
+});
+
+test('switched-off loops that stay in git keep their keys, and the value still reaches loop-quality', skipWithout('v3.28.0'), () =>
+{
+    const { after, again, outs } = overridesAfter((repo) => { plantSettings(repo); commit(repo); });
+    assert.deepStrictEqual([after, again], [{ ...OFF, 'loop-quality': 'off' }, { ...OFF, 'loop-quality': 'off' }], outs[1]);
+});
+
+test('an own loop under an old name keeps its key, and is not called the old command\'s heir', skipWithout('v3.28.0'), () =>
+{
+    const { after, outs } = overridesAfter((repo) => { plantOwn(repo, 'loop-code-quality'); plantSettings(repo); });
+    assert.deepStrictEqual(after, { 'loop-code-quality': 'off', 'loop-quality': 'off' }, outs[1]);
+    assert.match(outs[1]!, CHANGED);
+    assert.doesNotMatch(outs[1]!, /is the old \/loop-code-quality/);
+});
+
+test('a permission row that names an old loop is named with its new spelling, and left as it is', skipWithout('v3.28.0'), () =>
+{
+    const rows = { deny: [`Skill(${OLD[2]})`], allow: [`Skill(${OLD[1]}:*)`], ask: [`Skill(${OLD[0]})`] };
+    const { steps, outs } = seedRun(['install', 'update'], SEL, { ...over('project'), each: (repo, i) =>
+    {
+        if (i === 0) plantSettings(repo, rows);
+        return settingsOf(repo).permissions ?? {};
+    } });
+    for (const [key, held] of Object.entries(rows)) for (const row of held)
+    {
+        assert.ok(steps[1]![key]?.includes(row), `${key} keeps ${row}`);
+        assert.ok(String(outs[1]).includes(`permissions.${key} holds ${row}`), `${row} is named: ${outs[1]}`);
+        assert.ok(String(outs[1]).includes(row.replace(/loop-[a-z-]+/, 'loop-quality')), `${row} has its new spelling`);
+    }
+});
+
 test('a fresh install that picks nothing of quality still holds the loop and its captures', () =>
 {
     const { steps } = seedRun(['install'], SEL, { plugins: PLUGINS, args: [['--scope', 'project']], each: held });

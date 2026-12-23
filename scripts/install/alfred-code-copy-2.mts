@@ -177,16 +177,23 @@ function membersHeld(ctx: Ctx, locked: boolean | 'off' | null): Held
 // of them, or that older copy, hears the change of meaning from the run that puts the one loop there. A run that finds the loop in place says
 // nothing, so it is said once also where an old copy stays (tracked in git, or edited). Beside the project's own loop-quality the stack's
 // loop is not installed, which that skill's `kept` line says, so the new command's meaning is not named.
-function sayLoopParts(ctx: Ctx): void
+// The disk is read before the prunes, and the line is written after them: an old code loop that stayed still answers its
+// own command, so `/loop-quality code` is not called its heir.
+function loopPartsLine(ctx: Ctx): () => void
 {
-    if (foreignSkill(ctx, 'loop-quality')) return;
+    const silent = (): void => {};
+    if (foreignSkill(ctx, 'loop-quality')) return silent;
     const now = path.join(ctx.skillsDir, 'loop-quality', 'SKILL.md');
     const there = fs.existsSync(now);
     const older = there && recordOf(ctx.records, 'skill', 'loop-quality') !== null && !fs.readFileSync(now, 'utf8').includes('quality-run.js');
-    if (there && !older) return;
+    if (there && !older) return silent;
     const olds = Object.entries(ctx.manifest.renamed.skills || {}).filter(([, to]) => to === 'loop-quality').map(([old]) => old);
-    if (!older && !olds.some((old) => fs.existsSync(path.join(ctx.skillsDir, old)))) return;
-    ctx.log('  loop-quality: /loop-quality with no type now runs architecture, code and tests; /loop-quality code is the old /loop-code-quality');   // legacy
+    if (!older && !olds.some((old) => fs.existsSync(path.join(ctx.skillsDir, old)))) return silent;
+    return () =>
+    {
+        const heir = fs.existsSync(path.join(ctx.skillsDir, 'loop-code-quality', 'SKILL.md')) ? '' : '; /loop-quality code is the old /loop-code-quality';   // legacy
+        ctx.log(`  loop-quality: /loop-quality with no type now runs architecture, code and tests${heir}`);
+    };
 }
 
 function copyKinds(ctx: Ctx, closure: ReturnType<typeof plugins.resolveStackPlugins>): void
@@ -203,9 +210,10 @@ function copyKinds(ctx: Ctx, closure: ReturnType<typeof plugins.resolveStackPlug
         : copy.installFromSource({ sourceDir: ctx.source.dir, subdir: path.join('stack', 'agents'), label: 'agent', destDir: dir, files: [`${n}.md`], folder: true, render: copyRender(ctx, 'agent'), log: () => {}, note: ctx.note }));
     const away = { skills: childAway(ctx, 'skills', plugin ? closure.extraSkills : ctx.lists.skills.map((e) => e.split('|').pop() ?? ''), skillAt), agents: childAway(ctx, 'agents', plugin ? closure.extraAgents : ctx.lists.agents.map((a) => a.replace(/\.md$/, '')), agentAt) };
     const skillNames = [...new Set([...ctx.lists.skills.map((e) => e.split('|').pop() ?? ''), ...ctx.held.skills])].filter((n) => !away.skills.has(n));
-    sayLoopParts(ctx);
+    const sayLoopParts = loopPartsLine(ctx);
     pruneCopies(ctx, ctx.skillsDir, ctx.manifest.retired.skills, 'skill', 'retired upstream', { keepTracked: true, keep: retiredKeep(ctx, 'skill', ctx.skillsDir) });
     pruneCopies(ctx, agentsDir, ctx.manifest.retired.agents, 'agent', 'retired upstream', { keepTracked: true, keep: retiredKeep(ctx, 'agent', agentsDir) });
+    sayLoopParts();
     if (ctx.routes.skills)
     {
         // Every skill and every seat is a library copy on this route: a library item this run did not pick is

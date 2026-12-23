@@ -1790,6 +1790,7 @@ Nothing to do in an installed project beyond the update.
 - `.` is the root's own code, for a root that holds source beside its projects: `/loop-quality code .`. `all` does not hold it.
 - It commits only where you type it or say yes: `/loop-quality all commit after each type`.
 - An open RESUME BLOCK of an old loop: type the new command with the same target. It starts at round 1 again: the old block's round count is not carried. For a staged one type `/loop-quality code staged`, then say in a message of its own to go on from `RUN-STATE.md`. Your quality docs, decision log and `loops/` prompts are unchanged.
-- `skillOverrides` for the three carry over only where all three held the same value. An override in your account settings is yours to rename.
+- `skillOverrides` for the three carry over only where all three held the same value. A key whose old skill stays on disk (yours, or tracked in git) stays too. Beside your own `loop-quality` no key is written under that name. An override in your account settings is yours to rename.
+- A `permissions` row such as `Skill(<old loop>)` is named with its new spelling and left as it is: edit it yourself.
 - A copy under a renamed name that the stamp holds no hash of is moved to `<data root>/backup/<date>/`, not deleted, and the log names both places. Your own skill or seat under such a name stays. So does any unrecorded copy under a retired name.
 - `/capture-quality <word>` where the word is no type and no path is now refused with the types named, in place of a run of all three.

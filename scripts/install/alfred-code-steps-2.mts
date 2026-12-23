@@ -254,7 +254,7 @@ export function dropAndClosure(ctx: InstallerContext, stackListing: Effective, l
     // A layer the closure brought in is carried now, so the locked set joins it in THIS run - adopted only by the
     // next update, one update was not the fixed point.
     // An always seat this run's --drop switched off is not adopted back (its deny lands only now).
-    const adopted = selection.adoptAlways({ lines: closed, always: ctx.always, log: (m: string) => log(ctx, m), deny: back.deny, coreOn: plugins.corePluginOn(ctx.routes) && [null, 'plugin'].includes(stampLayer.readSeatsRoute(ctx.stampFile)) })
+    const adopted = selection.adoptAlways({ lines: closed, always: ctx.always, log: (m: string) => log(ctx, m), deny: back.deny, coreOn: plugins.corePluginOn(ctx.routes) && [null, 'plugin'].includes(stampLayer.readSeatsRoute(ctx.stampFile)), foreignSkill: ctx.skillCheck.foreign })
         .filter((l) => closed.includes(l) || !drops.includes(l));
     if (adopted.length > closed.length)
         closed = close(ctx, back, graph, closeDeny, adopted, [...from, ...adopted.filter((l) => !closed.includes(l))], (m: string) => log(ctx, m));

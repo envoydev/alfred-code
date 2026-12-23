@@ -41,41 +41,87 @@ export const plainSpelling = (o: Record<string, unknown>, to: string, renamed: R
     return Object.keys(skills).find((from) => skills[from] === to && !Object.hasOwn((renamed && renamed.topics) || {}, from) && Object.hasOwn(o, from));
 };
 
-export function rekeyOverrides(data: Settings, renamed: Renamed | null | undefined, log: Log, label: string): boolean
+// What the project's skills folder says about a name, once the run's prunes are done. `own`: the skill there is the
+// project's own, so the stack writes no key for it. `stays`: the skill is still on disk, so its key still switches it.
+export type OnDisk = { own: (name: string) => boolean, stays: (name: string) => boolean };
+const NOTHING_ON_DISK: OnDisk = { own: () => false, stays: () => false };
+
+export function rekeyOverrides(data: Settings, renamed: Renamed | null | undefined, log: Log, label: string, onDisk: OnDisk = NOTHING_ON_DISK): boolean
 {
     const o = data && data.skillOverrides;
     if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
     let changed = false;
     const topics = (renamed && renamed.topics) || {};
+    // An old key goes with its skill; one whose skill stays on disk keeps it, or that skill would come back on.
+    const drop = (from: string): void => { if (!onDisk.stays(from)) { delete o[from]; changed = true; } };
+    const forOwn = (from: string, to: string): void =>
+    {
+        if (onDisk.stays(from)) return;
+        log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) dropped - ${to} is the project's own skill, so the stack writes no key for it`);
+        drop(from);
+    };
     for (const to of mergedNames(renamed))
     {
         const m = mergedOverride(o, to, renamed);
         if (!m.olds.length) continue;
+        if (onDisk.own(to)) { for (const from of m.olds) forOwn(from, to); continue; }
         const kept = Object.hasOwn(o, to);
         const never = noPartSwitch(to, renamed);
-        if (!kept && m.carry) o[to] = m.value;
+        if (!kept && m.carry) { o[to] = m.value; changed = true; }
         const spelling = kept ? undefined : plainSpelling(o, to, renamed);
         const takes = spelling && `it takes ${quoted(o[spelling])} from ${spelling}`;
         for (const from of m.olds)
         {
-            if (never) log(`  !! ${label}: skillOverrides ${from}: ${quoted(o[from])} has no key after the merge - ${to} has no per-part switch; ${kept ? `it stays ${quoted(o[to])}` : takes || 'it stays unset'}`);
+            const stays = onDisk.stays(from);
+            const also = stays ? `; ${from} keeps its key, its skill is still here` : '';
+            // A kept key that the new one already covers has nothing to say.
+            if (stays && kept) continue;
+            if (never) log(`  !! ${label}: skillOverrides ${from}: ${quoted(o[from])} has no key after the merge - ${to} has no per-part switch; ${kept ? `it stays ${quoted(o[to])}` : takes || 'it stays unset'}${also}`);
             // R129 (burn-down 2026-11-04): a held new key keeps its value - the old one is dropped, never re-keyed
             else if (kept) log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) dropped - ${to} already holds ${quoted(o[to])}`);
-            else if (m.carry) log(`  ${label}: skillOverrides ${from} re-keyed ${to} (the skill was renamed)`);
-            else log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) not carried - ${to} holds ${partsWord(to, renamed)} parts; ${takes || `set ${to} yourself to switch them all`}`);
-            delete o[from];
+            else if (m.carry) log(stays ? `  ${label}: skillOverrides ${from} (${quoted(o[from])}) set for ${to} too${also}` : `  ${label}: skillOverrides ${from} re-keyed ${to} (the skill was renamed)`);
+            else log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) not carried - ${to} holds ${partsWord(to, renamed)} parts; ${takes || `set ${to} yourself to switch them all`}${also}`);
+            drop(from);
         }
-        changed = true;
     }
     // the merge loop ran first: an older plain spelling of a merged skill carries now, unless a part's value got there
     for (const [from, to] of Object.entries((renamed && renamed.skills) || {}))
     {
         if (Object.hasOwn(topics, from) || !Object.hasOwn(o, from)) continue;
-        const held = Object.hasOwn(o, to);
-        if (held) log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) dropped - ${to} already holds ${quoted(o[to])}`);
-        else { o[to] = o[from]; log(`  ${label}: skillOverrides ${from} re-keyed ${to} (the skill was renamed)`); }
-        delete o[from];
-        changed = true;
+        if (onDisk.own(to)) { forOwn(from, to); continue; }
+        const stays = onDisk.stays(from);
+        if (Object.hasOwn(o, to))
+        {
+            if (stays) continue;
+            log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) dropped - ${to} already holds ${quoted(o[to])}`);
+        }
+        else
+        {
+            o[to] = o[from];
+            changed = true;
+            log(stays ? `  ${label}: skillOverrides ${from} (${quoted(o[from])}) set for ${to} too; ${from} keeps its key, its skill is still here` : `  ${label}: skillOverrides ${from} re-keyed ${to} (the skill was renamed)`);
+        }
+        drop(from);
     }
     return changed;
+}
+
+// A `permissions` row that names an old merged skill guards nothing under the new name. It is the person's row: named
+// with its new spelling, never changed.
+const SKILL_ROW = /^Skill\(([\w-]+:(?!\*))?([a-z0-9-]+)((?::\*| [^)]*)?)\)$/;
+export function nameSkillRows(data: Settings, renamed: Renamed | null | undefined, log: Log, label: string, onDisk: OnDisk = NOTHING_ON_DISK): void
+{
+    const held: unknown = data && data.permissions;
+    if (!held || typeof held !== 'object') return;
+    for (const key of ['allow', 'ask', 'deny'])
+    {
+        const rows: unknown = (held as Record<string, unknown>)[key];
+        for (const row of Array.isArray(rows) ? rows : [])
+        {
+            const [, plugin = '', name = '', rest = ''] = (typeof row === 'string' && SKILL_ROW.exec(row)) || [];
+            const to = renamed && Object.hasOwn((renamed.topics) || {}, name) ? renamed.skills?.[name] : undefined;
+            if (!to || onDisk.own(to)) continue;
+            log(`  !! ${label}: permissions.${key} holds ${String(row)}, a skill this release renamed - the new spelling is Skill(${plugin}${to}${rest}); the row is left as it is`);
+        }
+    }
 }

@@ -454,7 +454,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             // An always seat stays the selection's word - its off-switch is the deny the walk's answer writes.
             const atRoot = rootRules(ctx);
             if (atRoot?.notice) log(ctx, atRoot.notice);
-            const adoptedSel = selection.adoptAlways({ lines: closedSel, always: ctx.always, log: (m: string) => log(ctx, m), coreOn: false, label: 'selection', workspaceRoot: atRoot !== null });
+            const adoptedSel = selection.adoptAlways({ lines: closedSel, always: ctx.always, log: (m: string) => log(ctx, m), coreOn: false, label: 'selection', workspaceRoot: atRoot !== null, foreignSkill: ctx.skillCheck.foreign });
             if (adoptedSel.length > closedSel.length) closedSel = selection.closeSelection(adoptedSel, { graph: selGraph, log: (m: string) => log(ctx, m) });
             const chosen = selection.parseSelection(closedSel.join('\n'));
             ctx.picked = chosen;

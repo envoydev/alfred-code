@@ -18,7 +18,7 @@ import { wiringsOf, specParts, ledgerEnv, releaseWirings, unwireIds } from './se
 import { foldDispatchers, ATTRIBUTION_OFF } from './settings-hook-table.mts';
 import { hookCommand, wireHooks } from './settings-hooks.mts';
 import { removeSeatDenies } from './settings-deny.mts';
-import { rekeyOverrides, mergedOverride, noPartSwitch, plainSpelling, quoted, partsWord } from './settings-overrides.mts';
+import { rekeyOverrides, nameSkillRows, mergedOverride,noPartSwitch, plainSpelling, quoted, partsWord } from './settings-overrides.mts';
 import { moveVariables, unfitValue } from './settings-variables.mts';
 import { BY_STACK_KEY } from './hooks-off-constants.mts';
 import type { SettingsWriteContext } from './settings-write-context.mts';
@@ -39,7 +39,7 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
         file, hookSpecs = [], retiredHooks = [], retiredDeny = [],
         seatNames = [],
         docsPath = null, autoCompact = null, hooksOff, hooksAnswered = false, hooksOffInputs = null, renamed = null,
-        inheritedOverrides = null, sharedFile = null, attribution = null, worktreeBase = null, skillBudget = null, compactWindows = null,
+        inheritedOverrides = null, onDisk = undefined, sharedFile = null,attribution = null, worktreeBase = null, skillBudget = null, compactWindows = null,
         variablesFile = null, keepOwn = false, routeKey = null, note = () => {}, report = null,
         agentsMine = null, agentsTeam = false, heldUnread = false,
     } = opts;
@@ -161,7 +161,8 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     // older install wrote - for a seat this release ships, retired or renamed (`seatNames`) - go, ledgered or not; a row naming
     // any other seat, and every other permission row, is the user's and stays.
     if (ctx.deny && removeSeatDenies(ctx.data.permissions, seatRows, ctx.label, ctx.log, { report })) ctx.changed = true;
-    if (rekeyOverrides(ctx.data, renamed, ctx.log, ctx.label)) ctx.changed = true;
+    if (rekeyOverrides(ctx.data, renamed, ctx.log, ctx.label, onDisk)) ctx.changed = true;
+    nameSkillRows(ctx.data, renamed, ctx.log, ctx.label, onDisk);
 
     if (approvals(ctx, ctx.data, ctx.label)) ctx.changed = true;
 
@@ -366,7 +367,8 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
             const part = Object.hasOwn(topics, from);
             if (!Object.hasOwn(inheritedOverrides, from) || Object.hasOwn(inheritedOverrides, to) || (part && said.has(to))) continue;
             const mine = (ctx.data.skillOverrides && typeof ctx.data.skillOverrides === 'object' && !Array.isArray(ctx.data.skillOverrides)) ? ctx.data.skillOverrides : null;
-            if (mine && Object.hasOwn(mine, to)) continue;
+            // No key for the project's own skill: the shared file is not this run's to clean, so nothing more is said.
+            if ((mine && Object.hasOwn(mine, to)) || onDisk?.own(to)) continue;
             if (ctx.data.skillOverrides !== undefined && !mine) break;
             const m = part ? mergedOverride(inheritedOverrides, to, renamed) : { carry: true, value: inheritedOverrides[from], olds: [from] };
             if (part) said.add(to);
@@ -413,7 +415,8 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
                 retireAndReseed(shared.env, ctx.migrations, ctx.log, sharedName);
                 respellHooksOff(shared.env, (renamed && renamed.hooks) || {}, ctx.log, sharedName);
             }
-            if (!inheritedOverrides) rekeyOverrides(shared, renamed, ctx.log, sharedName);
+            if (!inheritedOverrides) rekeyOverrides(shared, renamed, ctx.log, sharedName, onDisk);
+            nameSkillRows(shared, renamed, ctx.log, sharedName, onDisk);
             // At project and user scope the team file was the stack's until this stage: the docs step's removal, a retired
             // server's approval and a seat's deny row still reach what an older install left there.
             if (keepOwn && docsPath && docsPath.remove && plain(shared.env) && Object.hasOwn(shared.env, 'ALFRED_CODE_DOCS_PATH'))
