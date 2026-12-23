@@ -124,7 +124,23 @@ export const WAIVER_WORDS = /\b(?:skip|skips|skipping|skipped|waive[sd]?|waiving
 // and 'file' edit one), 'up' may follow it and one word may sit before the noun ('open up a draft PR'), no question or
 // negation leads it ('did you', 'never'), and the noun is not followed by what is ABOUT the PR (its description,
 // template, comment, review, title, body, link or page) or by 'in the browser'.
-export const CONSENT_PR = /(?<!\b(?:did|didn't|do|does|don't|never|not|no)\s+(?:you\s+|we\s+|i\s+)?)\b(?:open|opens|opening|create|creates|creating|raise|raises|raising|submit|submits|submitting)(?:\s+up)?\s+(?:(?:a|an|the)\s+)?(?:[\w-]+\s+)?(?:PR|pull[\s-]?request)s?\b(?!\s+(?:description|template|comment|review|title|body|link|page)s?\b|\s+in\s+(?:the\s+)?browser\b)/i;
+// 'produce' and 'make' ask too (a user's 'produce a PR' was refused for seven hours), read more narrowly: only as a
+// request (at a clause start or after a request word, never a question, a condition or a third party's act), and with
+// nothing after the noun that sizes or changes it ('make the PR smaller'). 'prepare a PR' asks for its text alone.
+const PR_NOUN = String.raw`(?:PR|pull[\s-]?request)s?\b`;
+const PR_OPENED_VERBS = String.raw`(?:open|opens|opening|create|creates|creating|raise|raises|raising|submit|submits|submitting)(?:\s+up)?\s+(?:(?:a|an|the)\s+)?(?:[\w-]+\s+)?${PR_NOUN}(?!\s+(?:description|template|comment|review|title|body|link|page)s?\b|\s+in\s+(?:the\s+)?browser\b)`;
+const PR_SIZING = String.raw`(?:smaller|shorter|bigger|longer|larger|easier|clearer|better|simpler|tidier|more|less|readable|reviewable|ready|green|pass)`;
+const PR_END = String.raw`(?![^.!?;,:\n]*\b${PR_SIZING}\b)(?=[ \t]*(?:$|[.!?;,:)\n]|\s[-\u2013\u2014]\s|\s(?:about|for|from|against|into|to(?!\s+be\b)|now|please|too|then|as\s+well|of\s+(?:it|this|that|these|those|them)|and\s+(?:then\s+)?(?:push|merge|commit))\b))`;
+const PR_NOT_ASKED = String.raw`(?<!(?:^|[.!?;,:\n])\s*(?:if|when|whenever|whether|how|what|why|who|which|unless|before|after|once|until|did|does|do\s+you|should|is|are|was|were|has|have)\b[^.!?;,:\n]*)`;
+const PR_ASKS = String.raw`(?<=(?:^|[.!?;,\n]|\s[-\u2013\u2014]\s|\b(?:please|and|then|also|now|just|but|ok|okay|yes|let'?s|let\s+us|ahead\s+and|(?:can|could|would|will)\s+you|(?:want|like|need)(?:\s+(?:you|us))?\s+to))[ \t]*)`;
+const PR_ASKS_ING = String.raw`(?<=(?:^|[.!?;,\n]|\b(?:please|start|begin|continue|keep|(?:go\s+ahead|proceed)\s+with|finish\s+by))[ \t]*)`;
+const PR_ARTICLE = String.raw`(?:(?:a|an|the)\s+)?`;
+const PR_MADE_VERBS = String.raw`${PR_NOT_ASKED}(?:${PR_ASKS}(?:produce\s+${PR_ARTICLE}(?:(?!no\s)[\w-]+\s+)?|make\s+${PR_ARTICLE})|${PR_ASKS_ING}(?:(?:produces|producing)\s+${PR_ARTICLE}(?:(?!no\s)[\w-]+\s+)?|(?:makes|making)\s+${PR_ARTICLE}))${PR_NOUN}${PR_END}`;
+export const CONSENT_PR = new RegExp(String.raw`(?<!\b(?:did|didn't|do|does|don't|never|not|no)\s+(?:you\s+|we\s+|i\s+)?)\b(?:${PR_OPENED_VERBS}|${PR_MADE_VERBS})`, 'i');
+// The pull request refused: 'do not produce a PR', 'make no PR'. It takes the push's consent, never the commit's.
+export const PR_REFUSED = new RegExp(String.raw`\b(?:not|never|don'?t)\s+(?:open|create|raise|submit|produce|make)(?:\s+up)?\s+(?:(?:a|an|the|any)\s+)?(?:[\w-]+\s+)?${PR_NOUN}(?![^.!?;,:\n]*\b${PR_SIZING}\b|\s+(?:description|template|comment|review|title|body|link|page)s?\b)|\b(?:open|create|raise|submit|produce|make)(?:\s+up)?\s+no\s+(?:[\w-]+\s+)?${PR_NOUN}`, 'i');
+export const PREPARED_PR = new RegExp(String.raw`\bprepar(?:e|es|ing)\s+${PR_ARTICLE}(?:[\w-]+\s+)?${PR_NOUN}`, 'i');
+export const PREPARE_HINT = 'preparing a pull request asks for its text, not the publish - to open the gate, say \'open the PR\'';
 // A quote is read to its OWN closing mark: an apostrophe inside double quotes ("let's open a PR", "don't push") is text,
 // not the end (review re-verify N3). Consent is then read per CLAUSE and per GATE (re-verify 2 R2-M3: a deferral
 // anywhere refused 'commit now, push later', a clause ran across ' - ' and 'but', and 'push is not needed', 'stop
@@ -301,6 +317,7 @@ export function consentIn(text: string, gate: string | undefined, detail?: { ref
   if (text.length > CONSENT_QUOTE_CAP || foreignQuote(text)) return false;
   const clean = text.replace(POSITIVE_IDIOM, (m) => ' '.repeat(m.length));
   const bounds = clauseBoundsOf(clean);
+  if (gate === 'PUSH-GATE' && PR_REFUSED.test(clean)) { if (detail) detail.refused = true; return false; }
   let ownHit = false;
   let otherHit = false;
   let genericHit = false;

@@ -1,0 +1,80 @@
+// The words that ask for a pull request and so for its push, and the refusals that name what passes. Through the hook's
+// real entry and on the readers. Synthetic data only.
+import test from 'node:test';
+import { isolateHookSuite, legacyBlock, REVIEW_ROW } from '../scripts/hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { consentIn } from '../stack/hooks/guard-ungated-commit-receipts.mts';
+isolateHookSuite();
+
+const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-consent-pr-'));
+process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+
+// a clone one commit ahead of its remote
+const dir = path.join(TMP, 'repo');
+spawnSync('git', ['init', '-q', '--bare', path.join(TMP, 'remote.git')]);
+spawnSync('git', ['clone', '-q', path.join(TMP, 'remote.git'), dir]);
+const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+fs.writeFileSync(path.join(dir, 'seed.txt'), 'seed\n');
+git('add', '-A'); git('commit', '-qm', 'seed'); git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main');
+fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+git('add', '-A'); git('commit', '-qm', 'second');
+
+let n = 0;
+const gateFile = path.join(dir, '.alfred', 'state', 'approvals', 'PUSH-GATE');
+// `git push` under a receipt quoting `quote`, after the user typed `typed`; no receipt where `quote` is null
+function push(typed: string, quote: string | null) {
+  const tp = path.join(TMP, `t-${++n}.jsonl`);
+  fs.writeFileSync(tp, `${[REVIEW_ROW, JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: typed } })].join('\n')}\n`);
+  fs.mkdirSync(path.dirname(gateFile), { recursive: true });
+  if (quote === null) fs.rmSync(gateFile, { force: true });
+  else fs.writeFileSync(gateFile, `VERIFIED review-code\nauthorized: "${quote}"\nhead: ${git('rev-parse', 'HEAD').stdout.trim()}\nspec: 1 commit\nlive-probe: NOT RUN - fixture\nfindings: none\n`);
+  return legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `pr-${n}`, tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: dir, transcript_path: tp }),
+    cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }));
+}
+
+const YES = ['commit this and produce a PR about it', 'produce pr', 'make a pr', 'make the PR', 'commit and then make a pull request',
+  'can you make a PR', 'please produce a draft PR', 'go ahead with making a PR', 'make a PR to main'];
+const NO = ['make the PR smaller', 'make the PR description shorter', 'did you make a PR?', 'have you created pr?', 'why did it produce a PR?',
+  'do not produce a PR', 'commit it but make no PR', 'prepare a pull request', 'the script produces a PR body',
+  'produce a PR summary', 'make the PR easier to review', 'the job makes a PR'];
+
+for (const text of YES) {
+  test(`opens the push: ${text}`, () => {
+    assert.equal(consentIn(text, 'PUSH-GATE'), true, 'consentIn');
+    const r = push(text, text);
+    assert.equal(r.status, 0, String(r.stderr));
+  });
+}
+for (const text of NO) {
+  test(`opens no push: ${text}`, () => {
+    for (const part of text.split(/[.!?\n]+/).filter(Boolean)) assert.equal(consentIn(part, 'PUSH-GATE'), false, 'consentIn');
+    assert.equal(push(text, text).status, 2);
+  });
+}
+for (const text of ['do not produce a PR', 'commit it but make no PR', 'push it, never open a PR']) {
+  test(`refuses the push: ${text}`, () => {
+    const detail: { refused?: boolean } = {};
+    assert.equal(consentIn(text, 'PUSH-GATE', detail), false);
+    assert.equal(detail.refused, true);
+  });
+}
+test('a refused PR leaves the commit asked for', () => { assert.equal(consentIn('commit it but make no PR', 'COMMIT-GATE'), true); });
+test('a sizing word is no refusal of the push', () => { assert.equal(consentIn('push it and do not make the PR bigger', 'PUSH-GATE'), true); });
+
+test('prepare a pull request: the refusal names the words that open the gate', () => {
+  for (const quote of ['prepare a pull request', null]) {
+    const r = push('prepare a pull request', quote);
+    assert.equal(r.status, 2);
+    assert.match(String(r.stderr), /say 'open the PR'/);
+  }
+  assert.doesNotMatch(String(push('tidy the code', null).stderr), /open the PR/);
+});
+

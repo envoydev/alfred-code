@@ -1733,6 +1733,14 @@ Nothing to do in an installed project beyond the update.
   `xargs`, `find`, `trash`, an interpreter's delete, PowerShell `Remove-Item`, a script, `rm -rf <tree>/src`, a `$DIR` set
   before the command, another repository's worktree deeper than one level, and a `chmod` where `core.fileMode` is false.
 
+## after 3.28.0 - asking to produce or make a pull request now opens its push
+
+- 'produce a PR' and 'make a PR' count as your request to publish, like 'open the PR'. 'prepare a PR' still does
+  not: it can mean the text only, and the refusal names what to say instead.
+- 'do not produce a PR' and 'make no PR' refuse the push.
+
+Nothing to do in an installed project beyond the update.
+
 ## after 3.28.0 - a write through a filesystem server is refused when its guard cannot run
 
 - The write guard's and the config guard's rows for a filesystem server's file tools now block the call when the hook
