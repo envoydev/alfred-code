@@ -134,6 +134,18 @@ test('the callers: the architecture loop hands the part its mode word, and the a
     assert.ok(!shapes.includes('alfred-architecture.md'), 'the retired rule\'s template is gone');
 });
 
+test('a project named by a caller: both files take --project <absolute root>, and the checkpoint commits it from there', () =>
+{
+    const router = squash(body());
+    const arch = squash(read('references/architecture.md'));
+    assert.ok(router.includes('On the architecture topic a caller may put `--project <absolute root>` right behind the mode word'), 'the argument order names it');
+    assert.ok(router.includes('`architecture <DELEGATED|INLINE> --project <absolute root> <target>`'), 'the callers hand it');
+    for (const pinned of ['**A project named by a caller.** With `--project <absolute root>`', "--rule --project '<absolute root>'", 'leave out <paths>', 'project: <absolute root>'])
+        assert.ok(arch.includes(pinned), `the reference carries ${pinned}`);
+    const checkpoint = squash(fs.readFileSync(path.join(ROOT, 'stack', 'skills', 'habits-commit-checkpoint', 'SKILL.md'), 'utf8'));
+    assert.ok(checkpoint.includes('is no sibling repo'), 'a joined project the command names is committed');
+});
+
 test('the run book: the eight sections in reading order, each addressable by a stable id', () =>
 {
     const doc = skeleton();

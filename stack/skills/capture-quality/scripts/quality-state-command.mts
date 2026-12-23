@@ -8,7 +8,8 @@
 // Each doc's first stamp line (`As of:` for the two assessments, `Captured:` for the coverage doc) is held against git
 // with the docs root and the data root out of the pathspec, so committing a captured doc, or leaving one uncommitted,
 // never makes a part stale. The why is `<n> commits behind HEAD`, `not on this branch`, `uncommitted changes` or `no git`.
-// Run from the project root; it reads the docs and the settings that place them, nothing else, and always exits 0.
+// Run from the project root, or name it with --root <dir>, each joined project below it that is not its own with
+// --without <path>; it reads the docs and the settings that place them, nothing else, and always exits 0.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -69,11 +70,15 @@ function stampOf(text: string, label: string): { branch: string; sha: string; di
 
 function main()
 {
-    const root = process.cwd();
+    const at = process.argv.indexOf('--root');
+    const root = at < 0 ? process.cwd() : path.resolve(process.argv[at + 1] ?? '');
+    if (at >= 0 && (!process.argv[at + 1] || !fs.existsSync(root))) throw new Error(`no folder at ${process.argv[at + 1] ?? '--root'}`);
+    // The joined projects a root's own code leaves out: their commits and changes say nothing about the root's docs.
+    const apart = process.argv.flatMap((arg, i) => (arg === '--without' && process.argv[i + 1] ? [`:(exclude,literal)${process.argv[i + 1]}`] : []));
     const docs = path.resolve(root, docsRoot(root));
     // Out of the pathspec: the docs root and the data root, each only where it sits inside the project.
     const inside = (p: string): string | null => { const rel = path.relative(root, p).split(path.sep).join('/'); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : null; };
-    const spec = ['--', '.', ...[inside(docs), inside(path.resolve(root, dataRoot()))].filter(Boolean).map((rel) => `:(exclude)${rel}`)];
+    const spec = ['--', '.', ...[inside(docs), inside(path.resolve(root, dataRoot()))].filter(Boolean).map((rel) => `:(exclude)${rel}`), ...apart];
     const git = gitOf(root);
     const head = git(['rev-parse', '--verify', '-q', 'HEAD']);
     const hasGit = head.status === 0 && Boolean(head.out);

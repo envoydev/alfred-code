@@ -177,6 +177,10 @@ A commit in a second tree the cross-project guard allows gets its own receipt in
 from here, and never OFFERED as an option in an ask of the run's own making - its change is a task
 card under `<docs-path>/work/cross-project-tasks/`, printed as the docs-root rule's hand-off block.
 
+A flow that works a project of this workspace from its root names the project's absolute root: run every git command
+and `receipt.js` as `( cd '<absolute root>' && ... )`, so the receipt lands in that project's data root, where the
+gate reads it. A project of the same workspace that the user's command names is no sibling repo.
+
 ## Publishing - push and change-request merge
 
 The same ceremony: a `git push` and a change-request merge - `gh pr merge`, `glab mr merge`, an MCP merge tool, any route - leave this machine,

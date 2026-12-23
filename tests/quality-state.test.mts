@@ -175,6 +175,37 @@ test('a require of the entry runs no command: no state lines', () =>
     assert.strictEqual(out, 'loaded\n');
 });
 
+test('--root reads another project and leaves the current folder alone; a missing folder is said', () =>
+{
+    const app = repo();
+    const other = repo();
+    put(app, CODE, asOf(git(app, 'rev-parse', 'HEAD')));
+    const from = (args: string[]): string => execFileSync(process.execPath, [SCRIPT, ...args], { cwd: other, env: ENV, encoding: 'utf8' });
+    assert.strictEqual(from(['--root', app]), state(app));
+    assert.strictEqual(from([]), state(other));
+    assert.match(from(['--root', path.join(TMP, 'gone')]), /^quality-state: failed \(no folder at /);
+    assert.match(from(['--root']), /^quality-state: failed \(no folder at --root/);
+});
+
+test('--without keeps a joined project out of the root\'s state, tracked or a repository of its own', () =>
+{
+    const root = repo();
+    put(root, CODE, asOf(git(root, 'rev-parse', 'HEAD')));
+    put(root, 'app/a.ts', 'x\n');
+    const line = (...apart: string[]): string => String(execFileSync(process.execPath, [SCRIPT, '--root', root, ...apart.flatMap((p) => ['--without', p])], { cwd: root, env: ENV, encoding: 'utf8' }).split('\n')[1]);
+    assert.match(line(), /^code-quality: stale .*\(uncommitted changes\)$/);
+    assert.match(line('app', 'gone'), /^code-quality: current /);
+    git(root, 'add', 'app');
+    git(root, 'commit', '-qm', 'app');
+    assert.match(line(), /^code-quality: stale .*\(1 commits behind HEAD\)$/);
+    assert.match(line('app'), /^code-quality: current /);
+    // A repository of its own inside the root: untracked there, so it reads as a change until it is left out.
+    git(root, 'init', '-q', 'backend');
+    put(root, 'backend/b.ts', 'x\n');
+    assert.match(line('app'), /^code-quality: stale .*\(uncommitted changes\)$/);
+    assert.match(line('app', 'backend'), /^code-quality: current /);
+});
+
 test('SP86-3: an absolute ALFRED_CODE_DATA_PATH is the data root the quality state reads', () =>
 {
     const root = repo();
