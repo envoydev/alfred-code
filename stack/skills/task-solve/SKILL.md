@@ -152,7 +152,7 @@ line names: a POINTER for the user to type, never a call.
    options each NAMING the mode:
 
    ```ask
-   The plan is gated. Build it <in this session | through the seats>: <the mode-fit reason>.
+   The plan is gated. Build it <in this session | through the seats>: <the mode-fit reason>. Plan: `<plan path>`
    - 'Approve - build in this session (Recommended)' - <why the tasks fit one chat>
    - 'Approve - dispatch the agent seats' - <independent tasks that build in parallel>
    - 'Approve - dispatch the seats one at a time' - <4+ serial cards in one tree>

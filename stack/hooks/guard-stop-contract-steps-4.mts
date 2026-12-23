@@ -334,6 +334,18 @@ const recommendsLoss = (question: string, pick: { label: string, description?: u
 // `readQuestion` is true for a plan approval pick (D1.2): its label ('Approve - build it') names no act, but its question can ('Approve the plan and push to origin?').
 const withoutNegatedLists = (text: string): string => text.replace(NEGATED_ACT_LIST_RE, ' ');
 
+// A plan approval's closing 'Plan: `<path>.md`' names the plan and asks for nothing, so an id that holds an outward word
+// ('release-notes') parks no approval. Cut only where it is the one such span, ends the question, holds no space and gives
+// a plan id; else the question as it is.
+export function withoutPlanLine(question: string): string {
+  const closing = /\bPlan: `([^`\s]+\.md)`\s*$/.exec(question);
+  if (!closing || question.indexOf('Plan: `') !== question.lastIndexOf('Plan: `')) return question;
+  try {
+    const { planIdOf } = requireHere('./layout.mts') as typeof import('./layout.mts');
+    return planIdOf(`plan: ${closing[1]}`) ? question.slice(0, closing.index).trimEnd() : question;
+  } catch { return question; }
+}
+
 function outwardAsk(ctx: StopContractContext, question: string, own: string, pickLabel: unknown = '', readQuestion = false)
 {
     const keyed = (text: string) => withoutNegatedLists(text).replace(AUTO_TICKET_KEY_RE, 'ticket');
@@ -393,7 +405,7 @@ export function commitConsentPick(rawQuestion: string, label: string): boolean {
   const plain = label.replace(MARK_TAIL_RE, '');
   // a plan, spec or design approval (D1.2) is read on its own ask: the commit words a question holds after its '?' describe the plan, not the act asked
   const asked = rawQuestion.replace(COMMIT_COUNT_RE, ' ');
-  const question = isPlanApproval(rawQuestion, plain) ? approvalClause(asked) : withoutNegatedLists(asked);
+  const question = isPlanApproval(rawQuestion, plain) ? approvalClause(withoutPlanLine(asked)) : withoutNegatedLists(asked);
   const rest = holdRest(label);
   if (rest !== null) return commitConsentLabel(plain) && commitConsentLabel(rest);
   const joined = actsOnQuestion(label) || HAS_GENERIC_WORD_RE.test(plain);
@@ -457,11 +469,12 @@ export function autoAnswers(ctx: StopContractContext, questions: unknown, why: W
     }
     const holds = holdLabel(ctx, pick.label) && !AUTO_FORWARD_ACT_RE.test(withoutHeldClauses(ctx, pick.description));
     const own = `${pick.label} ${withoutHeldClauses(ctx, pick.description)}`.replace(AUTO_PICK_SCOPE_RE, ' ');
-    if (!holds && outwardAsk(ctx, q.question, own, pick.label, approves)) return park('an outward pick');
-    if (autoBilled(q.question, pick)) return park('a billed run');
-    if (recommendsLoss(q.question, pick)) return park(LOSS_WHY);
+    const read = approves ? withoutPlanLine(q.question) : q.question;
+    if (!holds && outwardAsk(ctx, read, own, pick.label, approves)) return park('an outward pick');
+    if (autoBilled(read, pick)) return park('a billed run');
+    if (recommendsLoss(read, pick)) return park(LOSS_WHY);
     // an ask the English list cannot read waits for the user: a miss could push or post for them, a wait costs one click
-    if (ctx.unreadable(`${q.question} ${pick.label}`)) return park('an ask the English list cannot read');
+    if (ctx.unreadable(`${read} ${pick.label}`)) return park('an ask the English list cannot read');
     answers[q.question] = pick.label;
   }
   if (decided) { why.text = decided; why.route = 'decide'; return null; }

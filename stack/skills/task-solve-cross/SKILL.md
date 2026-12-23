@@ -87,7 +87,7 @@ When the mode is cross_domain_light or full_cross_domain, Read `references/cross
 **Plan review stop - the user reads the plan before anything builds.** Once the plan passes the audit (and, cross-domain, the contract is recorded), the page comes next. Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Then present the gated plan - tasks, contracts, risks, and the seam interface where one exists - and put the review through AskUserQuestion (plain-text options where the harness lacks the tool), then END THE TURN (an auto-run answer is the go, same turn):
 
 ```ask
-The plan passed the audit<; the contract is recorded at v1>. Approve it to build.
+The plan passed the audit<; the contract is recorded at v1>. Approve it to build. Plan: `<plan path>`
 - 'Approve and build (Recommended)' - the implementers start on the gated plan
 - 'Changes needed' - edit the plan, or I ask what to change
 ```

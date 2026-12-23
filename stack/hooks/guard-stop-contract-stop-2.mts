@@ -4,12 +4,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import type { AskOption, ToolInput, Why } from './guard-stop-contract-types.mts';
 import type { Scan } from './guard-ungated-commit-types.mts';
 import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
 import { DONE_RE, FRESH_RE, PENDING_RE, closeProse, handBackText, pendingItems, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
 import { ASK_ABOVE_RE, RESUME_ABOVE_RE, RESUME_HANDOFF_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
-import { LEFT_ADVICE, OWN_NEXT_RE, STARTS_NEXT_RE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk } from './guard-stop-contract-patterns.mts';
+import { LEFT_ADVICE, OWN_NEXT_RE, STARTS_NEXT_RE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk, isPlanApproval } from './guard-stop-contract-patterns.mts';
 import type { AskQ } from './guard-stop-contract-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
@@ -456,6 +457,20 @@ function denyAutoAsk(ctx: StopContractContext, input: ToolInput, kind: string, t
   process.exit(0);
 }
 
+const require = createRequire(import.meta.url);
+// An answered plan approval that names seats and one plan is recorded for the dispatch gate. A missing helper or a write
+// that fails changes nothing: the gate then refuses the seats, as before.
+function recordApprovals(ctx: StopContractContext, answers: Record<string, string>): void {
+  try {
+    const { recordAutoApproval, planNamedBy, namesSeats } = require('./auto-approval.mts') as typeof import('./auto-approval.mts');
+    const root = process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || process.cwd();
+    for (const [question, label] of Object.entries(answers)) {
+      const planId = isPlanApproval(question, label) && namesSeats(label) ? planNamedBy(question) : '';
+      if (planId && ctx.payload.tool_use_id) recordAutoApproval(root, ctx.payload.session_id, { planId, toolUseId: ctx.payload.tool_use_id });
+    }
+  } catch { /* no record */ }
+}
+
 export function entryRun6(ctx: StopContractContext): void {
 ctx.autoAskWaits = false;   // set where an auto-run ask waits for the user: the notes block below tells the model the answer is theirs
 if (ctx.autoRun) {
@@ -484,6 +499,7 @@ if (ctx.autoRun) {
       const text = qs.flatMap((q) => (q ? [String(q.question || ''), String(q.header || ''), ...(q.options || []).flatMap((o: AskOption | null) => (o ? [String(o.label || ''), String(o.description || '')] : []))] : [])).join('\n');
       fieldNotes = flowFieldNotes(ctx, qs, text, turnProseBeforeAsk(ctx));
     } catch { /* fail-open: the answer goes out without the note */ }
+    recordApprovals(ctx, answers);
     ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-answer', reason: 'auto-mode: answered with the Recommended option',
       detail: { answers: Object.fromEntries(Object.entries(answers).map(([question, label]) => [redactShapes(ctx, question), redactShapes(ctx, label)])) } });
     process.stdout.write(JSON.stringify({ hookSpecificOutput: {
