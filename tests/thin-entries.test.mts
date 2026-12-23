@@ -77,7 +77,8 @@ test('the guard entries carry one ask fallback, equal but for the guard name', (
         const source = sourceOf(path.join('stack', 'hooks', `${name}.js`));
         return source.slice(source.indexOf('function askWithoutCommand()')).split(name).join('<guard>');
     };
-    const [first, ...rest] = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-cross-project-write'].map(bodyOf);
+    // the cross-project entry judges by itself instead (write-guard-not-loaded.test.mts)
+    const [first, ...rest] = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push'].map(bodyOf);
     assert.ok(first && first.includes('askOrBlock'), 'the fallback asks through the prelude');
     for (const body of rest) assert.equal(body, first);
 });

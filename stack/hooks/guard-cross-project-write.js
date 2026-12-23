@@ -15,6 +15,7 @@
 try { require('node:module').enableCompileCache(require('node:path').join(require('node:os').tmpdir(), 'alfred-v8-modules')); } catch { /* only a Node with no enableCompileCache throws here; a dir it cannot write returns status FAILED and the entry loads uncached */ }
 // The command runs as it loads and ends the process there, so a load that comes back judged nothing: empty, cut, missing or broken.
 // A cut file may have read the call by then, so what it read is handed out again: the fallback below still sees the call.
+// The fallback names the file that did not load.
 {
     const fs = require('node:fs');
     const read = fs.readFileSync;
@@ -28,34 +29,103 @@ try { require('node:module').enableCompileCache(require('node:path').join(requir
 }
 // The command goes on without a shared reader that does not load, and lets the call through. So they load here first,
 // and a reader that does not load is a guard that did not.
+let broken = 'hook-prelude.mts';
 let readers = false;
-try { readers = typeof require('./hook-prelude.mts').blockVerdict === 'function' && typeof require('./shell-writes.mts').scanShell === 'function'; }
-catch { /* the fallback below asks */ }
+try
+{
+    if (typeof require('./hook-prelude.mts').blockVerdict === 'function')
+    {
+        broken = 'shell-writes.mts';
+        readers = typeof require('./shell-writes.mts').scanShell === 'function';
+    }
+}
+catch { /* the fallback below judges */ }
+if (readers) broken = 'guard-cross-project-write-command.mts';
 if (readers)
 try { module.exports = require('./guard-cross-project-write-command.mts'); }
-catch { /* the command did not load: the fallback below asks for a call this entry would have judged */ }
+catch { /* the command did not load: the fallback below judges the call this entry would have judged */ }
 askWithoutCommand();
 
-// The command file is missing or broken, so nothing judges the call: a crash here lets Claude Code pass it, so this asks instead (a seat's
-// call is denied). Only a PreToolUse call, and only as the process's entry. The csv opt-out stands it down.
+// The guard did not load, and the repair must stay reachable, so this judges with no helper at all: a path inside the
+// project passes, and one plain command that only reads; anything else asks, and a seat's call is denied. Only a
+// PreToolUse call, and only as the process's entry. The csv opt-out stands it down where the prelude still loads.
 function askWithoutCommand()
 {
     const fs = require('node:fs');
     try { if (fs.realpathSync(String(process.argv[1])) !== fs.realpathSync(__filename)) return; } catch { return; }
     /** @type {any} */
-    let payload = {};
-    try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { /* no payload: nothing to judge */ }
-    if (payload === null || typeof payload !== 'object' || payload.hook_event_name !== 'PreToolUse') process.exit(0);
+    let payload = null;
+    try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { /* no payload */ }
+    if (payload === null || typeof payload !== 'object')
+    {
+        try { fs.writeSync(2, 'alfred-code guard-cross-project-write: ' + broken + ' did not load and the call cannot be read. Run the plugin update.\n'); } catch { /* no stderr to write to */ }
+        process.exit(2); // guard-ask: blockCall exit
+    }
+    if (payload.hook_event_name !== 'PreToolUse') process.exit(0);
     let off = false;
     try { off = require('./hook-prelude.mts').standDown('guard-cross-project-write'); } catch { /* an install without the prelude keeps the guard running */ }
-    if (off) process.exit(0);
-    const text = 'guard-cross-project-write could not finish its check (its code did not load), so this call was not judged.';
-    let code = 2;
+    if (off || (/^(?:Bash|PowerShell|Monitor)$/.test(String(payload.tool_name)) ? onlyReads(payload) : staysInside(payload))) process.exit(0);
+    const text = 'guard-cross-project-write could not finish its check (' + broken + ' did not load), so this call was not judged. The plugin\'s update repairs it: say yes to that command.';
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: payload.agent_id ? 'deny' : 'ask', permissionDecisionReason: text } }));
+    process.exit(0);
+}
+
+// One command that only reads: no second command, redirect, expansion, group or `--output`, and no `rg --pre`, which
+// runs a program.
+/** @param {any} payload */
+function onlyReads(payload)
+{
+    const command = String((payload.tool_input || {}).command || '');
+    const words = command.replace(/["'\\]/g, '');
+    return /^[ \t]*(?:ls|pwd|cat|head|tail|grep|rg|wc|git[ \t]+(?:status|diff|log|show))(?:[ \t]|$)/.test(command)
+        && !/[;&|<>`$()[\]{}\r\n]/.test(command)
+        && !/(?:^|[ \t])--(?:ou(?:t(?:p(?:u(?:t[\w-]*)?)?)?)?|pre(?:-glob)?)(?=[=\s]|$)/.test(words);
+}
+
+// Every path the file tool names, inside the project as the disk has it. No project or no path is not inside.
+/** @param {any} payload */
+function staysInside(payload)
+{
+    const path = require('node:path');
+    const input = payload.tool_input || {};
+    const named = [input.file_path, input.notebook_path, input.path, input.source, input.destination].filter((one) => one !== undefined);
+    // a Glob's pattern can leave its own folder
+    if (payload.tool_name === 'Glob' && /^[\\/~]|^[A-Za-z]:|\.\./.test(String(input.pattern))) return false;
+    const root = String(process.env.CLAUDE_PROJECT_DIR || '');
+    if (!root || !named.length) return false;
     try
     {
-        const gates = require('./hook-prelude.mts');
-        code = gates.blockExitCode(payload, gates.askOrBlock(payload, text, { guard: 'guard-cross-project-write', cls: 'critical', forceDeny: Boolean(payload.agent_id) }));
+        const project = onDisk(root, root);
+        return named.every((one) =>
+        {
+            if (typeof one !== 'string' || !one || one.startsWith('~')) return false;
+            const rel = path.relative(project, onDisk(String(payload.cwd || ''), one));
+            return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+        });
     }
-    catch { try { fs.writeSync(2, 'alfred-code guard-cross-project-write: ' + text + '\n'); } catch { /* no stderr to write to */ } }
-    process.exit(code); // guard-ask: blockCall exit
+    catch { return false; }
+}
+
+// A path as the system walks it: each link followed where it stands, `..` from there, and what does not exist yet as
+// written. It throws on a link to nothing, a relative `base` and a folder that cannot be read.
+/** @param {string} base @param {string} file */
+function onDisk(base, file)
+{
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const full = path.isAbsolute(file) ? file : base + '/' + file;
+    if (!path.isAbsolute(full)) throw new Error('a path from nowhere');
+    const top = path.parse(full).root;
+    let at = top;
+    for (const part of full.slice(top.length).split(process.platform === 'win32' ? /[\\/]+/ : /\/+/))
+    {
+        if (!part || part === '.') continue;
+        if (part === '..') { at = path.dirname(at); continue; }
+        const next = path.join(at, part);
+        let link = false;
+        try { link = fs.lstatSync(next).isSymbolicLink(); }
+        catch (error) { if (/** @type {any} */ (error).code !== 'ENOENT') throw error; }
+        at = link || fs.existsSync(next) ? fs.realpathSync.native(next) : next;
+    }
+    return at;
 }

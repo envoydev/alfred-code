@@ -498,7 +498,11 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   runs as it loads and ends the process there, so its entry asks whenever the load comes back, the runner takes the same
   route (`ENDS_AT_LOAD`), and the entry hands what the command read of the payload out again, so a cut file cannot eat it.
   Its command also goes on without a shared reader that does not load, and the write passed: the entry and the runner load
-  `hook-prelude.mts` and `shell-writes.mts` first, and a failure there is a guard that did not load.
+  `hook-prelude.mts` and `shell-writes.mts` first, and a failure there is a guard that did not load. Its fallback is
+  its own, not the other entries': the repair must stay reachable, so it judges with no helper. A file tool whose every
+  path is inside `CLAUDE_PROJECT_DIR` on disk passes, and so does one plain reading command (`onlyReads`: a fixed list,
+  no second command, redirect, expansion, `--output` or `rg --pre`). Anything else asks by the hook's JSON (a seat's is
+  denied), and exit 2 is only for a payload it cannot read (`write-guard-not-loaded.test.mts`).
   The nine guards with a file-tool row ride ONE hook the same way, `file-guards.js` (2.1.5 M3: a Read or a Write paid
   three node processes): the read guard, the secret guard, the data-class guard, the post-compaction hold, the config and cross-project guards,
   docs-session, preferences-session and the rule loader (`rules-session.js`: the touch record behind the summary line and, on an edit tool, the key lines of the path rules matching the file, once per session, actor and file), each
