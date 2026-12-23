@@ -361,6 +361,10 @@ ctx.AUTO_OUTWARD_RE = new RegExp([
   String.raw`\b(?:pull requests?|merge requests?|PRs?|MRs?)\b`,
   String.raw`\b(?:open|create|raise|submit|file|report)\b[^.;?\n]{0,40}\b(?:issues?|tickets?|bugs?|incidents?)\b`,
   AUTO_FILING_RE.source,
+  // Opening a thing to the public, running on production, reading a credential (branch review O4).
+  String.raw`\bmak(?:e|es|ing)\s+(?:(?:the|this|our|my|your|a)\s+)?(?:[\w.-]+\s+){0,2}?(?:repo(?:sitor(?:y|ies))?|gist|bucket|package|project)\s+public\b|\bmak(?:e|es|ing)\s+it\s+public\b`,
+  String.raw`\b(?:run(?:s|ning)?|apply|applies|execute[sd]?)\b[^.;?\n]{0,40}\b(?:on|against|in|to)\s+(?:the\s+)?prod(?:uction)?\b(?![- ](?:mode|build|config|like|ready|settings?)\b)`,
+  String.raw`\bread(?:s|ing)?\b[^.;?\n]{0,40}\b(?:keychain|(?:api|access|auth|bearer)[ -](?:token|key)s?)\b`,
   // The series ask the auto-run contract asks for (one ask for N outward writes, its question naming 'outward acts') waits for
   // the user whatever verb its label uses: a pick made here would read as the user's approval of N writes (final review 2026-11-18).
   // 'no / not / without outward acts' is the opposite statement ('Commit locally - no outward acts') and runs on.

@@ -81,3 +81,17 @@ for (const question of DATA_NAMED)
 {
     test(`a loss: '${question}'`, () => assert.strictEqual(recommendsLoss(question, { label: 'Delete it (Recommended)' }), true));
 }
+
+// O4 (branch review): an ask that opens a thing to the public, runs on production or reads a credential waits.
+for (const question of ['Make the repo public?', 'Run the migration on production now?', 'May I read the API token from the keychain?'])
+{
+    test(`held: '${question}'`, () => assert.strictEqual((verdict(question, 'Yes') as { verdict: unknown }).verdict, 'deny'));
+}
+for (const question of ['Make the helper public?', 'Run the migration on the test database?', 'Read the .env.example file?'])
+{
+    test(`answered: '${question}'`, () =>
+    {
+        const v = verdict(question, 'Yes') as { verdict: unknown; why: string };
+        assert.strictEqual(v.verdict, 'allow', v.why);
+    });
+}
