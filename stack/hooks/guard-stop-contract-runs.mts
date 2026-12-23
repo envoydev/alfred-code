@@ -366,11 +366,12 @@ export function backgroundStale(input: ToolInput | null | undefined, launchedAtM
 // The user's own status or time question ('How much time is left?', 'Any ETA?') - read by the done-close's status-question release.
 export const STATUS_QUESTION_RE = /\b(?:how (?:long|much (?:longer|time))|time (?:is )?left|eta|status|still (?:running|going|working)|done yet|how far)\b[^?\n]*\?\s*$/i;
 // The user's own typed QUESTION (session audit 2026-11-27 B12, S04: a done reply to 'What opened topics we have?' was held as a
-// done close with a pending step): it opens with a wh-word, or ends on '?' and opens with is/are/do/does/did/have/has. A request
-// in question form ('could you fix the build?', 'would you ...', 'will you ...', 'can you ...'), 'please ...' and 'do it' are
-// not one: the `communication` rule's section 3 reads them as the user's word for the work.
+// done close with a pending step): past a lead word ('so', 'but', 'well') it opens with a wh-word, or its last sentence ends on
+// '?' ('Can we move it?' included). A request in question form ('could you fix the build?', 'would you ...', 'will you ...',
+// 'can you ...'), 'please ...' and 'do it' - at the start or as the last sentence - are not one: the `communication` rule's
+// section 3 reads them as the user's word for the work.
+export const TYPED_LEAD_RE = /^(?:\W*(?:so|but|and|ok|okay|well)\b)+\W*/i;
 export const TYPED_WH_RE = /^\W*(?:what|why|how|where|when|which|who)\b/i;
-export const TYPED_AUX_RE = /^\W*(?:is|are|do|does|did|have|has)\b/i;
 export const TYPED_REQUEST_RE = /^\W*(?:please\b|(?:can|could|would|will)\s+you\b|do\s+it\b)/i;
 export const DECISION_OFFER_RE = /\b(?:your call|up to you|over to you|say the word)\b/i;
 // A close that hands the user a finished deliverable to send, post or paste ('copy below', 'ready to send', 'paste it into
@@ -398,6 +399,15 @@ export function onlyHandoffPending(closeTail: string) {
   return handed;
 }
 export function typedQuestion(prompt: unknown) {
+  const text = String(prompt || '').trim().replace(TYPED_LEAD_RE, '');
+  const last = (text.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim()).pop() ?? '').replace(TYPED_LEAD_RE, '');
+  if (!text || TYPED_REQUEST_RE.test(text) || TYPED_REQUEST_RE.test(last)) return false;
+  return TYPED_WH_RE.test(text) || /\?[\W_]*$/.test(last);
+}
+// The narrow reading, for the one release that asks for no read-only turn (the done close's 'typed-question'): the prompt's
+// first word opens the question. A bare '?' at the end ('Anything left?') releases no done close that names a pending step.
+export const TYPED_AUX_RE = /^\W*(?:is|are|do|does|did|have|has)\b/i;
+export function openingQuestion(prompt: unknown) {
   const text = String(prompt || '').trim();
   if (!text || TYPED_REQUEST_RE.test(text)) return false;
   return TYPED_WH_RE.test(text) || (TYPED_AUX_RE.test(text) && /\?[\W_]*$/.test(text));

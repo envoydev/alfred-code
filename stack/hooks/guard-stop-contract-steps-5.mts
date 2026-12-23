@@ -5,11 +5,11 @@ import os from 'node:os';
 import { createRequire } from 'node:module';
 import type { Block, FlowFacts, Payload, Prelude } from './guard-stop-contract-types.mts';
 import { askQuestionsOf, readTail } from './guard-stop-contract-io.mts';
-import { ANY_ANSWER_RE } from './guard-stop-contract-credentials.mts';
+import { ANY_ANSWER_RE, asksForQuestions } from './guard-stop-contract-credentials.mts';
 import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, cycleSourceFile, isTypedTurn, lineRow, queuedPrompt, resultText, rowText, typedText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { declinedHookAsk, ledgerRow } from './guard-stop-contract-steps-1.mts';
-import { probeSourceFile, askFixedFile, commitGateReader, typedStopSinceStamp } from './guard-stop-contract-steps-4.mts';
+import { probeSourceFile, askFixedFile, commitGateReader, typedStopSinceStamp, runStoppedNow } from './guard-stop-contract-steps-4.mts';
 import { walkBack } from './guard-stop-contract-steps-2.mts';
 const require = createRequire(import.meta.url);
 
@@ -157,6 +157,25 @@ export function newestTypedPrompt(ctx: StopContractContext) {
 // feedback row taken for one would start the count again at every hold.
 export function newestUserPrompt(ctx: StopContractContext): { key: string; text: string } {
   return newestPrompt(ctx, true);
+}
+
+// The newest typed prompt asks to be asked (asksForQuestions): read once per run. An unread prompt is no wish.
+export function askedFor(ctx: StopContractContext): boolean {
+  if (ctx.askedForMemo === undefined) {
+    try { ctx.askedForMemo = asksForQuestions(newestTypedPrompt(ctx)); } catch { ctx.askedForMemo = false; }
+  }
+  return ctx.askedForMemo;
+}
+
+// A live auto-run stamp for this session, no typed stop, no plugin walk and no wish to be asked: the Stop holds then say
+// decide or park, never ask (D1.3). Read once per run.
+export function autoHolds(ctx: StopContractContext): boolean {
+  if (ctx.autoHoldsMemo === undefined) {
+    const stamp = ctx.payload.agent_id ? null : ctx.stampOf(ctx.payload);
+    ctx.autoHoldsMemo = !!(stamp && stamp.live && stamp.session && /^AUTO\b/.test(stamp.first))
+      && !runStoppedNow(ctx, ctx.payload) && !ctx.pluginWalk(ctx.payload) && !askedFor(ctx);
+  }
+  return ctx.autoHoldsMemo;
 }
 
 // The words of the newest turn as the commit gate reads it (typedRowText), for the consent read: '' when there is none.

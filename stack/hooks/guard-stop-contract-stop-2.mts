@@ -17,7 +17,7 @@ import { lastAssistantMessage, shownSinceTyped, approvalOverNothingShown, redact
 import { userQuestion, askJustAnswered, askRefusedThisTurn, freshAskAnsweredThisTurn, readOnlyTurn } from './guard-stop-contract-steps-2.mts';
 import { lastBlockCtx, recordBlockCtx, typedStopSinceStamp, stampCutoffMs, autoAnswers, commitConsentPick, commitGateReader, COMMIT_CONSENT_WHY } from './guard-stop-contract-steps-4.mts';
 import { postCycleReoffer, markCycleOffered, flowFieldNotes, flowState } from './guard-stop-contract-steps-6.mts';
-import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt, newestUserPrompt, newestConsentText } from './guard-stop-contract-steps-5.mts';
+import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt, newestUserPrompt, newestConsentText, askedFor } from './guard-stop-contract-steps-5.mts';
 
 // An away done close the run can go on from by itself: it names the run's own next step, or a draft that waits for the approval the
 // run gives. A step named on the 'Left for you' line, or in the list under it, is the user's.
@@ -385,6 +385,12 @@ ctx.autoRun = autoStampHere && !walkHere && !runStopped;
 ctx.autoAnswer = ctx.autoRun;
 if (runStopped) ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-stopped', reason: 'auto-run answers no ask after the user typed a stop - it goes to the user until the next run starts' });
 if (walkHere) ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-walk-asks', reason: `auto-run answers no ask inside a plugin's ${walkHere} walk - it goes to the user` });
+// The user asked to be asked (askedFor): every ask of that request is theirs, whatever it asks for. The stamp and the run
+// marker stay, and no guard reads this.
+if (ctx.autoRun && askedFor(ctx)) {
+  ctx.autoRun = ctx.autoAnswer = false;
+  ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-asked-for', reason: 'auto-run answers no ask: the user\'s request asks for questions - it goes to the user' });
+}
 }
 
 export function askRun1(ctx: StopContractContext): void {

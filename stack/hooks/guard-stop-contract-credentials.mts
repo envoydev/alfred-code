@@ -81,7 +81,7 @@ export const closeLabel = (name: string) => new RegExp(`(?:^|\\n)\\s*(?:[-*+]\\s
 // 'add a pause button') is no stop, and a negation before the verb ('do not stop everything') never is.
 export const STOP_WORD_RE = /^\s*(?:(?:ok|okay|please)\b[\s,]*)*(?:stop|pause|wait|halt)(?:[\s,]+(?:now|please|it))*\s*[.!]*\s*$/i;
 export const STOP_NEGATED_RE = /\b(?:don'?t|do not|never|not|no need to|without)\s+(?:\w+\s+)?(?:stop|pause|halt|wait)\b/i;
-export const STOP_RUN_RE = /\b(?:stop|pause|halt|hold)\s+everything\b|\b(?:stop|pause|halt|end|cancel)\s+(?:the|this)\s+run(?![\w-])|\bstop\s+auto[- ]?run\b|\b(?:stop|pause|halt|wait)\b[^.?!\n]{0,24}?\buntil\s+I\s+(?:ask|say|tell|type)\b/i;
+export const STOP_RUN_RE = /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:stop|pause|halt)(?:[\s,]+(?:now|please|for\s+(?:a|one)\s+(?:second|sec|moment|minute|min|bit|while|hour|day)))*\s*(?:[.!?]*\s*$|,)|\b(?:stop|pause|halt)\s+all\s+(?:the\s+)?(?:tasks|work|agents|runs)\b|\b(?:stop|pause|halt|hold)\s+everything\b|\b(?:stop|pause|halt|end|cancel)\s+(?:the|this)\s+run(?![\w-])|\bstop\s+auto[- ]?run\b|\b(?:stop|pause|halt|wait)\b[^.?!\n]{0,24}?\buntil\s+I\s+(?:ask|say|tell|type)\b/i;
 export function stopsRun(prompt: unknown) {
   const text = String(prompt || '').replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, ' ');
   if (STOP_NEGATED_RE.test(text)) return false;
@@ -104,4 +104,19 @@ export function parkedClear(input: Payload, untilMs?: number): void {
 export function heldMarkTime(mark: string) {
   const written = Date.parse(fs.readFileSync(mark, 'utf8').trim());
   return Number.isFinite(written) ? written : fs.statSync(mark).mtimeMs;
+}
+// A WISH TO BE ASKED in the user's own request (session fixes, ruling 2): 'ask me ... questions', an imperative 'ask questions'
+// opening a clause, 'I want questions' / 'questions, not guesses' and 'let me answer'. Quoted text, fences and a negated clause
+// ('no need to ask me questions') are no wish. A typed command's row opens with its tags, so only its arguments are read.
+export const ASK_WISH_RE = /\bask\s+me\s+(?:[\w-]+\s+){0,3}?questions?\b|(?<=(?:^|[.!?;:,\n]|\b(?:and|then|please))\s*)ask\s+(?:(?:some|a few|any|clarifying)\s+)?questions?\b|\b(?:want|need|prefer)\s+questions?\b|\bquestions?,\s*not\s+(?:guess\w*|assumptions?)\b|\blet\s+me\s+answer\b/gi;
+export const ASK_NEGATED_RE = /\b(?:no|not|never|without|cannot|stop)\b|n['\u2019]t\b/i;
+const QUOTED_WISH_RE = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)|`[^`\n]*`|"[^"\n]*"|\u201c[^\u201d\n]*\u201d|\u2018[^\u2019\n]*\u2019|(?<!\p{L})'[^'\n]*'(?!\p{L})/gu;
+export function asksForQuestions(prompt: unknown): boolean {
+  const raw = String(prompt || '');
+  const typed = /^\s*<command-(?:message|name)>/.test(raw) ? (/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(raw)?.[1] ?? '') : raw;
+  const text = typed.replace(QUOTED_WISH_RE, ' ');
+  return [...text.matchAll(ASK_WISH_RE)].some((m) => {
+    const clause = text.slice(0, m.index).split(/[.!?;,\n]|\b(?:and|but|then)\b/i).pop() ?? '';
+    return !ASK_NEGATED_RE.test(`${clause}${/^(?:ask|let)\b/i.test(m[0]) ? m[0] : ''}`);
+  });
 }

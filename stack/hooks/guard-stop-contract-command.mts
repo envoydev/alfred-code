@@ -49,7 +49,7 @@ import { ledgerRow, proseAsk, liveBackgroundWork } from './guard-stop-contract-s
 import { readOnlyTurn, userQuestion, resumePickedThisTurn, workSinceTyped } from './guard-stop-contract-steps-2.mts';
 import { parkedState, parkedHoldText, endRunOnClose, redactShapes, blockDetail, breadcrumb, sealScorecard } from './guard-stop-contract-steps-3.mts';
 import { runStoppedNow } from './guard-stop-contract-steps-4.mts';
-import { endRunOnTypedStop, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
+import { askedFor, autoHolds, endRunOnTypedStop, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
 import { flowState, solveStepSinceTyped, solveTaskCycle } from './guard-stop-contract-steps-6.mts';
 import { entryRun1, entryRun2, entryRun3, subRun1, entryRun4, stopRun1, stopRun2, stopRun3, stopRun4, stopRun5, stopRun6 } from './guard-stop-contract-stop-1.mts';
 import { stopRun7, stopRun8, stopRun9, stopRun10, stopRun11, stopRun12, stopRun13, entryRun5, askRun1, entryRun6, askRun2, askRun3 } from './guard-stop-contract-stop-2.mts';
@@ -341,8 +341,6 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // per run marker, and the AUTO_CONTINUE_CAP-th Stop passes with one `auto-continue-cap` row (audit 2026-10-14 HK05, the
   // user's ruling: 50); a new marker counts from 0 again.
   const autoStamp = ctx.payload.agent_id ? null : ctx.stampOf(ctx.payload);
-  // a live auto-run stamp for this session, no typed stop and no plugin walk: the holds then say decide or park, never ask (D1.3)
-  const autoHolds = (): boolean => !!(autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first)) && !runStoppedNow(ctx, ctx.payload) && !ctx.pluginWalk(ctx.payload);
   const autoMarker = autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first) ? ctx.runMarkerOf(ctx.payload) : null;
   let markerStat = null;
   try { markerStat = autoMarker ? fs.statSync(autoMarker) : null; } catch { markerStat = null; }
@@ -350,12 +348,14 @@ if (ctx.payload.hook_event_name === 'Stop') {
   parkedHold(ctx.payload, ctx.text);
   if (markerStat && endRunOnClose(ctx, ctx.payload, ctx.prose)) process.exit(0);
   if (markerStat && endRunOnTypedStop(ctx, ctx.payload, autoMarker, markerStat.mtimeMs)) process.exit(0);
-  if (markerStat) {
+  // The run's own hold says 'never put as an ask', so it stands aside where the user asked to be asked and the reply asks: the
+  // marker stays, and the Stop goes on to the attended holds below.
+  if (markerStat && !(askedFor(ctx) && (proseAsk(ctx, ctx.tail) || ctx.endsOnQuestion))) {
     stopRun6(ctx, autoStamp, markerStat, autoMarker);
     process.exit(2); // guard-ask: Stop hold
   }
   // read for every close now, an away one included: a failed read is no live stamp
-  const awayAuto = (() => { try { return autoHolds(); } catch { return false; } })();
+  const awayAuto = (() => { try { return autoHolds(ctx); } catch { return false; } })();
   if (stopRun7(ctx, awayAuto)) {
     if (ctx.doneClose && !proseAsk(ctx, ctx.tail)) stopRun12(ctx, true);
     else stopRun13(ctx, true);
@@ -388,10 +388,10 @@ if (ctx.payload.hook_event_name === 'Stop') {
   }
   stopRun11(ctx, answeredReadOnly, openQuestion);
   if (ctx.doneClose && !proseAsk(ctx, ctx.tail)) {
-    stopRun12(ctx, autoHolds());
+    stopRun12(ctx, autoHolds(ctx));
     process.exit(2); // guard-ask: Stop hold
   }
-  stopRun13(ctx, autoHolds());
+  stopRun13(ctx, autoHolds(ctx));
   process.exit(2); // guard-ask: Stop hold
 }
 

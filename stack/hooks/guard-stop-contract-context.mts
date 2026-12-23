@@ -56,6 +56,9 @@ export type StopContractContext = {
   // whether a done-close exemption fires on this close, and what an away done hold matched ('' for every other hold)
   doneExempted: () => boolean;
   awayStep: string;
+  // memos of askedFor / autoHolds (guard-stop-contract-steps-5.mts), unset until the first read
+  askedForMemo?: boolean;
+  autoHoldsMemo?: boolean;
   exposure: { route: string, key?: string } | null;
   pointsAbove: boolean;
   AUTO_OUTWARD_RE: RegExp;

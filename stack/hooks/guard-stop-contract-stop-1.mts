@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { AssistantRow, Block, Fresh, Prelude } from './guard-stop-contract-types.mts';
 import { AUTO_LINE_NOTE, unrecordedAutoLines } from './guard-stop-contract-io.mts';
-import { CLOCK_HOURS, DECISION_OFFER_RE, DELIVERABLE_HANDOFF_RE, DIFF_HOLD_RE, DONE_RE, GATED_STEP_RE, PENDING_RE, QUOTED_OUTPUT_RE, STATUS_QUESTION_RE, USER_ONLY_RE, WAITER_RE, blankLines, closeProse, doneClaim, doneProse, handsBack, handsBackAhead, nothingPending, onlyHandoffPending, pendingProse, strategySkippedOverFiles, typedQuestion } from './guard-stop-contract-runs.mts';
+import { CLOCK_HOURS, DECISION_OFFER_RE, DELIVERABLE_HANDOFF_RE, DIFF_HOLD_RE, DONE_RE, GATED_STEP_RE, PENDING_RE, QUOTED_OUTPUT_RE, STATUS_QUESTION_RE, USER_ONLY_RE, WAITER_RE, blankLines, closeProse, doneClaim, doneProse, handsBack, handsBackAhead, nothingPending, onlyHandoffPending, openingQuestion, pendingProse, strategySkippedOverFiles, typedQuestion } from './guard-stop-contract-runs.mts';
 import { DEFERRED_BY_YOU_LINE_RE, DEFERRED_BY_YOU_RE, NEUTRAL_LATIN_SHARE, RESUME_HANDOFF_RE, WAIT_CLAIM_RE, fencedPasteShown, latinShare, noTestRule, rationalization, subagentOwnTools, testsDeclared } from './guard-stop-contract-closes.mts';
 import { AUTO_CONTINUE_CAP, ROTATE_RE } from './guard-stop-contract-credentials.mts';
 import { missingFields } from './guard-stop-contract-patterns.mts';
@@ -342,7 +342,7 @@ export function stopRun2(ctx: StopContractContext): void {
     ['status-question', () => STATUS_QUESTION_RE.test(newestTypedPrompt(ctx).trim()) && registeredWork(ctx) === true],
     // ...and the answer to any typed question, with or without work out (session audit 2026-11-27 B12, S04). A DECISION put to
     // the user in the reply ('Up to you if we push today', 'Your call') is no answer, and keeps the hold, as in `answersInfoRequest`.
-    ['typed-question', () => typedQuestion(newestTypedPrompt(ctx)) && !DECISION_OFFER_RE.test(ctx.closeTail)],
+    ['typed-question', () => openingQuestion(newestTypedPrompt(ctx)) && !DECISION_OFFER_RE.test(ctx.closeTail)],
     // ...an answer to the user's question listing only other people's or deferred items (5e550037), and the mandated
     // close after the user picked the fresh-session option this turn (5e550070: 'Nothing is committed or pushed' read as
     // done + pending, and the resume block was forced out again at 132.4k) - audit 2026-10-10 C15.
