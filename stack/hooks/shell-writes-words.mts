@@ -218,7 +218,6 @@ export class Cand {
 const FINDS = new Set(['find', 'gfind']);
 const CHAIN_MAX = 100;
 const CHAIN_TAIL = 20;
-const CHAIN_EVALS = 1;
 const CHAIN_HEAD = 4;
 const LOOKUP_FLAG = /^-[pvV]*[vV][pvV]*$/; // `command -v`, `-V`, `-pv`: a lookup, no run
 export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: AssignEvent[], headers = false, bodyEnd?: (at: number) => number | undefined): Cand[] {
@@ -237,18 +236,32 @@ export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: A
   let maybeValue = false; // the wrapper word just read may be the previous flag's value (`env -u command -v git push`)
   let k = 0;
   const chain: string[] = [];
-  const cand = (at: number, via: string | null): Cand => { const word = dq(at); const c = new Cand(cmd, at, word, normCmd(word, assigns), via, chain.length ? chain.slice() : NO_CHAIN); out.push(c); return c; };
+  const make = (at: number, via: string | null): Cand => { const word = dq(at); return new Cand(cmd, at, word, normCmd(word, assigns), via, chain.length ? chain.slice() : NO_CHAIN); };
+  const cand = (at: number, via: string | null): Cand => { const c = make(at, via); out.push(c); return c; };
   // Each command word holds the words after it, so a chain of prefixes costs their square. Past CHAIN_MAX the words are
   // walked and not held, but for the last few (the command behind the chain), and the command says it is too long to read.
   const late: [number, string | null][] = [];
   let prefixes = 0;
-  let evals = 0;
+  // An `eval` is read again as a script of the words after it, so the ones inside are found there. The first and the last
+  // are held (the first may be a flag's value); one between them that the first's script may not reach leaves it unread.
+  let firstEval: Cand | null = null;
+  let lastEval: Cand | null = null;
+  let droppedAt = -1;
   const seen = (at: number, via: string | null): string => {
     const name = normCmd(dq(at), assigns);
-    // an `eval` is read again as a script of the words after it, which finds the ones inside: the first is enough
-    if (name === 'eval' && ++evals > CHAIN_EVALS) return name;
-    if (out.length < CHAIN_MAX) cand(at, via); else late.push([at, via]);
+    if (name === 'eval') {
+      if (!firstEval) firstEval = make(at, via);
+      else { if (lastEval) droppedAt = lastEval.at; lastEval = make(at, via); }
+    } else if (out.length < CHAIN_MAX) cand(at, via); else late.push([at, via]);
     return name;
+  };
+  // Every word after the first `eval`, up to the last dropped one, is another `eval` or leads to the next
+  const reached = (from: number, to: number): boolean => {
+    for (let j = from + 1; j <= to; j++) {
+      const word = dq(j);
+      if (word !== '--' && !WRAPPERS.has(normCmd(word, assigns)) && !ASSIGN.test((w[j] as Tok).raw)) return false;
+    }
+    return true;
   };
   const prefix = (name: string): void => {
     wrapper = name;
@@ -296,6 +309,13 @@ export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: A
     // unread now, so only the first words and the last are held: each one is read over the whole command again
     if (out.length > CHAIN_HEAD + CHAIN_TAIL) out.splice(CHAIN_HEAD, out.length - CHAIN_HEAD - CHAIN_TAIL);
   }
+  for (const held of [firstEval, lastEval] as (Cand | null)[]) {
+    if (!held) continue;
+    let i = out.length;
+    while (i && (out[i - 1] as Cand).at > held.at) i--;
+    out.splice(i, 0, held);
+  }
+  if (droppedAt >= 0 && !reached((firstEval as unknown as Cand).at, droppedAt)) cmd.long = true;
   // A runner the lists above do not name (`xcrun git push`, `bundle exec`, `op run --`, `direnv exec .`, `flock`,
   // `setsid`): a bare `git` word after a head that only prints, reads or edits data is the call, so a runner the
   // stack never heard of does not hide it (2.1.6 re-verify 4 R4-M2 - the base gated any word sequence that reached

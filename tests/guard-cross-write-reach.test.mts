@@ -92,6 +92,17 @@ test('a function called right after its definition, and used nowhere else, did r
     'go() { cd src; }; rm ../../build/a.txt; go', 'go() { cd src; }; trap go EXIT; go; rm ../../build/a.txt', 'go() { cd src; }; go & rm ../../build/a.txt',
     'go() { [ -d src ] && cd src; }; go; rm ../../build/a.txt', 'go() { return; cd src; }; go; rm ../../build/a.txt', 'go() ( cd src ); go; rm ../../build/a.txt',
   ]);
+  // the definition may not have run, or a part of the body may not have
+  const B = 'go() { D=build; }; go';
+  expect('stopped', [
+    `false && ${B}`, `true || ${B}`, `false &&\n${B}`, 'if [ -d x ]; then\n  go() { D=build; }\n  go\nfi', `x=$(${B}; pwd)`, `{ ${B}; ls; } | cat`, `( ${B}; ls )`,
+    'while false; do go() { D=build; }; go; done', `false && { ${B}; }`, 'o() { go() { D=build; }; go; ls; }', 'cat <<E\ngo() { D=build; }\nE\ngo', 'ls | go() { D=build; }; go',
+    'go() { set -e; D=build; }; go', 'go() { exec ls; D=build; }; go', 'r=return; go() { $r; D=build; }; go', 'go() { ret"urn"; D=build; }; go', 'go() { loc"al" D; D=build; }; go',
+    'go() { integer D; D=build; }; go', 'go() { private D; D=build; }; go', 'go() { alias x=ls; D=build; }; go', 'time() { D=build; }; time', 'alias "g"o=ls\ngo() { D=build; }\ngo',
+  ].map((c) => `D=/; ${c}\nrm -rf "$D"`));
+  expect('pass', ['DIR=$(pwd); use() { DIR=$DIR/build; }; use; rm -rf "$DIR"', 'D=${HOME}; use() { D=build; }; use; rm -rf "$D"']);
+  // a path that holds one of those words is no command of that name
+  expect('pass', [`ls src; ${B}`, `echo "a b"; DIR='x';\n${B}`, `ls /x/private/set-up; ${B}`, 'go() { ls private/exec.d; D=build; }; go'].map((c) => `D=${OUT}; ${c}; rm $D/a.txt`));
 });
 
 test('a link that is moved away, or copied beside, takes no write with it', { skip: process.platform === 'win32' }, () => {

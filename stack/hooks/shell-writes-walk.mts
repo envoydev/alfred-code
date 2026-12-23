@@ -1,6 +1,6 @@
 // shell-writes-walk.mts - the command walker: one pass over a command into its words and operators (parseShell, groupsAsCuts).
 // A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
-import type { AssignEvent, Body, Cmd,Ctx, Elem, LexResult, Parsed, PFrame, Reading, Redir, Span, StackEntry } from './shell-writes-constants.mts';
+import type { AssignEvent, Body, Cmd, Ctx,Elem, LexResult, Parsed, PFrame, Reading, Redir, Span, StackEntry } from './shell-writes-constants.mts';
 import { lexShell } from './shell-writes-lex.mts';
 import { quotedSpans, sortedByStart, spanTest } from './shell-writes-quote.mts';
 import { bodiesOf, bodyLookup,cdsOf, commandWordsOf } from './shell-writes-words.mts';
@@ -80,17 +80,35 @@ export function tooHeavy(cmds: Cmd[]): boolean {
 // A plain `{ }` body whose one name is called by the next command, and written nowhere else, did run: the first reading is
 // the true one for it. No call is resolved - the name counts as a word wherever it stands, a quoted one too.
 // Not plain: a part of it may not run, or what it sets may not outlive it.
-const NOT_PLAIN = /\b(?:local|declare|typeset|return|exit|if|case|while|until|for|select)\b|\||(?<!&)&(?!&)|[({]|&&[^;\n]*(?:=|\b(?:cd|pushd|popd)\b)/;
+const NOT_PLAIN = /(?<![\w./-])(?:local|declare|typeset|integer|float|private|set|exec|alias|return|exit|if|case|while|until|for|select)(?![\w./-])|\||(?<!&)&(?!&)|[({]|&&[^;\n]*(?:=|\b(?:cd|pushd|popd)\b)/;
+// a command word that is quoted or an expansion may be any of those (`$r`, `ret"urn"`)
+const HIDDEN_WORD = /(?:^|[;\n]|&&)[ \t\r]*[^\s;=&]*["'$`\\]/;
+// A definition is a command of its own at the top level only where nothing before it opens a frame or decides whether it
+// runs: no group, substitution, pipe, `&`, redirection to a heredoc, comment or branch. Plain quoted strings are blanked,
+// and so are `${NAME}` and a `$( )` of plain words: each is closed where it stands.
+const QUOTED = /'[^'\n]*'|"[^"\\$`\n]*"|\$\{\w+\}|\$\([\w./ -]*\)/g;
+const UNSURE = /["'`(){}|&#\\]|<<|(?<![\w./-])(?:if|while|until|for|case|select|then|do|set|exec|alias|return|exit|eval|source|trap|unset|readonly|shopt|setopt)(?![\w./-])/;
+const HEADER = /(?:^|[;\n])[ \t\r\n]*(?:function[ \t]+)?[\w-]+[ \t]*(?:\([ \t]*\))?[ \t\r\n]*$/;
+const HEADER_SPAN = 200;
+const RESERVED = /^(?:time|if|then|else|elif|fi|do|done|case|esac|for|select|while|until|function|coproc|command|builtin|eval|exec|exit|return|test)$/;
 const PLAIN_SPAN = 500; // a longer body is not looked through: nested ones would cost their square
-const NEXT_COMMAND =/[ \t\r]*[;\n][ \t\r\n]*/y;
+const NEXT_COMMAND = /[ \t\r]*[;\n][ \t\r\n]*/y;
 const PLAIN_ARG = /[ \t]+[\w./-]+/y;
 const COMMAND_END = /[ \t\r]*(?:;|\n|&&|$)/y;
 function markRan(command: string, bodies: Body[]): void {
   const uses = new Map<string, number>();
   for (const [word] of command.matchAll(/[^\s;&|(){}<>"'`$=]+/g)) uses.set(word, (uses.get(word) || 0) + 1);
+  const blanked = command.replace(QUOTED, (quoted) => ' '.repeat(quoted.length));
+  const found = blanked.search(UNSURE);
+  const unsure = found < 0 ? command.length : found;
   for (const body of bodies) {
     const name = body.names.length === 1 ? body.names[0] as string : '';
-    if (!name || command[body.from] !== '{' || uses.get(name) !== 2 || body.to - body.from > PLAIN_SPAN || NOT_PLAIN.test(command.slice(body.from + 1, body.to))) continue;
+    if (!name || command[body.from] !== '{' || uses.get(name) !== 2 || body.to - body.from > PLAIN_SPAN || RESERVED.test(name)) continue;
+    const inside = command.slice(body.from + 1, body.to);
+    if (NOT_PLAIN.test(inside) || HIDDEN_WORD.test(inside)) continue;
+    const start = Math.max(0, body.from - HEADER_SPAN);
+    const header = HEADER.exec(command.slice(start, body.from));
+    if (!header || (start > 0 && header.index === 0) || start + header.index > unsure) continue;
     NEXT_COMMAND.lastIndex = body.to + 1;
     if (!NEXT_COMMAND.test(command) || !command.startsWith(name, NEXT_COMMAND.lastIndex)) continue;
     let at = NEXT_COMMAND.lastIndex + name.length;
