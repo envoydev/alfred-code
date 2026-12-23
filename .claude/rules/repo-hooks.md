@@ -176,7 +176,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   (`auto-ask-asked-for`), and a turn that puts a question is not sent back to the run;
   an ask that recommends a loss is parked (`recommendsLoss`, a read of the words of the pick and of the sentences that
   ask): a git or tool form that discards work, or a loss verb (delete, drop, reset, switch off and the like) whose object
-  is no listed code thing or code file, a guard and stored data included;
+  is no listed code thing or code file, a guard and stored data included. A code thing named by its identifier
+  ('the helper formatOld') is read as the code thing (branch review G4); a key, row, cell, column, table, field, shell
+  alias, environment value or secret is not, nor is any text that names exposed data;
   and it sends a Stop back to the run while the stamp is live for this session AND its run marker stands
   (`auto-continue`, bounded by the Stop chain's `workSince`: held again only after a tool call; counted per marker beside
   the chain marker, `<marker>.auto` keyed `<session>@<marker mtime>`, and the 50th Stop passes with one

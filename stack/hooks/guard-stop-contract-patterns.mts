@@ -363,10 +363,15 @@ const GUARD_NAMED_RE = /\b(?:guards?|hooks?|gates?|permissions?|sandbox)\b/i;
 const GUARD_PART_RE = /^(?:line|step|row|key|option|flag|property|call|rule|field|dependency|package|duplicate)s?$/i;
 const CHECK_NAMED_RE = /\b(?:guards?|hooks?|gates?|checks?|reviews?|validation|verification|approvals?|permissions?|lint(?:er)?|ci)\b/i;
 const NOT_A_CHECK_RE = /^(?:test|mock|fixture|button|label|icon|comment|link|section|paragraph|heading|sentence|word|bullet)s?$/i;
-type Thing = { words: string[], head: string };
-function thingOf(phrase: string): Thing {
-  const words = (phrase.match(NOUN_WORD_RE) ?? []).map((word) => word.replace(/\.+$/, '').toLowerCase()).filter((word) => word && !SKIPPED_WORD_RE.test(word));
-  return { words, head: words[words.length - 1] ?? '' };
+type Thing = { words: string[], head: string, identifier: boolean };
+// `rest` is the text right after the phrase: a bracket that opens there is the call's ('format()'). The head is an identifier by
+// its shape: a capital, '_', '-', a dot, '<' or that bracket.
+function thingOf(phrase: string, rest = ''): Thing {
+  const written = (phrase.match(NOUN_WORD_RE) ?? []).map((word) => word.replace(/\.+$/, '')).filter((word) => word && !SKIPPED_WORD_RE.test(word));
+  const last = written[written.length - 1] ?? '';
+  const identifier = !!last && (/[A-Z_.-]/.test(last) || phrase.includes(`<${last}`) || (rest.startsWith('(') && phrase.endsWith(last)));
+  const words = written.map((word) => word.toLowerCase());
+  return { words, head: words[words.length - 1] ?? '', identifier };
 }
 const upTo = (text: string, end: RegExp): string => text.slice(0, end.exec(text)?.index ?? text.length);
 // The thing a sentence names before a pronoun points back to it, else null.
@@ -376,13 +381,16 @@ function namedThing(sentence: string): Thing | null {
   const from = has ? text.slice(has.index + has[0].length) : text;
   const at = THING_RE.exec(from);
   if (!at) return null;
-  const thing = thingOf(upTo(upTo(from.slice(at.index), PHRASE_END_RE), THING_END_RE));
+  const phrase = upTo(upTo(from.slice(at.index), PHRASE_END_RE), THING_END_RE);
+  const thing = thingOf(phrase, from.slice(at.index + phrase.length));
   return thing.head && !NO_OBJECT_RE.test(thing.head) ? thing : null;
 }
 // What the whole text holds, read once however many verbs it has.
-type Facts = { exposed: boolean, guarded: boolean, home: boolean, paged: boolean, table: boolean, column: boolean };
-const factsOf = (text: string): Facts => ({
-  exposed: EXPOSED_RE.test(text), guarded: GUARD_NAMED_RE.test(text), home: HOME_OR_ENV_RE.test(text),
+type Facts = { exposed: boolean, guarded: boolean, home: boolean, shell: boolean, ticked: Set<string>, paged: boolean, table: boolean, column: boolean };
+// `ticked` are the words written in backticks, which lossText drops.
+const factsOf = (text: string, written: string): Facts => ({
+  exposed: EXPOSED_RE.test(text), guarded: GUARD_NAMED_RE.test(text), home: HOME_OR_ENV_RE.test(text), shell: /\b(?:shell|bash|zsh)\b/i.test(text),
+  ticked: new Set(Array.from(written.matchAll(/`([^`\s()]+)(?:\([^`\n]*\))?`/g), (m) => (m[1] ?? '').toLowerCase())),
   // rows that are counted are stored data, not a page's table
   paged: /\b(?:pages?|documents?|docs?|readme|markdown|html|tests?|rows?|ui)\b/i.test(text) && !/\d(?: ?(?:k|m|thousand|million))? rows\b/i.test(text), table: /\btables?\b/i.test(text), column: /\bcolumns?\b/i.test(text),
 });
@@ -398,6 +406,16 @@ function released({ words, head }: Thing, facts: Facts): boolean {
   if (one === 'table') return facts.paged || facts.column;
   if (one === 'column') return facts.paged || facts.table;
   return true;
+}
+// A code thing named by its identifier ('the helper formatOld') is judged as the code thing. A key, a row, a cell, a column,
+// a table, a field, a shell's alias, an environment value or a secret keeps the reading of its own name (branch review G4).
+const DATA_BEFORE_NAME_RE = /^(?:key|row|cell|column|table|field)s?$/;
+function judged(thing: Thing, facts: Facts): Thing {
+  if (!(thing.identifier || facts.ticked.has(thing.head)) || released(thing, facts)) return thing;
+  const words = thing.words.slice(0, -1);
+  const head = words[words.length - 1] ?? '';
+  if (!head || DATA_BEFORE_NAME_RE.test(head) || (/^alias(?:es)?$/.test(head) && facts.shell) || words.some((word) => /^(?:env|environment|secret)$/.test(word))) return thing;
+  return { words, head, identifier: false };
 }
 // An object stands behind the verb: a determiner, a pronoun or a count; or a named thing where the verb opens a clause
 // ('Clear caches', 'and clear queues') or is conjugated ('clears logs').
@@ -432,7 +450,7 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
   let tail = after.replace(/^\s*(?:up|out|off|away|down|back)\b/i, '');
   for (let i = 0; !passive && i < 6; i += 1) {
     const phrase = upTo(tail, PHRASE_END_RE);
-    things.push(thingOf(phrase));
+    things.push(thingOf(phrase, tail.slice(phrase.length)));
     const more = NEXT_OBJECT_RE.exec(tail.slice(phrase.length));
     if (!more) break;
     tail = tail.slice(phrase.length + more[0].length);
@@ -455,7 +473,7 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
   if (/^(?:skip|bypass)/.test(verb)) return CHECK_NAMED_RE.test(named) && !objects.some((thing) => NOT_A_CHECK_RE.test(thing.head));
   // a data verb loses whatever its object is
   if (facts.exposed || !objects.length || /^(?:purg|flush|reseed|expir)/.test(verb)) return true;
-  return !objects.every((thing) => released(thing, facts) && !(facts.guarded && GUARD_PART_RE.test(thing.head)));
+  return !objects.map((thing) => judged(thing, facts)).every((thing) => released(thing, facts) && !(facts.guarded && GUARD_PART_RE.test(thing.head)));
 }
 // A home or env file replaced, rewritten or regenerated is lost.
 const REWRITE_RE = /\b(?:replac|rewrit|regenerat)(?:e|es|ed|ing)?\b/i;
@@ -504,7 +522,7 @@ export function namesLoss(input: string, question = '', label = ''): boolean {
   const all = [...above.map((sentence, i) => { const plan = approval && !sentence.asks; return { ...sentence, plan, acts: plan || bodyActs || sentence.asks || pointedAt(above[i + 1]) }; }),
     ...sentencesOf(text).map((sentence) => ({ ...sentence, plan: false, acts: true }))];
   const sentences = all.map((sentence) => sentence.text);
-  const facts = factsOf(`${body}\n${text}`);
+  const facts = factsOf(`${body}\n${text}`, `${question}\n${input}`);
   return all.some(({ text: sentence, acts, plan }, i) => {
     if (!acts) return false;
     const said = (at: number): boolean => { const before = sentence.slice(Math.max(0, at - 60), at); return !NEGATED_BEFORE_RE.test(before) && !MENTION_BEFORE_RE.test(before); };

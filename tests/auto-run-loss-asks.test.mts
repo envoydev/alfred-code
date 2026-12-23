@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { autoStamp } from './auto-run-fixture.mts';
 import { decision, project, q, reason, send, typedAgo, typedRow } from './auto-run-asks-fixture.mts';
+import { recommendsLoss } from '../stack/hooks/guard-stop-contract-patterns.mts';
 
 let n = 0;
 function verdict(question: string, label: string, description = 'd', words = ''): unknown
@@ -59,3 +60,24 @@ test('with the wish to be asked, a loss is shown', () =>
     const v = verdict('The tree is dirty. Next?', 'Discard the local changes', 'd', 'Tidy the branch and ask me questions') as { verdict: unknown };
     assert.strictEqual(v.verdict, undefined);
 });
+
+// G4 (branch review of the session fixes): a code thing named by its identifier is judged as the code thing.
+const NAMED: Array<[string, string]> = [
+    ['helper', 'formatOld()'], ['function', 'formatOld'], ['component', 'OldTable'], ['CSS class', '.old-row'], ['method', 'parseRow()'], ['prop', 'isLegacy'],
+    ['dependency', 'csv-parse'], ['constant', 'MAX_ROWS'], ['interface', 'IOldRow'], ['route', '/old-export'], ['flag', '--legacy'], ['type', 'OldRow'],
+    ['helper', 'format()'], ['helper', '`format`'], ['component', '<footer>'],
+];
+for (const [thing, name] of NAMED)
+{
+    for (const said of [thing, `${thing} ${name}`])
+    {
+        test(`not a loss: 'Remove the unused ${said}?'`, () => assert.strictEqual(recommendsLoss(`Remove the unused ${said}?`, { label: 'Remove it (Recommended)' }), false));
+    }
+}
+const DATA_NAMED = ['Delete the key STRIPE_SECRET?', 'Drop the table Customers?', 'Remove the column user_email from the database?', 'Delete the branch feat/old-export?',
+    'Remove the hook guard-web-command?', 'Delete the route table in production?', 'Delete the row user_42?', 'Delete the field apiToken?', 'Delete the cell B-12?',
+    'Delete the environment variable DATABASE_URL?', 'Remove the hook call logRead()?', 'Remove the unused helper format?', 'Remove the alias gsync from the shell?'];
+for (const question of DATA_NAMED)
+{
+    test(`a loss: '${question}'`, () => assert.strictEqual(recommendsLoss(question, { label: 'Delete it (Recommended)' }), true));
+}
