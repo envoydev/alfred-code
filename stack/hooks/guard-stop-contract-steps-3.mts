@@ -286,7 +286,13 @@ export function rotateAskAnswered(ctx: StopContractContext) {
 const LEFT_HEAD_RE = /^\s*(?:[-*+]\s+|#{1,6}\s+)?\**Left for you\**(?:\s*\(\d+\))?\**\s*:/i;
 const NEXT_LABEL_RE = /^(?:\**[A-Z][\w' -]{0,30}?\**\s*:|\s*(?:[-*+]\s+)?\**(?:Done|Result|Progress|Leftovers|Not run|Deferred by you)\**\s*:)/;
 const ITEM_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+\S/;
-function splitLeft(text: string): { kept: string; left: string } {
+// One Stop asks for the same section many times, and a long one costs: each reading keeps its last answer.
+const lastOf = <T,>(read: (text: string) => T): ((text: string) => T) => {
+  let last: { text: string; value: T } | undefined;
+  return (text) => (last && last.text === text ? last : (last = { text, value: read(text) })).value;
+};
+const splitLeft = lastOf(readLeft);
+function readLeft(text: string): { kept: string; left: string } {
   const lines = text.split('\n');
   const kept: string[] = [];
   const left: string[] = [];
@@ -317,11 +323,12 @@ function splitLeft(text: string): { kept: string; left: string } {
 // is still judged: the close is then read whole.
 export const withoutLeftForYou = (text: string): string => {
   const { kept, left } = splitLeft(text);
-  return DECISION_OFFER_RE.test(left) || typedWords(left).includes('?') || namesOwnStep(leftValue(left)) ? text : kept;
+  return DECISION_OFFER_RE.test(left) || typedWords(left).includes('?') || leftIsOwn(left) ? text : kept;
 };
 export const leftForYouOf = (text: string): string => splitLeft(text).left;
 // The section without its label lines.
 const leftValue = (left: string): string => left.split('\n').map((l) => l.replace(LEFT_HEAD_RE, '')).join('\n');
+const leftIsOwn = lastOf((left) => namesOwnStep(leftValue(left)));
 // A value that names nothing ('none', '(none)', 'all done'), or nothing at all.
 const emptyValue = (left: string): boolean => {
   // a closing note in brackets after the value is filler too ('none (the script is fixed)')
@@ -352,7 +359,7 @@ export function closesRun(ctx: StopContractContext, text: unknown) {
   const t = closeRead(text);
   const progress = progressOf(ctx, t);
   const left = leftForYouOf(t);
-  if (namesOwnStep(leftValue(left))) return false;
+  if (leftIsOwn(left)) return false;
   if (progress && progress.n < progress.m && emptyValue(left)) return false;
   return RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(t)));
 }
