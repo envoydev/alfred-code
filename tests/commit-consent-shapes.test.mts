@@ -1,6 +1,7 @@
-// A yes is a closed shape, a no is read wide: the made pull request, names and compounds, and a long message. Through the hook's real entry, both gates, a small and a large commit. Synthetic data only.
+// A yes is a closed shape, a no is read wide: the made pull request, names and compounds, a long message, a quote cut from a
+// longer turn and a pick taken back. Through the hook's real entry, both gates, a small and a large commit. Synthetic data only.
 import test from 'node:test';
-import { isolateHookSuite, legacyBlock, REVIEW_ROW } from '../scripts/hook-test-env.mts';
+import { isolateHookSuite, legacyBlock, userPick, REVIEW_ROW } from '../scripts/hook-test-env.mts';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -33,6 +34,7 @@ function repo(kind: Kind) {
 const REPOS: Record<Kind, ReturnType<typeof repo>> = { small: repo('small'), large: repo('large'), push: repo('push') };
 
 const typed = (content: string, at = '10:00:00') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content } });
+const picked = (question: string, label: string, at = '10:02:00') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'answered' }] }, ...userPick('user_temporary'), toolUseResult: { answers: { [question]: label } } });
 
 // the hook's run: `consent` is the receipt's authorized: or answered: line, null for no receipt
 function run(kind: Kind, rows: string[], consent: string | null) {
@@ -114,4 +116,42 @@ test('200 KB: a consent at the head or the tail holds, one in the middle does no
 });
 test('200 KB: a refusal in the middle is read', () => {
   assert.equal(run('small', [typed(`commit it. ${filler} do not commit. ${filler}`)], null).open, false);
+});
+
+// C2: a quote holds for a push only where the turn it is cut from asks for it
+const CUT: Array<[string, string]> = [['do not open a PR', 'open a PR'], ['never push it', 'push it'], ['the reviewer wrote: please make a PR', 'make a PR'],
+  ['I will not open a PR', 'open a PR'], ['push it. Do not push.', 'push it'], ['make a PR. No, wait.', 'make a PR']];
+for (const [turn, quote] of CUT) test(`a cut quote opens no push: ${turn}`, () => { assert.equal(typedOpens('push', turn, quote), false); });
+for (const [turn, quote] of [["push it, don't merge", 'push it'], ["don't push it yet. ok, now push it", 'push it']] as const) {
+  test(`a cut quote still holds: ${turn}`, () => { assert.equal(typedOpens('push', turn, quote), true); });
+}
+
+// I6: the newest answer to the same question wins, and so does a newer typed refusal
+const Q = 'Commit the change?';
+const PQ = 'Push the branch?';
+for (const kind of KINDS) {
+  const [q, label, act] = kind === 'push' ? [PQ, 'Push now', 'push'] : [Q, 'Commit now', 'commit'];
+  const answered = `answered: ${label}`;
+  test(`${kind}: a later Hold to the same question takes the pick back`, () => {
+    const r = run(kind, [picked(q, label), picked(q, 'Hold', '10:03:00')], answered);
+    assert.equal(r.open, false, r.text);
+  });
+  test(`${kind}: a later typed refusal takes the pick back`, () => {
+    const r = run(kind, [picked(q, label), typed(`do not ${act} it`, '10:03:00')], answered);
+    assert.equal(r.open, false, r.text);
+  });
+  test(`${kind}: a later Hold to another question leaves the pick`, () => {
+    assert.equal(run(kind, [picked(q, label), picked('Delete the folder?', 'Hold', '10:03:00')], answered).open, true);
+  });
+  test(`${kind}: a later yes to the same question stands`, () => {
+    assert.equal(run(kind, [picked(q, 'Hold'), picked(q, label, '10:03:00')], answered).open, true);
+  });
+}
+
+// M1: the advice names a quote only where that quote would pass
+test('a note inside the quotes: words that would not pass are not offered', () => {
+  const r = run('push', [typed('tidy the code')], 'authorized: "tidy the code (asked: shall I push it)"');
+  assert.equal(r.open, false);
+  assert.doesNotMatch(r.text, /write authorized: "tidy the code"/);
+  assert.match(r.text, /AskUserQuestion/);
 });

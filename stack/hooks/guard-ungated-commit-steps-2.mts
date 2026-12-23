@@ -3,9 +3,9 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, consentIn, harnessRow, normQuote, prelude, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
+import { CONSENT_PR, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, consentIn, harnessRow, normQuote, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
+import { quoteTyped, receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
 const requireHere = createRequire(import.meta.url);
 
@@ -363,19 +363,46 @@ export function answeredAt(ctx: UngatedCommitContext, label: unknown, own?: bool
 // The receipt's own `answered:` pick: the same, with the quote marks dropped on both sides, so a label that holds one
 // ('Commit the user's fix') matches its own ask. A label no ask holds is the model's text, never the user's consent.
 // `asked`: an ask holds the label. `at`: when the latest answer holding it as a yes to this gate's act landed, else 0.
-export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string | undefined): { asked: boolean, at: number } {
+// `takenBack`: the label was a yes, and a newer answer to the same question, or a newer typed message, took it back.
+export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string | undefined): { asked: boolean, at: number, takenBack: boolean } {
   const key = (text: unknown) => normQuote(labelKey(text));
   const want = key(label);
+  const scan = transcriptScan(ctx);
+  const yes = (question: string, one: string) => pickConsents(question, one, gate);
   let asked = false;
   let at = 0;
-  for (const a of transcriptScan(ctx).answers) {
+  let back = false;
+  for (const a of scan.answers) {
     for (const [question, one] of a.picks || []) {
       if (key(one) !== want) continue;
       asked = true;
-      if (a.ts > at && pickConsents(question, one, gate)) at = a.ts;
+      if (!yes(question, one)) continue;
+      if (takenBack(scan.answers, question, yes)) back = true;
+      else if (a.ts > at) at = a.ts;
     }
   }
-  return { asked, at };
+  if (at) {
+    // of the messages typed after the pick, the newest that refuses the act or asks for it decides
+    let refused = false;
+    for (const t of scan.typedRaw) {
+      if (t.ts <= at) continue;
+      const read = readTurn(t.said ?? t.text, gate);
+      if (read.refused || (read.prRefused && CONSENT_PR.test(String(label)))) refused = true;
+      else if (read.asks && !t.notice) refused = false;
+    }
+    if (refused) return { asked, at: 0, takenBack: true };
+  }
+  return { asked, at, takenBack: back && !at };
+}
+
+// Is the message a quote is cut from itself a yes to the gate's act? A cut can leave the refusal behind ('do not open a PR'
+// quoted as 'open a PR'), so some turn, or a person's answer, holding the quote must read as a consent and no refusal whole.
+export function cutFromConsent(ctx: UngatedCommitContext, quote: string, gate: string): boolean {
+  const scan = transcriptScan(ctx);
+  const holds = (part: Partial<typeof scan>) => quoteTyped(ctx, quote, { typedRaw: [], answers: [], ...part } as unknown as typeof scan, gate);
+  return scan.typedRaw.some((t) => holds({ typedRaw: [t] }) && readTurn(t.text, gate, quote).asks)
+    || scan.answers.some((a) => a.user && holds({ answers: [a] })
+      && (readTurn(a.text, gate, quote).asks || (a.picks || []).some(([question, one]) => pickConsents(question, one, gate))));
 }
 
 // Is this pick a yes to the gate's act? Read as the ask's own route reads a pick (commitConsentPick): the label's own act
