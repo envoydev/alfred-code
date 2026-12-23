@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { NO_PR, PR_STOPPED, SENTENCE_END, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, pickedNo, prelude, readTurn, takenBack, typedRowText, consentSaid, refusesCommit } from './guard-ungated-commit-receipts.mts';
+import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, pickedNo, prelude,readTurn, takenBack, typedRowText, consentSaid, refusesCommit } from './guard-ungated-commit-receipts.mts';
+import { PR_NOW_RE, answersSay, asksDespite, asksFor, holdsNo, lastWordOf, type Act } from './guard-ungated-commit-receipts.mts';
 import { rejectedWords } from './hook-prelude-transcript.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { quoteTyped, receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
@@ -56,8 +57,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
   // yes, so words that refuse nothing are not kept at all.
   const heardRejected = (at: number, said: string, ts: number) => {
     if (!said) return;
-    const push = readTurn(said, 'PUSH-GATE');
-    if (refusesCommit(said) || push.refused || push.prRefused || NO_PR.test(said)) ctx._scan.typedRaw.push({ at, text: '', said, ts, notice: true });
+    if (refusesCommit(said) || holdsNo(said, ['push', 'force', 'merge', 'release', 'pr', 'commit'])) ctx._scan.typedRaw.push({ at, text: '', said, ts, notice: true, rejected: true });
   };
   // The checkpoint's receipt writer is a result line too (2026-11-04, the commit-path A/B's smoke: in 4 of 4 runs the
   // reviews' reports stayed in thinking, stored empty, and no Findings line reached the transcript whatever the refusal
@@ -400,34 +400,42 @@ export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string
   return { asked, at, takenBack: back && !at };
 }
 
-// Does a no stand after `since`, the person's own pick (0 where only a hook picked it)? A no is a typed refusal of the act, or
-// a no picked on a question that names it. A person's later typed or picked yes lifts it.
+// Does a no stand after `since`, the person's own pick (0 where only a hook picked it)? A person's later typed or picked
+// yes lifts it. The push, the pull request and the commit share one reader of a no (the end of guard-ungated-commit-receipts.mts).
 function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, gate: string | undefined): boolean {
-  const pr = namesPr(label);
+  const push = gate === 'PUSH-GATE';
+  const acts: Act[] = push ? ['push'] : ['commit'];
+  if (push && namesPr(label)) acts.push('pr');
+  if (push && /\bmerg/i.test(String(label))) acts.push('merge');
   return lastWordIsNo(ctx, since, (said, notice) => {
     const read = readTurn(said, gate);
-    if (read.refused || (pr && (read.prRefused || PR_STOPPED.test(said)))) return true;
-    return read.asks && !notice ? false : null;
-  }, pickWord(label, gate));
+    if (!push && read.refused) return true;
+    if (notice) return holdsNo(said, acts) || null;
+    return lastWordOf(said, acts, (part) => readTurn(part, gate).asks);
+  }, (picks, user) => (push ? answersSay(picks, acts, user, (question, one) => pickConsents(question, one, gate)) : commitPick(picks, user, String(label))));
 }
-const pickWord = (label: unknown, gate: string | undefined) => (question: string, one: string, user: boolean): boolean | null => {
-  if (pickedNo(question, one, gate, String(label))) return true;
-  return user && pickConsents(question, one, gate) ? false : null;
-};
+// A commit's picks read as they always were: a no on a question that names the commit, else the person's yes.
+function commitPick(picks: Picks, user: boolean, label = ''): boolean | null {
+  // a commit the question only mentions ('in the commit message') is not the one it asks about
+  if (picks.some(([question, one]) => pickedNo(question.replace(/\b(?:in|before|after)\s+the\s+(?:commit|PR)(?:\s+(?:message|text|title|body|description))?\b/gi, ''), one, 'COMMIT-GATE', label))) return true;
+  return user && picks.some(([question, one]) => pickConsents(question, one, 'COMMIT-GATE')) ? false : null;
+}
 
-// The newest typed turn or picked option after `since` that says no or yes: true for a no. Read newest first, so a long
+type Picks = ReadonlyArray<readonly [string, string]>;
+// The newest typed turn or answered ask after `since` that says no or yes: true for a no. Read newest first, so a long
 // transcript is read only back to the word that decides.
-function lastWordIsNo(ctx: UngatedCommitContext, since: number, turn: (said: string, notice: boolean) => boolean | null,
-  pick: (question: string, label: string, user: boolean) => boolean | null): boolean {
+function lastWordIsNo(ctx: UngatedCommitContext, since: number, turn: (said: string, notice: boolean, rejected: boolean) => boolean | null,
+  pick: (picks: Picks, user: boolean) => boolean | null, unreadHolds = true): boolean {
   const scan = transcriptScan(ctx);
   const words: Array<{ ts: number, no: () => boolean | null }> = [];
-  // a typed turn with no time is the newest, as the trivial bar reads it
-  for (const t of scan.typedRaw) if ((t.ts || Infinity) > since) words.push({ ts: t.ts || Infinity, no: () => turn(t.said ?? t.text, !!t.notice) });
-  // an answer's whole label comes first, its comma parts after it: 'Push, no PR' is one yes, not a part 'no PR'
-  for (const a of scan.answers) if (a.ts > since) for (const question of new Set((a.picks || []).map(([q]) => q))) {
-    const ones = a.picks!.filter(([q]) => q === question).map(([, one]) => one);
-    words.push({ ts: a.ts, no: () => ones.reduce<boolean | null>((found, one) => found ?? pick(question, one, !!a.user), null) });
+  const timed = [...scan.typedRaw, ...scan.answers].filter((w) => w.ts);
+  for (const t of scan.typedRaw) {
+    // an unread turn is a no, and its place is its line: after every word read above it, before the ones below
+    const ts = t.unread ? timed.reduce((newest, w) => ((w.at || 0) < (t.at || 0) && w.ts > newest ? w.ts : newest), 0) + 0.5 : t.ts || Infinity;
+    if (ts > since && (unreadHolds || !t.unread)) words.push({ ts, no: () => (t.unread ? true : turn(t.said ?? t.text, !!t.notice, !!t.rejected)) });
   }
+  // a typed turn or a pick with no time is the newest, as the trivial bar reads it
+  for (const a of scan.answers) if ((a.ts || Infinity) > since) words.push({ ts: a.ts || Infinity, no: () => pick(a.picks || [], !!a.user) });
   for (const word of words.reverse().sort((a, b) => b.ts - a.ts)) {
     const no = word.no();
     if (no !== null) return no;
@@ -435,39 +443,32 @@ function lastWordIsNo(ctx: UngatedCommitContext, since: number, turn: (said: str
   return false;
 }
 
-// A refusal of a force push refuses no push, and one of a merge none either where the call merges nothing.
-const NOT_FORCE_RE = /\b(not|never|don'?t)(\s+(?:ever\s+)?)force[\s-]?push(?:ing)?\b/gi;
-const NOT_MERGE_RE = /\b(not|never|don'?t)(\s+(?:ever\s+)?)merg(?:e|ing)\b/gi;
-// Does a later sentence of a refusing message ask again: 'don't push it yet. ok, now push it'?
-function liftsLater(text: string): boolean {
-  for (const part of text.split(SENTENCE_END).reverse()) {
-    const read = readTurn(part, 'PUSH-GATE');
-    if (read.refused) return false;
-    if (read.asks) return true;
-  }
-  return false;
-}
-// Is the user's latest word on publishing a no? It stands against any earlier yes, and a later yes lifts it.
-export function pushRefused(ctx: UngatedCommitContext, merges: boolean): boolean {
-  return lastWordIsNo(ctx, -1, (said, notice) => {
-    const own = said.replace(/[\u2018\u2019]/g, '\'').replace(NOT_FORCE_RE, '$1$2overwrite');
-    const text = merges ? own : own.replace(NOT_MERGE_RE, '$1$2review');
-    const read = readTurn(text, 'PUSH-GATE');
-    if (read.refused) return notice || !liftsLater(text);
-    return read.asks && !notice ? false : null;
-  }, pickWord('', 'PUSH-GATE'));
+// Is the user's latest word on publishing a no, for what this call does? It stands against any earlier yes, and a later
+// yes lifts it.
+export function pushRefused(ctx: UngatedCommitContext, acts: readonly Act[]): boolean {
+  return lastWordIsNo(ctx, -1, (said, notice, rejected) => {
+    if (rejected) return holdsNo(said, acts) || null;
+    const no = lastWordOf(said, acts, (part) => readTurn(part, 'PUSH-GATE').asks);
+    return notice && no === false ? null : no;
+  }, (picks, user) => answersSay(picks, acts, user, (question, one) => pickConsents(question, one, 'PUSH-GATE')));
 }
 // The same for opening a pull request: a yes must ask for one, since a later 'push it' asks for none.
-const refusesPr = (text: string) => readTurn(text, 'PUSH-GATE').prRefused || PR_STOPPED.test(text) || NO_PR.test(text);
+const PR_YES_RE = /^\s*(?:yes|ok(?:ay)?|sure|go ahead|do it|open|create)(?![\w-])/i;
 export function prRefusedLast(ctx: UngatedCommitContext): boolean {
-  return lastWordIsNo(ctx, -1, (said, notice) => {
-    if (refusesPr(said)) return true;
-    return !notice && namesPr(said) && readTurn(said, 'PUSH-GATE').asks ? false : null;
-  }, (question, one, user) => {
-    if (namesPr(question) && pickedNo(question, one, 'PUSH-GATE')) return true;
-    if (refusesPr(one)) return true;
-    return user && namesPr(one) && pickConsents(question, one, 'PUSH-GATE') ? false : null;
-  });
+  const asksPr = (part: string) => PR_NOW_RE.test(part) || (namesPr(part) && readTurn(part, 'PUSH-GATE').asks);
+  return lastWordIsNo(ctx, -1, (said, notice, rejected) => {
+    if (rejected) return holdsNo(said, ['pr']) || null;
+    const no = lastWordOf(said, ['pr'], asksPr);
+    return notice && no === false ? null : no;
+  }, (picks, user) => answersSay(picks, ['pr'], user, (question, one) =>
+    (asksFor(question, ['pr']) && PR_YES_RE.test(one)) || (namesPr(one) && pickConsents(question, one, 'PUSH-GATE'))));
+}
+// A commit question answered no, or words of a rejected call that refuse it, newer than the last yes.
+export function commitHeld(ctx: UngatedCommitContext): boolean {
+  return lastWordIsNo(ctx, -1, (said, notice, rejected) => {
+    if (rejected) return holdsNo(said, ['commit']) || null;
+    return !notice && readTurn(said, 'COMMIT-GATE').asks ? false : null;
+  }, (picks, user) => commitPick(picks, user), false);
 }
 
 // Is the message a quote is cut from itself a yes to the gate's act? A cut can leave the refusal behind ('do not open a PR'
@@ -475,7 +476,8 @@ export function prRefusedLast(ctx: UngatedCommitContext): boolean {
 export function cutFromConsent(ctx: UngatedCommitContext, quote: string, gate: string): boolean {
   const scan = transcriptScan(ctx);
   const holds = (part: Partial<typeof scan>) => quoteTyped(ctx, quote, { typedRaw: [], answers: [], ...part } as unknown as typeof scan, gate);
-  return scan.typedRaw.some((t) => holds({ typedRaw: [t] }) && readTurn(t.text, gate, quote).asks)
+  return scan.typedRaw.some((t) => holds({ typedRaw: [t] }) && (readTurn(t.text, gate, quote).asks
+    || (gate === 'PUSH-GATE' && asksDespite(t.text, (said) => said.toLowerCase().includes(quote.toLowerCase()) && readTurn(said, gate, quote).asks))))
     || scan.answers.some((a) => a.user && holds({ answers: [a] })
       && (readTurn(a.text, gate, quote).asks || (a.picks || []).some(([question, one]) => pickConsents(question, one, gate))));
 }

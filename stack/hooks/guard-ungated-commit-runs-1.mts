@@ -11,6 +11,7 @@ import { actText, unopenedAt, xargsReplaces, pushAlone, forgeVerb, topOf, git } 
 import { pushNamesOtherRefs } from './guard-ungated-commit-steps-3.mts';
 import { readReceipt } from './guard-ungated-commit-steps-4.mts';
 import { barSet, wipPassBranch, wipPassRow } from './guard-ungated-commit-steps-5.mts';
+import { createdPr } from './guard-ungated-commit-receipts.mts';
 const require = createRequire(import.meta.url);
 
 export function entryRun1(ctx: UngatedCommitContext): void {
@@ -100,17 +101,7 @@ if (ctx.publishMatch && ctx.publishMatch.git && ctx.forgeLib && ctx.forgeLib.cla
   catch { ctx.chainedPublish = []; }
 }
 // The pull request a call opens, whether or not it can push (`--head` names a branch a remote holds).
-ctx.createsPr = null;
-if (PUSH_GATE_ON && ctx.forgeLib) {
-  let opened: ForgeAct | null | undefined = null;
-  try {
-    opened = ctx.isMcpCall ? ctx.forgeLib.classify(ctx.payload) : ctx.parsed ? ctx.forgeLib.classifyCommand(ctx.command, ctx.gitCwd, { parsed: ctx.parsed }).find((r) => r.concept === ctx.forgeLib!.CONCEPTS.CREATE) : null;
-  } catch { opened = null; }
-  if (opened && opened.strength === 'known' && opened.concept === ctx.forgeLib.CONCEPTS.CREATE) {
-    ctx.createsPr = ctx.isMcpCall ? { at: 0, act: String(ctx.payload.tool_name).replace(/^mcp__/, '') }
-      : { at: opened.at as number, act: ctx.command.slice(opened.at, opened.end).trim().replace(/\s+/g, ' ') };
-  }
-}
+ctx.createsPr = PUSH_GATE_ON && ctx.forgeLib ? createdPr(ctx.forgeLib, { mcp: ctx.isMcpCall, payload: ctx.payload, command: ctx.command, cwd: ctx.gitCwd, parsed: ctx.parsed }) : null;
 if (!PUSH_GATE_ON) {
   ctx.publishMatch = null;
   ctx.askMatch = null;

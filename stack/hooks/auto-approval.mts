@@ -20,6 +20,10 @@ type Block = { type?: unknown, id?: unknown, name?: unknown, input?: { questions
 type Recorded = { planId?: unknown, toolUseId?: unknown, at?: unknown };
 
 const PLAN_SPAN_RE = /\bPlan: `([^`\s]+)`/g;
+// an answer that is a no, however it goes on
+const NO_ANSWER_RE = /^\s*(?:hold|no|not yet|not now|cancel|wait|later|stop|don'?t|do not)(?![\w-])/i;
+// a question that asks for the build itself
+const ASKS_BUILD_RE = /^\s*(?:(?:shall|should|can|may)\s+(?:i|we)\s+)?(?:(?:now|also)\s+)?(?:start|build|dispatch|implement|begin|launch|approve|send\s+(?:the\s+)?(?:seats|agents))\b/i;
 const spansOf = (question: unknown) => [...String(question || '').matchAll(PLAN_SPAN_RE)];
 // The one plan a question names, else ''.
 export function planNamedBy(question: unknown): string {
@@ -180,6 +184,8 @@ function readSaid(transcript: string, records: Recorded[], planId: string): Said
     const answers = (row.toolUseResult as { answers?: Record<string, unknown> } | undefined)?.answers;
     for (const one of asks) {
       if (!blocksOf(row).some((b) => b.type === 'tool_result' && b.tool_use_id === one.id && !b.is_error) || !one.named.some((q) => namesSeats(answers?.[q]))) continue;
+      // a no to the build in the same call wins over a seat pick on another question
+      if (Object.entries(answers ?? {}).some(([q, v]) => NO_ANSWER_RE.test(String(v)) && (one.named.includes(q) || ASKS_BUILD_RE.test(q)))) continue;
       // the person's own pick opens the plan again, whatever was said before it
       if (byUser(row)) { held = ''; if (one === ask) approved = tsOfRow(row); }
       else if (one === ask && i > ask.at) {

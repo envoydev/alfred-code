@@ -29,7 +29,8 @@ import type { AskMatch, CommitMatch, GitSafe, Payload, Prelude, WriteFn } from '
 import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PREPARED_PR, PREPARE_HINT, PUBLISH_VERB, prelude, pushDry, newestTurnBars, receiptMayOpen, trivialConsent } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { COMMIT_HARM, runsFirst, publishVerb, receiptRead } from './guard-ungated-commit-steps-1.mts';
-import { prRefusedLast, pushRefused, transcriptScan } from './guard-ungated-commit-steps-2.mts';
+import { commitHeld, prRefusedLast, pushRefused, transcriptScan } from './guard-ungated-commit-steps-2.mts';
+import { callActs } from './guard-ungated-commit-receipts.mts';
 import { budgetSpent, receiptOpts, sessionStartMs, takenExcluded } from './guard-ungated-commit-steps-3.mts';
 import { holdsWord, judgeReceipt, readReceipt, recordTrivial, unprovenWord } from './guard-ungated-commit-steps-4.mts';
 import { sameBlockSeen, stagedFindings } from './guard-ungated-commit-steps-5.mts';
@@ -249,7 +250,7 @@ if (ctx.createsPr) {
 // `refusals` reading, newestTurnBars). '' where neither bars it.
 function newestBar(refusals: boolean): string {
   let left = '';
-  if (!newestTurnBars(transcriptScan(ctx), (excluded) => (left = takenExcluded(ctx, excluded)) !== '', refusals)) return '';
+  if (!newestTurnBars(transcriptScan(ctx), (excluded) => (left = takenExcluded(ctx, excluded)) !== '', refusals) && !(refusals && commitHeld(ctx))) return '';
   return left ? leftOutText(left) : 'Blocked: git commit - the user\'s latest message refuses this commit, so the gate receipt does not open it. Ask with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\'.\n';
 }
 const leftOutText = (left: string) => `Blocked: git commit - a message of the user leaves a path out of the commit, and this commit takes in ${left === '(unlisted)'
@@ -431,7 +432,11 @@ if (ctx.publishMatch) {
   // A receipt quotes the message that asked: a later no of the user still stands against it. A read that fails refuses.
   if (ctx.gated) {
     let refused = true;
-    try { refused = pushRefused(ctx, ctx.merges.length > 0 || !(isGitPush || ctx.publishMatch.opens)); } catch (e) { refuseTimedOut(e, ctx.payload, act, ctx); }
+    try {
+      const forge = isGitPush || ctx.publishMatch.opens ? undefined : ctx.publishMatch.forge;
+      refused = pushRefused(ctx, callActs({ command: ctx.command || '', pushes: isGitPush || !!ctx.publishMatch.opens,
+        merges: ctx.merges.length > 0, forgeMerge: !!forge && forge.concept === ctx.forgeLib?.CONCEPTS.MERGE }));
+    } catch (e) { refuseTimedOut(e, ctx.payload, act, ctx); }
     if (refused) {
       blockCall(ctx.payload, 'route', `Blocked: ${ctx.shown} - the user's latest word on the push refuses it, so no earlier yes opens it. Ask with AskUserQuestion, the recommended option first: 'Push now (Recommended)'.`,
         'ask the user, and publish on their yes');
@@ -518,7 +523,7 @@ try {
   if (ctx.files <= 2 && ctx.lines <= 15) {
     let left = '';   // a file this commit takes in that the latest message leaves out
     const takesExcluded = (excluded: string[]) => (left = takenExcluded(ctx, excluded)) !== '';
-    if (!trivialConsent(transcriptScan(ctx), takesExcluded)) {
+    if (!trivialConsent(transcriptScan(ctx), takesExcluded) || commitHeld(ctx)) {
       // The receipt route: an earlier message asked for these commits, and the receipt quoting it is judged as a large
       // commit's is. A covered commit records no trivial row. Anything short of a clean pass falls to the refusal.
       let problem = '';
@@ -532,7 +537,7 @@ try {
           if (unproven) problem = `The gate receipt ${where} does not open a small commit: ${unproven}.\n`;
           else if (c.problem) problem = `The gate receipt ${where} does not hold: ${c.problem}.\n`;
           else {
-            const shut = receiptMayOpen(transcriptScan(ctx), takesExcluded, holdsWord(ctx, c), c.quote);
+            const shut = receiptMayOpen(transcriptScan(ctx), takesExcluded, holdsWord(ctx, c), c.quote) || (commitHeld(ctx) ? 'a later no on this commit stands' : '');
             if (!shut) process.exit(0);
             problem = `The gate receipt ${where} does not open a small commit: ${shut}. Where the user has asked again since, quote enough of the newest message that asks for the commit to tell it from an earlier one.\n`;
           }

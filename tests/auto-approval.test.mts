@@ -313,6 +313,24 @@ test('a rejected call with words and a typed answer are read as the person\'s me
     opens(dispatch(a, 'csv-export', asked(a), [picked('stop, do not build it', 'hook')]));
 });
 
+// one call, two answers: a no on the question that asks for the build wins over a seat label on another question
+test('a no to the build beside a seat pick in the same call holds the plan', () =>
+{
+    const a = recorded();
+    // a stop, then the person answers two questions in one call
+    const both = (planAnswer: string, question: string, answer: string) => {
+        const again = { ...a, id: `${a.id}_2` };
+        const call = callRow(again); const row = answerRow(again, 'user_temporary');
+        (call as { message: { content: Array<{ input: { questions: unknown[] } }> } }).message.content[0]!.input.questions.push(q(question, ['Yes', answer]));
+        Object.assign((row as { toolUseResult: { answers: Record<string, string> } }).toolUseResult.answers, { [a.question]: planAnswer, [question]: answer });
+        return dispatch(a, 'csv-export', asked(a), [said('stop'), call, row]);
+    };
+    const wrong = (rows: string[][], check: typeof opens) => rows.filter(([plan, question, answer]) => { try { check(both(plan!, question!, answer!)); return false; } catch { return true; } });
+    const name = 'Build csv-export as planned?';
+    assert.deepStrictEqual(wrong([['Not yet - changes needed', name, a.label], ['No', name, a.label], ['Hold', 'Build it now?', a.label]], refused), []);
+    assert.deepStrictEqual(wrong([[a.label, 'Run the linter too?', 'No'], [a.label, 'Delete the old branch?', 'Not now'], [a.label, 'Also write the changelog?', 'Skip it']], opens), []);
+});
+
 // an answer to a question about something else counts only where its own words name the plan or the build
 const answerTo = (question: string, answer: string): Row => ({ ...picked(answer), toolUseResult: { answers: { [question]: answer } } });
 const callOf = (name: string): Row => ({ type: 'assistant', message: { id: 'd1', content: [{ type: 'tool_use', id: 'ag1', name, input: {} }] } });
