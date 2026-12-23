@@ -298,6 +298,27 @@ export const AUTO_BILL_RE = /(?<!\b(?:no|not|never|non|zero)[- ]?)\b(?:bill(?:s|
 // last, and the sentence ends there. A list with 'and', with commas alone or before '?' is no such statement.
 const NEGATED_ACT = String.raw`(?:push(?:es)?|merg(?:e|es|ing)|deploy(?:s|ment)?|publish(?:es|ing)?|releases?|ship(?:s|ping)?)`;
 export const NEGATED_ACT_LIST_RE = new RegExp(String.raw`\bno\s+${NEGATED_ACT}(?:(?:\s*,\s*${NEGATED_ACT})*\s+or\s+${NEGATED_ACT})?(?:\s+(?:happens?|yet|now))?(?=\s*(?:[.;)\]]|$))`, 'gi');
+// A RECOMMENDED LOSS is the user's to answer (their ruling, 2026-12-23): work that is not the run's discarded, a guard
+// switched off, stored data, a backup, unmerged work or a folder outside the project deleted. A negated verb is no loss,
+// and each gap is bounded. A false hit costs one wait.
+const NOT_NEGATED = String.raw`(?<!\b(?:no|not|never|without|don't|keep)\s+)\b`;
+const LOSS_DELETE = String.raw`(?:delet(?:e|es|ing)|remov(?:e|es|ing)|drop(?:s|ping)?|wip(?:e|es|ing)|purg(?:e|es|ing))`;
+const GUARD_OFF_VERB = String.raw`(?:switch(?:es|ing)?\s+off|turn(?:s|ing)?\s+off|disabl(?:e|es|ing)|bypass(?:es|ing)?|skip(?:s|ping)?)`;
+const GUARD_WORD = String.raw`(?:guards?|hooks?|gates?|permission\s+prompts?|stack(?:'s)?\s+checks?)`;
+// up to two words that belong to the noun; a preposition starts another phrase ('disable the button in the hook')
+const NOUN_LEAD = String.raw`(?:(?:the|a|an|this|that|its|all|every|our|my|your)\s+)?(?:(?!(?:in|on|of|for|from|to|at|by|with|when|while)\b)[\w-]+\s+){0,2}?`;
+// a word after the noun that makes it a piece of the code or the page ('the volume slider', 'the hook test')
+const CODE_NOUN = String.raw`(?!\s+(?:of\s+contents|helper|slider|function|class|method|tests?|button|component|column|view|page|control|field|name|flag|docs?|example)\b)`;
+export const LOSS_RE = new RegExp([
+  String.raw`${NOT_NEGATED}(?:discard(?:s|ing)?|revert(?:s|ing)?|reset(?:s|ting)?|throw(?:s|ing)?\s+away|overwrit(?:e|es|ing))\b[^.;?!\n]{0,40}?\b(?:local|uncommitted|unstaged|my|your|user'?s)\s+(?:[\w-]+\s+)?(?:changes|edits|work)\b`,
+  String.raw`${NOT_NEGATED}(?:git\s+(?:reset\s+--hard|clean\b|checkout\s+(?:\S+\s+)?--(?=\s))|(?:git\s+)?stash\s+(?:drop|clear))`,
+  String.raw`${NOT_NEGATED}${GUARD_OFF_VERB}\s+${NOUN_LEAD}${GUARD_WORD}\b${CODE_NOUN}`,
+  String.raw`${NOT_NEGATED}(?:switch(?:es|ing)?|turn(?:s|ing)?)\s+${NOUN_LEAD}${GUARD_WORD}\s+off\b`,
+  String.raw`${NOT_NEGATED}${LOSS_DELETE}\s+${NOUN_LEAD}(?:backups?|databases?|db|tables?|buckets?|volumes?|(?:production|customer|user)\s+(?:data|records?))\b${CODE_NOUN}`,
+  String.raw`${NOT_NEGATED}${LOSS_DELETE}\b[^.;?!\n]{0,60}?(?:\bunmerged\b[^.;?!\n]{0,20}?\bbranch|\bbranch(?:es)?\b[^.;?!\n]{0,60}?\bunmerged\b)`,
+  String.raw`${NOT_NEGATED}${LOSS_DELETE}\b[^.;?!\n]{0,60}?(?:\boutside\s+(?:the|this)\s+(?:project|repo(?:sitory)?|workspace)\b|(?<![\w.])(?:~\/|\/(?:Users|home|etc|var)\/))`,
+].join('|'), 'i');
+
 // A count of commits against a ref says how old something is, and asks for no commit.
 export const COMMIT_COUNT_RE = /\b\d+\s+commits?\s+(?:behind|ahead\s+of|since)\s+[\w./~^-]*\w/gi;
 export const AUTO_AMOUNT_RE = /(?<![\w`'"$])\$\s?\d|\b\d[\d,.]*\s?(?:USD|dollars?)\b|\bUSD\s?\d/i;

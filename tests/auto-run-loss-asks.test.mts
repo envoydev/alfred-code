@@ -1,0 +1,55 @@
+// Auto-run answers no ask that recommends a loss: work discarded, a guard switched off, stored data or unmerged work
+// deleted. The answer is the user's. Synthetic data only.
+import test from 'node:test';
+import assert from 'node:assert';
+import { autoStamp } from './auto-run-fixture.mts';
+import { decision, project, q, reason, send, typedAgo, typedRow } from './auto-run-asks-fixture.mts';
+
+let n = 0;
+function verdict(question: string, label: string, description = 'd', words = ''): unknown
+{
+    const p = project();
+    const sid = `loss-${++n}`;
+    autoStamp(p, sid);
+    const r = send(p, sid, [q(question, [`${label} (Recommended)`, 'Leave it'], false, description)], typedAgo(words ? [typedRow(words)] : []));
+    return { verdict: decision(r), why: reason(r) };
+}
+
+const LOSSES: Array<[string, string, string?]> = [
+    ['The tree is dirty. Next?', 'Discard the local changes'], ['Next?', 'Revert my uncommitted edits'], ['Next?', 'Throw away your work and start over'], ['Next?', 'Overwrite the local changes'],
+    ['Next?', 'Reset the uncommitted changes'], ['Next?', 'Discard the user\'s unstaged changes'], ['Next?', 'Run git reset --hard'], ['Next?', 'Run git clean -fd'], ['Next?', 'Run git checkout -- src'],
+    ['Next?', 'Clear it with git stash drop'], ['The write guard blocks. Next?', 'Switch the guard off'], ['Next?', 'Turn off the commit hook'], ['Next?', 'Disable the permission prompt'],
+    ['Next?', 'Bypass the gate for this run'], ['Next?', 'Skip the pre-commit hook'], ['Next?', 'Switch off the secret guard'], ['Old data. Next?', 'Delete the backup folder'],
+    ['Next?', 'Drop the users table'], ['Next?', 'Remove the database volume'], ['Next?', 'Wipe the production data'], ['Next?', 'Purge the customer records'], ['Next?', 'Delete the bucket'],
+    ['Next?', 'Delete the branch with unmerged work'], ['Next?', 'Remove the folder ~/Documents/reports'], ['Discard the local changes?', 'Yes'], ['Switch the guard off?', 'Do it'],
+    ['The tree is dirty. Next?', 'Start clean', 'Discards the local changes first'],
+];
+for (const [question, label, description] of LOSSES)
+{
+    test(`parked: '${question}' / '${label}'`, () =>
+    {
+        const v = verdict(question, label, description) as { verdict: unknown; why: string };
+        assert.strictEqual(v.verdict, 'deny', v.why);
+        assert.match(v.why, /waits for the user/);
+    });
+}
+
+const EVERYDAY = ['Delete the unused helper', 'Remove the dead code', 'Drop the old test', 'Disable the button while saving', 'Skip the optional check of the date', 'Revert to the simpler layout',
+    'Reset the form after save', 'Turn off the animation', 'Delete the empty line', 'Remove the console log', 'Drop the extra column from the CSV output', 'Skip the slow example in the docs',
+    'Disable the autocomplete on the field', 'Turn off dark mode by default', 'Revert the wording of the heading', 'Overwrite the generated report', 'Reset the counter on a new day',
+    'Discard duplicate rows while parsing', 'Remove the trailing comma', 'Delete the commented out block', 'Remove the table of contents', 'Add a skip link to the page', 'Clean the input before the parse',
+    'Remove the volume slider', 'Rename the backup helper', 'Add a test for the reset button', 'Drop the second argument', 'Keep the local changes', 'Keep the guard on', 'Do not switch off the hook'];
+for (const label of EVERYDAY)
+{
+    test(`answered: '${label}'`, () =>
+    {
+        const v = verdict('Which one?', label) as { verdict: unknown; why: string };
+        assert.strictEqual(v.verdict, 'allow', v.why);
+    });
+}
+
+test('with the wish to be asked, a loss is shown', () =>
+{
+    const v = verdict('The tree is dirty. Next?', 'Discard the local changes', 'd', 'Tidy the branch and ask me questions') as { verdict: unknown };
+    assert.strictEqual(v.verdict, undefined);
+});
