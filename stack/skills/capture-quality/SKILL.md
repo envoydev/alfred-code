@@ -33,7 +33,7 @@ the parts, and the typed command with no topic word runs all three behind one as
 
 ## 1. The run
 
-`quality-run.js` reads the words, never you. Run it from the folder the session started in, with every word the person typed behind the command as ONE single-quoted string (a `'` inside it is written `'\''`):
+`quality-run.js` reads the words, never you. Run it from the folder the session started in, with every word the person typed behind the command as ONE single-quoted string (a `'` inside it is written `'\''`, in a `--note` or a `--said` too):
 
 ```bash
 node .claude/hooks/quality-run.js plan --skill capture -- '<the words>'
@@ -47,12 +47,13 @@ node .claude/hooks/quality-run.js plan --skill capture -- '<the words>'
   - A live run of another session, or a project one holds (written within 120 minutes): stop; the person waits, or takes it over.
   - `belongs to another session now`: write no doc any more, and name the docs this session wrote.
   - `was handed off`: end on the block of section 5 again.
-  - `call it from there`: run the call the line prints, and go on.
+  - `call it from there`: run the call the line prints, and go on. `make the same call again from <folder>`: the same call from that folder.
   - `the run file cannot be written ... ends here`: say what is done and what is left.
   - `release` that says `go on here`, or close with the command: do as it says.
 - A `note:` that names the run file (not written, gone, not readable), on any call: the run goes on without it. Work the `unit:` lines behind the note in their order, with none there the last ones printed. Call no `next`, `set`, `resume` or `release` again: the answers and each unit's note stay in this chat. A compaction ends such a run: say which units are done and which are open.
+- Any other exit but 0 (the script is not there, say): say the quality hooks are not installed, name `/alfred-code:update`, and stop.
 - A call of the script that was cut off: the same call again.
-- A description match: hand the script the types the request names, joined by commas, and a path only where it exists - 'how is our test coverage?' is `coverage`. A request that names no type gets this question first, the part closest to its words marked:
+- A description match: hand the script the types the request names, joined by commas, and a path only where it exists - 'how is our test coverage?' is `coverage`. A request for all of them hands no type. One that names no type gets this question first, the part closest to its words marked:
 
 ```ask
 Which quality capture should run? The request names none of the three parts.
@@ -61,7 +62,7 @@ Which quality capture should run? The request names none of the three parts.
 - '<the last part in table order>' - writes <its doc>
 ```
 
-- `ask: projects`: put ONE multi-select call, one question per `question:` line with that line's projects, ` (k of n)` behind each question where there are several. Then run `plan` again with `--projects '<the picked paths, joined by commas>'` before `--`. Nothing picked: say so in one line, and stop.
+- `ask: projects`: put ONE call, `multiSelect: true` on every question, one question per `question:` line with that line's projects, ` (k of n)` behind each question where there are several. Then run `plan` again with `--projects '<the picked paths, joined by commas>'` before `--`. Nothing picked: say so in one line, and stop.
 
 ```ask
 waits for you: which projects should this run on?
@@ -70,9 +71,7 @@ waits for you: which projects should this run on?
 ```
 
   An `own:` line: put its words behind the question. `.` is this folder's own code, never an option, and a typed `.` goes into the picked list as it stands. Under auto-run with the user away the hook parks this ask: the close prints the command with a project list to type.
-- Otherwise it prints `run: <id>` and one `unit:` line per unit, in run order: number, project (`.` for this one), absolute root, type, the doc's state, the id, then `leave out` (section 3) and a typed `target`, which goes to the part. Print those lines, and a `note:` line as it stands; no question repeats a state. A `mode:` line is the mode the person typed: leave the mode question out. A unit with `map due` gets the architecture map first: `capture-awareness` with `architecture <mode> --project <absolute root> <target>`. A state of `unknown` means the state script is missing: read it as absent where the doc is missing, else as stale.
-
-A call by another flow names its project and starts no run: `<type> <DELEGATED|INLINE> <project> <target>`, with no project in a lone one. Take the root, the state and the `answers` of the calling loop's unit from the one `unit: -` line of `node .claude/hooks/quality-run.js unit <type> '<project>'` (`.` in a lone project, and for a root's own code; in a loop without its run file the answers stand in this chat), skip section 2, and run that one part (section 3).
+- Otherwise it prints `run: <id>` and one `unit:` line per unit, in run order: number, project (`.` for this one), absolute root, type, the doc's state, the id, then `leave out` (section 3) and a typed `target`, which goes to the part. Print those lines, and a `note:` line as it stands; no question repeats a state. A `mode:` line is the mode the person typed: leave the mode question out. A state of `unknown` means the state script is missing: read it as absent where the doc is missing, else as stale.
 
 ## 2. The opening ask
 
@@ -84,6 +83,8 @@ ONE AskUserQuestion call: one question per type the run holds, from the template
 - 'Skip it', the same: `set <run id> <n> skipped --note 'the person skipped it'`
 - a coverage bar: `set <run id> <n> --answer bar <1-100>`, with `branch`, `function` or `statement` behind it where the bar is not on lines; a suite that cannot run here: `set <run id> <n> --answer suite <run|unmeasured>`
 - last, when no question is open: `set <run id> --opened`
+
+Where a type's unit says `map due`, the description of each of its options that runs the part ends on ', the architecture map first'.
 
 A Recommended option of a doc's question is not stored: the unit's state says what it does. A question the idle timeout closed has no answer: store none and leave `--opened` out, so a `resume` puts it again.
 
@@ -173,6 +174,7 @@ Run the chosen parts through their analyzer seats or in this session?
 
 Until it prints `done`: `node .claude/hooks/quality-run.js next <run id>` before the unit's first write, run that unit's part, then `node .claude/hooks/quality-run.js set <run id> <n> <done|blocked|skipped> --note '<one line>'`. On exit 2 write nothing (section 1). A unit that stops is set `blocked` with its reason, and the next one starts. `left: <n>` counts the open units, and each `blocked:` line is one for the close; behind `done`, so is each `ended:` line. `set` prints back what it wrote.
 
+- **Where a unit's line says `map due`, the map comes first,** behind `next` and before the part: `capture-awareness` with `architecture <mode> --project <absolute root> <target>`.
 - **`answers` behind a unit is what the person picked,** so its part asks nothing. `full`: the whole run, whatever the state. `report`: nothing runs and nothing is written; its REPORT comes from the doc. `bar 80% line`: the bar to judge against. `suite run`: start what the suite needs; `suite unmeasured`: record it as unmeasured. With none of the first two the state decides: `current` architecture is verified and rewritten, each other one runs.
 - **The project is the unit's.** `<docs-path>` is that project's own docs root. Every file path is absolute under the unit's root, and every command runs there in a subshell, so this session's folder does not move: `( cd '<absolute root>' && <command> )`. Each seat brief carries `project: <absolute root>`. A unit marked `seats: inline` runs INLINE. In a lone project the root is the folder you are in.
 - **`leave out <paths>`: the unit is this root's own code,** project `.`. Its docs are the root's, and no file under those paths, which are its joined projects, is listed, read, measured or named in the doc: every seat brief carries the words, `capture-awareness` gets them right behind its root, a test run names only the root's own suites, and each `git diff` and `git status` takes `-- . ':(exclude)<path>'` for each.
@@ -188,6 +190,8 @@ Each part's contract file is read in full at its step, never from the part's men
 ## 4. Callers
 
 - A calling flow's Skill call hands `<type> <DELEGATED|INLINE> <project> <target>`; the project only at a workspace root. The mode word marks the run as started by a flow: no project ask, no opening ask, no run file, and the part inherits the mode.
+  - Take the root, the state and the `answers` of the calling loop's unit from the one `unit: -` line of `node .claude/hooks/quality-run.js unit <type> '<project>'` (`.` in a lone project, and for a root's own code). Then run that one part (section 3).
+  - In a loop without its run file, the answers stand in this chat.
 - A command the person typed always goes through `plan` (section 1), one with a mode word and a project too: its mode word only takes the mode question away. The form without a run is a calling flow's alone.
 
 ## 5. The close

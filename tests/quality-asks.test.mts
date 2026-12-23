@@ -37,6 +37,28 @@ test('the form without a run is a calling flow\'s alone, a typed mode word inclu
     assert.match(callers, /A command the person typed always goes through `plan` \(section 1\)[^\n]*its mode word only takes the mode question away/);
     assert.doesNotMatch(callers, /may type the same form/);
 });
+const skill = read('capture-quality/SKILL.md');
+const part = (title: string): string => skill.split(`\n## ${title}\n`)[1]?.split('\n## ')[0] ?? '';
+// A map drawn before the ask or before `next` could not be skipped or refused any more.
+test('the architecture map is drawn behind next alone, and the option that draws it names it', () =>
+{
+    assert.doesNotMatch(part('1. The run'), /capture-awareness` with/);
+    assert.match(part('3. The units'), /`map due`[^\n]*behind `next`[^\n]*capture-awareness` with `architecture <mode> --project <absolute root> <target>`/);
+    assert.match(part('2. The opening ask'), /`map due`[^\n]*the architecture map first/);
+});
+test('each exit of the script has its line, and a request for every type hands none', () =>
+{
+    const run = part('1. The run');
+    assert.match(run, /A request for all of them hands no type/);
+    assert.match(run, /`--note`[^\n]*`--said`/);
+    assert.match(run, /Any other exit[^\n]*`\/alfred-code:update`[^\n]*stop/);
+    assert.match(run, /again from <folder>/);
+});
+test('the form of a call by another flow stands once', () =>
+{
+    assert.strictEqual(skill.split('<DELEGATED|INLINE> <project> <target>').length, 2);
+    assert.match(part('4. Callers'), /<DELEGATED\|INLINE> <project> <target>/);
+});
 // A session that lost its project since the plan learns it from `next`, so that call stands before the first write.
 test('a capture takes its unit with next before its first write', () =>
 {

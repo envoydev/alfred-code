@@ -8900,28 +8900,15 @@
       ]
     },
     "umbrella-load-starter": {
-      "_note": "The umbrella routers' load rule (phase 1 of 2026-10-29 for capture-quality, phase 3 for capture-awareness): who started the load decides what a run with no topic word does - the typed command (or a request in words for the whole set) runs the chain, a description match runs the one part the request names and never the chain. Copied into each router, never pointed at.",
+      "_note": "The umbrella routers' part pick on a description match that names no part: one question, the part closest to the request's words first and marked (Recommended). What a match may run differs by router - capture-quality runs each type the request names, capture-awareness one part and never its chain - so only the pick is shared.",
       "owner": {
         "file": "stack/skills/capture-quality/SKILL.md",
-        "marker": "A description match: hand the script the types the request names"
+        "marker": "the part closest to its words marked"
       },
       "sites": [
         {
           "file": "stack/skills/capture-awareness/SKILL.md",
-          "marker": "The chain never runs on a description match"
-        }
-      ]
-    },
-    "umbrella-mode-word": {
-      "_note": "The umbrella routers' calling-flow mark: a mode word (DELEGATED or INLINE) right after the topic word marks a run a flow started - the part skips its run gate and its seats-or-inline ask and inherits the mode; a person may type the same form. Copied into each router.",
-      "owner": {
-        "file": "stack/skills/capture-quality/SKILL.md",
-        "marker": "The mode word marks the run as started by a flow"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/capture-awareness/SKILL.md",
-          "marker": "A mode word next, `DELEGATED` or `INLINE`"
+          "marker": "picks the part, the closest first and Recommended"
         }
       ]
     },
