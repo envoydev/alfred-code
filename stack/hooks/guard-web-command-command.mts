@@ -370,4 +370,7 @@ export function main(): void
     blockCall(payload, 'critical', block.text);
 }
 
-export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(main) : undefined;
+// The LAST statement sets the marker, which the entry and the runner ask for and `ran` waits for (shell-guards-command.mts).
+export let LOADED_WHOLE = false;
+export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(() => (LOADED_WHOLE ? main() : undefined)) : undefined;
+LOADED_WHOLE = true;
