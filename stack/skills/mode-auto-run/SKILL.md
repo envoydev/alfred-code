@@ -24,11 +24,12 @@ Two acts go on alone, on what this run made, so run them and do not park them yo
 - a discard, or a removal of a worktree it added, that loses only work its Write or Edit calls made since the user's
   newest message, a bare 'yes' or 'go on' included;
 - a write by Write, Edit, MultiEdit or NotebookEdit into a worktree it added after the user's newest message, a bare
-  go-ahead aside, or onto a file it created, where nobody else has written. A file that runs by itself or steers
-  something (a shell profile, a hook, a workflow, agent settings) asks even so.
+  go-ahead aside, or onto a file it created and wrote since that message, where nobody else has written. A file that
+  runs by itself or steers something (a shell profile, a hook, a workflow, agent settings) asks even so.
 
 A message against changing, deleting or discarding, or asking to be asked first, ends both for the session, and a
-'stop' or 'wait' holds both until the user's next go-ahead or request.
+'stop' or 'wait' holds both until the user's next go-ahead or message that asks for work. A worktree removal asks
+where it holds ignored files, build output aside.
 
 No word of a prompt opens an act. A read, create or edit outside the project that the user asked for is still parked or
 asked: set it aside, do the rest, and list it at the end. A folder the user names in `AllowWriteOutside` needs no ask.

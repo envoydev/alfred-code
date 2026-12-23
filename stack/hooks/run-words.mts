@@ -79,7 +79,22 @@ const STOP_RES: RegExp[] = [
     /^(?:not yet|one (?:sec|second|moment|minute)|give me a (?:sec|second|moment|minute)|that is enough|that's enough|keep waiting)\b/,
 ];
 
-const PATH_RE = /`[^`\n]+`|(?<![\w.])(?:[~.]{0,2}[\\/])?[\w.@-]*[\\/][\w.@\\/-]*\w|\b[\w-]+\.(?:[cm]?[jt]sx?|json|md|ya?ml|toml|lock|css|scss|html?|py|cs|csproj|sql|sh|ps1|txt|env|xml|ini|cfg)\b|(?<!\w)\.[a-z][\w-]+\b/g;
+// What ends a stop beside a go-ahead: a message that asks for work. A remark, a reaction and a question do not.
+const WORK = String.raw`(?:go|continue|proceed|resume|carry|keep going|do|redo|try|retry|start|begin|finish|complete|fix|add|write|update|make|run|rerun|build|implement|create|change|edit|refactor|rename|move|remove|delete|revert|clean|format|lint|tidy|test|check|verify|review|investigate|debug|solve|handle|apply|use|take|pick|work|commit|push|merge|release|bump|ship|deploy|install|upgrade|port|convert|wire|split|extract|replace|document|open|set|enable|disable|turn)`;
+const ASKED_RES: RegExp[] = [
+    new RegExp(String.raw`^(?:(?:yes|yep|sure|fine|good|great|nice|perfect|cool|thanks|right|alright|then|also|next|now|and|so|please|ok|okay|go and)\b[ ,!:]*)*${WORK}\b`),
+    new RegExp(String.raw`\b(?:(?:can|could|would|will) you|i (?:want|need|would like) (?:you )?to|let us|let's|you can|you may|you should)(?: please| also| now| just)* ${WORK}\b`),
+    /\b(?:now|next|on to|onto)\b[ :,]*(?:the )?(?:next|other|second|following|remaining|last) (?:one|task|item|step|topic|file|test)\b|^next\b[ :,]+(?:the|up)\b/,
+];
+const NEGATED_RE = new RegExp(String.raw`\b${NEG}\b`);
+const asksWork = (sentence: string): boolean => sentence.split(/, | - |: /).some((clause) =>
+{
+    const bare = clause.trim();
+    return !NEGATED_RE.test(bare) && ASKED_RES.some((re) => re.test(bare.replace(OPENERS_RE, '')) || re.test(bare));
+});
+
+// A path starts after no slash of its own, so a long run of slashes is read once and not from each of its places.
+const PATH_RE = /`[^`\n]+`|(?<![\w.\\/])(?:[~.]{0,2}[\\/])?[\w.@-]*[\\/][\w.@\\/-]*\w|\b[\w-]+\.(?:[cm]?[jt]sx?|json|md|ya?ml|toml|lock|css|scss|html?|py|cs|csproj|sql|sh|ps1|txt|env|xml|ini|cfg)\b|(?<!\w)\.[a-z][\w-]+\b/g;
 const CONTRACTIONS: [RegExp, string][] = [
     [/[’‘´]/g, "'"], [/\bwon'?t\b/g, 'will not'], [/\bcan(?:'t|not|t)\b/g, 'can not'], [/\bdon'?t\b|\bdonot\b/g, 'do not'],
     [/\b(does|did|is|are|was|were|has|have|had|must|should|would|could|need)n'?t\b/g, '$1 not'], [/n't\b/g, ' not'],
@@ -107,20 +122,20 @@ export function heard(message: string): Heard
     const text = plain(message);
     let standing = false;
     let stop = /^\W*(?:no|nope|nah|stop)\W*$/.test(text);
-    let asks = true;
+    let asked = false;
     for (const [sentence] of text.matchAll(/[^.!?;\n]+(?:[.!?;]+(?!\w)|$)?/gm))
     {
         const bare = sentence.trim().replace(OPENERS_RE, '');
         if (!/\w/.test(bare)) continue;
         const question = QUESTION_RE.test(sentence) && ASKS_RE.test(bare);
-        asks &&= question;
+        asked ||= !question && asksWork(sentence.trim().replace(/[.!?;]+$/, ''));
         // 'why does it delete nothing?' asks; 'why did you not keep my changes?' complains.
         if (question && !/\byou\b/.test(bare)) continue;
         const rest = orders(sentence.trim());
         standing ||= rest.split(/ but (?!not\b)/).some((part) => STANDING_RES.some((re) => re.test(part)));
         stop ||= !question && stops(sentence.trim());
     }
-    // A slash command is a request only where it carries words: '/compact' or '/model x' ends no stop.
-    const bare = message.includes('<command-name>') && !/<command-args>[^<]*\S\s+\S/.test(message);
-    return { standing, stop, goAhead, releases: !stop && !asks && !bare };
+    // A slash command is a request where it carries words, and only there: '/compact' or '/model x' ends no stop.
+    const releases = message.includes('<command-name>') ? /<command-args>[^<]*\S\s+\S/.test(message) : asked;
+    return { standing, stop, goAhead, releases: !stop && releases };
 }

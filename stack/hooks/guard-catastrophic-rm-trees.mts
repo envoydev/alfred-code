@@ -1,8 +1,9 @@
 // A WORKTREE REMOVED WITH UNCOMMITTED WORK: a forced `git worktree remove` and a recursive `rm` of a linked worktree throw
 // that work away as surely as a discard does. A worktree whose `git status --porcelain` lists anything but an untracked
-// link, or gives no answer, asks; a clean one passes, ignored files and all. Under auto-run the run's own work goes
-// (run-made.mts). A glob takes a tree only where it can match it or a folder above it. An `rm` of a word nobody can read
-// judges the linked worktrees whose folder, or folder above, the command names, and every one where the command lists
+// link, or gives no answer, asks. So does one that holds an ignored file no tool makes again (REBUILT_RE), or a file git
+// was told not to look at (skip-worktree, assume-unchanged): neither shows in the status. Under auto-run the run's own
+// work goes (run-made.mts), never an ignored or hidden file. A glob takes a tree only where it can match it or a folder
+// above it. An `rm` of a word nobody can read judges the linked worktrees whose folder, or folder above, the command names, and every one where the command lists
 // them. A removal by `xargs` or `find -exec` names no folder here and is not read, and neither is another repository's
 // worktree deeper than one level under the target.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
@@ -34,6 +35,10 @@ const MAKES_NOTHING_RE = /\s(?:-[a-zA-Z]*u|--dr[a-z-]*)/;
 // The file systems that take a name in either case.
 const CASELESS = process.platform === 'darwin' || process.platform === 'win32';
 const UNREAD_ROW = 'git cannot say what this worktree holds';
+// What a tool makes again: a dependency or build output folder anywhere in the path, or a generated file. The one list.
+const REBUILT_RE = /(?:^|\/)(?:node_modules|dist|build|out|bin|obj|target|coverage|TestResults|\.angular|\.next|\.nuxt|\.cache|\.turbo|\.vite|\.gradle|\.nuget|__pycache__|\.pytest_cache|\.venv|venv)(?:\/|$)|(?:\.log\.tmp|\.tsbuildinfo|\.pyc|(?:^|\/)\.DS_Store)$/;
+// How many ignored or hidden files the ask names.
+const UNSEEN_NAMED = 3;
 const DEADLINE_MS = 10000;
 const CALL_MS = 5000;
 const MAX_BUFFER = 8 * 1024 * 1024;
@@ -199,9 +204,25 @@ function workIn(dir: string): string[]
     try
     {
         return gitAt(dir)(['status', '--porcelain', '-z', '--untracked-files=normal']).split('\0')
-            .filter((row) => row.length > 3 && !(row.startsWith('?? ') && isLinked(path.join(dir, row.slice(3).replace(/\/$/, '')))));
+            .filter((row) => row.length > 3 && !(row.startsWith('?? ') && isLinked(path.join(dir, row.slice(3).replace(/\/$/, '')))))
+            .concat(unseenIn(dir));
     }
     catch { return [UNREAD_ROW]; }
+}
+
+// What the status does not show and a removal takes: ignored files, and the files git was told not to look at. The first
+// few, as '!!' rows, which no unasked route clears.
+function unseenIn(dir: string): string[]
+{
+    const git = gitAt(dir);
+    const ignored = git(['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching']).split('\0')
+        .filter((row) => row.startsWith('!! ')).map((row) => row.slice(3));
+    // `-v` tags an assume-unchanged file in lower case and a skip-worktree one 'S'.
+    const hidden = git(['ls-files', '-v', '-z']).split('\0')
+        .filter((row) => /^[a-zS] /.test(row)).map((row) => row.slice(2)).filter((name) => fs.existsSync(path.join(dir, name)));
+    const found = [...ignored.filter((name) => !REBUILT_RE.test(name) && !isLinked(path.join(dir, name.replace(/\/$/, '')))), ...hidden];
+    const rows = found.slice(0, UNSEEN_NAMED).map((name) => `!! ${name}`);
+    return found.length > UNSEEN_NAMED ? [...rows, `!! and ${found.length - UNSEEN_NAMED} more ignored or hidden`] : rows;
 }
 
 // What the command's removals would lose: one loss for each worktree that holds uncommitted work.

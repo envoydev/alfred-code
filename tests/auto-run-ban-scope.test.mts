@@ -5,9 +5,10 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
-import { RECORD_NAME, recordOf } from '../stack/hooks/run-scan.mts';
+import { scan } from '../stack/hooks/run-scan.mts';
 import { heard } from '../stack/hooks/run-words.mts';
-import { OUTSIDE, bash, fixture, gitDid, holds, passes, session, typed, verdict, write } from './auto-run-acts-fixture.mts';
+import { git } from './cross-read-fixture.mts';
+import { MANY, OUTSIDE, RM, bash, editCall, fixture, gitDid, holds, passes, session, typed, verdict, write, writeCall } from './auto-run-acts-fixture.mts';
 import type { Fixture, Row, Session } from './auto-run-acts-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -111,7 +112,8 @@ test('a go-ahead or a new request ends a stop; a question does not', () =>
 {
     for (const text of ['go on', 'ok', 'yes', 'continue', 'you can carry on now', 'fix the other test instead', 'can you finish the header?'])
         assert.ok(heard(text).releases, text);
-    for (const text of ['thanks', 'why did it do that?', 'what is left?', 'hold on', 'stop', '<command-name>/compact</command-name>'])
+    for (const text of ['thanks', 'why did it do that?', 'what is left?', 'hold on', 'stop', '<command-name>/compact</command-name>',
+        'I see', 'that was wrong', 'hm', 'what is the capital of France?', 'tell me the time', "don't continue", 'interesting result'])
         assert.ok(!heard(text).releases, text);
     assert.ok(heard('<command-name>/x:solve</command-name><command-args>finish the header</command-args>').releases);
     assert.ok(heard('tidy the list. '.repeat(2000)).standing, 'a message too long to judge holds');
@@ -139,7 +141,8 @@ test('a compaction is read past, and a boundary whose rows are gone holds', () =
     const earlier = chained([typed('fix it all')], 'was');
     const after = (link: Row, old: Row[] = earlier): Row[] => [...old, boundary(link), summary, ...chained(rows, 'now', 'sum-1')];
     passes(verdict(fx, OUTSIDE, on(after({ logicalParentUuid: 'was-0' })), fresh), 'its logical parent is there');
-    passes(verdict(fx, OUTSIDE, on(after({ logicalParentUuid: 'unwritten', compactMetadata: { preservedSegment: { tailUuid: 'was-0' } } })), fresh), 'its preserved tail is there');
+    const older = chained([typed('start'), typed('fix it all'), typed('go on')], 'was');
+    passes(verdict(fx, OUTSIDE, on(after({ logicalParentUuid: 'unwritten', compactMetadata: { preservedSegment: { headUuid: 'was-1', tailUuid: 'was-2' } } }, older)), fresh), 'its preserved tail is there, with older rows before it');
     holds(verdict(fx, OUTSIDE, on(after({ logicalParentUuid: 'unwritten' })), fresh), 'a link that leads nowhere');
     holds(verdict(fx, OUTSIDE, on(after({ logicalParentUuid: 'was-0' }, [])), fresh), 'the rows before it are gone');
     holds(verdict(fx, OUTSIDE, on(after({ logicalParentUuid: 'was-0' }, chained([typed('keep my changes')], 'was'))), fresh), 'a refusal before it still holds');
@@ -159,43 +162,80 @@ test('a stop holds until the next go-ahead or request, and work made before it s
     }
 });
 
-test('the record is read on from, and a changed file is read again', () =>
+test('a file the run created before the newest message is not its to write over', () =>
+{
+    const fx = fixture();
+    const file = fx.put('notes-area/notes.md', 'v1\n');
+    const rows = writeCall(fx.proj, file);
+    passes(verdict(fx, OUTSIDE, session(fx, rows), write(file)), 'the control');
+    passes(verdict(fx, OUTSIDE, session(fx, [...rows, soon('go on')]), write(file)), 'a bare go-ahead');
+    for (const word of ['notes.md is my only copy now', "notes.md is perfect, that's the final version", 'consider notes.md done', 'nicht anfassen'])
+        holds(verdict(fx, OUTSIDE, session(fx, [...rows, soon(word)]), write(file)), word);
+});
+
+test('a message after the work holds it whatever its clock says', () =>
+{
+    const fx = fixture();
+    const dir = path.join(fx.proj, '.worktrees', 'wt-1');
+    const added = gitDid(fx.proj, ['worktree', 'add', '-b', 'run-1', dir]);
+    const app = path.join(dir, 'app.js');
+    fs.writeFileSync(app, MANY);
+    const file = fx.put('notes-area/notes.md', 'v1\n');
+    const rows = [...added, ...editCall(fx.proj, app), ...writeCall(fx.proj, file)];
+    const discard = bash(`git -C ${dir} checkout -- app.js`);
+    passes(verdict(fx, RM, session(fx, rows), discard), 'the control');
+    for (const word of ['nice, next the readme', 'go on'])
+        holds(verdict(fx, RM, session(fx, [...rows, typed(word, Date.now() - 3600 * 1000)]), discard), word);
+    const late = session(fx, [...rows, typed('nice, next the readme', Date.now() - 3600 * 1000)]);
+    holds(verdict(fx, OUTSIDE, late, write(file)), 'an outside write');
+    const beyond = beside([]);
+    holds(verdict(beyond.fx, OUTSIDE, beyond.on([...beyond.rows, typed('nice, next the readme', Date.now() - 3600 * 1000)]), beyond.fresh), 'a write in a worktree');
+});
+
+test('a forced removal of a worktree asks where it holds ignored or hidden files', () =>
+{
+    const fx = fixture();
+    fs.writeFileSync(path.join(fx.proj, '.git', 'info', 'exclude'), '*.log\n.env\nnotes.txt\nnode_modules/\ndist/\n*.tsbuildinfo\n');
+    let n = 0;
+    const tree = (put: (dir: string) => void): { dir: string; rows: Row[] } =>
+    {
+        const dir = path.join(fx.proj, '.worktrees', `wt-${++n}`);
+        const rows = gitDid(fx.proj, ['worktree', 'add', '-b', `run-${n}`, dir]);
+        put(dir);
+        return { dir, rows };
+    };
+    const lay = (dir: string, rel: string): void => { const file = path.join(dir, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'mine\n'); };
+    const hide = (flag: string) => (dir: string): void => { git(dir, 'update-index', flag, 'app.js'); fs.writeFileSync(path.join(dir, 'app.js'), 'mine\n'); };
+    const kept: [string, (dir: string) => void][] = [['user.log', (d) => lay(d, 'user.log')], ['.env', (d) => lay(d, '.env')], ['notes.txt', (d) => lay(d, 'docs/notes.txt')],
+        ['app.js', hide('--skip-worktree')], ['app.js', hide('--assume-unchanged')]];
+    for (const [named, put] of kept)
+    {
+        const { dir, rows } = tree(put);
+        for (const auto of [true, false])
+            for (const command of [`git worktree remove --force ${dir}`, `rm -rf ${dir}`])
+                holds(verdict(fx, RM, session(fx, rows, { auto }), bash(command)), `${named}, auto ${auto}: ${command}`);
+    }
+    const made = tree((d) => { for (const rel of ['node_modules/a/index.js', 'dist/app.js', 'packages/x/node_modules/b.js', 'tsconfig.tsbuildinfo']) lay(d, rel); });
+    for (const command of [`git worktree remove --force ${made.dir}`, `rm -rf ${made.dir}`])
+        passes(verdict(fx, RM, session(fx, made.rows), bash(command)), command);
+});
+
+test('a row\'s ids are its own, and a re-rooted tail is no start', () =>
+{
+    const { fx, rows, fresh, on } = beside();
+    const nested: Row = { type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q', content: 'ok' }] }, toolUseResult: { uuid: 'gone', structuredContent: { uuid: 'gone' } } };
+    holds(verdict(fx, OUTSIDE, on([...rows, { ...typed('fix it'), uuid: 'z', parentUuid: 'gone' }, nested]), fresh), 'a broken chain');
+    holds(verdict(fx, OUTSIDE, on([nested, boundary({ logicalParentUuid: 'gone' }), ...rows]), fresh), 'a link that leads nowhere');
+    const rerooted = [...chained([typed('fix it')], 't'), boundary({ logicalParentUuid: 'gone', compactMetadata: { preservedSegment: { headUuid: 't-0', tailUuid: 't-0' } } }), ...rows];
+    holds(verdict(fx, OUTSIDE, on(rerooted), fresh), 'the preserved head has nothing before it');
+    holds(verdict(fx, OUTSIDE, on([...rows, { type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q', content: 'Tool use was rejected by the person', is_error: false }] } }]), fresh), 'a rejection in any case');
+});
+
+test('the run keeps no record, and a scan past its deadline asks', () =>
 {
     const { fx, rows, fresh, on } = beside();
     const s = on(rows);
-    const record = recordOf(s.file) as string;
-    passes(verdict(fx, OUTSIDE, s, fresh), 'the first call');
-    const kept = JSON.parse(fs.readFileSync(record, 'utf8')) as { offset: number };
-    assert.strictEqual(kept.offset, fs.statSync(s.file).size);
-    fs.appendFileSync(s.file, `${JSON.stringify(soon('do not touch it'))}\n`);
-    holds(verdict(fx, OUTSIDE, s, fresh), 'a refusal in the new bytes');
-    holds(verdict(fx, OUTSIDE, s, fresh), 'kept in the record');
-    fs.writeFileSync(s.file, `${fs.readFileSync(s.file, 'utf8').split('\n').slice(0, -2).join('\n')}\n`);
-    passes(verdict(fx, OUTSIDE, s, fresh), 'a shorter file is read again');
-    // The same length, a refusal where a go-ahead stood: the bytes before the read point changed.
-    const head = fs.readFileSync(s.file, 'utf8');
-    fs.writeFileSync(s.file, head.replace('take every recommendation', 'keep my changes, please.'));
-    holds(verdict(fx, OUTSIDE, s, fresh), 'a rewritten file is read again');
-    fs.writeFileSync(s.file, head);
-    for (const bad of ['{', '[]', JSON.stringify({ v: 1, offset: 5 })])
-    {
-        fs.writeFileSync(record, bad);
-        passes(verdict(fx, OUTSIDE, s, fresh), `a record of a bad shape: ${bad}`);
-    }
-    fs.rmSync(record);
-    fs.mkdirSync(record);
-    passes(verdict(fx, OUTSIDE, s, fresh), 'a record that cannot be written costs a full read');
-});
-
-test('a write of the record is asked about, and is never the run\'s', () =>
-{
-    const fx = fixture();
-    const dir = fx.at('.claude', 'projects', 'slug');
-    fs.mkdirSync(path.join(dir, 'sid'), { recursive: true });
-    const record = path.join(dir, 'sid', RECORD_NAME);
-    fs.writeFileSync(record, '{}\n');
-    const s = session(fx, []);
-    for (const command of [`echo '{}' > ${record}`, `cp ${s.file} ${record}`, `rm ${record}`, `rm -rf ${path.dirname(record)}`])
-        holds(verdict(fx, OUTSIDE, s, bash(command)), command);
-    holds(verdict(fx, OUTSIDE, s, write(record)), 'the file tool');
+    passes(verdict(fx, OUTSIDE, s, fresh), 'the call');
+    assert.ok(!fs.existsSync(s.file.slice(0, -'.jsonl'.length)), 'nothing is written beside the transcript');
+    assert.throws(() => scan(s.file, [], () => true, Date.now() - 1), /deadline/);
 });

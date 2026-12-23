@@ -45,11 +45,11 @@ test('a dirty worktree asks in every everyday spelling', () =>
 test('a clean worktree stays quiet in every spelling, and so does what loses no work', () =>
 {
     const fx = fixture();
-    change(path.join(fx.proj, '.gitignore'), '*.log\n.worktrees/\nnode_modules/\ndist/\n');
+    change(path.join(fx.proj, '.gitignore'), '*.tmp\n.worktrees/\nnode_modules/\ndist/\n');
     git(fx.proj, 'add', '.gitignore');
     git(fx.proj, 'commit', '-qm', 'ignore');
     const t = tree(fx);
-    change(path.join(t.dir, 'build.log'), 'x\n');
+    change(path.join(t.dir, 'build.log.tmp'), 'x\n');
     fs.mkdirSync(path.join(fx.proj, 'node_modules'));
     fs.symlinkSync(path.join(fx.proj, 'node_modules'), path.join(t.dir, 'node_modules'), 'dir');
     for (const command of spellings(t.name)) passes(judged(fx, command), command);

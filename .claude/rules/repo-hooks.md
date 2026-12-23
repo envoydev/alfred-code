@@ -385,13 +385,15 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   link is no work. A missing or broken module judges no
   removal, but for a forced `git worktree remove`, which then asks. **What holds it, and for how long** (`run-words.mts`):
   a refusal or limit on changing, deleting or discarding, an ask-me-first, unreadable text, a declined prompt or an ask
-  with no answer holds for the session; a stop (an interrupt included) holds until the next go-ahead or request; every
-  other message only makes older work older. `run-messages.mts` reads the whole transcript through `run-scan.mts`,
-  whatever its size, past compactions: a summary row is no person's word, and a torn row, a parent that is nowhere or a
-  boundary with neither its logical parent nor its preserved tail before it gives no run. A record
-  (`<session folder>/alfred-code-run-read.jsonl`, under `projects/`, so writing it asks like a transcript) holds what was
-  read; a shorter, replaced or rewritten file, or a record of another shape, is read again from the start. No word of
-  a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
+  with no answer holds for the session; a stop (an interrupt included) holds until the next go-ahead or message that asks
+  for work; every other message only makes older work older. Older is by the clock and by place in the file, both, and
+  it holds for every file, in a worktree or not. `run-messages.mts` reads the whole transcript through `run-scan.mts`,
+  whatever its size, past compactions: every row is parsed, so ids, parents and boundary links are the row's own fields;
+  a summary row is no person's word; a torn row, a parent that is nowhere, or a boundary whose logical parent is absent
+  and whose preserved segment does not hang from a row read before it gives no run. Nothing is kept between calls (a
+  kept answer is a file the run could plant), and the scan's own 20 s deadline ends in an ask. A removal of a worktree
+  also asks where it holds an ignored file that no tool makes again (`REBUILT_RE` in `guard-catastrophic-rm-trees.mts`,
+  the one list) or a skip-worktree / assume-unchanged file, auto-run on or off. No word of a prompt opens an act: an outside read, create or edit is parked or asked, the run goes on with the rest and lists it,
   and a folder named in `AllowWriteOutside` needs no ask. `prompt-asked.mts` is a stub that says no, kept for the one call
   left in the outside guard's write half. Any doubt or missing module of the route asks, all
   are `HOOK_MODULES` modules, and the route is not consulted by the secret, web-code, force-push or commit guards. No

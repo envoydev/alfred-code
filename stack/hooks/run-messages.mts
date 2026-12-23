@@ -6,7 +6,7 @@
 import { createRequire } from 'node:module';
 import type { TranscriptRow } from './discard-consent.mts';
 import { LOCAL_ONLY_RE, harnessPrompt } from './hook-prelude-transcript.mts';
-import { callRows, scan } from './run-scan.mts';
+import { scan } from './run-scan.mts';
 import type { ReadRow } from './run-scan.mts';
 import { heard } from './run-words.mts';
 
@@ -14,11 +14,12 @@ const require = createRequire(import.meta.url);
 type Prelude = typeof import('./hook-prelude.mts');
 
 export interface GuardPayload { tool_name?: unknown; tool_input?: unknown; transcript_path?: unknown; cwd?: unknown; agent_id?: unknown; session_id?: unknown; permission_mode?: unknown; tool_use_id?: unknown }
-// When the newest message that is no bare go-ahead was written (a write is judged by it), and the newest of any kind (a
-// discard is); whether a refusal or a stop holds everything; and the call rows that could bear on files of these names.
-export interface Run { lastAt: number; seenAt: number; held: boolean; rows: (names: string[]) => TranscriptRow[] }
+// When the newest message that is no bare go-ahead was written and where its row stands (a write is judged by it), and
+// the same for the newest of any kind (a discard is); whether a refusal or a stop holds everything; and the call rows
+// that could bear on files of these names.
+export interface Run { lastAt: number; lastPlace: number; seenAt: number; seenPlace: number; held: boolean; rows: (names: string[]) => TranscriptRow[] }
 // What the rows read so far said; `standing` never ends, `stopped` ends with the next go-ahead or request.
-interface SaidSoFar { lastAt: number; seenAt: number; standing: boolean; stopped: boolean }
+interface SaidSoFar { lastAt: number; lastPlace: number; seenAt: number; seenPlace: number; standing: boolean; stopped: boolean }
 // A message of a person's, or one that could be. Null holds for the session (a declined prompt, an ask with no answer).
 type Said = string | null;
 interface Block { type?: string; text?: string; is_error?: boolean; content?: unknown }
@@ -90,13 +91,6 @@ function saidIn(row: AnyRow): Said[] | null
     return [text];
 }
 
-const nothingSaid = (): SaidSoFar => ({ lastAt: 0, seenAt: 0, standing: false, stopped: false });
-const soundSaid = (said: unknown): boolean =>
-{
-    const s = said as SaidSoFar | null;
-    return !!s && Number.isFinite(s.lastAt) && Number.isFinite(s.seenAt) && typeof s.standing === 'boolean' && typeof s.stopped === 'boolean';
-};
-
 // One row's words into what was said so far; false where the row cannot be read.
 function hear(row: ReadRow, said: SaidSoFar): boolean
 {
@@ -107,10 +101,12 @@ function hear(row: ReadRow, said: SaidSoFar): boolean
         const at = Date.parse(String(row.timestamp));
         if (!Number.isFinite(at)) return false;
         said.seenAt = Math.max(said.seenAt, at);
+        said.seenPlace = row.place ?? Infinity;
         const got = word === null ? null : heard(word);
         if (!got?.goAhead)
         {
             said.lastAt = Math.max(said.lastAt, at);
+            said.lastPlace = said.seenPlace;
             said.standing ||= !got || got.standing;
         }
         if (got?.stop) said.stopped = true;
@@ -122,10 +118,11 @@ function hear(row: ReadRow, said: SaidSoFar): boolean
 // The run the whole transcript tells, or null where it cannot be read: a broken or torn row, a chain with a row gone.
 function readRun(file: string): Run | null
 {
-    const read = scan(file, nothingSaid, soundSaid, hear);
-    if (read.broken || read.open.size) return null;
-    const { lastAt, seenAt, standing, stopped } = read.said;
-    return { lastAt, seenAt, held: standing || stopped, rows: (names) => callRows(file, names) };
+    const said: SaidSoFar = { lastAt: 0, lastPlace: -1, seenAt: 0, seenPlace: -1, standing: false, stopped: false };
+    const read = scan(file, said, hear);
+    if (read.broken) return null;
+    const { lastAt, lastPlace, seenAt, seenPlace, standing, stopped } = said;
+    return { lastAt, lastPlace, seenAt, seenPlace, held: standing || stopped, rows: read.calls };
 }
 
 // Whether an act may be judged for running unasked: the main session under auto-run, with a transcript and the part on,

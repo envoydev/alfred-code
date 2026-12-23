@@ -12,7 +12,6 @@ import { isSecretName } from './plan-status-wip.mts';
 import { CD_LEAD_RE, isLink, madeBy, realOf, replayed, within } from './run-made-rows.mts';
 import type { Made, Span } from './run-made-rows.mts';
 import { runOf } from './run-messages.mts';
-import { RECORD_NAME } from './run-scan.mts';
 import type { GuardPayload, Run } from './run-messages.mts';
 
 const require = createRequire(import.meta.url);
@@ -59,8 +58,7 @@ function alwaysAsks(file: string): boolean
 {
     const posix = file.replace(/\\/g, '/');
     const name = posix.slice(posix.lastIndexOf('/') + 1);
-    // The transcript reader's record is never the run's to write.
-    return ALWAYS_ASK_RE.test(posix) || CREDENTIAL_NAME_RE.test(name) || name.startsWith(RECORD_NAME) || isSecretName(posix);
+    return ALWAYS_ASK_RE.test(posix) || CREDENTIAL_NAME_RE.test(name) || isSecretName(posix);
 }
 
 const startsSomething = (file: string): boolean =>
@@ -126,11 +124,14 @@ function committed(tree: string, real: string, gitAt: GitIn): string | null
     catch { return null; }
 }
 
+// Whether a call came after a message: by the clock and by place in the file, both.
+const newer = (call: { from: number; place: number }, at: number, place: number): boolean => call.from > at && call.place > place;
+
 // Whether the file holds, to the character, what the run's calls since `since` leave: replayed over git's copy in a run
 // worktree, or over the Write that created it.
-function onlyTheRuns(real: string, made: Made, tree: string | null, gitAt: GitIn, since = -Infinity): boolean
+function onlyTheRuns(real: string, made: Made, tree: string | null, gitAt: GitIn, since = -Infinity, sincePlace = -Infinity): boolean
 {
-    const text = replayed((made.ops.get(real) ?? []).filter((op) => op.from > since), () => (tree === null ? null : committed(tree, real, gitAt)));
+    const text = replayed((made.ops.get(real) ?? []).filter((op) => newer(op, since, sincePlace)), () => (tree === null ? null : committed(tree, real, gitAt)));
     return text !== null && fs.readFileSync(real).equals(Buffer.from(text, 'utf8'));
 }
 
@@ -144,8 +145,8 @@ const gitUntil = (until: number): GitIn => (cwd) => (argv) =>
 };
 
 // Whether a create or an edit of this path is the run's. In a worktree it added after the user's newest message: a new
-// file, or one that holds only what git and the run's own calls put there. Outside: a file it created and alone changed,
-// unless the path, as named or as resolved, starts or steers something.
+// file, or one that holds only what git and the run's own calls put there. Outside: a file it created, alone changed and
+// wrote since that message, unless the path, as named or as resolved, starts or steers something.
 function runsWrite(run: Run, abs: string, real: string, judged: unknown, gitAt: GitIn): boolean
 {
     if (run.held) return false;
@@ -153,11 +154,12 @@ function runsWrite(run: Run, abs: string, real: string, judged: unknown, gitAt: 
     const found = inRunTree(real, made, gitAt);
     if (found)
     {
-        return found.span.from > run.lastAt && (!fs.existsSync(real)
+        return newer(found.span, run.lastAt, run.lastPlace) && (!fs.existsSync(real)
             || ((inSpan(real, made.wrote.get(real)) || inSpan(real, found.span)) && onlyTheRuns(real, made, found.tree, gitAt)));
     }
     if (startsSomething(abs) || startsSomething(real)) return false;
-    return made.created.has(real) && inSpan(real, made.wrote.get(real)) && onlyTheRuns(real, made, null, gitAt);
+    const wrote = made.wrote.get(real);
+    return made.created.has(real) && !!wrote && newer(wrote, run.lastAt, run.lastPlace) && inSpan(real, wrote) && onlyTheRuns(real, made, null, gitAt);
 }
 
 // Every file the losses name, a folder by the files in it; null where there is no list or it runs past LOST_MAX.
@@ -213,8 +215,8 @@ export function runMadeDiscard(payload: GuardPayload, losses: TreeLoss[], single
             const real = isLink(lost.file) ? null : realOf(lost.file);
             const found = real === null ? null : inRunTree(real, made, gitAt);
             const wrote = real === null ? undefined : made.wrote.get(real);
-            if (real === null || !found || !wrote || !(wrote.from > run.seenAt) || !inSpan(real, wrote)) return false;
-            if (!onlyTheRuns(real, made, lost.tracked ? found.tree : null, gitAt, run.seenAt)) return false;
+            if (real === null || !found || !wrote || !newer(wrote, run.seenAt, run.seenPlace) || !inSpan(real, wrote)) return false;
+            if (!onlyTheRuns(real, made, lost.tracked ? found.tree : null, gitAt, run.seenAt, run.seenPlace)) return false;
             if (lost.tracked) tracked.set(found.tree, [...tracked.get(found.tree) ?? [], path.relative(found.tree, real).replace(/\\/g, '/')]);
         }
         return [...tracked].every(([tree, names]) => modesKept(tree, names, gitAt));
