@@ -7,8 +7,9 @@ import * as links from './links.mts';
 import type { Ctx } from './alfred-code-types.mts';
 import { log, note } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
-import { ASIDE_KIND, BACKUP_FOLDER, FLAT_SEAT_SUFFIX, OWN_COPY_KINDS, SAY } from './move-aside-constants.mts';
-import { backupLeaf, dayOf, parseAside } from './move-aside-names.mts';
+import { ASIDE_KIND, FLAT_SEAT_SUFFIX, OWN_COPY_KINDS, SAY } from './move-aside-constants.mts';
+import { parseAside } from './move-aside-names.mts';
+import { asRel, backupDay, toBackup } from './backup-item.mts';
 import type { AsideItem, OwnFind } from './move-aside-types.mts';
 import { hashItem } from './library.mts';
 import { recordOf } from './records.mts';
@@ -17,7 +18,6 @@ const lstat = (p: string): fs.Stats | null => fs.lstatSync(p, { throwIfNoEntry: 
 const realFolder = (p: string): boolean => { const st = lstat(p); return st !== null && st.isDirectory() && !st.isSymbolicLink(); };
 const realFile = (p: string): boolean => { const st = lstat(p); return st !== null && st.isFile() && !st.isSymbolicLink(); };
 const claudeItem = (ctx: InstallerContext, folder: 'skills' | 'agents', leaf: string): string => path.join(ctx.projectRoot, '.claude', folder, leaf);
-const asRel = (ctx: InstallerContext, at: string): string => path.relative(ctx.projectRoot, at).split(path.sep).join('/');
 
 // The store holds the stack's item, or the stamp records the name and the run's own step still moves its copy in: the real
 // folder in `.claude` is then the stack's or a user's replacement of its link. Only the second is a user's own.
@@ -119,18 +119,6 @@ export const retiredKept = (ctx: InstallerContext): AsideItem[] =>
 const installsThisRun = (ctx: InstallerContext, { kind, name }: AsideItem): boolean =>
     (kind === 'skill' ? ctx.lists.skills.map((e) => e.split('|').pop()) : ctx.lists.agents.map((f) => f.replace(/\.md$/, ''))).includes(name);
 
-// A rename; across file systems (EXDEV) a copy, then the removal of the source - the bytes are in the backup before the source goes.
-function relocate(from: string, to: string): void
-{
-    try { fs.renameSync(from, to); }
-    catch (err)
-    {
-        if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
-        fs.cpSync(from, to, { recursive: true, errorOnExist: true, force: false });
-        fs.rmSync(from, { recursive: true });
-    }
-}
-
 /**
  * Moves each `wanted` item (`<kind> <name>`) to `<data root>/backup/<date>/<kind>/<name>` (`-2`, `-3` where taken). It is
  * either an own copy right now that this run installs, or a retired copy the stamp does not record (`retiredKept`, which
@@ -143,7 +131,7 @@ export function moveAside(ctx: InstallerContext, wanted: string[]): AsideItem[]
     if (items.length === 0) return [];
     const own = findOwn(ctx);
     const retired = findRetired(ctx);
-    const day = path.join(ctx.projectRoot, ...ctx.dataInfo.root.split('/'), BACKUP_FOLDER, dayOf(new Date()));
+    const day = backupDay(ctx);
     const moved: AsideItem[] = [];
     for (const item of items)
     {
@@ -152,25 +140,17 @@ export function moveAside(ctx: InstallerContext, wanted: string[]): AsideItem[]
         const hits = ownHit ? [ownHit] : retired.filter(same);
         if (hits.length === 0) { log(ctx, SAY.notOwn(item.kind, item.name)); continue; }
         if (ownHit && !installsThisRun(ctx, item)) { log(ctx, SAY.notInstalled(item.kind, item.name)); continue; }
-        const into = path.join(day, item.kind);
         let movedAny = false;
         for (const hit of hits)
         {
-            // A file keeps its extension in the backup, so it reads as the file it was; a folder has none.
-            const base = path.basename(hit.at);
-            const ext = realFile(hit.at) ? path.extname(base) : '';
-            const leaf = backupLeaf(base.slice(0, base.length - ext.length), ext, (l) => lstat(path.join(into, l)) !== null);
-            try
-            {
-                fs.mkdirSync(into, { recursive: true });
-                relocate(hit.at, path.join(into, leaf));
-            }
+            let rel: string;
+            try { rel = toBackup(ctx, item.kind, hit.at); }
             catch (err)
             {
                 note(ctx, SAY.failed(item.kind, item.name, (err as NodeJS.ErrnoException).code || (err as Error).message));
                 continue;
             }
-            log(ctx, SAY.moved(item.kind, item.name, asRel(ctx, path.join(into, leaf))));
+            log(ctx, SAY.moved(item.kind, item.name, rel));
             movedAny = true;
         }
         if (!movedAny) continue;

@@ -2,9 +2,11 @@
 // and the stack's own copy of an old release still goes, with or without a record in the stamp.
 import test from 'node:test';
 import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { releaseExport, seedRun, skipWithout } from '../scripts/seed-sandbox.mts';
+import { shipped, shippedSkill } from './install-renames-fixture.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const SEL = 'skill markdown-style\n';
@@ -77,7 +79,54 @@ for (const [tag, skills, agents] of OLD_COPIES)
             each: (repo, i) => { const now = stands(repo); if (i === 0) unrecord(repo); return now; } });
         assert.strictEqual(steps[0]!.length, skills.length + agents.length, `the real old state: ${outs[0]}`);
         assert.deepStrictEqual(steps[1], [], outs[1]);
+        // Moved, never deleted: with no record nothing shows the copy was not edited.
+        for (const n of [...skills, ...agents]) assert.match(String(outs[1]), new RegExp(`${n}(?:\\.md)? -> .*/backup/`), n);
     });
+
+// A file the history holds and no release tag does: its text in the commit before the one that took it away. Null on a shallow clone.
+const removed = (rel: string): string | null =>
+{
+    const git = (args: string[]) => execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    try { return git(['show', `${git(['log', '--all', '--diff-filter=D', '-1', '--format=%H', '--', rel]).trim()}^:${rel}`]); }
+    catch { return null; }
+};
+// The user's own words under a heading the stack shipped: the description stays, the body is theirs.
+const rewritten = (stack: string): string => `${/^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(stack)![0]}\nmy own words\n`;
+const backed = (repo: string): Record<string, string> =>
+{
+    const root = path.join(repo, '.alfred');
+    const out: Record<string, string> = {};
+    for (const rel of fs.existsSync(root) ? fs.readdirSync(root, { recursive: true, encoding: 'utf8' }) : [])
+    {
+        const found = /(?:^|\/)backup\/[\d-]+\/((?:skill|agent)\/.+)$/.exec(rel.split(path.sep).join('/'));
+        if (found && fs.statSync(path.join(root, rel)).isFile()) out[found[1]!] = fs.readFileSync(path.join(root, rel), 'utf8');
+    }
+    return out;
+};
+
+test('a rewritten copy with the stack\'s heading stays under a retired name, and moves to the backup under a renamed one', (t) =>
+{
+    const retired = [['.claude/skills/frontend/SKILL.md', removed('stack/skills/frontend/SKILL.md')], ['.claude/skills/habits-skill-writing/SKILL.md', removed('stack/skills/habits-skill-writing/SKILL.md')],
+        ['.claude/agents/angular-implementer.md', removed('stack/agents/angular-implementer.md')]] as const;
+    if (retired.some(([, body]) => body === null) || !releaseExport('v1.3.0')) { t.skip('needs the full history and its tags'); return; }
+    const kept = retired.map(([rel, body]) => [rel, rewritten(body!)] as const);
+    const moved = [['.claude/skills/create-ticket/SKILL.md', rewritten(shippedSkill('create-ticket'))], ['.claude/agents/ci-failure-diagnoser.md', rewritten(shipped('agents/ci-failure-diagnoser.md'))]] as const;
+    const files = [...kept, ...moved];
+    const { steps, outs } = seedRun(['install', 'update', 'update'], SEL, { plugins: PLUGINS,
+        args: [['--scope', 'project'], ['--scope', 'project', '--installed-only'], ['--scope', 'project', '--installed-only']],
+        each: (repo, i) =>
+        {
+            if (i === 0) for (const [rel, body] of files) { fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); fs.writeFileSync(path.join(repo, rel), body); }
+            return { here: files.map(([rel]) => text(path.join(repo, rel))), backup: backed(repo) };
+        } });
+    const after = steps[1]!;
+    assert.deepStrictEqual(after.here, [...kept.map(([, body]) => body), null, null], outs[1]);
+    assert.deepStrictEqual(after.backup, { 'skill/create-ticket/SKILL.md': moved[0][1], 'agent/ci-failure-diagnoser.md': moved[1][1] }, outs[1]);
+    for (const name of ['frontend', 'habits-skill-writing', 'angular-implementer']) assert.match(String(outs[1]), new RegExp(`kept: ${name}(?:\\.md)? - retired upstream, but ${UNRECORDED}`), name);
+    assert.match(String(outs[1]), /\.claude\/skills\/create-ticket -> \.alfred\/.*backup\/.*create-ticket/);
+    assert.match(String(outs[1]), /\.claude\/agents\/ci-failure-diagnoser\.md -> \.alfred\/.*backup\//);
+    assert.deepStrictEqual(steps[2], after, 'a second update changes nothing');
+});
 
 // The names older than any release this tree can install from: the stack's own text of v1.3.0, copied in with no stamp at all.
 test('a v1.3.0 copy under an older name goes on a fresh install', skipWithout('v1.3.0'), () =>

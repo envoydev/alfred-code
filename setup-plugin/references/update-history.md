@@ -1791,4 +1791,5 @@ Nothing to do in an installed project beyond the update.
 - It commits only where you type it or say yes: `/loop-quality all commit after each type`.
 - An open RESUME BLOCK of an old loop: type the new command with the same target. It starts at round 1 again: the old block's round count is not carried. For a staged one type `/loop-quality code staged`, then say in a message of its own to go on from `RUN-STATE.md`. Your quality docs, decision log and `loops/` prompts are unchanged.
 - `skillOverrides` for the three carry over only where all three held the same value. An override in your account settings is yours to rename.
+- A copy under a renamed name that the stamp holds no hash of is moved to `<data root>/backup/<date>/`, not deleted, and the log names both places. Your own skill or seat under such a name stays. So does any unrecorded copy under a retired name.
 - `/capture-quality <word>` where the word is no type and no path is now refused with the types named, in place of a run of all three.
