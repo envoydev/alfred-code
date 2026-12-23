@@ -167,7 +167,8 @@ export function sweepStrandedRoot(root: string): number | null {
       // the stranded root's own entries are the state folders; one level down each entry takes its layout home
       const b = top === undefined ? (e.isDirectory() ? null : homeOf('', e.name)) : top === null ? path.join((dst as string), e.name) : homeOf(top, e.name);
       if (e.isDirectory()) { fold(a, b, top === undefined ? e.name : null); fs.rmdirSync(a); continue; }
-      if (!e.isFile() || OS_LITTER.has(e.name)) { fs.rmSync(a, { force: true }); continue; }
+      // unlinkSync: the entry is no folder here, and rmSync gets a link wrong on Node 23.6.0 to 24.0.0
+      if (!e.isFile() || OS_LITTER.has(e.name)) { try { fs.unlinkSync(a); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; } continue; }
       files++;
       if (b === null) continue;
       if (!fs.existsSync(b)) { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.renameSync(a, b); continue; }

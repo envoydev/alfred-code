@@ -30,6 +30,7 @@ import { entryHash } from './stamp-command.mts';
 import { FOLDER, FOLDERS, IGNORE_FILE } from './agent-folders/constants.mts';
 import { folderDir, isStackTextIn } from './agent-folders/plan.mts';
 import { OUTSIDE_WHY } from './nested-constants.mts';
+import { removePath } from './remove-path.mts';
 
 type Log = (line: string) => void;
 type LedgerFiles = Record<string, string>;
@@ -115,7 +116,7 @@ export function removeManagedFiles({ claudeDir, skillsDir, agentsDir = path.join
                 : `  ${rel}: kept - the instruction file the stack seeded, unedited; it goes only with --instructions-seed remove (/alfred-code:uninstall asks)`);
             continue;
         }
-        fs.rmSync(at, { recursive: true, force: true });
+        removePath(at);
         log(`  ${label} removed: ${name}`);
     }
     // The CommonJS marker the installer wrote beside its hook copies goes once nothing else is left there.
@@ -231,7 +232,7 @@ export function removeGeneratedRules({ claudeDir, projectRoot, sourceDir, docsPa
         if (!generators[name]) { log(`  kept: .claude/rules/${name}.md - no generator to compare it with`); continue; }
         const expected = generators[name]();
         if (expected === null || expected === undefined) log(`  kept: .claude/rules/${name}.md - its generator writes nothing here now`);
-        else if (Array.of<string>().concat(expected).some((one) => norm(text) === norm(one))) { fs.rmSync(file, { force: true }); log(`  rule removed: ${name} (generated)`); }
+        else if (Array.of<string>().concat(expected).some((one) => norm(text) === norm(one))) { removePath(file); log(`  rule removed: ${name} (generated)`); }
         else log(`  kept: .claude/rules/${name}.md - edited since it was generated`);
     }
     // Emptied folders go, as removeManagedFiles leaves them (R10) - else an empty rules/ keeps .claude/ on disk.

@@ -293,8 +293,8 @@ export function releaseExport(tag: string): string | null
     EXPORTS.set(tag, dir);
     return dir;
 }
-// An older release's installer refuses a Node under that release's OWN floor (3.28.0 asks for 26.13.1, this tree for any
-// 26), so a case that installs it is skipped there, the floor named. Read from the export; a release with no floor runs.
+// An older release's installer refuses a Node under that release's OWN floor (3.28.0 asks for 26.13.1, this tree for
+// 22.18), so a case that installs it is skipped there, the floor named. Read from the export; a release with no floor runs.
 export function floorSkip(tag: string, dir: string, running: string = process.versions.node): string | false
 {
     let text: string;

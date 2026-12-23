@@ -20,11 +20,12 @@ export const NO_SUCH_FILE = 'ENOENT';
 export const INSTALLED_VERSION = /^v(\d+)\.(\d+)\.(\d+)$/;
 export const VERSION_PREFIX = /^v?(\d+(?:\.\d+){0,2})$/;
 const bare = (version: string): string => version.replace(/^v/, '');
-// A Node under the floor is never advised as the default: its line installs the floor's major and names that.
-const MAJOR = floorValues.FLOOR.major;
+// A Node under the floor is never advised as the default: its line installs the advised major and names that. A Node
+// that serves is kept, and is never told to move to another major.
+const ADVISED = floorValues.ADVISED_MAJOR;
 const underFloor = (version: string): boolean => nodeFloor.nodeFloorLine(version) !== null;
-const toFloor = `'nvm install ${MAJOR}', then 'nvm alias default ${MAJOR}'`;
-const versionFix = (version: string): string => (underFloor(version) ? `run ${toFloor}.` : `run 'nvm alias default ${bare(version)}', and keep that version until a newer Node ${MAJOR} is the default.`);
-const linkFix = (version: string): string => (underFloor(version) ? toFloor : `'nvm alias default ${bare(version)}'`);
+const toAdvised = `'nvm install ${ADVISED}', then 'nvm alias default ${ADVISED}'`;
+const versionFix = (version: string): string => (underFloor(version) ? `run ${toAdvised}.` : `run 'nvm alias default ${bare(version)}', and keep that version until a newer Node ${bare(version).split('.')[0]} is the default.`);
+const linkFix = (version: string): string => (underFloor(version) ? toAdvised : `'nvm alias default ${bare(version)}'`);
 export const WARNING = (version: string, base: string = NVM_HOME_BASE): string => `node comes from one nvm version folder (${base}/versions/node/${version}). Removing that version stops every alfred-code hook, and every shell and file call is then refused. The fix: ${versionFix(version)}`;
-export const CURRENT_LINK_WARNING = (version: string, base: string = NVM_HOME_BASE): string => `node comes from nvm's current link (${base}/current/bin). Each 'nvm use' moves that link for every shell, so a switch to an older Node in one terminal stops every alfred-code hook. The fix, in your shell profile: take out NVM_SYMLINK_CURRENT and ${base}/current/bin, then run ${linkFix(version)}. Keep the line that loads nvm, then start Claude Code from a new terminal.`;
+export const CURRENT_LINK_WARNING = (version: string, base: string = NVM_HOME_BASE): string => `node comes from nvm's current link (${base}/current/bin). Each 'nvm use' moves that link for every shell, so a switch in one terminal to a Node that is not ${floorValues.FLOOR_WORDS} stops every alfred-code hook. The fix, in your shell profile: take out NVM_SYMLINK_CURRENT and ${base}/current/bin, then run ${linkFix(version)}. Keep the line that loads nvm, then start Claude Code from a new terminal.`;
