@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { Answer, BarSet, CommitMatch, ReceiptOpts, Scan, Verdict } from './guard-ungated-commit-types.mts';
 import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS, consentIn, foreignQuote, matchKey, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, pickedAt, cutFromConsent, noAskProblem, labelKey, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
+import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, pickedAt, cutFromConsent, noAskProblem, pickRouteLoads, PICK_ROUTE_FILE, labelKey, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
 import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase } from './guard-ungated-commit-steps-3.mts';
 import { sessionId, trivialLedger, sweepLedgers } from './guard-ungated-commit-start.mts';
@@ -146,6 +146,10 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     const { asked, at, takenBack } = pickedAt(ctx, answered, opts && opts.gate);
     if (!asked) {
       r.problem = noAskProblem(ctx, 'pick', answered);
+      return r;
+    }
+    if (!at && !pickRouteLoads()) {
+      r.problem = `the picked option (${JSON.stringify(answered).slice(0, 60)}) could not be read: ${PICK_ROUTE_FILE} could not be loaded beside this hook - run /alfred-code:update, or quote the user's typed words`;
       return r;
     }
     if (!at) {

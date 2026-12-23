@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { CONSENT_PR, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, consentIn, harnessRow, normQuote, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
+import { CONSENT_PR, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, consentIn, harnessRow, madePrAsk, normQuote, pickedNo, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { quoteTyped, receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
@@ -363,7 +363,7 @@ export function answeredAt(ctx: UngatedCommitContext, label: unknown, own?: bool
 // The receipt's own `answered:` pick: the same, with the quote marks dropped on both sides, so a label that holds one
 // ('Commit the user's fix') matches its own ask. A label no ask holds is the model's text, never the user's consent.
 // `asked`: an ask holds the label. `at`: when the latest answer holding it as a yes to this gate's act landed, else 0.
-// `takenBack`: the label was a yes, and a newer answer to the same question, or a newer typed message, took it back.
+// `takenBack`: the label was a yes, and a newer answer or typed message took it back.
 export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string | undefined): { asked: boolean, at: number, takenBack: boolean } {
   const key = (text: unknown) => normQuote(labelKey(text));
   const want = key(label);
@@ -371,6 +371,7 @@ export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string
   const yes = (question: string, one: string) => pickConsents(question, one, gate);
   let asked = false;
   let at = 0;
+  let byPerson = 0;
   let back = false;
   for (const a of scan.answers) {
     for (const [question, one] of a.picks || []) {
@@ -378,21 +379,33 @@ export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string
       asked = true;
       if (!yes(question, one)) continue;
       if (takenBack(scan.answers, question, yes)) back = true;
-      else if (a.ts > at) at = a.ts;
+      else {
+        at = Math.max(at, a.ts);
+        if (a.user) byPerson = Math.max(byPerson, a.ts);
+      }
     }
   }
-  if (at) {
-    // of the messages typed after the pick, the newest that refuses the act or asks for it decides
-    let refused = false;
-    for (const t of scan.typedRaw) {
-      if (t.ts <= at) continue;
-      const read = readTurn(t.said ?? t.text, gate);
-      if (read.refused || (read.prRefused && CONSENT_PR.test(String(label)))) refused = true;
-      else if (read.asks && !t.notice) refused = false;
-    }
-    if (refused) return { asked, at: 0, takenBack: true };
-  }
+  if (at && refusedSince(ctx, byPerson, label, gate)) return { asked, at: 0, takenBack: true };
   return { asked, at, takenBack: back && !at };
+}
+
+// Does a no stand after `since`, the person's own pick (0 where only a hook picked it)? A no is a typed refusal of the act, or
+// a no picked on a question that names it. A person's later typed or picked yes lifts it.
+function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, gate: string | undefined): boolean {
+  const scan = transcriptScan(ctx);
+  const words: Array<{ ts: number, no: boolean }> = [];
+  for (const t of scan.typedRaw) {
+    const read = readTurn(t.said ?? t.text, gate);
+    if (read.refused || (read.prRefused && CONSENT_PR.test(String(label)))) words.push({ ts: t.ts, no: true });
+    else if (read.asks && !t.notice) words.push({ ts: t.ts, no: false });
+  }
+  for (const a of scan.answers) {
+    for (const [question, one] of a.picks || []) {
+      if (pickedNo(question, one, gate)) words.push({ ts: a.ts, no: true });
+      else if (a.user && pickConsents(question, one, gate)) words.push({ ts: a.ts, no: false });
+    }
+  }
+  return words.filter((w) => w.ts > since).sort((a, b) => a.ts - b.ts).at(-1)?.no === true;
 }
 
 // Is the message a quote is cut from itself a yes to the gate's act? A cut can leave the refusal behind ('do not open a PR'
@@ -410,12 +423,20 @@ export function cutFromConsent(ctx: UngatedCommitContext, quote: string, gate: s
 // The route reads a commit consent, so for a push the same words must be a push consent too: the label's where the label
 // names the act itself ('Commit only' stays none), else the question's. A reader that cannot load or run is no yes.
 export function pickConsents(question: string, label: string, gate: string | undefined): boolean {
+  // 'Make the PR' asks for the publish as a typed message does, by the same whole-message shape
+  if (gate === 'PUSH-GATE' && madePrAsk(label.replace(/\s*\(recommended\)\s*$/i, ''))) return true;
   try {
-    const { commitConsentPick } = requireHere('./guard-stop-contract-steps-4.mts') as typeof import('./guard-stop-contract-steps-4.mts');
+    const { commitConsentPick } = pickRoute();
     if (gate !== 'PUSH-GATE') return commitConsentPick(question, label);
     if (commitConsentPick('', label)) return consentIn(label, gate);
     return commitConsentPick(question, label) && consentIn(`${question} ${label}`, gate);
   } catch { return false; }
+}
+
+export const PICK_ROUTE_FILE = 'guard-stop-contract-steps-4.mts';
+const pickRoute = () => requireHere(`./${PICK_ROUTE_FILE}`) as typeof import('./guard-stop-contract-steps-4.mts');
+export function pickRouteLoads(): boolean {
+  try { return typeof pickRoute().commitConsentPick === 'function'; } catch { return false; }
 }
 
 // One text for a waiver and a receipt pick that no ask holds, with its way out. The transcript is read up to

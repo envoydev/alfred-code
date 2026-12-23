@@ -131,36 +131,36 @@ const PR_OPENED_VERBS = String.raw`(?:open|opens|opening|create|creates|creating
 const PR_SIZING = String.raw`(?:smaller|shorter|bigger|longer|larger|easier|clearer|better|simpler|tidier|more|less|readable|reviewable|ready|green|pass)`;
 const PR_ARTICLE = String.raw`(?:(?:a|an|the)\s+)?`;
 export const CONSENT_PR = new RegExp(String.raw`(?<!\b(?:did|didn't|do|does|don't|never|not|no)\s+(?:you\s+|we\s+|i\s+)?)\b(?:${PR_OPENED_VERBS})`, 'i');
-// The made pull request (fix pass 2): one closed shape, never a pattern searched for in running text. One sentence of the
-// user's own words opens with the request (a filler word or 'can you' may lead it), is that request alone or one of a few
-// imperative verbs ending in it, and holds only a listed tail behind the noun. A question, a comma, a colon, a quote, a
-// condition, a negation or an acting name leaves the shape, and so does a later sentence that takes it back.
-const MADE_STOP = String.raw`(?:to|that|which|who|so|how|what|why|can|could|should|would|will|shall|may|might|must|not|no|never|nor|or|if|when|once|after|before|unless|until|while|ask|asked|said|says|wrote|tell|told|he|she|they|we|i|you|dont|\w+n't)`;
-const MADE_PR_SHAPE = new RegExp(String.raw`^(?:(?:ok|okay|yes|please|now|then|great)[ \t]+){0,3}(?:(?:can|could)[ \t]+you[ \t]+(?:please[ \t]+)?)?`
-  + String.raw`(?:(?:commit|push|stage|add|fix|finish|update)(?![\w-])(?:[ \t]+(?!${MADE_STOP}(?![\w']))[\w./'-]+){0,8}?[ \t]+and[ \t]+(?:then[ \t]+)?)?`
+// The made pull request: one closed shape the WHOLE message holds, never a pattern searched for in running text. One sentence
+// is the request (a filler word or 'can you' may lead it), alone or behind one short imperative clause, with a listed tail
+// behind the noun; every other sentence is filler. A comma, a colon, a quote, an indented or quoted line, a letter of
+// another script, or a question other than 'can you ...?' leaves the shape.
+// The request, with what asks it as a question ('can you') and the object of the clause it may stand behind.
+const MADE_PR_SHAPE = new RegExp(String.raw`^(?:(?:ok|okay|yes|please|now|then|great)[ \t]+){0,3}((?:can|could)[ \t]+you[ \t]+(?:please[ \t]+)?)?`
+  + String.raw`(?:(?:commit|push|stage|add|fix|finish|update)(?![\w-])((?:[ \t]+[\w./-]+){0,4})[ \t]+and[ \t]+(?:then[ \t]+)?)?`
   + String.raw`(?:make|produce)[ \t]+(?:(?:a|an|the)[ \t]+)?(?:pr|pull[ -]request)`
   + String.raw`(?:[ \t]+(?:about (?:it|this)|for (?:it|this|these changes)|with (?:these changes|it)|please|now|(?:to|into|against)[ \t]+(?!(?:the|a|an|be|review)(?![\w-]))[\w./-]+))*[ \t]*$`, 'i');
-const MADE_TAKEN_BACK = /\b(?:no|nope|not|never|dont|don't|actually|wait|later|instead|nothing|hold|stop|cancel)\b|n['\u2019]t\b/i;
-const MADE_QUOTE_MARK = /["\u201c\u201d`]|(?<![A-Za-z])['\u2018\u2019]|['\u2018\u2019](?![A-Za-z])/;
-const NOT_OWN_TEXT = /```|~~~|<pasted_content|<\/?[a-z][\w-]*>|^[ \t]*>/im;
+// what that object never holds: another act, a second purpose, a condition or a negation
+const MADE_OBJECT_STOP = /(?<![\w-])(?:(?:commit|push|merge|release|deploy|publish)\w*|prs?|for|to|that|which|who|so|how|if|when|once|after|before|unless|until|not|no|never|or|dont)(?!\w)/i;
+const MADE_FILLER = /^(?:(?:ok|okay|yes|great|thanks|thank you|perfect|looks good|nice|please)(?:[ ,]+|$))+$/i;
+const NOT_PLAIN = /["'`:~\u2018\u2019\u201c\u201d]|(?![\x00-\x7f])\p{L}|^[ \t]*>|^(?: {2}|\t)[ \t]*\S/mu;
+const MADE_SPLIT = /((?:[.!?]+(?=\s|$)|\n)+)/;
+// a message past this holds more than a request and its filler
+const MADE_CAP = 400;
 const SENTENCE_PARTS = /((?:[!?\n]|\.{2,}|\.(?![\p{L}\\/]))+)/u;
 export function madePrAsk(text: string): boolean {
-  if (NOT_OWN_TEXT.test(text)) return false;
-  const parts = text.split(SENTENCE_PARTS);
-  let found = false;
-  let at = 0;
-  let colon = false;
+  if (text.length > MADE_CAP || NOT_PLAIN.test(text)) return false;
+  const parts = text.split(MADE_SPLIT);
+  let requests = 0;
   for (let i = 0; i < parts.length; i += 2) {
-    const raw = parts[i] as string;
-    const sentence = raw.trim();
-    const mark = parts[i + 1] || '';
-    if (found) { if (MADE_TAKEN_BACK.test(sentence)) return false; }
-    else if (!colon && sentence.length <= 200 && !mark.includes('?') && inWindow(text.length, at, raw.length)
-      && !MADE_QUOTE_MARK.test(sentence) && MADE_PR_SHAPE.test(sentence)) found = true;
-    if (raw.includes(':')) colon = true;
-    at += raw.length + mark.length;
+    const sentence = (parts[i] as string).trim();
+    const asked = (parts[i + 1] || '').includes('?');
+    if (!sentence) { if (asked) return false; continue; }
+    const request = MADE_PR_SHAPE.exec(sentence);
+    if (request && (!asked || request[1]) && !MADE_OBJECT_STOP.test(request[2] || '')) requests++;
+    else if (asked || !MADE_FILLER.test(sentence)) return false;
   }
-  return found;
+  return requests === 1;
 }
 // A typed turn past twice this is judged for a consent at its head and its tail alone, a whole sentence at either; a refusal
 // is read through the whole of it. What the middle holds consents to nothing.
@@ -327,26 +327,36 @@ export function actNegated(clean: string, bounds: number[], m: RegExpExecArray, 
 // nothing and refuses nothing. 'name': it touches '/', '\', a hyphen or a dot followed by a letter, or stands in a quoted
 // path. 'tail': a hyphen compound it ends ('auto-commit'), which asks for nothing while 'never auto-commit' still refuses.
 // 'word': a word of its own, 're-commit' and act words joined to each other ('commit/push') included.
-export const JOINED_ACTS = /^(?:(?:commit(?:s|ting)?|push(?:es|ing)?|land|ship|merge|publish|release|pr|and|or|then|re|auto|force|squash|add|stage|build|test)(?:[\\/-]|$))+$/i;
+export const JOINED_ACTS = /^(?:(?:commit(?:s|ting)?|push(?:es|ing)?|land|ship|merge|publish|release|pr|and|or|then|re|auto|force|squash|add|stage|build|test|fix|bump|rebase|review)(?:[\\/-]|$))+$/i;
 export const QUOTED_SPAN = /(?<![\p{L}\p{N}])(["'`])((?:(?!\1)[^\n])*)\1(?![\p{L}\p{N}])/gu;
 // The text round a match is read through this many characters either side, so a long unbroken run costs no more per match.
 const TOKEN_REACH = 200;
-// a quoted or back-quoted span whose first word holds a slash is a path, spaces and all
+// a quoted or back-quoted span whose first word holds a slash is a path, spaces and all. The spans of the last text read are
+// kept, so a long turn is searched once and not at every act word.
+let spanText = '';
+let spans: Array<[from: number, to: number]> = [];
 const inQuotedPath = (text: string, from: number, end: number) => {
-  for (const q of text.matchAll(QUOTED_SPAN)) {
-    if (q.index < from && end < q.index + q[0].length && /^[^\s\\/]*[\\/]/.test(q[2] as string)) return true;
+  if (text !== spanText) {
+    spanText = text;
+    spans = [...text.matchAll(QUOTED_SPAN)].filter((q) => /^[^\s\\/]*[\\/]/.test(q[2] as string)).map((q) => [q.index, q.index + q[0].length]);
   }
-  return false;
+  let lo = 0;
+  let hi = spans.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if ((spans[mid] as [number, number])[0] < from) lo = mid + 1; else hi = mid; }
+  return lo > 0 && end < (spans[lo - 1] as [number, number])[1];
 };
+// an act word with a space or an end either side: no name rule but the quoted path reaches it
+const BARE_EDGE = /^[\s,;!?]?$/;
 export function nameRole(text: string, m: RegExpExecArray): 'word' | 'name' | 'tail' {
   const end = m.index + m[0].length;
+  if (/^\s?$/.test(text.charAt(m.index - 1)) && BARE_EDGE.test(text.charAt(end))) return inQuotedPath(text, m.index, end) ? 'name' : 'word';
   const lead = text.slice(Math.max(0, m.index - TOKEN_REACH), m.index);
   const tail = text.slice(end, end + TOKEN_REACH);
   const before = (/(?<![\p{L}\p{N}_\\/-])[\p{L}\p{N}_\\/-]*$/u.exec(lead) as RegExpExecArray)[0];
   const behind = (/^[\p{L}\p{N}_\\/-]*/u.exec(tail) as RegExpExecArray)[0];
   const token = before + m[0] + behind;
-  // a typed '/commit' that follows 'run' is the act, not a path; one that opens the message is a command's name (consentSaid)
-  if (before === '/' && /\brun\s+\/$/i.test(lead) &&JOINED_ACTS.test(token.slice(1)) && !/^\.\p{L}/u.test(tail.slice(behind.length))) return 'word';
+  // a typed '/commit' that follows 'run' or 'use' is the act, not a path; a message that is the command alone asks for none
+  if (before === '/' && /\b(?:run|use)\s+\/$/i.test(lead) && JOINED_ACTS.test(token.slice(1)) && !/^\.\p{L}/u.test(tail.slice(behind.length))) return 'word';
   // a sentence's dot with no space behind it ('Done.Commit it'): a word, where a space or the end follows the act word
   const sentenceDot = /[\p{L}\p{N}]\.$/u.test(lead) && /^(?:\s|$)/.test(tail) && !/[\\/]\S*$/.test(lead);
   const dotted = !sentenceDot && (/^\.\p{L}/u.test(tail) || /(?:^|[\p{L}\p{N}\s])\.$/u.test(lead));
@@ -358,9 +368,14 @@ export function nameRole(text: string, m: RegExpExecArray): 'word' | 'name' | 't
 }
 // A negated act word is a no, whatever stands round it, but for a clear file: the name carries a file extension, starts with
 // './' or '../', or stands in quotes as a path. So 'do not touch src/commit' refuses and 'do not touch src/commit.ts' does not.
-const FILE_EXTENSION = /\.(?:[cm]?[jt]sx?|json|md|mdx|txt|ya?ml|toml|sh|ps1|py|rb|go|rs|java|cs|html|css|vue|sql|xml|lock|cfg|ini)(?![\p{L}\p{N}_])/iu;
+// The rule holds only where another word stands between: an act word right behind its negation is refused whatever is glued
+// to it ('do not commit.go on', 'never push.ts').
+const FILE_EXTENSION = /\.(?:[cm]?[jt]sx?|json|md|mdx|txt|ya?ml|toml|sh|ps1|py|rb|go|rs|java|cs|html|css|vue|sql|xml|lock|cfg|ini)(?![\p{L}\p{N}_])/u;
+const NEGATION_DIRECT = /(?:(?<![\w-])(?:not|never|don'?t|no|stop|hold off(?: on)?(?: the)?)|\bcannot|\bcan'?t)[ \t]+[("'`*_[]*(?:[\w.-]*\/[\w./-]*[ \t]+)?(?:[\w.\\/-]*[\\/.-])?$/i;
 export function clearFile(text: string, m: RegExpExecArray): boolean {
   const end = m.index + m[0].length;
+  // the dot of the file name ends the clause, so a second act joined behind it is read from here ('... commit.ts or commit')
+  if (NEGATION_DIRECT.test(text.slice(Math.max(0, m.index - TOKEN_REACH), m.index)) || /^\S*[ \t]+n?or[ \t]+(?:commit|push)/i.test(text.slice(end, end + TOKEN_REACH))) return false;
   const token = (/(?<!\S)\S*$/.exec(text.slice(Math.max(0, m.index - TOKEN_REACH), m.index)) || [''])[0] + m[0] + (/^\S*/.exec(text.slice(end, end + TOKEN_REACH)) as RegExpExecArray)[0];
   return FILE_EXTENSION.test(token) || /^["'`(]*\.{1,2}[\\/]/.test(token) || inQuotedPath(text, m.index, end);
 }
@@ -369,7 +384,8 @@ export function clearFile(text: string, m: RegExpExecArray): boolean {
 // a negation, which leaves a generic yes no consent. `pr` / `generic`: the yes came from the PR words / a generic word only.
 // `turn`: the caller reads a whole turn, so the made-PR shape is its own to judge over the whole of it.
 // `only`: the act families a refusal counts for (actFamily), where a quote names its own: 'push it, don't merge' refuses no push.
-export type Reading = { refused?: boolean, prRefused?: boolean, voided?: boolean, pr?: boolean, generic?: boolean, turn?: boolean, only?: Set<string> | undefined };
+// `other`: a commit word stood in a push reading, in any role, which leaves a generic yes no push.
+export type Reading = { refused?: boolean, prRefused?: boolean, voided?: boolean, pr?: boolean, generic?: boolean, other?: boolean, turn?: boolean, only?: Set<string> | undefined };
 export const actFamily = (word: string) => (/^(?:commit|land)/i.test(word) ? 'commit' : /^merge/i.test(word) ? 'merge' : /\bPRs?\b|pull|^(?:open|create|raise|submit)/i.test(word) ? 'pr' : 'push');
 export function consentIn(text: string, gate: string | undefined, detail?: Reading | null | undefined) {
   if (text.length > CONSENT_QUOTE_CAP || foreignQuote(text)) return false;
@@ -383,11 +399,14 @@ export function consentIn(text: string, gate: string | undefined, detail?: Readi
   let otherHit = false;
   let genericHit = false;
   let voided = false;
+  let other = false;
   for (const re of noPr ? [CONSENT_VERB] : [CONSENT_VERB, CONSENT_PR]) {
     for (const m of clean.matchAll(new RegExp(re.source, `${re.flags.replace('g', '')}g`))) {
       const slices = actSlices(clean, bounds, m);
       const { after } = slices;
       const role = re === CONSENT_VERB ? nameRole(clean, m) : 'word';
+      // a commit word beside a generic yes names what the yes is for, whatever role it plays
+      if (push && /^commit/i.test(m[0])) other = true;
       if (actIsNoun(slices, m)) continue;
       const negated = actNegated(clean, bounds, m, slices);
       if (role === 'name') {
@@ -406,9 +425,10 @@ export function consentIn(text: string, gate: string | undefined, detail?: Readi
     }
   }
   if (push && !noPr && !detail?.turn && madePrAsk(text)) prHit = true;
-  const generic = genericHit && !otherHit && !voided && !noPr;
+  const generic = genericHit && !otherHit && !other && !voided && !noPr;
   if (detail) {
     if (voided) detail.voided = true;
+    if (other) detail.other = true;
     if (!ownHit && prHit) detail.pr = true;
     if (!ownHit && !prHit && generic) detail.generic = true;
   }
@@ -429,6 +449,7 @@ export function readTurn(text: string, gate: string | undefined, quote?: string)
   const cut = quote !== undefined;
   const named = cut ? [...quote.matchAll(new RegExp(CONSENT_VERB.source, 'gi')), ...quote.matchAll(new RegExp(CONSENT_PR.source, 'gi'))].map((m) => m[0]).filter((w) => !GENERIC_CONSENT.test(w)).map(actFamily) : [];
   const only = named.length ? new Set(named) : undefined;
+  const words = cut ? matchKey(quote) : '';
   const { rest } = withoutExclusions(cut ? text.replace(/[^\x00-\x7f]/g, (c) => (/\p{L}/u.test(c) ? 'x' : c)) : text);
   const parts = rest.split(SENTENCE_PARTS);
   let verb = false;
@@ -437,6 +458,7 @@ export function readTurn(text: string, gate: string | undefined, quote?: string)
   let refused = false;
   let prRefused = false;
   let voided = false;
+  let other = false;
   let at = 0;
   for (let i = 0; i < parts.length; i += 2) {
     const raw = parts[i] as string;
@@ -449,6 +471,7 @@ export function readTurn(text: string, gate: string | undefined, quote?: string)
       no ||= !!read.refused;
       prRefused ||= !!read.prRefused;
       voided ||= !!read.voided;
+      other ||= !!read.other;
       if (yes && inWindow(rest.length, at, raw.length)) {
         said = true;
         if (read.pr) pr = true;
@@ -457,11 +480,22 @@ export function readTurn(text: string, gate: string | undefined, quote?: string)
       }
     }
     if (no) refused = true;
-    else if (said && cut) refused = false;
+    // a later sentence lifts a refusal only where it says the quoted words again
+    else if (said && cut && matchKey(sentence).includes(words)) refused = false;
     at += raw.length + (parts[i + 1] || '').length;
   }
-  if (gate === 'PUSH-GATE' && !prRefused && madePrAsk(rest)) pr = true;
-  return { asks: !refused && (verb || (!prRefused && (pr || (generic && !voided)))), refused, prRefused };
+  if (gate === 'PUSH-GATE' && !prRefused && madePrAsk(text)) pr = true;
+  // 'make a PR' quoted stands only where the whole turn is that request, never beside a yes to something else
+  else if (cut && gate === 'PUSH-GATE' && madePrAsk(quote)) return { asks: false, refused, prRefused };
+  // a quote that names the pull request does not stand where the turn refuses one, whatever else it asks for
+  let quoteRefused = false;
+  if (cut && prRefused && /\b(?:PRs?|pull[\s-]?requests?)\b/i.test(quote)) {
+    // a quote that itself says no to the pull request asks for something else: 'push it, do not open a PR'
+    const own: Reading = {};
+    consentIn(quote, gate, own);
+    quoteRefused = !own.prRefused;
+  }
+  return { asks: !refused && !quoteRefused && (verb || (!prRefused && (pr || (generic && !voided && !other)))), refused, prRefused };
 }
 export const TRANSCRIPT_SCAN_MAX = 64 * 1024 * 1024;
 export const NEVER = /(?!)/;
@@ -527,6 +561,11 @@ export function withoutExclusions(text: string): { rest: string, excluded: strin
 // Is this repo-relative file at or under an excluded path? A path with no leading folder matches at any depth, and case is
 // ignored: each doubt leaves the commit refused.
 export const underExcluded = (file: string, excluded: string[]) => excluded.some((p) => `/${file.toLowerCase()}/`.includes(`/${p.toLowerCase()}/`));
+// a 'Hold', 'No' or 'Not yet' picked on a question that names the act refuses it, whatever question the yes answered
+const NO_PICK = /^\s*(?:hold|no|not yet)(?![\w-])/i;
+export const pickedNo = (question: string, label: string, gate: string | undefined) =>
+  (gate === 'PUSH-GATE' ? /\b(?:push|publish|release|ship|merge|PR\b|pull[\s-]?request)/i : /\b(?:commit|land)/i).test(question)
+  && NO_PICK.test(label) && !consentIn(normQuote(label), gate);
 // The trivial-diff exit skips the verify receipt only, never the user's word (N01, 2026-11-27: a one-line commit went through
 // with none). Consent is read from the LATEST typed turn alone - a sentence the commit reading takes - or from a picked
 // option label it takes that landed after that turn (the controller's ruling: an old 'commit it' never covers a later change).
@@ -542,15 +581,16 @@ export function trivialConsent(scan: Scan, takesExcluded: (excluded: string[]) =
   const since = last ? (last.ts || Infinity) : -1;   // a typed turn with no time is the newest: no earlier answer counts
   const yes = (label: string) => consentIn(label, 'COMMIT-GATE');
   // only a person's answer is their word: a hook's own answer (auto-run's pick) is nobody's consent, as quoteTyped and answeredWaiver already read it (a.user: byUser)
-  return scan.answers.some((a) => a.user && a.ts > since && (a.picks
+  const refusedAfter = (ts: number) => scan.answers.some((a) => a.user && a.ts > ts && a.picks?.some(([question, label]) => pickedNo(question, label, 'COMMIT-GATE')));
+  return scan.answers.some((a) => a.user && a.ts > since && !refusedAfter(a.ts) && (a.picks
     ? a.picks.some(([question, label]) => yes(normQuote(label)) && !takenBack(scan.answers, question, (_q, newer) => yes(normQuote(newer))))
     : a.labels.some(yes)));
 }
 // The newest answer to a question is the one that stands: a later pick on the same question that is no yes takes the earlier
-// yes back.
+// yes back. The newest answer a person gave counts too: a hook's later pick never lifts a person's no.
 export function takenBack(answers: Answer[], question: string, yes: (question: string, label: string) => boolean): boolean {
-  const newest = answers.findLast((a) => a.picks?.some(([q]) => q === question));
-  return !!newest && !newest.picks!.some(([q, label]) => q === question && yes(q, label));
+  const on = answers.filter((a) => a.picks?.some(([q]) => q === question));
+  return [on.at(-1), on.findLast((a) => a.user)].some((a) => !!a && !a.picks!.some(([q, label]) => q === question && yes(q, label)));
 }
 // The receipt route of a small change reads refusals more widely than the typed consent does, since here the receipt's quote
 // is an OLDER message: a stopped noun ('hold off on the commit'), a change to be left uncommitted, and a sentence the gate

@@ -77,7 +77,7 @@ for (const text of ['commit it, but do not touch src/commit.ts', 'commit it, but
 // C3: the made pull request
 const MADE = ['make a PR', 'produce pr', 'make the PR', 'commit this and produce a PR about it', 'commit and then make a pull request',
   'can you make a PR', 'ok please make a PR to main', 'fix the login and make a PR for these changes', 'make a PR. Thanks'];
-const NOT_MADE = ['make a PR?', 'can you fix it and make a PR?', 'the reviewer wrote: please make a PR', 'Bob said, make a PR', '> make a PR',
+const NOT_MADE = ['make a PR?', 'should I fix it and make a PR?', 'the reviewer wrote: please make a PR', 'Bob said, make a PR', '> make a PR',
   'Ticket text:\nFix the bug.\nMake a PR.', '```\nmake a PR\n```', '"ok", make a PR', 'tests pass, make a PR', 'if the tests pass make a PR',
   'wait for my OK and make a PR', 'add a button to make a PR', 'add a command to fix lint and make a PR', 'the bot produces a PR', 'makes a PR',
   'make a PR. No, wait.', 'make a PR. Actually don\'t.', 'make a PR later', 'make a PR for Bob\'s repo', 'make a PR tomorrow', 'make the PR smaller',
