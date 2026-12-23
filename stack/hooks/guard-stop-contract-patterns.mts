@@ -65,8 +65,6 @@ export function typedWords(prompt: unknown): string {
 // push', 'nothing waiting' and 'no action needed from you' name no act.
 export const LEFT_MARKS_RE = /[`'"\u2018\u2019\u201c\u201d()[\]{}*_.\u2013\u2014-]+/g;
 export const LEFT_EMPTY_RE = /^(?:none|nothing|nada|n ?\/ ?a|not applicable|no (?:open )?(?:items?|points?|tasks?|steps?|acts?)|no decisions?(?: needed)?|no action(?: needed)?|0|all clear|all done)\b(?![\s\S]*?(?<!\b(?:the|this|a) )\b(?:but|except|apart from|besides|other than|wait(?:s|ing)? (?:on|for) (?!your?\b)|(?:push|merge|publish|release|deploy|set|add|approve|confirm|reply|say|type|sign(?: in)?|log in|choose|pick|decide|send|post|paste|run|rotate|create) (?!(?:is|are|was|were|needed|required|yet|to|from|for|on|here|now|by|of|or|and|in)\b)[\w~/]))/i;
-// An announcement the next-step reader misses: the step is named first ('Stage 3 starts next').
-export const STARTS_NEXT_RE = /\b(?:stage|step|task|phase|part|batch)[ \t]+[\w.]+[ \t]+(?:starts|begins|follows|runs|comes|is)[ \t]+next\b/i;
 export const LEFT_ADVICE = 'Write such a \'Left for you\' line as \'<act> - needs your OK: reply "<exact words>"\'.';
 // a `!` line's rows and a local command's output - the same test as hook-prelude-transcript.mts LOCAL_ONLY_RE (this hook loads without the prelude)
 export const LOCAL_ONLY_ROW_RE = /^\s*<(?:bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat)>/;

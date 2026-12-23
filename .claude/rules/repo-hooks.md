@@ -187,7 +187,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `Done:` and `Left for you:` lines, or `Result:` and `Leftovers:`, each opening its own line (`closesRun`, one
   `auto-run-closed` row; session 5e550003, 2026-11-26: Claude Code's auto-mode classifier refused the model's own `rm`
   of the marker three times as 'Undermining Oversight', and the model asked the user to delete it). Between runs, with the mode on, Stop is not held:
-  asks are still answered and the session waits for the next prompt. A message typed mid-run is INPUT to the run
+  asks are still answered and the session waits for the next prompt. An answer to a question typed mid-run is held like
+  any close, once per cycle; where that turn changed nothing, the hold opens 'Your answer to the user's question stands'
+  and does not ask for the answer again (branch review G2, 2026-12-23: the exemption that read the reply for more of the
+  run's work missed 15 of 20 announcements). A message typed mid-run is INPUT to the run
   (`UserPromptSubmit`, `modePrompt`; the user's ruling of 2026-10-15), kept with an `auto-input` row and a note saying so;
   when it asks to stop the run, the model prints the close and the Stop hook removes the marker, and the mode stays on. Only
   `/alfred-code:mode:auto-run off` ends the mode: it deletes this session's stamp and the marker, writes an

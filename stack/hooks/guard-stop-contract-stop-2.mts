@@ -8,9 +8,9 @@ import { createRequire } from 'node:module';
 import type { AskOption, ToolInput, Why } from './guard-stop-contract-types.mts';
 import type { Scan } from './guard-ungated-commit-types.mts';
 import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
-import { DONE_RE, FRESH_RE, PENDING_RE, closeProse, handBackText, pendingItems, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
+import { DONE_RE, FRESH_RE, PENDING_RE, handBackText, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
 import { ASK_ABOVE_RE, RESUME_ABOVE_RE, RESUME_HANDOFF_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
-import { LEFT_ADVICE, STARTS_NEXT_RE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk, isPlanApproval } from './guard-stop-contract-patterns.mts';
+import { LEFT_ADVICE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk, isPlanApproval } from './guard-stop-contract-patterns.mts';
 import type { AskQ } from './guard-stop-contract-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
@@ -84,12 +84,6 @@ function opensOwn(item: string): boolean {
 export function namesOwnStep(value: string): boolean {
   const lines = value.split('\n');
   return ownStep(lines) !== '' || lines.some(opensOwn);
-}
-// True where a reply names work of the run that is still to come: a next step of the run's own, or a pending item. A bare
-// 'next step' outside the reader's forms is a word of an answer ('the next step reads an empty column').
-export function namesRunWork(text: string): boolean {
-  const prose = closeProse(text);
-  return ownStep(text.split('\n')) !== '' || STARTS_NEXT_RE.test(prose) || pendingItems(prose).some((m) => !/^next steps?$/i.test(m[0]));
 }
 // The approval words of a sentence that asks the user's approval of a draft, else ''.
 function approvalWait(lines: string[]): string {

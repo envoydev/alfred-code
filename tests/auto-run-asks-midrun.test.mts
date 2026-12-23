@@ -172,6 +172,38 @@ test('a hold\'s own feedback row is no stop', () =>
     assert.deepStrictEqual(runAfter('mid-end-feedback', (t) => add(t, [typedRow('Stop hook feedback:\nclose the report to end the run'), ...work])), HELD);
 });
 
+// G2 (branch review of the session fixes): a typed question answered mid-run is held once, as in 3.28.0, whatever the answer says.
+const ANSWER = 'The date column was read as text, so the sort was wrong.';
+const STANDS = 'Your answer to the user\'s question stands';
+
+test('a typed question answered mid-run is held once, and the text says the answer stands', () =>
+{
+    for (const [i, tail] of ['', ' I will continue with the import page.', ' Now task 3.', ' Tasks 3 to 7 remain.', ' The run goes on with task 3.'].entries())
+    {
+        const sid = `mid-question-${i}`;
+        const p = live(sid);
+        openRun(p, sid);
+        const t = typedAgo();
+        // stamped before the hold: a row from after it is new work, and the chain reopens
+        add(t, [...work, typedRow('why did the date test fail before?'), toolUse('toolu_read', 'Read'), toolResult('toolu_read')], -5000);
+        const first = stop(p, sid, t, ANSWER + tail);
+        assert.strictEqual(first.status, 2, `${tail} ${first.stderr}`);
+        assert.ok(first.stderr.includes(STANDS) && first.stderr.includes('do not repeat it'), first.stderr);
+        const second = stop(p, sid, t, ANSWER + tail, { stop_hook_active: true });
+        assert.strictEqual(second.status, 0, second.stderr);
+        assert.strictEqual(fs.existsSync(marker(p, sid)), true, 'the run stays open');
+    }
+});
+
+test('a held close with no typed question names no answer', () =>
+{
+    const p = live('mid-noquestion');
+    openRun(p, 'mid-noquestion');
+    const r = stop(p, 'mid-noquestion', typedAgo(), MID);
+    assert.strictEqual(r.status, 2, r.stderr);
+    assert.ok(!r.stderr.includes(STANDS), r.stderr);
+});
+
 // The commit consent, judged by both hooks over the same rows.
 const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
 let repo = 0;

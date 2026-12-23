@@ -15,7 +15,7 @@ import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { lastAssistantMessage, deferAnsweredThisTurn, secretExposure, askedExposure, rotateAskAnswered, credentialScan, parkedOnHeldPass, endRunOnClose, countAutoContinue, blockDetail, breadcrumb, sealScorecard, closeRead, withoutLeftForYou } from './guard-stop-contract-steps-3.mts';
 import { autoHolds, settleAskFixed, flowStateFile, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
 import { runStartMs, autoAnswerRowsSince, ledgerRow, userCommandHandoff, registeredWork, seatLive, liveBackgroundWork, ownWorkRunning, answersOthersOpen, shellRunLive } from './guard-stop-contract-steps-1.mts';
-import { answersInfoRequest, scoringOwed, askJustAnswered, freshPickedThisTurn, turnUnread, progressOf } from './guard-stop-contract-steps-2.mts';
+import { answersInfoRequest, scoringOwed, askJustAnswered, freshPickedThisTurn, turnUnread, progressOf, readOnlyTurn } from './guard-stop-contract-steps-2.mts';
 import { turnWork, execLineMissed } from './guard-stop-contract-steps-4.mts';
 import { flowState } from './guard-stop-contract-steps-6.mts';
 const require = createRequire(import.meta.url);
@@ -517,11 +517,15 @@ export function autoCapRow(ctx: StopContractContext, nth: number, autoMarker: st
 
 // The 'run not closed' text of stopRun6's hold; also the second half of the scoring hold's joint Stop (stop-3 scoringStopText).
 export function autoContinueText(ctx: StopContractContext, autoMarker: string | null): string {
-  return `auto-run is on and its run is not closed (${autoMarker} stands). This is a note to the model,\n`
+  // A typed question the turn answered without changing anything is held like any close (branch review G2): the answer is out
+  // already, so the text keeps it and does not ask for it again.
+  const answered = (() => { try { return !ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx); } catch { return false; } })();
+  return (answered ? 'Your answer to the user\'s question stands - do not repeat it. A question does not end the run.\n' : '')
+    + `auto-run is on and its run is not closed (${autoMarker} stands). This is a note to the model,\n`
     + 'not a question to the user: go on with the run\'s next step now, or close the run.\n'
     + 'Take each stop\'s (Recommended) option and decide what you can yourself; an act that needs the user\'s OK is left undone and listed under \'Left for you\', never put as an ask. If the run is finished,\n'
     + `print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the hook then removes ${autoMarker}, which ends this run; never delete it yourself and never ask the user to; ${(() => { try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).autoLasts(process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || ''); } catch { return 'auto-run stays on for the session until'; } })()}\n`
     + '/alfred-code:mode:auto-run off. If it waits on work this session started, end the turn with one line saying so; if the next\n'
     + 'step needs the user - an ask that must wait, or an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - leave it undone and list it under \'Left for you\' in the close (for a series, one line covering the rest of it), go on with the steps that do not depend on it, and never restate it in prose.\n'
-    + `${LEFT_ADVICE} ${WHOLE_ANSWER}`;
+    + (answered ? LEFT_ADVICE : `${LEFT_ADVICE} ${WHOLE_ANSWER}`);
 }
