@@ -79,6 +79,17 @@ test('a 2.10.0 install owes the modes section, and it names the four flags and t
         assert.ok(modes.text.includes(flag), flag);
 });
 
+// The Node floor (the user's ruling of 2026-12-23): the update prints these notes, so they never send a person on a Node
+// that serves to another one.
+test('a 3.28.0 install owes the Node floor note, and it names 22.18 and no later minimum', () =>
+{
+    const due = owed(sectionsOf(fs.readFileSync(HISTORY, 'utf8')), '3.28.0');
+    const note = due.find((x) => x.text.startsWith('## after 3.28.0 - Node 22.18 or newer'));
+    assert.ok(note, 'owed to a 3.28.0 install');
+    for (const word of ['22.18', '23.6 or newer in the 23 line', 'onFailure: "block"']) assert.ok(note.text.includes(word), word);
+    assert.doesNotMatch(due.map((x) => x.text).join('\n'), /any Node 26|Node 25 and older|26 or newer|26\.0\.0/);
+});
+
 // Complexity stage 1 (the whole-branch review, Important 1): the update owes a 3.10.0 install the note that names what
 // stopped being guarded - a user who relied on a removed gate learns it from the update, not from a missing denial.
 test('a 3.10.0 install owes the stage 1 guard note, and it names every gate that left', () =>

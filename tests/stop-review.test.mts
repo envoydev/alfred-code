@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { hookCpuMs } from './cpu-fixture.mts';
 import { HOOK, TMP, decision, live, project, q, rowsOf, send, toolResult, toolUse, typedAgo, typedRow, type Project, type Row } from './auto-run-asks-fixture.mts';
 import { marker, openRun, transcript as fixtureTranscript } from './auto-run-fixture.mts';
 
@@ -15,7 +16,7 @@ const EDIT: Row[] = [{ type: 'assistant', entrypoint: 'cli', message: { id: 'm-e
 const READ: Row[] = [toolUse('t-read'), toolResult('t-read')];
 const asked = (words: string, rows: Row[] = []): string => typedAgo([typedRow(words), ...rows]);
 
-interface Run { p: Project; sid: string; status: number | null; stderr: string; ms: number }
+interface Run { p: Project; sid: string; status: number | null; stderr: string; cpu: number }
 let n = 0;
 interface Options { t?: string; open?: boolean; auto?: boolean; extra?: Row; parked?: string[] }
 function stop(reply: string, o: Options = {}): Run
@@ -31,10 +32,13 @@ function stop(reply: string, o: Options = {}): Run
         fs.writeFileSync(`${file}.push`, '');
     }
     const t = o.t ?? asked('Run the import', READ);
-    const from = performance.now();
-    const r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', timeout: 10000, input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t, last_assistant_message: reply, ...o.extra }),
-        env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root } });
-    return { p, sid, status: r.status, stderr: r.stderr, ms: performance.now() - from };
+    let r!: SpawnSyncReturns<string>;
+    const cpu = hookCpuMs(() =>
+    {
+        r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', timeout: 10000, input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t, last_assistant_message: reply, ...o.extra }),
+            env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root } });
+    });
+    return { p, sid, status: r.status, stderr: r.stderr, cpu };
 }
 const held = (x: Run): void => assert.strictEqual(x.status, 2, `held: ${x.stderr}`);
 const passes = (x: Run): void => assert.strictEqual(x.status, 0, x.stderr);
@@ -153,11 +157,14 @@ const hostile: Array<[string, () => Run]> = [
 ];
 for (const [name, call] of hostile)
 {
-    test(`I8 200 KB of ${name} is judged under 1 s`, () =>
+    test(`I8 200 KB of ${name} is read in linear time`, () =>
     {
         const x = call();
         assert.ok(x.status === 0 || x.status === 2, x.stderr);
-        assert.ok(x.ms < 1000, `${Math.round(x.ms)} ms`);
+        // CPU of the six at a load of 60 (2026-12-23): 130 to 160 ms, about 290 for the blank lines (491 once) and 355 for the
+        // parked path. The faulty form costs more than 10 s: with OWN_SCRIPT_RE's look-behind taken out, the hook was killed at
+        // the spawn's limit on the command word, which it now reads in 155 ms.
+        assert.ok(x.cpu < 2000, `${Math.round(x.cpu)} ms of CPU`);
     });
 }
 

@@ -4,7 +4,7 @@
 // import each other in one direction.
 import { type Cmd, FOLLOWS_AND_WRITES, MAX_ALL_TARGETS, MAX_TARGETS, TOO_MANY_TARGETS, type WritesOpts, type WriteTarget } from './shell-writes-constants.mts';
 import { SHELLS } from './shell-writes-carried.mts';
-import { dequote } from './shell-writes-quote.mts';
+import { dequote, shellWords } from './shell-writes-quote.mts';
 import { normCmd, parseShell, type Tok, WRAPPERS } from './shell-writes-walk.mts';
 import { Cand, commandIndex } from './shell-writes-words.mts';
 
@@ -25,18 +25,22 @@ const SCRIPT_FLAG = /^-[a-zA-Z]*c$/;
 const WRITE_OPERATORS = new Set(['>', '>>', '>|', '&>', '&>>', '<>']);
 const ASSIGNMENT = /^([A-Za-z_]\w*)=([\s\S]*)$/;
 const IDENTIFIER = /^[A-Za-z_]\w*$/;
+const EVERY_ELEMENT = /^\$\{([A-Za-z_]\w*)\[[@*]\]\}$/;
+const ELEMENT =/^([A-Za-z_]\w*)\[[^\]]*\]\+?=([\s\S]*)$/;
 const VARIABLE = /^\$\{?([A-Za-z_]\w*)\}?/;
 // A word that starts with a positional parameter: whole (`$1`, `${1}`, `$@`, fish's `$argv`), or opening an expansion (`${1%.md}`).
 const POSITION = /^\$(?:\{(\d+|[@*])\}|(\d)|([@*]|argv\b))/;
 const PARTIAL = /^\$\{(\d+|[@*])/;
 const SUBSTITUTION = /^(?:\$\(|`)\s*([\w.-]*)/;
+// `$(pwd)` is `$PWD` spelled as a call: the folder the script stands in, not a name made from the match.
+const PWD_CALL = /^(?:\$\(\s*pwd\s*\)|`\s*pwd\s*`)(?=\/|$)/;
 // A function a script defines, and the head of an array it sets: `name=(` or `name+=(`.
-const FUNCTION = /(?:^|[\s;&|({}])(?:function[ \t]|[^\s;&|(){}<>$="'`]+[ \t]*\([ \t]*\))/;
+const FUNCTION = /(?:^|[\s;&|({}])(?:function[ \t]|[^\s;&|(){}<>$="'`]+[ \t]*\([ \t\r\n]*\))/;
 const ARRAY = /(?<!\w)([A-Za-z_]\w*)\+?=\(/g;
 // An array longer than this, or never closed, is taken to hold the match: its words are not read again for each head.
 const ARRAY_SPAN = 4000;
 // What a match stands as, and what its `basename` does: a name in the folder the script runs in.
-const MATCH = '{}';
+export const MATCH = '{}';
 const NAME = 'matched-name';
 const CD_NAMES = new Set(['cd', 'pushd']);
 // The verbs that take away or change what a pipe feeds them, and those that write it anywhere (read inside a find's script).
@@ -168,17 +172,26 @@ function standsFor(word: string, s: Script): string {
   return value === MATCH ? MATCH : value + word.slice(named[0].length);
 }
 // Each array of a script with its words, up to the bracket that closes it, found in one pass.
-function arraysOf(script: string): { name: string; words: string; at: number }[] {
+export function arraysOf(script: string): { name: string; words: string; at: number; long?: boolean }[] {
   const open: number[] = [];
   const closes = new Map<number, number>();
+  let quote = '';
   for (let i = 0; i < script.length; i++) {
-    if (script[i] === '(') open.push(i);
-    else if (script[i] === ')' && open.length) closes.set(open.pop() as number, i);
+    const c = script[i];
+    // a `)` quoted, escaped or in a comment closes nothing
+    if (c === '\\' && quote !== "'") { i++; continue; }
+    if (quote) { if (c === quote) quote = ''; continue; }
+    if (c === '"' || c === "'") quote = c;
+    else if (c === '#' && (i === 0 || ' \t\n;('.includes(script[i - 1] as string))) { const end = script.indexOf('\n', i); i = end < 0 ? script.length : end; }
+    else if (c === '(') open.push(i);
+    else if (c === ')' && open.length) closes.set(open.pop() as number, i);
   }
   return [...script.matchAll(ARRAY)].map((m) => {
     const from = m.index + m[0].length;
     const to = closes.get(from - 1);
-    return { name: m[1] as string, words: to === undefined || to - from > ARRAY_SPAN ? MATCH : script.slice(from, to), at: m.index };
+    // `long`: closed, and past what is read (a bracket that closes nowhere in the text is no array of this command)
+    const long = to !== undefined && to - from > ARRAY_SPAN;
+    return { name: m[1] as string, words: to === undefined || long ? MATCH : script.slice(from, to), at: m.index, long };
   });
 }
 // Whether any part of a word is the match.
@@ -196,14 +209,16 @@ const bind = (s: Script, name: string, value: string | null): void => { if (s.na
 function bindings(inner: Cand, s: Script): void {
   const argv = inner.argv;
   if (inner.name === 'for') { if (argv[1] !== 'in' || argv.slice(2).some((a) => refers(a, s))) bind(s, argv[0] ?? '', MATCH); }
-  else if (inner.name === 'read') { for (const word of argv) if (IDENTIFIER.test(word)) bind(s, word, MATCH); }
+  // `read -a`, `mapfile`, `readarray` and `a[0]=...` fill an array with words that are not read here: it keeps the doubt
+  else if (inner.name === 'read' || inner.name === 'mapfile' || inner.name === 'readarray') { for (const word of argv) if (IDENTIFIER.test(word)) bind(s, word, MATCH); }
   else if (inner.name === 'printf' && argv[0] === '-v') bind(s, argv[1] ?? '', MATCH);
   else if (inner.name === 'shift' || (inner.name === 'set' && argv.includes('--'))) s.shifted = true;
 }
 // What a script run for a `find`'s matches writes. A target that is the match under any name (`standsFor`), or any
 // relative path after a `cd` into it, is `{}`; every other is judged as written. `eval` and `xargs` handed the match are a
 // delete of it. A script inside it is read once more (`nest`); deeper is unread.
-function scriptTargets(run: { script: string; params: string[] }, writes: Writes, index: number, nest: number): WriteTarget[] {
+// `inMatch`: the script runs in the match's folder (`-execdir`), so its own `$(pwd)` stays the match.
+function scriptTargets(run: { script: string; params: string[] }, writes: Writes, index: number, nest: number, inMatch = false): WriteTarget[] {
   if (nest > 1) return [unreadMark(index, TOO_DEEP)];
   const out: WriteTarget[] = [];
   // in a script that defines a function, `$1` may be the function's own, so it may be the match
@@ -217,6 +232,8 @@ function scriptTargets(run: { script: string; params: string[] }, writes: Writes
     for (const word of cmd.words) {
       const set = ASSIGNMENT.exec(word.raw);
       if (set) bind(s, set[1] as string, valueOf(dequote(set[2] as string), s));
+      const element = set ? null : ELEMENT.exec(word.raw);
+      if (element && refers(dequote(element[2] as string), s)) bind(s, element[1] as string, MATCH);
     }
     // every array set up to here whose words refer to the match
     const end = cmd.words.at(-1)?.e ?? run.script.length;
@@ -237,12 +254,12 @@ function scriptTargets(run: { script: string; params: string[] }, writes: Writes
       if (inner.chain.includes('xargs') && (FED_WRITES.has(inner.name) || (inner.name === 'sed' && argv.some((a) => a.startsWith('-i'))))) found.push(fed);
       writes(cmd, inner, found, { finds: true, nest: nest + 1 });
       const nested = inner.via === 'find' ? undefined : scriptOf(inner);
-      if (nested) found.push(...scriptTargets({ script: nested.script, params: nested.params.map((p) => standsFor(p, s)) }, writes, index, nest + 1));
+      if (nested) found.push(...scriptTargets({ script: nested.script, params: nested.params.map((p) => standsFor(p, s)) }, writes, index, nest + 1, inMatch));
     }
     for (const t of found) {
       if (t.unread) { out.push({ ...t, index }); continue; }
       const temporary = s.names.get(VARIABLE.exec(t.raw)?.[1] ?? '') === null || SUBSTITUTION.exec(t.raw)?.[1] === 'mktemp';
-      out.push({ ...t, index, raw: moved && !temporary && !/^[/~]/.test(t.raw) ? MATCH : standsFor(t.raw, s) });
+      out.push({ ...t, index, raw: moved && !temporary && !/^[/~]/.test(t.raw) ? MATCH : standsFor(inMatch ? t.raw : t.raw.replace(PWD_CALL, '$PWD'), s) });
     }
     if (full(out, index)) break;
   }
@@ -266,7 +283,7 @@ function innerActions(cmd: Cmd, c: Cand, writes: Writes, out: WriteTarget[], ind
     const run = unwrapped(cmd, inner, writes, got);
     innerActions(cmd, run, writes, got, index, depth + 1);
     const script = run.argv.some((a) => a.includes(MATCH)) ? scriptOf(run) : undefined;
-    if (script) for (const t of scriptTargets(script, writes, index, 1)) got.push(t);
+    if (script) for (const t of scriptTargets(script, writes, index, 1, true)) got.push(t);
     for (const t of got) {
       if (full(out, index)) return;
       out.push(t);
@@ -296,7 +313,7 @@ export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number
   const inFolder = IN_FOLDER.test(dequote(cmd.words[c.at - 1]?.raw ?? ''));
   // only a script that was handed a match, or that runs in the match's folder
   const script = inFolder || run.argv.some((a) => a.includes(MATCH)) ? scriptOf(run) : undefined;
-  if (script) for (const t of scriptTargets(script, writes, index, nest)) mine.push(t);
+  if (script) for (const t of scriptTargets(script, writes, index, nest, inFolder)) mine.push(t);
   const unknown = starts.some((start) => UNREADABLE.test(start));
   for (const each of mine) {
     if (full(out, index)) return;
@@ -331,7 +348,12 @@ function feedsOf(cmds: Cmd[], command: string, targets: WriteTarget[]): Feed[] {
     const cmd = cmds[i] as Cmd;
     for (const c of cmd.cands) {
       const argv = c.name === 'for' ? c.argv : [];
-      const words = argv.slice(2);
+      // `for f in "${a[@]}"` loops over the words the command gave the array
+      const words = argv.slice(2).flatMap((w) => {
+        const name = EVERY_ELEMENT.exec(w)?.[1];
+        const held = name && command.includes('=(') ? arraysOf(command).filter((a) => a.name === name && a.words !== MATCH).flatMap((a) => shellWords(a.words)) : [];
+        return held.length ? held.slice(0, MAX_TARGETS) : [w];
+      });
       if (argv[1] === 'in' && words.every((w) => !UNREADABLE.test(w))) feeds.push({ name: argv[0] as string, words, at: (cmd.words[c.at] as Tok).s });
     }
     const find = cmd.cands.find((c) => FIND_VERBS.has(c.name));
@@ -357,8 +379,9 @@ export function followFeeds(cmds: Cmd[], command: string, targets: WriteTarget[]
   for (const t of targets) {
     const named = VARIABLE.exec(t.raw);
     const feed = named && !assigns.has(named[1] as string) ? feeds.findLast((f) => f.name === named[1] && f.at < t.index) : undefined;
-    if (!named || !feed) out.push(t);
-    else for (const word of feed.words) { if (out.length > MAX_ALL_TARGETS) break; out.push({ ...t, raw: word + t.raw.slice(named[0].length) }); }
+    // the word as written stays, since what a loop feeds only adds: the name may hold what the command inherited
+    out.push(t);
+    if (named && feed) for (const word of feed.words) { if (out.length > MAX_ALL_TARGETS) break; out.push({ ...t, raw: word + t.raw.slice(named[0].length) }); }
     if (out.length > MAX_ALL_TARGETS) break;
   }
   targets.length = 0;

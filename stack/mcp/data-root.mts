@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readJson } from '../../scripts/install/json-file.mts';
 import { BACKUP_NAME } from '../../scripts/install/variables-convert.mts';
+import { removePath } from '../../scripts/install/remove-path.mts';
 import { variablesOf, VARIABLES_FILE, OLD_VARIABLES_FILE } from '../hooks/layout.mts';
 
 /** The error a failed fs call throws: it carries a `code`. */
@@ -284,7 +285,7 @@ export function moveEntry(from: string, to: string, { file = false }: { file?: b
     if (fs.existsSync(to))
     {
         if (file || !isEmptyDir(to)) return { state: 'conflict' };
-        try { fs.rmSync(to, { recursive: true }); } catch (err) { return { state: 'failed', why: errnoOf(err).code || errnoOf(err).message }; }
+        try { removePath(to); } catch (err) { return { state: 'failed', why: errnoOf(err).code || errnoOf(err).message }; }
     }
     try
     {
@@ -384,7 +385,7 @@ export function adoptCredentials({ projectDir, root = DATA_ROOT_DEFAULT, docsPat
             }
             else fs.appendFileSync(toAbs, `${buf.length && buf[buf.length - 1] !== 0x0a ? '\n' : ''}${lines}`);
         }
-        fs.rmSync(fromAbs);
+        removePath(fromAbs);
         // The run book left this folder on 2026-10-15 (install/docs.mts DOCS_MIGRATIONS): emptied now, it goes in this same run,
         // so the next one has nothing left to do. Anything still in it - the run book itself, a .gitignore - keeps it.
         try { fs.rmdirSync(folder); } catch { /* not empty */ }

@@ -19,20 +19,25 @@ import { anchorer } from './shell-writes-words.mts';
 // home), `opts.project` ($CLAUDE_PROJECT_DIR), `opts.regions` ([{ from, to, cwd }], gitText's carried scripts, each
 // starting from its own directory). Returns { expand(word, at), valueOf(name, at), pwdAt(at) }.
 const VAR_BINDERS = [
-  /\bfor\s+([A-Za-z_]\w*)\s+in\b/g, /\bselect\s+([A-Za-z_]\w*)\s+in\b/g, /\b([A-Za-z_]\w*)\+=/g, /\blet\s+([A-Za-z_]\w*)/g,
+  /\bfor\s+([A-Za-z_]\w*)\s+in\b/g,/\bselect\s+([A-Za-z_]\w*)\s+in\b/g, /\b([A-Za-z_]\w*)\+=/g, /\blet\s+([A-Za-z_]\w*)/g,
   /\(\(\s*([A-Za-z_]\w*)/g, /\bgetopts\s+\S+\s+([A-Za-z_]\w*)/g, /\bprintf\s+-v\s+([A-Za-z_]\w*)/g,
 ];
 const READ_WORDS = /\b(?:read|mapfile|readarray)\b([^;&|\n]*)/g;
 const VAR_DEPTH = 4;
 const CD_RESOLVE_MAX = 64;
-export function shellVars(P: Pick<Parsed, 'command' | 'cds' | 'assignEvents'> | null, opts: VarOpts = {}): ShellVars {
+export function shellVars(P: Pick<Parsed, 'command' | 'cds' | 'assignEvents' | 'bodyEnd'> | null, opts: VarOpts = {}): ShellVars {
+  // in the reading where no body ran, a binder or a value inside one is not sure past it
+  const inBody = (at: number): boolean => P?.bodyEnd?.(at) !== undefined;
   const home = opts.home !== undefined ? opts.home : homeDir();
   const events = (P && P.assignEvents) || [];
   const bound = new Set<string>();
   const text = String((P && P.command) || '');
   if (/[$%`~]/.test(text)) {
-    for (const re of VAR_BINDERS) for (const m of text.matchAll(re)) bound.add(m[1] as string);
-    for (const m of text.matchAll(READ_WORDS)) for (const w of (m[1] as string).split(/\s+/)) if (/^[A-Za-z_]\w*$/.test(w)) bound.add(w);
+    // a name set outside every body keeps that value past a body that binds it
+    const outer = new Set(events.filter((e) => e.kind === 'set' && !inBody(e.at)).map((e) => e.name));
+    const bind = (name: string, at: number): void => { if (!outer.has(name) || !inBody(at)) bound.add(name); };
+    for (const re of VAR_BINDERS) for (const m of text.matchAll(re)) bind(m[1] as string, m.index);
+    for (const m of text.matchAll(READ_WORDS)) for (const w of (m[1] as string).split(/\s+/)) if (/^[A-Za-z_]\w*$/.test(w)) bind(w, m.index);
   }
   const regions: VarRegion[] = opts.regions && opts.regions.length ? opts.regions : [{ from: 0, to: Infinity, cwd: opts.cwd || null }];
   const regionOf = (at: number): number => { let k = regions.length - 1; while (k > 0 && (regions[k] as VarRegion).from > at) k--; return k; };
@@ -63,6 +68,7 @@ export function shellVars(P: Pick<Parsed, 'command' | 'cds' | 'assignEvents'> | 
   // for the newest one before the word, never a scan of every assignment - one scan per lookup and level made a 112KB
   // chain of `a=$b;b=$a` over 8,000 rm operands cost 10s (final review 2026-10-30, FB; 0.6s before the expander).
   let byName: Map<string, AssignEvent[]> | null = null;
+  const sureBefore = new Map<AssignEvent[], AssignEvent[]>();
   const setBefore = (name: string, at: number): AssignEvent | null => {
     if (!byName) {
       byName = new Map();
@@ -82,6 +88,15 @@ export function shellVars(P: Pick<Parsed, 'command' | 'cds' | 'assignEvents'> | 
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
       if ((list[mid] as AssignEvent).at < at) { hit = list[mid] as AssignEvent; lo = mid + 1; } else hi = mid - 1;
+    }
+    // a value set in a body that closed before the word is skipped for the newest sure one, found once per list
+    if (hit && hit.until !== undefined && hit.until < at) {
+      let sure = sureBefore.get(list);
+      if (!sure) sureBefore.set(list, (sure = list.filter((e) => e.until === undefined)));
+      let k = sure.length - 1;
+      let top = 0;
+      while (top <= k) { const mid = (top + k) >> 1; if ((sure[mid] as AssignEvent).at < at) top = mid + 1; else k = mid - 1; }
+      return k < 0 ? null : sure[k] as AssignEvent;
     }
     return hit;
   };

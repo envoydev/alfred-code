@@ -12,6 +12,7 @@ import { CORE } from '../plugin-placement.mts';
 import * as seeds from './seeds.mts';
 import * as stampLayer from './stamp-command.mts';
 import * as library from './library.mts';
+import { removePath } from './remove-path.mts';
 import * as uninstallLayer from './uninstall-command.mts';
 import * as workspace from './workspace.mts';
 import * as variables from './variables.mts';
@@ -368,7 +369,7 @@ function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'pr
 {
     const dir = path.resolve(projectRoot, dataInfo.root, 'state', 'sessions');
     let names; try { names = fs.readdirSync(dir).filter((n) => /^(?:SCORER-|\.alfred-sweep-SCORER-$|scorer$)/.test(n)); } catch { return; }
-    for (const n of names) try { fs.rmSync(path.join(dir, n), { recursive: true, force: true }); } catch (e) { note(`state: ${n} could not be removed (${(e as Error).message})`); }
+    for (const n of names) try { removePath(path.join(dir, n)); } catch (e) { note(`state: ${n} could not be removed (${(e as Error).message})`); }
     if (names.length) log(`  state: scoring session entries from before the rename removed: ${names.length}`);
 }
 // An earlier git-hygiene line becomes its pair, with the re-include of the variables file(s) the root holds (git-hygiene-command.mts rewriteOwnLine).

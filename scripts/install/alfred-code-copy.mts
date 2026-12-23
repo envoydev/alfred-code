@@ -14,6 +14,7 @@ import * as skillHeadings from './skill-headings.mts';
 import * as ruleOpenings from './rule-openings.mts';
 import * as nativeRules from './native-rules.mts';
 import { shippedText } from './retired-rules.mts';
+import { removePath } from './remove-path.mts';
 import * as links from './links.mts';
 import type { Records, Manifest, Ctx, Kept, Ledger, LibRead, SkillTest } from './alfred-code-types.mts';
 
@@ -110,7 +111,7 @@ export function pruneCopies(ctx: Ctx, dir: string, names: string[], label: strin
             ctx.log(`  ${label} kept (${why}, but the project's own - the stamp does not record it): ${name}`);
             continue;
         }
-        fs.rmSync(target, { recursive: true, force: true });
+        removePath(target);
         ctx.report.remove(label, name);
         ctx.log(to !== null && !alreadySaid ? `renamed: ${key} -> ${to}` : `  ${label} pruned (${why}): ${name}`);
     }

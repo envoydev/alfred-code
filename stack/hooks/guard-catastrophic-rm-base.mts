@@ -7,6 +7,8 @@ const require = createRequire(import.meta.url);
 // null until the require below; a missing module reaches no reader, since main() asks (askUnread) before one runs
 export let shellWrites: typeof import('./shell-writes.mts') | null = null;
 try { shellWrites = require('./shell-writes.mts') as typeof import('./shell-writes.mts'); } catch { /* askUnread, once the command is read */ }
+// an empty copy loads with nothing in it
+if (typeof shellWrites?.gitText !== 'function') shellWrites = null;
 // Every call past main()'s askUnread has the module; one reached without it fails as a call on null always did.
 export function reader(): typeof import('./shell-writes.mts')
 {

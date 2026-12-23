@@ -5,12 +5,13 @@
 // guard-secret-value.js - the entry a user's Node starts by path: it checks the Node floor, then loads guard-secret-value-command.mts, whose command blocks run when this file is the process's entry.
 // The masker runs after the command, and a PostToolUse hook that fails leaves the output as printed. So on an old Node it
 // answers that call itself, before the floor lines below exit. It runs there on any Node from 10.
-if (parseInt(process.versions.node, 10) < 26) withholdOnOldNode();
+const nodeParts = /** @type {[number, number]} */ (process.versions.node.split('.').map(Number));
+if (nodeParts[0] < 22 || (nodeParts[0] === 22 && nodeParts[1] < 18) || (nodeParts[0] === 23 && nodeParts[1] < 6)) withholdOnOldNode();
 {
     const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node);
-    if (found && Number(found[1]) < 26)
+    if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))
     {
-        try { require('fs').writeSync(2, '!! alfred-code needs Node 26 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + ' at ' + process.execPath + '. The PATH or the nvm current link may have moved to another Node. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code.\n'); } catch { /* no stderr to write to */ }
+        try { require('fs').writeSync(2, '!! alfred-code needs Node 22.18 or newer (23.6 or newer in the 23 line) to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + ' at ' + process.execPath + '. The PATH or the nvm current link may have moved to another Node. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code.\n'); } catch { /* no stderr to write to */ }
         process.exit(1);
     }
 }
@@ -66,7 +67,7 @@ function withholdOnOldNode()
         if (typeof value === 'boolean' || typeof value === 'number') output[key] = value;
     }
     if (typeof response.backgroundTaskId === 'string' && /^[\w-]{1,64}$/.test(response.backgroundTaskId)) output.backgroundTaskId = response.backgroundTaskId;
-    output.stdout = 'The command ran. Check the files it changed before you run it again. output withheld: the hook needs Node 26 or newer to mask it, and this is Node ' + process.versions.node + ' at ' + process.execPath + '. In your own terminal, run nvm use 26 or install Node 26.';
+    output.stdout = 'The command ran. Check the files it changed before you run it again. output withheld: the hook needs Node 22.18 or newer (23.6 or newer in the 23 line) to mask it, and this is Node ' + process.versions.node + ' at ' + process.execPath + '. In your own terminal, run nvm use 26 or install Node 26.';
     output.stderr = '';
     output.interrupted = response.interrupted === true;
     output.isImage = false;

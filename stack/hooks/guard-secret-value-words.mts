@@ -114,12 +114,31 @@ const BARE_KEY = /(?:^|[.:])key$/i;
 const IDENTIFIER = /^[a-z][a-z0-9]{0,15}(?:[_.-][a-z0-9]{1,12})+$/;
 const credentialLike = (s: string) => SECRET_SHAPE.test(s)
   || (s.length >= 16 && !/\s/.test(s) && !IDENTIFIER.test(s) && [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) => r.test(s)).length >= 2);
+// A trailing number, with or without `_` `-` `.` `:` before it, says which one of several a name is, never what it
+// holds (G2-18: `DB_PASSWORD_4` printed raw), so every name is judged without it. Walked from the end: a pattern for
+// `(?:[_.:-]?\d+)+$` backtracks without end on a long run of digits. A number glued to `auth` is part of a protocol's
+// name, not a counter (`oauth2`, `auth2`), so it stays.
+export const unnumbered = (name: unknown): string => {
+  const s = String(name);
+  let end = s.length;
+  for (;;) {
+    let at = end;
+    while (at > 0 && s.charCodeAt(at - 1) >= 48 && s.charCodeAt(at - 1) <= 57) at--;
+    if (at === end || s.slice(Math.max(0, at - 4), at).toLowerCase() === 'auth') return s.slice(0, end);
+    // .NET's environment spelling of an array item puts two (`Smtp__Password__1`)
+    end = at > 0 && '_-.:'.includes(s[at - 1] as string) ? (s.startsWith('__', at - 2) ? at - 2 : at - 1) : at;
+  }
+};
 export const isSampleValue = (key: unknown, v: unknown): boolean => {
   const s = String(v).trim();
   if (PEM_PRIVATE.test(s)) return false;
   if (MODE_WORDS.has(s) || ORIGIN_URL.test(s)) return true;
-  if (BARE_KEY.test(String(key)) && !credentialLike(s)) return true;
-  return s.toLowerCase() === String(key).toLowerCase() || /\s/.test(s) || TEMPLATE_VALUE.test(s) || s.startsWith('MII')
+  const name = unnumbered(key);
+  if (BARE_KEY.test(name) && !credentialLike(s)) return true;
+  return [String(key), name].some((k) => s.toLowerCase() === k.toLowerCase())
+    // a form's second field: `password2 = password1`, as `password = password`
+    || (name !== String(key) && /^\D+\d{1,2}$/.test(s) && unnumbered(s).toLowerCase() === name.toLowerCase())
+    || /\s/.test(s) || TEMPLATE_VALUE.test(s) || s.startsWith('MII')
     || /^(?:true|false|yes|no|on|off|null|none|nil)$/i.test(s) // a switch (`auth: true`), not a secret
     || FILE_PATH.test(s) // where a key lives (`ssl_certificate_key /etc/nginx/site.key;`, `SSH_KEY=~/.ssh/id_rsa`), not the key
     || (NON_ASCII.test(s) && !SECRET_SHAPE.test(s))
@@ -130,7 +149,7 @@ export const holdsCredential = (key: unknown, v: unknown): boolean => isLive(v) 
 // Each word of OUTPUT_CREDENTIAL_WORDS the key names: as a part (a trailing S is allowed: TOKENS), a 5-letter word or more at
 // a part's start or end (SECRETKEY, GITHUBTOKEN), or KEY / PASS / PWD at the end of a joined part (DBPASS).
 const credentialWords = (key: unknown): string[] => {
-  const parts = String(key).split(KEY_WORD_SPLIT).filter(Boolean).map((part) => part.toUpperCase());
+  const parts = unnumbered(key).split(KEY_WORD_SPLIT).filter(Boolean).map((part) => part.toUpperCase());
   return OUTPUT_CREDENTIAL_WORDS.filter((word) => parts.some((part) => {
     if (part === word || part === `${word}S`) return true;
     if (word.length >= END_WORD_MIN) return part.startsWith(word) || part.endsWith(word) || part.endsWith(`${word}S`);
@@ -156,9 +175,10 @@ export const storeValueMasked = (key: unknown, value: string) => isLive(value) &
 // `DATABASE_URL`), so the key test never saw it. Measured: a Staging Postgres and Redis password printed raw
 // in the redacted view whose header promised no value enters the chat. The value is judged like any other -
 // a `${VAR}` placeholder or a template word is not live - and only the password part is masked.
-const EMBEDDED_PAIR = /((?:^|[;,])\s*(?:password|pwd)\s*=\s*)([^;,]*)/gi;
+// The name is taken with its number (`Password2`), which `unnumbered` reads: group 2 is the name, group 3 the value.
+const EMBEDDED_PAIR = /((?:^|[;,])\s*((?:password|pwd)(?:[_.:-]{0,2}\d+)?(?:[_.:-]{1,2}\d+)*)\s*=\s*)([^;,]*)/gi;
 // L1-11: a pair after a blank (`host=db user=app password=x`, libpq's DSN) ends at the next blank; the `;` and `,` pairs above keep their own reading.
-const EMBEDDED_SPACE_PAIR = /((?<=[^;,\s])\s+(?:password|pwd)\s*=\s*)(?!<set \()([^;,\s]*)/gi;
+const EMBEDDED_SPACE_PAIR = /((?<=[^;,\s])\s+((?:password|pwd)(?:[_.:-]{0,2}\d+)?(?:[_.:-]{1,2}\d+)*)\s*=\s*)(?!<set \()([^;,\s]*)/gi;
 // The scheme is read backwards from the `://`, not forwards from each word boundary: a long `a.b.c...` run cost the square
 // of its length, and the masker's time with it (G2-16). Group 1 starts at the `://`; the scheme before it stays as written.
 export const EMBEDDED_URL = /(:\/\/(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s:/@]*:)([^@\s/]+)(?=@)/gi;
@@ -167,12 +187,13 @@ export const EMBEDDED_URL = /(:\/\/(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s:/@]*:)([^@\
 const EMBEDDED_BEARER = /(\bBearer +)([A-Za-z0-9\-._~+/]+=*)(?![A-Za-z0-9\-._~+/=$%{#])/gi;
 const bearerToken = (t: string) => isLive(t) && (SECRET_SHAPE.test(t) || (credentialLike(t) && holdsCredential('password', t)));
 export const embeddedCredential = (v: unknown) => typeof v === 'string'
-  && ([...v.matchAll(EMBEDDED_PAIR), ...v.matchAll(EMBEDDED_SPACE_PAIR), ...v.matchAll(EMBEDDED_URL)].some((m) => holdsCredential('password', m[2]))
+  && ([...v.matchAll(EMBEDDED_PAIR), ...v.matchAll(EMBEDDED_SPACE_PAIR)].some((m) => holdsCredential(m[2], m[3]))
+    || [...v.matchAll(EMBEDDED_URL)].some((m) => holdsCredential('password', m[2]))
     || [...v.matchAll(EMBEDDED_BEARER)].some((m) => bearerToken(m[2] as string)));
 export const maskBearer = (v: string, mask: (value: string) => string): string => v.replace(EMBEDDED_BEARER, (all, head, tok) => (bearerToken(tok) ? head + mask(tok) : all));
 export const maskEmbedded = (v: string, mask: (value: string) => string): string => maskBearer(v
-  .replace(EMBEDDED_PAIR, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all))
-  .replace(EMBEDDED_SPACE_PAIR, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all))
+  .replace(EMBEDDED_PAIR, (all, head, name, val) => (holdsCredential(name, val) ? head + mask(val) : all))
+  .replace(EMBEDDED_SPACE_PAIR, (all, head, name, val) => (holdsCredential(name, val) ? head + mask(val) : all))
   .replace(EMBEDDED_URL, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all)), mask);
 // A file-SHAPE tell: a basename ending .example / .sample / .template / .dist ships the KEYS, never
 // the values - judging it blocks the one file a session legitimately reads to learn what to fill in.
@@ -184,11 +205,11 @@ export const TEMPLATE_FILE = /\.(?:example|sample|template|dist)$/i;
 // (`PWD=/home` is the shell's working directory, never a password, and needs a lowercase letter before it here).
 const FILE_KEY_EXTRA = /(?:^|[._-])pass(?:phrase)?$|(?:^|[._-])(?:client|private)[-_]?key[-_]?data$|^requirepass$/i;
 const CAMEL_PASS = /[a-z0-9](?:Pass(?:phrase)?|PWD|Pwd)$/;
-export const credKey = (k: string) => SECRET_KEY_RE.test(k) || FILE_KEY_EXTRA.test(k) || CAMEL_PASS.test(k);
+export const credKey = (k: string) => { const n = unnumbered(k); return SECRET_KEY_RE.test(n) || FILE_KEY_EXTRA.test(n) || CAMEL_PASS.test(n); };
 // A credential keyed by the HOST it opens, under a map whose own name says what it holds - composer's auth.json
 // (`github-oauth: { github.com: <token> }`, `gitlab-token`, `bearer`).
 const HOST_KEY = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?$/i;
-export const hostCredential = (parent: string, k: string, v: unknown): boolean => HOST_KEY.test(k) && (credKey(parent) || /^bearer$/i.test(parent)) && holdsCredential(k, v);
+export const hostCredential = (parent: string, k: string, v: unknown): boolean => HOST_KEY.test(k) && (credKey(parent) || /^bearer$/i.test(unnumbered(parent))) && holdsCredential(k, v);
 
 // The dotted path of the first credential-shaped key holding a live string, or null. Depth-capped:
 // a settings file is shallow, and the cap keeps a pathological JSON from costing the call.
@@ -254,7 +275,8 @@ export const NAMES_A_KEY = /(?:^|[._-])(?:signing|public|pub)[_-]?key$|publickey
 // `snapshotKey` only END like `altKey` / `hotKey`. Accepted cost: `config.altKey` or `ApiAltKey` (an 'alternate key' that is
 // a real secondary credential) prints unmasked - the keyboard word cannot be told from it by name.
 const TICKET_OR_KEYBOARD_KEY = /IdOrKey$|(?:^|[._-])(?:hot|ctrl|shift|alt|modifier)Key$|(?:Hot|Ctrl|Shift|Alt|Modifier)Key$/;
-export const namesNoCredential = (k: string): boolean => NAMES_A_KEY.test(k) || TICKET_OR_KEYBOARD_KEY.test(k);
+export const namesAKey = (k: string): boolean => NAMES_A_KEY.test(unnumbered(k));
+export const namesNoCredential = (k: string): boolean => namesAKey(k) || TICKET_OR_KEYBOARD_KEY.test(unnumbered(k));
 export const KEY_STORE = 'key store';
 // The project's secret store has two names (item 3, 2026-10-25): `.secrets` from this release, `.sensitive-data` until
 // every install has moved (stack/mcp/data-root.mts, pinned as secret-file-names). `.sensitive-data` is the store by its

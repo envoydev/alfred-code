@@ -270,7 +270,7 @@ const PRELOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'libstamp-preload-'));
 test.after(() => fs.rmSync(PRELOAD_DIR, { recursive: true, force: true }));
 const PRELOAD = path.join(PRELOAD_DIR, 'exec-path.js');
 fs.writeFileSync(PRELOAD, "Object.defineProperty(process, 'execPath', { value: process.env.FAKE_EXEC_PATH });\n");
-const NVM_NODE = '/Users/x/.nvm/versions/node/v24.11.0/bin/node';
+const NVM_NODE = '/Users/x/.nvm/versions/node/v20.11.0/bin/node';
 const nvmSkip = process.platform === 'win32' ? 'a POSIX path rule' : false;
 
 function runNvm(f: Fixture, { source = 'startup', home, execPath = NVM_NODE, pathEnv = '/Users/x/.nvm/versions/node/v24.11.0/bin:/usr/bin', plugin = true, hook = HOOK }: NvmOptions = {}): string
@@ -351,7 +351,7 @@ test('a hook copy with no node-path module beside it fails open: no line, no thr
 // the Node version the test names, so the real node is never touched.
 const VERSION_PRELOAD = path.join(PRELOAD_DIR, 'node-version.js');
 fs.writeFileSync(VERSION_PRELOAD, "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: process.env.FAKE_NODE_VERSION } });\n");
-const FLOOR_LINE_PATTERN = /alfred-code needs Node 26 or newer to load its TypeScript; this is Node 22\.12\.0 at .+\. The PATH or the nvm current link may have moved to another Node\. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code\./;
+const FLOOR_LINE_PATTERN = /alfred-code needs Node 22\.18 or newer \(23\.6 or newer in the 23 line\) to load its TypeScript; this is Node 22\.12\.0 at .+\. The PATH or the nvm current link may have moved to another Node\. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code\./;
 
 function runFloor(f: Fixture, { source = 'startup', version = '22.12.0', plugin = true, hook = HOOK }: FloorOptions = {}): string
 {
@@ -377,9 +377,9 @@ test('a startup on a Node under the floor says so, to the user and the model', (
 
 test('a Node on the floor carries no floor line, at the boundary and above it', () =>
 {
-    for (const version of ['26.0.0', '26.13.1', '27.0.0']) assert.equal(runFloor(fx({}), { version }), '', version);
-    assert.match(JSON.parse(runFloor(fx({}), { version: '25.99.99' })).systemMessage, /this is Node 25\.99\.99 at /);
-    assert.match(JSON.parse(runFloor(fx({}), { version: '24.3.0' })).systemMessage, /this is Node 24\.3\.0 at /);
+    for (const version of ['22.18.0', '23.6.0', '24.3.0', '26.13.1', '27.0.0']) assert.equal(runFloor(fx({}), { version }), '', version);
+    for (const version of ['20.19.0', '22.17.1', '23.5.0'])
+        assert.ok(JSON.parse(runFloor(fx({}), { version })).systemMessage.includes(`this is Node ${version} at `), version);
 });
 
 test('a resume, a compact and a clear carry no floor line', () =>

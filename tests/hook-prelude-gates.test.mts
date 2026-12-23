@@ -281,7 +281,9 @@ test('a core-carried hook stands down while the project wires its copied twin (t
     fs.writeFileSync(path.join(s.repo, '.claude', 'hooks', 'shell-guards.js'), '// copied\n');
     const twin = fire('guard-protected-force-push.js', s.env(CORE_ROOT));
     assert.strictEqual(twin.status, 0, twin.stderr);
-    assert.strictEqual(twin.stdout + twin.stderr, '', 'the core copy says nothing - the project copy is the one that denies');
+    // Node 23.6.0 to 24.2 says type stripping is experimental on stderr: that text is Node's, not the hook's
+    const said = twin.stderr.replace(/^\(node:\d+\) ExperimentalWarning: Type Stripping [^\n]*\n(\(Use `node --trace-warnings[^\n]*\n)?/gm, '');
+    assert.strictEqual(twin.stdout + said, '', 'the core copy says nothing - the project copy is the one that denies');
     const plugin = scopes({});
     assert.strictEqual(fire('guard-protected-force-push.js', plugin.env(CORE_ROOT)).status, 2, 'the plugin route: the core copy is the guard');
 });

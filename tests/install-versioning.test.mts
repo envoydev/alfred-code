@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { pathToFileURL } from 'node:url';
 import * as copy from '../scripts/install/copy.mts';
 import * as docs from '../scripts/install/docs.mts';
 import type { Advice } from '../scripts/install/docs.mts';
@@ -13,7 +12,7 @@ import * as stampLib from '../scripts/install/stamp-command.mts';
 import { effectiveVersioning } from '../scripts/install/versioning/effects.mts';
 import { rankVersioning, seedLeaves, chainAnswers } from '../scripts/install/versioning/rank.mts';
 import * as ws from '../scripts/install/workspace.mts';
-import { seedRun, POSIX_ONLY, outAt, stepAt } from '../scripts/seed-sandbox.mts';
+import { appendedCopy, seedRun, POSIX_ONLY, outAt, stepAt } from '../scripts/seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { heldValues } from './variables-fixture.mts';
 
@@ -271,13 +270,11 @@ test('layerHolding names the first layer between .variables and the members that
     finally { fs.rmSync(acct, { recursive: true, force: true }); }
 });
 
-// An ES module's exports cannot be replaced from outside: a load hook appends the stand-in to the module's own source,
-// so its importers and its own calls all see it.
-const docsStandIn = (file: string, appended: string): string =>
-{
-    fs.writeFileSync(file, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/docs-domains.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
-    return `--import ${pathToFileURL(file).href}`;
-};
+// An ES module's exports cannot be replaced from outside: the stand-in is appended to the module in a copy of this tree,
+// so its importers and its own calls all see it. Returns that copy's installer.
+const INSTALLER = path.join(import.meta.dirname, '..', 'scripts', 'install', 'alfred-code.js');
+const docsStandIn = (into: string, appended: string): string =>
+    path.join(appendedCopy(into, 'scripts/install/docs-domains.mts', appended), 'scripts', 'install', 'alfred-code.js');
 
 // One read per run: the settings pass seeds from the ranked advice the run already holds, never from a second
 // docsVersioningSeed read. A preloaded spy counts the calls in the installer process.
@@ -285,9 +282,9 @@ test('an install reads the docs versioning seed rule once, through the ranked ad
 {
     const log = path.join(TMP, 'seed-spy.log');
     const loaded = path.join(TMP, 'seed-spy.loaded');
-    const preload = docsStandIn(path.join(TMP, 'seed-spy.mjs'), `\n;{ process.getBuiltinModule('node:fs').writeFileSync(${JSON.stringify(loaded)}, 'x'); const real = docsVersioningSeed; docsVersioningSeed = (...args) => { process.getBuiltinModule('node:fs').appendFileSync(${JSON.stringify(log)}, 'x'); return real(...args); }; }\n`);
+    const installer = docsStandIn(path.join(TMP, 'seed-spy'), `\n;{ process.getBuiltinModule('node:fs').writeFileSync(${JSON.stringify(loaded)}, 'x'); const real = docsVersioningSeed; docsVersioningSeed = (...args) => { process.getBuiltinModule('node:fs').appendFileSync(${JSON.stringify(log)}, 'x'); return real(...args); }; }\n`);
     const { steps } = seedRun(['install'], 'skill javascript\n', {
-        env: { NODE_OPTIONS: preload },
+        seed: installer,
         each: (repo) => heldValues(path.join(repo, '.alfred')),
     });
     assert.strictEqual(stepAt(steps, 0).ALFRED_CODE_DOCS_VERSIONING, 'git', 'the seed still lands');
@@ -298,9 +295,9 @@ test('an install reads the docs versioning seed rule once, through the ranked ad
 // P1 (parked fixes): when the advice read fails, the run seeds no docs versioning, and its note says so and that the next run seeds it.
 test('a failed advice read says no docs versioning is seeded this run and that the next run seeds it', POSIX_ONLY, () =>
 {
-    const preload = docsStandIn(path.join(TMP, 'advice-fail.mjs'), `\n;docsVersioningAdvice = () => { throw new Error('advice down'); };\n`);
+    const installer = docsStandIn(path.join(TMP, 'advice-fail'), `\n;docsVersioningAdvice = () => { throw new Error('advice down'); };\n`);
     const { outs, steps } = seedRun(['install', 'update'], 'skill javascript\n', {
-        env: [{ NODE_OPTIONS: preload }, {}],
+        seed: [installer, INSTALLER],
         each: (repo) => heldValues(path.join(repo, '.alfred')),
     });
     const note = outAt(outs, 0).split('\n').find((l) => l.includes('the docs versioning could not be read (advice down)'));

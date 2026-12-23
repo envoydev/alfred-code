@@ -2,6 +2,7 @@
 // next step, stops and the cost of the readers. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert';
+import { cpuMs } from './cpu-fixture.mts';
 import { autoBilled, namesLoss, recommendsLoss, typedWords, withoutStaleCounts } from '../stack/hooks/guard-stop-contract-patterns.mts';
 import { stopsRun } from '../stack/hooks/guard-stop-contract-credentials.mts';
 import { namesOwnStep } from '../stack/hooks/guard-stop-contract-stop-2.mts';
@@ -113,6 +114,31 @@ test('a typed question that ends in \'do it\' is a go-ahead', () =>
     assert.deepStrictEqual(['how should i do it', 'what does it do', 'why did you do that'].filter((t) => TYPED_ORDER_RE.test(t)), []);
 });
 
+// The data release is a closed shape: one verb, its spend object, an optional place, order or 'by/per <word>', and nothing else.
+test('spend: a second clause, a joined act or a number ends the data release', () =>
+{
+    const released = ['Fix the monthly spend total at 40?', 'Show the spend report and go over the limit?', 'Show the spend chart and start the live benchmark?',
+        'Sort the spend column and email the vendor?', 'Show the spend table to launch the crawler?','Export the spend report, then switch the campaign on?', 'Show the spend table after starting the crawler?']
+        .filter((question) => !autoBilled(question, { label: 'Yes' }));
+    assert.deepStrictEqual(released, []);
+    assert.strictEqual(autoBilled('Show the spend table?', { label: 'Yes', description: 'Then launches the crawler.' }), true);
+    assert.strictEqual(autoBilled('Show the spend table?', { label: 'Start the crawler' }), true);
+});
+test('spend: the data act alone is released with its place and order', () =>
+{
+    const billed = ['Sort the spend table by month?', 'Add a spend column to the report?', 'Sort the table by spend, highest first?', 'Should I show the spend chart on the page?', 'Export the spend table to CSV?',
+        'Rename the spend column to Outgoings?']
+        .filter((question) => autoBilled(question, { label: 'Yes' }));
+    assert.deepStrictEqual(billed, []);
+    assert.strictEqual(autoBilled('Sort the spend column?', { label: 'Yes (Recommended)', description: 'd' }), false);
+    assert.strictEqual(autoBilled(NEXT, { label: 'Sort the spend column', description: 'Shows the spend chart per team' }), false);
+});
+// A question with a bare 'it', 'this' or 'that' and no thing of its own points at the sentence before it.
+table('a question that points back reads the sentence before as the act', true, ['Are you OK with it?', 'Is this what you want?', 'Does this work for you?', 'Happy with that?']
+    .map((asked): Ask => [`The next step deletes the backups. ${asked}`, 'Yes']));
+table('a question with its own thing does not point back', false, [['The next step deletes the backups. Is this the right name?', 'Yes'],
+    ['The old job wipes the cache. Where does this setting go?', 'In the loader']]);
+
 // spend: paying ahead is billed, not only the word 'spend'.
 test('spend: a paying form is billed', () =>
 {
@@ -186,13 +212,15 @@ for (const [name, unit] of [['negated lists', 'no push. '], ['a long list', 'no 
     test(`200 KB of ${name} is read in a second`, () =>
     {
         const text = unit.repeat(Math.ceil(200000 / unit.length));
-        const from = performance.now();
-        recommendsLoss(text, { label: 'Yes', description: text });
-        autoBilled(text, { label: 'Yes' });
-        commitConsentPick(text, 'Yes');
-        typedWords(text);
-        stopsRun(text);
-        namesOwnStep(text);
-        assert.ok(performance.now() - from < 1500, `${Math.round(performance.now() - from)} ms`);
+        const cpu = cpuMs(() =>
+        {
+            recommendsLoss(text, { label: 'Yes', description: text });
+            autoBilled(text, { label: 'Yes' });
+            commitConsentPick(text, 'Yes');
+            typedWords(text);
+            stopsRun(text);
+            namesOwnStep(text);
+        });
+        assert.ok(cpu < 1500, `${Math.round(cpu)} ms of CPU`);
     });
 }

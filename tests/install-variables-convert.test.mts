@@ -1234,7 +1234,7 @@ test('a project .gitignore that cannot be written is named in the stop line, not
 });
 
 // Git does not read a linked project .gitignore, so the old line in it hides nothing and the missing re-include has no effect: the update says so once and converts.
-test('a linked project .gitignore is noted once and the conversion goes on', { ...skipWithout('v3.28.0'), skip: process.platform === 'win32' ? 'links need a POSIX user' : false }, () =>
+test('a linked project .gitignore is noted once and the conversion goes on', { ...skipWithout('v3.28.0'), skip: process.platform === 'win32' ? 'links need a POSIX user' : skipWithout('v3.28.0').skip }, () =>
 {
     const own = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/\n';
     const target = path.join(TMP, `linked-gitignore-${n++}`);
@@ -1252,7 +1252,7 @@ test('a linked project .gitignore is noted once and the conversion goes on', { .
 });
 
 // Git does read a linked info/exclude, so a refusal there keeps the stop: the re-include line is missing and git would hide variables.json.
-test('a linked .git/info/exclude holding the old line stops the conversion and names the file', { ...skipWithout('v3.28.0'), skip: process.platform === 'win32' ? 'links need a POSIX user' : false }, () =>
+test('a linked .git/info/exclude holding the old line stops the conversion and names the file', { ...skipWithout('v3.28.0'), skip: process.platform === 'win32' ? 'links need a POSIX user' : skipWithout('v3.28.0').skip }, () =>
 {
     const own = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/\n';
     const target = path.join(TMP, `linked-exclude-${n++}`);
@@ -1274,7 +1274,7 @@ test('a linked .git/info/exclude holding the old line stops the conversion and n
 });
 
 const asRoot = process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0);
-test('a project .gitignore that cannot be read stops the update, names the file, and the next run converts', { ...skipWithout('v3.28.0'), skip: asRoot ? 'chmod 000 does not hold as root or on Windows' : false }, () =>
+test('a project .gitignore that cannot be read stops the update, names the file, and the next run converts', { ...skipWithout('v3.28.0'), skip: asRoot ? 'chmod 000 does not hold as root or on Windows' : skipWithout('v3.28.0').skip }, () =>
 {
     const own = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/\n';
     let projectIgnore = '';
@@ -1315,7 +1315,7 @@ test('a git that times out while the own lines are rewritten stops the update an
     assert.strictEqual(steps[2]!.heldName, 'variables.json', 'the next run converts');
 });
 
-test('a local install whose .git/info/exclude cannot be read completes, and the note names the file', { ...skipWithout('v3.28.0'), skip: asRoot ? 'chmod 000 does not hold as root or on Windows' : false }, () =>
+test('a local install whose .git/info/exclude cannot be read completes, and the note names the file', { ...skipWithout('v3.28.0'), skip: asRoot ? 'chmod 000 does not hold as root or on Windows' : skipWithout('v3.28.0').skip }, () =>
 {
     let exclude = '';
     try

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { isolateHookSuite, verdictOf, askText } from '../scripts/hook-test-env.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import { hookCpuMs } from './cpu-fixture.mts';
 import { scanShell } from '../stack/hooks/shell-writes.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -160,12 +161,10 @@ test('a target under a project link that leads outside is judged where it lands'
 
 test('1,000 start points with 1,000 {} are judged once each, fast', () => {
   const starts = Array.from({ length: 1000 }, (_, i) => `d${i}`).join(' ');
-  const began = Date.now();
-  passes(`find ${starts} -exec rm ${'{} '.repeat(1000)}+`);
-  assert.ok(Date.now() - began < 2000, `${Date.now() - began} ms`);
-  const each = Date.now();
-  passes(`find ${starts} ${'-exec rm {} + '.repeat(1000)}`);
-  assert.ok(Date.now() - each < 2000, `${Date.now() - each} ms`);
+  const once = hookCpuMs(() => passes(`find ${starts} -exec rm ${'{} '.repeat(1000)}+`));
+  assert.ok(once < 2000, `${once} ms of CPU`);
+  const each = hookCpuMs(() => passes(`find ${starts} ${'-exec rm {} + '.repeat(1000)}`));
+  assert.ok(each < 2000, `${each} ms of CPU`);
 });
 
 test("a -delete that is a test's value deletes nothing", () => {

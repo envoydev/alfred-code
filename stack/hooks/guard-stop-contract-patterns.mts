@@ -268,7 +268,8 @@ export const AUTO_SECRET_WORD = String.raw`(?<![A-Za-z])(?:keys?|keypairs?|token
 // act verb before it in its clause ('Run the resize on the older uploads' still waits) and no 'to' after it - every
 // other spelling stays the act, the safe side (session 5e550003, 2026-11-26: a photo-resize ask waited on 'older HEIC
 // uploads'; three reviews of 2026-11-27 found the wider readings answered real uploads).
-export const AUTO_UPLOADS_VERB = String.raw`(?:(?<!\b(?:older|old|existing|earlier|past|previous)\s+(?:(?:heic|jpe?g|png|webp|photos?|images?|media|files?)\s+)?)uploads|(?<=\b(?:retry|retries|resume|re-?run|run|launch|kick\s+off|start|restart|continue|queue|redo|finish|trigger|send|push|re-?upload|upload)\b[^.;?\n]*)uploads|uploads(?=\s+(?:to|into|onto)\b))(?!\s+(?:folder|dir(?:ectory)?)\b)`;
+// The word stands before its two look-behinds: with them first, Node 22 took quadratic time over a run of spaces.
+export const AUTO_UPLOADS_VERB = String.raw`uploads(?:(?<!\b(?:older|old|existing|earlier|past|previous)\s+(?:(?:heic|jpe?g|png|webp|photos?|images?|media|files?)\s+)?uploads)|(?<=\b(?:retry|retries|resume|re-?run|run|launch|kick\s+off|start|restart|continue|queue|redo|finish|trigger|send|push|re-?upload|upload)\b[^.;?\n]*uploads)|(?=\s+(?:to|into|onto)\b))(?!\s+(?:folder|dir(?:ectory)?)\b)`;
 export const AUTO_DEFER_ACT = String.raw`(?:push(?:es|ed|ing)?|merg(?:e|es|ed|ing)|deploy(?:s|ed|ing|ment)?|publish(?:es|ed|ing)?|releases?|ship(?:s|ping)?|send(?:s|ing)?|post(?:s|ing)?|upload(?:s|ing)?)`;
 // A HOLD pick ('Hold', 'Hold - push later', 'Skip the publish', 'Leave them for later', 'Hold - publish when rooms are empty')
 // does nothing outward, so its question and the act it names are not read as the act (sessions 5e550003 and 5e550002,
@@ -303,11 +304,23 @@ export const AUTO_SERIES_RE = new RegExp(AUTO_SERIES_ACTS, 'i');
 export const AUTO_BILL_RE = new RegExp(String.raw`(?<!\b(?:no|not|never|non|zero)[- ]?)\b(?:bill(?:s|ed)?|paid\s+(?:runs?|tests?|probes?|proofs?|checks?|calls?|A\/Bs?|evals?|batch(?:es)?)|`
   + String.raw`spend(?:s|ing)?(?!\s+(?:more\s+|less\s+|some\s+|the\s+|a\s+few\s+|a\s+bit\s+of\s+)?(?:time|minutes?|hours?|days?|effort|turns?|rounds?|a\s+while|(?:too\s+)?long)\b)`
   + String.raw`)\b`, 'i');
-// ONE release for data: a data verb acts on a spend noun ('sort the spend column', 'a chart of spend per user'), and the
-// whole ask holds no amount, price, cost, budget, run, call, token or model. 'Adds to the spend total' and 'add 20 to the total
-// spend' are no data act: what is added there is money.
+// ONE release for data, a closed shape: the ask is the data act and nothing else - one data verb, its spend object ('the spend
+// column', 'a chart of spend'), and an optional place, order or 'by/per <word>'. A second clause or a joined act ends it, and so
+// does a number, an amount or a price, cost, budget, run, call, token or model word anywhere. 'Add to the spend total' and 'add
+// more to the total spend' are no data act: what is added there is money.
 const SPEND_NOUN = String.raw`(?:report|table|column|total|chart)s?`;
-const SPEND_DATA_RE = new RegExp(String.raw`\b(?!adds?(?:\s+(?:a bit|a little|more|another(?:\s+[\w-]+)?|\d[\w.,]*|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s+more)?)?\s+to\b)(?:sort|add|show|renam|export|hid|format|fix)(?:e|es|s|ing)?\s+(?:[\w-]+\s+){0,4}?(?:spend\s+(?:[\w-]+\s+)?${SPEND_NOUN}|${SPEND_NOUN}\s+(?:(?:of|for|with|showing|by)\s+)?spend(?:\s+(?:by|per)\s+\w+)?)\b`, 'gi');
+// a word inside the shape: never one that joins a second act
+const SHAPE_WORD = String.raw`(?!(?:and|then|or|but)\b)[\w'-]+`;
+const SHAPE_DET = String.raw`(?:(?:the|a|an|this|that|our|all|each)\s+)?`;
+const SPEND_OBJECT = String.raw`${SHAPE_DET}(?:${SHAPE_WORD}\s+){0,2}?(?:spend\s+(?:${SHAPE_WORD}\s+)?${SPEND_NOUN}|${SPEND_NOUN}\s+(?:(?:of|for|with|showing|by)\s+)?spend)`;
+const SPEND_DATA_RE = new RegExp(String.raw`^\s*(?:(?:shall|should|can|could|may|do you want me to|want me to)\s+(?:(?:i|we|you)\s+)?)?`
+  + String.raw`(?!adds?(?:\s+(?:a bit|a little|more|another(?:\s+[\w-]+)?|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s+more)?)?\s+to\b)(?:sort|add|show|renam|export|hid|format|fix)(?:e|es|s|ing)?\s+`
+  // 'add a filter to the spend table'
+  + String.raw`(?:${SHAPE_DET}(?:${SHAPE_WORD}\s+){0,2}?(?:to|on|in)\s+)?${SPEND_OBJECT}(?:\s+${SHAPE_WORD})?`
+  // by or per a word, a place, an order
+  + String.raw`(?:\s+(?:by|per)\s+${SHAPE_WORD}|\s+(?:(?:on|in|at|from|into|as)\s+${SHAPE_DET}|to\s+(?:the|a|an|this|our)\s+)(?:(?!(?:the|a|an)\b)${SHAPE_WORD}\s+){0,2}?${SHAPE_WORD}|\s+(?<=\b(?:export|renam)[^?]{0,80})to\s+${SHAPE_WORD}|,?\s+(?:${SHAPE_WORD}\s+first|ascending|descending)){0,3}\s*[?.!]*\s*$`, 'i');
+// A part of an ask that adds no act: nothing, one word of description, or a bare yes.
+const addsNoAct = (part: string, description: boolean): boolean => (description && /^\s*[\w'-]*[.!]?\s*$/.test(part)) || namesNoAct(part) || SPEND_DATA_RE.test(part);
 // Paying ahead is billed however it is said: paying, buying, a paid tier or run, a charge, a cost to come, a budget, a count
 // of tokens, the quota used up, or a round sum of money.
 const PAYS_RE = /(?<!\b(?:no|not|never|without) )\b(?:(?<!\btoo \w+ to )pay(?:s|ing)? (?:for|per|extra)\b|paid (?:[\w-]+ )?(?:tier|plan|add-?on|service|version)\b|(?:run|call|one) is (?:paid|charged)\b|(?:is|are|gets?) charged\b|charges? (?:per|your?)\b|costs? real money\b|(?:will|would|going to) cost\b(?! nothing)|subscrib(?:e|es|ing) to (?:the |a |an )?(?:[\w-]+ )?(?:plan|tier|service)\b|(?:buy(?:s|ing)?|purchas(?:e|es|ing)) (?:the|a|an|more|some|extra)\b|top(?:ping)? up\b|(?:monthly|daily) (?:budget|bill)\b|(?:use|uses|using|burns?|costs?|consumes?) (?:about |around |roughly |~ ?)?\d[\d.,]* ?[km]? tokens\b|quota\b[^\n]{0,60}?\buse\b|(?:about|around|roughly|~) ?\d[\d,.]* (?:dollars?|euros?|USD|EUR)\b)/i;
@@ -453,6 +466,10 @@ const HOME_OR_ENV_RE = /(?:^|\s)~\/|\.env\b|\.(?:zshrc|bashrc|gitconfig|npmrc|pr
 const NO_ACT_WORDS = new Set(('on that this is shall should may can i we you please then so right fine good agree agreed want me to when next and '
   + 'correct does sound would like ready now them the start begin carry move objection objections any it with').split(' '));
 const namesNoAct = (text: string): boolean => (text.toLowerCase().replace(/\bno objections?\b/g, '').match(/[a-z]+/g) ?? []).every((word) => CONFIRM_WORDS.has(word) || NO_ACT_WORDS.has(word));
+// A question that points back: its object is a bare it, this or that, and it holds no thing of its own ('Are you OK with
+// it?', 'Is this what you want?'). The sentence before it is then read as the act.
+const POINTS_BACK_RE = /\b(?:it|this|that)\s*["')\]]*$|^\W*(?:is|are|does|do|will|would|can|could|should)\s+(?:it|this|that)\b/i;
+const OWN_THING_RE = /\b(?:the|a|an|my|your|our|their|its|these|those|each|every)\s+\w|[\w-]+\.[a-z]\w{0,4}\b/i;
 // A text in the forms the verb reader knows. 'switched off' keeps its past tense.
 function lossText(input: string): string {
   const off = (tense: string | undefined): string => (tense === 'ed' ? 'switchoffed' : 'switchoff');
@@ -484,7 +501,9 @@ export function namesLoss(input: string, question = '', label = ''): boolean {
   const asked = above.filter((sentence) => sentence.asks);
   const bodyActs = !asked.length || (namesNoAct(label) && asked.every((sentence) => namesNoAct(sentence.text)));
   const approval = (APPROVE_LABEL_RE.test(label) || asked.some((sentence) => APPROVE_WORD_RE.test(sentence.text))) && APPROVE_OBJECT_RE.test(`${question} ${label}`);
-  const all = [...above.map((sentence) => { const plan = approval && !sentence.asks; return { ...sentence, plan, acts: plan || bodyActs || sentence.asks }; }),
+  const yes = /^yes\b/i.test(label) || namesNoAct(label);
+  const pointedAt = (next: Sentence | undefined): boolean => yes && !!next?.asks && POINTS_BACK_RE.test(next.text) && !OWN_THING_RE.test(next.text);
+  const all = [...above.map((sentence, i) => { const plan = approval && !sentence.asks; return { ...sentence, plan, acts: plan || bodyActs || sentence.asks || pointedAt(above[i + 1]) }; }),
     ...sentencesOf(text).map((sentence) => ({ ...sentence, plan: false, acts: true }))];
   const sentences = all.map((sentence) => sentence.text);
   const facts = factsOf(`${body}\n${text}`);
@@ -530,8 +549,9 @@ export const AUTO_AMOUNT_RE = /(?<![\w`'"$])\$\s?\d|\b\d[\d,.]*\s?(?:USD|dollars
 export const AUTO_FORWARD_AMOUNT_RE = /(?:\babout|\baround|~|\bup\s+to|\bat\s+most|\bcap(?:ped)?(?:\s+at)?|\bbudget(?:ed)?(?:\s+of)?|\bestimated?(?:\s+at)?|\bexpected|\bworst\s+case(?:\s+of)?|\bspend)\s*(?:of\s+)?(?<![\w`'"$])\$\s?\d|\$\s?\d[\d,.]*(?:\s?-\s?\$?\d[\d,.]*)?\s+(?:expected|estimated|cap|budget|worst\s+case|max(?:imum)?)\b/i;
 export const AUTO_DECLINE_RE = /^\s*(?:skip|defer|no\b|not\b|don'?t|do\s+not|leave|hold|keep\b|wait|stop|later|none|park|cancel|decline|postpone|off\b|close\b)/i;
 export function autoBilled(question: string, pick: { label: string, description?: unknown }) {
-  const money = MONEY_WORD_RE.test(`${question} ${pick.label} ${pick.description || ''}`);
-  const bills = (text: string): boolean => AUTO_BILL_RE.test(money ? text : text.replace(SPEND_DATA_RE, ' ')) || PAYS_RE.test(text);
+  const whole = `${question} ${pick.label} ${pick.description || ''}`;
+  const data = !MONEY_WORD_RE.test(whole) && !/\d/.test(whole) && addsNoAct(question, false) && addsNoAct(pick.label.replace(MARK_TAIL_RE, ''), false) && addsNoAct(String(pick.description || ''), true);
+  const bills = (text: string): boolean => (!data && AUTO_BILL_RE.test(text)) || PAYS_RE.test(text);
   if (AUTO_DECLINE_RE.test(pick.label)) return bills(pick.label) || AUTO_AMOUNT_RE.test(pick.label);
   const own = `${pick.label} ${pick.description || ''}`;
   return bills(own) || AUTO_AMOUNT_RE.test(own) || bills(question) || AUTO_FORWARD_AMOUNT_RE.test(question);

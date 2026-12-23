@@ -45,6 +45,407 @@ export function maskXmlLine(line: string, mask: Masker, creds: Set<string>, file
   if (!/[<>]/.test(line) && line.trim() && creds.has(xmlText(line.trim()))) return `${indentOf(line)}${mask(xmlText(line.trim()))}`;
   return line;
 }
+// ---- a private key block in printed output (G2-18) ------------------------------------------------------------------
+// Read over the whole text, not line by line. Between a BEGIN and the END under it every line is hidden. With no END, a
+// BEGIN opens a block only where key text stands close under it; in it every line that can be key text is hidden,
+// whatever stands before or after it. The first body run gives the block its width, and every run that wide is hidden
+// wherever it stands on its line, so a line of another source closes nothing: the block ends at a new BEGIN, another
+// commit or file, or after NO_RUN_BOUND lines with no key text. A block with no BEGIN is known by the END under it.
+// A bare BEGIN line was shown before this, its first dash read as a diff's `-`.
+const KEY_ARMOUR = `-----(?:BEGIN|END) (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`;
+const KEY_BEGIN = new RegExp(KEY_ARMOUR.replace('(?:BEGIN|END)', 'BEGIN'));
+const KEY_END = new RegExp(KEY_ARMOUR.replace('(?:BEGIN|END)', 'END'));
+// What a print puts before a line: a number (`cat -n`, `grep -n`), a file name, a diff's marks, blanks. Base64 holds
+// no `:` or `-`, so a prefix ending in one is never part of the body.
+const LINE_PREFIX = /^(?:[ \t]*\d+(?:\t|→)|\S*[:-])?[ \t]*(?:[+<>-]+[ \t]*)?/;
+// The same and nothing else but an opening quote: what may stand before an END that closes a block, and not a mention.
+const ONLY_PREFIX = new RegExp(`${LINE_PREFIX.source}["'\`]?$`);
+// A body line: base64 (or a PGP checksum), with the quotes, written newlines and joining marks of a string around it.
+const BODY_LINE = /^["'`]?([A-Za-z0-9+/]+={0,2}|=[A-Za-z0-9+/]{4})(?:\\+[rn])*["'`]?[ \t]*(?:[+,\\.]+[ \t]*)?$/;
+const ARMOUR_HEADER = /(?:^|[\t :+<>-])(?:Proc-Type|DEK-Info|Version|Comment|MessageID|Hash|Charset):(?:[ \t]|$)/;
+// Colour codes, and the spaces a copied page holds: taken off a line before it is judged.
+const COLOUR = /\x1b\[[0-?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+const UNICODE_SPACE = /[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]/g;
+const ODD_CHAR = /[\x1b\x80-\uffff]/;
+const plain = (line: string) => (ODD_CHAR.test(line) ? line.replace(COLOUR, '').replace(UNICODE_SPACE, ' ') : line).trimEnd();
+// Marks that hold letters or digits and are no text: a written newline, `cat -v`'s CR, a tag, an entity.
+const MARKS = /\^M|(?<!\\)\\+[rnt]|<\/?[A-Za-z][^<>]{0,40}>|&#?\w{1,8};/g;
+const RUNS = /[A-Za-z0-9+/=]+/g;
+const LETTER_OR_DIGIT = /[A-Za-z0-9]/;
+// A run long enough to be key text, both letter cases in it (a commit hash has one): BODY_RUN_MIN characters with a
+// digit or a `+` among them, or SURE_RUN_MIN. A shorter run of letters alone is a name in code, such as `loadTheNextThing`.
+const LONG_RUNS = /[A-Za-z0-9+/]{16,}/g;
+const BODY_RUN_MIN = 16;
+const SURE_RUN_MIN = 32;
+// A short token with no other text on its line is the last line of a body; this short, a line number.
+const LONE_TOKEN_MIN = 4;
+// The head of a BEGIN or END line read as a prefix of the body lines (a log stamp, a `svc-1  | `), up to this length.
+const HEAD_MAX = 200;
+export const KEY_LINE = '<private key line>';
+// The collected value that is an armour line alone (a dotenv reader's first line of a key): no secret, and masking it
+// first would leave the block with no BEGIN to read the body by.
+export const ARMOUR_ONLY = /^\s*["'`]?-----(?:BEGIN|END) [A-Z0-9 ]*-----(?:\\+[rn])*["'`]?\s*$/;
+// its numbers and blanks may differ from line to line, and a blank line behind a stamp is printed with no end blanks
+const headPattern = (head: string) => new RegExp(`^${head.trimEnd().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[ \t]+/g, '[ \\t]+').replace(/\d+/g, '\\d+')}[ \\t]*`);
+const prefixOf = (text: string, head: RegExp | null): string => (head && head.exec(text)?.[0]) ?? (LINE_PREFIX.exec(text) as RegExpExecArray)[0];
+const mixedCase = (data: string) => /[a-z]/.test(data) && /[A-Z]/.test(data);
+const keyRunAt = (text: string): number => {
+  for (const m of text.matchAll(LONG_RUNS)) if (mixedCase(m[0]) && (m[0].length >= SURE_RUN_MIN || /[0-9+]/.test(m[0]))) return m.index;
+  return -1;
+};
+const tokensOf = (text: string) => [...text.matchAll(RUNS)].filter((m) => LETTER_OR_DIGIT.test(m[0]));
+// One line inside an open block: key text (`keep` is what stays before the placeholder, `sure` that it can be nothing
+// else), marks alone, or text.
+function inBlock(text: string, head: RegExp | null): { keep: string, sure: boolean } | 'marks' | 'text' {
+  if (PUBLIC_KEY.test(text)) return 'text';
+  const prefix = prefixOf(text, head);
+  const run = keyRunAt(text);
+  const upTo = (at: number) => text.slice(0, Math.min(prefix.length, run < 0 ? at : Math.min(at, run)));
+  const data = BODY_LINE.exec(text.slice(prefix.length))?.[1];
+  // a long run of one letter case or of hex alone is a sum or a hash
+  if (data !== undefined) return data.length >= SURE_RUN_MIN && !keyText(data) ? 'text' : { keep: upTo(prefix.length), sure: data.length >= BODY_RUN_MIN };
+  if (run >= 0) return { keep: upTo(run), sure: true };
+  const bare = text.replace(MARKS, (mark) => ' '.repeat(mark.length));
+  const own = tokensOf(bare.slice(prefix.length));
+  if (!own.length && head?.test(text)) return 'marks'; // a blank line behind the block's own stamp
+  const [only, second] = own.length ? own : tokensOf(bare).filter((m) => m[0].length >= LONE_TOKEN_MIN);
+  if (second) return 'text';
+  if (!only) return 'marks';
+  return { keep: upTo(own.length ? prefix.length + only.index : only.index), sure: only[0].length >= BODY_RUN_MIN };
+}
+const mixedDigit = (data: string) => mixedCase(data) && /\d/.test(data);
+// How many of the lines above an END with no BEGIN, nearest first, are key text: full lines of one length (a diff's mark
+// may take one character off), only the last one shorter, and a first one cut in its middle. Words and hashes are none.
+function tailLines(data: string[]): number {
+  const from = /^=[A-Za-z0-9+/]{4}$/.test(data[0] ?? '') ? 1 : 0; // a PGP checksum
+  const last = data[from];
+  const above = data[from + 1];
+  if (last === undefined) return from;
+  let n = from + 1;
+  if (above !== undefined && above.length >= SURE_RUN_MIN && mixedCase(above) && last.length <= above.length + 1) {
+    while (n < data.length && Math.abs((data[n] as string).length - above.length) <= 1 && mixedCase(data[n] as string)) n++;
+  } else if (!(last.length >= SURE_RUN_MIN && mixedCase(last))) {
+    return (last.endsWith('=') && last.length % 4 === 0) || (last.length >= BODY_RUN_MIN && mixedDigit(last)) ? n : from;
+  }
+  const cut = data[n];
+  return cut !== undefined && cut.length < (data[n - 1] as string).length && cut.length >= BODY_RUN_MIN && mixedDigit(cut) ? n + 1 : n;
+}
+// The unit past a line is the RUN of key text: base64 characters, with colour codes, written line ends and marks off.
+const KEY_RUNS = /[A-Za-z0-9+/]+={0,2}/g;
+const HEX_ONLY = /^[0-9A-Fa-f]+$/;
+const PUBLIC_KEY = /(?:ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-[a-z0-9-]{1,40})[ \t]+AAAA/;
+const ANY_BEGIN = /-----BEGIN [A-Z0-9 ]+-----/;
+const NO_RUN_BOUND = 100;
+const NEAR = 5;
+const DIFF_MARK = /^(?:[+\- ]|[<>] )?/;
+// Where a print moves on to another commit or file (the line reader's own two resets, guard-secret-value-collect.mts).
+const SECTION = /^(?:commit [0-9a-f]{7,}\b|\+\+\+ b\/|diff --git a\/.* b\/)/;
+// how far past the last full line its short one is looked for (a JSON record is several segments)
+const SHORT_REACH = 6;
+const BELOW_MAX = 12;
+const blank = (mark: string) => ' '.repeat(mark.length);
+const keyText = (run: string) => mixedCase(run) && !HEX_ONLY.test(run);
+const runsOf = (text: string): string[] => (PUBLIC_KEY.test(text) ? [] : text.replace(MARKS, blank).match(KEY_RUNS) ?? []);
+// The width a run gives a block: long, with a digit or `+`, which a name or a path rarely has all of.
+const widthOf = (runs: string[], min = SURE_RUN_MIN): number =>
+  runs.reduce((width, r) => (r.length > width && r.length >= min && keyText(r) && /[0-9+]/.test(r) ? r.length : width), 0);
+// a diff's or a word-diff's mark glued to a run makes it one longer
+const wideIn = (runs: string[], width: number) => (width ? runs.filter((r) => Math.abs(r.length - width) <= 1 && keyText(r)) : []);
+// the short last line of a body: the run at the place on its line where the full ones stood
+function shortRun(runs: string[], at: number, width: number): string | undefined {
+  const r = runs[at];
+  return r !== undefined && r.length < width && (r.endsWith('=') || (mixedCase(r) && (/[0-9+]/.test(r) || r.length >= BODY_RUN_MIN))) ? r : undefined;
+}
+type Hidden = Map<number, string>;
+type RunsAt = Map<number, string[]>; // the runs to hide on a line not hidden whole
+// The block the BEGIN line at `from` opens. True where something in it is hidden.
+function readBlock(texts: string[], from: number, head: RegExp | null, hidden: Hidden, partial: RunsAt): boolean {
+  const found: Array<[number, string]> = [];
+  const runsFound: Array<[number, string]> = [];
+  let headers: Array<[number, string]> = []; // hidden only where a body line or the END follows them
+  const keep = () => { for (const h of headers) found.push(h); headers = []; };
+  let sure = false;
+  let ended = false;
+  let armed = true; // lines are read whole until one is none; a run of the block's width arms this again
+  let [width, at, since, idle] = [0, 0, 0, 0];
+  let last: [number, string] | null = null; // a short run that only the END under it makes the last line
+  for (let j = from + 1; j < texts.length && idle <= NO_RUN_BOUND; j++) {
+    const next = texts[j] as string;
+    if (KEY_END.test(next)) { ended = true; keep(); if (last) runsFound.push(last); break; }
+    if (SECTION.test(next)) break; // another commit or file
+    if (ANY_BEGIN.test(next)) break; // a new armour, a certificate's too, and each line is read for one BEGIN
+    // a header before its value is read as one: `Version: x` would pass for a body line past its prefix
+    if (ARMOUR_HEADER.test(next)) { headers.push([j, prefixOf(next, null)]); idle++; continue; }
+    const read = armed ? inBlock(next, head) : 'text';
+    const runs = runsOf(next);
+    width ||= widthOf(runs) || (typeof read === 'object' && read.sure ? widthOf(runs, BODY_RUN_MIN) : 0);
+    const wide = wideIn(runs, width);
+    idle = typeof read === 'object' || wide.length ? 0 : idle + 1;
+    if (typeof read === 'object') {
+      sure ||= read.sure;
+      keep();
+      found.push([j, read.keep]);
+    } else if (wide.length) {
+      sure = armed = true;
+      keep();
+      for (const r of wide) runsFound.push([j, r]);
+    } else {
+      if (read === 'text') armed = false;
+      const r = width && since < SHORT_REACH ? shortRun(runs, at, width) : undefined;
+      if (r?.endsWith('=')) runsFound.push([j, r]);
+      else if (r) last = [j, r];
+    }
+    since++;
+    if (wide.length) { at = runs.indexOf(wide[0] as string); since = 0; last = null; }
+  }
+  const whole = found.length > 0 && (sure || ended);
+  if (whole) for (const [j, stays] of found) hidden.set(j, stays);
+  // one push each: a line may hold thousands of runs
+  for (const [j, r] of runsFound) partial.get(j)?.push(r) ?? partial.set(j, [r]);
+  return whole || runsFound.length > 0;
+}
+// The tail above the END line at `end`, whatever stands around its runs: two or more of one width, line under line, and
+// the short one under them. True where it hides a run nothing else does.
+function looseTail(texts: string[], lineOf: number[], end: number, hidden: Hidden, partial: RunsAt): boolean {
+  const found: Array<[number, string[]]> = [];
+  const below: Array<[number, string[]]> = []; // under the first full line
+  let [width, count, under] = [0, 0, 0];
+  let digit = false;
+  let first: [number, string[]] | null = null; // the first full line found, and all its runs
+  let line = lineOf[end] as number;
+  let full = false; // the printed line being read holds a full run
+  for (let j = end - 1; j >= 0; j--) {
+    const text = texts[j] as string;
+    if (KEY_END.test(text) || KEY_BEGIN.test(text)) break;
+    if (lineOf[j] !== line) {
+      if (!full && (count || (line !== lineOf[end] && ++under > 1))) break;
+      line = lineOf[j] as number;
+      full = false;
+    }
+    const runs = runsOf(text);
+    const strong = widthOf(runs);
+    // the line right above END can be a long short one: a wider run above it is the block's width, and it the last line
+    if (count === 1 && strong > width + 1) {
+      below.push(first as [number, string[]]);
+      found.length = 0;
+      [width, count] = [strong, 0];
+    }
+    width ||= strong;
+    const wide = wideIn(runs, width);
+    if (!wide.length) {
+      if (!count && below.push([j, runs]) > BELOW_MAX) break;
+      continue;
+    }
+    if (!count) {
+      first = [j, runs];
+      const at = runs.indexOf(wide[0] as string);
+      for (const [k, short] of below) {
+        const r = shortRun(short, at, width);
+        if (r) found.push([k, [r]]);
+      }
+    }
+    full = true;
+    count += wide.length;
+    digit ||= wide.some((r) => /[0-9+]/.test(r));
+    found.push([j, wide]);
+  }
+  if (count < 2 || !digit) return false;
+  let added = false;
+  for (const [j, runs] of found) {
+    if (hidden.has(j) || partial.has(j)) continue;
+    partial.set(j, runs);
+    added = true;
+  }
+  return added;
+}
+// `text` with each of `runs` replaced; the whole of it where one cannot be found, a colour code inside it say.
+function hideRuns(segment: string, runs: string[]): string {
+  const wanted = new Set(runs);
+  const seen = new Set<string>();
+  let [out, done] = ['', 0];
+  for (const m of segment.replace(COLOUR, blank).replace(MARKS, blank).matchAll(KEY_RUNS)) {
+    if (!wanted.has(m[0])) continue;
+    out += segment.slice(done, m.index) + KEY_LINE;
+    done = m.index + m[0].length;
+    seen.add(m[0]);
+  }
+  return seen.size === wanted.size ? out + segment.slice(done) : KEY_LINE;
+}
+// Whether a BEGIN with no END under it opens a block: key text stands within NEAR printed lines of it, blank lines and
+// headers not counted. Else it is a mention, and hides nothing after it.
+function opensBlock(texts: string[], lineOf: number[], from: number, head: RegExp | null): boolean {
+  let counted = 0;
+  let line = lineOf[from] as number;
+  // past NO_RUN_BOUND segments the block's own reading ends too
+  for (let j = from + 1; j < texts.length && j <= from + NO_RUN_BOUND; j++) {
+    const next = texts[j] as string;
+    if (!next) continue;
+    if (ANY_BEGIN.test(next) || SECTION.test(next)) return false;
+    if (ARMOUR_HEADER.test(next)) continue;
+    const read = inBlock(next, head);
+    if (read === 'marks') continue;
+    if (lineOf[j] !== line) {
+      line = lineOf[j] as number;
+      if (++counted > NEAR) return false;
+    }
+    if ((typeof read === 'object' && read.sure) || widthOf(runsOf(next))) return true;
+  }
+  return false;
+}
+// For each line, whether an END stands below it with no other BEGIN, commit or file between.
+function endBelow(texts: string[]): boolean[] {
+  const below: boolean[] = [];
+  let ahead = false;
+  for (let i = texts.length - 1; i >= 0; i--) {
+    below[i] = ahead;
+    const text = texts[i] as string;
+    if (!text) continue;
+    if (KEY_END.test(text)) ahead = true;
+    else if (KEY_BEGIN.test(text) || SECTION.test(text)) ahead = false;
+  }
+  return below;
+}
+// What stood between a BEGIN and the END under it stays hidden, whatever it is: every line with text, a diff's mark kept,
+// up to another commit or file. The runs and the reading above only add to this.
+function hideBetween(lines: string[], from: number, to: number, hidden: Hidden): boolean {
+  let added = false;
+  for (let j = from + 1; j < to; j++) {
+    if (hidden.has(j)) continue;
+    const line = lines[j] as string;
+    const mark = (DIFF_MARK.exec(line) as RegExpExecArray)[0];
+    if (!line.slice(mark.length).trim()) continue;
+    hidden.set(j, mark);
+    added = true;
+  }
+  return added;
+}
+// The lines that are a private key's body, each with what stays before the placeholder; the runs of key text to hide on
+// other lines; and for each block the index of its BEGIN line, -1 where it has none. `lineOf` is each one's printed line.
+function keyLines(lines: string[], lineOf: number[]): { hidden: Hidden, partial: RunsAt, blocks: number[] } {
+  const hidden: Hidden = new Map();
+  const partial: RunsAt = new Map();
+  const blocks: number[] = [];
+  const texts = lines.map(plain);
+  const ended = endBelow(lines);
+  let open = -1; // the first BEGIN still waiting for its END
+  let counted = false; // its block is in `blocks`
+  texts.forEach((line, i) => {
+    const begin = KEY_BEGIN.exec(line);
+    const end = KEY_END.exec(line);
+    // the raw line, as the line reader reads it: a coloured header resets nothing
+    if (SECTION.test(lines[i] as string)) open = -1;
+    if (end && open >= 0) {
+      if (hideBetween(lines, open, i, hidden) && !counted) blocks.push(open);
+      open = -1;
+    }
+    if (begin && !end) {
+      const head = begin.index && begin.index <= HEAD_MAX ? headPattern(line.slice(0, begin.index)) : null;
+      const found = (ended[i] || opensBlock(texts, lineOf, i, head)) && readBlock(texts, i, head, hidden, partial);
+      if (found) blocks.push(i);
+      // as the line reader opens it: past a diff's mark, so a bare BEGIN at the line's start (its first dash read as one) does not
+      if (open < 0 && KEY_BEGIN.test((lines[i] as string).replace(DIFF_MARK, ''))) [open, counted] = [i, found];
+    }
+    if (!end || end.index > HEAD_MAX) return;
+    // the END line's prefix counts where it is a print's own, or the lines above it carry the same shape of it
+    const before = line.slice(0, end.index);
+    const bare = ONLY_PREFIX.test(before);
+    const head = end.index ? headPattern(before) : null;
+    const rows: Array<[number, string, string]> = [];
+    let joined = false;
+    for (let j = i - 1; j >= 0; j--) {
+      if (hidden.has(j)) { joined = true; break; }
+      const above = texts[j] as string;
+      if (!bare && !head?.test(above)) break;
+      const prefix = prefixOf(above, head);
+      const data = BODY_LINE.exec(above.slice(prefix.length))?.[1];
+      if (data === undefined) break;
+      rows.push([j, prefix, data]);
+    }
+    // under a hidden line every one is that block's own
+    const n = joined ? rows.length : tailLines(rows.map((r) => r[2]));
+    for (const [j, prefix] of rows.slice(0, n)) hidden.set(j, prefix);
+    if (n && !joined) blocks.push(-1);
+    if (looseTail(texts, lineOf, i, hidden, partial) && !n && !joined) blocks.push(-1);
+  });
+  return { hidden, partial, blocks };
+}
+// What ends a line, written any way a print writes it, the items of a JSON or Python list included.
+const LINE_END = /(\n|\r(?!\n|$)|<br[ \t]*\/?>|%0D%0A|%0[AD]|&#(?:1[03]|x0*[AD]);|[\f\u2028\u2029]|["'][ \t]*,[ \t]*["'])/i;
+// The text with each private key body line hidden. `whole` holds the lines that are nothing else, which no other pass
+// reads; `blocks` the line each block opens on, -1 where it has no BEGIN.
+export function hideKeyBlocks(text: string): { text: string, whole: Set<number>, blocks: number[] } {
+  const parts = text.split(LINE_END);
+  const segments = parts.filter((part, k) => k % 2 === 0);
+  let line = 0;
+  const lineOf = segments.map((_, i) => (parts[2 * i + 1] === '\n' ? line++ : line));
+  const { hidden, partial, blocks } = keyLines(segments, lineOf);
+  const whole = new Set<number>();
+  segments.forEach((segment, i) => {
+    const stays = hidden.get(i);
+    const [before, after] = [parts[2 * i - 1], parts[2 * i + 1]];
+    const runs = partial.get(i);
+    if (stays !== undefined) {
+      parts[2 * i] = `${stays}${KEY_LINE}${segment.endsWith('\r') ? '\r' : ''}`;
+      if ((before === undefined || before === '\n') && (after === undefined || after === '\n')) whole.add(lineOf[i] as number);
+    } else if (runs) {
+      parts[2 * i] = hideRuns(segment, runs);
+    }
+  });
+  return { text: parts.join(''), whole, blocks: blocks.map((i) => (i < 0 ? -1 : lineOf[i] as number)) };
+}
+// A key on one line: the newlines written out (`\n` in JSON or an env value, doubled once per quoting) or turned to
+// blanks (`echo $KEY`).
+const INLINE_BODY = /(?:(?:Proc-Type|DEK-Info|Version|Comment|MessageID|Hash|Charset):[^\\\n-]*(?:-(?!----)[^\\\n-]*)*|\\+[rnt/]|[A-Za-z0-9+/=]+|[ \t]+)*/y;
+const INLINE_LEAD = /^(?:\\+[rnt]|[ \t])*/;
+const INLINE_TAIL_CHAR = /[A-Za-z0-9+/=\\]/;
+// from a run's first backslash only, so a long run is read once
+const WRITTEN_NEWLINE = /(?<!\\)\\+[rn]/g;
+const BEGINS = new RegExp(KEY_BEGIN.source, 'g');
+const ENDS = new RegExp(KEY_END.source, 'g');
+// Where the written newlines and blanks at the end of a body start. A walk, since a pattern anchored at the end only is
+// tried from every start.
+function tailStart(body: string): number {
+  let at = body.length;
+  for (;;) {
+    if (body[at - 1] === ' ' || body[at - 1] === '\t') at--;
+    else if ((body[at - 1] === 'n' || body[at - 1] === 'r') && body[at - 2] === '\\') { at -= 2; while (body[at - 1] === '\\') at--; }
+    else return at;
+  }
+}
+export function hideInlineKeys(line: string): { text: string, count: number } {
+  if (!line.includes('-----')) return { text: line, count: 0 };
+  const spans: Array<[number, number]> = [];
+  for (const begin of line.matchAll(BEGINS)) {
+    const from = begin.index + begin[0].length;
+    INLINE_BODY.lastIndex = from;
+    const body = (INLINE_BODY.exec(line) as RegExpExecArray)[0];
+    const lead = (INLINE_LEAD.exec(body) as RegExpExecArray)[0].length;
+    const stop = tailStart(body);
+    if (stop <= lead) continue;
+    const data = body.slice(lead).split('\\/').join('/');
+    const long = /^(?:[A-Za-z0-9+/]{16}|(?:Proc-Type|DEK-Info|Version|Comment|MessageID|Hash|Charset):)/.test(data) && /[A-Za-z0-9+/]{16}/.test(data);
+    if (long || (/^\\+[rn]/.test(body) && line.startsWith('-----END', from + body.length))) spans.push([from + lead, from + stop]);
+  }
+  // a tail with no BEGIN on the line: what stands, newlines written out, before an END. Both lists run forward, so one
+  // cursor over the spans above tells an overlap.
+  const above = spans.length;
+  let k = 0;
+  for (const end of line.matchAll(ENDS)) {
+    let at = end.index;
+    while (at > 0 && INLINE_TAIL_CHAR.test(line[at - 1] as string)) at--;
+    const body = line.slice(at, end.index);
+    const stop = tailStart(body);
+    if (stop === body.length || body.slice(0, stop).replace(WRITTEN_NEWLINE, '').length < 4) continue;
+    const lead = (INLINE_LEAD.exec(body) as RegExpExecArray)[0].length;
+    while (k < above && (spans[k] as [number, number])[1] <= at + lead) k++;
+    if (!(k < above && (spans[k] as [number, number])[0] < at + stop)) spans.push([at + lead, at + stop]);
+  }
+  if (!spans.length) return { text: line, count: 0 };
+  let text = '';
+  let done = 0;
+  for (const [a, b] of spans.sort((x, y) => x[0] - y[0])) { text += line.slice(done, a) + KEY_LINE; done = b; }
+  return { text: text + line.slice(done), count: spans.length };
+}
 // HCL's embedded pass reads quoted strings only: `password = var.db_password` is an expression, not a `password=` pair
 export const maskQuotedEmbedded = (line: string, mask: Masker) => line.replace(/"((?:[^"\\]|\\.)*)"/g, (all, v) => `"${maskEmbedded(v, mask)}"`);
 export function maskFormatText(text: string, file: string, mask: Masker, count: (value: string) => unknown): string {

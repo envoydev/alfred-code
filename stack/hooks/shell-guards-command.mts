@@ -221,4 +221,8 @@ export function exitWithVerdict(verdict: Combined): void
 }
 
 // main starts after the thin entry has set module.exports: hook-prelude.mts reads require.main.exports.MATCHER while a guard runs.
-if (IS_MAIN) Promise.resolve().then(main).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });
+// The LAST statement sets the marker. The entry and the runner take the file for loaded only with it, and `ran` starts
+// main only with it: a copy cut short, or one that throws on its last line, has read nothing when the fallback asks.
+export let LOADED_WHOLE = false;
+export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(() => (LOADED_WHOLE ? main() : undefined)).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); }) : undefined;
+LOADED_WHOLE = true;

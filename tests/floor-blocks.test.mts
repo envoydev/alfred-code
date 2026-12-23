@@ -1,7 +1,7 @@
 // What happens to a call when its hook meets a Node under the floor, as when 'nvm use' in another terminal moves the
 // Node under an open session. A PreToolUse hook that exits 1 blocks only where its row says `onFailure: "block"`, and a
 // PostToolUse hook that fails leaves the output as printed. The version is faked by a preload, and the rows run again on
-// a real Node 22 and 24 where nvm holds one, each started by its path.
+// a real Node 18 and 20 where nvm holds one, each started by its path.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -16,7 +16,7 @@ const TMP = mkdtempSync(path.join(os.tmpdir(), 'floor-blocks-'));
 test.after(() => rmSync(TMP, { recursive: true, force: true }));
 
 const PRELOAD = path.join(TMP, 'old-node.cjs');
-writeFileSync(PRELOAD, "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '24.3.0' } });\n");
+writeFileSync(PRELOAD, "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '20.19.0' } });\n");
 
 const NVM = path.join(os.homedir(), '.nvm', 'versions', 'node');
 const byPath = (major: number): string | null =>
@@ -27,8 +27,8 @@ const byPath = (major: number): string | null =>
 };
 interface Old { label: string; bin: string; args: string[]; version: string; skip: string | false }
 const OLD_NODES: Old[] = [
-    { label: 'a faked 24.3.0', bin: process.execPath, args: ['--require', PRELOAD], version: '24.3.0', skip: false },
-    ...[22, 24].map((major) =>
+    { label: 'a faked 20.19.0', bin: process.execPath, args: ['--require', PRELOAD], version: '20.19.0', skip: false },
+    ...[18, 20].map((major) =>
     {
         const bin = byPath(major);
         const version = bin ? (spawnSync(bin, ['-p', 'process.versions.node'], { encoding: 'utf8' }).stdout ?? '').trim() : '';
@@ -39,7 +39,7 @@ const OLD_NODES: Old[] = [
 const run = (old: Old, entry: string, input: string, extra: string[] = []) => spawnSync(old.bin, [...old.args, entry, ...extra], { input, encoding: 'utf8', env: { ...process.env, HOME: TMP, USERPROFILE: TMP, CLAUDE_CONFIG_DIR: TMP, CLAUDE_PROJECT_DIR: TMP } });
 const SECRET = 'Kv9' + 'mQ2xR7'.repeat(2);
 const post = (event = 'PostToolUse') => JSON.stringify({ hook_event_name: event, tool_name: 'Bash', tool_input: { command: 'cat x' }, tool_response: { stdout: `DB_PASSWORD=${SECRET}\n`, stderr: SECRET, interrupted: false, isImage: false, noOutputExpected: false } });
-const withheld = (version: string) => new RegExp(`^The command ran\\. Check the files it changed before you run it again\\. output withheld: the hook needs Node 26 or newer to mask it, and this is Node ${version.replaceAll('.', '\\.')} at .+\\. In your own terminal, run nvm use 26 or install Node 26\\.$`);
+const withheld = (version: string) => new RegExp(`^The command ran\\. Check the files it changed before you run it again\\. output withheld: the hook needs Node 22\\.18 or newer \\(23\\.6 or newer in the 23 line\\) to mask it, and this is Node ${version.replaceAll('.', '\\.')} at .+\\. In your own terminal, run nvm use 26 or install Node 26\\.$`);
 
 for (const old of OLD_NODES)
 {
@@ -95,7 +95,7 @@ for (const old of OLD_NODES)
         {
             const r = run(old, MASKER, input, extra);
             assert.deepEqual([r.status, r.stdout], [1, ''], `${input.slice(0, 40)} ${extra.join(' ')}`);
-            assert.match(r.stderr, /needs Node 26 or newer/);
+            assert.match(r.stderr, /needs Node 22\.18 or newer/);
         }
     });
 }

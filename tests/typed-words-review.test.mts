@@ -2,7 +2,8 @@
 // long prompt. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { cpuMs, hookCpuMs } from './cpu-fixture.mts';
 import { HOOK, live, typedAgo, typedRow, toolResult, toolUse } from './auto-run-asks-fixture.mts';
 import { openRun } from './auto-run-fixture.mts';
 import { asksForQuestions, stopsRun } from '../stack/hooks/guard-stop-contract-credentials.mts';
@@ -50,20 +51,21 @@ for (const [where, reply, prompt] of [['the reply', '`'.repeat(200000), 'Run the
         const p = live(sid);
         openRun(p, sid);
         const t = typedAgo([typedRow(prompt), toolUse('t-read'), toolResult('t-read')]);
-        const from = performance.now();
-        const r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', timeout: 10000, input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t, last_assistant_message: reply }),
-            env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root } });
-        const ms = Math.round(performance.now() - from);
-        assert.strictEqual(r.status, 2, `${ms} ms ${r.stderr.slice(0, 200)}`);
-        assert.ok(ms < 3000, `${ms} ms`);
+        let r!: SpawnSyncReturns<string>;
+        const cpu = hookCpuMs(() =>
+        {
+            r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', timeout: 10000, input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t, last_assistant_message: reply }),
+                env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root } });
+        });
+        assert.strictEqual(r.status, 2, `${cpu} ms of CPU ${r.stderr.slice(0, 200)}`);
+        assert.ok(cpu < 3000, `${cpu} ms of CPU`);
     });
 }
 
 test('200 KB of opening quotes is blanked as quoted text in a second', () =>
 {
-    const from = performance.now();
-    for (const text of ['\u201c'.repeat(200000), '\u2018'.repeat(200000), ' \'a'.repeat(66000)]) text.replace(QUOTED_RE, ' ');
-    assert.ok(performance.now() - from < 2000, `${Math.round(performance.now() - from)} ms`);
+    const cpu = cpuMs(() => { for (const text of ['\u201c'.repeat(200000), '\u2018'.repeat(200000), ' \'a'.repeat(66000)]) text.replace(QUOTED_RE, ' '); });
+    assert.ok(cpu < 2000, `${Math.round(cpu)} ms of CPU`);
 });
 test('a curly span and a quoted phrase are still blanked', () => assert.strictEqual('say \u201cgo\u201d or \'stop it\' now'.replace(QUOTED_RE, '_'), 'say _ or _ now'));
 
@@ -71,11 +73,13 @@ for (const [name, text] of [['backticks', '`'.repeat(200000)], ['tildes', '~'.re
 {
     test(`200 KB of ${name} is read in a second`, () =>
     {
-        const from = performance.now();
-        typedWords(text);
-        stopsRun(text);
-        asksForQuestions(text);
-        typedQuestion(text);
-        assert.ok(performance.now() - from < 1000, `${Math.round(performance.now() - from)} ms`);
+        const cpu = cpuMs(() =>
+        {
+            typedWords(text);
+            stopsRun(text);
+            asksForQuestions(text);
+            typedQuestion(text);
+        });
+        assert.ok(cpu < 1000, `${Math.round(cpu)} ms of CPU`);
     });
 }

@@ -11,6 +11,8 @@ const gitSafe: (argv: string[], opts?: Partial<GitOptions>) => [string, string[]
 // (askUnread).
 export let shellWrites: ShellWrites | null = null;
 try { shellWrites = require('./shell-writes.mts') as unknown as ShellWrites; } catch { /* askUnread, once the command is read */ }
+// an empty copy loads with nothing in it
+if (typeof (shellWrites as { gitText?: unknown } | null)?.gitText !== 'function') shellWrites = null;
 
 function readCurrentBranch(cwd: string): string | null
 {

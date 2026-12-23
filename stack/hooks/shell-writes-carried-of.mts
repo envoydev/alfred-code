@@ -235,6 +235,7 @@ export function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: Sca
           return v;
         });
         flagged(ctx, at);
+        if (words[0] === '--') words.shift(); // `eval -- 'rm x'` ends the flags there and runs the rest
         push(ctx, { text: words.join(' '), at, end: el.to, mapped: false, sourced: true, cwd: ctx.anchor(at), ...(bound ? { bound } : {}) });
         continue;
       }

@@ -19,6 +19,7 @@ import * as library from './library.mts';
 import { carriedRows } from './records.mts';
 import * as nativeRules from './native-rules.mts';
 import * as runtime from './runtime.mts';
+import { removePath } from './remove-path.mts';
 import { removeCursorRules } from './cursor-rules/effects.mts';
 import * as uninstallLayer from './uninstall-command.mts';
 import * as toolIgnoresLayer from './tool-ignores.mts';
@@ -197,14 +198,14 @@ export function pruneDroppedCopies(ctx: Ctx): void
             const user = navContextUser(ctx);
             if (now !== h) ctx.log(`  ${rel}: kept - the stack copied it for a navigation registration no release writes now, but it was changed since, so it is yours`);
             else if (user) ctx.log(`  ${rel}: kept - ${user} still launches with it; it goes on the first update after that registration does`);
-            else { fs.rmSync(at, { force: true }); ctx.report.remove('file', rel); ctx.log(`  ${rel} removed - no navigation registration names it now`); }
+            else { removePath(at); ctx.report.remove('file', rel); ctx.log(`  ${rel} removed - no navigation registration names it now`); }
             continue;
         }
         const [fileKind, ...fileRest] = rel.split('/');
         const [kindName, itemName] = fileRest.length ? [(fileKind ?? '').replace(/s$/, ''), fileRest.join('/')] : ['file', rel];
         if (now !== h) { ctx.report.keep(kindName, itemName); ctx.log(`  ${rel}: kept - the stack copied it and this release no longer ships it, but it was changed since, so it is yours`); continue; }
         if (/^(skills|agents)\//.test(rel) && gitTracks(ctx, at)) { ctx.report.keep(kindName, itemName); ctx.log(`  ${rel}: kept - the stack copied it and this release no longer ships it, but git tracks it here, so it is yours`); continue; }
-        fs.rmSync(at, { recursive: true, force: true });
+        removePath(at);
         ctx.report.remove(kindName, itemName);
         ctx.log(`  ${rel} removed - the stack copied it and this release no longer ships it`);
     }
