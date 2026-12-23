@@ -9,7 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, heldName, normalize, stampLine, stripCitations, stubKey, stubListing, stubRunner, type Fixture, type FixtureName, type VariableFormat } from './command-scripts-fixture.mts';
-import { check, parseArgs, plan, report } from '../scripts/apply-plan-command.mts';
+import { cleanLog } from '../scripts/command-scripts-inputs.mts';
+import { check, parseArgs, plan, report }from '../scripts/apply-plan-command.mts';
 import { renderAreas } from '../scripts/status-tables-command.mts';
 import { envRows, formatEnv } from '../scripts/variables-env.mts';
 
@@ -99,6 +100,22 @@ test('stubKey: a POSIX path keeps its key, a backslash outside a root path stays
     assert.strictEqual(stubKey(['x', 'a\\b'], fixture, '/tmp/sb'), 'x a\\b');
 });
 
+test('cleanLog: the node lines of this machine go, the branch and hash of the source are placeholders, with LF and CRLF', () =>
+{
+    const made = [
+        '==> source: <plugin> (provided) @ feat/some-branch 0123456789ab',
+        "==>   node comes from nvm's current link (/h/.nvm/current/bin). Each 'nvm use' moves that link.",
+        '==>   node comes from one nvm version folder (/h/.nvm/versions/node/v26.0.0). The fix: none.',
+        '==> stamp: <root>/.claude/alfred-code.stamp @ 0123456789ab',
+        '==> report: removed 2 (claudeMdExcludes /[tT]/[xX]-9[aA]/[rR][eE][pP][oO]/.[cC]/[aA].[mM][dD], claudeMdExcludes /[tT]/[xX]-9[aA]/[rR][eE][pP][oO]/[bB].[mM][dD])',
+        '==> done',
+        '',
+    ];
+    const clean = ['==> source: <plugin> (provided) @ <branch> <hash>', '==> stamp: <root>/.claude/alfred-code.stamp @ <hash>',
+        '==> report: removed 2 (claudeMdExcludes <root-glob>/.[cC]/[aA].[mM][dD], claudeMdExcludes <root-glob>/[bB].[mM][dD])', '==> done', ''];
+    for (const end of ['\n', '\r\n']) assert.strictEqual(cleanLog(made.join(end)), clean.join(end));
+});
+
 test('stubListing: a win32 root and sandbox go into the listing as JSON, which parses back to the paths', () =>
 {
     const rows = [{ id: 'alfred-code@envoydev', projectPath: '<root>', installPath: '<sandbox>/plugins/alfred-code' }];
@@ -132,7 +149,16 @@ for (const name of FIXTURE_NAMES)
     test(`fixture ${name}: no committed file names a local path`, () =>
     {
         const files = [...fs.readdirSync(fixtureInputs(name)).map((f) => path.join(fixtureInputs(name), f)), ...PARTS.map((part) => goldenPath(name, part))];
-        for (const file of files) if (fs.statSync(file).isFile()) assert.ok(!/\/(Users|private|var\/folders|home)\//.test(fs.readFileSync(file, 'utf8')), `${path.basename(file)} holds no absolute path`);
+        for (const file of files)
+        {
+            if (!fs.statSync(file).isFile()) continue;
+            const text = fs.readFileSync(file, 'utf8');
+            assert.ok(!/\/(Users|private|var\/folders|home)\//.test(text), `${path.basename(file)} holds no absolute path`);
+            assert.doesNotMatch(text, /node comes from (nvm's current link|one nvm version folder)/, `${path.basename(file)} holds no line of this machine's node`);
+            assert.doesNotMatch(text, /\(provided\) @ (?!<branch> <hash>)/, `${path.basename(file)} holds no branch or hash of the source`);
+            assert.doesNotMatch(text, /alfred-code\.stamp @ [0-9a-f]{12}/, `${path.basename(file)} holds no hash of the source`);
+            assert.doesNotMatch(text, /claudeMdExcludes [/A-Za-z]:?\/?\[/, `${path.basename(file)} holds no spelled temp folder`);
+        }
     });
 
     test(`goldens ${name}: every line cites a line of the body it follows from`, () =>

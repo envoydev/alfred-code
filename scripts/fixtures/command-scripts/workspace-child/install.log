@@ -1,5 +1,6 @@
-==> source: <plugin> (provided) @ develop 207f4c9a9c68
+==> source: <plugin> (provided) @ <branch> <hash>
 ==> action: update [scope=project, account=<sandbox>/acct]
+agents: claude,cursor (default - both)
 ==>   !! workspace: the read-back of .. failed (the plan is blind - its plugin listing could not be read) - nothing inherited is added or dropped this run
 ==> installed-only: adopting rule alfred-docs-root - always shipped by this release and absent here
 ==> installed-only: adopting rule alfred-interaction - always shipped by this release and absent here
@@ -27,6 +28,7 @@
 ==> installed-only: adopting skill task-solve-cross - always shipped by this release and absent here
 ==> installed-only: adopting skill task-solve - always shipped by this release and absent here
 ==> installed-only: adopting skill mode-auto-run - always shipped by this release and absent here
+==> installed-only: adopting skill loop-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill loop-test-coverage-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill task-verify-code - always shipped by this release and absent here
 ==> installed-only: adopting skill task-verify-plan - always shipped by this release and absent here
@@ -45,7 +47,7 @@
 ==> installed-only: required: skill dotnet-web-error-handling - required by agent aspnet-implementer
 ==> keep-pins: snapshotted model/effort from 1 file(s)
 ==>   skill removed (dropped): npm
-==> plugins carry 1 entr(ies); library copied: 37 skill(s), 1 agent(s)
+==> plugins carry 1 entr(ies); library copied: 38 skill(s), 1 agent(s)
 ==> skill [library]: capture-awareness
 ==> skill [library]: capture-preferences
 ==> skill [library]: capture-quality
@@ -69,6 +71,7 @@
 ==> skill [library]: issue-diagnoser
 ==> skill [library]: loop-architecture-quality
 ==> skill [library]: loop-code-quality
+==> skill [library]: loop-quality
 ==> skill [library]: loop-test-coverage-quality
 ==> skill [library]: markdown-style
 ==> skill [library]: mode-auto-run
@@ -88,8 +91,22 @@
 ==>   plugin claude-hud: 0.15.1 (already newest)
 ==>   plugin alfred-code: NOT installed - the install above did not take (is the marketplace reachable?)
 ==>   !! claude-hud has no status line yet - run /alfred-code:init to set it up
+==>   variables: .variables moved to variables.json (3 keys, 0 comment lines kept in .variables.bak) - commit both; a teammate on 3.28.0 or older reads none of them until they update; restart open sessions: they read the old file until then
 ==>   hook current: docs.js
 ==>   hook current: docs-command.mts
+==>   hook current: docs-base.mts
+==>   hook current: docs-sections.mts
+==>   hook current: docs-ctx.mts
+==>   hook current: docs-bind.mts
+==>   hook current: docs-repo.mts
+==>   hook current: docs-files.mts
+==>   hook current: docs-versioning.mts
+==>   hook current: docs-read.mts
+==>   hook current: docs-write.mts
+==>   hook current: docs-refs.mts
+==>   hook current: docs-promote.mts
+==>   hook current: docs-watch.mts
+==>   hook current: docs-scan.mts
 ==>   hook current: history.js
 ==>   hook current: history-command.mts
 ==>   hook current: layout.mts
@@ -97,11 +114,42 @@
 ==>   hook current: handoff-command.mts
 ==>   hook current: plan-status.js
 ==>   hook current: plan-status-command.mts
+==>   hook current: plan-status-model.mts
+==>   hook current: plan-status-store.mts
+==>   hook current: plan-status-plan.mts
+==>   hook current: plan-status-mutate.mts
+==>   hook current: plan-status-verbs.mts
+==>   hook current: plan-status-view.mts
+==>   hook current: plan-status-time.mts
 ==>   hook current: secret-chain.mts
 ==>   hook current: secrets-run.js
 ==>   hook current: secrets-run-command.mts
 ==>   hook current: workspace-file.mts
+==>   hook current: plan-status-wip.mts
+==>   hook current: plan-status-wip-store.mts
+==>   hook current: plan-time.js
+==>   hook current: plan-time-command.mts
+==>   hook current: plan-time-steps.mts
+==>   hook current: plan-time-constants.mts
+==>   hook current: plan-time-types.mts
 ==>   hook current: model-windows.json
+==>   hook current: layout-plans.mts
+==>   hook current: layout-chain.mts
+==>   hook current: layout-variables.mts
+==>   hook current: layout-variables-json.mts
+==>   hook current: layout-memory.mts
+==>   hook current: layout-docs-memory.mts
+==>   hook current: workspace-file-types.mts
+==>   hook current: workspace-file-checks.mts
+==>   hook current: workspace-file-legacy.mts
+==>   hook current: history-base.mts
+==>   hook current: history-start.mts
+==>   hook current: quality-args.mts
+==>   hook current: quality-run.js
+==>   hook current: quality-run-command.mts
+==>   hook current: quality-run-store.mts
+==>   hook current: quality-run-units.mts
+==>   hook current: quality-run-proof.mts
 ==> store: rules/alfred-interaction added to ../.alfred/stack
 ==> store: rules/alfred-quality-gates added to ../.alfred/stack
 ==> store: rules/alfred-security added to ../.alfred/stack
@@ -113,8 +161,8 @@
 ==> native rules: .claude/rules - written 5, updated 0, removed 2
 ==> seats: 1 picked, copied per project and linked in .claude/agents - the plugin carries none (/alfred-code:status lists them)
 ==>   settings.local.json: claudeMdExcludes - 3 of the stack's members
-==>   settings.local.json: permissions.additionalDirectories - 1 of the stack's members
-==>   settings.local.json: permissions.deny - 2 of the stack's members
+==>   settings.local.json: permissions.additionalDirectories - 4 of the stack's members
+==>   settings.local.json: permissions.deny - 5 of the stack's members
 ==>   data root: .alfred/.gitignore rewritten - the machine-local data stays out of git, the docs under it do not
 ==>   preferences: .alfred/docs/preferences/GIT-PREFERENCES.md - added the locked entries it lacked: consent, checkpoint, safety, attribution, checks
 ==>   awareness: watch - updated the awareness domain's watch.json - notOwned: AGENTS-AWARENESS.md
@@ -124,10 +172,10 @@
 ==> keep-pins: re-applied 0 local pin value(s)
 ==>   skills stay as copies in .claude/skills: git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/skills'
 ==>   agents stay as copies in .claude/agents: git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/agents'
-==>   stamp: <root>/.claude/alfred-code.stamp @ 207f4c9a9c68
-==>   workspace: 2 values equal to the workspace's removed from .alfred/.variables (ALFRED_CODE_SCORING, ALFRED_CODE_SCORING_LEVEL) - 1 kept as this project's own (ALFRED_CODE_DOCS_VERSIONING)
-==>   workspace: ALFRED_CODE_DOCS_VERSIONING 'git' removed from .alfred/.variables - the stack's seed; the workspace answers 'git'
-==>   installed/refreshed this run - skills=37, plugins=1, hooks=19, agents=1, rules=7; keep-pins=on
+==>   stamp: <root>/.claude/alfred-code.stamp @ <hash>
+==>   workspace: 2 values equal to the workspace's removed from .alfred/variables.json (ALFRED_CODE_SCORING, ALFRED_CODE_SCORING_LEVEL) - 1 kept as this project's own (ALFRED_CODE_DOCS_VERSIONING)
+==>   workspace: ALFRED_CODE_DOCS_VERSIONING 'git' removed from .alfred/variables.json - the stack's seed; the workspace answers 'git'
+==>   installed/refreshed this run - skills=38, plugins=1, hooks=21, agents=1, rules=7; keep-pins=on
 ==>   1 step(s) reported a failure above - the rest of the run completed
-==> report: .: added 41 (skill capture-awareness, skill capture-preferences, skill capture-quality, skill csharp, skill docs-as-code, skill dotnet-data-access, skill dotnet-realtime, skill dotnet-web-backend, ...), updated 0, removed 12 (skill npm, rule markdown-docs.md, rule alfred-preferences, rule markdown-docs, claudeMdExcludes /[pP][rR][iI][vV][aA][tT][eE]/[vV][aA][rR]/[fF][oO][lL][dD][eE][rR][sS]/5[jJ]/8[fF][pP]1[bB][nN][cC]94070[fF][hH][pP]0[pP]6[mM][nN][vV][mM]6[hH]0000[gG][nN]/[tT]/[sS][eE][eE][dD]-[sS][aA][nN][dD][bB][oO][xX]-[uU][iI][wW][kK]4[lL]/[rR][eE][pP][oO]/.[cC][lL][aA][uU][dD][eE]/[aA][gG][eE][nN][tT][sS].[mM][dD], claudeMdExcludes /[pP][rR][iI][vV][aA][tT][eE]/[vV][aA][rR]/[fF][oO][lL][dD][eE][rR][sS]/5[jJ]/8[fF][pP]1[bB][nN][cC]94070[fF][hH][pP]0[pP]6[mM][nN][vV][mM]6[hH]0000[gG][nN]/[tT]/[sS][eE][eE][dD]-[sS][aA][nN][dD][bB][oO][xX]-[uU][iI][wW][kK]4[lL]/[rR][eE][pP][oO]/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[dD][oO][cC][sS]-[rR][oO][oO][tT].[mM][dD], claudeMdExcludes /[pP][rR][iI][vV][aA][tT][eE]/[vV][aA][rR]/[fF][oO][lL][dD][eE][rR][sS]/5[jJ]/8[fF][pP]1[bB][nN][cC]94070[fF][hH][pP]0[pP]6[mM][nN][vV][mM]6[hH]0000[gG][nN]/[tT]/[sS][eE][eE][dD]-[sS][aA][nN][dD][bB][oO][xX]-[uU][iI][wW][kK]4[lL]/[rR][eE][pP][oO]/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[iI][nN][tT][eE][rR][aA][cC][tT][iI][oO][nN].[mM][dD], claudeMdExcludes /[pP][rR][iI][vV][aA][tT][eE]/[vV][aA][rR]/[fF][oO][lL][dD][eE][rR][sS]/5[jJ]/8[fF][pP]1[bB][nN][cC]94070[fF][hH][pP]0[pP]6[mM][nN][vV][mM]6[hH]0000[gG][nN]/[tT]/[sS][eE][eE][dD]-[sS][aA][nN][dD][bB][oO][xX]-[uU][iI][wW][kK]4[lL]/[rR][eE][pP][oO]/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[nN][aA][vV][iI][gG][aA][tT][iI][oO][nN].[mM][dD], ...), kept, yours 1 (skill my-team-notes)
+==> report: .: added 42 (skill capture-awareness, skill capture-preferences, skill capture-quality, skill csharp, skill docs-as-code, skill dotnet-data-access, skill dotnet-realtime, skill dotnet-web-backend, ...), updated 0, removed 12 (skill npm, rule markdown-docs.md, rule alfred-preferences, rule markdown-docs, claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[aA][gG][eE][nN][tT][sS].[mM][dD], claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[dD][oO][cC][sS]-[rR][oO][oO][tT].[mM][dD], claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[iI][nN][tT][eE][rR][aA][cC][tT][iI][oO][nN].[mM][dD], claudeMdExcludes <root-glob>/.[cC][lL][aA][uU][dD][eE]/[rR][uU][lL][eE][sS]/[aA][lL][fF][rR][eE][dD]-[nN][aA][vV][iI][gG][aA][tT][iI][oO][nN].[mM][dD], ...), kept, yours 1 (skill my-team-notes)
 ==> new session needed: rule files and agents load when a session starts - start one (or /clear) to pick them up

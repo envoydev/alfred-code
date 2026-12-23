@@ -5,8 +5,8 @@
     "loop-architecture-quality",
     "habits-adjust-agents-md",
     "capture-quality",
-    "loop-quality",
     "loop-test-coverage-quality",
+    "loop-quality",
     "task-version-upgrade",
     "capture-awareness",
     "capture-preferences",
@@ -57,6 +57,7 @@
     "guard-read-whole-file",
     "guard-secret-value",
     "guard-data-class",
+    "guard-web-command",
     "guard-unapproved-dispatch",
     "guard-ungated-commit",
     "guard-stop-contract",
@@ -69,7 +70,8 @@
     "rules-session",
     "check-turn-build",
     "history-session",
-    "forge-session"
+    "forge-session",
+    "permission-park"
   ],
   "mcps": [],
   "plugins": [
@@ -92,5 +94,6 @@
   "answered": {
     "hooks": true,
     "agents": true
-  }
+  },
+  "own_copies": []
 }

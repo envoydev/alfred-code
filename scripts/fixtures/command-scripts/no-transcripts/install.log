@@ -1,5 +1,6 @@
-==> source: <plugin> (provided) @ develop 207f4c9a9c68
+==> source: <plugin> (provided) @ <branch> <hash>
 ==> action: update [scope=project, account=<sandbox>/acct]
+agents: claude,cursor (default - both)
 ==> installed-only: adopting rule alfred-docs-root - always shipped by this release and absent here
 ==> installed-only: adopting rule alfred-interaction - always shipped by this release and absent here
 ==> installed-only: adopting rule alfred-navigation - always shipped by this release and absent here
@@ -26,6 +27,7 @@
 ==> installed-only: adopting skill task-solve-cross - always shipped by this release and absent here
 ==> installed-only: adopting skill task-solve - always shipped by this release and absent here
 ==> installed-only: adopting skill mode-auto-run - always shipped by this release and absent here
+==> installed-only: adopting skill loop-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill loop-test-coverage-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill task-verify-code - always shipped by this release and absent here
 ==> installed-only: adopting skill task-verify-plan - always shipped by this release and absent here
@@ -43,7 +45,7 @@
 ==> installed-only: required: skill dotnet-web-backend - required by agent aspnet-implementer
 ==> installed-only: required: skill dotnet-web-error-handling - required by agent aspnet-implementer
 ==> keep-pins: snapshotted model/effort from 1 file(s)
-==> plugins carry 1 entr(ies); library copied: 38 skill(s), 1 agent(s)
+==> plugins carry 1 entr(ies); library copied: 39 skill(s), 1 agent(s)
 ==> skill [library]: capture-awareness
 ==> skill [library]: capture-preferences
 ==> skill [library]: capture-quality
@@ -67,6 +69,7 @@
 ==> skill [library]: issue-diagnoser
 ==> skill [library]: loop-architecture-quality
 ==> skill [library]: loop-code-quality
+==> skill [library]: loop-quality
 ==> skill [library]: loop-test-coverage-quality
 ==> skill [library]: markdown-style
 ==> skill [library]: mode-auto-run
@@ -85,8 +88,22 @@
 ==>   plugin alfred-code: NOT installed - the install above did not take (is the marketplace reachable?)
 ==>   !! claude-hud has no status line yet - run /alfred-code:init to set it up
 ==>   !! claude-hud@claude-hud 0.14.0 is under its safe floor 0.15.0 - GHSA-f7gq-pcm8-rxr4, GHSA-25hg-g83m-4w35 (HIGH): a repository's git config (from 0.11.1) or a partial clone's lazy fetch (from 0.0.12) runs commands while the HUD collects git state; published 2026-11-02, fixed in 0.15.0 - update it: claude plugin update claude-hud@claude-hud --scope user
+==>   variables: .variables moved to variables.json (6 keys, 0 comment lines kept in .variables.bak) - commit both; a teammate on 3.28.0 or older reads none of them until they update; restart open sessions: they read the old file until then
 ==>   hook current: docs.js
 ==>   hook current: docs-command.mts
+==>   hook current: docs-base.mts
+==>   hook current: docs-sections.mts
+==>   hook current: docs-ctx.mts
+==>   hook current: docs-bind.mts
+==>   hook current: docs-repo.mts
+==>   hook current: docs-files.mts
+==>   hook current: docs-versioning.mts
+==>   hook current: docs-read.mts
+==>   hook current: docs-write.mts
+==>   hook current: docs-refs.mts
+==>   hook current: docs-promote.mts
+==>   hook current: docs-watch.mts
+==>   hook current: docs-scan.mts
 ==>   hook current: history.js
 ==>   hook current: history-command.mts
 ==>   hook current: layout.mts
@@ -94,20 +111,52 @@
 ==>   hook current: handoff-command.mts
 ==>   hook current: plan-status.js
 ==>   hook current: plan-status-command.mts
+==>   hook current: plan-status-model.mts
+==>   hook current: plan-status-store.mts
+==>   hook current: plan-status-plan.mts
+==>   hook current: plan-status-mutate.mts
+==>   hook current: plan-status-verbs.mts
+==>   hook current: plan-status-view.mts
+==>   hook current: plan-status-time.mts
 ==>   hook current: secret-chain.mts
 ==>   hook current: secrets-run.js
 ==>   hook current: secrets-run-command.mts
 ==>   hook current: workspace-file.mts
+==>   hook current: plan-status-wip.mts
+==>   hook current: plan-status-wip-store.mts
+==>   hook current: plan-time.js
+==>   hook current: plan-time-command.mts
+==>   hook current: plan-time-steps.mts
+==>   hook current: plan-time-constants.mts
+==>   hook current: plan-time-types.mts
 ==>   hook current: model-windows.json
+==>   hook current: layout-plans.mts
+==>   hook current: layout-chain.mts
+==>   hook current: layout-variables.mts
+==>   hook current: layout-variables-json.mts
+==>   hook current: layout-memory.mts
+==>   hook current: layout-docs-memory.mts
+==>   hook current: workspace-file-types.mts
+==>   hook current: workspace-file-checks.mts
+==>   hook current: workspace-file-legacy.mts
+==>   hook current: history-base.mts
+==>   hook current: history-start.mts
+==>   hook current: quality-args.mts
+==>   hook current: quality-run.js
+==>   hook current: quality-run-command.mts
+==>   hook current: quality-run-store.mts
+==>   hook current: quality-run-units.mts
+==>   hook current: quality-run-proof.mts
 ==> rule [library]: alfred-interaction
 ==> rule [library]: alfred-quality-gates
 ==> rule [library]: alfred-security
 ==> rule [library]: alfred-navigation
 ==> rule [library]: alfred-docs-root
 ==> native rules: .claude/rules - written 5, updated 0, removed 0
-==>   .variables env: ALFRED_CODE_HISTORY seeded (3)
+==>   variables.json env: ALFRED_CODE_HISTORY seeded (3)
 ==>   settings.local.json env: ALFRED_CODE_HOOKS_OFF changed since the stack wrote it - yours from here on, kept (21 chars)
 ==> seats: 1 picked, copied per project and linked in .claude/agents - the plugin carries none (/alfred-code:status lists them)
+==>   data root: .alfred/.gitignore rewritten - the machine-local data stays out of git, the docs under it do not
 ==>   preferences: .alfred/docs/preferences/GIT-PREFERENCES.md - added the locked entries it lacked: consent, checkpoint, safety, attribution, checks
 ==>   awareness: watch - updated the awareness domain's watch.json - notOwned: AGENTS-AWARENESS.md
 ==>   awareness: rule - refreshed - .claude/rules/alfred-awareness.md, 620 bytes, imports 0, the map's line
@@ -116,7 +165,7 @@
 ==> keep-pins: re-applied 0 local pin value(s)
 ==>   skills stay as copies in .claude/skills: git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/skills'
 ==>   agents stay as copies in .claude/agents: git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/agents'
-==>   stamp: <root>/.claude/alfred-code.stamp @ 207f4c9a9c68
-==>   installed/refreshed this run - skills=38, plugins=0, hooks=19, agents=1, rules=7; keep-pins=on
-==> report: .: added 41 (skill capture-awareness, skill capture-preferences, skill capture-quality, skill csharp, skill docs-as-code, skill dotnet-data-access, skill dotnet-realtime, skill dotnet-web-backend, ...), updated 0, removed 0, kept, yours 1 (skill my-team-notes)
+==>   stamp: <root>/.claude/alfred-code.stamp @ <hash>
+==>   installed/refreshed this run - skills=39, plugins=0, hooks=21, agents=1, rules=7; keep-pins=on
+==> report: .: added 42 (skill capture-awareness, skill capture-preferences, skill capture-quality, skill csharp, skill docs-as-code, skill dotnet-data-access, skill dotnet-realtime, skill dotnet-web-backend, ...), updated 0, removed 0, kept, yours 1 (skill my-team-notes)
 ==> new session needed: rule files and agents load when a session starts - start one (or /clear) to pick them up
