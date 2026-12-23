@@ -293,7 +293,21 @@ export function releaseExport(tag: string): string | null
     EXPORTS.set(tag, dir);
     return dir;
 }
-export const skipWithout = (tag: string) => ({ ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!releaseExport(tag) && `no ${tag} tag in this checkout`) });
+// An older release's installer refuses a Node under that release's OWN floor (3.28.0 asks for 26.13.1, this tree for
+// 22.18), so a case that installs it is skipped there, the floor named. Read from the export; a release with no floor runs.
+export function floorSkip(tag: string, dir: string, running: string = process.versions.node): string | false
+{
+    let text: string;
+    try { text = fs.readFileSync(path.join(dir, 'scripts', 'install', 'node-floor-constants.js'), 'utf8'); }
+    catch { return false; }
+    const floor = /NODE_FLOOR_RANGE = '>=(\d+\.\d+\.\d+)'/.exec(text)?.[1];
+    return floor && running.localeCompare(floor, 'en', { numeric: true }) < 0 ? `${tag} needs Node ${floor} or newer` : false;
+}
+export function skipWithout(tag: string): { skip: string | false }
+{
+    const dir = releaseExport(tag);
+    return { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (dir ? floorSkip(tag, dir) : `no ${tag} tag in this checkout`) };
+}
 
 // An older install whose data sits under R (a custom root, retired for the fixed `.alfred`): this seed's own install
 // with its folder renamed to R, the key in settings.json and the stamp's `data-root:` line and ledger row naming it -
