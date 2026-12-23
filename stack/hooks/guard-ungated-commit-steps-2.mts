@@ -337,7 +337,7 @@ export function answeredWaiver(ctx: UngatedCommitContext, line: string | null | 
   if (!m) return null;
   const label = (m[1] as string).trim();
   if (!WAIVER_WORDS.test(label)) return { problem: `the answered: waiver (${JSON.stringify(label).slice(0, 60)}) skips no review - its label names the skip ('Skip the review and commit')` };
-  if (!answeredAt(ctx, label)) return { problem: `the answered: waiver (${JSON.stringify(label).slice(0, 60)}) matches no ask answered in this session${answerHint(ctx)}` };
+  if (!answeredAt(ctx, label)) return { problem: noAskProblem(ctx, 'waiver', label) };
   if (!answeredAt(ctx, label, true)) return { problem: 'the answered: waiver was picked by no person (a hook gave that answer) - a skipped review needs the user' };
   // fail closed: a throw, or a prelude with no unattendedStrict, reads as nobody present (a skipped review needs the user)
   let nobody = true;
@@ -354,6 +354,22 @@ export function answeredAt(ctx: UngatedCommitContext, label: unknown, own?: bool
   let at = 0;
   for (const a of transcriptScan(ctx).answers) if (a.ts > at && a.labels.includes(want) && (!own || a.user)) at = a.ts;
   return at;
+}
+
+// The receipt's own `answered:` pick: the same, with the quote marks dropped on both sides, so a label that holds one
+// ('Commit the user's fix') matches its own ask. A label no ask holds is the model's text, never the user's consent.
+export function askedAt(ctx: UngatedCommitContext, label: unknown): number {
+  const key = (text: unknown) => normQuote(labelKey(text));
+  const want = key(label);
+  let at = 0;
+  for (const a of transcriptScan(ctx).answers) if (a.ts > at && a.labels.some((l) => key(l) === want)) at = a.ts;
+  return at;
+}
+
+// One text for a waiver and a receipt pick that no ask holds, with its way out. The transcript is read up to
+// TRANSCRIPT_SCAN_MAX, and a resumed or other session's ask is not in it.
+export function noAskProblem(ctx: UngatedCommitContext, what: string, label: string): string {
+  return `the answered: ${what} (${JSON.stringify(label).slice(0, 60)}) matches no ask answered in this session that could be read here - ask again, or quote the user's typed words${answerHint(ctx)}`;
 }
 
 export function reviewsNotRun(ctx: UngatedCommitContext, line: unknown) {

@@ -1,7 +1,7 @@
 // The commit and push guard enforces the findings rule that receipt.js writes: a count above 0 needs the exact label,
 // and a push carries at least the COMMIT-FINDINGS sum. Every receipt below is hand-edited after the writer made it.
 import test from 'node:test';
-import { isolateHookSuite, reviewedTranscript, legacyBlock } from '../scripts/hook-test-env.mts';
+import { isolateHookSuite, reviewedTranscript, legacyBlock, userPick } from '../scripts/hook-test-env.mts';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,9 +16,11 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-findings-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const typed = (text: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: text } });
-const REVIEWED = reviewedTranscript(TMP, ['commit it', 'push it'].map(typed));
 const COMMIT_LABEL = 'Commit with the findings named';
 const PUSH_LABEL = 'Push with the findings named';
+// an answered: receipt names a label an ask of this session was answered with
+const answer = (label: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:01:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Go on?': label } } });
+const REVIEWED = reviewedTranscript(TMP, [...['commit it', 'push it'].map(typed), ...[COMMIT_LABEL, PUSH_LABEL, 'Commit now'].map(answer)]);
 
 const forty = () => Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
 function repo({ remote = false }: { remote?: boolean } = {}) {
