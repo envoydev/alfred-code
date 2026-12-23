@@ -2236,7 +2236,7 @@ test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () =
 // sessions that took the run, in order.
 let runSeq = 0;
 const TYPE = { a: 'architecture-quality', c: 'code-quality', t: 'test-coverage-quality' } as const;
-const tookRun = (root: string, sid: string, units: ReadonlyArray<readonly [string, string, string?, string[]?]>, { takers = [sid], by = sid, args = 'x', released = '', target = '', verdictAt = new Date(Date.now() + 60000).toISOString() } = {}) => {
+const tookRun = (root: string, sid: string, units: ReadonlyArray<readonly [string, string, string?, string[]?]>, { takers = [sid], by = sid, args = 'x', released = '', target = '', verdictAt = new Date(Date.now() + 60000).toISOString(), takenAt = '' } = {}) => {
   // taken after every call a fixture writes, as a run is
   const at = new Date().toISOString();
   const n = ++runSeq;
@@ -2244,7 +2244,7 @@ const tookRun = (root: string, sid: string, units: ReadonlyArray<readonly [strin
   const file = path.join(root, '.alfred', 'state', 'quality-runs', `${id}.json`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ id, at, skill: 'loop', root: fs.realpathSync.native(root), args, target, staged: false, mode: '', modeSaid: '', commit: '', commitFrom: '', typedCommit: '', opened: true,
-    session: takers.at(-1), transcript: '', released, takers: takers.map((session) => ({ session, at, n })),
+    session: takers.at(-1), transcript: '', released, takers: takers.map((session) => ({ session, at: takenAt || at, n })),
     units: units.map(([dir, unit, when = verdictAt, leave = []], i) => { const [type, state] = unit.split(':') as [keyof typeof TYPE, string]; return { leave, n: i + 1, project: '', root: fs.realpathSync.native(dir), part: TYPE[type], id: 'x', state: state === 'work' || state === 'ok' ? 'open' : state === 'bare' ? 'done' : state, note: '', baseline: '', round: state === 'work' || state === 'ok' ? 1 : 0, ...(state === 'done' || state === 'ok' ? { verdict: 'SATISFIED', verdictAt: when, verdictBy: by } : {}) }; }) }));
   return id;
 };
@@ -2452,6 +2452,10 @@ test('a loop-quality unit covers what its own type reviewed, as of its own verdi
   tookRun(dir, 'q2', [[dir, 'c:done', at(60)]]);
   const nothing = { type: 'user', timestamp: at(0), message: { role: 'user', content: '<command-name>/loop-quality</command-name>\n<command-args>code nope</command-args>' } };
   held(commit(dir, 'q2', 'code ', { rows: [nothing, ...ask(1), call(10), ...lines('code')], over: answered }), 'an ask before the call that took the run', /answered before any review ran/);
+  // a take with no readable time proves no order, so what changed since the pick is measured
+  dir = world({ 'src/a.ts': 30 });
+  tookRun(dir, 'q3', [[dir, 'c:done', at(60)]], { takenAt: 'x' });
+  held(commit(dir, 'q3', 'code ', { rows: [...ask(1), call(10), ...lines('code')], over: answered }), 'a take with no readable time', /answered before any review ran/);
   // a target is read as plan stored it: a glob as a glob, and a path with a space as one
   dir = world({ 'src/a.ts': 30, 'my dir/z.ts': 30 }, ['src/a.ts', 'src/b.ts', 'my dir/z.ts', 'tests/a.test.ts']);
   tookRun(dir, 'g1', [[dir, 'c:done', at(60)]], { target: 'src/*.ts "my dir"' });
