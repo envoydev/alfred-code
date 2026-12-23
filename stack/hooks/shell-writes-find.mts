@@ -30,6 +30,9 @@ const VARIABLE = /^\$\{?([A-Za-z_]\w*)\}?/;
 const POSITION = /^\$(?:\{(\d+|[@*])\}|(\d)|([@*]|argv\b))/;
 const PARTIAL = /^\$\{(\d+|[@*])/;
 const SUBSTITUTION = /^(?:\$\(|`)\s*([\w.-]*)/;
+// A function a script defines, and an array it sets: `name=( ... )` or `name+=( ... )`, its words one bracket deep.
+const FUNCTION = /(?:^|[\s;&|({}])(?:function[ \t]|[^\s;&|(){}<>$="'`]+[ \t]*\([ \t]*\))/;
+const ARRAY = /(?<!\w)([A-Za-z_]\w*)\+?=\(((?:[^()]|\([^()]*\))*)\)/g;
 // What a match stands as, and what its `basename` does: a name in the folder the script runs in.
 const MATCH = '{}';
 const NAME = 'matched-name';
@@ -187,7 +190,9 @@ function bindings(inner: Cand, s: Script): void {
 function scriptTargets(run: { script: string; params: string[] }, writes: Writes, index: number, nest: number): WriteTarget[] {
   if (nest > 1) return [unreadMark(index, TOO_DEEP)];
   const out: WriteTarget[] = [];
-  const s: Script = { params: run.params, names: new Map(), shifted: false };
+  // in a script that defines a function, `$1` may be the function's own, so it may be the match
+  const s: Script = { params: run.params, names: new Map(), shifted: FUNCTION.test(run.script) };
+  const arrays = [...run.script.matchAll(ARRAY)];
   const fed: WriteTarget = { raw: MATCH, index, what: 'a filesystem change', verb: 'rm' };
   let moved = false;
   for (const cmd of parseShell(run.script).cmds) {
@@ -195,6 +200,12 @@ function scriptTargets(run: { script: string; params: string[] }, writes: Writes
     for (const word of cmd.words) {
       const set = ASSIGNMENT.exec(word.raw);
       if (set) bind(s, set[1] as string, valueOf(dequote(set[2] as string), s));
+    }
+    // every array set up to here whose words refer to the match
+    const end = cmd.words.at(-1)?.e ?? run.script.length;
+    while (arrays.length && (arrays[0] as RegExpExecArray).index < end) {
+      const [, name, words] = arrays.shift() as RegExpExecArray;
+      if (refers(words as string, s)) bind(s, name as string, MATCH);
     }
     const found: WriteTarget[] = [];
     for (const r of cmd.redirs) if (r.target && WRITE_OPERATORS.has(r.op)) found.push({ raw: dequote(r.target.raw), index, what: 'a shell redirection', verb: '>' });

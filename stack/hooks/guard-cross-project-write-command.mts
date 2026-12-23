@@ -508,7 +508,8 @@ function seedDangling(abs: string): void {
 // link to anything but a folder; and `rm lnk && ln -s build lnk`, whose `ln` runs only once the link is gone.
 const removedAt = new Map<string, number>();
 function isFolder(abs: string): boolean {
-  try { return fs.statSync(abs).isDirectory(); } catch { return false; }
+  // only a path that is not there is no folder: any other error keeps the doubt
+  try { return fs.statSync(abs).isDirectory(); } catch (e) { return (e as { code?: string }).code !== 'ENOENT'; }
 }
 function replacesLink(abs: string, index: number, what: string, verb?: string, argv?: string[], covers = false): boolean {
   if (linkOnly(verb, argv)) { if (verb !== 'ln') removedAt.set(abs, index); return true; }

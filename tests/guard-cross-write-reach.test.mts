@@ -157,6 +157,30 @@ test('a name a carried script sets keeps the outer value as a second reading', (
   expect('pass', ['export D=build; sh clean.sh', `D=build; sh -c 'rm -f "$D/a.txt"'`]);
 });
 
+test('in a script that defines a function, $1 may be the function\'s own', () => {
+  expect('stopped', [
+    each('d() { rm "$1"; }; d "$2"', OUT, '_ a {}'), each('function d() { rm "$1"; }; d "$2"', OUT, '_ a {}'),
+    each('true && d () { rm "$1"; }; d "$2"', OUT, '_ a {}'),
+  ]);
+  expect('pass', [each('say() { echo "$1"; }; say "$1"'), each('d() { rm "$1"; }; d "$1"', 'build'), each('n=$(date); cp "$1" "build/$2"', OUT, '_ {} a')]);
+});
+
+test('an array whose words refer to the match holds the match', () => {
+  expect('stopped', [
+    each('a=("$@"); rm "${a[@]}"'), each('a=("$@"); rm "${a[0]}"'), each('a=(); a+=("$1"); rm "${a[0]}"'),
+    each('f=$1; a=(x "$f")\nrm "${a[1]}"'), each('a=($(ls "$1")); rm "${a[0]}"'),
+  ]);
+  expect('pass', [each('a=(x y); cp "$1" "build/${a[0]}"'), each('a=("$1"); echo "${a[0]}"'), each('a=("$@"); rm "${a[@]}"', 'build')]);
+});
+
+test('a destination whose stat fails keeps the doubt', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, (t) => {
+  put('home/.sample-tool/locked/in/a.txt');
+  fs.symlinkSync(at('home/.sample-tool/locked/in'), at('ws/api/deep'));
+  fs.chmodSync(at('home/.sample-tool/locked'), 0);
+  t.after(() => { fs.chmodSync(at('home/.sample-tool/locked'), 0o755); });
+  expect('stopped', ['mv build/a.txt deep', 'sudo mv build/a.txt deep', 'ln -s build/a.txt deep']);
+});
+
 test('the bindings of a loop, a script, a pipe and sort -o are followed', () => {
   expect('stopped', [
     `for d in ${OUT}; do find $d -delete; done`,
