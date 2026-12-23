@@ -207,12 +207,16 @@ export function addToStore({ root, kind, name, copy, route = 'plugin', from = ro
         if (!present) { fs.mkdirSync(home.dir, { recursive: true }); copy(home.dir); log(`store: ${kind}/${name} added to ${rel}/.alfred/stack`); }
         const file = path.join(root, '.claude', brand.BRAND.stamp);
         const hash = (require('./library.mts') as typeof import('./library.mts')).hashItem(item);
+        const line = `${kind.slice(0, -1)} ${name}`;
+        // A rule the root recorded before any member asked for it is the root's own: its stamp records no rule pick anywhere
+        // else, and marked as a member's it is pruned at the root's next run. Asked before this run records it.
+        const rooted = kind === 'rules' && Object.hasOwn(((stamp.readLibrary(file) || {}) as { rules?: Record<string, string> }).rules || {}, name)
+            && !(stamp.readMemberPicks(file) || []).includes(line);
         const pairs = (map: Record<string, string | null | undefined>) => Object.entries(map).map(([n, h]) => `${n}=${h}`).join(',');
         if (route === 'plugin' || kind === 'rules') stamp.markLine(file, `library-${kind}`, pairs({ ...(stamp.readLibrary(file) as Record<string, Record<string, string>> | null)?.[kind], [name]: hash }));
         else stamp.markLine(file, 'managed-files', pairs({ ...((stamp.readLedger(file) || {}).files || {}), [`${kind}/${kind === 'agents' ? `${name}.md` : links.fileOf(kind, name)}`]: hash }));
-        const line = `${kind.slice(0, -1)} ${name}`;
         const own = (((stamp.readPicked(file) || {}) as Record<string, string[] | undefined>)[kind] || []).some((e) => e.split('@')[0] === name);
-        if (!own && !mine) stamp.markLine(file, 'member-picks', [...new Set([...(stamp.readMemberPicks(file) || []), line])].map((l) => l.replace(' ', '/')).sort().join(','));
+        if (!own && !mine && !rooted) stamp.markLine(file, 'member-picks', [...new Set([...(stamp.readMemberPicks(file) || []), line])].map((l) => l.replace(' ', '/')).sort().join(','));
         return present ? 'present' : 'added';
     }
     finally { try { fs.unlinkSync(at.lock); } catch { /* already gone */ } }

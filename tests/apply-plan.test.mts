@@ -11,6 +11,7 @@ import test from 'node:test';
 import { check, final, parseArgs, plan, quoteForBash, report, type Answers } from '../scripts/apply-plan-command.mts';
 import { buildFixture, FIXTURES_DIR, fixtureEnv } from './command-scripts-fixture.mts';
 import { stampFile } from '../scripts/install/brand.mts';
+import { DOUBT_LINE, TRACKED_STAMP } from '../scripts/install/cursor-rules/constants.mts';
 import { renderStamp } from '../scripts/install/stamp-command.mts';
 
 const REPO = path.join(import.meta.dirname, '..');
@@ -174,6 +175,55 @@ test('plan: a bad --agents list is refused with the installer\'s text, one line,
         assert.ok(!fs.existsSync(s.opts.deltaOut), `${JSON.stringify(bad)}: the refusal came before the delta file was written`);
     }
     assert.throws(() => run(setup(['a'], ['a']), { agents: 'x; rm -rf ~' }), /\(got \(11 chars\)\)$/);
+});
+
+test('plan: --agents-mine makes the run and rides the run line', () =>
+{
+    for (const value of ['claude', 'cursor', 'claude,cursor', 'team'])
+        assert.deepStrictEqual(run(setup(['a'], ['a']), { agentsMine: value }), [`${RUN_HEAD} --agents-mine ${value}`]);
+    const got = parseArgs(['plan', '--repo', 'r', '--installed', 'i', '--selection', 's', '--picked', 'p', '--scope', 'local', '--delta-out', 'd', '--agents-mine', 'cursor']);
+    assert.ok(typeof got !== 'string' && got.mode === 'plan' && got.answers.agentsMine === 'cursor', String(got));
+});
+
+test('plan: a bad --agents-mine, or one beside --agents, is refused with the installer\'s text, nothing written', () =>
+{
+    const cases: [Partial<Answers>, string][] = [
+        [{ agentsMine: 'x' }, '--agents-mine takes claude, cursor, claude,cursor or team (got \'x\')'],
+        [{ agentsMine: '' }, '--agents-mine takes claude, cursor, claude,cursor or team (got \'\')'],
+        [{ agentsMine: 'x; rm -rf ~' }, '--agents-mine takes claude, cursor, claude,cursor or team (got (11 chars))'],
+        [{ agentsMine: 'cursor', agents: 'claude' }, '--agents-mine and --agents cannot be given together - --agents is the team\'s value, --agents-mine your own'],
+    ];
+    for (const [over, message] of cases)
+    {
+        const s = setup(['a'], ['a']);
+        assert.throws(() => run(s, over), (err: Error) => err.message === message, message);
+        assert.ok(!fs.existsSync(s.opts.deltaOut), message);
+    }
+});
+
+test('report: configure keeps the installer\'s agents refusals, which no other line of its report says', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-plan-report-'));
+    const at = (name: string, text: string): string => { const file = path.join(dir, name); fs.writeFileSync(file, text); return file; };
+    const refused = '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore';
+    const dropped = '!! variables: ALFRED_CODE_AGENTS - variables.json is tracked here and the chain reads claude';
+    const out = report({ for: 'configure', log: at('log', `==>   ${refused}\n==>   ${dropped}\n==>   agents: claude (saved)\n`), delta: at('delta', 'none\n') });
+    fs.rmSync(dir, { recursive: true, force: true });
+    assert.deepStrictEqual(out.map((line) => line.replace(/^==>\s*/, '')), [refused, dropped]);
+});
+
+test('report: both reports keep the lines that say the Cursor rule files were left alone', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-plan-report-'));
+    const at = (name: string, text: string): string => { const file = path.join(dir, name); fs.writeFileSync(file, text); return file; };
+    const lines = [...Object.values(TRACKED_STAMP), ...Object.values(DOUBT_LINE)];
+    const log = at('log', `${lines.map((l) => `==>   ${l}`).join('\n')}\n==>   agents: claude (saved)\n`);
+    for (const kind of ['configure', 'validate'] as const)
+    {
+        const out = report({ for: kind, log, delta: at('delta', 'none\n') });
+        assert.deepStrictEqual(out.map((line) => line.replace(/^==>\s*/, '')), lines, kind);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('plan: kept-for-child removes that --drop', () =>

@@ -2,8 +2,8 @@
 // env, the workspace and plan-status children - and the table and pasted lines the rows file builds from them. Nothing here writes a file.
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentsLine } from '../stack/hooks/layout-variables.mts';
-import { agentsDataRoot, readAgents } from './install/agents-read.mts';
+import { agentsDataRoot } from './install/agents-read.mts';
+import { agentsView } from './install/agents-mine.mts';
 import { GENERAL_HEAD, GONE_CHILD, PLAN_CHECK_PROBLEM, PROBLEMS_EXIT } from './status-tables-general-constants.mts';
 import { generalLines, generalRows } from './status-tables-general-rows.mts';
 import type { PlansRead, PluginRead, WorkspaceRead } from './status-tables-general-types.mts';
@@ -56,11 +56,11 @@ function readPlans(ctx: Ctx): PlansRead
     return { state: 'ok', list: lines(list.out).filter((l) => l.trim() !== ''), problems };
 }
 
-// The agents the project serves, read as the installer reads it (`readAgents`: the workspace chain, the account's settings.json), so this line cannot drift from an install or an update.
+// The agents the project serves, read as the installer reads it (`agentsView`: the workspace chain, the account's settings.json), so these lines cannot drift from an install or an update.
 export function agentsRow(ctx: Ctx): string
 {
     // A read that throws says so on its own line, so one bad file cannot take the rest of the block down.
-    try { return agentsLine(readAgents(ctx.root, { configDir: ctx.env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(ctx.root) })); }
+    try { return agentsView(ctx.root, { configDir: ctx.env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(ctx.root) }).lines.join('\n'); }
     catch (err) { return `agents: unavailable - ${firstLine(err instanceof Error ? err.message : String(err))}`; }
 }
 

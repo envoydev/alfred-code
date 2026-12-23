@@ -1663,6 +1663,41 @@ status and validate name the item.
 
 Nothing to do in an installed project beyond the update.
 
+## after 3.28.0 - one developer's own agents choice in a team project
+
+**In a project whose `variables.json` git tracks, one developer can choose which agents serve them alone.** The team's
+choice stays in that file.
+
+- In `/alfred-code:configure`, pick 'Choose for this machine only' at the agents question. By hand, run the installer's
+  `update` with `--agents-mine claude`, `cursor` or `claude,cursor`.
+- The value lives in `.claude/settings.local.json` and is never committed. It is not written where git does not ignore
+  that file.
+- To go back to the team's value, pick 'Use the team's value', or pass `--agents-mine team`.
+- 'Change the team's value' at `project` scope still writes the team's key, for everyone to commit.
+- A value you set by hand in `.claude/settings.local.json` before now shows as 'yours'.
+- A limit: where git tracks `.claude/alfred-code.stamp`, your own choice writes and removes no Cursor rule file, and the
+  run says so.
+
+Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - a workspace root no longer loses its rules
+
+**Who is hit: a workspace root whose child ran an update while `claude plugin list` failed or printed nothing useful.**
+The child took the root's rules as its own, and the root's next update removed every one, the security rule included.
+Later updates did not bring them back.
+
+- A root that lost them gets the always-on rules back from its update or its install, which says so. That holds with no
+  child joined any more, or with the workspace switched off.
+- A root that lost them while its `workspace.json` cannot be read and no child is named gets nothing until that file is
+  fixed.
+- A stack rule the root had picked beyond those is not put back. The update names it where a record still does. Add it
+  again with `/alfred-code:configure`.
+- A root that has not run its own update since the child's run keeps all its rules, a stack rule included.
+- A child updated before such a root keeps its always-on rule files until the root holds them.
+- A rule you dropped stays dropped. A project that is no workspace root is left as it is.
+
+What you do after the update: run `/alfred-code:update` at the workspace root, then in each child.
+
 ## after 3.28.0 - a commit your prompt asked for no longer stops on what it told the run to leave out
 
 - A message that asks for commits now keeps its consent beside 'do not commit <path>', 'no <path> in the commit' or 'do not

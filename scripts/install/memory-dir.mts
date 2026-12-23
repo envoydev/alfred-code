@@ -27,7 +27,7 @@ interface Share { member: string; dir: string }
 
 type RowCtx = Pick<MemoryCtx, 'configDir' | 'projectRoot'>;
 
-interface RowDecision { skip?: true; mode?: string; share?: Share | null; refusal?: Refusal }
+interface RowDecision { skip?: true; unread?: string; mode?: string; share?: Share | null; refusal?: Refusal }
 type WarnUnignored = (ctx: MemoryCtx, file: string) => void;
 
 const LOCAL = 'settings.local.json';
@@ -169,6 +169,9 @@ function rowStep(ctx: MemoryCtx, { warnUnignoredLocal = () => {} }: { warnUnigno
     ctx.memoryDirRow = prior === undefined ? null : prior;
     if (ctx.docsRootPending) return { skip: true };
     const root = ctx.projectRoot;
+    // An unread variables file hides the mode unless settings.local.json gives it: the row, and the attributes, stay as they are.
+    if (ctx.heldUnread && layout.variablesOf(root, { env: { CLAUDE_CONFIG_DIR: ctx.configDir } }).from.ALFRED_CODE_MEMORY !== 'settings.local.json')
+        return { skip: true, unread: ctx.heldUnread.name };
     const env = memoryEnv(ctx);
     const file = path.join(ctx.claudeDir, LOCAL);
     const read = readLocal(file);
@@ -252,7 +255,7 @@ export function step(ctx: MemoryCtx, docsPath: string, { warnUnignoredLocal = ()
     // R162 (burn-down 2026-11-04): a copy asked for on a skipped run was dropped without a word.
     if (done.skip)
     {
-        if (ctx.memoryFrom) say(ctx.docsRootPending
+        if (ctx.memoryFrom) say(done.unread ? `memory: copy not made - ${done.unread} cannot be read; once it is fixed, an update with --memory-copy makes the copy` : ctx.docsRootPending
             ? 'memory: copy not made - the docs root waits on /alfred-code:update\'s ask; an update with --memory-copy after it makes the copy'
             : 'memory: copy not made - the data root is not valid; once it is fixed, an update with --memory-copy makes the copy');
         return;
@@ -263,6 +266,7 @@ export function step(ctx: MemoryCtx, docsPath: string, { warnUnignoredLocal = ()
     if (done.share || done.refusal) return;
     const dir = layout.docsMemoryDir(ctx.projectRoot, { env: memoryEnv(ctx) });
     const docs = done.mode === 'docs';
+    if (ctx.heldUnread && !ctx.docsVersioningMode) return;
     try
     {
         attributesStep({

@@ -38,4 +38,6 @@ export type SettingsWriteContext = {
     agents: WriteOptions['agents'];
     changed: boolean;
     memOwned: boolean;
+    /** The held variables file is there and gives no values. */
+    heldUnread: boolean;
 };

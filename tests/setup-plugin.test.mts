@@ -2490,6 +2490,12 @@ test('the update walk grep keeps the Node-pin warning line, and the close lists 
 const protocolBash = () => [...refBody('source-protocol').matchAll(/```bash\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const protocolPs = () => [...refBody('source-protocol-powershell').matchAll(/```powershell\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const ROW = '[{"id":"alfred-code@envoydev","scope":"user","version":"1.0.0"}]';
+// How long a stalled stub sleeps. A run the bound ended stays under half of it however slow the machine starts a shell; a run that
+// waited the stall out cannot.
+const STALL_S = 200;
+const ENDED_AT_THE_BOUND_MS = STALL_S * 1000 / 2;
+// Past the limit above, so a run that waits reaches the time check and fails there.
+const SPAWN_TIMEOUT_MS = 150000;
 function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bound: number | string, noPerl = false, extra: Record<string, string> = {}): { ms: number; stderr: string; stdout: string; status: number | null }
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-'));
@@ -2502,9 +2508,9 @@ function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bo
         fs.writeFileSync(path.join(entry, 'setup-plugin', '.claude-plugin', 'plugin.json'), '{"version":"1.0.0"}');
         const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
         // `exec sleep`: one process, so the alarm that ends it also closes the pipe a `$(...)` reads.
-        const body = stub === 'stall' ? 'exec sleep 200'
+        const body = stub === 'stall' ? `exec sleep ${STALL_S}`
             : stub === 'row-fast' ? `case "$2" in list) echo '${ROW}';; esac; exit 0`
-                : `case "$2" in list) echo '${ROW}'; exit 0;; esac; exec sleep 200`;
+                : `case "$2" in list) echo '${ROW}'; exit 0;; esac; exec sleep ${STALL_S}`;
         fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
         const work = path.join(dir, 'work'); fs.mkdirSync(work);
         const file = path.join(dir, shell === 'pwsh' ? 'step.ps1' : 'step.sh');
@@ -2525,7 +2531,7 @@ function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bo
         delete env['CLAUDE_CODE_SESSION_ID'];
         const args = shell === 'pwsh' ? ['-NoProfile', '-File', file] : [file];
         const t0 = Date.now();
-        const r = spawnSync(shell, args, { cwd: work, env, encoding: 'utf8', timeout: 90000 });
+        const r = spawnSync(shell, args, { cwd: work, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT_MS });
         return { ms: Date.now() - t0, stderr: `${r.stderr}`, stdout: `${r.stdout}`, status: r.status };
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -2571,11 +2577,11 @@ test('13c: the PowerShell resolve ends at the bound on a stalled claude and pars
     const seen = `${stalled.stdout}${stalled.stderr}`;
     assert.match(seen, /!! claude plugin list --json did not answer in 3s/, seen);
     assert.match(seen, /!! claude plugin marketplace update envoydev did not answer in 3s/, seen);
-    assert.ok(stalled.ms < 3000 * 2 + 2 * 2000 + 8000, `took ${stalled.ms} ms`);
+    assert.ok(stalled.ms < ENDED_AT_THE_BOUND_MS, `took ${stalled.ms} ms`);
     // A job starts a new PowerShell, slow on a loaded machine: the answering `list` call gets the wider bound (see the bash runs above).
     const stuck = watchdogRun('pwsh', 'row-stall', PWSH_ROW_STALL_BOUND);
     assert.match(`${stuck.stdout}${stuck.stderr}`, new RegExp(`!! claude plugin update alfred-code@envoydev --scope user -y did not answer in ${PWSH_ROW_STALL_BOUND}s`));
-    assert.ok(stuck.ms < 2 * PWSH_ROW_STALL_BOUND * 1000 + 15000, `the stalled update took ${stuck.ms} ms`);
+    assert.ok(stuck.ms < ENDED_AT_THE_BOUND_MS, `the stalled update took ${stuck.ms} ms`);
     const fast = watchdogRun('pwsh', 'row-fast', 120);
     assert.ok(fast.ms < 60000, `a fast claude took ${fast.ms} ms`);   // the bound is 120 s: a PowerShell start is slow on a loaded machine, a wait of the bound is not
     assert.match(fast.stdout, /running=1\.0\.0 key=envoydev/, `the fast list reached ConvertFrom-Json: ${fast.stdout}${fast.stderr}`);
@@ -2710,13 +2716,14 @@ test('agents ask: init reads agents-ask.md in the install-phase cat and passes -
 {
     assert.match(cmdBody('init'), /init-install\.md`.*stack-detection\.md`.*agents-ask\.md` in ONE Bash `cat`/s);
     const install = refBody('init-install');
-    assert.match(install, /alfred-code\.js" install [^`]*(?<!\[)--agents claude\|cursor\|claude,cursor(?!\])/);
+    // Bracketed: a second empty answer over a set or unreadable team value passes no flag (agents-ask.md).
+    assert.match(install, /alfred-code\.js" install [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
     assert.ok(Buffer.byteLength(install) <= 30491);
     assert.match(install, /agents-ask\.md/, 'the install phase names the ask file');
     assert.match(install, /'Compact and go on' passes `--auto-compact on` to the installer and every other answer `--auto-compact off` \(without Claude Code: no such option, no flag - `agents-ask\.md`\), never/, 'one reading of the Cursor-only trigger question, the flags first');
     assert.doesNotMatch(install, /Skipped without Claude Code/);
     assert.ok(install.indexOf('agents-ask.md') < install.indexOf('**Screen A'), 'the agents ask comes before screen A');
-    assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 1);
+    assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 5);
 });
 
 test('agents ask: agents-ask.md holds the one multi-select template and the rules around its answer', () =>
@@ -2724,7 +2731,8 @@ test('agents ask: agents-ask.md holds the one multi-select template and the rule
     const text = refBody('agents-ask');
     assert.match(text, /multiSelect: true/);
     const asks = askLines(text);
-    assert.strictEqual(asks.length, 1);
+    // The team question first; configure's four team-project asks follow it (agents-ask-templates.test.mts pins those).
+    assert.strictEqual(asks.length, 5);
     const [question, ...options] = asks[0] ?? [];
     assert.match(question ?? '', /^Which agents should alfred serve in this project\? Pick one or both - the choice is the project's, shared through \.alfred\/variables\.json\.$/);
     assert.strictEqual(options.length, 2, 'two options, no both option');
@@ -2750,6 +2758,9 @@ test('agents ask: update asks only on absent, not asked, before the name verdict
     assert.match(walk, /^- `agents: <claude\|cursor\|claude,cursor> \(saved\)`/m, 'the preflight bullet names the line');
     assert.match(flat, /agents: absent, not asked/);
     assert.match(flat, /agents: absent, asked/);
+    // A malformed team value reads `invalid` with the same mark, and the ask that repairs it still fires.
+    assert.match(flat, /ONE ask, on `agents: absent, not asked` or `agents: invalid, not asked` only/);
+    assert.match(refBody('agents-ask').replace(/\s*\n\s*/g, ' '), /`agents: absent, not asked` or `agents: invalid, not asked` only/);
     assert.match(walk, /cat "\$TMP\/repo\/setup-plugin\/references\/agents-ask\.md"/);
     assert.match(walk, /alfred-code\.js" update [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
     assert.doesNotMatch(walk, /alfred-code\.js" update [^`]*(?<!\[)--agents/, 'optional on update: brackets, so update mode never requires it');

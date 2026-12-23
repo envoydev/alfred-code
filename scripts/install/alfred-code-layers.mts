@@ -23,7 +23,8 @@ import { effectiveVersioning, ownVersioningLine } from './versioning/effects.mts
 import { normaliseValue } from './versioning/rank.mts';
 import * as agentFolders from './agent-folders/effects.mts';
 import { TUNING_LEFT } from './agents-step.mts';
-import { KEY as DOCS_VERSIONING_KEY, staleSeedNotice } from './versioning/constants.mts';
+import { passDiffers } from './agents-mine.mts';
+import { HELD_SOURCES, KEY as DOCS_VERSIONING_KEY, staleSeedNotice } from './versioning/constants.mts';
 import { readJson } from './json-file.mts';
 import { BRAND } from './brand.mts';
 import * as layout from '../../stack/hooks/layout.mts';
@@ -50,22 +51,26 @@ function excludeFileOf(ctx: Ctx): string[]
 
 // Claude Code's own tuning (the modes refresh) is written only where Claude Code is served. Left out, the keys an earlier run
 // wrote stay as they are and are named once, through the `tuning-left:claude` told-tracked entry; served again, the entry goes.
+// The refresh follows what this machine is served; the entry is the team's, so a developer's own differing value neither reads nor
+// changes it, and names the tuning on each run. Over an unread team file the entry is kept too.
 function modesStep(ctx: Ctx): void
 {
     const told = ctx.agentRecord.toldTracked;
+    const differ = passDiffers(ctx).claude;
     const setTold = (next: string[]): void => { ctx.agentRecord = { ...ctx.agentRecord, toldTracked: [...new Set(next)].sort() }; };
-    const dropTold = (): void => { if (told.includes(TUNING_LEFT)) setTold(told.filter((entry) => entry !== TUNING_LEFT)); };
-    if (ctx.agents.claude)
+    const dropTold = (): void => { if (!differ && !ctx.agentsUnread && told.includes(TUNING_LEFT)) setTold(told.filter((entry) => entry !== TUNING_LEFT)); };
+    if (ctx.agentsServed.claude)
     {
         dropTold();
-        modes.refresh({ projectRoot: ctx.projectRoot, configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, autoCompact: ctx.args.autoCompact, held: ctx.compactHeld, log: ctx.log });
+        // The window triggers live in the variables file: unread, only a --auto-compact answer is applied.
+        if (!ctx.heldUnread || ctx.args.autoCompact) modes.refresh({ projectRoot: ctx.projectRoot, configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, autoCompact: ctx.args.autoCompact, held: ctx.compactHeld, log: ctx.log });
         return;
     }
     const line = modes.tuningLeftLine(ctx.projectRoot);
     if (line === null) { dropTold(); return; }
-    if (told.includes(TUNING_LEFT)) return;
+    if (!differ && told.includes(TUNING_LEFT)) return;
     ctx.plain(`  ${line}`);
-    setTold([...told, TUNING_LEFT]);
+    if (!differ) setTold([...told, TUNING_LEFT]);
 }
 
 // An unedited `.claude/CLAUDE.md` seed: the file still holds what the ledger's CLAUDE.md row recorded (moveSeededClaudeMd's own test).
@@ -110,8 +115,9 @@ export function runLayers(ctx: Ctx): void
     // After the settings pass, so `docsPath` is the docs root that pass wrote; the versioning is the run's one ranked answer (`ctx.versioning`).
     ignoreStep(ctx, docsPath);
     // D4: the agent folders again with the final answer; it writes only on a change, and a link-home change waits for the next run.
+    // Where git cannot say whose value `ctx.agents` holds, the folders are left as they are.
     if (!ctx.args.printPlan) ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: ctx.log, rt: ctx.rt,
-        told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs }, { versioning: ctx.versioning.value, second: true, skip: ctx.agentRecord.failedWant, cursor: ctx.agents.cursor });
+        told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs }, { versioning: ctx.agentsDoubt === 'git' ? null : ctx.versioning.value, second: true, skip: ctx.agentRecord.failedWant, cursor: ctx.agents.cursor });
     if (!ctx.args.printPlan)
     {
         try { versioningNoticeStep(ctx, dataIgnoreBefore); }
@@ -159,7 +165,11 @@ export function runLayers(ctx: Ctx): void
     // An update moves the seed an earlier release wrote as .claude/CLAUDE.md - only while it is still unedited, only while
     // the install works with AGENTS.md (on a CLAUDE.md answer that file already has the name the user picked), and only
     // when no name answer came this run: an answer renames through renameInstructionFiles below.
-    if (args.action === 'update' && ctx.instructionsKind === 'agents' && !args.instructionsFile)
+    const moveSeed = args.action === 'update' && ctx.instructionsKind === 'agents' && !args.instructionsFile;
+    // A CLAUDE.md is git-tracked team content: what leaves Claude Code out for one developer, or leaves it unknown, renames none
+    // of it (agents-step.mts).
+    if (ctx.nameHold && (ctx.nameHold.answered || (moveSeed && isSeededClaudeMd(ctx)))) ctx.log(ctx.nameHold.line);
+    if (moveSeed && !ctx.nameHold)
         ctx.stackAgentsMd = seeds.moveSeededClaudeMd({
             projectRoot: ctx.projectRoot, sourceDir: ctx.source.dir, ledgerHash: (ctx.ledger && ctx.ledger.files && ctx.ledger.files['CLAUDE.md']) || '',
             hash: library.hashItem, tracked: (at) => gitTracks(ctx, at),
@@ -172,7 +182,9 @@ export function runLayers(ctx: Ctx): void
     if (args.instructionsFile)
     {
         const renamed = seeds.renameInstructionFiles({
-            projectRoot: ctx.projectRoot, kind: args.instructionsFile, keepClaude: !ctx.agents.claude, seedClaude: isSeededClaudeMd(ctx),
+            // Over an unread team file, or one git cannot speak for, Claude Code may be left out, so no CLAUDE.md moves.
+            projectRoot: ctx.projectRoot, kind: args.instructionsFile, keepClaude: ctx.agentsUnread || ctx.agentsDoubt === 'git' || !ctx.agents.claude,
+            seedClaude: !ctx.agentsUnread && ctx.agentsDoubt !== 'git' && isSeededClaudeMd(ctx),
             tracked: (at) => gitTracks(ctx, at), ignoreFiles: excludeFileOf(ctx), parts: instructionParts(ctx),
             gitMv: (from, to) => ctx.rt.execCommand('git', ['mv', '--', from, to], { cwd: path.dirname(from), stdio: 'ignore' }),
             log: ctx.log, note: ctx.note,
@@ -264,6 +276,8 @@ function versioningStep(ctx: Ctx): void
             ledgerRows: ((ctx.ledger || {}).env || {})[layout.VARIABLES_LEDGER] || {}, answeredEnv: Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile),
         });
         for (const rel of ctx.versioning.stale) ctx.log(`  ${staleSeedNotice(rel)}`);
+        // Unread, the project's own answer is unknown: only one the run holds itself stands, and no consumer takes a default.
+        if (ctx.heldUnread && !HELD_SOURCES.includes(ctx.versioning.source)) ctx.versioning = { ...ctx.versioning, value: null };
     }
     catch (err)
     {
@@ -279,17 +293,34 @@ export const isLinkedChild = (ctx: Ctx): boolean => Boolean(ctx.childEnv && ctx.
 function versioningNoticeStep(ctx: Ctx, dataIgnoreBefore: string | null): void
 {
     const advice = ctx.versioning.advice;
-    if (!isLinkedChild(ctx) || !advice) return;
+    if (!isLinkedChild(ctx) || !advice || ctx.versioning.value === null) return;
     const { projectRoot, versioning } = ctx;
     const told = [...ctx.agentRecord.toldTracked];
     const lines = workspace.versioningNotices(projectRoot, {
         scope: ctx.args.scope, dataRoot: ctx.dataInfo.root, before: dataIgnoreBefore, after: readOrNull(path.join(projectRoot, ...ctx.dataInfo.root.split('/'), '.gitignore')),
-        value: versioning.value, source: versioning.source, seed: advice.value, chain: versioning.chain,
+        value: versioning.value as string, source: versioning.source, seed: advice.value, chain: versioning.chain,
         ownLine: ownVersioningLine({ projectRoot, dataRoot: ctx.dataInfo.root }), ledgerRow: (((ctx.ledger || {}).env || {})[layout.VARIABLES_LEDGER] || {})[DOCS_VERSIONING_KEY],
         answered: (Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile)).includes(DOCS_VERSIONING_KEY), said: told,
     });
     for (const line of lines) ctx.log(`  ${line}`);
     ctx.agentRecord = { ...ctx.agentRecord, toldTracked: [...new Set(told)].sort() };
+}
+
+/** Whether what lands at `rel` stays out of git: git says 'ignored', or there is no repository. Anything else is no. */
+export function dataKeptOut(projectRoot: string, rel: string, ignores: (projectRoot: string, rel: string) => boolean | null = dataRoot.gitIgnores): boolean
+{
+    try { return !variables.hasGitEntry(projectRoot) || ignores(projectRoot, rel) === true; }
+    catch { return false; }
+}
+
+// The unread run leaves the data root's ignore file as it is, so git says whether the credentials file may be made; a no is said.
+function secretsKeptOut({ projectRoot, dataInfo, log }: Pick<Ctx, 'projectRoot' | 'dataInfo' | 'log'>): boolean
+{
+    const rel = `${dataInfo.root}/${dataRoot.SECRETS_FILE}`;
+    if (dataKeptOut(projectRoot, rel)) return true;
+    if (!fs.existsSync(path.join(projectRoot, ...rel.split('/'))))
+        log(`  !! sensitive data: ${rel} not written - git would not ignore it, or did not say; ignore it, then run /alfred-code:update`);
+    return false;
 }
 
 // THE ONE .gitignore (the user's ruling of 2026-10-13): the data root's file carries the docs rules too
@@ -305,6 +336,8 @@ function ignoreStep(ctx: Ctx, docsPath: string): void
     const mode = ctx.versioning.value as string;
     // The docs memory's union-merge attributes follow the versioning (memory-dir.mts, R10).
     ctx.docsVersioningMode = mode;
+    // With no answer to shape them (the held file is unread), the ignore files already there stay as they are.
+    if (ctx.heldUnread && !mode && readOrNull(path.join(projectRoot, ...root.split('/'), '.gitignore')) !== null) { ctx.dataIgnoreOk = secretsKeptOut(ctx); return; }
     let data: ReturnType<typeof docs.ensureDataIgnore> | null = null;
     try { data = docs.ensureDataIgnore({ projectRoot, root, docsPath, mode, scope: ctx.args.scope, linkedChild: isLinkedChild(ctx), log }); }
     catch (err) { note(`${root}/.gitignore could not be written (${(err as Error).message}) - add ${root}/ to the repo's own .gitignore, keeping its docs/ folder visible`); }
@@ -407,7 +440,9 @@ function convertVariablesStep(ctx: Ctx): void
     const json = path.join(dataDir, layout.VARIABLES_FILE);
     // An old file with no variables.json beside it converts; one with a variables.json beside it (a teammate on 3.28.0 re-created it, or a crash fell
     // between the write and the rename) merges into it. Both run under the same guards, so a merge never moves the team's values into a file git hides.
-    if (isFile(layout.OLD_VARIABLES_FILE))
+    // A held file that gives no values: nothing converts into or out of it, and the ignore pre-write below would shape the
+    // data root's file from a default.
+    if (isFile(layout.OLD_VARIABLES_FILE) && !ctx.heldUnread)
     {
         // The pre-write's own lines wait: after a conversion or a merge the ignore pass rewrites the data root's file once more (the old re-include goes) and says it, so
         // a run that moved the file says it once; a run that did not says what the pre-write did.
@@ -464,6 +499,7 @@ function variablesStep(ctx: Ctx): void
     ctx.variablesFile = null;
     ctx.variablesHeld = null;
     ctx.childEnv = workspace.envPlan(ctx as unknown as CtxFor<typeof workspace.envPlan>);
+    if (ctx.heldUnread) ctx.log(`  !! variables: ${ctx.dataInfo.root}/${ctx.heldUnread.name} cannot be read (${ctx.heldUnread.why}) - no variable is taken from the defaults this run; fix the file and update again`);
     const root = ctx.dataInfo.root;
     const file = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: root });
     const dataDir = path.dirname(file);
@@ -486,7 +522,7 @@ function variablesStep(ctx: Ctx): void
         for (const [flag, key, value] of flagged)
         {
             if (!value || value === current(key)) continue;
-            ctx.log(`  !! variables: ${key} - ${gitName} is tracked here; change it with the team (no ${gitName}.local yet)`);
+            ctx.log(`  !! variables: ${key} - ${gitName} is tracked here; change it with the team`);
             ctx.args[flag] = undefined;
             if (flag === 'autoCompact') ctx.compactHeld = true;   // the mode file is left as it is (modes.mts refresh)
         }

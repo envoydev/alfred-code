@@ -469,6 +469,32 @@ test('install-args: a bad --agents list is refused in one line', () =>
     fails(['uninstall', '--agents', 'cursor'], /--agents is install's and update's answer/);
 });
 
+test('install-args: --agents-mine takes the three literals and team', () =>
+{
+    for (const v of ['claude', 'cursor', 'claude,cursor', 'team']) assert.strictEqual(ok(['install', '--agents-mine', v]).agentsMine, v);
+    assert.strictEqual(ok(['update', '--agents-mine=cursor']).agentsMine, 'cursor');
+    assert.strictEqual(ok(['install']).agentsMine, '');
+    assert.ok(FLAG_LIST.includes('--agents-mine'));
+});
+
+test('install-args: a bad --agents-mine is refused', () =>
+{
+    for (const bad of ['Cursor', 'both', 'claude, cursor', 'Team', 'remove'])
+        fails(['install', '--agents-mine', bad], new RegExp(`^--agents-mine takes claude, cursor, claude,cursor or team \\(got '${bad}'\\)$`));
+    fails(['install', '--agents-mine', 'claude\ncursor'], /^--agents-mine takes claude, cursor, claude,cursor or team \(got \(13 chars\)\)$/);
+    fails(['install', '--agents-mine='], /--agents-mine needs a value/);
+});
+
+test('install-args: --agents-mine with --agents is refused', () =>
+{
+    fails(['update', '--agents-mine', 'team', '--agents', 'cursor'], /^--agents-mine and --agents cannot be given together - --agents is the team's value, --agents-mine your own$/);
+});
+
+test('install-args: --agents-mine on uninstall is refused', () =>
+{
+    fails(['uninstall', '--agents-mine', 'team'], /^--agents-mine is install's and update's answer - uninstall removes the key where it holds one of the three values$/);
+});
+
 test('install-args: --memory takes default, docs or custom, lower-cased', () =>
 {
     assert.strictEqual(ok(['install']).memory, '');

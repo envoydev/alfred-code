@@ -13,6 +13,7 @@ import path from 'node:path';
 import { SECRET_SHAPE, PEM_PRIVATE } from '../credential-shapes.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import { applyJson, orderJson } from './variables-json.mts';
+import { AGENTS_VALUES } from '../../stack/hooks/layout-variables.mts';
 import { textOf, dotenvOfText, variablesOfParsed } from '../../stack/hooks/layout-variables-json.mts';
 import { DATA_IGNORE_HEAD, dataRootOf } from '../../stack/mcp/data-root.mts';
 import { isStackText } from './agent-folders/plan.mts';
@@ -278,7 +279,7 @@ function entryAtOrAbove(start: string): boolean
 }
 // Git runs in the project folder and finds its repository from the REAL path, so a root that is a link is walked both ways:
 // a `.git` on either path means a repository.
-function hasGitEntry(from: string): boolean
+export function hasGitEntry(from: string): boolean
 {
     const given = path.resolve(from);
     if (entryAtOrAbove(given)) return true;
@@ -334,14 +335,15 @@ export const ignoredLine = (dataRoot: string, verdict: IgnoreVerdict, name: stri
         + (inRoot ? `add !/${name} to ${dataRoot}/.gitignore, then update` : `ignore /${dataRoot}/* and re-include !/${dataRoot}/${name}, then update`);
 };
 
-// The project's settings.local.json: its parsed object, or null when absent or unparseable (D4 step 2 skips it).
+// The project's settings.local.json: its parsed object, or null when absent or unparseable (D4 step 2 skips it). An empty
+// or white space file holds no settings, as settings-files' readSettings reads it.
 function localSettings(projectRoot: string): LocalSettings | null
 {
     const file = path.join(projectRoot, '.claude', LOCAL);
     try
     {
         const text = fs.readFileSync(file, 'utf8');
-        const data = parseJson(text);
+        const data = text.trim() ? parseJson(text) : {};
         return data && typeof data === 'object' && !Array.isArray(data) ? { file, data, text } : null;
     }
     catch { return null; }
@@ -356,11 +358,15 @@ function localForWrite(projectRoot: string, local: LocalSettings | null): LocalW
     if (!held.data.env || typeof held.data.env !== 'object' || Array.isArray(held.data.env)) held.data.env = {};
     return (held as LocalWithEnv);
 }
+/** The reason for a settings.local.json whose `env` the writer would replace whole. */
+export const ENV_UNUSABLE = 'not usable (its env is not an object)';
+export const envNotObject = (env: unknown): boolean => env !== undefined && env !== null && (typeof env !== 'object' || Array.isArray(env));
 const heldLocally = (local: LocalSettings | null, key: string): local is LocalWithEnv =>
 {
     const env = local && local.data.env;
     const value = env && typeof env === 'object' && Object.hasOwn(env, key) ? env[key] : undefined;
-    return value !== undefined && value !== null && value !== '';
+    // An agents value of blanks is no value, as the loader reads it.
+    return value !== undefined && value !== null && value !== '' && !(key === layout.AGENTS_KEY && String(value).trim() === '');
 };
 
 // [key, value] pairs from `KEY=value` strings, [key, value] tuples or an object; a malformed word keeps a null key.
@@ -376,12 +382,48 @@ function pairsOf(input: Array<string | [string, unknown]> | Record<string, unkno
     });
 }
 
+/** The line for a developer's agents value that is none of the three literals: the stack wrote none such, so it stays. */
+export const keptMineLine = (where: string, held: unknown): string =>
+    `  !! ${where} kept - (${String(held).length} chars) is not one of claude, cursor, claude,cursor, so it is yours`;
+
+// `set --mine` for one pair: the developer's own agents value into settings.local.json, or, for no value, out of it. `line`
+// is said after the file is written.
+function setMine(projectRoot: string, local: LocalSettings | null, key: string, value: string | null, name: string): { local: LocalSettings | null, changed: boolean, refused: boolean, held: boolean, line: string }
+{
+    const stays = { local, changed: false, refused: false, held: false };
+    if (value !== null && !AGENTS_VALUES.includes(value)) return { ...stays, refused: true, line: `!! variables: ${key} - ${layout.parseAgents(value).error} - not written` };
+    const writable = localForWrite(projectRoot, local);
+    const old = writable.data.env[key];
+    const at = { ...stays, local: writable };
+    if (value !== null)
+    {
+        writable.data.env[key] = value;
+        const same = old === value;
+        return { ...at, changed: !same, held: true, line: same ? `variables: ${key} already so in .claude/${LOCAL}` : `variables: ${key} set in .claude/${LOCAL} (it overrides ${name} here)` };
+    }
+    if (!heldLocally(writable, key)) return { ...at, line: 'agents: no choice of yours is held here - nothing removed' };
+    if (!AGENTS_VALUES.includes(String(old))) return { ...at, refused: true, line: keptMineLine(`${LOCAL} env: ${key}`, old) };
+    delete writable.data.env[key];
+    return { ...at, changed: true, held: true, line: `variables: ${key} removed from .claude/${LOCAL} - ${name} answers for it here` };
+}
+
+// The team's value was written, and the developer's own, held in settings.local.json, still serves them.
+function stillWins(local: LocalSettings, key: string): string
+{
+    const held = String(local.data.env?.[key]);
+    return AGENTS_VALUES.includes(held)
+        ? `your own agents value ${held} in .claude/${LOCAL} still wins here - variables.js set ${key}= --mine removes it`
+        : `your own agents value ${layout.shownAgents(held)} in .claude/${LOCAL} still wins here - variables.js set ${key}=claude|cursor|claude,cursor --mine writes over it`;
+}
+
 // D5's routing for each pair. An empty value (`KEY=`) removes the key. { written, toLocal, toSettings, refused }: the keys
 // each way - `toSettings` at project or user scope where git ignores the file (D6): the key lands in settings.local.json,
 // the stack's file at every scope since mode v2 stage 2, in the same write as `toLocal`.
 // `team`: the value is the team's (the docs-versioning seed at project scope, C7) - a key settings.local.json holds is
-// still written to variables.json, and the developer's own value is left as it is.
-export function set(projectRoot: string, pairs: Array<string | [string, unknown]> | Record<string, unknown> | null | undefined, { scope, env = process.env, log = console.log, team = false }: { scope?: string | undefined, env?: Env | undefined, log?: ((line: string) => void) | undefined, team?: boolean | undefined } = {}): { written: string[], toLocal: string[], toSettings: string[], refused: string[] }
+// still written to variables.json, and the developer's own value is left as it is. `teamKeys` says the same of the keys it
+// names alone. `mine`: ALFRED_CODE_AGENTS alone, into settings.local.json whether or not it holds the key; the caller has
+// run agents-mine's mineBlocked first.
+export function set(projectRoot: string, pairs: Array<string | [string, unknown]> | Record<string, unknown> | null | undefined, { scope, env = process.env, log = console.log, team = false, teamKeys = [], mine = false }: { scope?: string | undefined, env?: Env | undefined, log?: ((line: string) => void) | undefined, team?: boolean | undefined, teamKeys?: string[] | undefined, mine?: boolean | undefined } = {}): { written: string[], toLocal: string[], toSettings: string[], refused: string[] }
 {
     const root = path.resolve(projectRoot);
     const runScope = scope || stamp.installScope(root);
@@ -393,10 +435,18 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     const result: { written: string[], toLocal: string[], toSettings: string[], refused: string[] } = { written: [], toLocal: [], toSettings: [], refused: [] };
     const updates: Updates = {};
     const refuse = (key: string, why: string) => { result.refused.push(key); log(`!! variables: ${key} ${why}`); };
+    // A tracked file is the team's; the agents key alone also has a developer's own choice to name.
+    const refuseTeamFile = (key: string, fileName: string) => refuse(key, `- ${fileName} is tracked here; change it with the team${key === layout.AGENTS_KEY ? ' - to choose for yourself alone, add --mine' : ''}`);
     let localChanged = false;
+    const said: string[] = []; // what settings.local.json now holds, said once it is written
     let heldName: string | null | undefined; // the file git holds (undefined: not asked yet)
     let verdict: IgnoreVerdict | undefined;
-    for (const [key, raw] of pairsOf(pairs))
+    const refuseEnv = (key: string) => refuse(key, `- .claude/${LOCAL} is ${ENV_UNUSABLE} - not written`);
+    const words = pairsOf(pairs);
+    // A --mine call that names another key is refused whole.
+    const others = mine ? words.filter(([key]) => key !== layout.AGENTS_KEY) : [];
+    for (const [key] of others) refuse(key || '(a word)', `- --mine takes ${layout.AGENTS_KEY} alone - not written`);
+    for (const [key, raw] of others.length ? [] : words)
     {
         if (!key || !KEY_NAME.test(key)) { refuse('(a word)', 'is no KEY=value pair - not written'); continue; }
         const value = raw === null || raw === undefined || raw === '' ? null : String(raw);
@@ -409,24 +459,43 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
             refuse(key, '- the value has a credential\'s shape; a credential goes in the data root\'s .secrets - not written');
             continue;
         }
-        if (!team && heldLocally(local, key))
+        if (mine)
+        {
+            if (envNotObject(local?.data.env)) { refuseEnv(key); continue; }
+            const done = setMine(root, local, key, value, name);
+            local = done.local;
+            localChanged ||= done.changed;
+            if (done.refused) result.refused.push(key);
+            if (done.held) result.toLocal.push(key);
+            said.push(done.line);
+            continue;
+        }
+        if (!team && !teamKeys.includes(key) && heldLocally(local, key))
         {
             if (value === null) delete local.data.env[key];
             else local.data.env[key] = value;
             localChanged = true;
             result.toLocal.push(key);
-            log(value === null
+            said.push(value === null
                 ? `variables: ${key} removed from .claude/${LOCAL} - ${name} answers for it here`
                 : `variables: ${key} set in .claude/${LOCAL} (it overrides ${name} here)`);
             continue;
         }
         if (runScope === 'local' && (heldName === undefined ? (heldName = heldNameByGit(dataDir, name)) : heldName))
         {
-            refuse(key, `- ${heldName} is tracked here; change it with the team (no ${heldName}.local yet)`);
+            refuseTeamFile(key, heldName!);
             continue;
         }
         if (runScope !== 'local' && (verdict ??= ignoreVerdict(root, rootOf(root), `${rootOf(root)}/${name}`)).ignored)
         {
+            // The team's value never goes into settings.local.json, where it would be one developer's own. git reports no tracked
+            // file as ignored, so the file the team tracks here is another one: the old name, which no write reaches.
+            if (teamKeys.includes(key))
+            {
+                refuse(key, `- git tracks ${heldNameByGit(dataDir, name)} here and ignores ${name}, so nothing was written; run /alfred-code:update, which moves ${OLD_VARIABLES_FILE} into ${VARIABLES_FILE}, then stop ignoring that file and commit it`);
+                continue;
+            }
+            if (envNotObject(local?.data.env)) { refuseEnv(key); continue; }
             const writable = localForWrite(root, local);
             local = writable;
             if (value === null) delete writable.data.env[key];
@@ -442,6 +511,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
         fs.mkdirSync(path.dirname(local.file), { recursive: true });
         fs.writeFileSync(local.file, stringifyLike(local.data, formatOf(local.text)));
     }
+    for (const line of said) log(line);
     if (verdict && result.toSettings.length) log(ignoredLine(rootOf(root), verdict, name));
     if (result.toSettings.length) log(`variables: ${result.toSettings.join(', ')} written to .claude/${LOCAL}`);
     const keys = Object.keys(updates);
@@ -463,7 +533,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
         }
         else if (done.why === 'tracked')
         {
-            for (const key of keys) refuse(key, `- ${path.basename(wroteFile)} is tracked here; change it with the team (no ${path.basename(wroteFile)}.local yet)`);
+            for (const key of keys) refuseTeamFile(key, path.basename(wroteFile));
         }
         else if (done.why)
         {
@@ -473,6 +543,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
         {
             result.written.push(...keys);
             log(`variables: ${keys.join(', ')} ${done.changed ? 'written to' : 'already so in'} ${wroteRel}`);
+            for (const key of keys.filter((k) => teamKeys.includes(k) && heldLocally(local, k))) log(stillWins(local!, key));
         }
     }
     return result;

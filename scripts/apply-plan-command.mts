@@ -19,6 +19,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { parseAgents, shownAgents } from '../stack/hooks/layout.mts';
+import { AGENTS_VALUES } from '../stack/hooks/layout-variables.mts';
+import { AGENTS_MINE_TEAM } from './install/agents-mine.mts';
 import { delta } from './derive-state-command.mts';
 import { instructionsFacts } from './update-preflight-command.mts';
 import { applyAccepted, parseAccepted } from './apply-plan/final.mts';
@@ -34,7 +36,7 @@ const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && 
 export interface Answers
 {
     keepPins: boolean; scopeOf: string[]; docsVersioning?: string; instructionsFile?: string; instructionsAt?: string;
-    memory?: string; memoryCopy: boolean; seatsRoute?: string; agents?: string; keptForChild: string[]; otherChanges: number;
+    memory?: string; memoryCopy: boolean; seatsRoute?: string; agents?: string; agentsMine?: string; keptForChild: string[]; otherChanges: number;
 }
 export interface CheckOptions { repo: string; selection: string; hooksAnswered: boolean; graph?: string; detected?: Detected; grouped?: boolean }
 export interface ReportOptions { log: string; delta: string; for: 'configure' | 'validate' }
@@ -91,6 +93,13 @@ export function plan(opts: PlanOptions): { lines: string[] }
         const read = parseAgents(answers.agents);
         if (read.error !== '' || !read.saved) throw new Error(`--agents takes claude, cursor or claude,cursor (got ${shownAgents(answers.agents)})`);
     }
+    // One developer's own choice (--agents-mine), refused here as args.mts refuses it.
+    if (answers.agentsMine !== undefined)
+    {
+        if (answers.agentsMine !== AGENTS_MINE_TEAM && !AGENTS_VALUES.includes(answers.agentsMine))
+            throw new Error(`--agents-mine takes claude, cursor, claude,cursor or team (got ${shownAgents(answers.agentsMine)})`);
+        if (answers.agents !== undefined) throw new Error('--agents-mine and --agents cannot be given together - --agents is the team\'s value, --agents-mine your own');
+    }
     const installed = readJson('installed', opts.installed) as Parameters<typeof delta>[0]['installed'];
     const picked = readJson('picked', opts.picked) as Parameters<typeof delta>[0]['picked'];
     const got = delta({ installed, selectionText: fs.readFileSync(opts.selectionTxt, 'utf8'), picked });
@@ -104,7 +113,8 @@ export function plan(opts: PlanOptions): { lines: string[] }
     const instructions = instructionsDiffer(opts.root, answers);
     // Only what changes the install makes the run: --keep-pins, --memory-copy alone and --kept-for-child never do.
     const runs = changes.length > 0 || answers.scopeOf.length > 0 || answers.docsVersioning !== undefined || instructions.name || instructions.place
-        || answers.memory !== undefined || answers.seatsRoute !== undefined || answers.agents !== undefined || answers.otherChanges > 0;
+        || answers.memory !== undefined || answers.seatsRoute !== undefined || answers.agents !== undefined || answers.agentsMine !== undefined
+        || answers.otherChanges > 0;
     if (!runs) return { lines: ['nothing to apply', ...kept] };
     const argv = ['node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo"', `--scope ${bare(opts.scope)}`, '--installed-only',
         ...got.add.map((l) => `--add ${quoteForBash(l)}`), ...drops.map((l) => `--drop ${quoteForBash(l)}`),
@@ -114,7 +124,8 @@ export function plan(opts: PlanOptions): { lines: string[] }
         ...(instructions.place ? [`--instructions-at ${bare(answers.instructionsAt as string)}`] : []),
         ...(answers.memory !== undefined ? [`--memory ${bare(answers.memory)}`, ...(answers.memoryCopy ? ['--memory-copy'] : [])] : []),
         ...(answers.seatsRoute !== undefined ? [`--seats-route ${bare(answers.seatsRoute)}`] : []),
-        ...(answers.agents !== undefined ? [`--agents ${bare(answers.agents)}`] : [])];
+        ...(answers.agents !== undefined ? [`--agents ${bare(answers.agents)}`] : []),
+        ...(answers.agentsMine !== undefined ? [`--agents-mine ${bare(answers.agentsMine)}`] : [])];
     return { lines: [`run: ${argv.join(' ')}`, ...kept] };
 }
 
@@ -137,9 +148,11 @@ export function final(opts: FinalOptions): { notes: string[]; added: number; rem
 }
 
 // The two pattern sets of the report's lines: the installer-run lines validate's and configure's reports keep (`report --for`).
+// Both keep the lines that say the Cursor rule files were left alone, which a one-line run summary would hide.
 const REPORT_PATTERNS = {
-    validate: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy/,
-    configure: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|plugin moved|plugin move failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy/,
+    validate: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy|agents: .*Cursor rule files? /,
+    // Configure's last two: the installer's refusal of an agents answer the walk took.
+    configure: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|plugin moved|plugin move failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy|agents: .*Cursor rule files? |!! agents: |!! variables: ALFRED_CODE_AGENTS/,
 };
 const REFRESHED = /installed\/refreshed this run/;
 const readLines = (what: string, file: string): string[] =>
@@ -171,7 +184,7 @@ export function report(opts: ReportOptions): string[]
 const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>] [--grouped]
        node scripts/apply-plan.js plan --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json> --scope <scope> --delta-out <file>
             [--root <project>] [--keep-pins] [--scope-of <item>=<scope>]... [--docs-versioning <v>] [--instructions-file <v>] [--instructions-at <v>]
-            [--memory <v> [--memory-copy]] [--seats-route <v>] [--agents <list>] [--kept-for-child '<line>']... [--other-changes <n>|none]
+            [--memory <v> [--memory-copy]] [--seats-route <v>] [--agents <list>] [--agents-mine <list|team>] [--kept-for-child '<line>']... [--other-changes <n>|none]
        (--other-changes: a count, or none)
        node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>
        node scripts/apply-plan.js final --installed <installed.json> --accepted <accepted.txt> --out <final.json>`;
@@ -182,7 +195,7 @@ const CHECK_FLAGS = { value: ['--repo', '--selection', '--graph'], bool: ['--hoo
 const REPORT_FLAGS = { value: ['--for', '--log', '--delta'], bool: [] as string[] };
 const FINAL_FLAGS = { value: ['--installed', '--accepted', '--out'], bool: [] as string[] };
 const PLAN_FLAGS = { value: ['--repo', '--installed', '--selection', '--picked', '--scope', '--delta-out', '--root', '--scope-of', '--docs-versioning', '--instructions-file', '--instructions-at',
-    '--memory', '--seats-route', '--agents', '--kept-for-child', '--other-changes'], bool: ['--keep-pins', '--memory-copy'] };
+    '--memory', '--seats-route', '--agents', '--agents-mine', '--kept-for-child', '--other-changes'], bool: ['--keep-pins', '--memory-copy'] };
 
 /** The flags of one call as a `Parsed`, or the usage text when the call is malformed. */
 export function parseArgs(argv: string[]): Parsed | string
@@ -226,7 +239,7 @@ export function parseArgs(argv: string[]): Parsed | string
     const others = one('--other-changes') === 'none' ? '0' : one('--other-changes');
     if (others !== undefined && !/^\d+$/.test(others)) return USAGE;
     const answers: Answers = { keepPins: bools.has('--keep-pins'), scopeOf: many('--scope-of'), ...opt('docsVersioning', '--docs-versioning'), ...opt('instructionsFile', '--instructions-file'),
-        ...opt('instructionsAt', '--instructions-at'), ...opt('memory', '--memory'), memoryCopy: bools.has('--memory-copy'), ...opt('seatsRoute', '--seats-route'), ...opt('agents', '--agents'),
+        ...opt('instructionsAt', '--instructions-at'), ...opt('memory', '--memory'), memoryCopy: bools.has('--memory-copy'), ...opt('seatsRoute', '--seats-route'), ...opt('agents', '--agents'), ...opt('agentsMine', '--agents-mine'),
         keptForChild: many('--kept-for-child'), otherChanges: others === undefined ? 0 : Number(others) };
     return { mode: 'plan', repo: one('--repo') as string, installed: one('--installed') as string, selectionTxt: one('--selection') as string, picked: one('--picked') as string,
         scope: one('--scope') as string, deltaOut: one('--delta-out') as string, ...opt('root', '--root'), answers };

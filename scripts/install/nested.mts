@@ -94,6 +94,8 @@ const LINE = Object.freeze({
     removed: /^\s+(?:skill|agent|rule|file|hook|mcp) removed: /,
     cursorRemoved: /^\s*cursor rule removed: /,
     cursorKept: /^\s*cursor rule kept: (\S+) - (.+)$/,
+    // A developer's own agents value left on purpose (no literal, or a file that is not the run's to write) is kept, never an unfinished step.
+    ownValueKept: /^\s+!! (settings\.local\.json) env: (ALFRED_CODE_AGENTS) kept - (.+)$/,
     problem: /^\s+!! /,
 });
 
@@ -154,7 +156,8 @@ function collector({ nested, rel }: { nested: string; rel: string }): { state: {
     {
         const line = String(raw);
         let m: RegExpExecArray | null;
-        if (LINE.problem.test(line)) state.problems.push(line.replace(/^\s+!! /, ''));
+        if ((m = LINE.ownValueKept.exec(line))) keep(claude(m[1] ?? ''), `env.${m[2] ?? ''} ${m[3] ?? ''}`);
+        else if (LINE.problem.test(line)) state.problems.push(line.replace(/^\s+!! /, ''));
         else if (LINE.removed.test(line) || LINE.cursorRemoved.test(line)) state.removed += 1;
         else if ((m = LINE.cursorKept.exec(line))) keep(m[1] ?? '', m[2] ?? '');
         else if ((m = LINE.settingsKept.exec(line))) keep(claude(m[1] ?? ''), `${m[2] ?? ''}: ${m[3] ?? ''}`);

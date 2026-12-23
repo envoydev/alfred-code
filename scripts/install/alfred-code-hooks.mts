@@ -13,11 +13,13 @@ import { HOOKS_OFF_KEY } from './hooks-off-constants.mts';
 import type { HooksOffInputs } from './hooks-off-types.mts';
 import * as library from './library.mts';
 import * as nativeRules from './native-rules.mts';
-import { CANARY_RULE } from './native-rules-constants.mts';
+import { CANARY_RULE, LOG as NATIVE_LOG, ruleRel } from './native-rules-constants.mts';
+import { AGENTS_MINE_REMOVE, passDiffers, unsavedFlag } from './agents-mine.mts';
+import * as variables from './variables.mts';
 import * as workspace from './workspace.mts';
-import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE, LOCAL_SCOPE, LOG as CURSOR_LOG, MODE as CURSOR_MODE, REPORT_KIND as CURSOR_KIND } from './cursor-rules/constants.mts';
-import { heldRules, regularCopies, syncCursorRules, trackedAnswer } from './cursor-rules/effects.mts';
-import { ownExcludes, syncExcludes } from './cursor-rules/exclude.mts';
+import { AGENTS_DEFAULT_SOURCE, DOUBT_LINE, GIT_TIMEOUT_MS, LOCAL_SCOPE, LOG as CURSOR_LOG, MODE as CURSOR_MODE, REPORT_KIND as CURSOR_KIND, TRACKED_STAMP } from './cursor-rules/constants.mts';
+import { cursorTracked, heldRules, regularCopies, syncCursorRules, trackedAnswer } from './cursor-rules/effects.mts';
+import { ask, ownExcludes, syncExcludes } from './cursor-rules/exclude.mts';
 import * as childKeep from './child-keep.mts';
 import * as links from './links.mts';
 import { readJson } from './json-file.mts';
@@ -58,6 +60,14 @@ export function forgeCliStep(ctx: ForgeCtx): void
     catch (err) { ctx.note(`forge CLI: brew install ${plan.formula} failed (${String((err as Error).message).split('\n')[0]}) - ${plan.how}`); }
 }
 
+// The paths of `rels` git says it ignores, in one call. Exit 1 is none of them; any other failure is none too, so nothing is written.
+export function ignoredPaths(projectRoot: string, rels: string[], rt: Ctx['rt']): Set<string>
+{
+    if (!rels.length) return new Set();
+    const answer = ask(rt, projectRoot, ['-c', 'core.fsmonitor=false', 'check-ignore', '--', ...rels], { timeout: GIT_TIMEOUT_MS, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
+    return new Set(answer.ok ? answer.out.split(/\r?\n/).filter(Boolean) : []);
+}
+
 // Layered native rules: each rule this project picks is also a marked file in `.claude/rules`, which Claude Code loads itself.
 // The store stays the source (the stamp's hashes are of it). Skipped on a plan run and on a run whose store was not made.
 function writeNativeRules(ctx: Ctx): void
@@ -65,13 +75,23 @@ function writeNativeRules(ctx: Ctx): void
     if (ctx.args.printPlan || ctx.args.action === 'uninstall') return;
     const bare = (f: string) => f.replace(/\.md$/, '');
     const { view } = workspace.readWorkspace(ctx.projectRoot, { dataRoot: ctx.dataInfo.root });
+    const heldHere = new Set([...ctx.lists.rules.map(bare), ...(ctx.held ? ctx.held.rules : [])]);
+    // A developer's own value may serve what the team's does not: it then writes only where git ignores, and removes no tracked copy.
+    // Where nothing is served, a copy git tracks, or cannot speak for, stays in every project. Over a broken settings.local.json
+    // nothing is removed at all, and the team's read writes as it would.
+    const serve = ctx.agentsServed.claude;
+    const differ = passDiffers(ctx).claude;
+    const tracked = !serve || differ ? cursorTracked(ctx.projectRoot, ctx.rt, ctx.args.scope, true) : undefined;
+    const ignored = differ && serve && ctx.agentsDoubt !== 'local' ? ignoredPaths(ctx.projectRoot, [...new Set([...Object.keys(ctx.library.rules), ...heldHere])].map(ruleRel), ctx.rt) : null;
     const done = nativeRules.syncNative({ projectRoot: ctx.projectRoot, rulesDir: ctx.rulesDir, child: ctx.child, listedRules: ctx.lists.rules.map(bare),
         heldRules: ctx.held ? childKeep.memberOnlyRules(ctx.held.rules, ctx.held.keptRules) : [], library: ctx.library, shippedRules: ctx.manifest.rules.map(bare), hasChildren: view.children.length > 0,
-        generated: [...selection.GENERATED_FILES, CANARY_RULE], serve: ctx.agents.claude, log: ctx.log });
+        generated: [...selection.GENERATED_FILES, CANARY_RULE], serve, tracked, writable: ignored ? (rel) => ignored.has(rel) : undefined, childTracked: ctx.agentsDoubt === 'git' ? tracked : undefined,
+        keepAll: ctx.agentsDoubt === 'local', log: ctx.log });
+    if (done.skipped.length) ctx.log(NATIVE_LOG.notIgnored(done.skipped.length));
+    if (done.stale.length) ctx.log(NATIVE_LOG.notUpdated(done.stale.length));
     // writeNative names a file it keeps; one it never writes (a member's pick at a root, a rule a chain root holds) is named here.
-    const heldHere = new Set([...ctx.lists.rules.map(bare), ...(ctx.held ? ctx.held.rules : [])]);
     // Left out of the agents, Claude Code loads no second copy: the unmarked file is the user's only, and the prune already counted it kept.
-    const twice = ctx.agents.claude ? ctx.heldTwice.filter((n) => heldHere.has(n) && !done.names.includes(n)) : [];
+    const twice = serve ? ctx.heldTwice.filter((n) => heldHere.has(n) && !done.names.includes(n)) : [];
     for (const name of twice) ctx.log(`  !! rule ${name} is held in .claude/rules too: yours is kept and loads first`);
     const outcomes: ['add' | 'update' | 'remove' | 'keep', string[]][] = [['add', done.written], ['update', done.updated], ['remove', done.removed], ['keep', done.kept]];
     for (const [event, list] of outcomes) for (const name of list) ctx.report[event]('rule', name);
@@ -80,17 +100,25 @@ function writeNativeRules(ctx: Ctx): void
         ctx.log(`native rules: .claude/rules - written ${done.written.length}, updated ${done.updated.length}, removed ${done.removed.length}`);
 }
 
-// Cursor rule files: where the saved Agents value names cursor, each rule the project holds is also a marked `.mdc` file in
+// Cursor rule files: where the Agents value served on this machine names cursor, each rule the project holds is also a marked `.mdc` file in
 // `.cursor/rules`, which Cursor loads itself. Run after the settings write, since that is where `--agents` is saved. A key never
 // saved (`default - both`) skips the pass. The stamp's record, told and created lists are written back whatever changed, and a record
 // with every copy gone is `{}`, so the stamp carry never keeps a stale one.
 function writeCursorRules(ctx: Ctx, refused: boolean): void
 {
     if (ctx.args.printPlan || ctx.args.action === 'uninstall') return;
-    if (ctx.agents.source === AGENTS_FLAG_SOURCE && refused) return ctx.log(CURSOR_LOG.notSaved);
+    const unsaved = unsavedFlag(refused, ctx.agentsMine, ctx.agents.source);
+    if (unsaved) return ctx.log(CURSOR_LOG.notSaved(unsaved));
+    // Unknown, not absent: no file, stamp record, told entry, created folder or exclude pair changes.
+    if (ctx.agentsDoubt !== '') return ctx.log(DOUBT_LINE[ctx.agentsDoubt]);
     // A key never saved is no pick and no un-pick: the pass is skipped, the stamp's record and the told entries are carried as they are.
-    if (ctx.agents.source === AGENTS_DEFAULT_SOURCE) return;
-    const picked = ctx.agents.cursor;
+    // The removal of a value the developer held is an un-pick even so: the files that value wrote go with it, and only theirs.
+    const unnamed = ctx.agentsServed.source === AGENTS_DEFAULT_SOURCE;
+    if (unnamed && !(ctx.agentsMine === AGENTS_MINE_REMOVE && ctx.agentsOwnHeld)) return;
+    const picked = !unnamed && ctx.agentsServed.cursor;
+    const differ = unnamed || passDiffers(ctx).cursor;
+    // What a developer's own value writes is recorded in the stamp; a stamp git may track takes no such record, so nothing is written.
+    if (differ && variables.heldByGit(path.join(ctx.claudeDir, 'alfred-code.stamp'))) return ctx.log(picked ? TRACKED_STAMP.written : TRACKED_STAMP.removed);
     // A workspace root writes only its own rules: one a member alone picked is in the root's store, but its text stays with the session
     // start. Left out of the held list, a copy an earlier run wrote and recorded goes as a rule no longer held (the native pass's cut).
     const memberOnly = new Set(ctx.held ? childKeep.memberOnlyRules(ctx.held.rules, ctx.held.keptRules) : []);
@@ -99,17 +127,19 @@ function writeCursorRules(ctx: Ctx, refused: boolean): void
     const done = syncCursorRules({ projectRoot: ctx.projectRoot, mode: picked ? CURSOR_MODE.picked : CURSOR_MODE.unpicked, rules: own,
         memberOnly: all?.filter((rule) => memberOnly.has(rule.name)) ?? [],
         record: ctx.cursorRules ?? stampLayer.readCursorRules(ctx.stampFile), told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs,
-        tracked: trackedAnswer(ctx.projectRoot, ctx.rt, ctx.args.scope, !picked), log: ctx.log });
+        tracked: trackedAnswer(ctx.projectRoot, ctx.rt, ctx.args.scope, differ || !picked), log: ctx.log });
     ctx.cursorRules = done.record;
     ctx.agentRecord = { ...ctx.agentRecord, toldTracked: done.told.sort(), createdDirs: done.created.sort() };
     const exclude = { projectRoot: ctx.projectRoot, rt: ctx.rt, log: ctx.log };
-    if (ctx.args.scope === LOCAL_SCOPE)
+    // A developer's own copies are excluded at every scope: they are on this machine only. A copy a removal leaves keeps its pair.
+    const excluded = ownExcludes(exclude) ?? [];
+    const want = [...new Set([...(differ || ctx.args.scope === LOCAL_SCOPE ? Object.keys(done.record) : []), ...(picked ? [] : excluded)])];
+    if (want.length || excluded.length)
     {
         // A path that could not be looked at leaves the exclude lines as they are: the files may still be there.
-        const copies = regularCopies(ctx.projectRoot, Object.keys(done.record));
+        const copies = regularCopies(ctx.projectRoot, want);
         if (copies !== null) syncExcludes({ ...exclude, want: copies });
     }
-    else if ((ownExcludes(exclude) ?? []).length) syncExcludes({ ...exclude, want: [] });
     const outcomes: ['add' | 'update' | 'remove' | 'keep', string[]][] = [['add', done.written], ['update', done.updated], ['remove', done.removed], ['keep', done.kept]];
     for (const [event, list] of outcomes) for (const name of list) ctx.report[event](CURSOR_KIND, name);
     if (done.written.length || done.updated.length || done.removed.length) ctx.log(CURSOR_LOG.summary(done.written.length, done.updated.length, done.removed.length));
@@ -268,11 +298,14 @@ export function installHooksAndRules(ctx: Ctx): void
         memory: ctx.args.memory ? { value: ctx.args.memory } : null,
         // `--agents <list>`: which agents alfred serves (settings.mts applyEnv 3f).
         agents: ctx.args.agents ? { value: ctx.args.agents } : null,
+        // `--agents-mine`: one developer's own value, and whether git tracks the team's file (settings-env.mts 3g).
+        agentsMine: ctx.agentsMine, agentsTeam: ctx.agentsTeam,
+        heldUnread: Boolean(ctx.heldUnread),
         docsVersioning: {
             value: ctx.args.docsVersioning || ctx.docsVersioningCarry || ctx.docsReseed || '',
             why: ctx.args.docsVersioning ? '--docs-versioning' : ctx.docsVersioningCarry ? 'the old root was kept out of git'
                 : ctx.docsReseed ? `the local scope's own seed, reseeded for ${ctx.args.scope} scope` : '',
-            ...(ctx.versioning.advice ? { seed: ctx.versioning.advice.value } : {}),
+            ...(ctx.versioning.advice && !ctx.heldUnread ? { seed: ctx.versioning.advice.value } : {}),
             firm: Boolean(ctx.versioning.advice && ctx.versioning.advice.firm),
             chain: ctx.versioning.linked ? ctx.versioning.chain : undefined,
             noRepo: Boolean(ctx.versioning.advice && ctx.versioning.advice.noRepo),

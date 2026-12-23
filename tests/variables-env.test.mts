@@ -11,6 +11,7 @@ import { configureView, validateView } from '../scripts/variables-env-view.mts';
 import { realLong, samePath } from '../scripts/test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import * as layout from '../stack/hooks/layout.mts';
+import { BROKEN_LOCAL, UNREAD_TEAM, YOURS_UNKNOWN, layTeam, localText, teamText } from './agents-mine-fixture.mts';
 
 const CATALOG = {
     secret_key_pattern: '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$',
@@ -694,4 +695,31 @@ test('env: no key, no row', () =>
         assert.ok(!got.rows.some((r) => r.key === KEY), JSON.stringify(data));
     }
     assert.ok(!read(project(FULL)).rows.some((r) => r.key === KEY), 'a project with no variables.json');
+});
+
+// The agents lines among the notes of the validate view of a team project.
+function teamNotes(o: Parameters<typeof layTeam>[1]): string[]
+{
+    const p = project(null);
+    layTeam(p.root, o);
+    return validateView(read(p)).split('\n').filter((l) => l.startsWith('agents:') || l.startsWith('team:'));
+}
+
+test('env view: the validate view carries the two agents lines as notes (D15)', () =>
+{
+    assert.deepStrictEqual(teamNotes({ team: teamText('claude'), local: localText('cursor') }),
+        ['agents: cursor (yours, .claude/settings.local.json)', 'team: claude (.alfred/variables.json)']);
+    assert.deepStrictEqual(teamNotes({ team: teamText('claude') }), []);
+    assert.deepStrictEqual(teamNotes({ team: teamText('claude'), local: localText('cursor'), tracked: false }), []);
+});
+
+test('env view: a file that gives no value is unknown in the validate notes', () =>
+{
+    for (const [text, why] of UNREAD_TEAM)
+    {
+        const notes = teamNotes({ team: text });
+        assert.strictEqual(notes.length, 1, text);
+        assert.match(notes[0] as string, new RegExp(`^agents: unknown - variables\\.json cannot be read \\(${why}\\)$`), text);
+    }
+    assert.deepStrictEqual(teamNotes({ team: teamText('claude'), local: BROKEN_LOCAL }), [`agents: ${YOURS_UNKNOWN}`, 'team: claude (.alfred/variables.json)']);
 });

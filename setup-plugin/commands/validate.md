@@ -405,7 +405,7 @@ dormancy alone is never a removal argument.
 
 Step 8's accepted environment rows
 are applied here too - the `accept` value of each MISSING and INVALID one with ONE `node "$TMP/repo/scripts/variables.js" set --root . --scope
-<scope> <KEY>=<value> ...`, which writes each where it takes effect and names the file; an OLD NAME or RETIRED key as a
+<scope> <KEY>=<value> ...`, which writes each where it takes effect and names the file (an `accept` that ends `--mine` is the developer's own value, never in that call: run `node "$TMP/repo/scripts/variables.js" set --root . --scope <scope> <KEY>=<value> ... --mine` for those rows alone); an OLD NAME or RETIRED key as a
 merge on the settings file that holds it, touching ONLY those keys (a RETIRED key that folds - its `accept` reads `add <entry> to <into>, then drop`, and its `reason` names `fold <into>=<entry>` - adds the entry to its `into` csv first, so the switch it held stays off) - and named in the post-check the same way an added
 artifact is. An accepted
 MISSING `ALFRED_CODE_DOCS_VERSIONING` row is the one exception: never fold it into that

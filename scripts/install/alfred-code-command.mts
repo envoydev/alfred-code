@@ -33,6 +33,7 @@ import * as stampLayer from './stamp-command.mts';
 import { HOOKS_OFF_KEY } from './hooks-off-constants.mts';
 import { withoutProtective } from './hooks-off-merge.mts';
 import * as workspace from './workspace.mts';
+import { hasMarker } from './native-rules.mts';
 import * as fixedRoot from './fixed-root.mts';
 import * as runtime from './runtime.mts';
 import { snapshotSessionError } from './run-session.mts';
@@ -52,6 +53,7 @@ import { leavingLocalReseed } from './alfred-code-steps.mts';
 import { dropAndClosure, layersAndStamp, listsStep } from './alfred-code-steps-2.mts';
 import { ownCopies } from './move-aside.mts';
 import { agentsStep, malformedRefusal } from './agents-step.mts';
+import { heldUnread } from '../../stack/hooks/layout-variables.mts';
 export { SECRET_DENY, SHIPPED_DENY, HOOK_ENGINES, HOOK_MODULES } from './alfred-code-lists.mts';
 export { forgeCliStep } from './alfred-code-hooks.mts';
 export { releaseVersion, runSelectionPlugins } from './alfred-code-ledger.mts';
@@ -74,6 +76,51 @@ Named flags (any order, each optional): ${FLAG_LIST}
 What each flag does is documented where it is set: the guided /alfred-code:init, :update,
 :configure and :validate commands (setup-plugin/commands/) name every flag they pass inline, and
 the repo's AGENTS.md covers the install surface end to end.`;
+// A stamp's `scope:` line as the CLI names scopes (a 1.x `global` is `user`), not yet checked against them.
+const stampedScope = (raw: string): string => (raw.toLowerCase() === 'global' ? 'user' : raw.toLowerCase());
+/**
+ * The scope a run takes: the flag, else the stamp's when it is one of the three, else `local` for an install with nothing before
+ * it and `project` otherwise. The one rule for the run itself and for the check that runs before the scope is settled.
+ */
+function runScope(args: { scope: string; action: string }, stampScope: string, firstInstall: boolean): string
+{
+    if (args.scope) return args.scope;
+    const stamped = stampedScope(stampScope);
+    return stamped && ENUMS.scope.values.includes(stamped) ? stamped : args.action === 'install' && firstInstall ? 'local' : 'project';
+}
+/**
+ * What a workspace's top root holds as its own, and the line to say where it held none of the always-on rules; null where this
+ * project is no such root. A root is one with a joined child, the answered role, or a rule held for members, and no parent -
+ * a root whose last child left, or with the workspace switched off, is one still.
+ *
+ * Its own: the locked always-on rules, a rule its store records that is not held for members (the test `addToStore` uses), and
+ * one with a marked native copy that no child's keep asks for - a root writes none for a rule a member alone picked. A release
+ * that marked the root's own rules as held for a member pruned them.
+ */
+function rootRules(ctx: InstallerContext): { own: Set<string>; notice: string | null } | null
+{
+    if (ctx.wsPrep.parent) return null;
+    const { view, record } = workspace.readWorkspace(ctx.projectRoot, { dataRoot: ctx.dataInfo.root });
+    const held = ((ctx.stampFile && stampLayer.readMemberPicks(ctx.stampFile)) || []).filter((line) => line.startsWith('rule ')).map((line) => line.slice(5));
+    if (view.parent || !(view.children.length || record.role === 'root' || held.length)) return null;
+    const marked = (name: string): boolean =>
+    {
+        const file = path.join(ctx.claudeDir, 'rules', `${name}.md`);
+        try { return fs.lstatSync(file).isFile() && hasMarker(fs.readFileSync(file, 'utf8')); }
+        catch { return false; }
+    };
+    const always = (ctx.always.rules || []) as string[];
+    const recorded = Object.keys(((ctx.stampFile && stampLayer.readLibrary(ctx.stampFile)) || {}).rules || {});
+    const strayed = held.filter((name) => !marked(name));
+    // A rule kept for a set-aside child has a marked copy too, and is not the root's for that.
+    const kept = new Set([...((ctx.stampFile && stampLayer.readKeptOnly(ctx.stampFile)) || []), ...Object.values(view.keptFor || {}).flat()]);
+    const own = new Set([...always, ...recorded.filter((name) => !held.includes(name)), ...held.filter((name) => marked(name) && !kept.has(`rule ${name}`))].map((name) => `rule ${name}`));
+    // Read from the stamp, not from the run's lines: a selection that names no rule says nothing about what the root holds.
+    if (!ctx.stampFile || !always.length || !always.every((name) => !recorded.includes(name) || strayed.includes(name))) return { own, notice: null };
+    const named = strayed.filter((name) => !always.includes(name)).join(', ');
+    const beyond = named ? `${named} stands for members only, and the root may have picked ${named}` : 'A stack rule the root picked beyond these may be recorded nowhere';
+    return { own, notice: `  !! workspace: this root did not hold the always-on rules as its own - they are added now. ${beyond}: add it with /alfred-code:configure` };
+}
 // D1: the frozen twins are gone; the setting that chose them refuses.
 const SHELL_SEED_RETIRED = 'the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer';
 
@@ -165,8 +212,10 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
     };
     for (const r of ctx.dataInfo.refused) log(ctx, `data root: ALFRED_CODE_DATA_PATH '${r.raw}' in ${r.file} refused (${r.why}) - not read; remove the value`);
     // A saved ALFRED_CODE_AGENTS the reader cannot take stops the run here, before its first write (the account-file recovery
-    // and the core plugin refresh below); --agents writes over it, and a read-only run reads both agents (agentsStep).
-    const agentsRefusal = malformedRefusal({ projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, configDir: ctx.configDir, args: ctx.args });
+    // and the core plugin refresh below); a flag that writes over it lifts that, and a read-only run reads both agents (agentsStep).
+    // The scope is not settled yet, so the line takes it as the run will: the flag, else the stamp's, else `local` for a first install.
+    const scopeSoFar = runScope(ctx.args, dataStamp ? stampLayer.readStampScope(dataStamp) : '', !dataStamp);
+    const agentsRefusal = malformedRefusal({ projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, configDir: ctx.configDir, args: { ...ctx.args, scope: scopeSoFar } });
     if (agentsRefusal) { err(`${agentsRefusal}\n`); return 1; }
     // F1 (matrix 2.1.5 7e): the claude CLI replaces an account file it cannot parse (a 0-byte one too) at its first plugin
     // or mcp call and keeps the old one under backups/ in its config folder (measured on 2.1.284; `--version` leaves it
@@ -271,14 +320,14 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
         if (!ctx.args.scope)
         {
             const rawStamped = ctx.stampFile ? stampLayer.readStampScope(ctx.stampFile) : '';
-            const stamped = rawStamped.toLowerCase() === 'global' ? 'user' : rawStamped.toLowerCase();
+            const stamped = stampedScope(rawStamped);
             // m2 (I3 minor): the stamp's `scope:` line reaches the CLI unvalidated otherwise - a
             // hand-edited or corrupted stamp (`scope: bogus`, or un-lowercased `scope: Global`) must
             // never flow straight into `claude plugin install ... --scope <value>`. m3: nor into this
             // log, which the model reads as tool output - named by its length only, the N1 rule.
             if (stamped && !ENUMS.scope.values.includes(stamped))
             { log(ctx, `  scope: the stamp's scope line (${rawStamped.length} chars) is not project|user|local - falling back to project`); }
-            ctx.args.scope = stamped && ENUMS.scope.values.includes(stamped) ? stamped : ctx.args.action === 'install' && !ctx.stampFile && !ctx.legacyUnstamped ? 'local' : 'project';
+            ctx.args.scope = runScope(ctx.args, rawStamped, !ctx.stampFile && !ctx.legacyUnstamped);
         }
         ctx.cliScope = ctx.args.scope;
         // THE ONE-TIME MOVE (fixed-root.mts), before the run's first write into the project and AFTER the scope is
@@ -293,6 +342,8 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
 
         log(ctx, `action: ${ctx.args.action} [scope=${ctx.args.scope}, account=${ctx.configDir}]`);
         agentsStep(ctx);
+        // A held variables file that gives no values: no later step takes a default in its place.
+        ctx.heldUnread = heldUnread(ctx.projectRoot, { env: { CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: ctx.dataInfo.root });
         if (ctx.legacyUnstamped) log(ctx, 'no stamp: an unstamped legacy install - its picks are read from disk, an old name under its new one');
 
         // --seats-route: the switch. A local settings file the stack cannot write refuses it, and the run goes on as if the flag
@@ -342,7 +393,10 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             const localOff = typeof localOffValue === 'string' ? localOffValue : null;
             const offListReset = ctx.priorLedger === null && !ctx.routes.hooks && plugins.corePluginOn(ctx.routes);
             const backView = offListReset && localOff !== null ? { ...readView, env: { ...(readView.env || {}), [HOOKS_OFF_KEY]: withoutProtective(localOff, PROTECTIVE) } } : readView;
+            const atRoot = rootRules(ctx);
+            if (atRoot?.notice) log(ctx, atRoot.notice);
             const back = selection.readBack({
+                workspaceRoot: atRoot !== null,
                 claudeDir: ctx.claudeDir, skillsDir: ctx.skillsDir, agentsDir: ctx.agentsDir, linked: ctx.recorded.map((e: LinkRow) => lineOfLink(ctx, e)),
                 foreignSkill: ctx.skillCheck.foreign,
                 keptUnpicked: unpickedKeep({ picked: lastPicked, records: ctx.records, skillsDir: ctx.skillsDir, agentsDir: ctx.agentsDir, renamed: ctx.manifest.renamed, seat: { records: ctx.records, agentsDir: ctx.agentsDir, sourceDir: ctx.resolved.dir, render: copyRender({ routes: ctx.routes }, 'agent'), coreSeats: stampLayer.readSeatsRoute(ctx.stampFile) === 'plugin' } }),
@@ -361,7 +415,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 ledgerSeats: [...new Set(ledgerDeny.map((d) => stackSeat(d.entry)).filter((seat): seat is string => Boolean(seat)))],
                 // A member's own pick held here is never the root's - a fresh walk too, for an add its last stamp write lost.
                 held: [...((ctx.stampFile && stampLayer.readMemberPicks(ctx.stampFile)) || []), ...(ctx.wsPrep.on && !ctx.wsPrep.parent ? workspace.memberPicks(ctx.projectRoot, { seatsRoute: stampLayer.readSeatsRoute(ctx.stampFile) || 'library' }).lines
-                    .filter((l) => !(((lastPicked as Record<string, string[] | undefined> | null) || {})[`${l.split(' ')[0]}s`] || []).some((e: string) => e.split('@')[0] === l.split(' ')[1])) : [])],
+                    .filter((l) => !(((lastPicked as Record<string, string[] | undefined> | null) || {})[`${l.split(' ')[0]}s`] || []).some((e: string) => e.split('@')[0] === l.split(' ')[1])) : [])].filter((l) => !atRoot?.own.has(l)),
                 always: ctx.always, marketplace: ctx.market, said: ctx.renaming.said, owed: ctx.renaming.owed, scope: ctx.cliScope, isOn: engineOn({ configDir: ctx.configDir, claudeDir: ctx.claudeDir }), log: (m: string) => log(ctx, m),
                 sharedOnlyDeny: (ctx.leavingLocal && ctx.args.printPlan ? 'local' : ctx.args.scope) === 'local' ? settings.sharedOnlyDeny(ctx.claudeDir) : [],
                 inertSeats: [...ctx.manifest.agents, ...ctx.manifest.retired.agents].map((f) => f.replace(/\.md$/, '')).concat(Object.keys((ctx.manifest.renamed || {}).agents || {})),
@@ -398,7 +452,9 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             // The locked always-on rules and skills join it now too: the first update adopts them whatever the file
             // said, so leaving them to it made the install and its first update disagree (burn-down Task 5's finding).
             // An always seat stays the selection's word - its off-switch is the deny the walk's answer writes.
-            const adoptedSel = selection.adoptAlways({ lines: closedSel, always: ctx.always, log: (m: string) => log(ctx, m), coreOn: false, label: 'selection' });
+            const atRoot = rootRules(ctx);
+            if (atRoot?.notice) log(ctx, atRoot.notice);
+            const adoptedSel = selection.adoptAlways({ lines: closedSel, always: ctx.always, log: (m: string) => log(ctx, m), coreOn: false, label: 'selection', workspaceRoot: atRoot !== null });
             if (adoptedSel.length > closedSel.length) closedSel = selection.closeSelection(adoptedSel, { graph: selGraph, log: (m: string) => log(ctx, m) });
             const chosen = selection.parseSelection(closedSel.join('\n'));
             ctx.picked = chosen;

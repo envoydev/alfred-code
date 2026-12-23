@@ -16,6 +16,7 @@ import * as stamp from './stamp-command.mts';
 import * as childKeep from './child-keep.mts';
 import * as nativeRules from './native-rules.mts';
 import { stackSkillsOf, relOnDisk } from './child-skills.mts';
+import * as layout from '../../stack/hooks/layout.mts';
 import { trimWant } from './children-only-read.mts';
 import * as childrenOnly from './children-only-constants.mts';
 import * as hide from '../workspace-include/hide.mts';
@@ -29,7 +30,7 @@ export type Log = (line: string) => void;
 /** ledger rows, a key at the hash of its value */
 export type Rows = Record<string, string>;
 /** the installer run's context, as far as this file reads it */
-export type Ctx = { projectRoot: string, claudeDir: string, env: NodeJS.ProcessEnv, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, linkedSkills?: string[] | undefined, held?: { keepOnly: string[] } | null | undefined, lists: { rules: string[] }, localBad?: boolean | undefined, log: Log, note: Log, report?: import('./settings-keys.mts').Report | null | undefined };
+export type Ctx = { projectRoot: string, claudeDir: string, env: NodeJS.ProcessEnv, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, linkedSkills?: string[] | undefined, heldUnread?: unknown, held?: { keepOnly: string[] } | null | undefined, lists: { rules: string[] }, localBad?: boolean | undefined, log: Log, note: Log, report?: import('./settings-keys.mts').Report | null | undefined };
 export type SkillKeys = { want: Record<string, string>, said: string[] };
 
 const bare = (file: string): string => file.replace(/\.md$/, '');
@@ -68,6 +69,15 @@ function bareKeysInEffect(ctx: Ctx, names: string[], prior: Rows): Set<string>
     return new Set(names.filter((name) => !Object.hasOwn(over, name) || (over[name] === childrenOnly.NAME_ONLY && ours(name))));
 }
 
+// The trims the file holds under the stack's own rows.
+function trimsHeld(ctx: Ctx, prior: Rows): Record<string, string>
+{
+    const nameOnlyHash = settingsKeys.valueRow(childrenOnly.NAME_ONLY);
+    return Object.fromEntries(Object.entries(fileOverrides(ctx) ?? {})
+        .filter(([name, value]) => value === childrenOnly.NAME_ONLY && prior[settingsKeys.keyRow(OBJECT_PATH.skillOverrides, name)] === nameOnlyHash)
+        .map(([name]) => [name, childrenOnly.NAME_ONLY]));
+}
+
 // The `skillOverrides` keys of the running project: { want, said }. `want` holds `'<rel>:<name>'` at 'off' (at 'on' for a trimmed skill, below) for each skill a
 // child below holds as the stack's that this run links into the root's own `.claude/skills` (`ctx.linkedSkills`, the names of
 // the link step's want - a member pick the root links is one, a store item kept for a set-aside child alone is not), and
@@ -82,7 +92,10 @@ export function skillKeys(ctx: Ctx, { prior = {} }: { prior?: Rows } = {}): Skil
     const children = hide.belowRows(rows).map((row) => ({ rel: relOnDisk(top, row.root, row.rel), skills: stackSkillsOf(row.root) }));
     const hiddenKeys = hide.hiddenSkillKeys({ children, listed: ctx.linkedSkills || [] });
     let trims;
-    try { trims = trimWant(ctx); }
+    // An unread variables file hides the trim switch: the trims an earlier run wrote stay, and none is added.
+    if (ctx.heldUnread && layout.variablesOf(ctx.projectRoot, { env: { ...ctx.env, CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: ctx.dataInfo.root }).from[childrenOnly.ROOT_SKILLS.key] !== 'settings.local.json')
+        trims = { want: trimsHeld(ctx, prior), said: [] };
+    else try { trims = trimWant(ctx); }
     catch (err) { trims = { want: {}, said: [childrenOnly.failureLine((err as Error).message)] }; }
     const shown = bareKeysInEffect(ctx, Object.keys(trims.want), prior);
     const hidden = Object.fromEntries(hiddenKeys.map((key) => [key, shown.has(skillNameOf(key)) ? SKILL_SHOWN : SKILL_HIDDEN]));

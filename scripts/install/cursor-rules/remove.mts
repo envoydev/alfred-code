@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CURSOR_RULES_DIR, CURSOR_RULE_EXT, hasMarker } from '../../../stack/hooks/rules-session-read.mts';
 import { ownExcludes, syncExcludes } from './exclude.mts';
-import { ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOCAL_SCOPE, LOG, MODE, WHY_KEPT } from './constants.mts';
+import { ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOG, MODE, WHY_KEPT } from './constants.mts';
 import { answerOf, look, regularCopies, removeMadeFolder, rulesInsideProject, stateOf, trackedAnswer, unlinkFile } from './disk.mts';
 import { cursorRulePlan, isPlainName } from './plan.mts';
 import type { RemoveInput, RemoveResult } from './types.mts';
@@ -89,7 +89,8 @@ export function removeCursorRules(o: RemoveInput): RemoveResult
         nameUnrecorded(o, rulesAt);
     }
     if (removeMadeFolder({ entry: FOLDER_RULES, at: rulesAt, created: out.created, log: o.log, guard: o.guard }) === 'failed') out.failed = true;
-    if (o.excludes && o.scope === LOCAL_SCOPE)
+    // At every scope: a developer's own copies are excluded outside local too, and only the stack's own pairs are touched.
+    if (o.excludes)
     {
         // A copy that is still a regular file keeps its pair; a path that could not be looked at leaves every pair as it is.
         const own = ownExcludes({ projectRoot: o.projectRoot, rt: o.rt }) ?? [];

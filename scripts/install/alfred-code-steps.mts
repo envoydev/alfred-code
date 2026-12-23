@@ -59,7 +59,8 @@ export function leavingLocalReseed(ctx: InstallerContext): void
         const seeds = Object.fromEntries(rows.filter((r: EnvRow) => r.seed !== false).map((r: EnvRow) => [r.key, [r.default, ...(r.former_defaults || [])]]));
         const docsAt = copy.resolveDocsRoot(ctx.projectRoot, ctx.args.scope);
         const varsFile = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root });
-        if (!ctx.args.docsVersioning)
+        // Over an unread variables file a reseed would outrank the answer that file holds.
+        if (!ctx.args.docsVersioning && !ctx.heldUnread)
         {
             try
             {

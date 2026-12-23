@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import * as variablesModule from '../scripts/install/variables.mts';
+import { parse } from '../scripts/variables-command.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { heldValues, heldFile } from './variables-fixture.mts';
 import { seedRun, POSIX_ONLY } from '../scripts/seed-sandbox.mts';
@@ -19,6 +20,7 @@ interface SetOptions
     env?: Env;
     log?: (line: string) => void;
     team?: boolean;
+    teamKeys?: string[];
 }
 interface SetResult
 {
@@ -200,7 +202,7 @@ test('a local-scope set on a git-tracked .variables writes nothing and prints th
     const got = variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'local', log });
     assert.deepStrictEqual(got, { written: [], toLocal: [], toSettings: [], refused: ['ALFRED_CODE_HISTORY'] });
     assert.strictEqual(read(varsOf(root)), 'ALFRED_CODE_HISTORY=5\n', 'byte-identical');
-    assert.ok(log.lines.includes('!! variables: ALFRED_CODE_HISTORY - .variables is tracked here; change it with the team (no .variables.local yet)'), log.lines.join('\n'));
+    assert.ok(log.lines.includes('!! variables: ALFRED_CODE_HISTORY - .variables is tracked here; change it with the team'), log.lines.join('\n'));
     // The same set at project scope writes: the team's file is the place.
     assert.deepStrictEqual(variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'project', log: () => {} }).written, ['ALFRED_CODE_HISTORY']);
 });
@@ -218,9 +220,23 @@ test('a local-scope set over a git-tracked variables.json with no .variables ref
     assert.deepStrictEqual(got, { written: [], toLocal: [], toSettings: [], refused: ['ALFRED_CODE_HISTORY'] });
     assert.strictEqual(read(jsonOf(root)), '{\n  "History": "5"\n}\n', 'byte-identical');
     assert.strictEqual(read(varsOf(root)), null, 'no .variables made');
-    assert.ok(log.lines.includes('!! variables: ALFRED_CODE_HISTORY - variables.json is tracked here; change it with the team (no variables.json.local yet)'), log.lines.join('\n'));
+    assert.ok(log.lines.includes('!! variables: ALFRED_CODE_HISTORY - variables.json is tracked here; change it with the team'), log.lines.join('\n'));
     // Project scope writes: the team's file is the place.
     assert.deepStrictEqual(variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'project', log: () => {} }).written, ['ALFRED_CODE_HISTORY']);
+});
+
+test('set: the agents key refused at local scope with a tracked file names --mine', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(jsonOf(root), '{\n  "Agents": ["claude"]\n}\n');
+    git(root, 'init', '-q');
+    commitTracked(root, '.alfred/variables.json');
+    const log = logger();
+    const got = variables.set(root, ['ALFRED_CODE_AGENTS=cursor'], { env, scope: 'local', log });
+    assert.deepStrictEqual(got.refused, ['ALFRED_CODE_AGENTS']);
+    assert.strictEqual(read(jsonOf(root)), '{\n  "Agents": ["claude"]\n}\n', 'byte-identical');
+    assert.ok(log.lines.includes('!! variables: ALFRED_CODE_AGENTS - variables.json is tracked here; change it with the team - to choose for yourself alone, add --mine'), log.lines.join('\n'));
 });
 
 test('a local-scope set over a tracked variables.json deleted from the working tree refuses and does not re-create it', (t) =>
@@ -327,6 +343,335 @@ test('set ALFRED_CODE_AGENTS takes the canonical values only: a malformed one ex
         assert.strictEqual(heldValues(dataOf(root)).ALFRED_CODE_AGENTS, good);
     }
     assert.strictEqual(cli(['set', '--root', root, 'ALFRED_CODE_AGENTS='], env).status, 0, 'an empty value removes the key');
+});
+
+// --mine (one developer's own agents value) and the team write beside it. HOME is the throwaway folder, so no global git
+// excludes file of this machine answers for settings.local.json.
+const TEAM_FILE = '{\n  "Agents": [\n    "claude"\n  ]\n}\n';
+const LOCAL_REL = '.claude/settings.local.json';
+function teamProject(t: TestContext, { tracked = true, ignored = true, held = TEAM_FILE, local }: { tracked?: boolean; ignored?: boolean; held?: string; local?: string | Record<string, string> } = {})
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(jsonOf(root), held);
+    git(root, 'init', '-q');
+    if (tracked) commitTracked(root, '.alfred/variables.json');
+    put(path.join(root, '.git', 'info', 'exclude'), ignored ? `${LOCAL_REL}\n` : '');
+    if (local !== undefined) put(localOf(root), typeof local === 'string' ? local : `${JSON.stringify({ env: local }, null, 2)}\n`);
+    const run = (words: string[], more: Env = {}) =>
+        cli(['set', '--root', root, ...words], { ...env, HOME: dir, ...more });
+    const bytes = () => ({ held: read(jsonOf(root)), local: read(localOf(root)) });
+    return { dir, root, env, run, bytes };
+}
+const localEnv = (root: string): Record<string, string> => (JSON.parse(read(localOf(root)) ?? '{}') as { env?: Record<string, string> }).env ?? {};
+const GIT_REAL = process.platform === 'win32' ? '' : execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+// A git on PATH that fails the one call `match` names and passes every other through.
+function brokenGit(dir: string, match: string): Env
+{
+    const bin = path.join(dir, `bin${fs.readdirSync(dir).length}`);
+    put(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in ${match}) exit 128;; esac\nexec ${GIT_REAL} "$@"\n`);
+    fs.chmodSync(path.join(bin, 'git'), 0o755);
+    return { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` };
+}
+const MINE_SET = 'variables: ALFRED_CODE_AGENTS set in .claude/settings.local.json (it overrides variables.json here)';
+
+test('set --mine writes ALFRED_CODE_AGENTS into settings.local.json in a team project, variables.json unchanged', (t) =>
+{
+    const p = teamProject(t);
+    const first = p.run(['ALFRED_CODE_AGENTS=cursor', '--mine']);
+    assert.strictEqual(first.status, 0, first.stdout + first.stderr);
+    assert.ok(first.stdout.includes(MINE_SET), first.stdout);
+    assert.strictEqual(localEnv(p.root).ALFRED_CODE_AGENTS, 'cursor');
+    assert.strictEqual(read(jsonOf(p.root)), TEAM_FILE);
+    const before = p.bytes();
+    const again = p.run(['ALFRED_CODE_AGENTS=cursor', '--mine']);
+    assert.strictEqual(again.status, 0, again.stdout + again.stderr);
+    assert.deepStrictEqual(p.bytes(), before);
+});
+
+test('set --mine keeps the rest of settings.local.json, and serves a local-scope run', (t) =>
+{
+    const p = teamProject(t, { local: '{\n  "permissions": { "allow": ["Bash(ls)"] },\n  "env": { "MY_KEY": "a", "ALFRED_CODE_AGENTS": "Cursor" }\n}\n' });
+    const run = p.run(['--scope', 'local', 'ALFRED_CODE_AGENTS=claude,cursor', '--mine']);
+    assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+    assert.deepStrictEqual(JSON.parse(read(localOf(p.root)) ?? ''), { permissions: { allow: ['Bash(ls)'] }, env: { MY_KEY: 'a', ALFRED_CODE_AGENTS: 'claude,cursor' } });
+    assert.strictEqual(read(jsonOf(p.root)), TEAM_FILE);
+});
+
+test('set --mine refuses outside a team project with the D3.1 line', (t) =>
+{
+    const p = teamProject(t, { tracked: false, local: { MY_KEY: 'a' } });
+    const before = p.bytes();
+    const run = p.run(['ALFRED_CODE_AGENTS=cursor', '--mine']);
+    assert.strictEqual(run.status, 1, run.stdout + run.stderr);
+    assert.ok((run.stdout + run.stderr).includes("!! agents: variables.json is not the team's here - pass --agents"), run.stdout + run.stderr);
+    assert.deepStrictEqual(p.bytes(), before);
+});
+
+const MINE_REFUSED: { what: string; line: string; lay?: Parameters<typeof teamProject>[1]; git?: string; words?: string[]; broken?: 'project' }[] = [
+    { what: 'a git that cannot say whose the file is', line: "!! agents: git could not say whether variables.json is the team's here - your own choice is not written", git: '*ls-files*' },
+    { what: 'a git that cannot say whether it is tracked', line: '!! agents: git could not say whether .claude/settings.local.json is tracked - your own choice is not written', git: '*ls-files*icase*' },
+    { what: 'no ignore rule', line: '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore', lay: { ignored: false } },
+    { what: 'a git that cannot say whether it is ignored', line: '!! agents: git could not say whether .claude/settings.local.json is ignored - your own choice is not written', git: '*check-ignore*settings.local.json*' },
+    { what: 'a settings.local.json that is not JSON', line: '!! agents: .claude/settings.local.json is not valid JSON - your own choice is not written', lay: { local: '{' } },
+    { what: 'a team file that cannot be read', line: '!! agents: variables.json cannot be read - your own choice is not written', lay: { held: '{' } },
+    // With no team key, a settings.json that does not parse may hold the value: the installer refuses there, and so does this verb.
+    { what: 'a broken .claude/settings.json over no team key', line: '!! agents: .claude/settings.json cannot be read - your own choice is not written', lay: { held: '{}\n' }, broken: 'project' },
+    { what: 'a value that is none of the three', line: "ALFRED_CODE_AGENTS is 'Cursor' - it takes claude, cursor or claude,cursor", words: ['ALFRED_CODE_AGENTS=Cursor', '--mine'] },
+    { what: 'another key beside it', line: '!! variables: ALFRED_CODE_MEMORY - --mine takes ALFRED_CODE_AGENTS alone - not written', words: ['ALFRED_CODE_AGENTS=cursor', 'ALFRED_CODE_MEMORY=docs', '--mine'] },
+    { what: 'docs versioning alone', line: '!! variables: ALFRED_CODE_DOCS_VERSIONING - --mine takes ALFRED_CODE_AGENTS alone - not written', words: ['ALFRED_CODE_DOCS_VERSIONING=git', '--mine'] },
+];
+for (const c of MINE_REFUSED)
+    test(`set --mine with ${c.what} exits 1 and writes nothing`, c.git ? POSIX_ONLY : {}, (t) =>
+    {
+        const p = teamProject(t, { local: { MY_KEY: 'a' }, ...c.lay });
+        if (c.broken) put(path.join(p.root, '.claude', 'settings.json'), '{');
+        const before = p.bytes();
+        for (const words of [c.words ?? ['ALFRED_CODE_AGENTS=cursor', '--mine'], ...(c.words ? [] : [['ALFRED_CODE_AGENTS=', '--mine']])])
+        {
+            const run = p.run(words, c.git ? brokenGit(p.dir, c.git) : {});
+            assert.strictEqual(run.status, 1, run.stdout + run.stderr);
+            assert.ok((run.stdout + run.stderr).includes(c.line), run.stdout + run.stderr);
+            assert.deepStrictEqual(p.bytes(), before);
+        }
+    });
+
+// The value written and removed stands in settings.local.json, which outranks the account file: a broken one is said only.
+test('set --mine writes and removes over a broken account settings.json, and says it cannot be read', (t) =>
+{
+    const p = teamProject(t, { held: '{}\n', local: { MY_KEY: 'a' } });
+    put(path.join(p.env.CLAUDE_CONFIG_DIR ?? path.join(p.dir, '.claude'), 'settings.json'), '{');
+    for (const [word, held] of [['ALFRED_CODE_AGENTS=cursor', 'cursor'], ['ALFRED_CODE_AGENTS=', undefined]] as const)
+    {
+        const run = p.run([word, '--mine']);
+        assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+        assert.match(run.stdout, /!! agents: the account settings\.json cannot be read \(not valid JSON\)/);
+        assert.strictEqual(localEnv(p.root).ALFRED_CODE_AGENTS, held);
+    }
+});
+
+// Every file of the project but git's own, a link by its target, and what git says of the tree.
+function treeOf(root: string): { files: Record<string, string>; status: string }
+{
+    const files: Record<string, string> = {};
+    const walk = (dir: string): void =>
+    {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true }))
+        {
+            const at = path.join(dir, entry.name);
+            const rel = path.relative(root, at).split(path.sep).join('/');
+            if (entry.isSymbolicLink()) files[rel] = `-> ${fs.readlinkSync(at)}`;
+            else if (entry.isDirectory()) { if (entry.name !== '.git') walk(at); }
+            else files[rel] = fs.readFileSync(at, 'utf8');
+        }
+    };
+    walk(root);
+    return { files, status: String(git(root, 'status', '--porcelain')) };
+}
+// Both --mine calls, the write and the removal, refused with `line`, the tree and git status as they were.
+function refusesBoth(p: ReturnType<typeof teamProject>, line: string): void
+{
+    const before = treeOf(p.root);
+    for (const word of ['ALFRED_CODE_AGENTS=cursor', 'ALFRED_CODE_AGENTS='])
+    {
+        const run = p.run([word, '--mine']);
+        assert.strictEqual(run.status, 1, run.stdout + run.stderr);
+        assert.ok((run.stdout + run.stderr).includes(line), run.stdout + run.stderr);
+        assert.deepStrictEqual(treeOf(p.root), before);
+    }
+}
+
+const LINK_LINE = '!! agents: .claude/settings.local.json is a link - your own choice is not written; replace the link with a plain file';
+const LINKS: [string, string, { commit?: boolean; make?: boolean; ignore?: string }][] = [
+    ['a tracked settings.json', 'settings.json', { commit: true }],
+    ['a tracked shared/dev.json', '../shared/dev.json', { commit: true }],
+    ['an ignored file', 'own.json', { ignore: '.claude/own.json' }],
+    ['nothing (a dangling link)', '../shared/gone.json', { make: false }],
+];
+for (const [what, target, { commit = false, make = true, ignore }] of LINKS)
+    test(`set --mine over a settings.local.json that links to ${what} writes nothing`, POSIX_ONLY, (t) =>
+    {
+        const p = teamProject(t);
+        const at = path.resolve(p.root, '.claude', target);
+        fs.mkdirSync(path.dirname(at), { recursive: true }); // the folder is there, so a write through a dangling link would land
+        if (make) put(at, '{ "env": { "MY_KEY": "a" } }\n');
+        if (commit) commitTracked(p.root, path.relative(p.root, at));
+        if (ignore) fs.appendFileSync(path.join(p.root, '.git', 'info', 'exclude'), `${ignore}\n`);
+        fs.symlinkSync(target, localOf(p.root));
+        refusesBoth(p, LINK_LINE);
+        assert.strictEqual(fs.existsSync(at), make, 'a dangling link creates nothing');
+    });
+
+const TRACKED_LINE = '!! agents: .claude/settings.local.json is tracked by git - git rm --cached it - your own choice is not written';
+test('set --mine over a tracked settings.local.json gives the git rm --cached advice, not the ignore one', (t) =>
+{
+    const p = teamProject(t, { local: { MY_KEY: 'a' } });
+    commitTracked(p.root, LOCAL_REL);
+    refusesBoth(p, TRACKED_LINE);
+});
+
+const caseBlind = (): boolean =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-case-'));
+    try { fs.writeFileSync(path.join(dir, 'a'), ''); return fs.existsSync(path.join(dir, 'A')); }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+test('set --mine over a settings.local.json git tracks under another case writes nothing', { skip: caseBlind() ? false : 'this disk tells the two names apart' }, (t) =>
+{
+    const p = teamProject(t);
+    put(path.join(p.root, '.claude', 'Settings.local.json'), '{ "env": { "MY_KEY": "a" } }\n');
+    commitTracked(p.root, '.claude/Settings.local.json');
+    refusesBoth(p, TRACKED_LINE);
+});
+
+for (const [what, text] of [['a string', '{ "env": "x" }\n'], ['a list', '{ "env": ["x"] }\n']] as const)
+    test(`set --mine over an env that is ${what} writes nothing`, (t) =>
+    {
+        refusesBoth(teamProject(t, { local: text }), '!! agents: .claude/settings.local.json is not usable (its env is not an object) - your own choice is not written');
+    });
+
+for (const [what, text] of [['empty', ''], ['whitespace only', ' \n\n']] as const)
+    test(`a settings.local.json that is ${what} reads as no settings: --mine writes it, a removal finds nothing`, (t) =>
+    {
+        const p = teamProject(t, { local: text });
+        const none = p.run(['ALFRED_CODE_AGENTS=', '--mine']);
+        assert.strictEqual(none.status, 0, none.stdout + none.stderr);
+        assert.ok(none.stdout.includes('agents: no choice of yours is held here - nothing removed'), none.stdout);
+        assert.strictEqual(read(localOf(p.root)), text);
+        const team = p.run(['--scope', 'project', 'ALFRED_CODE_AGENTS=claude,cursor']);
+        assert.strictEqual(team.status, 0, team.stdout + team.stderr);
+        assert.strictEqual(read(localOf(p.root)), text);
+        const run = p.run(['ALFRED_CODE_AGENTS=cursor', '--mine']);
+        assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+        assert.deepStrictEqual(localEnv(p.root), { ALFRED_CODE_AGENTS: 'cursor' });
+    });
+
+test('set of the agents key over a tracked .variables and an ignored variables.json refuses and keeps the developer\'s value', (t) =>
+{
+    const p = teamProject(t, { tracked: false, local: { ALFRED_CODE_AGENTS: 'cursor' } });
+    put(varsOf(p.root), 'ALFRED_CODE_AGENTS=claude\n');
+    commitTracked(p.root, '.alfred/.variables');
+    fs.appendFileSync(path.join(p.root, '.git', 'info', 'exclude'), '.alfred/variables.json\n');
+    const before = treeOf(p.root);
+    for (const value of ['claude,cursor', ''])
+    {
+        const run = p.run(['--scope', 'project', `ALFRED_CODE_AGENTS=${value}`]);
+        assert.strictEqual(run.status, 1, run.stdout + run.stderr);
+        assert.ok(run.stdout.includes('!! variables: ALFRED_CODE_AGENTS - git tracks .variables here and ignores variables.json, so nothing was written; run /alfred-code:update, which moves .variables into variables.json, then stop ignoring that file and commit it'), run.stdout);
+        assert.deepStrictEqual(treeOf(p.root), before);
+    }
+});
+
+test('a plain set over a held developer value says it still wins here', (t) =>
+{
+    const p = teamProject(t, { local: { ALFRED_CODE_AGENTS: 'cursor' } });
+    const run = p.run(['--scope', 'project', 'ALFRED_CODE_AGENTS=claude,cursor']);
+    assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+    assert.ok(run.stdout.includes('your own agents value cursor in .claude/settings.local.json still wins here - variables.js set ALFRED_CODE_AGENTS= --mine removes it'), run.stdout);
+    const odd = teamProject(t, { local: { ALFRED_CODE_AGENTS: 'Cursor' } });
+    const said = odd.run(['--scope', 'project', 'ALFRED_CODE_AGENTS=claude']);
+    assert.ok(said.stdout.includes("your own agents value 'Cursor' in .claude/settings.local.json still wins here - variables.js set ALFRED_CODE_AGENTS=claude|cursor|claude,cursor --mine writes over it"), said.stdout);
+    const none = teamProject(t);
+    assert.doesNotMatch(none.run(['--scope', 'project', 'ALFRED_CODE_AGENTS=claude,cursor']).stdout, /still wins/);
+});
+
+// A root writes a read-only file, so the case needs an ordinary user.
+test('set says a key is set in settings.local.json only once it is written', { ...POSIX_ONLY, ...(process.getuid?.() === 0 ? { skip: 'root' } : {}) }, (t) =>
+{
+    const p = teamProject(t, { local: { ALFRED_CODE_HISTORY: '3' } });
+    fs.chmodSync(localOf(p.root), 0o444);
+    const run = p.run(['--scope', 'project', 'ALFRED_CODE_HISTORY=9']);
+    assert.notStrictEqual(run.status, 0, run.stdout + run.stderr);
+    assert.doesNotMatch(run.stdout, /set in \.claude\/settings\.local\.json/);
+});
+
+test('set --mine with an empty value removes a literal and keeps a non-literal', (t) =>
+{
+    const literal = teamProject(t, { local: { MY_KEY: 'a', ALFRED_CODE_AGENTS: 'cursor' } });
+    const removed = literal.run(['ALFRED_CODE_AGENTS=', '--mine']);
+    assert.strictEqual(removed.status, 0, removed.stdout + removed.stderr);
+    assert.ok(removed.stdout.includes('variables: ALFRED_CODE_AGENTS removed from .claude/settings.local.json - variables.json answers for it here'), removed.stdout);
+    assert.deepStrictEqual(localEnv(literal.root), { MY_KEY: 'a' });
+    assert.strictEqual(read(jsonOf(literal.root)), TEAM_FILE);
+    const own = teamProject(t, { local: { ALFRED_CODE_AGENTS: 'claude, cursor' } });
+    const before = own.bytes();
+    const kept = own.run(['ALFRED_CODE_AGENTS=', '--mine']);
+    assert.strictEqual(kept.status, 1, kept.stdout + kept.stderr);
+    assert.ok(kept.stdout.includes('  !! settings.local.json env: ALFRED_CODE_AGENTS kept - (14 chars) is not one of claude, cursor, claude,cursor, so it is yours'), kept.stdout);
+    assert.deepStrictEqual(own.bytes(), before);
+    const none = teamProject(t);
+    const nothing = none.run(['ALFRED_CODE_AGENTS=', '--mine']);
+    assert.strictEqual(nothing.status, 0, nothing.stdout + nothing.stderr);
+    assert.ok(nothing.stdout.includes('agents: no choice of yours is held here - nothing removed'), nothing.stdout);
+    assert.strictEqual(read(localOf(none.root)), null, 'no file is made');
+});
+
+test('set without --mine in a team project writes the team key even where settings.local.json holds it (T7)', (t) =>
+{
+    const p = teamProject(t, { local: { ALFRED_CODE_AGENTS: 'cursor' } });
+    const before = read(localOf(p.root));
+    const run = p.run(['--scope', 'project', 'ALFRED_CODE_AGENTS=claude,cursor']);
+    assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+    assert.strictEqual(heldValues(dataOf(p.root)).ALFRED_CODE_AGENTS, 'claude,cursor');
+    assert.strictEqual(read(localOf(p.root)), before);
+});
+
+test('set without --mine outside a team project still routes to a held settings.local.json value (T7)', POSIX_ONLY, (t) =>
+{
+    // Untracked, and a git that cannot say whose the file is: neither is a team project.
+    for (const [tracked, match] of [[false, ''], [true, '*ls-files*']] as const)
+    {
+        const p = teamProject(t, { tracked, local: { ALFRED_CODE_AGENTS: 'cursor' } });
+        const run = p.run(['--scope', 'project', 'ALFRED_CODE_AGENTS=claude,cursor'], match ? brokenGit(p.dir, match) : {});
+        assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+        assert.strictEqual(localEnv(p.root).ALFRED_CODE_AGENTS, 'claude,cursor', run.stdout);
+        assert.strictEqual(read(jsonOf(p.root)), TEAM_FILE);
+    }
+});
+
+test('set without --mine in a team project: a held ALFRED_CODE_MEMORY still routes to settings.local.json (Non-goal 1)', (t) =>
+{
+    const p = teamProject(t, { local: { ALFRED_CODE_AGENTS: 'cursor', ALFRED_CODE_MEMORY: 'docs' } });
+    const run = p.run(['--scope', 'project', 'ALFRED_CODE_AGENTS=claude', 'ALFRED_CODE_MEMORY=default']);
+    assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+    assert.deepStrictEqual(heldValues(dataOf(p.root)), { ALFRED_CODE_AGENTS: 'claude' });
+    assert.ok(run.stdout.includes('variables: ALFRED_CODE_MEMORY set in .claude/settings.local.json'), run.stdout);
+    assert.deepStrictEqual(localEnv(p.root), { ALFRED_CODE_AGENTS: 'cursor', ALFRED_CODE_MEMORY: 'default' });
+});
+
+test('set: teamKeys skips heldLocally for the named key alone', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(localOf(root), `${JSON.stringify({ env: { ALFRED_CODE_AGENTS: 'cursor', ALFRED_CODE_MEMORY: 'docs' } }, null, 2)}\n`);
+    const got = variables.set(root, ['ALFRED_CODE_AGENTS=claude', 'ALFRED_CODE_MEMORY=default'], { env, log: logger(), teamKeys: ['ALFRED_CODE_AGENTS'] });
+    assert.deepStrictEqual(got, { written: ['ALFRED_CODE_AGENTS'], toLocal: ['ALFRED_CODE_MEMORY'], toSettings: [], refused: [] });
+});
+
+test('a plain set that would write a settings.local.json whose env is no object refuses, and writes nothing', (t) =>
+{
+    for (const held of ['mine', ['a']])
+    {
+        const { dir, env } = sandbox(t);
+        const root = project(dir);
+        execFileSync('git', ['init', '-q', root]);
+        put(path.join(root, '.gitignore'), '.alfred/\n');
+        const text = `${JSON.stringify({ env: held, other: 1 })}\n`;
+        put(localOf(root), text);
+        const log = logger();
+        const got = variables.set(root, ['ALFRED_CODE_HISTORY=9', 'ALFRED_CODE_MEMORY='], { env, log, scope: 'project' });
+        assert.deepStrictEqual(got, { written: [], toLocal: [], toSettings: [], refused: ['ALFRED_CODE_HISTORY', 'ALFRED_CODE_MEMORY'] }, log.lines.join('\n'));
+        assert.ok(log.lines.includes('!! variables: ALFRED_CODE_HISTORY - .claude/settings.local.json is not usable (its env is not an object) - not written'), log.lines.join('\n'));
+        assert.strictEqual(read(localOf(root)), text);
+    }
+});
+
+test('variables.js parse: --mine only on set', () =>
+{
+    assert.strictEqual(parse(['set', 'ALFRED_CODE_AGENTS=cursor', '--mine'])?.mine, true);
+    assert.strictEqual(parse(['set', 'ALFRED_CODE_AGENTS=cursor'])?.mine, false);
+    for (const cmd of ['show', 'recommend', 'agents', 'env']) assert.strictEqual(parse([cmd, '--mine']), null, cmd);
+    assert.strictEqual(parse(['set', '--mine']), null, 'a set still needs a pair');
 });
 
 test('agents: a stamp naming another data root reads that root\'s .variables, as status does', (t) =>
@@ -656,7 +1001,7 @@ test('a local-scope install over a tracked .variables writes no variables.json a
     });
     assert.strictEqual(result.old, 'ALFRED_CODE_HISTORY=5\n', 'byte-identical');
     assert.strictEqual(result.json, null, 'no variables.json made');
-    assert.match(out, /!! variables: ALFRED_CODE_MEMORY - \.variables is tracked here; change it with the team \(no \.variables\.local yet\)/, out);
+    assert.match(out, /!! variables: ALFRED_CODE_MEMORY - \.variables is tracked here; change it with the team$/m, out);
     // The refused value (custom) goes nowhere; the layers step seeds the stack's own default for the key, as it does for every key the file does not hold.
     assert.strictEqual((JSON.parse(result.local ?? '{}') as { env?: Record<string, string> }).env?.ALFRED_CODE_MEMORY, 'default', 'the refused value is not written to settings.local.json');
 });
@@ -672,7 +1017,7 @@ test('a local-scope install over a tracked variables.json alone refuses in the l
     assert.strictEqual(result.json, team, 'the team\'s file is byte-identical');
     assert.strictEqual(result.old, null, 'no .variables made');
     assert.deepStrictEqual(result.entries, ['variables.json'], 'nothing else of the file\'s kind appears beside it');
-    assert.match(out, /!! variables: ALFRED_CODE_MEMORY - variables\.json is tracked here; change it with the team \(no variables\.json\.local yet\)/, out);
+    assert.match(out, /!! variables: ALFRED_CODE_MEMORY - variables\.json is tracked here; change it with the team$/m, out);
     assert.match(out, /!! variables: ALFRED_CODE_AGENTS - variables\.json is tracked here and the chain reads claude; change it with the team/, out);
 });
 
@@ -733,7 +1078,24 @@ test('set at local scope refuses a variables.json that a re-route lands on and g
     const log = (line: string): void => { lines.push(line); if (!done) { done = true; put(jsonOf(root), team); commitTracked(root, '.alfred/variables.json'); } };
     const got = variables.set(root, ['ALFRED_CODE_SCORING_LEVEL=80', 'ALFRED_CODE_HISTORY=9'], { env, log, scope: 'local' });
     assert.deepStrictEqual(got.refused, ['ALFRED_CODE_SCORING_LEVEL']);
-    assert.ok(lines.includes('!! variables: ALFRED_CODE_SCORING_LEVEL - variables.json is tracked here; change it with the team (no variables.json.local yet)'), lines.join('\n'));
+    assert.ok(lines.includes('!! variables: ALFRED_CODE_SCORING_LEVEL - variables.json is tracked here; change it with the team'), lines.join('\n'));
+    assert.strictEqual(read(jsonOf(root)), team, 'byte-identical');
+});
+
+test('set: the agents key refused by a re-route onto a tracked variables.json names --mine too', POSIX_ONLY, (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    git(root, 'init', '-q');
+    put(varsOf(root), 'ALFRED_CODE_MEMORY=custom\n');
+    put(localOf(root), `${JSON.stringify({ env: { ALFRED_CODE_HISTORY: '3' } }, null, 2)}\n`);
+    const team = '{\n  "Agents": ["claude"]\n}\n';
+    const lines: string[] = [];
+    let done = false;
+    const log = (line: string): void => { lines.push(line); if (!done) { done = true; put(jsonOf(root), team); commitTracked(root, '.alfred/variables.json'); } };
+    const got = variables.set(root, ['ALFRED_CODE_AGENTS=cursor', 'ALFRED_CODE_HISTORY=9'], { env, log, scope: 'local' });
+    assert.deepStrictEqual(got.refused, ['ALFRED_CODE_AGENTS']);
+    assert.ok(lines.includes('!! variables: ALFRED_CODE_AGENTS - variables.json is tracked here; change it with the team - to choose for yourself alone, add --mine'), lines.join('\n'));
     assert.strictEqual(read(jsonOf(root)), team, 'byte-identical');
 });
 
@@ -768,7 +1130,7 @@ test('set at local scope refuses a tracked variables.json whose folder the tree 
     const log = logger();
     const got = variables.set(root, ['ALFRED_CODE_SCORING_LEVEL=80'], { env, log, scope: 'local' });
     assert.deepStrictEqual(got.refused, ['ALFRED_CODE_SCORING_LEVEL']);
-    assert.deepStrictEqual(log.lines, ['!! variables: ALFRED_CODE_SCORING_LEVEL - variables.json is tracked here; change it with the team (no variables.json.local yet)']);
+    assert.deepStrictEqual(log.lines, ['!! variables: ALFRED_CODE_SCORING_LEVEL - variables.json is tracked here; change it with the team']);
     assert.strictEqual(fs.existsSync(dataOf(root)), false, 'the folder is not re-created');
     // The negative: a repository that tracks nothing there takes a local write.
     const free = project(dir, 'free');
