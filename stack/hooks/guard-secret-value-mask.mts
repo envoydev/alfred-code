@@ -46,10 +46,11 @@ export function maskXmlLine(line: string, mask: Masker, creds: Set<string>, file
   return line;
 }
 // ---- a private key block in printed output (G2-18) ------------------------------------------------------------------
-// Read over the whole text, not line by line. A BEGIN line opens a block, and in it every line that can be key text is
-// hidden, whatever stands before or after it. The first body run gives the block its width, and every run that wide is
-// hidden wherever it stands on its line, so a line of another source closes nothing: the block ends at its END line, at
-// a new BEGIN, or after NO_RUN_BOUND lines with no key text. A block with no BEGIN is known by the END under it.
+// Read over the whole text, not line by line. Between a BEGIN and the END under it every line is hidden. With no END, a
+// BEGIN opens a block only where key text stands close under it; in it every line that can be key text is hidden,
+// whatever stands before or after it. The first body run gives the block its width, and every run that wide is hidden
+// wherever it stands on its line, so a line of another source closes nothing: the block ends at a new BEGIN, another
+// commit or file, or after NO_RUN_BOUND lines with no key text. A block with no BEGIN is known by the END under it.
 // A bare BEGIN line was shown before this, its first dash read as a diff's `-`.
 const KEY_ARMOUR = `-----(?:BEGIN|END) (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`;
 const KEY_BEGIN = new RegExp(KEY_ARMOUR.replace('(?:BEGIN|END)', 'BEGIN'));
@@ -135,6 +136,10 @@ const HEX_ONLY = /^[0-9A-Fa-f]+$/;
 const PUBLIC_KEY = /(?:ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-[a-z0-9-]{1,40})[ \t]+AAAA/;
 const ANY_BEGIN = /-----BEGIN [A-Z0-9 ]+-----/;
 const NO_RUN_BOUND = 100;
+const NEAR = 5;
+const DIFF_MARK = /^(?:[+\- ]|[<>] )?/;
+// Where a print moves on to another commit or file (the line reader's own two resets, guard-secret-value-collect.mts).
+const SECTION = /^(?:commit [0-9a-f]{7,}\b|\+\+\+ b\/|diff --git a\/.* b\/)/;
 // how far past the last full line its short one is looked for (a JSON record is several segments)
 const SHORT_REACH = 6;
 const BELOW_MAX = 12;
@@ -167,6 +172,7 @@ function readBlock(texts: string[], from: number, head: RegExp | null, hidden: H
   for (let j = from + 1; j < texts.length && idle <= NO_RUN_BOUND; j++) {
     const next = texts[j] as string;
     if (KEY_END.test(next)) { ended = true; keep(); if (last) runsFound.push(last); break; }
+    if (SECTION.test(next)) break; // another commit or file
     if (ANY_BEGIN.test(next)) break; // a new armour, a certificate's too, and each line is read for one BEGIN
     // a header before its value is read as one: `Version: x` would pass for a body line past its prefix
     if (ARMOUR_HEADER.test(next)) { headers.push([j, prefixOf(next, null)]); idle++; continue; }
@@ -265,6 +271,54 @@ function hideRuns(segment: string, runs: string[]): string {
   }
   return seen.size === wanted.size ? out + segment.slice(done) : KEY_LINE;
 }
+// Whether a BEGIN with no END under it opens a block: key text stands within NEAR printed lines of it, blank lines and
+// headers not counted. Else it is a mention, and hides nothing after it.
+function opensBlock(texts: string[], lineOf: number[], from: number, head: RegExp | null): boolean {
+  let counted = 0;
+  let line = lineOf[from] as number;
+  // past NO_RUN_BOUND segments the block's own reading ends too
+  for (let j = from + 1; j < texts.length && j <= from + NO_RUN_BOUND; j++) {
+    const next = texts[j] as string;
+    if (!next) continue;
+    if (ANY_BEGIN.test(next) || SECTION.test(next)) return false;
+    if (ARMOUR_HEADER.test(next)) continue;
+    const read = inBlock(next, head);
+    if (read === 'marks') continue;
+    if (lineOf[j] !== line) {
+      line = lineOf[j] as number;
+      if (++counted > NEAR) return false;
+    }
+    if ((typeof read === 'object' && read.sure) || widthOf(runsOf(next))) return true;
+  }
+  return false;
+}
+// For each line, whether an END stands below it with no other BEGIN, commit or file between.
+function endBelow(texts: string[]): boolean[] {
+  const below: boolean[] = [];
+  let ahead = false;
+  for (let i = texts.length - 1; i >= 0; i--) {
+    below[i] = ahead;
+    const text = texts[i] as string;
+    if (!text) continue;
+    if (KEY_END.test(text)) ahead = true;
+    else if (KEY_BEGIN.test(text) || SECTION.test(text)) ahead = false;
+  }
+  return below;
+}
+// What stood between a BEGIN and the END under it stays hidden, whatever it is: every line with text, a diff's mark kept,
+// up to another commit or file. The runs and the reading above only add to this.
+function hideBetween(lines: string[], from: number, to: number, hidden: Hidden): boolean {
+  let added = false;
+  for (let j = from + 1; j < to; j++) {
+    if (hidden.has(j)) continue;
+    const line = lines[j] as string;
+    const mark = (DIFF_MARK.exec(line) as RegExpExecArray)[0];
+    if (!line.slice(mark.length).trim()) continue;
+    hidden.set(j, mark);
+    added = true;
+  }
+  return added;
+}
 // The lines that are a private key's body, each with what stays before the placeholder; the runs of key text to hide on
 // other lines; and for each block the index of its BEGIN line, -1 where it has none. `lineOf` is each one's printed line.
 function keyLines(lines: string[], lineOf: number[]): { hidden: Hidden, partial: RunsAt, blocks: number[] } {
@@ -272,12 +326,24 @@ function keyLines(lines: string[], lineOf: number[]): { hidden: Hidden, partial:
   const partial: RunsAt = new Map();
   const blocks: number[] = [];
   const texts = lines.map(plain);
+  const ended = endBelow(lines);
+  let open = -1; // the first BEGIN still waiting for its END
+  let counted = false; // its block is in `blocks`
   texts.forEach((line, i) => {
     const begin = KEY_BEGIN.exec(line);
     const end = KEY_END.exec(line);
+    // the raw line, as the line reader reads it: a coloured header resets nothing
+    if (SECTION.test(lines[i] as string)) open = -1;
+    if (end && open >= 0) {
+      if (hideBetween(lines, open, i, hidden) && !counted) blocks.push(open);
+      open = -1;
+    }
     if (begin && !end) {
       const head = begin.index && begin.index <= HEAD_MAX ? headPattern(line.slice(0, begin.index)) : null;
-      if (readBlock(texts, i, head, hidden, partial)) blocks.push(i);
+      const found = (ended[i] || opensBlock(texts, lineOf, i, head)) && readBlock(texts, i, head, hidden, partial);
+      if (found) blocks.push(i);
+      // as the line reader opens it: past a diff's mark, so a bare BEGIN at the line's start (its first dash read as one) does not
+      if (open < 0 && KEY_BEGIN.test((lines[i] as string).replace(DIFF_MARK, ''))) [open, counted] = [i, found];
     }
     if (!end || end.index > HEAD_MAX) return;
     // the END line's prefix counts where it is a print's own, or the lines above it carry the same shape of it

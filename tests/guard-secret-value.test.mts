@@ -2745,14 +2745,12 @@ test('G2-18: a certificate, a public key, a request and BEGIN words with no body
     ['a public key', block(`PUBLIC ${'KEY'}`, body)],
     ['a certificate request', block('CERTIFICATE REQUEST', body)],
     ['a PGP public block', block(`PGP PUBLIC ${'KEY'} BLOCK`, body)],
-    ['a literal in code', [`const head = '${armourLine('BEGIN', PKCS8)}';`, 'const next = loadTheNextThing();', `if (x.endsWith('${armourLine('END', PKCS8)}')) stop();`]],
     ['a regex', [`const PEM = /${armourLine('BEGIN', '(?:RSA )?' + PKCS8)}/;`, 'abcdefghijklmnopqrstuvwxyz']],
     ['a shell grep', [`grep -q -- '${armourLine('BEGIN', PKCS8)}' "$f"`, 'done']],
     ['prose', [`The ${armourLine('BEGIN', PKCS8)} line opens it and ${armourLine('END', PKCS8)} closes it.`, 'abcdefghijklmnopqrstuvwxyz']],
     ['prose on a line of its own', [armourLine('BEGIN', PKCS8), 'is the first line of a PKCS8 file.']],
     ['a short word behind it', [armourLine('BEGIN', PKCS8), 'EOF']],
     ['both markers, nothing between', [armourLine('BEGIN', PKCS8), armourLine('END', PKCS8)]],
-    ['an elided body', block(PKCS8, ['...'])],
   ];
   for (const [what, lines] of shown) {
     const text = `${lines.join('\n')}\n`;
@@ -2952,6 +2950,51 @@ test('G2-18: every prefix and ending, whole and cut, leaves no body line', () =>
       for (const after of afters)
         noneOf(maskText(`${part.map((l, i) => before(i) + l + after).join('\n')}\n`, new Map()).text, hidden, `${cut}, prefix ${b}, ${JSON.stringify(after)}`);
     });
+});
+
+// With an END under it, what v3.28.0 hid stays hidden: every line between, up to another commit or file.
+test('G2-18: between a BEGIN and the END under it every line is hidden, whatever it is', () => {
+  const full = keyBody(3);
+  const zap = (l: string, i: number) => `${stampOf(i)}\tINFO\tmain.go:12\t${l}\t{"pid": 1, "caller": "main.go:12", "host": "web-1"}`;
+  const narrow = 'aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC2dF'.match(/.{1,6}/g) as string[];
+  const noise = Array.from({ length: 150 }, (_, i) => `GET /items/${i} 200 in 3 ms`);
+  const shapes: Array<[string, string[], string[]]> = [
+    ['a short last line behind fields', [...full, 'Ab1='], []],
+    ['a key wrapped under 32', narrow, []],
+    ['150 other lines inside', [...full, ...noise, ...keyBody(2)], noise],
+    ['uneven widths and a break', ['aaBB11ccDD22', 'GET / 200', 'eeFF33ggHH44iiJJ55', 'kkLL66'], []],
+    ['words', ['const next = loadTheNextThing();', '...'], []],
+  ];
+  for (const [what, inner] of shapes) {
+    for (const form of [(l: string) => `    ${l}`, zap, (l: string) => `+${l}`]) {
+      const { got } = printedKey(`${block(PKCS8, inner).map(form).join('\n')}\n`);
+      noneOf(got, inner, what);
+    }
+  }
+  const [begin, end] = [armourLine('BEGIN', PKCS8), armourLine('END', PKCS8)];
+  const commit = `commit ${'0af1'.repeat(10)}`;
+  const across = printedKey(`${[`const A = '${begin}';`, commit, 'Author: a made-up one', `const B = '${end}';`, ''].join('\n')}`);
+  assert.ok(across.got.includes('Author: a made-up one'), 'another commit ends it, as in v3.28.0');
+});
+
+test('G2-18: a BEGIN with no END and no key text within five lines is a mention and hides nothing', () => {
+  const begin = `+const HEADER = '${armourLine('BEGIN', PKCS8)}';`;
+  const sum = `h1:${'Gq7Rz+Xy'.repeat(5)}Gq7=`;
+  const integrity = `      "integrity": "sha512-${'Gq7Rz+Xy'.repeat(10)}==",`;
+  const names = "+import { Panel } from 'src/components/UserProfile/SettingsPanel/NotificationPreferences2';";
+  const headers = ['diff --git a/go.sum b/go.sum', 'index 1111111..2222222 100644', '--- a/go.sum', '+++ b/go.sum', '@@ -1 +1 @@'];
+  const words = ['+const a = 1;', '+const b = 2;', '+const c = 3;', '+const d = 4;', '+const e = 5;'];
+  for (const [what, lines] of [
+    ['a diff to the next file', [begin, ...headers, `+github.com/a/b v1.2.0 ${sum}`, `+github.com/a/c v1.2.0 ${sum}`]],
+    ['five lines of code first', [begin, ...words, integrity, names]],
+  ] as Array<[string, string[]]>) {
+    const text = `${lines.join('\n')}\n`;
+    assert.ok(printedKey(text).got === text, `printed as written: ${what}`);
+  }
+  // four other lines, blanks and headers not counted: the fifth holds key text, and the block is open
+  const body = keyBody(3);
+  const near = [armourLine('BEGIN', `RSA ${PKCS8}`), '', 'Proc-Type: 4,ENCRYPTED', 'Comment: made up', 'one', 'two words here', 'three more words', 'four of the words', ...body, ''];
+  noneOf(printedKey(near.join('\n')).got, body, 'key text on the fifth line');
 });
 
 // A hook Claude Code kills for time leaves the output as printed, so no reading of a block may cost a line's square.
