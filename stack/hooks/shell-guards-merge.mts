@@ -215,6 +215,29 @@ export function ledgerRow(payload: Payload, prelude: Prelude | null, fields: Led
     catch { /* telemetry never changes a verdict */ }
 }
 
+// ---- the clock -----------------------------------------------------------------------------------
+// A dispatcher past half of its row's own time limit refuses the call and says why, before Claude Code kills it with no
+// reason: 21 calls on a starved machine were killed after 112-437s and left no record. It refuses (a deny, at every level:
+// no prompt lets an unjudged call through) and writes the slow row there, since a killed run writes none. Null where a
+// guard has already denied: that reason stands alone. One guard stuck inside one call is still killed by Claude Code.
+const LATE_ADVICE = 'The machine is slow, nothing is wrong with the call. Wait, then send the same call once more. Do not split or reword it.';
+export function lateRefusal(stdin: Buffer, self: string, at: string, results: GuardResult[], spent: Record<string, number>): GuardResult | null
+{
+    const ms = Math.round(performance.now());
+    const payload = payloadOf(stdin) ?? {};
+    const prelude = preludeOf();
+    try
+    {
+        if (!prelude?.standDown(self))
+            ledgerRow(payload, prelude, { hook: `${self}.js`, mode: 'probe', kind: 'slow', reason: `probe: slow - ${self} refused at ${at} after ${ms}ms`,
+                detail: { branch: 'deadline', guard: at, total_ms: ms, guards: spent } });
+    }
+    catch { /* telemetry never changes a verdict */ }
+    if (results.some(isDenied)) return null;
+    const text = `Blocked: ${self} ran out of time at ${at} after ${Math.round(ms / 1000)}s, so this call was not judged. ${LATE_ADVICE}`;
+    return blockResult(payload, text, `${at}.js`, 'routine', undefined, true);
+}
+
 // ---- the sensitive runner's line (audit 2026-10-30 HK-01, the BLOCKER) ---------------------------------------------
 // `node <guard> --with-sensitive -- "<command line>"` runs its line through a shell with the store's values in its
 // environment, masking only those values' exact text in the output. shell-writes.mts carries the line like `sh -c`, so

@@ -26,7 +26,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AskMatch, CommitMatch, GitSafe, Payload, Prelude, WriteFn } from './guard-ungated-commit-types.mts';
-import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PUBLISH_VERB, prelude, pushDry, newestTurnBars, receiptMayOpen, trivialConsent } from './guard-ungated-commit-receipts.mts';
+import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PREPARED_PR, PREPARE_HINT, PUBLISH_VERB, prelude, pushDry, newestTurnBars, receiptMayOpen, trivialConsent } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { COMMIT_HARM, runsFirst, publishVerb, receiptRead } from './guard-ungated-commit-steps-1.mts';
 import { transcriptScan } from './guard-ungated-commit-steps-2.mts';
@@ -402,6 +402,7 @@ if (ctx.publishMatch) {
           : r.problem
             ? `Blocked: ${ctx.shown} - the publish receipt at ${r.gate} does not hold: ${r.problem}.\n`
             : `Blocked: ${ctx.shown} without the publish gate receipt.\n`) +
+          (PREPARED_PR.test(transcriptScan(ctx).typedRaw.findLast((t) => !t.notice)?.text || '') ? `The latest message: ${PREPARE_HINT}.\n` : '') +
           `A publish leaves this machine for good. Run habits-commit-checkpoint's publish half (load it): say what goes to\n` +
           `which branch, get the user's answer, then write ${r.write} with the skill's scripts/receipt.js (\`push\`) - it\n` +
           `fills head: and spec: from git:\n` +

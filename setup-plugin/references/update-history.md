@@ -1734,6 +1734,20 @@ Nothing to do in an installed project beyond the update.
   `xargs`, `find`, `trash`, an interpreter's delete, PowerShell `Remove-Item`, a script, `rm -rf <tree>/src`, a `$DIR` set
   before the command, another repository's worktree deeper than one level, and a `chmod` where `core.fileMode` is false.
 
+## after 3.28.0 - asking to produce or make a pull request now opens its push
+
+- 'produce a PR' and 'make a PR' count as your request to publish, like 'open the PR', when the whole message is that
+  request: 'make a PR', 'commit and make a PR', 'can you make a PR?', with at most a 'thanks' or 'looks good' beside
+  it. Any other sentence, a quote or a condition keeps the push closed. A picked 'Make the PR' counts too.
+  'prepare a PR' still does not: it can mean the text only, and the refusal names what to say instead.
+- 'do not produce a PR' and 'make no PR' open no pull request; a plain 'push' beside them still counts.
+- A 'yes' or 'go ahead' beside a commit word asks for no push. 'do not commit' refuses whatever follows it
+  with no space ('do not commit.ts files').
+- A 'Hold', 'No' or 'Not yet' you pick on a question about the same act takes an earlier picked yes back, and a
+  hook's own pick never lifts your no.
+
+Nothing to do in an installed project beyond the update.
+
 ## after 3.28.0 - a write through a filesystem server is refused when its guard cannot run
 
 - The write guard's and the config guard's rows for a filesystem server's file tools now block the call when the hook
