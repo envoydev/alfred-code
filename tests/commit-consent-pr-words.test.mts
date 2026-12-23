@@ -78,3 +78,24 @@ test('prepare a pull request: the refusal names the words that open the gate', (
   assert.doesNotMatch(String(push('tidy the code', null).stderr), /open the PR/);
 });
 
+test('a note inside the quotes: the refusal names the words the user typed alone', () => {
+  const r = push('Yes', 'Yes (typed in answer to: shall I push it now)');
+  assert.equal(r.status, 2);
+  assert.match(String(r.stderr), /the user typed only "Yes" - write authorized: "Yes" and put the question on the VERIFIED line/);
+});
+test('a long typed message is cut at 60 characters in that line', () => {
+  const typed = 'push the branch up to the server once the last of these notes is in the folder';
+  const r = push(typed, `${typed} (typed in answer to: shall I)`);
+  assert.equal(r.status, 2);
+  const said = /the user typed only "([^"]*)"/.exec(String(r.stderr))?.[1] ?? '';
+  assert.ok(said.length > 0 && said.length <= 60 && typed.startsWith(said), `cut at a word: ${said}`);
+});
+test('a quote that no typed message starts gets no such line', () => {
+  const r = push('tidy the code', 'push it now');
+  assert.equal(r.status, 2);
+  assert.doesNotMatch(String(r.stderr), /the user typed only/);
+});
+test('the skill says the quote holds the words alone', () => {
+  const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'SKILL.md'), 'utf8');
+  assert.match(skill, /no note inside the quotes/);
+});

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import type { Answer, BarSet, CommitMatch, ReceiptOpts, Scan, Verdict } from './guard-ungated-commit-types.mts';
-import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS, consentIn, foreignQuote, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
+import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS, consentIn, foreignQuote, matchKey, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, askedAt, noAskProblem, labelKey, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
 import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
@@ -33,6 +33,19 @@ function unbornBranchProblem(ctx: UngatedCommitContext, named: string | null): s
     return 'the refs could not be read (git for-each-ref failed) - a receipt with no unborn-branch: line cannot be matched to this first commit';
   }
   return refs ? 'this receipt carries no unborn-branch: line and the repository already holds a commit - write the receipt again with scripts/receipt.js; if this refusal repeats, run /alfred-code:update to refresh the habits-commit-checkpoint skill' : null;
+}
+
+// The typed message a quote starts with whole, where the rest of the quote is a note added inside the marks: one line,
+// cut at a word under 60 characters. '' where no typed message starts it.
+function typedStart(scan: Scan, quote: string): string {
+  const key = matchKey(quote).toLowerCase();
+  const said = scan.typedRaw.findLast((t) => {
+    const own = t.notice || t.unread ? '' : matchKey(t.text).toLowerCase();
+    return own !== '' && key.startsWith(`${own} `);
+  });
+  if (!said) return '';
+  const line = said.text.replace(/\s+/g, ' ').trim();
+  return line.length <= 60 ? line : line.slice(0, 61).replace(/\s+\S*$/, '').slice(0, 60);
 }
 
 // One judge, two routes. The receipt written as its own file and the receipt written inside the
@@ -107,7 +120,8 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       return r;
     }
     if (!quoteTyped(ctx, authorized, transcriptScan(ctx), opts && opts.gate)) {
-      r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is not in any message the user typed - quote the user's own words, or ask`;
+      const only = typedStart(transcriptScan(ctx), authorized);
+      r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is not in any message the user typed - ${only ? `the user typed only "${only}" - write authorized: "${only}" and put the question on the VERIFIED line` : 'quote the user\'s own words, or ask'}`;
       return r;
     }
   } else if (answered) {
