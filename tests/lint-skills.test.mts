@@ -1919,7 +1919,7 @@ test('check 70b holds the router and renamedTopics to QUALITY_TOPICS', () => {
         ...(coverage === null ? [] : [`| test-coverage-quality | ${coverage} | a | b |`])].join('\n') + '\n';
     const renamedTopics = { 'old-code-capture': 'code-quality', 'old-cov-capture': 'test-coverage-quality' };
     const renamedSkills = { 'old-code-capture': 'capture-quality', 'old-cov-capture': 'capture-quality', 'old-cov-loop': 'loop-test-coverage-quality' };
-    const ok = { routerText: router('`test-coverage-quality`, `test-coverage`, `coverage`'), topics, renamedTopics, renamedSkills };
+    const ok = { routerText: router('`test-coverage-quality`, `test-coverage`, `coverage`, `tests`, `test`'), topics, renamedTopics, renamedSkills };
     assert.deepStrictEqual(lintQualityTopics(ok), [], 'the matching inputs');
     const missing = lintQualityTopics({ ...ok, routerText: router('`test-coverage-quality`, `test-coverage`') });
     assert.strictEqual(missing.length, 1, 'a word missing from the router');

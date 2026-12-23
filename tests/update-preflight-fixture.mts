@@ -49,7 +49,7 @@ export function scaffold({ migrations = [], settings = null, stamp = 'sha: aaa11
     fs.copyFileSync(path.join(import.meta.dirname, '..', 'scripts', 'install', 'brand.mts'), path.join(snap, 'scripts', 'install', 'brand.mts')); for (const f of ['node-floor.js', 'node-floor-constants.js']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'scripts', 'install', f), path.join(snap, 'scripts', 'install', f));
     // The compare makes its stdio blocking through the prelude a release snapshot carries beside it.
     fs.mkdirSync(path.join(snap, 'stack', 'hooks'), { recursive: true });
-    for (const file of fs.readdirSync(path.join(import.meta.dirname, '..', 'stack', 'hooks')).filter((name) => name.startsWith('hook-prelude'))) fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', file), path.join(snap, 'stack', 'hooks', file));
+    for (const file of fs.readdirSync(path.join(import.meta.dirname, '..', 'stack', 'hooks')).filter((name) => name.startsWith('hook-prelude') || name === 'quality-args.mts')) fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', file), path.join(snap, 'stack', 'hooks', file));
     fs.writeFileSync(path.join(snap, 'RELEASE-SOURCE'), 'sha: bbb222\nversion: 0.2.70\n');
     fs.writeFileSync(path.join(snap, 'meta', 'migrations.json'), JSON.stringify({ _comment: 'x'.repeat(2000), migrations }));
 

@@ -12,6 +12,7 @@ import { layout } from './hook-prelude-layout.mts';
 import { envOf } from './hook-prelude-gates.mts';
 import { linesWith, rowOf } from './hook-prelude-transcript.mts';
 import { sweepStale } from './hook-prelude-stop.mts';
+import { QUALITY_TOPICS } from './quality-args.mts';
 
 // THE SCAN BUDGET - how much a guard reads before it stops and judges the rest UNREAD, the one home every guard reads
 // (2.1.6 re-verify 3 R3-M3, R3-m4). A shell command a guard judges can carry scripts it reads from disk, git aliases it
@@ -124,13 +125,9 @@ export function reviewKind(s: unknown): string
     }
     return b;
 }
-// capture-quality's three parts and the topic words that pick each (2026-10-29): the one code home of the words - the
-// router's topic table is the model's copy, held to this by lint check 70b.
-export const QUALITY_TOPICS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-    'architecture-quality': Object.freeze(['architecture-quality', 'architecture']),
-    'code-quality': Object.freeze(['code-quality', 'code']),
-    'test-coverage-quality': Object.freeze(['test-coverage-quality', 'test-coverage', 'coverage']),
-});
+// capture-quality's three parts and the topic words that pick each are quality-args.mts's, the one reader of the words; the
+// prelude hands them on to the hooks.
+export { QUALITY_TOPICS };
 // An older copy's name runs its part for the update's skew window (spec A4), read from the words every rename kept - a
 // capture's `capture-` word or the 2.0.0 `project-<part>-analyzer` shape, then the part's own words - never from a list
 // of old names, which only the manifest's renamed map holds (its renamedTopics).

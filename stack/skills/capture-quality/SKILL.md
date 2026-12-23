@@ -12,7 +12,7 @@ one part, and the typed command with no topic word runs all three behind one ask
 |---|---|---|---|
 | architecture-quality | `architecture-quality`, `architecture` | `<docs-path>/quality/ARCHITECTURE-ASSESSMENT.md` | architecture-analyzer |
 | code-quality | `code-quality`, `code` | `<docs-path>/quality/CODE-ASSESSMENT.md` | code-quality-analyzer |
-| test-coverage-quality | `test-coverage-quality`, `test-coverage`, `coverage` | `<docs-path>/quality/COVERAGE-QUALITY.md`, `<docs-path>/quality/coverage-raw/` | test-coverage-analyzer |
+| test-coverage-quality | `test-coverage-quality`, `test-coverage`, `coverage`, `tests`, `test` | `<docs-path>/quality/COVERAGE-QUALITY.md`, `<docs-path>/quality/coverage-raw/` | test-coverage-analyzer |
 
 ## When to use
 

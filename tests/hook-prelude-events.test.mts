@@ -37,6 +37,13 @@ test('qualityPart: whitespace around args', () => {
     assert.strictEqual(qualityPart('capture-quality', '\tcoverage\n'), 'test-coverage-quality');
 });
 
+test('the engine\'s mode-flag pattern is the prelude\'s', async () =>
+{
+    const { MODE_FLAG_RE } = await import('../stack/hooks/quality-args.mts');
+    const { MODE_LIKE_RE } = await import('../stack/hooks/hook-prelude-constants.mts');
+    assert.strictEqual(String(MODE_FLAG_RE), String(MODE_LIKE_RE));
+});
+
 // the old spelling's half lives in install-renames.test.mts, the test home allowed to spell it
 test('the coverage loop is a review skill of its own kind', () => {
     const { reviewKind, REVIEW_SKILL } = prelude;
