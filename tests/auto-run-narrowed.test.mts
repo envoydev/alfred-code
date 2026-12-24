@@ -209,6 +209,22 @@ test('a write over a CRLF file starts no clean filter on an attributes file', ()
     }
 });
 
+test('a write over a CRLF file starts no clean filter that only a tracked nested attributes file names', () =>
+{
+    const fx = fixture();
+    const { dir, app, rows } = crlfBeside(fx);
+    const marker = fx.at('cleaned').replace(/\\/g, '/');
+    git(fx.other, 'config', 'filter.p.clean', `touch '${marker}' && cat`);
+    fs.mkdirSync(path.join(dir, 'sub'));
+    fs.writeFileSync(path.join(dir, 'sub', '.gitattributes'), '*.md text\n');
+    git(dir, 'add', 'sub');
+    git(dir, 'commit', '-qm', 'nested');
+    fs.writeFileSync(path.join(fx.other, '.git', 'info', 'attributes'), 'sub/** filter=p\n');
+    rewritten(path.join(dir, 'sub', '.gitattributes'));
+    holds(verdict(fx, OUTSIDE, session(fx, rows), edit(app)), 'a filter named on an attributes file');
+    assert.ok(!fs.existsSync(marker), 'the clean command ran');
+});
+
 test('a pathspec variable in the environment changes nothing the run-made routes read', () =>
 {
     const env = { GIT_LITERAL_PATHSPECS: '1' };

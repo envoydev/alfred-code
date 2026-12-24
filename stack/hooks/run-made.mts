@@ -133,13 +133,14 @@ const withCrlf = (text: string): string => text.replace(/\n/g, '\r\n');
 // left to a driver of either name. An empty command is no filter.
 const NO_DRIVER = ['unspecified', 'unset'].flatMap((name) => ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.${name}.${key}=`]));
 
-// Whether git names no filter for the path. `cat-file --filters` runs a filter's smudge program, and a guard starts no
-// command a project chooses.
-function unfiltered(tree: string, real: string, gitAt: GitIn): boolean
+// Whether git names no filter for any of the paths. `cat-file --filters` and a status run a filter's program, and a
+// guard starts no command a project chooses.
+function unfiltered(tree: string, files: string[], gitAt: GitIn): boolean
 {
-    const rel = path.relative(tree, real).replace(/\\/g, '/');
-    const row = gitAt(tree)(['check-attr', '-z', 'filter', '--', rel]).split('\0');
-    return row.length === 4 && row[0] === rel && row[1] === 'filter' && (row[2] === 'unspecified' || row[2] === 'unset');
+    const rels = files.map((file) => path.relative(tree, file).replace(/\\/g, '/'));
+    const row = gitAt(tree)(['check-attr', '-z', 'filter', '--', ...rels]).split('\0');
+    return row.length === rels.length * 3 + 1 &&
+        rels.every((rel, i) => row[i * 3] === rel && row[i * 3 + 1] === 'filter' && (row[i * 3 + 2] === 'unspecified' || row[i * 3 + 2] === 'unset'));
 }
 
 // An attributes file, by any case: a case-blind disk opens `.GITATTRIBUTES` as this one.
@@ -148,10 +149,13 @@ const isAttributes = (file: string): boolean => file.toLowerCase().endsWith('.gi
 // listed by its own name and holds none of the project's.
 function attributesAsHead(tree: string, gitAt: GitIn): boolean
 {
-    // The status reads a rewritten attributes file through its clean filter: with one named on the root's file, none runs.
-    // A filter named on a nested attributes file alone is not looked for.
-    if (!unfiltered(tree, path.join(tree, '.gitattributes'), gitAt)) return false;
-    const rows = gitAt(tree)([...NO_DRIVER, 'status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching', '--', ':(top,glob,icase)**/.gitattributes']);
+    // The status reads a rewritten attributes file through its clean filter: with one named on the root's file, or on a
+    // tracked one in any folder, none runs. `ls-files` starts no filter.
+    const spec = ':(top,glob,icase)**/.gitattributes';
+    const tracked = gitAt(tree)(['ls-files', '-z', '--', spec]).split('\0').filter(Boolean);
+    const named = [...new Set(['.gitattributes', ...tracked])].map((rel) => path.join(tree, rel));
+    if (!unfiltered(tree, named, gitAt)) return false;
+    const rows = gitAt(tree)([...NO_DRIVER, 'status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching', '--', spec]);
     return !rows.split('\0').some(isAttributes);
 }
 
@@ -165,7 +169,7 @@ function asCheckedOut(held: Buffer, text: string, ops: Op[], tree: string, real:
     const blob = committed(tree, real, gitAt);
     // A copy with no line end shows no conversion.
     if (blob === null || blob.includes('\r') || !blob.includes('\n')) return false;
-    return unfiltered(tree, real, gitAt) && steady() && committed(tree, real, gitAt, '--filters') === withCrlf(blob) && held.equals(Buffer.from(withCrlf(text), 'utf8'));
+    return unfiltered(tree, [real], gitAt) && steady() && committed(tree, real, gitAt, '--filters') === withCrlf(blob) && held.equals(Buffer.from(withCrlf(text), 'utf8'));
 }
 
 // Whether the file holds, to the character, what the run's calls since `since` leave: replayed over git's copy in a run
