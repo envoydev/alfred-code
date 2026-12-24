@@ -601,7 +601,7 @@ function asksOtherAct(question: string, gate: string | undefined, picked: string
   return new RegExp(`${QUESTION_LEAD}(?:${other})\\b`, 'i').test(asked) && !new RegExp(String.raw`(?:\b(?:and|then)|[&+,/])\s*(?:(?:then|also)\s+)?(?:${own})\b`, 'i').test(asked);
 }
 // A label that names a pull request, opened or made.
-export const bareLabel = (label: unknown) => String(label).replace(/\s*\(recommended\)\s*$/i, '');
+export const bareLabel = (label: unknown) => String(label).replace(/(?<!\s)\s*\(recommended\)\s*$/i, '');
 export const namesPr = (label: unknown) => CONSENT_PR.test(String(label)) || madePrAsk(bareLabel(label));
 export function pickedNo(question: string, label: string, gate: string | undefined, picked = '') {
   const said = normQuote(label).replace(CURLY_APOSTROPHE, "'");

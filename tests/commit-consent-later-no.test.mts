@@ -425,12 +425,13 @@ test('W5: a no on another ask says nothing, and a commit question of a narrower 
 test('J7: a forced push is read from the parsed words, and a long message costs little', async () => {
   table(['git push origin "+feat/x"', "git push '--force' origin feat/x", 'git push origin feat/x \\\n  --force', 'git push --mirror']
     .map((command): [string, () => void] => [command, () => refused(command, [typed('push it, do not force push')], 'push it')]));
-  const { clausesOf, turnSays } = await import('../stack/hooks/guard-ungated-commit-receipts.mts');
+  const { clausesOf, picksSay, turnSays } = await import('../stack/hooks/guard-ungated-commit-receipts.mts');
   for (const fill of [' ', '\t', '"', '\u201C']) {
     const said = `push it ${fill.repeat(100_000)} no`;
     const start = process.cpuUsage().user;
     clausesOf(said);
     turnSays(said, 'push', 'typed', false);
+    picksSay([['Open the PR?', fill.repeat(100_000)]], 'pr', true, () => false);
     assert.ok((process.cpuUsage().user - start) / 1000 < 1500, `${JSON.stringify(fill)}: ${(process.cpuUsage().user - start) / 1000} ms`);
   }
 });

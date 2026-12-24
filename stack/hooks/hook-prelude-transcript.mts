@@ -223,7 +223,7 @@ export function rejectedWords(content: unknown): string
     const body = Array.isArray(content) ? (content as { text?: unknown }[]).map((c) => String(c?.text || '')).join('\n') : String(content || '');
     return REJECTED_RE.exec(body)?.[1]?.replace(/\n\s*Note: The user's next message[\s\S]*$/i, '') || '';
 }
-const normLabel = (t: unknown): string => String(t).replace(/\s*\(recommended\)\s*$/i, '').replace(/["'“‘”’]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+const normLabel = (t: unknown): string => String(t).replace(/(?<!\s)\s*\(recommended\)\s*$/i, '').replace(/["'“‘”’]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 export const tsOfRow = (row: Row | null | undefined): number => { const t = Date.parse(String(row && row.timestamp)); return Number.isFinite(t) ? t : 0; };
 // An answered ask's labels (each answer and its comma-split parts), or null for no answer row or one the idle timeout closed.
 export function answerLabelsOf(row: Row | null | undefined): string[] | null
