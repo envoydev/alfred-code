@@ -20,6 +20,7 @@ const FOLLOWS = /^-[HLPEXdsx]*[HL]/;
 const TAKES_WORD = /^-(?:i?name|i?path|i?wholename|i?regex|i?lname|[acm]?newer|newer[aBcm][aBcmt]|user|group|uid|gid|perm|size|x?type|[acmB](?:time|min)|used|links|inum|samefile|(?:max|min)depth|printf|fprint0?|fls|fstype|context|flags|regextype|files0-from|D|f)$/;
 const ACTION = /^-(?:exec|execdir|ok|okdir)$/;
 const IN_FOLDER = /^-(?:execdir|okdir)$/;
+const CLIMBS = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
 // A start point the reader cannot know: a variable or a substitution.
 const UNREADABLE = /[$`]/;
 const SCRIPT_FLAG = /^-[a-zA-Z]*c$/;
@@ -58,8 +59,12 @@ export const ownPath = (raw: string, flavour: typeof path.posix = path): boolean
 // a start point is not judged: with the project root written out it is the project's parent, and every everyday name asked.
 // So `{}.bak`, a name beside a match, is taken as beside a match under the start point. Stated limit: the first run of
 // `find <absolute start> -execdir` stands in the folder that holds the start point, and a write there is not seen.
+// A `..` in such a word climbs from there (`{}.d/../../x`), so it is judged as written too.
 export function underStarts(raw: string, flavour: typeof path.posix = path): string[] {
-  if (/^\{\}[^\\/]/.test(raw)) return [`${MATCH}/${NAME}${raw.slice(MATCH.length)}`];
+  if (/^\{\}[^\\/]/.test(raw)) {
+    const beside = `${MATCH}/${NAME}${raw.slice(MATCH.length)}`;
+    return CLIMBS.test(raw) ? [beside, raw] : [beside];
+  }
   if (!raw || /^[$`{]/.test(raw) || ownPath(raw, flavour)) return [raw];
   return [raw, `${MATCH}/${raw}`];
 }

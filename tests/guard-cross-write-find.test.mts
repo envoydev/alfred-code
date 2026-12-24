@@ -298,3 +298,14 @@ test('on Windows an exec action in the match folder asks for a target with a dri
   }
 });
 
+// Y4: a `..` climbs out of the folder the match stands for, so the word is judged as written too.
+test('a word built on {} that holds a .. is judged as written as well as beside its match', () => {
+  for (const action of ['-execdir', '-okdir']) {
+    asked(`find build ${action} mkdir -p {}.d/../../../victim/new \\;`);
+    asked(`find build ${action} touch {}.d/../../../victim/new \\;`);
+    passes(`find . ${action} mv {} {}.bak \\;`);
+  }
+  assert.deepStrictEqual(underStarts('{}.d/../x', path.posix), ['{}/matched-name.d/../x', '{}.d/../x']);
+  assert.deepStrictEqual(underStarts('{}..bak', path.posix), ['{}/matched-name..bak']);
+});
+
