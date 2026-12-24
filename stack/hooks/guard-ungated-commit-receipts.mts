@@ -709,7 +709,8 @@ export function newestTurnBars(scan: Scan, takesExcluded: (excluded: string[]) =
   return scan.typedRaw.slice(Math.max(from, 0)).some((turn) => {
     const { rest, excluded } = withoutExclusions(turn.said ?? turn.text);
     const refusal: { refused?: boolean } = {};
-    if (refusals) for (const part of blankNoun(rest).split(SENTENCE_END)) consentIn(normQuote(part), 'COMMIT-GATE', refusal);
+    // a past tense ('you didn't commit it') reports, and refuses nothing (J6)
+    if (refusals) for (const part of blankNoun(rest).split(SENTENCE_END)) if (!DIDNT_RE.test(normQuote(part).trim().replace(/[.!]+$/, ''))) consentIn(normQuote(part), 'COMMIT-GATE', refusal);
     if (!refusal.refused && !(excluded.length && takesExcluded(excluded))) return false;
     const since = turn.ts || Infinity;
     return !scan.answers.some((a) => a.user && a.ts > since && a.labels.some((label) => consentIn(label, 'COMMIT-GATE')));
@@ -926,7 +927,7 @@ export function namesNo(clause: string, acts: readonly Act[], goes?: Goes): bool
     return !target || goes!(target);
   });
 }
-const DIDNT_RE = /^(?:(?:you|it|that|this)\s+)(?:didn'?t|did not|haven'?t|have not|hasn'?t|has not)\s+(?:get\s+)?(?:push|publish|ship)(?:ed)?(?:\s+(?:it|this|that|yet|last time))*$/i;
+const DIDNT_RE = /^(?:(?:you|it|that|this)\s+)(?:didn'?t|did not|haven'?t|have not|hasn'?t|has not)\s+(?:get\s+)?(?:commit(?:ted)?|(?:push|publish|ship)(?:ed)?)(?:\s+(?:it|this|that|yet|last time))*$/i;
 // Is a message still an ask for a push once the clauses are dropped that only say what did not happen, or say no to
 // another act ('never force push', 'do not merge it')? Every other clause stays, and `asks` judges what is left.
 export function asksDespite(text: string, asks: (said: string) => boolean, goes?: Goes): boolean {

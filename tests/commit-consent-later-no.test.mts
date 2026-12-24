@@ -393,6 +393,7 @@ test('W5: a no on another ask says nothing, and a commit question of a narrower 
   table([['Commit the lockfile too?', 'No'], ['Commit on a new branch?', 'No'], ['Is the last commit yours?', 'No'], ['Which commit style?', 'No prefix'], ['Commit per task or one at the end?', 'Not now, one at the end']]
     .flatMap(([q, l]) => commitOpenRow(`${q} ${l}`, [typed('commit it'), picked(q!, l!)])));
   table(["you didn't commit it", 'the hook does not commit', 'we commit tomorrow'].flatMap((said) => commitOpenRow(said, [typed('commit it'), typed(said), typed('ok, commit it')])));
+  table([["large: a past tense after a pick", () => large(() => passes(COMMIT, [picked('Commit the 3 files now?', 'Commit now'), typed("you didn't commit it")], 'answered: Commit now'))]]);
 });
 
 test('J7: a forced push is read from the parsed words, and a long message costs little', async () => {
