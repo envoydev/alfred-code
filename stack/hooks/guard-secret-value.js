@@ -4,7 +4,7 @@
 'use strict';
 // guard-secret-value.js - the entry a user's Node starts by path: it checks the Node floor, then loads guard-secret-value-command.mts, whose command blocks run when this file is the process's entry.
 // The repair runs in the user's own terminal, where no hook runs: every Bash output here is withheld while the code is broken.
-const REPAIR = 'Repair it in your own terminal: claude plugin update alfred-code@envoydev. If that says it is the newest already, claude plugin uninstall alfred-code@envoydev, then claude plugin install alfred-code@envoydev, each with --scope <this install\'s scope>. Then restart Claude Code.';
+const REPAIR = 'Repair it in your own terminal, with the <scope> that claude plugin list shows: claude plugin update alfred-code@envoydev --scope <scope>. If that says it is the newest already, claude plugin uninstall alfred-code@envoydev --scope <scope>, then claude plugin install alfred-code@envoydev --scope <scope>. Then restart Claude Code.';
 // The masker runs after the command, and a PostToolUse hook that fails leaves the output as printed. So on an old Node it
 // answers that call itself, before the floor lines below exit. It runs there on any Node from 10.
 const nodeParts = /** @type {[number, number]} */ (process.versions.node.split('.').map(Number));
@@ -32,6 +32,8 @@ function withholdRejected(error)
     // none yet, or none the command can hand over: withheld, as a payload that cannot be read is
     /** @type {any} */
     const payload = (module.exports.lastPayload && module.exports.lastPayload()) || null;
+    // stdin is still unread, so the event may be PreToolUse: the fallback reads it and asks, or withholds
+    if (!payload) askWithoutCommand();
     const event = payload ? String(payload.hook_event_name) : '';
     if (event === 'PreToolUse' || event === 'SessionStart' || event === 'PostToolUseFailure') throw error;
     withhold(payload, 'the guard\'s code failed, so it could not mask it. ' + REPAIR);

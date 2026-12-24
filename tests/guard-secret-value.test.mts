@@ -3208,3 +3208,18 @@ test('review I1: a short part of a kept value in a file that is no store hides n
     assert.strictEqual(r.out ? answer(r).updatedToolOutput.stdout : printed, printed, file);
   }
 });
+
+// Re-review 2, S1 and S3: every repair command names the scope, and a run that rejects before its payload is read still asks.
+test('review S1 and S3: the repair names the scope in each command, and an unread PreToolUse is never passed', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'unread-'));
+  fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'guard-secret-value-command.mts'), "export const ran = Promise.resolve().then(() => { throw new Error('broken'); });\n");
+  const call = (event: string, extra: Record<string, string> = {}) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { input: JSON.stringify({ hook_event_name: event, tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: 'x' }, ...extra }), encoding: 'utf8' });
+  const pre = call('PreToolUse');
+  assert.ok(pre.status === 2 || /"permissionDecision":"ask"/.test(pre.stdout), `${pre.status} ${pre.stdout}`);
+  const seat = call('PreToolUse', { agent_id: 'seat-1' });
+  assert.ok(seat.status === 2 || /"permissionDecision":"deny"/.test(seat.stdout), `${seat.status} ${seat.stdout}`);
+  const text = JSON.parse(call('PostToolUse').stdout).hookSpecificOutput.updatedToolOutput.stdout;
+  for (const verb of ['update', 'uninstall', 'install']) assert.ok(text.includes(`claude plugin ${verb} alfred-code@envoydev --scope <scope>`), `${verb}: ${text}`);
+  assert.match(text, /claude plugin list/);
+});
