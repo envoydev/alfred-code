@@ -350,6 +350,15 @@ test('an answer counts by itself only on a question about the plan or the build'
     for (const seat of ['Agent', 'Task']) refused(after(callOf(seat), rejected('no')));
 });
 
+// a bare stop word names every act, whichever call it was typed against (re-review rule A)
+test('a bare stop given with any rejected call holds the plan', () =>
+{
+    const a = recorded();
+    const after = (words: string) => dispatch(a, 'csv-export', asked(a), [callOf('Bash'), rejected(words)]);
+    for (const no of ['stop', 'Stop.', 'wait', 'hold on', 'not yet']) refused(after(no));
+    for (const other of ['no, use npm ci', 'stop using cat here', 'wait for the server first', 'not yet that file']) opens(after(other));
+});
+
 test('one plain question about the plan holds nothing', () =>
 {
     const a = recorded();

@@ -155,6 +155,8 @@ function asksNaming(lines: string[], planId: string): { at: number, id: string, 
 // The last two count by themselves only where the ask or the call was about the plan or the build (a seat dispatch, or one
 // not found); elsewhere only where the words name them: a 'No' to 'Delete the old branch?' is about the branch.
 const BUILD_RE = /\b(?:plan|build(?:s|ing)?|seats?|agents?|implement(?:s|ed|ing|ation)?)\b/i;
+// A bare stop word as the whole message names every act, whichever call it was typed against.
+const BARE_STOP_RE = /^\W*(?:stop|wait|hold(?: on)?|not yet)\W*$/i;
 function personSaid(row: Row, planId: string, calls: Map<string, string>): string[] {
   const about = (text: string) => BUILD_RE.test(text) || text.search(wordOf(planId)) >= 0;
   const said = typedRowText(row) || queuedText(row);
@@ -164,7 +166,7 @@ function personSaid(row: Row, planId: string, calls: Map<string, string>): strin
     if (b.type !== 'tool_result' || !b.is_error) return [];
     const words = rejectedWords(b.content);
     const call = calls.get(String(b.tool_use_id));
-    return words && (!call || /^(?:Agent|Task)$/.test(call) || about(words)) ? [words] : [];
+    return words && (!call || /^(?:Agent|Task)$/.test(call) || BARE_STOP_RE.test(words) || about(words)) ? [words] : [];
   });
   const answers = (row.toolUseResult as { answers?: unknown } | null | undefined)?.answers;
   return [...rejected, ...(answers && typeof answers === 'object'
