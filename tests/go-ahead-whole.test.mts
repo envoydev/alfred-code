@@ -2,7 +2,7 @@
 // F). The two readers alone, one table per rule. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert';
-import { liftsHold, takenBack } from '../stack/hooks/auto-approval.mts';
+import { liftsHold, liftsStop, takenBack } from '../stack/hooks/auto-approval.mts';
 
 const lifting = (rows: string[]) => rows.filter((text) => liftsHold(text));
 const still = (rows: string[]) => rows.filter((text) => !liftsHold(text));
@@ -18,6 +18,19 @@ test('rule E: only a message that is a go-ahead as a whole lifts a stop', () => 
     'build it yourself', 'now go home', 'yes', 'ok', 'thanks', 'now fix the footer', 'I am not ready to continue', 'the tests continue, but you stay put',
     'and start this tomorrow', 'continue, but do not touch the import page', 'go ahead, but wait before you dispatch', 'do not go ahead',
     'should you continue?', 'how is it going?', 'can you make the button blue']), []);
+});
+
+// J9: a typed stop is lifted by the LAST clause; a held plan keeps rule E's every clause.
+test('J9: a restart after a stop lifts it where its last clause is a go-ahead', () => {
+  const restarts = ['I am back, go on', "I'm back, continue", 'sorry, go on', 'fixed it, go on', 'never mind, go on', 'stop. never mind, go on', 'keep going',
+    'keep on', 'ok, keep on going', 'resume the run', 'continue the run', 'continue where you left off', 'go on, no need to wait', 'go on, thanks', "don't stop", 'I am back - go on'];
+  assert.deepStrictEqual(restarts.filter((text) => !liftsStop(text)), []);
+  assert.deepStrictEqual(['go on, then stop', 'stop, keep going', 'never mind, go on, but wait', 'keep going tomorrow', 'go on when CI is green', 'continue later, sorry',
+    'is it done? go on', 'keep going?', 'never mind', 'no need to wait for CI, fix the footer', 'go on, but fix the footer first', 'keep the old name',
+    'do not stop the dev server, go on', 'thanks', 'sorry', 'do not go on',
+    // not in the rule's list of go-aheads
+    'pick it up again', 'back to work', 'ok go for it', 'go on from there', 'please go ahead and finish', 'start again', 'do task 4 next'].filter((text) => liftsStop(text)), []);
+  assert.deepStrictEqual(lifting(['I am back, go on', 'sorry, go on', 'fixed it, go on', 'never mind, go on']), []);
 });
 
 const kinds = (rows: string[], kind: string) => rows.filter((text) => takenBack(text, 'billing') !== kind);

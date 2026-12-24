@@ -98,22 +98,33 @@ const GO_RE = new RegExp(`${CLAUSE}(?:go(?: ahead)?(?=\\s*(?:[.!,]|$|(?:with|and
 const RESUME_RE = new RegExp(`${CLAUSE}(?:go on|continue|carry on|resume|proceed)\\b`, 'gi');
 export const goesAhead = (text: string): boolean => !/\?\s*$/.test(text)
   && (GO_RE.test(text) || ownOrNone(text, RESUME_RE, /^with\b[ \t]*/i) || /\b(?:do not|don['\u2019]?t) stop\b/i.test(text));
-// What lifts a stop, or opens a held plan by words, is a message that is a go-ahead as a whole (branch re-review, rule E):
-// filler, a go verb with at most 'with <what>', filler. A word that puts it off, or a stop word, lifts nothing.
+// What lifts a stop, or opens a held plan by words, is a go-ahead: filler, a go verb with at most 'with <what>', filler
+// (branch re-review, rule E). A held plan takes it from a message whose every clause is one; a word that puts it off, or a
+// stop word, lifts nothing. A stop asks for the LAST clause only, since a restart opens with what happened (rule J9).
 const PUTS_OFF_RE = /\b(?:tomorrow|later|tonight|next (?:week|time|session)|not now|not yet|when|after|once|until|till|before|if|unless)\b/i;
 const HALT_WORD_RE = /\b(?:stop|hold|wait|halt|pause|cancel|abort|kill|hang on|call off)\b/i;
-const DO_NOT_STOP_RE = /\b(?:do not|don['\u2019]?t) stop(?: now)?(?=\s*(?:[.!,;]|$))/gi;
+const NEGATED_HALT_RE = /\b(?:do not|don['\u2019]?t|no need to) (?:stop|wait)(?: now)?(?=\s*(?:[.!,;]|$))/gi;
+// 'never mind' takes back the stop word before it
+const TAKEN_BACK_RE = /^[\s\S]*\bnever ?mind\b/i;
 const FILLER = String.raw`(?:ok|okay|yes|yeah|yep|sure|please|pls|now|then|so|and|great|thanks|thank you|cool|fine|alright|good|nice|perfect|lgtm|looks good|sounds good|all good|do it|as planned|can you|you can|let['\u2019]?s|just)`;
-const GO_VERB = String.raw`(?:go on|go ahead|go|continue|carry on|resume|proceed|build|implement|dispatch|start)`
-  + String.raw`(?:\s+(?:it|this|them|that|working|building|the work|plan|the plan|the build|the seats|the agents))?(?:\s+with\s+[\w.'-]+(?:\s+[\w.'-]+){0,5}?)?`;
+const GO_VERB = String.raw`(?:go on|go ahead|go|continue|carry on|resume|proceed|keep (?:going|on(?: going)?)|build|implement|dispatch|start)`
+  + String.raw`(?:\s+(?:it|this|them|that|working|building|where (?:you|we) left off|the work|the run|plan|the plan|the build|the seats|the agents))?(?:\s+with\s+[\w.'-]+(?:\s+[\w.'-]+){0,5}?)?`;
 const GO_CLAUSE_RE = new RegExp(String.raw`^(?:(?:${FILLER}|${GO_VERB})(?:\s+|$))+$`, 'i');
+const ONLY_FILLER_RE = new RegExp(String.raw`^(?:${FILLER}(?:\s+|$))+$`, 'i');
 const FILLER_ALL_RE = new RegExp(String.raw`\b${FILLER}\b`, 'gi');
+const clausesIn = (text: string): string[] => text.split(/[.,;:!\n]+|\s-\s/).map((c) => c.replace(/\s+/g, ' ').trim()).filter(Boolean);
+// beside the filler, a go verb stands somewhere: 'ok' or 'looks good' alone lifts nothing
+const isGoAhead = (clauses: string[]): boolean => clauses.every((c) => GO_CLAUSE_RE.test(c))
+  && /\b(?:go|continue|carry on|resume|proceed|keep|build|implement|dispatch|start)\b/i.test(clauses.join(' ').replace(FILLER_ALL_RE, ' '));
 export function liftsHold(text: string): boolean {
-  const resumed = text.replace(DO_NOT_STOP_RE, 'continue');
-  if (/\?\s*$/.test(resumed) || PUTS_OFF_RE.test(resumed) || HALT_WORD_RE.test(resumed)) return false;
-  const clauses = resumed.split(/[.,;:!\n]+|\s-\s/).map((c) => c.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  // beside the filler, a go verb stands somewhere: 'ok' or 'looks good' alone lifts nothing
-  return clauses.every((c) => GO_CLAUSE_RE.test(c)) && /\b(?:go|continue|carry on|resume|proceed|build|implement|dispatch|start)\b/i.test(clauses.join(' ').replace(FILLER_ALL_RE, ' '));
+  const resumed = text.replace(NEGATED_HALT_RE, 'continue');
+  return !/\?\s*$/.test(resumed) && !PUTS_OFF_RE.test(resumed) && !HALT_WORD_RE.test(resumed) && isGoAhead(clausesIn(resumed));
+}
+export function liftsStop(text: string): boolean {
+  const resumed = text.replace(NEGATED_HALT_RE, 'continue');
+  if (resumed.includes('?') || PUTS_OFF_RE.test(resumed) || HALT_WORD_RE.test(resumed.replace(TAKEN_BACK_RE, ''))) return false;
+  // thanks after the go-ahead is no clause of its own
+  return isGoAhead(clausesIn(resumed).filter((c) => !ONLY_FILLER_RE.test(c)).slice(-1));
 }
 // a whole typed message that only says yes; an answer to an ask never counts by it
 const BARE_GO_RE = /^\s*(?:(?:ok|okay)[\s,]+)?(?:yes|approved|(?:yes[\s,]+)?do it)(?:[\s,]+please)?\s*[.!]*\s*$/i;
