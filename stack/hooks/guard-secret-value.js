@@ -44,14 +44,23 @@ function withholdRejected(error, answered)
     const payload = (module.exports.lastPayload && module.exports.lastPayload()) || null;
     // stdin is still unread, so the event may be PreToolUse: the fallback reads it and asks, or withholds
     if (!payload) askWithoutCommand();
-    const event = payload ? String(payload.hook_event_name) : '';
+    const event = eventOf(payload);
     if (event === 'PreToolUse') askOnRejected(payload);
     if (event === 'SessionStart' || event === 'PostToolUseFailure') throw error;
     withhold(payload, 'the guard\'s code failed, so it could not mask it. ' + REPAIR);
     throw error;
 }
 
-// The fallback's ask, for a call whose payload the failed run has already read from stdin: a PreToolUse that exits 1 passes.
+// The payload's event, Cursor's `preToolUse` spelling read as `PreToolUse` as the command reads it; '' where it names none.
+/** @param {any} payload */
+function eventOf(payload)
+{
+    const event = payload && typeof payload === 'object' ? String(payload.hook_event_name || '') : '';
+    return event.charAt(0).toUpperCase() + event.slice(1);
+}
+
+// The fallback's ask, for a call whose payload the failed run has already read from stdin. An exit 1 there blocks with no
+// question, since this entry's PreToolUse rows carry `onFailure: block`.
 /** @param {any} payload */
 function askOnRejected(payload)
 {
@@ -117,9 +126,9 @@ function payloadOf(text)
 /** @param {any} payload @param {string} text */
 function answersNothing(payload, text)
 {
-    const event = payload && typeof payload === 'object' ? String(payload.hook_event_name) : '';
+    const event = eventOf(payload);
     if (event === 'PreToolUse' || event === 'PostToolUseFailure' || event === 'SessionStart') return true;
-    return !payload && /"hook_event_name"\s*:\s*"PreToolUse"/.test(text);
+    return !payload && /"hook_event_name"\s*:\s*"[Pp]reToolUse"/.test(text);
 }
 
 // Writes the withheld answer in the call's place and exits 0; returns only where it cannot be written.
@@ -146,7 +155,7 @@ function withhold(payload, why)
     process.exit(0);
 }
 
-// The command file or a helper is missing or broken, so nothing judges the call: a crash here lets Claude Code pass it. A PreToolUse
+// The command file or a helper is missing or broken, so nothing judges the call, and a crash here asks no one. A PreToolUse
 // call asks instead (a seat's call is denied); a PostToolUse call, or one whose payload cannot be read, has its output withheld,
 // since the command ran and nothing can mask what it printed. Only as the process's entry. The csv opt-out stands it down.
 function askWithoutCommand()
@@ -157,9 +166,9 @@ function askWithoutCommand()
     let raw = '';
     try { raw = fs.readFileSync(0, 'utf8'); } catch { /* a payload that cannot be read is withheld */ }
     const payload = payloadOf(raw);
-    const event = payload && typeof payload === 'object' ? String(payload.hook_event_name) : '';
+    const event = eventOf(payload);
     // an argument is a command-line mode, which has no output to replace
-    const post = process.argv.length <= 2 && !answersNothing(payload, raw) && (event === '' || event === 'undefined' || event === 'PostToolUse' || event === 'postToolUse');
+    const post = process.argv.length <= 2 && !answersNothing(payload, raw) && (event === '' || event === 'PostToolUse');
     if (!post && event !== 'PreToolUse') process.exit(0);
     let off = false;
     try { off = require('./hook-prelude.mts').standDown('guard-secret-value', undefined, undefined, { call: { session: payload ? payload.session_id : undefined } }); } catch { /* an install without the prelude keeps the guard running */ }

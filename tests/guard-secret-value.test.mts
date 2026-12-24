@@ -3244,3 +3244,21 @@ test('review S3: a PreToolUse run that rejects after the read asks, and an answe
   const whole = call(HOOK);
   assert.deepStrictEqual([whole.status, whole.stdout], [0, ''], whole.stderr);
 });
+
+// T1: Cursor spells its events 'preToolUse' and 'postToolUse', and the failure paths read them as the command does.
+test('review T1: a Cursor preToolUse is asked about where the code fails, at load and after the read', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'cursor-spelling-'));
+  fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+  const call = (event: string) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { input: JSON.stringify({ hook_event_name: event, tool_name: 'Bash', tool_input: { command: 'ls' } }), encoding: 'utf8' });
+  const stubs = {
+    'at load': "throw new Error('broken');\n",
+    'after the read': "import fs from 'node:fs';\nlet payload: unknown;\nexport const lastPayload = () => payload;\nexport const ran = Promise.resolve().then(() => { payload = JSON.parse(fs.readFileSync(0, 'utf8')); throw new Error('broken'); });\n",
+  };
+  for (const [how, source] of Object.entries(stubs)) {
+    fs.writeFileSync(path.join(dir, 'guard-secret-value-command.mts'), source);
+    const pre = call('preToolUse');
+    assert.doesNotMatch(pre.stdout, /updatedToolOutput/, `${how}: ${pre.stdout}`);
+    assert.ok(pre.status === 2 || /"(?:permissionDecision|permission)":"(?:ask|deny)"/.test(pre.stdout), `${how}: ${pre.status} ${pre.stdout}`);
+    assert.match(call('postToolUse').stdout, /output withheld/, how);
+  }
+});
