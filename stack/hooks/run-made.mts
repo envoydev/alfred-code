@@ -120,7 +120,7 @@ function inRunTree(real: string, made: Made, gitAt: GitIn): { tree: string; span
 // git's own copy of a file of the worktree, else null: as git holds it, or (`--filters`) as git checks it out.
 function committed(tree: string, real: string, gitAt: GitIn, as: 'blob' | '--filters' = 'blob'): string | null
 {
-    try { return gitAt(tree)(['cat-file', as, `HEAD:${path.relative(tree, real).replace(/\\/g, '/')}`]); }
+    try { return gitAt(tree)([...NO_DRIVER, 'cat-file', as, `HEAD:${path.relative(tree, real).replace(/\\/g, '/')}`]); }
     catch { return null; }
 }
 
@@ -128,6 +128,10 @@ function committed(tree: string, real: string, gitAt: GitIn, as: 'blob' | '--fil
 const newer = (call: { from: number; place: number }, at: number, place: number): boolean => call.from > at && call.place > place;
 
 const withCrlf = (text: string): string => text.replace(/\n/g, '\r\n');
+
+// git prints `unspecified` and `unset` both for no filter and for a driver a project gave that name, so no program is
+// left to a driver of either name. An empty command is no filter.
+const NO_DRIVER = ['unspecified', 'unset'].flatMap((name) => ['-c', `filter.${name}.smudge=`, '-c', `filter.${name}.process=`]);
 
 // Whether git names no filter for the path. `cat-file --filters` runs a filter's smudge program, and a guard starts no
 // command a project chooses.

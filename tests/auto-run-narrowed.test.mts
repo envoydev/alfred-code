@@ -134,7 +134,8 @@ function filtered(fx: Fixture, name: string, commands: Record<string, string>): 
 
 test('the guard starts no smudge program the repository names: such a path asks', () =>
 {
-    for (const name of ['probe', 'set'])
+    // `unspecified` and `unset` are also what git prints for no filter: a driver of that name must not run either.
+    for (const name of ['probe', 'set', 'unspecified', 'unset'])
     {
         const fx = fixture();
         const t = crlfTree(fx);
@@ -143,7 +144,8 @@ test('the guard starts no smudge program the repository names: such a path asks'
         filtered(fx, name, { clean: 'cat', smudge: `touch '${marker}' && cat` });
         const got = verdict(fx, RM, session(fx, [...t.made, ...rows]), checkout(t.dir));
         assert.ok(!fs.existsSync(marker), `filter=${name}: its smudge command ran`);
-        holds(got, `filter=${name}`);
+        // a driver named like git's own two words is not told apart from no filter: with the driver held off, the discard goes on
+        if (name === 'probe' || name === 'set') holds(got, `filter=${name}`);
     }
 });
 
