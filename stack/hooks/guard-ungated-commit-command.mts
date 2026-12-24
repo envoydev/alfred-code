@@ -228,7 +228,9 @@ function forgeAsk(r: AskMatch) {
   blockCall(ctx.payload, 'critical', `Blocked: ${what} - a forge call the stack cannot classify (${r.why}); approve only if it merges, pushes and ` +
     `releases nothing, since a publish needs the checkpoint's receipt.\n${fix}`);
 }
-if (!ctx.commitMatch && !ctx.publishMatch && !ctx.createsPr) { if (ctx.askMatch) forgeAsk(ctx.askMatch); process.exit(0); }
+// A release the call makes itself ('gh release create'): judged by the act alone, as a pull request is.
+const releaseAct = ctx.createsRelease;
+if (!ctx.commitMatch && !ctx.publishMatch && !ctx.createsPr && !releaseAct) { if (ctx.askMatch) forgeAsk(ctx.askMatch); process.exit(0); }
 
 entryRun2(ctx);
 
@@ -243,8 +245,17 @@ if (ctx.createsPr) {
     blockCall(ctx.payload, 'route', `Blocked: ${ctx.createsPr.act} - the user's message refuses the pull request, so none is opened. A push that message asks for still passes. Ask with AskUserQuestion, the recommended option first: 'Open the PR (Recommended)'.`,
       'leave the pull request unopened, or ask the user');
   }
-  if (!ctx.commitMatch && !ctx.publishMatch) { if (ctx.askMatch) forgeAsk(ctx.askMatch); process.exit(0); }
+  if (!ctx.commitMatch && !ctx.publishMatch && !releaseAct) { if (ctx.askMatch) forgeAsk(ctx.askMatch); process.exit(0); }
 }
+if (releaseAct) {
+  let refused = true;
+  try { refused = pushRefused(ctx, ['release']); } catch (e) { refuseTimedOut(e, ctx.payload, releaseAct, ctx); }
+  if (refused) {
+    blockCall(ctx.payload, 'route', `Blocked: ${releaseAct} - the user's latest word on a release refuses it, so none is made. Ask with AskUserQuestion, the recommended option first: 'Release now (Recommended)'.`,
+      'leave the release unmade, or ask the user');
+  }
+}
+if (!ctx.commitMatch && !ctx.publishMatch) { if (ctx.askMatch) forgeAsk(ctx.askMatch); process.exit(0); }
 
 // The newest message against a commit: the path it leaves out that the commit takes in, else a refusal of the commit (the
 // `refusals` reading, newestTurnBars). '' where neither bars it.
@@ -434,7 +445,10 @@ if (ctx.publishMatch) {
     let refused = true;
     try {
       const forge = isGitPush || ctx.publishMatch.opens ? undefined : ctx.publishMatch.forge;
-      refused = pushRefused(ctx, callActs({ command: ctx.command || '', pushes: isGitPush || !!ctx.publishMatch.opens,
+      const calls = ctx.calls.filter((c) => c.sub === 'push');
+      // a push the reader could not parse: every act of a push counts against it
+      const unparsed = isGitPush && !ctx.isMcpCall && (!!ctx.publishMatch.hidden || !ctx.parsed || ctx.parsed.tooDeep || ctx.gitRead.unreadAt >= 0);
+      refused = pushRefused(ctx, callActs({ pushes: unparsed ? null : calls.map((c) => c.argv || []),
         merges: ctx.merges.length > 0, forgeMerge: !!forge && forge.concept === ctx.forgeLib?.CONCEPTS.MERGE }));
     } catch (e) { refuseTimedOut(e, ctx.payload, act, ctx); }
     if (refused) {

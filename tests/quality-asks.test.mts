@@ -7,7 +7,9 @@ import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 isolateHookSuite();
 const { commitConsentPick, isProjectAsk } = await import('../stack/hooks/guard-stop-contract-steps-4.mts');
-const { pickedNoHolds } = await import('../stack/hooks/guard-ungated-commit-receipts.mts');
+const { picksSay } = await import('../stack/hooks/guard-ungated-commit-receipts.mts');
+// is a picked no on this question a no to the gate's act (the one reader of a later no, rule J5)?
+const pickedNoHolds = (question: string, label: string, gate: string): boolean => picksSay([[question, label]], gate === 'COMMIT-GATE' ? 'commit' : 'push', true, () => false) === true;
 const { OWN_FILES_WORDS } = await import('../stack/hooks/quality-run-units.mts');
 const SKILLS = path.join(import.meta.dirname, '..', 'stack', 'skills');
 const read = (rel: string): string => fs.readFileSync(path.join(SKILLS, rel), 'utf8');

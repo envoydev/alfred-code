@@ -135,9 +135,9 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is cut from a message that, read whole, does not ask for this push - ask the user with AskUserQuestion, then write \`answered: <the chosen label>\`${madeHint}`;
       return r;
     }
-    // older words stand only until the person picks a no to the act, as with an `answered:` pick
-    if (quoteTakenBack(ctx, authorized, opts && opts.gate)) {
-      r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) was taken back by a newer answer of the user - ask again before the ${opts && opts.gate === 'PUSH-GATE' ? 'push' : 'commit'}`;
+    // older words stand only until the user says no to the act, as with an `answered:` pick
+    if (quoteTakenBack(ctx, opts && opts.gate)) {
+      r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) was taken back by a newer answer of the user - ask again before the commit`;
       return r;
     }
   } else if (answered) {

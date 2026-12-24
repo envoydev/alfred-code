@@ -214,7 +214,8 @@ test('a long row is read for what it says', () => {
 test('a typed row that does not parse is the newest turn, unread', () => {
   asks({ rows: [typed('commit it'), broken('user')] });
   asks({ rows: [typed(EARLIER), broken('user')], receipt: true });
-  passes({ files: big, rows: [typed(EARLIER), typed('do not commit yet', '10:01:00'), broken('user')], receipt: true });
+  // rule J1: one reader for the commit too, so a typed no holds until a yes, and the unread row is no yes
+  asks({ files: big, rows: [typed(EARLIER), typed('do not commit yet', '10:01:00'), broken('user')], receipt: true });
 });
 
 // A turn with a picture and no text, read as at 5027e95b1: one picture is no typed turn, two are a turn with no words
