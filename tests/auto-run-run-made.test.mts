@@ -154,3 +154,17 @@ test('a write still asks where one target or the act is not the run\'s', () =>
     for (const name of ['guard-run-made', 'guard-cross-project-write:run-made'])
         holds(verdict(fx, OUTSIDE, session(fx, made), write(inside), { env: { ALFRED_CODE_HOOKS_OFF: name } }), `switched off: ${name}`);
 });
+
+test('on win32 a worktree added by a double-quoted backslash path is not recorded: an edit there asks, a single-quoted one goes on',
+    { skip: process.platform !== 'win32' && 'a backslash is a character of a name there, not a separator' }, () =>
+    {
+        for (const [quote, goesOn] of [['\'', true], ['"', false]] as const)
+        {
+            const fx = fixture();
+            const dir = fx.at('wt-quoted');
+            const at = Date.now();
+            assert.strictEqual(git(fx.other, 'worktree', 'add', '-b', 'quoted', dir).status, 0);
+            const rows = bashCall(fx.other, `git worktree add -b quoted ${quote}${dir}${quote}`, { at, done: Date.now(), raw: true });
+            (goesOn ? passes : holds)(verdict(fx, OUTSIDE, session(fx, rows), edit(path.join(dir, 'app.js'))), `${quote}${dir}${quote}`);
+        }
+    });

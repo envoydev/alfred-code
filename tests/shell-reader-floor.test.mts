@@ -191,10 +191,10 @@ test('a guarded act followed by a very long chain of prefixes is stopped within 
   for (const p of ['env', 'time', 'nice', 'command', 'xargs']) for (const [name, form] of FORMS.slice(1)) rows.push([`${name} ${p} x 10000`, form(p, 10_000)]);
   const wrong: string[] = [];
   // the hook's own start is no part of the reading: Node 22 strips the types again at each start
-  const start = hookCpuMs(() => judged(`rm -rf ${OUT}`));
+  // the lowest of three: a cold first start is over twice the rest, and it would loosen the bound below twice
+  const start = Math.min(...[1, 2, 3].map(() => hookCpuMs(() => judged(`rm -rf ${OUT}`))));
   // The reading's bound follows the machine: its own plain start, four times over, and never under 2 s. A Mac reads the
-  // worst row in under twice its start, and a slow CI runner passed 2 s with the act stopped. A reading that grows with
-  // the square of the chain takes far longer than either.
+  // worst row in under twice its start, and a slow CI runner passed 2 s with the act stopped.
   const bound = Math.max(2000, 4 * start);
   for (const [name, tail] of rows) {
     let stopped = false;

@@ -93,7 +93,12 @@ export function isolateHookSuite({ ownTmp = false }: { ownTmp?: boolean } = {}):
         if (tmp)
         {
             try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
-            catch (error) { throw new Error(`the suite temp dir could not be removed, left: ${fs.readdirSync(tmp, { recursive: true }).join(', ')}`, { cause: error }); }
+            catch (error)
+            {
+                let left = 'a list that could not be read';
+                try { left = fs.readdirSync(tmp, { recursive: true }).join(', '); } catch { /* the removal's error is the one to show */ }
+                throw new Error(`the suite temp dir could not be removed, left: ${left}`, { cause: error });
+            }
         }
         if (stray.length) throw new Error(`this suite wrote under os.tmpdir()'s own docs root or the checkout's ledger - a hook ran with the temp dir or the runner's cwd as its project: ${stray.join(', ')}`);
     });

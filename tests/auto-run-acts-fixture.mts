@@ -67,13 +67,14 @@ export const typed = (text: unknown, at = Date.now() - MINUTE_MS): Row => ({ typ
 export const inBash = (command: string): string => (path.sep === '\\' ? command.replace(/(?<=[\w.:~-])\\(?=[\w.~-])/g, '/') : command);
 export const said = (text: string): Row => ({ type: 'assistant', timestamp: stamped(Date.now()), message: { role: 'assistant', content: [{ type: 'text', text }] } });
 let callId = 0;
-export interface CallOptions { isError?: boolean; result?: Row; sidechain?: boolean; at?: number; done?: number }
+// `raw`: the command is recorded as written, for a row about how it is written.
+export interface CallOptions { raw?: boolean; isError?: boolean; result?: Row; sidechain?: boolean; at?: number; done?: number }
 // A tool call and its result row, as Claude Code writes them: the call is stamped `at`, before what it made, and the
 // result `done`, after it (a given `at` alone stamps both).
-export function call(cwd: string, name: string, input: Row, { isError = false, result = {}, sidechain = false, at, done }: CallOptions = {}): Row[]
+export function call(cwd: string, name: string, input: Row, { isError = false, result = {}, sidechain = false, at, done, raw = false }: CallOptions = {}): Row[]
 {
     const id = `toolu_${++callId}`;
-    if (name === 'Bash' && typeof input['command'] === 'string') input = { ...input, command: inBash(input['command']) };
+    if (!raw && name === 'Bash' && typeof input['command'] === 'string') input = { ...input, command: inBash(input['command']) };
     const start = at ?? Date.now();
     return [{ type: 'assistant', cwd, isSidechain: sidechain, timestamp: stamped(start), message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } },
         { type: 'user', cwd, isSidechain: sidechain, timestamp: stamped(done ?? at ?? Date.now()), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok', is_error: isError }] }, toolUseResult: result }];
