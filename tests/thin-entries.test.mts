@@ -52,7 +52,9 @@ test('every thin entry checks the Node floor first, then turns on the compile ca
         if (!(floorAt < cacheAt && cacheAt < loadAt)) faults.push(`${rel}: the floor check, the compile cache line and the load are out of order`);
         const loadedFirst = source.slice(0, floorAt).match(REQUIRE_CALL) ?? [];
         if (loadedFirst.some((call) => !call.endsWith(FLOOR_MODULE))) faults.push(`${rel}: loads before the floor check`);
-        if ((source.match(/(?<!hook-prelude)\.mts'\)/g) ?? []).length !== 1) faults.push(`${rel}: loads more or less than one .mts module`);
+        // the write guard loads the reader of a shell command before its command too, so a reader that is missing is seen
+        const readers = rel === 'stack/hooks/guard-cross-project-write.js' ? 1 : 0;
+        if ((source.match(/(?<!hook-prelude)\.mts'\)/g) ?? []).length !== 1 + readers) faults.push(`${rel}: loads more or less than one .mts module`);
     }
     assert.deepEqual(faults, []);
 });
