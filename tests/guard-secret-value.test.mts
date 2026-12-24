@@ -11,6 +11,7 @@ import { askText, blockText, foreignWords, isolateHookSuite, legacyBlock, userPi
 import { maskText, valuesOf } from '../stack/hooks/guard-secret-value-collect.mts';
 import { grepWalkRefusal, walkCredentialFile } from '../stack/hooks/guard-secret-value-scan.mts';
 import { secretIn } from '../stack/hooks/guard-secret-value-text.mts';
+import { cpuMs } from './cpu-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true });   // its asks write relay records under the temp dir
 
@@ -2571,7 +2572,6 @@ test('G2-16: a glob word with many stars in a command holds the hook under 3 s a
 
 // The hook has 10 s, and a hook Claude Code kills there leaves the output as printed. Two shapes passed it: a run of
 // `eyJ-` and a file of unclosed XML tags. Four times the size may cost about four times the time, never sixteen.
-const timed = (fn: () => unknown): number => { const t = performance.now(); fn(); return performance.now() - t; };
 const grows = (at: (size: number) => number) => {
   const small = Math.max(at(75_000), 25);
   const big = at(300_000);
@@ -2582,7 +2582,7 @@ const JWT = ['ey' + 'J' + 'hbGciOiJIUzI1'.repeat(2), 'ey' + 'J' + 'zdWIiOiIxMjM0
 test('fix pass 1: a long run of token starts is one pass, and a token behind it is masked', () => {
   grows((size) => {
     let got = '';
-    const ms = timed(() => { got = maskText(`${'eyJ-'.repeat(size / 4)} ${JWT}\n`, new Map()).text; });
+    const ms = cpuMs(() => { got = maskText(`${'eyJ-'.repeat(size / 4)} ${JWT}\n`, new Map()).text; });
     assert.ok(!got.includes(JWT), 'the token behind the run is masked');
     return ms;
   });
@@ -2593,7 +2593,7 @@ test('fix pass 1: a file of unclosed XML tags is one pass, and its password is s
     const file = path.join(fs.mkdtempSync(path.join(TMP, 'xml-')), 'deep.xml');
     fs.writeFileSync(file, `<password>${EDIT_PW}</password>\n${'<a>'.repeat(size / 3)}\n`);
     let got: { value: string }[] = [];
-    const ms = timed(() => { got = valuesOf(file, { every: true }); });
+    const ms = cpuMs(() => { got = valuesOf(file, { every: true }); });
     assert.ok(got.some((v) => v.value === EDIT_PW), 'the password is read');
     return ms;
   });
@@ -3013,7 +3013,7 @@ test('G2-18: hostile text under a BEGIN line or above an END line is read in one
   for (const [what, make] of shapes) {
     grows((size) => {
       const text = make(size);
-      const ms = timed(() => { maskText(text, new Map()); });
+      const ms = cpuMs(() => { maskText(text, new Map()); });
       assert.ok(ms < 1000, `${what}: ${size} characters took ${Math.round(ms)} ms`);
       return ms;
     });
