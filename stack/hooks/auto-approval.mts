@@ -112,6 +112,9 @@ const GO_VERB = String.raw`(?:go on|go ahead|go|continue|carry on|resume|proceed
 const GO_CLAUSE_RE = new RegExp(String.raw`^(?:(?:${FILLER}|${GO_VERB})(?:\s+|$))+$`, 'i');
 const ONLY_FILLER_RE = new RegExp(String.raw`^(?:${FILLER}(?:\s+|$))+$`, 'i');
 const FILLER_ALL_RE = new RegExp(String.raw`\b${FILLER}\b`, 'gi');
+// Rule J9b's restarts, a closed list: a stop reads them, a held plan never does.
+const RESTART = String.raw`(?:pick it up (?:again|where (?:you|we) left off)|(?:get )?back to work|go for it|go on from there|go ahead and finish|start (?:again|over)|do task \d+ next|do the next task)`;
+const RESTART_CLAUSE_RE = new RegExp(String.raw`^(?:${FILLER}\s+)*${RESTART}(?:\s+${FILLER})*$`, 'i');
 const clausesIn = (text: string): string[] => text.split(/[.,;:!\n]+|\s-\s/).map((c) => c.replace(/\s+/g, ' ').trim()).filter(Boolean);
 // beside the filler, a go verb stands somewhere: 'ok' or 'looks good' alone lifts nothing
 const isGoAhead = (clauses: string[]): boolean => clauses.every((c) => GO_CLAUSE_RE.test(c))
@@ -124,7 +127,8 @@ export function liftsStop(text: string): boolean {
   const resumed = text.replace(NEGATED_HALT_RE, 'continue');
   if (resumed.includes('?') || PUTS_OFF_RE.test(resumed) || HALT_WORD_RE.test(resumed.replace(TAKEN_BACK_RE, ''))) return false;
   // thanks after the go-ahead is no clause of its own
-  return isGoAhead(clausesIn(resumed).filter((c) => !ONLY_FILLER_RE.test(c)).slice(-1));
+  const last = clausesIn(resumed).filter((c) => !ONLY_FILLER_RE.test(c)).slice(-1);
+  return isGoAhead(last) || last.some((c) => RESTART_CLAUSE_RE.test(c));
 }
 // a whole typed message that only says yes; an answer to an ask never counts by it
 const BARE_GO_RE = /^\s*(?:(?:ok|okay)[\s,]+)?(?:yes|approved|(?:yes[\s,]+)?do it)(?:[\s,]+please)?\s*[.!]*\s*$/i;

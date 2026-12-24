@@ -27,10 +27,18 @@ test('J9: a restart after a stop lifts it where its last clause is a go-ahead', 
   assert.deepStrictEqual(restarts.filter((text) => !liftsStop(text)), []);
   assert.deepStrictEqual(['go on, then stop', 'stop, keep going', 'never mind, go on, but wait', 'keep going tomorrow', 'go on when CI is green', 'continue later, sorry',
     'is it done? go on', 'keep going?', 'never mind', 'no need to wait for CI, fix the footer', 'go on, but fix the footer first', 'keep the old name',
-    'do not stop the dev server, go on', 'thanks', 'sorry', 'do not go on',
-    // not in the rule's list of go-aheads
-    'pick it up again', 'back to work', 'ok go for it', 'go on from there', 'please go ahead and finish', 'start again', 'do task 4 next'].filter((text) => liftsStop(text)), []);
+    'do not stop the dev server, go on', 'thanks', 'sorry', 'do not go on'].filter((text) => liftsStop(text)), []);
   assert.deepStrictEqual(lifting(['I am back, go on', 'sorry, go on', 'fixed it, go on', 'never mind, go on']), []);
+});
+
+// J9b: a closed list of restarts, read for a stop only.
+test('J9b: a listed restart as the last clause lifts a stop and opens no held plan', () => {
+  const restarts = ['pick it up again', 'pick it up where you left off', 'back to work', 'get back to work', 'ok go for it', 'go on from there', 'please go ahead and finish',
+    'start again', 'start over', 'do task 4 next', 'do the next task', 'sorry, back to work', 'never mind, start over', 'start again, thanks'];
+  assert.deepStrictEqual(restarts.filter((text) => !liftsStop(text)), []);
+  assert.deepStrictEqual(lifting(restarts), []);
+  assert.deepStrictEqual(['back to work tomorrow', "don't go for it", 'do not start over', 'start again?', 'stop, back to work', 'start over when CI is green',
+    'go for lunch', 'start again with the header', 'do task four next', 'back to work, but fix the footer first'].filter((text) => liftsStop(text)), []);
 });
 
 const kinds = (rows: string[], kind: string) => rows.filter((text) => takenBack(text, 'billing') !== kind);
