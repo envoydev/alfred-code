@@ -53,7 +53,7 @@ import { runStoppedNow } from './guard-stop-contract-steps-4.mts';
 import { askedFor, autoHolds, endRunOnTypedStop, interruptedLast, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
 import { flowState, solveStepSinceTyped, solveTaskCycle } from './guard-stop-contract-steps-6.mts';
 import { entryRun1, entryRun2, entryRun3, subRun1, entryRun4, stopRun1, stopRun2, stopRun3, stopRun4, stopRun5, stopRun6 } from './guard-stop-contract-stop-1.mts';
-import { stopRun7, stopRun8,stopRun9, stopRun10, stopRun11, stopRun12, stopRun13, entryRun5, askRun1, entryRun6, askRun2, askRun3 } from './guard-stop-contract-stop-2.mts';
+import { stopRun7, stopRun8, stopRun9, stopRun10, stopRun11, stopRun12, stopRun13, entryRun5, askRun1, entryRun6, askRun2, askRun3 } from './guard-stop-contract-stop-2.mts';
 import { askRun4, askRun5, askRun6, askRun7, askRun8, scoringStopText } from './guard-stop-contract-stop-3.mts';
 export { unrecordedAutoLines } from './guard-stop-contract-io.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-stop-contract.js', import.meta.url));

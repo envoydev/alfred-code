@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import type { Block, FlowFacts, Payload, Prelude } from './guard-stop-contract-types.mts';
 import { askQuestionsOf, readTail } from './guard-stop-contract-io.mts';
 import { ANY_ANSWER_RE, asksForQuestions } from './guard-stop-contract-credentials.mts';
-import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, SKIPPED_CALL_RE, cycleSourceFile, isTypedTurn, lineRow, localOutput,queuedPrompt, resultText, rowText, typedText } from './guard-stop-contract-patterns.mts';
+import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, SKIPPED_CALL_RE, cycleSourceFile, isTypedTurn, lineRow, localOutput, queuedPrompt, resultText, rowText, typedText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { declinedHookAsk, ledgerRow } from './guard-stop-contract-steps-1.mts';
 import { probeSourceFile, askFixedFile, commitGateReader, typedStopSinceStamp, runStoppedNow } from './guard-stop-contract-steps-4.mts';
