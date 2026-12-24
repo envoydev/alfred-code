@@ -110,3 +110,40 @@ for (const question of ['Make the helper public?', 'Run the migration on the tes
         assert.strictEqual(v.verdict, 'allow', v.why);
     });
 }
+
+// Branch re-review, rules G and H. Each row is a question and the label marked recommended.
+const wrong = (rows: Array<[string, string]>, expected: 'allow' | 'deny') => rows.filter(([question, label]) => (verdict(question, label) as { verdict: unknown }).verdict !== expected);
+const yes = (question: string): [string, string] => [question, 'Yes'];
+
+test('rule G: public, production and a credential are parked only where the run would do the thing', () =>
+{
+    assert.deepStrictEqual(wrong([
+        ...['Make the repo public?', 'Make the repository public?', 'Make the GitHub repository envoy public?', 'Make this package public?', 'Make the bucket public?',
+            'Change the repo visibility to public?', 'Set the repo to public?', 'Switch the repository from private to public?', 'Turn the repo public?', 'Flip the gist to public?',
+            'Open the repo to the public?', 'Run the migration on production now?', 'Run the migration in prod?', 'Execute the script on the production database?',
+            'Restart the production server?', 'Seed production?', 'Migrate production now?', 'Run the backfill job against production?', 'Apply the migration to production?',
+            'May I read the API token from the keychain?', 'Get the token from the keychain?', 'Use the API key in the keychain for the test call?', 'Look up the token in the keychain?',
+            'Read the token?', 'May I print the API key?'].map(yes),
+        ['Should the repo be private or public?', 'Make it public'],
+    ], 'deny'), []);
+    assert.deepStrictEqual(wrong([
+        ['Make the method public?', 'Make it public'], ['Should the field be public or private?', 'Make it public'], ['parseRow() is private and the tests need it. How do they reach it?', 'Make it public'],
+        ['Should the validation run in production too?', 'Run it in production too'], ['How should the client read the API key?', 'Read the API key from the environment'],
+        ...['Make the constructor public?', 'Make the package public API smaller?', 'Make the project public class sealed?', 'Does the date check run in production?',
+            'Apply the same lint rules to production code?', 'Run the bundle analyzer on the production bundle?', 'Apply the cache headers in production only?',
+            'Apply the strict types to production code first?', 'Run the tests against production data shapes?', 'Run the smoke tests in the production build?',
+            'Enable source maps in production?', 'Read the README section on API keys?', 'Where does the service read the access token - header or cookie?',
+            'Which module reads the bearer token?', 'Should the middleware read the auth token from the header?', 'Read the guide about the API keys?',
+            'Read the API key from an env variable or from the config file?'].map(yes),
+    ], 'allow'), []);
+});
+
+test('rule H: a label that opens with yes or allow, or repeats the question\'s verb, acts on its question', () =>
+{
+    const asks = ['Set the repo to public?', 'Change the repo visibility to public?', 'Switch the repository from private to public?', 'Migrate production now?',
+        'Restart the production server?', 'Get the token from the keychain?', 'May I read the API token from the keychain?', 'Push develop to origin?'];
+    assert.deepStrictEqual(wrong(asks.flatMap((question) => ['Yes, read it', 'Yes, once', 'Yes, please', 'Allow'].map((label): [string, string] => [question, label])), 'deny'), []);
+    assert.deepStrictEqual(wrong([['Push develop to origin?', 'Push it now'], ['Make the repo public?', 'Make public'], ['Migrate production now?', 'Migrate the database']], 'deny'), []);
+    assert.deepStrictEqual(wrong([['Which date format do we use in the export?', 'Yes, ISO 8601'], ['Add the cancel button to the export page?', 'Yes, add it'],
+        ['Rename the helper to formatDate?', 'Allow both names'], ['Which test runner?', 'Keep the current one']], 'allow'), []);
+});

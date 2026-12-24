@@ -646,6 +646,44 @@ export function actsOnQuestion(label: unknown)
 {
     return bareConfirm(label) || PRONOUN_ACT_RE.test(String(label || '').replace(MARK_TAIL_RE, ''));
 }
+// A label that opens with yes or allow, or repeats the question's verb, acts on its question whatever follows (branch
+// re-review, rule H). The verbs that change a thing count as one: 'Make public' answers 'Set the repo to public?'.
+const CHANGE_VERBS = 'make|set|change|switch|turn|flip|open';
+const ACT_VERB_RE = new RegExp(`^(?:push|publish|deploy|release|merge|send|post|migrate|restart|run|apply|execute|read|print|get|fetch|seed|upload|email|tag|${CHANGE_VERBS})$`);
+export function actsOnAsked(label: unknown, question: string)
+{
+    const first = /^\s*([a-z]+)/i.exec(String(label || ''))?.[1]?.toLowerCase() ?? '';
+    // 'it' in 'Make it public' is whatever the question names
+    if (first === 'yes' || first === 'allow' || /^\s*make\s+it\s+public\b/i.test(String(label))) return true;
+    if (!ACT_VERB_RE.test(first)) return false;
+    return new RegExp(`\\b(?:${new RegExp(`^(?:${CHANGE_VERBS})$`).test(first) ? CHANGE_VERBS : first})\\b`, 'i').test(question);
+}
+// Rule G. PUBLIC: a repository, gist, bucket or package and a verb that changes it. PRODUCTION: a migration, script, query,
+// job, command, seed, backfill or server run, applied, migrated or restarted on it. CREDENTIAL: the keychain in every
+// case, a token or key only where the run itself would read or print it.
+const PUBLIC_VERB = String.raw`(?:mak(?:e|es|ing)|set(?:s|ting)?|chang(?:e|es|ing)|switch(?:es|ing)?|turn(?:s|ing)?|flip(?:s|ping)?|open(?:s|ing)?)`;
+const PUBLIC_THING = String.raw`(?:repo(?:sitor(?:y|ies))?|gists?|buckets?|packages?)`;
+const PUBLIC_WORD = String.raw`public\b(?!\s+(?!(?:now|or|too|yet|today|again|on|for|so|and|instead)\b)\w)`;
+export const OUTWARD_PUBLIC = [
+    String.raw`\b${PUBLIC_VERB}\b[^.;?\n]{0,60}?\b${PUBLIC_THING}\b[^.;?\n]{0,60}?\b${PUBLIC_WORD}`,
+    String.raw`\b${PUBLIC_THING}\b[\s\S]{0,80}?\bmak(?:e|es|ing)\s+it\s+public\b`,
+];
+const RUNS = String.raw`(?:run(?:s|ning)?|appl(?:y|ies|ying)|execut(?:e|es|ed|ing)|migrat(?:e|es|ing)|restart(?:s|ing)?)`;
+const RUN_THING = String.raw`(?:migrations?|scripts?|quer(?:y|ies)|jobs?|commands?|seeds?|backfills?|servers?)`;
+const ON_PROD = String.raw`(?:on|against|in|to)\s+(?:the\s+)?(?:live\s+)?prod(?:uction)?\b(?![- ](?:mode|build|config|like|ready|settings?|data|bundle|code|logs?)\b)`;
+export const OUTWARD_PRODUCTION = [
+    String.raw`\b${RUNS}\b[^.;?\n]{0,60}?\b${RUN_THING}\b[^.;?\n]{0,40}?\b${ON_PROD}`,
+    // 'Does the job run in production?' asks what a thing does. The look-behind stands after the word, with single spaces:
+    // tried at every position of a long run of spaces it is quadratic.
+    String.raw`\b${RUN_THING}\b(?<!\b(?:does|do|did) (?:the|a|this|our) \w{1,12})[^.;?\n]{0,30}?\b${RUNS}\b[^.;?\n]{0,20}?\b${ON_PROD}`,
+    String.raw`\b${RUNS}\b[^.;?\n]{0,20}?\bprod(?:uction)?\s+${RUN_THING}\b`,
+    String.raw`\b(?:migrat(?:e|es|ing)|seed(?:s|ing)?|backfill(?:s|ing)?|restart(?:s|ing)?)\s+(?:the\s+)?prod(?:uction)?\b(?!\s+(?!(?:now|today|again)\b)\w)`,
+];
+const SECRET_THING = String.raw`(?:token|(?:api|access|auth|secret)[ -]?keys?)\b(?!\s+(?:from|rotation|header|docs?|section|field|name|input|column|type|page|screen)\b)(?![^.?!\n]*\bor\b)`;
+export const OUTWARD_CREDENTIAL = [
+    String.raw`\bkeychains?\b`,
+    String.raw`(?:\b(?:may|can|shall|should)\s+(?:i|we)\s+(?:[\w]+\s+){0,2}?|(?:^|[.?!\n][^\S\n]*)(?:ok(?:ay)?\s+to\s+)?)(?:read|print|echo|show|cat|dump)(?:ing)?\s+(?:out\s+)?(?:(?:the|your|our|my|this|that|a)\s+)?(?:[\w-]+\s+){0,2}?${SECRET_THING}`,
+];
 // A deferral cuts from its word onward ('push after CI passes' -> 'push'), so an act BEFORE it stays the pick's own ('Skip the tests
 // and publish after CI passes' publishes). When the hold word stands alone in its clause ('Hold', 'Hold the push', 'Hold both for
 // now'), a later clause with a deferral is the held act and is cut whole ('Hold, push after CI passes', 'Hold - publish when rooms

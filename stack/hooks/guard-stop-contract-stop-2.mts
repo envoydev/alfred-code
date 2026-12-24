@@ -10,7 +10,7 @@ import type { Scan } from './guard-ungated-commit-types.mts';
 import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
 import { DONE_RE, FRESH_RE, PENDING_RE, handBackText, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
 import { ASK_ABOVE_RE, RESUME_ABOVE_RE, RESUME_HANDOFF_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
-import { LEFT_ADVICE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk, isPlanApproval } from './guard-stop-contract-patterns.mts';
+import { LEFT_ADVICE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk, isPlanApproval, OUTWARD_CREDENTIAL, OUTWARD_PRODUCTION, OUTWARD_PUBLIC } from './guard-stop-contract-patterns.mts';
 import type { AskQ } from './guard-stop-contract-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
@@ -361,10 +361,8 @@ ctx.AUTO_OUTWARD_RE = new RegExp([
   String.raw`\b(?:pull requests?|merge requests?|PRs?|MRs?)\b`,
   String.raw`\b(?:open|create|raise|submit|file|report)\b[^.;?\n]{0,40}\b(?:issues?|tickets?|bugs?|incidents?)\b`,
   AUTO_FILING_RE.source,
-  // Opening a thing to the public, running on production, reading a credential (branch review O4).
-  String.raw`\bmak(?:e|es|ing)\s+(?:(?:the|this|our|my|your|a)\s+)?(?:[\w.-]+\s+){0,2}?(?:repo(?:sitor(?:y|ies))?|gist|bucket|package|project)\s+public\b|\bmak(?:e|es|ing)\s+it\s+public\b`,
-  String.raw`\b(?:run(?:s|ning)?|apply|applies|execute[sd]?)\b[^.;?\n]{0,40}\b(?:on|against|in|to)\s+(?:the\s+)?prod(?:uction)?\b(?![- ](?:mode|build|config|like|ready|settings?)\b)`,
-  String.raw`\bread(?:s|ing)?\b[^.;?\n]{0,40}\b(?:keychain|(?:api|access|auth|bearer)[ -](?:token|key)s?)\b`,
+  // Opening a thing to the public, running on production, reading a credential (branch review O4; re-review rule G).
+  ...OUTWARD_PUBLIC, ...OUTWARD_PRODUCTION, ...OUTWARD_CREDENTIAL,
   // The series ask the auto-run contract asks for (one ask for N outward writes, its question naming 'outward acts') waits for
   // the user whatever verb its label uses: a pick made here would read as the user's approval of N writes (final review 2026-11-18).
   // 'no / not / without outward acts' is the opposite statement ('Commit locally - no outward acts') and runs on.
