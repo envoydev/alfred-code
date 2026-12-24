@@ -190,10 +190,12 @@ test('a guarded act followed by a very long chain of prefixes is stopped within 
   for (const [name, form] of FORMS) for (const n of [10_000, 40_000]) rows.push([`${name} sudo x ${n}`, form('sudo', n)]);
   for (const p of ['env', 'time', 'nice', 'command', 'xargs']) for (const [name, form] of FORMS.slice(1)) rows.push([`${name} ${p} x 10000`, form(p, 10_000)]);
   const wrong: string[] = [];
+  // the hook's own start is no part of the reading: Node 22 strips the types again at each start
+  const start = hookCpuMs(() => judged(`rm -rf ${OUT}`));
   for (const [name, tail] of rows) {
     let stopped = false;
     let cpu = Infinity;
-    try { cpu = hookCpuMs(() => { stopped = judged(`rm -rf ${OUT}\n${tail}`).stopped; }); } catch { /* no verdict */ }
+    try { cpu = hookCpuMs(() => { stopped = judged(`rm -rf ${OUT}\n${tail}`).stopped; }) - start; } catch { /* no verdict */ }
     if (!stopped || cpu > 2000) wrong.push(`${name}: stopped ${stopped}, ${Math.round(cpu)} ms`);
     if (wrong.length > 2) break;
   }
