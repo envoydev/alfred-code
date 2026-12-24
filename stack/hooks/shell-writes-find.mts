@@ -2,7 +2,7 @@
 // a loop or a pipe hands a write, for the scan that asks for it (`finds`). A part of shell-writes.mts, loaded once beside
 // it: `writesOf` (shell-writes-rules.mts) calls `findTargets` after its own rules and hands itself in, so the two files
 // import each other in one direction.
-import path, { type PlatformPath } from 'node:path';
+import path from 'node:path';
 import { type Cmd, FOLLOWS_AND_WRITES, MAX_ALL_TARGETS, MAX_TARGETS, TOO_MANY_TARGETS, type WritesOpts, type WriteTarget } from './shell-writes-constants.mts';
 import { SHELLS } from './shell-writes-carried.mts';
 import { dequote, shellWords } from './shell-writes-quote.mts';
@@ -53,10 +53,10 @@ const TOO_DEEP = 'a script nested too deep inside a find action';
 
 // Whether a target is a path of its own, so no folder goes in front of it: `C:/x`, `C:\x` and `\\server\share` are
 // such on Windows and names in a folder on POSIX.
-export const ownPath = (raw: string, flavour: PlatformPath = path): boolean => /^[/~]/.test(raw) || flavour.isAbsolute(raw);
+export const ownPath = (raw: string, flavour: typeof path.posix = path): boolean => /^[/~]/.test(raw) || flavour.isAbsolute(raw);
 // What a target of `-execdir` is judged as: a name under the start points, or itself. `C:x` on Windows is both: it is
 // relative to drive C's own current folder, which the reader cannot know.
-export function underStarts(raw: string, flavour: PlatformPath = path): string[] {
+export function underStarts(raw: string, flavour: typeof path.posix = path): string[] {
   if (!raw || /^[$`{]/.test(raw) || ownPath(raw, flavour)) return [raw];
   const under = `${MATCH}/${raw}`;
   return flavour.sep === '\\' && /^[A-Za-z]:/.test(raw) ? [raw, under] : [under];
