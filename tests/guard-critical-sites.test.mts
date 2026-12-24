@@ -36,7 +36,7 @@ const CRITICAL_SITES: Record<string, number> = {
     'stack/hooks/guard-protected-force-push-command.mts': 1,
     'stack/hooks/guard-protected-force-push.js': 1,
     'stack/hooks/guard-secret-value-command.mts': 1,
-    'stack/hooks/guard-secret-value.js': 1,
+    'stack/hooks/guard-secret-value.js': 2,   // the second: the same secret ask, for a run that rejects after it read the call
     'stack/hooks/guard-ungated-commit-command.mts': 2,
     'stack/hooks/guard-web-command-command.mts': 3,
     'stack/hooks/guard-web-command-screen.mts': 9,
