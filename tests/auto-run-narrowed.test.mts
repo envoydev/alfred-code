@@ -62,19 +62,74 @@ test('a discard passes only where the run\'s edits replayed over HEAD give the f
     holds(verdict(fx, RM, session(fx, [...v.made, ...own, use as Row]), checkout(v.dir)), 'a call with no result');
 });
 
-test('a checkout git rewrote to CRLF is never read as the run\'s own: the discard asks', () =>
+const crlf = (text: string): string => text.replace(/\n/g, '\r\n');
+// One Edit of a CRLF file as the Edit tool makes it: the call carries LF, the file keeps its CRLF ending. `disk` is what it holds after.
+function didEditCrlf(fx: Fixture, file: string, disk = crlf(MANY), after = MANY): Row[]
+{
+    change(file, disk);
+    const now = Date.now();
+    fs.utimesSync(file, now / 1000, now / 1000);
+    return call(fx.proj, 'Edit', { file_path: file, old_string: SEED, new_string: after }, { at: now - 500, done: now + 100 });
+}
+// A worktree of the project under the Git for Windows default; `attributes` stands before the checkout.
+function crlfTree(fx: Fixture, attributes = ''): ReturnType<typeof tree>
+{
+    git(fx.proj, 'config', 'core.autocrlf', 'true');
+    fs.writeFileSync(path.join(fx.proj, '.git', 'info', 'attributes'), attributes);
+    return tree(fx);
+}
+
+test('on a checkout git wrote with CRLF, the run\'s own edit is discarded and the next one goes on', () =>
 {
     const fx = fixture();
-    git(fx.proj, 'config', 'core.autocrlf', 'true');
-    const t = tree(fx);
-    const crlf = (text: string): string => text.replace(/\n/g, '\r\n');
+    const t = crlfTree(fx);
     assert.strictEqual(fs.readFileSync(t.app, 'utf8'), crlf(SEED), 'git checked the file out with CRLF');
-    // As the Edit tool does it: the call carries LF, the file keeps its CRLF ending.
-    change(t.app, crlf(MANY));
-    const now = Date.now();
-    fs.utimesSync(t.app, now / 1000, now / 1000);
-    const made = call(fx.proj, 'Edit', { file_path: t.app, old_string: SEED, new_string: MANY }, { at: now - 500, done: now + 100 });
-    holds(verdict(fx, RM, session(fx, [...t.made, ...made]), checkout(t.dir)), 'the bytes differ from the replay over HEAD');
+    const made = didEditCrlf(fx, t.app);
+    passes(verdict(fx, RM, session(fx, [...t.made, ...made]), checkout(t.dir)), 'the discard');
+    // A write is judged only outside the project: a worktree of the other repository.
+    git(fx.other, 'config', 'core.autocrlf', 'true');
+    const beside = fx.at('wt-crlf');
+    const added = gitDid(fx.other, ['worktree', 'add', '-b', 'crlf', beside]);
+    const far = path.join(beside, 'app.js');
+    passes(verdict(fx, OUTSIDE, session(fx, added), edit(far)), 'the first edit, over the checkout');
+    passes(verdict(fx, OUTSIDE, session(fx, [...added, ...didEditCrlf(fx, far)]), edit(far)), 'an edit after the run\'s own');
+    change(far, `${crlf(MANY)}mine\r\n`);
+    holds(verdict(fx, OUTSIDE, session(fx, added), edit(far)), 'a line somebody else added');
+});
+
+test('a CRLF file the run\'s calls and git\'s checkout do not account for asks', () =>
+{
+    const fx = fixture();
+    const ask = (why: string, t: ReturnType<typeof tree>, rows: Row[]): void => holds(verdict(fx, RM, session(fx, [...t.made, ...rows]), checkout(t.dir)), why);
+    const added = crlfTree(fx);
+    ask('a line of the user\'s', added, didEditCrlf(fx, added.app, `${crlf(MANY)}mine\r\n`));
+    const bare = crlfTree(fx);
+    ask('one bare LF line end', bare, didEditCrlf(fx, bare.app, crlf(MANY).replace('\r\n', '\n')));
+    const carried = crlfTree(fx);
+    ask('the call itself carried a CR', carried, didEditCrlf(fx, carried.app, crlf(crlf(MANY)), crlf(MANY)));
+    const written = crlfTree(fx);
+    const over = call(fx.proj, 'Write', { file_path: written.app, content: MANY }, { result: { type: 'update', originalFile: SEED }, at: Date.now() - 500, done: Date.now() + 100 });
+    change(written.app, crlf(MANY));
+    ask('a Write over the file: what it leaves is not known', written, over);
+    for (const attributes of ['app.js -text\n', 'app.js eol=lf\n'])
+    {
+        const t = crlfTree(fx, attributes);
+        assert.strictEqual(fs.readFileSync(t.app, 'utf8'), SEED, `${attributes.trim()}: git converts nothing`);
+        ask(`${attributes.trim()}: the CRLF is a change somebody made`, t, didEditCrlf(fx, t.app));
+    }
+    const failing = crlfTree(fx);
+    const rows = didEditCrlf(fx, failing.app);
+    passes(verdict(fx, RM, session(fx, [...failing.made, ...rows]), checkout(failing.dir)), 'the control');
+    // A required filter that fails: git cannot say what it would check out.
+    for (const [key, value] of [['filter.no.clean', 'cat'], ['filter.no.smudge', 'false'], ['filter.no.required', 'true']] as const) git(fx.proj, 'config', key, value);
+    fs.writeFileSync(path.join(fx.proj, '.git', 'info', 'attributes'), 'app.js filter=no\n');
+    ask('git fails', failing, rows);
+    git(fx.proj, 'config', 'core.autocrlf', 'false');
+    fs.writeFileSync(path.join(fx.proj, '.git', 'info', 'attributes'), '');
+    const held = tree(fx);
+    change(held.app, crlf(SEED));
+    git(held.dir, 'commit', '-qam', 'CRLF in git');
+    ask('git holds a CR', held, didEditCrlf(fx, held.app, crlf(MANY)));
 });
 
 test('a Write over a file proves nothing about the user\'s lines', () =>

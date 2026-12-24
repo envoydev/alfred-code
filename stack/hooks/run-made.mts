@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { TREE_ROW_RE } from './discard-consent.mts';
 import { isSecretName } from './plan-status-wip.mts';
 import { CD_LEAD_RE, isLink, madeBy, realOf, replayed, within } from './run-made-rows.mts';
-import type { Made, Span } from './run-made-rows.mts';
+import type { Made, Op, Span } from './run-made-rows.mts';
 import { runOf } from './run-messages.mts';
 import type { GuardPayload, Run } from './run-messages.mts';
 
@@ -117,22 +117,39 @@ function inRunTree(real: string, made: Made, gitAt: GitIn): { tree: string; span
     return null;
 }
 
-// git's own copy of a file of the worktree, else null.
-function committed(tree: string, real: string, gitAt: GitIn): string | null
+// git's own copy of a file of the worktree, else null: as git holds it, or (`--filters`) as git checks it out.
+function committed(tree: string, real: string, gitAt: GitIn, as: 'blob' | '--filters' = 'blob'): string | null
 {
-    try { return gitAt(tree)(['cat-file', 'blob', `HEAD:${path.relative(tree, real).replace(/\\/g, '/')}`]); }
+    try { return gitAt(tree)(['cat-file', as, `HEAD:${path.relative(tree, real).replace(/\\/g, '/')}`]); }
     catch { return null; }
 }
 
 // Whether a call came after a message: by the clock and by place in the file, both.
 const newer = (call: { from: number; place: number }, at: number, place: number): boolean => call.from > at && call.place > place;
 
+const withCrlf = (text: string): string => text.replace(/\n/g, '\r\n');
+
+// Git for Windows ships core.autocrlf=true: git checks a tracked file out with CRLF, while the run's calls carry LF. The
+// file is read against the replay in CRLF only where git itself turns this path's LF copy into CRLF on checkout - else
+// the CRLF is a change somebody made. What a Write over a file leaves on disk is not known here, so such a file asks.
+function asCheckedOut(held: Buffer, text: string, ops: Op[], tree: string, real: string, gitAt: GitIn): boolean
+{
+    if (text.includes('\r') || ops.some((op) => op.tool === 'Write')) return false;
+    const blob = committed(tree, real, gitAt);
+    // A copy with no line end shows no conversion.
+    if (blob === null || blob.includes('\r') || !blob.includes('\n')) return false;
+    return committed(tree, real, gitAt, '--filters') === withCrlf(blob) && held.equals(Buffer.from(withCrlf(text), 'utf8'));
+}
+
 // Whether the file holds, to the character, what the run's calls since `since` leave: replayed over git's copy in a run
-// worktree, or over the Write that created it.
+// worktree, or over the Write that created it. In a worktree, a file git checked out with CRLF counts in CRLF.
 function onlyTheRuns(real: string, made: Made, tree: string | null, gitAt: GitIn, since = -Infinity, sincePlace = -Infinity): boolean
 {
-    const text = replayed((made.ops.get(real) ?? []).filter((op) => newer(op, since, sincePlace)), () => (tree === null ? null : committed(tree, real, gitAt)));
-    return text !== null && fs.readFileSync(real).equals(Buffer.from(text, 'utf8'));
+    const ops = (made.ops.get(real) ?? []).filter((op) => newer(op, since, sincePlace));
+    const text = replayed(ops, () => (tree === null ? null : committed(tree, real, gitAt)));
+    if (text === null) return false;
+    const held = fs.readFileSync(real);
+    return held.equals(Buffer.from(text, 'utf8')) || (tree !== null && asCheckedOut(held, text, ops, tree, real, gitAt));
 }
 
 // git until `until`: past it a call throws, so the act asks.
