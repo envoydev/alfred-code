@@ -389,7 +389,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `notebook_path`. A discard or a forced removal in such a worktree only where every call that made the lost content is
   newer than the user's newest message of any kind, a go-ahead or an ask's answer included (`seenAt`), what git already
   holds aside; a redirect, a second hard link or a submodule recursion holds it. An existing file passes only where
-  replaying the run's calls over `HEAD:<file>` (or over its creating Write) gives the text on disk to the character. Its
+  replaying the run's calls over `HEAD:<file>` (or over its creating Write) gives the text on disk to the character. In a run worktree
+  also in CRLF, where git checks that path out so, no filter is named, no Write went over it and `.gitattributes` stay. Its
   git calls share one 10 s deadline. `guard-catastrophic-rm-trees.mts` asks for a removal over uncommitted work, with
   or without auto-run. It reads a forced `git worktree remove` (any prefix of `--force`; a path that is no linked
   worktree's and ends none takes none; a bare name that ends exactly one path judges that one; any other bare name, a

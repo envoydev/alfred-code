@@ -142,27 +142,38 @@ function unfiltered(tree: string, real: string, gitAt: GitIn): boolean
     return row.length === 4 && row[0] === rel && row[1] === 'filter' && (row[2] === 'unspecified' || row[2] === 'unset');
 }
 
+// An attributes file, by any case: a case-blind disk opens `.GITATTRIBUTES` as this one.
+const isAttributes = (file: string): boolean => file.toLowerCase().endsWith('.gitattributes');
+// Whether git's status names no attributes file, in any folder: untracked and ignored ones count. An ignored folder is
+// listed by its own name and holds none of the project's.
+function attributesAsHead(tree: string, gitAt: GitIn): boolean
+{
+    const rows = gitAt(tree)(['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching', '--', ':(top,glob,icase)**/.gitattributes']);
+    return !rows.split('\0').some(isAttributes);
+}
+
 // Git for Windows ships core.autocrlf=true: git checks a tracked file out with CRLF, while the run's calls carry LF. The
 // file is read against the replay in CRLF only where git itself turns this path's LF copy into CRLF on checkout - else
 // the CRLF is a change somebody made. What a Write over a file leaves on disk is not known here, so such a file asks.
-function asCheckedOut(held: Buffer, text: string, ops: Op[], tree: string, real: string, gitAt: GitIn): boolean
+// `steady` says the attributes that answer for git are not among what the act may lose: a discard reads other ones then.
+function asCheckedOut(held: Buffer, text: string, ops: Op[], tree: string, real: string, gitAt: GitIn, steady: () => boolean): boolean
 {
     if (text.includes('\r') || ops.some((op) => op.tool === 'Write')) return false;
     const blob = committed(tree, real, gitAt);
     // A copy with no line end shows no conversion.
     if (blob === null || blob.includes('\r') || !blob.includes('\n')) return false;
-    return unfiltered(tree, real, gitAt) && committed(tree, real, gitAt, '--filters') === withCrlf(blob) && held.equals(Buffer.from(withCrlf(text), 'utf8'));
+    return steady() && unfiltered(tree, real, gitAt) && committed(tree, real, gitAt, '--filters') === withCrlf(blob) && held.equals(Buffer.from(withCrlf(text), 'utf8'));
 }
 
 // Whether the file holds, to the character, what the run's calls since `since` leave: replayed over git's copy in a run
 // worktree, or over the Write that created it. In a worktree, a file git checked out with CRLF counts in CRLF.
-function onlyTheRuns(real: string, made: Made, tree: string | null, gitAt: GitIn, since = -Infinity, sincePlace = -Infinity): boolean
+function onlyTheRuns(real: string, made: Made, tree: string | null, gitAt: GitIn, steady: () => boolean, since = -Infinity, sincePlace = -Infinity): boolean
 {
     const ops = (made.ops.get(real) ?? []).filter((op) => newer(op, since, sincePlace));
     const text = replayed(ops, () => (tree === null ? null : committed(tree, real, gitAt)));
     if (text === null) return false;
     const held = fs.readFileSync(real);
-    return held.equals(Buffer.from(text, 'utf8')) || (tree !== null && asCheckedOut(held, text, ops, tree, real, gitAt));
+    return held.equals(Buffer.from(text, 'utf8')) || (tree !== null && asCheckedOut(held, text, ops, tree, real, gitAt, steady));
 }
 
 // git until `until`: past it a call throws, so the act asks.
@@ -185,11 +196,11 @@ function runsWrite(run: Run, abs: string, real: string, judged: unknown, gitAt: 
     if (found)
     {
         return newer(found.span, run.lastAt, run.lastPlace) && (!fs.existsSync(real)
-            || ((inSpan(real, made.wrote.get(real)) || inSpan(real, found.span)) && onlyTheRuns(real, made, found.tree, gitAt)));
+            || ((inSpan(real, made.wrote.get(real)) || inSpan(real, found.span)) && onlyTheRuns(real, made, found.tree, gitAt, () => attributesAsHead(found.tree, gitAt))));
     }
     if (startsSomething(abs) || startsSomething(real)) return false;
     const wrote = made.wrote.get(real);
-    return made.created.has(real) && !!wrote && newer(wrote, run.lastAt, run.lastPlace) && inSpan(real, wrote) && onlyTheRuns(real, made, null, gitAt);
+    return made.created.has(real) && !!wrote && newer(wrote, run.lastAt, run.lastPlace) && inSpan(real, wrote) && onlyTheRuns(real, made, null, gitAt, () => false);
 }
 
 // Every file the losses name, a folder by the files in it; null where there is no list or it runs past LOST_MAX.
@@ -240,13 +251,14 @@ export function runMadeDiscard(payload: GuardPayload, losses: TreeLoss[], single
         if (!run || run.held || !files) return false;
         const made = madeBy(run.rows(files.map((lost) => path.basename(lost.file))), payload.tool_use_id);
         const tracked = new Map<string, string[]>();
+        const attributesStay = (): boolean => !files.some((lost) => isAttributes(lost.file));
         for (const lost of files)
         {
             const real = isLink(lost.file) ? null : realOf(lost.file);
             const found = real === null ? null : inRunTree(real, made, gitAt);
             const wrote = real === null ? undefined : made.wrote.get(real);
             if (real === null || !found || !wrote || !newer(wrote, run.seenAt, run.seenPlace) || !inSpan(real, wrote)) return false;
-            if (!onlyTheRuns(real, made, lost.tracked ? found.tree : null, gitAt, run.seenAt, run.seenPlace)) return false;
+            if (!onlyTheRuns(real, made, lost.tracked ? found.tree : null, gitAt, attributesStay, run.seenAt, run.seenPlace)) return false;
             if (lost.tracked) tracked.set(found.tree, [...tracked.get(found.tree) ?? [], path.relative(found.tree, real).replace(/\\/g, '/')]);
         }
         return [...tracked].every(([tree, names]) => modesKept(tree, names, gitAt));

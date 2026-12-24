@@ -117,12 +117,69 @@ test('a CRLF file the run\'s calls and git\'s checkout do not account for asks',
         assert.strictEqual(fs.readFileSync(t.app, 'utf8'), SEED, `${attributes.trim()}: git converts nothing`);
         ask(`${attributes.trim()}: the CRLF is a change somebody made`, t, didEditCrlf(fx, t.app));
     }
+    // A lone CR git holds: the run's edit takes that line out, so only git's copy still shows it.
     git(fx.proj, 'config', 'core.autocrlf', 'false');
-    fs.writeFileSync(path.join(fx.proj, '.git', 'info', 'attributes'), '');
+    fs.writeFileSync(path.join(fx.proj, '.git', 'info', 'attributes'), 'app.js text eol=crlf\n');
+    fs.writeFileSync(path.join(fx.proj, 'app.js'), `a\rb\n${SEED}`);
+    git(fx.proj, 'commit', '-qam', 'a lone CR');
     const held = tree(fx);
-    change(held.app, crlf(SEED));
-    git(held.dir, 'commit', '-qam', 'CRLF in git');
-    ask('git holds a CR', held, didEditCrlf(fx, held.app, crlf(MANY)));
+    change(held.app, crlf(MANY));
+    const now = Date.now();
+    fs.utimesSync(held.app, now / 1000, now / 1000);
+    ask('git holds a CR', held, call(fx.proj, 'Edit', { file_path: held.app, old_string: `a\rb\n${SEED}`, new_string: MANY }, { at: now - 500, done: now + 100 }));
+});
+
+// Each case: the attributes git holds, and whether the run then turns them into `eol=crlf`. The CRLF file itself is the same.
+const ATTRIBUTES: [held: string, rewritten: boolean, goesOn: boolean][] = [['*.js text eol=crlf\n', false, true], ['*.js -text\n', true, false]];
+// A worktree of `repoDir` over those attributes, app.js turned to CRLF, with the run's edits.
+function attributesTree(fx: Fixture, repoDir: string, dir: string, held: string, rewritten: boolean): { app: string; rows: Row[] }
+{
+    fs.writeFileSync(path.join(repoDir, '.gitattributes'), held);
+    git(repoDir, 'add', '-A');
+    git(repoDir, 'commit', '-qm', 'attributes');
+    const added = gitDid(repoDir, ['worktree', 'add', '-b', 'attributes', dir]);
+    const rows = [...added];
+    if (rewritten)
+    {
+        const attributes = path.join(dir, '.gitattributes');
+        rows.push(...didEdit(fx, attributes, held, '*.js text eol=crlf\n'));
+    }
+    const app = path.join(dir, 'app.js');
+    return { app, rows: [...rows, ...didEditCrlf(fx, app)] };
+}
+
+test('a discard that also loses the attributes git converts by asks over a CRLF file', () =>
+{
+    for (const [held, rewritten, goesOn] of ATTRIBUTES)
+    {
+        const fx = fixture();
+        const dir = path.join(fx.proj, '.worktrees', 'attributes');
+        const { rows } = attributesTree(fx, fx.proj, dir, held, rewritten);
+        (goesOn ? passes : holds)(verdict(fx, RM, session(fx, rows), bash(`git -C ${dir} reset --hard`)), held);
+    }
+});
+
+test('an edit over a CRLF file asks where the worktree\'s attributes are not the committed ones', () =>
+{
+    for (const [held, rewritten, goesOn] of ATTRIBUTES)
+    {
+        const fx = fixture();
+        const dir = fx.at('wt-attributes');
+        const { app, rows } = attributesTree(fx, fx.other, dir, held, rewritten);
+        (goesOn ? passes : holds)(verdict(fx, OUTSIDE, session(fx, rows), edit(app)), held);
+    }
+});
+
+test('the guard\'s diff of a lost file starts no textconv program the repository names', () =>
+{
+    const fx = fixture();
+    const marker = fx.at('converted').replace(/\\/g, '/');
+    git(fx.proj, 'config', 'diff.probe.textconv', `touch '${marker}' && cat`);
+    fs.writeFileSync(path.join(fx.proj, '.git', 'info', 'attributes'), 'app.js diff=probe\n');
+    const app = path.join(fx.proj, 'app.js');
+    const made = didEdit(fx, app, SEED, 'const a = 2;\n');
+    verdict(fx, RM, session(fx, made), bash('git checkout -- app.js'));
+    assert.ok(!fs.existsSync(marker), 'the textconv command ran');
 });
 
 // Sets `app.js filter=<name>` with these commands, after the checkout: git runs a smudge itself when it checks out.
@@ -156,7 +213,8 @@ test('a path with its filter unset goes on, and one with a required filter that 
     passes(verdict(fx, RM, session(fx, [...unset.made, ...didEditCrlf(fx, unset.app)]), checkout(unset.dir)), '-filter');
     const failing = crlfTree(fx);
     const rows = didEditCrlf(fx, failing.app);
-    filtered(fx, 'no', { clean: 'cat', smudge: 'false', required: 'true' });
+    // A driver named `unset` passes the filter check, and the guard holds its programs empty: git fails on the required one.
+    filtered(fx, 'unset', { clean: 'cat', smudge: 'cat', required: 'true' });
     holds(verdict(fx, RM, session(fx, [...failing.made, ...rows]), checkout(failing.dir)), 'a required filter');
 });
 
