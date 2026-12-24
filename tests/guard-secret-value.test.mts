@@ -3090,3 +3090,16 @@ test('review I1: a password inside a value of a named file is masked where it pr
     assert.strictEqual(answer(r).updatedToolOutput.stdout, `login as app with ${SET(value)} ok, db x\n`, file);
   }
 });
+
+// Review I2: a later pair on a search's line must not leave the first value shown.
+test('review I2: a search hit masks the first credential as well as a later one', () => {
+  const [v, w] = ['Vv1' + 'first'.repeat(2), 'Ww2' + 'later'.repeat(2)];
+  const lines = [
+    `app/.envrc:3:API_TOKEN=${v};password2=${w}`, `a/app.ini:3:db_password = ${v};password2=${w}`, `a/app.ini:3:db_password = ${v},pwd1=${w}`, `app.yml-3-  secret: ${v};password2=${w}`,
+    `a/app.ini:3:db_password = ${v};password=${w}`, `x/password=abcdef/app.ini:3:API_TOKEN=${v};password2=${w}`, `API_TOKEN=${v};password2=${w}`, `API_TOKEN=ab-${v};password2=${w}`, `secret: a:1:${v};pwd2=${w}`,
+  ];
+  for (const line of lines) {
+    const got = printedKey(`${line}\n`).got;
+    assert.ok(!got.includes(v) && !got.includes(w), line.replace(v, '<V>').replace(w, '<W>') + ' -> ' + got.replace(v, '<V>').replace(w, '<W>'));
+  }
+});

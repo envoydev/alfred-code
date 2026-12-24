@@ -22,7 +22,8 @@ const require = createRequire(import.meta.url);
 // reads is initialised above this line.
 function lineRedactor(): LineRedactor {
   let masked = 0;
-  const mask = (v: string) => { masked++; return `<set (${v.length} chars)>`; };
+  let took: string[] = [];
+  const mask = (v: string) => { masked++; took.push(v); return `<set (${v.length} chars)>`; };
   // A3: a type word (`originKey: string,`) and a value of 1-3 characters are no credential in a line
   const lineMaskable = (k: string, v: unknown) => maskable(k, v) && !typeWord(v) && String(v).length > SHORT_VALUE_MAX;
   // a config file by its extension, a dotfile or a file with no extension (`.pgpass`, `.kube/config`, `credentials`)
@@ -121,14 +122,40 @@ function lineRedactor(): LineRedactor {
   // never cut at the separator of a name's number: `--db-password-2=` reads on as `password-2=`, not as `2=`
   const GREP_PREFIX = /^(?:[A-Za-z]:)?[^\s:]+(?::\d+){0,2}[:-](?!\d+\s*[=:])/;
   const state = () => `${file}\n${gpg}${ppk}`;
+  const save = () => ({ file, kind, gpg, ppk, masked });
+  const restore = (to: ReturnType<typeof save>) => { ({ file, kind, gpg, ppk, masked } = to); };
+  // One reading of a line: what it shows, how many it masked, and the values those were.
+  const reading = (raw: string) => {
+    const from = masked;
+    took = [];
+    const shown = line(raw);
+    return { shown, values: took, count: masked - from, chars: took.reduce((sum, v) => sum + v.length, 0) };
+  };
+  // A line with a search's prefix has two readings, whole and past the prefix, and each can see a value the other does
+  // not: a later pair on the line made the whole reading count as done, and a value holding `-` or `:` looks like a
+  // prefix. The reading that hides more stands, with the other's values masked in it too.
   const grepLine = (raw: string) => {
-    const was = state();
-    const first = line(raw);
-    const m = first === raw && was === state() && GREP_PREFIX.exec(raw);
-    if (!m) return first;
+    const was = save();
+    const whole = reading(raw);
+    const m = GREP_PREFIX.exec(raw);
+    if (!m || was.file !== file || was.gpg !== gpg || was.ppk !== ppk) return whole.shown;
     const rest = raw.slice(m[0].length);
-    const masked2 = line(rest);
-    return masked2 === rest ? raw : m[0] + masked2;
+    // as before for a line the whole reading left alone: the reading past the prefix may move the state
+    if (whole.shown === raw) { const past = reading(rest); return past.shown === rest ? raw : m[0] + past.shown; }
+    // a mask that names no value (a store's line, a key's) is the whole reading's own
+    if (whole.count !== whole.values.length || SENSITIVE_PREFIX.test(raw)) return whole.shown;
+    const after = save();
+    restore(was);
+    const past = reading(rest);
+    const moved = was.file !== file || was.gpg !== gpg || was.ppk !== ppk;
+    if (moved || past.shown === rest) { restore(after); return whole.shown; }
+    const [more, less] = past.chars > whole.chars ? [{ ...past, shown: m[0] + past.shown }, whole] : [whole, past];
+    let out = more.shown;
+    let count = more.count;
+    for (const v of less.values) if (out.includes(v)) { out = out.split(v).join(`<set (${v.length} chars)>`); count++; }
+    restore(after);
+    masked = was.masked + count;
+    return out;
   };
   return { line: grepLine, masked: () => masked };
 }
