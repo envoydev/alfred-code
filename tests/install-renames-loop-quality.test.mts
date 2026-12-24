@@ -127,8 +127,11 @@ test('a skill of the project\'s own named loop-quality stays, and the log says w
 });
 
 // Old copies that stay, because git tracks them or a person edited them: the change of meaning is still said once.
+// settings.local.json stays out of git by the fixture's own line: where git tracks it the installer writes no settings,
+// and only some machines ignore it for every repository.
 const commit = (repo: string): void =>
 {
+    fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), '\n.claude/settings.local.json\n');
     for (const args of [['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', 'a']])
         execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
 };
