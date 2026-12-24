@@ -131,7 +131,7 @@ const withCrlf = (text: string): string => text.replace(/\n/g, '\r\n');
 
 // git prints `unspecified` and `unset` both for no filter and for a driver a project gave that name, so no program is
 // left to a driver of either name. An empty command is no filter.
-const NO_DRIVER = ['unspecified', 'unset'].flatMap((name) => ['-c', `filter.${name}.smudge=`, '-c', `filter.${name}.process=`]);
+const NO_DRIVER = ['unspecified', 'unset'].flatMap((name) => ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.${name}.${key}=`]));
 
 // Whether git names no filter for the path. `cat-file --filters` runs a filter's smudge program, and a guard starts no
 // command a project chooses.
@@ -148,7 +148,10 @@ const isAttributes = (file: string): boolean => file.toLowerCase().endsWith('.gi
 // listed by its own name and holds none of the project's.
 function attributesAsHead(tree: string, gitAt: GitIn): boolean
 {
-    const rows = gitAt(tree)(['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching', '--', ':(top,glob,icase)**/.gitattributes']);
+    // The status reads a rewritten attributes file through its clean filter: with one named on the root's file, none runs.
+    // A filter named on a nested attributes file alone is not looked for.
+    if (!unfiltered(tree, path.join(tree, '.gitattributes'), gitAt)) return false;
+    const rows = gitAt(tree)([...NO_DRIVER, 'status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching', '--', ':(top,glob,icase)**/.gitattributes']);
     return !rows.split('\0').some(isAttributes);
 }
 
@@ -162,7 +165,7 @@ function asCheckedOut(held: Buffer, text: string, ops: Op[], tree: string, real:
     const blob = committed(tree, real, gitAt);
     // A copy with no line end shows no conversion.
     if (blob === null || blob.includes('\r') || !blob.includes('\n')) return false;
-    return steady() && unfiltered(tree, real, gitAt) && committed(tree, real, gitAt, '--filters') === withCrlf(blob) && held.equals(Buffer.from(withCrlf(text), 'utf8'));
+    return unfiltered(tree, real, gitAt) && steady() && committed(tree, real, gitAt, '--filters') === withCrlf(blob) && held.equals(Buffer.from(withCrlf(text), 'utf8'));
 }
 
 // Whether the file holds, to the character, what the run's calls since `since` leave: replayed over git's copy in a run
@@ -176,13 +179,17 @@ function onlyTheRuns(real: string, made: Made, tree: string | null, gitAt: GitIn
     return held.equals(Buffer.from(text, 'utf8')) || (tree !== null && asCheckedOut(held, text, ops, tree, real, gitAt, steady));
 }
 
+// These change what a pathspec matches: with one set, the status and diff reads here would list nothing or another set.
+const PATHSPEC_ENV_RE = /^GIT_(?:LITERAL|GLOB|NOGLOB|ICASE)_PATHSPECS$/i;
+
 // git until `until`: past it a call throws, so the act asks.
 const gitUntil = (until: number): GitIn => (cwd) => (argv) =>
 {
     const left = until - Date.now();
     if (left <= 0) throw new Error('past the deadline');
     const prelude = require('./hook-prelude.mts') as Prelude;
-    return execFileSync(...prelude.gitSafe(argv, { cwd, timeout: Math.min(left, GIT_TIMEOUT_MS), killSignal: 'SIGKILL', maxBuffer: DIFF_MAX_BYTES, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })).toString();
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !PATHSPEC_ENV_RE.test(key)));
+    return execFileSync(...prelude.gitSafe(argv, { cwd, env, timeout: Math.min(left, GIT_TIMEOUT_MS), killSignal: 'SIGKILL', maxBuffer: DIFF_MAX_BYTES, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })).toString();
 };
 
 // Whether a create or an edit of this path is the run's. In a worktree it added after the user's newest message: a new

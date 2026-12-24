@@ -170,6 +170,64 @@ test('an edit over a CRLF file asks where the worktree\'s attributes are not the
     }
 });
 
+// A worktree of the other repository with app.js in CRLF and the run's edit of it; its attributes file is written
+// again, so git's status has to read it.
+function crlfBeside(fx: Fixture): { dir: string; app: string; rows: Row[] }
+{
+    git(fx.other, 'config', 'core.autocrlf', 'true');
+    fs.writeFileSync(path.join(fx.other, '.gitattributes'), '*.md text\n');
+    git(fx.other, 'add', '-A');
+    git(fx.other, 'commit', '-qm', 'attributes');
+    const dir = fx.at('wt-clean');
+    const added = gitDid(fx.other, ['worktree', 'add', '-b', 'clean', dir]);
+    const app = path.join(dir, 'app.js');
+    const rows = [...added, ...didEditCrlf(fx, app)];
+    return { dir, app, rows };
+}
+function rewritten(file: string, text = fs.readFileSync(file, 'utf8')): void
+{
+    fs.writeFileSync(file, text);
+    const later = Date.now() / 1000 + 5;
+    fs.utimesSync(file, later, later);
+}
+
+test('a write over a CRLF file starts no clean filter on an attributes file', () =>
+{
+    for (const [filtered, name] of [['.gitattributes', 'probe'], ['.gitattributes', 'unset'], ['app.js', 'probe']] as const)
+    {
+        const fx = fixture();
+        const { dir, app, rows } = crlfBeside(fx);
+        const marker = fx.at('cleaned').replace(/\\/g, '/');
+        git(fx.other, 'config', `filter.${name}.clean`, `touch '${marker}' && cat`);
+        // A nested attributes file is filtered too where app.js is the named path: the filter check of app.js comes first.
+        const nested = filtered === 'app.js' ? 'sub/.gitattributes filter=probe\n' : '';
+        if (nested) { fs.mkdirSync(path.join(dir, 'sub')); fs.writeFileSync(path.join(dir, 'sub', '.gitattributes'), 'x\n'); git(dir, 'add', 'sub'); }
+        fs.writeFileSync(path.join(fx.other, '.git', 'info', 'attributes'), `${filtered} filter=${name}\n${nested}`);
+        rewritten(path.join(dir, nested ? 'sub/.gitattributes' : '.gitattributes'));
+        verdict(fx, OUTSIDE, session(fx, rows), edit(app));
+        assert.ok(!fs.existsSync(marker), `${filtered} filter=${name}: the clean command ran`);
+    }
+});
+
+test('a pathspec variable in the environment changes nothing the run-made routes read', () =>
+{
+    const env = { GIT_LITERAL_PATHSPECS: '1' };
+    const fx = fixture();
+    const { dir, app, rows } = crlfBeside(fx);
+    passes(verdict(fx, OUTSIDE, session(fx, rows), edit(app), { env }), 'the control');
+    const t = tree(fx);
+    const made = didEdit(fx, t.app, SEED, MANY);
+    passes(verdict(fx, RM, session(fx, [...t.made, ...made]), checkout(t.dir), { env }), 'the modes of the lost file are read');
+    // Windows keeps no executable bit.
+    if (process.platform !== 'win32')
+    {
+        fs.chmodSync(t.app, 0o755);
+        holds(verdict(fx, RM, session(fx, [...t.made, ...made]), checkout(t.dir), { env }), 'a mode the run did not set');
+    }
+    rewritten(path.join(dir, '.gitattributes'), '*.md -text\n');
+    holds(verdict(fx, OUTSIDE, session(fx, rows), edit(app), { env }), 'a changed attributes file is seen');
+});
+
 test('the guard\'s diff of a lost file starts no textconv program the repository names', () =>
 {
     const fx = fixture();
