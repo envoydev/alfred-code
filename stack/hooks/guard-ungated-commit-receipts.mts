@@ -199,8 +199,9 @@ export const PREPARE_HINT = 'preparing a pull request asks for its text, not the
 //     sorted clause bounds, so the reader stays linear in the quote;
 //   - ENGLISH ONLY (deep hooks review 2026-10-16, the user's ruling): a quote holding any letter outside ASCII is no
 //     consent - the Ukrainian lists it replaced read 'committed it, don't push' and 'I committed the changes, check them'
-//     (written in Ukrainian) as consent. The denial says to ask instead: a picked option is `answered: <label>`,
-//     whatever language the user answered in.
+//     (written in Ukrainian) as consent. A picked option is `answered: <label>`, and its label is read in English too: the
+//     refusal of one with no English act word says so and how to word it ('Commit now - Jetzt committen'). A foreign label
+//     never counts by itself, since 'Nicht committen' cannot be told from a yes (branch review G1).
 export const QUOTED = /"([^"\n]*)"|“([^”\n]*)”|'([^'\n]*)'|‘([^’\n]*)’/;
 export const CLAUSE_END = /[!?;,:]|\.(?![\\/])|\s[-\u2013\u2014]\s|\s(?:but|then)\s/gi;
 export const POSITIVE_IDIOM = /\b(?:don'?t forget(?: to)?|no (?:need|problem|issues?|worries|rush)(?: to \w+)?|never mind|not sure [^,.;]*? but|(?:i )?don'?t mind)\b/gi;
@@ -599,8 +600,6 @@ function asksOtherAct(question: string, gate: string | undefined, picked: string
   const own = push ? `push|publish|release|ship|merge${opens}` : 'commit|land';
   return new RegExp(`${QUESTION_LEAD}(?:${other})\\b`, 'i').test(asked) && !new RegExp(String.raw`(?:\b(?:and|then)|[&+,/])\s*(?:(?:then|also)\s+)?(?:${own})\b`, 'i').test(asked);
 }
-// A typed stop of the pull request, a clause of its own: 'no PR yet', 'wait, no PR for now', 'not the PR yet'.
-export const PR_STOPPED = new RegExp(String.raw`(?:^|[.!?;,:\n]|\bbut\b)\s*(?:(?:wait|ok|okay|no|hold on|and)[\s,]+)*(?:no|not)\s+(?:(?:a|the|any)\s+)?${PR_NOUN}\s+(?:yet|for\s+now)(?=\s*(?:[.!?;,:\n]|$))`, 'i');
 // A label that names a pull request, opened or made.
 export const bareLabel = (label: unknown) => String(label).replace(/\s*\(recommended\)\s*$/i, '');
 export const namesPr = (label: unknown) => CONSENT_PR.test(String(label)) || madePrAsk(bareLabel(label));
@@ -632,7 +631,8 @@ export const pickedNoHolds = (question: string, label: string, gate: string | un
 // The raw text is split at sentence ends, since normQuote joins the lines of a message into one. `takesExcluded` says
 // whether the commit takes in a path the turn leaves out; the stop hook knows no file set and passes none.
 export function trivialConsent(scan: Scan, takesExcluded: (excluded: string[]) => boolean = () => false) {
-  const last = scan.typedRaw[scan.typedRaw.length - 1];
+  // a kept row that is no turn (a harness row, the words of a rejected call) is the latest one only where it refuses the commit
+  const last = scan.typedRaw.findLast((t) => !t.notice || refusesCommit(t.said ?? t.text));
   if (last) {
     // a sentence that refuses the commit ('do not commit yet') takes the whole turn's consent: a later 'commit it' in it is a plan, not the word
     const { excluded } = withoutExclusions(last.text);
@@ -814,4 +814,175 @@ export function headerName(raw: string) {
     s = Buffer.from(bytes).toString('utf8');
   }
   return s.replace(/^b\//, '');
+}
+
+// ---- Does the user's no name the call's own act? ----
+// One closed reader for the push, the pull request and the commit (branch re-review, rules A to C). A no is one of the
+// shapes below, read clause by clause, and it names the act it says no to. A past tense, a question and a clause about
+// someone else match no shape, so they refuse nothing.
+export type Act = 'push' | 'merge' | 'release' | 'force' | 'pr' | 'commit';
+
+const APOSTROPHE_RE = /[\u2018\u2019\u201B]/g;
+// text the user carries, not says: a pasted block, a quoted or coded span, a quoted line
+const CARRIED_RE = /<pasted_content\b[\s\S]*?<\/pasted_content[^>]*>|```[\s\S]*?```|`[^`\n]*`|"[^"\n]*"|\u201C[^\u201D\n]*\u201D|^[ \t]*>[^\n]*$/gm;
+const SENTENCES_RE = /(?:[!?\n]|\.{2,}|\.(?![\p{L}\\/]))+/u;
+const CLAUSES_RE = /[,;:()[\]]|\s[-\u2013\u2014]+\s|\s(?:but|then)\s|\s+and\s+(?=(?:do not|don'?t|never|no|not|open|push|merge)\b)/i;
+export const clausesOf = (text: string): string[] => String(text).replace(APOSTROPHE_RE, "'").replace(CARRIED_RE, ' ')
+  .split(SENTENCES_RE).flatMap((sentence) => sentence.split(CLAUSES_RE)).map((c) => c.replace(/\s+/g, ' ').trim()).filter(Boolean);
+
+// A bare word names every act, as the whole message or its whole first clause.
+const BARE_RE = /^(?:(?:ok|okay|oh|hmm)\s+)?(?:no|nope|stop|wait|not yet|not now|hold|hold on|hold off|don'?t|do not|cancel|halt|pause|abort)(?:\s+(?:please|for now|yet|now|it|that))?$/i;
+const FILLER_RE = /^(?:(?:(?:ok|okay|and|but|so|also|actually|please|then|just|now|oh|hmm|yes|sorry|hey|wait)\b|no(?=\s+(?:do not|don'?t|never|wait)\b))\s*)+(?=\S)/i;
+
+const VERB = String.raw`(?:(?<force>force[ -]?push(?:ing)?)|(?<verb>push(?:ing)?|publish(?:ing)?|ship(?:ping)?|merg(?:e|ing)|land(?:ing)?|releas(?:e|ing)|tag(?:ging)?|commit(?:ting)?))`;
+const PR = String.raw`(?:PR|pull[ -]?request|MR|merge request)(?!\s+(?:description|title|body|template|comment|review|text|link|page)s?\b)`;
+const OPENS = String.raw`(?:open|create|raise|submit|make|file|publish)(?:ing)?`;
+const A_PR = String.raw`(?:(?:a|an|the|any|this)\s+)?(?:(?:new|draft|second)\s+)?${PR}\b`;
+// who is told: the reader of the message, never a third party and never the past
+const NEG = String.raw`(?:(?:please\s+)?(?:don'?t|do not|never)|you (?:should not|shouldn'?t|must not|mustn'?t|can'?t|cannot|may not|don'?t|do not|are not to|will not)`
+  + String.raw`|we (?:(?:should |must )?not|don'?t|do not|won'?t|will not|aren'?t|are not|shouldn'?t)|we're not|i (?:don'?t|do not) want (?:you |us )?to|i'?d rather (?:you )?not`
+  + String.raw`|let'?s not|let us not|better not|should not|shouldn'?t|must not|not)`;
+const ADV = String.raw`(?:(?:ever|yet|be|just|actually|even|automatically|to|go ahead and|try to|start to|start)\s+){0,2}`;
+const TAIL = String.raw`(?=\s*$|\s+(?:yet|for|today|tonight|tomorrow|please|now|until|till|before|to|on|of|this|thanks|at all)\b)`;
+const WORD_NOUN = String.raw`(?:push(?:ing)?|merg(?:e|ing)|releas(?:e|ing)|publish(?:ing)?|commit(?:ting)?)`;
+
+// each shape that says no to a verb of VERB
+const ACT_SHAPES = [
+  new RegExp(String.raw`^${NEG}\s+${ADV}${VERB}(?![\w-])`, 'i'),
+  new RegExp(String.raw`^(?:please\s+)?(?:stop|hold(?: off)?(?: on| with)?|wait (?:with|on)|cancel|skip|abort|halt|pause|forget(?: about)?)\s+(?:(?:the|that|this)\s+)?${VERB}${TAIL}`, 'i'),
+  new RegExp(String.raw`^(?:no|not)\s+(?:(?:a|the|any)\s+)?(?<verb>${WORD_NOUN})${TAIL}`, 'i'),
+  new RegExp(String.raw`^(?:the\s+)?(?<verb>${WORD_NOUN})\s+(?:is|stays|should be)\s+(?:off|on hold|not (?:needed|necessary|required|wanted|allowed|yet|now|today))\b`, 'i'),
+  new RegExp(String.raw`^nothing (?:gets|is|should be|goes) (?<verb>push|merg|releas|publish|committ?)(?:ed)\b`, 'i'),
+  new RegExp(String.raw`^${VERB}(?:\s+(?:it|this|that))?(?:\s+to \S+)?\s+(?:later|tomorrow|tonight|after (?:i|we)|once i|when i)\b`, 'i'),
+  new RegExp(String.raw`^(?:i(?:'ll| will| am going to| want to)?\s+(?:\w+ and )?)?${VERB}\b.*\bmyself\b`, 'i'),
+  new RegExp(String.raw`\bwithout\s+(?<verb>pushing|merging|releasing|publishing|committing)\b`, 'i'),
+];
+// each shape that says no to the pull request
+const PR_SHAPES = [
+  new RegExp(String.raw`^${NEG}\s+${ADV}${OPENS}\s+(?:up\s+)?${A_PR}`, 'i'),
+  new RegExp(String.raw`^(?:please\s+)?(?:open|create|make|raise|submit)\s+no\s+(?:new\s+)?${PR}\b`, 'i'),
+  new RegExp(String.raw`^(?:please\s+)?(?:stop|hold(?: off)?(?: on| with)?|wait (?:with|on)|cancel|skip|forget(?: about)?)\s+${A_PR}`, 'i'),
+  new RegExp(String.raw`^(?:no|not)\s+(?:(?:a|the|any)\s+)?${PR}${TAIL}`, 'i'),
+  new RegExp(String.raw`^(?:the\s+)?${PR}\s+(?:is not (?:needed|necessary|required|wanted)|(?:can|should) wait)\b`, 'i'),
+  new RegExp(String.raw`\bwithout\s+(?:opening\s+|creating\s+|making\s+)?${A_PR}`, 'i'),
+  new RegExp(String.raw`\b(?:(?:we|i) (?:don'?t|do not) need|no need for)\s+${A_PR}`, 'i'),
+];
+const LOCAL_RE = /^(?:leave|keep) (?:it|this|them|the branch) (?:unpushed|local|unmerged)\b|^(?:pushing|publishing) is off\b/i;
+// a push named for a registry or for tags is not this push
+const OTHER_PUSH_RE = /^\s*(?:(?:the\s+)?(?:tags?|package)\b|(?:\S+\s+){0,3}?to (?:the\s+)?(?:npm|pypi|nuget|crates|maven|registry|marketplace|docker ?hub|app ?store|play store)\b)/i;
+// 'ship' and 'commit' take an object of their own ('do not commit the .env file'), so only a bare or a pointing one counts
+const OWN_OBJECT_RE = /^\s*$|^\s+(?:it|this|that|them|anything|yet|now|today|tonight|tomorrow|later|for|until|till|before|unless|without|because|so|at all|to|on|please|just|there|here|myself|or|the (?:branch|commits?|changes|code|work)|my (?:changes|branch|commits|work))\b/i;
+
+// `asking`: the verb is in a question, so any object of it is what the question asks about.
+function actsNamed(clause: string, match: RegExpExecArray, asking = false): Act[] {
+  if (match.groups?.['force']) return ['force'];
+  const verb = (match.groups?.['verb'] || '').toLowerCase();
+  const after = clause.slice(match.index + match[0].length);
+  if (/^(?:merg|land)/.test(verb)) return ['merge'];
+  if (/^(?:releas|tag)/.test(verb)) return ['release'];
+  if (/^commit/.test(verb)) return asking || OWN_OBJECT_RE.test(after) ? ['commit'] : [];
+  if (/^ship/.test(verb)) return OWN_OBJECT_RE.test(after) ? ['push', 'release'] : [];
+  if (/^publish/.test(verb)) return OTHER_PUSH_RE.test(after) ? [] : ['push', 'release'];
+  return /^\s*(?:the\s+)?tags?\b/i.test(after) ? ['release'] : OTHER_PUSH_RE.test(after) ? [] : ['push'];
+}
+// Does this clause say no to one of these acts, by name? A bare word is not read here.
+export function namesNo(clause: string, acts: readonly Act[]): boolean {
+  const said = clause.replace(FILLER_RE, '');
+  if (acts.includes('pr') && PR_SHAPES.some((shape) => shape.test(said))) return true;
+  if (acts.includes('push') && LOCAL_RE.test(said)) return true;
+  return ACT_SHAPES.some((shape) => {
+    const match = shape.exec(said);
+    return !!match && actsNamed(said, match).some((act) => acts.includes(act));
+  });
+}
+export const bareNo = (clause: string): boolean => BARE_RE.test(clause);
+const DIDNT_RE = /^(?:(?:you|it|that|this)\s+)(?:didn'?t|did not|haven'?t|have not|hasn'?t|has not)\s+(?:get\s+)?(?:push|publish|ship)(?:ed)?(?:\s+(?:it|this|that|yet|last time))*$/i;
+// Is a message still an ask for a push once the clauses are dropped that only say what did not happen, or say no to
+// another act ('never force push', 'do not merge it')? Every other clause stays, and `asks` judges what is left.
+export function asksDespite(text: string, asks: (said: string) => boolean): boolean {
+  const clauses = clausesOf(text);
+  const rest = clauses.filter((c) => !DIDNT_RE.test(c) && !(namesNo(c, ['force', 'merge', 'release', 'pr', 'commit']) && !namesNo(c, ['push'])));
+  return rest.length > 0 && rest.length < clauses.length && !bareNo(clauses[0] as string) && asks(rest.join(', '));
+}
+// A message's last word on these acts: true a no, false an ask (`asks`, per clause, then the whole), null neither.
+export function lastWordOf(text: string, acts: readonly Act[], asks: (said: string) => boolean): boolean | null {
+  const clauses = clausesOf(text);
+  for (let i = clauses.length - 1; i >= 0; i -= 1) {
+    if (namesNo(clauses[i] as string, acts) || (i === 0 && bareNo(clauses[0] as string))) return true;
+    if (asks(clauses[i] as string)) return false;
+  }
+  return asks(text) ? false : null;
+}
+// A no anywhere in words that can never be a yes (a harness row, the words of a rejected call).
+export const holdsNo = (text: string, acts: readonly Act[]): boolean => {
+  const clauses = clausesOf(text);
+  return clauses.some((clause) => namesNo(clause, acts)) || bareNo(clauses[0] || '');
+};
+
+// Does the question ask for one of these acts itself? 'Run the suite before the push?' only mentions it.
+const LEAD = String.raw`^(?:(?:and|also|so|ok|okay|now|then)\s+)*(?:(?:shall|should|can|may)\s+(?:i|we)\s+|(?:do you want|want|would you like)\s+(?:me\s+)?to\s+|(?:ready|is it (?:ok|okay)|ok|okay|happy for me) to\s+|(?:proceed|go ahead|ok|okay) with\s+(?:(?:the|a)\s+)?)?(?:(?:also|now|then)\s+)?`;
+const ASKS_VERB_RE = new RegExp(String.raw`${LEAD}${VERB}(?![\w-])`, 'i');
+const ASKS_PR_RE = new RegExp(String.raw`${LEAD}${OPENS}\s+(?:up\s+)?${A_PR}`, 'i');
+export function asksFor(question: string, acts: readonly Act[]): boolean {
+  const asked = String(question).split(/(?<=[.!?])\s+/).filter(Boolean).at(-1) || '';
+  return asked.split(/[,:]|\s(?:and|then|or)\s|\s[&+\u2013\u2014-]+\s/i).map((c) => c.trim().replace(/\?+$/, '')).some((clause) => {
+    if (acts.includes('pr') && ASKS_PR_RE.test(clause)) return true;
+    const match = ASKS_VERB_RE.exec(clause);
+    return !!match && actsNamed(clause, match, true).some((act) => acts.includes(act));
+  });
+}
+// A picked or free answer that is a no to the act its question asks for, however it goes on.
+const NO_ANSWER_RE = /^\s*(?:(?:hold|no|not yet|not now|cancel|wait|later|stop|don'?t|do not)(?![\w-])|skip(?=\s*$|\s+(?:it|this|that|for now)\b))/i;
+const BARE_STOP_RE = /^(?:stop|wait|hold on|don'?t|do not)$/i;
+const EVERY_ACT: readonly Act[] = ['push', 'merge', 'release', 'force', 'pr', 'commit'];
+// One ask call's answers for these acts: true a no, false a yes, null neither. A yes on the question that asks for the
+// act wins over a no on another question, and a no on that question over a yes elsewhere (rule C).
+export function answersSay(picks: ReadonlyArray<readonly [string, string]>, acts: readonly Act[], user: boolean,
+  consents: (question: string, label: string) => boolean): boolean | null {
+  let yesAsked = false;
+  let noElsewhere = false;
+  let yesElsewhere = false;
+  for (const question of new Set(picks.map(([q]) => q))) {
+    const ones = picks.filter(([q]) => q === question).map(([, one]) => one);
+    const whole = (ones[0] as string).replace(APOSTROPHE_RE, "'");
+    const asked = asksFor(question, acts);
+    const clauses = clausesOf(whole);
+    // 'Don't push' on 'Commit and push?' names its own act: a no to that one alone
+    const other = clauses.some((c) => namesNo(c, EVERY_ACT) && !namesNo(c, acts));
+    const no = clauses.some((c) => namesNo(c, acts)) || (!other && (asked ? NO_ANSWER_RE.test(whole) || bareNo(clauses[0] || '') : BARE_STOP_RE.test(clauses[0] || '')));
+    if (no && asked) return true;
+    const yes = !no && user && ones.some((one) => consents(question, one));
+    if (no) noElsewhere = true;
+    else if (yes && asked) yesAsked = true;
+    else if (yes) yesElsewhere = true;
+  }
+  if (yesAsked) return false;
+  return noElsewhere ? true : yesElsewhere ? false : null;
+}
+
+// What a call does, as the no is read against it: a push, a force push, a release or a tag, a merge.
+export function callActs(call: { command: string, pushes: boolean, merges: boolean, forgeMerge: boolean }): Act[] {
+  const acts: Act[] = call.pushes || !call.forgeMerge ? ['push'] : [];
+  if (call.merges || call.forgeMerge) acts.push('merge');
+  if (call.pushes && /\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:\s(?:--force(?:-with-lease|-if-includes)?(?:=\S+)?|-[a-z]*f[a-z]*)(?=\s|$)|\s\+[\w/])/.test(call.command)) acts.push('force');
+  if (/(?:^|\s)(?:--tags|--follow-tags|--mirror)(?=\s|$)|refs\/tags\/|\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\sv?\d+\.\d+|\b(?:gh|glab)\s+release\s+create\b/.test(call.command)) acts.push('release');
+  return acts;
+}
+// A yes that names the pull request alone: 'now the PR please'.
+export const PR_NOW_RE = /^(?:(?:ok|okay|yes|now|and|so)\s+)*(?:the\s+)?(?:PR|pull request)(?:\s+(?:please|now|too))?$/i;
+
+type Opened = { concept: string, at?: number, end?: number, strength?: string };
+type Opener = { CONCEPTS: { CREATE: string }, classify: (p: unknown) => Opened | null, classifyCommand: (c: string, cwd: string, o: object) => Opened[] };
+// The pull request a call opens. A parse that throws counts as a call that may open one, so a refused one stays refused.
+export function createdPr(forge: unknown, call: { mcp: boolean, payload: { tool_name?: unknown }, command: string, cwd: string, parsed: unknown }): { at: number, act: string } | null {
+  const lib = forge as Opener;
+  const tool = String(call.payload.tool_name).replace(/^mcp__/, '');
+  try {
+    const found = call.mcp ? lib.classify(call.payload) : call.parsed ? lib.classifyCommand(call.command, call.cwd, { parsed: call.parsed }).find((r) => r.concept === lib.CONCEPTS.CREATE) : null;
+    if (!found || found.strength !== 'known' || found.concept !== lib.CONCEPTS.CREATE) return null;
+    return call.mcp ? { at: 0, act: tool } : { at: found.at as number, act: call.command.slice(found.at, found.end).trim().replace(/\s+/g, ' ') };
+  } catch {
+    if (call.mcp) return { at: 0, act: tool };
+    return /(?:^|[\s;&|(/])(?:gh|glab|az|tea)\s/.test(call.command) ? { at: 0, act: 'a forge call the gate could not read' } : null;
+  }
 }

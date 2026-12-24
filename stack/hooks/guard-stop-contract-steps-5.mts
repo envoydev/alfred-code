@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import type { Block, FlowFacts, Payload, Prelude } from './guard-stop-contract-types.mts';
 import { askQuestionsOf, readTail } from './guard-stop-contract-io.mts';
 import { ANY_ANSWER_RE, asksForQuestions } from './guard-stop-contract-credentials.mts';
-import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, SKIPPED_CALL_RE, cycleSourceFile, isTypedTurn, lineRow, queuedPrompt, resultText, rowText, typedText } from './guard-stop-contract-patterns.mts';
+import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, SKIPPED_CALL_RE, cycleSourceFile, isTypedTurn, lineRow, localOutput, queuedPrompt, resultText, rowText, typedText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { declinedHookAsk, ledgerRow } from './guard-stop-contract-steps-1.mts';
 import { probeSourceFile, askFixedFile, commitGateReader, typedStopSinceStamp, runStoppedNow } from './guard-stop-contract-steps-4.mts';
@@ -142,9 +142,17 @@ function typedPromptRow(ctx: StopContractContext, line: string): boolean {
 // read back through walkBack; both '' where there is none or it cannot be read.
 function newestPrompt(ctx: StopContractContext, passFeedback: boolean): { key: string; text: string } {
   try {
-    return walkBack(ctx, () => (o) => {
-      const text = typedText(o, ctx.harnessPrompt);
-      return text === null || (passFeedback && /^\s*Stop hook feedback:/.test(text)) ? undefined : { key: String(o.uuid || o.timestamp || ''), text };
+    return walkBack(ctx, () => {
+      // read newest first: a command's row followed by its own output is a local command (/model), and no prompt
+      let output = false;
+      return (o) => {
+        if (localOutput(o)) { output = true; return undefined; }
+        const text = typedText(o, ctx.harnessPrompt);
+        if (text === null || LOCAL_ONLY_ROW_RE.test(text)) return undefined;
+        const local = output && /^\s*<command-(?:name|message)>/.test(text);
+        output = false;
+        return local || (passFeedback && /^\s*Stop hook feedback:/.test(text)) ? undefined : { key: String(o.uuid || o.timestamp || ''), text };
+      };
     }, { key: '', text: '' });
   } catch { return { key: '', text: '' }; }
 }

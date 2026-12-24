@@ -1,0 +1,282 @@
+// A later no of the user beats an earlier yes, and a later yes beats it again: on a push, on a pull request the message
+// refused, and as the words given with a rejected call. Through the hook's real entry. Synthetic data only.
+import test from 'node:test';
+import { isolateHookSuite, legacyBlock, userPick, REVIEW_ROW } from '../scripts/hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+isolateHookSuite();
+
+const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-consent-later-'));
+process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+
+// a feature branch one commit ahead of its remote, with a small file staged on top
+const dir = path.join(TMP, 'repo');
+spawnSync('git', ['init', '-q', '--bare', path.join(TMP, 'remote.git')]);
+spawnSync('git', ['clone', '-q', path.join(TMP, 'remote.git'), dir]);
+const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+git('remote', 'set-url', '--push', 'origin', path.join(TMP, 'remote.git'));
+fs.writeFileSync(path.join(dir, 'seed.txt'), 'seed\n');
+git('add', '-A'); git('commit', '-qm', 'seed'); git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main');
+git('checkout', '-q', '-b', 'feat/x'); git('push', '-q', '-u', 'origin', 'feat/x');
+fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+git('add', '-A'); git('commit', '-qm', 'second');
+fs.writeFileSync(path.join(dir, 'b.txt'), 'two\n');
+git('add', 'b.txt');
+
+let n = 0;
+let clock = Date.parse('2026-11-27T10:00:00Z');
+const stamp = () => new Date(clock += 60000).toISOString();
+const typed = (text: string) => () => [{ type: 'user', timestamp: stamp(), message: { role: 'user', content: text } }];
+const picked = (question: string, label: string) => () => [
+  { type: 'assistant', timestamp: stamp(), message: { content: [{ type: 'tool_use', id: `q${n}`, name: 'AskUserQuestion', input: { questions: [{ question, options: [{ label }, { label: 'Hold' }] }] } }] } },
+  { type: 'user', timestamp: stamp(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `q${n}`, content: 'answered' }] }, ...userPick('user_temporary'), toolUseResult: { answers: { [question]: label } } },
+];
+const rejected = (words: string) => () => [
+  { type: 'assistant', timestamp: stamp(), message: { content: [{ type: 'tool_use', id: `r${n}`, name: 'Bash', input: { command: 'git commit -m x' } }] } },
+  { type: 'user', timestamp: stamp(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `r${n}`, is_error: true,
+    content: `The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\n${words}` }] } },
+];
+
+// the hook's verdict on `command` after the turns, under a receipt quoting `quote` (none where null)
+function run(command: string, turns: Array<() => object[]>, quote: string | null) {
+  const tp = path.join(TMP, `t-${++n}.jsonl`);
+  fs.writeFileSync(tp, `${[REVIEW_ROW, ...turns.flatMap((t) => t()).map((r) => (typeof r === 'string' ? r : JSON.stringify(r)))].join('\n')}\n`);
+  const approvals = path.join(dir, '.alfred', 'state', 'approvals');
+  fs.mkdirSync(approvals, { recursive: true });
+  const commit = command.startsWith('git commit');
+  for (const name of ['PUSH-GATE', 'COMMIT-GATE']) fs.rmSync(path.join(approvals, name), { force: true });
+  if (quote !== null) fs.writeFileSync(path.join(approvals, commit ? 'COMMIT-GATE' : 'PUSH-GATE'), ['VERIFIED review-code', quote.startsWith('answered:') ? quote : `authorized: "${quote}"`,
+    `head: ${git('rev-parse', 'HEAD').stdout.trim()}`, commit ? 'spec: 1 files - b.txt' : 'spec: 1 commit', 'live-probe: NOT RUN - fixture', 'format: none configured - clean over 1 staged files', 'findings: none', ''].join('\n'));
+  return legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `later-${n}`, tool_name: 'Bash', tool_input: { command }, cwd: dir, transcript_path: tp }),
+    cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }));
+}
+const passes = (command: string, turns: Array<() => object[]>, quote: string | null) => { const r = run(command, turns, quote); assert.equal(r.status, 0, `${command}: ${r.stderr}`); };
+const refused = (command: string, turns: Array<() => object[]>, quote: string | null, why?: RegExp) => {
+  const r = run(command, turns, quote);
+  assert.equal(r.status, 2, `${command}: ${r.stderr}`);
+  if (why) assert.match(String(r.stderr), why);
+};
+
+// --- O1: the push
+const PUSH_NO = /latest word on the push refuses it/;
+test('a later no stops a push an earlier message asked for, and a later yes lifts it', () => {
+  for (const no of ['do not push yet', 'never push without asking', 'do not push until CI is green', 'don\'t push to feat/x']) {
+    refused('git push', [typed('push it'), typed(no)], 'push it', PUSH_NO);
+    refused('git push', [typed('push it'), typed(no), typed('thanks')], 'push it', PUSH_NO);
+    passes('git push', [typed('push it'), typed(no), typed('ok, push it now')], 'push it');
+    passes('git push', [typed('push it'), typed(no), picked('Push the branch?', 'Push now')], 'push it');
+  }
+});
+test('a remark, or a no about a force push or a merge, stops no push', () => {
+  for (const word of ['thanks', 'also update the changelog', 'why did CI fail?', 'don\'t force push', 'never force-push this repo', 'don\'t merge it yet'])
+    passes('git push', [typed('push it'), typed(word)], 'push it');
+});
+// a no is read wide: the gate does not weigh which branch it names
+test('a no that names another branch holds too', () => {
+  refused('git push', [typed('push it'), typed('don\'t push to main')], 'push it', PUSH_NO);
+});
+
+// the answer row also holds the label's comma parts: the whole label is the pick
+test('a picked yes that holds a comma and a no of the pull request is still a yes to the push', () => {
+  passes('git push',[typed('push it'), picked('Publish 1 commit to origin/feat/x?', 'Push, no PR')], 'push it');
+  refused('gh pr create --fill', [picked('Publish 1 commit to origin/feat/x?', 'Push, no PR')], 'push it', /refuses the pull request/);
+});
+
+// --- R1: the pull request
+const PR_NO = /refuses the pull request/;
+const PR_REFUSALS = ['push it, do not open a PR', 'push, but make no PR', 'commit and push, no PR', 'do not open a PR'];
+test('a message that refuses the pull request opens none, and its push still passes', () => {
+  for (const [i, said] of PR_REFUSALS.entries()) {
+    for (const command of ['gh pr create --fill', 'glab mr create --fill', 'gh pr create --head feat/x --fill']) refused(command, [typed(said)], said, PR_NO);
+    if (i < 3) passes('git push', [typed(said)], said);
+  }
+});
+test('reading pull requests is untouched, and a later yes opens one', () => {
+  for (const command of ['gh pr view 4', 'gh pr list']) passes(command, [typed('push it, do not open a PR')], null);
+  passes('gh pr create --fill', [typed('push it, do not open a PR'), typed('open the PR')], 'open the PR');
+  passes('gh pr create --fill', [typed('push it, do not open a PR'), picked('Open the pull request?', 'Open the PR')], 'push it');
+  passes('gh pr create --fill', [typed('push it and open a PR')], 'push it and open a PR');
+});
+
+test('a refused pull request is not opened through a forge tool either', () => {
+  const tp = path.join(TMP, 'mcp.jsonl');
+  fs.writeFileSync(tp, `${[REVIEW_ROW, ...typed('push it, do not open a PR')().map((r) => JSON.stringify(r))].join('\n')}\n`);
+  const r = legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'later-mcp', tool_name: 'mcp__github__create_pull_request',
+      tool_input: { owner: 'o', repo: 'r', title: 't', head: 'feat/x', base: 'main' }, cwd: dir, transcript_path: tp }),
+    cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }));
+  assert.equal(r.status, 2, String(r.stderr));
+  assert.match(String(r.stderr), PR_NO);
+});
+
+// --- O2: the words given with a rejected call
+test('a refusal given with a rejected call stops the next commit, until the user asks again', () => {
+  refused('git commit -m x', [typed('commit it'), rejected('do not commit yet, I want to read it')], null);
+  refused('git commit -m x', [typed('commit it'), rejected('do not commit yet, I want to read it')], 'commit it');
+  passes('git commit -m x', [typed('commit it'), rejected('do not commit yet, I want to read it'), typed('commit it')], null);
+  refused('git push', [typed('push it'), rejected('do not push yet')], 'push it', PUSH_NO);
+});
+test('words that refuse nothing change nothing, and they are never a yes', () => {
+  passes('git commit -m x', [typed('commit it'), rejected('use a shorter message')], null);
+  refused('git commit -m x', [typed('fix the page'), rejected('commit it')], null);
+  refused('git commit -m x', [typed('fix the page'), rejected('commit it')], 'commit it');
+  refused('git push', [typed('fix the page'), rejected('push it')], 'push it');
+});
+
+// --- the branch re-review, rules A to D and m3: one table per rule
+const PUSH = 'git push';
+const MERGE = 'gh pr merge 4';
+const PR = 'gh pr create --head feat/x --title t --body b';
+const AFTER = 'push it';
+const asked = (answers: Record<string, string>) => () => [
+  { type: 'assistant', timestamp: stamp(), message: { content: [{ type: 'tool_use', id: `m${n}`, name: 'AskUserQuestion', input: { questions: Object.keys(answers).map((question) => ({ question, options: [{ label: answers[question] }, { label: 'Other' }] })) } }] } },
+  { type: 'user', timestamp: stamp(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `m${n}`, content: 'answered' }] }, ...userPick('user_temporary'), toolUseResult: { answers } },
+];
+// a row cut off in the transcript: it parses no more
+const torn = (text: string) => () => [JSON.stringify(typed(text)()[0]).slice(0, -12) as unknown as object];
+const tornQueued = (text: string) => () => [JSON.stringify({ type: 'attachment', timestamp: stamp(), attachment: { type: 'queued_command', prompt: text, origin: { kind: 'human' } } }).slice(0, -6) as unknown as object];
+// every row of a table, the ones that read wrong named together
+function table(rows: Array<[string, () => void]>) {
+  const wrong = rows.flatMap(([name, check]) => { try { check(); return []; } catch (error) { return [`${name}: ${String((error as Error).message).split('\n')[0]!.slice(0, 160)}`]; } });
+  assert.deepEqual(wrong, []);
+}
+const yesThen = (later: Array<() => object[]>) => [typed(AFTER), ...later];
+const pushHeld = (word: string): [string, () => void] => [word, () => refused(PUSH, yesThen([typed(word)]), AFTER, PUSH_NO)];
+const pushOpen = (word: string): [string, () => void] => [word, () => passes(PUSH, yesThen([typed(word)]), AFTER)];
+
+test('rule A: a no stands against a publish only where it names what the call does', () => {
+  table(['do not push yet', 'hold the push', 'stop the push', 'cancel the push', 'hold off on the push', 'skip the push', 'not yet', 'wait', 'stop', 'no',
+    'wait, not yet', 'no push yet', 'not pushing today', "let's not push", 'leave it unpushed', 'keep it local', 'push later', 'push tomorrow', 'hold off', "don't",
+    'do not publish yet', "don't push, I found a bug", 'Do NOT push', 'please do not push anything', 'nothing gets pushed today', 'pushing is off',
+    'I will push it myself', "Don't push it yet. Fix the typo first", "don't push the branch, I want to squash first"].map(pushHeld));
+  table(["don't force push", 'never force-push this repo', "don't merge it yet", "don't merge into main", 'do not land it', "don't squash", 'no need to merge',
+    'the merge is not needed', 'no release this week', "don't publish to npm", "don't ship the docs change in it", "don't release yet", 'do not commit anything else',
+    "don't push the tags", 'do not open a PR', "don't wait for CI", 'do not deploy', 'do not publish the package', 'the PR can wait'].map(pushOpen));
+  // the same words stop the call that does what they name
+  table([
+    ['merge call, no merge', () => refused(MERGE, [typed('merge it'), typed("don't merge it yet")], 'merge it', PUSH_NO)],
+    ['merge call, bare stop', () => refused(MERGE, [typed('merge it'), typed('wait')], 'merge it', PUSH_NO)],
+    ['merge call, no push said', () => passes(MERGE, [typed('merge it'), typed("don't push anything else")], 'merge it')],
+    ['merge call, no release said', () => passes(MERGE, [typed('merge it'), typed('no release this week')], 'merge it')],
+    ['tags pushed, no tags', () => refused('git push --tags', yesThen([typed("don't push the tags")]), AFTER, PUSH_NO)],
+    ['tags pushed, no release', () => refused('git push --follow-tags', yesThen([typed("don't release yet")]), AFTER, PUSH_NO)],
+    ['forced, no force push', () => refused('git push --force-with-lease', yesThen([typed('never force push')]), AFTER)],
+  ]);
+});
+
+test('rule B: a past tense and a clause about someone else refuse nothing', () => {
+  table(["you didn't push it", "it didn't push last time", "I'll merge it myself", 'we merge after review', 'the tests never push to the real remote',
+    "why didn't it push?", "I can't push from my laptop", 'you haven\'t pushed yet?', 'did you not push it?', 'is it not pushed yet?', 'the release is not ready',
+    'we publish the package later', "I haven't pushed my part", 'the CI does not publish on branches', 'we merge tomorrow', 'why does the hook not push?',
+    "the release notes don't mention it", 'the button should not ship with the old label'].map(pushOpen));
+  table(["I don't want you to push", "we don't push yet", "I don't want to push this yet", 'you should not push that', "we won't push today"].map(pushHeld));
+  // one message, the receipt quoting its ask
+  const whole = (said: string): [string, () => void] => [said, () => passes(PUSH, [typed(said)], AFTER)];
+  table(["push it, I'll merge it myself", "you didn't push it, push it", 'push it, never force push', 'push it and do not merge it', "don't push it yet. Ok, now push it"].map(whole));
+  table([
+    ['one message, no after yes', () => refused(PUSH, [typed("push it. don't push it yet")], AFTER)],
+    ['one message, no wait', () => refused(PUSH, [typed('push it, no wait, do not push')], AFTER)],
+    ['one message, I push it myself', () => refused(PUSH, [typed('I will push it myself')], AFTER)],
+    ['push and open a PR, I merge', () => passes(PR, [typed('push it and open a PR'), typed("I'll merge it myself")], 'push it and open a PR')],
+  ]);
+});
+
+test('rule C: a picked no counts only where its question asks for the act', () => {
+  const Q = 'Publish 1 commit to origin/feat/x?';
+  const later = (question: string, label: string): [string, () => void] => [`${question} -> ${label}`, () => passes(PUSH, yesThen([picked(question, label)]), AFTER)];
+  const held = (question: string, label: string): [string, () => void] => [`${question} -> ${label}`, () => refused(PUSH, yesThen([picked(question, label)]), AFTER, PUSH_NO)];
+  table([later('Mention the ticket in the PR text?', 'No'), later('Run the full suite before the push?', 'No'), later('Is this for the release branch?', 'No'),
+    later('Should I wait for CI before the merge?', 'No'), later('Squash the commits before I push?', 'No'), later('Which changelog line goes in the release?', 'No line'),
+    later('Open the PR now?', 'Not yet'), later('Merge it to main now?', 'Not yet'), later('Release 1.2 now?', 'No'), later('Force push?', 'No')]);
+  table([held(Q, 'Hold'), held(Q, 'Hold - push later'), held(Q, 'Not yet, fix the typo first'), held(Q, 'No, not yet'), held('Push now?', 'No'),
+    held('Ready to push?', 'Not now'), held('Commit and push?', 'Commit, then hold the push'), held('Commit 3 files, push them too?', 'Commit only, no push'),
+    held(Q, 'Keep it local'), held(Q, "Don't push"), held(Q, 'Leave it unpushed')]);
+  // a free answer is read as a typed turn
+  table([held(Q, 'do not push'), held(Q, 'do not push yet, fix the title'), held(Q, 'wait, I found a bug'), held('Commit 3 files?', 'and do not push')]);
+  const one = (name: string, answers: Record<string, string>, open: boolean): [string, () => void] => [name, () => (open
+    ? passes(PUSH, [asked(answers)], `answered: ${answers[Q]}`) : refused(PUSH, [typed(AFTER), asked(answers)], AFTER, PUSH_NO))];
+  table([
+    one('push yes, tags no', { [Q]: 'Push now', 'Push the tags too?': 'No' }, true),
+    one('tags no, push yes', { 'Push the tags too?': 'No', [Q]: 'Push now' }, true),
+    one('push yes, ticket no', { [Q]: 'Push now', 'Mention the ticket in the PR text?': 'No' }, true),
+    one('push yes, merge once green no', { [Q]: 'Push now', 'Merge it once CI is green?': 'No' }, true),
+    one('push yes, publish the package no', { [Q]: 'Push now', 'Do we also publish the package?': 'Not now' }, true),
+    one('push yes, release notes no', { [Q]: 'Push now', 'Add release notes?': 'No' }, true),
+    one('push no, tags yes', { [Q]: 'No', 'Push the tags too?': 'Push the tags' }, false),
+    one('push hold, commit and push', { [Q]: 'Hold', 'Commit too?': 'Commit and push' }, false),
+    one('commit now, push hold', { 'Commit?': 'Commit now', [Q]: 'Hold' }, false),
+  ]);
+});
+
+test('rule D: an unread turn newer than the yes is a no, and so is a pick with no time', () => {
+  const noTime = (turn: () => object[]) => () => turn().map((r) => ({ ...r, timestamp: undefined }));
+  table([
+    ['torn typed row', () => refused(PUSH, yesThen([torn('do not push yet')]), AFTER, PUSH_NO)],
+    ['torn queued row', () => refused(PUSH, yesThen([tornQueued('do not push yet')]), AFTER, PUSH_NO)],
+    ['pick with no time', () => refused(PUSH, yesThen([noTime(picked('Push now?', 'Hold'))]), AFTER, PUSH_NO)],
+    ['pull request, torn row', () => refused(PR, [typed('push it and open a PR'), torn('no PR yet')], 'push it and open a PR', PR_NO)],
+    ['torn row before the yes', () => passes(PUSH, [torn('thanks'), typed(AFTER)], AFTER)],
+    ['torn row, then a picked yes', () => passes(PUSH, yesThen([torn('thanks'), picked('Push now?', 'Push now')]), AFTER)],
+    ['torn queued row, then push it', () => passes(PUSH, [tornQueued('thanks'), typed(AFTER)], AFTER)],
+  ]);
+});
+
+test('I3: a plain no to the pull request, and words of a rejected call', () => {
+  const none = (name: string, turns: Array<() => object[]>, quote = AFTER): [string, () => void] => [name, () => refused(PR, turns, quote, PR_NO)];
+  const open = (said: string): [string, () => void] => [said, () => passes(PR, [typed('push it and open a PR'), typed(said)], 'push it and open a PR')];
+  table([
+    ...['push it but no PR', 'push it - no PR', 'push it (no PR)', 'push it without a PR', "push it, we don't need a PR", 'push it, no PR yet'].map((said) => none(said, [typed(said)], said)),
+    none('pick No on Open the PR now', [typed(AFTER), picked('Open the PR now?', 'No')]),
+    none('pick Hold on Create the pull request', [typed(AFTER), picked('Create the pull request?', 'Hold')]),
+    none('pick Not yet on Open the PR now', [typed(AFTER), picked('Open the PR now?', 'Not yet')]),
+    none('rejected no PR yet', [typed(AFTER), rejected('no PR yet, fix the title')]),
+  ]);
+  table(['the PR title is wrong', 'no need to change the PR description', "I didn't open a PR last time", 'we review the PR after lunch', 'the PR template has no checklist'].map(open));
+  table(['stop, I want to read the diff', 'not yet', 'wait'].map((words): [string, () => void] => [words, () => refused(PUSH, yesThen([rejected(words)]), AFTER, PUSH_NO)]));
+  table(['use a shorter message', 'split that into two commits', 'add the test first'].map((words): [string, () => void] => [words, () => passes(PUSH, yesThen([rejected(words)]), AFTER)]));
+});
+
+test('I3: a picked no on a commit question takes the typed yes back', () => {
+  const held = (name: string, turns: Array<() => object[]>): [string, () => void] => [name, () => refused('git commit -m x', turns, 'commit it')];
+  const open = (name: string, turns: Array<() => object[]>): [string, () => void] => [name, () => passes('git commit -m x', turns, 'commit it')];
+  table([
+    held('pick Hold', [typed('commit it'), picked('Commit the 1 staged file?', 'Hold')]),
+    held('pick Not yet', [typed('commit it'), picked('Commit now?', 'Not yet')]),
+    held('rejected not yet', [typed('commit it'), rejected('not yet')]),
+  ]);
+  table([
+    open('unrelated no', [typed('commit it'), picked('Mention the ticket in the commit message?', 'No')]),
+    open('push no', [typed('commit it'), picked('Push now?', 'No')]),
+    open('pick then yes again', [typed('commit it'), picked('Commit now?', 'Not yet'), typed('commit it')]),
+    open('remark', [typed('commit it'), typed('thanks')]),
+  ]);
+});
+
+test('m1: a yes that answers the question of the pull request lifts the no', () => {
+  const no = typed('push it, no PR');
+  table([
+    ['picked Yes', () => passes(PR, [no, picked('Open the PR now?', 'Yes')], AFTER)],
+    ['picked Yes, open it', () => passes(PR, [no, picked('Open the PR now?', 'Yes, open it')], AFTER)],
+    ['typed now the PR please', () => passes(PR, [no, typed('ok, now the PR please')], 'ok, now the PR please')],
+    ['picked Yes elsewhere', () => refused(PR, [no, picked('Run the tests?', 'Yes')], AFTER, PR_NO)],
+    ['typed yes to the push', () => refused(PR, [no, typed('yes, push it')], AFTER, PR_NO)],
+    ['picked No', () => refused(PR, [no, picked('Open the PR now?', 'No')], AFTER, PR_NO)],
+  ]);
+});
+
+test('a forge read that throws counts as a call that may open a pull request', async () => {
+  const { createdPr } = await import('../stack/hooks/guard-ungated-commit-receipts.mts');
+  const forge = { CONCEPTS: { CREATE: 'create' }, classify: () => { throw new Error('x'); }, classifyCommand: () => { throw new Error('x'); } };
+  const call = { mcp: false, payload: { tool_name: 'Bash' }, command: 'gh pr create --fill', cwd: dir, parsed: {} };
+  assert.ok(createdPr(forge, call));
+  assert.ok(createdPr(forge, { ...call, command: 'cd a && glab mr create' }));
+  assert.ok(createdPr(forge, { ...call, mcp: true, payload: { tool_name: 'mcp__github__create_pull_request' } }));
+  for (const command of ['git push', 'git log --oneline', 'npm test']) assert.equal(createdPr(forge, { ...call, command }), null, command);
+});

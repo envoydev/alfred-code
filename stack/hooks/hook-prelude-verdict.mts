@@ -7,7 +7,7 @@ import { PROTECTIVE, hookGlobal, isPlainObject } from './hook-prelude-constants.
 import type { BlockOptions, BlockOutput, BlockRecord, Call, Env, Payload, Verdict } from './hook-prelude-constants.mts';
 import { canAsk, guardMode, neverSetUp, yieldToCopiedTwin } from './hook-prelude-twin.mts';
 import { baseName, hookDisabled, isCliInvocation, profileOff } from './hook-prelude-gates.mts';
-import { ASKED_PREFIX, ASK_CONTEXT_MIDDLE, ASK_RECOMMENDATION, ASK_SENTENCE_MAX, BLOCK_LEAD_RE, CURSOR_RUNS, PARK_GO_ON, ROUTE_LEAD, SENTENCE_END_RE, SPAN_SENTENCE_END_RE, classOf, cursorHost, guardLabel, nestedGuard, pushLine, redactShapes, seatLine } from './hook-prelude-host.mts';
+import { ASKED_PREFIX, ASK_CONTEXT_MIDDLE, ASK_RECOMMENDATION, ASK_SENTENCE_MAX, BLOCK_LEAD_RE, CURSOR_RUNS, PARK_GO_ON, PARK_NO_PROMPT, ROUTE_LEAD, SENTENCE_END_RE, SPAN_SENTENCE_END_RE, classOf, cursorHost, guardLabel, guardLevel, nestedGuard, pushLine, redactShapes, seatLine } from './hook-prelude-host.mts';
 import { parkAct, runIdOf } from './hook-prelude-park.mts';
 
 const require = createRequire(import.meta.url);
@@ -64,7 +64,9 @@ function parkText(input: Payload, text: string, opts: BlockOptions): string
     const safe = redactShapes(text);
     const lead = `${guardLabel(guard)}: parked for the user - ${firstSentence(safe) || 'a guard blocked this call.'}`;
     const extra = input.agent_id ? [seatLine(act)] : first ? [pushLine(act)] : [];
-    return [lead, PARK_GO_ON, ...extra, safe].join('\n');
+    const env = opts.env || process.env;
+    const goOn = canAsk(input, env) && guardLevel(env) !== 'low' ? PARK_GO_ON : PARK_NO_PROMPT;
+    return [lead, goOn, ...extra, safe].join('\n');
 }
 // The verdict a block writes, with the text the block row keeps (`said`) - never throws. The mode is today's (ask where a
 // person can answer, else deny) for a call that names no class, and guardMode's for one that does. `ask` carries the user's

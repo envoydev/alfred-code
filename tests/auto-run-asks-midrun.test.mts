@@ -155,7 +155,18 @@ test('a stop followed by a message typed mid-run still ends the run', () =>
         assert.deepStrictEqual(runAfter(sid, (t) => add(t, [first, ...work, queued('thanks')])), ENDED, sid);
 });
 
-test('a stop older than the run marker holds: an earlier run\'s stop, or a new run typed after it', () =>
+test('a later typed go-ahead lifts the stop, and a later task does not (branch review M2)', () =>
+{
+    for (const [i, go] of ['go on', 'ok, continue', 'go ahead'].entries())
+    {
+        assert.deepStrictEqual(runAfter(`mid-lift-${i}`, (t) => add(t, [typedRow(STOP), typedRow(go), ...work])), HELD, go);
+        answered(`mid-lift-ask-${i}`, [typedRow(STOP), typedRow(go)]);
+    }
+    assert.deepStrictEqual(runAfter('mid-lift-again', (t) => add(t, [typedRow(STOP), typedRow('go on'), typedRow(STOP), ...work])), ENDED);
+    assert.deepStrictEqual(runAfter('mid-lift-task', (t) => add(t, [typedRow(STOP), typedRow('now fix the footer'), ...work])), ENDED);
+});
+
+test('a stop older than the run marker holds:an earlier run\'s stop, or a new run typed after it', () =>
 {
     assert.deepStrictEqual(runAfter('mid-end-old', (t) => add(t, [typedRow(STOP), ...work], -60000)), HELD);
     assert.deepStrictEqual(runAfter('mid-end-new', (t, p) =>
@@ -170,6 +181,38 @@ test('a stop older than the run marker holds: an earlier run\'s stop, or a new r
 test('a hold\'s own feedback row is no stop', () =>
 {
     assert.deepStrictEqual(runAfter('mid-end-feedback', (t) => add(t, [typedRow('Stop hook feedback:\nclose the report to end the run'), ...work])), HELD);
+});
+
+// G2 (branch review of the session fixes): a typed question answered mid-run is held once, as in 3.28.0, whatever the answer says.
+const ANSWER = 'The date column was read as text, so the sort was wrong.';
+const STANDS = 'Your answer to the user\'s question stands';
+
+test('a typed question answered mid-run is held once, and the text says the answer stands', () =>
+{
+    for (const [i, tail] of ['', ' I will continue with the import page.', ' Now task 3.', ' Tasks 3 to 7 remain.', ' The run goes on with task 3.'].entries())
+    {
+        const sid = `mid-question-${i}`;
+        const p = live(sid);
+        openRun(p, sid);
+        const t = typedAgo();
+        // stamped before the hold: a row from after it is new work, and the chain reopens
+        add(t, [...work, typedRow('why did the date test fail before?'), toolUse('toolu_read', 'Read'), toolResult('toolu_read')], -5000);
+        const first = stop(p, sid, t, ANSWER + tail);
+        assert.strictEqual(first.status, 2, `${tail} ${first.stderr}`);
+        assert.ok(first.stderr.includes(STANDS) && first.stderr.includes('do not repeat it'), first.stderr);
+        const second = stop(p, sid, t, ANSWER + tail, { stop_hook_active: true });
+        assert.strictEqual(second.status, 0, second.stderr);
+        assert.strictEqual(fs.existsSync(marker(p, sid)), true, 'the run stays open');
+    }
+});
+
+test('a held close with no typed question names no answer', () =>
+{
+    const p = live('mid-noquestion');
+    openRun(p, 'mid-noquestion');
+    const r = stop(p, 'mid-noquestion', typedAgo(), MID);
+    assert.strictEqual(r.status, 2, r.stderr);
+    assert.ok(!r.stderr.includes(STANDS), r.stderr);
 });
 
 // The commit consent, judged by both hooks over the same rows.

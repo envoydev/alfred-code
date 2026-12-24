@@ -162,8 +162,11 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     if (!at) {
       const act = opts && opts.gate === 'PUSH-GATE' ? 'push' : 'commit';
       const picked = `the picked option (${JSON.stringify(answered).slice(0, 60)})`;
+      // A label in another language names no act the reader knows ('Jetzt committen'): the cause and the way out are said.
+      const english = /\b(?:commit|push|publish|merge|ship|PR)\b/i.test(answered) && !foreignQuote(answered) ? ''
+        : ` - the gate reads English only, so put an English act word in the label, in Latin letters alone, as in '${act === 'push' ? 'Push now - Jetzt pushen' : 'Commit now - Jetzt committen'}'`;
       r.problem = takenBack ? `${picked} was taken back by a newer answer or message of the user - ask again before the ${act}`
-        : `${picked} was not a yes to this ${act} - ask again with an option that names the ${act}, or quote the user's typed words`;
+        : `${picked} was not a yes to this ${act} - ask again with an option that names the ${act}, or quote the user's typed words${english}`;
       return r;
     }
     const reviews = transcriptScan(ctx).reviews.filter((t) => t > 0);

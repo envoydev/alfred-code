@@ -1729,9 +1729,9 @@ Nothing to do in an installed project beyond the update.
   on with the rest. A folder you name in `AllowWriteOutside` needs no ask.
 - With or without auto-run: a forced `git worktree remove` and a recursive `rm` of a worktree that holds uncommitted work
   now ask. A removal by a bare name that fits no single worktree judges them all, one by a path that is no worktree's
-  judges none, and a variable the command only fills from `mktemp` judges none. A glob asks only where it can match a worktree or a folder above it. An `rm` of a variable is
-  judged by the variable's values, so `rm -rf "$d/node_modules"` over every worktree asks nothing. Where a value cannot
-  be read, it asks about every worktree where the command lists them, else about none for a word under a folder away from
+  judges none, and a variable the command only fills from `mktemp` judges none. A glob asks only where it can match a
+  worktree or a folder above it. An `rm` of a variable is judged by the variable's values, so
+  `rm -rf "$d/node_modules"` over every worktree asks nothing. Where a value cannot be read, it asks about every worktree where the command lists them, else about none for a word under a folder away from
   every worktree, else about those whose own folder the `rm`'s word names, else about those whose folder above the command
   names. Not read: `xargs`, `find` with a test or `-exec`, `trash`, an interpreter's delete, PowerShell
   `Remove-Item`, a script, `rm -rf <tree>/src`, a `$DIR` set before the command, another repository's worktree deeper than
@@ -1744,6 +1744,16 @@ Nothing to do in an installed project beyond the update.
   one plain reading command (`ls`, `cat`, `grep`, `git status` and the like) still pass, and the rest asks, naming the
   file. Say yes to the plugin update: it repairs the install. With an empty reader file the secret guard also holds
   shell and file calls.
+- A question you type mid-run is answered, and the run then goes on. A 'stop' you take back with a message that only
+  says go on or continue no longer ends the run; 'continue tomorrow' lifts nothing. `/model` or a `!` line leaves your
+  'ask me questions' standing.
+- Removing unused code stays answered when the code has a name, except a name that says guard or data, or an ALL_CAPS
+  constant. Praise keeps a plan approval, and so does 'never mind' about a lint, a typo or a comment. A held approval is
+  shown to you, and a no to the build beside a seat pick in one ask holds it.
+- Changing a repo, gist, bucket or package to public, running a migration, script or server command on production, and
+  reading a token or the keychain now wait for you. A label that opens with 'yes' or 'allow' counts as its question.
+- A park no longer promises a prompt where none can come: guard level low, or `ALFRED_CODE_GUARD_ASK=0`.
+- A picked label in another language still opens no commit or push; the refusal now says to add an English act word.
 
 ## after 3.28.0 - asking to produce or make a pull request now opens its push
 
@@ -1751,11 +1761,16 @@ Nothing to do in an installed project beyond the update.
   request: 'make a PR', 'commit and make a PR', 'can you make a PR?', with at most a 'thanks' or 'looks good' beside
   it. Any other sentence, a quote or a condition keeps the push closed. A picked 'Make the PR' counts too.
   'prepare a PR' still does not: it can mean the text only, and the refusal names what to say instead.
-- 'do not produce a PR' and 'make no PR' open no pull request; a plain 'push' beside them still counts.
+- 'do not produce a PR' and 'make no PR' open no pull request; a plain 'push' beside them still counts. `gh pr create`
+  and `glab mr create` are now refused then too, until you ask for the pull request.
+- Your newest no stands where it names what the call does: 'do not push yet' after 'push it' refuses until you say push
+  again, and 'don't merge' refuses only a merge. A past tense or a remark about someone else refuses nothing. A bare
+  'stop', 'wait' or 'no' refuses all. A reason you type when you reject a call counts as your words, for a no only.
 - A 'yes' or 'go ahead' beside a commit word asks for no push. 'do not commit' refuses whatever follows it
   with no space ('do not commit.ts files').
-- A 'Hold', 'No' or 'Not yet' you pick on a question about the same act takes an earlier picked yes back, and a
-  hook's own pick never lifts your no.
+- A 'Hold', 'No' or 'Not yet' you pick on a question that asks for the act takes an earlier yes back, a question that
+  only mentions it does not, and a hook's own pick never lifts your no. A message the gate cannot read counts as a no
+  to a push or a pull request.
 
 Nothing to do in an installed project beyond the update.
 

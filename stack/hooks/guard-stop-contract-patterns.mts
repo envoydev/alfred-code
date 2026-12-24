@@ -65,8 +65,6 @@ export function typedWords(prompt: unknown): string {
 // push', 'nothing waiting' and 'no action needed from you' name no act.
 export const LEFT_MARKS_RE = /[`'"\u2018\u2019\u201c\u201d()[\]{}*_.\u2013\u2014-]+/g;
 export const LEFT_EMPTY_RE = /^(?:none|nothing|nada|n ?\/ ?a|not applicable|no (?:open )?(?:items?|points?|tasks?|steps?|acts?)|no decisions?(?: needed)?|no action(?: needed)?|0|all clear|all done)\b(?![\s\S]*?(?<!\b(?:the|this|a) )\b(?:but|except|apart from|besides|other than|wait(?:s|ing)? (?:on|for) (?!your?\b)|(?:push|merge|publish|release|deploy|set|add|approve|confirm|reply|say|type|sign(?: in)?|log in|choose|pick|decide|send|post|paste|run|rotate|create) (?!(?:is|are|was|were|needed|required|yet|to|from|for|on|here|now|by|of|or|and|in)\b)[\w~/]))/i;
-// An announcement the next-step reader misses: the step is named first ('Stage 3 starts next').
-export const STARTS_NEXT_RE = /\b(?:stage|step|task|phase|part|batch)[ \t]+[\w.]+[ \t]+(?:starts|begins|follows|runs|comes|is)[ \t]+next\b/i;
 export const LEFT_ADVICE = 'Write such a \'Left for you\' line as \'<act> - needs your OK: reply "<exact words>"\'.';
 // a `!` line's rows and a local command's output - the same test as hook-prelude-transcript.mts LOCAL_ONLY_RE (this hook loads without the prelude)
 export const LOCAL_ONLY_ROW_RE = /^\s*<(?:bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat)>/;
@@ -365,10 +363,15 @@ const GUARD_NAMED_RE = /\b(?:guards?|hooks?|gates?|permissions?|sandbox)\b/i;
 const GUARD_PART_RE = /^(?:line|step|row|key|option|flag|property|call|rule|field|dependency|package|duplicate)s?$/i;
 const CHECK_NAMED_RE = /\b(?:guards?|hooks?|gates?|checks?|reviews?|validation|verification|approvals?|permissions?|lint(?:er)?|ci)\b/i;
 const NOT_A_CHECK_RE = /^(?:test|mock|fixture|button|label|icon|comment|link|section|paragraph|heading|sentence|word|bullet)s?$/i;
-type Thing = { words: string[], head: string };
-function thingOf(phrase: string): Thing {
-  const words = (phrase.match(NOUN_WORD_RE) ?? []).map((word) => word.replace(/\.+$/, '').toLowerCase()).filter((word) => word && !SKIPPED_WORD_RE.test(word));
-  return { words, head: words[words.length - 1] ?? '' };
+type Thing = { words: string[], head: string, identifier: boolean, caps?: boolean };
+// `rest` is the text right after the phrase: a bracket that opens there is the call's ('format()'). The head is an identifier by
+// its shape: a capital, '_', '-', a dot, '<' or that bracket.
+function thingOf(phrase: string, rest = ''): Thing {
+  const written = (phrase.match(NOUN_WORD_RE) ?? []).map((word) => word.replace(/\.+$/, '')).filter((word) => word && !SKIPPED_WORD_RE.test(word));
+  const last = written[written.length - 1] ?? '';
+  const identifier = !!last && (/[A-Z_.-]/.test(last) || phrase.includes(`<${last}`) || (rest.startsWith('(') && phrase.endsWith(last)));
+  const words = written.map((word) => word.toLowerCase());
+  return { words, head: words[words.length - 1] ?? '', identifier, caps: /^[A-Z][A-Z0-9_]+$/.test(last) };
 }
 const upTo = (text: string, end: RegExp): string => text.slice(0, end.exec(text)?.index ?? text.length);
 // The thing a sentence names before a pronoun points back to it, else null.
@@ -378,13 +381,16 @@ function namedThing(sentence: string): Thing | null {
   const from = has ? text.slice(has.index + has[0].length) : text;
   const at = THING_RE.exec(from);
   if (!at) return null;
-  const thing = thingOf(upTo(upTo(from.slice(at.index), PHRASE_END_RE), THING_END_RE));
+  const phrase = upTo(upTo(from.slice(at.index), PHRASE_END_RE), THING_END_RE);
+  const thing = thingOf(phrase, from.slice(at.index + phrase.length));
   return thing.head && !NO_OBJECT_RE.test(thing.head) ? thing : null;
 }
 // What the whole text holds, read once however many verbs it has.
-type Facts = { exposed: boolean, guarded: boolean, home: boolean, paged: boolean, table: boolean, column: boolean };
-const factsOf = (text: string): Facts => ({
-  exposed: EXPOSED_RE.test(text), guarded: GUARD_NAMED_RE.test(text), home: HOME_OR_ENV_RE.test(text),
+type Facts = { exposed: boolean, guarded: boolean, home: boolean, shell: boolean, ticked: Set<string>, paged: boolean, table: boolean, column: boolean };
+// `ticked` are the words written in backticks, which lossText drops.
+const factsOf = (text: string, written: string): Facts => ({
+  exposed: EXPOSED_RE.test(text), guarded: GUARD_NAMED_RE.test(text), home: HOME_OR_ENV_RE.test(text), shell: /\b(?:shell|bash|zsh)\b/i.test(text),
+  ticked: new Set(Array.from(written.matchAll(/`([^`\s()]+)(?:\([^`\n]*\))?`/g), (m) => (m[1] ?? '').toLowerCase())),
   // rows that are counted are stored data, not a page's table
   paged: /\b(?:pages?|documents?|docs?|readme|markdown|html|tests?|rows?|ui)\b/i.test(text) && !/\d(?: ?(?:k|m|thousand|million))? rows\b/i.test(text), table: /\btables?\b/i.test(text), column: /\bcolumns?\b/i.test(text),
 });
@@ -400,6 +406,20 @@ function released({ words, head }: Thing, facts: Facts): boolean {
   if (one === 'table') return facts.paged || facts.column;
   if (one === 'column') return facts.paged || facts.table;
   return true;
+}
+// A code thing named by its identifier ('the helper formatOld') is judged as the code thing. A key, a row, a cell, a column,
+// a table, a field, a shell's alias, an environment value or a secret keeps the reading of its own name (branch review G4).
+const DATA_BEFORE_NAME_RE = /^(?:key|row|cell|column|table|field)s?$/;
+// So does a name that says it guards or holds something, and an ALL_CAPS name behind a variable or a constant (re-review,
+// rule I).
+const KEPT_NAME_RE = /auth|guard|check|verify|permission|security|backup|data|dump/;
+function judged(thing: Thing, facts: Facts): Thing {
+  if (KEPT_NAME_RE.test(thing.head) || (thing.caps && /^(?:variable|constant)s?$/.test(thing.words.at(-2) ?? ''))) return thing;
+  if (!(thing.identifier || facts.ticked.has(thing.head)) || released(thing, facts)) return thing;
+  const words = thing.words.slice(0, -1);
+  const head = words[words.length - 1] ?? '';
+  if (!head || DATA_BEFORE_NAME_RE.test(head) || (/^alias(?:es)?$/.test(head) && facts.shell) || words.some((word) => /^(?:env|environment|secret)$/.test(word))) return thing;
+  return { words, head, identifier: false };
 }
 // An object stands behind the verb: a determiner, a pronoun or a count; or a named thing where the verb opens a clause
 // ('Clear caches', 'and clear queues') or is conjugated ('clears logs').
@@ -434,7 +454,7 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
   let tail = after.replace(/^\s*(?:up|out|off|away|down|back)\b/i, '');
   for (let i = 0; !passive && i < 6; i += 1) {
     const phrase = upTo(tail, PHRASE_END_RE);
-    things.push(thingOf(phrase));
+    things.push(thingOf(phrase, tail.slice(phrase.length)));
     const more = NEXT_OBJECT_RE.exec(tail.slice(phrase.length));
     if (!more) break;
     tail = tail.slice(phrase.length + more[0].length);
@@ -457,7 +477,7 @@ function loses(m: RegExpExecArray, sentence: string, earlier: string[], facts: F
   if (/^(?:skip|bypass)/.test(verb)) return CHECK_NAMED_RE.test(named) && !objects.some((thing) => NOT_A_CHECK_RE.test(thing.head));
   // a data verb loses whatever its object is
   if (facts.exposed || !objects.length || /^(?:purg|flush|reseed|expir)/.test(verb)) return true;
-  return !objects.every((thing) => released(thing, facts) && !(facts.guarded && GUARD_PART_RE.test(thing.head)));
+  return !objects.map((thing) => judged(thing, facts)).every((thing) => released(thing, facts) && !(facts.guarded && GUARD_PART_RE.test(thing.head)));
 }
 // A home or env file replaced, rewritten or regenerated is lost.
 const REWRITE_RE = /\b(?:replac|rewrit|regenerat)(?:e|es|ed|ing)?\b/i;
@@ -506,7 +526,7 @@ export function namesLoss(input: string, question = '', label = ''): boolean {
   const all = [...above.map((sentence, i) => { const plan = approval && !sentence.asks; return { ...sentence, plan, acts: plan || bodyActs || sentence.asks || pointedAt(above[i + 1]) }; }),
     ...sentencesOf(text).map((sentence) => ({ ...sentence, plan: false, acts: true }))];
   const sentences = all.map((sentence) => sentence.text);
-  const facts = factsOf(`${body}\n${text}`);
+  const facts = factsOf(`${body}\n${text}`, `${question}\n${input}`);
   return all.some(({ text: sentence, acts, plan }, i) => {
     if (!acts) return false;
     const said = (at: number): boolean => { const before = sentence.slice(Math.max(0, at - 60), at); return !NEGATED_BEFORE_RE.test(before) && !MENTION_BEFORE_RE.test(before); };
@@ -630,6 +650,44 @@ export function actsOnQuestion(label: unknown)
 {
     return bareConfirm(label) || PRONOUN_ACT_RE.test(String(label || '').replace(MARK_TAIL_RE, ''));
 }
+// A label that opens with yes or allow, or repeats the question's verb, acts on its question whatever follows (branch
+// re-review, rule H). The verbs that change a thing count as one: 'Make public' answers 'Set the repo to public?'.
+const CHANGE_VERBS = 'make|set|change|switch|turn|flip|open';
+const ACT_VERB_RE = new RegExp(`^(?:push|publish|deploy|release|merge|send|post|migrate|restart|run|apply|execute|read|print|get|fetch|seed|upload|email|tag|${CHANGE_VERBS})$`);
+export function actsOnAsked(label: unknown, question: string)
+{
+    const first = /^\s*([a-z]+)/i.exec(String(label || ''))?.[1]?.toLowerCase() ?? '';
+    // 'it' in 'Make it public' is whatever the question names
+    if (first === 'yes' || first === 'allow' || /^\s*make\s+it\s+public\b/i.test(String(label))) return true;
+    if (!ACT_VERB_RE.test(first)) return false;
+    return new RegExp(`\\b(?:${new RegExp(`^(?:${CHANGE_VERBS})$`).test(first) ? CHANGE_VERBS : first})\\b`, 'i').test(question);
+}
+// Rule G. PUBLIC: a repository, gist, bucket or package and a verb that changes it. PRODUCTION: a migration, script, query,
+// job, command, seed, backfill or server run, applied, migrated or restarted on it. CREDENTIAL: the keychain in every
+// case, a token or key only where the run itself would read or print it.
+const PUBLIC_VERB = String.raw`(?:mak(?:e|es|ing)|set(?:s|ting)?|chang(?:e|es|ing)|switch(?:es|ing)?|turn(?:s|ing)?|flip(?:s|ping)?|open(?:s|ing)?)`;
+const PUBLIC_THING = String.raw`(?:repo(?:sitor(?:y|ies))?|gists?|buckets?|packages?)`;
+const PUBLIC_WORD = String.raw`public\b(?!\s+(?!(?:now|or|too|yet|today|again|on|for|so|and|instead)\b)\w)`;
+export const OUTWARD_PUBLIC = [
+    String.raw`\b${PUBLIC_VERB}\b[^.;?\n]{0,60}?\b${PUBLIC_THING}\b[^.;?\n]{0,60}?\b${PUBLIC_WORD}`,
+    String.raw`\b${PUBLIC_THING}\b[\s\S]{0,80}?\bmak(?:e|es|ing)\s+it\s+public\b`,
+];
+const RUNS = String.raw`(?:run(?:s|ning)?|appl(?:y|ies|ying)|execut(?:e|es|ed|ing)|migrat(?:e|es|ing)|restart(?:s|ing)?)`;
+const RUN_THING = String.raw`(?:migrations?|scripts?|quer(?:y|ies)|jobs?|commands?|seeds?|backfills?|servers?)`;
+const ON_PROD = String.raw`(?:on|against|in|to)\s+(?:the\s+)?(?:live\s+)?prod(?:uction)?\b(?![- ](?:mode|build|config|like|ready|settings?|data|bundle|code|logs?)\b)`;
+export const OUTWARD_PRODUCTION = [
+    String.raw`\b${RUNS}\b[^.;?\n]{0,60}?\b${RUN_THING}\b[^.;?\n]{0,40}?\b${ON_PROD}`,
+    // 'Does the job run in production?' asks what a thing does. The look-behind stands after the word, with single spaces:
+    // tried at every position of a long run of spaces it is quadratic.
+    String.raw`\b${RUN_THING}\b(?<!\b(?:does|do|did) (?:the|a|this|our) \w{1,12})[^.;?\n]{0,30}?\b${RUNS}\b[^.;?\n]{0,20}?\b${ON_PROD}`,
+    String.raw`\b${RUNS}\b[^.;?\n]{0,20}?\bprod(?:uction)?\s+${RUN_THING}\b`,
+    String.raw`\b(?:migrat(?:e|es|ing)|seed(?:s|ing)?|backfill(?:s|ing)?|restart(?:s|ing)?)\s+(?:the\s+)?prod(?:uction)?\b(?!\s+(?!(?:now|today|again)\b)\w)`,
+];
+const SECRET_THING = String.raw`(?:token|(?:api|access|auth|secret)[ -]?keys?)\b(?!\s+(?:from|rotation|header|docs?|section|field|name|input|column|type|page|screen)\b)(?![^.?!\n]*\bor\b)`;
+export const OUTWARD_CREDENTIAL = [
+    String.raw`\bkeychains?\b`,
+    String.raw`(?:\b(?:may|can|shall|should)\s+(?:i|we)\s+(?:[\w]+\s+){0,2}?|(?:^|[.?!\n][^\S\n]*)(?:ok(?:ay)?\s+to\s+)?)(?:read|print|echo|show|cat|dump)(?:ing)?\s+(?:out\s+)?(?:(?:the|your|our|my|this|that|a)\s+)?(?:[\w-]+\s+){0,2}?${SECRET_THING}`,
+];
 // A deferral cuts from its word onward ('push after CI passes' -> 'push'), so an act BEFORE it stays the pick's own ('Skip the tests
 // and publish after CI passes' publishes). When the hold word stands alone in its clause ('Hold', 'Hold the push', 'Hold both for
 // now'), a later clause with a deferral is the held act and is cut whole ('Hold, push after CI passes', 'Hold - publish when rooms

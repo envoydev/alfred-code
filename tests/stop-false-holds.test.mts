@@ -116,34 +116,25 @@ test('13b the three fields in the only fence of a solve-task close count', () =>
     assert.strictEqual(r.status, 0, r.stderr);
 });
 
-test('15 an answer to a typed question leaves the open run unheld', () =>
-{
-    const x = stop('The date is read as text.', { t: asked(WHY, READ), open: true });
-    passes(x);
-    assert.ok(stands(x), 'the marker stands');
-});
-const WORK: Array<[string, string, boolean]> = [
-    ['15b an answer alone', 'It fails because the date column is empty.', false],
-    ['15c an answer with a next step', 'It fails because the date column is empty. Next step: fix the reader.', true],
-    ['15d an answer with a stage that starts next', 'It fails because the date column is empty. Stage 3 starts next.', true],
-    ['15e the words of the answer, no announcement', 'It fails because the next step reads an empty column.', false],
+// G2 (branch review of the session fixes) turned 15, 15a, 15b and 15e round: an answer under an open run is held once, as in 3.28.0.
+const ANSWERS: Array<[string, string]> = [
+    ['15 an answer', 'The date is read as text.'],
+    ['15a an answer ending on an offer', 'The date is read as text. Shall I change the date format?'],
+    ['15b an answer alone', 'It fails because the date column is empty.'],
+    ['15c an answer with a next step', 'It fails because the date column is empty. Next step: fix the reader.'],
+    ['15d an answer with a stage that starts next', 'It fails because the date column is empty. Stage 3 starts next.'],
+    ['15e the words of the answer, no announcement', 'It fails because the next step reads an empty column.'],
 ];
-for (const [name, reply, owed] of WORK)
+for (const [name, reply] of ANSWERS)
 {
-    test(`${name}: ${owed ? 'held' : 'not held'} under an open run`, () =>
+    test(`${name}: held under an open run`, () =>
     {
         const x = stop(reply, { t: asked(WHY, READ), open: true });
-        if (owed) held(x);
-        else passes(x);
+        held(x, NOT_CLOSED);
+        assert.ok(x.r.stderr.includes('Your answer to the user\'s question stands - do not repeat it.') && !x.r.stderr.includes(WHOLE), x.r.stderr);
         assert.ok(stands(x), 'the marker stands');
     });
 }
-test('15a the same answer ending on an offer is held as an offer', () =>
-{
-    const x = stop('The date is read as text. Shall I change the date format?', { t: asked(WHY, READ), open: true });
-    held(x, 'you answered a question');
-    assert.ok(stands(x), 'the marker stands');
-});
 
 const INTERRUPT: Row = { type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } };
 const SKIPPED: Row = { type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't-read', is_error: true, content: '[Tool call skipped: your task was stopped before this call ran]' }] } };

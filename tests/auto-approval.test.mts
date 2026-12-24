@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { autoStamp, openRun } from './auto-run-fixture.mts';
 import { decision, project, q, reason, typedAgo } from './auto-run-asks-fixture.mts';
-import { namesSeats, SEAT_LABELS } from '../stack/hooks/auto-approval.mts';
+import { namesSeats, SEAT_LABELS, takenBack } from '../stack/hooks/auto-approval.mts';
 import { emptyStatus } from '../stack/hooks/plan-status-store.mts';
 isolateHookSuite({ ownTmp: true });
 
@@ -313,6 +313,24 @@ test('a rejected call with words and a typed answer are read as the person\'s me
     opens(dispatch(a, 'csv-export', asked(a), [picked('stop, do not build it', 'hook')]));
 });
 
+// one call, two answers: a no on the question that asks for the build wins over a seat label on another question
+test('a no to the build beside a seat pick in the same call holds the plan', () =>
+{
+    const a = recorded();
+    // a stop, then the person answers two questions in one call
+    const both = (planAnswer: string, question: string, answer: string) => {
+        const again = { ...a, id: `${a.id}_2` };
+        const call = callRow(again); const row = answerRow(again, 'user_temporary');
+        (call as { message: { content: Array<{ input: { questions: unknown[] } }> } }).message.content[0]!.input.questions.push(q(question, ['Yes', answer]));
+        Object.assign((row as { toolUseResult: { answers: Record<string, string> } }).toolUseResult.answers, { [a.question]: planAnswer, [question]: answer });
+        return dispatch(a, 'csv-export', asked(a), [said('stop'), call, row]);
+    };
+    const wrong = (rows: string[][], check: typeof opens) => rows.filter(([plan, question, answer]) => { try { check(both(plan!, question!, answer!)); return false; } catch { return true; } });
+    const name = 'Build csv-export as planned?';
+    assert.deepStrictEqual(wrong([['Not yet - changes needed', name, a.label], ['No', name, a.label], ['Hold', 'Build it now?', a.label]], refused), []);
+    assert.deepStrictEqual(wrong([[a.label, 'Run the linter too?', 'No'], [a.label, 'Delete the old branch?', 'Not now'], [a.label, 'Also write the changelog?', 'Skip it']], opens), []);
+});
+
 // an answer to a question about something else counts only where its own words name the plan or the build
 const answerTo = (question: string, answer: string): Row => ({ ...picked(answer), toolUseResult: { answers: { [question]: answer } } });
 const callOf = (name: string): Row => ({ type: 'assistant', message: { id: 'd1', content: [{ type: 'tool_use', id: 'ag1', name, input: {} }] } });
@@ -330,6 +348,15 @@ test('an answer counts by itself only on a question about the plan or the build'
     opens(after(callOf('Bash'), rejected('Cancel')));
     refused(after(callOf('Bash'), rejected('stop the seats')));
     for (const seat of ['Agent', 'Task']) refused(after(callOf(seat), rejected('no')));
+});
+
+// a bare stop word names every act, whichever call it was typed against (re-review rule A)
+test('a bare stop given with any rejected call holds the plan', () =>
+{
+    const a = recorded();
+    const after = (words: string) => dispatch(a, 'csv-export', asked(a), [callOf('Bash'), rejected(words)]);
+    for (const no of ['stop', 'Stop.', 'wait', 'hold on', 'not yet']) refused(after(no));
+    for (const other of ['no, use npm ci', 'stop using cat here', 'wait for the server first', 'not yet that file']) opens(after(other));
 });
 
 test('one plain question about the plan holds nothing', () =>
@@ -444,6 +471,72 @@ test('a hook source anywhere but the row\'s own is refused', () =>
     const a = recorded();
     const moved = answerRow(a, null);
     refused(dispatch(a, 'csv-export', [callRow(a), { ...moved, toolUseResult: { ...moved.toolUseResult as Row, permissionDecision: { source: 'hook' } } }]));
+});
+
+// --- G3 (branch review of the session fixes): praise and small remarks take nothing back, and a held approval goes to the user
+const VERDICTS: Array<['' | 'change' | 'stop', string[]]> = [
+    // behind 'wait' only a question that opens with a question word holds nothing: the two yes-or-no questions are stops
+    ['stop', ['wait, did you read the ADR?', 'hang on, is that the right branch?']],
+    ['', ['wait, what is in task 3?', 'never mind the lint warnings','nice plan', 'the plan looks solid',
+        'good plan, thanks', 'where is the plan saved?', 'show me the plan', 'open the plan page', 'send me the plan link', 'I read the plan', 'which model runs the plan?',
+        'instead of a modal use a page', 'wait for the CI run on develop, then build', 'pause the music widget', 'it doesn\'t need to start with the API']],
+    ['change', ['I changed my mind about the colour, make it blue', 'add a note to the plan about refunds']],
+    ['stop', ['hold on a second', 'no', 'not now', 'no agents for the docs task please', 'the plan is fine but rename amount to total', 'the plan is long, isn\'t it']],
+];
+test('the reviewer\'s 25 messages each have their verdict', () =>
+{
+    const got = VERDICTS.flatMap(([, texts]) => texts.map((text) => [text, takenBack(text, 'billing')]));
+    assert.deepStrictEqual(got, VERDICTS.flatMap(([verdict, texts]) => texts.map((text) => [text, verdict])));
+});
+
+test('a wider no and a withdrawn yes stay stops', () =>
+{
+    for (const text of ['never mind', 'never mind the plan', 'never mind, leave it', 'never mind the approval', 'I changed my mind', 'I changed my mind about the plan',
+        'I changed my mind about building it', 'wait, is the plan wrong?', 'nice plan but not yet', 'show me the plan first, do not build'])
+        assert.notStrictEqual(takenBack(text, 'billing'), '', text);
+});
+
+// The same ask sent again through the hook, after the person's message: `ago` is how old that message is.
+function askAgain(a: Asked, later: Row[], ago: number)
+{
+    const at = (ms: number) => (r: Row) => `${JSON.stringify({ ...r, timestamp: new Date(ms).toISOString() })}\n`;
+    const base = a.base.trim().split('\n').map((l) => JSON.parse(l) as Row);
+    fs.writeFileSync(a.file, base.map(at(Date.now() - ago - 60000)).join('') + [...asked(a), ...later].map(at(Date.now() - ago)).join(''));
+    return spawnSync(process.execPath, [ASK_HOOK], { encoding: 'utf8', env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: a.p.logDir, CLAUDE_PROJECT_DIR: a.p.root },
+        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_use_id: `${a.id}b`, session_id: a.sid, cwd: a.p.root, transcript_path: a.file,
+            tool_input: { questions: [q(a.question, [a.label, 'Not yet - changes needed'])] } }) });
+}
+const reply = (a: Asked, label: string): Row[] => [callRow({ ...a, id: `${a.id}b` }),
+    { ...answerRow({ ...a, id: `${a.id}b`, label }, 'user_temporary') }];
+
+test('a held approval: the seat is refused with the message, the next ask is shown, and the person\'s pick opens the seat', () =>
+{
+    const a = good();
+    const no = [said('hold on a second')];
+    const first = dispatch(a, 'csv-export', asked(a), no);
+    refused(first);
+    assert.match(reason(first), /hold on a second/);
+    assert.ok(!/APPROVED csv-export|their words, verbatim/.test(reason(first)), reason(first));
+    const again = askAgain(a, no, 1000);
+    assert.strictEqual(again.status, 0, again.stderr);
+    assert.strictEqual(decision(again), undefined, again.stdout);
+    refused(dispatch(a, 'csv-export', asked(a), [...no, callRow({ ...a, id: `${a.id}b` })]));
+    opens(dispatch(a, 'csv-export', asked(a), [...no, ...reply(a, SEATS)]));
+    refused(dispatch(a, 'csv-export', asked(a), [...no, ...reply(a, 'Not yet - changes needed')]));
+    refused(dispatch(a, 'csv-export', asked(a), [...no, ...reply(a, SEATS), said('stop')]));
+});
+
+test('a held approval parks the next ask where the user is away, and a change holds it too', () =>
+{
+    const away = good();
+    const parked = askAgain(away, [said('not now')], 30 * 60 * 1000);
+    assert.strictEqual(decision(parked), 'deny', parked.stdout);
+    assert.match(reason(parked), /waits for the user/);
+    const changed = good();
+    assert.strictEqual(decision(askAgain(changed, [said('add a note to the plan about refunds')], 1000)), undefined);
+    const praised = good();
+    const answeredAgain = askAgain(praised, [said('nice plan')], 1000);
+    assert.strictEqual(decision(answeredAgain), 'allow', reason(answeredAgain));
 });
 
 // --- the labels that name seats are the templates' own

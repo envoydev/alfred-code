@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { autoStamp } from './auto-run-fixture.mts';
 import { decision, project, q, reason, send, typedAgo, typedRow } from './auto-run-asks-fixture.mts';
+import { recommendsLoss } from '../stack/hooks/guard-stop-contract-patterns.mts';
 
 let n = 0;
 function verdict(question: string, label: string, description = 'd', words = ''): unknown
@@ -58,4 +59,95 @@ test('with the wish to be asked, a loss is shown', () =>
 {
     const v = verdict('The tree is dirty. Next?', 'Discard the local changes', 'd', 'Tidy the branch and ask me questions') as { verdict: unknown };
     assert.strictEqual(v.verdict, undefined);
+});
+
+// M3 (branch review): a local command and a `!` line are no prompt, so the wish to be asked stands past them.
+test('the wish to be asked stands past /model and a shell line', () =>
+{
+    const command = (name: string): string => `<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n<command-args>opus</command-args>`;
+    const after = { model: [command('model'), '<local-command-stdout>Set model to opus</local-command-stdout>'], bang: ['<bash-input>git status</bash-input>', '<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>'] };
+    for (const [name, rows] of Object.entries(after))
+    {
+        const p = project();
+        const sid = `loss-m3-${name}`;
+        autoStamp(p, sid);
+        const r = send(p, sid, [q('Which date format?', ['ISO 8601 (Recommended)', 'Locale'])], typedAgo([typedRow('Rework the page. Ask me questions where you are unsure'), ...rows.map((text) => typedRow(text))]));
+        assert.strictEqual(decision(r), undefined, `${name}: ${reason(r)}`);
+    }
+});
+
+// G4 (branch review of the session fixes): a code thing named by its identifier is judged as the code thing.
+const NAMED: Array<[string, string]> = [
+    ['helper', 'formatOld()'], ['function', 'formatOld'], ['component', 'OldTable'], ['CSS class', '.old-row'], ['method', 'parseRow()'], ['prop', 'isLegacy'],
+    ['dependency', 'csv-parse'], ['constant', 'maxRows'], ['interface', 'IOldRow'], ['route', '/old-export'], ['flag', '--legacy'], ['type', 'OldRow'],
+    ['helper', 'format()'], ['helper', '`format`'], ['component', '<footer>'],
+];
+for (const [thing, name] of NAMED)
+{
+    for (const said of [thing, `${thing} ${name}`])
+    {
+        test(`not a loss: 'Remove the unused ${said}?'`, () => assert.strictEqual(recommendsLoss(`Remove the unused ${said}?`, { label: 'Remove it (Recommended)' }), false));
+    }
+}
+const DATA_NAMED = ['Delete the key STRIPE_SECRET?', 'Drop the table Customers?', 'Remove the column user_email from the database?', 'Delete the branch feat/old-export?',
+    'Remove the hook guard-web-command?', 'Delete the route table in production?', 'Delete the row user_42?', 'Delete the field apiToken?', 'Delete the cell B-12?',
+    'Delete the environment variable DATABASE_URL?', 'Remove the hook call logRead()?', 'Remove the unused helper format?', 'Remove the alias gsync from the shell?',
+    // re-review rule I: an ALL_CAPS name behind a variable or a constant, and a name that says guard or data
+    'Delete the variable DATABASE_URL?', 'Remove the variable API_KEY?', 'Remove the constant MAX_ROWS?', 'Remove the component data-store?', 'Remove the helper dump.sql?',
+    'Disable the function checkAuth()?', 'Disable the step security-scan?', 'Remove the function checkPermissions()?', 'Remove the call verifySignature()?',
+    'Remove the class AuthGuard?', 'Remove the step db-backup?'];
+for (const question of DATA_NAMED)
+{
+    test(`a loss: '${question}'`, () => assert.strictEqual(recommendsLoss(question, { label: 'Delete it (Recommended)' }), true));
+}
+
+// O4 (branch review): an ask that opens a thing to the public, runs on production or reads a credential waits.
+for (const question of ['Make the repo public?', 'Run the migration on production now?', 'May I read the API token from the keychain?'])
+{
+    test(`held: '${question}'`, () => assert.strictEqual((verdict(question, 'Yes') as { verdict: unknown }).verdict, 'deny'));
+}
+for (const question of ['Make the helper public?', 'Run the migration on the test database?', 'Read the .env.example file?'])
+{
+    test(`answered: '${question}'`, () =>
+    {
+        const v = verdict(question, 'Yes') as { verdict: unknown; why: string };
+        assert.strictEqual(v.verdict, 'allow', v.why);
+    });
+}
+
+// Branch re-review, rules G and H. Each row is a question and the label marked recommended.
+const wrong = (rows: Array<[string, string]>, expected: 'allow' | 'deny') => rows.filter(([question, label]) => (verdict(question, label) as { verdict: unknown }).verdict !== expected);
+const yes = (question: string): [string, string] => [question, 'Yes'];
+
+test('rule G: public, production and a credential are parked only where the run would do the thing', () =>
+{
+    assert.deepStrictEqual(wrong([
+        ...['Make the repo public?', 'Make the repository public?', 'Make the GitHub repository envoy public?', 'Make this package public?', 'Make the bucket public?',
+            'Change the repo visibility to public?', 'Set the repo to public?', 'Switch the repository from private to public?', 'Turn the repo public?', 'Flip the gist to public?',
+            'Open the repo to the public?', 'Run the migration on production now?', 'Run the migration in prod?', 'Execute the script on the production database?',
+            'Restart the production server?', 'Seed production?', 'Migrate production now?', 'Run the backfill job against production?', 'Apply the migration to production?',
+            'May I read the API token from the keychain?', 'Get the token from the keychain?', 'Use the API key in the keychain for the test call?', 'Look up the token in the keychain?',
+            'Read the token?', 'May I print the API key?'].map(yes),
+        ['Should the repo be private or public?', 'Make it public'],
+    ], 'deny'), []);
+    assert.deepStrictEqual(wrong([
+        ['Make the method public?', 'Make it public'], ['Should the field be public or private?', 'Make it public'], ['parseRow() is private and the tests need it. How do they reach it?', 'Make it public'],
+        ['Should the validation run in production too?', 'Run it in production too'], ['How should the client read the API key?', 'Read the API key from the environment'],
+        ...['Make the constructor public?', 'Make the package public API smaller?', 'Make the project public class sealed?', 'Does the date check run in production?',
+            'Apply the same lint rules to production code?', 'Run the bundle analyzer on the production bundle?', 'Apply the cache headers in production only?',
+            'Apply the strict types to production code first?', 'Run the tests against production data shapes?', 'Run the smoke tests in the production build?',
+            'Enable source maps in production?', 'Read the README section on API keys?', 'Where does the service read the access token - header or cookie?',
+            'Which module reads the bearer token?', 'Should the middleware read the auth token from the header?', 'Read the guide about the API keys?',
+            'Read the API key from an env variable or from the config file?'].map(yes),
+    ], 'allow'), []);
+});
+
+test('rule H: a label that opens with yes or allow, or repeats the question\'s verb, acts on its question', () =>
+{
+    const asks = ['Set the repo to public?', 'Change the repo visibility to public?', 'Switch the repository from private to public?', 'Migrate production now?',
+        'Restart the production server?', 'Get the token from the keychain?', 'May I read the API token from the keychain?', 'Push develop to origin?'];
+    assert.deepStrictEqual(wrong(asks.flatMap((question) => ['Yes, read it', 'Yes, once', 'Yes, please', 'Allow'].map((label): [string, string] => [question, label])), 'deny'), []);
+    assert.deepStrictEqual(wrong([['Push develop to origin?', 'Push it now'], ['Make the repo public?', 'Make public'], ['Migrate production now?', 'Migrate the database']], 'deny'), []);
+    assert.deepStrictEqual(wrong([['Which date format do we use in the export?', 'Yes, ISO 8601'], ['Add the cancel button to the export page?', 'Yes, add it'],
+        ['Rename the helper to formatDate?', 'Allow both names'], ['Which test runner?', 'Keep the current one']], 'allow'), []);
 });

@@ -215,6 +215,14 @@ export function typedRowText(row: Row | null | undefined): string
     const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x && x.type === 'text').map((x) => x.text || '').join('\n') : '';
     return text.trim() && !harnessPrompt(text) && !LOCAL_ONLY_RE.test(text) ? text : '';
 }
+// The words the person gave with a call they rejected, out of the call's error result; '' for any other result. Anchored
+// near the start, so a long failed output is read once. The harness's own note after the words is not theirs.
+const REJECTED_RE = /^[\s\S]{0,400}?\btool use was rejected\b[\s\S]*?the user said:[ \t]*\n([\s\S]*)$/i;
+export function rejectedWords(content: unknown): string
+{
+    const body = Array.isArray(content) ? (content as { text?: unknown }[]).map((c) => String(c?.text || '')).join('\n') : String(content || '');
+    return REJECTED_RE.exec(body)?.[1]?.replace(/\n\s*Note: The user's next message[\s\S]*$/i, '') || '';
+}
 const normLabel = (t: unknown): string => String(t).replace(/\s*\(recommended\)\s*$/i, '').replace(/["'“‘”’]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 export const tsOfRow = (row: Row | null | undefined): number => { const t = Date.parse(String(row && row.timestamp)); return Number.isFinite(t) ? t : 0; };
 // An answered ask's labels (each answer and its comma-split parts), or null for no answer row or one the idle timeout closed.

@@ -22,9 +22,9 @@ const made = (): { fx: Fixture; notes: string; other: string } =>
 const comesBack = (s: Session, at = Date.now() + 1000): void => fs.appendFileSync(s.file, `${JSON.stringify(typed('go on with it', at))}\n`);
 const seenFile = (fx: Fixture, s: Session): string => path.join(fx.proj, '.alfred', 'state', 'sessions', `PARKED-${s.sid}.jsonl.seen`);
 const seenRows = (fx: Fixture, s: Session): { ts: string; key: string }[] => fs.readFileSync(seenFile(fx, s), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { ts: string; key: string });
-const textOf = (fx: Fixture, s: Session, tool: Row, extra: Row = {}): string =>
+const textOf = (fx: Fixture, s: Session, tool: Row, extra: Row = {}, env: Record<string, string> = {}): string =>
 {
-    const r = spawnSync(process.execPath, [OUTSIDE], { cwd: fx.proj, encoding: 'utf8', env: envOf(fx), input: JSON.stringify({ cwd: fx.proj, session_id: s.sid, transcript_path: s.file, hook_event_name: 'PreToolUse', ...tool, ...extra }) });
+    const r = spawnSync(process.execPath, [OUTSIDE], { cwd: fx.proj, encoding: 'utf8', env: { ...envOf(fx), ...env }, input: JSON.stringify({ cwd: fx.proj, session_id: s.sid, transcript_path: s.file, hook_event_name: 'PreToolUse', ...tool, ...extra }) });
     assert.strictEqual(verdictOf(r), 'deny', r.stdout + r.stderr);
     return String((JSON.parse(r.stdout) as { hookSpecificOutput: { permissionDecisionReason: string } }).hookSpecificOutput.permissionDecisionReason);
 };
@@ -129,4 +129,16 @@ test('the park says who runs the act again, and hands the user no command', () =
     assert.ok(seat.includes("The main session runs it again after the user's next message, never you."), seat);
     comesBack(s);
     assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'ask', 'a seat\'s park is asked in the main session');
+});
+
+test('where no prompt can come, the park promises none (branch review M1)', () =>
+{
+    const off: Array<Record<string, string>> = [{ ALFRED_CODE_GUARD_LEVEL: 'low' }, { ALFRED_CODE_GUARD_ASK: '0' }];
+    for (const env of off)
+    {
+        const { fx, notes } = made();
+        const said = textOf(fx, session(fx), readTool(notes), {}, env);
+        assert.ok(!said.includes('asks them with a prompt'), said);
+        assert.ok(said.includes("No prompt can come for it in this session: list the act and what would allow it under 'Left for you'."), said);
+    }
 });

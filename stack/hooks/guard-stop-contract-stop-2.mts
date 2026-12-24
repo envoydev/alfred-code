@@ -8,9 +8,9 @@ import { createRequire } from 'node:module';
 import type { AskOption, ToolInput, Why } from './guard-stop-contract-types.mts';
 import type { Scan } from './guard-ungated-commit-types.mts';
 import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
-import { DONE_RE, FRESH_RE, PENDING_RE, closeProse, handBackText, pendingItems, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
+import { DONE_RE, FRESH_RE, PENDING_RE, handBackText, proseAskMatch, typedQuestion } from './guard-stop-contract-runs.mts';
 import { ASK_ABOVE_RE, RESUME_ABOVE_RE, RESUME_HANDOFF_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
-import { LEFT_ADVICE, STARTS_NEXT_RE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk, isPlanApproval } from './guard-stop-contract-patterns.mts';
+import { LEFT_ADVICE, WHOLE_ANSWER, AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk, isPlanApproval, OUTWARD_CREDENTIAL, OUTWARD_PRODUCTION, OUTWARD_PUBLIC } from './guard-stop-contract-patterns.mts';
 import type { AskQ } from './guard-stop-contract-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
@@ -84,12 +84,6 @@ function opensOwn(item: string): boolean {
 export function namesOwnStep(value: string): boolean {
   const lines = value.split('\n');
   return ownStep(lines) !== '' || lines.some(opensOwn);
-}
-// True where a reply names work of the run that is still to come: a next step of the run's own, or a pending item. A bare
-// 'next step' outside the reader's forms is a word of an answer ('the next step reads an empty column').
-export function namesRunWork(text: string): boolean {
-  const prose = closeProse(text);
-  return ownStep(text.split('\n')) !== '' || STARTS_NEXT_RE.test(prose) || pendingItems(prose).some((m) => !/^next steps?$/i.test(m[0]));
 }
 // The approval words of a sentence that asks the user's approval of a draft, else ''.
 function approvalWait(lines: string[]): string {
@@ -367,6 +361,8 @@ ctx.AUTO_OUTWARD_RE = new RegExp([
   String.raw`\b(?:pull requests?|merge requests?|PRs?|MRs?)\b`,
   String.raw`\b(?:open|create|raise|submit|file|report)\b[^.;?\n]{0,40}\b(?:issues?|tickets?|bugs?|incidents?)\b`,
   AUTO_FILING_RE.source,
+  // Opening a thing to the public, running on production, reading a credential (branch review O4; re-review rule G).
+  ...OUTWARD_PUBLIC, ...OUTWARD_PRODUCTION, ...OUTWARD_CREDENTIAL,
   // The series ask the auto-run contract asks for (one ask for N outward writes, its question naming 'outward acts') waits for
   // the user whatever verb its label uses: a pick made here would read as the user's approval of N writes (final review 2026-11-18).
   // 'no / not / without outward acts' is the opposite statement ('Commit locally - no outward acts') and runs on.
@@ -488,6 +484,23 @@ function recordApprovals(ctx: StopContractContext, answers: Record<string, strin
   } catch { /* no record */ }
 }
 
+// Whether an ask names a plan whose approval a message holds back. A missing helper answers as before: the dispatch gate
+// reads the same helper and refuses the seats without it.
+function heldPlanAsk(ctx: StopContractContext, input: ToolInput): boolean {
+  try {
+    const { asksHeldPlan } = require('./auto-approval.mts') as typeof import('./auto-approval.mts');
+    const questions = (Array.isArray(input.questions) ? input.questions : []).map((q) => String((q && q.question) || ''));
+    return asksHeldPlan(process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || process.cwd(), ctx.payload, questions);
+  } catch { return false; }
+}
+// Nobody to show an ask to. A failed read is away: the ask parks and nothing is answered.
+function awayFromAsk(ctx: StopContractContext): boolean {
+  try {
+    const { userAway, heardLately } = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+    return userAway(ctx.payload) && !heardLately(ctx.payload);
+  } catch { return true; }
+}
+
 export function entryRun6(ctx: StopContractContext): void {
 ctx.autoAskWaits = false;   // set where an auto-run ask waits for the user: the notes block below tells the model the answer is theirs
 if (ctx.autoRun) {
@@ -500,7 +513,15 @@ if (ctx.autoRun) {
   let present = false;
   try { present = !denied && isProjectAsk(input.questions, () => joinedProjects(process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || process.cwd())) && !ctx.askerAway(ctx.payload); } catch { present = false; }
   if (present) waited.text = 'the projects of a workspace run';
-  const answers = denied || present ? null : autoAnswers(ctx, input.questions, waited, () => typedCovers(ctx));
+  let answers = denied || present ? null : autoAnswers(ctx, input.questions, waited, () => typedCovers(ctx));
+  // A plan approval a message holds back is the person's (branch review G3): neither answered nor left to the run.
+  let shown = false;   // the person is there: the ask goes to them
+  if ((answers || waited.route === 'decide') && heldPlanAsk(ctx, input)) {
+    answers = null;
+    waited.text = 'a plan approval a later message holds back - their own pick opens it';
+    waited.route = 'park';
+    shown = !awayFromAsk(ctx);
+  }
   // A throw in the route keeps the ask with the user: it is never answered or denied on a half-read verdict (the catch below).
   let routed = false;
   try {
@@ -509,7 +530,7 @@ if (ctx.autoRun) {
       if (consents && typedCovers(ctx)) denyAutoAsk(ctx, input, 'auto-ask-covered', COVERED_TEXT, 'the user\'s typed word covers it');
       else if (consents) denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(COMMIT_CONSENT_WHY), COMMIT_CONSENT_WHY);
     } else if (present) { /* neither answered nor denied */ } else if (waited.route === 'decide') denyAutoAsk(ctx, input, 'auto-ask-decided', DECIDE_TEXT, waited.text || 'no reason recorded');
-    else denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(waited.text || 'no reason recorded') + (waited.note ? ` ${waited.note}` : ''), waited.text || 'no reason recorded', Boolean(waited.note));
+    else if (!shown) denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(waited.text || 'no reason recorded') + (waited.note ? ` ${waited.note}` : ''), waited.text || 'no reason recorded', Boolean(waited.note));
     routed = true;
   } catch { routed = false; }
   if (answers && routed) {
