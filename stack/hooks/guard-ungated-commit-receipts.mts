@@ -611,20 +611,6 @@ export function pickedNo(question: string, label: string, gate: string | undefin
   return (gate === 'PUSH-GATE' ? /\b(?:push|publish|release|ship|merge|PR\b|pull[\s-]?request)/i : /\b(?:commit|land)/i).test(question)
     && !asksOtherAct(question, gate, picked) && !consentIn(said, gate);
 }
-// The closed reading of a question as the commit ask, for a picked no that takes typed words back: some question in it asks to
-// commit or land ('Commit it?', 'Ready to commit?', 'Run the suite, then commit?'), and none asks for a push alone. A question
-// that only mentions a commit ('Put the id in the commit message?', 'Stash before the commit?') asks for something else.
-const ASK_LEAD = String.raw`${QUESTION_LEAD}(?:(?:is\s+it\s+)?(?:ok|okay|ready)\s+(?:for\s+me\s+)?to\s+)?(?:please\s+)?`;
-const COMMIT_WORD = String.raw`(?:commit|land)(?![\w-]|${NOUN_AFTER.source.slice(1)})`;
-const COMMIT_ASKED = new RegExp(String.raw`(?:${ASK_LEAD}(?:(?:create|make|add)\s+(?:(?:a|an|the|this|that|one|another|new|single)\s+){0,2})?|(?:\b(?:and|then)|[&+,/;])\s*(?:(?:then|also)\s+)?)${COMMIT_WORD}`, 'i');
-const PUSH_ASKED = new RegExp(String.raw`${ASK_LEAD}(?:push|publish)(?![\w-])`, 'i');
-export function asksToCommit(question: string): boolean {
-  const questions = question.split(/(?<=[.!?])\s+|\n+/).filter((s) => /\?["')\]]*$/.test(s.trim()));
-  return questions.some((s) => COMMIT_ASKED.test(s)) && !questions.some((s) => PUSH_ASKED.test(s) && !COMMIT_ASKED.test(s));
-}
-// Does this picked label hold back the gate's act, whatever typed words stand before it?
-export const pickedNoHolds = (question: string, label: string, gate: string | undefined, picked = '') =>
-  pickedNo(question, label, gate, picked) && (gate === 'PUSH-GATE' || asksToCommit(question));
 // The trivial-diff exit skips the verify receipt only, never the user's word (N01, 2026-11-27: a one-line commit went through
 // with none). Consent is read from the LATEST typed turn alone - a sentence the commit reading takes - or from a picked
 // option label it takes that landed after that turn (the controller's ruling: an old 'commit it' never covers a later change).
@@ -817,22 +803,41 @@ export function headerName(raw: string) {
 }
 
 // ---- Does the user's no name the call's own act? ----
-// One closed reader for the push, the pull request and the commit (branch re-review, rules A to C). A no is one of the
-// shapes below, read clause by clause, and it names the act it says no to. A past tense, a question and a clause about
-// someone else match no shape, so they refuse nothing.
+// One closed reader for the push, the pull request and the commit (branch re-review, rules J1 to J7). Each act of a call
+// is judged alone. A NAMED no is one of the shapes below; a BARE one is a stop word that is the whole message or its
+// whole last clause. A past tense, a question and a clause about someone else match no shape, so they refuse nothing.
 export type Act = 'push' | 'merge' | 'release' | 'force' | 'pr' | 'commit';
+// Does a no with a target of its own ('don't push to main') reach this call?
+export type Goes = (branch: string) => boolean;
 
 const APOSTROPHE_RE = /[\u2018\u2019\u201B]/g;
 // text the user carries, not says: a pasted block, a quoted or coded span, a quoted line
-const CARRIED_RE = /<pasted_content\b[\s\S]*?<\/pasted_content[^>]*>|```[\s\S]*?```|`[^`\n]*`|"[^"\n]*"|\u201C[^\u201D\n]*\u201D|^[ \t]*>[^\n]*$/gm;
+const CARRIED_RE = /<pasted_content\b[\s\S]*?<\/pasted_content[^>]*>|```[\s\S]*?```|`[^`\n]*`|"[^"\n]*"|\u201C[^\u201C\u201D\n]*\u201D|^[ \t]*>[^\n]*$/gm;
 const SENTENCES_RE = /(?:[!?\n]|\.{2,}|\.(?![\p{L}\\/]))+/u;
-const CLAUSES_RE = /[,;:()[\]]|\s[-\u2013\u2014]+\s|\s(?:but|then)\s|\s+and\s+(?=(?:do not|don'?t|never|no|not|open|push|merge)\b)/i;
-export const clausesOf = (text: string): string[] => String(text).replace(APOSTROPHE_RE, "'").replace(CARRIED_RE, ' ')
-  .split(SENTENCES_RE).flatMap((sentence) => sentence.split(CLAUSES_RE)).map((c) => c.replace(/\s+/g, ' ').trim()).filter(Boolean);
+const CLAUSES_RE = /[,;:()[\]]| [-\u2013\u2014]+ | (?:but|then) | and (?=(?:do not|don'?t|never|no|not|open|push|merge)\b)/i;
+// runs of blanks are folded first: the split patterns are quadratic over a long one
+export const clausesOf = (text: string): string[] => String(text).replace(APOSTROPHE_RE, "'").replace(CARRIED_RE, ' x ').replace(/[^\S\n]+/g, ' ')
+  .split(SENTENCES_RE).flatMap((sentence) => sentence.split(CLAUSES_RE)).map((c) => c.trim()).filter(Boolean);
 
-// A bare word names every act, as the whole message or its whole first clause.
-const BARE_RE = /^(?:(?:ok|okay|oh|hmm)\s+)?(?:no|nope|stop|wait|not yet|not now|hold|hold on|hold off|don'?t|do not|cancel|halt|pause|abort)(?:\s+(?:please|for now|yet|now|it|that))?$/i;
-const FILLER_RE = /^(?:(?:(?:ok|okay|and|but|so|also|actually|please|then|just|now|oh|hmm|yes|sorry|hey|wait)\b|no(?=\s+(?:do not|don'?t|never|wait)\b))\s*)+(?=\S)/i;
+const STOPS = String.raw`(?:no thanks|nope|no|stop(?: there| here| it| that| please)?|wait(?: a (?:sec|second|minute|moment))?|hold (?:on(?: a (?:sec|second|minute))?|off|it)|hold|hang on(?: a (?:sec|second|minute))?|not yet|not now|don'?t(?: do (?:it|that))?|do not(?: do (?:it|that))?|cancel(?: (?:it|that))?|abort|halt|pause|never ?mind)`;
+const FILL = String.raw`(?:ok|okay|oh|hmm|actually|please|pls|sorry|hey|yes|and|but|so|just|for now|yet|now|then|thanks|thank you)`;
+// a clause of stop words and filler alone
+const BARE_RE = new RegExp(String.raw`^(?:${FILL} )*${STOPS}(?: (?:${STOPS}|${FILL}))*$`, 'i');
+const FILL_ONLY_RE = new RegExp(String.raw`^${FILL}(?: ${FILL})*$`, 'i');
+// the words that count as a first clause with other words after it, in a typed message
+const FIRST_RE = /^(?:(?:ok|okay|oh|hmm|please|actually) )*(?:stop|cancel|abort|halt|not yet|hold off)(?: please)?$/i;
+const LATER_RE = /^\W*(?:later|let me look first)\W*$/i;
+const FILLER_RE = /^(?:(?:(?:ok|okay|and|but|so|also|actually|please|then|just|now|oh|hmm|yes|sorry|hey|wait(?! (?:before|with|on)\b))\b|no(?= (?:do not|don'?t|never|wait)\b)) ?)+(?=\S)/i;
+export const bareNo = (clause: string): boolean => BARE_RE.test(clause);
+// Is the message's last clause, or the whole of it, a bare no? 'push it, then stop' asks for the push first.
+const tailBare = (said: string, clauses: readonly string[]): boolean => {
+  if (/\bthen stop\W*$/i.test(said)) return false;
+  for (let i = clauses.length - 1; i >= 0; i -= 1) {
+    if (bareNo(clauses[i] as string)) return true;
+    if (!FILL_ONLY_RE.test(clauses[i] as string)) return false;
+  }
+  return false;
+};
 
 const VERB = String.raw`(?:(?<force>force[ -]?push(?:ing)?)|(?<verb>push(?:ing)?|publish(?:ing)?|ship(?:ping)?|merg(?:e|ing)|land(?:ing)?|releas(?:e|ing)|tag(?:ging)?|commit(?:ting)?))`;
 const PR = String.raw`(?:PR|pull[ -]?request|MR|merge request)(?!\s+(?:description|title|body|template|comment|review|text|link|page)s?\b)`;
@@ -841,19 +846,30 @@ const A_PR = String.raw`(?:(?:a|an|the|any|this)\s+)?(?:(?:new|draft|second)\s+)
 // who is told: the reader of the message, never a third party and never the past
 const NEG = String.raw`(?:(?:please\s+)?(?:don'?t|do not|never)|you (?:should not|shouldn'?t|must not|mustn'?t|can'?t|cannot|may not|don'?t|do not|are not to|will not)`
   + String.raw`|we (?:(?:should |must )?not|don'?t|do not|won'?t|will not|aren'?t|are not|shouldn'?t)|we're not|i (?:don'?t|do not) want (?:you |us )?to|i'?d rather (?:you )?not`
-  + String.raw`|let'?s not|let us not|better not|should not|shouldn'?t|must not|not)`;
+  + String.raw`|let'?s not|let us not|better not|should not|shouldn'?t|must not|not ready to|i'?m not ready to|not)`;
 const ADV = String.raw`(?:(?:ever|yet|be|just|actually|even|automatically|to|go ahead and|try to|start to|start)\s+){0,2}`;
-const TAIL = String.raw`(?=\s*$|\s+(?:yet|for|today|tonight|tomorrow|please|now|until|till|before|to|on|of|this|thanks|at all)\b)`;
-const WORD_NOUN = String.raw`(?:push(?:ing)?|merg(?:e|ing)|releas(?:e|ing)|publish(?:ing)?|commit(?:ting)?)`;
+const TAIL = String.raw`(?=\s*$|\s+(?:yet|for|today|tonight|tomorrow|please|now|until|till|before|to|on|of|this|thanks|at all|needed|required|necessary)\b)`;
+const WORD_NOUN = String.raw`(?:push(?:ing)?|merg(?:e|ing)|releas(?:e|ing)|publish(?:ing)?|commit(?:ting)?|tag(?:ging)?)`;
+const ME = String.raw`i(?:'ll| will)`;
 
 // each shape that says no to a verb of VERB
 const ACT_SHAPES = [
   new RegExp(String.raw`^${NEG}\s+${ADV}${VERB}(?![\w-])`, 'i'),
+  new RegExp(String.raw`^${NEG}\s+${ADV}\w+\s+(?:or|nor)\s+${VERB}(?![\w-])`, 'i'),
+  new RegExp(String.raw`^neither\s+${VERB}(?![\w-])`, 'i'),
+  new RegExp(String.raw`^neither\s+\w+\s+nor\s+${VERB}(?![\w-])`, 'i'),
   new RegExp(String.raw`^(?:please\s+)?(?:stop|hold(?: off)?(?: on| with)?|wait (?:with|on)|cancel|skip|abort|halt|pause|forget(?: about)?)\s+(?:(?:the|that|this)\s+)?${VERB}${TAIL}`, 'i'),
   new RegExp(String.raw`^(?:no|not)\s+(?:(?:a|the|any)\s+)?(?<verb>${WORD_NOUN})${TAIL}`, 'i'),
+  /^no (?<force>force[ -]?push(?:ing|es)?|--force)(?![\w-])/i,
+  /\bwithout (?<force>(?:--)?forc(?:e|ing)(?:[ -]?push(?:ing)?)?)\b/i,
   new RegExp(String.raw`^(?:the\s+)?(?<verb>${WORD_NOUN})\s+(?:is|stays|should be)\s+(?:off|on hold|not (?:needed|necessary|required|wanted|allowed|yet|now|today))\b`, 'i'),
+  new RegExp(String.raw`^(?:the\s+)?(?<verb>${WORD_NOUN})\s+(?:can|has to|must|should)\s+wait\b`, 'i'),
   new RegExp(String.raw`^nothing (?:gets|is|should be|goes) (?<verb>push|merg|releas|publish|committ?)(?:ed)\b`, 'i'),
+  /^i don'?t want (?:this|it|that|them) (?<verb>push|merg|releas|publish|committ)ed\b/i,
+  new RegExp(String.raw`^(?:wait |let me \w+ )before (?:you )?${VERB}(?![\w-])`, 'i'),
+  new RegExp(String.raw`^leave (?:the )?(?<verb>${WORD_NOUN}) (?:to|for) me\b`, 'i'),
   new RegExp(String.raw`^${VERB}(?:\s+(?:it|this|that))?(?:\s+to \S+)?\s+(?:later|tomorrow|tonight|after (?:i|we)|once i|when i)\b`, 'i'),
+  new RegExp(String.raw`^${ME} (?:do (?:the )?)?(?<verb>push|merge|commit|release|tag)(?: (?:it|this|that))?$`, 'i'),
   new RegExp(String.raw`^(?:i(?:'ll| will| am going to| want to)?\s+(?:\w+ and )?)?${VERB}\b.*\bmyself\b`, 'i'),
   new RegExp(String.raw`\bwithout\s+(?<verb>pushing|merging|releasing|publishing|committing)\b`, 'i'),
 ];
@@ -861,17 +877,29 @@ const ACT_SHAPES = [
 const PR_SHAPES = [
   new RegExp(String.raw`^${NEG}\s+${ADV}${OPENS}\s+(?:up\s+)?${A_PR}`, 'i'),
   new RegExp(String.raw`^(?:please\s+)?(?:open|create|make|raise|submit)\s+no\s+(?:new\s+)?${PR}\b`, 'i'),
-  new RegExp(String.raw`^(?:please\s+)?(?:stop|hold(?: off)?(?: on| with)?|wait (?:with|on)|cancel|skip|forget(?: about)?)\s+${A_PR}`, 'i'),
+  new RegExp(String.raw`^(?:please\s+)?(?:stop|hold(?: off)?(?: on| with)?|wait (?:with|on)|cancel|skip|forget(?: about)?)\s+(?:(?:opening|creating|making|raising)\s+)?${A_PR}`, 'i'),
   new RegExp(String.raw`^(?:no|not)\s+(?:(?:a|the|any)\s+)?${PR}${TAIL}`, 'i'),
-  new RegExp(String.raw`^(?:the\s+)?${PR}\s+(?:is not (?:needed|necessary|required|wanted)|(?:can|should) wait)\b`, 'i'),
+  new RegExp(String.raw`^(?:the\s+)?${PR}\s+(?:(?:is not (?:needed|necessary|required|wanted)|(?:can|should) wait)\b|(?:later|tomorrow)$)`, 'i'),
+  new RegExp(String.raw`^${ME} (?:open|create|make|raise)\s+${A_PR}`, 'i'),
+  new RegExp(String.raw`^leave\s+${A_PR}\s+(?:for later|to me|for me)\b`, 'i'),
   new RegExp(String.raw`\bwithout\s+(?:opening\s+|creating\s+|making\s+)?${A_PR}`, 'i'),
   new RegExp(String.raw`\b(?:(?:we|i) (?:don'?t|do not) need|no need for)\s+${A_PR}`, 'i'),
 ];
 const LOCAL_RE = /^(?:leave|keep) (?:it|this|them|the branch) (?:unpushed|local|unmerged)\b|^(?:pushing|publishing) is off\b/i;
+// the whole change left uncommitted; one file left so is no no
+const LEFT_ALL_RE = /\b(?:leave|keep) (?:it|this|that|them|everything|all(?: of it)?|the (?:changes|work|diff)) uncommitted\b/i;
 // a push named for a registry or for tags is not this push
 const OTHER_PUSH_RE = /^\s*(?:(?:the\s+)?(?:tags?|package)\b|(?:\S+\s+){0,3}?to (?:the\s+)?(?:npm|pypi|nuget|crates|maven|registry|marketplace|docker ?hub|app ?store|play store)\b)/i;
 // 'ship' and 'commit' take an object of their own ('do not commit the .env file'), so only a bare or a pointing one counts
-const OWN_OBJECT_RE = /^\s*$|^\s+(?:it|this|that|them|anything|yet|now|today|tonight|tomorrow|later|for|until|till|before|unless|without|because|so|at all|to|on|please|just|there|here|myself|or|the (?:branch|commits?|changes|code|work)|my (?:changes|branch|commits|work))\b/i;
+const OWN_OBJECT_RE = /^\s*$|^\s+(?:it|this|that|them|anything|yet|now|today|tonight|tomorrow|later|for|until|till|before|unless|without|because|so|at all|to|on|please|just|there|here|myself|or|nor|the (?:branch|commits?|changes|code|work)|my (?:changes|branch|commits|work))\b/i;
+// a branch a no names: after 'to', a main branch, or a name with a slash
+const TARGET_RE = /^\s*(?:(?:it|this|that|anything|directly|straight)\s+){0,2}(?<to>(?:to|into|onto)\s+)?(?:(?:origin|upstream)[/ ])?(?:the\s+)?(?<name>[\w./-]*[\w-])/i;
+const NO_BRANCH_RE = /^(?:origin|upstream|remote|github|gitlab|it|this|that|them|anything|yet|now|today|tonight|tomorrow|branch|tags?|package|a|an|my|our|your)$/i;
+function targetOf(after: string): string {
+  const { to, name = '' } = TARGET_RE.exec(after)?.groups || {};
+  if (!name || NO_BRANCH_RE.test(name)) return '';
+  return to || /^(?:main|master|develop|trunk)$|\//i.test(name) ? name : '';
+}
 
 // `asking`: the verb is in a question, so any object of it is what the question asks about.
 function actsNamed(clause: string, match: RegExpExecArray, asking = false): Act[] {
@@ -886,90 +914,149 @@ function actsNamed(clause: string, match: RegExpExecArray, asking = false): Act[
   return /^\s*(?:the\s+)?tags?\b/i.test(after) ? ['release'] : OTHER_PUSH_RE.test(after) ? [] : ['push'];
 }
 // Does this clause say no to one of these acts, by name? A bare word is not read here.
-export function namesNo(clause: string, acts: readonly Act[]): boolean {
+export function namesNo(clause: string, acts: readonly Act[], goes?: Goes): boolean {
   const said = clause.replace(FILLER_RE, '');
   if (acts.includes('pr') && PR_SHAPES.some((shape) => shape.test(said))) return true;
   if (acts.includes('push') && LOCAL_RE.test(said)) return true;
+  if (acts.includes('commit') && LEFT_ALL_RE.test(said)) return true;
   return ACT_SHAPES.some((shape) => {
     const match = shape.exec(said);
-    return !!match && actsNamed(said, match).some((act) => acts.includes(act));
+    if (!match || !actsNamed(said, match).some((act) => acts.includes(act))) return false;
+    const target = goes && /^(?:push|publish)/i.test(match.groups?.['verb'] || '') ? targetOf(said.slice(match.index + match[0].length)) : '';
+    return !target || goes!(target);
   });
 }
-export const bareNo = (clause: string): boolean => BARE_RE.test(clause);
 const DIDNT_RE = /^(?:(?:you|it|that|this)\s+)(?:didn'?t|did not|haven'?t|have not|hasn'?t|has not)\s+(?:get\s+)?(?:push|publish|ship)(?:ed)?(?:\s+(?:it|this|that|yet|last time))*$/i;
 // Is a message still an ask for a push once the clauses are dropped that only say what did not happen, or say no to
 // another act ('never force push', 'do not merge it')? Every other clause stays, and `asks` judges what is left.
-export function asksDespite(text: string, asks: (said: string) => boolean): boolean {
+export function asksDespite(text: string, asks: (said: string) => boolean, goes?: Goes): boolean {
   const clauses = clausesOf(text);
-  const rest = clauses.filter((c) => !DIDNT_RE.test(c) && !(namesNo(c, ['force', 'merge', 'release', 'pr', 'commit']) && !namesNo(c, ['push'])));
+  // a no of another act, of a registry or of a branch this push does not go to
+  const elsewhere = (c: string) => [...ACT_SHAPES, ...PR_SHAPES].some((shape) => shape.test(c.replace(FILLER_RE, ''))) && !namesNo(c, ['push'], goes);
+  const rest = clauses.filter((c) => !DIDNT_RE.test(c) && !elsewhere(c));
   return rest.length > 0 && rest.length < clauses.length && !bareNo(clauses[0] as string) && asks(rest.join(', '));
 }
-// A message's last word on these acts: true a no, false an ask (`asks`, per clause, then the whole), null neither.
-export function lastWordOf(text: string, acts: readonly Act[], asks: (said: string) => boolean): boolean | null {
-  const clauses = clausesOf(text);
-  for (let i = clauses.length - 1; i >= 0; i -= 1) {
-    if (namesNo(clauses[i] as string, acts) || (i === 0 && bareNo(clauses[0] as string))) return true;
-    if (asks(clauses[i] as string)) return false;
-  }
-  return asks(text) ? false : null;
-}
-// A no anywhere in words that can never be a yes (a harness row, the words of a rejected call).
-export const holdsNo = (text: string, acts: readonly Act[]): boolean => {
-  const clauses = clausesOf(text);
-  return clauses.some((clause) => namesNo(clause, acts)) || bareNo(clauses[0] || '');
+// --- what one message says of one act
+const gateOf = (act: Act) => (act === 'commit' ? 'COMMIT-GATE' : 'PUSH-GATE');
+const NAMES: Record<Act, RegExp> = { push: /push|publish|ship/i, force: /forc/i, merge: /merg|land/i, release: /releas|tag/i, commit: /commit|land/i, pr: /\b(?:PR|MR|pull[ -]?request|merge request)\b/i };
+const ACT_WORD_RE = /commit|push|publish|releas|ship|merg|land|tag|\bPR\b|\bMR\b|pull[ -]?request/i;
+const asksIn = (text: string, gate: string): boolean => ACT_WORD_RE.test(text) && readTurn(text, gate).asks;
+const PR_NOW_RE = /^(?:(?:ok|okay|yes|now|and|so|fixed|then) )*(?:(?:the )?(?:PR|pull request)(?: (?:please|now|too|time))?|PR it|(?:go ahead with|time for|let'?s open|open|create) (?:(?:the|a) )?(?:PR|pull request|one|it)(?: now)?)$/i;
+const namesYes = (part: string, act: Act): boolean => (act === 'pr'
+  ? PR_NOW_RE.test(part) || (namesPr(part) && asksIn(part, 'PUSH-GATE'))
+  : NAMES[act].test(part) && asksIn(part, gateOf(act)));
+const anyYes = (part: string): boolean => asksIn(part, 'PUSH-GATE') || asksIn(part, 'COMMIT-GATE');
+// the words that lift a named no without naming the act again
+const liftsNamed = (part: string, act: Act): boolean => {
+  const m = /^(?:(?:ok|okay|yes|fine|so|and|good|sorry) )*(?:now you can|you can now|ok(?:ay)? now|now|go ahead with (?:the )?(?<what>\w+(?: request)?))$/i.exec(part);
+  return !!m && (!m.groups?.['what'] || NAMES[act].test(m.groups['what']));
 };
+const GO_RE = new RegExp(String.raw`^(?:(?:${FILL}|fine|good|better|great|alright) )*(?:go on|go ahead(?: and do it)?|go for it|continue|carry on|resume|proceed|keep going|do it|yes|yep|ok(?:ay)? now|now you can|you can now)(?: ${FILL})*$`, 'i');
+const goAhead = (clauses: readonly string[]) => clauses.some((c) => GO_RE.test(c)) && clauses.every((c) => GO_RE.test(c) || /^(?:ok|okay|fine|good|better|great|alright|sorry|thanks)$/i.test(c));
+// A message that holds none of these words says no to nothing, so it is read for a yes alone.
+const MAY_REFUSE_RE = /\b(?:no|nope|not|nothing|cannot|don'?t|won'?t|can'?t|shouldn'?t|mustn'?t|aren'?t|never|stop|wait|hold|hang|cancel|skip|abort|halt|pause|forget|without|later|leave|keep|myself|neither|off|uncommitted|tomorrow|tonight|i'?ll|i will|before|after|once|when|can|has to|must|should)\b/i;
+export const mayRefuse = (said: string): boolean => MAY_REFUSE_RE.test(said.replace(APOSTROPHE_RE, "'"));
 
-// Does the question ask for one of these acts itself? 'Run the suite before the push?' only mentions it.
+// true: a no stands. false: a yes to this act. 'lift': a yes or a go-ahead, which lifts an older BARE no only. null: neither.
+export function turnSays(said: string, act: Act, kind: 'typed' | 'notice' | 'rejected', lifted: boolean, goes?: Goes): boolean | 'lift' | null {
+  if (kind === 'typed' && !mayRefuse(said)) {
+    const clauses = clausesOf(said);
+    if (clauses.some((c) => liftsNamed(c, act)) || (NAMES[act].test(said) && asksIn(said, gateOf(act))) || (act === 'pr' && clauses.some((c) => PR_NOW_RE.test(c)))) return false;
+    return anyYes(said) || goAhead(clauses) ? 'lift' : null;
+  }
+  const clauses = clausesOf(said);
+  const named = (c: string) => namesNo(c, [act], goes);
+  if (kind === 'notice') return clauses.some(named) || FIRST_RE.test(clauses[0] || '') ? true : null;
+  if (kind === 'rejected') {
+    const whole = LATER_RE.test(said) || (tailBare(said, clauses) && clauses.every((c) => bareNo(c) || FILL_ONLY_RE.test(c)));
+    return whole || clauses.some(named) ? true : null;
+  }
+  if (!lifted && tailBare(said, clauses)) return true;
+  let lifts = false;
+  for (let i = clauses.length - 1; i >= 0; i -= 1) {
+    const part = clauses[i] as string;
+    if (named(part)) return true;
+    if (liftsNamed(part, act) || namesYes(part, act)) return false;
+    lifts ||= anyYes(part);
+  }
+  if (!lifted && !lifts && FIRST_RE.test(clauses[0] || '')) return true;
+  // an ask a clause split cut in two
+  if (NAMES[act].test(said) && asksIn(said, gateOf(act))) return false;
+  return lifts || goAhead(clauses) ? 'lift' : null;
+}
+
+// Does the question ask for one of these acts itself? 'Run the suite before the push?' only mentions it, and a commit
+// question with a narrower object than the change ('Commit the lockfile too?') asks for no commit.
 const LEAD = String.raw`^(?:(?:and|also|so|ok|okay|now|then)\s+)*(?:(?:shall|should|can|may)\s+(?:i|we)\s+|(?:do you want|want|would you like)\s+(?:me\s+)?to\s+|(?:ready|is it (?:ok|okay)|ok|okay|happy for me) to\s+|(?:proceed|go ahead|ok|okay) with\s+(?:(?:the|a)\s+)?)?(?:(?:also|now|then)\s+)?`;
 const ASKS_VERB_RE = new RegExp(String.raw`${LEAD}${VERB}(?![\w-])`, 'i');
 const ASKS_PR_RE = new RegExp(String.raw`${LEAD}${OPENS}\s+(?:up\s+)?${A_PR}`, 'i');
+// making, creating or adding the commit is the commit; with another object it is another act
+const ASKS_MADE_RE = new RegExp(String.raw`${LEAD}(?:create|make|add)\s+(?:(?:a|an|the|this|that|one|another|new|single)\s+){0,2}commit(?![\w-]|${NOUN_AFTER.source.slice(1)})`, 'i');
+const NARROWER_RE =/\b(?:too|also|as well|new branch|separately|per)\b/i;
 export function asksFor(question: string, acts: readonly Act[]): boolean {
-  const asked = String(question).split(/(?<=[.!?])\s+/).filter(Boolean).at(-1) || '';
-  return asked.split(/[,:]|\s(?:and|then|or)\s|\s[&+\u2013\u2014-]+\s/i).map((c) => c.trim().replace(/\?+$/, '')).some((clause) => {
+  const whole = String(question).replace(/\s+/g, ' ');
+  // the stack's own push asks that end on no question mark
+  if (acts.includes('push') && /\bnot pushed to\b|^You asked for this push\b/i.test(whole)) return true;
+  const sentences = whole.split(/(?<=[.!?]) /).filter(Boolean);
+  const asked = sentences.findLast((s) => /\?["')\]]*$/.test(s)) || sentences.at(-1) || '';
+  return asked.split(/[,:]| (?:and|then|or) | [&+\u2013\u2014-]+ /i).map((c) => c.trim().replace(/\?+$/, '')).some((clause) => {
     if (acts.includes('pr') && ASKS_PR_RE.test(clause)) return true;
+    if (acts.includes('commit') && ASKS_MADE_RE.test(clause) && !NARROWER_RE.test(clause)) return true;
     const match = ASKS_VERB_RE.exec(clause);
-    return !!match && actsNamed(clause, match, true).some((act) => acts.includes(act));
+    return !!match && actsNamed(clause, match, true).some((act) => acts.includes(act) && !(act === 'commit' && NARROWER_RE.test(clause)));
   });
 }
 // A picked or free answer that is a no to the act its question asks for, however it goes on.
-const NO_ANSWER_RE = /^\s*(?:(?:hold|no|not yet|not now|cancel|wait|later|stop|don'?t|do not)(?![\w-])|skip(?=\s*$|\s+(?:it|this|that|for now)\b))/i;
-const BARE_STOP_RE = /^(?:stop|wait|hold on|don'?t|do not)$/i;
+const NO_ANSWER_RE = /^\s*(?:(?:hold|no|not yet|not now|cancel|wait|later|stop|don'?t|do not|leave it for me|leave it uncommitted|i'?ll do it)(?![\w-])|skip(?=\s*$|\s+(?:it|this|that|for now)\b))/i;
+const PR_YES_RE = /^\s*(?:yes|ok(?:ay)?|sure|go ahead|do it|open|create)(?![\w-])/i;
 const EVERY_ACT: readonly Act[] = ['push', 'merge', 'release', 'force', 'pr', 'commit'];
-// One ask call's answers for these acts: true a no, false a yes, null neither. A yes on the question that asks for the
-// act wins over a no on another question, and a no on that question over a yes elsewhere (rule C).
-export function answersSay(picks: ReadonlyArray<readonly [string, string]>, acts: readonly Act[], user: boolean,
-  consents: (question: string, label: string) => boolean): boolean | null {
+// What one ask call's answers say of one act, in turnSays' terms. A no counts on a question that asks for the act, or
+// where the answer names it. A no on the asking question wins; a yes there wins over a no elsewhere.
+export function picksSay(picks: ReadonlyArray<readonly [string, string]>, act: Act, user: boolean,
+  consents: (question: string, label: string, gate: string) => boolean, goes?: Goes): boolean | 'lift' | null {
   let yesAsked = false;
   let noElsewhere = false;
   let yesElsewhere = false;
+  let yes = false;
   for (const question of new Set(picks.map(([q]) => q))) {
     const ones = picks.filter(([q]) => q === question).map(([, one]) => one);
     const whole = (ones[0] as string).replace(APOSTROPHE_RE, "'");
-    const asked = asksFor(question, acts);
+    const asked = asksFor(question, [act]);
     const clauses = clausesOf(whole);
     // 'Don't push' on 'Commit and push?' names its own act: a no to that one alone
-    const other = clauses.some((c) => namesNo(c, EVERY_ACT) && !namesNo(c, acts));
-    const no = clauses.some((c) => namesNo(c, acts)) || (!other && (asked ? NO_ANSWER_RE.test(whole) || bareNo(clauses[0] || '') : BARE_STOP_RE.test(clauses[0] || '')));
+    const other = clauses.some((c) => namesNo(c, EVERY_ACT) && !namesNo(c, [act]));
+    const no = clauses.some((c) => namesNo(c, [act], goes)) || (asked && !other && (NO_ANSWER_RE.test(whole) || bareNo(clauses[0] || '')));
     if (no && asked) return true;
-    const yes = !no && user && ones.some((one) => consents(question, one));
-    if (no) noElsewhere = true;
-    else if (yes && asked) yesAsked = true;
-    else if (yes) yesElsewhere = true;
+    if (no) { noElsewhere = true; continue; }
+    if (!user) continue;
+    const consented = ones.some((one) => consents(question, one, gateOf(act)));
+    const mine = act === 'pr' ? (asked && PR_YES_RE.test(whole)) || (namesPr(whole) && consented) : consented && (asked || NAMES[act].test(whole));
+    if (mine && asked) yesAsked = true;
+    else if (mine) yesElsewhere = true;
+    yes ||= consented || ones.some((one) => consents(question, one, 'PUSH-GATE') || consents(question, one, 'COMMIT-GATE'));
   }
   if (yesAsked) return false;
-  return noElsewhere ? true : yesElsewhere ? false : null;
+  return noElsewhere ? true : yesElsewhere ? false : yes ? 'lift' : null;
 }
 
-// What a call does, as the no is read against it: a push, a force push, a release or a tag, a merge.
-export function callActs(call: { command: string, pushes: boolean, merges: boolean, forgeMerge: boolean }): Act[] {
-  const acts: Act[] = call.pushes || !call.forgeMerge ? ['push'] : [];
+// What a call does, as the no is read against it, from each push's parsed words. null: a push the reader could not
+// parse, so every act counts.
+export function callActs(call: { pushes: ReadonlyArray<ReadonlyArray<string>> | null, merges: boolean, forgeMerge: boolean }): Act[] {
+  if (!call.pushes) return ['push', 'force', 'release', 'merge'];
+  const words = call.pushes.flat();
+  const acts: Act[] = call.pushes.length || !call.forgeMerge ? ['push'] : [];
   if (call.merges || call.forgeMerge) acts.push('merge');
-  if (call.pushes && /\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:\s(?:--force(?:-with-lease|-if-includes)?(?:=\S+)?|-[a-z]*f[a-z]*)(?=\s|$)|\s\+[\w/])/.test(call.command)) acts.push('force');
-  if (/(?:^|\s)(?:--tags|--follow-tags|--mirror)(?=\s|$)|refs\/tags\/|\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\sv?\d+\.\d+|\b(?:gh|glab)\s+release\s+create\b/.test(call.command)) acts.push('release');
+  if (words.some((w) => /^(?:--force(?:-with-lease|-if-includes)?(?:=|$)|--mirror$|-[A-Za-z]*f|\+)/.test(w))) acts.push('force');
+  if (words.some((w) => /^(?:--tags|--follow-tags|--mirror|tag)$|refs\/tags\/|^\+?v?\d+\.\d+/.test(w))) acts.push('release');
   return acts;
 }
-// A yes that names the pull request alone: 'now the PR please'.
-export const PR_NOW_RE = /^(?:(?:ok|okay|yes|now|and|so)\s+)*(?:the\s+)?(?:PR|pull request)(?:\s+(?:please|now|too))?$/i;
+
+// The release a call makes with a forge CLI (J8), read per parsed command; the whole text where the parse fails.
+const RELEASE_RE = /^(?:\w+=\S* )*(?:\S*[\\/])?(?:gh|glab)(?:\.exe)? (?:(?:-R|--repo)[ =]\S+ )?release create(?![\w-])/;
+export function createdRelease(command: string, parsed: { cmds: ReadonlyArray<{ words: ReadonlyArray<{ s: number, e: number }> }> } | null | undefined): string {
+  const texts = parsed ? parsed.cmds.filter((k) => k.words.length).map((k) => command.slice(k.words[0]!.s, k.words.at(-1)!.e)) : command.split(/[;&|\n]+/);
+  return texts.map((t) => t.replace(/\s+/g, ' ').trim()).find((t) => RELEASE_RE.test(t))?.slice(0, 80) || '';
+}
 
 type Opened = { concept: string, at?: number, end?: number, strength?: string };
 type Opener = { CONCEPTS: { CREATE: string }, classify: (p: unknown) => Opened | null, classifyCommand: (c: string, cwd: string, o: object) => Opened[] };
