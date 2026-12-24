@@ -257,22 +257,25 @@ test('pin: a scan that does not ask for finds reads what it read before', () => 
   assert.deepStrictEqual(read(`bash -c 'find ${OUT} -delete'`), []);
 });
 
-test('a path with a drive or a share is no name under a start point, where the platform reads it so', () => {
+test('a path with a drive or a share is no name in a folder, where the platform reads it so', () => {
   for (const raw of ['C:/x', 'c:/x', 'C:\\x', '\\\\server\\share\\x', '//server/share/x', '\\x', '/c/x']) {
     assert.deepStrictEqual(underStarts(raw, path.win32), [raw], raw);
     assert.ok(ownPath(raw, path.win32), raw);
   }
-  // relative to drive C's own current folder, which may be a start point or not
+  // relative to drive C's own current folder, which the reader cannot know
   assert.deepStrictEqual(underStarts('C:x', path.win32), ['C:x', '{}/C:x']);
   assert.ok(!ownPath('C:x', path.win32));
   // on POSIX every one of these is a name in the folder
   for (const raw of ['C:/x', 'C:\\x', '\\\\server\\share\\x', 'C:x', 'x', './x', 'a/b']) {
-    assert.deepStrictEqual(underStarts(raw, path.posix), [`{}/${raw}`], raw);
+    assert.deepStrictEqual(underStarts(raw, path.posix), [raw, `{}/${raw}`], raw);
     assert.ok(!ownPath(raw, path.posix), raw);
   }
   for (const flavour of [path.win32, path.posix]) {
     for (const raw of ['/x', '~/x', '$D/x', '`pwd`/x', '{}']) assert.deepStrictEqual(underStarts(raw, flavour), [raw], raw);
-    assert.deepStrictEqual(underStarts('x', flavour), ['{}/x']);
+    assert.deepStrictEqual(underStarts('x', flavour), ['x', '{}/x']);
+    // a start point is a match too, and `find` runs there in the folder that holds it
+    assert.deepStrictEqual(underStarts('x', flavour, ['a/b', 'a/c/', './', 'build']), ['x', '{}/x', 'a/x'], 'holders');
+    assert.deepStrictEqual(underStarts('x', flavour, ['/b']), ['x', '{}/x', '/x']);
   }
 });
 

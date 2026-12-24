@@ -78,6 +78,20 @@ test('on Windows -execdir keeps a target with a drive or a share as written', wi
   expect('pass', [`find build -execdir rm -f a.txt \\;`, `find build -execdir rm -f ${shellPath(at('ws/api/build/a.txt'))} \\;`]);
 });
 
+test('the first run of -execdir stands in the folder that holds the start point', () => {
+  for (const action of ['-execdir', '-okdir']) {
+    const from = (start: string, act: string) => `find ${start} ${action} ${act} \\;`;
+    expect('stopped', [
+      ...['dd if=a of=../../victim/keep', 'touch ../../victim/new', 'mkdir -p ../../victim/d', 'cp tests/small.ts ../../victim/new', 'tee ../../victim/new',
+        'rm -rf src', 'tee .git/hooks/pre-commit', 'tee .claude/settings.json', "sh -c 'touch ../../victim/new'", "sh -c 'tee .git/hooks/pre-commit'"].map((act) => from('build', act)),
+      // `a/b` is held by `a`, so a name under it is written there
+      from('.git/info', 'tee hooks/pre-commit'), from('.claude/agents/', 'tee settings.json'),
+      from('.', 'touch ../../victim/new'), from('build tests', 'touch ../../victim/new'),
+    ]);
+    expect('pass', [from('build', 'rm a.txt'), from('build', 'touch b.txt'), from('.', 'rm -f a.txt'), from('build', "sh -c 'rm -f a.txt'")]);
+  }
+});
+
 test('mv -t names the folder it writes into, which is no source', () => {
   expect('stopped', [
     'mv -t ./lnk build/a.txt', 'mv -vt ./lnk build/a.txt', 'mv -t./lnk build/a.txt', 'mv --target-directory=./lnk build/a.txt',

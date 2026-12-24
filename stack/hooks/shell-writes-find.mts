@@ -54,12 +54,12 @@ const TOO_DEEP = 'a script nested too deep inside a find action';
 // Whether a target is a path of its own, so no folder goes in front of it: `C:/x`, `C:\x` and `\\server\share` are
 // such on Windows and names in a folder on POSIX.
 export const ownPath = (raw: string, flavour: typeof path.posix = path): boolean => /^[/~]/.test(raw) || flavour.isAbsolute(raw);
-// What a target of `-execdir` is judged as: a name under the start points, or itself. `C:x` on Windows is both: it is
-// relative to drive C's own current folder, which the reader cannot know.
-export function underStarts(raw: string, flavour: typeof path.posix = path): string[] {
+// What a target of `-execdir` is judged as. `find` runs it in the folder that holds each match, and a start point is a
+// match: a relative target is judged as written, under each start point (`{}`) and in the folder that holds one.
+export function underStarts(raw: string, flavour: typeof path.posix = path, starts: string[] = []): string[] {
   if (!raw || /^[$`{]/.test(raw) || ownPath(raw, flavour)) return [raw];
-  const under = `${MATCH}/${raw}`;
-  return flavour.sep === '\\' && /^[A-Za-z]:/.test(raw) ? [raw, under] : [under];
+  const holders = starts.map((start) => flavour.dirname(start)).filter((held) => held !== '.');
+  return [...new Set([raw, `${MATCH}/${raw}`, ...holders.map((held) => `${held.replace(/[\\/]+$/, '')}/${raw}`)])];
 }
 
 const startsOf = new WeakMap<Cand, { starts: string[]; follows: boolean }>();
@@ -306,7 +306,7 @@ function innerActions(cmd: Cmd, c: Cand, writes: Writes, out: WriteTarget[], ind
 }
 // What a `find` writes that its command words do not name: `-delete` removes under each start point, and a `{}` in the
 // targets of an exec action's command (from `first` on) is a path under one, so it is judged once per start point. Under
-// `-execdir` a relative target is under one too. Where a start point cannot be read, the `{}` target stays beside them,
+// `-execdir` a relative target is judged as `underStarts` says. Where a start point cannot be read, the `{}` target stays beside them,
 // judged where the shell stands.
 export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number, writes: Writes, nest = 0): void {
   const index = (cmd.words[c.at] as Tok).s;
@@ -327,7 +327,7 @@ export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number
   const script = inFolder || run.argv.some((a) => a.includes(MATCH)) ? scriptOf(run) : undefined;
   if (script) for (const t of scriptTargets(script, writes, index, nest, inFolder)) mine.push(t);
   const unknown = starts.some((start) => UNREADABLE.test(start));
-  const judged = inFolder ? mine.flatMap((each) => (each.unread ? [each] : underStarts(each.raw).map((raw) => (raw === each.raw ? each : { ...each, raw })))) : mine;
+  const judged = inFolder ? mine.flatMap((each) => (each.unread ? [each] : underStarts(each.raw, path, starts).map((raw) => (raw === each.raw ? each : { ...each, raw })))) : mine;
   for (const target of judged) {
     if (full(out, index)) return;
     if (!target.raw.includes(MATCH)) { pushOnce(cmd, out, target); continue; }
