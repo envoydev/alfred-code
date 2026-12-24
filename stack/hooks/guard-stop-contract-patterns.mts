@@ -363,15 +363,16 @@ const GUARD_NAMED_RE = /\b(?:guards?|hooks?|gates?|permissions?|sandbox)\b/i;
 const GUARD_PART_RE = /^(?:line|step|row|key|option|flag|property|call|rule|field|dependency|package|duplicate)s?$/i;
 const CHECK_NAMED_RE = /\b(?:guards?|hooks?|gates?|checks?|reviews?|validation|verification|approvals?|permissions?|lint(?:er)?|ci)\b/i;
 const NOT_A_CHECK_RE = /^(?:test|mock|fixture|button|label|icon|comment|link|section|paragraph|heading|sentence|word|bullet)s?$/i;
-type Thing = { words: string[], head: string, identifier: boolean, caps?: boolean };
+type Thing = { words: string[], head: string, identifier: boolean, name?: string, call?: boolean };
 // `rest` is the text right after the phrase: a bracket that opens there is the call's ('format()'). The head is an identifier by
 // its shape: a capital, '_', '-', a dot, '<' or that bracket.
 function thingOf(phrase: string, rest = ''): Thing {
   const written = (phrase.match(NOUN_WORD_RE) ?? []).map((word) => word.replace(/\.+$/, '')).filter((word) => word && !SKIPPED_WORD_RE.test(word));
   const last = written[written.length - 1] ?? '';
-  const identifier = !!last && (/[A-Z_.-]/.test(last) || phrase.includes(`<${last}`) || (rest.startsWith('(') && phrase.endsWith(last)));
+  const call = !!last && rest.startsWith('(') && phrase.endsWith(last);
+  const identifier = !!last && (/[A-Z_.-]/.test(last) || phrase.includes(`<${last}`) || call);
   const words = written.map((word) => word.toLowerCase());
-  return { words, head: words[words.length - 1] ?? '', identifier, caps: /^[A-Z][A-Z0-9_]+$/.test(last) };
+  return { words, head: words[words.length - 1] ?? '', identifier, name: last, call };
 }
 const upTo = (text: string, end: RegExp): string => text.slice(0, end.exec(text)?.index ?? text.length);
 // The thing a sentence names before a pronoun points back to it, else null.
@@ -410,12 +411,19 @@ function released({ words, head }: Thing, facts: Facts): boolean {
 // A code thing named by its identifier ('the helper formatOld') is judged as the code thing. A key, a row, a cell, a column,
 // a table, a field, a shell's alias, an environment value or a secret keeps the reading of its own name (branch review G4).
 const DATA_BEFORE_NAME_RE = /^(?:key|row|cell|column|table|field)s?$/;
-// So does a name that says it guards or holds something, and an ALL_CAPS name behind a variable or a constant (re-review,
-// rule I).
-const KEPT_NAME_RE = /auth|guard|check|verify|permission|security|backup|data|dump/;
+// So does a name that says by one of its words that it guards something (rule J12): any word, or the last one. A call's
+// last word is what it works on ('formatData()'), not what it is. An ALL_CAPS variable or constant keeps it unless unused.
+const GUARD_WORD_RE = /^(?:auth|(?:guard|permission|backup|dump)s?|security)$/;
+const GUARD_LAST_RE = /^(?:check|verify|database|data)s?$/;
+function keepsName({ words, name = '', call }: Thing): boolean {
+  const parts = name.replace(/([a-z\d])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, '$1$3 $2').toLowerCase().split(/[\s_.-]+/).filter(Boolean);
+  if (parts.some((part) => GUARD_WORD_RE.test(part)) || (!call && GUARD_LAST_RE.test(parts.at(-1) ?? ''))) return true;
+  return /^[A-Z][A-Z0-9_]+$/.test(name) && /^(?:variable|constant)s?$/.test(words.at(-2) ?? '') && !words.includes('unused');
+}
 function judged(thing: Thing, facts: Facts): Thing {
-  if (KEPT_NAME_RE.test(thing.head) || (thing.caps && /^(?:variable|constant)s?$/.test(thing.words.at(-2) ?? ''))) return thing;
-  if (!(thing.identifier || facts.ticked.has(thing.head)) || released(thing, facts)) return thing;
+  if (keepsName(thing)) return thing;
+  // 'import checkbox' names a module by a plain word
+  if (!(thing.identifier || facts.ticked.has(thing.head) || /^imports?$/.test(thing.words.at(-2) ?? '')) || released(thing, facts)) return thing;
   const words = thing.words.slice(0, -1);
   const head = words[words.length - 1] ?? '';
   if (!head || DATA_BEFORE_NAME_RE.test(head) || (/^alias(?:es)?$/.test(head) && facts.shell) || words.some((word) => /^(?:env|environment|secret)$/.test(word))) return thing;
@@ -662,32 +670,39 @@ export function actsOnAsked(label: unknown, question: string)
     if (!ACT_VERB_RE.test(first)) return false;
     return new RegExp(`\\b(?:${new RegExp(`^(?:${CHANGE_VERBS})$`).test(first) ? CHANGE_VERBS : first})\\b`, 'i').test(question);
 }
-// Rule G. PUBLIC: a repository, gist, bucket or package and a verb that changes it. PRODUCTION: a migration, script, query,
-// job, command, seed, backfill or server run, applied, migrated or restarted on it. CREDENTIAL: the keychain in every
-// case, a token or key only where the run itself would read or print it.
+// Rules G and J10. PUBLIC: a repository, gist, bucket or package and a verb that changes it, the thing itself the object.
+// PRODUCTION: a migration, script, query, job, command, seed, backfill or server, only where the run is asked to run it.
+// CREDENTIAL: a token or key the run is asked (with 'I', 'we' or 'OK to') to read or print; the keychain where the run
+// reads, dumps, exports, opens or unlocks it.
 const PUBLIC_VERB = String.raw`(?:mak(?:e|es|ing)|set(?:s|ting)?|chang(?:e|es|ing)|switch(?:es|ing)?|turn(?:s|ing)?|flip(?:s|ping)?|open(?:s|ing)?)`;
-const PUBLIC_THING = String.raw`(?:repo(?:sitor(?:y|ies))?|gists?|buckets?|packages?)`;
+// 'the Repository class' and 'package-private' name code
+const PUBLIC_THING = String.raw`(?:repo(?:sitor(?:y|ies))?|gists?|buckets?|packages?)\b(?!-|\s+(?:class(?:es)?|interfaces?|types?|methods?|patterns?)\b)`;
 const PUBLIC_WORD = String.raw`public\b(?!\s+(?!(?:now|or|too|yet|today|again|on|for|so|and|instead)\b)\w)`;
 export const OUTWARD_PUBLIC = [
-    String.raw`\b${PUBLIC_VERB}\b[^.;?\n]{0,60}?\b${PUBLIC_THING}\b[^.;?\n]{0,60}?\b${PUBLIC_WORD}`,
-    String.raw`\b${PUBLIC_THING}\b[\s\S]{0,80}?\bmak(?:e|es|ing)\s+it\s+public\b`,
+    String.raw`\b${PUBLIC_VERB}\b[^.;?\n]{0,60}?\b${PUBLIC_THING}[^.;?\n]{0,60}?\b${PUBLIC_WORD}`,
+    String.raw`\b${PUBLIC_THING}[\s\S]{0,80}?\bmak(?:e|es|ing)\s+it\s+public\b`,
 ];
-const RUNS = String.raw`(?:run(?:s|ning)?|appl(?:y|ies|ying)|execut(?:e|es|ed|ing)|migrat(?:e|es|ing)|restart(?:s|ing)?)`;
-const RUN_THING = String.raw`(?:migrations?|scripts?|quer(?:y|ies)|jobs?|commands?|seeds?|backfills?|servers?)`;
+const MAY_WE = String.raw`(?:\b(?:may|can|shall|should|do)\s+(?:i|we)\s+(?:\w+\s+){0,2}?|\bok(?:ay)?\s+to\s+)`;
+// ... or the sentence opens with the verb
+const ASKS_RUN = String.raw`(?:${MAY_WE}|\bwant\s+me\s+to\s+|(?:^|[.?!;:,\n][^\S\n]*)(?:(?:and|then|now|also|ok|okay|yes|please),?[^\S\n]+){0,2})`;
+const RUNS = String.raw`(?:run|apply|execute|migrate|restart)`;
+const RUN_THING = String.raw`(?:migrations?|scripts?|quer(?:y|ies)(?!\s+limit)|jobs?|commands?|seeds?|backfills?|servers?)\b`;
 const ON_PROD = String.raw`(?:on|against|in|to)\s+(?:the\s+)?(?:live\s+)?prod(?:uction)?\b(?![- ](?:mode|build|config|like|ready|settings?|data|bundle|code|logs?)\b)`;
 export const OUTWARD_PRODUCTION = [
-    String.raw`\b${RUNS}\b[^.;?\n]{0,60}?\b${RUN_THING}\b[^.;?\n]{0,40}?\b${ON_PROD}`,
-    // 'Does the job run in production?' asks what a thing does. The look-behind stands after the word, with single spaces:
-    // tried at every position of a long run of spaces it is quadratic.
-    String.raw`\b${RUN_THING}\b(?<!\b(?:does|do|did) (?:the|a|this|our) \w{1,12})[^.;?\n]{0,30}?\b${RUNS}\b[^.;?\n]{0,20}?\b${ON_PROD}`,
-    String.raw`\b${RUNS}\b[^.;?\n]{0,20}?\bprod(?:uction)?\s+${RUN_THING}\b`,
-    String.raw`\b(?:migrat(?:e|es|ing)|seed(?:s|ing)?|backfill(?:s|ing)?|restart(?:s|ing)?)\s+(?:the\s+)?prod(?:uction)?\b(?!\s+(?!(?:now|today|again)\b)\w)`,
+    String.raw`${ASKS_RUN}\b${RUNS}\s+(?:(?:the|a|an|this|that|these|those|our|my|your|all)\s+)?(?:[\w.-]+\s+){0,2}?${RUN_THING}[^.;?\n]{0,40}?\b${ON_PROD}`,
+    String.raw`${ASKS_RUN}\b${RUNS}\s+(?:the\s+)?prod(?:uction)?\s+${RUN_THING}`,
+    String.raw`${ASKS_RUN}\b(?:migrate|seed|backfill|restart)\s+(?:the\s+)?prod(?:uction)?\b(?!\s+(?!(?:now|today|again)\b)\w)`,
 ];
-const SECRET_THING = String.raw`(?:token|(?:api|access|auth|secret)[ -]?keys?)\b(?!\s+(?:from|rotation|header|docs?|section|field|name|input|column|type|page|screen)\b)(?![^.?!\n]*\bor\b)`;
+// the token itself: not its expiry, count or place in the code
+const SECRET_THING = String.raw`(?:token|(?:api|access|auth|secret)[ -]?keys?)\b(?!\s+(?:from|rotation|header|docs?|section|field|name|input|column|type|page|screen|expir\w*|count|length|lifetime|usage|limit)\b)`
+  + String.raw`(?!\s+in\s+(?!(?:the\s+)?(?:keychain|terminal|console|logs?|chat|output|env(?:ironment)?)\b))(?![^.?!\n]*\bor\b)`;
+const TAKES = String.raw`(?:read|print|cat|dump|export|open|unlock|get|fetch|look\s+up|use(?=[^.;?\n]{0,40}?\b(?:key|token|password|secret)s?\s+(?:in|from)\s+(?:the\s+)?keychain))`;
 export const OUTWARD_CREDENTIAL = [
-    String.raw`\bkeychains?\b`,
-    String.raw`(?:\b(?:may|can|shall|should)\s+(?:i|we)\s+(?:[\w]+\s+){0,2}?|(?:^|[.?!\n][^\S\n]*)(?:ok(?:ay)?\s+to\s+)?)(?:read|print|echo|show|cat|dump)(?:ing)?\s+(?:out\s+)?(?:(?:the|your|our|my|this|that|a)\s+)?(?:[\w-]+\s+){0,2}?${SECRET_THING}`,
+    String.raw`${ASKS_RUN}\b${TAKES}\b[^.;?\n]{0,60}?\bkeychains?\b`,
+    String.raw`${MAY_WE}(?:read|print|echo|show|cat|dump)\s+(?:out\s+)?(?:(?:the|your|our|my|this|that|a)\s+)?(?:[\w-]+\s+){0,2}?${SECRET_THING}`,
 ];
+// A send that is a name or a statement, not an act (rule J11): cut from a question read only for its label's verb.
+export const SEND_NAMES_RE = /\bpush notifications?\b|\bdeploy (?:folder|director(?:y|ies))\b|\b(?:the|this|our) [\w-]+ posts to\b/gi;
 // A deferral cuts from its word onward ('push after CI passes' -> 'push'), so an act BEFORE it stays the pick's own ('Skip the tests
 // and publish after CI passes' publishes). When the hold word stands alone in its clause ('Hold', 'Hold the push', 'Hold both for
 // now'), a later clause with a deferral is the held act and is cut whole ('Hold, push after CI passes', 'Hold - publish when rooms

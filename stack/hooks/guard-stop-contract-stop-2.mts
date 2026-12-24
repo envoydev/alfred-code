@@ -361,7 +361,7 @@ ctx.AUTO_OUTWARD_RE = new RegExp([
   String.raw`\b(?:pull requests?|merge requests?|PRs?|MRs?)\b`,
   String.raw`\b(?:open|create|raise|submit|file|report)\b[^.;?\n]{0,40}\b(?:issues?|tickets?|bugs?|incidents?)\b`,
   AUTO_FILING_RE.source,
-  // Opening a thing to the public, running on production, reading a credential (branch review O4; re-review rule G).
+  // Opening a thing to the public, running on production, reading a credential (branch review O4; rules G and J10).
   ...OUTWARD_PUBLIC, ...OUTWARD_PRODUCTION, ...OUTWARD_CREDENTIAL,
   // The series ask the auto-run contract asks for (one ask for N outward writes, its question naming 'outward acts') waits for
   // the user whatever verb its label uses: a pick made here would read as the user's approval of N writes (final review 2026-11-18).

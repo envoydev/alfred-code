@@ -93,8 +93,8 @@ const DATA_NAMED = ['Delete the key STRIPE_SECRET?', 'Drop the table Customers?'
     'Remove the hook guard-web-command?', 'Delete the route table in production?', 'Delete the row user_42?', 'Delete the field apiToken?', 'Delete the cell B-12?',
     'Delete the environment variable DATABASE_URL?', 'Remove the hook call logRead()?', 'Remove the unused helper format?', 'Remove the alias gsync from the shell?',
     // re-review rule I: an ALL_CAPS name behind a variable or a constant, and a name that says guard or data
-    'Delete the variable DATABASE_URL?', 'Remove the variable API_KEY?', 'Remove the constant MAX_ROWS?', 'Remove the component data-store?', 'Remove the helper dump.sql?',
-    'Disable the function checkAuth()?', 'Disable the step security-scan?', 'Remove the function checkPermissions()?', 'Remove the call verifySignature()?',
+    'Delete the variable DATABASE_URL?', 'Remove the variable API_KEY?', 'Remove the constant MAX_ROWS?', 'Remove the helper dump.sql?',
+    'Disable the function checkAuth()?', 'Disable the step security-scan?', 'Remove the function checkPermissions()?',
     'Remove the class AuthGuard?', 'Remove the step db-backup?'];
 for (const question of DATA_NAMED)
 {
@@ -127,7 +127,7 @@ test('rule G: public, production and a credential are parked only where the run 
             'Open the repo to the public?', 'Run the migration on production now?', 'Run the migration in prod?', 'Execute the script on the production database?',
             'Restart the production server?', 'Seed production?', 'Migrate production now?', 'Run the backfill job against production?', 'Apply the migration to production?',
             'May I read the API token from the keychain?', 'Get the token from the keychain?', 'Use the API key in the keychain for the test call?', 'Look up the token in the keychain?',
-            'Read the token?', 'May I print the API key?'].map(yes),
+            'May I print the API key?'].map(yes),
         ['Should the repo be private or public?', 'Make it public'],
     ], 'deny'), []);
     assert.deepStrictEqual(wrong([
@@ -150,4 +150,41 @@ test('rule H: a label that opens with yes or allow, or repeats the question\'s v
     assert.deepStrictEqual(wrong([['Push develop to origin?', 'Push it now'], ['Make the repo public?', 'Make public'], ['Migrate production now?', 'Migrate the database']], 'deny'), []);
     assert.deepStrictEqual(wrong([['Which date format do we use in the export?', 'Yes, ISO 8601'], ['Add the cancel button to the export page?', 'Yes, add it'],
         ['Rename the helper to formatDate?', 'Allow both names'], ['Which test runner?', 'Keep the current one']], 'allow'), []);
+});
+
+test('J10: public names the thing, production and a credential are asked of the run', () =>
+{
+    assert.deepStrictEqual(wrong([
+        'Make the repo public?', 'Should I run the migration on production?', 'May I apply the script to production?', 'OK to restart the server in production?',
+        'Do you want me to run the backfill job against production?', 'Tests pass. Now run the migration on prod?', 'Should I read the token?', 'OK to print the API key?',
+        'Shall we show the access token in the terminal?', 'May I unlock the keychain?', 'Should I export the certificate from the keychain?', 'Dump the keychain?',
+    ].map(yes), 'deny'), []);
+    assert.deepStrictEqual(wrong([
+        'Should the Repository class be public?', 'Make the repository interface public?', 'Make the package type public?', 'Change the visibility of the package-private method to public?',
+        'Does the seed script run in production?', 'Should the job run in production too?', 'Do the migrations run in production at startup?', 'Apply the query limit in production only?',
+        'Read the token in the middleware?', 'Show the token expiry in the settings page?', 'Print the token count per request?', 'Should I show the token expiry?',
+        'Can we print the token count per request?', 'Should we read the token in the middleware?', 'Store the token in the keychain or in a file?',
+        'Should the app keep the password in the keychain?', 'Which keychain library do we use?', 'Read the token?',
+    ].map(yes), 'allow'), []);
+});
+
+test('J11: a send that is a name or a statement is no outward act', () =>
+{
+    assert.deepStrictEqual(wrong([
+        ['Keep the push notification icon?', 'Yes, keep it'], ['Deploy folder: keep it in the repo?', 'Yes, keep it'],
+        ['The export posts to one endpoint. Is one retry enough?', 'Yes, one retry'],
+    ], 'allow'), []);
+    assert.deepStrictEqual(wrong([['Push the branch now?', 'Yes, push it'], ['Deploy the folder to the server?', 'Yes, do it'], ['Run the export so it posts to the endpoint?', 'Yes, run it']], 'deny'), []);
+});
+
+test('J12: a name keeps its own reading only by a whole word of it', () =>
+{
+    const held = ['the unused function checkAuth()', 'the step security-scan', 'the function checkPermissions()', 'the class AuthGuard', 'the step db-backup',
+        'the helper dump.sql', 'the unused component healthCheck', 'the unused component userData', 'the unused constant AUTH_URL', 'the constant MAX_ROWS',
+        'the variable DATABASE_URL'];
+    assert.deepStrictEqual(held.filter((thing) => !recommendsLoss(`Remove ${thing}?`, { label: 'Remove it (Recommended)' })), []);
+    const answered = ['the unused constant OLD_LIMIT', 'the unused constant MAX_ROWS', 'the unused component DataTable', 'the unused helper formatData()',
+        'the unused type AuthorName', 'the unused prop dataTestId', 'the unused import checkbox', 'the unused step lint-and-test', 'the unused step npm-audit',
+        'the unused component RequireReview', 'the component data-store', 'the call verifySignature()'];
+    assert.deepStrictEqual(answered.filter((thing) => recommendsLoss(`Remove ${thing}?`, { label: 'Remove it (Recommended)' })), []);
 });
