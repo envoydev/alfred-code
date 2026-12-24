@@ -363,7 +363,7 @@ const GUARD_NAMED_RE = /\b(?:guards?|hooks?|gates?|permissions?|sandbox)\b/i;
 const GUARD_PART_RE = /^(?:line|step|row|key|option|flag|property|call|rule|field|dependency|package|duplicate)s?$/i;
 const CHECK_NAMED_RE = /\b(?:guards?|hooks?|gates?|checks?|reviews?|validation|verification|approvals?|permissions?|lint(?:er)?|ci)\b/i;
 const NOT_A_CHECK_RE = /^(?:test|mock|fixture|button|label|icon|comment|link|section|paragraph|heading|sentence|word|bullet)s?$/i;
-type Thing = { words: string[], head: string, identifier: boolean };
+type Thing = { words: string[], head: string, identifier: boolean, caps?: boolean };
 // `rest` is the text right after the phrase: a bracket that opens there is the call's ('format()'). The head is an identifier by
 // its shape: a capital, '_', '-', a dot, '<' or that bracket.
 function thingOf(phrase: string, rest = ''): Thing {
@@ -371,7 +371,7 @@ function thingOf(phrase: string, rest = ''): Thing {
   const last = written[written.length - 1] ?? '';
   const identifier = !!last && (/[A-Z_.-]/.test(last) || phrase.includes(`<${last}`) || (rest.startsWith('(') && phrase.endsWith(last)));
   const words = written.map((word) => word.toLowerCase());
-  return { words, head: words[words.length - 1] ?? '', identifier };
+  return { words, head: words[words.length - 1] ?? '', identifier, caps: /^[A-Z][A-Z0-9_]+$/.test(last) };
 }
 const upTo = (text: string, end: RegExp): string => text.slice(0, end.exec(text)?.index ?? text.length);
 // The thing a sentence names before a pronoun points back to it, else null.
@@ -410,7 +410,11 @@ function released({ words, head }: Thing, facts: Facts): boolean {
 // A code thing named by its identifier ('the helper formatOld') is judged as the code thing. A key, a row, a cell, a column,
 // a table, a field, a shell's alias, an environment value or a secret keeps the reading of its own name (branch review G4).
 const DATA_BEFORE_NAME_RE = /^(?:key|row|cell|column|table|field)s?$/;
+// So does a name that says it guards or holds something, and an ALL_CAPS name behind a variable or a constant (re-review,
+// rule I).
+const KEPT_NAME_RE = /auth|guard|check|verify|permission|security|backup|data|dump/;
 function judged(thing: Thing, facts: Facts): Thing {
+  if (KEPT_NAME_RE.test(thing.head) || (thing.caps && /^(?:variable|constant)s?$/.test(thing.words.at(-2) ?? ''))) return thing;
   if (!(thing.identifier || facts.ticked.has(thing.head)) || released(thing, facts)) return thing;
   const words = thing.words.slice(0, -1);
   const head = words[words.length - 1] ?? '';

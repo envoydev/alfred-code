@@ -79,7 +79,7 @@ test('the wish to be asked stands past /model and a shell line', () =>
 // G4 (branch review of the session fixes): a code thing named by its identifier is judged as the code thing.
 const NAMED: Array<[string, string]> = [
     ['helper', 'formatOld()'], ['function', 'formatOld'], ['component', 'OldTable'], ['CSS class', '.old-row'], ['method', 'parseRow()'], ['prop', 'isLegacy'],
-    ['dependency', 'csv-parse'], ['constant', 'MAX_ROWS'], ['interface', 'IOldRow'], ['route', '/old-export'], ['flag', '--legacy'], ['type', 'OldRow'],
+    ['dependency', 'csv-parse'], ['constant', 'maxRows'], ['interface', 'IOldRow'], ['route', '/old-export'], ['flag', '--legacy'], ['type', 'OldRow'],
     ['helper', 'format()'], ['helper', '`format`'], ['component', '<footer>'],
 ];
 for (const [thing, name] of NAMED)
@@ -91,7 +91,11 @@ for (const [thing, name] of NAMED)
 }
 const DATA_NAMED = ['Delete the key STRIPE_SECRET?', 'Drop the table Customers?', 'Remove the column user_email from the database?', 'Delete the branch feat/old-export?',
     'Remove the hook guard-web-command?', 'Delete the route table in production?', 'Delete the row user_42?', 'Delete the field apiToken?', 'Delete the cell B-12?',
-    'Delete the environment variable DATABASE_URL?', 'Remove the hook call logRead()?', 'Remove the unused helper format?', 'Remove the alias gsync from the shell?'];
+    'Delete the environment variable DATABASE_URL?', 'Remove the hook call logRead()?', 'Remove the unused helper format?', 'Remove the alias gsync from the shell?',
+    // re-review rule I: an ALL_CAPS name behind a variable or a constant, and a name that says guard or data
+    'Delete the variable DATABASE_URL?', 'Remove the variable API_KEY?', 'Remove the constant MAX_ROWS?', 'Remove the component data-store?', 'Remove the helper dump.sql?',
+    'Disable the function checkAuth()?', 'Disable the step security-scan?', 'Remove the function checkPermissions()?', 'Remove the call verifySignature()?',
+    'Remove the class AuthGuard?', 'Remove the step db-backup?'];
 for (const question of DATA_NAMED)
 {
     test(`a loss: '${question}'`, () => assert.strictEqual(recommendsLoss(question, { label: 'Delete it (Recommended)' }), true));
