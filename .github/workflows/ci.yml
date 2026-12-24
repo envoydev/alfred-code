@@ -24,6 +24,7 @@ name: test
 # hook-test case. The halves measured 1,068 / 1,140 s of Windows test time and 784 / 594 s on macOS.
 # Ubuntu splits too since 2026-12-20: its whole suite took 30.5 minutes on 2026-12-18 (run 50322318481) and passed the
 # 40-minute limit with tests still passing on 2026-12-20 (run 50552401010).
+# Four parts each since 2026-12-24: a Windows half took 31 of the 40 minutes (run 50612300759), and the suite has grown since.
 
 on:
   push:
@@ -41,12 +42,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, shard: 1/2 }
-          - { os: ubuntu-24.04, shard: 2/2 }
-          - { os: macos-26, shard: 1/2 }
-          - { os: macos-26, shard: 2/2 }
-          - { os: windows-2025, shard: 1/2 }
-          - { os: windows-2025, shard: 2/2 }
+          - { os: ubuntu-24.04, shard: 1/4 }
+          - { os: ubuntu-24.04, shard: 2/4 }
+          - { os: ubuntu-24.04, shard: 3/4 }
+          - { os: ubuntu-24.04, shard: 4/4 }
+          - { os: macos-26, shard: 1/4 }
+          - { os: macos-26, shard: 2/4 }
+          - { os: macos-26, shard: 3/4 }
+          - { os: macos-26, shard: 4/4 }
+          - { os: windows-2025, shard: 1/4 }
+          - { os: windows-2025, shard: 2/4 }
+          - { os: windows-2025, shard: 3/4 }
+          - { os: windows-2025, shard: 4/4 }
     steps:
       # Full fetch + a local main ref: the installer tests exercise the fallback clone,
       # which is pinned to -b main (the release branch), against THIS checkout - so
@@ -71,7 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/2, 2/2]
+        shard: [1/4, 2/4, 3/4, 4/4]
     steps:
       - uses: actions/checkout@v7
         with:
