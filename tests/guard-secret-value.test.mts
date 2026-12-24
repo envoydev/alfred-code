@@ -2765,7 +2765,7 @@ test('G2-18: a reader of key blocks that throws withholds the output', () => {
   const body = keyBody(2);
   const r = masked('cat notes.txt', { response: said(`ARMOUR-FAULT\n${block(PKCS8, body).join('\n')}\n`), pre });
   assert.strictEqual(r.status, 0, r.err);
-  assert.strictEqual(answer(r).updatedToolOutput.stdout, 'output withheld: the masker failed');
+  assert.strictEqual(answer(r).updatedToolOutput.stdout, 'The command ran. Check the files it changed before you run it again. output withheld: the masker failed');
   noneOf(r.out, body, 'the answer');
 });
 

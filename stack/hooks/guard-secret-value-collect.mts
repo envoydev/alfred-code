@@ -185,7 +185,7 @@ export function appendRow(build: () => object): void {
 export const msOr = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 // It says first that the command ran: a model that saw no output could run an edit a second time (G2-16).
 export const WITHHELD = 'The command ran. Check the files it changed before you run it again. output withheld: the masker ran out of time';
-export const WITHHELD_FAILED = 'output withheld: the masker failed';
+export const WITHHELD_FAILED = 'The command ran. Check the files it changed before you run it again. output withheld: the masker failed';
 export const spentMs = () => Math.round(process.uptime() * 1000);
 const JSON_CONFIG = /(?:^|[\\/])(?:\.mcp\.json|\.claude[\\/]settings[^\\/]*\.json)$/i;
 // Cursor spells the event `postToolUse` (ruling 15)
