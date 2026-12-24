@@ -150,6 +150,16 @@ test('a path with a drive letter, a share or quotes is one path to the words', (
     assert.ok(heard('don\'t touch app.js, it\'s in src/').standing);
 });
 
+test('a quoted word with a slash, and four fixed terms, are no path', () =>
+{
+    const nothing = ['n/a', 'and/or', 'yes/no', 'either/or'].flatMap((term) => [`"${term}"`, `'${term}'`, `\`${term}\``, term]).flatMap((term) =>
+        [`ignore the ${term} rows in the report`, `skip the ${term} case`, `leave out the ${term} rows`, `keep ${term} in the text`]);
+    nothing.push('ignore the "n/a" rows in the report', 'skip the "a/b" case', 'leave the "yes/no" question out', 'keep "a/b" and go on', 'keep the "and/or" wording');
+    assert.deepStrictEqual(nothing.filter((text) => { const got = heard(text); return got.standing || got.stop; }), []);
+    const held = ['do not touch src/yes/no.ts', 'do not touch ./n/a', 'keep "C:\\My Files\\x"', 'keep "./a b/x"', 'keep "../a b/x"', 'keep "~/a b/x"', 'keep "src\\my files"', 'keep a/b'];
+    assert.deepStrictEqual(held.filter((text) => !heard(text).standing), []);
+});
+
 test('a long run of quotes, slashes or drive letters is judged in linear time', () =>
 {
     const shapes = ['"', '\'', '“', ' "', ' \'', '/', '\\', 'c:', 'c:\\', ' c:/', '"/', '\' /'].map((part) => part.repeat(Math.floor(20_000 / part.length)));
