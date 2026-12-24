@@ -165,6 +165,13 @@ test('a quoted word with a slash, and four fixed terms, are no path', () =>
     assert.deepStrictEqual(held.filter((text) => !heard(text).standing), []);
 });
 
+// W5: standing bare before a word, 'and/or' and 'either/or' are the word 'or'.
+test('a bare and/or between two words reads as or', () =>
+{
+    const held = ['fix it, but leave docs and/or tests alone', 'leave src and/or tests alone', 'leave docs either/or tests alone', 'do not touch docs and/or tests'];
+    assert.deepStrictEqual(held.filter((text) => !heard(text).standing), []);
+});
+
 test('a long run of quotes, slashes or drive letters is judged in linear time', () =>
 {
     const shapes = ['"', '\'', '“', ' "', ' \'', '/', '\\', 'c:', 'c:\\', ' c:/', '"/', '\' /'].map((part) => part.repeat(Math.floor(20_000 / part.length)));

@@ -111,6 +111,8 @@ const PATH_RE = /`[^`\n]+`|(?<![\w.\\/])(?:[~.]{0,2}[\\/])?[\w.@-]*[\\/][\w.@\\/
 // A slash in these joins two words and names no path, in a sentence that names no other. With an extension one is a file.
 const WORD_PAIRS = new Set(['n/a', 'and/or', 'yes/no', 'either/or']);
 const WORD_PAIR_RE = /(?<![\w.\\/-])(?:n\/a|and\/or|yes\/no|either\/or)(?![\w\\/-]|\.\w)/g;
+// Standing bare before a word, these are the word 'or', so no refusal is read across a slash.
+const OR_PAIR_RE = /(?<!\S)(?:and|either)\/or(?=[ \t]+\S)/g;
 // Kept in the split: a sentence ends at its mark before a blank, or at a line's end.
 const SENTENCE_END_RE = /((?:[.!?;](?=\s|$)|\n)+)/;
 // A second reading of a path: a quoted text holding a slash or a backslash outside those, and a path with a drive
@@ -127,7 +129,7 @@ const CONTRACTIONS: [RegExp, string][] = [
 function plain(text: string, wide: boolean): string
 {
     const lower = CONTRACTIONS.reduce((now, [from, to]) => now.replace(from, to), text.toLowerCase());
-    const bare = lower.replace(/<\/?[a-z][^<>\n]*>/g, '. ');
+    const bare = lower.replace(/<\/?[a-z][^<>\n]*>/g, '. ').replace(OR_PAIR_RE, 'or');
     const named = wide ? bare.replace(QUOTED_RE, (quoted) => (/[\\/]/.test(quoted.replace(WORD_PAIR_RE, '')) ? ' pathx ' : quoted)).replace(DRIVE_PATH_RE, ' pathx ') : bare;
     const isPair = (found: string) => WORD_PAIRS.has(found.replace(/^`|`$/g, ''));
     // every other path first, so a code span is whole before the sentences are cut
