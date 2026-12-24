@@ -143,6 +143,13 @@ for (const [turn, commit, push] of TURNS) {
   });
 }
 
+// the colon of a drive letter ends no clause for this reading: a no before such a path reaches its act word
+test('a no is read past a drive letter as past a POSIX path', () => {
+  const forms = ['do not build in {P} or commit it', "don't take {P} with you when you commit and push", 'no {P}/commit.ts', 'do not {P}/commit.ts'];
+  const read = forms.flatMap((form) => ['/tmp/wt-1', 'C:\\a\\wt-1', 'C:/a/wt-1'].map((at) => form.replace('{P}', at)));
+  assert.deepStrictEqual(read.filter((text) => !refusesCommit(text)), []);
+});
+
 for (const text of NOTHING) {
   test(`refused: ${text}`, () => {
     assert.equal(consentIn(text, 'COMMIT-GATE'), false, 'consentIn');

@@ -108,16 +108,22 @@ const asksWork = (sentence: string): boolean => !AND_I_RE.test(sentence) && (NEX
 
 // A path starts after no slash of its own, so a long run of slashes is read once and not from each of its places.
 const PATH_RE = /`[^`\n]+`|(?<![\w.\\/])(?:[~.]{0,2}[\\/])?[\w.@-]*[\\/][\w.@\\/-]*\w|\b[\w-]+\.(?:[cm]?[jt]sx?|json|md|ya?ml|toml|lock|css|scss|html?|py|cs|csproj|sql|sh|ps1|txt|env|xml|ini|cfg)\b|(?<!\w)\.[a-z][\w-]+\b/g;
+// A second reading of a path: a quoted text holding a slash or a backslash, and a path with a drive letter, each whole.
+// Every class stops at the next quote of its own kind, and a quote inside a word ('don't', 12") opens and ends none.
+const QUOTED_RE = /(?<![\w'"])(?:"[^"\n]*"|'[^'\n]*'|“[^“”\n]*”|„[^„“”\n]*[“”]|«[^«»\n]*»)(?![\w'"])/g;
+const DRIVE_PATH_RE = /(?<![\w.\\/])[a-z]:[\\/](?:[\w.@~$+\\/-]*[\w~$\\/])?/g;
 const CONTRACTIONS: [RegExp, string][] = [
     [/[’‘´]/g, "'"], [/\bwon'?t\b/g, 'will not'], [/\bcan(?:'t|not|t)\b/g, 'can not'], [/\bdon'?t\b|\bdonot\b/g, 'do not'],
     [/\b(does|did|is|are|was|were|has|have|had|must|should|would|could|need)n'?t\b/g, '$1 not'], [/n't\b/g, ' not'],
 ];
 
 // Lower case, one spelling per negation, every path or code span as 'pathx', markup as a sentence break.
-function plain(text: string): string
+function plain(text: string, wide: boolean): string
 {
     const lower = CONTRACTIONS.reduce((now, [from, to]) => now.replace(from, to), text.toLowerCase());
-    return lower.replace(/<\/?[a-z][^<>\n]*>/g, '. ').replace(PATH_RE, ' pathx ').replace(/[ \t]+/g, ' ');
+    const bare = lower.replace(/<\/?[a-z][^<>\n]*>/g, '. ');
+    const named = wide ? bare.replace(QUOTED_RE, (quoted) => (/[\\/]/.test(quoted) ? ' pathx ' : quoted)).replace(DRIVE_PATH_RE, ' pathx ') : bare;
+    return named.replace(PATH_RE, ' pathx ').replace(/[ \t]+/g, ' ');
 }
 
 const stops = (sentence: string): boolean =>
@@ -127,12 +133,9 @@ const stops = (sentence: string): boolean =>
 const orders = (sentence: string): string => sentence.replace(NOT_A_REFUSAL_RE, ' ').replace(REPORT_RE, '$1').replace(NONE_THERE_RE, ' ')
     .replace(/^(?:no|nope|nah)[,!:]/, ' ');
 
-export function heard(message: string): Heard
+// What one reading of a message says.
+function read(text: string): { standing: boolean; stop: boolean; asked: boolean }
 {
-    const goAhead = !QUESTION_RE.test(message) && GO_AHEADS.has(message.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
-    if (goAhead) return { standing: false, stop: false, goAhead, releases: !/thank/i.test(message) };
-    if (message.length > JUDGED_MAX || OTHER_SCRIPT_RE.test(message)) return { standing: true, stop: false, goAhead, releases: false };
-    const text = plain(message);
     let standing = false;
     let stop = /^\W*(?:no|nope|nah|stop)\W*$/.test(text);
     let asked = false;
@@ -148,7 +151,22 @@ export function heard(message: string): Heard
         standing ||= rest.split(/ but (?!not\b)/).some((part) => STANDING_RES.some((re) => re.test(part)));
         stop ||= !question && stops(sentence.trim());
     }
+    return { standing, stop, asked };
+}
+
+export function heard(message: string): Heard
+{
+    const goAhead = !QUESTION_RE.test(message) && GO_AHEADS.has(message.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
+    if (goAhead) return { standing: false, stop: false, goAhead, releases: !/thank/i.test(message) };
+    if (message.length > JUDGED_MAX || OTHER_SCRIPT_RE.test(message)) return { standing: true, stop: false, goAhead, releases: false };
+    // Two readings, a hold from either: the second names more paths whole. What ends a stop is read the first way alone.
+    const text = plain(message, false);
+    const wider = plain(message, true);
+    const first = read(text);
+    const second = wider === text ? first : read(wider);
+    const standing = first.standing || second.standing;
+    const stop = first.stop || second.stop;
     // A slash command is a request where it carries words, and only there: '/compact' or '/model x' ends no stop.
-    const releases = message.includes('<command-name>') ? /<command-args>[^<]*\S\s+\S/.test(message) : asked;
+    const releases = message.includes('<command-name>') ? /<command-args>[^<]*\S\s+\S/.test(message) : first.asked;
     return { standing, stop, goAhead, releases: !stop && releases };
 }

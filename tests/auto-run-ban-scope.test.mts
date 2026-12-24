@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { scan } from '../stack/hooks/run-scan.mts';
 import { heard } from '../stack/hooks/run-words.mts';
+import { cpuMs } from './cpu-fixture.mts';
 import { git } from './cross-read-fixture.mts';
 import { MANY, OUTSIDE, RM, bash, editCall, envOf, fixture, gitDid, holds, passes, repo, session, typed, verdict, write, writeCall } from './auto-run-acts-fixture.mts';
 import type { Fixture, Row, Session } from './auto-run-acts-fixture.mts';
@@ -135,6 +136,25 @@ const chained = (rows: Row[], lead: string, parent: string | null = null): Row[]
 const boundary = (more: Row): Row =>
     ({ parentUuid: null, type: 'system', subtype: 'compact_boundary', uuid: 'edge-1', timestamp: new Date().toISOString(), ...more });
 const summary: Row = { parentUuid: 'edge-1', uuid: 'sum-1', type: 'user', isCompactSummary: true, timestamp: new Date().toISOString(), message: { role: 'user', content: 'Summary. The user said: do not touch anything.' } };
+
+// A no that names a Windows path, a UNC path or a quoted path holds as it does for a bare POSIX one.
+test('a path with a drive letter, a share or quotes is one path to the words', () =>
+{
+    const paths = ['C:\\a\\wt-1', 'C:/a/wt-1', 'c:\\', '\\\\server\\share\\x', '"C:\\My Files\\wt-1"', '"C:\\a\\wt-1"', '"/tmp/my files/x"', '\'/tmp/my files/x\'',
+        '\'C:\\My Files\\wt-1\'', '“/tmp/my files/x”', '‘/tmp/my files/x’', '"\\\\server\\my share\\x"'];
+    const noes = (at: string): string[] => [`fix it but leave ${at} alone`, `keep ${at}`, `do not touch ${at}`, `hands off ${at}`, `leave ${at} as it is`, `Keep ${at}.`];
+    assert.deepStrictEqual(paths.flatMap(noes).filter((text) => !heard(text).standing), []);
+    // as before: an address, a colon before a relative path and an apostrophe are none of these
+    const nothing = ['see http://example.com/a/b for the report', 'note: src/x is the file', 'it is in "src/", i think', 'that\'s the file in src/ and the devs\' notes'];
+    assert.deepStrictEqual(nothing.filter((text) => { const got = heard(text); return got.standing || got.stop; }), []);
+    assert.ok(heard('don\'t touch app.js, it\'s in src/').standing);
+});
+
+test('a long run of quotes, slashes or drive letters is judged in linear time', () =>
+{
+    const shapes = ['"', '\'', '“', ' "', ' \'', '/', '\\', 'c:', 'c:\\', ' c:/', '"/', '\' /'].map((part) => part.repeat(Math.floor(20_000 / part.length)));
+    assert.deepStrictEqual(shapes.map((text) => [text.slice(0, 4), cpuMs(() => heard(text))] as const).filter(([, ms]) => ms > 1000), []);
+});
 
 test('a compaction is read past, and a boundary whose rows are gone holds', () =>
 {

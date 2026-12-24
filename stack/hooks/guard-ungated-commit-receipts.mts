@@ -643,19 +643,26 @@ export function takenBack(answers: Answer[], question: string, yes: (question: s
 // is an OLDER message: a stopped noun ('hold off on the commit'), a change to be left uncommitted, and a sentence the gate
 // cannot read (another language, or past the cap while it names the act) each keep the route shut.
 export const leftUncommitted = (sentence: string) => { const keep = /\b(?:leave|keep)\b/i.exec(sentence); return !!keep && /\buncommitted\b/i.test(sentence.slice(keep.index)); };
+const DRIVE_COLON = /(?<![\w.\\/])[a-z]:(?=[\\/])/gi;
+function refusingAct(sentence: string): boolean {
+  const clean = sentence.replace(POSITIVE_IDIOM, (m) => ' '.repeat(m.length));
+  const bounds = clauseBoundsOf(clean);
+  for (const m of clean.matchAll(new RegExp(CONSENT_VERB.source, 'gi'))) {
+    const slices = actSlices(clean, bounds, m);
+    if (!isOwnAct('COMMIT-GATE', m[0].trim(), slices.after) || (actIsNoun(slices, m) && !STOP_BEFORE.test(slices.before))) continue;
+    if (actNegated(clean, bounds, m, slices) && !(nameRole(clean, m) === 'name' && clearFile(clean, m))) return true;
+  }
+  return false;
+}
 export function refusesCommit(text: string): boolean {
   for (const part of text.split(SENTENCE_END)) {
     const sentence = normQuote(part);
     if (!sentence) continue;
     if (foreignQuote(sentence) || leftUncommitted(sentence)) return true;
     if (sentence.length > CONSENT_QUOTE_CAP) { if (/\b(?:commit|land)/.test(sentence)) return true; continue; }
-    const clean = sentence.replace(POSITIVE_IDIOM, (m) => ' '.repeat(m.length));
-    const bounds = clauseBoundsOf(clean);
-    for (const m of clean.matchAll(new RegExp(CONSENT_VERB.source, 'gi'))) {
-      const slices = actSlices(clean, bounds, m);
-      if (!isOwnAct('COMMIT-GATE', m[0].trim(), slices.after) || (actIsNoun(slices, m) && !STOP_BEFORE.test(slices.before))) continue;
-      if (actNegated(clean, bounds, m, slices) && !(nameRole(clean, m) === 'name' && clearFile(clean, m))) return true;
-    }
+    // the colon of a drive letter ends a clause: the sentence is also read without the letter, and a no from either holds
+    const joined = sentence.replace(DRIVE_COLON, '');
+    if (refusingAct(sentence) || (joined !== sentence && refusingAct(joined))) return true;
   }
   return false;
 }
