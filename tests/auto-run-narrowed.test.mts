@@ -117,19 +117,60 @@ test('a CRLF file the run\'s calls and git\'s checkout do not account for asks',
         assert.strictEqual(fs.readFileSync(t.app, 'utf8'), SEED, `${attributes.trim()}: git converts nothing`);
         ask(`${attributes.trim()}: the CRLF is a change somebody made`, t, didEditCrlf(fx, t.app));
     }
-    const failing = crlfTree(fx);
-    const rows = didEditCrlf(fx, failing.app);
-    passes(verdict(fx, RM, session(fx, [...failing.made, ...rows]), checkout(failing.dir)), 'the control');
-    // A required filter that fails: git cannot say what it would check out.
-    for (const [key, value] of [['filter.no.clean', 'cat'], ['filter.no.smudge', 'false'], ['filter.no.required', 'true']] as const) git(fx.proj, 'config', key, value);
-    fs.writeFileSync(path.join(fx.proj, '.git', 'info', 'attributes'), 'app.js filter=no\n');
-    ask('git fails', failing, rows);
     git(fx.proj, 'config', 'core.autocrlf', 'false');
     fs.writeFileSync(path.join(fx.proj, '.git', 'info', 'attributes'), '');
     const held = tree(fx);
     change(held.app, crlf(SEED));
     git(held.dir, 'commit', '-qam', 'CRLF in git');
     ask('git holds a CR', held, didEditCrlf(fx, held.app, crlf(MANY)));
+});
+
+// Sets `app.js filter=<name>` with these commands, after the checkout: git runs a smudge itself when it checks out.
+function filtered(fx: Fixture, name: string, commands: Record<string, string>): void
+{
+    for (const [key, value] of Object.entries(commands)) git(fx.proj, 'config', `filter.${name}.${key}`, value);
+    fs.writeFileSync(path.join(fx.proj, '.git', 'info', 'attributes'), `app.js filter=${name}\n`);
+}
+
+test('the guard starts no smudge program the repository names: such a path asks', () =>
+{
+    for (const name of ['probe', 'set'])
+    {
+        const fx = fixture();
+        const t = crlfTree(fx);
+        const rows = didEditCrlf(fx, t.app);
+        const marker = fx.at('smudged').replace(/\\/g, '/');
+        filtered(fx, name, { clean: 'cat', smudge: `touch '${marker}' && cat` });
+        const got = verdict(fx, RM, session(fx, [...t.made, ...rows]), checkout(t.dir));
+        assert.ok(!fs.existsSync(marker), `filter=${name}: its smudge command ran`);
+        holds(got, `filter=${name}`);
+    }
+});
+
+test('a path with its filter unset goes on, and one with a required filter that fails asks', () =>
+{
+    const fx = fixture();
+    const unset = crlfTree(fx, 'app.js -filter\n');
+    passes(verdict(fx, RM, session(fx, [...unset.made, ...didEditCrlf(fx, unset.app)]), checkout(unset.dir)), '-filter');
+    const failing = crlfTree(fx);
+    const rows = didEditCrlf(fx, failing.app);
+    filtered(fx, 'no', { clean: 'cat', smudge: 'false', required: 'true' });
+    holds(verdict(fx, RM, session(fx, [...failing.made, ...rows]), checkout(failing.dir)), 'a required filter');
+});
+
+test('a checkout read git cannot finish asks', () =>
+{
+    // The LF copy fits the guard's 2 MB read; past the second size the CRLF checkout does not, and git's read fails.
+    for (const [lines, goesOn] of [[600_000, true], [800_000, false]] as const)
+    {
+        const fx = fixture();
+        const tail = 'x\n'.repeat(lines);
+        fs.writeFileSync(path.join(fx.proj, 'app.js'), SEED + tail);
+        git(fx.proj, 'commit', '-qam', 'long');
+        const t = crlfTree(fx);
+        const rows = didEditCrlf(fx, t.app, crlf(MANY + tail), MANY);
+        (goesOn ? passes : holds)(verdict(fx, RM, session(fx, [...t.made, ...rows]), checkout(t.dir)), `${lines} lines`);
+    }
 });
 
 test('a Write over a file proves nothing about the user\'s lines', () =>

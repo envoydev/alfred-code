@@ -129,6 +129,15 @@ const newer = (call: { from: number; place: number }, at: number, place: number)
 
 const withCrlf = (text: string): string => text.replace(/\n/g, '\r\n');
 
+// Whether git names no filter for the path. `cat-file --filters` runs a filter's smudge program, and a guard starts no
+// command a project chooses.
+function unfiltered(tree: string, real: string, gitAt: GitIn): boolean
+{
+    const rel = path.relative(tree, real).replace(/\\/g, '/');
+    const row = gitAt(tree)(['check-attr', '-z', 'filter', '--', rel]).split('\0');
+    return row.length === 4 && row[0] === rel && row[1] === 'filter' && (row[2] === 'unspecified' || row[2] === 'unset');
+}
+
 // Git for Windows ships core.autocrlf=true: git checks a tracked file out with CRLF, while the run's calls carry LF. The
 // file is read against the replay in CRLF only where git itself turns this path's LF copy into CRLF on checkout - else
 // the CRLF is a change somebody made. What a Write over a file leaves on disk is not known here, so such a file asks.
@@ -138,7 +147,7 @@ function asCheckedOut(held: Buffer, text: string, ops: Op[], tree: string, real:
     const blob = committed(tree, real, gitAt);
     // A copy with no line end shows no conversion.
     if (blob === null || blob.includes('\r') || !blob.includes('\n')) return false;
-    return committed(tree, real, gitAt, '--filters') === withCrlf(blob) && held.equals(Buffer.from(withCrlf(text), 'utf8'));
+    return unfiltered(tree, real, gitAt) && committed(tree, real, gitAt, '--filters') === withCrlf(blob) && held.equals(Buffer.from(withCrlf(text), 'utf8'));
 }
 
 // Whether the file holds, to the character, what the run's calls since `since` leave: replayed over git's copy in a run
