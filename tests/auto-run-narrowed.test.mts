@@ -1,6 +1,7 @@
 // What is provably the run's own (T13 fix pass 3). The inputs of the third review, through both dispatchers. Every
 // command here is judged as text; none is run.
 import test from 'node:test';
+import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
@@ -23,6 +24,8 @@ const change = (file: string, text = MANY): void => fs.writeFileSync(file, text)
 function didEdit(fx: Fixture, file: string, before: string, after: string, more: Row = {}): Row[]
 {
     const text = fs.readFileSync(file, 'utf8');
+    // An old text the file does not hold leaves the tree clean, and every row after it proves nothing.
+    assert.ok(text.includes(before), `the file holds what the edit replaces: ${file}`);
     fs.writeFileSync(file, more['replace_all'] ? text.split(before).join(after) : text.replace(before, after));
     const now = Date.now();
     fs.utimesSync(file, now / 1000, now / 1000);
@@ -57,6 +60,21 @@ test('a discard passes only where the run\'s edits replayed over HEAD give the f
     const own = didEdit(fx, v.app, SEED, MANY);
     const [use] = call(fx.proj, 'Edit', { file_path: v.app, old_string: 'const v1 = 1;', new_string: 'const v1 = 9;' });
     holds(verdict(fx, RM, session(fx, [...v.made, ...own, use as Row]), checkout(v.dir)), 'a call with no result');
+});
+
+test('a checkout git rewrote to CRLF is never read as the run\'s own: the discard asks', () =>
+{
+    const fx = fixture();
+    git(fx.proj, 'config', 'core.autocrlf', 'true');
+    const t = tree(fx);
+    const crlf = (text: string): string => text.replace(/\n/g, '\r\n');
+    assert.strictEqual(fs.readFileSync(t.app, 'utf8'), crlf(SEED), 'git checked the file out with CRLF');
+    // As the Edit tool does it: the call carries LF, the file keeps its CRLF ending.
+    change(t.app, crlf(MANY));
+    const now = Date.now();
+    fs.utimesSync(t.app, now / 1000, now / 1000);
+    const made = call(fx.proj, 'Edit', { file_path: t.app, old_string: SEED, new_string: MANY }, { at: now - 500, done: now + 100 });
+    holds(verdict(fx, RM, session(fx, [...t.made, ...made]), checkout(t.dir)), 'the bytes differ from the replay over HEAD');
 });
 
 test('a Write over a file proves nothing about the user\'s lines', () =>

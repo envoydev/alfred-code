@@ -34,6 +34,9 @@ export function repo(dir: string): string
 {
     fs.mkdirSync(dir, { recursive: true });
     git(dir, 'init', '-q');
+    // The suites compare bytes the way the run's calls wrote them. Git for Windows ships core.autocrlf=true, which checks
+    // the seed out with CRLF: an LF edit then matched nothing and the tree stayed clean.
+    git(dir, 'config', 'core.autocrlf', 'false');
     fs.writeFileSync(path.join(dir, 'app.js'), 'const a = 1;\n');
     git(dir, 'add', '-A');
     git(dir, 'commit', '-qm', 'seed');
@@ -59,6 +62,9 @@ export function fixture(): Fixture
 
 const stamped = (ms: number): string => new Date(ms).toISOString();
 export const typed = (text: unknown, at = Date.now() - MINUTE_MS): Row => ({ type: 'user', entrypoint: 'cli', timestamp: stamped(at), message: { role: 'user', content: text } });
+// A command's paths as a bash command on Windows writes them: forward slashes, since bash reads a bare backslash as an
+// escape. Only a backslash between two name characters is a separator; `\;` and `\"` stay. File tools keep the native path.
+export const inBash = (command: string): string => (path.sep === '\\' ? command.replace(/(?<=[\w.:~-])\\(?=[\w.~-])/g, '/') : command);
 export const said = (text: string): Row => ({ type: 'assistant', timestamp: stamped(Date.now()), message: { role: 'assistant', content: [{ type: 'text', text }] } });
 let callId = 0;
 export interface CallOptions { isError?: boolean; result?: Row; sidechain?: boolean; at?: number; done?: number }
@@ -67,6 +73,7 @@ export interface CallOptions { isError?: boolean; result?: Row; sidechain?: bool
 export function call(cwd: string, name: string, input: Row, { isError = false, result = {}, sidechain = false, at, done }: CallOptions = {}): Row[]
 {
     const id = `toolu_${++callId}`;
+    if (name === 'Bash' && typeof input['command'] === 'string') input = { ...input, command: inBash(input['command']) };
     const start = at ?? Date.now();
     return [{ type: 'assistant', cwd, isSidechain: sidechain, timestamp: stamped(start), message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } },
         { type: 'user', cwd, isSidechain: sidechain, timestamp: stamped(done ?? at ?? Date.now()), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok', is_error: isError }] }, toolUseResult: result }];
@@ -140,7 +147,7 @@ export function verdict(fx: Fixture, hook: string, s: Session, tool: Row, { env 
     });
     return String(verdictOf(r));
 }
-export const bash = (command: string): Row => ({ tool_name: 'Bash', tool_input: { command } });
+export const bash = (command: string): Row => ({ tool_name: 'Bash', tool_input: { command: inBash(command) } });
 export const write = (file: string): Row => ({ tool_name: 'Write', tool_input: { file_path: file, content: 'y\n' } });
 export const edit = (file: string): Row => ({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'a', new_string: 'b' } });
 export const readTool = (file: string): Row => ({ tool_name: 'Read', tool_input: { file_path: file } });
