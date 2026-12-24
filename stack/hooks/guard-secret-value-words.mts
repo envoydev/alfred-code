@@ -191,10 +191,22 @@ export const embeddedCredential = (v: unknown) => typeof v === 'string'
     || [...v.matchAll(EMBEDDED_URL)].some((m) => holdsCredential('password', m[2]))
     || [...v.matchAll(EMBEDDED_BEARER)].some((m) => bearerToken(m[2] as string)));
 export const maskBearer = (v: string, mask: (value: string) => string): string => v.replace(EMBEDDED_BEARER, (all, head, tok) => (bearerToken(tok) ? head + mask(tok) : all));
-export const maskEmbedded = (v: string, mask: (value: string) => string): string => maskBearer(v
-  .replace(EMBEDDED_PAIR, (all, head, name, val) => (holdsCredential(name, val) ? head + mask(val) : all))
-  .replace(EMBEDDED_SPACE_PAIR, (all, head, name, val) => (holdsCredential(name, val) ? head + mask(val) : all))
-  .replace(EMBEDDED_URL, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all)), mask);
+// The bearer form is read first: a pair pattern would take the word `Bearer` for a password and leave the token. A token
+// is held aside as `\0<n>\0` while the pairs are read. A pair whose whole value is that form is the bearer's to mask; a
+// longer value takes the token back and is hidden whole.
+const HELD = /\u0000(\d+)\u0000/g;
+const PAIR_IS_BEARER = /^["']?Bearer +\u0000\d+\u0000["']?\s*$/i;
+const SPACE_PAIR_IS_BEARER = /^["']?Bearer +\u0000\d+\u0000/i;
+export const maskEmbedded = (v: string, mask: (value: string) => string): string => {
+  const held: string[] = [];
+  const back = (text: string) => text.replace(HELD, (all, n) => held[Number(n)] ?? all);
+  return v
+    .replace(EMBEDDED_BEARER, (all, head, tok) => (bearerToken(tok) ? `${head}\u0000${held.push(tok) - 1}\u0000` : all))
+    .replace(EMBEDDED_PAIR, (all, head, name, val) => (!PAIR_IS_BEARER.test(val) && holdsCredential(name, back(val)) ? head + mask(back(val)) : all))
+    .replace(EMBEDDED_SPACE_PAIR, (all, head, name, val, at, text) => (!SPACE_PAIR_IS_BEARER.test(text.slice(at + head.length)) && holdsCredential(name, back(val)) ? head + mask(back(val)) : all))
+    .replace(EMBEDDED_URL, (all, head, val) => (holdsCredential('password', val) ? head + mask(back(val)) : all))
+    .replace(HELD, (all, n) => (held[Number(n)] === undefined ? all : mask(held[Number(n)] as string)));
+};
 // A file-SHAPE tell: a basename ending .example / .sample / .template / .dist ships the KEYS, never
 // the values - judging it blocks the one file a session legitimately reads to learn what to fill in.
 export const TEMPLATE_FILE = /\.(?:example|sample|template|dist)$/i;

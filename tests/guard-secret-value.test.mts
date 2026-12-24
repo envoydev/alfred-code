@@ -3187,3 +3187,12 @@ test('review R3: a search hit never loses its path, line number, host or user', 
     assert.strictEqual(printedKey(`${line}\n`).got, `${line.slice(0, at)}${SET(value)}${line.slice(at + value.length)}\n`);
   }
 });
+
+// Round 2, R5: a bearer token is read before the pair patterns, which would take the word `Bearer` for the password.
+test('review R5: a numbered name in front of a bearer token never leaves the token shown', () => {
+  const v = 'aB3dE9' + 'kQ7mZ2'.repeat(3);
+  for (const line of [`db_user=a password2=Bearer ${v}`, `db_user=a password=Bearer ${v}`, `db_user=a;password2=Bearer ${v};x=1`, `db_user=a password2="Bearer ${v}"`]) {
+    const got = printedKey(`${line}\n`).got;
+    assert.ok(!got.includes(v), got.replace(v, '<V>'));
+  }
+});
