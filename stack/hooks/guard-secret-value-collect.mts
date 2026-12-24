@@ -28,7 +28,10 @@ function lineRedactor(): LineRedactor {
   const lineMaskable = (k: string, v: unknown) => maskable(k, v) && !typeWord(v) && String(v).length > SHORT_VALUE_MAX;
   // a config file by its extension, a dotfile or a file with no extension (`.pgpass`, `.kube/config`, `credentials`)
   const CONFIG_FILE = /(?:^|\/)(?:\.env[^/]*|[^/.]+|\.[^/.]+|[^/]*\.(?:json|jsonc|json5|ya?ml|ini|toml|properties|conf|config|cfg|cnf|env|tfvars|tf|hcl|xml|pubxml|publishsettings|ppk))$/i;
-  const JSON_PAIR = /("((?:[^"\\]|\\.)*)"\s*:\s*")((?:[^"\\]|\\.)*)"/g;
+  // From a quote to the next bare one, then the pair where `: "` follows. A quote with no pair takes its text with it: every
+  // quote in that text ends at the same bare one and fails too. Trying each cost the square of a line's length on a JSON
+  // string that holds JSON (review M1). The same pairs as before.
+  const JSON_PAIR = /"((?:[^"\\]|\\.)*)(?:("\s*:\s*")((?:[^"\\]|\\.)*)"|(?="|\\?$))/g;
   // A value ends on a non-space: the tail is then tried once per run of blanks, not once per blank in it, which cost the
   // square of a padded line's length (G2-16). The same matches as before.
   // A .NET array item's name ends in `:<n>` (`Smtp:Password:1`), and only such a name holds a colon here.
@@ -92,7 +95,7 @@ function lineRedactor(): LineRedactor {
     }
     if (kind === 'xml') out = maskXmlLine(out, mask, NONE, file);
     if (file === null || CONFIG_FILE.test(file)) {
-      out = out.replace(JSON_PAIR, (all, head, k, v) => (lineMaskable(k, v) ? `${head}${mask(v)}"` : all));
+      out = out.replace(JSON_PAIR, (all, k, between, v) => (between && lineMaskable(k, v) ? `"${k}${between}${mask(v)}"` : all));
       // an HCL attribute only in an HCL file: a headerless `git show <rev>:install.sh` holds `    AUTH="oauth"   # ...`
       const h = kind === 'hcl' && out.match(HCL_ATTR);
       if (h && lineMaskable(unquote(h[2] as string), h[4])) out = `${h[1]}${h[2]}${h[3]}"${mask(h[4] as string)}"${h[5]}`;

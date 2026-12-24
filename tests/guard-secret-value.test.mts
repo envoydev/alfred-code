@@ -3103,3 +3103,14 @@ test('review I2: a search hit masks the first credential as well as a later one'
     assert.ok(!got.includes(v) && !got.includes(w), line.replace(v, '<V>').replace(w, '<W>') + ' -> ' + got.replace(v, '<V>').replace(w, '<W>'));
   }
 });
+
+// Review M1: a JSON string that holds JSON (`jq .body`) has an escaped quote at every few characters.
+test('review M1: a bare JSON string is read in one pass, and a pair in it or beside it is masked as before', () => {
+  const inner = JSON.stringify(Array.from({ length: 3000 }, (_, i) => ({ id: i, name: 'item number', ok: true })));
+  const text = JSON.stringify(inner);
+  const started = Date.now();
+  assert.strictEqual(printedKey(`${text}\n`).got, `${text}\n`);
+  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms for ${text.length} characters`);
+  const v = 'Jq9' + 'pairs'.repeat(2);
+  for (const line of [`{"password": "${v}"}`, `say \\"password": "${v}"`, `"C:\\\\" {"apiKey":"${v}"}`, `"a\\"b" "client_secret" : "${v}"`]) assert.ok(!printedKey(`${line}\n`).got.includes(v), line.replace(v, '<V>'));
+});
