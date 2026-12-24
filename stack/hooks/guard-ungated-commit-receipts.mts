@@ -406,7 +406,15 @@ export function clearFile(text: string, m: RegExpExecArray): boolean {
 // `other`: a commit word stood in a push reading, in any role, which leaves a generic yes no push.
 export type Reading = { refused?: boolean, prRefused?: boolean, voided?: boolean, pr?: boolean, generic?: boolean, other?: boolean, turn?: boolean, only?: Set<string> | undefined };
 export const actFamily = (word: string) => (/^(?:commit|land)/i.test(word) ? 'commit' : /^merge/i.test(word) ? 'merge' : /\bPRs?\b|pull|^(?:open|create|raise|submit)/i.test(word) ? 'pr' : 'push');
+// A drive letter and its colon: the colon ends a clause, so a no before such a path would not reach its act word.
+const DRIVE_COLON = /(?<![\w.\\/])[a-z]:(?=[\\/])/gi;
+// A yes counts only where the words read as one without the drive letter too, and a no or a void of either reading stands.
 export function consentIn(text: string, gate: string | undefined, detail?: Reading | null | undefined) {
+  const said = consentRead(text, gate, detail);
+  const joined = text.replace(DRIVE_COLON, '');
+  return joined === text ? said : consentRead(joined, gate, detail) && said;
+}
+function consentRead(text: string, gate: string | undefined, detail?: Reading | null | undefined) {
   if (text.length > CONSENT_QUOTE_CAP || foreignQuote(text)) return false;
   const clean = text.replace(POSITIVE_IDIOM, (m) => ' '.repeat(m.length));
   const bounds = clauseBoundsOf(clean);
@@ -643,7 +651,6 @@ export function takenBack(answers: Answer[], question: string, yes: (question: s
 // is an OLDER message: a stopped noun ('hold off on the commit'), a change to be left uncommitted, and a sentence the gate
 // cannot read (another language, or past the cap while it names the act) each keep the route shut.
 export const leftUncommitted = (sentence: string) => { const keep = /\b(?:leave|keep)\b/i.exec(sentence); return !!keep && /\buncommitted\b/i.test(sentence.slice(keep.index)); };
-const DRIVE_COLON = /(?<![\w.\\/])[a-z]:(?=[\\/])/gi;
 function refusingAct(sentence: string): boolean {
   const clean = sentence.replace(POSITIVE_IDIOM, (m) => ' '.repeat(m.length));
   const bounds = clauseBoundsOf(clean);

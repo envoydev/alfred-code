@@ -150,6 +150,14 @@ test('a no is read past a drive letter as past a POSIX path', () => {
   assert.deepStrictEqual(read.filter((text) => !refusesCommit(text)), []);
 });
 
+test('a yes past a drive letter counts only where it is one without the letter', () => {
+  const noes = ['do not build in {P} or commit it', "don't take {P} with you when you commit and push", 'do not run {P} before you commit'];
+  const at = ['/tmp/wt-1', 'C:\\a\\wt-1', 'C:/a/wt-1'];
+  assert.deepStrictEqual(noes.flatMap((form) => at.map((p) => form.replace('{P}', p))).filter((text) => consentIn(text, 'COMMIT-GATE') || commits(message(text))), []);
+  const yeses = ['commit C:\\a\\x.ts', 'commit C:/a/x.ts', 'fix C:\\a\\x and commit', 'commit the change in C:\\a\\wt-1'];
+  assert.deepStrictEqual(yeses.filter((text) => !consentIn(text, 'COMMIT-GATE')), []);
+});
+
 for (const text of NOTHING) {
   test(`refused: ${text}`, () => {
     assert.equal(consentIn(text, 'COMMIT-GATE'), false, 'consentIn');
