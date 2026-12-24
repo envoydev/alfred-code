@@ -110,10 +110,11 @@ const asksWork = (sentence: string): boolean => !AND_I_RE.test(sentence) && (NEX
 const PATH_RE = /`[^`\n]+`|(?<![\w.\\/])(?:[~.]{0,2}[\\/])?[\w.@-]*[\\/][\w.@\\/-]*\w|\b[\w-]+\.(?:[cm]?[jt]sx?|json|md|ya?ml|toml|lock|css|scss|html?|py|cs|csproj|sql|sh|ps1|txt|env|xml|ini|cfg)\b|(?<!\w)\.[a-z][\w-]+\b/g;
 // A slash in these joins two words and names no path.
 const WORD_PAIRS = new Set(['n/a', 'and/or', 'yes/no', 'either/or']);
-// A second reading of a path: a quoted text shaped as a path of its own, and a path with a drive letter, each whole.
+const WORD_PAIR_RE = /(?<![\w.\\/-])(?:n\/a|and\/or|yes\/no|either\/or)(?![\w\\/-])/g;
+// A second reading of a path: a quoted text holding a slash or a backslash outside those, and a path with a drive
+// letter, each whole.
 // Every class stops at the next quote of its own kind, and a quote inside a word ('don't', 12") opens and ends none.
 const QUOTED_RE = /(?<![\w'"])(?:"[^"\n]*"|'[^'\n]*'|“[^“”\n]*”|„[^„“”\n]*[“”]|«[^«»\n]*»)(?![\w'"])/g;
-const OWN_PATH_RE = /^(?:[\\/~]|\.\.?[\\/]|[a-z]:)|\\/;
 const DRIVE_PATH_RE = /(?<![\w.\\/])[a-z]:[\\/](?:[\w.@~$+\\/-]*[\w~$\\/])?/g;
 const CONTRACTIONS: [RegExp, string][] = [
     [/[’‘´]/g, "'"], [/\bwon'?t\b/g, 'will not'], [/\bcan(?:'t|not|t)\b/g, 'can not'], [/\bdon'?t\b|\bdonot\b/g, 'do not'],
@@ -125,7 +126,7 @@ function plain(text: string, wide: boolean): string
 {
     const lower = CONTRACTIONS.reduce((now, [from, to]) => now.replace(from, to), text.toLowerCase());
     const bare = lower.replace(/<\/?[a-z][^<>\n]*>/g, '. ');
-    const named = wide ? bare.replace(QUOTED_RE, (quoted) => (OWN_PATH_RE.test(quoted.slice(1, -1).trim()) ? ' pathx ' : quoted)).replace(DRIVE_PATH_RE, ' pathx ') : bare;
+    const named = wide ? bare.replace(QUOTED_RE, (quoted) => (/[\\/]/.test(quoted.replace(WORD_PAIR_RE, '')) ? ' pathx ' : quoted)).replace(DRIVE_PATH_RE, ' pathx ') : bare;
     return named.replace(PATH_RE, (found) => (WORD_PAIRS.has(found.replace(/^`|`$/g, '')) ? found : ' pathx ')).replace(/[ \t]+/g, ' ');
 }
 
