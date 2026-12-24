@@ -155,9 +155,13 @@ test('a quoted word with a slash, and four fixed terms, are no path', () =>
     const nothing = ['n/a', 'and/or', 'yes/no', 'either/or'].flatMap((term) => [`"${term}"`, `'${term}'`, `\`${term}\``, term]).flatMap((term) =>
         [`ignore the ${term} rows in the report`, `skip the ${term} case`, `leave out the ${term} rows`, `keep ${term} in the text`]);
     nothing.push('ignore the "n/a" rows in the report', 'leave the "yes/no" question out', 'keep the "and/or" wording');
+    // another sentence names the path
+    nothing.push('ignore the n/a rows. the code is in src/x', 'keep yes/no in the text\nsee src/x for the list');
     assert.deepStrictEqual(nothing.filter((text) => { const got = heard(text); return got.standing || got.stop; }), []);
     const held = ['do not touch src/yes/no.ts', 'do not touch ./n/a', 'keep "C:\\My Files\\x"', 'keep "./a b/x"', 'keep "../a b/x"', 'keep "~/a b/x"', 'keep "src\\my files"', 'keep a/b',
-        'leave "src/my files" alone', 'keep "docs/old notes"', 'do not touch "my app/src"', 'leave "src/yes/no files" alone', 'skip the "a/b" case', 'keep "a/b" and go on'];
+        'leave "src/my files" alone', 'keep "docs/old notes"', 'do not touch "my app/src"', 'leave "src/yes/no files" alone', 'skip the "a/b" case', 'keep "a/b" and go on',
+        // a term beside a path in one sentence, and a term that is a file's name
+        'leave n/a and src/x alone', 'keep n/a and src/x', 'keep yes/no and "my app/src"', 'leave "yes/no.ts" alone', 'keep "yes/no.ts"', 'keep \'either/or.txt\'', 'leave "n/a.md" alone'];
     assert.deepStrictEqual(held.filter((text) => !heard(text).standing), []);
 });
 

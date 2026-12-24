@@ -108,9 +108,11 @@ const asksWork = (sentence: string): boolean => !AND_I_RE.test(sentence) && (NEX
 
 // A path starts after no slash of its own, so a long run of slashes is read once and not from each of its places.
 const PATH_RE = /`[^`\n]+`|(?<![\w.\\/])(?:[~.]{0,2}[\\/])?[\w.@-]*[\\/][\w.@\\/-]*\w|\b[\w-]+\.(?:[cm]?[jt]sx?|json|md|ya?ml|toml|lock|css|scss|html?|py|cs|csproj|sql|sh|ps1|txt|env|xml|ini|cfg)\b|(?<!\w)\.[a-z][\w-]+\b/g;
-// A slash in these joins two words and names no path.
+// A slash in these joins two words and names no path, in a sentence that names no other. With an extension one is a file.
 const WORD_PAIRS = new Set(['n/a', 'and/or', 'yes/no', 'either/or']);
-const WORD_PAIR_RE = /(?<![\w.\\/-])(?:n\/a|and\/or|yes\/no|either\/or)(?![\w\\/-])/g;
+const WORD_PAIR_RE = /(?<![\w.\\/-])(?:n\/a|and\/or|yes\/no|either\/or)(?![\w\\/-]|\.\w)/g;
+// Kept in the split: a sentence ends at its mark before a blank, or at a line's end.
+const SENTENCE_END_RE = /((?:[.!?;](?=\s|$)|\n)+)/;
 // A second reading of a path: a quoted text holding a slash or a backslash outside those, and a path with a drive
 // letter, each whole.
 // Every class stops at the next quote of its own kind, and a quote inside a word ('don't', 12") opens and ends none.
@@ -127,7 +129,11 @@ function plain(text: string, wide: boolean): string
     const lower = CONTRACTIONS.reduce((now, [from, to]) => now.replace(from, to), text.toLowerCase());
     const bare = lower.replace(/<\/?[a-z][^<>\n]*>/g, '. ');
     const named = wide ? bare.replace(QUOTED_RE, (quoted) => (/[\\/]/.test(quoted.replace(WORD_PAIR_RE, '')) ? ' pathx ' : quoted)).replace(DRIVE_PATH_RE, ' pathx ') : bare;
-    return named.replace(PATH_RE, (found) => (WORD_PAIRS.has(found.replace(/^`|`$/g, '')) ? found : ' pathx ')).replace(/[ \t]+/g, ' ');
+    const isPair = (found: string) => WORD_PAIRS.has(found.replace(/^`|`$/g, ''));
+    // every other path first, so a code span is whole before the sentences are cut
+    const marked = named.replace(PATH_RE, (found) => (isPair(found) ? found : ' pathx '));
+    const pairs = (sentence: string) => (sentence.includes('pathx') ? sentence.replace(PATH_RE, ' pathx ') : sentence);
+    return marked.split(SENTENCE_END_RE).map(pairs).join('').replace(/[ \t]+/g, ' ');
 }
 
 const stops = (sentence: string): boolean =>
