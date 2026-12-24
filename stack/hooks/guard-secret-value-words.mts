@@ -290,7 +290,9 @@ export const KEY_FILE = '.mcps-secrets';
 export const DOTENV_FILE = /^\.env(?:\..+)?$/i;
 export const KEYSTORE_FILE = /\.(?:p12|pfx|jks|jceks|keystore|bks|kdbx)$|^\.mylogin\.cnf$|^(?:credentials|access_tokens)\.db$/i;
 const PEM_BEGIN_LINE = /^\s*-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\s*$/;
-export const GPG_PRIVATE = /^\s*(?:Key:\s*)?\((?:\d+:)?(?:protected-)?private-key\b/m;
+// Blanks of its own line only before the words: `^` stands after every `\r` too, so a run of them read from each of its
+// places cost the square of its length (review M2). A key behind blank lines is found from its own line start.
+export const GPG_PRIVATE = /^[^\S\n\r\u2028\u2029]*(?:Key:\s*)?\((?:\d+:)?(?:protected-)?private-key\b/m;
 const PPK_HEAD = /^PuTTY-User-Key-File-\d+:/;
 export const HCL_BLOCK = /^\s*([\w-]+)((?:\s+"[^"]*")*)\s*\{\s*$/;
 const YAML_KEY_LINE = /^\s*(?:"[^"]*"|'[^']*'|[^\s#'"{}[\]|>!&*%@,=][^#=]*?)(?<!\s)\s*:(?:\s|$)/;

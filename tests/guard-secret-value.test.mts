@@ -3114,3 +3114,13 @@ test('review M1: a bare JSON string is read in one pass, and a pair in it or bes
   const v = 'Jq9' + 'pairs'.repeat(2);
   for (const line of [`{"password": "${v}"}`, `say \\"password": "${v}"`, `"C:\\\\" {"apiKey":"${v}"}`, `"a\\"b" "client_secret" : "${v}"`]) assert.ok(!printedKey(`${line}\n`).got.includes(v), line.replace(v, '<V>'));
 });
+
+// Review M2: a `\r` ends a line for `^`, so a blank run read from each of its lines cost the square of its length.
+test('review M2: a long run of carriage returns is read in one pass, and a GnuPG key behind one is still hidden', () => {
+  const run = '\r'.repeat(300_000);
+  const started = Date.now();
+  assert.strictEqual(printedKey(`a${run}b\n`).got, `a${run}b\n`);
+  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
+  const v = 'Gp9' + 'gnupg'.repeat(2);
+  for (const lead of ['', '  ', 'Key: ', '\r\r\r', 'x\n\n  ']) assert.ok(!printedKey(`${lead}(private-key (rsa (d ${v})))\n`).got.includes(v), JSON.stringify(lead));
+});
