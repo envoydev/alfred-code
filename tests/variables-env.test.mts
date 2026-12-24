@@ -606,8 +606,9 @@ test('env: no repository is ignored, with the route', () =>
 test('env: status and the guard agree on whether the key is honoured, and on each entry it refuses', async () =>
 {
     const { userAllowances } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
-    // `~\foo` is a relative path off win32 (the guard expands `~\` there only); `/` is a root; `/a` stands.
-    const entries = ['/a', '~\\foo', '/'];
+    // `~\foo` is a relative path off win32 (the guard expands `~\` there only); `/` is a root; `/aa` stands. Not a one-letter
+    // folder: on win32 `/a` is Git Bash's spelling of drive A, a filesystem root.
+    const entries = ['/aa', '~\\foo', '/'];
     const noted = (notes: string[]): string[] => notes.filter((n) => n.startsWith(`!! variables: ${KEY} entry `));
     for (const held of ['untracked', 'tracked', 'norepo', 'git-missing'] as const)
     {
@@ -663,10 +664,10 @@ test('env: a refused entry is a note', () =>
 
 test('env: an entry Claude Code may still ask about', () =>
 {
-    const p = allowProject({ [KEY]: ['/a'] });
-    const NOTE = '-- variables: AllowWriteOutside entry /a is not in permissions.additionalDirectories - Claude Code may still ask; add it in .claude/settings.local.json';
+    const p = allowProject({ [KEY]: ['/aa'] });
+    const NOTE = '-- variables: AllowWriteOutside entry /aa is not in permissions.additionalDirectories - Claude Code may still ask; add it in .claude/settings.local.json';
     assert.ok(read(p).notes.includes(NOTE));
-    fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['/a'] } }));
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['/aa'] } }));
     assert.ok(!read(p).notes.some((n) => n.includes('additionalDirectories')), 'listed there, no note');
     fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['/elsewhere'] } }));
     assert.ok(read(p).notes.includes(NOTE), 'another folder there, the note stays');
@@ -678,7 +679,7 @@ test('env: an entry Claude Code may still ask about', () =>
     fs.writeFileSync(path.join(home.root, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['~/zz-allow-probe'] } }));
     assert.ok(!read(home).notes.some((n) => n.includes('additionalDirectories')), 'a ~ folder covers the entry below it');
     // an ignored key opens nothing, so it has no hint to give
-    assert.ok(!read(allowProject({ [KEY]: ['/a'] }, 'tracked')).notes.some((n) => n.includes('additionalDirectories')));
+    assert.ok(!read(allowProject({ [KEY]: ['/aa'] }, 'tracked')).notes.some((n) => n.includes('additionalDirectories')));
 });
 
 test('env: the env key names the key it merges with', () =>
