@@ -3070,7 +3070,7 @@ test('review C1: a PostToolUse call with a missing, empty or broken helper is wi
       assert.ok(!r.stdout.includes(v), `${how}, ${what}: the value`);
       const out = JSON.parse(r.stdout).hookSpecificOutput;
       assert.strictEqual(out.hookEventName, 'PostToolUse');
-      assert.match(out.updatedToolOutput.stdout, /^The command ran\. Check the files it changed before you run it again\. output withheld: .*did not load.*\/alfred-code:update/, `${how}, ${what}`);
+      assert.match(out.updatedToolOutput.stdout, /^The command ran\. Check the files it changed before you run it again\. output withheld: .*did not load.*claude plugin update alfred-code@envoydev.*restart/, `${how}, ${what}`);
       assert.deepStrictEqual([out.updatedToolOutput.stderr, out.updatedToolOutput.isImage], ['', false], `${how}, ${what}`);
     }
     for (const input of silent) assert.deepStrictEqual([call(input).status, call(input).stdout], [0, ''], `${how}: ${input.slice(0, 40)}`);
@@ -3123,4 +3123,38 @@ test('review M2: a long run of carriage returns is read in one pass, and a GnuPG
   assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
   const v = 'Gp9' + 'gnupg'.repeat(2);
   for (const lead of ['', '  ', 'Key: ', '\r\r\r', 'x\n\n  ']) assert.ok(!printedKey(`${lead}(private-key (rsa (d ${v})))\n`).got.includes(v), JSON.stringify(lead));
+});
+
+// Round 2, R1: an empty prelude is a missing one, and a run that rejects is withheld too.
+test('review R1: an empty prelude, or a run that rejects, never lets the output through', () => {
+  const v = 'Rr1' + 'broken'.repeat(2);
+  const post = JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'echo' }, tool_response: { stdout: `DB_PASSWORD=${v}\n`, stderr: '', interrupted: false, isImage: false } });
+  const pre = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } });
+  const spoils: [string, string, string][] = [
+    ['an empty prelude', 'hook-prelude.mts', ''],
+    ['a run that rejects', 'guard-secret-value-command.mts', "export const ran = Promise.resolve().then(() => { throw new Error('broken'); });\n"],
+    ['a run that rejects with its payload read', 'guard-secret-value-steps.mts', "export const postRun = () => { throw new Error('broken'); };\nexport const withSensitiveRun = () => {};\n"],
+  ];
+  for (const [how, file, text] of spoils) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'rejects-'));
+    fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text);
+    const call = (input: string) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { input, encoding: 'utf8' });
+    const r = call(post);
+    assert.strictEqual(r.status, 0, `${how}: ${r.stderr}`);
+    assert.ok(!r.stdout.includes(v), `${how}: the value`);
+    assert.match(JSON.parse(r.stdout).hookSpecificOutput.updatedToolOutput.stdout, /<set \(\d+ chars\)>|output withheld/, how);
+    if (how === 'an empty prelude') assert.notStrictEqual(call(pre).status, 1, `${how}: PreToolUse`);
+  }
+});
+
+// Round 2, R6: the stand-down of the fallback asks about the call's own session, as the command file's does.
+test('review R6: the fallback stands down by the session of the call', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'twin-'));
+  fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+  fs.rmSync(path.join(dir, 'guard-secret-value-command.mts'));
+  fs.writeFileSync(path.join(dir, 'hook-prelude.mts'), "export const standDown = (h: string, e?: unknown, a?: unknown, o?: { call?: { session?: string } }) => o?.call?.session === 'twin';\n");
+  const call = (session: string) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { input: JSON.stringify({ hook_event_name: 'PostToolUse', session_id: session, tool_name: 'Bash', tool_response: { stdout: 'x' } }), encoding: 'utf8' });
+  assert.strictEqual(call('twin').stdout, '');
+  assert.match(call('other').stdout, /output withheld/);
 });

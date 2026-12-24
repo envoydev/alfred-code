@@ -105,6 +105,7 @@ test('the guard entries carry one ask fallback, equal but for the guard name', (
     assert.ok(first && first.includes('askOrBlock'), 'the fallback asks through the prelude');
     for (const body of rest) assert.equal(body, first);
     // The secret guard masks an output after its call too, so its fallback also withholds one (review C1). Its ask is the shared one.
-    const asks = (body: string): string => body.slice(body.indexOf('    let off = false;')).replace(/\n    if \(post\)\n    \{[\s\S]*?\n    \}/, '');
+    // ...and it stands down by the session of its call (round 2, R6)
+    const asks = (body: string): string => body.slice(body.indexOf('    let off = false;')).replace(/, undefined, undefined, \{ call: .*? \}\)/, ')').replace(/\n    if \(post\)\n    \{[\s\S]*?\n    \}/, '');
     assert.equal(asks(bodyOf('guard-secret-value')), asks(first));
 });

@@ -3,6 +3,8 @@
 // @ts-check
 'use strict';
 // guard-secret-value.js - the entry a user's Node starts by path: it checks the Node floor, then loads guard-secret-value-command.mts, whose command blocks run when this file is the process's entry.
+// The repair runs in the user's own terminal, where no hook runs: every Bash output here is withheld while the code is broken.
+const REPAIR = 'Repair it in your own terminal: claude plugin update alfred-code@envoydev. If that says it is the newest already, claude plugin uninstall alfred-code@envoydev, then claude plugin install alfred-code@envoydev, each with --scope <this install\'s scope>. Then restart Claude Code.';
 // The masker runs after the command, and a PostToolUse hook that fails leaves the output as printed. So on an old Node it
 // answers that call itself, before the floor lines below exit. It runs there on any Node from 10.
 const nodeParts = /** @type {[number, number]} */ (process.versions.node.split('.').map(Number));
@@ -21,6 +23,20 @@ let loaded = false;
 try { module.exports = require('./guard-secret-value-command.mts'); loaded = true; }
 catch { /* the command did not load: the fallback below asks for a call this entry would have judged */ }
 if (!loaded) askWithoutCommand();
+// The command's run, where this file is the process's entry: one that rejects printed nothing, whatever the cause.
+else if (require.main === module && process.argv.length <= 2 && module.exports.ran) module.exports.ran.catch(withholdRejected);
+
+/** @param {unknown} error */
+function withholdRejected(error)
+{
+    // none yet, or none the command can hand over: withheld, as a payload that cannot be read is
+    /** @type {any} */
+    const payload = (module.exports.lastPayload && module.exports.lastPayload()) || null;
+    const event = payload ? String(payload.hook_event_name) : '';
+    if (event === 'PreToolUse' || event === 'SessionStart' || event === 'PostToolUseFailure') throw error;
+    withhold(payload, 'the guard\'s code failed, so it could not mask it. ' + REPAIR);
+    throw error;
+}
 
 // Answers a PostToolUse call with the withheld text and exits 0. A payload that cannot be read, or that names no known
 // event, is answered the same way. Every other call returns, and the floor lines fail it.
@@ -118,11 +134,11 @@ function askWithoutCommand()
     const post = process.argv.length <= 2 && !answersNothing(payload, raw) && (event === '' || event === 'undefined' || event === 'PostToolUse' || event === 'postToolUse');
     if (!post && event !== 'PreToolUse') process.exit(0);
     let off = false;
-    try { off = require('./hook-prelude.mts').standDown('guard-secret-value'); } catch { /* an install without the prelude keeps the guard running */ }
+    try { off = require('./hook-prelude.mts').standDown('guard-secret-value', undefined, undefined, { call: { session: payload ? payload.session_id : undefined } }); } catch { /* an install without the prelude keeps the guard running */ }
     if (off) process.exit(0);
     if (post)
     {
-        withhold(payload, 'the guard\'s code did not load, so it could not mask it. Run /alfred-code:update to repair it.');
+        withhold(payload, 'the guard\'s code did not load, so it could not mask it. ' + REPAIR);
         process.exit(0);
     }
     const text = 'guard-secret-value could not finish its check (its code did not load), so this call was not judged.';

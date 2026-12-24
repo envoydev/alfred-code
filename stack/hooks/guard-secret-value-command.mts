@@ -50,6 +50,7 @@ if (IS_MAIN) {
   let off = false;
   try {
     const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+    if (typeof prelude.envOf !== 'function') throw new Error('an empty prelude is a missing one');
     guardSecretValueState.envOf = prelude.envOf;
     // The twin yield waits for the payload's session (E-batch final review M1): a twin wired mid-session never stands it down.
     off = prelude.standDown('guard-secret-value', undefined, undefined, { twin: false });
@@ -265,7 +266,10 @@ try { ({ isShellTool } = require(pathMod.join(import.meta.dirname, 'shell-writes
 // header keeps the block). Without the prelude nothing is short-lived: the check blocks as it always did.
 let shortLivedLinks: (raw: string) => ShortLink[] = () => [];
 let withoutShortLived: (text: string) => string = (text) => text;
-try { ({ shortLivedLinks, withoutShortLived } = require(pathMod.join(import.meta.dirname, 'hook-prelude.mts')) as typeof import('./hook-prelude.mts')); } catch { /* blocks as before */ }
+try {
+  const prelude = require(pathMod.join(import.meta.dirname, 'hook-prelude.mts')) as typeof import('./hook-prelude.mts');
+  if (typeof prelude.shortLivedLinks === 'function') ({ shortLivedLinks, withoutShortLived } = prelude);
+} catch { /* blocks as before */ }
 function shortLivedFetch(raw: string): ShortLink[] | null {
   const links = shortLivedLinks(raw);
   if (!links.length || SECRET_SHAPE.test(withoutShortLived(raw))) return null;
@@ -489,4 +493,6 @@ if (guardSecretValueState.payload.tool_name === 'Grep') {
 process.exit(0);
 }
 
+// for the entry, where the run rejects: the payload it read, to tell which event it answers
+export const lastPayload = (): Payload => guardSecretValueState.payload;
 export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(main) : undefined;
