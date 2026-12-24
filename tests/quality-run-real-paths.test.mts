@@ -104,3 +104,33 @@ test('a plan with no session id says that nothing tells two sessions apart', () 
     assert.match(run(root, '', loop('code')).out.join('\n'), note);
     assert.doesNotMatch(run(install(box()), 's1', loop('code')).out.join('\n'), note);
 });
+
+test('a linked project whose real folder cannot be written is planned, and the call says who cannot see it', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, (t) =>
+{
+    const dir = box();
+    const real = install(path.join(dir, 'elsewhere'), { parent: '..' });
+    const root = install(path.join(dir, 'ws'), { children: ['app', 'linked'], includedChildren: ['app', 'linked'] });
+    install(path.join(root, 'app'), { parent: '..' });
+    link(real, path.join(root, 'linked'));
+    fs.mkdirSync(path.join(real, '.alfred', 'state'), { recursive: true });
+    fs.chmodSync(path.join(real, '.alfred', 'state'), 0o555);
+    t.after(() => fs.chmodSync(path.join(real, '.alfred', 'state'), 0o755));
+    const got = run(root, 's1', loop('code app, linked'));
+    const said = got.out.join('\n');
+    assert.strictEqual(got.code, 0, got.err);
+    assert.doesNotMatch(said, /was not written/);
+    assert.strictEqual(said.split(`a session in ${real} cannot see this run`).length, 2, said);
+    assert.strictEqual(run(root, 's1', ['next', idOf(got.out)]).code, 0);
+});
+
+test('a moved project whose old path stands again keeps its open run', () =>
+{
+    const dir = box();
+    const old = install(path.join(dir, 'two'));
+    const id = idOf(run(old, 's1', loop('code')).out);
+    const moved = path.join(dir, 'two-old');
+    fs.renameSync(old, moved);
+    install(old);
+    const got = run(moved, 's1', ['next', id]);
+    assert.strictEqual(got.code, 0, got.err);
+});

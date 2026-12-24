@@ -79,7 +79,8 @@ const isRun = (value: unknown, id: string): value is Run =>
         && Array.isArray(run.units) && run.units.every((u) => u && typeof u.n === 'number' && texts(u.root, u.project, u.part, u.state) && listOfText(u.leave) && listOfText(u.answers)));
 };
 // The run's root is where its file lies: a root that was renamed or moved takes its units along. Where the root it was planned
-// under still stands elsewhere (a data folder two projects share), the run stays that root's: `root` then differs from the one asked.
+// under still stands elsewhere and keeps its runs in this same folder (a data folder two projects share), the run stays that
+// root's: `root` then differs from the one asked.
 export function readRun(root: string, id: string): Run | null
 {
     if (!isRunId(id)) return null;
@@ -87,7 +88,8 @@ export function readRun(root: string, id: string): Run | null
     {
         const run: unknown = JSON.parse(fs.readFileSync(path.join(runsDir(root), `${id}.json`), 'utf8'));
         if (!isRun(run, id)) return null;
-        if (typeof run.home === 'string' && layout.pathKey(run.home) !== layout.pathKey(root) && fs.existsSync(run.home))
+        if (typeof run.home === 'string' && layout.pathKey(run.home) !== layout.pathKey(root) && fs.existsSync(run.home)
+            && layout.pathKey(runsDir(run.home)) === layout.pathKey(runsDir(root)))
         {
             run.root = run.home;
             return run;
@@ -220,22 +222,35 @@ export function refusedOf(root: string, me: string): string
 }
 export function clearRefused(root: string, me: string): void { if (me) try { fs.rmSync(refusedFile(root, me), { force: true }); } catch { /* the sweep takes it */ } }
 // '' when the file stands; else why it does not. Written beside and renamed, so a reader never sees half a file.
-export function writeRun(root: string, run: Run): string
+export function writeRun(root: string, run: Run, note: (line: string) => void = () => {}): string
 {
     const file = path.join(runsDir(root), `${run.id}.json`);
     const temp = `${file}.${process.pid}.tmp`;
-    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(temp, `${JSON.stringify(run, null, 2)}\n`); fs.renameSync(temp, file); point(root, run); return ''; }
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(temp, `${JSON.stringify(run, null, 2)}\n`); fs.renameSync(temp, file); }
     catch (err) { try { fs.rmSync(temp, { force: true }); } catch { /* nothing was written */ } return (err as Error).message; }
+    point(root, run, note);
+    return '';
 }
+const unseen = new Set<string>();
 // A unit reached through a link is also named in the data of its real folder: a session there reads no run file of this root.
-function point(root: string, run: Run): void
+// The run file stands whether or not this can be written, so a failure is one note a call and no error.
+function point(root: string, run: Run, note: (line: string) => void): void
 {
     for (const unit of run.units)
     {
         const real = layout.realpathOrSelf(unit.root);
         if (real === unit.root || runsDir(real) === runsDir(root)) continue;
-        fs.mkdirSync(runsDir(real), { recursive: true });
-        fs.writeFileSync(path.join(runsDir(real), `${run.id}.at`), root);
+        try
+        {
+            fs.mkdirSync(runsDir(real), { recursive: true });
+            fs.writeFileSync(path.join(runsDir(real), `${run.id}.at`), root);
+        }
+        catch (err)
+        {
+            if (unseen.has(real)) continue;
+            unseen.add(real);
+            note(`note: a session in ${real} cannot see this run (${(err as NodeJS.ErrnoException).code || (err as Error).message})`);
+        }
     }
 }
 // The runs of other roots that name this folder so. One whose file is gone or cannot be read says nothing here: its root holds it.

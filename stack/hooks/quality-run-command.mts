@@ -32,7 +32,7 @@ function holdCheck(here: Here, run: Run, after: Stamp | null, me: string): strin
 // Where the write fails the whole list goes behind the note, with what this call was told.
 function save(run: Run): boolean
 {
-    const why = writeRun(run.root, run);
+    const why = writeRun(run.root, run, say);
     if (why) { say(notWritten(why)); sayState(run, true, true); }
     return !why;
 }
@@ -41,7 +41,7 @@ function save(run: Run): boolean
 function claim(here: Here, run: Run, after: Stamp | null, undo: () => void): { lost: boolean; notes: string[] }
 {
     const notes = holdCheck(here, run, after, run.session);
-    const why = writeRun(run.root, run);
+    const why = writeRun(run.root, run, say);
     const kept = why ? null : readRun(run.root, run.id);
     if (kept && kept.session !== run.session) return refuse(`run ${run.id} was resumed by another session at the same moment: it goes on there`);
     const late = holdsOn(here, run, after).held;
@@ -318,7 +318,7 @@ function release(id: string): void
     {
         const run = ownRun(here, ['release', id], id);
         if (typeof run === 'string') return refuse(`the run file ${run}, so no session can go on with run ${id}: go on here, or close with the command for what is left`);
-        const why = writeRun(run.root, { ...run, released: new Date().toISOString() });
+        const why = writeRun(run.root, { ...run, released: new Date().toISOString() }, say);
         if (why) return refuse(`the run file cannot be written (${why}), so no session can go on with run ${id}: ${openOf(run)}. Go on here, or close with the command for them`);
         say(handOffLine(run));
     });
