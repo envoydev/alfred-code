@@ -17,8 +17,12 @@ import type { Payload, Row } from './hook-prelude-constants.mts';
 const TRANSCRIPT_WINDOWS = [256 * 1024, 8 * 1024 * 1024];
 export function transcriptField(file: string, key: string): string | null
 {
-    let size: number;
-    try { size = fs.statSync(file).size; } catch { return null; }
+    let found: fs.Stats;
+    try { found = fs.statSync(file); } catch { return null; }
+    // A folder is no transcript. POSIX fails the read of one by itself; Windows gives it size 0 and reads nothing, which
+    // passed for an empty file in the strict read.
+    if (found.isDirectory()) throw Object.assign(new Error('EISDIR: the transcript path is a folder'), { code: 'EISDIR' });
+    const size = found.size;
     for (const span of TRANSCRIPT_WINDOWS)
     {
         const start = Math.max(0, size - span);
