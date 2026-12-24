@@ -134,8 +134,11 @@ function lineRedactor(): LineRedactor {
     const shown = line(raw);
     return { shown, values: took, count: masked - from };
   };
-  // Whether every value one reading took stands inside a value the other took.
-  const covers = (one: { values: string[] }, other: { values: string[] }) => other.values.every((v) => one.values.some((w) => w.includes(v)));
+  // Whether every value one reading took stands inside a value the other took, and is shown no more often: a value on
+  // the line twice may be taken at one place only.
+  type Reading = ReturnType<typeof reading>;
+  const times = (shown: string, v: string) => shown.replace(/<set \(\d+ chars\)>/g, '<>').split(v).length;
+  const covers = (one: Reading, other: Reading) => other.values.every((v) => one.values.some((w) => w.includes(v)) && times(one.shown, v) <= times(other.shown, v));
   // A line with a search's prefix has two readings, whole and past the prefix, and each can see a value the other does
   // not: a later pair on the line made the whole reading count as done, and a value holding `-` or `:` looks like a
   // prefix. The two are never merged: the reading that covers the other stands as it is, and where neither does, what
@@ -155,8 +158,10 @@ function lineRedactor(): LineRedactor {
     const past = reading(rest);
     const moved = was.file !== file || was.gpg !== gpg || was.ppk !== ppk;
     restore(after);
-    if (moved || past.shown === rest || covers(whole, past)) return whole.shown;
-    if (covers(past, whole)) { masked = was.masked + past.count; return m[0] + past.shown; }
+    if (moved || past.shown === rest) return whole.shown;
+    const prefixed = { ...past, shown: m[0] + past.shown };
+    if (covers(whole, prefixed)) return whole.shown;
+    if (covers(prefixed, whole)) { masked = was.masked + past.count; return prefixed.shown; }
     masked = was.masked + 1;
     const cr = raw.endsWith('\r') ? '\r' : '';
     // a value of the whole reading that reaches into the prefix leaves no part of the line to keep

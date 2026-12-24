@@ -3169,6 +3169,14 @@ test('review R2: where neither reading of a hit covers the other, nothing past t
   }
 });
 
+test('review R2: a value that stands twice on a hit is shown by neither place', () => {
+  const v = 'Tw2' + 'twice'.repeat(2);
+  for (const line of [`docs/a.md-9-user=http://u:${v}@h/x;db_password = http://u:${v}@h/x`, `db_password=http://u:${v}@h/x;apiKey = http://u:${v}@h/x`]) {
+    const got = printedKey(`${line}\n`).got;
+    assert.ok(!got.includes(v), got);
+  }
+});
+
 test('review R3: a search hit never loses its path, line number, host or user', () => {
   for (const [line, value] of [
     ['docker/postgres.yml:3:  url: host=postgres user=postgres password=postgres', 'postgres'],
