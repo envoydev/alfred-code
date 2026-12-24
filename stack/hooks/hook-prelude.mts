@@ -106,12 +106,12 @@ export { IDLE_GAP_MS, SESSION_ID_RE, idleFloor, isIdleNotice, localOnlyRow, idle
     shortLivedLinks, withoutShortLived, printMode, unattended, unattendedStrict, cursorHost, ASKED_PREFIX, pushLine, GUARD_CLASSES, classOf,
     guardLevel, awayNow, heardLately, SECRET_SHAPE, redactShapes } from './hook-prelude-host.mts';
 export { transcriptField, AWAY_AFTER_MS, userAway, harnessPrompt, ASK_TIMEOUT_RE, askTimedOut } from './hook-prelude-transcript.mts';
-export { autoRunStanding, autoLasts, approvalStamp, autoStampLive, byUser, typedAutoEvent, autoStampVerified } from './hook-prelude-approval.mts';
+export { autoRunStanding, autoLasts, approvalStamp, autoStampLive, byUser, answerSource, typedAutoEvent, autoStampVerified } from './hook-prelude-approval.mts';
 export { FLOW_FAMILY_RE, modeFlags, otherSessionLive, autoRunRefusal, autoRunFor } from './hook-prelude-modes.mts';
 export { flowEndStep, pluginWalkOf, pluginWalkNow, COMPACT_SAID, runMarkerFile, runMarkerSkill, writeRunMarker } from './hook-prelude-flow.mts';
 export { actOf, runIdOf, parkedFile, parkAct, parkedRows, parkedHeldFile, clearParked } from './hook-prelude-park.mts';
 export { verdictFields, blockVerdict, askOrBlock, blockExitCode, cursorStandDown, standDown } from './hook-prelude-verdict.mts';
 export { stopMarkerFile, stopHeldThisCycle, markStopHeld, STALE_MS, SWEEP_EVERY_MS, sweepStamp, leavesProject, sweepStale, capLog } from './hook-prelude-stop.mts';
 export { SCAN_LIMITS, scanBudget, tempRoots, gitSafe, askTimeoutMarker, toolResultOf, declinedByUser, bareSkill, reviewKind,
-    QUALITY_TOPICS, qualityPart, REVIEW_SKILL, REVIEW_SEAT, codeReviewCall, reviewTargets, reviewCovers, briefTargets,
+    QUALITY_TOPICS, qualityParts, outcomeParts, reviewsMet, reviewsAsked, reviewsRead, REVIEW_SKILL, REVIEW_SEAT, codeReviewCall, reviewTargets, reviewCovers, briefTargets,
     REVIEW_PROOF, reviewProof, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview, HOUSE_DASH } from './hook-prelude-review.mts';

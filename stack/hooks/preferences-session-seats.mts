@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'path';
 import type { Context, HookInput, Marks, SeatDocs, SeatFile } from './preferences-session-types.mts';
 import { ARCH_SEAT, CODE_DOCS, JUDGE, READ_ONLY_BUILTINS, RUN_NAME, SEAT_ALL_TOOLS, SEAT_DISALLOWED_ENTRY, SEAT_EDIT_TOOL, SEAT_FRONTMATTER, SEAT_TOOLS_ENTRY, STAMP_BYTES, STAMP_COPY_ROUTE, seatDenies } from './preferences-session-consts.mts';
-import { prelude } from './preferences-session-base.mts';
+import { layout, prelude, runStore } from './preferences-session-base.mts';
 
 
 // ---- who is handed what -------------------------------------------------------------------------------------------
@@ -69,8 +69,16 @@ export function recordRun(marks: Marks, run: string, input: HookInput): void {
   // An expansion with no command_args reads its topic from the typed prompt minus its command, as the start hook does (R124).
   const typedArgs = () => (typeof input.command_args === 'string' ? input.command_args : String(input.prompt || '').replace(/^\s*\/[A-Za-z0-9:_-]+\s*/, ''));
   const args = input.hook_event_name === 'UserPromptExpansion' ? typedArgs() : (input.tool_input || {}).args;
-  const part = p && typeof p.qualityPart === 'function' ? p.qualityPart(run, args) : '';
-  if (part) marks.part = part; else delete marks.part;
+  // A resume names no type: the run file's open ones are read, by the choice `quality-run.js resume` itself makes. None reads as every type.
+  const open = (skill: 'capture' | 'loop'): string[] | null => {
+    try {
+      const store = runStore();
+      return store && layout ? store.openParts(layout.sessionRoot(String(input.cwd || '')), skill, String(input.session_id || ''), /(?:^|\s)anyway(?:\s|$)/i.test(String(args ?? ''))) : null;
+    } catch { return null; }
+  };
+  const parts = p && typeof p.qualityParts === 'function' ? p.qualityParts(run, args, open) : [];
+  if (parts.length) marks.parts = parts; else delete marks.parts;
+  delete marks.part;
   // the call's id: a hook that refused the call (the built-in review's deny, the fresh-session hold) ends the run at its
   // first held read, where the record was made before anyone knew the call would run (review 2026-10-23)
   if (input.tool_use_id) marks.runId = String(input.tool_use_id); else delete marks.runId;

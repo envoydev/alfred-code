@@ -86,8 +86,10 @@ Read the arguments in this order.
    `\` or `.`, or a git URL, never matches.
 3. A match picks that part. A mode word next, `DELEGATED` or `INLINE` (case-insensitive), marks a calling flow: the
    part skips its run gate and its seats-or-inline ask and inherits that mode, and every word after it is the part's
-   own argument. A person may type the same form, and has then chosen. Without a mode word the rest is the part's own
-   argument. On the TYPED command the rest must fit the part's column above; when it does not, the whole text is a
+   own argument. On the architecture topic a caller may put `--project <absolute root>` right behind the mode word:
+   the part then runs for that project, as its reference says. A person may type the same form, and has then chosen.
+   Without a mode word the rest is the part's own argument. On the TYPED command the rest must fit the part's column
+   above; when it does not, the whole text is a
    NOTE for the project part, and the run's first line says so - 'Read as a note: <text>. To run the <part> part,
    type /capture-awareness <topic>.' A caller's Skill call (section 4) is never re-read as a note: its topic wins and
    the rest is its argument.
@@ -201,7 +203,8 @@ The chain:
 ## 4. Callers
 
 - A calling flow hands `<topic> <DELEGATED|INLINE> <target>`: the mode word right after the topic skips the part's run
-  gate and mode ask, and the part inherits the mode.
+  gate and mode ask, and the part inherits the mode. For a project of a workspace it hands
+  `architecture <DELEGATED|INLINE> --project <absolute root> <target>`.
 - A person may type `/capture-awareness <topic>` (init's capture rows print that form) and gets the part's run gate.
 
 ## 5. The close

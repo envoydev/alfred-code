@@ -1085,6 +1085,17 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     reviewer seat (`codeReviewRan`) - unless the receipt says `carried:`; a PUSH line names what is published and is not
     judged (a side agent's note and the user's ruling 'Need any review run', 2026-10-22: `VERIFIED the checkpoint` passed
     with no review at all).
+    `loop-quality` proves by the run files alone (`quality-run-proof.mts`, a `HOOK_ENGINES` engine the gate requires):
+    of every run this session took, the units in the act's repository that carry a recorded verdict (`quality-run.js set
+    <run id> <n> --verdict`, on the unit in work once it started) and are done, or in work in a run not handed off,
+    recorded by this session or an earlier taker. A result line of that type must stand in the transcript as a
+    cross-check and is never the proof: a count of printed lines was opened by a reprint or a closing line three reviews
+    running (2026-12-23). Against the edits each unit is a review of its own, as of its own verdict: of the unit's folder
+    less what it leaves out, a code or architecture unit covers the run's target (else the whole folder) and the test
+    files, a tests unit the test files alone, and a receipt line that names types counts the units of those types only
+    (one time for the whole run passed code edited between two verdicts). The consent order and the snapshots take the
+    loop call's start, as for the older loops, since the opening ask is answered before any verdict. Typed
+    by the code loop's 1.x name with words a run took, it is judged the same, else as the old code loop.
     The newest review of the code must also have STARTED after the last change to every file the commit takes in (2s
     slack, the receipt check's): its time is the transcript row's `timestamp` (`lastCodeReviewMs`; a plan review never
     counts), and a file whose mtime is later is named, `review-code` on it asked for (`editedAfterReview`). A file gone
@@ -1137,7 +1148,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     large change to one). Each line closes the NEWEST open review when it is that review's kind and nothing otherwise, so
     a review left unfinished stays open under a later one; a refused call takes none. The typed command is held the same
     way, and the snapshot its expansion took (no call id) counts beside a typed review that counted, started within two
-    minutes of it. review-security's Report carries the line since this ruling, and loop-test-coverage-quality names its
+    minutes of it. review-security's Report carries the line since this ruling, and the quality loop's test part names its
     `**Outcome**` field. The model can write the line without the review: the rule catches an abandoned or interrupted
     review, not a forged one. The checkpoint's RECEIPT WRITER is a result line too (2026-11-04, the commit-path A/B: in 4
     of 4 smoke runs the reviews' reports stayed in thinking, which the transcript stores empty, so no `Findings:` line

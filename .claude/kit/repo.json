@@ -584,6 +584,42 @@
         {
           "path": "stack/skills/task-solve-cross/scripts/spec-check.js",
           "reason": "a user's Node starts it by path - the task-solve-cross skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "scripts/apply-plan.js",
+          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "scripts/context-gate.js",
+          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "scripts/permission-mode.js",
+          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "scripts/status-tables.js",
+          "reason": "a user's Node starts it by path - setup-plugin/commands/status.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "scripts/walk-answers.js",
+          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/guard-web-command.js",
+          "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/permission-park.js",
+          "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/plan-time.js",
+          "reason": "a user's Node starts it by path - the installer copies it into .claude/hooks and the markdown-docs rule runs `node .claude/hooks/plan-time.js`: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/quality-run.js",
+          "reason": "a user's Node starts it by path - the installer copies it into .claude/hooks and the quality skill bodies run `node .claude/hooks/quality-run.js`: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         }
       ]
     }

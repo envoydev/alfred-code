@@ -243,13 +243,13 @@ export function lintBangHandoff(files: TextFile[]): string[]
     return out;
 }
 
-// 70. capture-quality holds the three quality captures, the coverage loop is loop-test-coverage-quality and the coverage
+// 70. capture-quality holds the three quality captures, loop-quality the three quality loops and the coverage
 // doc is quality/COVERAGE-QUALITY.md (2026-10-29); a text naming an old one sends the model to a skill the update
 // pruned or a doc it moved. What names them on purpose is exempt by file or key, never by judgment: the manifest's
 // renamed / renamedTopics / retired blocks, conformance's review_load matcher (matched against old transcripts), the
 // move map, an installer or hook line that says why it keeps the old name, the tests, fixtures, history and dated docs.
-// The skill tokens are every renamed.skills key merged into an umbrella (`umbrellaParts`) or the coverage loop - the map
-// is their one home, so a later rename into either joins the check unasked; the doc paths are no skill name and stay
+// The skill tokens are every renamed.skills key merged into an umbrella (`umbrellaParts`) - the map
+// is their one home, so a later rename into one joins the check unasked; the doc paths are no skill name and stay
 // literal.
 const RETIRED_QUALITY_PATHS: [RegExp, string][] = [
     [/(?<![\w-])COVERAGE\.md/g, '`COVERAGE-QUALITY.md`'],
@@ -260,7 +260,7 @@ function retiredQualityTokens({ renamedSkills, renamedTopics, umbrellaParts }: R
 {
     const umbrellas = new Set(Object.keys(umbrellaParts || {}));
     const skills = Object.entries(renamedSkills || {})
-        .filter(([, to]) => umbrellas.has(to) || to === 'loop-test-coverage-quality')
+        .filter(([, to]) => umbrellas.has(to))
         .map(([old, to]): [RegExp, string] =>
         {
             const topic = (renamedTopics || {})[old];
@@ -386,6 +386,9 @@ export function lintUmbrellaTopics({ umbrellas, renamedTopics, renamedSkills }: 
     }
     return out;
 }
+// 76. A catalog skill on `retired.skills` is removed from every install by the update's prune, right after it was copied.
+export const lintRetiredLive = (catalog: readonly string[], retired: readonly string[]): string[] => catalog.filter((name) => retired.includes(name))
+    .map((name) => `${name} is a catalog skill and on retired.skills: the update would remove the live copy (check 76)`);
 // Every tracked text file: `git ls-files` when `root` is a repo's top level, else a walk of the
 // tree (the clean export the gate runs in has no .git), node_modules and .git skipped. A file
 // holding a NUL byte is binary and skipped.

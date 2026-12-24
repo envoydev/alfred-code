@@ -139,7 +139,7 @@ const ROWS: [string, Partial<ModeFlags>][] = [
     ['just text --mode-auto-run-on', EMPTY],
     ['<command-name>/task-solve</command-name>\n<command-message>task-solve</command-message>\n<command-args>--mode-auto-run-on X</command-args>',
         { commands: ['/task-solve'], family: true, autoRun: null, old: ['--mode-auto-run-on'], request: 'X' }],
-    ['/loop-code-quality --mode-auto-run-on', { family: true, autoRun: null, old: ['--mode-auto-run-on'], flagOnly: true, request: '' }],
+    ['/loop-quality --mode-auto-run-on', { family: true, autoRun: null, old: ['--mode-auto-run-on'], flagOnly: true, request: '' }],
     // `/mode-auto-run <request>`: the typed request is its own waiver
     ['/mode-auto-run fix X', { autoRun: 'on', request: 'fix X', flagOnly: false, family: true, mode: null }],
     ['/mode-auto-run --mode-auto-run-on fix X', { autoRun: 'on', old: ['--mode-auto-run-on'], request: 'fix X' }],
@@ -207,7 +207,7 @@ test('modeFlags: a mode command line switches, a retired flag only lands in `old
 });
 
 test('FLOW_FAMILY_RE: the five families with the plugin and old prefixes, nothing else', () => {
-    for (const name of ['task-solve', 'capture-awareness', 'loop-code-quality', 'issue-diagnoser', 'mode-auto-run', 'alfred-code:task-solve', OLD_FLOW])
+    for (const name of ['task-solve', 'capture-awareness', 'loop-quality', 'issue-diagnoser', 'mode-auto-run', 'alfred-code:task-solve', OLD_FLOW])
         assert.ok(FLOW_FAMILY_RE.test(name), name);
     for (const name of ['review-code', 'habits-explain-topic', 'task-', 'mode', 'compact']) assert.ok(!FLOW_FAMILY_RE.test(name), name);
 });
@@ -281,7 +281,7 @@ test('otherSessionLive: a transcript beside this one written within 10 minutes; 
 
 test('run marker: runMarkerSkill picks the first flow name past mode-output-scoring; writeRunMarker writes skill/prompt/at and leaves the same skill and prompt untouched', () => {
     assert.strictEqual(runMarkerSkill(modeFlags('/mode-output-scoring /task-solve X')), 'task-solve');
-    assert.strictEqual(runMarkerSkill(modeFlags('/alfred-code:loop-code-quality')), 'loop-code-quality');
+    assert.strictEqual(runMarkerSkill(modeFlags('/alfred-code:loop-quality')), 'loop-quality');
     assert.strictEqual(runMarkerSkill(modeFlags('/task-solve --mode-auto-run-on X')), 'task-solve', 'a retired flag does not stop the run it rides on');
     assert.strictEqual(runMarkerSkill(modeFlags('/mode-output-scoring X')), '');
     assert.strictEqual(runMarkerSkill(modeFlags('/mode-output-scorer /task-solve X')), 'task-solve');   // legacy
@@ -316,8 +316,8 @@ test('run marker: runMarkerSkill picks the first flow name past mode-output-scor
     writeRunMarker(root, 's1', 'task-solve', '/task-solve Y', {});
     assert.notStrictEqual(fs.statSync(file).mtimeMs, before, 'a different prompt rewrites it');
     const second = fs.readFileSync(file, 'utf8');
-    writeRunMarker(root, 's1', 'loop-code-quality', '/task-solve Y', {});
-    assert.match(fs.readFileSync(file, 'utf8'), /^skill: loop-code-quality$/m, 'a different skill rewrites it');
+    writeRunMarker(root, 's1', 'loop-quality', '/task-solve Y', {});
+    assert.match(fs.readFileSync(file, 'utf8'), /^skill: loop-quality$/m, 'a different skill rewrites it');
     assert.notStrictEqual(second, fs.readFileSync(file, 'utf8'));
 });
 

@@ -33,7 +33,7 @@ test('skillOverrides merge: one part off alone is not carried', () =>
 {
     const r = overridesAfter({ 'capture-test-coverage': 'off', 'my-own-skill': 'off' });
     assert.deepStrictEqual(r.overrides, { 'my-own-skill': 'off' }, 'no capture-quality key, the old key gone');
-    assert.match(r.logs, /skillOverrides capture-test-coverage \('off'\) not carried - capture-quality holds three captures; set capture-quality yourself to switch them all/);
+    assert.match(r.logs, /skillOverrides capture-test-coverage \('off'\) not carried - capture-quality holds three parts; set capture-quality yourself to switch them all/);
 });
 test('skillOverrides merge: all three off are carried', () =>
 {
@@ -130,7 +130,7 @@ test('a part not carried beside an older plain spelling names what the plain spe
 {
     const r = overridesWith({ ...MERGED, skills: { ...MERGED.skills, 'old-quality': 'capture-quality' } }, { 'capture-test-coverage': 'off', 'old-quality': 'on' });
     assert.deepStrictEqual(r.overrides, { 'capture-quality': 'on' });
-    assert.ok(r.logs.some((l) => /capture-test-coverage \('off'\) not carried - capture-quality holds three captures; it takes 'on' from old-quality/.test(l)), r.logs.join('\n'));
+    assert.ok(r.logs.some((l) => /capture-test-coverage \('off'\) not carried - capture-quality holds three parts; it takes 'on' from old-quality/.test(l)), r.logs.join('\n'));
 });
 test('an umbrella that cannot carry names each old key once', () =>
 {
@@ -147,7 +147,17 @@ test('capture-quality\'s carry is unchanged', () =>
     assert.deepStrictEqual(overridesWith(renamed, { ...CURRENT_THREE }).overrides, { 'capture-quality': 'off' });
     const alone = overridesWith(renamed, { 'capture-test-coverage': 'off' });
     assert.deepStrictEqual(alone.overrides, {});
-    assert.ok(alone.logs.some((l) => /skillOverrides capture-test-coverage \('off'\) not carried - capture-quality holds three captures; set capture-quality yourself to switch them all/.test(l)), alone.logs.join('\n'));
+    assert.ok(alone.logs.some((l) => /skillOverrides capture-test-coverage \('off'\) not carried - capture-quality holds three parts; set capture-quality yourself to switch them all/.test(l)), alone.logs.join('\n'));
+});
+test('the three loops carry an override only when all agree, and the line says parts', () =>
+{
+    const olds = ['loop-code-quality', 'loop-architecture-quality', 'loop-test-coverage-quality'];
+    const { renamed } = loadManifest(ROOT);
+    const all = overridesWith(renamed, Object.fromEntries(olds.map((o) => [o, 'off'])));
+    assert.deepStrictEqual(all.overrides, { 'loop-quality': 'off' });
+    const one = overridesWith(renamed, { 'loop-code-quality': 'off' });
+    assert.deepStrictEqual(one.overrides, {});
+    assert.ok(one.logs.some((l) => /loop-code-quality \('off'\) not carried - loop-quality holds three parts; set loop-quality yourself/.test(l)), one.logs.join('\n'));
 });
 test('the umbrella rule holds on the local inherited path', () =>
 {

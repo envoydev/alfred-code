@@ -18,7 +18,7 @@ import path from 'node:path';
 import { PLAN_ID, dataRoot, docsRoot, envOf, exists, pick } from './layout-plans.mts';
 import type { Env } from './layout-plans.mts';
 
-const STATE_KINDS = new Set(['approvals', 'sessions', 'history', 'handoff']);
+const STATE_KINDS = new Set(['approvals', 'sessions', 'history', 'handoff', 'quality-runs']);
 const kindOf = (kind: string): string =>
 {
     if (!STATE_KINDS.has(kind)) throw new Error(`layout: unknown state kind '${kind}'`);

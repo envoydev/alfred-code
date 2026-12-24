@@ -113,7 +113,7 @@ export function absentSkillsFor(closures: Record<string, Closure>, kind: Closure
 }
 
 // 36. The same rule, for SEAT names. An agent name is cited exactly like a skill name and breaks the
-// same way: loop-architecture-quality (ALWAYS) routes a red to four per-stack resolvers, so
+// same way: loop-quality (ALWAYS) routes a red to four per-stack resolvers, so
 // every install is missing at least two of them, and the optional-cite machinery scanned skill names
 // only. A name inside the citer's own stack closure passes; anything else is described, not named.
 export function absentAgentsFor(closures: Record<string, Closure>, kind: ClosureKind, name: string, agentNames: Iterable<string>): Set<string>

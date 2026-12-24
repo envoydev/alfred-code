@@ -16,6 +16,7 @@ import * as nativeRules from './native-rules.mts';
 import { shippedText } from './retired-rules.mts';
 import { removePath } from './remove-path.mts';
 import * as links from './links.mts';
+import { asRel, toBackup, LeftBehind } from './backup-item.mts';
 import type { Records, Manifest, Ctx, Kept, Ledger, LibRead, SkillTest } from './alfred-code-types.mts';
 
 type UnpickedKeepOptions = { picked: ReturnType<typeof stampLayer.readPicked>, records: Records, skillsDir: string, agentsDir: string, renamed: Manifest['renamed'], seat: Parameters<typeof ownSeatFile>[0] };
@@ -101,6 +102,23 @@ export function pruneCopies(ctx: Ctx, dir: string, names: string[], label: strin
         {
             ctx.report.keep(label, name);
             ctx.log(`  ${label} kept (${why}, tracked in git): ${name}`);
+            continue;
+        }
+        if (kept === UNHASHED)
+        {
+            try
+            {
+                const rel = toBackup(ctx, label === 'agent' ? 'agent' : 'skill', target);
+                ctx.report.remove(label, name);
+                if (to !== null && !alreadySaid) ctx.log(`renamed: ${key} -> ${to}`);
+                ctx.log(`  ${label} moved aside (${why}): ${name} - ${kept}: ${asRel(ctx, target)} -> ${rel}`);
+            }
+            catch (err)
+            {
+                ctx.report.keep(label, name);
+                const failed = err instanceof LeftBehind ? err.message : `it could not be moved (${(err as NodeJS.ErrnoException).code || (err as Error).message})`;
+                ctx.log(`  !! ${label} kept: ${name} - ${why}, but ${failed}`);
+            }
             continue;
         }
         if (kept) ctx.report.keep(label, name);
@@ -278,8 +296,10 @@ export function ownSeatFile({ records, agentsDir, sourceDir, render, coreSeats =
 // A retired name is pruned only where the stack's own record holds it - a skill's or seat's record on either stamp line
 // (`recordOf`), the stamp's library hash for a rule, the ledger's row for a hook - and only while the copy still hashes to
 // it: a bare name is as often the project's own, and an edit since is the user's. A skill or seat the stamp does not
-// record still goes when only the stack uses its name.
-// Returns false to prune, else the reason it stays.
+// record still goes when only the stack uses its name. A skill or seat copy that no hash record holds goes to the backup,
+// never away (`UNHASHED`): a heading or a pick says where the file came from, not that nobody edited it. A RETIRED name with no
+// successor is claimed by a record or the stack's own prefix alone, whatever its heading.
+// Returns false to prune, UNHASHED to move aside, else the reason it stays.
 export function retiredKeep(ctx: Ctx, kind: 'skill' | 'agent' | 'rule' | 'hook', dir: string)
 {
     const lib: Partial<LibRead> = stampLayer.readLibrary(ctx.stampFile) || {};
@@ -294,45 +314,66 @@ export function retiredKeep(ctx: Ctx, kind: 'skill' | 'agent' | 'rule' | 'hook',
             : kind === 'skill' || kind === 'agent' ? recordOf(ctx.records, kind, bare(name)) : (libByKind[`${kind}s`] || {})[bare(name)];
         if (held) return library.hashItem(kind === 'agent' ? links.agentAt(dir, name) : path.join(dir, name)) === held ? false : 'edited since the stack wrote it, so it is yours - merge what you need, then remove it by hand';
         const claimed = kind === 'skill' ? skillClaim(ctx)(name)
-            : kind === 'agent' ? picked.agents.some((e) => e.split('@')[0] === bare(name)) || stackOwnName(names, 'agents', bare(name))
+            : kind === 'agent' ? picked.agents.some((e) => e.split('@')[0] === bare(name)) || seatClaim(ctx, names, dir, bare(name))
                 : renamedRuleClaim(ctx, dir, bare(name), lib.rules || {});
-        return claimed ? false : UNRECORDED_RETIRED;
+        if (!claimed) return UNRECORDED_RETIRED;
+        return kind === 'skill' || kind === 'agent' ? UNHASHED : false;
     };
 }
+const UNHASHED = 'the stamp holds no hash of it';
 
 // The reason `retiredKeep` gives for a retired copy no record vouches for; the move-aside step finds its items by it, and the log says it as `retired upstream, but <this>`.
 export const UNRECORDED_RETIRED = 'the stamp does not record it, so it is yours - remove it by hand if it is the stack\'s';
 
+// A name the stack renamed or retired is free for the project again: the name alone claims nothing there, and a heading
+// claims only under a renamed one.
+const droppedNames = ({ renamed, retired }: Manifest, kind: 'skills' | 'agents'): Set<string> =>
+    new Set([...Object.keys(renamed[kind]), ...retired[kind].map((n) => n.replace(/\.md$/, ''))]);
+// The file's heading is one the stack shipped under a name it has dropped since.
+const droppedHeading = (past: Map<string, Set<string>>, heading: string | null): boolean =>
+    heading !== null && Boolean(past.get(skillHeadings.GONE)?.has(skillHeadings.headingHash(heading)));
+const headingAt = (file: string): string | null => skillHeadings.headingOf(readOrNull(file) ?? '');
+
+// The seat twin of the skill claim, for a seat no record holds.
+function seatClaim(ctx: Ctx, names: ReturnType<typeof stackNames>, dir: string, name: string): boolean
+{
+    if (!droppedNames(ctx.manifest, 'agents').has(name)) return stackOwnName(names, 'agents', name);
+    return Object.hasOwn(ctx.manifest.renamed.agents, name) && droppedHeading(skillHeadings.pastHeadings(ctx.source.dir), headingAt(links.agentFile(dir, name)));
+}
+
 // M3: a skill folder already in `.claude/skills` the stack may treat as its own copy (`claims`) - the stamp
-// records it (a library hash, or a pick), only the stack uses the name (manifest.mts stackOwnName), or its
-// SKILL.md carries a heading the stack has shipped under that name (the frontmatter `name` and `description`, the
+// records it (a library hash, or a pick), only the stack uses the name (manifest.mts stackOwnName, and the name is
+// not one the stack renamed or retired), or its SKILL.md carries a heading the stack has shipped under that name (the frontmatter `name` and `description`, the
 // current one or a past one from meta/skill-headings.json: a copy whose body, references or tool spellings moved on
 // is still the stack's, and so is one copied before the stamp recorded skills; a project's own skill has words of its
 // own). Any other folder under a catalog name is the project's (`foreign`): never overwritten, pruned, dropped or read
 // back as a pick - named, and left out of the stamp. Read once per run, from the stamp as the run found it.
-export function skillTest({ skillsDir, stampFile, manifest, sourceDir }: { skillsDir: string, stampFile: string | null, manifest: Manifest, sourceDir: string }): SkillTest
+//
+// `own` adds the other place a project keeps a skill: a real folder in `.claude/skills` while the stack's copies live elsewhere
+// (local scope), where the stack links nothing over it.
+export function skillTest({ skillsDir, projectSkills, stampFile, manifest, sourceDir }: { skillsDir: string, projectSkills: string, stampFile: string | null, manifest: Manifest, sourceDir: string }): SkillTest
 {
     const lib: Partial<LibRead> = stampLayer.readLibrary(stampFile) || {};
     const picked = stampLayer.readPicked(stampFile) || { skills: [] };
     const recorded = new Set([...Object.keys(lib.skills || {}), ...picked.skills.map((e) => e.split('@')[0] ?? '')]);
     const names = stackNames(manifest);
     const past = skillHeadings.pastHeadings(sourceDir);
-    const heading = (file: string) =>
-    {
-        try { return skillHeadings.headingOf(fs.readFileSync(file, 'utf8')); } catch { return null; }
-    };
+    const dropped = droppedNames(manifest, 'skills');
     const stackText = (name: string) =>
     {
-        const theirs = heading(path.join(skillsDir, name, 'SKILL.md'));
+        const theirs = headingAt(path.join(skillsDir, name, 'SKILL.md'));
         if (!theirs) return false;
-        return theirs === heading(path.join(sourceDir, 'stack', 'skills', name, 'SKILL.md'))
-            || Boolean(past.get(name)?.has(skillHeadings.headingHash(theirs)));
+        return theirs === headingAt(path.join(sourceDir, 'stack', 'skills', name, 'SKILL.md'))
+            || Boolean(past.get(name)?.has(skillHeadings.headingHash(theirs))) || (Object.hasOwn(manifest.renamed.skills, name) && droppedHeading(past, theirs));
     };
-    const claims = (name: string) => recorded.has(name) || stackOwnName(names, 'skills', name) || stackText(name);
+    const claims = (name: string) => recorded.has(name) || (!dropped.has(name) && stackOwnName(names, 'skills', name)) || stackText(name);
     const foreign = (name: string) => fs.existsSync(path.join(skillsDir, name)) && !claims(name);
-    return { claims, foreign };
+    const apart = path.resolve(projectSkills) !== path.resolve(skillsDir);
+    const ownFolder = (name: string) => apart && Boolean(fs.lstatSync(path.join(projectSkills, name), { throwIfNoEntry: false })?.isDirectory());
+    const at = (dir: string, name: string) => fs.existsSync(path.join(dir, name, 'SKILL.md'));
+    return { claims, foreign, own: (name) => foreign(name) || ownFolder(name), holds: (name) => at(skillsDir, name) || (ownFolder(name) && at(projectSkills, name)), recorded: (name) => recorded.has(name) };
 }
-const skillTestOf = (ctx: Ctx) => (ctx.skillTest ||= skillTest({ skillsDir: ctx.skillsDir, stampFile: ctx.stampFile, manifest: ctx.manifest, sourceDir: ctx.source.dir }));
+export const skillTestOf = (ctx: Ctx) => (ctx.skillTest ||= skillTest({ skillsDir: ctx.skillsDir, projectSkills: path.join(ctx.claudeDir, 'skills'), stampFile: ctx.stampFile, manifest: ctx.manifest, sourceDir: ctx.source.dir }));
 export const skillClaim = (ctx: Ctx) => skillTestOf(ctx).claims;
 export const foreignSkill = (ctx: Ctx, name: string): boolean => skillTestOf(ctx).foreign(name);
 const keptEditedLine = (kind: string, file: string): string => `  ${kind} kept: ${file} - edited in the project since the stack copied it, so it is yours - delete it to drop it`;

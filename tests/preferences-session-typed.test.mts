@@ -20,12 +20,50 @@ test('R124: a typed capture-quality expansion carrying only the prompt reads its
     try
     {
         const marks = (s: string) => JSON.parse(fs.readFileSync(layoutLib.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
-        for (const [prompt, part] of [['/capture-quality code', 'code-quality'], ['/capture-quality --mode-x coverage', 'test-coverage-quality'], ['/capture-quality', 'chain']])
+        const cases: Array<[string, string[]]> = [['/capture-quality code', ['code-quality']], ['/capture-quality --mode-x coverage', ['test-coverage-quality']], ['/loop-quality tests and code', ['code-quality', 'test-coverage-quality']],
+            ['/capture-quality', ['architecture-quality', 'code-quality', 'test-coverage-quality']]];
+        for (const [prompt, parts] of cases)
         {
             const s = sid();
-            p.hook({ hook_event_name: 'UserPromptExpansion', session_id: s, expansion_type: 'slash_command', command_name: 'capture-quality', prompt });
-            assert.strictEqual(marks(s).part, part, prompt);
+            p.hook({ hook_event_name: 'UserPromptExpansion', session_id: s, expansion_type: 'slash_command', command_name: prompt.slice(1).split(' ')[0], prompt });
+            assert.deepStrictEqual(marks(s).parts, parts, prompt);
         }
+    }
+    finally { p.rm(); }
+});
+// What a run hands out goes by its types: the architecture entries where it holds architecture, the code docs where it holds architecture or code.
+test('runKinds goes by the list of types, for both skills and an older record', async () =>
+{
+    const { runKinds, partsMarked } = await import('../stack/hooks/preferences-session-consts.mts');
+    const A = 'architecture-quality', C = 'code-quality', T = 'test-coverage-quality';
+    for (const run of ['capture-quality', 'loop-quality'])
+        for (const [parts, review, arch] of [[[A], true, true], [[C], true, false], [[T], false, false], [[C, T], true, false], [[A, T], true, true], [undefined, true, true]] as const)
+            assert.deepStrictEqual(runKinds(run, parts), { review, arch }, `${run} ${String(parts)}`);
+    assert.deepStrictEqual(runKinds('loop-architecture-quality', undefined), { review: true, arch: true }); // legacy
+    assert.deepStrictEqual(partsMarked({ part: 'chain' }), [A, C, T], 'a record from before the update');
+    assert.deepStrictEqual(partsMarked({ part: C }), [C]);
+    assert.strictEqual(partsMarked({}), undefined);
+});
+test('a typed resume takes the open types of the run file', () =>
+{
+    const p = project();
+    try
+    {
+        const file = layoutLib.statePath(p.root, 'quality-runs', '20261222-101500-ab12.json');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const unit = (n: number, part: string, state: string) => ({ n, project: '', root: p.root, part, id: 'x', state, note: '', baseline: '', round: 0 });
+        fs.writeFileSync(file, JSON.stringify({ id: '20261222-101500-ab12', at: '2026-12-22T10:15:00.000Z', skill: 'loop', root: p.root, session: 'a', transcript: '', units: [unit(1, 'architecture-quality', 'done'), unit(2, 'code-quality', 'open')] }));
+        const s = sid();
+        p.hook({ hook_event_name: 'UserPromptExpansion', session_id: s, expansion_type: 'slash_command', command_name: 'loop-quality', prompt: '/loop-quality resume' });
+        const marks = JSON.parse(fs.readFileSync(layoutLib.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
+        assert.deepStrictEqual(marks.parts, ['code-quality']);
+        // `resume anyway` reads the run a refusal named to this session, not the one a plain resume would take.
+        const other = '20261222-101600-cd34';
+        fs.writeFileSync(path.join(path.dirname(file), `${other}.json`), JSON.stringify({ id: other, at: '2026-12-22T10:16:00.000Z', skill: 'loop', root: p.root, session: 'b', transcript: '', released: 'x', units: [unit(1, 'test-coverage-quality', 'open')] }));
+        const named = sid();
+        fs.writeFileSync(path.join(path.dirname(file), `${named}.refused`), '20261222-101500-ab12');
+        p.hook({ hook_event_name: 'UserPromptExpansion', session_id: named, expansion_type: 'slash_command', command_name: 'loop-quality', prompt: '/loop-quality resume anyway' });
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(layoutLib.statePath(p.root, 'sessions', `preferences-${named}-main.json`), 'utf8')).parts, ['code-quality']);
     }
     finally { p.rm(); }
 });
@@ -68,7 +106,7 @@ test('architecture-analyzer is handed the architecture entries alone in an archi
         m = qualityRun(big); big.hook(typed('task-solve-cross', m)); quiet(m, 'a solve run');
         m = sid(); big.hook(pre('Skill', { skill: 'capture-awareness', args: 'architecture' }, m)); big.hook(pre('Skill', { skill: 'javascript' }, m));
         quiet(m, 'a skill that is no run leaves the map run on');
-        m = sid(); big.hook(pre('Skill', { skill: 'loop-architecture-quality' }, m));
+        m = sid(); big.hook(pre('Skill', { skill: 'loop-architecture-quality' }, m)); // legacy
         assert.match(String(out(start(m)).additionalContext || ''), /arch rule number 1 /, 'the loop called is a quality run');
         // A compaction keeps the run: the next analyzer is still handed the doc.
         m = qualityRun(big); big.hook({ hook_event_name: 'SessionStart', session_id: m, source: 'compact' });
@@ -88,7 +126,7 @@ test('a typed review is handed the code docs at its expansion; past one room the
     const small = project();
     try
     {
-        for (const command of ['review-code', 'review-security', 'code-review', 'security-review', 'capture-quality', 'loop-architecture-quality'])
+        for (const command of ['review-code', 'review-security', 'code-review', 'security-review', 'capture-quality', 'loop-architecture-quality']) // legacy
         {
             const s = sid();
             const r = small.hook(typed(command, s));

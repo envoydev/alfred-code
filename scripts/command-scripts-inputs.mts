@@ -37,6 +37,18 @@ const CHILDREN: [string, string[]][] = [
 // The inventory step 1 reads back, as the installer's own read-back writes it minus the fields that name this machine.
 const VOLATILE = ['root', 'before', 'blind', 'failures', 'unreadable'];
 
+// What an installer log says about this machine and this checkout, not about the fixture: the warning about where `node` comes from, which
+// only some machines print, the branch and hash of the source it was given, and the run's own temp folder, which an exclude spells as a
+// letter-by-letter glob no path replacement meets.
+export function cleanLog(text: string): string
+{
+    return text
+        .replace(/(claudeMdExcludes )[^,\r\n]*?\/\[rR\]\[eE\]\[pP\]\[oO\]\//g, '$1<root-glob>/')
+        .replace(/^.*node comes from (?:nvm's current link|one nvm version folder).*\r?\n/gm, '')
+        .replace(/(\(provided\) @ )[^\r\n]+ [0-9a-f]{12}/g, '$1<branch> <hash>')
+        .replace(/(alfred-code\.stamp @ )[0-9a-f]{12}/g, '$1<hash>');
+}
+
 const run = (fixture: Fixture, dir: string, args: string[], cwd: string = fixture.root): { out: string; code: number | null } =>
 {
     const got = spawnSync(process.execPath, args.map((a) => (a === '<plugin>' ? fixture.pluginRoot : a.startsWith('scripts/') || a.startsWith('stack/') ? path.join(fixture.pluginRoot, a) : a)),
@@ -96,7 +108,7 @@ export function writeInputs(name: FixtureName, dir: string, fixture: Fixture): v
         const drops = delta.split('\n').filter((l) => l.startsWith('drop ') || l.startsWith('keep-parked ')).flatMap((l) => ['--drop', l.startsWith('drop ') ? l.slice(5) : l]);
         if (!adds.length || !drops.length) throw new Error(`${name}: the delta holds no add or no drop:\n${delta}\n${pick.add} / ${pick.drop}`);
         const log = run(there, copy, [installer, 'update', '--source', fixture.pluginRoot, '--scope', 'project', '--installed-only', ...adds, ...drops, '--keep-pins']).out;
-        const text = normalize(log, there, copy).split('<sandbox>').join('<sandbox>');
+        const text = cleanLog(normalize(log, there, copy));
         fs.writeFileSync(path.join(inputs, 'install.log'), name === 'copy-route' ? text.replace(/\n/g, '\r\n') : text);
     }
     finally { fs.rmSync(copy, { recursive: true, force: true }); }

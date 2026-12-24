@@ -45,9 +45,9 @@ test('settings writer: a skillOverrides value already set under the new name win
     try
     {
         const file = path.join(dir, 'settings.json');
-        fs.writeFileSync(file, JSON.stringify({ skillOverrides: { 'project-quality-loop': 'off', 'loop-code-quality': 'on' } }));
+        fs.writeFileSync(file, JSON.stringify({ skillOverrides: { 'project-quality-loop': 'off', 'loop-quality': 'on' } }));
         writeSettings({ file, renamed: RENAMED, log: () => {}, note: (m: string) => assert.fail(m) });
-        assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).skillOverrides, { 'loop-code-quality': 'on' });
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).skillOverrides, { 'loop-quality': 'on' });
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -59,17 +59,19 @@ test('settings writer: a personal skillOverrides switch-off in settings.local.js
         const file = path.join(dir, 'settings.json');
         const localFile = path.join(dir, 'settings.local.json');
         fs.writeFileSync(file, JSON.stringify({ env: {} }));
-        fs.writeFileSync(localFile, JSON.stringify({ skillOverrides: { 'project-quality-loop': 'off', 'my-own-skill': 'off' }, MY_LOCAL_KEY: 1 }));
+        // one switch per type: the merged skill is switched off only where all three were
+        const olds = { 'project-quality-loop': 'off', 'project-architecture-quality-loop': 'off', 'project-test-coverage-loop': 'off' };
+        fs.writeFileSync(localFile, JSON.stringify({ skillOverrides: { ...olds, 'my-own-skill': 'off' }, MY_LOCAL_KEY: 1 }));
         const logs: string[] = [];
         // Mode v2 stage 2: the run writes settings.local.json at every scope (writeSettings' `localFile` is gone), and
         // settings.json is the shared file its stale-row pass reads.
         const run = () => writeSettings({ file: localFile, sharedFile: file, renamed: RENAMED, log: (m: string) => logs.push(m), note: (m: string) => assert.fail(m) });
         run();
         const local = JSON.parse(fs.readFileSync(localFile, 'utf8'));
-        assert.deepStrictEqual(local.skillOverrides, { 'my-own-skill': 'off', 'loop-code-quality': 'off' });
+        assert.deepStrictEqual(local.skillOverrides, { 'my-own-skill': 'off', 'loop-quality': 'off' });
         assert.strictEqual(local.MY_LOCAL_KEY, 1, "the user's own local key survives");
         assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).skillOverrides, undefined, 'a personal switch-off stays personal');
-        assert.ok(logs.some((m) => /settings\.local\.json: skillOverrides project-quality-loop re-keyed loop-code-quality/.test(m)), logs.join('\n'));
+        assert.ok(logs.some((m) => /settings\.local\.json: skillOverrides project-quality-loop re-keyed loop-quality/.test(m)), logs.join('\n'));
         const before = fs.readFileSync(localFile, 'utf8');
         run();
         assert.strictEqual(fs.readFileSync(localFile, 'utf8'), before, 'a second run changes nothing');
@@ -112,17 +114,18 @@ test('settings writer: at local scope an old skillOverrides key in settings.json
     {
         const sharedFile = path.join(dir, 'settings.json');
         const localFile = path.join(dir, 'settings.local.json');
-        const shared = { skillOverrides: { 'project-quality-loop': 'off', 'project-architecture-quality-loop': 'off', 'my-own-skill': 'off' } };
+        const olds = { 'project-quality-loop': 'off', 'project-architecture-quality-loop': 'off', 'project-test-coverage-loop': 'off' };
+        const shared = { skillOverrides: { ...olds, 'project-solve-task': 'off', 'my-own-skill': 'off' } };
         fs.writeFileSync(sharedFile, JSON.stringify(shared));
-        fs.writeFileSync(localFile, JSON.stringify({ skillOverrides: { 'loop-architecture-quality': 'on' } }));
+        fs.writeFileSync(localFile, JSON.stringify({ skillOverrides: { 'task-solve': 'on' } }));
         const logs: string[] = [];
         const opts = { file: localFile, renamed: RENAMED, inheritedOverrides: shared.skillOverrides, note: (m: string) => assert.fail(m) };
         writeSettings({ ...opts, log: (m: string) => logs.push(m) });
-        assert.deepStrictEqual(JSON.parse(fs.readFileSync(localFile, 'utf8')).skillOverrides, { 'loop-architecture-quality': 'on', 'loop-code-quality': 'off' }, 'the user\'s switch-off stopped applying');
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(localFile, 'utf8')).skillOverrides, { 'task-solve': 'on', 'loop-quality': 'off' }, 'the user\'s switch-off stopped applying');
         assert.deepStrictEqual(JSON.parse(fs.readFileSync(sharedFile, 'utf8')), shared, 'settings.json is never written at local scope');
         const text = logs.join('\n');
-        assert.match(text, /settings\.local\.json: settings\.json still names skillOverrides project-quality-loop - set as loop-code-quality in settings\.local\.json; a local-scope run never writes settings\.json, a project-scope update re-keys it/);
-        assert.doesNotMatch(text, /project-architecture-quality-loop/, 'a new name the local file already sets wins, silently');
+        assert.match(text, /settings\.local\.json: settings\.json still names skillOverrides project-quality-loop - set as loop-quality in settings\.local\.json; a local-scope run never writes settings\.json, a project-scope update re-keys it/);
+        assert.doesNotMatch(text, /project-solve-task/, 'a new name the local file already sets wins, silently');
         const before = fs.readFileSync(localFile, 'utf8');
         const again: string[] = [];
         writeSettings({ ...opts, log: (m: string) => again.push(m) });

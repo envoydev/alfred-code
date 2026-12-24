@@ -88,6 +88,24 @@ test('a navigation lookup is a read: a designer\'s or verifier\'s first symbol l
     finally { p.rm(); }
 });
 
+// A session record an older version wrote holds one `part`, 'chain' for every type: the run it records reads the docs as before.
+test('a record from before the update is read by its part', () =>
+{
+    const p = project();
+    try
+    {
+        for (const [part, held] of [['chain', true], ['code-quality', true], ['test-coverage-quality', false]] as const)
+        {
+            const s = sid();
+            const file = layoutLib.statePath(p.root, 'sessions', `preferences-${s}-main.json`);
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, JSON.stringify({ run: 'capture-quality', part }));
+            assert.strictEqual(heldRead(p.hook(pre('Read', { file_path: path.join(p.root, 'src/app.ts') }, s))), held, part);
+        }
+    }
+    finally { p.rm(); }
+});
+
 // 2026-10-22, the user's ruling 'Hold both, steer off Grep': a Grep or an LSP call reads code as a Read does, so a judge that
 // greps instead of locating no longer skips the parts its start could not hold - and a held Grep says to locate instead.
 test('a Grep or an LSP call is a read: a judge\'s first one is held like its first Read, and a held Grep steers to the navigation server', () =>
@@ -207,7 +225,7 @@ test('the main session\'s first review skill waits for the code docs, in parts; 
     {
         const skill = (q: Project, name: string, s: string, extra?: Payload) => q.hook(pre('Skill', { skill: name }, s, extra));
         // the stack's own reviews (2026-10-22, the user's ruling 'use ours'), and the built-ins a user may still type
-        for (const name of ['review-code', 'review-security', '/review-code', 'code-review', 'security-review', 'capture-quality', 'loop-code-quality', 'loop-architecture-quality', '/code-review'])
+        for (const name of ['review-code', 'review-security', '/review-code', 'code-review', 'security-review', 'capture-quality', 'loop-quality', 'loop-code-quality', 'loop-architecture-quality', '/code-review']) // legacy
         {
             const s = sid();
             const r = skill(small, name, s);
@@ -217,7 +235,7 @@ test('the main session\'s first review skill waits for the code docs, in parts; 
             assert.match(heldText(r), /a handler validates/);
             assert.match(heldText(r), /Follow them in every finding of this review/);
             assert.ok(!heldRead(skill(small, name, s)), `${name}: the retry passes`);
-            assert.ok(!heldRead(skill(small, 'loop-code-quality', s)), `${name}: and every later review skill`);
+            assert.ok(!heldRead(skill(small, 'loop-code-quality', s)), `${name}: and every later review skill`); // legacy
         }
         const s = sid();
         const texts = [];
@@ -247,12 +265,13 @@ test('a quality run is read by its part: code and the chain review, architecture
         const marks = (s: string) => JSON.parse(fs.readFileSync(layoutLib.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
         const who = { agent_id: 'a1', agent_type: 'alfred-code:architecture-analyzer' };
         const archPush = (s: string) => String(out(p.hook({ hook_event_name: 'SubagentStart', session_id: s, ...who })).additionalContext || '');
-        for (const [args, review, arch, part] of [['code', true, false, 'code-quality'], ['architecture', true, true, 'architecture-quality'], ['coverage', false, false, 'test-coverage-quality'], ['', true, true, 'chain']])
+        const every = ['architecture-quality', 'code-quality', 'test-coverage-quality'];
+        for (const [args, review, arch, parts] of [['code', true, false, ['code-quality']], ['architecture', true, true, ['architecture-quality']], ['coverage', false, false, ['test-coverage-quality']], ['', true, true, every]] satisfies [string, boolean, boolean, string[]][])
         {
             const s = sid();
             assert.strictEqual(heldRead(p.hook(pre('Skill', { skill: 'capture-quality', args }, s))), review, `${args || 'chain'}: a review run`);
             assert.strictEqual(marks(s).run, 'capture-quality');
-            assert.strictEqual(marks(s).part, part, `${args || 'chain'}: its part`);
+            assert.deepStrictEqual(marks(s).parts, parts, `${args || 'chain'}: its types`);
             assert.strictEqual(/The user's architecture preferences/.test(archPush(s)), arch, `${args || 'chain'}: an architecture run`);
         }
         const typedArgs = (args: string, s: string) => ({ hook_event_name: 'UserPromptExpansion', session_id: s, expansion_type: 'slash_command', command_name: 'capture-quality', command_args: args, prompt: `/capture-quality ${args}` });
@@ -260,7 +279,7 @@ test('a quality run is read by its part: code and the chain review, architecture
         {
             const s = sid();
             assert.strictEqual(/put behaviour on the type/.test(String(out(p.hook(typedArgs(args, s))).additionalContext || '')), review, `typed ${args}: the code docs`);
-            assert.strictEqual(marks(s).part, part, `typed ${args}: its part`);
+            assert.deepStrictEqual(marks(s).parts, [part], `typed ${args}: its types`);
         }
         // an older copy still installed under a merged name: read from the rename map, its one home
         const { renamed } = loadManifest(path.join(import.meta.dirname, '..'));

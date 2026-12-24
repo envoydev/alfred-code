@@ -60,7 +60,8 @@ type Versioning = (Omit<ReturnType<typeof effectiveVersioning>, 'value'> & { val
 export type Held = { skills: string[], agents: string[], rules: string[], lines: string[], keepOnly: string[], keptRules: string[], rewrite: Parameters<typeof childKeep.writeBack>[0], was: { lines: string[], rules: Record<string, string> } | null };
 type Child = { top: string | null, holders: string[], parentLines: string[], linked: Record<string, boolean | undefined> };
 export type ForgeCtx = Pick<Ctx, 'projectRoot' | 'env' | 'log' | 'note'> & { args: { forgeCli?: boolean }, rt: { platform?: string | undefined, which: (command: string, options: { env: Env }) => unknown, execCommand: (bin: string, argv: string[], options: { cwd: string, env: Env, stdio: 'ignore' }) => unknown } };
-export type SkillTest = { claims: (name: string) => boolean, foreign: (name: string) => boolean };
+// `own`: the project's own skill at any scope. `holds`: the skill answers in this project. `recorded`: the stamp the run found lists it.
+export type SkillTest = { claims: (name: string) => boolean, foreign: (name: string) => boolean, own: (name: string) => boolean, holds: (name: string) => boolean, recorded: (name: string) => boolean };
 type Listing = ReturnType<typeof plugins.parsePluginList>;
 export type ListedRow = Listing[number];
 export type Effective = ReturnType<typeof plugins.withEffective>;

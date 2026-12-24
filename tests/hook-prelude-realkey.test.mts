@@ -20,7 +20,7 @@ const SPELLED_UPPER = PROJECT_FOLDER.toUpperCase();
 function preludeWithoutLayout()
 {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-nolayout-'));
-    for (const file of fs.readdirSync(path.dirname(PRELUDE_SOURCE)).filter((f) => f === 'hook-prelude.mts' || f.startsWith('hook-prelude-'))) fs.copyFileSync(path.join(path.dirname(PRELUDE_SOURCE), file), path.join(folder, file));
+    for (const file of fs.readdirSync(path.dirname(PRELUDE_SOURCE)).filter((f) => f === 'hook-prelude.mts' || f.startsWith('hook-prelude-') || f === 'quality-args.mts')) fs.copyFileSync(path.join(path.dirname(PRELUDE_SOURCE), file), path.join(folder, file));
     return { folder, prelude: require(path.join(folder, 'hook-prelude.mts')) as Prelude };
 }
 

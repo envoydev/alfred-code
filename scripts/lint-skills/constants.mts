@@ -189,9 +189,9 @@ export const ASK_FLOW_TEMPLATES: Record<string, number> = {
     // +1 task-solve: the asked-push twin (session audit 2026-11-27 N04: a push the user asked for marked Hold and waited 34 minutes).
     'task-solve': 12, 'task-solve-cross': 5, 'issue-diagnoser': 5, 'habits-adjust-agents-md': 3,
     // +1 task-implement (PF1): the foreign-start ask - a `start` that prints `!!`, another session started the task.
-    'loop-architecture-quality': 10, 'loop-code-quality': 10, 'loop-test-coverage-quality': 8, 'task-implement': 11, 'task-build-from-scratch': 5,
-    // capture-quality's chain (2026-10-29): one template per part state, the mode question and the description match's part pick.
-    'capture-quality': 8, // R127: absent and unstamped ask apart
+    'loop-quality': 6, 'task-implement': 11, 'task-build-from-scratch': 5,
+    // capture-quality's run: one template per part state, the mixed ones, the mode, the projects and the description match's part pick.
+    'capture-quality': 11, // R127: absent and unstamped ask apart
     // capture-awareness's router (2026-10-30): the chain's run ask and mode ask and the description match's part pick.
     'capture-awareness': 3,
     // stack audit 2026-10-20 row 13: task-solve's per-judgment ask, issue-diagnoser's 4a / 4c close, task-version-upgrade's

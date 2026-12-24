@@ -1,5 +1,6 @@
-==> source: <plugin> (provided) @ develop 207f4c9a9c68
+==> source: <plugin> (provided) @ <branch> <hash>
 ==> action: update [scope=project, account=<sandbox>/acct]
+agents: claude,cursor (default - both)
 ==>   .claude/.gitignore written - versioning local keeps .claude out of git
 ==>   .cursor/.gitignore written - versioning local keeps .cursor out of git
 ==> skill moved to the store: npm
@@ -8,6 +9,7 @@
 ==> installed-only: adopting hook guard-read-whole-file - shipped by this release and absent here
 ==> installed-only: adopting hook guard-secret-value - shipped by this release and absent here
 ==> installed-only: adopting hook guard-data-class - shipped by this release and absent here
+==> installed-only: adopting hook guard-web-command - shipped by this release and absent here
 ==> installed-only: adopting hook guard-unapproved-dispatch - shipped by this release and absent here
 ==> installed-only: adopting hook guard-ungated-commit - shipped by this release and absent here
 ==> installed-only: adopting hook guard-stop-contract - shipped by this release and absent here
@@ -21,6 +23,7 @@
 ==> installed-only: adopting hook check-turn-build - shipped by this release and absent here
 ==> installed-only: adopting hook history-session - shipped by this release and absent here
 ==> installed-only: adopting hook forge-session - shipped by this release and absent here
+==> installed-only: adopting hook permission-park - shipped by this release and absent here
 ==> installed-only: adopting rule alfred-docs-root - always shipped by this release and absent here
 ==> installed-only: adopting rule alfred-interaction - always shipped by this release and absent here
 ==> installed-only: adopting rule alfred-navigation - always shipped by this release and absent here
@@ -37,17 +40,15 @@
 ==> installed-only: adopting skill capture-awareness - always shipped by this release and absent here
 ==> installed-only: adopting skill capture-preferences - always shipped by this release and absent here
 ==> installed-only: adopting skill capture-quality - always shipped by this release and absent here
-==> installed-only: adopting skill loop-architecture-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill habits-commit-checkpoint - always shipped by this release and absent here
 ==> installed-only: adopting skill issue-diagnoser - always shipped by this release and absent here
 ==> installed-only: adopting skill habits-adjust-agents-md - always shipped by this release and absent here
 ==> installed-only: adopting skill task-implement - always shipped by this release and absent here
-==> installed-only: adopting skill loop-code-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill task-design - always shipped by this release and absent here
 ==> installed-only: adopting skill task-solve-cross - always shipped by this release and absent here
 ==> installed-only: adopting skill task-solve - always shipped by this release and absent here
 ==> installed-only: adopting skill mode-auto-run - always shipped by this release and absent here
-==> installed-only: adopting skill loop-test-coverage-quality - always shipped by this release and absent here
+==> installed-only: adopting skill loop-quality - always shipped by this release and absent here
 ==> installed-only: adopting skill task-verify-code - always shipped by this release and absent here
 ==> installed-only: adopting skill task-verify-plan - always shipped by this release and absent here
 ==> installed-only: adopting skill review-code - always shipped by this release and absent here
@@ -65,7 +66,7 @@
 ==> installed-only: required: skill dotnet-web-error-handling - required by agent aspnet-implementer
 ==> keep-pins: snapshotted model/effort from 1 file(s)
 ==>   skill removed (dropped): npm
-==> plugins carry 1 entr(ies); library copied: 37 skill(s), 1 agent(s)
+==> plugins carry 1 entr(ies); library copied: 35 skill(s), 1 agent(s)
 ==> skill [library]: capture-awareness
 ==> skill [library]: capture-preferences
 ==> skill [library]: capture-quality
@@ -87,9 +88,7 @@
 ==> skill [library]: habits-root-cause
 ==> skill [library]: habits-test-first
 ==> skill [library]: issue-diagnoser
-==> skill [library]: loop-architecture-quality
-==> skill [library]: loop-code-quality
-==> skill [library]: loop-test-coverage-quality
+==> skill [library]: loop-quality
 ==> skill [library]: markdown-style
 ==> skill [library]: mode-auto-run
 ==> skill [library]: mode-output-scoring
@@ -105,19 +104,78 @@
 ==> plugin install [project]: alfred-code@envoydev
 ==> plugin update [project]: alfred-code@envoydev
 ==>   plugin alfred-code: NOT installed - the install above did not take (is the marketplace reachable?)
+==>   variables: .variables moved to variables.json (6 keys, 0 comment lines kept in .variables.bak) - commit both; a teammate on 3.28.0 or older reads none of them until they update; restart open sessions: they read the old file until then
 ==>   hook pruned (now carried by a plugin): guard-protected-force-push.js
 ==>   hook pruned (now carried by a plugin): guard-catastrophic-rm.js
 ==>   hook pruned (now carried by a plugin): instrument-tool-usage.js
 ==>   hook pruned (now carried by a plugin): hook-prelude.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-constants.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-layout.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-gates.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-twin.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-transcript.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-approval.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-modes.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-flow.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-host.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-park.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-verdict.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-stop.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-scoring.mts
+==>   hook pruned (now carried by a plugin): hook-prelude-review.mts
 ==>   hook pruned (now carried by a plugin): asked-calls.mts
 ==>   hook pruned (now carried by a plugin): fresh-session.mts
+==>   hook pruned (now carried by a plugin): fresh-session-types.mts
+==>   hook pruned (now carried by a plugin): fresh-session-state.mts
+==>   hook pruned (now carried by a plugin): fresh-session-window.mts
+==>   hook pruned (now carried by a plugin): fresh-session-settle.mts
+==>   hook pruned (now carried by a plugin): fresh-session-verdict.mts
 ==>   hook pruned (now carried by a plugin): shell-writes.mts
+==>   hook pruned (now carried by a plugin): shell-writes-state.mts
+==>   hook pruned (now carried by a plugin): shell-writes-constants.mts
+==>   hook pruned (now carried by a plugin): shell-writes-lex.mts
+==>   hook pruned (now carried by a plugin): shell-writes-quote.mts
+==>   hook pruned (now carried by a plugin): shell-writes-walk.mts
+==>   hook pruned (now carried by a plugin): shell-writes-words.mts
+==>   hook pruned (now carried by a plugin): shell-writes-rules.mts
+==>   hook pruned (now carried by a plugin): shell-writes-find.mts
+==>   hook pruned (now carried by a plugin): shell-writes-verbs.mts
+==>   hook pruned (now carried by a plugin): shell-writes-interp.mts
+==>   hook pruned (now carried by a plugin): shell-writes-carried.mts
+==>   hook pruned (now carried by a plugin): shell-writes-scripts.mts
+==>   hook pruned (now carried by a plugin): shell-writes-make.mts
+==>   hook pruned (now carried by a plugin): shell-writes-vars.mts
+==>   hook pruned (now carried by a plugin): shell-writes-alias.mts
+==>   hook pruned (now carried by a plugin): shell-writes-git.mts
+==>   hook pruned (now carried by a plugin): shell-writes-carried-context.mts
+==>   hook pruned (now carried by a plugin): shell-writes-carried-steps.mts
+==>   hook pruned (now carried by a plugin): shell-writes-carried-steps-2.mts
+==>   hook pruned (now carried by a plugin): shell-writes-carried-of.mts
 ==>   hook pruned (now carried by a plugin): hidden-chars.mts
 ==>   hook pruned (now carried by a plugin): forge.mts
+==>   hook pruned (now carried by a plugin): forge-types.mts
+==>   hook pruned (now carried by a plugin): forge-vocab.mts
+==>   hook pruned (now carried by a plugin): forge-api.mts
+==>   hook pruned (now carried by a plugin): forge-shell.mts
+==>   hook pruned (now carried by a plugin): forge-mcp.mts
+==>   hook pruned (now carried by a plugin): forge-remote.mts
 ==>   hook pruned (now carried by a plugin): forge-lexicon.json
+==>   hook pruned (now carried by a plugin): shell-guards-types.mts
+==>   hook pruned (now carried by a plugin): shell-guards-base.mts
+==>   hook pruned (now carried by a plugin): shell-guards-merge.mts
+==>   hook pruned (now carried by a plugin): shell-guards-runner.mts
+==>   hook pruned (now carried by a plugin): shell-guards-wait.mts
+==>   hook pruned (now carried by a plugin): shell-guards-checks.mts
+==>   hook pruned (now carried by a plugin): shell-guards-runner-line.mts
 ==>   hook pruned (now carried by a plugin): agent-cap.mts
 ==>   hook pruned (now carried by a plugin): agent-models.mts
+==>   hook pruned (now carried by a plugin): auto-approval.mts
 ==>   hook pruned (now carried by a plugin): session-status.mts
+==>   hook pruned (now carried by a plugin): session-status-types.mts
+==>   hook pruned (now carried by a plugin): session-status-constants.mts
+==>   hook pruned (now carried by a plugin): session-status-base.mts
+==>   hook pruned (now carried by a plugin): session-status-managed.mts
+==>   hook pruned (now carried by a plugin): session-status-remove.mts
 ==>   hook pruned (now carried by a plugin): mode-settings.mts
 ==>   hook pruned (now carried by a plugin): json-file.mts
 ==>   hook pruned (now carried by a plugin): reply-budget.mts
@@ -125,11 +183,172 @@
 ==>   hook pruned (now carried by a plugin): rules-session-read.mts
 ==>   hook pruned (now carried by a plugin): cross-read.mts
 ==>   hook pruned (now carried by a plugin): discard-consent.mts
+==>   hook pruned (now carried by a plugin): run-made.mts
+==>   hook pruned (now carried by a plugin): run-messages.mts
+==>   hook pruned (now carried by a plugin): run-made-rows.mts
+==>   hook pruned (now carried by a plugin): run-scan.mts
+==>   hook pruned (now carried by a plugin): run-words.mts
+==>   hook pruned (now carried by a plugin): own-lines.mts
+==>   hook pruned (now carried by a plugin): guard-catastrophic-rm-trees.mts
 ==>   hook pruned (now carried by a plugin): instrument-tool-usage-command.mts
+==>   hook pruned (now carried by a plugin): communication-reminder-types.mts
+==>   hook pruned (now carried by a plugin): communication-reminder-state.mts
+==>   hook pruned (now carried by a plugin): communication-reminder-turns.mts
+==>   hook pruned (now carried by a plugin): communication-reminder-modes.mts
+==>   hook pruned (now carried by a plugin): communication-reminder-settings.mts
+==>   hook pruned (now carried by a plugin): guard-unapproved-dispatch-context.mts
+==>   hook pruned (now carried by a plugin): guard-unapproved-dispatch-steps.mts
+==>   hook pruned (now carried by a plugin): guard-data-class-types.mts
+==>   hook pruned (now carried by a plugin): guard-data-class-pii.mts
+==>   hook pruned (now carried by a plugin): guard-data-class-brief.mts
 ==>   hook pruned (now carried by a plugin): guard-protected-force-push-command.mts
+==>   hook pruned (now carried by a plugin): guard-protected-force-push-types.mts
+==>   hook pruned (now carried by a plugin): guard-protected-force-push-refs.mts
+==>   hook pruned (now carried by a plugin): guard-protected-force-push-git.mts
+==>   hook pruned (now carried by a plugin): guard-protected-force-push-head.mts
+==>   hook pruned (now carried by a plugin): guard-protected-force-push-judge.mts
 ==>   hook pruned (now carried by a plugin): guard-catastrophic-rm-command.mts
+==>   hook pruned (now carried by a plugin): guard-catastrophic-rm-types.mts
+==>   hook pruned (now carried by a plugin): guard-catastrophic-rm-base.mts
+==>   hook pruned (now carried by a plugin): guard-catastrophic-rm-target.mts
+==>   hook pruned (now carried by a plugin): guard-catastrophic-rm-runtime.mts
+==>   hook pruned (now carried by a plugin): guard-catastrophic-rm-loss.mts
+==>   hook pruned (now carried by a plugin): guard-config-protection-helpers.mts
+==>   hook pruned (now carried by a plugin): guard-config-protection-base.mts
+==>   hook pruned (now carried by a plugin): guard-config-protection-state.mts
+==>   hook pruned (now carried by a plugin): guard-config-protection-types.mts
+==>   hook pruned (now carried by a plugin): guard-config-protection-switches.mts
+==>   hook pruned (now carried by a plugin): guard-config-protection-landed.mts
+==>   hook pruned (now carried by a plugin): guard-cross-project-write-helpers.mts
+==>   hook pruned (now carried by a plugin): guard-cross-project-write-base.mts
+==>   hook pruned (now carried by a plugin): guard-cross-project-write-state.mts
+==>   hook pruned (now carried by a plugin): guard-cross-project-write-types.mts
+==>   hook pruned (now carried by a plugin): guard-cross-project-write-roots.mts
+==>   hook pruned (now carried by a plugin): guard-cross-project-write-plugin.mts
+==>   hook pruned (now carried by a plugin): guard-cross-project-write-reads.mts
+==>   hook pruned (now carried by a plugin): guard-cross-project-write-allow.mts
+==>   hook pruned (now carried by a plugin): variables-trust.mts
+==>   hook pruned (now carried by a plugin): guard-read-whole-file-types.mts
+==>   hook pruned (now carried by a plugin): guard-read-whole-file-state.mts
+==>   hook pruned (now carried by a plugin): guard-read-whole-file-base.mts
+==>   hook pruned (now carried by a plugin): guard-read-whole-file-constants.mts
+==>   hook pruned (now carried by a plugin): guard-read-whole-file-heredoc.mts
+==>   hook pruned (now carried by a plugin): guard-read-whole-file-rules.mts
+==>   hook pruned (now carried by a plugin): guard-read-whole-file-size.mts
+==>   hook pruned (now carried by a plugin): guard-read-whole-file-verbs.mts
+==>   hook pruned (now carried by a plugin): guard-read-whole-file-spans.mts
+==>   hook pruned (now carried by a plugin): guard-read-whole-file-entry.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-state.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-types.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-base.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-ticks.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-hold.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-mode.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-flow.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-banner.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-block.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-types.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-state.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-base.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-words.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-pairs.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-text.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-paths.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-mask.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-stores.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-collect.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-scan.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-context.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-steps.mts
+==>   hook pruned (now carried by a plugin): guard-secret-value-steps-2.mts
+==>   hook pruned (now carried by a plugin): preferences-session-types.mts
+==>   hook pruned (now carried by a plugin): preferences-session-base.mts
+==>   hook pruned (now carried by a plugin): preferences-session-consts.mts
+==>   hook pruned (now carried by a plugin): preferences-session-paths.mts
+==>   hook pruned (now carried by a plugin): preferences-session-docs.mts
+==>   hook pruned (now carried by a plugin): preferences-session-needs.mts
+==>   hook pruned (now carried by a plugin): preferences-session-marks.mts
+==>   hook pruned (now carried by a plugin): preferences-session-shell.mts
+==>   hook pruned (now carried by a plugin): preferences-session-seats.mts
+==>   hook pruned (now carried by a plugin): preferences-session-push.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-types.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-io.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-runs.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-closes.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-credentials.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-patterns.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-context.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-steps-1.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-steps-2.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-steps-3.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-steps-4.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-steps-5.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-steps-6.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-stop-1.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-stop-2.mts
+==>   hook pruned (now carried by a plugin): guard-stop-contract-stop-3.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-types.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-receipts.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-context.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-steps-1.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-steps-2.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-steps-3.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-steps-4.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-steps-5.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-start.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-runs-1.mts
+==>   hook pruned (now carried by a plugin): docs-session-types.mts
+==>   hook pruned (now carried by a plugin): docs-session-state.mts
+==>   hook pruned (now carried by a plugin): docs-session-base.mts
+==>   hook pruned (now carried by a plugin): docs-session-constants.mts
+==>   hook pruned (now carried by a plugin): docs-session-store.mts
+==>   hook pruned (now carried by a plugin): docs-session-record.mts
+==>   hook pruned (now carried by a plugin): docs-session-start.mts
+==>   hook pruned (now carried by a plugin): docs-session-ledger.mts
+==>   hook pruned (now carried by a plugin): docs-session-seats.mts
+==>   hook pruned (now carried by a plugin): docs-session-writes.mts
+==>   hook pruned (now carried by a plugin): docs-session-hold.mts
+==>   hook pruned (now carried by a plugin): docs-session-pretool.mts
+==>   hook pruned (now carried by a plugin): docs-session-finish.mts
+==>   hook pruned (now carried by a plugin): guard-web-command-types.mts
+==>   hook pruned (now carried by a plugin): guard-web-command-constants.mts
+==>   hook pruned (now carried by a plugin): guard-web-command-critical.mts
+==>   hook pruned (now carried by a plugin): guard-web-command-forms.mts
+==>   hook pruned (now carried by a plugin): guard-web-command-powershell.mts
+==>   hook pruned (now carried by a plugin): guard-web-command-lines.mts
+==>   hook pruned (now carried by a plugin): guard-web-command-effects.mts
+==>   hook pruned (now carried by a plugin): guard-web-command-screen.mts
+==>   hook pruned (now carried by a plugin): guard-web-command-command.mts
+==>   hook pruned (now carried by a plugin): permission-park-types.mts
+==>   hook pruned (now carried by a plugin): permission-park-constants.mts
+==>   hook pruned (now carried by a plugin): permission-park-paths.mts
+==>   hook pruned (now carried by a plugin): permission-park-git.mts
+==>   hook pruned (now carried by a plugin): permission-park-effects.mts
+==>   hook pruned (now carried by a plugin): permission-park-decide.mts
+==>   hook pruned (now carried by a plugin): permission-park-shell.mts
+==>   hook pruned (now carried by a plugin): permission-park-runbook.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-permissions.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-permissions-constants.mts
+==>   hook pruned (now carried by a plugin): guard-fresh-session-start-entry.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-wip.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-wip-types.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-wip-constants.mts
+==>   hook pruned (now carried by a plugin): guard-ungated-commit-findings.mts
 ==>   hook current: docs.js
 ==>   hook current: docs-command.mts
+==>   hook current: docs-base.mts
+==>   hook current: docs-sections.mts
+==>   hook current: docs-ctx.mts
+==>   hook current: docs-bind.mts
+==>   hook current: docs-repo.mts
+==>   hook current: docs-files.mts
+==>   hook current: docs-versioning.mts
+==>   hook current: docs-read.mts
+==>   hook current: docs-write.mts
+==>   hook current: docs-refs.mts
+==>   hook current: docs-promote.mts
+==>   hook current: docs-watch.mts
+==>   hook current: docs-scan.mts
 ==>   hook current: history.js
 ==>   hook current: history-command.mts
 ==>   hook current: layout.mts
@@ -137,20 +356,51 @@
 ==>   hook current: handoff-command.mts
 ==>   hook current: plan-status.js
 ==>   hook current: plan-status-command.mts
+==>   hook current: plan-status-model.mts
+==>   hook current: plan-status-store.mts
+==>   hook current: plan-status-plan.mts
+==>   hook current: plan-status-mutate.mts
+==>   hook current: plan-status-verbs.mts
+==>   hook current: plan-status-view.mts
+==>   hook current: plan-status-time.mts
 ==>   hook current: secret-chain.mts
 ==>   hook installed -> secrets-run.js
 ==>   hook installed -> secrets-run-command.mts
 ==>   hook current: workspace-file.mts
+==>   hook current: plan-status-wip.mts
+==>   hook current: plan-status-wip-store.mts
+==>   hook installed -> plan-time.js
+==>   hook installed -> plan-time-command.mts
+==>   hook current: plan-time-steps.mts
+==>   hook current: plan-time-constants.mts
+==>   hook current: plan-time-types.mts
 ==>   hook current: model-windows.json
+==>   hook current: layout-plans.mts
+==>   hook current: layout-chain.mts
+==>   hook current: layout-variables.mts
+==>   hook current: layout-variables-json.mts
+==>   hook current: layout-memory.mts
+==>   hook current: layout-docs-memory.mts
+==>   hook current: workspace-file-types.mts
+==>   hook current: workspace-file-checks.mts
+==>   hook current: workspace-file-legacy.mts
+==>   hook current: history-base.mts
+==>   hook current: history-start.mts
+==>   hook current: quality-args.mts
+==>   hook current: quality-run.js
+==>   hook current: quality-run-command.mts
+==>   hook current: quality-run-store.mts
+==>   hook current: quality-run-units.mts
+==>   hook current: quality-run-proof.mts
 ==> rule [library]: alfred-interaction
 ==> rule [library]: alfred-quality-gates
 ==> rule [library]: alfred-security
 ==> rule [library]: alfred-navigation
 ==> rule [library]: alfred-docs-root
 ==> native rules: .claude/rules - written 5, updated 0, removed 0
-==>   .variables env: ALFRED_CODE_DOCS_VERSIONING seeded (local)
-==>   settings.local.json env: ALFRED_CODE_CONTEXT_WINDOW_FOR_1M changed since the stack wrote it - yours from here on, kept (1 chars)
-==>   settings.local.json env: ALFRED_CODE_CONTEXT_WINDOW_FOR_300K changed since the stack wrote it - yours from here on, kept (1 chars)
+==>   variables.json env: ALFRED_CODE_DOCS_VERSIONING seeded (local)
+==>   variables.json env: ALFRED_CODE_CONTEXT_WINDOW_FOR_1M changed since the stack wrote it - yours from here on, kept (1 chars)
+==>   variables.json env: ALFRED_CODE_CONTEXT_WINDOW_FOR_300K changed since the stack wrote it - yours from here on, kept (1 chars)
 ==> seats: 1 picked, copied per project and linked in .claude/agents - the plugin carries none (/alfred-code:status lists them)
 ==>   data root: .alfred/.gitignore rewritten - the machine-local data stays out of git, the docs under it do not
 ==>   preferences: .alfred/docs/preferences/GIT-PREFERENCES.md - added the locked entries it lacked: consent, checkpoint, safety, attribution, checks
@@ -181,9 +431,7 @@
 ==> link: .claude/skills/habits-root-cause -> .alfred/stack/skills/habits-root-cause
 ==> link: .claude/skills/habits-test-first -> .alfred/stack/skills/habits-test-first
 ==> link: .claude/skills/issue-diagnoser -> .alfred/stack/skills/issue-diagnoser
-==> link: .claude/skills/loop-architecture-quality -> .alfred/stack/skills/loop-architecture-quality
-==> link: .claude/skills/loop-code-quality -> .alfred/stack/skills/loop-code-quality
-==> link: .claude/skills/loop-test-coverage-quality -> .alfred/stack/skills/loop-test-coverage-quality
+==> link: .claude/skills/loop-quality -> .alfred/stack/skills/loop-quality
 ==> link: .claude/skills/markdown-style -> .alfred/stack/skills/markdown-style
 ==> link: .claude/skills/mode-auto-run -> .alfred/stack/skills/mode-auto-run
 ==> link: .claude/skills/mode-output-scoring -> .alfred/stack/skills/mode-output-scoring
@@ -197,7 +445,7 @@
 ==> link: .claude/skills/task-verify-plan -> .alfred/stack/skills/task-verify-plan
 ==> link: .claude/skills/task-version-upgrade -> .alfred/stack/skills/task-version-upgrade
 ==> link: .claude/agents/aspnet-implementer -> .alfred/stack/agents/aspnet-implementer
-==>   stamp: <root>/.claude/alfred-code.stamp @ 207f4c9a9c68
-==>   installed/refreshed this run - skills=37, plugins=0, hooks=19, agents=1, rules=7; keep-pins=on
-==> report: .: added 41 (skill capture-awareness, skill capture-preferences, skill capture-quality, skill csharp, skill docs-as-code, skill dotnet-data-access, skill dotnet-realtime, skill dotnet-web-backend, ...), updated 0, removed 24 (skill npm, hook guard-protected-force-push.js, hook guard-catastrophic-rm.js, hook instrument-tool-usage.js, hook hook-prelude.mts, hook asked-calls.mts, hook fresh-session.mts, hook shell-writes.mts, ...), kept, yours 1 (skill my-team-notes)
+==>   stamp: <root>/.claude/alfred-code.stamp @ <hash>
+==>   installed/refreshed this run - skills=35, plugins=0, hooks=21, agents=1, rules=7; keep-pins=on
+==> report: .: added 39 (skill capture-awareness, skill capture-preferences, skill capture-quality, skill csharp, skill docs-as-code, skill dotnet-data-access, skill dotnet-realtime, skill dotnet-web-backend, ...), updated 0, removed 230 (skill npm, hook guard-protected-force-push.js, hook guard-catastrophic-rm.js, hook instrument-tool-usage.js, hook hook-prelude.mts, hook hook-prelude-constants.mts, hook hook-prelude-layout.mts, hook hook-prelude-gates.mts, ...), kept, yours 1 (skill my-team-notes)
 ==> new session needed: rule files and agents load when a session starts - start one (or /clear) to pick them up

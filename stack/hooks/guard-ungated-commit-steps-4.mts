@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { Answer, BarSet, CommitMatch, ReceiptOpts, Scan, Verdict } from './guard-ungated-commit-types.mts';
 import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS, consentIn, foreignQuote, matchKey, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, pickedAt, cutFromConsent, noAskProblem, pickRouteLoads, PICK_ROUTE_FILE, labelKey, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
+import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, pickedAt, cutFromConsent, quoteTakenBack, noAskProblem, pickRouteLoads, PICK_ROUTE_FILE, labelKey, reviewsNotRun, typeWords, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted, claimedParts } from './guard-ungated-commit-steps-2.mts';
 import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase } from './guard-ungated-commit-steps-3.mts';
 import { sessionId, trivialLedger, sweepLedgers } from './guard-ungated-commit-start.mts';
@@ -133,6 +133,11 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     // a quote that pushes is read in the message it is cut from, so a cut can leave no refusal behind
     if (opts && opts.gate === 'PUSH-GATE' && !cutFromConsent(ctx, authorized, 'PUSH-GATE')) {
       r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) is cut from a message that, read whole, does not ask for this push - ask the user with AskUserQuestion, then write \`answered: <the chosen label>\`${madeHint}`;
+      return r;
+    }
+    // older words stand only until the person picks a no to the act, as with an `answered:` pick
+    if (quoteTakenBack(ctx, authorized, opts && opts.gate)) {
+      r.problem = `the authorized: quote (${JSON.stringify(authorized).slice(0, 60)}) was taken back by a newer answer of the user - ask again before the ${opts && opts.gate === 'PUSH-GATE' ? 'push' : 'commit'}`;
       return r;
     }
   } else if (answered) {
@@ -372,6 +377,8 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   // family - the rename left this arm matching nothing, so a receipt naming the loop minted consent.
   const notRun = field('carried') ? [] : reviewsNotRun(ctx, first);
   if (notRun.length) {
+    // a type read from a word of the line: name the word, and ask for no report that may never have been made
+    const words = typeWords(ctx, first, notRun);
     // each review's own result line; a text block is one result line, and the receipt writer stands in for Findings only
     const kinds = new Set(notRun.map((n) => ctx.reviewProof(n)));
     const lineName = kinds.size > 1 ? 'result line (`Findings:`, a loop\'s `Outcome:`)' : kinds.has('outcome') ? '`Outcome:` line' : '`Findings:` line';
@@ -379,7 +386,15 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       ? `Reviews you finished: print each review's report as text in a reply of its own - its ${lineName}, never only in thinking - then commit again`
       : `A review you finished: print the review's report in your reply - its ${lineName} as text, never only in thinking - then commit again`;
     const route = kinds.size === 1 && kinds.has('findings') ? ` - or ${receiptRoute(notRun.length)}` : '';
-    r.problem = `the VERIFIED line names ${notRun.join(', ')}, but no run of ${notRun.length > 1 ? 'them' : 'it'} in this session reached its result line (\`Findings:\`, a loop's \`Outcome:\`) - a launched, refused or unfinished review is not this review, nor another skill's load. ${ask}${route}. If this review is carried from an earlier cycle say so: \`carried: <cycle id>, reviewed <date>\``;
+    // a type's old loop is now a unit of loop-quality, and its report line names the type
+    const shape = '\'**Outcome**: code SATISFIED on round 1\'';
+    const unit = notRun.some((n) => /^loop-(?!quality$)/.test(n)) ? ` - a unit of /loop-quality counts by its own result line, the type first: ${shape}` : '';
+    // a loop-quality run proves its types for the projects it ran on alone, and its bare name only where each type ended
+    const ran = [...transcriptScan(ctx).elsewhere].map((where) => ` - a loop-quality run here ${where}`).join('');
+    const whole = notRun.includes('loop-quality') ? ' - loop-quality alone asks for every type of the run to have ended: name the types that did' : '';
+    // a unit whose result line stands and that has no verdict: the call that records it
+    const record = [...transcriptScan(ctx).asks].map((call) => ` - its unit has no recorded verdict: ${call}`).join('');
+    r.problem = `the VERIFIED line names ${notRun.join(', ')}, but no run of ${notRun.length > 1 ? 'them' : 'it'} in this session reached its result line (\`Findings:\`, a loop's \`Outcome:\`) - a launched, refused or unfinished review is not this review, nor another skill's load. ${words.length ? words.join('').slice(3) : ask + route}${unit}${record}${ran}${whole}. If this review is carried from an earlier cycle say so: \`carried: <cycle id>, reviewed <date>\``;
     r.branch = 'review-unproven';
     return r;
   }
@@ -397,7 +412,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (opts && opts.gate === 'COMMIT-GATE' && !field('carried')) {
     const last = lastCodeReviewMs(ctx);
     let late: ReturnType<typeof editedAfterReview> = [];
-    try { late = last ? editedAfterReview(ctx) : []; } catch (e) {
+    try { late = last ? editedAfterReview(ctx, claimedParts(ctx, first)) : []; } catch (e) {
       // A timeout refuses the act through the caller. Any other git failure leaves the files unmeasured against the review: refuse, never let the throw end the hook.
       if (ctx.gitTimedOut(e)) throw e;
       r.problem = 'the files changed since the last review could not be read here (no commit to measure from, or git failed) - run review-code again, then write a new receipt with scripts/receipt.js commit';
@@ -411,7 +426,9 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5);
       const why = at ? `changed after the last review of the code covering ${one ? 'it' : 'them'} started (${hhmm(at)})`
         : `${one ? 'is' : 'are'} in no review of the code this session ran (the last, at ${hhmm(last)}, was pointed at other paths, or was a seat whose brief named none of ${one ? 'it' : 'them'} and no \`git diff\` of the whole change)`;
-      r.problem = `${shown} ${why} - no review saw that version; run review-code on ${one ? 'it' : 'those files'} and copy its Findings field into the receipt${laterReviewsNotCounted(ctx, at, hhmm)}`;
+      // for a loop-quality unit: whose verdict the files are measured against, and why a later one does not count
+      const units = [...new Set(late.flatMap((f) => f.note))].slice(0, 3);
+      r.problem = `${shown} ${why}${units.length ? ` (${units.join('; ')})` : ''} - no review saw that version; run review-code on ${one ? 'it' : 'those files'} and copy its Findings field into the receipt${laterReviewsNotCounted(ctx, at, hhmm)}`;
       r.next = `run review-code on ${shown}, then write a new receipt with scripts/receipt.js commit`;
       r.branch = 'review-stale';
       return r;

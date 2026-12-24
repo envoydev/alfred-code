@@ -117,7 +117,7 @@ Skills you start by name. Every install has these.
 | `/issue-diagnoser` | Find the cause of a failure |
 | `/task-version-upgrade` | A breaking upgrade, like .NET 10 |
 | `/capture-awareness` | The architecture docs, code style, run book, what is installed, sibling repos |
-| `/loop-code-quality` | Find and fix code-quality issues in rounds |
+| `/loop-quality` | Find and fix code, architecture and test-coverage issues in rounds |
 | `/mode-auto-run` | Any request, start to finish, while you are away |
 
 Add what you want after the name:
@@ -208,7 +208,7 @@ Outside the project:
 
 | | Count | What it is |
 | --- | --- | --- |
-| **Skills** | 89 | house conventions and workflows |
+| **Skills** | 87 | house conventions and workflows |
 | **Agents** | 45 | designers, implementers, verifiers, reviewers |
 | **Rules** | 18 | always-on basics and per-file conventions |
 | **Hooks** | 21 | the guards, plus the docs, preferences, history and rules hooks |

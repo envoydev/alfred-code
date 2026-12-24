@@ -28,7 +28,7 @@ import { envMigrations } from './env-migrations.mts';
 import { envOf, hookDisabled, PROTECTIVE } from '../../stack/hooks/hook-prelude.mts';
 import type { ForgeCtx, Ctx, ManagedRows } from './alfred-code-types.mts';
 import { HOOK_MODULES, HOOK_ENGINES, ROOTED_RULES, DOCS_ROOT_RULE, SHIPPED_DENY, memoryDenyShipped, browserDenyShipped, SECRET_DENY, RETIRED_DENY } from './alfred-code-lists.mts';
-import { pruneCopies, retiredKeep, copyRender, ruleHome, ruleClaim } from './alfred-code-copy.mts';
+import { pruneCopies, retiredKeep, copyRender, ruleHome, ruleClaim, skillTestOf } from './alfred-code-copy.mts';
 import { copyLibraryOf, childAway, pruneAway } from './alfred-code-copy-2.mts';
 import { retiredApprovals, serversRetireDue } from './alfred-code-mcps.mts';
 
@@ -337,6 +337,9 @@ export function installHooksAndRules(ctx: Ctx): void
             account: readJson(path.join(ctx.configDir, 'settings.json')),
         },
         renamed: ctx.manifest.renamed,
+        // A renamed skill's key follows what the prunes left: none for the project's own skill, and a kept one keeps it.
+        // `had`: loop-quality stood before this run, so its key is the person's: nothing carries an old loop's value to it again.
+        onDisk: { own: skillTestOf(ctx).own, stays: skillTestOf(ctx).holds, had: (name: string) => name === 'loop-quality' && skillTestOf(ctx).recorded(name) },
         // Where the stack's variables live (variablesStep), and what a joined child seeds and drops (workspace.js envPlan).
         variablesFile: ctx.variablesFile, childEnv: ctx.childEnv,
         log: ctx.log, note: ctx.note,

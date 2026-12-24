@@ -102,6 +102,25 @@ test('compact-points trimmed and aged out', (t) =>
     }
 });
 
+test('a quality run leaves its counts, types, states and rounds, and nothing the person typed or named', (t) =>
+{
+    const fx = makeSession({}); t.after(fx.cleanup);
+    const dir = path.join(fx.dataRoot, 'state', 'quality-runs');
+    const unit = (project: string, part: string, state: string, round: number) => ({ n: 1, project, root: `/typed/${project}`, part, id: `loop-quality-code-${project}`, state, note: 'typed note', baseline: 'abcdef1', round });
+    const run1 = { id: '20261101-104000-ab12', at: '2026-11-01T10:40:00.000Z', skill: 'loop', root: '/typed', args: 'typed words', target: 'typed/target', typedCommit: 'typed commit', modeSaid: 'typed answer', session: fx.sid, transcript: '/typed/t.jsonl',
+        units: [unit('typed-app', 'code-quality', 'done', 2), unit('typed-app', 'test-coverage-quality', 'open', 0), unit('typed-web', 'code-quality', 'blocked', 1)] };
+    fx.write(path.join(dir, `${run1.id}.json`), JSON.stringify(run1));
+    fx.write(path.join(dir, '20261101-105000-ab13.json'), JSON.stringify({ ...run1, session: fx.otherSid }));
+    fx.write(path.join(dir, '20261101-105500-ab14.json'), '{"id":');
+    const rc = run(fx);
+    assert.deepStrictEqual([row(rc, 'quality-runs').status, row(rc, 'quality-runs').rows], ['filtered', 1]);
+    const out = path.join(fx.out, 'data', 'state', 'quality-runs');
+    assert.deepStrictEqual(fs.readdirSync(out), [`${run1.id}.json`]);
+    const text = fs.readFileSync(path.join(out, `${run1.id}.json`), 'utf8');
+    assert.deepStrictEqual(JSON.parse(text), { skill: 'loop', projects: 2, units: [{ type: 'code-quality', state: 'done', round: 2 }, { type: 'test-coverage-quality', state: 'open', round: 0 }, { type: 'code-quality', state: 'blocked', round: 1 }] });
+    assert.doesNotMatch(text, /typed/);
+});
+
 test('the whole stores are read at collect time', (t) =>
 {
     const fx = makeSession({}); t.after(fx.cleanup);

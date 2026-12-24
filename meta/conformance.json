@@ -22,7 +22,7 @@
       { "tool": "Task", "field": "subagent_type", "text_match": "implementer$" }
     ] },
     "review_load": { "succeeded": true, "tool": "Skill", "field": "skill",
-      "text_match": "^(?:[^:]*:)?(?:review-code|review-security|code-review|security-review|capture-quality|capture-code-quality|capture-architecture-quality|loop-code-quality|loop-architecture-quality)$" },
+      "text_match": "^(?:[^:]*:)?(?:review-code|review-security|code-review|security-review|capture-quality|capture-code-quality|capture-architecture-quality|loop-code-quality|loop-architecture-quality|loop-quality)$" },
     "app_start": { "any": [
       { "tool": "Bash", "field": "command", "text_match": "\\b(?:dotnet (?:run|watch)|npm (?:run )?(?:start|dev|serve)|ng serve|ionic serve|docker(?:-compose| compose) up|npx (?:vite|next dev))\\b" },
       { "tool": "PowerShell", "field": "command", "text_match": "\\b(?:dotnet (?:run|watch)|npm (?:run )?(?:start|dev|serve)|ng serve|ionic serve|docker(?:-compose| compose) up|npx (?:vite|next dev))\\b" }

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import type { Call, CommitMatch, CommitSet, ReceiptOpts, Scope } from './guard-ungated-commit-types.mts';
+import type { Call, CodeReview, CommitMatch, CommitSet, ReceiptOpts, Scope } from './guard-ungated-commit-types.mts';
 import { INDEX_MOVER, PUSH_SET_FLAG, PUSH_VALUE_OPT, TEST_FILE, commitArgs, proseOnly, specPaths, underExcluded } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { transcriptScan, timedCodeReviews } from './guard-ungated-commit-steps-2.mts';
@@ -93,12 +93,17 @@ export function sentSince(ctx: UngatedCommitContext, at: number): string[] {
   return out;
 }
 
-export function editedAfterReview(ctx: UngatedCommitContext) {
+// `claimed`: the loop-quality types the receipt's line names (null: it names no review). A unit of another type does not count.
+export function editedAfterReview(ctx: UngatedCommitContext, claimed: ReadonlySet<string> | null = null) {
   const set = commitSetFromBar(ctx);
   let top = set.top;
   try { top = fs.realpathSync.native(set.top); } catch { /* the path as git gave it */ }
-  const reviews = timedCodeReviews(ctx);
-  const late: Array<{ rel: string, at: number }> = [];
+  const all = timedCodeReviews(ctx);
+  const counts = (r: CodeReview) => !r.loop || !claimed || claimed.has(r.loop.part);
+  const reviews = all.filter(counts);
+  const word = (part: string) => (part === 'test-coverage-quality' ? 'tests' : part.replace('-quality', ''));
+  const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5);
+  const late: Array<{ rel: string, at: number, note: string[] }> = [];
   for (const rel of [...set.tracked.keys(), ...set.untracked]) {
     if (proseOnly([rel])) continue;
     const abs = path.join(top, rel);
@@ -107,8 +112,18 @@ export function editedAfterReview(ctx: UngatedCommitContext) {
       if (!stagedBlob(ctx, top, rel)) continue;
       changed = Infinity;
     }
-    const at = Math.max(0, ...reviews.filter((r) => ctx.reviewCovers(r.targets, abs)).map((r) => r.ts));
-    if (!at || changed > at + 2000) late.push({ rel, at });
+    const covering = reviews.filter((r) => (r.loop ? r.loop.covers(abs) : ctx.reviewCovers(r.targets, abs))).sort((a, b) => b.ts - a.ts);
+    const at = covering[0]?.ts ?? 0;
+    if (at && changed <= at + 2000) continue;
+    // which unit's verdict the file is measured against, and why a later one does not count for it
+    const own = covering[0]?.loop;
+    const note = own ? [`the ${word(own.part)} verdict at ${hhmm(at)} came before the change`] : [];
+    for (const r of all) {
+      if (!r.loop || r.ts <= at || !r.loop.under(abs)) continue;
+      if (!counts(r)) note.push(`the ${word(r.loop.part)} verdict counts where the line names ${word(r.loop.part)}`);
+      else if (r.loop.part === 'test-coverage-quality' && !r.loop.covers(abs)) note.push('a tests verdict covers test files alone');
+    }
+    late.push({ rel, at, note });
   }
   if (!late.length) return late;
   // only a snapshot whose call counted vouches: a refused or unfinished call's does not, and one taken for a typed

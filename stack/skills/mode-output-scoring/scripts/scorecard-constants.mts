@@ -26,7 +26,7 @@ export const RUN_BOOK_DOCS: string[] = ['awareness/RUN-AND-DEBUG-AWARENESS.md', 
 export const OUTPUTS = {
   'designer-plan': {
     rubric: 'rubric-designer-plan.md', runs: 'rounds', automatic: true,
-    skills: ['task-design', 'habits-plan-writing', 'task-solve', 'task-solve-cross', 'task-build-from-scratch', 'loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality'],
+    skills: ['task-design', 'habits-plan-writing', 'task-solve', 'task-solve-cross', 'task-build-from-scratch', 'loop-quality'],
     seats: ['<stack>-solution-designer'], docs: DESIGN_DOCS,
   },
   'root-cause': {

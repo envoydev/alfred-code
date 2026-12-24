@@ -47,19 +47,20 @@ export const SHELL_GREP = /^(?:grep|egrep|fgrep|rg|select-string|sls)$/i;
 // handed them, its first reads bringing the rest (the user's ruling of 2026-10-22, 'Hold its first review skill'); the
 // architecture analyzer is handed the architecture doc only inside an architecture quality run, never the map capture's.
 export const RUN_NAME = /^(?:(?:alfred-)?(?:capture|loop|task|issue|mode)-[\w-]+|review-code|review-security|code-review|security-review)$/;
-const REVIEW_RUN = /^(?:review-code|review-security|code-review|security-review|loop-code-quality|loop-architecture-quality)$/;
-const ARCH_RUN = /^loop-architecture-quality$/;
-// capture-quality's run is its part (hook-prelude.mts qualityPart, recorded beside the run; an older copy's capture name
-// is read from its words there): the code and architecture parts and the chain review the code, the architecture part
-// and the chain read the architecture doc (2026-10-29).
-export function runKinds(run: unknown, part: unknown): { review: boolean, arch: boolean } {
+const REVIEW_RUN = /^(?:review-code|review-security|code-review|security-review|loop-code-quality|loop-architecture-quality)$/; // legacy
+const ARCH_RUN = /^loop-architecture-quality$/; // legacy
+// The types a session record holds. A record an older version wrote has one `part`, 'chain' for every type.
+export const partsMarked = (marks: { parts?: unknown; part?: unknown }): string[] | undefined => (Array.isArray(marks.parts) ? marks.parts.map(String)
+  : marks.part === 'chain' ? ['architecture-quality', 'code-quality', 'test-coverage-quality'] : typeof marks.part === 'string' && marks.part ? [marks.part] : undefined);
+// A capture-quality or loop-quality run goes by its types (hook-prelude.mts qualityParts, recorded beside the run; an older copy's
+// capture name is read from its words there): the code and architecture types review the code, the architecture type reads the
+// architecture doc (2026-10-29).
+export function runKinds(run: unknown, parts: readonly string[] | undefined): { review: boolean, arch: boolean } {
   const name = String(run || '');
   const p = prelude();
-  const kind = String(part || '') || (p && typeof p.qualityPart === 'function' ? p.qualityPart(name, '') : '');
-  return {
-    review: REVIEW_RUN.test(name) || /^(?:architecture-quality|code-quality|chain)$/.test(kind),
-    arch: ARCH_RUN.test(name) || /^(?:architecture-quality|chain)$/.test(kind),
-  };
+  const held = parts ?? (p && typeof p.qualityParts === 'function' ? p.qualityParts(name, '') : []);
+  const arch = ARCH_RUN.test(name) || held.includes('architecture-quality');
+  return { review: arch || REVIEW_RUN.test(name) || held.includes('code-quality'), arch };
 }
 // A design run in the chat ends in a plan and may never edit a scoped file, so no edit hold hands it the code docs: its
 // load is handed them beside the skill's own text and never denied (item 4 gap D, 2026-10-25). A seat has its start's.

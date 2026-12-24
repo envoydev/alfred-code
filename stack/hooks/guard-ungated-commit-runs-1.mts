@@ -157,6 +157,10 @@ ctx.ACT_SCANNERS = [CONSENT_VERB, CONSENT_PR].map((re) => new RegExp(re.source, 
 const reviewWords = ((() => { try { return prelude(); } catch { return {}; } }) as () => Partial<Prelude>)();
 ctx.bareSkill = reviewWords.bareSkill || ((s) => String(s || '').trim().toLowerCase().replace(/^[\w-]+:/, '').replace(/^alfred-/, ''));
 ctx.reviewKind = reviewWords.reviewKind || (() => null);
+ctx.outcomeParts = reviewWords.outcomeParts || (() => []);
+ctx.reviewsMet = reviewWords.reviewsMet || ((name) => [ctx.bareSkill(name)]);
+ctx.reviewsAsked = reviewWords.reviewsAsked || ((name) => [ctx.reviewKind(name)].filter(Boolean));
+ctx.reviewsRead = reviewWords.reviewsRead || (() => []);
 ctx.REVIEW_SKILL = reviewWords.REVIEW_SKILL || NEVER;
 ctx.REVIEW_SEAT = reviewWords.REVIEW_SEAT || NEVER;
 ctx.reviewTargets = reviewWords.reviewTargets || (() => []);

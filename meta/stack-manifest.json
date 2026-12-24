@@ -18,28 +18,18 @@
     },
     {
       "repo": "envoydev/alfred-code",
-      "name": "loop-code-quality",
-      "note": "deliberate code-quality analyze-triage-fix loop - runs the code-quality capture each round (CODE-ASSESSMENT.md fresh), fixes findings by tier (small to an implementer, substantial designer-led with the plan approved, structural = user decision), anti-gaming sweep, reconcile; the loops/ numbered prompts are the rules, and `staged` keeps the numbered-prompt pipeline; manual /-only"
-    },
-    {
-      "repo": "envoydev/alfred-code",
-      "name": "loop-architecture-quality",
-      "note": "deliberate analyze-assess-improve loop - the architecture capture writes ARCHITECTURE-AWARENESS.md, the pros/cons capture writes ARCHITECTURE-ASSESSMENT.md fresh every round, fix cons by tier, reconcile; manual /-only"
-    },
-    {
-      "repo": "envoydev/alfred-code",
       "name": "habits-adjust-agents-md",
       "note": "create or improve a project's AGENTS.md - the template's outline (Setup and Key files among it), the project's own root AGENTS.md improved in place and never overwritten, a part's own <part>/AGENTS.md, changes shown before an improve writes, and scripts/agents-md-check.js last; the one home of the AGENTS.md fill /alfred-code:init runs (renamed: the seeded file is .claude/AGENTS.md now, not CLAUDE.md)"
     },
     {
       "repo": "envoydev/alfred-code",
       "name": "capture-quality",
-      "note": "deliberate quality captures in one skill, three parts read as references - architecture-quality (architecture-analyzer per module, a gated, tiered strengths/weaknesses assessment written to docs/quality/ARCHITECTURE-ASSESSMENT.md fresh every run; quality/ is a recomputed domain whose watch.json, written through docs.js watch-merge, asks a session's close about each located entry), code-quality (code-quality-analyzer per module against the loops/ numbered prompts, the convention rules and the code preferences, docs/quality/CODE-ASSESSMENT.md, every finding tied to file:line and its rule) and test-coverage-quality (the instrumented run ONCE per surface in the main session, docs/quality/COVERAGE-QUALITY.md + coverage-raw/, 90% line after exclusions default); a topic word runs one part, the typed command with none runs the chain behind one ask that scripts/quality-state.js feeds; reads the decision log, never writes it; model-invocable behind each part's run gate, and the three quality loops invoke it as `<topic> <DELEGATED|INLINE> <target>`"
+      "note": "deliberate quality captures in one skill, three parts read as references - architecture-quality (architecture-analyzer per module, a gated, tiered strengths/weaknesses assessment written to docs/quality/ARCHITECTURE-ASSESSMENT.md fresh every run; quality/ is a recomputed domain whose watch.json, written through docs.js watch-merge, asks a session's close about each located entry), code-quality (code-quality-analyzer per module against the loops/ numbered prompts, the convention rules and the code preferences, docs/quality/CODE-ASSESSMENT.md, every finding tied to file:line and its rule) and test-coverage-quality (the instrumented run ONCE per surface in the main session, docs/quality/COVERAGE-QUALITY.md + coverage-raw/, 90% line after exclusions default); a topic word runs one part, the typed command with none runs the chain behind one ask that scripts/quality-state.js feeds; reads the decision log, never writes it; model-invocable behind each part's run gate, and the quality loop invokes it as `<topic> <DELEGATED|INLINE> <target>`"
     },
     {
       "repo": "envoydev/alfred-code",
-      "name": "loop-test-coverage-quality",
-      "note": "deliberate coverage analyze-triage-fix loop - runs capture-quality's coverage part, works weak points by tier (tests inline/implementer briefs, testability refactors approval-gated, structural = user decision), reconciles docs; manual /-only"
+      "name": "loop-quality",
+      "note": "one deliberate quality loop - architecture, code and test coverage by type, project by project; quality-run.js plans the units, each part runs its captures, fixes by tier, at most 3 rounds"
     },
     {
       "repo": "envoydev/alfred-code",
@@ -1257,7 +1247,6 @@
       "alfred-issue-signatures-runtime",
       "alfred-loop-architecture-quality",
       "alfred-loop-quality",
-      "loop-quality",
       "alfred-loop-test-coverage",
       "alfred-task-build-from-scratch",
       "alfred-task-design",
@@ -1279,7 +1268,10 @@
       "capture-test-coverage",
       "loop-test-coverage",
       "capture-architecture",
-      "capture-project-code-style"
+      "capture-project-code-style",
+      "loop-code-quality",
+      "loop-architecture-quality",
+      "loop-test-coverage-quality"
     ],
     "agents": [
       "angular-solution-designer.md",
@@ -1393,9 +1385,9 @@
       "project-related-context": "capture-awareness",
       "project-agent-capabilities": "capture-awareness",
       "project-stack-usage-analyzer": "capture-usage-report",
-      "project-quality-loop": "loop-code-quality",
-      "project-architecture-quality-loop": "loop-architecture-quality",
-      "project-test-coverage-loop": "loop-test-coverage-quality",
+      "project-quality-loop": "loop-quality",
+      "project-architecture-quality-loop": "loop-quality",
+      "project-test-coverage-loop": "loop-quality",
       "project-commit-checkpoint": "habits-commit-checkpoint",
       "alfred-capture-claude-md": "habits-adjust-agents-md",
       "alfred-habits-adjust-claude-md": "habits-adjust-agents-md",
@@ -1432,10 +1424,9 @@
       "alfred-issue-diagnoser": "issue-diagnoser",
       "alfred-issue-signatures-ci": "issue-signatures-ci",
       "alfred-issue-signatures-runtime": "issue-signatures-runtime",
-      "alfred-loop-architecture-quality": "loop-architecture-quality",
-      "alfred-loop-quality": "loop-code-quality",
-      "loop-quality": "loop-code-quality",
-      "alfred-loop-test-coverage": "loop-test-coverage-quality",
+      "alfred-loop-architecture-quality": "loop-quality",
+      "alfred-loop-quality": "loop-quality",
+      "alfred-loop-test-coverage": "loop-quality",
       "alfred-task-build-from-scratch": "task-build-from-scratch",
       "alfred-task-design": "task-design",
       "alfred-task-implement": "task-implement",
@@ -1450,9 +1441,12 @@
       "capture-architecture-quality": "capture-quality",
       "capture-code-quality": "capture-quality",
       "capture-test-coverage": "capture-quality",
-      "loop-test-coverage": "loop-test-coverage-quality",
+      "loop-test-coverage": "loop-quality",
       "capture-architecture": "capture-awareness",
-      "capture-project-code-style": "capture-awareness"
+      "capture-project-code-style": "capture-awareness",
+      "loop-code-quality": "loop-quality",
+      "loop-architecture-quality": "loop-quality",
+      "loop-test-coverage-quality": "loop-quality"
     },
     "agents": {
       "ci-failure-diagnoser": "issue-diagnoser-ci",
@@ -1513,9 +1507,24 @@
     "capture-project-code-style": "project-code-style",
     "alfred-capture-code-style": "project-code-style",
     "capture-code-style": "project-code-style",
-    "project-code-style-analyzer": "project-code-style"
+    "project-code-style-analyzer": "project-code-style",
+    "loop-code-quality": "code-quality",
+    "alfred-loop-quality": "code-quality",
+    "project-quality-loop": "code-quality",
+    "loop-architecture-quality": "architecture-quality",
+    "alfred-loop-architecture-quality": "architecture-quality",
+    "project-architecture-quality-loop": "architecture-quality",
+    "loop-test-coverage-quality": "test-coverage-quality",
+    "alfred-loop-test-coverage": "test-coverage-quality",
+    "loop-test-coverage": "test-coverage-quality",
+    "project-test-coverage-loop": "test-coverage-quality"
   },
   "umbrellaParts": {
+    "loop-quality": [
+      "architecture-quality",
+      "code-quality",
+      "test-coverage-quality"
+    ],
     "capture-quality": [
       "architecture-quality",
       "code-quality",

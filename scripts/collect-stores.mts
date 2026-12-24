@@ -172,6 +172,26 @@ export const STORES: StoreRow[] = [
         held: () => ['data/state/approvals/'],
     },
     {
+        // quality-run-store.mts - one file per quality run, its session inside. It holds the words the person typed and the paths of
+        // their projects, so the copy carries counts, types, states and rounds alone: no argument, answer, note, name or path.
+        id: 'quality-runs', cls: 'meta', match: 'content', kind: 'quality-runs', inData: true,
+        find: (ctx) =>
+        {
+            const dir = layout.statePath(ctx.project, 'quality-runs', '', ctx.env);
+            const items: Item[] = [];
+            for (const name of listDir(ctx.fs, dir).filter((n) => n.endsWith('.json')))
+            {
+                const value = readJson(ctx, path.join(dir, name)).value as { skill?: unknown; session?: unknown; units?: unknown } | null | undefined;
+                if (!value || value.session !== ctx.sid || !Array.isArray(value.units)) continue;
+                const units = value.units as Array<{ project?: unknown; part?: unknown; state?: unknown; round?: unknown }>;
+                const kept = { skill: value.skill, projects: new Set(units.map((u) => u.project)).size, units: units.map((u) => ({ type: u.part, state: u.state, round: u.round })) };
+                items.push({ to: `data/state/quality-runs/${name}`, body: `${JSON.stringify(kept, null, 1)}\n`, rows: 1 });
+            }
+            return { items, filtered: items.length > 0, matched: 'content' };
+        },
+        held: () => ['data/state/quality-runs/'],
+    },
+    {
         // The one store that carries no session id: rows whose `at` falls in the session's window, from the project's
         // data root and the main checkout's (handoff.js storeDir), with the count of other transcripts whose span meets
         // the window - a linked worktree's session shares the store from another projects/ folder.

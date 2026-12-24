@@ -398,7 +398,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             const back = selection.readBack({
                 workspaceRoot: atRoot !== null,
                 claudeDir: ctx.claudeDir, skillsDir: ctx.skillsDir, agentsDir: ctx.agentsDir, linked: ctx.recorded.map((e: LinkRow) => lineOfLink(ctx, e)),
-                foreignSkill: ctx.skillCheck.foreign,
+                foreignSkill: ctx.skillCheck.foreign, ownSkill: ctx.skillCheck.own,
                 keptUnpicked: unpickedKeep({ picked: lastPicked, records: ctx.records, skillsDir: ctx.skillsDir, agentsDir: ctx.agentsDir, renamed: ctx.manifest.renamed, seat: { records: ctx.records, agentsDir: ctx.agentsDir, sourceDir: ctx.resolved.dir, render: copyRender({ routes: ctx.routes }, 'agent'), coreSeats: stampLayer.readSeatsRoute(ctx.stampFile) === 'plugin' } }),
                 listing: ctx.listing as unknown as ReadBackListing, stackListing: stackListing as unknown as ReadBackListing,
                 // I2 / N5: the file this run writes, or at local scope settings.local.json laid over
@@ -454,7 +454,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             // An always seat stays the selection's word - its off-switch is the deny the walk's answer writes.
             const atRoot = rootRules(ctx);
             if (atRoot?.notice) log(ctx, atRoot.notice);
-            const adoptedSel = selection.adoptAlways({ lines: closedSel, always: ctx.always, log: (m: string) => log(ctx, m), coreOn: false, label: 'selection', workspaceRoot: atRoot !== null });
+            const adoptedSel = selection.adoptAlways({ lines: closedSel, always: ctx.always, log: (m: string) => log(ctx, m), coreOn: false, label: 'selection', workspaceRoot: atRoot !== null, foreignSkill: ctx.skillCheck.own });
             if (adoptedSel.length > closedSel.length) closedSel = selection.closeSelection(adoptedSel, { graph: selGraph, log: (m: string) => log(ctx, m) });
             const chosen = selection.parseSelection(closedSel.join('\n'));
             ctx.picked = chosen;

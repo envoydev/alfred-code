@@ -1,10 +1,10 @@
-// The thin .js entries a user's Node starts by path (audit.code.keep_js in .claude/kit/repo.json): each checks the Node
-// floor before any other load, then turns on the compile cache, then loads its one .mts module. An entry that lost its
-// floor lines stays green in every test that spawns it on a supported Node, and an older Node then fails on the
-// TypeScript with a syntax error instead of printing the floor line.
+// The thin .js entries a user's Node starts by path: each checks the Node floor before any other load, then turns on the
+// compile cache, then loads its one .mts module. An entry that lost its floor lines, or kept an older floor, stays green
+// in every test that spawns it on a supported Node, and an older Node then fails on the TypeScript with a syntax error
+// instead of printing the floor line. The entries are found on disk: a list alone missed nine of them (2026-12-23).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import nodeFloor from '../scripts/install/node-floor.js';
 
@@ -18,29 +18,50 @@ const FLOOR_MODULE = "node-floor.js')";
 
 const sourceOf = (rel: string): string => readFileSync(path.join(REPO, rel), 'utf8').replace(/\r\n/g, '\n');
 
+// These hold the floor's own logic, so they print it without the lines every other entry carries.
+const OWN_FLOOR = [
+    'scripts/install/node-floor.js',            // the floor and its line live here
+    'scripts/install/node-floor-constants.js',  // the numbers node-floor.js requires
+    'setup-plugin/hooks/library-stamp.js',      // the SessionStart hook that prints the floor line on a Node under it
+];
+
+// Every `.js` under the three roots that ends on the load line or reads the Node version.
 function thinEntries(): string[]
 {
-    const repoJson: { audit: { code: { keep_js: { path: string }[] } } } = JSON.parse(sourceOf(path.join('.claude', 'kit', 'repo.json')));
-    return repoJson.audit.code.keep_js.map((entry) => entry.path).filter((rel) => LOAD_LINE.test(sourceOf(rel).trimEnd().split('\n').at(-1) ?? ''));
+    return ['scripts', 'stack', 'setup-plugin']
+        .flatMap((root) => readdirSync(path.join(REPO, root), { recursive: true, encoding: 'utf8' }).map((rel) => `${root}/${rel.split(path.sep).join('/')}`))
+        .filter((rel) => rel.endsWith('.js') && !rel.startsWith('scripts/fixtures/') && !rel.includes('node_modules/') && !OWN_FLOOR.includes(rel))
+        .filter((rel) => { const source = sourceOf(rel); return source.includes('process.versions.node') || LOAD_LINE.test(source.trimEnd().split('\n').at(-1) ?? ''); })
+        .sort();
 }
 
 test('every thin entry checks the Node floor first, then turns on the compile cache, then loads its one .mts module', () =>
 {
     const entries = thinEntries();
-    assert.ok(entries.length > 0, 'audit.code.keep_js lists no thin entry');
+    assert.ok(entries.length > 50, `the walk found ${entries.length} entries`);
+    const faults: string[] = [];
     for (const rel of entries)
     {
         const source = sourceOf(rel);
         const inlineAt = source.indexOf(NODE_FLOOR_INLINE);
         const floorAt = inlineAt >= 0 ? inlineAt : source.indexOf(FLOOR_CALL);
         const cacheAt = source.indexOf(CACHE_CALL);
-        const loadAt = source.search(/^module\.exports = require\(/m);
-        assert.ok(floorAt >= 0, `${rel}: no Node floor check`);
-        assert.ok(floorAt < cacheAt && cacheAt < loadAt, `${rel}: the floor check, the compile cache line and the load are out of order`);
+        // A protective entry loads inside a try, with the prelude in its ask fallback (the case below).
+        const loadAt = source.search(/^(?:try \{ )?module\.exports = require\(/m);
+        if (floorAt < 0) { faults.push(`${rel}: no Node floor check, or not today's`); continue; }
+        if (!(floorAt < cacheAt && cacheAt < loadAt)) faults.push(`${rel}: the floor check, the compile cache line and the load are out of order`);
         const loadedFirst = source.slice(0, floorAt).match(REQUIRE_CALL) ?? [];
-        assert.deepEqual(loadedFirst.filter((call) => !call.endsWith(FLOOR_MODULE)), [], `${rel}: loads before the floor check`);
-        assert.equal((source.match(/\.mts'\)/g) ?? []).length, 1, `${rel}: loads more than one .mts module`);
+        if (loadedFirst.some((call) => !call.endsWith(FLOOR_MODULE))) faults.push(`${rel}: loads before the floor check`);
+        if ((source.match(/(?<!hook-prelude)\.mts'\)/g) ?? []).length !== 1) faults.push(`${rel}: loads more or less than one .mts module`);
     }
+    assert.deepEqual(faults, []);
+});
+
+test('audit.code.keep_js names every thin entry, so no conversion takes one away', () =>
+{
+    const repoJson: { audit: { code: { keep_js: { path: string }[] } } } = JSON.parse(sourceOf(path.join('.claude', 'kit', 'repo.json')));
+    const kept = new Set(repoJson.audit.code.keep_js.map((entry) => entry.path));
+    assert.deepEqual(thinEntries().filter((rel) => !kept.has(rel)), []);
 });
 
 // A PROTECTIVE entry - the rm, secret and force-push guards, the shell and file dispatchers that run them, the web-command guard - loads its

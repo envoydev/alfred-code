@@ -1,13 +1,75 @@
 // guard-ungated-commit-steps-2.mts - the nested functions of `main`, lifted to module scope; each takes the call's context first.
 // A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { PR_STOPPED, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, pickedNo, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
+import { CONSENT_PR, CONSENT_VERB, PR_STOPPED, REVIEW_NAMED_RE, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, pickedNoHolds, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, pickedNo, prelude, readTurn, takenBack, typedRowText, consentSaid } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { quoteTyped, receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 
 const requireHere = createRequire(import.meta.url);
+
+const require = createRequire(import.meta.url);
+// The code loop's spelling before 2.2.0: with words no run took, it proves by its result line, as the other older loops do.
+const OLD_CODE_LOOP = /(?:^|:)alfred-loop-quality$/i; // legacy
+
+// The repository a folder is in, a linked worktree the same as its main one; '' where git cannot say.
+function repositoryOf(ctx: UngatedCommitContext, dir: string): string {
+  try { return fs.realpathSync.native(path.resolve(dir, execFileSync(...ctx.gitSafe(['rev-parse', '--git-common-dir'], { cwd: dir, timeout: ctx.gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim())); } catch { return ''; }
+}
+
+// The loop-quality calls of the session are proven together, by the run files: every run this session took, a type for each unit in the
+// act's repository whose verdict counts (quality-run-proof.mts) and whose result line stands somewhere in the transcript. The line is a
+// cross-check alone. Returns the calls judged here; one call by the old spelling is left to the old code loop where no run took its
+// words. A run file or a module that cannot be read proves nothing.
+function proveRuns(ctx: UngatedCommitContext, calls: ScanCall[], lines: ReadonlySet<string>): Set<ScanCall> {
+  let judged = calls.filter((k) => k.loop && !OLD_CODE_LOOP.test(k.loop.name));
+  let runs: import('./quality-run-proof.mts').Taken[] = [];
+  try {
+    const proof = require('./quality-run-proof.mts') as typeof import('./quality-run-proof.mts');
+    const me = String(ctx.payload.session_id ?? '');
+    runs = [...new Map(calls.flatMap((k) => (k.loop ? proof.takenRuns(k.loop.base, me) : [])).map((run) => [run.id, run])).values()];
+    judged = calls.filter((k) => k.loop && (!OLD_CODE_LOOP.test(k.loop.name) || runs.some((run) => proof.sameWords(run.args, k.loop?.args ?? ''))));
+  } catch { runs = []; }
+  const call = judged[0]?.loop;
+  if (!call) return new Set();
+  const here = repositoryOf(ctx, ctx.root);
+  // one git call a folder, however many units lie in it
+  const repos = new Map([...new Set(runs.flatMap((run) => run.units.map((u) => u.root)))].map((dir) => [dir, repositoryOf(ctx, dir)]));
+  const short: Record<string, string> = { 'architecture-quality': 'architecture', 'code-quality': 'code', 'test-coverage-quality': 'tests' };
+  const counted = runs.flatMap((run) => run.units).filter((u) => u.at > 0 && lines.has(u.part));
+  let held = false;
+  // when each run that proved something started: the newest loop call at or before it was taken, else the take itself
+  const starts: number[] = [];
+  let proved = false;
+  for (const run of runs) {
+    const mine = here ? run.units.filter((u) => repos.get(u.root) === here) : [];
+    held ||= mine.length > 0;
+    for (const u of mine) if (u.ask && lines.has(u.part)) ctx._scan.asks.add(u.ask);
+    const ended = mine.filter((u) => u.at > 0 && lines.has(u.part));
+    if (!ended.length) continue;
+    for (const met of ctx.reviewsMet(call.name, [...new Set(mine.map((u) => short[u.part] ?? ''))].join(', '), ended.map((u) => u.part))) ctx._scan.ran.add(met);
+    // each unit is a review of the files it covers, as of its own verdict: an edit behind that one was not reviewed by it
+    for (const u of ended) ctx._scan.codeReviews.push({ ts: u.at, targets: [], loop: { part: u.part, under: u.under, covers: u.covers } });
+    proved = true;
+    const own = judged.map((k) => k.ts).filter((ts) => ts > 0 && ts <= run.takenAt);
+    // A take with no readable time proves no order: Infinity makes a pick be measured against what changed since it.
+    starts.push(own.length ? Math.max(...own) : run.takenAt || Infinity);
+  }
+  // The consent order and the snapshots take the time the review started, as for every other loop: its call's.
+  if (proved) {
+    ctx._scan.reviews.push(...starts);
+    ctx._scan.typedDone.push(...judged.filter((k) => k.loop?.typed).map((k) => k.ts));
+    for (const k of judged) if (k.id) ctx._scan.done.add(k.id);
+  }
+  if (!held && counted.length) {
+    const blind = here ? counted.find((u) => !repos.get(u.root))?.root : ctx.root;
+    ctx._scan.elsewhere.add(blind ? `ran, but git cannot name the repository of ${path.basename(blind)}` : `ran on ${[...new Set(counted.map((u) => path.basename(u.root)))].join(', ')}, not on ${path.basename(ctx.root)}`);
+  }
+  return new Set(judged);
+}
 
 export function transcriptScan(ctx: UngatedCommitContext) {
   if (ctx._scan) return ctx._scan;
@@ -17,7 +79,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
   // answer, its labels and when it landed; done: the tool_use ids of the review calls that counted; typedDone: when each
   // typed review that counted started.
   ctx._scan = { ran: new Set(), labels: new Set(), typed: [], typedRaw: [], reviews: [], reviewSeat: false, codeReviews: [], answers: [], refused: new Set(),
-    done: new Set(), typedDone: [], unprovenFindings: [], unprovenAt: [] };
+    done: new Set(), typedDone: [], unprovenFindings: [], unprovenAt: [], elsewhere: new Set(), asks: new Set() };
   const tp = ctx.payload.transcript_path;
   if (!tp) return ctx._scan;
   // A Skill or seat call counts once the scan is done, and only when its result was no error: a call another hook
@@ -40,7 +102,7 @@ export function transcriptScan(ctx: UngatedCommitContext) {
   // A text block is one proof however many result lines it holds: a report's `**Findings:**` header and its closing
   // `Findings:` line are one review's (2026-11-04: counting every line let one report close two reviews).
   const proofsIn = (text: string, at: number, after = 0) => {
-    for (const [kind, re] of Object.entries(ctx.REVIEW_PROOF)) if (re.test(text)) proofs.push({ at, kind, after });
+    for (const [kind, re] of Object.entries(ctx.REVIEW_PROOF)) if (re.test(text)) proofs.push({ at, kind, after, parts: kind === 'outcome' ? ctx.outcomeParts(text) : [] });
   };
   const textOf = (c: unknown) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('\n') : '');
   // one message the user typed, a user row's or a queued one's, as consentSaid reads it for the stop hook too
@@ -109,8 +171,9 @@ export function transcriptScan(ctx: UngatedCommitContext) {
             const seat = b.name !== 'Skill' && ctx.REVIEW_SEAT.test(named);
             const review = b.name === 'Skill' && ctx.REVIEW_SKILL.test(named.trim()) ? ctx.reviewKind(named) : null;
             if (seat && b.id) seatIds.add(String(b.id));
-            calls.push({ id: b.id ? String(b.id) : '', at: at + i, seat, review, ts, apply: () => {
-              if (b.name === 'Skill') ctx._scan.ran.add(ctx.bareSkill(named));
+            const loop = review === 'loop-quality' ? { name: named.trim(), args: String(b.input.args ?? ''), base, typed: false } : undefined;
+            calls.push({ id: b.id ? String(b.id) : '', at: at + i, seat, review, ts, loop, apply: (ended) => {
+              if (b.name === 'Skill') for (const met of ctx.reviewsMet(named, b.input.args, ended)) ctx._scan.ran.add(met);
               if (seat) { ctx._scan.reviews.push(ts); ctx._scan.reviewSeat = true; ctx._scan.codeReviews.push({ ts, targets: ctx.briefTargets(b.input.prompt, base) }); }
               if (review) ctx._scan.reviews.push(ts);
               if (review && review !== 'verify-plan') ctx._scan.codeReviews.push({ ts, targets: ctx.reviewTargets(named, b.input.args, base), args: String(b.input.args || ''), base });
@@ -123,7 +186,8 @@ export function transcriptScan(ctx: UngatedCommitContext) {
           for (const [question, a] of Object.entries(answers)) for (const one of [a, ...String(a).split(/,\s*/)]) if (normQuote(one)) picks.push([question, String(one)]);
           const labels = picks.map(([, one]) => normQuote(one));
           if (labels.length) ctx._scan.answers.push({ at, ts: tsOf(row), labels, picks, text: Object.values(answers).map(String).join(', '),
-            user: (() => { try { return prelude().byUser(row) === true; } catch { return false; } })() });   // D25: who gave it
+            user: (() => { try { return prelude().byUser(row) === true; } catch { return false; } })(),   // D25: who gave it
+            hook: (() => { try { return prelude().answerSource(row).startsWith('hook'); } catch { return false; } })() });
         }
       }
       // a seat's own result: a review seat's report, unless it is a background seat's launch notice (a report past 1MB
@@ -224,8 +288,9 @@ export function transcriptScan(ctx: UngatedCommitContext) {
           const review = ctx.reviewKind(name);
           const typedArgs = (/<command-args>([\s\S]*?)<\/command-args>/.exec(text) || [])[1];
           const base = row.cwd || ctx.projectDir || ctx.root;
-          calls.push({ id: '', at, seat: false, review, ts, apply: () => {
-            ctx._scan.ran.add(ctx.bareSkill(name));
+          const loop = review === 'loop-quality' ? { name: String(name), args: String(typedArgs ?? ''), base, typed: true } : undefined;
+          calls.push({ id: '', at, seat: false, review, ts, loop, apply: (ended) => {
+            for (const met of ctx.reviewsMet(name, typedArgs, ended)) ctx._scan.ran.add(met);
             ctx._scan.reviews.push(ts);
             ctx._scan.typedDone.push(ts);
             if (review !== 'verify-plan') ctx._scan.codeReviews.push({ ts, targets: ctx.reviewTargets(name, typedArgs, base), args: String(typedArgs || ''), base });
@@ -288,15 +353,20 @@ export function transcriptScan(ctx: UngatedCommitContext) {
       }
       continue;
     }
+    // A run of loop-quality ends once per unit, and each unit's result line names its type. Only its first line closes the call, as before;
+    // the types of each line go to the newest loop started before it, whatever other review stands open.
+    const loop = reviewCalls.filter((k) => ctx.reviewProof(k.review) === 'outcome' && k.at < e.at && (!(e.proof as Proof).after || (e.proof as Proof).after > k.at)).at(-1);
+    if (loop) loop.ended = [...(loop.ended ?? []), ...(e.proof as Proof).parts];
     const top = open[open.length - 1];
     if (top && ctx.reviewProof(top.review) === (e.proof as Proof).kind && (!(e.proof as Proof).after || (e.proof as Proof).after > top.at)) proven.add(open.pop());
   }
+  const byRun = proveRuns(ctx, reviewCalls, new Set(proofs.filter((p) => p.kind === 'outcome').flatMap((p) => p.parts)));
   for (const k of calls) {
-    if (k.id && ctx._scan.refused.has(k.id)) continue;
+    if (byRun.has(k) || (k.id && ctx._scan.refused.has(k.id))) continue;
     if (k.seat && !seatDone.has(k.id)) continue;   // a seat still running, or one whose result is not on record
     if (k.review && !proven.has(k)) continue;      // a review skill with no result line yet
     if (k.id) ctx._scan.done.add(k.id);
-    k.apply();
+    k.apply(k.ended ?? []);
   }
   // O9 (burn-down 2026-11-04): the Findings reviews run but never proven, by kind - a WAIVED refusal names none through a
   // VERIFIED line, so it names these and the receipt route instead of only the waiver words.
@@ -389,6 +459,26 @@ export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string
   return { asked, at, takenBack: back && !at };
 }
 
+// For an `authorized:` quote: does a no the person PICKED still stand? Every picked no but a hook's counts; a typed refusal is read
+// by the newest-turn checks. A later picked yes lifts it, or a later typed message that asks for the act itself - the quoted
+// words typed again are one. No turn is read where no picked no stands, and only a turn with an act word after it.
+export function quoteTakenBack(ctx: UngatedCommitContext, quote: string, gate: string | undefined): boolean {
+  const scan = transcriptScan(ctx);
+  let no = 0;
+  for (const a of scan.answers) if (!a.hook && a.ts > no && a.picks?.some(([question, one]) => pickedNoHolds(question, one, gate, quote))) no = a.ts;
+  if (!no) return false;
+  if (scan.answers.some((a) => a.user && a.ts > no && a.picks?.some(([question, one]) => pickConsents(question, one, gate)))) return false;
+  // newest first, so a yes typed last ends the reading. Past YES_SEARCH_MAX characters read, the no stands and the run asks again.
+  let read = 0;
+  return !scan.typedRaw.findLast((t) => {
+    const said = t.said ?? t.text;
+    if (!(t.ts > no) || t.notice || !(CONSENT_VERB.test(said) || CONSENT_PR.test(said) || madePrAsk(said))) return false;
+    read += said.length;
+    return read <= YES_SEARCH_MAX && readTurn(said, gate).asks;
+  });
+}
+const YES_SEARCH_MAX = 400_000;
+
 // Does a no stand after `since`, the person's own pick (0 where only a hook picked it)? A no is a typed refusal of the act, or
 // a no picked on a question that names it. A person's later typed or picked yes lifts it.
 function refusedSince(ctx: UngatedCommitContext, since: number, label: unknown, gate: string | undefined): boolean {
@@ -449,11 +539,33 @@ export function noAskProblem(ctx: UngatedCommitContext, what: string, label: str
   return `the answered: ${what} (${JSON.stringify(label).slice(0, 60)}) matches no ask answered in this session that could be read here - ask again, or quote the user's typed words${answerHint(ctx)}`;
 }
 
+// What each name on the line asks for, read with the words behind it: 'loop-quality tests' asks for the tests type, not for any run of
+// the loop.
+function kindsNamed(ctx: UngatedCommitContext, line: unknown): string[] {
+  return [...new Set([...String(line).matchAll(REVIEW_NAMED_RE)]
+    .flatMap((m) => ctx.reviewsAsked(m[0], String(line).slice(m.index + m[0].length), String(line).slice(0, m.index))).filter((kind): kind is string => Boolean(kind)))];
+}
+
+// The loop-quality types a line claims, as unit parts: none where it names another review and no loop, so a loop unit carries no
+// other review's claim. null where it names no review at all, and every unit counts.
+export function claimedParts(ctx: UngatedCommitContext, line: unknown): Set<string> | null {
+  const kinds = kindsNamed(ctx, line);
+  if (!kinds.length) return null;
+  return new Set(kinds.flatMap((kind) => (kind === 'loop-quality' ? ['architecture-quality', 'code-quality', 'test-coverage-quality'] : /^loop-/.test(kind) ? [kind.slice(5)] : [])));
+}
+
 export function reviewsNotRun(ctx: UngatedCommitContext, line: unknown) {
-  const named = reviewsNamed(ctx, line);
+  const named = kindsNamed(ctx, line);
   if (!named.length) return [];
   const ran = new Set([...transcriptScan(ctx).ran].map(ctx.reviewKind));
   return named.filter((n) => !ran.has(n));
+}
+
+// For each type in `notRun` that a word behind or before a review's name asked for: that word, and how to take it out of the claim.
+export function typeWords(ctx: UngatedCommitContext, line: unknown, notRun: readonly string[]): string[] {
+  const read = new Map([...String(line).matchAll(REVIEW_NAMED_RE)]
+    .flatMap((m) => ctx.reviewsRead(m[0], String(line).slice(m.index + m[0].length), String(line).slice(0, m.index))));
+  return notRun.filter((kind) => read.get(kind)).map((kind) => ` - '${read.get(kind)}' was read as the ${kind} type - where it claimed no run, split the line with ';' before it`);
 }
 
 // Did ANY review of the code run in this session: a review skill (the model's call or the user's typed command - a plan

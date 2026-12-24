@@ -20,7 +20,7 @@ const { hookCommand, timeoutFor } = await import('../scripts/install/settings.mt
 const copied = (file: string, args = '') => ({ type: 'command', command: `"$CLAUDE_PROJECT_DIR/.claude/hooks/${file}"${args ? ` ${args}` : ''}`, timeout: 10 });
 const onEvent = (event: string, matcher: string | undefined, ...hooks: unknown[]) => ({ hooks: { [event]: [{ ...(matcher === undefined ? {} : { matcher }), hooks }] } });
 // the prelude and its parts: a copied dispatcher loads the prelude beside it, and a missing part throws ERR_MODULE_NOT_FOUND
-const preludeFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^hook-prelude(-[a-z]+)?\.mts$/.test(name));
+const preludeFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^(?:hook-prelude(-[a-z]+)?|quality-args)\.mts$/.test(name));
 // the secret guard's command file and every part split out of it: a copy missing one fails to load
 const secretValueFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^guard-secret-value-[a-z0-9-]+\.mts$/.test(name));
 // the shell dispatcher's command file and every part split out of it (names may carry a hyphen: shell-guards-runner-line.mts)

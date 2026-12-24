@@ -156,9 +156,9 @@ test('PF1 (R41): the trio protocol approves, ticks and completes through the scr
     assert.match(text, /Before the approval a card is added by editing the Markdown, then `sync`\./);
 });
 
-test('PF1: the trio protocol\'s four copies are byte-equal to the owner, and the seat rule says a seat never edits the plan', () => {
+test('PF1: the trio protocol\'s two copies are byte-equal to the owner, and the seat rule says a seat never edits the plan', () => {
     const owner = read('stack/skills/task-solve-cross/references/domain-trio-protocol.md');
-    for (const s of ['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality', 'task-build-from-scratch'])
+    for (const s of ['loop-quality', 'task-build-from-scratch'])
         assert.strictEqual(read(`stack/skills/${s}/references/domain-trio-protocol.md`), owner, s);
     for (const rel of ['agent-output-protocol.md', 'execution-modes.md'])
         assert.match(flat(read(`stack/skills/task-solve-cross/references/${rel}`)), /a seat never edits the plan, its `status\.json` or `scoring\.json`, and never runs the script/, rel);
@@ -177,7 +177,7 @@ test('the wip route: a Time section `!!` line changes no step - step 2 runs past
     assert.match(text, /- `!! <id>\.md: <why> - Time section not written`: the plan document's Time section was left as it was\. It changes no step: the move goes on/);
 });
 
-const TRIO = ['task-solve-cross', 'loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality', 'task-build-from-scratch']
+const TRIO = ['task-solve-cross', 'loop-quality', 'task-build-from-scratch']
     .map((s) => `stack/skills/${s}/references/domain-trio-protocol.md`);
 test('plan time: every shipped done and fail call names --waited for a task the run waited in', () => {
     assert.match(read('stack/skills/habits-plan-writing/SKILL.md'), /plan-status\.js done[\s\S]{0,400}`--waited`[\s\S]{0,200}waited for the user/);

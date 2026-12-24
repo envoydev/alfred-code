@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { capabilityClaimFiles, lintAgentTools, lintAskTemplates, lintCapabilityClaims, lintOrchestrationRoster, lintRetiredNames, stackTextFiles, voiceSweep } from '../scripts/lint-skills.mts';
+import { capabilityClaimFiles, lintAgentTools, lintAskTemplates, lintCapabilityClaims, lintOrchestrationRoster, lintRetiredLive, lintRetiredNames, stackTextFiles, voiceSweep } from '../scripts/lint-skills.mts';
 
 /** A throwaway tree holding `files` (a path relative to its root -> the text), removed when the test ends. */
 function tree(t: TestContext, files: Record<string, string>): string
@@ -67,7 +67,7 @@ test('check 40 takes every tool name the tools reference lists (read 2026-12-07)
 
 test('check 29 names the hook module that holds ORCHESTRATION', () =>
 {
-    const hook = 'const ORCHESTRATION = /^(task-solve|loop-code-quality)$/;\n';
+    const hook = 'const ORCHESTRATION = /^(task-solve|loop-quality)$/;\n';
     assert.deepEqual(lintOrchestrationRoster(['task-solve'], hook), []);
     const missing = lintOrchestrationRoster(['task-design'], hook);
     assert.equal(missing.length, 1, missing.join('\n'));
@@ -80,4 +80,10 @@ test('check 61 names the hook module that holds OTHER_RE', () =>
 {
     const block = ['```ask', 'Go on?', "- 'Go (Recommended)' - build it", "- 'Stop' - say why in Other", '```'].join('\n');
     assert.match(lintAskTemplates([{ file: 'x.md', text: block }], /in Other/).join('\n'), /\(guard-stop-contract-command\.mts OTHER_RE\)/);
+});
+
+test('check 76: a catalog skill on the retired list is flagged', () =>
+{
+    assert.deepStrictEqual(lintRetiredLive(['a', 'b'], ['c', 'b']), ['b is a catalog skill and on retired.skills: the update would remove the live copy (check 76)']);
+    assert.deepStrictEqual(lintRetiredLive(['a'], ['c']), []);
 });

@@ -157,7 +157,7 @@ export function listsStep(ctx: InstallerContext): void
         linked: { skills: ctx.homes.skills.store, agents: ctx.homes.agents.store && !ctx.routes.skills, rules: true } } : null;
     // What the stack recorded for each copy, read once before any run step rewrites one: the read-back, the drop and the copy step ask it.
     // A ledger row for a skill the project wrote under a catalog name (an earlier build recorded one) is no record of the stack's.
-    ctx.skillCheck = skillTest({ skillsDir: ctx.skillsDir, stampFile: ctx.stampFile, manifest: ctx.manifest, sourceDir: ctx.resolved.dir });
+    ctx.skillCheck = skillTest({ skillsDir: ctx.skillsDir, projectSkills: path.join(ctx.claudeDir, 'skills'), stampFile: ctx.stampFile, manifest: ctx.manifest, sourceDir: ctx.resolved.dir });
     ctx.records = recordView(ctx.stampFile, ctx.priorLedger);
     const catalog = new Set(ctx.manifest.skills.map((e) => e.split('|').pop()));
     for (const name of Object.keys(ctx.records.skills)) if (catalog.has(name) && ctx.skillCheck.foreign(name)) delete ctx.records.skills[name];
@@ -254,7 +254,7 @@ export function dropAndClosure(ctx: InstallerContext, stackListing: Effective, l
     // A layer the closure brought in is carried now, so the locked set joins it in THIS run - adopted only by the
     // next update, one update was not the fixed point.
     // An always seat this run's --drop switched off is not adopted back (its deny lands only now).
-    const adopted = selection.adoptAlways({ lines: closed, always: ctx.always, log: (m: string) => log(ctx, m), deny: back.deny, coreOn: plugins.corePluginOn(ctx.routes) && [null, 'plugin'].includes(stampLayer.readSeatsRoute(ctx.stampFile)) })
+    const adopted = selection.adoptAlways({ lines: closed, always: ctx.always, log: (m: string) => log(ctx, m), deny: back.deny, coreOn: plugins.corePluginOn(ctx.routes) && [null, 'plugin'].includes(stampLayer.readSeatsRoute(ctx.stampFile)), foreignSkill: ctx.skillCheck.own })
         .filter((l) => closed.includes(l) || !drops.includes(l));
     if (adopted.length > closed.length)
         closed = close(ctx, back, graph, closeDeny, adopted, [...from, ...adopted.filter((l) => !closed.includes(l))], (m: string) => log(ctx, m));

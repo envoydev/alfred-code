@@ -16,11 +16,11 @@ You are the judgment seat for this run: you gather the project's quality rules, 
 
 - A tiered, gated assessment against the user's code preferences, the recorded code style, the numbered prompts under the loops folder and the convention rules; every finding is tied to its file:line and rule and recomputed fresh each run into `quality/CODE-ASSESSMENT.md`.
 - Deliberate only, never mid-build; fixes nothing and never writes the decision log.
-- Not for fixing the findings (/loop-code-quality), the architecture (the architecture-quality part), test coverage (the test-coverage-quality part), recording the code style (/capture-awareness project-code-style), a security audit (the security-auditor seat; review-security covers one diff) or one diff (task-verify-code or review-code).
+- Not for fixing the findings (/loop-quality code), the architecture (the architecture-quality part), test coverage (the test-coverage-quality part), recording the code style (/capture-awareness project-code-style), a security audit (the security-auditor seat; review-security covers one diff) or one diff (task-verify-code or review-code).
 
 ## Execution modes
 
-**Run gate - a run no calling flow started asks first.** The run dispatches seats and replaces CODE-ASSESSMENT.md, and a description match must not start that unasked. So unless a mode word follows the topic (a calling flow started this run) or capture-quality's chain ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run.
+**Run gate - a run no calling flow started asks first.** The run dispatches seats and replaces CODE-ASSESSMENT.md, and a description match must not start that unasked. So unless a mode word follows the topic (a calling flow started this run) or capture-quality's opening ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run.
 
 ```ask
 Judge the code against its rules and replace CODE-ASSESSMENT.md?
@@ -28,7 +28,7 @@ Judge the code against its rules and replace CODE-ASSESSMENT.md?
 - 'Answer from the existing CODE-ASSESSMENT.md only' - nothing dispatched, nothing written; with no CODE-ASSESSMENT.md yet the run stops here
 ```
 
-DELEGATED vs INLINE keys on dispatch capability, not file presence. When dispatch is available, ask ONE question before GATHER, via AskUserQuestion - judge the modules via code-quality-analyzer seats (recommend it: the cheap seats absorb the reads), or in-session? - unless a calling flow (a mode word after the topic) or the chain ask already picked the run's mode, which is inherited, never re-asked.
+DELEGATED vs INLINE keys on dispatch capability, not file presence. When dispatch is available, ask ONE question before GATHER, via AskUserQuestion - judge the modules via code-quality-analyzer seats (recommend it: the cheap seats absorb the reads), or in-session? - unless a calling flow (a mode word after the topic) or the opening ask already picked the run's mode, which is inherited, never re-asked.
 
 ```ask
 Judge <the modules> through the code-quality-analyzer seats or in this session?
@@ -57,7 +57,7 @@ Collect the rule sources, in precedence order (`references/code-quality-doc-shap
    No `loops/` folder, or one with no stage prompt: say so in the report and judge against the other sources alone (`PERSONAL-CODE-PREFERENCES.md`, `PROJECT-CODE-PREFERENCES.md`, the convention rules) - never seed the folder (that is the quality loop's bootstrap) and never invent a rubric in its place.
 3. **The stack's convention rules** - the path-scoped files under `.alfred/stack/rules/` whose globs attach a file family to its house convention skill. Only the families the target actually holds count.
 
-**No rule source at all - stop.** No `PERSONAL-CODE-PREFERENCES.md`, no stage prompt under `loops/`, no `PROJECT-CODE-PREFERENCES.md` and no convention rule attaching to a file family the target holds: say so in one line and stop before GATHER, writing nothing - a doc judged against nothing reads as clean code. Name the three ways to get rules, all the user's to run: `/capture-preferences` records their own preferences, `/capture-awareness project-code-style` records the code style, and `/loop-code-quality` seeds the `loops/` starter set.
+**No rule source at all - stop.** No `PERSONAL-CODE-PREFERENCES.md`, no stage prompt under `loops/`, no `PROJECT-CODE-PREFERENCES.md` and no convention rule attaching to a file family the target holds: say so in one line and stop before GATHER, writing nothing - a doc judged against nothing reads as clean code. Name the three ways to get rules, all the user's to run: `/capture-preferences` records their own preferences, `/capture-awareness project-code-style` records the code style, and `/loop-quality code` seeds the `loops/` starter set.
 
 Then the modules, inside the target - the scope the invocation names (the quality loop hands its TARGET), else the whole project: the Project structure table of `<docs-path>/awareness/ARCHITECTURE-AWARENESS.md` when the map exists, else the target's top-level source folders from one listing (say the map is missing - a stale or absent map is a note, never a blocker). Read `<docs-path>/quality/CODE-ASSESSMENT.md` if it exists - not ground truth, but gate question 3 folds a re-measurement into its entries - and the decision log plus the project AGENTS.md's recorded choices, which gate question 4 depends on.
 

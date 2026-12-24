@@ -249,6 +249,14 @@ ctx.SCAN = null;
 ctx.partOff = (hook, part) => envOf(process.env, LEGACY_PART[part] ?? '') === '0';
 try { ctx.partOff = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).partOff || ctx.partOff; } catch { /* an install without the prelude reads the old keys */ }
 ctx.ROTATE_ASK_ON = !ctx.partOff('guard-stop-contract', 'rotate');
+// Presence alone, at every guard level: the project ask is no act. A transcript that says nothing reads as away, and so does an
+// install without the prelude.
+ctx.askerAway = () => true;
+try
+{
+  const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+  ctx.askerAway = (input) => prelude.userAway(input, Date.now(), true) && !prelude.heardLately(input);
+} catch { /* as above */ }
 
 // The list's own hold, the last of this hook's holds: holds the close once for the acts it leaves out, clears the list where it
 // names them all.

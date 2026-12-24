@@ -607,10 +607,25 @@ export const namesPr = (label: unknown) => CONSENT_PR.test(String(label)) || mad
 export function pickedNo(question: string, label: string, gate: string | undefined, picked = '') {
   const said = normQuote(label).replace(CURLY_APOSTROPHE, "'");
   const act = gate === 'PUSH-GATE' ? 'push' : 'commit';
-  if (!NO_PICK.test(said) && !new RegExp(String.raw`^don'?t\s+${act}(?![\w-])`, 'i').test(said)) return false;
+  // 'Leave everything uncommitted' is the commit ask's own no
+  if (!NO_PICK.test(said) && !leftUncommitted(said) && !new RegExp(String.raw`^(?:don'?t|do\s+not)\s+${act}(?![\w-])`, 'i').test(said)) return false;
   return (gate === 'PUSH-GATE' ? /\b(?:push|publish|release|ship|merge|PR\b|pull[\s-]?request)/i : /\b(?:commit|land)/i).test(question)
     && !asksOtherAct(question, gate, picked) && !consentIn(said, gate);
 }
+// The closed reading of a question as the commit ask, for a picked no that takes typed words back: some question in it asks to
+// commit or land ('Commit it?', 'Ready to commit?', 'Run the suite, then commit?'), and none asks for a push alone. A question
+// that only mentions a commit ('Put the id in the commit message?', 'Stash before the commit?') asks for something else.
+const ASK_LEAD = String.raw`${QUESTION_LEAD}(?:(?:is\s+it\s+)?(?:ok|okay|ready)\s+(?:for\s+me\s+)?to\s+)?(?:please\s+)?`;
+const COMMIT_WORD = String.raw`(?:commit|land)(?![\w-]|${NOUN_AFTER.source.slice(1)})`;
+const COMMIT_ASKED = new RegExp(String.raw`(?:${ASK_LEAD}(?:(?:create|make|add)\s+(?:(?:a|an|the|this|that|one|another|new|single)\s+){0,2})?|(?:\b(?:and|then)|[&+,/;])\s*(?:(?:then|also)\s+)?)${COMMIT_WORD}`, 'i');
+const PUSH_ASKED = new RegExp(String.raw`${ASK_LEAD}(?:push|publish)(?![\w-])`, 'i');
+export function asksToCommit(question: string): boolean {
+  const questions = question.split(/(?<=[.!?])\s+|\n+/).filter((s) => /\?["')\]]*$/.test(s.trim()));
+  return questions.some((s) => COMMIT_ASKED.test(s)) && !questions.some((s) => PUSH_ASKED.test(s) && !COMMIT_ASKED.test(s));
+}
+// Does this picked label hold back the gate's act, whatever typed words stand before it?
+export const pickedNoHolds = (question: string, label: string, gate: string | undefined, picked = '') =>
+  pickedNo(question, label, gate, picked) && (gate === 'PUSH-GATE' || asksToCommit(question));
 // The trivial-diff exit skips the verify receipt only, never the user's word (N01, 2026-11-27: a one-line commit went through
 // with none). Consent is read from the LATEST typed turn alone - a sentence the commit reading takes - or from a picked
 // option label it takes that landed after that turn (the controller's ruling: an old 'commit it' never covers a later change).

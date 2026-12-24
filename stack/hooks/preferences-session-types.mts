@@ -28,4 +28,5 @@ export type ForgeLib = { classifyCommand: (command: string, cwd?: string, option
 export type ShellCmd = { stage: number, index: number, words?: { src: string, e: number }[], redirs?: { op: string, at: number, target?: { raw: string, e: number } | null }[] };
 export type ShellWord = { name: string, argv: string[], at: number, via?: string, cmd?: ShellCmd | null };
 export type Layout = typeof import('./layout.mts');
+export type RunStore = typeof import('./quality-run-store.mts');
 export type ShellReader = typeof import('./shell-writes.mts');

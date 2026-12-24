@@ -109,7 +109,7 @@ const COPY_HOOKS = KEEP_HOOKS;
 function trimCopyHooks(repo: string): void
 {
     const dir = path.join(repo, '.claude', 'hooks');
-    const engines = /^(docs|handoff|layout|history|plan-status|workspace-file)$/;
+    const engines = /^(docs|handoff|layout|history|plan-status|quality-run|workspace-file)$/;
     for (const file of fs.readdirSync(dir))
     {
         const base = file.replace(/(-command)?\.(js|mts)$/, '');

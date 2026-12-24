@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { foreignWords } from '../scripts/hook-test-env.mts';
+import { OWN_FILES_WORDS } from '../stack/hooks/quality-run-units.mts';
+import { transcript as fixtureTranscript } from './auto-run-fixture.mts';
 import { HOOK, TMP, type Question, type Project, PARK_LEAD, DECIDE, REPEAT, COVERED, project, q, typedRow, toolUse, toolResult, classifierDenial, MINUTE, typedAgo, append, send, decision, reason, answers, rowsOf, kinds, live, parkText, assertParked, COMMIT_WHY, HOLD_TAIL } from './auto-run-asks-fixture.mts';
 
 test('a plain ask is answered while the user typed a minute ago', () =>
@@ -472,4 +474,116 @@ test('D5.6: under auto-run the blind-approval check never runs', () =>
     }
     const first = send(live('d56b'), 'd56b', ask, t);
     assert.strictEqual(decision(first), 'allow', first.stdout);
+});
+
+const PROJECTS = 'waits for you: which projects should this run on';
+test('the project ask of a workspace run shows to a present user and is never auto-answered', () =>
+{
+    const p = live('proj-present');
+    const r = send(p, 'proj-present', [q(`${PROJECTS}? Type '.' for this folder's own files. (1 of 2)`, ['app (Recommended)', 'backend'], true), q(`${PROJECTS}? (2 of 2)`, ['web', 'docs'], true)], typedAgo());
+    assert.notStrictEqual(decision(r), 'deny', r.stdout);
+    assert.strictEqual(answers(r), null);
+    assert.strictEqual(kinds(p, 'proj-present', 'auto-ask-waits').length, 1);
+});
+
+test('the project ask is parked for an away user, after a classifier denial, and beside another question', () =>
+{
+    const ask = q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true);
+    const away = live('proj-away');
+    const old = fixtureTranscript(TMP, []);
+    fs.writeFileSync(old, fs.readFileSync(old, 'utf8').trim().split('\n').map((l) => JSON.stringify({ ...JSON.parse(l), timestamp: new Date(Date.now() - 60 * MINUTE).toISOString() })).join('\n') + '\n');
+    assertParked(away, 'proj-away', send(away, 'proj-away', [ask], old), /which projects should this run on/);
+    const denied = live('proj-denied');
+    assertParked(denied, 'proj-denied', send(denied, 'proj-denied', [ask], typedAgo([toolUse('d1'), classifierDenial('d1')])), /classifier denied/);
+    const mixed = live('proj-mixed');
+    assertParked(mixed, 'proj-mixed', send(mixed, 'proj-mixed', [ask, q('Push the branch?', ['Push (Recommended)', 'Hold'])], typedAgo()), /./);
+});
+
+test('the project ask shows to a present user at guard level low too', () =>
+{
+    const p = live('proj-low');
+    const r = send(p, 'proj-low', [q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true)], typedAgo(), { ALFRED_CODE_GUARD_LEVEL: 'low' });
+    assert.notStrictEqual(decision(r), 'deny', r.stdout);
+});
+
+const shown = (name: string, ...asks: Array<ReturnType<typeof q>>) =>
+{
+    const p = live(name);
+    const r = send(p, name, asks, typedAgo());
+    assert.notStrictEqual(decision(r), 'deny', `${name}: ${r.stdout}`);
+    assert.strictEqual(answers(r), null, name);
+};
+
+// Review T4-T6 N1: a folder's name is not an act, so a project called `merge` parked the ask for every project of the workspace.
+test('the project ask shows with 1, 5 and 9 projects, one named like an act included', () =>
+{
+    const names = ['merge', 'push', 'delete', 'remove', 'release', 'publish', 'commit', 'ship', 'land'];
+    for (const count of [1, 5, 9])
+    {
+        const first = names.slice(0, count).map((n, i) => (i ? n : `${n} (Recommended)`));
+        const sizes = count === 1 ? [1] : count === 5 ? [3, 2] : [3, 3, 3];
+        let at = 0;
+        shown(`proj-${count}`, ...sizes.map((size, i) => q(`${PROJECTS}?${sizes.length > 1 ? ` (${i + 1} of ${sizes.length})` : ''}`, first.slice(at, (at += size)), true)));
+    }
+});
+
+test('the project ask takes the script\'s own words behind the question, on either side of the count', () =>
+{
+    for (const [i, tail] of [`${OWN_FILES_WORDS} (1 of 2)`, `(1 of 2) ${OWN_FILES_WORDS}`, 'Type \u2019.\u2019 for this folder\u2019s own files.'].entries())
+        shown(`proj-own-${i}`, q(`${PROJECTS}? ${tail}`, ['app (Recommended)', 'libs/merge'], true));
+});
+
+// Review T7-T8 R8: a label with a space names a folder only where the workspace joins one by that path.
+test('a project ask label with a space is a joined project\'s path, or the ask is parked', () =>
+{
+    const workspaceOf = (name: string, names: string[]) =>
+    {
+        const p = live(name);
+        const record = (dir: string, value: object) => { fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(dir, '.alfred', 'workspace.json'), JSON.stringify(value)); };
+        record(p.root, { children: names, includedChildren: names });
+        for (const child of names) record(path.join(p.root, child), { parent: '..' });
+        return p;
+    };
+    const ask = q(`${PROJECTS}?`, ['my app (Recommended)', 'web'], true);
+    const joined = workspaceOf('proj-space', ['my app', 'web']);
+    const present = send(joined, 'proj-space', [ask], typedAgo());
+    assert.notStrictEqual(decision(present), 'deny', present.stdout);
+    assert.strictEqual(kinds(joined, 'proj-space', 'auto-ask-waits').length, 1);
+    const elsewhere = workspaceOf('proj-other', ['web']);
+    const lone = live('proj-nospace');
+    for (const [p, name] of [[elsewhere, 'proj-other'], [lone, 'proj-nospace']] as const)
+        for (const [i, label] of ['my app', 'Wipe the database', 'Drop all tables', 'Deploy to production'].entries())
+        {
+            const r = send(p, name, [q(`${PROJECTS}?`, [label, 'web'], true)], typedAgo());
+            assert.strictEqual(decision(r), 'deny', `${name} ${i}: ${label} ${r.stdout}`);
+        }
+});
+
+// The opening words alone decide nothing: a pick that could be read as an act parks as any other ask.
+test('an ask that opens like the project ask and offers an act is an ordinary ask', () =>
+{
+    const asks: Array<[string, ReturnType<typeof q>]> = [
+        ['single select', q(`${PROJECTS}?`, ['app (Recommended)', 'backend'])],
+        ['a push', q(`${PROJECTS}? And push the branch to origin now?`, ['Push now (Recommended)', 'Hold'], true)],
+        ['a commit', q(`${PROJECTS}?`, ['app (Recommended)', 'Commit and push all'], true)],
+        ['a merge', q(`${PROJECTS}?`, ['app (Recommended)', 'Merge into main'], true)],
+        ['a deletion', q(`${PROJECTS}?`, ['app (Recommended)', 'Delete the old folders'], true)],
+    ];
+    for (const [i, [name, ask]] of asks.entries())
+    {
+        const p = live(`proj-act-${i}`);
+        assert.strictEqual(decision(send(p, `proj-act-${i}`, [ask], typedAgo())), 'deny', name);
+    }
+    // a project's folder may hold such a word
+    const p = live('proj-names');
+    assert.notStrictEqual(decision(send(p, 'proj-names', [q(`${PROJECTS}?`, ['push-api (Recommended)', 'libs/merge'], true)], typedAgo())), 'deny');
+});
+
+// A transcript longer than the widest tail window, with no typed prompt in it and no time on its first row, says nothing about the user.
+test('the project ask is parked where the transcript cannot say when the user was last there', () =>
+{
+    const p = live('proj-unread');
+    const t = typedAgo();
+    fs.appendFileSync(t, `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(64 * 1024) }] } })}\n`.repeat(140));
+    assert.strictEqual(decision(send(p, 'proj-unread', [q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true)], t)), 'deny');
 });

@@ -57,7 +57,7 @@ const marker = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state'
 const openRun = (p: Project, sid: string) =>
 {
     fs.mkdirSync(path.dirname(marker(p, sid)), { recursive: true });
-    fs.writeFileSync(marker(p, sid), `skill: loop-code-quality\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`);
+    fs.writeFileSync(marker(p, sid), `skill: loop-quality\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`);
 };
 const autoStamp = (p: Project, sid: string) => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
 const transcript = (rows: Payload[] = []) =>

@@ -201,7 +201,7 @@ export function ownerOf(input: HookInput, start: string): { member: Member | nul
     return { member: found[1], file: held(found[0]), targets: targets.map(held), git };
   } catch { return null; }
 }
-export const RUN_KEYS = ['run', 'part', 'runAt', 'runFile', 'runId', 'arch'];
+export const RUN_KEYS = ['run', 'parts', 'part', 'runAt', 'runFile', 'runId', 'arch'];
 // An actor's member records, in both places recordFiles names: a clear start drops them. A compact start (`keepReads`) drops
 // only the push mark `entered`, so the entry pieces ride the actor's next call again and the read marks stay (A4).
 export const dropMembers = (files: string[], keepReads: boolean) => files.forEach((f) => { try { const d = path.dirname(f); const stem = path.basename(f, '.json');

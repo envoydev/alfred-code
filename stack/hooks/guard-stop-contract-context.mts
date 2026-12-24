@@ -39,6 +39,7 @@ export type StopContractContext = {
   PROGRESS_RE: RegExp;
   SCAN: (ScanInto & { read: boolean, seen: boolean }) | null;
   partOff: (hook: string, part: string) => boolean;
+  askerAway: (input: Payload) => boolean;
   ROTATE_ASK_ON: boolean;
   NOT_A_RUN_RE: RegExp;
   shellWrites: ShellWrites | null;

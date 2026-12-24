@@ -120,9 +120,9 @@ test('the close: one RULE call after the last part, on one part and on the chain
 
 test('the callers: the architecture loop hands the part its mode word, and the architecture reference writes no rule', () =>
 {
-    const loop = fs.readFileSync(path.join(ROOT, 'stack', 'skills', 'loop-architecture-quality', 'SKILL.md'), 'utf8');
-    assert.ok(loop.includes('first `capture-awareness` with `architecture <DELEGATED|INLINE> <target>` - the run\'s mode, then the target'), 'the map capture inherits the loop\'s mode');
-    assert.ok(loop.includes('run `capture-awareness` with `architecture <mode> <target>` (its UPDATE path'), 'the reconcile hands the mode too');
+    const loop = fs.readFileSync(path.join(ROOT, 'stack', 'skills', 'loop-quality', 'references', 'architecture-quality.md'), 'utf8');
+    assert.ok(loop.includes('`capture-awareness` with `architecture <DELEGATED|INLINE> [--project <absolute root>] <target>` for the map'), 'the map capture inherits the loop\'s mode');
+    assert.ok(loop.includes('Reconcile: `capture-awareness` with the same words as step 1 (its UPDATE path'), 'the reconcile hands the mode too');
     const arch = squash(read('references/architecture.md'));
     assert.ok(arch.includes('node .claude/hooks/docs.js lint awareness --map'), 'the map lints its own part');
     assert.ok(arch.includes("Another part's row"), 'another part\'s row is named, never fixed');
@@ -132,6 +132,35 @@ test('the callers: the architecture loop hands the part its mode word, and the a
     assert.ok(shapes.includes("node .claude/hooks/docs.js watch-merge awareness --kinds 'architecture: ' --seed"), 'the map merges its watch entries');
     assert.ok(shapes.includes('--own sourceRoots --own newModule'), 'its two keys refresh every capture');
     assert.ok(!shapes.includes('alfred-architecture.md'), 'the retired rule\'s template is gone');
+});
+
+test('a project named by a caller: both files take --project <absolute root>, and the checkpoint commits it from there', () =>
+{
+    const router = squash(body());
+    const arch = squash(read('references/architecture.md'));
+    assert.ok(router.includes('On the architecture topic a caller may put `--project <absolute root>` right behind the mode word'), 'the argument order names it');
+    assert.ok(router.includes('`architecture <DELEGATED|INLINE> --project <absolute root> <target>`'), 'the callers hand it');
+    for (const pinned of ['**A project named by a caller.** With `--project <absolute root>`', "--rule --project '<absolute root>'", 'leave out <paths>', 'project: <absolute root>'])
+        assert.ok(arch.includes(pinned), `the reference carries ${pinned}`);
+    const checkpoint = squash(fs.readFileSync(path.join(ROOT, 'stack', 'skills', 'habits-commit-checkpoint', 'SKILL.md'), 'utf8'));
+    assert.ok(checkpoint.includes('is no sibling repo'), 'a joined project the command names is committed');
+});
+
+test('--rule --project really writes, and writes at the project it names alone', () =>
+{
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'rule-project-'));
+    const caller = fs.mkdtempSync(path.join(os.tmpdir(), 'rule-caller-'));
+    const doc = path.join(project, '.alfred', 'docs', 'awareness', 'AGENTS-AWARENESS.md');
+    fs.mkdirSync(path.dirname(doc), { recursive: true });
+    fs.writeFileSync(doc, '# Agents\n');
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    delete env.ALFRED_CODE_DOCS_PATH; delete env.ALFRED_CODE_DATA_PATH; delete env.CLAUDE_PROJECT_DIR;
+    const r = spawnSync(process.execPath, [path.join(DIR, 'scripts', 'awareness-state.js'), '--rule', '--project', project], { cwd: caller, env, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+    const rule = fs.readFileSync(path.join(project, '.claude', 'rules', 'alfred-awareness.md'), 'utf8');
+    assert.match(rule, /AGENTS-AWARENESS\.md/);
+    assert.deepStrictEqual(fs.readdirSync(caller), [], 'the folder it was called from holds nothing');
+    for (const dir of [project, caller]) fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('the run book: the eight sections in reading order, each addressable by a stable id', () =>

@@ -39,7 +39,7 @@ const LOAD_VERB = /\b(?:load|loads|invoke|invokes|reach for|pull in|add|consult|
 // no verb at all, and the 2026-09-12 audits measured them walking straight past this scan: a
 // `Companions:` list in a description (dotnet-architecture-tests:3, postgres:3), a `Points at ...`
 // routing line (devops:3, ionic-security:3), a `routes to` / `routes through` sentence
-// (loop-architecture-quality:34, four resolver seats named in an ALWAYS skill), a
+// (a quality loop's body, four resolver seats named in an ALWAYS skill), a
 // `hands off to` / `dispatches` hand-over, and a `that mechanism is x` pointer. Each one tells the
 // reader which artifact owns the next step, which is a directive whatever the verb - and each one
 // names something most installs do not have. `routes to` is included beside the brief's

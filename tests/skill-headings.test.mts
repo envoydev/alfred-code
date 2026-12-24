@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { headingOf, headingHash, pastHeadings } from '../scripts/install/skill-headings.mts';
+import { headingOf, headingHash, pastHeadings, GONE } from '../scripts/install/skill-headings.mts';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { write } from '../scripts/skill-headings.mts';
 
@@ -63,6 +63,32 @@ test('the generator records every heading a shipped skill had - the old skills/ 
     assert.ok(past.get('demo')?.has('00000000deadbeef'), 'a hash the file held stays (a shallow clone drops nothing)');
     assert.ok(!past.has('gone'), 'a name the stack no longer ships is left out - the rename and prune paths own it');
     assert.ok(!past.has('references') && !past.has('nested'), 'only <dir>/<name>/SKILL.md is a skill');
+    assert.equal(write(r.root).changed, false, 'a second run writes nothing');
+});
+
+// A heading carries its own `name` line, so the dropped names' hashes need no key, and no old name is written in the file.
+test('the generator keeps the headings of a skill or seat name no longer shipped, in one list with no name in it', () =>
+{
+    const r = repo();
+    r.put('stack/skills/demo/SKILL.md', md('demo', 'v1'));
+    r.put('stack/skills/later/SKILL.md', md('later', 'dropped by the next run'));
+    r.put('stack/skills/gone/SKILL.md', md('gone', 'retired since'));
+    r.put('claude/agents/old-seat.md', md('old-seat', 'the first layout'));
+    r.put('stack/agents/kept-seat.md', md('kept-seat', 'still shipped'));
+    r.commit('a');
+    r.git('rm', '-q', '-r', 'stack/skills/gone', 'claude');
+    r.commit('b');
+    fs.mkdirSync(path.join(r.root, 'meta'));
+    fs.writeFileSync(path.join(r.root, 'meta', 'skill-headings.json'), JSON.stringify({ skills: { demo: [], unseen: ['00000000cafef00d'] }, gone: ['00000000deadbeef'] }));
+    write(r.root);
+    r.git('rm', '-q', '-r', 'stack/skills/later');
+    write(r.root);
+    const gone = pastHeadings(r.root).get(GONE);
+    for (const [name, words] of [['gone', 'retired since'], ['later', 'dropped by the next run'], ['old-seat', 'the first layout']] as const)
+        assert.ok(gone?.has(headingHash(`${name}\n${words}`)), name);
+    for (const hash of ['00000000deadbeef', '00000000cafef00d']) assert.ok(gone?.has(hash), `a hash the file held stays: ${hash}`);
+    assert.ok(!gone?.has(headingHash('kept-seat\nstill shipped')) && !gone?.has(headingHash('demo\nv1')), 'a shipped name is not on the list');
+    assert.doesNotMatch(fs.readFileSync(path.join(r.root, 'meta', 'skill-headings.json'), 'utf8'), /old-seat|"gone": \{|later|unseen/);
     assert.equal(write(r.root).changed, false, 'a second run writes nothing');
 });
 
