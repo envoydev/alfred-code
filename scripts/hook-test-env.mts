@@ -89,7 +89,12 @@ export function isolateHookSuite({ ownTmp = false }: { ownTmp?: boolean } = {}):
     {
         fs.rmSync(project, { recursive: true, force: true });
         const stray = [...new Set([...strayWrites(since), ...strayWrites(since, machineRoots)])];
-        if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+        // Windows refuses to remove a folder a hook's child still holds open: retried, and what stayed is named.
+        if (tmp)
+        {
+            try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+            catch (error) { throw new Error(`the suite temp dir could not be removed, left: ${fs.readdirSync(tmp, { recursive: true }).join(', ')}`, { cause: error }); }
+        }
         if (stray.length) throw new Error(`this suite wrote under os.tmpdir()'s own docs root or the checkout's ledger - a hook ran with the temp dir or the runner's cwd as its project: ${stray.join(', ')}`);
     });
     return { project, tmp };
