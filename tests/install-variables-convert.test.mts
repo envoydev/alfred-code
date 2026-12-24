@@ -124,9 +124,10 @@ test('buildJson and mismatch, the pure pair', () =>
     assert.strictEqual(mismatch({ A: '1', B: '2' }, { A: '1', B: '3', C: '9' }), 'B');
     assert.strictEqual(commentCount('# a\n\n; b\n  \nK=v\r\n#c\r\n'), 3);
     assert.strictEqual(commentCount(''), 0);
-    const taken = new Set(['/d/.variables.bak', '/d/.variables.bak.1']);
-    assert.strictEqual(bakPath('/d', (x) => taken.has(x)), '/d/.variables.bak.2');
-    assert.strictEqual(bakPath('/d', () => false), '/d/.variables.bak');
+    const inD = (name: string): string => path.join('/d', name);
+    const taken = new Set([inD('.variables.bak'), inD('.variables.bak.1')]);
+    assert.strictEqual(bakPath('/d', (x) => taken.has(x)), inD('.variables.bak.2'));
+    assert.strictEqual(bakPath('/d', () => false), inD('.variables.bak'));
 });
 
 test('a bad line leaves the file', () =>
@@ -633,7 +634,7 @@ test('a set held between the write and the rename waits and lands in variables.j
 test('the verify window: a write that targets the old file waits, then lands in variables.json after the rename', async () =>
 {
     const p = project();
-    const script = `import { write } from ${JSON.stringify(path.join(ROOT, 'scripts/install/variables.mts'))};`
+    const script = `import { write } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'scripts/install/variables.mts')).href)};`
         + ` const r = write(${JSON.stringify(p.file(OLD))}, { ALFRED_CODE_HISTORY: 'off' }); console.log(JSON.stringify(r));`;
     let writer: Promise<{ code: number | null, out: string }> | undefined;
     let seen: Record<string, unknown> | undefined;

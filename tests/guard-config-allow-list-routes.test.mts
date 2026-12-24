@@ -24,7 +24,7 @@ test('a sub-folder session watches the variables.json its reader reads', () =>
     const top = path.join(p.root, '.alfred', 'variables.json');
     const r = configGuard(p, { cwd: sub, tool_name: 'Write', tool_input: { file_path: top, content: list('/y') } }, { CLAUDE_PROJECT_DIR: sub });
     assert.equal(r.status, 2, `the owning project's file, written from a session in a sub-folder\n${r.stderr}`);
-    assert.match(r.stderr, /adds \/y to AllowWriteOutside in .*\.alfred\/variables\.json/);
+    assert.match(r.stderr, /adds \/y to AllowWriteOutside in .*\.alfred[\\/]variables\.json/);
     const own = configGuard(p, { cwd: sub, tool_name: 'Write', tool_input: { file_path: path.join(sub, '.alfred', 'variables.json'), content: list('/y') } }, { CLAUDE_PROJECT_DIR: sub });
     assert.equal(own.status, 0, 'a variables.json under the sub-folder is no file the reader reads');
 });
@@ -40,7 +40,7 @@ test('with CLAUDE_PROJECT_DIR unset, a sub-folder session asks on the file the c
     const unset = { CLAUDE_PROJECT_DIR: '' };
     const r = configGuard(p, { cwd: sub, tool_name: 'Write', tool_input: { file_path: top, content: list('/x', '/y') } }, unset);
     assert.equal(r.status, 2, `the repository top's file, written from a sub-folder with no project dir\n${r.stderr}`);
-    assert.match(r.stderr, /adds \/y to AllowWriteOutside in .*\.alfred\/variables\.json/);
+    assert.match(r.stderr, /adds \/y to AllowWriteOutside in .*\.alfred[\\/]variables\.json/);
     const root = layout.sessionRoot(sub, { CLAUDE_PROJECT_DIR: '' });
     assert.strictEqual(realLong(root), realLong(p.root), 'both guards take the same root from one function');
     assert.strictEqual(layout.sessionRoot(sub, { CLAUDE_PROJECT_DIR: '/set/by/harness' }), '/set/by/harness', 'the harness variable wins');
@@ -303,6 +303,6 @@ test('an index-only verb asks only where the list is tracked or unknown (re-revi
     {
         const r = configShell(p, command);
         assert.equal(r.status, 2, `tracked: ${command}`);
-        assert.match(r.stderr, /this command stops git tracking \.alfred\/variables\.json, which would let the folders it lists in AllowWriteOutside open: \/y/, command);
+        assert.match(r.stderr, /this command stops git tracking \.alfred[\\/]variables\.json, which would let the folders it lists in AllowWriteOutside open: \/y/, command);
     }
 });

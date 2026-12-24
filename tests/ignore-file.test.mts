@@ -56,7 +56,12 @@ test('appendSafely refuses a folder where the file should be', () =>
 {
     const folder = at('folder');
     fs.mkdirSync(folder);
-    assert.throws(() => appendSafely(folder, 'x\n'), { code: 'EISDIR' });
+    // POSIX refuses the open itself (EISDIR); Windows opens a folder, and the check on the open file refuses it.
+    let refused: string | null;
+    try { refused = appendSafely(folder, 'x\n'); }
+    catch (error) { refused = (error as NodeJS.ErrnoException).code ?? ''; }
+    assert.match(refused ?? '', /^EISDIR$|is not a regular file/);
+    assert.deepStrictEqual(fs.readdirSync(folder), [], 'nothing was written');
 });
 
 test('a read of a pipe or of a link to one gives a reason and does not block', POSIX_NOT_ROOT, () =>

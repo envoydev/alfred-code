@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
 import { inProcess, runHook } from '../scripts/hook-inprocess.mts';
+import { editDenyRule } from '../scripts/install/workspace-steps.mts';
 import { realLong, samePath } from '../scripts/test-paths.mts';
 import { git, bash, envOf, blockRows, glob, grep, read, run, asks, passes, withFixture } from './cross-read-fixture.mts';
 import type { Fixture } from './cross-read-fixture.mts';
@@ -368,7 +369,7 @@ test('ruling 3: the other guards still run on a listed folder', withFixture((fx)
     fs.writeFileSync(path.join(lib, 'staged.ts'), '<<<<<<< HEAD\nx\n');
     git(lib, 'add', 'staged.ts');
     fs.mkdirSync(path.join(fx.proj, '.claude'), { recursive: true });
-    fs.writeFileSync(path.join(fx.proj, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: [`Edit(/${lib}/sub/**)`] } }));
+    fs.writeFileSync(path.join(fx.proj, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: [editDenyRule(path.join(lib, 'sub'))] } }));
     const secret = ask('file-guards.js', read(path.join(lib, '.env')));
     assert.match(secret, /^(?:ask|deny) .*API_TOKEN/s, secret);
     const reset = ask('shell-guards.js', bash(`git -C ${lib} reset --hard`));

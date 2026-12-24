@@ -6,6 +6,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnCommand } from '../scripts/install/runtime.mts';
+import { realLong } from '../scripts/test-paths.mts';
 import { verdictOf } from '../scripts/hook-test-env.mts';
 import { TMP, project, hook, hookX, blockRows, settings, configWrite, configEdit, configShell } from './audit-2026-11-03-guard-asks-fixture.mts';
 import type { Project } from './audit-2026-11-03-guard-asks-fixture.mts';
@@ -178,7 +179,7 @@ test('a seat is denied, not asked', () =>
 
 // The known passes (the residual risk, guard-config-protection-switches.mts's ceilings): a write the config guard cannot read. Where the cross guard's tracked-file rule closes
 // the gap, the case runs the cross guard on a folder the file lists and asserts what it says.
-const outside = (p: Project, name: string): string => { const dir = path.join(TMP, `${path.basename(p.root)}-${name}`); fs.mkdirSync(dir, { recursive: true }); return dir; };
+const outside = (p: Project, name: string): string => { const dir = path.join(TMP, `${path.basename(p.root)}-${name}`); fs.mkdirSync(dir, { recursive: true }); return realLong(dir); };
 const crossStatus = (p: Project, dir: string): number | null => hookX(p, 'guard-cross-project-write.js', { tool_name: 'Write', tool_input: { file_path: path.join(dir, 'a.ts'), content: 'x' } }).status;
 
 test('the known passes: a script that builds the key from parts, a computed destination', () =>

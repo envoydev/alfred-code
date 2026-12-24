@@ -99,7 +99,8 @@ for (const [value, left] of [['cursor', undefined], ['Cursor', 'Cursor']] as con
 
 // A literal the stack would take back stays where the file is not the run's to write: left on purpose, so the removal is done.
 // A linked file never gets here: the verb refuses it before anything moves (workspace-nested-hard.test.mts).
-const realGit = execFileSync('/bin/sh', ['-c', 'command -v git || true'], { encoding: 'utf8' }).trim();
+// Read only by the POSIX_ONLY cases below: Windows has no /bin/sh, and a throw here would fail the whole file.
+const realGit = process.platform === 'win32' ? '' : execFileSync('/bin/sh', ['-c', 'command -v git || true'], { encoding: 'utf8' }).trim();
 const HELD_FILES: [string, RegExp, (local: string, repo: string, work: string) => void][] = [
     ['tracked by git', /is tracked by git/, (local, repo) => void execFileSync('git', ['add', '-f', '--', local], { cwd: repo })],
     ['unanswered by git', /git could not say whether \.claude\/settings\.local\.json is tracked - to take it out by hand/, (_local, _repo, work) =>

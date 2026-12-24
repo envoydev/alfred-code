@@ -299,6 +299,8 @@ test('a submodule, nested ones too, is checked, and one that cannot be read asks
     lay(dir, 'sub/deep/.env');
     holds(verdict(fx, RM, session(fx, rows), bash(rm)), 'ignored in a nested submodule');
     fs.rmSync(path.join(dir, 'sub', 'deep', '.env'));
+    // Git for Windows marks a `.git` file hidden, and Windows refuses a write over a hidden file: remove it first.
+    fs.rmSync(path.join(dir, 'sub', 'deep', '.git'));
     fs.writeFileSync(path.join(dir, 'sub', 'deep', '.git'), 'gitdir: /nowhere\n');
     holds(verdict(fx, RM, session(fx, rows), bash(rm)), 'a submodule git cannot read');
 });
@@ -311,6 +313,8 @@ test('the ask names up to three ignored files and their true count', () =>
     assert.match(said, /a\.gen, b\.gen, c\.gen and 2 more ignored or hidden files/);
     assert.doesNotMatch(said, /uncommitted work in|git stash/);
     for (const rel of ['a.gen', 'b.gen', 'c.gen', 'd.gen', 'e.gen']) fs.rmSync(path.join(dir, rel));
+    // Windows allows no line break in a file name, so there is no such file to name there.
+    if (process.platform === 'win32') return;
     lay(dir, 'x\ny.gen');
     assert.match(why(fx, session(fx, rows), `rm -rf ${dir}`), /x\\u\{a\}y\.gen/);
 });
