@@ -3196,3 +3196,15 @@ test('review R5: a numbered name in front of a bearer token never leaves the tok
     assert.ok(!got.includes(v), got.replace(v, '<V>'));
   }
 });
+
+// Round 2: a part inside a kept value takes the limits of a part, so an everyday word in a DSN is not hidden everywhere.
+test('review I1: a short part of a kept value in a file that is no store hides no word of the output', () => {
+  const fx = maskFixture();
+  fx.w('in/docker-compose.yml', 'services:\n  app:\n    environment:\n      DATABASE_URL: postgres://dev:dev@localhost/app\n      db_dsn_2: postgres://dev:dev@localhost/app\n');
+  fx.w('in/app.yml', 'db_dsn: postgres://node:node@localhost/app\n');
+  fx.w('in/.env', 'db_password_2=postgres://node:node@localhost/app\n');
+  for (const [file, printed] of [['in/docker-compose.yml', '> app@1.0.0 dev\n> npm run dev - the dev server\n'], ['in/app.yml', '> node build.js - the node server\n'], ['in/.env', '> node build.js - the node server\n']] as const) {
+    const r = masked(`cat ${file}`, { response: said(printed) });
+    assert.strictEqual(r.out ? answer(r).updatedToolOutput.stdout : printed, printed, file);
+  }
+});

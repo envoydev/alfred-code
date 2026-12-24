@@ -205,8 +205,9 @@ export function valuesOf(file: string, { every = false }: { every?: boolean } = 
   const out: PrintedValue[] = [];
   const keep = (key: unknown, value: unknown, any: boolean) => { out.push({ key: String(key), value: String(value), any }); };
   // A password inside a value kept whole (a DSN under a credential name) is kept on its own too, since a print shows the
-  // part; by the store branch's limits (L1-11).
-  const put = (key: unknown, value: unknown, any: boolean = false) => { keep(key, value, any); maskEmbedded(String(value), (x) => { keep(key, x, true); return ''; }); return ''; };
+  // part. It takes a part's limits, so a short everyday word in a DSN is not hidden in every output; a store's parts keep
+  // the store's own (L1-11, below).
+  const put = (key: unknown, value: unknown, any: boolean = false) => { keep(key, value, any); maskEmbedded(String(value), (x) => { keep(key, x, false); return ''; }); return ''; };
   if (TEMPLATE_FILE.test(baseOf(file)) || isKeyStore(file)) return out;
   let text;
   try { text = readText(file, MAX_BYTES); } catch { return out; }
