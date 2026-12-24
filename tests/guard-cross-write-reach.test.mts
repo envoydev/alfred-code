@@ -78,17 +78,34 @@ test('on Windows -execdir keeps a target with a drive or a share as written', wi
   expect('pass', [`find build -execdir rm -f a.txt \\;`, `find build -execdir rm -f ${shellPath(at('ws/api/build/a.txt'))} \\;`]);
 });
 
-test('the first run of -execdir stands in the folder that holds the start point', () => {
+test('a relative -execdir target is judged as written too, so one past the project is stopped', () => {
   for (const action of ['-execdir', '-okdir']) {
     const from = (start: string, act: string) => `find ${start} ${action} ${act} \\;`;
     expect('stopped', [
       ...['dd if=a of=../../victim/keep', 'touch ../../victim/new', 'mkdir -p ../../victim/d', 'cp tests/small.ts ../../victim/new', 'tee ../../victim/new',
-        'rm -rf src', 'tee .git/hooks/pre-commit', 'tee .claude/settings.json', "sh -c 'touch ../../victim/new'", "sh -c 'tee .git/hooks/pre-commit'"].map((act) => from('build', act)),
-      // `a/b` is held by `a`, so a name under it is written there
-      from('.git/info', 'tee hooks/pre-commit'), from('.claude/agents/', 'tee settings.json'),
+        "sh -c 'touch ../../victim/new'"].map((act) => from('build', act)),
       from('.', 'touch ../../victim/new'), from('build tests', 'touch ../../victim/new'),
     ]);
-    expect('pass', [from('build', 'rm a.txt'), from('build', 'touch b.txt'), from('.', 'rm -f a.txt'), from('build', "sh -c 'rm -f a.txt'")]);
+    // inside the project, where the plain command passes too
+    expect('pass', [from('build', 'rm a.txt'), from('build', 'touch b.txt'), from('.', 'touch a.txt'), from('build', "sh -c 'rm -f a.txt'"),
+      from('build', 'rm -rf src'), from('build', 'tee .git/hooks/pre-commit'), from('build', 'tee .claude/settings.json'), from('build', "sh -c 'tee .git/hooks/pre-commit'"),
+      from('.git/info', 'tee hooks/pre-commit'), from('.claude/agents/', 'tee settings.json')]);
+  }
+});
+
+// The folder that holds the start point is judged by nothing: with the project root written out it is the project's parent.
+test('an everyday -execdir from the project root written out passes', () => {
+  // the workspace's own root: the folder that holds it is outside
+  const root = shellPath(at('ws'));
+  for (const action of ['-execdir', '-okdir']) {
+    const from = (tests: string, act: string, start = root) => `find ${start} ${tests} ${action} ${act} \\;`;
+    expect('pass', [
+      ...['rm -rf node_modules', 'rm -rf dist', 'touch .stamp', 'mkdir -p out', 'cp {} out.md', "sh -c 'echo x >> notes.log'"].map((act) => from('-name package.json', act)),
+      from('-mindepth 1 -name dist', 'rm -rf dist'),
+      from("-name '*.JPG'", 'mv {} {}.bak'), from("-name '*.JPG'", 'mv {} {}.bak', '"$PWD"'), from("-name '*.JPG'", 'cp {} {}.orig'),
+    ]);
+    // a sibling name of a match outside the project is outside it too
+    expect('stopped', [from("-name '*.md'", 'cp tests/small.ts {}.bak', OUT)]);
   }
 });
 

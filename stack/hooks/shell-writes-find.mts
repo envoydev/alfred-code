@@ -54,12 +54,14 @@ const TOO_DEEP = 'a script nested too deep inside a find action';
 // Whether a target is a path of its own, so no folder goes in front of it: `C:/x`, `C:\x` and `\\server\share` are
 // such on Windows and names in a folder on POSIX.
 export const ownPath = (raw: string, flavour: typeof path.posix = path): boolean => /^[/~]/.test(raw) || flavour.isAbsolute(raw);
-// What a target of `-execdir` is judged as. `find` runs it in the folder that holds each match, and a start point is a
-// match: a relative target is judged as written, under each start point (`{}`) and in the folder that holds one.
-export function underStarts(raw: string, flavour: typeof path.posix = path, starts: string[] = []): string[] {
+// What a target of `-execdir` is judged as: as written, and as a name under each start point (`{}`). The folder that holds
+// a start point is not judged: with the project root written out it is the project's parent, and every everyday name asked.
+// So `{}.bak`, a name beside a match, is taken as beside a match under the start point. Stated limit: the first run of
+// `find <absolute start> -execdir` stands in the folder that holds the start point, and a write there is not seen.
+export function underStarts(raw: string, flavour: typeof path.posix = path): string[] {
+  if (/^\{\}[^\\/]/.test(raw)) return [`${MATCH}/${NAME}${raw.slice(MATCH.length)}`];
   if (!raw || /^[$`{]/.test(raw) || ownPath(raw, flavour)) return [raw];
-  const holders = starts.map((start) => flavour.dirname(start)).filter((held) => held !== '.');
-  return [...new Set([raw, `${MATCH}/${raw}`, ...holders.map((held) => `${held.replace(/[\\/]+$/, '')}/${raw}`)])];
+  return [raw, `${MATCH}/${raw}`];
 }
 
 const startsOf = new WeakMap<Cand, { starts: string[]; follows: boolean }>();
@@ -327,7 +329,7 @@ export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number
   const script = inFolder || run.argv.some((a) => a.includes(MATCH)) ? scriptOf(run) : undefined;
   if (script) for (const t of scriptTargets(script, writes, index, nest, inFolder)) mine.push(t);
   const unknown = starts.some((start) => UNREADABLE.test(start));
-  const judged = inFolder ? mine.flatMap((each) => (each.unread ? [each] : underStarts(each.raw, path, starts).map((raw) => (raw === each.raw ? each : { ...each, raw })))) : mine;
+  const judged = inFolder ? mine.flatMap((each) => (each.unread ? [each] : underStarts(each.raw).map((raw) => (raw === each.raw ? each : { ...each, raw })))) : mine;
   for (const target of judged) {
     if (full(out, index)) return;
     if (!target.raw.includes(MATCH)) { pushOnce(cmd, out, target); continue; }

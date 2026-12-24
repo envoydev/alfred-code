@@ -273,9 +273,9 @@ test('a path with a drive or a share is no name in a folder, where the platform 
   for (const flavour of [path.win32, path.posix]) {
     for (const raw of ['/x', '~/x', '$D/x', '`pwd`/x', '{}']) assert.deepStrictEqual(underStarts(raw, flavour), [raw], raw);
     assert.deepStrictEqual(underStarts('x', flavour), ['x', '{}/x']);
-    // a start point is a match too, and `find` runs there in the folder that holds it
-    assert.deepStrictEqual(underStarts('x', flavour, ['a/b', 'a/c/', './', 'build']), ['x', '{}/x', 'a/x'], 'holders');
-    assert.deepStrictEqual(underStarts('x', flavour, ['/b']), ['x', '{}/x', '/x']);
+    // a name beside the match is beside a match under the start point, never beside the start point itself
+    assert.deepStrictEqual(underStarts('{}.bak', flavour), ['{}/matched-name.bak']);
+    assert.deepStrictEqual(underStarts('{}/x', flavour), ['{}/x']);
   }
 });
 
