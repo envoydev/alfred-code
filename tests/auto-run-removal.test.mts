@@ -239,6 +239,59 @@ test('a path below a worktree, or one with nothing to do with it, is no removal 
         passes(judged(fx, command), command);
 });
 
+// The last check's four tables. v3.28.0 passes every row of them and of the near misses but the bare-name removal.
+test('a list held in a variable, and a function that goes into the folder, still name the dirty worktree', () =>
+{
+    const fx = fixture();
+    const clean = tree(fx);
+    const dirty = tree(fx);
+    change(dirty.app);
+    const [c, d] = [clean.name, dirty.name];
+    const names = `${d} ${c}`;
+    const paths = `.worktrees/${d} .worktrees/${c}`;
+    const each = 'for w in $WTS; do rm -rf ".worktrees/$w"; done';
+    for (const command of [
+        `WTS="${names}"; ${each}`, `WTS="${names}"\nfor w in $\{WTS}; do\n  rm -rf ".worktrees/$w"\ndone`, `WTS="${d}\n${c}"; ${each}`,
+        `WTS="${names}"; for w in $WTS; do git worktree remove ".worktrees/$w" || rm -rf ".worktrees/$w"; done`,
+        `WTS="${paths}"; for d in $WTS; do rm -rf "$d"; done`, `f() { for w in $1; do rm -rf ".worktrees/$w"; done; }; f "${names}"`,
+        `A="${d}"; B="${c}"; for w in $A $B; do rm -rf ".worktrees/$w"; done`, `WTS="${names}"; f() { rm -rf ".worktrees/$1"; }; f $WTS`,
+        // a function that goes into the folder and deletes its argument
+        `rmw() { (cd .worktrees && rm -rf "$1"); }; rmw ${d}`, `rmw() { cd .worktrees && rm -rf "$1" && cd ..; }; rmw ${d}`,
+        `rmw() { pushd .worktrees; rm -rf "$1"; popd; }; rmw ${d}`, `rmw() { local w=$1; cd .worktrees; rm -rf "$w"; cd ..; }; rmw ${d}`,
+        `cd src; f() { (cd .. && rm -rf ".worktrees/$1"); }; f ${d}`, `rmw() { cd .worktrees && rm -rf "$1"; }; rmw ${d}`,
+        // the near misses that ask
+        `git worktree remove --force .worktrees/${d}`, `git worktree remove --force ${d}`, `W=.worktrees/${d}; git worktree remove --force "$W"`,
+        'W=$(pick); git worktree remove --force "$W"', `git worktree add .worktrees/w99 -b w99; rm -rf .worktrees`,
+        `W=/var/made-up; for W in .worktrees/${d}; do git worktree remove --force "$W"; done`])
+        holds(judged(fx, command), command);
+    for (const command of [`WTS="${names}"; for w in "$WTS"; do rm -rf ".worktrees/$w"; done`, `for w in "${names}"; do rm -rf ".worktrees/$w"; done`,
+        `f() { rm -rf ".worktrees/$1"; }; f "${names}"`])
+        passes(judged(fx, command), command);
+});
+
+test('a worktree the command makes, and a word under a folder away from every worktree, ask for no other one', () =>
+{
+    const fx = fixture();
+    const dirty = tree(fx);
+    change(dirty.app);
+    const d = dirty.name;
+    const away = '/var/alfred-made-up';
+    for (const command of [
+        'W=$(mktemp -d); git worktree add --detach "$W" HEAD; npm test; git worktree remove --force "$W"',
+        `git worktree add ${away}/cmp HEAD; (cd ${away}/cmp && npm test); git worktree remove --force ${away}/cmp`,
+        'git worktree add ../cmp main && (cd ../cmp && npm test); git worktree remove --force ../cmp',
+        'git worktree add .worktrees/w9 -b w9; (cd .worktrees/w9 && npm test); git worktree remove --force .worktrees/w9',
+        'W=$(mktemp -d); git worktree add "$W/a" HEAD; git worktree remove --force "$W/a"',
+        `T=${away}/x.$$; mkdir -p "$T"; trap 'rm -rf "$T"' EXIT; cp .worktrees/${d}/app.js "$T"`,
+        `O=out/$(date +%F); mkdir -p "$O"; cp .worktrees/${d}/app.js "$O"; rm -rf "$O"`,
+        `W=${away}/wt-$$; git worktree add "$W" HEAD; git worktree remove --force "$W"; ls .worktrees`])
+        passes(judged(fx, command), command);
+    const up = `../..${fx.proj.replace(/\\/g, '/')}/.worktrees/${d}`;
+    for (const command of [`T=${away}; X=${up}; rm -rf "$T/$X"`, `T=${away}; X=$(pick); ls .worktrees; rm -rf "$T/$X"`,
+        `T=${away}; X=${up}; rm -rf "$T/$X/$(pick)"; ls .worktrees`, 'T=.worktrees; rm -rf "$T/$(pick)"', 'rm -rf "./$(pick)"; ls .worktrees'])
+        holds(judged(fx, command), command);
+});
+
 test('the ask counts the files of the worktree it judged, not of its sibling', () =>
 {
     const fx = fixture();

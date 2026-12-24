@@ -380,14 +380,17 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   holds aside; a redirect, a second hard link or a submodule recursion holds it. An existing file passes only where
   replaying the run's calls over `HEAD:<file>` (or over its creating Write) gives the text on disk to the character. Its
   git calls share one 10 s deadline. `guard-catastrophic-rm-trees.mts` asks for a removal over uncommitted work, with
-  or without auto-run. It reads a forced `git worktree remove` (any prefix of `--force`; a name that is the last part of exactly
-  one linked worktree's path judges that one; any other name that is no worktree's path, a variable or a glob judges
-  every linked worktree of the repository) and a recursive `rm` (each linked worktree at or under the target; a glob only
+  or without auto-run. It reads a forced `git worktree remove` (any prefix of `--force`; a path that is no linked
+  worktree's and ends none takes none; a bare name that ends exactly one path judges that one; any other bare name, a
+  glob and a word nobody can read judge every linked worktree; a variable is judged by its values, as for `rm`) and a recursive `rm` (each linked worktree at or under the target; a glob only
   where it can match the worktree or a folder above it, `<tree>/*` counting as the tree; a word with variables is judged
   by its values (`fill`: assignment, `for` list, call argument, through each other, at most 50 words), each put into the
-  word and judged as written, and a `mktemp` answer names no worktree. Where a value cannot be read (`read`, a
-  substitution, another `${..}` operator, `sh -c` or `set --` arguments, `shift`, a `cd` to an unreadable folder),
-  `namedIn` judges, the one the `rm` runs in aside: every one where the command lists the worktrees, else those whose own
+  word and judged as written, and a `mktemp` answer names no worktree. What fills an unquoted `for` word or call word
+  is judged whole and split at white space; a call's word is judged from the call's folder and from the `rm`'s. Where a
+  value cannot be read (`read`, a substitution, another `${..}` operator, `sh -c` or `set --` arguments, `shift`, a `cd`
+  to an unreadable folder), a word that starts with a readable folder neither above nor inside a worktree's folder names
+  none, unless a `..` or a whole variable behind it could leave that folder (`namesNone`). Else `namedIn` judges, the one
+  the `rm` runs in aside: every one where the command lists the worktrees, else those whose own
   folder name stands in the `rm`'s word outside its substitutions, else those whose parent folder's name - where that is
   not the repository - stands in the command or is the folder it `cd`ed into. A variable the command never fills names
   none: the word's own text speaks for it), with one 10 s deadline for its git calls. An ignored row under the data root is read file by

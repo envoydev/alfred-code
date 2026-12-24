@@ -149,7 +149,10 @@ export function bodyLookup(bodies: Body[]): (at: number) => Body | undefined {
 const POSITIONAL = /\$\{?([@*]|[1-9])(?::?[-?=][^}]*)?\}?|\$args(?:\[(\d+)\])?/i;
 interface Calls { byName: Map<string, { s: number; c: Cand; size: number }[]>; read: Map<Body, Map<string, CallWords | null>>; names: Map<Body, string[]>; work: number }
 // `cut`: calls stand past a cap, read by no one.
-export interface CallWords { words: { raw: string; at: number }[]; cut: boolean }
+// `split`: the call's own word holds a variable no quote covers, so the shell splits what fills it.
+export interface CallWords { words: { raw: string; at: number; split: boolean }[]; cut: boolean }
+const QUOTED = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]/g;
+export const splitsUnquoted = (raw: string): boolean => raw.replace(QUOTED, '').includes('$');
 // The calls of every defined name that hand it words (a header's own `d` hands none), listed once per command, and each
 // word's answer kept: thousands of bodies and thousands of calls stay linear. Past CALL_WORK the rest is unread.
 const CALL_WORK = 200_000;
@@ -186,11 +189,13 @@ export function callWords(P: Parsed, word: string, at: number): CallWords | null
       // the work is the call's own words and the word each of them is put into
       calls.work += size + (word.length >> 6);
       if (words.length >= MAX_TARGETS || calls.work > CALL_WORK) { cut = true; break; }
-      for (const a of which < 0 ? c.argv : c.argv.slice(which, which + 1)) {
+      const first = which < 0 ? 0 : which;
+      for (let k = first; k < (which < 0 ? c.argv.length : Math.min(which + 1, c.argv.length)); k++) {
+        const a = c.argv[k] as string;
         const raw = word.slice(0, m.index) + a + word.slice(m.index + m[0].length);
         // with no cd and no expansion, one spelling is one judgement wherever it is called
         if (!P.cds.length && !a.includes('$')) { if (seen.has(raw)) continue; seen.add(raw); }
-        if (words.length < MAX_TARGETS) words.push({ raw, at: s }); else cut = true;
+        if (words.length < MAX_TARGETS) words.push({ raw, at: s, split: a.includes('$') && splitsUnquoted((c.args[k] as Tok).raw) }); else cut = true;
       }
     }
   }

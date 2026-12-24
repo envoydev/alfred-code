@@ -5,10 +5,11 @@
 // assume-unchanged): neither shows in the status. Under auto-run the run's own work goes (run-made.mts), never an
 // ignored or hidden file. A `find` that deletes all it walks counts as a recursive `rm`. A glob takes a tree only where
 // it can match it or a folder above it. A word with variables is judged by their values, each put into it (at most 50).
-// Where a value cannot be read, every linked worktree where the command lists them, else those whose own folder the word
-// names, else those whose folder above the command names. A variable the command never fills names none. A removal by
-// `xargs` or `find -exec` is not read, and neither is another repository's worktree deeper than one level under the
-// target.
+// An unquoted `for` word or call word is split at white space too, and a call's word is read from the call's folder and
+// the `rm`'s. Where a value cannot be read, every linked worktree where the command lists them, else none for a word
+// under a folder away from every worktree, else those whose own folder the word names, else those whose folder above the
+// command names. A variable the command never fills names none. A removal by `xargs` or `find -exec` is not read, and
+// neither is another repository's worktree deeper than one level under the target.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -46,6 +47,12 @@ const SHELL_FILLED_RE = /^(?:_|PSItem|input)$/i;
 const SETS_POSITIONALS_RE = /(?:^|[;&|({\n])[ \t]*(?:shift(?![\w-])|set[ \t]+(?:[-+][A-Za-z]+[ \t]+)*--|set[ \t]+(?![-+])[^\s;&|#<>])/;
 const INLINE_SHELL_RE = /(?<![\w.-])(?:ba|z|da|k)?sh(?:\.exe)?[ \t]+(?:-[\w-]+[ \t]+)*?-[A-Za-z]*[cs](?![\w-])/;
 const DEFAULT_OPENER_RE = /\$\{\w+:?[-=]/g;
+// One word of a `for` list as written, quotes and all.
+const RAW_WORD_RE = /(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\\[\s\S]|[^\s"'\\])+/g;
+// A variable a word starts with, a `..` step, and what a shell fills with digits or a flag.
+const HEAD_USE_RE = /^\$(?:\{([A-Za-z_]\w*|[1-9@*])\}|([A-Za-z_]\w*|[1-9@*]))/;
+const UP_RE = /(?<![\w.-])\.\.(?![\w.-])/;
+const SPECIAL_VAR_RE = /\$[$?!#]/g;
 const SUBSTITUTION_RE = /\$\(|`/;
 // Past this many variables, or values of them, a word cannot be read; past this depth neither.
 const WORDS_MAX = 50;
@@ -112,14 +119,15 @@ const stands = (name: string, command: string): boolean =>
     name !== '' && new RegExp(String.raw`(?<![\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\w-])`).test(command);
 // ONE READER OF WHAT FILLS A VARIABLE: the command's assignments, its `for` and `select` lists and, for a positional,
 // its function's calls. A word is judged with those values put into it.
-// A value as written, and where it is read; `call` is the call that handed it on.
-interface Value { text: string; at: number; call?: number }
+// A value as written, and where it is read; `call` is the call that handed it on. `split`: it stands in a `for` list or
+// a call with a variable no quote covers, so what fills it is judged whole and split at white space.
+interface Value { text: string; at: number; call?: number; split?: boolean }
 // A word with its values in it. `whole` is false where a variable the command never fills still stands in it.
 interface Filled { text: string; whole: boolean; call: number | null }
 // Null: a part cannot be read. 'never': the command fills the variable nowhere.
 type Filling = Filled[] | null | 'never';
 // `open`: something else may bind the name (`read`, `eval`, a nameref, any other mention), and then nothing is known.
-interface Binding { sets: AssignEvent[]; lists: { words: string[]; at: number }[]; open: boolean }
+interface Binding { sets: AssignEvent[]; lists: { words: { text: string; split: boolean }[]; at: number }[]; open: boolean }
 // One reading of each name and each command: a long command repeats a word thousands of times.
 interface Reading { bindings: Map<string, Binding>; fillings: Map<string, Filling>; hidden: boolean | null; stands: Map<string, boolean> }
 const READINGS = new WeakMap<GitRead, Reading>();
@@ -142,7 +150,10 @@ function readBinding(read: GitRead, name: string): Binding
     const reader = require('./shell-writes.mts') as typeof import('./shell-writes.mts');
     const sets = (read.parsed?.assignEvents ?? []).filter((event) => event.kind === 'set' && event.name === name);
     const lists = [...command.matchAll(new RegExp(String.raw`\b(?:for|select)[ \t]+${name}[ \t]+in\b((?:[^;\n\\]|\\[\s\S])*)`, 'g'))]
-        .map((m) => ({ words: reader.shellWords((m[1] as string).replace(/\\\r?\n/g, ' ')), at: m.index }));
+        .map((m) => ({
+            words: ((m[1] as string).replace(/\\\r?\n/g, ' ').match(RAW_WORD_RE) ?? []).map((raw) => ({ text: reader.shellWords(raw)[0] ?? '', split: reader.splitsUnquoted(raw) })),
+            at: m.index,
+        }));
     const mentions = command.match(new RegExp(String.raw`(?<![\w$-])(?<!\$\{)${name}(?!\w)`, 'g')) ?? [];
     // `${D:=x}`, and PowerShell's `$d = x` and `foreach ($d in ...)`, bind with no bare mention.
     const open = mentions.length !== sets.length + lists.length
@@ -164,7 +175,7 @@ function argumentsOf(read: GitRead, name: string, at: number): Value[] | null
     for (const parsed of [read.parsed, ...(read.others ?? []).map((other) => other.parsed)])
     {
         const held = parsed ? reader.callWords(parsed, name === 'args' ? '$args' : `$${name}`, at) : null;
-        if (held) return held.cut ? null : held.words.map((word) => ({ text: word.raw, at: word.at, call: word.at }));
+        if (held) return held.cut ? null : held.words.map((word) => ({ text: word.raw, at: word.at, call: word.at, split: word.split }));
     }
     return INLINE_SHELL_RE.test(read.command) ? null : [];
 }
@@ -177,7 +188,7 @@ function valuesOf(read: GitRead, name: string, at: number): (Value | null)[] | n
     if (POSITIONAL_RE.test(name)) return argumentsOf(read, name, at);
     const { sets, lists, open } = bindingOf(read, name);
     if (open || sets.length > WORDS_MAX) return null;
-    const values: (Value | null)[] = lists.flatMap((list) => list.words.slice(0, WORDS_MAX + 1).map((text) => ({ text, at: list.at })));
+    const values: (Value | null)[] = lists.flatMap((list) => list.words.slice(0, WORDS_MAX + 1).map((word) => ({ ...word, at: list.at })));
     for (const event of sets)
     {
         // an array is not followed
@@ -191,8 +202,8 @@ function valuesOf(read: GitRead, name: string, at: number): (Value | null)[] | n
         }
         const text = String(event.value);
         values.push({ text, at: event.at });
-        // an unquoted use splits it
-        if (/\s/.test(text)) values.push(...text.split(/\s+/, WORDS_MAX + 1).filter(Boolean).map((part) => ({ text: part, at: event.at })));
+        // an unquoted use splits it; the spaces of a substitution are its command's
+        if (/\s/.test(text) && !SUBSTITUTION_RE.test(text)) values.push(...text.split(/\s+/, WORDS_MAX + 1).filter(Boolean).map((part) => ({ text: part, at: event.at })));
     }
     return values;
 }
@@ -221,7 +232,11 @@ function readFilling(read: GitRead, name: string, at: number, depth: number): Fi
         if (!value) continue;
         const filled = fill(read, value.text, value.at, depth + 1);
         if (filled === null) return null;
-        for (const one of filled) out.push({ ...one, call: one.call ?? value.call ?? null });
+        for (const one of filled)
+        {
+            const texts = value.split && /\s/.test(one.text) ? [one.text, ...one.text.split(/\s+/, WORDS_MAX + 1).filter(Boolean)] : [one.text];
+            out.push(...texts.map((text) => ({ ...one, text, call: one.call ?? value.call ?? null })));
+        }
         if (out.length > WORDS_MAX) return null;
     }
     return out;
@@ -335,9 +350,79 @@ function outsideSubstitutions(word: string): string
     for (let i = 0, before = ''; i < DEPTH_MAX && before !== out; i++) { before = out; out = out.replace(/\$\([^()]*\)/g, ' '); }
     return out;
 }
+// Whether what stands behind a readable folder can step back up out of it: a `..` that can be read, or a variable that
+// is a whole step of the path and cannot be. A substitution is no variable.
+function staysUnder(read: GitRead, rest: string, at: number): boolean
+{
+    if (UP_RE.test(rest)) return false;
+    let bare = rest.replace(SPECIAL_VAR_RE, 'x').replace(/`[^`]*`/g, 'x');
+    for (let i = 0, before = ''; i < DEPTH_MAX && before !== bare; i++) { before = bare; bare = bare.replace(/\$\([^()]*\)/g, 'x'); }
+    return bare.split('/').every((step) =>
+    {
+        const uses = [...step.matchAll(USE_RE)];
+        const other = step.replace(USE_RE, '');
+        if (other.includes('$') || uses.length > WORDS_MAX) return false;
+        const whole = !/[^.]/.test(other);
+        return uses.every((use) =>
+        {
+            const filled = fill(read, use[0], at, 0);
+            if (filled === null || filled.some((one) => !one.whole)) return !whole;
+            return !filled.some((one) => UP_RE.test(one.text));
+        });
+    });
+}
+
+// The folders a word that cannot be read starts with, where nothing behind them can leave them. A variable it starts
+// with stands for its values. Null where one of them starts with no readable folder, or can step out of it.
+function foldersOf(read: GitRead, word: string, at: number, useAt: number, depth: number): string[] | null
+{
+    if (depth > DEPTH_MAX) return null;
+    const written = String(read.vars?.expand(word, at) ?? word);
+    const head = HEAD_USE_RE.exec(written);
+    if (head)
+    {
+        const values = valuesOf(read, (head[1] ?? head[2]) as string, useAt);
+        if (!values?.length || values.length > WORDS_MAX) return null;
+        const out: string[] = [];
+        for (const value of values)
+        {
+            // a `mktemp` answer is a folder just made
+            if (!value) continue;
+            const found = foldersOf(read, value.text + written.slice(head[0].length), value.at, useAt, depth + 1);
+            if (!found) return null;
+            out.push(...found);
+            if (out.length > WORDS_MAX) return null;
+        }
+        return out;
+    }
+    const literal = written.slice(0, written.search(/[$`]|$/));
+    const cut = literal.search(/\/[^/]*$/);
+    return cut < 0 || !staysUnder(read, written.slice(cut + 1), useAt) ? null : [written.slice(0, cut + 1)];
+}
+
+// Whether every folder the word starts with is neither above nor inside a linked worktree's folder: it names none then.
+function namesNone(read: GitRead, word: string, at: number, base: string, stood: boolean, known: Map<string, string[] | null>): boolean
+{
+    const linked = listedIn(base, known);
+    if (!linked || LISTING_RE.test(read.command)) return false;
+    const folders = foldersOf(read, word, at, at, 0);
+    if (!folders) return false;
+    const fold = (file: string): string => (CASELESS ? file.toLowerCase() : file);
+    return folders.every((folder) =>
+    {
+        const home = homed(folder);
+        if (SPECIAL_RE.test(home) || (!stood && !path.isAbsolute(home))) return false;
+        const full = path.resolve(base, home);
+        const near = nearest(full);
+        const real = fold(path.join(realOf(near), path.relative(near, full)));
+        return linked.every((tree) => { const own = fold(realOf(tree)); return !within(own, real) && !within(real, own); });
+    });
+}
+
 // The worktrees one operand of a recursive `rm` takes away. A word with a variable is judged by its values, each as if
 // it were written so. Where a value cannot be read, or the `rm` stands behind a `cd` to a folder nobody can read, only a
-// worktree's name in the word itself picks it, else the folders the command names.
+// worktree's name in the word itself picks it, else the folders the command names; a word under a folder away from
+// every worktree names none.
 function takenBy(read: GitRead, written: string, at: number, cwd: string, known: Map<string, string[] | null>, judged: Map<string, string[]>): string[]
 {
     const stood = read.vars?.pwdAt(at);
@@ -351,17 +436,22 @@ function takenBy(read: GitRead, written: string, at: number, cwd: string, known:
     };
     if (!UNREADABLE_RE.test(written)) return trees(written, base);
     const filled = stood === null ? null : fill(read, written, at, 0);
-    if (filled === null) return namedIn(read, outsideSubstitutions(written), read.command, base, cwd, known);
+    if (filled === null)
+        return namesNone(read, written, at, base, stood !== null, known) ? [] : namedIn(read, outsideSubstitutions(written), read.command, base, cwd, known);
     return filled.flatMap((one) =>
     {
-        // a call's word is read where the call stands
-        const there = one.call === null ? base : read.vars?.pwdAt(one.call);
-        if (there === null) return namedIn(read, one.text, read.command, base, cwd, known);
-        const from = there ?? cwd;
-        if (one.whole) return one.text ? trees(one.text, from) : [];
-        // a word of nothing but variables the command never fills names none
-        const text = /[A-Za-z0-9]/.test(one.text.replace(PLAIN_VAR_RE, '')) ? one.text : '';
-        return namedIn(read, text, text, from, cwd, known);
+        const from = (word: string, there: string): string[] =>
+        {
+            if (one.whole) return word ? trees(word, there) : [];
+            // a word of nothing but variables the command never fills names none
+            const text = /[A-Za-z0-9]/.test(word.replace(PLAIN_VAR_RE, '')) ? word : '';
+            return namedIn(read, text, text, there, cwd, known);
+        };
+        if (one.call === null) return from(one.text, base);
+        // a call's word is read where the call stands, and where the `rm` stands: the body may have gone elsewhere
+        const there = read.vars?.pwdAt(one.call);
+        const called = there === null ? namedIn(read, one.text, read.command, base, cwd, known) : from(one.text, there ?? cwd);
+        return there === base ? called : [...called, ...from(one.text, base)];
     });
 }
 
@@ -408,8 +498,19 @@ function removedByRm(read: GitRead, cwd: string, known: Map<string, string[] | n
     return out;
 }
 
-// The worktrees a forced `git worktree remove` takes: the folder it names, else the one whose last part it is, else any
-// of the repository's, since the shell fills a variable or a glob. `unread` is where git could not list them.
+// The paths a `git worktree remove` word can be: itself, or its variables' values. Null is a word nobody can read, and
+// none one that names no linked worktree.
+function removedPaths(read: GitRead, word: string, written: string, at: number, base: string, known: Map<string, string[] | null>): string[] | null
+{
+    if (!UNREADABLE_RE.test(written)) return [word];
+    const filled = fill(read, written, at, 0);
+    if (filled?.every((one) => one.whole)) return filled.map((one) => one.text).filter(Boolean);
+    return namesNone(read, written, at, base, read.vars?.pwdAt(at) !== null, known) ? [] : null;
+}
+
+// The worktrees a forced `git worktree remove` takes: the folder it names, else the one whose path ends in it. A bare
+// name that fits no single one, a glob and a word nobody can read take any of the repository's, since the shell or git
+// fills them; a path that is no worktree's takes none, as git finds none. `unread` is where git could not list them.
 function removedByGit(read: GitRead, argvOf: (call: GitCall) => string[], known: Map<string, string[] | null>): { dirs: string[]; unread: string[] }
 {
     const out = { dirs: [] as string[], unread: [] as string[] };
@@ -418,17 +519,25 @@ function removedByGit(read: GitRead, argvOf: (call: GitCall) => string[], known:
         const [verb, ...rest] = argvOf(call);
         if (verb !== 'remove' || !rest.some((w) => FORCE_RE.test(w))) continue;
         const at = read.callDir(call);
-        const words = rest.filter((w) => !w.startsWith('-'));
-        for (const word of words.length ? words : ['$'])
+        // `rest` is argv past the verb, so each of its words keeps its place as written
+        const skipped = call.argv.length - rest.length;
+        const words = rest.map((word, i) => ({ word, written: String(call.argv[skipped + i]) })).filter((one) => !one.word.startsWith('-'));
+        for (const { word, written } of words.length ? words : [{ word: '$', written: '$' }])
         {
-            const dir = path.resolve(at, homed(word));
-            const plain = !UNREADABLE_RE.test(word) && !SPECIAL_RE.test(word);
-            if (plain && isLinkedTree(dir)) { out.dirs.push(dir); continue; }
-            const listed = listedIn(at, known);
-            if (!listed) { out.unread.push(at); continue; }
-            // git also takes a worktree by the last part of its path, where one alone ends in it.
-            const fits = plain ? listed.filter((tree) => path.basename(tree) === word) : [];
-            out.dirs.push(...(fits.length === 1 ? fits : listed));
+            const paths = removedPaths(read, word, written, call.at, at, known);
+            for (const one of paths ?? [null])
+            {
+                const plain = one !== null && !SPECIAL_RE.test(one);
+                const dir = path.resolve(at, homed(one ?? '.'));
+                if (plain && isLinkedTree(dir)) { out.dirs.push(dir); continue; }
+                const listed = listedIn(at, known);
+                if (!listed) { out.unread.push(at); continue; }
+                if (!plain) { out.dirs.push(...listed); continue; }
+                // git also takes a worktree by the end of its path, where one alone ends in it.
+                const end = `/${path.posix.normalize(one.replace(/\\/g, '/')).replace(/\/$/, '')}`;
+                const fits = listed.filter((tree) => tree.replace(/\\/g, '/').endsWith(end));
+                out.dirs.push(...(/[\\/]/.test(one) || fits.length === 1 ? fits : listed));
+            }
         }
     }
     return out;

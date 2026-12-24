@@ -1729,11 +1729,12 @@ Nothing to do in an installed project beyond the update.
 - No word of a prompt opens an act. An outside read, create or edit is set aside and listed at the end, and the run goes
   on with the rest. A folder you name in `AllowWriteOutside` needs no ask.
 - With or without auto-run: a forced `git worktree remove` and a recursive `rm` of a worktree that holds uncommitted work
-  now ask. A removal by a name that fits no single worktree judges them all, and a variable the command only fills from
-  `mktemp` judges none. A glob asks only where it can match a worktree or a folder above it. An `rm` of a variable is
+  now ask. A removal by a bare name that fits no single worktree judges them all, one by a path that is no worktree's
+  judges none, and a variable the command only fills from `mktemp` judges none. A glob asks only where it can match a worktree or a folder above it. An `rm` of a variable is
   judged by the variable's values, so `rm -rf "$d/node_modules"` over every worktree asks nothing. Where a value cannot
-  be read, it asks about every worktree where the command lists them, else about those whose own folder the `rm`'s word
-  names, else about those whose folder above the command names. Not read: `xargs`, `find` with a test or `-exec`, `trash`, an interpreter's delete, PowerShell
+  be read, it asks about every worktree where the command lists them, else about none for a word under a folder away from
+  every worktree, else about those whose own folder the `rm`'s word names, else about those whose folder above the command
+  names. Not read: `xargs`, `find` with a test or `-exec`, `trash`, an interpreter's delete, PowerShell
   `Remove-Item`, a script, `rm -rf <tree>/src`, a `$DIR` set before the command, another repository's worktree deeper than
   one level, and a `chmod` where `core.fileMode` is false.
 - The stack's own `.alfred/statistics/` and `.alfred/state/sessions/` in a worktree are no work. Any other ignored file
