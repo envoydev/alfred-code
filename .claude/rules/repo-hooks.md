@@ -1305,10 +1305,14 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     publish too** (`pushRefused`, every gated publish, after its receipt): the newest typed turn or answered ask that says
     yes or no to what the call does (`callActs`: a push, a force push, a tag or release, a merge) decides, so a 'do not push
     yet' after 'push it' refuses until a later yes, and a later clause of one message lifts its own refusal. One closed
-    reader at the end of guard-ungated-commit-receipts.mts reads a no for the push, the pull request and the commit: a no
-    is a listed shape that names its act, a bare 'stop', 'wait' or 'no' names every act, and a past tense or a clause about
-    someone else refuses nothing. A picked no counts where its question asks for the act, and in one call that question
-    decides. An unread turn and a pick with no time are the newest. A no that names another branch holds. **A pull request the message refuses is not opened** (`prRefusedLast`:
+    reader (`turnSays`, `picksSay`, `lastWordIsNo`) reads a no for the push, the force push, the merge, the release, the
+    pull request and the commit, and each act of a call is judged alone. A named no is a listed shape that names its act,
+    and only a yes that names the act lifts it. A bare 'stop', 'wait' or 'no' names every act, counts only as the whole
+    message or its last clause ('stop', 'cancel' and 'not yet' as a first clause too), and any yes or go-ahead lifts it. A
+    past tense or a clause about someone else refuses nothing. A picked no counts where its question asks for the act, and
+    in one call that question decides; a commit question with a narrower object is another ask. An unread turn and a pick
+    with no time are the newest. A no with a branch of its own refuses a push unless the branch it goes to is certainly
+    another one (`goesTo`). `gh release create` and `glab release create` are refused after a no to a release. **A pull request the message refuses is not opened** (`prRefusedLast`:
     `gh pr create`, `glab mr create`, a forge tool that opens one, `--head` ones included), until a later turn or pick asks
     for the pull request. **The words given with a rejected call are the person's**: they are read as a typed message for a
     refusal and never for a consent. **A typed row of any length is read**, a user

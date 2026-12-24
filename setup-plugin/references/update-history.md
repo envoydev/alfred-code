@@ -1765,7 +1765,8 @@ Nothing to do in an installed project beyond the update.
   and `glab mr create` are now refused then too, until you ask for the pull request.
 - Your newest no stands where it names what the call does: 'do not push yet' after 'push it' refuses until you say push
   again, and 'don't merge' refuses only a merge. A past tense or a remark about someone else refuses nothing. A bare
-  'stop', 'wait' or 'no' refuses all. A reason you type when you reject a call counts as your words, for a no only.
+  'stop', 'wait' or 'no' refuses all when it is your whole message or its last part, until you say yes or go on.
+  'don't push to main' refuses only a push that can reach main, and 'no release' refuses `gh release create` too. A reason you type when you reject a call counts as your words, for a no only.
 - A 'yes' or 'go ahead' beside a commit word asks for no push. 'do not commit' refuses whatever follows it
   with no space ('do not commit.ts files').
 - A 'Hold', 'No' or 'Not yet' you pick on a question that asks for the act takes an earlier yes back, a question that
