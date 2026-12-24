@@ -165,7 +165,10 @@ export const pathFragments = (command: unknown) => String(command).split(/[\s"'`
 // What a print of one file would carry: [{ key, value }]. `every`: the command named the file.
 export function valuesOf(file: string, { every = false }: { every?: boolean } = {}): PrintedValue[] {
   const out: PrintedValue[] = [];
-  const put = (key: unknown, value: unknown, any: boolean = false) => { out.push({ key: String(key), value: String(value), any }); return ''; };
+  const keep = (key: unknown, value: unknown, any: boolean) => { out.push({ key: String(key), value: String(value), any }); };
+  // A password inside a value kept whole (a DSN under a credential name) is kept on its own too, since a print shows the
+  // part; by the store branch's limits (L1-11).
+  const put = (key: unknown, value: unknown, any: boolean = false) => { keep(key, value, any); maskEmbedded(String(value), (x) => { keep(key, x, true); return ''; }); return ''; };
   if (TEMPLATE_FILE.test(baseOf(file)) || isKeyStore(file)) return out;
   let text;
   try { text = readText(file, MAX_BYTES); } catch { return out; }

@@ -3077,3 +3077,16 @@ test('review C1: a PostToolUse call with a missing, empty or broken helper is wi
     assert.notStrictEqual(call(post.replace('PostToolUse', 'PreToolUse')).status, 1, `${how}: PreToolUse still asks or blocks`);
   }
 });
+
+// Review I1: a password inside a value under a credential name is collected on its own, the plain name and the numbered one.
+test('review I1: a password inside a value of a named file is masked where it prints alone', () => {
+  const fx = maskFixture();
+  const [y, j, p, plain] = ['Yy1', 'Jj2', 'Pp3', 'Qq4'].map((lead) => `${lead}${'inside'.repeat(2)}`);
+  fx.w('in/app.yml', `db_dsn_2: postgres://app:${y}@db/x\ndb_dsn: postgres://app:${plain}@db/x\n`);
+  fx.w('in/app.json', JSON.stringify({ DATABASE_DSN_2: `postgres://app:${j}@db/x` }) + '\n');
+  fx.w('in/app.properties', `db.secret.1=Server=db;User=a;Password=${p}\n`);
+  for (const [file, value] of [['in/app.yml', y], ['in/app.yml', plain], ['in/app.json', j], ['in/app.properties', p]] as const) {
+    const r = masked(`cat ${file}`, { response: said(`login as app with ${value} ok, db x\n`) });
+    assert.strictEqual(answer(r).updatedToolOutput.stdout, `login as app with ${SET(value)} ok, db x\n`, file);
+  }
+});
