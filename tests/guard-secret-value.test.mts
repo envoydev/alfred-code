@@ -3042,3 +3042,38 @@ test('G2-18: a numbered name\'s value is collected from a named file, and judged
   assert.ok(![a, b, c].some((x) => view.includes(x)) && view.includes('plain-words-here'), 'the redacted view');
   assert.strictEqual(read(file), 2, 'a Read of it is refused, as for the plain name');
 });
+
+// Review C1: a masker whose code does not load must not let an output through as printed.
+test('review C1: a PostToolUse call with a missing, empty or broken helper is withheld, and no other event changes', () => {
+  const v = 'Xy7' + 'broken'.repeat(2);
+  const spoils: [string, (dir: string) => void][] = [
+    ['a helper removed', (dir) => fs.rmSync(path.join(dir, 'guard-secret-value-mask.mts'))],
+    ['a helper emptied', (dir) => fs.writeFileSync(path.join(dir, 'guard-secret-value-mask.mts'), '')],
+    ['a syntax error', (dir) => fs.writeFileSync(path.join(dir, 'guard-secret-value-words.mts'), 'const (\n')],
+    ['the command file removed', (dir) => fs.rmSync(path.join(dir, 'guard-secret-value-command.mts'))],
+  ];
+  const response = { stdout: `DB_PASSWORD=${v}\n`, stderr: v, interrupted: false, isImage: false, noOutputExpected: false, backgroundTaskId: 'b1' };
+  const post = JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'cat .env' }, tool_response: response });
+  const answered: [string, string][] = [
+    ['a Bash call', post], ['Cursor spelling', post.replace('PostToolUse', 'postToolUse')], ['a cut payload', post.slice(0, -3)], ['an empty payload', ''], ['a null payload', 'null'],
+    ['a string response', JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_response: v })],
+  ];
+  const silent = ['PostToolUseFailure', 'SessionStart'].map((event) => post.replace('PostToolUse', event));
+  for (const [how, spoil] of spoils) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'broken-'));
+    fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+    spoil(dir);
+    const call = (input: string) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { input, encoding: 'utf8' });
+    for (const [what, input] of answered) {
+      const r = call(input);
+      assert.strictEqual(r.status, 0, `${how}, ${what}: ${r.stderr}`);
+      assert.ok(!r.stdout.includes(v), `${how}, ${what}: the value`);
+      const out = JSON.parse(r.stdout).hookSpecificOutput;
+      assert.strictEqual(out.hookEventName, 'PostToolUse');
+      assert.match(out.updatedToolOutput.stdout, /^The command ran\. Check the files it changed before you run it again\. output withheld: .*did not load.*\/alfred-code:update/, `${how}, ${what}`);
+      assert.deepStrictEqual([out.updatedToolOutput.stderr, out.updatedToolOutput.isImage], ['', false], `${how}, ${what}`);
+    }
+    for (const input of silent) assert.deepStrictEqual([call(input).status, call(input).stdout], [0, ''], `${how}: ${input.slice(0, 40)}`);
+    assert.notStrictEqual(call(post.replace('PostToolUse', 'PreToolUse')).status, 1, `${how}: PreToolUse still asks or blocks`);
+  }
+});

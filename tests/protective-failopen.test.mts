@@ -65,7 +65,10 @@ test('a protective entry run alone asks when its command file did not load', () 
             const seat = runHook(entry, shellCall('ls -la', dir, { agent_id: 'seat-1' }), dir);
             assert.strictEqual(decisionOf(seat), 'deny', `${guard} (a seat)`);
             const after = { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: 'x' }, session_id: SESSION, cwd: dir };
-            assert.deepStrictEqual([runHook(entry, after, dir).status, runHook(entry, after, dir).stdout], [0, ''], `${guard}: an event after the call passes`);
+            // the secret guard's event after the call masks the output, so with no code to mask it the output is withheld
+            const passed = runHook(entry, after, dir);
+            if (guard === 'guard-secret-value') assert.match(passed.stdout, /output withheld: the guard's code did not load/, guard);
+            else assert.deepStrictEqual([passed.status, passed.stdout], [0, ''], `${guard}: an event after the call passes`);
             assert.strictEqual(decisionOf(runHook(entry, shellCall('ls -la', dir), dir, { env: { ALFRED_CODE_HOOKS_OFF: guard } })), 'none', `${guard}: the csv opt-out stands it down`);
         }
 });

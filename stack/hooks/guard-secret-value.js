@@ -26,9 +26,18 @@ if (!loaded) askWithoutCommand();
 // event, is answered the same way. Every other call returns, and the floor lines fail it.
 function withholdOnOldNode()
 {
-    const fs = require('fs');
     // an argument is a command-line mode (--presence, --redacted), which reads no payload
     if (require.main !== module || process.argv.length > 2) return;
+    const text = payloadText();
+    const payload = payloadOf(text);
+    if (answersNothing(payload, text)) return;
+    withhold(payload, 'the hook needs Node 22.18 or newer (23.6 or newer in the 23 line) to mask it, and this is Node ' + process.versions.node + ' at ' + process.execPath + '. In your own terminal, run nvm use 26 or install Node 26.');
+}
+
+// The hook's payload as text, '' where it cannot be read.
+function payloadText()
+{
+    const fs = require('fs');
     let text = '';
     try
     {
@@ -51,12 +60,29 @@ function withholdOnOldNode()
         text = Buffer.concat(chunks).toString('utf8');
     }
     catch { /* a payload that cannot be read is withheld */ }
-    /** @type {any} */
-    let payload = null;
-    try { payload = JSON.parse(text); } catch { /* cut or garbage: the text is searched for the event below */ }
+    return text;
+}
+
+/** @param {string} text @returns {any} */
+function payloadOf(text)
+{
+    try { return JSON.parse(text); } catch { return null; /* cut or garbage: the text is searched for the event */ }
+}
+
+// A call whose output is not replaced: an event that takes no replacement.
+/** @param {any} payload @param {string} text */
+function answersNothing(payload, text)
+{
     const event = payload && typeof payload === 'object' ? String(payload.hook_event_name) : '';
-    if (event === 'PreToolUse' || event === 'PostToolUseFailure' || event === 'SessionStart') return;
-    if (!payload && /"hook_event_name"\s*:\s*"PreToolUse"/.test(text)) return;
+    if (event === 'PreToolUse' || event === 'PostToolUseFailure' || event === 'SessionStart') return true;
+    return !payload && /"hook_event_name"\s*:\s*"PreToolUse"/.test(text);
+}
+
+// Writes the withheld answer in the call's place and exits 0; returns only where it cannot be written.
+/** @param {any} payload @param {string} why */
+function withhold(payload, why)
+{
+    const fs = require('fs');
     const response = (payload && payload.tool_response) || {};
     // Only a boolean, a number or a background task's id is carried over: any other value could hold what the command printed.
     /** @type {any} */
@@ -67,7 +93,7 @@ function withholdOnOldNode()
         if (typeof value === 'boolean' || typeof value === 'number') output[key] = value;
     }
     if (typeof response.backgroundTaskId === 'string' && /^[\w-]{1,64}$/.test(response.backgroundTaskId)) output.backgroundTaskId = response.backgroundTaskId;
-    output.stdout = 'The command ran. Check the files it changed before you run it again. output withheld: the hook needs Node 22.18 or newer (23.6 or newer in the 23 line) to mask it, and this is Node ' + process.versions.node + ' at ' + process.execPath + '. In your own terminal, run nvm use 26 or install Node 26.';
+    output.stdout = 'The command ran. Check the files it changed before you run it again. output withheld: ' + why;
     output.stderr = '';
     output.interrupted = response.interrupted === true;
     output.isImage = false;
@@ -76,19 +102,29 @@ function withholdOnOldNode()
     process.exit(0);
 }
 
-// The command file is missing or broken, so nothing judges the call: a crash here lets Claude Code pass it, so this asks instead (a seat's
-// call is denied). Only a PreToolUse call, and only as the process's entry. The csv opt-out stands it down.
+// The command file or a helper is missing or broken, so nothing judges the call: a crash here lets Claude Code pass it. A PreToolUse
+// call asks instead (a seat's call is denied); a PostToolUse call, or one whose payload cannot be read, has its output withheld,
+// since the command ran and nothing can mask what it printed. Only as the process's entry. The csv opt-out stands it down.
 function askWithoutCommand()
 {
     const fs = require('node:fs');
     try { if (fs.realpathSync(String(process.argv[1])) !== fs.realpathSync(__filename)) return; } catch { return; }
-    /** @type {any} */
-    let payload = {};
-    try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { /* no payload: nothing to judge */ }
-    if (payload === null || typeof payload !== 'object' || payload.hook_event_name !== 'PreToolUse') process.exit(0);
+    // read this way, not by payloadText: the dispatcher hands a guard it runs its payload through readFileSync(0)
+    let raw = '';
+    try { raw = fs.readFileSync(0, 'utf8'); } catch { /* a payload that cannot be read is withheld */ }
+    const payload = payloadOf(raw);
+    const event = payload && typeof payload === 'object' ? String(payload.hook_event_name) : '';
+    // an argument is a command-line mode, which has no output to replace
+    const post = process.argv.length <= 2 && !answersNothing(payload, raw) && (event === '' || event === 'undefined' || event === 'PostToolUse' || event === 'postToolUse');
+    if (!post && event !== 'PreToolUse') process.exit(0);
     let off = false;
     try { off = require('./hook-prelude.mts').standDown('guard-secret-value'); } catch { /* an install without the prelude keeps the guard running */ }
     if (off) process.exit(0);
+    if (post)
+    {
+        withhold(payload, 'the guard\'s code did not load, so it could not mask it. Run /alfred-code:update to repair it.');
+        process.exit(0);
+    }
     const text = 'guard-secret-value could not finish its check (its code did not load), so this call was not judged.';
     let code = 2;
     try

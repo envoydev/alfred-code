@@ -101,7 +101,10 @@ test('the guard entries carry one ask fallback, equal but for the guard name', (
         return source.slice(source.indexOf('function askWithoutCommand()')).split(name).join('<guard>');
     };
     // the cross-project entry judges by itself instead (write-guard-not-loaded.test.mts)
-    const [first, ...rest] = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push'].map(bodyOf);
+    const [first, ...rest] = ['guard-catastrophic-rm', 'guard-protected-force-push'].map(bodyOf);
     assert.ok(first && first.includes('askOrBlock'), 'the fallback asks through the prelude');
     for (const body of rest) assert.equal(body, first);
+    // The secret guard masks an output after its call too, so its fallback also withholds one (review C1). Its ask is the shared one.
+    const asks = (body: string): string => body.slice(body.indexOf('    let off = false;')).replace(/\n    if \(post\)\n    \{[\s\S]*?\n    \}/, '');
+    assert.equal(asks(bodyOf('guard-secret-value')), asks(first));
 });
