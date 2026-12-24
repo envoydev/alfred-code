@@ -132,11 +132,14 @@ function lineRedactor(): LineRedactor {
     const from = masked;
     took = [];
     const shown = line(raw);
-    return { shown, values: took, count: masked - from, chars: took.reduce((sum, v) => sum + v.length, 0) };
+    return { shown, values: took, count: masked - from };
   };
+  // Whether every value one reading took stands inside a value the other took.
+  const covers = (one: { values: string[] }, other: { values: string[] }) => other.values.every((v) => one.values.some((w) => w.includes(v)));
   // A line with a search's prefix has two readings, whole and past the prefix, and each can see a value the other does
   // not: a later pair on the line made the whole reading count as done, and a value holding `-` or `:` looks like a
-  // prefix. The reading that hides more stands, with the other's values masked in it too.
+  // prefix. The two are never merged: the reading that covers the other stands as it is, and where neither does, what
+  // follows the prefix is hidden.
   const grepLine = (raw: string) => {
     const was = save();
     const whole = reading(raw);
@@ -151,14 +154,14 @@ function lineRedactor(): LineRedactor {
     restore(was);
     const past = reading(rest);
     const moved = was.file !== file || was.gpg !== gpg || was.ppk !== ppk;
-    if (moved || past.shown === rest) { restore(after); return whole.shown; }
-    const [more, less] = past.chars > whole.chars ? [{ ...past, shown: m[0] + past.shown }, whole] : [whole, past];
-    let out = more.shown;
-    let count = more.count;
-    for (const v of less.values) if (out.includes(v)) { out = out.split(v).join(`<set (${v.length} chars)>`); count++; }
     restore(after);
-    masked = was.masked + count;
-    return out;
+    if (moved || past.shown === rest || covers(whole, past)) return whole.shown;
+    if (covers(past, whole)) { masked = was.masked + past.count; return m[0] + past.shown; }
+    masked = was.masked + 1;
+    const cr = raw.endsWith('\r') ? '\r' : '';
+    // a value of the whole reading that reaches into the prefix leaves no part of the line to keep
+    const kept = whole.shown.startsWith(m[0]) ? m[0] : '';
+    return `${kept}<set (${raw.length - cr.length - kept.length} chars)>${cr}`;
   };
   return { line: grepLine, masked: () => masked };
 }

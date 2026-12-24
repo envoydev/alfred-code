@@ -3158,3 +3158,24 @@ test('review R6: the fallback stands down by the session of the call', () => {
   assert.strictEqual(call('twin').stdout, '');
   assert.match(call('other').stdout, /output withheld/);
 });
+
+// Round 2, R2 and R3: the two readings of a search hit are never merged.
+test('review R2: where neither reading of a hit covers the other, nothing past the prefix is shown', () => {
+  const [v, w, x] = ['Vv2' + 'first'.repeat(2), 'Ww2' + 'later'.repeat(2), 'Xx2' + 'tail'.repeat(2)];
+  for (const [key, sep] of [['token', ','], ['secret', ';']] as const) {
+    const got = printedKey(`app.yml:3:  ${key}: ${v}${sep}password=${w}#${x}\n`).got;
+    assert.ok(![v, w, x].some((part) => got.includes(part)), got);
+    assert.ok(got.startsWith('app.yml:3:'), 'the path and the line number stay');
+  }
+});
+
+test('review R3: a search hit never loses its path, line number, host or user', () => {
+  for (const [line, value] of [
+    ['docker/postgres.yml:3:  url: host=postgres user=postgres password=postgres', 'postgres'],
+    ['src/sample.cs:12:  "Server=db;User=sa;Password=sa;"', 'sa'],
+    ['app.ini:12:dsn=host=db1 password=12', '12'],
+  ] as const) {
+    const at = line.lastIndexOf(value);
+    assert.strictEqual(printedKey(`${line}\n`).got, `${line.slice(0, at)}${SET(value)}${line.slice(at + value.length)}\n`);
+  }
+});
