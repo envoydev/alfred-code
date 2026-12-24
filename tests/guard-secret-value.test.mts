@@ -3223,3 +3223,24 @@ test('review S1 and S3: the repair names the scope in each command, and an unrea
   for (const verb of ['update', 'uninstall', 'install']) assert.ok(text.includes(`claude plugin ${verb} alfred-code@envoydev --scope <scope>`), `${verb}: ${text}`);
   assert.match(text, /claude plugin list/);
 });
+
+// S3, the rest: a run that rejects after it read the call asks too, unless it had already answered.
+test('review S3: a PreToolUse run that rejects after the read asks, and an answer already written stands alone', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'after-read-'));
+  fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+  const stub = (first: string) => fs.writeFileSync(path.join(dir, 'guard-secret-value-command.mts'),
+    `import fs from 'node:fs';\nlet payload: unknown;\nexport const lastPayload = () => payload;\nexport const ran = Promise.resolve().then(() => { payload = JSON.parse(fs.readFileSync(0, 'utf8')); ${first} throw new Error('broken'); });\n`);
+  const call = (entry: string, extra: Record<string, string> = {}) => spawnSync(process.execPath, [entry], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, ...extra }), encoding: 'utf8' });
+  const broken = path.join(dir, path.basename(HOOK));
+  stub('');
+  const main = call(broken);
+  assert.ok(main.status === 2 || /"permissionDecision":"ask"/.test(main.stdout), `${main.status} ${main.stdout}`);
+  const seat = call(broken, { agent_id: 'seat-1' });
+  assert.ok(seat.status === 2 || /"permissionDecision":"deny"/.test(seat.stdout), `${seat.status} ${seat.stdout}`);
+  const deny = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'no' } });
+  stub(`process.stdout.write(${JSON.stringify(deny)});`);
+  const answered = call(broken);
+  assert.deepStrictEqual([answered.status, answered.stdout], [0, deny]);
+  const whole = call(HOOK);
+  assert.deepStrictEqual([whole.status, whole.stdout], [0, ''], whole.stderr);
+});

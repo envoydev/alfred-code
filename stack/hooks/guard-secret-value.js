@@ -23,21 +23,47 @@ let loaded = false;
 try { module.exports = require('./guard-secret-value-command.mts'); loaded = true; }
 catch { /* the command did not load: the fallback below asks for a call this entry would have judged */ }
 if (!loaded) askWithoutCommand();
-// The command's run, where this file is the process's entry: one that rejects printed nothing, whatever the cause.
-else if (require.main === module && process.argv.length <= 2 && module.exports.ran) module.exports.ran.catch(withholdRejected);
-
-/** @param {unknown} error */
-function withholdRejected(error)
+// The command's run, where this file is the process's entry: one may reject, whatever the cause. Whether it had written its
+// answer by then is noted, since that answer stands alone.
+else if (require.main === module && process.argv.length <= 2 && module.exports.ran)
 {
+    let answered = false;
+    const stdout = /** @type {any} */ (process.stdout);
+    const write = stdout.write;
+    stdout.write = (/** @type {any[]} */ ...args) => { answered = true; return write.apply(stdout, args); };
+    module.exports.ran.catch((/** @type {unknown} */ error) => withholdRejected(error, answered));
+}
+
+/** @param {unknown} error @param {boolean} answered */
+function withholdRejected(error, answered)
+{
+    // only an exit 0 has the written answer read; a second one would void both
+    if (answered) process.exit(0);
     // none yet, or none the command can hand over: withheld, as a payload that cannot be read is
     /** @type {any} */
     const payload = (module.exports.lastPayload && module.exports.lastPayload()) || null;
     // stdin is still unread, so the event may be PreToolUse: the fallback reads it and asks, or withholds
     if (!payload) askWithoutCommand();
     const event = payload ? String(payload.hook_event_name) : '';
-    if (event === 'PreToolUse' || event === 'SessionStart' || event === 'PostToolUseFailure') throw error;
+    if (event === 'PreToolUse') askOnRejected(payload);
+    if (event === 'SessionStart' || event === 'PostToolUseFailure') throw error;
     withhold(payload, 'the guard\'s code failed, so it could not mask it. ' + REPAIR);
     throw error;
+}
+
+// The fallback's ask, for a call whose payload the failed run has already read from stdin: a PreToolUse that exits 1 passes.
+/** @param {any} payload */
+function askOnRejected(payload)
+{
+    const text = 'guard-secret-value could not finish its check (its code failed), so this call was not judged.';
+    let code = 2;
+    try
+    {
+        const gates = require('./hook-prelude.mts');
+        code = gates.blockExitCode(payload, gates.askOrBlock(payload, text, { guard: 'guard-secret-value', cls: 'critical', forceDeny: Boolean(payload.agent_id) }));
+    }
+    catch { try { require('node:fs').writeSync(2, 'alfred-code guard-secret-value: ' + text + '\n'); } catch { /* no stderr to write to */ } }
+    process.exit(code); // guard-ask: blockCall exit
 }
 
 // Answers a PostToolUse call with the withheld text and exits 0. A payload that cannot be read, or that names no known
