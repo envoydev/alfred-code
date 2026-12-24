@@ -223,6 +223,54 @@ test('a permission row that names an old loop is named with its new spelling, an
     }
 });
 
+// A project's own skill is its own at every scope, the one where the stack's copies live outside `.claude/skills` included.
+for (const scope of ['project', 'local', 'user'])
+    test(`${scope} scope: an own loop-quality gets no key, no heir line and no 'adopting' through three updates`, skipWithout('v3.28.0'), () =>
+    {
+        const { steps, outs } = seedRun(['install', 'update', 'update', 'update'], SEL, { ...over(scope, 3), each: (repo, i) =>
+        {
+            if (i === 0) { plantOwn(repo, 'loop-quality'); plantSettings(repo); }
+            return ['settings.json', 'settings.local.json'].map((f) => (JSON.parse(text(path.join(repo, '.claude', f)) || '{}') as { skillOverrides?: Record<string, string> }).skillOverrides?.['loop-quality'] ?? null);
+        } });
+        for (const now of steps.slice(1)) assert.deepStrictEqual(now, [null, null], outs.join('\n=====\n'));
+        for (const out of outs.slice(1).map(String))
+        {
+            assert.doesNotMatch(out, CHANGED);
+            assert.doesNotMatch(out, /adopting skill loop-quality|set as loop-quality|re-keyed loop-quality/);
+        }
+    });
+
+test('local scope: an own loop under an old name keeps its key, and is not called the old command\'s heir', skipWithout('v3.28.0'), () =>
+{
+    const { steps, outs } = seedRun(['install', 'update'], SEL, { ...over('local'), each: (repo, i) =>
+    {
+        if (i === 0) { fs.rmSync(path.join(repo, '.claude', 'skills', 'loop-code-quality'), { recursive: true, force: true }); plantOwn(repo, 'loop-code-quality'); plantSettings(repo); }
+        return settingsOf(repo).skillOverrides ?? {};
+    } });
+    assert.strictEqual(steps[1]!['loop-code-quality'], 'off', outs[1]);
+    assert.match(String(outs[1]), CHANGED);
+    assert.doesNotMatch(String(outs[1]), /is the old \/loop-code-quality/);
+});
+
+test('a key for loop-quality that the person deletes stays deleted', skipWithout('v3.28.0'), () =>
+{
+    const { steps, outs } = seedRun(['install', 'update', 'update', 'update'], SEL, { ...over('project', 3), each: (repo, i) =>
+    {
+        if (i === 0) { plantSettings(repo); commit(repo); }
+        const held = settingsOf(repo).skillOverrides ?? {};
+        if (i === 1) { const json = settingsOf(repo); delete json.skillOverrides!['loop-quality']; fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), JSON.stringify(json)); }
+        return held;
+    } });
+    assert.strictEqual(steps[1]!['loop-quality'], 'off', outs[1]);
+    for (const now of steps.slice(2)) assert.deepStrictEqual(now, OFF, outs[2]);
+});
+
+test('a permission row for a skill that stays on disk is not called renamed', skipWithout('v3.28.0'), () =>
+{
+    const { outs } = seedRun(['install', 'update'], SEL, { ...over('project'), each: (repo, i) => { if (i === 0) { plantOwn(repo, 'loop-code-quality'); plantSettings(repo, { deny: ['Skill(loop-code-quality)'] }); } } });
+    assert.doesNotMatch(String(outs[1]), /holds Skill\(loop-code-quality\)/);
+});
+
 test('a fresh install that picks nothing of quality still holds the loop and its captures', () =>
 {
     const { steps } = seedRun(['install'], SEL, { plugins: PLUGINS, args: [['--scope', 'project']], each: held });

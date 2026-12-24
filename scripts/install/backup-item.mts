@@ -15,22 +15,35 @@ export const asRel = (ctx: Pick<BackupAt, 'projectRoot'>, at: string): string =>
 /** Today's backup folder. */
 export const backupDay = (ctx: BackupAt): string => path.join(ctx.projectRoot, ...ctx.dataInfo.root.split('/'), BACKUP_FOLDER, dayOf(new Date()));
 
+/** A move across file systems that wrote the backup and could not remove the source. */
+export class LeftBehind extends Error
+{
+    readonly to: string;
+    constructor(to: string, why: string)
+    {
+        super(`it was copied to ${to}, but the live copy could not be removed (${why})`);
+        this.to = to;
+    }
+}
+
 // A rename; across file systems (EXDEV) a copy, then the removal of the source - the bytes are in the backup before the source goes.
-function relocate(from: string, to: string): void
+function relocate(from: string, to: string, said: string): void
 {
     try { fs.renameSync(from, to); }
     catch (err)
     {
         if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
         fs.cpSync(from, to, { recursive: true, errorOnExist: true, force: false });
-        fs.rmSync(from, { recursive: true });
+        try { fs.rmSync(from, { recursive: true }); }
+        catch (left) { throw new LeftBehind(said, (left as NodeJS.ErrnoException).code || (left as Error).message); }
     }
 }
 
 /**
  * Moves the item at `at` into today's backup folder.
  * @returns Where it went, as the project reads it.
- * @throws The file system's error where the item cannot be moved; it then stays where it was.
+ * @throws The file system's error where the item cannot be moved; it then stays where it was. LeftBehind where the backup holds
+ * it and the source could not be removed.
  */
 export function toBackup(ctx: BackupAt, kind: AsideKind, at: string): string
 {
@@ -41,6 +54,6 @@ export function toBackup(ctx: BackupAt, kind: AsideKind, at: string): string
     const leaf = backupLeaf(base.slice(0, base.length - ext.length), ext, (l) => fs.lstatSync(path.join(into, l), { throwIfNoEntry: false }) !== undefined);
     fs.mkdirSync(into, { recursive: true });
     const to = path.join(into, leaf);
-    relocate(at, to);
+    relocate(at, to, asRel(ctx, to));
     return asRel(ctx, to);
 }

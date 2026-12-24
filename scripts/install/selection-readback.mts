@@ -130,6 +130,7 @@ export type ReadBackOptions = {
     skillsDir?: string | undefined;
     agentsDir?: string | undefined;
     foreignSkill?: ((name: string) => boolean) | undefined;
+    ownSkill?: ((name: string) => boolean) | undefined;
     keptUnpicked?: ((kind: string, name: string) => boolean) | undefined;
     listing?: PluginRow[] | undefined;
     stackListing?: PluginRow[] | undefined;
@@ -158,7 +159,7 @@ export type ReadBackOptions = {
 // A settings block read from a person's file: any object, an array included, as the read-back took it before.
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
-export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false, keptUnpicked = () => false, listing = [], stackListing, settings, routes = {}, manifest, sourceDir,
+export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false, ownSkill = foreignSkill, keptUnpicked = () => false, listing = [], stackListing, settings, routes = {}, manifest, sourceDir,
     stampHooks = [], lastHooksRoute = null, stampPicked, always = {}, marketplace = BRAND.marketplace, said = new Set(), owed, sharedOnlyDeny = [], inertSeats = [],
     scope, isOn = () => undefined, seatsRoute = null, ledgerSeats = [], held = [], linked = [], log = () => {}, workspaceRoot = false }: ReadBackOptions): ReadBack
 {
@@ -352,7 +353,7 @@ export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () =>
         lines = adoptHooks({ lines, catalog: manifest.catalogs.hooks, shippedBefore: stampHooks, skip: offHooks, log });
     const before = new Set(lines);
     // A library or copy stamp's seats are the disk's word: a seat that is not there was dropped, so no always seat is adopted back.
-    lines = adoptAlways({ lines, always, log, deny, coreOn: corePluginOn(routes) && (seatsRoute === 'plugin' || seatsRoute === null), workspaceRoot, foreignSkill });
+    lines = adoptAlways({ lines, always, log, deny, coreOn: corePluginOn(routes) && (seatsRoute === 'plugin' || seatsRoute === null), workspaceRoot, foreignSkill: ownSkill });
     for (const line of lines)
         if ((/^(rule|mcp|plugin|hook) /.test(line) || (/^(skill|agent) /.test(line) && !before.has(line))) && !closeFrom.includes(line)) closeFrom.push(line);
     // No stack row at all: the listing could not be read (or nothing of ours is installed), so this

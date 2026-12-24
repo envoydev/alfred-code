@@ -43,8 +43,12 @@ export const plainSpelling = (o: Record<string, unknown>, to: string, renamed: R
 
 // What the project's skills folder says about a name, once the run's prunes are done. `own`: the skill there is the
 // project's own, so the stack writes no key for it. `stays`: the skill is still on disk, so its key still switches it.
-export type OnDisk = { own: (name: string) => boolean, stays: (name: string) => boolean };
+// `had`: an earlier run installed the new skill, so an old value is not carried to it: a key the person deleted stays deleted.
+export type OnDisk = { own: (name: string) => boolean, stays: (name: string) => boolean, had?: (name: string) => boolean };
 const NOTHING_ON_DISK: OnDisk = { own: () => false, stays: () => false };
+
+const lateLine = (label: string, from: string, value: unknown, to: string): string =>
+    `  ${label}: skillOverrides ${from} (${quoted(value)}) dropped - ${to} was installed by an earlier run, so its key is yours`;
 
 export function rekeyOverrides(data: Settings, renamed: Renamed | null | undefined, log: Log, label: string, onDisk: OnDisk = NOTHING_ON_DISK): boolean
 {
@@ -67,7 +71,8 @@ export function rekeyOverrides(data: Settings, renamed: Renamed | null | undefin
         if (onDisk.own(to)) { for (const from of m.olds) forOwn(from, to); continue; }
         const kept = Object.hasOwn(o, to);
         const never = noPartSwitch(to, renamed);
-        if (!kept && m.carry) { o[to] = m.value; changed = true; }
+        const late = onDisk.had?.(to) === true;
+        if (!kept && m.carry && !late) { o[to] = m.value; changed = true; }
         const spelling = kept ? undefined : plainSpelling(o, to, renamed);
         const takes = spelling && `it takes ${quoted(o[spelling])} from ${spelling}`;
         for (const from of m.olds)
@@ -76,6 +81,11 @@ export function rekeyOverrides(data: Settings, renamed: Renamed | null | undefin
             const also = stays ? `; ${from} keeps its key, its skill is still here` : '';
             // A kept key that the new one already covers has nothing to say.
             if (stays && kept) continue;
+            if (late && !kept && m.carry)
+            {
+                if (!stays) { log(lateLine(label, from, o[from], to)); drop(from); }
+                continue;
+            }
             if (never) log(`  !! ${label}: skillOverrides ${from}: ${quoted(o[from])} has no key after the merge - ${to} has no per-part switch; ${kept ? `it stays ${quoted(o[to])}` : takes || 'it stays unset'}${also}`);
             // R129 (burn-down 2026-11-04): a held new key keeps its value - the old one is dropped, never re-keyed
             else if (kept) log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) dropped - ${to} already holds ${quoted(o[to])}`);
@@ -94,6 +104,11 @@ export function rekeyOverrides(data: Settings, renamed: Renamed | null | undefin
         {
             if (stays) continue;
             log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) dropped - ${to} already holds ${quoted(o[to])}`);
+        }
+        else if (onDisk.had?.(to))
+        {
+            if (stays) continue;
+            log(lateLine(label, from, o[from], to));
         }
         else
         {
@@ -120,7 +135,8 @@ export function nameSkillRows(data: Settings, renamed: Renamed | null | undefine
         {
             const [, plugin = '', name = '', rest = ''] = (typeof row === 'string' && SKILL_ROW.exec(row)) || [];
             const to = renamed && Object.hasOwn((renamed.topics) || {}, name) ? renamed.skills?.[name] : undefined;
-            if (!to || onDisk.own(to)) continue;
+            // A skill that stays on disk is still what its row guards.
+            if (!to || onDisk.own(to) || onDisk.stays(name)) continue;
             log(`  !! ${label}: permissions.${key} holds ${String(row)}, a skill this release renamed - the new spelling is Skill(${plugin}${to}${rest}); the row is left as it is`);
         }
     }

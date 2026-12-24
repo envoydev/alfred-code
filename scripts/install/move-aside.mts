@@ -9,7 +9,7 @@ import { log, note } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
 import { ASIDE_KIND, FLAT_SEAT_SUFFIX, OWN_COPY_KINDS, SAY } from './move-aside-constants.mts';
 import { parseAside } from './move-aside-names.mts';
-import { asRel, backupDay, toBackup } from './backup-item.mts';
+import { asRel, backupDay, toBackup, LeftBehind } from './backup-item.mts';
 import type { AsideItem, OwnFind } from './move-aside-types.mts';
 import { hashItem } from './library.mts';
 import { recordOf } from './records.mts';
@@ -147,7 +147,8 @@ export function moveAside(ctx: InstallerContext, wanted: string[]): AsideItem[]
             try { rel = toBackup(ctx, item.kind, hit.at); }
             catch (err)
             {
-                note(ctx, SAY.failed(item.kind, item.name, (err as NodeJS.ErrnoException).code || (err as Error).message));
+                note(ctx, err instanceof LeftBehind ? SAY.leftBehind(item.kind, item.name, err.message)
+                    : SAY.failed(item.kind, item.name, (err as NodeJS.ErrnoException).code || (err as Error).message));
                 continue;
             }
             log(ctx, SAY.moved(item.kind, item.name, rel));

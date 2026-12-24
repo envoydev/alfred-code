@@ -4,8 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { releaseExport, seedRun, skipWithout } from '../scripts/seed-sandbox.mts';
+import { pruneCopies } from '../scripts/install/alfred-code-copy.mts';
 import { shipped, shippedSkill } from './install-renames-fixture.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -137,4 +139,43 @@ test('a v1.3.0 copy under an older name goes on a fresh install', skipWithout('v
         prepare: (repo) => { for (const rel of rels) { const to = path.join(repo, '.claude', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(old, 'stack', rel), to); } },
         each: (repo) => rels.filter((rel) => text(path.join(repo, '.claude', rel)) !== null) });
     assert.deepStrictEqual(steps[0], [], outs[0]);
+});
+
+// A stamp that lists the pick and holds no hash of it: no release writes one, and the copy still goes to the backup.
+test('a picked copy under a retired name with no hash moves to the backup', (t) =>
+{
+    const rels = [['.claude/skills/habits-skill-writing/SKILL.md', removed('stack/skills/habits-skill-writing/SKILL.md')], ['.claude/agents/angular-implementer.md', removed('stack/agents/angular-implementer.md')]] as const;
+    if (rels.some(([, body]) => body === null)) { t.skip('needs the full history'); return; }
+    const files = rels.map(([rel, body]) => [rel, rewritten(body!)] as const);
+    const { steps, outs } = seedRun(['install', 'update'], SEL, { plugins: PLUGINS, args: [['--scope', 'project'], ['--scope', 'project', '--installed-only']],
+        each: (repo, i) =>
+        {
+            if (i === 0)
+            {
+                for (const [rel, body] of files) { fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); fs.writeFileSync(path.join(repo, rel), body); }
+                const stamp = path.join(repo, '.claude', 'alfred-code.stamp');
+                fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^(picked-skills:.*)$/m, '$1,habits-skill-writing').replace(/^(picked-agents:.*)$/m, '$1,angular-implementer'));
+            }
+            return { here: files.map(([rel]) => text(path.join(repo, rel))), backup: backed(repo) };
+        } });
+    assert.deepStrictEqual(steps[1]!.here, [null, null], outs[1]);
+    assert.deepStrictEqual(steps[1]!.backup, { 'skill/habits-skill-writing/SKILL.md': files[0]![1], 'agent/angular-implementer.md': files[1]![1] }, outs[1]);
+    for (const name of ['habits-skill-writing', 'angular-implementer']) assert.match(String(outs[1]), new RegExp(`moved aside \\(retired upstream\\): ${name}(?:\\.md)? - the stamp holds no hash of it`), name);
+});
+
+test('a move across file systems that cannot remove the live copy names the backup it wrote', (t) =>
+{
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'half-move-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const at = path.join(root, '.claude', 'skills', 'mine');
+    fs.mkdirSync(at, { recursive: true });
+    fs.writeFileSync(path.join(at, 'SKILL.md'), 'words\n');
+    const fail = (code: string) => () => { throw Object.assign(new Error(code), { code }); };
+    const rm = fs.rmSync;
+    t.mock.method(fs, 'renameSync', fail('EXDEV'));
+    t.mock.method(fs, 'rmSync', (p: fs.PathLike, o?: fs.RmOptions) => (String(p) === at ? fail('EACCES')() : rm(p, o)));
+    const lines: string[] = [];
+    pruneCopies({ projectRoot: root, dataInfo: { root: '.alfred' }, rt: {}, log: (l: string) => lines.push(l), report: { keep: () => {}, remove: () => {} } } as unknown as Parameters<typeof pruneCopies>[0],
+        path.join(root, '.claude', 'skills'), ['mine'], 'skill', 'retired upstream', { keep: () => 'the stamp holds no hash of it' });
+    assert.match(lines.join('\n'), /!! skill kept: mine - .*copied to \.alfred\/backup\/[\d-]+\/skill\/mine, but the live copy could not be removed \(EACCES\)/);
 });

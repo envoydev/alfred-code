@@ -14,7 +14,7 @@ import { takeLock, sleepMs } from './file-lock.mts';
 import * as links from './links.mts';
 import type { CopyOptions, Ctx, PickLists, Routes, Kind, LibRead, Held, SettleReadArgs, Home } from './alfred-code-types.mts';
 import { CORE_DEP_PLUGINS } from './alfred-code-lists.mts';
-import { pruneCopies, copyRender, retiredKeep, foreignSkill, keepEdited, unpickedSeatKeep, skipsOwnFlatSeat, projectOwnSeat, skillClaim, foreignLine, flatSeatKept, unrecordedFlatSeat, projectSeat, ownSeatLine } from './alfred-code-copy.mts';
+import { pruneCopies, copyRender, retiredKeep, foreignSkill, keepEdited, unpickedSeatKeep, skipsOwnFlatSeat, skillTestOf, projectOwnSeat, skillClaim, foreignLine, flatSeatKept, unrecordedFlatSeat, projectSeat, ownSeatLine } from './alfred-code-copy.mts';
 import { listingRead, engineOn, blindStandDown, retiredBack } from './alfred-code-mcps.mts';
 import { runSelectionPlugins, releaseVersion } from './alfred-code-ledger.mts';
 
@@ -182,7 +182,7 @@ function membersHeld(ctx: Ctx, locked: boolean | 'off' | null): Held
 function loopPartsLine(ctx: Ctx): () => void
 {
     const silent = (): void => {};
-    if (foreignSkill(ctx, 'loop-quality')) return silent;
+    if (skillTestOf(ctx).own('loop-quality')) return silent;
     const now = path.join(ctx.skillsDir, 'loop-quality', 'SKILL.md');
     const there = fs.existsSync(now);
     const older = there && recordOf(ctx.records, 'skill', 'loop-quality') !== null && !fs.readFileSync(now, 'utf8').includes('quality-run.js');
@@ -191,7 +191,7 @@ function loopPartsLine(ctx: Ctx): () => void
     if (!older && !olds.some((old) => fs.existsSync(path.join(ctx.skillsDir, old)))) return silent;
     return () =>
     {
-        const heir = fs.existsSync(path.join(ctx.skillsDir, 'loop-code-quality', 'SKILL.md')) ? '' : '; /loop-quality code is the old /loop-code-quality';   // legacy
+        const heir = skillTestOf(ctx).holds('loop-code-quality') ? '' : '; /loop-quality code is the old /loop-code-quality';   // legacy
         ctx.log(`  loop-quality: /loop-quality with no type now runs architecture, code and tests${heir}`);
     };
 }
