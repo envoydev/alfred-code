@@ -71,14 +71,15 @@ jobs:
 
   # The floor itself: the job above takes a later Node 26, so only this one proves that 22.18.0, the oldest Node the
   # plugin serves, runs the suite. Ubuntu alone, since what changes with the release is Node's own behaviour. It stays
-  # below the job above: the local gate takes the first `node-version` of this file as CI's major.
+  # below the job above: the local gate takes the first `node-version` of this file as CI's major. Eight parts: Node 22
+  # strips the types again at each start, and two of its quarters passed the 40 minutes with no test failed (run 51519117198).
   floor:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/4, 2/4, 3/4, 4/4]
+        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
     steps:
       - uses: actions/checkout@v7
         with:
