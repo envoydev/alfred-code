@@ -1744,14 +1744,14 @@ Nothing to do in an installed project beyond the update.
   one plain reading command (`ls`, `cat`, `grep`, `git status` and the like) still pass, and the rest asks, naming the
   file. Say yes to the plugin update: it repairs the install. With an empty reader file the secret guard also holds
   shell and file calls.
-- A question you type mid-run is answered, and the run then goes on. A 'stop' you take back with a message that only
+- A question you type mid-run is answered, and the run then goes on. A 'stop' you take back with a message whose last part
   says go on or continue no longer ends the run; 'continue tomorrow' lifts nothing. `/model` or a `!` line leaves your
   'ask me questions' standing.
-- Removing unused code stays answered when the code has a name, except a name that says guard or data, or an ALL_CAPS
-  constant. Praise keeps a plan approval, and so does 'never mind' about a lint, a typo or a comment. A held approval is
+- Removing unused code stays answered when the code has a name, except a name with a guard word in it (auth, guard,
+  permission, security, backup), or an ALL_CAPS constant. Praise keeps a plan approval, and so does 'never mind' about a lint, a typo or a comment. A held approval is
   shown to you, and a no to the build beside a seat pick in one ask holds it.
-- Changing a repo, gist, bucket or package to public, running a migration, script or server command on production, and
-  reading a token or the keychain now wait for you. A label that opens with 'yes' or 'allow' counts as its question.
+- Changing a repo, gist, bucket or package to public, and an ask whether I may run a migration, script or server
+  command on production or read a token or the keychain, now wait for you. A label that opens with 'yes' or 'allow' counts as its question.
 - A park no longer promises a prompt where none can come: guard level low, or `ALFRED_CODE_GUARD_ASK=0`.
 - A picked label in another language still opens no commit or push; the refusal now says to add an English act word.
 
