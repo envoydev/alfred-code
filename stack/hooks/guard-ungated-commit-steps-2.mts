@@ -540,18 +540,35 @@ export function pushRefused(ctx: UngatedCommitContext, acts: readonly Act[]): bo
   const goes = goesTo(ctx);
   return acts.some((act) => lastWordIsNo(ctx, -1, act, goes));
 }
-// Does a push of this command go to `branch`? It names the branch, or it names none and the current branch is it or
-// cannot be read (J4). Anything unread here goes there, and so does a publish that is no `git push`.
+// Does a push of this command go to `branch`? Yes, unless the branch it goes to is certainly another one (J4).
+// Anything unread here goes there, and so does a publish that is no `git push`.
 function goesTo(ctx: UngatedCommitContext): Goes {
   return (branch) => {
     const calls = (ctx.calls || []).filter((c) => c.sub === 'push');
     return !calls.length || calls.some((push) => {
       try {
         const wip = require('./guard-ungated-commit-wip.mts') as typeof import('./guard-ungated-commit-wip.mts');
-        const names = wip.pushPositionals(push.argv || []).slice(1).map((ref) => String(ref).replace(/^\+/, '').split(':').at(-1)!.replace(/^refs\/heads\//, ''));
-        if (names.length && !names.includes('HEAD')) return names.includes(branch);
-        const current = execFileSync(...ctx.gitSafe(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: ctx.callDir(push), timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8').trim();
-        return ['', 'HEAD', branch].includes(current);
+        const argv = (push.argv || []).map(String);
+        // every branch, another remote word, or config given on the command that moves the target
+        if (push.opaque || push.xargs || argv.some((a) => /^--(?:all|branches|mirror|repo)(?:=|$)/.test(a))) return true;
+        if (push.configEnv.length || push.config.some((c) => /^(?:push\.|remote\.|branch\.)/i.test(String(c)))) return true;
+        const names = wip.pushPositionals(argv).slice(1).map((ref) => ref.replace(/^\+/, '').split(':').at(-1)!.replace(/^(?:refs\/)?heads\//, ''));
+        // a glob, an expansion or a ref the reader did not resolve is no certain name
+        if (names.some((name) => name !== '@' && !/^[\w./-]+$/.test(name))) return true;
+        const named = names.filter((name) => name !== 'HEAD' && name !== '@');
+        if (named.includes(branch)) return true;
+        if (names.length && named.length === names.length) return false;
+        const read = (args: string[]): string => {
+          try { return execFileSync(...ctx.gitSafe(args, { cwd: ctx.callDir(push), timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8').trim(); }
+          catch (e) { if ((e as { status?: number }).status === undefined) throw e; return ''; }
+        };
+        const current = read(['rev-parse', '--abbrev-ref', 'HEAD']);
+        if (['', 'HEAD', branch].includes(current)) return true;
+        if (names.length) return false;
+        // a bare push goes where the config sends it
+        if (read(['config', '--get-regexp', '^(push\\.default|remote\\..*\\.(push|mirror))$']).split('\n').some((l) => l && (!l.startsWith('push.default ') || l.endsWith(' matching')))) return true;
+        const to = read(['rev-parse', '--symbolic-full-name', '@{push}']) || read(['rev-parse', '--symbolic-full-name', '@{upstream}']);
+        return to.replace(/^refs\/(?:remotes\/[^/]+|heads)\//, '') === branch;
       } catch { return true; }
     });
   };

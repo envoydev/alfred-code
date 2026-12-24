@@ -88,6 +88,32 @@ test('a no that names a branch holds only a push that goes there', () => {
   refused('git push', [typed('push it'), typed('don\'t push to feat/x')], 'push it', PUSH_NO);
 });
 
+// the no reaches the push unless the branch it goes to is certainly another one
+test('a push whose target is not certainly another branch is held by the no on main', () => {
+  const turns = [typed('push it'), typed('don\'t push to main')];
+  const held = (command: string) => refused(command, turns, 'push it', PUSH_NO);
+  const open = (command: string) => passes(command, turns, 'push it');
+  // the wip check stops these first, as a range it cannot read
+  table(["git push origin 'refs/heads/*:refs/heads/*'", 'git push origin feat/?', 'git push origin "$B"', 'git push origin "$(git branch --show-current)"']
+    .map((command): [string, () => void] => [command, () => refused(command, turns, 'push it')]));
+  table(['git push --all', 'git push --branches origin', 'git push --mirror', 'git push origin --mirror', 'git push origin :','git push origin refs/heads/main', 'git push origin feat/x:heads/main',
+    'git -c push.default=matching push', 'git -c remote.origin.push=refs/heads/feat/x:refs/heads/main push origin']
+    .map((command): [string, () => void] => [command, () => held(command)]));
+  table(['git push origin feat/x', 'git push', 'git push origin @', 'git push origin HEAD'].map((command): [string, () => void] => [command, () => open(command)]));
+  // '@' is HEAD, and a bare push goes where the branch's config sends it
+  table([['@ is HEAD', () => refused('git push origin @', [typed('push it'), typed('don\'t push to feat/x')], 'push it', PUSH_NO)]]);
+  const set = (key: string, value: string | null, check: () => void) => {
+    const before = git('config', '--get', key).stdout.trim();
+    if (value === null) git('config', '--unset', key); else git('config', key, value);
+    try { check(); } finally { if (before) git('config', key, before); else git('config', '--unset', key); }
+  };
+  table([
+    ['upstream is main', () => set('branch.feat/x.merge', 'refs/heads/main', () => { held('git push'); held('git push origin'); open('git push origin feat/x'); })],
+    ['push.default matching', () => set('push.default', 'matching', () => held('git push'))],
+    ['remote push refspec', () => set('remote.origin.push', 'refs/heads/feat/x:refs/heads/main', () => held('git push'))],
+  ]);
+});
+
 // the answer row also holds the label's comma parts: the whole label is the pick
 test('a picked yes that holds a comma and a no of the pull request is still a yes to the push', () => {
   passes('git push',[typed('push it'), picked('Publish 1 commit to origin/feat/x?', 'Push, no PR')], 'push it');
