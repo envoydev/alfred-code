@@ -249,7 +249,7 @@ export function discardConsented(payload: Payload, groups: Group[], losses: Loss
                 return { top, diff: run(['stash', 'show', '-p', '--no-color', '--no-ext-diff', ref]) };
             }
             const file = (consent.TREE_ROW_RE.exec(row) as RegExpExecArray)[3];
-            return { top, diff: run(['diff', '--no-color', '--no-ext-diff', 'HEAD', '--', `:(top)${file}`]) };
+            return { top, diff: run(['diff', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', `:(top)${file}`]) };
         }
         catch { return null; }
     };
