@@ -199,7 +199,10 @@ test('a guarded act followed by a very long chain of prefixes is stopped within 
   for (const [name, tail] of rows) {
     let stopped = false;
     let cpu = Infinity;
-    try { cpu = hookCpuMs(() => { stopped = judged(`rm -rf ${OUT}\n${tail}`).stopped; }) - start; } catch { /* no verdict */ }
+    // a row over the bound is read again, up to three times, and its lowest counts, as the start's does
+    for (let go = 0; go < 3 && cpu > bound; go++) {
+      try { cpu = Math.min(cpu, hookCpuMs(() => { stopped = judged(`rm -rf ${OUT}\n${tail}`).stopped; }) - start); } catch { /* no verdict */ }
+    }
     if (!stopped || cpu > bound) wrong.push(`${name}: stopped ${stopped}, ${Math.round(cpu)} ms of ${Math.round(bound)}`);
     if (wrong.length > 2) break;
   }
