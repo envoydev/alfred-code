@@ -2,6 +2,7 @@
 // a loop or a pipe hands a write, for the scan that asks for it (`finds`). A part of shell-writes.mts, loaded once beside
 // it: `writesOf` (shell-writes-rules.mts) calls `findTargets` after its own rules and hands itself in, so the two files
 // import each other in one direction.
+import path, { type PlatformPath } from 'node:path';
 import { type Cmd, FOLLOWS_AND_WRITES, MAX_ALL_TARGETS, MAX_TARGETS, TOO_MANY_TARGETS, type WritesOpts, type WriteTarget } from './shell-writes-constants.mts';
 import { SHELLS } from './shell-writes-carried.mts';
 import { dequote, shellWords } from './shell-writes-quote.mts';
@@ -49,6 +50,17 @@ const FED_WRITES = new Set([...REMOVES, 'cp', 'ln', 'tee', 'touch', 'dd', 'insta
 const PIPED = /^[ \t]*(?:\d?>[ \t]*\/dev\/null[ \t]*)?\|&?[ \t\n]*$/;
 const SPLIT_STRING = 'an `env -S` string inside a find action';
 const TOO_DEEP = 'a script nested too deep inside a find action';
+
+// Whether a target is a path of its own, so no folder goes in front of it: `C:/x`, `C:\x` and `\\server\share` are
+// such on Windows and names in a folder on POSIX.
+export const ownPath = (raw: string, flavour: PlatformPath = path): boolean => /^[/~]/.test(raw) || flavour.isAbsolute(raw);
+// What a target of `-execdir` is judged as: a name under the start points, or itself. `C:x` on Windows is both: it is
+// relative to drive C's own current folder, which the reader cannot know.
+export function underStarts(raw: string, flavour: PlatformPath = path): string[] {
+  if (!raw || /^[$`{]/.test(raw) || ownPath(raw, flavour)) return [raw];
+  const under = `${MATCH}/${raw}`;
+  return flavour.sep === '\\' && /^[A-Za-z]:/.test(raw) ? [raw, under] : [under];
+}
 
 const startsOf = new WeakMap<Cand, { starts: string[]; follows: boolean }>();
 const pushed = new WeakMap<Cmd, Set<string>>();
@@ -259,7 +271,7 @@ function scriptTargets(run: { script: string; params: string[] }, writes: Writes
     for (const t of found) {
       if (t.unread) { out.push({ ...t, index }); continue; }
       const temporary = s.names.get(VARIABLE.exec(t.raw)?.[1] ?? '') === null || SUBSTITUTION.exec(t.raw)?.[1] === 'mktemp';
-      out.push({ ...t, index, raw: moved && !temporary && !/^[/~]/.test(t.raw) ? MATCH : standsFor(inMatch ? t.raw : t.raw.replace(PWD_CALL, '$PWD'), s) });
+      out.push({ ...t, index, raw: moved && !temporary && !ownPath(t.raw) ? MATCH : standsFor(inMatch ? t.raw : t.raw.replace(PWD_CALL, '$PWD'), s) });
     }
     if (full(out, index)) break;
   }
@@ -315,9 +327,9 @@ export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number
   const script = inFolder || run.argv.some((a) => a.includes(MATCH)) ? scriptOf(run) : undefined;
   if (script) for (const t of scriptTargets(script, writes, index, nest, inFolder)) mine.push(t);
   const unknown = starts.some((start) => UNREADABLE.test(start));
-  for (const each of mine) {
+  const judged = inFolder ? mine.flatMap((each) => (each.unread ? [each] : underStarts(each.raw).map((raw) => (raw === each.raw ? each : { ...each, raw })))) : mine;
+  for (const target of judged) {
     if (full(out, index)) return;
-    const target = inFolder && !each.unread && /^[^/~$`{]/.test(each.raw) ? { ...each, raw: `{}/${each.raw}` } : each;
     if (!target.raw.includes(MATCH)) { pushOnce(cmd, out, target); continue; }
     if (seenIn(cmd, `template\0${owner.at}\0${keyOf(target)}`)) continue;
     if (follows) pushOnce(cmd, out, unreadMark(index, FOLLOWS_AND_WRITES));

@@ -53,6 +53,7 @@ function expect(want: 'stopped' | 'pass', commands: string[], tool = 'Bash'): vo
   assert.deepStrictEqual(wrong, [], `wanted ${want}`);
 }
 const posix = { skip: process.platform === 'win32' };
+const windows = { skip: process.platform !== 'win32' };
 const inner = (rest: string) => `find build -exec ${rest}`;
 const each = (script: string, from = OUT, words = '_ {}', action = '-exec') => `find ${from} -name '*.md' ${action} sh -c '${script}' ${words} \\;`;
 
@@ -68,6 +69,13 @@ test('a find inside a find keeps the targets of the inner one', () => {
     inner('find -L {} -delete \\;'),
     inner(`find ${OUT} -exec rm {} \\; \\;`),
   ]);
+});
+
+test('on Windows -execdir keeps a target with a drive or a share as written', windows, () => {
+  expect('stopped', [OUT, `'${OUT.replace(/\//g, '\\')}'`, OUT.replace(/\//g, '\\'), '\\\\server\\share\\x'].flatMap((to) => [
+    `find build -execdir rm -rf ${to} \\;`, `find build -okdir find ${to} -delete \\;`,
+  ]));
+  expect('pass', [`find build -execdir rm -f a.txt \\;`, `find build -execdir rm -f ${shellPath(at('ws/api/build/a.txt'))} \\;`]);
 });
 
 test('mv -t names the folder it writes into, which is no source', () => {

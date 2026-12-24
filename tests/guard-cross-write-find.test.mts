@@ -10,6 +10,7 @@ import { isolateHookSuite, verdictOf, askText } from '../scripts/hook-test-env.m
 import { putWorkspace } from './workspace-fixture.mts';
 import { hookCpuMs } from './cpu-fixture.mts';
 import { scanShell } from '../stack/hooks/shell-writes.mts';
+import { ownPath, underStarts } from '../stack/hooks/shell-writes-find.mts';
 
 isolateHookSuite({ ownTmp: true });
 
@@ -255,3 +256,42 @@ test('pin: a scan that does not ask for finds reads what it read before', () => 
   assert.deepStrictEqual(read(`find ${OUT} -name a.txt -exec sed -i s/a/b/ {} +`), ['sed {}']);
   assert.deepStrictEqual(read(`bash -c 'find ${OUT} -delete'`), []);
 });
+
+test('a path with a drive or a share is no name under a start point, where the platform reads it so', () => {
+  for (const raw of ['C:/x', 'c:/x', 'C:\\x', '\\\\server\\share\\x', '//server/share/x', '\\x', '/c/x']) {
+    assert.deepStrictEqual(underStarts(raw, path.win32), [raw], raw);
+    assert.ok(ownPath(raw, path.win32), raw);
+  }
+  // relative to drive C's own current folder, which may be a start point or not
+  assert.deepStrictEqual(underStarts('C:x', path.win32), ['C:x', '{}/C:x']);
+  assert.ok(!ownPath('C:x', path.win32));
+  // on POSIX every one of these is a name in the folder
+  for (const raw of ['C:/x', 'C:\\x', '\\\\server\\share\\x', 'C:x', 'x', './x', 'a/b']) {
+    assert.deepStrictEqual(underStarts(raw, path.posix), [`{}/${raw}`], raw);
+    assert.ok(!ownPath(raw, path.posix), raw);
+  }
+  for (const flavour of [path.win32, path.posix]) {
+    for (const raw of ['/x', '~/x', '$D/x', '`pwd`/x', '{}']) assert.deepStrictEqual(underStarts(raw, flavour), [raw], raw);
+    assert.deepStrictEqual(underStarts('x', flavour), ['{}/x']);
+  }
+});
+
+// The same folder by every spelling Windows and its Git Bash take, bare and quoted.
+test('on Windows an exec action in the match folder asks for a target with a drive or a share', { skip: process.platform !== 'win32' }, () => {
+  const spellings = [OUT, OUT.replace(/\//g, '\\'), OUT.replace(/^[A-Z]:/, (d) => d.toLowerCase()), OUT.replace(/^([A-Za-z]):/, (_, d: string) => `/${d.toLowerCase()}`), '\\\\server\\share\\x'];
+  const forms = spellings.flatMap((to) => [to, `'${to}'`, `"${to}"`]);
+  for (const action of ['-execdir', '-okdir']) {
+    for (const to of forms) {
+      for (const run_ of [`rm -rf ${to}`, `rm -f ${to}`, `mv ${to} moved`, `cp a.txt ${to}`, `find ${to} -delete`]) asked(`find build ${action} ${run_} \\;`);
+    }
+    for (const to of spellings.slice(0, 1)) {
+      asked(`find build ${action} sh -c 'rm -rf ${to}' \\;`);
+      asked(`find build ${action} sh -c 'cd "$1"; rm -rf ${to}' _ {} \\;`);
+    }
+    const inside = shellPath(at('ws/api/build/a.txt'));
+    passes(`find build ${action} rm -f a.txt \\;`);
+    passes(`find build ${action} rm -f ${inside} \\;`);
+    passes(`find build ${action} rm -f '${inside.replace(/\//g, '\\')}' \\;`);
+  }
+});
+
