@@ -63,7 +63,7 @@ Defaults for a new project: **xUnit v3** runner (the `xunit.v3` package, not v2'
 - One test project per production project, mirroring namespace and folder structure.
 - Folder layout inside test project mirrors the SUT's folder layout.
 - Shared fixtures live in `*.TestSupport` / `*.Testing` projects when reused across multiple test projects; otherwise inline.
-- Run the suite at minimal verbosity so the captured output stays lean: `dotnet test -v minimal` (or `--logger "console;verbosity=minimal"`), and read a failure by windowing to the first error / failed assertion, not the whole log - test output is context every seat that runs the gate pays for.
+- Run the suite at minimal verbosity so the captured output stays lean: `dotnet test -v minimal` (in the VSTest mode also `--logger "console;verbosity=minimal"`, which Microsoft.Testing.Platform rejects), and read a failure by windowing to the first error / failed assertion, not the whole log - test output is context every seat that runs the gate pays for.
 - Before any done word: run `dotnet test -v minimal` and quote its summary line; for a fix, quote the red run on the unfixed code first.
 
 ## Cancellation and async

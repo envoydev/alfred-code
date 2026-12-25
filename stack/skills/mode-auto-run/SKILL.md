@@ -62,10 +62,10 @@ from this skill, only named for the user.
 
 - Any request typed after `/mode-auto-run`: a feature, a fix, a refactor, a failing test, a question, a doc.
 - Four starts run nothing - take the first that fits, say its one line and stop:
-  - The context says `auto-run is already ON for this session - no run started` (no request was typed): say that, and to type
-    the request after `/mode-auto-run`.
   - Only a `--mode-*` token was typed (a retired flag): it switched nothing - say that `/alfred-code:mode:auto-run off`,
     typed on its own line, turns auto-run off.
+  - The context says `auto-run is already ON for this session - no run started` (no request was typed): say that, and to type
+    the request after `/mode-auto-run`.
   - The banner reads `Auto-run: OFF` (no request, or another session's run holds the stamp): say why it did not start,
     as the banner gives it.
   - No `auto-run is ON` contract line is in context (hooks off, the minimal profile, Cursor): say that auto-run did not

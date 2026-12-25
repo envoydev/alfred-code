@@ -100,7 +100,6 @@ Enforce with the `@typescript-eslint/naming-convention` rule (feature-frozen but
 '@typescript-eslint/naming-convention': [
   'error',
   { selector: 'default', format: ['camelCase'] },
-
   { selector: 'import', format: ['camelCase', 'PascalCase'] },
   { selector: 'variable', format: ['camelCase', 'UPPER_CASE'] },
   { selector: 'parameter', format: ['camelCase'], leadingUnderscore: 'allow' },

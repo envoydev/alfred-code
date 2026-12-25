@@ -184,7 +184,7 @@ One line on the route, mode and model and why, what changed, each tier's command
 - Seats dispatched for work a few tool calls would have finished.
 - Independent, separately verifiable units built one after another with no `Execution:` line saying why.
 - A flow's mode ask whose recommendation names no execution verdict.
-- A gated or cross-domain change started as a direct edit with no route ask, or an implementer seat dispatched on the direct route.
+- A gated or cross-domain change started as a direct edit with no route ask (for the cross-domain flow, its command not named), or an implementer seat dispatched on the direct route.
 - A seat dispatched below its pin on a risk path.
 - A fork dispatched past the fresh-session trigger for a unit a brief could carry.
 - Inside a flow, its seats dropped with no gate answer picking in-session.

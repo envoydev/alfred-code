@@ -166,7 +166,7 @@ Executing the records-list export plan (the `task-design` example, gated by `tas
 task 1 export projection | DONE | module tests green (streamed, cancellation threaded)
 task 2 streamed endpoint | DONE | tests green (edge maps to transfer shape)
 task 3 integration test  | DONE | full suite green incl. empty-set shape
-suite + verify-code: green, 1 finding fixed; nothing deferred
+suite + verify-code: green, 1 finding fixed; nothing deferred; known ceilings filed: none
 ```
 
 Never edit `status.json`, `scoring.json` or an approved plan: the script is the only writer.

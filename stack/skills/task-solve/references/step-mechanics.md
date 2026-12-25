@@ -51,6 +51,7 @@ AskUserQuestion takes 2 to 4 options a question. Where the fresh-session option 
 - In this approval ask and in the merged path's, drop the seats option that fits least: agents where the verdict is
   `serial` with 4 or more task cards, else serial seats.
 - In the blocked-task ask, drop 'Wait for the blocker to clear'.
+- In `task-implement`'s `<task> FAILED` ask, drop 'Continue inline'.
 - Name the dropped option in the question, so a typed answer can still pick it.
 
 Where this session's chat already holds the user's answer to the same stop - design mode, reviewer; the stop is its ask template's first line - the next run takes it as the default: state the pick in one line and go on. Ask again when the flow's size label (`Size: <trivial|small|standard|cross>`) differs from the earlier run's, or the user's words name another choice. A pick you no longer see after a compaction is asked again. The step-3 approval ask is never defaulted: a reused build mode never answers it, the mark stays the mode-fit verdict's, and the user still answers.

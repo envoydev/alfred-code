@@ -79,7 +79,7 @@ Stage <N> hit a hard stop: <the resolver's BLOCKED_CONTRACT_CHANGE | the red tha
 ```
 
 Under auto-run put the same options with the safe one marked `(Recommended)`, the question opening 'waits for you: a hard stop.' - auto-run never answers it.
- They go in the close's `Left for you:` lines, never in an AskUserQuestion call, which the ask hook refuses while auto-run is on: nothing more runs, the landed stages stay, the tree stays as the stop left it, and step 6 reports the stop.
+They go in the close's `Left for you:` lines, never in an AskUserQuestion call, which the ask hook refuses while auto-run is on: nothing more runs, the landed stages stay, the tree stays as the stop left it, and step 6 reports the stop.
 
 ### 6. VERIFY + REPORT
 Full suite green at the end; on a large upgrade, optionally the domain **verifier (sonnet/xhigh)** over the assembled result. Report: current -> target, stages landed and what each changed, runtime-break checks done, anything deferred or user-declined, the rollback points, and the commit line. If the run stopped early: which stage, why, and the state it left. Shaped like:
@@ -94,7 +94,7 @@ commit: held - the diff is uncommitted
 Left for you: none (after a hard stop under auto-run: the stop and its options, the safe one marked)
 ```
 
-Then the commit decision, ONE AskUserQuestion once the report prints (an early stop asks it too when a stage landed):
+Then the commit decision, ONE AskUserQuestion once the report prints (an early stop asks it too when a stage landed; under auto-run no commit is asked - a diff the user's typed words did not ask to commit goes under `Left for you:`):
 
 ```ask
 <N> upgrade stage(s) landed, uncommitted (<suite green | stopped at stage <k>>). Commit them on this machine?
