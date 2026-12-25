@@ -1126,7 +1126,8 @@
       "mcps": [],
       "plugins": [],
       "paths": [
-        "**/*.xaml"
+        "**/*.xaml",
+        "**/*.xaml.cs"
       ]
     }
   },

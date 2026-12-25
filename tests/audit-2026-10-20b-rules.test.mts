@@ -80,3 +80,34 @@ test('R5: the sibling orientation doc stays in awareness/, any other sibling doc
     assert.match(read('stack/skills/capture-awareness/SKILL.md'), /\| `<docs-path>\/awareness\/RELATED-PROJECTS-AWARENESS\.md` \| the sibling repos and their seams \|/);
     assert.ok(rule.includes('by default any other doc about it, and a change it must make (a task card), lives in `work/cross-project-tasks/`'));
 });
+
+// Rules audit 2026-12-25, C-1: a folder the user lists in AllowWriteOutside is written with no prompt, so the docs-root
+// rule's sibling clause covers the unlisted ones, as the security rule says it.
+test('C-1: the docs-root rule and the security rule agree on a folder AllowWriteOutside lists', () =>
+{
+    assert.ok(injected('alfred-docs-root').includes("A sibling repo AllowWriteOutside does not list is written only when the user approves the cross-project write guard's permission prompt for that one write"));
+    assert.ok(injected('alfred-security').includes('unless AllowWriteOutside lists the folder.'));
+});
+
+// C-2: the stop hook shows the project ask to a present user under auto-run, while the rule said no such ask is put.
+test('C-2: the interaction rule gives a present user the project ask under auto-run, and says what it is', () =>
+{
+    assert.ok(injected('alfred-interaction').includes('or a project ask (which projects). Under auto-run a present user gets that one; the others are parked and listed under Left for you.'));
+    assert.ok(flat(read('stack/skills/mode-auto-run/SKILL.md')).includes("A project ask (which projects) opens 'waits for you:' too, and a present user still gets it."), 'the auto-run skill');
+    assert.ok(flat(read('stack/skills/capture-quality/SKILL.md')).includes('The project ask of section 1 is parked only while the user is away.'), 'the skill that puts the ask');
+});
+
+// H-01: the JavaScript stack installs the plain test skill, and no rule sent a JS test edit to it.
+test('H-01: the JavaScript rule sends a test file to the plain test skill, described and not named', () =>
+{
+    const rule = injected('javascript-conventions');
+    assert.ok(rule.includes('Writing or changing a `*.test.*` / `*.spec.*` file outside Angular loads the skill covering plain TS/JS tests in the same action, before the first test edit lands, where installed.'));
+    assert.doesNotMatch(rule, /ts-js-testing/, 'some installs of the rule lack the skill');
+});
+
+// G-01: a WPF code-behind file attached the C# rule alone, while the WPF skill and the shell route both cover it.
+test('G-01: the WPF rule attaches on a code-behind file', () =>
+{
+    assert.match(read('stack/rules/wpf-conventions.md'), /^paths: \["\*\*\/\*\.xaml", "\*\*\/\*\.xaml\.cs"\]$/m);
+    assert.ok(injected('wpf-conventions').includes('its `.xaml.cs` code-behind (both skills load for it)'));
+});

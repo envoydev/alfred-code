@@ -168,7 +168,7 @@ Run the chosen parts through their analyzer seats or in this session?
 - No part recommends a skip. The two assessments keep no zero-drift shortcut, because a changed rule, an accepted decision or a shipped fix changes the answer even when the code did not.
 - Every project that gets its first coverage doc needs its % bar: ONE more call right behind the opening one, the coverage part's own bar question per such project, its path in the question, four per call. Where a suite cannot run here (Docker is down, a red baseline), the same call asks to run it or to record it unmeasured. So no part asks in the middle of a run.
 - The architecture part's verify-and-rewrite path dispatches nothing, so it runs in this session whatever the mode. The mode reaches the coverage part only on a first capture: its update analysis is INLINE by its own rule.
-- Under auto-run each question takes its Recommended option; one that waits for the user is parked and listed in the close.
+- Under auto-run each question takes its Recommended option; one that waits for the user is parked and listed in the close. The project ask of section 1 is parked only while the user is away.
 
 ## 3. The units
 

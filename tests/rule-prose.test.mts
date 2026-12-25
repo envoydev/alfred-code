@@ -625,7 +625,7 @@ test('A2c: the Recommended option follows the user, a wait is marked and kept, a
         "Check a Recommended option against every rule the user stated this conversation and any unactioned request: an option against one is never marked, and a contradiction marks the safe option.",
         "A push or a publish the user's prompt asked for is the Recommended option, not a hold - unless the fresh review left a BLOCKER or MATERIAL open.",
         'While a wait runs, recommend the next work, never idling.',
-        "An ask that must wait opens 'waits for you: <why>' and keeps its mark - only for a hard stop, a standing rule, privacy or another person's data or access (a client's or a customer's contact fields, a role that sees another user's records), money, deleting data on the user's machine that the user did not name and this run did not make (simulators, app data), an act that cannot be undone, or a project ask, shown to a present user.",
+        "An ask that must wait opens 'waits for you: <why>' and keeps its mark - only for a hard stop, a standing rule, privacy or another person's data or access (a client's or a customer's contact fields, a role that sees another user's records), money, deleting data on the user's machine that the user did not name and this run did not make (simulators, app data), an act that cannot be undone, or a project ask (which projects).",
         "A claim that no tool could check this session is labelled '(low confidence - <why>)'.",
     ]) assert.ok(text.includes(squash(clause)), clause.slice(0, 60));
 });
@@ -719,7 +719,7 @@ test('W3.9: the markdown-docs rule states the in-context skip its compaction cla
 test('D1.4: under auto-run a waiting act is parked and an approval is never a wait', () =>
 {
     const text = injected('alfred-interaction');
-    assert.ok(text.includes('Under auto-run such an ask is not put: the act is parked and listed under Left for you.'));
+    assert.ok(text.includes('Under auto-run a present user gets that one; the others are parked and listed under Left for you.'));
     assert.ok(text.includes('A spec, design or plan approval is never written as waits for you under auto-run: auto-run approves it.'));
     assert.ok(text.includes('`Approve` or `Build as planned`'), 'the markers bullet names the approval labels');
 });

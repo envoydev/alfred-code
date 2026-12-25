@@ -19,7 +19,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   one set `off` or `user-invocable-only` hits a skill a shipped rule still sends the model to - 2.1.5 audit
   M75) - and every rule is a library copy in
   `.alfred/stack/rules` the same way (`scripts/install/library.mts`, each copy's hash in the stamp; workspace stage 4c moved
-  it from `.claude/rules`, and the `rules-session.js` loader sends it), because a
+  it from `.claude/rules`), with a marked native copy in `.claude/rules` that Claude Code loads itself (2026-11-23), because a
   plugin skill is locked on and only a project copy can be switched off per project (measured, the
   2026-09-24 library test). `scripts/library-check.js` reports drift and staleness for validate and
   status. A folder already under a catalog skill name that the stamp does not record (a library hash or a
@@ -127,10 +127,12 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   `integration-reviewer`; two tasks sharing a directory run as `isolation: "worktree"` seats, which
   branch from HEAD because the installer seeds `worktree.baseRef: "head"` add-only, and fan in as an
   uncommitted `git apply`).
-- `stack/rules/` - eighteen single-job rules, each a library copy in `.alfred/stack/rules/` (stage 4c), sent by the
-  loader; the generated rules and the canary seed `.claude/rules/alfred-rules.md` (a native rule saying when the loader's
-  blocks are missing) stay in `.claude/rules/`. Six always-on `alfred-*.md`
-  (no `paths:`): interaction, quality-gates, security, preferences (a pointer to the four preferences docs and
+- `stack/rules/` - eighteen single-job rules, each a library copy in `.alfred/stack/rules/` (stage 4c) plus a marked
+  native copy in `.claude/rules/` that Claude Code loads itself (`scripts/install/native-rules.mts`); the loader sends an
+  always-on rule only while it has no native copy. A Cursor start gets every rule, path rules included, that has no marked
+  `.cursor/rules/<name>.mdc` copy in the opened project. The generated rules and the canary seed
+  `.claude/rules/alfred-rules.md` (a native rule saying when a stack rule is missing) are in `.claude/rules/` alone. Six always-on `alfred-*.md`
+  (no `paths:`): interaction, quality-gates, security, preferences (a pointer to the five preferences docs and
   when each is read - the git lines live in the seeded `GIT-PREFERENCES.md`, the commit checkpoint itself is the
   `habits-commit-checkpoint` skill; the installer stamps the root over its `__DOCS_ROOT__` too), navigation, docs-root (always `<data root>/docs` since 2.8.0 - `ALFRED_CODE_DOCS_PATH` is retired, a leftover
   read first for the 2.x line and moved and removed by update; the installer stamps the root over `__DOCS_ROOT__` on

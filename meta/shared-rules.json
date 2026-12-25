@@ -2422,7 +2422,7 @@
         },
         {
           "file": "stack/rules/alfred-security.md",
-          "marker": "receipt (habits-commit-checkpoint) is written `VERIFIED`"
+          "marker": "receipt is written `VERIFIED`"
         },
         {
           "file": "stack/hooks/guard-ungated-commit-command.mts",

@@ -676,7 +676,7 @@
     },
     {
       "file": "wpf-conventions.md",
-      "note": "wpf: .xaml -> dotnet-wpf"
+      "note": "wpf: .xaml and .xaml.cs -> dotnet-wpf"
     },
     {
       "file": "winforms-conventions.md",

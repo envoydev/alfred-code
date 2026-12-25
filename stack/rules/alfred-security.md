@@ -6,7 +6,7 @@ description: House baseline - security. Always-on (no paths), installer-managed 
 
 ## Reviewing a security-relevant diff
 
-- Crypto / secret / auth / payment / data-access work: review the FULL change set, untracked files included, for vulnerabilities - the FIRST action is the `habits-commit-checkpoint` Skill call, before the change is presented; its security half is the method, and on these paths the `COMMIT-GATE` receipt (habits-commit-checkpoint) is written `VERIFIED` only after the review ran.
+- Crypto / secret / auth / payment / data-access work: review the FULL change set, untracked files included, for vulnerabilities - the FIRST action is the `habits-commit-checkpoint` Skill call, before the change is presented; its security half is the method, and on these paths the `COMMIT-GATE` receipt is written `VERIFIED` only after the review ran.
 - The receipt's `security:` row and a test-only skip follow `habits-commit-checkpoint`: a verdict per category, never a one-line 'no issues'.
 - A user override of a security recommendation: proceed, and record it with the risk named and their words quoted, in the close and any receipt.
 - A check a server enforces (a version or revision match, auth, a rate limit) is never patched around client-side to run other code against it - build what it accepts, or ask.
