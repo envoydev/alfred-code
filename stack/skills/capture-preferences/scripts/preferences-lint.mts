@@ -68,7 +68,7 @@ export function lint(projectRoot: string): number
             if (d.area === 'git' && !s.locked)
             {
                 const twin = [...locked].find(([, v]) => v.title === fold(s.title).toLowerCase());
-                if (twin) problems.push(`${file}: ${s.id} repeats the locked '${twin[0]}' entry's title without its lock - a locked entry is never edited; remove ${s.id}`);
+                if (twin) problems.push(`${file}: ${s.id} repeats the locked '${twin[0]}' entry's title without its lock - a locked entry is never edited; move any words of your own out of ${s.id}, then remove it`);
             }
             if (s.fields.Check === undefined) continue;
             if (d.pushed) { problems.push(`${file}: ${s.id} carries a Check: - a personal entry has no code to grep; drop the line`); continue; }

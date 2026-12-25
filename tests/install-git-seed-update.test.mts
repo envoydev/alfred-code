@@ -6,11 +6,13 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 
 import * as docs from '../scripts/install/docs.mts';
 import * as selection from '../scripts/install/selection.mts';
+import { seedGitPreferences } from '../scripts/install/docs-shipped.mts';
+import { parseSections } from '../stack/skills/capture-preferences/scripts/preferences-command.mts';
 
 isolateHookSuite();
 
@@ -96,4 +98,188 @@ test('an update over the 3.28.0 G1 entry writes the auto-run line and names it u
     const first = read(root);
     assert.strictEqual(run(root).preferences.git, 'present');
     assert.strictEqual(read(root), first);
+});
+
+// NO LINE THE USER WROTE IS DROPPED SILENTLY. The five fields are the stack's to restore; every other line of an entry, a
+// title of the user's own and a `# ` section below an entry stay, on a locked entry and on one whose lock is gone.
+const PREFS_CLI = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'preferences.js');
+const released = (version: string): string => fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'install', `git-seed-${version}.md`), 'utf8').replace(/__TODAY__/g, '2026-12-20').replace(/\r\n/g, '\n');
+const current = (): string => CURRENT().replace(/\r\n/g, '\n').replace(/__TODAY__/g, '2026-12-20');
+const SEED_KEYS = ['attribution', 'checkpoint', 'checks', 'consent', 'safety'];
+const FENCE_LINE = '```sh';
+
+// `user`: the lines the user wrote. `keys`: the locked keys the updated doc holds, the seed's five unless said; 'missing'
+// where an open fence may keep some out.
+interface Input { name: string, edit: (doc: string, locked: boolean) => string, user: string[], keys?: ((locked: boolean) => string[]) | 'missing' }
+
+// `add` under the G1 line that starts with `at`.
+const under = (at: string, add: string) => (doc: string): string =>
+{
+    const from = doc.indexOf('\n## G1 ');
+    const start = doc.indexOf(`\n${at}`, from) + 1;
+    const end = doc.indexOf('\n', start) + 1;
+    assert.ok(from >= 0 && start > 0, at);
+    return `${doc.slice(0, end)}${add}\n${doc.slice(end)}`;
+};
+const beforeG2 = (add: string) => (doc: string): string => doc.replace(/\n(?=## G3 )/, () => `\n${add}\n\n`);
+const atEnd = (add: string) => (doc: string): string => `${doc.trimEnd()}\n\n${add}\n`;
+const linesOf = (text: string): string[] => text.split('\n').filter((l) => l.trim());
+
+function inputs(): Input[]
+{
+    const note = '- Note: ask me on Fridays';
+    const out: Input[] = [];
+    const add = (name: string, edit: (doc: string) => string, text: string, keys?: Input['keys']): void => { out.push({ name, edit, user: linesOf(text), ...(keys ? { keys } : {}) }); };
+    for (const at of ['## G1', '<!-- id', '<!-- locked', '- Rule', '- Scope', '- Why']) add(`a note under ${at}`, under(at, note), note);
+    const paragraph = 'Also never on a Friday.\n\nNor on a Monday.';
+    add('a paragraph', under('- Why', `\n${paragraph}`), paragraph);
+    const mine = '### Mine\n\nmy own step\n\n- and a second paragraph';
+    add('a ### block', under('- Why', `\n${mine}`), mine);
+    const fence = '```sh\n# not a heading\n\n## nor this one\n- Rule: quoted\ngit status\n```';
+    add('a fenced block', under('- Rule', fence), fence);
+    const section = '# My section\n\nkeep me\n\nand me';
+    add('a # section after a middle entry', beforeG2(section), section);
+    add('a # section after the last entry', atEnd(section), section);
+    const fields = '# MYSEC\n\n- Except: x\n- Rule: mine';
+    add('fields in a # section after G1', under('- Why', `\n${fields}`), fields);
+    add('fields in a # section at the end', atEnd(fields), fields);
+    add('an own title', (doc) => doc.replace(/## G1 - [^\n]*/, '## G1 - My own title'), '## G1 - My own title');
+    const second = '- Rule: mine too\n- Except: a\n- Except: b\n- Check: mine';
+    add('a second field line', under('- Why', second), second);
+    add('a continuation line', under('- Rule', '  and never on a Friday either.'), '  and never on a Friday either.');
+    out.push({ name: 'an edited field', edit: (doc) => doc.replace('Do NOT commit', `My words ${'and then more '.repeat(40)}: commit`), user: [`My words ${'and then more '.repeat(40)}: commit`] });
+    const quotedMark = '```md\n<!-- locked: consent -->\n```';
+    add('a mark quoted in a fence', under('- Why', quotedMark), quotedMark);
+    add('a mark quoted mid-line', under('- Why', 'write `<!-- locked: consent -->` to lock it'), 'write `<!-- locked: consent -->` to lock it');
+    const quotedId = '```md\n<!-- id: quoted -->\n<!-- locked: consent -->\n```';
+    add('a quoted id before the real one', under('## G1', quotedId), quotedId);
+    add('a second id line', under('<!-- id', '<!-- id: x -->'), '<!-- id: x -->');
+    add('a Retired: line quoted in a fence', under('- Why', '```\nRetired: G9\n```'), '```\nRetired: G9\n```');
+    add('a lone fence in the head', (doc) => doc.replace(/^Updated:[^\n]*\n/m, `$&${FENCE_LINE}\n`), FENCE_LINE, 'missing');
+    add('a lone fence under G1 Rule', under('- Rule', FENCE_LINE), FENCE_LINE, 'missing');
+    add('a lone fence under G1 Why', under('- Why', FENCE_LINE), FENCE_LINE, 'missing');
+    const open = `## G9 - My own\n<!-- id: g9 -->\n- Rule: mine\n${FENCE_LINE}\nrun this`;
+    add('a lone fence in an own last entry', atEnd(open), open, 'missing');
+    add('CRLF', (doc) => under('- Why', note)(doc).replace(/\n/g, '\r\n'), note);
+    add('a BOM', (doc) => `\uFEFF${under('- Why', note)(doc)}`, note);
+    add('no final newline', (doc) => atEnd(section)(doc).trimEnd(), section);
+    const twin = current().split(/\n(?=## )/)[1]!.trimEnd().replace('## G1 -', '## G9 -').replace('id: g1', 'id: g9');
+    out.push({ name: 'two entries locked consent', edit: atEnd(twin), user: ['## G9 - Ask before any commit or push'], keys: (locked) => (locked ? [...SEED_KEYS, 'consent'].sort() : SEED_KEYS) });
+    return out;
+}
+
+test('every input, seed and lock state: no user line lost, each key once, four updates settle', () =>
+{
+    const failures: string[] = [];
+    for (const input of inputs())
+        for (const version of ['2.9.0', '3.19.6', '3.28.0'])
+            for (const locked of [true, false])
+            {
+                const label = `${input.name} | ${version} | ${locked ? 'locked' : 'lock gone'}`;
+                try
+                {
+                    // the lock line goes first, so a mark the input quotes stays
+                    const seed = released(version);
+                    const body = input.edit(locked ? seed : seed.replace('<!-- locked: consent -->\n', '<!-- gone -->\n'), locked).replace(/<!-- gone -->\r?\n/, '');
+                    const root = path.join(TMP, `t-${seq++}`);
+                    const file = path.join(root, FILE);
+                    fs.mkdirSync(path.dirname(file), { recursive: true });
+                    fs.writeFileSync(file, body);
+                    const logs: string[] = [];
+                    const states = [1, 2, 3, 4].map(() => { const status = seedGitPreferences(root, file, (m) => logs.push(m)); return { status, raw: fs.readFileSync(file, 'utf8') }; });
+                    const raw = states[0]!.raw;
+                    states.slice(1).forEach((s, i) => assert.strictEqual(s.raw, raw, `update ${i + 2} changed the doc`));
+                    const text = raw.replace(/\r\n/g, '\n');
+                    const said = logs.join('\n');
+                    // an edited field's line may leave the doc; the log then holds it whole
+                    const field = /^(- (Rule|Scope|Why|Except|Check):|My words)/;
+                    for (const line of input.user) assert.ok(text.includes(line) || (field.test(line) && said.includes(line.replace(/^- /, ''))), `lost ${JSON.stringify(line)}`);
+                    const keys = parseSections(text).flatMap((s) => (s.locked ? [s.locked] : [])).sort();
+                    if (input.keys === 'missing')
+                    {
+                        assert.deepStrictEqual(keys, [...new Set(keys)], 'a key twice');
+                        const gone = SEED_KEYS.filter((k) => !keys.includes(k));
+                        const at = text.split('\n').indexOf(FENCE_LINE) + 1;
+                        const told = logs.filter((m) => m.startsWith('  !!') && new RegExp(`line ${at}\\b.*close the fence`).test(m));
+                        // 2.9.0's own fenced block closes a lone fence above it, and its closer then opens the one left open
+                        if (gone.length && version !== '2.9.0') assert.strictEqual(told.length, 4, said);
+                        if (gone.length) assert.ok(logs.some((m) => m.startsWith('  !!') && /line \d+.*close the fence.*\/alfred-code:update/.test(m)), said);
+                        // nothing leaves that the merge cannot put back
+                        if (gone.includes('consent')) assert.match(text, /^- Rule: Do NOT commit/m);
+                    }
+                    else assert.deepStrictEqual(keys, input.keys ? input.keys(locked) : SEED_KEYS, 'locked keys');
+                }
+                catch (err) { failures.push(`${label}: ${(err as Error).message.split('\n').slice(0, 3).join(' ').slice(0, 300)}`); }
+            }
+    assert.deepStrictEqual(failures, []);
+});
+
+test('a restored entry holds the seed body, then the user\'s own lines in order with their paragraphs, and the log counts them', () =>
+{
+    const mine = 'first of mine\nstill first\n\nsecond paragraph\n- Rule: a second rule';
+    const doc = under('- Why', `- Except: on Fridays\n\n${mine}`)(under('<!-- id', 'a note above the fields')(current())).replace('Do NOT commit', 'Commit');
+    const root = project(doc);
+    const logs: string[] = [];
+    run(root, (m: string) => logs.push(m));
+    const seeded = current().split(/\n(?=## )/)[1]!.trimEnd();
+    assert.strictEqual(read(root).split(/\n(?=## )/)[1]!.trimEnd(), `${seeded}\n\na note above the fields\n\n${mine}`);
+    assert.ok(logs.some((m) => /restored the locked 'consent' entry \(G1\).*it read: Rule: Commit.*; Except: on Fridays; 5 line\(s\) of your own were kept$/.test(m)), logs.join(' | '));
+});
+
+test('two entries locked with one key: a !! line names both, and the lint and the twin line say to move words out first', () =>
+{
+    const copy = current().split(/\n(?=## )/)[1]!.trimEnd().replace('## G1 -', '## G9 -').replace('id: g1', 'id: g9');
+    const root = project(`${current().trimEnd()}\n\n${copy}\n`);
+    const logs: string[] = [];
+    run(root, (m: string) => logs.push(m));
+    assert.ok(logs.some((m) => /^ {2}!! .*G1 and G9 are both locked as 'consent' - move your own words out and remove one of them/.test(m)), logs.join(' | '));
+    const bare = project(`${current().trimEnd()}\n\n${copy.replace('<!-- locked: consent -->\n', '')}\n`);
+    const said: string[] = [];
+    run(bare, (m: string) => said.push(m));
+    const advice = /G9 repeats the locked 'consent' entry's title without its lock.*move any words of your own out of (it|G9), then remove it/;
+    assert.ok(said.some((m) => advice.test(m)), said.join(' | '));
+    assert.match(spawnSync(process.execPath, [PREFS_CLI, 'lint'], { cwd: bare, encoding: 'utf8' }).stdout, advice);
+});
+
+test('an entry the seed dropped stays with a title or a line of the user\'s, and its removal is named for what it is', () =>
+{
+    const old = released('2.9.0');
+    const root = project(old.replace('- Scope: new branches', '- Scope: new branches\n- Note: mine').replace('## G7 - One logical', '## G7 - My logical'));
+    const logs: string[] = [];
+    run(root, (m: string) => logs.push(m));
+    for (const id of ['G5', 'G7']) assert.strictEqual(logs.filter((m) => m.startsWith('  !!') && m.includes(` ${id} `)).length, 1, logs.join(' | '));
+    assert.match(read(root), /^## G5 - Branch names[\s\S]*^## G7 - My logical/m);
+    assert.doesNotMatch(read(root), /^## G8 /m);
+    // an unchanged G1 whose lock line is gone comes back under a new id
+    const bare = project(released('3.28.0').replace('<!-- locked: consent -->\n', ''));
+    const said: string[] = [];
+    assert.strictEqual(run(bare, (m: string) => said.push(m)).preferences.git, 'retired G1; merged consent');
+    assert.ok(said.some((m) => m.includes("replaced G1 with this release's text")) && !said.some((m) => /no longer carries/.test(m)), said.join(' | '));
+    assert.match(read(bare), /^Retired: G1$/m);
+    // beside a locked G1 the old copy goes, and G1 stays in use
+    const beside = project(`${released('3.28.0').replace('<!-- locked: consent -->\n', '').trimEnd()}\n\n${current().split(/\n(?=## )/)[1]}\n`);
+    assert.strictEqual(run(beside).preferences.git, 'removed G1');
+    assert.doesNotMatch(read(beside), /^Retired:/m);
+    assert.strictEqual(read(beside).match(/^## G1 /gm)?.length, 1);
+});
+
+// The two inputs a first try broke. The capture's parser is as it was: a `# ` line ends no entry.
+test('a code entry with an unfenced # line between its fields reads whole in check and reach', () =>
+{
+    const entry = '## C1 - no console\n<!-- id: c1 -->\n- Rule: log through the logger\n# build first\n- Scope: `src/**/*.ts`\n- Check: regex `console\\.log` in `src/**/*.ts`\n';
+    const root = project(current());
+    fs.writeFileSync(path.join(root, PREFS, 'PERSONAL-CODE-PREFERENCES.md'), `# Code\n\nUpdated: 2026-12-20\n\n${entry}`);
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'a.ts'), 'console.log(1);\n');
+    execFileSync('git', ['add', '-A'], { cwd: root });
+    const cli = (command: string): string => spawnSync(process.execPath, [PREFS_CLI, command], { cwd: root, encoding: 'utf8' }).stdout;
+    assert.match(cli('check'), /src\/a\.ts:1/);
+    assert.match(cli('reach'), /C1.*src\/\*\*\/\*\.ts.*1 file/);
+});
+
+test('the untouched 3.28.0 doc with an own last entry holding a never closed fence gets the new consent text', () =>
+{
+    const root = project(`${released('3.28.0').trimEnd()}\n\n## G6 - Mine\n<!-- id: g6 -->\n- Rule: mine\n\`\`\`sh\nrun this\n`);
+    assert.strictEqual(run(root).preferences.git, 'updated consent');
+    assert.match(read(root), /Under auto-run no pick of the run's is that word/);
 });

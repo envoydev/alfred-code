@@ -5,6 +5,10 @@ import path from 'node:path';
 import type { Log, Keys, SeedEntry, Section, SectionParser, Span } from './docs-types.mts';
 import { removeKeepingHistory, OS_LITTER } from './docs-plans.mts';
 
+type Unit = { text: string, fenced: boolean, gap: boolean };
+type Shipped = { text: string, sec: Section };
+type Carried = { text: string, retired: string[], removed: string[], locked: (string | null | undefined)[], unlocked: (string | undefined)[] };
+
 // Call-time requires, as in docs.mts (an import cycle).
 const require = createRequire(import.meta.url);
 
@@ -12,6 +16,10 @@ const GIT_SEED = path.join(import.meta.dirname, '..', '..', 'stack', 'skills', '
 export const GIT_DOC = 'GIT-PREFERENCES.md';
 
 const LOCKED = /<!--\s*locked:\s*([a-z][a-z-]*)\s*-->/g;
+// A whole line as the capture's parser reads it.
+const LOCKED_LINE = /^\s*<!--\s*locked:\s*[a-z][a-z-]*\s*-->\s*$/;
+const ID_LINE = /^\s*<!--\s*id:\s*[^\s]+\s*-->\s*$/;
+const FIELD_LINE = /^- (Rule|Scope|Why|Except|Check):\s*(.*?)\s*$/;
 
 // The seed's entries, each with its locked key: the text from its `##` heading up to the next one.
 function seedEntries(seed: string): SeedEntry[]
@@ -31,32 +39,106 @@ function captureParser(): SectionParser | null
 {
     try { return (require(CAPTURE) as typeof import('../../stack/skills/capture-preferences/scripts/preferences-command.mts')).parseSections; } catch { return null; }
 }
+// The capture parser's own fence rule: per line, the index of the line that opened its fence (-1: outside one), and the
+// opener of a fence still open at the end (-1: none).
+function fences(lines: string[]): { at: number[], open: number }
+{
+    let mark = '';
+    let open = -1;
+    const at = lines.map((line, i) =>
+    {
+        const own = /^\s*(`{3,}|~{3,})/.exec(line)?.[1]?.[0] ?? '';
+        const inside = mark ? open : own ? i : -1;
+        if (mark) { if (own === mark) { mark = ''; open = -1; } }
+        else if (own) { mark = own; open = i; }
+        return inside;
+    });
+    return { at, open };
+}
 // The doc's entries as line spans, a `##` heading to the next one; a fenced block is the entry's text.
 function entrySpans(lines: string[]): Span[]
 {
     const out: Span[] = [];
-    let fence: string | null | undefined = null;
+    const { at } = fences(lines);
     lines.forEach((line, i) =>
     {
-        const fm = /^\s*(`{3,}|~{3,})/.exec(line);
-        if (fence) { if (fm && (fm[1] as string)[0] === fence) fence = null; return; }
-        if (fm) { fence = (fm[1] as string)[0]; return; }
-        if (!/^## /.test(line)) return;
+        if (at[i] !== -1 || !/^## ./.test(line)) return;
         if (out.length) (out[out.length - 1] as Span).end = i;
         out.push({ start: i, end: lines.length });
     });
+    return out;
+}
+// The first line outside every fence that `re` takes; -1 when there is none.
+const unfenced = (lines: string[], re: RegExp): number =>
+{
+    const { at } = fences(lines);
+    return lines.findIndex((line, i) => at[i] === -1 && re.test(line));
+};
+
+// The lines under an entry's heading, a fenced block one unit, each with whether a blank line stood before it.
+function unitsOf(block: string[]): Unit[]
+{
+    const out: Unit[] = [];
+    const { at } = fences(block);
+    let gap = false;
+    for (let i = 1; i < block.length; i++)
+    {
+        const line = block[i] as string;
+        const fenced = at[i] !== -1;
+        if (fenced && at[i] === at[i - 1]) { (out[out.length - 1] as Unit).text += `\n${line}`; continue; }
+        if (!fenced && !line.trim()) { gap = true; continue; }
+        out.push({ text: line, fenced, gap });
+        gap = false;
+    }
+    return out;
+}
+const knownUnits = (entries: string[]): Set<string> => new Set(entries.flatMap((text) => unitsOf(text.split('\n')).map((u) => u.text.trim())));
+
+// The user's own lines of an entry: all but its heading, the id, lock and field lines the capture's parser reads (the
+// first of each) and the lines a release wrote there (`known`). A further line of a field the entry's text (`seeded`)
+// lacks is indented, or it would be the one read after a restore. An empty field the text lacks holds nothing to log, so
+// it is the user's line.
+function ownLines(block: string[], known: Set<string>, seeded: Section['fields']): string[]
+{
+    const read = new Set<string>();
+    const out: string[] = [];
+    let gap = false;
+    for (const unit of unitsOf(block))
+    {
+        gap ||= unit.gap;
+        const field = unit.fenced ? null : FIELD_LINE.exec(unit.text);
+        const name = field?.[1];
+        const kind = unit.fenced ? undefined : ID_LINE.test(unit.text) ? 'id' : LOCKED_LINE.test(unit.text) ? 'locked' : name;
+        if (kind && !read.has(kind))
+        {
+            read.add(kind);
+            if (!name || name in seeded || foldText(field?.[2])) continue;
+        }
+        if (known.has(unit.text.trim())) continue;
+        if (out.length && gap) out.push('');
+        out.push(...`${name && !(name in seeded) ? '  ' : ''}${unit.text}`.split('\n'));
+        gap = false;
+    }
     return out;
 }
 
 // Every seed a release shipped, verbatim, so an entry still as a release seeded it is told from the user's own text.
 const SHIPPED_GIT_SEEDS = ['git-seed-2.9.0.md', 'git-seed-3.19.6.md', 'git-seed-3.28.0.md'].map((name) => path.join(import.meta.dirname, name));
 const fieldsOf = (sec: Section): string => LOCKED_FIELDS.map((f) => foldText(sec.fields[f])).join('\n');
-function shippedSections(parse: SectionParser): Section[]
+// Each shipped entry: its text and what the parser reads of it.
+function shippedEntries(parse: SectionParser): Shipped[]
 {
-    const out = [];
+    const out: Shipped[] = [];
     for (const file of SHIPPED_GIT_SEEDS)
     {
-        try { out.push(...parse(fs.readFileSync(file, 'utf8'))); }
+        try
+        {
+            for (const { text } of seedEntries(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')))
+            {
+                const [sec] = parse(text);
+                if (sec) out.push({ text, sec });
+            }
+        }
         catch { /* a snapshot without it carries nothing */ }
     }
     return out;
@@ -64,52 +146,70 @@ function shippedSections(parse: SectionParser): Section[]
 
 // The seed keeps only the crucial git lines (the user's ruling of 2026-10-21): consent, the checkpoint, never losing work,
 // no AI attribution and never bypassing a check - every one locked. An entry an earlier seed wrote and this one dropped
-// goes while it is still word for word as shipped, its id joining Retired:; one this seed now locks takes the lock in
-// place; a lock on a key the seed no longer has is dropped and the entry, changed by the user, stays as theirs. A locked
-// entry whose text the seed rewrote is restoreLocked's.
-function carryShippedEntries(text: string, seed: string, rel: string, log: Log): { text: string, retired: string[], locked: (string | null | undefined)[], unlocked: (string | undefined)[] }
+// goes while it is still word for word as shipped (a shipped title, no line of the user's own), its id joining Retired:
+// unless another entry holds it (`removed` then); one this seed now locks takes the lock in place; a lock on a key the seed
+// no longer has is dropped and the entry, changed by the user, stays as theirs. A locked entry whose text the seed rewrote
+// is restoreLocked's.
+function carryShippedEntries(text: string, seed: string, rel: string, log: Log): Carried
 {
-    const out: { text: string, retired: string[], locked: (string | null | undefined)[], unlocked: (string | undefined)[] } = { text, retired: [], locked: [], unlocked: [] };
+    const out: Carried = { text, retired: [], removed: [], locked: [], unlocked: [] };
     const parse = captureParser();
     if (!parse) return out;
     const now = parse(seed);
     const nowLocked = new Map(now.filter((sec) => sec.locked).map((sec) => [sec.locked, sec]));
     const nowFields = new Set(now.map(fieldsOf));
-    const dropped = new Set(shippedSections(parse).map(fieldsOf).filter((f) => !nowFields.has(f)));
+    const shipped = shippedEntries(parse);
+    const dropped = new Set(shipped.map((e) => fieldsOf(e.sec)).filter((f) => !nowFields.has(f)));
+    const nowText = new Map(seedEntries(seed).map((e) => [e.locked, e.text]));
+    const titles = new Set([...nowLocked.values()].map((sec) => foldText(sec.title).toLowerCase()));
     const lines = text.replace(/\r\n/g, '\n').split('\n');
     const have = new Set(parse(text).map((sec) => sec.locked).filter(Boolean));
+    // nothing is merged into an open fence, so an entry whose key only the merge puts back stays
+    const open = fences(lines).open >= 0;
     for (const span of entrySpans(lines).reverse())
     {
-        const [sec] = parse(lines.slice(span.start, span.end).join('\n'));
+        const block = lines.slice(span.start, span.end);
+        const [sec] = parse(block.join('\n'));
         if (!sec || (sec.locked && nowLocked.has(sec.locked))) continue;
         const name = sec.id || sec.heading;
-        const lockAt = lines.slice(span.start, span.end).findIndex((l) => LOCKED_LINE.test(l));
+        const same = shipped.filter((e) => fieldsOf(e.sec) === fieldsOf(sec));
+        const key = same.find((e) => e.sec.locked)?.sec.locked;
+        const back = Boolean(key && nowLocked.has(key) && !have.has(key));
+        const stale = dropped.has(fieldsOf(sec));
+        const untouched = stale && same.some((e) => foldText(e.sec.title) === foldText(sec.title))
+            && !ownLines(block, knownUnits([...same.map((e) => e.text), nowText.get(key) || '']), same[0]?.sec.fields || {}).length;
         const adopt = !sec.locked && [...nowLocked].find(([key, s]) => !have.has(key) && fieldsOf(s) === fieldsOf(sec));
         if (adopt)
         {
-            const idAt = lines.slice(span.start, span.end).findIndex((l) => /^\s*<!--\s*id:/.test(l));
+            const idAt = unfenced(block, ID_LINE);
             lines.splice(span.start + (idAt < 0 ? 0 : idAt) + 1, 0, `<!-- locked: ${adopt[0]} -->`);
             have.add(adopt[0]);
             out.locked.unshift(adopt[0]);
             log(`  preferences: ${rel} - ${name} is the house '${adopt[0]}' line, now locked`);
         }
-        else if (dropped.has(fieldsOf(sec)))
+        else if (untouched && !(open && back))
         {
             lines.splice(span.start, span.end - span.start);
             if (sec.id) out.retired.unshift(sec.id);
-            log(`  preferences: ${rel} - removed ${name}, a git line the seed no longer carries (unchanged since it was seeded)`);
+            log(back ? `  preferences: ${rel} - replaced ${name} with this release's text (unchanged since it was seeded)`
+                : `  preferences: ${rel} - removed ${name}, a git line the seed no longer carries (unchanged since it was seeded)`);
         }
         else if (sec.locked)
         {
-            lines.splice(span.start + lockAt, 1);
+            lines.splice(span.start + unfenced(block, LOCKED_LINE), 1);
             out.unlocked.unshift(name);
             log(`  !! preferences: ${rel} ${name} was locked as '${sec.locked}', a key the seed no longer has - its lock is dropped and the entry, changed since it was seeded, stays yours`);
         }
+        // a locked entry's title without its lock is restoreLocked's line, and an open fence has its own
+        else if (stale && !untouched && !titles.has(foldText(sec.title).toLowerCase())) log(`  !! preferences: ${rel} ${name} holds a title or lines of your own beside an older git line - it stays as it is, yours`);
     }
-    if (!out.retired.length && !out.locked.length && !out.unlocked.length) return out;
+    const held = new Set(parse(lines.join('\n')).map((sec) => sec.id));
+    out.removed = out.retired.filter((id) => held.has(id));
+    out.retired = out.retired.filter((id) => !held.has(id));
+    if (!out.retired.length && !out.removed.length && !out.locked.length && !out.unlocked.length) return out;
     if (out.retired.length)
     {
-        const at = lines.findIndex((l) => /^Retired:/.test(l));
+        const at = headLine(lines, /^Retired:/);
         const prior = at < 0 ? [] : (lines[at] as string).replace(/^Retired:\s*/, '').split(/\s*,\s*/).filter(Boolean);
         const ids = [...new Set([...prior, ...out.retired])].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
         const line = `Retired: ${ids.join(', ')}`;
@@ -118,11 +218,11 @@ function carryShippedEntries(text: string, seed: string, rel: string, log: Log):
         {
             // under Updated:, else under the title, else above the first entry - the head the capture reads it from; a doc
             // with no Updated: line had it written above its title (review 2026-10-23)
-            const updated = lines.findIndex((l) => /^Updated:/.test(l));
-            const title = lines.findIndex((l) => /^#\s+\S/.test(l));
+            const updated = headLine(lines, /^Updated:/);
+            const title = headLine(lines, /^#\s+\S/);
             const first = entrySpans(lines)[0];
             if (updated >= 0) lines.splice(updated + 1, 0, line);
-            else if (title >= 0 && (!first || title < first.start)) lines.splice(title + 1, 0, '', line);
+            else if (title >= 0) lines.splice(title + 1, 0, '', line);
             else if (first) lines.splice(first.start, 0, line, '');
             else lines.unshift(line);
         }
@@ -130,11 +230,12 @@ function carryShippedEntries(text: string, seed: string, rel: string, log: Log):
     out.text = `${lines.join('\n').replace(/\s+$/, '')}\n`;
     return out;
 }
-const LOCKED_LINE = /^\s*<!--\s*locked:\s*[a-z][a-z-]*\s*-->\s*$/;
+// A line of the doc's head, above its first entry and outside a fence; -1 when there is none.
+const headLine = (lines: string[], re: RegExp): number => unfenced(lines.slice(0, entrySpans(lines)[0]?.start ?? lines.length), re);
 
 // A locked entry is the seed's word for word (audit 2026-10-21 Q-4, ruling 'Restore it on update'): one whose fields moved
-// gets the seed's lines back under its own heading and id, and the text it held is named - or, when it held an earlier
-// seed's text for that key, it is updated to this one's. An unlocked entry under a locked one's title (the lock dropped,
+// gets the seed's lines back under its own heading and id, the user's own lines after them, and the text it held is
+// named - or, when it held an earlier seed's text for that key, it is updated to this one's. An unlocked entry under a locked one's title (the lock dropped,
 // edge 110) is named, never removed - the user's text. Returns the restored and the updated keys.
 function restoreLocked(text: string, seed: string, rel: string, log: Log): { text: string, restored: string[], updated: string[] }
 {
@@ -142,7 +243,8 @@ function restoreLocked(text: string, seed: string, rel: string, log: Log): { tex
     if (!parse) return { text, restored: [], updated: [] };
     const seedByKey = new Map(parse(seed).filter((sec) => sec.locked).map((sec) => [sec.locked, sec]));
     const seedText = new Map(seedEntries(seed).filter((e) => e.locked).map((e) => [e.locked, e.text]));
-    const shipped = new Set(shippedSections(parse).filter((sec) => sec.locked).map((sec) => `${sec.locked}\n${fieldsOf(sec)}`));
+    const entries = shippedEntries(parse).filter((e) => e.sec.locked);
+    const shipped = new Set(entries.map((e) => `${e.sec.locked}\n${fieldsOf(e.sec)}`));
     const lines = text.replace(/\r\n/g, '\n').split('\n');
     const restored = [];
     const updated = [];
@@ -154,7 +256,7 @@ function restoreLocked(text: string, seed: string, rel: string, log: Log): { tex
         if (!sec.locked)
         {
             const twin = [...seedByKey].find(([, v]) => foldText(v.title).toLowerCase() === foldText(sec.title).toLowerCase());
-            if (twin) log(`  !! preferences: ${rel} ${sec.id || sec.heading} repeats the locked '${twin[0]}' entry's title without its lock - remove it; a locked entry is never edited (preferences.js lint names it)`);
+            if (twin) log(`  !! preferences: ${rel} ${sec.id || sec.heading} repeats the locked '${twin[0]}' entry's title without its lock - move any words of your own out of it, then remove it; a locked entry is never edited (preferences.js lint names it)`);
             continue;
         }
         const want = seedByKey.get(sec.locked);
@@ -163,27 +265,41 @@ function restoreLocked(text: string, seed: string, rel: string, log: Log): { tex
         if (!moved.length) continue;
         let last = block.length;
         while (last > 1 && !(block[last - 1] as string).trim()) last--;
-        const idLine = block.find((l) => /^\s*<!--\s*id:/.test(l)) || `<!-- id: ${String(sec.id || '').toLowerCase()} -->`;
+        const idLine = block[unfenced(block, ID_LINE)] || `<!-- id: ${String(sec.id || '').toLowerCase()} -->`;
         // seedText holds the key only where seedEntries and the capture's parser agree on it; where they do not, the read throws as it always did
         const seeded = seedText.get(sec.locked);
         if (seeded === undefined) throw new TypeError("Cannot read properties of undefined (reading 'split')");
         const body = seeded.split('\n').slice(1).filter((l) => !/^\s*<!--\s*id:/.test(l));
-        lines.splice(span.start, last, (block[0] as string), idLine, ...body);
+        const known = knownUnits([seeded, ...entries.filter((e) => e.sec.locked === sec.locked).map((e) => e.text)]);
+        const own = ownLines(block.slice(0, last), known, want.fields);
+        lines.splice(span.start, last, (block[0] as string), idLine, ...body, ...(own.length ? ['', ...own] : []));
+        const count = own.filter((l) => l.trim()).length;
+        const kept = count ? `; ${count} line(s) of your own were kept` : '';
         if (shipped.has(`${sec.locked}\n${fieldsOf(sec)}`))
         {
-            log(`  preferences: ${rel} - updated the locked '${sec.locked}' entry (${sec.id || sec.heading}) to this release's text`);
+            log(`  preferences: ${rel} - updated the locked '${sec.locked}' entry (${sec.id || sec.heading}) to this release's text${kept}`);
             updated.unshift(sec.locked);
             continue;
         }
         const was = moved.map((f) => `${f}: ${sec.fields[f] === undefined ? '(none)' : sec.fields[f]}`).join('; ');
-        log(`  preferences: ${rel} - restored the locked '${sec.locked}' entry (${sec.id || sec.heading}) from the seed; it read: ${was.length > 300 ? `${was.slice(0, 299)}...` : was}`);
+        log(`  preferences: ${rel} - restored the locked '${sec.locked}' entry (${sec.id || sec.heading}) from the seed; it read: ${was}${kept}`);
         restored.unshift(sec.locked);
+    }
+    // two entries under one key: neither is the update's to remove, and either may hold words of the user's
+    const holders = new Map<string, string>();
+    for (const sec of parse(lines.join('\n')))
+    {
+        if (!sec.locked || !seedByKey.has(sec.locked)) continue;
+        const name = String(sec.id || sec.heading);
+        const first = holders.get(sec.locked);
+        if (first === undefined) holders.set(sec.locked, name);
+        else log(`  !! preferences: ${rel} ${first} and ${name} are both locked as '${sec.locked}' - move your own words out and remove one of them`);
     }
     return { text: lines.join('\n'), restored, updated };
 }
 
-// 'seeded', 'present', 'failed', or what changed, `; `-joined: 'retired <ids>', 'locked <keys>', 'unlocked <ids>',
-// 'updated <keys>', 'restored <keys>', 'merged <keys>'. An id is never reused: a merged entry takes the number past every
+// 'seeded', 'present', 'failed', or what changed, `; `-joined: 'retired <ids>', 'removed <ids>', 'locked <keys>',
+// 'unlocked <ids>', 'updated <keys>', 'restored <keys>', 'merged <keys>'. An id is never reused: a merged entry takes the number past every
 // id the doc has used, its Retired: line included.
 export function seedGitPreferences(projectRoot: string, file: string, log: Log): string
 {
@@ -207,11 +323,22 @@ export function seedGitPreferences(projectRoot: string, file: string, log: Log):
     }
     const carried = carryShippedEntries(text, seed, rel, log);
     const fixed = restoreLocked(carried.text, seed, rel, log);
-    const have = new Set([...fixed.text.matchAll(LOCKED)].map((m) => m[1]));
-    const missing = seedEntries(seed).filter((e) => e.locked && !have.has(e.locked));
-    const changed: [string, unknown[]][] = [['retired', carried.retired], ['locked', carried.locked], ['unlocked', carried.unlocked], ['updated', fixed.updated], ['restored', fixed.restored]];
-    if (!missing.length && changed.every(([, list]) => !list.length)) return 'present';
-    const used = [...fixed.text.matchAll(/^## G(\d+)\b/gm), ...(((/^Retired:\s*(.*)$/m.exec(fixed.text) || [])[1] || '').matchAll(/\bG(\d+)\b/g))].map((m) => Number(m[1]));
+    // the parser's locks: a mark quoted in a fence or mid-line is no lock
+    const parse = captureParser();
+    const have = new Set(parse ? parse(fixed.text).map((sec) => sec.locked) : [...fixed.text.matchAll(LOCKED)].map((m) => m[1]));
+    let missing = seedEntries(seed).filter((e) => e.locked && !have.has(e.locked));
+    const changed: [string, unknown[]][] = [['retired', carried.retired], ['removed', carried.removed], ['locked', carried.locked], ['unlocked', carried.unlocked], ['updated', fixed.updated], ['restored', fixed.restored]];
+    // a merged entry would land inside an open fence, unread, and every later update would add it again
+    const doc = fixed.text.split('\n');
+    const open = fences(doc).open;
+    const blocked = open >= 0 && missing.length > 0;
+    if (blocked)
+    {
+        log(`  !! preferences: ${rel} ends inside the code fence opened at line ${open + 1} - the locked entries it lacks (${missing.map((e) => e.locked).join(', ')}) are not added; close the fence, then re-run /alfred-code:update`);
+        missing = [];
+    }
+    if (!missing.length && carried.text === text && changed.every(([, list]) => !list.length)) return blocked ? 'failed' : 'present';
+    const used = [...fixed.text.matchAll(/^## G(\d+)\b/gm), ...((doc[headLine(doc, /^Retired:/)] || '').matchAll(/\bG(\d+)\b/g))].map((m) => Number(m[1]));
     let n = used.length ? Math.max(...used) : 0;
     const added = missing.map((e) => { n += 1; return e.text.replace(/^## G\d+ /, `## G${n} `).replace(/<!--\s*id:\s*g\d+\s*-->/, `<!-- id: g${n} -->`); });
     const next = added.length ? `${fixed.text.replace(/\s+$/, '')}\n\n${added.join('\n\n')}\n` : fixed.text;

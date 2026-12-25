@@ -878,7 +878,7 @@ test('edge 110: an entry that dropped its lock and weakened the rule gets the ho
     const root = project({ files: { [`${PREFS}/GIT-PREFERENCES.md`]: weakened } });
     const logs: string[] = [];
     assert.strictEqual(prefsRun(root, (m) => logs.push(m)).preferences.git, 'merged consent');
-    assert.ok(logs.some((m) => new RegExp(`!! preferences: .*GIT-PREFERENCES\\.md G\\d+ repeats the locked 'consent' entry's title without its lock - remove it`).test(m)), logs.join(' | '));
+    assert.ok(logs.some((m) => new RegExp(`!! preferences: .*GIT-PREFERENCES\\.md G\\d+ repeats the locked 'consent' entry's title without its lock - move any words of your own out of it, then remove it`).test(m)), logs.join(' | '));
     assert.match(lintOf(root).stdout, /G1 repeats the locked 'consent' entry's title without its lock/);
 });
 
