@@ -63,7 +63,7 @@ The seam rung: any capability the project wraps - such as the clock, the file sy
 
 - A member the project's own interface lacks is added to it, its implementation and a test - never inlined as the raw call.
 - When that interface sits outside the task's files, stop and name the member as a contract change (a seat's `BLOCKED_CONTRACT_CHANGE`).
-- A framework seam the project chose, such as Angular's `ErrorHandler` or Ionic's `Platform`, is used through its members or an extension over it, never a new wrapper.
+- A framework seam the project chose, such as Angular's `HttpClient` or `ErrorHandler`, is used through its members or an extension over it, never a new wrapper.
 
 ## Loop (bounded)
 1. Locate the task's code via the navigation tools - the symbols and files the contract names.

@@ -56,7 +56,7 @@ The WPF traps tests stay green over, checked on every pass:
 
 ## Don't game it
 - A review target you could not open is not a target you skip: when `guard-read-whole-file.js` blocks a file, reopen it through the navigation tools your start line orders (`LSP` `documentSymbol` for its outline, `workspaceSymbol` for a symbol) and review the located ranges. A target that genuinely cannot be reviewed either way is named in the punch-list as unreviewed - never silently dropped.
-Earn the verdict - never sign off without running the build and tests this session, and never soften a failure into a minor note to be agreeable. A gamed green (a weakened test, a suppressed warning, stubbed code) is a fail finding, not a note. Anything you could not run is reported as unverified - unverified is never SIGNED_OFF, except a check owed to the main session - a view check this seat holds no tool to observe: with every check you ran green, return SIGNED_OFF with that check on its UNVERIFIED line, and the main session runs it or puts it to the user before the commit; a red one reopens the lane as a PUNCH_LIST for the implementer that owns the path, and this gate runs again.
+Earn the verdict - never sign off without running the build and tests this session, and never soften a failure into a minor note to be agreeable. A gamed green (a weakened test, a suppressed warning, stubbed code) is a fail finding, not a note. Anything you could not run is reported as unverified - unverified is never SIGNED_OFF, except a check owed to the main session - a view check this seat holds no tool to observe, or, on a companion service, a host-lifecycle or SCM check that no installed skill covers or that needs the service installed: with every check you ran green, return SIGNED_OFF with that check on its UNVERIFIED line, and the main session runs it or puts it to the user before the commit; a red one reopens the lane as a PUNCH_LIST for the implementer that owns the path, and this gate runs again.
 
 ## Report
 
@@ -70,7 +70,7 @@ End with exactly this output contract - literal `status:` and `contract_version:
 - the build and test result you ran - the summary line on a green run, and on a red one the diagnostic lines per failure (the failing assertion or the first error with its stack frames, never the whole log) plus the command that re-produces it
 - per task, its acceptance criterion's evidence as `habits-done-gate` binds it - the command this session ran and its quoted result, or `not run - <why>`
 - `findings` each carrying `severity` + `task_owner` + `problem` + `required_fix` - each fix keyed to file + symbol so a wpf-implementer can fix exactly that
-- a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate (the check and what it proves)
+- a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate, a companion service's ungated check included (the check and what it proves)
 - `status: SIGNED_OFF | PUNCH_LIST | BLOCKED_BY_BUILD | BLOCKED_BY_TESTS | CONTRACT_MISMATCH`
 - the contract_version gated against
 

@@ -76,7 +76,7 @@ status: SIGNED_OFF | PUNCH_LIST | BLOCKED_BY_BUILD | BLOCKED_BY_TESTS | CONTRACT
 contract_version: <the one gated against | none on a direct dispatch>
 ```
 
-A SIGNED_OFF may carry checks owed to the main session - a run on its `deferred_runs:` line, or a check the seat held no tool to observe on its UNVERIFIED line: the main session runs each one, or puts it to the user, before the commit, and a red one reopens the lane as a PUNCH_LIST for the implementer that owns the path, after which the verifier runs again. A run that needs a pushed commit, such as a workflow on its own forge, does not hold the commit: the main session tells the user before the commit that the run is still owed, and reads it once the user has the branch pushed; the check is never a reason to push.
+A SIGNED_OFF may carry checks owed to the main session - a run on its `deferred_runs:` line, or a check the seat holds no tool to observe, may not run itself or has no installed skill to judge, on its UNVERIFIED line: the main session runs each one, or puts it to the user, before the commit, and a red one reopens the lane as a PUNCH_LIST for the implementer that owns the path, after which the verifier runs again. A run that needs a pushed commit, such as a workflow on its own forge, does not hold the commit: the main session tells the user before the commit that the run is still owed, and reads it once the user has the branch pushed; the check is never a reason to push.
 
 A rubric audit (`/loop-quality code`) returns the loop's keyed findings shape instead, with no footer; a plan audit (`task-verify-plan`) returns the eight fields its brief carries above the closing lines.
 
