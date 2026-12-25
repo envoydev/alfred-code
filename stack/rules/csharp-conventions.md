@@ -16,7 +16,8 @@ A compaction ends the already-in-context skip - a loaded skill outlives one only
 
 Where a FRAMEWORK or SURFACE rule attached on the same touch, its skill loads in that SAME first
 action, on top of this baseline, and that rule's list is the authority on what to load - one first
-action, not two competing ones (a WinForms `*Form.cs` edit is the case that collides here).
+action, not two competing ones (a WinForms `*Form.cs` or a WPF `*.xaml.cs` edit is the case that
+collides here).
 
 Skip the load only when it is already in context this session (some seats preload it); conventions
 are the source of truth, not recall. Writing or changing a TEST file loads `dotnet-testing` in the
