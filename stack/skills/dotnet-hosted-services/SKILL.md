@@ -78,7 +78,7 @@ protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 }
 ```
 
-Catch `OperationCanceledException` only when the stopping token actually requested it - that distinguishes a clean shutdown from a real timeout. For a worker whose failure *should* take the process down (so an orchestrator restarts it), let the exception propagate and leave the behavior on `StopHost`. The wrong move is to do neither and discover the silent stop in production.
+Catch `OperationCanceledException` only when the stopping token actually requested it - that distinguishes a clean shutdown from a real timeout. For a worker whose failure *should* take the process down (so an orchestrator restarts it), let the exception propagate and leave the behavior on `StopHost`; where the restart policy acts only on a failed exit (systemd `Restart=on-failure`), set `Environment.ExitCode = 1` before the rethrow, since the .NET 10 floor exits 0 there. The wrong move is to do neither and discover the silent stop in production.
 
 Two worker-loop consequences of the same trap:
 
