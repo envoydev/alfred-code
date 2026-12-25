@@ -14,7 +14,7 @@ node "$TMP/repo/scripts/agents-md-check.js" --root .
 
 Then read `$TMP/repo/stack/skills/habits-adjust-agents-md/SKILL.md` - the whole body, never a heading
 diff (measured: a run that skipped it and diffed the `## ` headings left every improve-mode check unrun) - and follow it inline with
-`<stack>` = the `$TMP/repo` path, written as the literal `RESOLVED` path, no shell variable, and each command in a call of its own, exactly as the sibling `configure` command's step 13: its improve mode adds the
+`<stack>` = the `$TMP/repo` path, written as the literal `RESOLVED` path, no shell variable, and each command in a call of its own, exactly as the sibling `configure` command's step 12: its improve mode adds the
 sections the template gained and OFFERS a fix for what its check reports (never in the recommended
 option - a check row is heuristic, applied only when the user picks it), an older seed's rules list (a
 `stack-rules` row) is offered for removal, the project's own prose is never overwritten, and every change is

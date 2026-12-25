@@ -1,6 +1,6 @@
 # The instruction file - its name and its place
 
-Read by `/alfred-code:init` (install phase, step 1), `/alfred-code:configure` (step 12) and `/alfred-code:update` (the
+Read by `/alfred-code:init` (install phase, step 1), `/alfred-code:configure` (step 11) and `/alfred-code:update` (the
 walk - the name alone, on its `update=` verdict): which name this project's instruction file carries - `AGENTS.md` or
 `CLAUDE.md` - and where it lives, the root or `.claude/`. Claude Code reads either name at the root and in `.claude/` alike (<https://code.claude.com/docs/en/memory>; AGENTS.md from 2.1.277, and
 only while no CLAUDE.md or CLAUDE.local.md sits beside or above it), so both are the team's call. The seed, the fill
@@ -64,7 +64,7 @@ This project has both an AGENTS.md and a CLAUDE.md. Which should the stack work 
 - '<other>' - the seed refresh, the fill and its check move to it
 ```
 
-`files=claude` and `local=yes` under `answer=agents` - update's `update=ask-local`, configure's step 12 alike:
+`files=claude` and `local=yes` under `answer=agents` - update's `update=ask-local`, configure's step 11 alike:
 
 ```ask
 Your answer was AGENTS.md, but this project's instruction file is CLAUDE.md beside a CLAUDE.local.md, which keeps any AGENTS.md unread. Keep working with CLAUDE.md?

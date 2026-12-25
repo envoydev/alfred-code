@@ -230,7 +230,7 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     'setup-plugin/references/init-role.md': 1,
     // screen B's second call - the environment rows past the first four (ALFRED_CODE_MAXIMUM_RUN_AGENTS, 2026-10-27).
     'setup-plugin/references/init-env-more.md': 1,
-    // the instruction files' place, one template per `instructions:` case - read by init's step 1 and configure's step 12
+    // the instruction files' place, one template per `instructions:` case - read by init's step 1 and configure's step 11
     // (2026-10-21); +3: the name, one per `instructions-file:` files= case (the user's ask of 2026-10-21, after 2.9.0);
     // +1: update's rename-first name ask for a never-asked .claude/CLAUDE.md install (the user's rulings of 2026-10-22).
     // +1: the CLAUDE.local.md ask over an AGENTS.md answer, never written over unasked (review 2026-10-23, finding 5).
