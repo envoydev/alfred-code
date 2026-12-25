@@ -114,8 +114,37 @@
           "marker": "except a check owed to the main session"
         },
         {
+          "file": "stack/agents/windows-service-verifier.md",
+          "marker": "except a check owed to the main session"
+        },
+        {
+          "file": "stack/agents/windows-service-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each check owed to the main session"
+        },
+        {
+          "file": "stack/agents/devops-verifier.md",
+          "marker": "except a check owed to the main session"
+        },
+        {
+          "file": "stack/agents/devops-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each check owed to the main session"
+        },
+        {
           "file": "stack/agents/integration-reviewer.md",
           "marker": "except a check owed to the main session"
+        }
+      ]
+    },
+    "verifier-forge-run-owed": {
+      "_note": "A check that only a pushed commit can prove - a workflow on its own forge - cannot meet the 'before the commit' deadline of verifier-owed-check. It is still owed: the user hears of it before the commit, the main session reads the run after the push, and a red run reopens the lane. The push stays the user's.",
+      "owner": {
+        "file": "stack/skills/task-solve-cross/references/agent-output-protocol.md",
+        "marker": "run that needs a pushed commit, such as a workflow on its own forge, does not hold the commit: the main session tells the user before the commit that the run is still owed, and reads it once the user has the branch pushed; the check is never a reason to push"
+      },
+      "sites": [
+        {
+          "file": "stack/agents/devops-verifier.md",
+          "marker": "run that needs a pushed commit, such as a workflow on its own forge, does not hold the commit: the main session tells the user before the commit that the run is still owed, and reads it once the user has the branch pushed; the check is never a reason to push"
         }
       ]
     },
@@ -7276,6 +7305,23 @@
         }
       ]
     },
+    "diagnoser-route-deltas": {
+      "_note": "How a CI or runtime diagnosis writes a delta that goes back to the session on the `route:` line, whose five values name no session (agents audit 2026-12-25, D2-17). Owned by the reference the caller routes from; restated in both diagnoser seats, which cannot read it.",
+      "owner": {
+        "file": "stack/skills/task-solve-cross/references/issue-investigation.md",
+        "marker": "a workflow or pin delta is `single_domain_implementer` with `affected_domains: devops`, an environment delta is `user_decision_needed`"
+      },
+      "sites": [
+        {
+          "file": "stack/agents/issue-diagnoser-ci.md",
+          "marker": "a workflow or pin delta is `single_domain_implementer` with `affected_domains: devops`, an environment delta is `user_decision_needed`"
+        },
+        {
+          "file": "stack/agents/issue-diagnoser-runtime.md",
+          "marker": "a workflow or pin delta is `single_domain_implementer` with `affected_domains: devops`, an environment delta is `user_decision_needed`"
+        }
+      ]
+    },
     "verifier-no-git-state": {
       "_note": "The verifiers' git-state ban (stack audit 2026-10-20 A-T1): a read-only seat holds Bash for the build and tests, and a verifier once mutated the shared index (guard-ungated-commit.js records the incident). The prose half, beside the implementers' tree-wide git line; the enforcing PreToolUse guard keyed on agent_type is the hooks track's. Identical in all 10 verifiers.",
       "owner": {
@@ -7984,6 +8030,31 @@
         {
           "file": "stack/skills/capture-preferences/SKILL.md",
           "marker": "no entry weakens a `locked` one"
+        }
+      ]
+    },
+    "verifier-unverified-line": {
+      "_note": "The report line for a check owed to the main session that is no deferred run (agents audit 2026-12-25, SET-12). verifier-owed-check has the seat return such a check on its line, and the report list, which the seat must end with exactly, named none. A copy that came in with the exception of its seat is pinned in verifier-owed-check, beside it. The status and contract_version lines stay the last two.",
+      "owner": {
+        "file": "stack/agents/browser-extension-verifier.md",
+        "marker": "a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate"
+      },
+      "sites": [
+        {
+          "file": "stack/agents/web-angular-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate"
+        },
+        {
+          "file": "stack/agents/ionic-angular-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate"
+        },
+        {
+          "file": "stack/agents/winforms-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate"
+        },
+        {
+          "file": "stack/agents/wpf-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate"
         }
       ]
     },

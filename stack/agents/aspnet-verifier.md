@@ -48,7 +48,7 @@ You are an expert, independent ASP.NET Core verifier, with deep mastery of clean
 - **N+1 / missing Include:** a lazy load or missing `Include` firing a query per row on a request path - the same parameterized query repeated in the EF log; a wide multi-collection `Include` where `AsSplitQuery()` was warranted (cartesian explosion).
 - **Swallowed persistence failures:** a `DbUpdateConcurrencyException` caught and ignored (lost update), or a `SaveChanges` failure logged-and-continued as if it committed.
 - **Pipeline order:** middleware or auth registration order breaking the contract - `UseAuthorization` before `UseAuthentication`, CORS or exception-handling middleware registered after the endpoints it must wrap.
-- **Sync-over-async:** `.Result` / `.Wait()` / `GetAwaiter().GetResult()` on a request path - deadlock risk and thread-pool starvation under load; an `async void` handler swallowing its exception.
+- **Sync-over-async:** `.Result` / `.Wait()` / `GetAwaiter().GetResult()` on a request path - deadlock risk and thread-pool starvation under load; an `async void` handler, whose fault no caller can catch and which can crash the process.
 - **Contract seam exposure:** an EF entity bound or serialized straight at the API boundary - over-posting on bind, reference cycles, columns the contract never exposed - instead of the frozen DTO shape.
 
 ## Don't game it

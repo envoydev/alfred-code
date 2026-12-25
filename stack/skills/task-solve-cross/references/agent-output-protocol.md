@@ -71,11 +71,12 @@ checked prior notes: <names | none>
 findings: <one per gap - severity + task_owner + problem + required_fix, keyed to file + symbol>
 left_running: <what the gate started and left up | none>      # the seats whose gates start something
 deferred_runs: <each slow run the gate owes the main session - command + what it proves | none>      # the verifiers whose gates name an E2E or device suite
+UNVERIFIED: <each check owed to the main session that is no deferred run - the check + what it proves | none>      # the verifiers whose sign-off names one
 status: SIGNED_OFF | PUNCH_LIST | BLOCKED_BY_BUILD | BLOCKED_BY_TESTS | CONTRACT_MISMATCH
 contract_version: <the one gated against | none on a direct dispatch>
 ```
 
-A SIGNED_OFF may carry checks owed to the main session - a run on its `deferred_runs:` line, or a check the seat held no tool to observe on its UNVERIFIED line: the main session runs each one, or puts it to the user, before the commit, and a red one reopens the lane as a PUNCH_LIST for the implementer that owns the path, after which the verifier runs again.
+A SIGNED_OFF may carry checks owed to the main session - a run on its `deferred_runs:` line, or a check the seat held no tool to observe on its UNVERIFIED line: the main session runs each one, or puts it to the user, before the commit, and a red one reopens the lane as a PUNCH_LIST for the implementer that owns the path, after which the verifier runs again. A run that needs a pushed commit, such as a workflow on its own forge, does not hold the commit: the main session tells the user before the commit that the run is still owed, and reads it once the user has the branch pushed; the check is never a reason to push.
 
 A rubric audit (`/loop-quality code`) returns the loop's keyed findings shape instead, with no footer; a plan audit (`task-verify-plan`) returns the eight fields its brief carries above the closing lines.
 

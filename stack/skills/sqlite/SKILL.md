@@ -28,7 +28,7 @@ Not the cross-engine schema and transaction rules - those are the hub skill, loa
 
 ## PRAGMAs and typing
 
-- `PRAGMA foreign_keys=ON` on **every connection** - FK enforcement is OFF by default.
+- `PRAGMA foreign_keys=ON` on **every connection** whose library or connection string you do not know to turn it on - FK enforcement is OFF by default in a plain SQLite build. The `e_sqlite3` library that .NET's `Microsoft.Data.Sqlite` brings in by default has it on, unless the connection string says `Foreign Keys=False`; the PRAGMA does no harm there.
 - SQLite is dynamically typed (type *affinity*, not strict) - a column will accept any type. Declare `STRICT` tables (3.37+) to enforce the declared types.
 - No native boolean or date/time type: store dates as ISO-8601 `TEXT` or epoch `INTEGER`, booleans as `0`/`1`. Sort/compare accordingly.
 

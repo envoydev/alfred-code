@@ -70,7 +70,7 @@ const returnUrl: string = this.route.snapshot.queryParams['returnUrl'] ?? '/';
 this.router.navigateByUrl(
   returnUrl.startsWith('/') && !returnUrl.startsWith('//') ? returnUrl : '/');
 ```
-- `target="_blank"` needs `rel="noopener"` (modern browsers mostly default it, but be explicit) or the opened page can drive `window.opener`.
+- A `window.open` call with no `noopener`, or a `target="_blank"` link with `rel="opener"`, lets the opened page drive `window.opener` (a plain `target="_blank"` link implies `noopener` in current browsers; write `rel="noopener"` out where the app supports an older one).
 - Validate route and query params before they reach a request or a DOM sink.
 
 ## Dependencies and supply chain

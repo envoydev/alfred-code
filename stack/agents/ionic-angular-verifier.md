@@ -1,6 +1,6 @@
 ---
 name: ionic-angular-verifier
-description: "Use once every ionic-angular-implementer task has landed: a read-only gate over the assembled Ionic/Capacitor work against the plan and TS quality that reruns ionic build/test, defers the device E2E (deferred_runs), returns a punch-list. Do NOT use to fix or verify web Angular or extensions."
+description: "Use once every ionic-angular-implementer task has landed: a read-only gate on the Ionic/Capacitor work against the plan and TS quality; reruns ionic build/test, defers the device E2E (deferred_runs), returns a punch-list. Do NOT use to fix, or for web Angular (web-angular-verifier) or extensions."
 tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: xhigh
@@ -71,6 +71,7 @@ End with exactly this output contract - literal `status:` and `contract_version:
 - the build and test result you ran - the summary line on a green run, and on a red one the diagnostic lines per failure (the failing assertion or the first error with its stack frames, never the whole log) plus the command that re-produces it
 - per task, its acceptance criterion's evidence as `habits-done-gate` binds it - the command this session ran and its quoted result, or `not run - <why>`
 - `findings` each carrying `severity` + `task_owner` + `problem` + `required_fix` - each fix keyed to file + symbol so an ionic-angular-implementer can fix exactly that
+- a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate that no `deferred_runs:` entry covers (the check and what it proves)
 - `status: SIGNED_OFF | PUNCH_LIST | BLOCKED_BY_BUILD | BLOCKED_BY_TESTS | CONTRACT_MISMATCH`
 - the contract_version gated against
 

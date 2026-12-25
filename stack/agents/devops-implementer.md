@@ -1,6 +1,6 @@
 ---
 name: devops-implementer
-description: "Use to build ONE task from a devops-solution-designer plan: the Dockerfiles, compose services, GitHub Actions workflows, deploy pipelines, env templates and Aspire AppHost wiring it names, validated locally. Do NOT use without a task + contract, to redesign or verify, or to diagnose red CI."
+description: "Use to build ONE task from a devops-solution-designer plan: the Dockerfiles, compose, GitHub Actions workflows, deploy pipelines, env templates and Aspire AppHost wiring it names, validated locally. Do NOT use without a task + contract, to redesign or verify, or for red CI (issue-diagnoser-ci)."
 tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Edit, Write, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: medium

@@ -69,6 +69,7 @@ End with exactly this output contract - literal `status:` and `contract_version:
 - the build and test result you ran - the summary line on a green run, and on a red one the diagnostic lines per failure (the failing assertion or the first error with its stack frames, never the whole log) plus the command that re-produces it
 - per task, its acceptance criterion's evidence as `habits-done-gate` binds it - the command this session ran and its quoted result, or `not run - <why>`
 - `findings` each carrying `severity` + `task_owner` + `problem` + `required_fix` - each fix keyed to file + symbol so a browser-extension-implementer can fix exactly that
+- a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate that no `deferred_runs:` entry covers (the check and what it proves)
 - `status: SIGNED_OFF | PUNCH_LIST | BLOCKED_BY_BUILD | BLOCKED_BY_TESTS | CONTRACT_MISMATCH`
 - the contract_version gated against
 
