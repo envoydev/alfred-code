@@ -171,6 +171,8 @@ test('task-implement: the mode, approval, fifth-red, FAILED, scope and reviewer 
     assert.deepStrictEqual(opts('Approve - build task 1 (Recommended)'), ['Approve - build task 1 (Recommended)', 'Changes needed']);
     assert.match(text, /after the FIFTH red run of one task's gate the next act is ONE ask, never a sixth run - the mark on 'Keep fixing inline' when the last red run changed, else on the resolver seat \(or 'Stop' where the project installed none\), listed first/);
     assert.deepStrictEqual(opts('Keep fixing inline (Recommended)'), ['Keep fixing inline (Recommended)', 'Hand it to a resolver seat', 'Stop']);
+    assert.match(text, /listed first\. Under auto-run it comes once: after five more red runs the task has failed \(step 4\)/, 'the ask carries its own bound');
+    assert.match(flat(read('stack/skills/task-solve/references/step-mechanics.md')), /the pick gets at most five more red runs of the gate.*?the route is over: the task is kept apart, and that ask is not put again/, 'under auto-run the pick has an end');
     assert.deepStrictEqual(opts('Stop and report (Recommended)'), ['Stop and report (Recommended)', 'Continue inline', 'Resolver seat', 'Revert']);
     assert.match(text, /ends the turn with ONE ask before any further run or edit/);
     assert.deepStrictEqual(opts('Leave it for later (Recommended)'), ['Leave it for later (Recommended)', 'Add it to the plan']);
@@ -488,6 +490,8 @@ test('SKF-04: the upgrade has one auto mode, and its hard stop waits for the use
     assert.match(t, /\*\*Under auto-run the gate is answered, not skipped - and only when the user turned auto-run on, the hook's contract in context\.\*\*/);
     assert.match(t, /the old `--auto`, 'auto mode' or `auto-mode` wording starts nothing, and the gate stands/);
     assert.match(t, /Hard stops, auto-run included:/);
+    assert.ok(t.includes('Under auto-run nothing more runs and no ask is put: the lines below the options say where they go. In any other run stop and put it through ONE AskUserQuestion'), 'the ask is the attended run\'s');
+    assert.match(t, /commit: held - the diff is uncommitted Left for you: none/, 'the report has the line a hard stop goes on');
     assert.match(t, /Under auto-run put the same options with the safe one marked `\(Recommended\)`, the question opening 'waits for you: a hard stop\.' - auto-run never answers it\./);
     // the attended ask keeps its mark, and the modes paragraph is untouched
     assert.match(t, /- 'Re-plan from this stage \(Recommended\)' - .* - 'Roll back to the last stage's rollback point' - .* - 'Stop here' - /);

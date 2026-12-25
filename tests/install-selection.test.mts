@@ -18,6 +18,7 @@ import { compareVersions } from '../scripts/install/source.mts';
 import { stampPath } from '../scripts/install/stamp-command.mts';
 import { formerCore, placement } from '../scripts/plugin-placement.mts';
 import { POSIX_ONLY, seedRun, stepAt as itemAt } from '../scripts/seed-sandbox.mts';
+import { realLong } from '../scripts/test-paths.mts';
 import { computeClosure, emitSelectionFile } from '../scripts/stack-select-command.mts';
 import type { Graph } from '../scripts/stack-select-command.mts';
 import recommendations from '../meta/recommendations.json' with { type: 'json' };
@@ -1186,4 +1187,181 @@ test('respellRosterSeats: a core-prefixed seat in the roster becomes bare, other
     assert.match(text, /^aspnet-verifier, aspnet-implementer, house-wpf:wpf-implementer, my-own-seat$/m, text);
     assert.match(text, /dispatch alfred-code:aspnet-verifier never/, 'only the seats line is re-spelled');
     assert.equal(sel.respellRosterSeats({ projectRoot, core: 'alfred-code' }), 0, 'a re-run changes nothing');
+});
+
+// The captures of 3.11.0 to 3.28.0 stamped 'no guard' into the inventory's two desktop rows, and only a capture rewrites that
+// doc. The old rows here are today's rows of the capture's map with the old words back in, so the update must end in the map.
+const DESKTOP_NOW = fs.readFileSync(path.join(ROOT_DIR, 'stack', 'skills', 'capture-awareness', 'references', 'agents.md'), 'utf8').split(/\r?\n/).filter((l) => /^- `(?:windows|macos)-desktop` - /.test(l));
+const DESKTOP_OLD = DESKTOP_NOW.map((l) => l.replace('with at most the web-command guard in front of it', 'with no guard in front of it'));
+const OWN_ROW = "- `my-desktop` - `Shell` runs any command with no guard in front of it - only on the user's ask";
+const inventory = (rows: string[], eol = '\n'): string => ['# Agents awareness', '', '## Notes', ...DESKTOP_OLD, '', '## MCP routing', ...rows, OWN_ROW, '', '## Plugins', 'none', ''].join(eol);
+const DESKTOP_DOC = '.alfred/docs/awareness/AGENTS-AWARENESS.md';
+const desktopRun = (text: string | null) =>
+{
+    const projectRoot = path.join(TMP, `desktop-${seq++}`);
+    const file = path.join(projectRoot, ...DESKTOP_DOC.split('/'));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (text !== null) fs.writeFileSync(file, text);
+    const logs: string[] = [];
+    const notes: string[] = [];
+    const run = (): number => sel.respellDesktopRows({ projectRoot, docsPath: '.alfred/docs', log: (m) => logs.push(m), note: (m) => notes.push(m) });
+    return { file, logs, notes, run };
+};
+
+test('respellDesktopRows: the two old rows end as the capture writes them now, line ends kept, and a second run changes nothing', () =>
+{
+    assert.strictEqual(DESKTOP_NOW.length, 2);
+    DESKTOP_NOW.forEach((l, i) => assert.notStrictEqual(l, DESKTOP_OLD[i], 'the map holds the new words'));
+    for (const eol of ['\n', '\r\n'])
+    {
+        const { file, logs, notes, run } = desktopRun(inventory(DESKTOP_OLD, eol));
+        assert.strictEqual(run(), 2);
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), inventory(DESKTOP_NOW, eol), 'only the two generated rows change');
+        assert.deepStrictEqual(logs, [`  desktop rows: ${DESKTOP_DOC} - 2 row(s) now name the web-command guard`]);
+        assert.strictEqual(run(), 0);
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), inventory(DESKTOP_NOW, eol));
+        assert.strictEqual(logs.length, 1);
+        assert.deepStrictEqual(notes, []);
+    }
+});
+
+test('respellDesktopRows: a reworded phrase is left alone, and the user\'s other words in a row stay', () =>
+{
+    const reworded = DESKTOP_OLD.map((l) => l.replace('with no guard in front of it', 'with no guard at all'));
+    const left = desktopRun(inventory(reworded));
+    assert.strictEqual(left.run(), 0);
+    assert.strictEqual(fs.readFileSync(left.file, 'utf8'), inventory(reworded));
+    assert.deepStrictEqual([...left.logs, ...left.notes], []);
+    const added = desktopRun(inventory(DESKTOP_OLD.map((l) => `${l} Ask me first.`)));
+    assert.strictEqual(added.run(), 2);
+    assert.strictEqual(fs.readFileSync(added.file, 'utf8'), inventory(DESKTOP_NOW.map((l) => `${l} Ask me first.`)));
+});
+
+test('respellDesktopRows: no doc says nothing, and a doc that cannot be read or written ends in a note', (t) =>
+{
+    const none = desktopRun(null);
+    assert.strictEqual(none.run(), 0);
+    assert.deepStrictEqual([...none.logs, ...none.notes], []);
+    const folder = desktopRun(null);
+    fs.mkdirSync(folder.file);
+    assert.strictEqual(folder.run(), 0);
+    assert.match(folder.notes.join('\n'), /AGENTS-AWARENESS\.md .*could not be updated .*re-run \/capture-awareness/);
+    const held = desktopRun(inventory(DESKTOP_OLD));
+    t.mock.method(fs, 'writeFileSync', () => { throw new Error('write refused'); });
+    assert.strictEqual(held.run(), 0);
+    t.mock.restoreAll();
+    assert.strictEqual(fs.readFileSync(held.file, 'utf8'), inventory(DESKTOP_OLD));
+    assert.match(held.notes.join('\n'), /could not be updated \(write refused\)/);
+    assert.deepStrictEqual(held.logs, []);
+});
+
+test('respellDesktopRows: a byte that is not UTF-8 elsewhere in the doc stays as it was', () =>
+{
+    // 0xE9 alone is no UTF-8: a utf8 round trip writes U+FFFD over it
+    const doc = (rows: string[]): Buffer => Buffer.concat([Buffer.from([0xe9, 0x0a]), Buffer.from(inventory(rows)), Buffer.from([0xff])]);
+    const { file, run } = desktopRun('');
+    fs.writeFileSync(file, doc(DESKTOP_OLD));
+    assert.strictEqual(run(), 2);
+    assert.deepStrictEqual(fs.readFileSync(file), doc(DESKTOP_NOW));
+});
+
+test('respellDesktopRows: a write that fails midway keeps the old doc and leaves no temp file', (t) =>
+{
+    const { file, notes, run } = desktopRun(inventory(DESKTOP_OLD));
+    const real = fs.writeFileSync;
+    t.mock.method(fs, 'writeFileSync', (at: string, data: Buffer | string) =>
+    {
+        real(at, data.slice(0, 10));
+        throw new Error('disk full');
+    });
+    assert.strictEqual(run(), 0);
+    t.mock.restoreAll();
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), inventory(DESKTOP_OLD), 'the doc is not truncated');
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(file)), [path.basename(file)]);
+    assert.match(notes.join('\n'), /could not be updated \(disk full\)/);
+});
+
+test('respellDesktopRows: the doc keeps its file mode, and a linked doc stays a link with the real file written', POSIX_ONLY, () =>
+{
+    const { file, run } = desktopRun(null);
+    const real = path.join(TMP, `desktop-target-${seq++}.md`);
+    fs.writeFileSync(real, inventory(DESKTOP_OLD));
+    fs.chmodSync(real, 0o664);
+    fs.symlinkSync(real, file);
+    assert.strictEqual(run(), 2);
+    assert.ok(fs.lstatSync(file).isSymbolicLink(), 'still a link');
+    assert.strictEqual(fs.readFileSync(real, 'utf8'), inventory(DESKTOP_NOW));
+    assert.strictEqual(fs.statSync(real).mode & 0o777, 0o664);
+});
+
+test('respellDesktopRows: a read-only doc stays as it is and ends in a note', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'chmod does not stop this user' }, () =>
+{
+    const { file, logs, notes, run } = desktopRun(inventory(DESKTOP_OLD));
+    fs.chmodSync(file, 0o444);
+    assert.strictEqual(run(), 0);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), inventory(DESKTOP_OLD));
+    assert.strictEqual(fs.statSync(file).mode & 0o777, 0o444);
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(file)), [path.basename(file)]);
+    assert.match(notes.join('\n'), /could not be updated \(EACCES.*re-run \/capture-awareness/);
+    assert.deepStrictEqual(logs, []);
+});
+
+test('respellDesktopRows: a heading or a row inside a fenced block is quoted text and stays', () =>
+{
+    for (const fence of ['```', '~~~', '````'])
+    {
+        const inner = fence === '````' ? ['```'] : [];
+        const quoted = [fence, ...inner, '## MCP routing', ...DESKTOP_OLD, ...inner, fence];
+        const doc = (rows: string[]): string => ['# Agents awareness', '', ...quoted, '', '## MCP routing', ...quoted, ...rows, ''].join('\n');
+        const { file, run } = desktopRun(doc(DESKTOP_OLD));
+        assert.strictEqual(run(), 2, fence);
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), doc(DESKTOP_NOW), fence);
+    }
+});
+
+test('respellDesktopRows: a fence line with an info string does not close the block it sits in', () =>
+{
+    const quoted = ['```', '```md', ...DESKTOP_OLD, '```'];
+    const doc = (rows: string[]): string => ['# Agents awareness', '', '## MCP routing', ...quoted, ...rows, ''].join('\r\n');
+    const { file, run } = desktopRun(doc(DESKTOP_OLD));
+    assert.strictEqual(run(), 2);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), doc(DESKTOP_NOW));
+});
+
+test('respellDesktopRows: a temp file this run did not make is left as it is', () =>
+{
+    const { file, notes, run } = desktopRun(inventory(DESKTOP_OLD));
+    const temp = `${realLong(file)}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, 'not the run\'s');
+    assert.strictEqual(run(), 0);
+    assert.strictEqual(fs.readFileSync(temp, 'utf8'), 'not the run\'s');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), inventory(DESKTOP_OLD));
+    assert.match(notes.join('\n'), /could not be updated \(EEXIST/);
+});
+
+test('respellDesktopRows: a row that holds the phrase twice has both replaced, so a second run finds nothing', () =>
+{
+    const twice = (rows: string[]): string => inventory(rows.map((l) => `${l} Again: ${l.slice(l.indexOf(l.includes('`Shell` runs') ? '`Shell` runs' : '`App`\'s `launch_executable`'))}`));
+    const { file, run } = desktopRun(twice(DESKTOP_OLD));
+    assert.strictEqual(run(), 2);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), twice(DESKTOP_NOW));
+    assert.strictEqual(run(), 0);
+});
+
+test('an update over an install whose inventory holds the old desktop rows writes the new ones', POSIX_ONLY, () =>
+{
+    const { steps, outs } = seedRun(['install', 'update', 'update'], 'skill csharp\nrule markdown-docs\nhook none\n', {
+        plugins: JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]),
+        args: [['--scope', 'project'], ['--scope', 'project', '--installed-only'], ['--scope', 'project', '--installed-only']],
+        each: (repo, i) =>
+        {
+            const file = path.join(repo, ...DESKTOP_DOC.split('/'));
+            if (i === 0) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, inventory(DESKTOP_OLD)); }
+            return fs.readFileSync(file, 'utf8');
+        },
+    });
+    assert.strictEqual(steps[1], inventory(DESKTOP_NOW), itemAt(outs, 1));
+    assert.match(itemAt(outs, 1), /desktop rows: \.alfred\/docs\/awareness\/AGENTS-AWARENESS\.md - 2 row\(s\)/);
+    assert.strictEqual(steps[2], steps[1]);
+    assert.doesNotMatch(itemAt(outs, 2), /desktop rows:/, 'a second update finds nothing');
 });

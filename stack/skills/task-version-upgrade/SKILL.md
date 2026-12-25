@@ -69,7 +69,7 @@ Both write routes refused the approval stamp: <the refusal>.
 - 'Run this stage inline' - no dispatch, no stamp
 ```
 
-Per stage, in the plan's order, in the mode the gate's answer chose: through the seats, dispatch the domain **implementer (sonnet/medium)** with the stage as a scoped brief (trivial manifest bumps: edit inline); in this session, make the stage's edits here (no approval stamp needed - nothing dispatches); run the stage's verification (build + tests); a red routes to the matching **resolver (sonnet/high)** for that stack - the seat covering build errors, or the one covering test failures, matched from your installed agents; with none matching, resolve the red inline and say so; gate green before the next stage. Hard stops, auto-run included: a resolver returning BLOCKED_CONTRACT_CHANGE, a stage that stays red after its resolver pass, or reality contradicting the plan - stop and put it through ONE AskUserQuestion, never push through or skip a stage gate:
+Per stage, in the plan's order, in the mode the gate's answer chose: through the seats, dispatch the domain **implementer (sonnet/medium)** with the stage as a scoped brief (trivial manifest bumps: edit inline); in this session, make the stage's edits here (no approval stamp needed - nothing dispatches); run the stage's verification (build + tests); a red routes to the matching **resolver (sonnet/high)** for that stack - the seat covering build errors, or the one covering test failures, matched from your installed agents; with none matching, resolve the red inline and say so; gate green before the next stage. Hard stops, auto-run included: a resolver returning BLOCKED_CONTRACT_CHANGE, a stage that stays red after its resolver pass, or reality contradicting the plan. Under auto-run nothing more runs and no ask is put: the lines below the options say where they go. In any other run stop and put it through ONE AskUserQuestion, never push through or skip a stage gate:
 
 ```ask
 Stage <N> hit a hard stop: <the resolver's BLOCKED_CONTRACT_CHANGE | the red that stayed | what contradicts the plan>.
@@ -79,6 +79,7 @@ Stage <N> hit a hard stop: <the resolver's BLOCKED_CONTRACT_CHANGE | the red tha
 ```
 
 Under auto-run put the same options with the safe one marked `(Recommended)`, the question opening 'waits for you: a hard stop.' - auto-run never answers it.
+ They go in the close's `Left for you:` lines, never in an AskUserQuestion call, which the ask hook refuses while auto-run is on: nothing more runs, the landed stages stay, the tree stays as the stop left it, and step 6 reports the stop.
 
 ### 6. VERIFY + REPORT
 Full suite green at the end; on a large upgrade, optionally the domain **verifier (sonnet/xhigh)** over the assembled result. Report: current -> target, stages landed and what each changed, runtime-break checks done, anything deferred or user-declined, the rollback points, and the commit line. If the run stopped early: which stage, why, and the state it left. Shaped like:
@@ -90,6 +91,7 @@ Full suite green at the end; on a large upgrade, optionally the domain **verifie
 runtime-break checks: serializer defaults reviewed, zero [Obsolete] warnings left
 deferred: FluentAssertions major (user-declined)
 commit: held - the diff is uncommitted
+Left for you: none (after a hard stop under auto-run: the stop and its options, the safe one marked)
 ```
 
 Then the commit decision, ONE AskUserQuestion once the report prints (an early stop asks it too when a stage landed):

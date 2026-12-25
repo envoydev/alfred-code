@@ -25,7 +25,7 @@ public sealed class StripePaymentAdapter(StripeClient stripe) : IPaymentGateway
 {
     public async Task<PaymentResult> ChargeAsync(Money amount, CardToken token, CancellationToken ct)
     {
-        var intent = await stripe.PaymentIntents.CreateAsync(new()
+        var intent = await stripe.V1.PaymentIntents.CreateAsync(new()
         {
             Amount = amount.ToMinorUnits(),
             Currency = amount.Currency.Code.ToLowerInvariant(),

@@ -155,12 +155,13 @@ const CROSS_READS: Record<string, string> = {
     'review-code -> capture-preferences/scripts/preferences.js': 'SKF-14',
     'task-verify-code -> capture-preferences/scripts/preferences.js': 'SKF-14',
     'task-verify-code -> habits-commit-checkpoint/scripts/receipt.js': 'commit-gate-receipt',
+    'mode-output-scoring -> task-version-upgrade/references/upgrade-playbooks.md': 'MOS-02',
 };
 test('SKF-13: every cross-folder skill read is a registered exception', () =>
 {
     const dir = path.join(ROOT, 'stack/skills');
     const names = new Set(fs.readdirSync(dir));
-    const re = /(?:\.claude\/skills\/|\.\.\/|(?<![\w.-])skills\/)([a-z0-9-]+)\/((?:references|scripts|assets)\/[A-Za-z0-9_./-]*[A-Za-z0-9_-]|SKILL\.md)/g;
+    const re = /(?:\.claude\/skills\/|\.\.\/|(?<![\w.-])skills\/|skill:)([a-z0-9-]+)\/((?:references|scripts|assets)\/[A-Za-z0-9_./-]*[A-Za-z0-9_-]|SKILL\.md)/g;
     const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? walk(path.join(d, e.name)) : /\.(md|js|mts)$/.test(e.name) ? [path.join(d, e.name)] : []);
     const seen = new Set<string>();
@@ -441,12 +442,12 @@ test('RU-17: the map clause is written only with the map, and the always-on meas
 });
 
 // HK-16 sent the desktop rows' receipt to the denial's own lines; complexity stage 1 (B12) retired the guard, so each row
-// keeps its launcher on the user's ask and names no guard or receipt.
-test('HK-16 / stage 1 B12: the desktop server rows keep the launchers on the user\'s ask, naming no guard', () =>
+// keeps its launcher on the user's ask and names neither.
+test('HK-16 / stage 1 B12: the desktop server rows keep the launchers on the user\'s ask, naming no retired guard', () =>
 {
     const t = flat(read('stack/skills/capture-awareness/references/agents.md'));
     assert.doesNotMatch(t, /DESKTOP-EXEC-ALLOW|house guard|the lines the denial prints/, 'no retired guard or receipt');
-    assert.strictEqual(t.split('with no guard in front of it - only on the user\'s ask').length - 1, 2, 'both desktop rows');
+    assert.strictEqual(t.split('with at most the web-command guard in front of it - only on the user\'s ask').length - 1, 2, 'both desktop rows');
 });
 
 test('SKC-24: the four rule-forced or preloaded habits leave the / menu and keep their description', () =>

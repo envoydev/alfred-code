@@ -55,8 +55,9 @@ or you pay for the wrong tool:
   other, what is affected, what targets a project has. Use `nx show projects` / `nx graph` /
   `nx affected` - and only these - for those.
 - **The navigation tools = code symbols** (micro): where a symbol is defined, who calls it, its type. Use
-  their symbol and reference lookups, which resolve across projects because Nx's `tsconfig`
-  path mappings let the language server follow `@org/lib` imports.
+  their symbol and reference lookups, which resolve across projects because the workspace links them - package-manager
+  workspaces with `tsconfig` project references, or `tsconfig` path mappings in an older workspace - so the
+  language server follows `@org/lib` imports.
 - Never reach for the graph to find a caller (that is the navigation tools' job), and never grep code to compute the
   affected set (that is Nx). Nx knows implicit dependencies and the task pipeline no language server
   sees; the navigation tools know symbol callers Nx has no concept of.
@@ -64,7 +65,8 @@ or you pay for the wrong tool:
 ## Scaffold and enforce boundaries
 - Generate with `nx generate`, using the plugin for the project's own framework (`nx list` shows the
   installed ones: `nx g @nx/js:lib`, or `nx g @nx/angular:library` in an Angular workspace) rather than
-  hand-authoring boilerplate - the generator wires `project.json`, the path mapping, and tags correctly
+  hand-authoring boilerplate - the generator wires the project's configuration (`project.json`, or
+  `package.json` alone in a workspace on project references), its link to the other projects and its tags correctly,
   and is far cheaper than emitting the files by hand. Preview first - `nx g <generator> <name> --dry-run`
   lists the files it would write; then run it and close on `nx affected -t lint` with its result line.
 - Enforce module boundaries with tags: set `tags` on each project and turn on the
@@ -78,7 +80,7 @@ or you pay for the wrong tool:
   with the CLI above rather than passing `--no-minimal` to expose them) and prune tools with
   `--tools` globs so its schemas do not bloat every request; reserve it for Nx Cloud connectivity
   and running processes, not workspace analysis.
-- Never run `npx nx configure-ai-agents` yourself: it rewrites `CLAUDE.md` / `AGENTS.md` and adds third-party agent skills and an MCP entry. Name it to the user, who reviews what it writes before running it.
+- Never run `npx nx configure-ai-agents` yourself: it edits the agent files this project owns. It adds a third-party plugin marketplace, plugins that carry skills and an MCP server, and sandbox entries to `.claude/settings.json`, and it takes the Nx block an older version wrote out of `CLAUDE.md` / `AGENTS.md`. Name it to the user, who reads the diff it leaves before keeping it.
 
 ## Keep the output quiet
 - Nx output is context you pay for: a recent Nx already runs `--output-style=summary` when it detects

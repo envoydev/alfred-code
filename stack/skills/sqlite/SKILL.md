@@ -43,8 +43,8 @@ PRAGMA synchronous = NORMAL;
 
 ## Schema changes
 
-- `ALTER TABLE` is limited to `RENAME`, `ADD COLUMN`, `DROP COLUMN` (3.35+, but blocked on a column that is part of a PK, UNIQUE, indexed, named in a partial index's `WHERE`, in a table CHECK or another column's CHECK, in an FK, in a generated-column expression, or used by a trigger or view), and toggling a column's `NOT NULL` (3.53+).
-- Any other change - retype a column, reorder, add other constraints - needs the documented 12-step rebuild, in this order (skipping steps is how FK enforcement and views silently break):
+- `ALTER TABLE` is limited to `RENAME`, `ADD COLUMN`, `DROP COLUMN` (3.35+, but blocked on a column that is part of a PK, UNIQUE, indexed, named in a partial index's `WHERE`, in a table CHECK or another column's CHECK, in an FK, in a generated-column expression, or used by a trigger or view), and adding or dropping a `NOT NULL` or `CHECK` constraint (3.53+).
+- Any other change - retype a column, reorder, add a `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint - needs the documented 12-step rebuild, in this order (skipping steps is how FK enforcement and views silently break):
   1. `PRAGMA foreign_keys=OFF` (outside the transaction).
   2. Begin a transaction.
   3. Save the SQL of the table's indexes, triggers, and views (query `sqlite_schema`).
@@ -94,4 +94,4 @@ PRAGMA foreign_keys=ON;                           -- step 12
 
 ## Backup
 
-The database is a single file: copy it while idle, or use the online backup API / `VACUUM INTO 'backup.db'` for a consistent copy of a live database.
+In WAL mode the database is the file plus its `-wal`, and committed rows can still sit in the `-wal`: a copy of the main file alone can lose them. Copy the file only when every connection is closed and no `-wal` is left, or use the online backup API / `VACUUM INTO 'backup.db'` for a consistent copy of a live database.

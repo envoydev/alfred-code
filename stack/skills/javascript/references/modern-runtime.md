@@ -11,17 +11,17 @@ Loaded from the `javascript` skill when choosing language features or dates/deco
 - Iterator helpers (ES2025): `.map`/`.filter`/`.take`/`.drop`/`.flatMap`/`.reduce`/`.toArray` on any iterator - lazy pipelines without materializing intermediate arrays; prefer over eager chains on large or infinite sequences.
 - Set methods (ES2025): `union`, `intersection`, `difference`, `symmetricDifference`, `isSubsetOf`/`isSupersetOf`/`isDisjointFrom` - retire hand-rolled set logic.
 - `Promise.try` (sync-or-async wrapping), `RegExp.escape` (safe user-string interpolation into regexes), top-level await in ESM.
-- Explicit resource management: `using` / `await using` (TS 5.2+, Node 24+, not yet in Safari; spec-wise ES2027) for deterministic cleanup of disposables.
+- Explicit resource management: `using` / `await using` (TS 5.2+, Node 24+, Safari 27.3+; spec-wise ES2027) for deterministic cleanup of disposables.
 
 Unlearn on sight: `var`, the `arguments` object, `require`/`module.exports` in new code, JSON-round-trip cloning, `apply`-based max/min, moment.js, hand-rolled deep equality for grouping, IIFE module patterns.
 
 ## Temporal - dates are solved
 
-Temporal is ES2027 (Stage 4, March 2026): Node 26 and current Firefox/Chrome/Edge ship it unflagged; Safari is the one remaining gap. Use it freely server-side; on the frontend feature-detect `globalThis.Temporal` and lazy-load `@js-temporal/polyfill` for Safari (keep the polyfill unconditionally only when Safari share is high). Treat moment.js, luxon, and for most new code date-fns/dayjs as legacy; `Date` coexists but is legacy for new code.
+Temporal is ES2027 (Stage 4, March 2026): Node 26, Chrome / Edge 144, Firefox 139 and Safari 27.3 ship it unflagged. Use it freely server-side; on the frontend feature-detect `globalThis.Temporal` and lazy-load `@js-temporal/polyfill` where it is missing - an older Safari first (keep the polyfill unconditionally only when that share is high). Treat moment.js, luxon, and for most new code date-fns/dayjs as legacy; `Date` coexists but is legacy for new code.
 
 ## Decorators - two incompatible systems
 
-Standard TC39 decorators (TS 5.0+, no flag): value + context object, no parameter decorators, no automatic metadata. Legacy (`experimentalDecorators` + `emitDecoratorMetadata` + reflect-metadata) is what Angular and NestJS still require. Rule: new standalone TS uses standard decorators; Angular/Nest projects keep the legacy flags on; never mix the two systems in one codebase.
+Standard TC39 decorators (TS 5.0+, no flag): value + context object, no parameter decorators, no automatic metadata. Legacy `experimentalDecorators` is what Angular and NestJS still require; NestJS also needs `emitDecoratorMetadata` and reflect-metadata, Angular neither. Rule: new standalone TS uses standard decorators; an Angular or Nest project keeps the legacy flags its framework needs; never mix the two systems in one codebase.
 
 ## Modules - the current mechanics
 

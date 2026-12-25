@@ -14,20 +14,21 @@ Trimming and Native AOT are usually not worth it for a service: AOT restricts re
 
 ## The install script (both runtimes)
 
-```powershell
-sc.exe create "Contoso Ingest Service" `
-    binpath= "\"C:\Services\Contoso\Contoso.Ingest.exe\"" `
-    start= delayed-auto `
-    obj= "DOMAIN\svcContoso$" `
+```bat
+sc.exe create "Contoso Ingest Service" ^
+    binpath= "\"C:\Services\Contoso\Contoso.Ingest.exe\"" ^
+    start= delayed-auto ^
+    obj= "DOMAIN\svcContoso$" ^
     DisplayName= "Contoso Ingest"
 sc.exe description "Contoso Ingest Service" "Ingests and normalizes partner feeds."
 sc.exe config "Contoso Ingest Service" depend= "MSSQL$INST01"
 sc.exe failure "Contoso Ingest Service" reset= 86400 actions= restart/60000/restart/60000/restart/60000
+sc.exe failureflag "Contoso Ingest Service" 1
 ```
 
-- `sc.exe` demands a space after each `=`; the binpath carries escaped inner quotes - that IS the unquoted-path fix.
+- `sc.exe` demands a space after each `=`; the binpath carries escaped inner quotes - that IS the unquoted-path fix. Run it as a `.cmd` file: PowerShell does not take `\"` as an escaped quote and expands the `$INST01` in `MSSQL$INST01`, so there the same lines give a broken binpath and the wrong dependency.
 - `New-Service` / `Set-Service` are equivalents but cannot set a gMSA - use `sc.exe config obj= "DOMAIN\gmsa$" password= ""` for that.
-- Recovery (`sc.exe failure`) fires only on non-zero exits - pair it with the exit-code discipline in the skill.
+- Recovery (`sc.exe failure`) fires by default only when the process ends without reporting `SERVICE_STOPPED`. `failureflag 1` makes it fire also on a stop that reports a non-zero exit code, which is what a Framework service that sets `ExitCode` and calls `Stop()` does. The flag does nothing without recovery actions, and it takes effect at the next system start, not the next service start - until the machine has restarted, do not count on it. Read it back with `sc.exe qfailureflag <name>`. Pair recovery with the exit-code discipline in the skill.
 - Framework only: `installutil.exe` is still supported and its installers create event sources and counters transactionally - but scripted `sc.exe` is the CI/CD default on both runtimes because it is declarative, idempotent, and does not couple install behavior to code inside the assembly. For a shippable installer: WiX (free), Advanced Installer/InstallShield (commercial), Inno Setup (simple cases).
 
 ## ACLs and service permissions

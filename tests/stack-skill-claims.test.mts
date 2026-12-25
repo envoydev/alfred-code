@@ -305,15 +305,15 @@ test('SKD-14: dotnet-security findings label the OWASP edition', () =>
 });
 
 // audit 2026-10-14 SKS11 - Capacitor 6 left support 2026-01-20 and Ionic 7 2025-04-17; Ionic 9 supports Capacitor 7+
-// (capacitorjs.com support policy; ionicframework.com/docs/reference/support).
-test('SKS11: the mobile floors are Capacitor 7 / Ionic 8, a v6 project upgrading first', () =>
+// (capacitorjs.com support policy; ionicframework.com/docs/reference/support). Capacitor 7 left support 2026-12-08, so the floor is 8 (audit 2026-12-24).
+test('SKS11: the mobile floors are Capacitor 8 / Ionic 8, an older project upgrading first', () =>
 {
     const versions = squash(read('stack/skills/ionic/references/versions.md'));
     assert.match(versions, /Floor: Ionic 8/);
-    assert.match(versions, /Floor: Capacitor 7/);
-    assert.match(versions, /A v6 project: upgrade first, `npx cap migrate`/);
-    assert.match(read('stack/skills/capacitor-release/SKILL.md'), /Floored at Capacitor 7, current on 8/);
-    assert.match(read('stack/skills/ionic-security/SKILL.md'), /Targets Capacitor 7\+\./);
+    assert.match(versions, /Floor: Capacitor 8/);
+    assert.match(versions, /A v6 or v7 project: upgrade first, `npx cap migrate`/);
+    assert.match(read('stack/skills/capacitor-release/SKILL.md'), /Floored at Capacitor 8, current on 9/);
+    assert.match(read('stack/skills/ionic-security/SKILL.md'), /Targets Capacitor 8\+\./);
     for (const rel of ['stack/skills/capacitor-release/SKILL.md', 'stack/skills/ionic/references/versions.md', 'stack/skills/ionic-security/SKILL.md'])
         assert.doesNotMatch(read(rel), /Capacitor 6\+|Floor(ed)?:? (at )?Capacitor 6|Floor: Ionic 7/, rel);
 });

@@ -52,7 +52,7 @@ findings <docs-path>/work/diagnoses/orders-sync-disposed.md:
   Observable: nightly order sync stops after the first batch; expected all batches
   Tier: 1 (ObjectDisposedException, frame OrderSyncJob.ExecuteAsync) | Gathered: 2 sources agree
   Cause: <pending>
-note 'orders-sync-disposed/diagnosis': step 3 ROOT CAUSE - mode inline, 1 hypothesis open
+note 'orders-sync-disposed/diagnosis/cursor': step 3 ROOT CAUSE - mode inline, 1 hypothesis open
 ```
 
 ## Mode - ask at start

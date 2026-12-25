@@ -27,4 +27,4 @@ Exponential backoff with jitter, transient errors only (network, 429, 5xx), capp
 ## Streams and the event loop
 
 - `for await...of` over async generators for backpressure-aware pipelines; Web/Node streams for large payloads instead of buffering whole bodies.
-- Never block the loop: no sync FS/crypto/large-JSON on a request path; chunk long CPU loops with `scheduler.yield()`/`queueMicrotask` (browser) or `setImmediate` (Node); genuinely CPU-bound work goes to a worker (`worker_threads` / Web Workers) - the depth is `references/performance.md`.
+- Never block the loop: no sync FS/crypto/large-JSON on a request path; chunk long CPU loops with `scheduler.yield()`, or an awaited `setTimeout` where it is missing (browser), or `setImmediate` (Node) - never `queueMicrotask`, which runs before the loop gets control back; genuinely CPU-bound work goes to a worker (`worker_threads` / Web Workers) - the depth is `references/performance.md`.

@@ -5,7 +5,7 @@ Updated: __TODAY__
 ## G1 - Ask before any commit or push
 <!-- id: g1 -->
 <!-- locked: consent -->
-- Rule: Do NOT commit or push until the user explicitly says to, however done the task looks - a picked ask option is that word. A commit ask recommends the local commit (`git reset --soft HEAD~1` undoes it) and offers the diff first; when it names anything still owed, 'Show the diff first' takes the mark, and every push or publish ask marks holding unless the user's typed words in this exchange asked for that push or publish, a go-ahead to it included. A commit ask always marks one option, under auto-run too: there the run's pick of the local commit is that word for the local commit alone, and a push or publish still waits for the user.
+- Rule: Do NOT commit or push until the user explicitly says to, however done the task looks - a picked ask option is that word. A commit ask recommends the local commit (`git reset --soft HEAD~1` undoes it) and offers the diff first; when it names anything still owed, 'Show the diff first' takes the mark, and every push or publish ask marks holding unless the user's typed words in this exchange asked for that push or publish, a go-ahead to it included. A commit ask always marks one option. Under auto-run no pick of the run's is that word: a commit the user's typed words did not ask for is parked under `Left for you:`, and so is a push or publish.
 - Scope: every commit, push, merge and publish
 - Why: the user owns what leaves the working tree.
 

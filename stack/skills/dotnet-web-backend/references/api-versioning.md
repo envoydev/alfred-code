@@ -13,8 +13,9 @@ The one rule: once a contract ships, it is frozen. Never remove or repurpose an 
 |---|---|
 | add a new overload | remove or rename a public member |
 | add a new type / interface / enum | change a parameter type, order, or return type |
-| add a member to an existing type | narrow an access modifier (public -> internal) |
+| add a non-abstract member to a class or struct | narrow an access modifier (public -> internal) |
 | | add a required parameter |
+| | add an abstract member to a type others can derive from, or an interface member with no default implementation |
 
 The subtle trap: adding an optional parameter to an existing method looks additive but breaks binary compatibility - the default is compiled into the *caller's* assembly, so a caller built against the old signature throws `MissingMethodException` at runtime. Add a new overload instead.
 

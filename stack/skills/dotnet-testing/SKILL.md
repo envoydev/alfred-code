@@ -75,7 +75,7 @@ Defaults for a new project: **xUnit v3** runner (the `xunit.v3` package, not v2'
 
 - Tests must pass regardless of order. No reliance on side effects from earlier tests, no mutable static state.
 - Per-test fresh fixture by default (xUnit constructor, NUnit `[SetUp]`, MSTest `[TestInitialize]`). Reuse only for expensive resources (Testcontainers, web factory) via `IClassFixture` / `ICollectionFixture` and only when the resource is read-only or reset between tests.
-- Database integration tests: each test gets its own transaction or schema, rolled back at teardown. Never assume row IDs.
+- Database integration tests: each test starts from a known state - a Respawn reset of the shared database (`references/testcontainers.md`), or its own transaction or schema, rolled back at teardown, where nothing under test commits. Never assume row IDs.
 - Test data via one canonical builder per aggregate, not literal-soup constructors. Prefer a `record` builder with `init` defaults; when the type under test is itself a `record`, derive case variations with a `with` expression from a canonical instance (`var large = baseOrder with { Total = new(1500m, "USD") };`) instead of re-running setup. Use a fluent `OrderBuilder().WithCustomer(...).Build()` only when a setter needs computation or validation.
 
 ## What NOT to test

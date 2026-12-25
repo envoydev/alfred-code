@@ -17,7 +17,7 @@ Concrete NHibernate forms of the ORM-agnostic principles in `SKILL.md`. Load whe
 ## Loading and N+1
 
 - Associations are lazy by default; N+1 comes from touching a lazy collection in a loop. Fixes:
-  - Eager fetch in the query: QueryOver `.Fetch(x => x.Lines).Eager`, LINQ `.Fetch(x => x.Lines)`, or HQL `join fetch`.
+  - Eager fetch in the query: QueryOver `.Fetch(SelectMode.Fetch, x => x.Lines)`, LINQ `.Fetch(x => x.Lines)`, or HQL `join fetch`.
   - a batch-size on the collection or class mapping so NH loads proxies in batched `IN (...)` round trips instead of one-at-a-time.
   - Futures (`.Future()` / `.FutureValue()`) to batch several queries into one round trip.
 - Multiple eager collection fetches cause a cartesian product - use futures or separate queries rather than fetching two collections in one query.

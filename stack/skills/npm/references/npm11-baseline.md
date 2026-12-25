@@ -1,6 +1,6 @@
 # npm 11.10 - 11.x - the project `.npmrc` baseline
 
-The baseline for a project still on npm 11 (docs.npmjs.com labels v11 'Legacy'); npm 12 moved dependency install scripts behind `allowScripts` and its baseline is in the skill body. Read `npm -v` first - below 11.10.0 two of the four lines are unknown settings.
+The baseline for a project still on npm 11 (docs.npmjs.com labels v11 'Legacy'); npm 12 moved dependency install scripts behind `allowScripts` and its baseline is in the skill body. Read `npm -v` first - `min-release-age=7` needs npm 11.10.0 and `allow-git=none` npm 11.9.0; an older npm ignores the line.
 
 The four-line baseline:
 
@@ -11,7 +11,7 @@ allow-git=none
 engine-strict=true
 ```
 
-Why each line: lifecycle scripts are the worm execution vector; malicious versions are usually pulled within hours, so a 7-day cooldown filters nearly all of them (needs npm >= 11.10.0); a git dependency can ship its own `.npmrc` that swaps the git binary path - code execution even with scripts ignored - so git/file/remote sources are shut off (npm >= 11.10.0; the v12 default). `ignore-scripts` still runs your own `npm start`/`test` scripts.
+Why each line: lifecycle scripts are the worm execution vector; malicious versions are usually pulled within hours, so a 7-day cooldown filters nearly all of them (needs npm >= 11.10.0); a git dependency can ship its own `.npmrc` that swaps the git binary path - code execution even with scripts ignored - so git sources are shut off (the v12 default, as is `allow-remote=none`). The line covers git references only: npm 11 still takes a dependency from a tarball URL or a local tarball, which `allow-remote=none` and `allow-file=none` (npm >= 11.14.0) shut off. `ignore-scripts` still runs your own `npm start`/`test` scripts.
 
 Landing the baseline, in order:
 

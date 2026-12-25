@@ -58,7 +58,7 @@ export default defineConfig({
 Stability note: typescript-eslint's Shared Configs docs state that 'with the exception of all, strict, and strict-type-checked, all configurations are considered stable', and that strict 'is not considered stable under Semantic Versioning (semver). Its enabled rules and/or their options may change outside of major version updates.' `stylistic` and `recommended` are stable. `projectService` is the stable typed-linting API (promoted in v8); confirm the current major via the documentation tools at setup time and pin your version regardless.
 
 ## tsconfig.json compiler options
-Start from `strict: true`, which turns on the whole strict family: noImplicitAny, strictNullChecks, strictFunctionTypes, strictBindCallApply, strictPropertyInitialization, noImplicitThis, useUnknownInCatchVariables, alwaysStrict.
+Start from `strict: true`, which turns on the strict family: noImplicitAny, strictNullChecks, strictFunctionTypes, strictBindCallApply, strictPropertyInitialization, strictBuiltinIteratorReturn (TypeScript 5.6), noImplicitThis, useUnknownInCatchVariables, alwaysStrict. A new compiler version can add to it: `tsc --all` lists each flag with its default.
 
 For maximum safety, the community-maintained `@tsconfig/strictest` base is the reference (npm `@tsconfig/strictest`, MIT, maintained under the tsconfig/bases project). Its exact `compilerOptions`:
 ```json
@@ -92,7 +92,7 @@ The two highest-friction, highest-value flags: `noUncheckedIndexedAccess` (array
 - Enum members: `UPPER_CASE` or `PascalCase` - pick one.
 - Booleans: prefix with `is`, `has`, `should`, `can` (`isActive`, `hasChildren`).
 - Generics: `PascalCase`, single uppercase letter (`T`, `K`, `V`, `U`) or descriptive `TKey`/`TValue` in complex signatures.
-- Do NOT prefix interfaces with `I` (`IUser`). This is a legacy .NET-era habit the modern TS community has abandoned; the TS handbook and Google TS style guide both discourage it. Flag it as legacy if you see it.
+- Do NOT prefix interfaces with `I` (`IUser`). This is a legacy .NET-era habit the modern TS community has abandoned; Google's TS style guide says not to mark an interface specially unless that is idiomatic in its environment. Flag it as legacy if you see it.
 - Do not use leading underscores for private members; use the `private` keyword or `#private` fields.
 
 Enforce with the `@typescript-eslint/naming-convention` rule (feature-frozen but still maintained and bug-fixed):
@@ -100,6 +100,8 @@ Enforce with the `@typescript-eslint/naming-convention` rule (feature-frozen but
 '@typescript-eslint/naming-convention': [
   'error',
   { selector: 'default', format: ['camelCase'] },
+
+  { selector: 'import', format: ['camelCase', 'PascalCase'] },
   { selector: 'variable', format: ['camelCase', 'UPPER_CASE'] },
   { selector: 'parameter', format: ['camelCase'], leadingUnderscore: 'allow' },
   { selector: 'typeLike', format: ['PascalCase'] },
@@ -114,10 +116,10 @@ Enforce with the `@typescript-eslint/naming-convention` rule (feature-frozen but
 - Tests: `*.spec.ts` or `*.test.ts`.
 
 ## Types vs interfaces
-- Default to `interface` for object shapes. typescript-eslint's consistent-type-definitions rule defaults to 'interface', and the TS team's own guidance is that interfaces are the prevailing style, give better error messages, and are slightly faster for the compiler (cached `extends` relationships).
+- Default to `interface` for object shapes. typescript-eslint's consistent-type-definitions rule defaults to 'interface', the TS handbook's heuristic is `interface` until you need a feature of `type`, and the TypeScript performance notes add that an interface that `extends` displays better and checks faster than an intersection (its relationships are cached).
 - Use `type` for unions, tuples, mapped types, conditional types, function types, and primitive aliases - things interfaces cannot express.
 - Use `interface` when you want declaration merging or `extends`-style inheritance.
-- Minority position: Matt Pocock (Total TypeScript) recommends the opposite - 'I would recommend you use type by default. It is a little more flexible and a little less surprising.' This is a legitimate stance, but the majority and the tooling default is `interface`. Pick one per codebase and enforce it.
+- Minority position: Matt Pocock (Total TypeScript) recommends the opposite - "I'd recommend you use type by default. It's a little more flexible and a little less surprising." This is a legitimate stance, but the majority and the tooling default is `interface`. Pick one per codebase and enforce it.
 
 ## any vs unknown
 The rule is `SKILL.md`'s (Don't lie to the compiler); the lint that enforces it:
@@ -246,4 +248,4 @@ function pageSize(cfg: { size?: number }): number {
 - The `I`-prefix and type-by-default debates are genuine community splits, not settled facts.
 - **The mental model under the type rules:** a type is a set of values. Assignability is 'is a subset of'; `extends` and intersection shrink the set; `never` is the empty set and `unknown` the set of everything. That is why a `never` default proves exhaustiveness and why `unknown` is the safe top type to narrow down from.
 - **Library-grade type work** - conditional types with `infer`, mapped types, template-literal types - is worth it behind a published API surface, verified with `tsc --noEmit`. It is not worth it when a plain type or a utility type already says the shape. Type-level cleverness is a cost; spend it only where the surface is wide enough to repay it.
-- **TypeScript 7 (the Go-native rewrite):** same type system and syntax, roughly 10x faster type-checking - but its stability state moves fast, so verify the CURRENT release status and your toolchain's support (editor LSP, programmatic API) via the documentation tools at adoption time rather than trusting recall. Adopt it first where risk is lowest and the win immediate: `tsc --noEmit` in CI. Hold on TS 6 if you depend on the programmatic compiler API (typescript-eslint and the typed linting this file configures, ts-morph, custom transformers, some framework template type-checkers) until the stable 7.x API ships - TS 7.0 ships none. To run 7.0's `tsc` beside those tools, alias `typescript` to the `@typescript/typescript6` package (it re-exports the 6.0 API and ships `tsc6`) and install 7.x under a second alias; confirm the current name and setup through the documentation tools at adoption time. Transpilation stays on esbuild/SWC/Vite regardless - they strip types without checking; only `tsc --noEmit` is type safety.
+- **TypeScript 7 (the Go-native rewrite):** same type system and syntax, roughly 10x faster type-checking - but its stability state moves fast, so verify the CURRENT release status and your toolchain's support (editor LSP, programmatic API) via the documentation tools at adoption time rather than trusting recall. Adopt it first where risk is lowest and the win immediate: `tsc --noEmit` in CI. Hold on TS 6 if you depend on the programmatic compiler API (typescript-eslint and the typed linting this file configures, ts-morph, custom transformers, some framework template type-checkers) until each of those tools supports 7: TS 7.0 ships no API and 7.1 ships a new, different one, so every tool needs its own port. Read the tool's `typescript` peer range and its README at use - an open range such as `>3.6.0` admits 7 without supporting it. To run 7's `tsc` beside those tools, alias `typescript` to the `@typescript/typescript6` package (it re-exports the 6.0 API and ships `tsc6`) and install 7.x under a second alias; confirm the current name and setup through the documentation tools at adoption time. Transpilation stays on esbuild/SWC/Vite regardless - they strip types without checking; only `tsc --noEmit` is type safety.

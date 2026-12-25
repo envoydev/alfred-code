@@ -215,6 +215,7 @@ test('tools-area.md names every tools.js command it runs, and the CLI accepts ea
 {
     const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'tools-area.md'), 'utf8');
     for (const cmd of ['inventory', 'lint', 'order', 'next']) assert.ok(text.includes(`tools.js ${cmd}`), cmd);
+    assert.match(text, /a job the user's own words rank .*?, and a job whose one server is an `own:` type/, 'a one-server job the user ranks gets its entry');
     assert.strictEqual(spawnSync(process.execPath, [TOOLS, 'nope']).status, 2);
 });
 

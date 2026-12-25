@@ -355,8 +355,8 @@ test('audit 2026-10-08: the checkpoint carries the test-only carve-out, a templa
     assert.ok(commitAsk, 'the commit consent is an ask template');
     // the git baseline: no commit until the user says so (a pick is that word); the local commit recommended, the diff offered
     assert.match(squash(read('stack/skills/capture-preferences/references/git-seed.md')), /a picked ask option is that word\. A commit ask recommends the local commit/);
-    // 2026-11-27: under auto-run a local commit ask was put with no mark and waited (session 5e550002, 4 asks)
-    assert.match(squash(read('stack/skills/capture-preferences/references/git-seed.md')), /A commit ask always marks one option, under auto-run too: there the run's pick of the local commit is that word for the local commit alone, and a push or publish still waits for the user\./);
+    // 2026-12-19: the ask hook parks a commit consent under auto-run and the commit gate takes no hook's own answer, so the line claims no pick of the run's
+    assert.match(squash(read('stack/skills/capture-preferences/references/git-seed.md')), /A commit ask always marks one option\. Under auto-run no pick of the run's is that word: a commit the user's typed words did not ask for is parked under `Left for you:`, and so is a push or publish\./);
     assert.match(commitAsk[0], /- 'Commit now \(Recommended\)'[^\n]*\n\s*- 'Show the diff first'/, 'the local commit is recommended, the diff offered next');
     assert.match(cp, /when the question names anything still owed, 'Show the diff first' takes the mark instead/, 'an owed gate keeps the commit unrecommended');
     assert.ok(cp.includes('a picked option is the receipt\'s `answered:` line'), 'a pick is the answered: line');

@@ -42,7 +42,7 @@ END $$;
 | huge naturally-ordered / append-only (e.g. `created_at`) | BRIN (10-100x smaller than B-tree) |
 | pure equality, marginal win over B-tree | Hash |
 
-- Composite leftmost-prefix: an index on `(a, b)` serves `WHERE a` and `WHERE a AND b`, never `WHERE b` alone. (Equality-first / range-last column ordering is the cross-engine hub's.)
+- Composite leftmost-prefix: an index on `(a, b)` serves `WHERE a` and `WHERE a AND b`. `WHERE b` alone gets only a skip scan (PG 18+), which pays when `a` holds few distinct values - otherwise give `b` its own index. (Equality-first / range-last column ordering is the cross-engine hub's.)
 - A partial index is used only when the planner proves the query predicate implies the index `WHERE` - keep that predicate identical to the query's own condition, and beware parameterized queries that can't match a literal-based filter.
 - JSONB: a B-tree cannot serve `@>`. Use `GIN`; default `jsonb_ops` covers all operators, `jsonb_path_ops` covers only `@>`, `@?`, `@@` (not the key-existence `?`/`?&`/`?|`) at ~half the size. For scalar-key equality use an expression index, not GIN:
 
@@ -63,7 +63,7 @@ CREATE INDEX products_brand_idx ON products ((attributes->>'brand'));       -- a
 
 - Must filter on a function (e.g. case-insensitive email)? The escape hatch is a matching expression index: `CREATE INDEX ON users ((lower(email)))` then `WHERE lower(email) = :v`.
 - When only existence matters, use `EXISTS` (semi-join) not a join - a join on a non-unique key multiplies rows, and a predicate on the right table's columns in `WHERE` silently turns a `LEFT JOIN` into an inner join.
-- Rewrite `OR` across different columns as `UNION ALL` branches so each branch can seek. Avoid the catch-all `col = :p OR :p IS NULL` on hot paths - use a query per shape.
+- `OR` across different columns: index each column, and Postgres combines the two scans in a `BitmapOr`. Only where the plan still scans the table, split it into `UNION` branches that select the primary key - `UNION ALL` returns a row twice when it matches both sides. Avoid the catch-all `col = :p OR :p IS NULL` on hot paths - use a query per shape.
 - Batch instead of N+1: `WHERE user_id = ANY($1::bigint[])`, one round trip, not N.
 - Atomic upsert closes the check-then-insert race:
 

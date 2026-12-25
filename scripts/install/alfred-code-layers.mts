@@ -252,6 +252,8 @@ export function runLayers(ctx: Ctx): void
     });
     // On every route: a roster written while the core carried the seats names them `<core>:<seat>`, and none resolves there now.
     selection.respellRosterSeats({ projectRoot: ctx.projectRoot, core: CORE, docsPath, log: ctx.log, note: ctx.note });
+    // The two desktop rows of the same doc said 'no guard' up to 3.28.0.
+    selection.respellDesktopRows({ projectRoot: ctx.projectRoot, docsPath, log: ctx.log, note: ctx.note });
     dataRootLayer(ctx, docsPath);
     // The language-server check writes into the data root, never the docs root, so a docs root still waiting on update's ask
     // skips nothing of it (final review M8): every run checks - after the data root layer, so an older root's leftovers

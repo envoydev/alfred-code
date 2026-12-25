@@ -5,7 +5,7 @@ description: "Use when working on a webpack config, a library bundle, a slow or 
 
 # Webpack 5 - library builds that stay fast and correct
 
-Webpack earns its keep where its loader/plugin ecosystem, Module Federation, or an existing monorepo standard demands it - for a pure library with no such constraint, a Rollup-class tool gives cleaner ESM+types output; say so rather than defaulting here. Once webpack is the tool, these are the rules. Whenever any `experiments.*` flag is on, tilde-pin the webpack minor you verified at use (`webpack@~5.<minor>`, tilde not caret - experimental flags carry relaxed semver), fetching the current minor through the documentation tools or `npm view webpack version` rather than recall; 5.108 is only the floor for `defineConfig`. Pair it with webpack-cli 7 (Node >= 20.9, native TS configs, `--config-node-env`).
+Webpack earns its keep where its loader/plugin ecosystem, Module Federation, or an existing monorepo standard demands it - for a pure library with no such constraint, a Rollup-class tool gives cleaner ESM+types output; say so rather than defaulting here. Once webpack is the tool, these are the rules. Whenever any `experiments.*` flag is on, tilde-pin the webpack minor you verified at use (`webpack@~5.<minor>`, tilde not caret - experimental flags carry relaxed semver), fetching the current minor through the documentation tools or `npm view webpack version` rather than recall; 5.108 is only the floor for `defineConfig`. Pair it with webpack-cli 7 (Node >= 20.9, `--config-node-env`, and native TS configs from Node 22.18).
 
 ## When to use
 
@@ -17,9 +17,9 @@ Not for Vite/Rollup projects, Angular CLI builds (the Angular framework-conventi
 
 ## The three correctness rules
 
-- **Transpilation and type-checking are separate concerns.** The loader transpiles fast and single-file (swc-loader recommended - one rule covering `/\.[cm]?[jt]sx?$/` handles TS and JS uniformly); type safety comes from `fork-ts-checker-webpack-plugin` (async in dev, blocking in CI) and declarations from `tsc --emitDeclarationOnly` - webpack never emits `.d.ts`. Single-file transpilers make `isolatedModules` (or `verbatimModuleSyntax`, which implies it) mandatory.
+- **Transpilation and type-checking are separate concerns.** The loader transpiles fast and single-file (swc-loader recommended - one rule covering `/\.[cm]?[jt]sx?$/` handles TS and JS uniformly); type safety comes from `fork-ts-checker-webpack-plugin` (async in dev, blocking in CI) - its 9.x cannot load TypeScript 7, so there run `tsc --noEmit` as its own step until a stable 10.x is on npm - and declarations from `tsc --emitDeclarationOnly` - webpack never emits `.d.ts`. Single-file transpilers make `isolatedModules` (or `verbatimModuleSyntax`, which implies it) mandatory.
 - **A library never bundles its dependencies.** Externalize everything in `dependencies` + `peerDependencies`, computed from package.json (name + subpath regexes), never hand-listed. The failure mode is not bloat, it's breakage: a bundled React means two React copies in the consumer - `Invalid hook call`, broken context singletons. Node libraries also externalize built-ins (the `node` target does it automatically).
-- **Tree shaking is a chain of preconditions - any broken link kills it silently**: production mode; ESM preserved end-to-end (Babel `modules: false`, tsconfig `module: esnext`/`preserve` - a transpiler emitting CommonJS is the classic silent killer); accurate `sideEffects` in package.json (list the CSS/polyfill/register files - `sideEffects` prunes whole subtrees and outworks statement-level `usedExports`); a barrel without `sideEffects: false` forces consumers to pull the whole surface. `stats.optimizationBailout` tells you *why* a module survived.
+- **Tree shaking is a chain of preconditions - any broken link kills it silently**: production mode; ESM preserved end-to-end (Babel `modules: false`, tsconfig `module: esnext`/`preserve` - a transpiler emitting CommonJS is the classic silent killer); accurate `sideEffects` in package.json (list the CSS/polyfill/register files - `sideEffects` prunes whole subtrees and outworks statement-level `usedExports`); a barrel without `sideEffects: false` leaves consumers every re-exported module their bundler cannot prove pure. `stats.optimizationBailout` tells you *why* a module survived.
 
 ## The resolution traps (mixed TS/JS + ESM)
 
@@ -34,7 +34,7 @@ Not for Vite/Rollup projects, Angular CLI builds (the Angular framework-conventi
 - **Older webpack (before 5.111):** either module type also needs `output.module: true` and `experiments.outputModule: true` - an experiment, so the tilde pin above applies.
 - **A second CJS build** goes in a multi-compiler array only when a real CJS consumer exists - the exports-map shape and the dual-vs-ESM-only decision belong to the npm packaging and publishing skill, where the install has one.
 - **Ship real source maps**: `devtool: 'source-map'`, or `hidden-source-map` where they exist only for error reporting.
-- **Keep Terser for a published library** (best bytes); switch to `swcMinify` only when minification dominates CI time.
+- **Keep the built-in Terser for a published library** (nothing to install or configure); switch to `swcMinify`, whose output is about the same size, only when minification dominates CI time.
 
 ### Verify the library build
 

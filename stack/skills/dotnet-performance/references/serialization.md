@@ -59,11 +59,11 @@ Versioning: adding a field with a new number is always safe; removing one is saf
 
 ## MessagePack
 
-Best for caches and broker messages - compact and fast. Annotate contracts with explicit keys, and make the type `partial` to opt into the source generator (AOT-safe).
+Best for caches and broker messages - compact and fast. Annotate contracts with explicit keys. The package's source generator writes a formatter for every `[MessagePackObject]` type at compile time (AOT-safe - on Native AOT, v4 also needs `MessagePackSerializerOptions.DefaultAot` in each call); declare the type `partial` only to serialize its non-public members.
 
 ```csharp
 [MessagePackObject]
-public sealed partial class Order
+public sealed class Order
 {
     [Key(0)] public required string Id { get; init; }
     [Key(1)] public required IReadOnlyList<OrderItem> Items { get; init; }
@@ -79,7 +79,7 @@ Move to `System.Text.Json`; the attributes and options differ.
 |---|---|
 | `[JsonProperty("x")]` | `[JsonPropertyName("x")]` |
 | `NullValueHandling` / `DefaultValueHandling` | `DefaultIgnoreCondition` |
-| private setters (implicit) | `[JsonInclude]` (explicit opt-in) |
+| `[JsonProperty]` on a private or internal setter | `[JsonInclude]` |
 | `TypeNameHandling` polymorphism | `[JsonDerivedType]` with an explicit discriminator (.NET 7+) |
 
 ```csharp

@@ -1,6 +1,19 @@
 {
   "_comment": "Shared-rules registry - the sanctioned exceptions to one-home-per-piece: rules whose text deliberately lives in more than one stack file (one canonical owner + inline restatements, no prose cross-mentions). Each copy is pinned by a marker - a distinctive phrase from that file's own wording, matched whitespace-normalized so md line wrapping never breaks it. Lint check 24 fails the moment any copy's marker no longer matches, and the finding lists every other copy - the multi-home sync is forced by the lint, not remembered. Repo-internal, never shipped.",
   "rules": {
+    "session-pick-reuse": {
+      "_note": "The reuse of a pick this session's chat already holds (design mode, reviewer), in the two files that put those asks. Both copies carried size values no flow prints until the skill audit of 2026-12-24. The sentence after the marker differs on purpose: task-solve also names the build mode.",
+      "owner": {
+        "file": "stack/skills/task-solve/references/step-mechanics.md",
+        "marker": "Where this session's chat already holds the user's answer to the same stop - design mode, reviewer; the stop is its ask template's first line - the next run takes it as the default: state the pick in one line and go on. Ask again when the flow's size label (`Size: <trivial|small|standard|cross>`) differs from the earlier run's, or the user's words name another choice. A pick you no longer see after a compaction is asked again. The step-3 approval ask is never defaulted:"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/task-design/references/design-mode.md",
+          "marker": "Where this session's chat already holds the user's answer to the same stop - design mode, reviewer; the stop is its ask template's first line - the next run takes it as the default: state the pick in one line and go on. Ask again when the flow's size label (`Size: <trivial|small|standard|cross>`) differs from the earlier run's, or the user's words name another choice. A pick you no longer see after a compaction is asked again. The step-3 approval ask is never defaulted:"
+        }
+      ]
+    },
     "repair-router-ask-first": {
       "_note": "Audit 2026-10-30 RU-02: on a red .NET or Angular build two first steps met - the always-on interaction rule's 'Code fails - the FIRST action is the habits-root-cause Skill call' and the routers' resolver ask. The routers state the one order (the ask, then the root-cause load on an in-session pick), so the more specific rule says outright that it goes first; both routers carry it word for word.",
       "owner": {
@@ -1725,10 +1738,10 @@
       ]
     },
     "dotnet11-runasync-rethrow": {
-      "_note": "The .NET 11 IHost.RunAsync / StopAsync rethrow of a failed BackgroundService's exception (learn.microsoft.com/dotnet/core/compatibility/extensions/11/ihost-runasync-stopasync-throw-backgroundservice-failure, an RC1 fact at the 2026-10-30 audit) - hosted-services owns the full note, windows-service the exit-code consequence. Version-coupled: .NET 11 GA, or the floor reaching .NET 11, rewrites both together (audit 2026-10-30 SKD-10).",
+      "_note": "The .NET 11 IHost.RunAsync / StopAsync rethrow of a failed BackgroundService's exception (learn.microsoft.com/dotnet/core/compatibility/extensions/11/ihost-runasync-stopasync-throw-backgroundservice-failure, released with .NET 11 in November 2026) - hosted-services owns the full note, windows-service the exit-code consequence. Version-coupled: the floor reaching .NET 11 rewrites both together (audit 2026-10-30 SKD-10).",
       "owner": {
         "file": "stack/skills/dotnet-hosted-services/references/newer-versions.md",
-        "marker": "`IHost.RunAsync`/`StopAsync` (and their synchronous forms) will *throw* the captured `BackgroundService` exception instead of completing quietly"
+        "marker": "`IHost.RunAsync`/`StopAsync` (and their synchronous forms) *throw* the captured `BackgroundService` exception instead of completing quietly"
       },
       "sites": [
         {

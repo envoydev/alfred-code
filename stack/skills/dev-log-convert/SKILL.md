@@ -132,7 +132,7 @@ Total time: <sum across all groups>.
   - Other markers where the input clearly signals the state: `In progress.`, `Created merge request.`, `Code review.` - never invented.
   - Never append a signal that duplicates what the summary already says.
 - Implicit investigation:
-  - A task completed within the day (a fix applied or a feature fully implemented in that single day) with no mention of investigation, analysis or research opens with `Investigated <brief topic>.` before the fix sentence - a same-day fix began with finding the cause, and the log credits it.
+  - A fix applied and finished within the day - never a new feature - with no mention of investigation, analysis or research opens with `Investigated <brief topic>.` before the fix sentence - a same-day fix began with finding the cause, and the log credits it.
   - Not when the task runs across several days, the summary already opens with an investigation verb, or the input mentions investigation or analysis.
 - Edge cases:
   - Relative dates (`today`, `yesterday`, or the same words in the notes' language): resolve to absolute `dd.mm.yyyy` from today's date (Mon-Sun, no weekend skip).

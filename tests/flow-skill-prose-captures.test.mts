@@ -110,6 +110,22 @@ test('W2: run-mechanics carries the per-project collect, the --bundles gate and 
     assert.match(mech, /`node <snapshot>\/scripts\/analyze-usage\.js` with no path, run in the start project/);
 });
 
+test('the usage batch writes the dump and the full report of each session, and the report closes on a heading of its own', () => {
+    const mech = read('stack/skills/capture-usage-report/references/run-mechanics.md');
+    const batches = [...mech.matchAll(/cat > "<tmp>\/run\.sh" <<'EOF'\n([\s\S]*?)\nEOF\n/g)].map((m) => m[1] ?? '');
+    assert.strictEqual(batches.length, 2, 'the consent shape and the no-consent shape');
+    const count = (text: string, part: string): number => text.split(part).length - 1;
+    for (const batch of batches)
+    {
+        const skeletons = count(batch, '--out "$out/$sid/report-usage.md"');
+        assert.ok(skeletons > 0, 'the batch writes the skeleton');
+        assert.strictEqual(count(batch, '--out "$out/$sid/usage-$sid.json"'), skeletons, 'a dump beside each skeleton');
+        assert.strictEqual(count(batch, '--out "<tmp>/$sid-full.txt"'), skeletons, 'a full report for each skeleton');
+    }
+    assert.match(read('stack/skills/capture-usage-report/references/bundle-brief.md'), /usage-<sid>\.json/, 'the brief names the file the batch writes');
+    assert.match(flat(skill('capture-usage-report')), /`<tmp>\/<sid>-full\.txt` \([^)]*\), verbatim at the end under `## Full analyzer report`\./, 'the appended text has its own heading');
+});
+
 test('W2: SUMMARY.md carries the rollup, a Per project section and the three-level judgment', () => {
     const text = flat(skill('capture-usage-report'));
     assert.match(text, /a `## Per project` section/);

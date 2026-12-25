@@ -134,6 +134,15 @@ test('the callers: the architecture loop hands the part its mode word, and the a
     assert.ok(!shapes.includes('alfred-architecture.md'), 'the retired rule\'s template is gone');
 });
 
+test('refresh: the chain hands it to every part it runs, and each part says what it does with it', () =>
+{
+    assert.ok(squash(body()).includes("'Run all five', or a typed `refresh`, hands each part it runs `refresh` as its own argument."), 'the chain hands the word on');
+    assert.ok(squash(body()).includes("'Run all five' - every part, the current ones too: architecture and code-style re-check only what changed since their stamp"), 'the option promises what the parts do');
+    for (const part of PARTS) assert.ok(read(`references/${part}.md`).includes('`refresh`'), `${part}: the reference answers its own argument`);
+    assert.ok(squash(read('references/related-projects.md')).includes('**None passed, the doc holds an entry, and a re-read is due**'), 'the recorded siblings are read again');
+    assert.doesNotMatch(read('references/project.md'), /I add them to the sensitive data/, 'the user adds each key line');
+});
+
 test('a project named by a caller: both files take --project <absolute root>, and the checkpoint commits it from there', () =>
 {
     const router = squash(body());

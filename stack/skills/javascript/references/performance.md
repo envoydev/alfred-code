@@ -22,4 +22,4 @@ Measure before optimizing: field data (CrUX / PageSpeed Insights - a 28-day roll
 
 ## Profiling
 
-Clinic.js for triage (Doctor), CPU flamegraphs (Flame), async flow (Bubbleprof); `0x` for quick flamegraphs; `node --prof` / `--inspect` for the raw tools. Profile under production-like load in staging - an idle-machine profile lies.
+`node --cpu-prof` writes a CPU profile on exit, `node --inspect` profiles a live process; `0x` for quick flamegraphs, `node --prof` for the raw V8 log. Skip Clinic.js: its own README calls it unmaintained and its results possibly wrong. Profile under production-like load in staging - an idle-machine profile lies.

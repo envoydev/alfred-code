@@ -9,6 +9,8 @@ Feature-sliced internal structure - slice by feature, not by technical layer. Lo
 - **No cross-slice imports** - they create hidden coupling. A slice must evolve independently.
 - **No premature abstractions** - no generic `Repository<T>`, `BaseHandler`, or pass-through service layer 'just in case'. Start each slice as a plain handler (transaction script).
 
+The tree of a single-project app; a solution split into projects spreads the same slice over the reference layout in `layered-architecture.md`:
+
 ```
 Features/
   Orders/

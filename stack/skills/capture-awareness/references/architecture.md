@@ -18,7 +18,7 @@ Read `architecture-doc-shapes.md` (the map's required shape and the write protoc
 
 ## Execution modes
 
-**The cheapest run is decided first: a zero-drift UPDATE exits before anything else loads.** Where the docs and a `Captured:` stamp already exist, run `git diff --name-only <stamp-sha>..HEAD` and `git status --porcelain` BEFORE reading on. An empty diff against a clean tree (no `+dirty` on the stamp) means the docs already describe this commit: report `docs current at <branch>@<short-sha>, captured <date> - no drift, nothing rewritten` and stop - no other reference loads, no vocabulary skills, no gather, no doc write. Everything below is for a FIRST capture or a run with real drift.
+**The cheapest run is decided first: a zero-drift UPDATE exits before anything else loads.** Where the docs and a `Captured:` stamp already exist, run `git diff --name-only <stamp-sha>..HEAD` and `git status --porcelain` BEFORE reading on. An empty diff against a clean tree (no `+dirty` on the stamp) means the docs already describe this commit: report `docs current at <branch>@<short-sha>, captured <date> - no drift, nothing rewritten` and stop - no other reference loads, no vocabulary skills, no gather, no doc write. `refresh` does not lift this exit: a map that already describes this commit has nothing to re-read. Everything below is for a FIRST capture or a run with real drift.
 
 The dispatch decision then keys off FIRST RUN vs UPDATE, not preference - pick once, hold for the run:
 

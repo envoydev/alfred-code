@@ -23,7 +23,7 @@ Loaded from the `browser-extension` skill when picking targets, debugging worker
 
 ## Service worker lifecycle
 
-- Termination after ~30s idle; every event and extension API call (even `storage.local.get`) resets the timer (Chrome 110+); the old 5-minute hard cap is gone. Active WebSocket messages and debugger sessions extend life (116+). Prompt-showing APIs (`identity.launchWebAuthFlow`, `permissions.request`, `desktopCapture.chooseDesktopMedia`) hold strong keep-alives.
+- Termination after ~30s idle; every event and extension API call (even `storage.local.get`) resets the timer (Chrome 110+); total lifetime has no cap any more, but a single event or API call that runs past 5 minutes still ends the worker. Active WebSocket messages and debugger sessions extend life (116+). Prompt-showing APIs (`identity.launchWebAuthFlow`, `permissions.request`, `desktopCapture.chooseDesktopMedia`) hold strong keep-alives.
 - Never keep the worker alive artificially - design for cold starts instead: cheap top-level (synchronous listener registration, lazy imports), all state in storage.
 - Wake-from-sleep edge case: timers may fire while async extension API calls are not guaranteed to complete or reset the timer - treat alarm/timer callbacks as best-effort and idempotent.
 
@@ -34,11 +34,11 @@ Loaded from the `browser-extension` skill when picking targets, debugging worker
 | storage.local | ~10 MB (5 MB before Chrome 114) | `unlimitedStorage` raises it; unencrypted |
 | storage.sync | ~100 KB total, 8 KB/item | unencrypted; sync conflicts possible |
 | storage.session | ~10 MB (1 MB before Chrome 112) | in-memory; not exposed to content scripts by default; the token home |
-| IndexedDB | large | via extension pages or an offscreen document - not the SW's Web Storage (unavailable) |
+| IndexedDB | large | opens directly in the service worker, extension pages and offscreen documents; Web Storage (`localStorage`) does not exist in the worker |
 
 ## Offscreen documents
 
-`chrome.offscreen.createDocument()` with a declared reason (AUDIO_PLAYBACK, DOM_PARSER, CLIPBOARD, WORKERS, LOCAL_STORAGE...; multiple reasons since 115). Static HTML, one at a time, torn down when idle, `chrome.runtime` messaging only. The escape hatch for DOM/audio/clipboard/canvas work the service worker cannot do.
+`chrome.offscreen.createDocument()` with a declared reason (AUDIO_PLAYBACK, DOM_PARSER, CLIPBOARD, WORKERS, LOCAL_STORAGE...; multiple reasons since 115). Static HTML, one at a time, `chrome.runtime` messaging only. Close it yourself with `chrome.offscreen.closeDocument()`: only an AUDIO_PLAYBACK document closes on its own, after 30 seconds without audio. The escape hatch for DOM/audio/canvas work and clipboard reads the service worker cannot do (clipboard writes too before Chrome 157; from there the worker writes through `navigator.clipboard` with the `clipboardWrite` permission).
 
 ## Contexts inventory
 

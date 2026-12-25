@@ -81,3 +81,19 @@ test('a second update over the 3.19.6 doc changes nothing', () =>
     assert.strictEqual(read(root), first);
     assert.ok(!logs.some((m) => /updated|restored/.test(m)), logs.join(' | '));
 });
+
+test('an update over the 3.28.0 G1 entry writes the auto-run line and names it updated, not restored', () =>
+{
+    const old = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'install', 'git-seed-3.28.0.md'), 'utf8').replace(/__TODAY__/g, '2026-12-20');
+    assert.match(g1Rule(old), /the run's pick of the local commit is that word/);
+    const root = project(old);
+    const logs: string[] = [];
+    const out = run(root, (m: string) => logs.push(m));
+    assert.match(g1Rule(read(root)), /Under auto-run no pick of the run's is that word/);
+    assert.match(out.preferences.git, /updated consent/);
+    assert.doesNotMatch(out.preferences.git, /restored/);
+    assert.ok(!logs.some((m) => /restored the locked|!!/.test(m)), logs.join(' | '));
+    const first = read(root);
+    assert.strictEqual(run(root).preferences.git, 'present');
+    assert.strictEqual(read(root), first);
+});

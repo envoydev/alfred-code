@@ -51,7 +51,7 @@ node .claude/hooks/quality-run.js plan --skill capture -- '<the words>'
   - `the run file cannot be written ... ends here`: say what is done and what is left.
   - `release` that says `go on here`, or close with the command: do as it says.
 - A `note:` that names the run file (not written, gone, not readable), on any call: the run goes on without it. Work the `unit:` lines behind the note in their order, with none there the last ones printed. Call no `next`, `set`, `resume` or `release` again: the answers and each unit's note stay in this chat. A compaction ends such a run: say which units are done and which are open.
-- Any other exit but 0 (the script is not there, say): say the quality hooks are not installed, name `/alfred-code:update`, and stop.
+- Any other exit but 0: print its line where it has one. With the script not there, say the quality hooks are not installed. Name `/alfred-code:update`, and stop.
 - A call of the script that was cut off: the same call again.
 - A description match: hand the script the types the request names, joined by commas, and a path only where it exists - 'how is our test coverage?' is `coverage`. A request for all of them hands no type. One that names no type gets this question first, the part closest to its words marked:
 

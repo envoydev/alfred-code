@@ -63,7 +63,7 @@ Karma, `jest.fn()` under Jest, `vi.fn()` under Vitest - and do not mix them.
 
 ## Timing and async
 
-`fakeAsync` + `tick()` for timer/debounce logic under Karma or Jest (Zone.js - the fakeAsync family requires Zone.js and cannot be used with the Vitest runner, per Angular's API docs; under Vitest use `vi.useFakeTimers()` + `vi.advanceTimersByTime()`); `await fixture.whenStable()` for real promises;
+`fakeAsync` + `tick()` for timer/debounce logic under Karma or Jest (the fakeAsync family requires Zone.js, and Angular's testing guide no longer recommends it for new specs; under Vitest use `vi.useFakeTimers()` + `vi.advanceTimersByTime()` - a suite migrated with its `fakeAsync` specs runs them only with the `zone.js/plugins/vitest-patch` polyfill); `await fixture.whenStable()` for real promises;
 never a raw `setTimeout` wait in a spec. A spec that passes only with an arbitrary sleep is a
 bug in the spec.
 

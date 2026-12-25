@@ -19,7 +19,7 @@ driven: say so and report the check as not run. Each server runs on its own OS o
 
 Use when driving a native desktop app through a desktop server the user registered - Windows-MCP or MacOS-MCP - clicking, typing or checking UI in a WPF, WinForms, Win32, UWP, Office, Explorer, Java or native macOS app, or reading a Snapshot or Click result from one.
 
-Covers the observe, one action, verify loop; which app types give semantic control and which fall back to coordinates; the dialogs never to drive (elevation, credentials, payment, delete); keeping to the UI instead of shell, registry or file-system tools; and the setup failures (English display language, privilege level, Accessibility and Screen Recording).
+Covers the observe, one action, verify loop; which app types give semantic control and which fall back to coordinates; the dialogs never to drive (elevation, credentials, payment, delete); keeping to the UI instead of shell, registry or file-system tools; and the setup failures (an outdated server, privilege level, Accessibility and Screen Recording).
 
 Not for a web page in a browser, which a browser tool drives, or for writing the app's code or its UI tests, which the framework's own conventions cover.
 
@@ -65,7 +65,7 @@ screen shows.
   registered with PowerShell, Registry, Process and FileSystem excluded unless the user wants them
   (`references/windows.md`); its `App` tool stays on for launch, switch and resize, and MacOS-MCP's
   `Shell` stays in its list. App's `launch_executable` mode (it starts any program) and a `Shell` call run
-  with the user's full rights and no guard in front of them: use one only when the user asked for that
+  with the user's full rights and at most the web-command guard in front of them: use one only when the user asked for that
   program or command. Neither is a way around the app. Reading or editing a file
   directly is the harness's own file tools' job, and only when the user asked for the file rather than
   the app.
@@ -115,7 +115,7 @@ Read the reference for the OS before retrying anything:
   - 'Granted and reconnected - continue (Recommended)' - the agent re-runs the snapshot to confirm the grant
   - 'Stop here' - the agent stops; the task stays undone
   ```
-- **Windows: App cannot find an app** on a non-English display language; **clicks do nothing** in an
+- **Windows: App cannot find an app** by its localized name on a server older than 0.8.6; **clicks do nothing** in an
   app running as administrator while Claude Code is not (or the reverse). `references/windows.md`.
 - **Either: the first start times out** while uvx downloads Python and the server - reconnect it from
   `/mcp` once, then carry on.

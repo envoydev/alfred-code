@@ -45,7 +45,9 @@ flow writes from the user's answer, so on the direct route the seats are read-on
 (investigation, evidence) and edits run here.
 
 The flows are user-invoked, so a route other than direct is never a silent switch: put it through
-this ask before the first edit, and end the turn on it.
+this ask before the first edit, and end the turn on it. The cross-domain flow takes no ask, since only the
+user can type its command: name `/task-solve-cross <request>` in the reply with what the flow adds, and end
+the turn.
 
 ```ask
 This task fits <the flow>: <what it adds for THIS task>. Start it, or proceed here directly?

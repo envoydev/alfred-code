@@ -72,7 +72,7 @@ When the user's words name one case - a type, a file, an API, a single call such
 - 'Only this case' - the entry's Rule: is '<the words as given>', and nothing else is bound
 ```
 
-Under auto-run put the same options with the safe one marked `(Recommended)`, the question opening 'waits for you: a standing rule.' - auto-run never answers it.
+Under auto-run this ask is not put: write nothing for that preference, go on with the others, and list it under `Left for you:` as `/capture-preferences <the preference>` with the same options, the safe one marked `(Recommended)`, the question opening 'waits for you: a standing rule.' - auto-run never answers it.
 
 ### 3. CONFLICT CHECK
 
@@ -132,6 +132,7 @@ Conflicts: <the sources step 3 read> - <each clash asked and its answer | none>
 Check: <id> <n> violations[, <id> <n> violations] | none with a Check:[; by hand: <n>]
 Reach: <each reach: line, verbatim> | no code or architecture entry touched
 Lint: <the script's lint: line, verbatim>
+Left for you: <each preference auto-run parked, as `/capture-preferences <the preference>` with its options, the safe one marked> | none
 ```
 
 Close with one line: a new or changed personal entry binds from the next session start or compaction (or now, once this session reads the doc), the others at the next read of their doc - every seat and every new session reads them before its first edit or git write.

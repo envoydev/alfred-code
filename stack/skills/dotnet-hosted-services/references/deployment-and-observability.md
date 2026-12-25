@@ -23,7 +23,7 @@ The .NET process must *receive* `SIGTERM` (.NET maps it to graceful host shutdow
 
 ## Containers
 
-The SDK publishes an OCI image with no Dockerfile - `dotnet publish /t:PublishContainer` (in the SDK from 8.0.200; a worker/console project also needs `<EnableSdkContainerSupport>true`). The build invocation, the `ContainerFamily` choice, and the CI that ships the image are the CI-and-deploy skill's; what matters for the *host* running inside it:
+The SDK publishes an OCI image with no Dockerfile - `dotnet publish /t:PublishContainer` (in the SDK from 8.0.200; below the .NET 10 SDK a plain console project also needs `<EnableSdkContainerSupport>true`). The build invocation, the `ContainerFamily` choice, and the CI that ships the image are the CI-and-deploy skill's; what matters for the *host* running inside it:
 
 - **Non-root by default** - the `app` user, UID 1654, exposed as `$APP_UID`; set `USER` by that UID (not by name) so Kubernetes `runAsNonRoot` is satisfied.
 - **Run on a chiseled (distroless) runtime image** for the smallest attack surface - no shell, no package manager. Chiseled images omit ICU and tzdata unless you use the `-extra` variant, so a worker that formats cultures or converts time zones needs the extra family or `InvariantGlobalization` set deliberately.

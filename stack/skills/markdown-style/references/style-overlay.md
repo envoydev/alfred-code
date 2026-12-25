@@ -1,6 +1,6 @@
 # Markdown style overlay
 
-The 'what is good' layer. Distilled from Google's developer documentation Markdown style guide (https://google.github.io/styleguide/docguide/style.html, CC BY 3.0). For the 'what is valid' layer, see `syntax-canon.md`.
+The 'what is good' layer. Distilled from Google's Markdown style guide (https://google.github.io/styleguide/docguide/style.html, CC BY 3.0). For the 'what is valid' layer, see `syntax-canon.md`.
 
 Findings in this file are **should-fix**, not must-fix. The user can decline any finding without justification - these rules are opinionated. Where the project has a local convention that conflicts with a rule here, defer to the project.
 
@@ -16,7 +16,7 @@ Every rule name in this file, by section - search the name verbatim to jump to i
 - **Table of contents** - `style/toc/use-when-long`, `style/toc/renderer-support`, `style/toc/placement`
 - **Line length** - `style/line-length/80`, `style/line-length/exceptions`
 - **Whitespace and line breaks** - `style/whitespace/no-trailing`, `style/line-breaks/sparingly`
-- **Lists** - `style/lists/lazy-numbering-long`, `style/lists/full-numbering-short`, `style/lists/indent-4`, `style/lists/single-space-only-for-trivial`, `style/lists/prefer-list-to-table`
+- **Lists** - `style/lists/full-numbering`, `style/lists/indent-4`, `style/lists/single-space-only-for-trivial`, `style/lists/prefer-list-to-table`
 - **Code** - `style/code/fenced-only`, `style/code/declare-language`, `style/code/inline-backticks-for-escapes`, `style/code/escape-shell-newlines`, `style/code/inside-lists`
 - **Links** - `style/links/repo-absolute`, `style/links/avoid-relative-traversal`, `style/links/informative-text`, `style/links/reference-style-when`, `style/links/reference-placement`
 - **Images** - `style/images/sparingly`, `style/images/when-justified`, `style/images/alt-text-required`
@@ -142,13 +142,9 @@ Use a trailing `\` for hard breaks sparingly. Prefer paragraph breaks for separa
 
 ## Lists
 
-### `style/lists/lazy-numbering-long`
+### `style/lists/full-numbering`
 
-For long or nested ordered lists, use lazy numbering - repeat `1.` on every item. Rationale: editing is easier (no renumbering after an insert), and rendered output is identical.
-
-### `style/lists/full-numbering-short`
-
-For short, stable, top-level ordered lists, fully numbered (`1.`, `2.`, `3.`) is fine and more readable in the raw source.
+Number every ordered item in full (`1.`, `2.`, `3.`), in long and nested lists too. Rationale: it is nicer to read in the source. After an insert, renumber the rest, with the project's formatter where it has one. A file that already repeats `1.` on every item keeps it: the rendered output is the same.
 
 ### `style/lists/indent-4`
 
@@ -156,7 +152,7 @@ Nested items and wrapped item text use 4-space indentation in a file with no nes
 
 ### `style/lists/single-space-only-for-trivial`
 
-Single-space (`* Foo`) is acceptable only when the list is short, flat, and every item is single-line. For anything else, prefer the 2-spaces-after-number form so continuations align cleanly.
+Google's guide pads every list so the text starts at column 4. The house exception: single-space (`* Foo`) is fine when the list is short, flat, and every item is single-line, or where the file already uses it. For anything else, prefer the 2-spaces-after-number form so continuations align cleanly.
 
 ### `style/lists/prefer-list-to-table`
 
@@ -268,7 +264,7 @@ Tables may exceed the 80-character line-length rule. Keep cells short. Use refer
 
 ### `style/html/avoid`
 
-Strongly prefer Markdown to HTML. The one acknowledged exception is large tables that need features Markdown tables cannot express (colspan, rowspan, nested block content). Note that some renderers (the original guide cites Gitiles) do not render HTML at all.
+Strongly prefer Markdown to HTML. The one acknowledged exception is large tables that need features Markdown tables cannot express (colspan, rowspan, nested block content). HTML makes the source harder to read and less portable to other tools.
 
 ## Capitalization
 

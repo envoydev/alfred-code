@@ -23,9 +23,9 @@ Order attributes top-to-bottom by these groups, alphabetically within the last c
 Default formatting values: `AttributesTolerance: 2`, `MaxAttributesPerLine: 1`, `KeepFirstAttributeOnSameLine: false` - in practice, **one attribute per line once an element has more than two attributes**.
 
 **Some ordering is semantic, not cosmetic** - encode these as custom ordering rules so the formatter keeps them:
-- `Style` must come AFTER `x:Key`.
-- A property that overrides a style value must come AFTER the `Style` reference, or the style overwrites it.
 - `ItemsSource` before `SelectedItem`; `CommandParameter` before `Command`.
+
+`Style` needs no such rule: an attribute set on the element outranks a style setter wherever it stands.
 
 ## Namespace prefixes
 Conventional prefixes: `x` (the XAML language), `d` (design-time, the blend/2008 schema), `mc` (markup compatibility), `local` (the current assembly's CLR namespace). The `d:` attributes and `mc:Ignorable` are stripped from compiled output and serve the designer only - use `d:DataContext` for design-time IntelliSense that compiles out.

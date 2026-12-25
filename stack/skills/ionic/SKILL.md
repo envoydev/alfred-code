@@ -27,7 +27,7 @@ Do NOT load for plain web Angular with no native shell.
 
 ## Form controls - the modern syntax
 - Label and validation live on the control, not slotted into `IonItem`: `IonInput` / `IonTextarea` / `IonSelect` carry `label`, `labelPlacement`, `fill` (`outline` / `solid`), `helperText`, `errorText`, and `counter` directly. Ionic 8 removed the legacy `IonItem`-wrapped form pattern and the `legacy` property - never author it or paste it from an old sample.
-- The control's `label` (or an `[aria-label]` when it is visually labelled elsewhere) IS its accessible name - a field with neither fails the a11y gate. Build forms with typed reactive `FormGroup`s and surface validation through one shared `errorText` path, not a per-field `@if` error wall. That holds even where `angular-conventions` prefers Signal Forms (v21+): Ionic's controls are documented and tested against the reactive-forms path, so Signal Forms waits on Ionic surfaces until Ionic documents support for the installed major - check the Ionic docs via the documentation tools before assuming, never recall.
+- The control's `label` (or an `[aria-label]` when it is visually labelled elsewhere) IS its accessible name - a field with neither fails the a11y gate. Build forms with typed reactive `FormGroup`s and surface validation through one shared `errorText` path, not a per-field `@if` error wall. Where `angular-conventions` prefers Signal Forms (v21+), check the installed Ionic first: 9.1 and later keep the ion-invalid and ion-touched classes in sync for a `[formField]` control, so its `errorText` shows. Below 9.1 those classes miss state set in code, such as `markAsTouched()`, so stay on the reactive-forms path there.
 
 ## Overlays - modal, popover, toast, alert, action-sheet, loading
 - Prefer the inline component with `[isOpen]` bound to a signal and `(didDismiss)` handled over the imperative `*Controller` - overlay state stays in the component and tears down cleanly. Reach for the controller only for a genuinely fire-and-forget prompt.
@@ -53,12 +53,12 @@ Do NOT load for plain web Angular with no native shell.
 Gate native calls on `Capacitor.isNativePlatform()`, branch the OS with `Capacitor.getPlatform()`, read capabilities through Ionic's `Platform` in components - which call answers which question is `references/native-seam.md`.
 
 ## Capacitor lifecycle
-- Plugin lifecycle is asymmetric: register listeners (`App.addListener('appStateChange', ...)`, `'backButton'`, `'appUrlOpen'`, `'resume'`, `'pause'`) once at app start, capture the returned handle, and remove it on teardown - a leaked native listener survives the Angular component that created it. Wrap registration in an app-level service whose `ngOnDestroy` (or `DestroyRef`) calls `removeAllListeners()`.
+- Plugin lifecycle is asymmetric: register listeners (`App.addListener('appStateChange', ...)`, `'appUrlOpen'`, `'resume'`, `'pause'`) once at app start, capture the returned handle, and remove it on teardown - a leaked native listener survives the Angular component that created it. Wrap registration in an app-level service whose `ngOnDestroy` (or `DestroyRef`) calls `removeAllListeners()`.
 - The `App` plugin's `addListener` is async (returns a `Promise<PluginListenerHandle>`); await the handle before you rely on the listener being live, and store it for removal.
 - Own pause/resume, hardware back, and deep links (`appUrlOpen`) in that one service, not scattered across pages. On resume, re-read any state that may have gone stale in the background (auth token, geolocation) rather than trusting the pre-pause snapshot.
 
 ## The Angular zone boundary - wrap every listener callback
-Capacitor plugin listener callbacks fire outside Angular's `NgZone`, so any state they mutate escapes change detection and the UI silently goes stale - the single most common Angular+Capacitor bug. Wrap the body of every listener callback that touches template-bound state - `appStateChange`, `backButton`, `appUrlOpen`, `networkStatusChange`, the push events - in `NgZone.run()`; inject `NgZone` rather than reaching for `setTimeout` or `ApplicationRef.tick()`. Under zoneless (Ionic 9 on Angular 21+) the zone is a no-op and the signal write alone repaints - the wrap is harmless there, but the state must be a signal either way.
+Capacitor plugin listener callbacks fire outside Angular's `NgZone`, so any state they mutate escapes change detection and the UI silently goes stale - the single most common Angular+Capacitor bug. Wrap the body of every listener callback that touches template-bound state - `appStateChange`, `appUrlOpen`, `networkStatusChange`, the push events - in `NgZone.run()`; inject `NgZone` rather than reaching for `setTimeout` or `ApplicationRef.tick()`. Under zoneless (Ionic 9 on Angular 21+) the zone is a no-op and the signal write alone repaints - the wrap is harmless there, but the state must be a signal either way.
 
 Broken - the template never updates:
 ```typescript
@@ -78,10 +78,14 @@ this.handle = await Network.addListener('networkStatusChange', (status) => {
 The same wrap is what makes the deep-link `Router.navigateByUrl` mapping and the push-tap routing actually repaint - both run inside a listener callback.
 
 ### Android hardware back button
-Own the `backButton` listener in that same app-level service and branch on `canGoBack` - pop when there is history, exit only when there is none. Never call `App.exitApp()` unconditionally; it closes the app mid-stack.
+Go through Ionic's `Platform.backButton` in that same app-level service, never a raw `App.addListener('backButton', ...)`: Ionic already answers the press with one handler, picked by priority (an overlay 100, the menu 99, its own page pop 0), so a second listener also acts on a press that only closed a modal. Register one handler at priority 1 - pop the active stack, exit only when nothing popped. Never call `App.exitApp()` unconditionally; it closes the app mid-stack.
 ```typescript
-App.addListener('backButton', ({ canGoBack }) =>
-  this.zone.run(() => (canGoBack ? this.location.back() : App.exitApp())));
+private platform = inject(Platform);
+private nav = inject(NavController);
+
+this.platform.backButton.subscribeWithPriority(1, async () => {   // Ionic runs this inside the zone
+  if (!(await this.nav.pop())) App.exitApp();
+});
 ```
 
 ## The native seam - one typed service owns it

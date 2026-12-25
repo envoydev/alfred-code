@@ -29,7 +29,7 @@ Floor is .NET 10 / C# 14; .NET 8 / 9 are past support from 2026-11-10 - deltas b
 ## Identity map and change tracking
 
 - Both ORMs keep an identity map and dirty-check tracked entities on flush. Reads dominate most apps and tracking is pure overhead, so **default read paths to no-tracking** and opt back in only on the query you intend to mutate.
-- Writes go through an explicit transaction and an explicit flush/save - do not rely on implicit flush-on-dispose.
+- Flush or save explicitly - do not rely on implicit flush-on-dispose. On EF Core one `SaveChangesAsync` per command is already one transaction, so open your own only for multi-step work; on NHibernate wrap every write in an `ITransaction` and commit it.
 
 ## Loading strategy and N+1
 

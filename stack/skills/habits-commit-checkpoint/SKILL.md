@@ -195,9 +195,11 @@ actually ran something and the commit set touches more than one identifiable pro
 an extra line - `scope: <workspace, or the project list the probe ran>`, never just the project that
 was convenient to test; its edge cases, and when the gate does not apply, are `references/publishing.md`.
 
-**A no-fast-forward publish (`git merge --no-ff`, or a change-request merge) creates a NEW head.** Run the merge
-first, then write the receipt: `head:` names the resulting merge commit, never the pre-merge tip - a
-receipt minted before the merge still reads the pre-merge tip, a different tree from what pushes. Run the receipt's live probe on the merged tree, never on the branch tip; for a change-request merge, run it before the publish on a detached scratch worktree of the target branch (`git merge --no-ff --no-commit` of the same commits), removed after; the local target branch is not touched.
+**A no-fast-forward publish (`git merge --no-ff`, or a change-request merge) creates a NEW head.** For a local
+`git merge --no-ff`, run the merge first, then write the receipt: `head:` names the resulting merge commit,
+never the pre-merge tip - a receipt minted before the merge still reads the pre-merge tip, a different tree
+from what pushes. A change-request merge is itself the publish, so its receipt comes first, with the local
+head `receipt.js` fills in. Run the receipt's live probe on the merged tree, never on the branch tip; for a change-request merge, run it before the publish on a detached scratch worktree of the target branch (`git merge --no-ff --no-commit` of the same commits), removed after; the local target branch is not touched.
 
 1. Name what is going out and to which branch, then confirm it through ONE AskUserQuestion - a picked
    option is the receipt's `answered: <the chosen label>` line. Words the user already typed for THIS

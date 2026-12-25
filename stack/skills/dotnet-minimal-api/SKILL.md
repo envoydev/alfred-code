@@ -131,4 +131,4 @@ Report: the three quoted results. An endpoint whose `CancellationToken` was neve
 
 ## Version-gated additions
 
-Everything above holds on the floor and below it. What the floor adds - the built-in OpenAPI generator, first-party validation (and its no-async-rule gap), server-sent events - plus group-attachable rate limiting and output caching and Native AOT publishing live in `references/newer-versions.md`; open it when wiring one of them or weighing AOT.
+Everything above holds on the floor and below it. What the floor adds - the built-in OpenAPI generator, first-party validation (async rules only from .NET 11), server-sent events - plus group-attachable rate limiting and output caching and Native AOT publishing live in `references/newer-versions.md`; open it when wiring one of them or weighing AOT.

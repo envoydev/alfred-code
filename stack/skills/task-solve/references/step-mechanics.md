@@ -46,7 +46,14 @@ in the same step as the gate block, ahead of the ask. A plan whose cards own the
 it one card after another loses time and buys no quality. A fixed default is not a recommendation. Agents and serial-seats modes exist only where subagent dispatch is
 available; where it is not, the ask offers session only and says so.
 
-Where this session's chat already holds the user's answer to the same stop - design mode, reviewer; the stop is its ask template's first line - the next run takes it as the default: state the pick in one line and go on. Ask again when the flow's size label (`Size: <trivial|spike|bounded|architectural>`) differs from the earlier run's, or the user's words name another choice. A pick you no longer see after a compaction is asked again. The step-3 approval ask is never defaulted: a reused build mode never answers it, the mark stays the mode-fit verdict's, and the user still answers.
+AskUserQuestion takes 2 to 4 options a question. Where the fresh-session option makes a fifth, drop one first:
+
+- In this approval ask and in the merged path's, drop the seats option that fits least: agents where the verdict is
+  `serial` with 4 or more task cards, else serial seats.
+- In the blocked-task ask, drop 'Wait for the blocker to clear'.
+- Name the dropped option in the question, so a typed answer can still pick it.
+
+Where this session's chat already holds the user's answer to the same stop - design mode, reviewer; the stop is its ask template's first line - the next run takes it as the default: state the pick in one line and go on. Ask again when the flow's size label (`Size: <trivial|small|standard|cross>`) differs from the earlier run's, or the user's words name another choice. A pick you no longer see after a compaction is asked again. The step-3 approval ask is never defaulted: a reused build mode never answers it, the mark stays the mode-fit verdict's, and the user still answers.
 
 ## The APPROVAL stamp - writing it, and its lifetime
 
@@ -62,15 +69,17 @@ The waiver's stamp is written when the session's own decision lands.
 - A question the idle timeout closed is no answer: its result opens 'No response after' and says the user may be away from keyboard, even when it carries an option already selected - write no APPROVED or AUTO line from it; re-ask, or stop and say what waits.
 - **Lifetime.** This hand-written AUTO stamp lives until step 6's close deletes it or the session ends (the hook's session stamp is never deleted - step 6 deletes its run marker) - a
   resumed session re-writes it only from the user's waiver words typed in THAT session, else the
-  next dispatch asks. Step 4's
+  next dispatch asks. Step 6 ends the marker by printing the close: the Stop hook reads its `Result:` and `Leftovers:`
+  lines and removes the file, so never delete it by hand. Step 4's
   delete-when-fan-out-completes applies to per-plan APPROVED stamps, and a step-5 punch-list
   re-dispatch under AUTO rides the still-live waiver. A plan completed after the stamp was written
   spends it too: the dispatch hook passes no seat on it, so a next run needs the user's waiver words again.
 - **The hand-written stamp goes LAST.** Step 6 deletes it only after the close stop's ask is answered, or after
   the close printed when nothing is pending - never before the ask. With the stamp gone the hooks read the session
   as attended, so the ask waits for a user who is away (usage audit 2026-11-03: deleted first, a close ask sat 3.8 hours).
-- **Under auto-run an unpushed commit is a `Leftovers:` line, never an ask** - the hook leaves an ask naming a push to
-  the user, and in the same AskUserQuestion call it would hold the commit question too (audit 2026-10-14 SKF-03).
+- **Under auto-run neither the commit nor the push is an ask** - the ask hook refuses both. A commit the user's typed
+  words asked for runs `habits-commit-checkpoint` with no ask. Any other diff stays uncommitted. That diff and an unpushed
+  commit are each a `Leftovers:` line.
 - **Under AUTO the run has no person to ask** (audit 2026-10-10, sessions 5e550025 and 5e550040: an overnight run
   asked for a fresh session nobody could take, and a waived close printed none of its fields). So the fresh-session
   offer and the post-compaction hold are logged, not asked - the hooks read a live AUTO stamp as unattended - and the
@@ -202,7 +211,8 @@ Never edit `status.json`, `scoring.json` or an approved plan: the script is the 
 ## Failed work under auto-run
 
 Under auto-run, a re-scope changes the approved plan, and the hook answers any ask with its
-Recommended option, which is the re-scope. So the run puts no blocked-task ask (`SKILL.md`, step 4) and acts by cause:
+Recommended option, which is the re-scope. So the run puts no blocked-task ask (`SKILL.md`, step 4). In session mode it
+also skips `task-implement`'s `<task> FAILED` ask, whose marked option stops the build. It acts by cause:
 
 - A task blocked by something outside the run (a credential, a service, a decision only the user can make) is marked blocked with its need:
   `node .claude/hooks/plan-status.js block --task <n> --plan <the plan folder>`, with `needs:` on stdin. List it under
@@ -210,9 +220,13 @@ Recommended option, which is the re-scope. So the run puts no blocked-task ask (
 - Scope beyond the plan: the task is marked blocked as above and listed under Left for you; the run builds none of the
   extra scope. A decision the plan left open that the code now forces: the run takes the option the codebase's precedent
   favours, records it with `decide` (`precedent:` names the evidence) and goes on.
-- A build task still red after its repair route (the resolver seats, then one scoped re-dispatch) takes 'Keep it apart
-  and go on' and follows the steps below. Its work goes to a `wip/` branch with a note, the working branch keeps none of
-  it, and the tasks that do not need it go on.
+- A build task still red after its repair route (the resolver seats, then one scoped re-dispatch; in session mode, the
+  route `task-implement`'s fifth-red ask picks) takes 'Keep it apart and go on' and follows the steps below. Its work
+  goes to a `wip/` branch with a note, the working branch keeps none of it, and the tasks that do not need it go on.
+
+In session mode that route has an end: `task-implement` puts its fifth-red ask once for a task, and the pick gets at
+most five more red runs of the gate, a resolver seat's own counted. After the fifth, or at once where the pick is
+'Stop', the route is over: the task is kept apart, and that ask is not put again.
 
 Each `git` step below is its own Bash call - the commit gate reads the branch before a command runs, so a switch typed
 beside a commit is gated. A plain `git add` beside the commit in one call is the one allowed pair.

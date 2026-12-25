@@ -39,7 +39,7 @@ root.SetAction((parseResult, ct) =>
 return await root.Parse(args).InvokeAsync();
 ```
 
-Signal handling and graceful shutdown for a tool that does real work are the hosted-worker skill's; without it, the floor is `Host.CreateApplicationBuilder` + `RunAsync` so Ctrl-C and SIGTERM cancel the handler's token.
+Signal handling and graceful shutdown for a tool that does real work are the hosted-worker skill's; without it, the floor is the token `SetAction` hands the handler: the parser cancels it on Ctrl-C and SIGTERM and, by default, ends the process 2 seconds later unless the handler is done (`InvocationConfiguration.ProcessTerminationTimeout`), so pass it to every await.
 
 ## Bots and gateway consumers
 

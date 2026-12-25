@@ -7,8 +7,9 @@ migration prerequisites.
 ## packages.config -> PackageReference (do this first)
 
 - Convert every project from `packages.config` to `PackageReference`: top-level-only project files, a
-  global package cache, per-TFM conditioning, and - critically - it unlocks NuGet vulnerability
-  auditing (the security-hardening skill's own 4.8 notes carry the audit detail) and is a prerequisite
+  global package cache, per-TFM conditioning, and - critically - it unlocks the NuGet Audit gate: a
+  `packages.config` restore can warn, but its codes cannot be raised to errors (the security-hardening
+  skill's own 4.8 notes carry the audit detail). It is also a prerequisite
   for SDK-style / modern-.NET migration. Use the VS 'Migrate packages.config to PackageReference' command (VS 2017
   15.7+). Blocker: this migration is not available for ASP.NET (System.Web) or C++ projects.
 - Central Package Management (`Directory.Packages.props` with `<PackageVersion>`) works with

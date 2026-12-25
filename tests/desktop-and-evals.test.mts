@@ -40,20 +40,20 @@ test('I45: macos.md says a missing grant stops the start, and the skip switch is
 // ---------------------------------------------------------------- I10 - the desktop tools left on
 // Ruling 'Gate + observe grants': FileSystem joins the default exclude list on both routes. The house guard that denied
 // App's launch_executable mode and every macOS Shell call left in complexity stage 1 (B12): the skill keeps both on the
-// user's ask alone, and no site names a guard or its receipt.
+// user's ask alone, and no site names that guard or its receipt.
 test('I10 / stage 1 B12: the skill and windows.md say what stays on, and launch_executable and Shell run only on the user\'s ask', () =>
 {
     const skill = flat(read('stack/skills/desktop-automation/SKILL.md'));
     // stack audit 2026-10-20 row 14: Windows-MCP 0.8.8 enables every tool; since 2026-10-24 the user's registration excludes them
     assert.match(skill, /Windows-MCP enables every tool by default, so it is registered with PowerShell, Registry, Process and FileSystem excluded unless the user wants them/);
-    assert.match(skill, /App's `launch_executable` mode \(it starts any program\) and a `Shell` call run with the user's full rights and no guard in front of them: use one only when the user asked for that program or command/);
+    assert.match(skill, /App's `launch_executable` mode \(it starts any program\) and a `Shell` call run with the user's full rights and at most the web-command guard in front of them: use one only when the user asked for that program or command/);
     const win = flat(read('stack/skills/desktop-automation/references/windows.md'));
     assert.match(win, /--exclude-tools PowerShell,Registry,Process,FileSystem/);
     assert.match(win, /What stays on:/);
-    assert.match(win, /with no guard in front of it: use that mode only when the user asked for that program/);
+    assert.match(win, /with at most the web-command guard in front of it: use that mode only when the user asked for that program/);
     assert.doesNotMatch(win, /`Notification`, `FileSystem`, and - switched off/, 'FileSystem is no longer among the tools left on');
     const mac = flat(read('stack/skills/desktop-automation/references/macos.md'));
-    assert.match(mac, /A `Shell` call - shell commands and AppleScript alike - runs with the user's full rights and no guard in front of it, so it waits for the user to ask for that command/);
+    assert.match(mac, /A `Shell` call - shell commands and AppleScript alike - runs with the user's full rights and at most the web-command guard in front of it, so it waits for the user to ask for that command/);
     // no T4 site restates a receipt's line shape, and none sends the model to a receipt nothing reads (B11 and B12)
     for (const rel of ['stack/skills/typescript/SKILL.md', 'stack/skills/typescript/references/typescript-style.md', 'stack/skills/nx/SKILL.md',
         'stack/skills/dotnet-project-setup/SKILL.md', 'stack/skills/dotnet-code-quality/SKILL.md', 'stack/skills/angular-conventions/references/angular-style.md',

@@ -16,7 +16,7 @@ One capture, a Skill call: `capture-quality` with `code-quality <DELEGATED|INLIN
 ## 2. TRIAGE + FIX
 
 - Take the findings in the assessment's rank order, severity first. Every fix holds the fix discipline. The rule id of a preference is `PERSONAL-CODE-PREFERENCES.md#c<n>`.
-- Seats are always the NAMED domain seats, never a generic one. INLINE is for a scope of one module, never several slices.
+- Seats are always the NAMED domain seats, never a generic one. INLINE is for a scope of one module, never several slices. A wider run that is INLINE all the same (the user chose it, or nothing can dispatch) says so in one line and takes one module at a time.
 - **small** - ONE brief per module batching its small findings: per finding the file:line, the rule it breaks, the smallest correct change already decided and the check that proves it; then the `0.`-numbered fix discipline's text folded in whole. An ambiguity the remediation leaves open is decided by the codebase's own precedent, never asked, and appended to `<docs-path>/quality/loops/DECISIONS.md` with that precedent.
 - **Before any brief** - trace each finding to its exact line with a deterministic locator (the navigation tools for a symbol, grep for a text pattern) and note the sibling pattern the fix must mirror; a brief written from an untraced finding ships the capture's guess. A finding whose seat already quoted the locator and its reproducing output is traced - do not re-derive it.
 - The designer's brief holds the finding, its assessment entry (rule, severity, remediation) and the fix discipline.

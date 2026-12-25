@@ -33,6 +33,8 @@ test('NORMALIZE lifts a case to its rule', () =>
     const asks = [...normalize.matchAll(/```ask\n([\s\S]*?)```/g)].map((m) => (m[1] ?? '').split('\n').filter((l) => /^- '/.test(l)));
     assert.ok(asks.some((options) => options[0] && options[0].startsWith('- \'Every case like it (Recommended)\'')), 'the ask recommends the general rule, first');
     assert.ok(normalize.includes("the question opening 'waits for you: a standing rule.' - auto-run never answers it"), 'auto-run leaves the ask for the user');
+    assert.ok(normalize.includes('Under auto-run this ask is not put'), 'the interaction rule parks it');
+    assert.match(section(read(CAPTURE), '6. REPORT'), /^Left for you: .*\| none$/m, 'the report has the line a parked preference goes on');
     assert.ok(read('stack/skills/capture-preferences/references/doc-shape.md').includes('`Example:`'), 'the doc shape lists the line');
 });
 

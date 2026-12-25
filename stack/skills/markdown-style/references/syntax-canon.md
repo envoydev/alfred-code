@@ -155,7 +155,7 @@ The first item must be `1.` The remaining items can repeat `1.` (lazy numbering)
 
 ### `syntax/lists/unordered-marker`
 
-Use `-`, `*`, or `+`. Pick one per list. Mixing markers within a single list is invalid.
+Use `-`, `*`, or `+`. Pick one per list. Processors do not agree on mixed markers: in CommonMark a changed marker starts a new list.
 
 ### `syntax/lists/nested-indent-4`
 
@@ -170,7 +170,7 @@ To attach a paragraph, blockquote, image, or nested list to an item, indent the 
 
 ### `syntax/lists/nested-code-indent-8`
 
-To attach a code block to a list item, indent the code 8 spaces (two tabs).
+To attach an indented code block to a list item, indent the code 8 spaces (two tabs). A fenced block aligns with the item's text instead (`style/code/inside-lists`): at 8 spaces the fence can render as literal text.
 
 ### `syntax/lists/escape-leading-number`
 
