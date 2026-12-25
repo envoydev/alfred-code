@@ -19,6 +19,7 @@ Loaded from the `browser-extension` skill when picking targets, debugging worker
 
 - Declare both `background.service_worker` (Chrome) and `background.scripts` (Firefox) - Chrome 121+ ignores the extra keys, Firefox 121+ starts the event page regardless.
 - Namespace: under MV3 every async `chrome.*` method returns a promise when no callback is passed (complete since Chrome 122; event listeners still take callbacks), and Firefox's `browser.*` is promise-based. webextension-polyfill gives one promise-based `browser.*` everywhere (no-op on Firefox). Chrome ships a native `browser` namespace from 148 (from 152 in an extension with a DevTools page), but the polyfill stays the safe floor for older versions.
+- Async message replies: Chrome takes a promise returned from an `onMessage` listener from 148 at the earliest, in a gradual rollout, and from 152 in an extension with a DevTools page. `sendResponse` with a literal `return true` works in every version.
 - If the extension's core is blocking network filtering, Firefox is the only full-power target - plan the Chrome build around declarativeNetRequest limits from day one.
 
 ## Service worker lifecycle

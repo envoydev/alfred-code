@@ -26,6 +26,7 @@ Not for regular browser web apps, Electron or VS Code extensions (Node-runtime w
     | { type: 'SAVE_NOTE'; body: string };
   export type Reply = { ok: true; id: string } | { ok: false; error: string };
   ```
+- **An async reply goes through `sendResponse`.** A raw `runtime.onMessage` listener that answers later returns a literal `true` and calls `sendResponse`, and is not declared `async`, since an `async` listener returns a promise. A returned promise is the reply in Firefox and through webextension-polyfill. WXT's own `browser` is no polyfill, and Chrome takes one only from the versions in `references/platform-and-lifecycle.md`. On an older Chrome the reply silently drops.
 - **Content scripts run in an isolated world** - shared DOM, separate JS. Touching page JS needs an explicit MAIN-world injection (`world: 'MAIN'`), and MAIN world is enemy territory: the page reads and rewrites it, so no sensitive logic and no trust in anything coming back. Injected UI mounts inside a shadow DOM so host-page CSS cannot bleed in. Prefer lazy `scripting.executeScript` injection over static `content_scripts` that run on every page load.
 - **Cross-browser through the `browser.*` promise namespace** (webextension-polyfill or the toolkit's wrapper). Firefox runs background as an **event page, not a service worker** - declare both background keys in the one `background` object; each browser ignores the other's. Feature-detect at runtime instead of assuming parity.
 
