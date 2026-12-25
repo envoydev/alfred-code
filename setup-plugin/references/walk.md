@@ -301,8 +301,8 @@ not hold.
 FRESH ask:
 
 ```ask
-Hooks: keep all 18 on? The build check and the instrumenter stay inert until switched on.
-- 'Keep all 18 on (Recommended)' - the guards, five session engines, the build check, the instrumenter
+Hooks: keep every hook on? The build check and the instrumenter stay inert until switched on.
+- 'Keep every hook on (Recommended)' - the guards, the session engines, the build check, the instrumenter
 - 'Pick hooks to switch off' - next call lists them in groups of 4
 - 'Guards only' - switch off the session engines, the build check and the instrumenter
 - 'None - every hook off' - writes `hook none`

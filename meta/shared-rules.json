@@ -120,7 +120,7 @@
       ]
     },
     "docs-root-resolution": {
-      "_note": "The docs root is <data root>/docs and the data root is always .alfred (the fixed root, 3.11.0), so .alfred/docs; outside .claude/, the directory Claude Code protects (2.0.0). ALFRED_CODE_DOCS_PATH is retired in 2.8.0 (the user's ruling of 2026-10-20, D7): no run writes it, an update moves the stack's docs from a leftover value and removes it (scripts/install/docs.js docsMovePlan), and every reader still reads a leftover key first for the 2.x line. The always-on alfred-docs-root rule is canonical; the code-level defaults (each hook's inline docsRootEnv() fallback, the installer's resolver, the re-stamp script) must state the same value. Every other code home of the fallback (the engines, the analyzers) is held to the same shape by scripts/docs-root-default.test.mts, which also fails on a NEW home spelling another default.",
+      "_note": "The docs root is <data root>/docs and the data root is always .alfred (the fixed root, 3.11.0), so .alfred/docs; outside .claude/, the directory Claude Code protects (2.0.0). ALFRED_CODE_DOCS_PATH is retired in 2.8.0 (the user's ruling of 2026-10-20, D7): no run writes it, an update moves the stack's docs from a leftover value and removes it (scripts/install/docs.js docsMovePlan), and every reader still reads a leftover key first for the 2.x line. The always-on alfred-docs-root rule is canonical; the code-level defaults (each hook's inline docsRootEnv() fallback, the installer's resolver, the re-stamp script) must state the same value. Every other code home of the fallback (the engines, the analyzers) is held to the same shape by tests/docs-root-default.test.mts, which also fails on a NEW home spelling another default.",
       "owner": {
         "file": "stack/rules/alfred-docs-root.md",
         "marker": "always `<data root>/docs`, where `<data root>` is `.alfred`"
@@ -1751,7 +1751,7 @@
       ]
     },
     "review-target-read": {
-      "_note": "The two own reviewers read their target the same way: the `## Target` section (the change set, a branch, a change request, paths, and where the code is read) is byte-identical in review-code and review-security, and their Dispatch paragraph counts the target with the same sentence. It drifted unregistered until the 2026-10-30 audit (SKF-04); the markers pin both ends of the Target section and the count, and scripts/own-reviewers.test.mts fails a Target section that differs between the two.",
+      "_note": "The two own reviewers read their target the same way: the `## Target` section (the change set, a branch, a change request, paths, and where the code is read) is byte-identical in review-code and review-security, and their Dispatch paragraph counts the target with the same sentence. It drifted unregistered until the 2026-10-30 audit (SKF-04); the markers pin both ends of the Target section and the count, and tests/own-reviewers.test.mts fails a Target section that differs between the two.",
       "owner": {
         "file": "stack/skills/review-code/SKILL.md",
         "marker": "the secret guard reads the files a command names and refuses the call when one holds a credential"
@@ -1780,7 +1780,7 @@
       ]
     },
     "review-passes-vendored": {
-      "_note": "review-code's eight review passes and refute pass, vendored VERBATIM (whole file) into task-verify-code, which runs passes 1, 2, 3, 5 and 6 from its own copy - a pointer into another skill's folder breaks wherever that folder is absent (a Cursor install, a trimmed install) and named a Claude-only path (2026-10-30 audit SKF-01). An edit to the owner is a copy of the whole file over the site; scripts/own-reviewers.test.mts fails the pair when they differ.",
+      "_note": "review-code's eight review passes and refute pass, vendored VERBATIM (whole file) into task-verify-code, which runs passes 1, 2, 3, 5 and 6 from its own copy - a pointer into another skill's folder breaks wherever that folder is absent (a Cursor install, a trimmed install) and named a Claude-only path (2026-10-30 audit SKF-01). An edit to the owner is a copy of the whole file over the site; tests/own-reviewers.test.mts fails the pair when they differ.",
       "owner": {
         "file": "stack/skills/review-code/references/passes.md",
         "marker": "The method `review-code` runs, and `task-verify-code` uses for its code checks."
@@ -4291,7 +4291,7 @@
       ]
     },
     "convention-rule-load-receipt": {
-      "_note": "The second half of the convention-rule attach contract, restated in every rule that carries [convention-rule-first-action] - the nine convention rules and markdown-docs (audit M66: skill-authoring carried the text unregistered, markdown-docs had no receipt at all; scripts/rule-prose.test.mts fails when the two entries list different files): the load is SAID out loud, because an unstated load is indistinguishable from no load in the transcript and in the user's reading alike. Pinned separately because the two halves are edited independently. The receipt sentence is followed by the compaction clause in every copy (audit 2026-10-30 RU-09): only csharp said the already-in-context skip ends at a compaction (measured: 23 .cs edits across two post-compaction tails with zero loads, the plan claiming the skill was 'loaded earlier this session'; a compaction carries a loaded skill forward only within a shared budget, the oldest dropped, a long one cut short), so the one clause now rides the receipt marker in all ten - the first-action phrase is followed by a different skill in each file, so its marker has no shared span to carry it.",
+      "_note": "The second half of the convention-rule attach contract, restated in every rule that carries [convention-rule-first-action] - the nine convention rules and markdown-docs (audit M66: skill-authoring carried the text unregistered, markdown-docs had no receipt at all; tests/rule-prose.test.mts fails when the two entries list different files): the load is SAID out loud, because an unstated load is indistinguishable from no load in the transcript and in the user's reading alike. Pinned separately because the two halves are edited independently. The receipt sentence is followed by the compaction clause in every copy (audit 2026-10-30 RU-09): only csharp said the already-in-context skip ends at a compaction (measured: 23 .cs edits across two post-compaction tails with zero loads, the plan claiming the skill was 'loaded earlier this session'; a compaction carries a loaded skill forward only within a shared budget, the oldest dropped, a long one cut short), so the one clause now rides the receipt marker in all ten - the first-action phrase is followed by a different skill in each file, so its marker has no shared span to carry it.",
       "owner": {
         "file": "stack/rules/csharp-conventions.md",
         "marker": "the receipt is what makes the load happen. A compaction ends the already-in-context skip - a loaded skill outlives one only within a shared budget"
@@ -5319,7 +5319,7 @@
       ]
     },
     "guided-skeleton-invariant": {
-      "_note": "Every run prints every numbered banner exactly once in order; a step that does not apply prints its banner plus one no-op line. init's install phase and configure carry the paragraph verbatim (11 and 13 steps).",
+      "_note": "Every run prints every numbered banner exactly once in order; a step that does not apply prints its banner plus one no-op line. init's install phase and configure carry the paragraph verbatim (10 and 12 steps).",
       "owner": {
         "file": "setup-plugin/references/init-install.md",
         "marker": "The skeleton is INVARIANT - the stability contract"
@@ -6350,7 +6350,7 @@
       ]
     },
     "inventory-read-back": {
-      "_note": "configure and validate inventory an install through the installer's own read-back (`update --installed-only --print-plan --plan-out`), the same read an update writes back, and apply their walk as --add / --drop over it. A hand inventory unioned what the plugin entries carry without the denied seats, so every apply switched them back on; a --selection apply rebuilt the install from a disk that holds only the library copies. status still inventories by hand, on its own.",
+      "_note": "configure and validate inventory an install through the installer's own read-back (`update --installed-only --print-plan --plan-out`), the same read an update writes back, and apply their walk as --add / --drop over it. A hand inventory unioned what the plugin entries carry without the denied seats, so every apply switched them back on; a --selection apply rebuilt the install from a disk that holds only the library copies. status only reads: it prints `status-tables.js`'s tables.",
       "owner": {
         "file": "setup-plugin/commands/configure.md",
         "marker": "--installed-only --print-plan --plan-out \"$TMP/installed.json\""
@@ -6747,7 +6747,7 @@
       ]
     },
     "seat-dispatch-spelling": {
-      "_note": "A seat is dispatched as the roster spells it: 2.1.0 spelled every seat `alfred-code:<seat>` while the core plugin carried them, and the seats are bare library copies since they left the core - so a body never hard-codes either spelling. Owned by the trio protocol; restated at each dispatch instruction because a flow that never reads the protocol still dispatches (scripts/seat-dispatch-spelling.test.mts fails a new dispatch site without it).",
+      "_note": "A seat is dispatched as the roster spells it: 2.1.0 spelled every seat `alfred-code:<seat>` while the core plugin carried them, and the seats are bare library copies since they left the core - so a body never hard-codes either spelling. Owned by the trio protocol; restated at each dispatch instruction because a flow that never reads the protocol still dispatches (tests/seat-dispatch-spelling.test.mts fails a new dispatch site without it).",
       "owner": {
         "file": "stack/skills/task-solve-cross/references/domain-trio-protocol.md",
         "marker": "exactly as the roster spells it"
@@ -6921,7 +6921,7 @@
       ]
     },
     "node-floor-inline": {
-      "_note": "The Node floor check an entry an install copies opens with: it cannot require scripts/install/node-floor.js from a user's project, so it carries this copy of NODE_FLOOR_INLINE (scripts/install/node-floor-constants.js), held equal to nodeFloorLine by scripts/node-floor.test.mts.",
+      "_note": "The Node floor check an entry an install copies opens with: it cannot require scripts/install/node-floor.js from a user's project, so it carries this copy of NODE_FLOOR_INLINE (scripts/install/node-floor-constants.js), held equal to nodeFloorLine by tests/node-floor.test.mts.",
       "owner": {
         "file": "scripts/install/node-floor-constants.js",
         "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
@@ -7152,7 +7152,7 @@
       ]
     },
     "auto-run-outward-series-ask": {
-      "_note": "One ask covers a listed series of outward acts of one kind under auto-run (feat(auto-run) 758e29c2, 63b82c52): the hook's contract item (1) is the mechanism; the mode-auto-run skill and the mode command restate it because the skill runs alongside the contract and the command must hold where no hook runs. scripts/auto-mode.test.mts pins the skill and the command.",
+      "_note": "One ask covers a listed series of outward acts of one kind under auto-run (feat(auto-run) 758e29c2, 63b82c52): the hook's contract item (1) is the mechanism; the mode-auto-run skill and the mode command restate it because the skill runs alongside the contract and the command must hold where no hook runs. tests/auto-mode.test.mts pins the skill and the command.",
       "owner": {
         "file": "stack/hooks/guard-fresh-session-start-command.mts",
         "marker": "its question naming them 'outward acts' and listing each act by its target and kind (the page or ticket, and create / update / comment / upload), its recommended option the whole series as listed."
@@ -7169,7 +7169,7 @@
       ]
     },
     "auto-run-security-ask-safe-option": {
-      "_note": "A guard's security ask (a credential shown, work discarded, a write outside the project, a protective guard switched off) is never auto-run's to allow (audit 2026-10-30 fix #6, SYS-01 of 2026-11-03): the hook's contract carries it, and mode-auto-run states it before its route. scripts/auto-mode.test.mts:283-289 pins both.",
+      "_note": "A guard's security ask (a credential shown, work discarded, a write outside the project, a protective guard switched off) is never auto-run's to allow (audit 2026-10-30 fix #6, SYS-01 of 2026-11-03): the hook's contract carries it, and mode-auto-run states it before its route. tests/auto-mode.test.mts pins both.",
       "owner": {
         "file": "stack/hooks/guard-fresh-session-start-command.mts",
         "marker": "is never auto-run's to allow: take its safe option and list the act for the user in the close"
@@ -7373,7 +7373,7 @@
       ]
     },
     "approval-stamp-auto-carve-out": {
-      "_note": "Every step that writes an APPROVED stamp leaves the hook's AUTO stamp standing under auto-run (stack audit 2026-10-20 S2, SKF2-02; 'auto-mode' renamed by the stack-modes spec of 2026-10-27): the registered modes paragraph says write none over it, but the nearest instruction wrote APPROVED unconditionally, and an APPROVED overwrite stops the auto answers. scripts/stack-audit-2026-10-20-skills.test.mts fails a stamp instruction without it.",
+      "_note": "Every step that writes an APPROVED stamp leaves the hook's AUTO stamp standing under auto-run (stack audit 2026-10-20 S2, SKF2-02; 'auto-mode' renamed by the stack-modes spec of 2026-10-27): the registered modes paragraph says write none over it, but the nearest instruction wrote APPROVED unconditionally, and an APPROVED overwrite stops the auto answers. tests/stack-audit-2026-10-20-skills.test.mts fails a stamp instruction without it.",
       "owner": {
         "file": "stack/skills/task-version-upgrade/SKILL.md",
         "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"

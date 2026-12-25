@@ -1824,3 +1824,16 @@ Nothing to do in an installed project beyond the update.
 - A `permissions` row such as `Skill(<old loop>)` is named with its new spelling and left as it is: edit it yourself. A row whose old skill stays on disk is not named.
 - A copy of a renamed or retired skill or seat that the stamp lists, or that carries the stack's heading, with no hash of it, is moved to `<data root>/backup/<date>/`, not deleted, and the log names both places. Where the live copy cannot be removed after the copy, the log names the backup. Your own skill or seat under such a name stays, and so does any copy the stamp does not record under a retired name.
 - `/capture-quality <word>` where the word is no type and no path is now refused with the types named, in place of a run of all three.
+
+## after 3.28.0 - two permission modes are no longer set for a project
+
+**`/alfred-code:configure` and `/alfred-code:init` no longer offer or write `auto` or `bypassPermissions` for a project.** Neither mode takes effect from a project or local settings file. Set one in your account's `settings.json`.
+
+An earlier run may have left one in this project's `.claude/settings.local.json`. The update leaves it as it is. What it does now:
+
+- `bypassPermissions` - it does not take effect from that file, but it still acts. Where no other settings file sets a mode, a terminal session here starts in Manual, not in the built-in default.
+- `auto` - it does not take effect from that file. A session here starts in the mode another settings file sets, else in the built-in default.
+
+To change it, run `/alfred-code:configure` and at step 9 choose `default`, `plan`, `acceptEdits` or `dontAsk`. To drop it, delete `permissions.defaultMode` from `.claude/settings.local.json` by hand.
+
+**`/alfred-code:update` now stops on any word after its name** but `--docs-versioning git|local` or a request for it. To add or drop an item, use `/alfred-code:configure`.

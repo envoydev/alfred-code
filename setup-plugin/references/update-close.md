@@ -24,14 +24,14 @@ holds at its hash it rewrites from this release's template (`AGENTS.md: the unfi
 on an install whose name answer was CLAUDE.md), and
 the generated rules it re-spells (one `renamed: <file> - <n> ...` line per file) - report those lines. A file that is the project's own it only NAMES, and step 3's `--log` call carries
 that as `warn: !! <file> is yours and names <n> old stack name(s) ...`. Never splice those by hand (audit
-2026-10-11, session 5e550051: a hand `sed -i` after an ask that showed no diff, on a file git did not track).
+2026-10-11: a hand `sed -i` after an ask that showed no diff, on a file git did not track).
 The re-spell is three numbered actions, in this order, never merged:
 
 1. **Print the plan:** `node "$TMP/repo/scripts/update-preflight.js" --respell --root .` - `respell: none` asks nothing
    and ends here.
 2. **Show the diff as reply TEXT** - its `respell:` / `-` / `+` lines verbatim in a fenced block in your own message,
    not left inside the tool result: the user sees a Bash result collapsed, and three re-spells were approved with the
-   diff only there (audit 2026-10-20 C15, 5e550128 and 5e550109). The ask goes out only after this message.
+   diff only there (audit 2026-10-20 C15). The ask goes out only after this message.
    The stop contract denies the ask when the chat has not shown the diff, and denies its re-send once more: print the diff first, never re-send a blind ask.
 3. **Ask once:**
 
@@ -55,7 +55,7 @@ the old template-unchanged skip). When it comes back clean, say so in one clause
 
 The step closes on ONE receipt line, which step 7 repeats verbatim: `agents-md: compare <clean|N additions> -
 check <N rows>` - the sections the compare offered (`clean` when none) and the rows the check printed (`0
-rows` when none). A close with no receipt is a step 6 that did not run (audit 2026-10-11, session 5e550052).
+rows` when none). A close with no receipt is a step 6 that did not run (audit 2026-10-11).
 
 ## 7. Post-check
 
