@@ -357,16 +357,124 @@ test('a note typed directly under a wrapped released field is all that is kept o
     }
 });
 
-test('an edited field wrapped with an indent is logged whole; a line at the margin under it stays in the doc', () =>
+test('an edited field takes every line right under it into the log, list items included, and the log says so', () =>
 {
     const edit = (under: string): string => current().replace(/- Rule: Do NOT[^\n]*/, () => `- Rule: Never commit\n${under}`);
-    const got = settled(edit('  on Fridays, and never push'));
-    assert.strictEqual(got.doc, settled(current()).doc);
-    assert.match(got.said, /it read: Rule: Never commit on Fridays, and never push$/m);
-    const margin = settled(edit('  on Fridays\nmy note at the margin'));
-    assert.match(margin.said, /it read: Rule: Never commit on Fridays; 1 line\(s\) of your own were kept$/m);
-    assert.match(margin.doc, /- Why: the user owns what leaves the working tree\.\n\nmy note at the margin\n/);
-    assert.doesNotMatch(margin.doc, /on Fridays/);
+    for (const under of ['  on Fridays, and never push', 'on Fridays, and never push', '- on Fridays, and never push', '  1. on Fridays, and never push'])
+    {
+        const got = settled(edit(under));
+        assert.strictEqual(got.doc, settled(current()).doc);
+        assert.ok(got.said.split('\n').some((l) => l.endsWith(`it read: Rule: Never commit ${under.trim()}; 1 line(s) right under an edited field are in the text above, not in the entry`)), got.said);
+    }
+    // after a blank line an item is the user's own, under an edited field too
+    const apart = settled(edit('on Fridays\n\n- my item'));
+    assert.match(apart.said, /it read: Rule: Never commit on Fridays; 1 line\(s\) right under an edited field are in the text above, not in the entry; 1 line\(s\) of your own were kept$/m);
+    assert.ok(apart.doc.includes('- Why: the user owns what leaves the working tree.\n\n- my item\n'), apart.doc);
+    assert.doesNotMatch(apart.doc, /on Fridays/);
+});
+
+const fold = (text: string): string => text.replace(/\s+/g, ' ');
+test('an edited G1 Rule wrapped with no indent leaves no old line behind, and the log holds it whole', () =>
+{
+    const old = released('3.28.0').replace('Do NOT commit', 'Never commit');
+    const rule = g1Rule(old);
+    const got = settled(wrapped(old, 80, ''));
+    assert.strictEqual(got.doc, settled(released('3.28.0')).doc);
+    assert.ok(got.said.includes(`it read: Rule: ${rule}`), got.said);
+});
+
+test('a word added at any gap of a wrapped G1 Rule never leaves the old auto-run sentence in the doc', () =>
+{
+    const sentence = "there the run's pick of the local commit is that word";
+    assert.ok(g1Rule(released('3.28.0')).includes(`${sentence} for`));
+    const words = g1Rule(released('3.28.0')).split(' ');
+    const root = path.join(TMP, `gaps-${seq++}`);
+    const file = path.join(root, FILE);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const failures: string[] = [];
+    for (let gap = 1; gap <= words.length; gap++)
+    {
+        const rule = [...words.slice(0, gap), 'XX', ...words.slice(gap)].join(' ');
+        const body = released('3.28.0').replace(g1Rule(released('3.28.0')), () => rule);
+        // where the word splits the sentence, its longer half
+        const half = new RegExp(sentence.split(' ').join(' (?:XX )?')).exec(rule)![0].split(' XX ').sort((x, y) => y.length - x.length)[0]!;
+        for (const width of [72, 80, 92, 100, 120])
+            for (const indent of ['', '  '])
+            {
+                fs.writeFileSync(file, wrapped(body, width, indent));
+                seedGitPreferences(root, file, () => {});
+                if (fold(fs.readFileSync(file, 'utf8')).includes(half)) failures.push(`gap ${gap} at ${width} indent ${indent.length}`);
+            }
+    }
+    assert.deepStrictEqual(failures, []);
+});
+
+test('each released seed wrapped at every width from 40 to 160 ends as the unwrapped one does', () =>
+{
+    const root = path.join(TMP, `widths-${seq++}`);
+    const file = path.join(root, FILE);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const failures: string[] = [];
+    for (const version of ['2.9.0', '3.19.6', '3.28.0'])
+    {
+        const want = settled(released(version)).doc;
+        for (let width = 40; width <= 160; width++)
+            for (const indent of ['', '  '])
+            {
+                fs.writeFileSync(file, wrapped(released(version), width, indent));
+                seedGitPreferences(root, file, () => {});
+                if (fs.readFileSync(file, 'utf8') !== want) failures.push(`${version} at ${width} indent ${indent.length}`);
+            }
+    }
+    assert.deepStrictEqual(failures, []);
+});
+
+test('a hand break before any dash of a released field ends as the unbroken seed does', () =>
+{
+    for (const version of ['2.9.0', '3.19.6', '3.28.0'])
+    {
+        const want = settled(released(version)).doc;
+        const lines = released(version).split('\n');
+        let breaks = 0;
+        lines.forEach((line, i) =>
+        {
+            if (!/^- (Rule|Scope|Why):/.test(line)) return;
+            for (const dash of line.matchAll(/ - /g))
+                for (const indent of ['', '  '])
+                {
+                    const broken = `${line.slice(0, dash.index)}\n${indent}${line.slice(dash.index + 1)}`;
+                    assert.strictEqual(settled(lines.with(i, broken).join('\n')).doc, want, `${version} line ${i + 1} indent ${indent.length}`);
+                    breaks++;
+                }
+        });
+        assert.ok(breaks > 0, version);
+    }
+});
+
+test('an own note right under a wrapped released field stays, as text or as a list item', () =>
+{
+    for (const note of ['and ask me on Fridays', '- and ask me on Fridays', '1. ask me on Fridays', '  - a picked nit'])
+        for (const indent of ['', '  '])
+        {
+            const got = settled(wrapped(released('3.28.0'), 80, indent).replace('\n- Scope:', () => `\n${note}\n- Scope:`));
+            assert.ok(got.doc.includes(`- Why: the user owns what leaves the working tree.\n\n${note}\n\n## G2 `), `${note} indent ${indent.length}\n${got.doc}`);
+        }
+});
+
+test('8000 lines under one field cost under a second of CPU time', () =>
+{
+    for (const rule of ['Never commit', g1Rule(current())])
+    {
+        const body = current().replace(/- Rule: Do NOT[^\n]*/, () => `- Rule: ${rule}\n${Array.from({ length: 8000 }, (_, i) => `line ${i} of mine`).join('\n')}`);
+        const root = path.join(TMP, `long-${seq++}`);
+        const file = path.join(root, FILE);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, body);
+        const before = process.cpuUsage();
+        seedGitPreferences(root, file, () => {});
+        const used = process.cpuUsage(before);
+        assert.ok((used.user + used.system) / 1e6 < 1, `${(used.user + used.system) / 1e6} s`);
+    }
 });
 
 test('an added or a dropped field wrapped with an indent loses no word', () =>

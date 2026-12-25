@@ -21,10 +21,8 @@ const LOCKED = /<!--\s*locked:\s*([a-z][a-z-]*)\s*-->/g;
 const LOCKED_LINE = /^\s*<!--\s*locked:\s*[a-z][a-z-]*\s*-->\s*$/;
 const ID_LINE = /^\s*<!--\s*id:\s*[^\s]+\s*-->\s*$/;
 const FIELD_LINE = /^- (Rule|Scope|Why|Except|Check):\s*(.*?)\s*$/;
-// Where a field's wrapped lines end, and a list item's own start: a hard wrap can put a dash of the text first on an
-// indented line, so only a released text may run over one.
-const WRAP_END = /^\s*(#{1,6}(\s|$)|<!--)|^([-*+]|\d+[.)])(\s|$)/;
-const LIST_ITEM = /^\s*([-*+]|\d+[.)])(\s|$)/;
+// Where a field's wrapped lines end, a blank line, a fence or the next field line aside.
+const WRAP_END = /^\s*(#{1,6}(\s|$)|<!--)/;
 
 // The seed's entries, each with its locked key: the text from its `##` heading up to the next one.
 function seedEntries(seed: string): SeedEntry[]
@@ -128,45 +126,42 @@ function ownLines(block: string[], known: Set<string>, seeded: Section['fields']
     return out;
 }
 
-// A field line's wrapped lines, those right under it: the parser reads the first line alone. Where the field with its
-// first k lines is that field of a released entry (`refs`), those are `released` text: `fields` holds it joined. Where no k
-// is, the field was edited, and its indented lines (`edited`) are part of it: `whole` holds it joined.
+// The lines right under each field line, which the parser does not read. Where the field with its first k of them is that
+// field of a released entry (`refs`), those are `released` text: `fields` holds it joined. Where no k is, the field was
+// edited, and the lines are all part of it, as Markdown reads a line right under a list item (`edited`, `whole` joined).
 function wraps(block: string[], sec: Section, refs: Section[]): Wraps
 {
     const out: Wraps = { fields: { ...sec.fields }, released: new Set(), whole: {}, edited: new Set() };
-    const edits: [string, number[]][] = [];
     const { at } = fences(block);
     const read = new Set<string>();
+    const ends = (i: number): boolean => at[i] !== -1 || !(block[i] as string).trim() || WRAP_END.test(block[i] as string) || FIELD_LINE.test(block[i] as string);
     block.forEach((line, i) =>
     {
         const name = at[i] === -1 ? FIELD_LINE.exec(line)?.[1] : undefined;
         if (!name || read.has(name)) return;
         read.add(name);
         let end = i + 1;
-        while (end < block.length && at[end] === -1 && (block[end] as string).trim() && !WRAP_END.test(block[end] as string)) end++;
+        while (end < block.length && !ends(end)) end++;
         const run = block.slice(i + 1, end);
-        const known = new Set(refs.map((r) => r.fields[name]).filter((v) => v !== undefined).map(foldText));
-        const joined = (rest: string[]): string => foldText([sec.fields[name], ...rest].join(' '));
-        let k = run.length;
-        while (k >= 0 && !known.has(joined(run.slice(0, k)))) k--;
-        if (k > 0)
+        const known = refs.map((r) => r.fields[name]).filter((v) => v !== undefined).map(foldText);
+        const longest = Math.max(0, ...known.map((t) => t.length));
+        let joined = foldText(sec.fields[name]);
+        let k = known.includes(joined) ? 0 : -1;
+        // past the longest released text no further line can match
+        for (let n = 0; n < run.length && joined.length <= longest; n++)
         {
-            out.fields[name] = joined(run.slice(0, k));
-            for (let n = 1; n <= k; n++) out.released.add(i + n);
+            joined = `${joined} ${foldText(run[n])}`.trim();
+            if (!known.includes(joined)) continue;
+            k = n + 1;
+            out.fields[name] = joined;
         }
+        for (let n = 1; n <= k; n++) out.released.add(i + n);
         // an empty field no release has is not read, so nothing would log its lines
-        else if (k < 0 && (foldText(sec.fields[name]) || known.size))
-        {
-            const list = run.findIndex((l) => LIST_ITEM.test(l));
-            edits.push([name, run.slice(0, list < 0 ? run.length : list).flatMap((l, n) => (/^\s/.test(l) ? [i + 1 + n] : []))]);
-        }
+        if (k >= 0 || !(foldText(sec.fields[name]) || known.length)) return;
+        out.whole[name] = foldText([sec.fields[name], ...run].join(' '));
+        for (let n = 1; n <= run.length; n++) out.edited.add(i + n);
     });
-    out.whole = { ...out.fields };
-    for (const [name, rows] of edits)
-    {
-        out.whole[name] = foldText([sec.fields[name], ...rows.map((n) => block[n])].join(' '));
-        for (const n of rows) out.edited.add(n);
-    }
+    out.whole = { ...out.fields, ...out.whole };
     return out;
 }
 
@@ -336,7 +331,8 @@ function restoreLocked(text: string, seed: string, rel: string, log: Log): { tex
             continue;
         }
         const was = moved.map((f) => `${f}: ${sec.fields[f] === undefined ? '(none)' : wrap.whole[f]}`).join('; ');
-        log(`  preferences: ${rel} - restored the locked '${sec.locked}' entry (${sec.id || sec.heading}) from the seed; it read: ${was}${kept}`);
+        const under = wrap.edited.size ? `; ${wrap.edited.size} line(s) right under an edited field are in the text above, not in the entry` : '';
+        log(`  preferences: ${rel} - restored the locked '${sec.locked}' entry (${sec.id || sec.heading}) from the seed; it read: ${was}${under}${kept}`);
         restored.unshift(sec.locked);
     }
     // two entries under one key: neither is the update's to remove, and either may hold words of the user's
