@@ -5292,6 +5292,32 @@
         }
       ]
     },
+    "guided-context-gate": {
+      "_note": "The fresh-session answers of the context gate in configure and validate: what each answer does next, and that Run here is recorded so the gate skips for the session. scripts/context-gate.js decides whether the ask is due; this pins what the two bodies do with the answer. init.md measures by itself (where-to-run-ask-threshold) and update.md acts on the hook note alone, so neither carries it.",
+      "owner": {
+        "file": "setup-plugin/commands/configure.md",
+        "marker": "Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: run `node \"$TMP/repo/scripts/walk-answers.js\" record --root . --run-here`, then start step 1 now - the gate then skips for this session. Not now: remove `$TMP`, say what is owed and end the turn."
+      },
+      "sites": [
+        {
+          "file": "setup-plugin/commands/validate.md",
+          "marker": "Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: run `node \"$TMP/repo/scripts/walk-answers.js\" record --root . --run-here`, then start step 1 now - the gate then skips for this session. Not now: remove `$TMP`, say what is owed and end the turn."
+        }
+      ]
+    },
+    "guided-kept-for-child-flag": {
+      "_note": "How a drop line kept for a set-aside child is passed to apply-plan.js: one --kept-for-child per line, so its --drop is left off. configure step 11 and validate step 10 carry it word for word, since command bodies do not co-load.",
+      "owner": {
+        "file": "setup-plugin/commands/configure.md",
+        "marker": "is one `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's `--drop` flag is left off."
+      },
+      "sites": [
+        {
+          "file": "setup-plugin/commands/validate.md",
+          "marker": "is one `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's `--drop` flag is left off."
+        }
+      ]
+    },
     "guided-skeleton-invariant": {
       "_note": "Every run prints every numbered banner exactly once in order; a step that does not apply prints its banner plus one no-op line. init's install phase and configure carry the paragraph verbatim (11 and 13 steps).",
       "owner": {
@@ -8614,7 +8640,7 @@
       ]
     },
     "mode-command-mode-line": {
-      "_note": "Each mode command first says the [mode] line its hook printed, word for word, and only without one falls back to the user's word. The hooks own the [mode] line (repo-hooks.md, the mode commands); the auto-run command owns this wording and the other two restate it. Pairs with mode-command-no-hook-fallback, which pins the fallback's tail.",
+      "_note": "Each mode command first says the [mode] line its hook printed, word for word, and only without one falls back to the user's word. The hooks own the [mode] line (repo-hooks.md, the mode commands); the auto-run command owns this wording and the other three restate it. Pairs with mode-command-no-hook-fallback, which pins the fallback's tail in three of them: guard-level words its own.",
       "owner": {
         "file": "setup-plugin/commands/mode/auto-run.md",
         "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
@@ -8622,6 +8648,10 @@
       "sites": [
         {
           "file": "setup-plugin/commands/mode/auto-compact.md",
+          "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
+        },
+        {
+          "file": "setup-plugin/commands/mode/guard-level.md",
           "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
         },
         {

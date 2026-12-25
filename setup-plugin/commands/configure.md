@@ -452,11 +452,24 @@ file. The script opens each file itself and prints no other value, since the sec
 as a command word on hosts it cannot mask. Ask ONE AskUserQuestion:
 
 ```ask
-Permission mode for this project? <account: <mode> · project: <mode | unset>>.
+Permission mode for this project? <account: <mode> · project: <mode | unset>>. <the line below, where the project holds bypassPermissions or auto>
 - 'Keep it as it is (Recommended)' - the project's permissions block stays untouched, whatever it holds
-- 'Set the default for this project' - writes permissions.defaultMode in that scope file only; the next ask offers the account's value first, then default / plan / acceptEdits / bypassPermissions / auto / dontAsk
+- 'Set the default for this project' - writes permissions.defaultMode in that scope file only; the next ask offers default / plan / acceptEdits / dontAsk, the account's value first where it is one of them
 ```
- Applied at step 11 (Update + removals), the same merge-only-this-key discipline as the
+
+`auto` and `bypassPermissions` are never offered or written here: neither gives its mode from a project or local settings
+file (code.claude.com/docs/en/permission-modes, 'Which mode a session starts in'). The account's `settings.json` is where
+a user sets them, and this run never writes it. A user who types one gets those two sentences and no write. An earlier run may have left
+one in the project's file. Then the question also says what it does now, and 'Set the default for this project' is the
+way to change it. No option goes back to the built-in default: for that, delete `permissions.defaultMode` from
+`.claude/settings.local.json` by hand, and the question says so too:
+
+- `bypassPermissions` -> 'bypassPermissions does not take effect from this file, but it still acts: where no other
+  settings file sets a mode, a terminal session here starts in Manual, not in the built-in default.'
+- `auto` -> 'auto does not take effect from this file: a session here starts in the mode another settings file sets, else
+  in the built-in default.'
+
+Applied at step 11 (Update + removals), the same merge-only-this-key discipline as the
 Environment step - every other key in `permissions` (`allow` / `deny` / `ask` /
 `additionalDirectories`) and the rest of the file stay untouched.
 
@@ -579,8 +592,8 @@ inventory that rule lists; a run that changed only env or settings names none) s
 user, never acted on), and any environment writes from step 8. On a step-9 'set the default for
 this project' answer, run `node "$TMP/repo/scripts/permission-mode.js" set --root . default|dontAsk` here too, with the chosen value - it merges
 `permissions.defaultMode` into the scope file step 9 named, never the account file, touching ONLY that key
-inside `permissions`; 'keep it as it is' writes nothing. For `auto`, `bypassPermissions`, `acceptEdits` or `plan` run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/permission-mode.js" set --root . auto|bypassPermissions|acceptEdits|plan` instead: it prompts by design, since those
+inside `permissions`; 'keep it as it is' writes nothing. For `acceptEdits` or `plan` run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/permission-mode.js" set --root . acceptEdits|plan` instead: it prompts by design, since those
 modes widen what runs unasked (`acceptEdits` runs file edits and filesystem commands unasked; `plan` can run classifier-approved commands). An exit 1 - a settings file that is no JSON object, or a link - ends the write: report the
 line it printed and write nothing by hand.
 

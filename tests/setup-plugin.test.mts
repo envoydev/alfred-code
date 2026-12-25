@@ -767,6 +767,22 @@ test('configure takes a typed change after its name, and asks nothing the change
         assert.match(body.slice(body.indexOf(step), body.indexOf(step) + 300), /A typed change/, step);
 });
 
+// The walk reads one argument off the invocation. The menu shows it, and anything else stops before the snapshot, not at the installer.
+test('update shows its one argument in the menu, and stops on anything else before the snapshot', () =>
+{
+    const body = cmdBody('update');
+    const text = flat(body);
+    assert.match(body, /^argument-hint: "\[--docs-versioning git\|local\]"$/m);
+    assert.match(text, /words that ask for it \('switch docs versioning to git'\)/, 'a request in words still passes');
+    assert.match(text, /Anything else ends the run here - another value of it, another flag, or any other words, a lone `git` or `local` included: print `usage: \/alfred-code:update \[--docs-versioning git\|local\]`/);
+    assert.match(text, /Where the words add or drop an item, that line names `\/alfred-code:configure`/);
+    assert.match(text, /then `\/alfred-code:update <typed>` again, runs it for about a third; `\/alfred-code:update <typed>` again on this model runs it here', `<typed>` being what the user typed after the name, word for word/, 'the gate keeps the argument');
+    assert.match(text, /\| fresh session \| give the paste-ready one-liner - `\/alfred-code:update <typed>`/, 'and so does the fresh-session one-liner');
+    const check = body.indexOf('**The argument, checked before the snapshot is resolved.**');
+    assert.ok(check > body.indexOf('**When the gate stops the run'), 'the model gate still comes first');
+    assert.ok(check < body.indexOf('**THE PLUGIN CACHE IS THE SNAPSHOT'), 'the check comes before the snapshot');
+});
+
 test('router, status and configure read the local stack keys at every scope, and a worktree is its own state (N5, R99, N3)', () =>
 {
     const router = flat(fs.readFileSync(path.join(PLUGIN_DIR, 'skills', 'alfred-code', 'SKILL.md'), 'utf8'));
@@ -1570,6 +1586,31 @@ test('validate and configure keep the user\'s answers through walk-answers.js', 
     assert.ok(flatValidate.includes('<!-- agents-md-check: keep -->'), 'the keep marker stays');
     for (const [name, text] of [['validate.md', validate], ['configure.md', configure]] satisfies [string, string][])
         assert.ok(flat(text).includes('walk-answers.js" record --root . --run-here'), `${name} records a 'Run here' answer`);
+});
+
+// `auto` and `bypassPermissions` never give their mode from a project or local settings file (code.claude.com/docs/en/permission-modes,
+// 'Which mode a session starts in'), so neither walk offers one for the project or writes a typed one.
+test('configure and init offer and write the four permission modes a project file gives, never auto or bypassPermissions', () =>
+{
+    for (const [name, body] of [['configure.md', cmdBody('configure')], ['init-install.md', installBody()]] satisfies [string, string][])
+    {
+        const asks = askLines(body).filter((ask) => /^Permission mode for this project\?/.test(ask[0] ?? ''));
+        assert.strictEqual(asks.length, 1, `${name}: one ask`);
+        const options = (asks[0] ?? []).filter((line) => /^- '/.test(line));
+        assert.match(options[0] ?? '', /^- 'Keep it as it is \(Recommended\)'/, `${name}: keeping is recommended and first`);
+        assert.match(options[1] ?? '', /the next ask offers default \/ plan \/ acceptEdits \/ dontAsk/, `${name}: the four modes`);
+        for (const option of options) assert.doesNotMatch(option, /\bauto\b|bypassPermissions/, `${name}: no option names the other two`);
+    }
+    const configure = flat(cmdBody('configure'));
+    assert.match(configure, /`auto` and `bypassPermissions` are never offered or written here/);
+    assert.match(configure, /`bypassPermissions` -> '[^']*a terminal session here starts in Manual/, 'a stored value is explained');
+    assert.match(configure, /`auto` -> 'auto does not take effect from this file/);
+    assert.match(configure, /delete `permissions\.defaultMode` from `\.claude\/settings\.local\.json` by hand/, 'and the way back to the built-in default');
+    const written = [...configure.matchAll(/permission-mode\.js" set --root \. ([A-Za-z|]+)`/g)].flatMap((call) => (call[1] ?? '').split('|'));
+    assert.deepStrictEqual(written.sort(), ['acceptEdits', 'default', 'dontAsk', 'plan'], 'the write calls name the same four');
+    const install = flat(installBody());
+    assert.match(install, /answer of `default`, `plan`, `acceptEdits` or `dontAsk`, merge it as `permissions\.defaultMode`/);
+    assert.match(install, /'Keep it as it is' writes nothing; so does a typed `auto` or `bypassPermissions`/);
 });
 
 // Git for Windows ships no jq (SUMMARY premise check): every JSON read a setup text runs is `node -e`.

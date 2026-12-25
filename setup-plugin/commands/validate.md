@@ -395,8 +395,8 @@ catalog, each line's cadence text being the citation. The list is the catalog's,
 never re-derive dormancy from descriptions or claim a frequency you cannot observe; an
 occasion-bound item the catalog misses is an upstream `judgment.json` entry, not an ad-hoc
 advisory. Name each item's idle cost and off lever honestly, per layer:
-agents and manual `/`-skills cost nothing installed (explicit dispatch only - say so, so working
-machinery is not pruned for phantom savings); an auto-firing skill costs its description line per
+a manual `/`-skill costs nothing until it is typed (say so, so working machinery is not pruned for phantom savings);
+an agent and an auto-firing skill each cost their description line per
 session (lever: remove, or accept it); a plugin can be switched off in place
 (`claude plugin disable <name> --scope <the install's scope>` - from a narrower scope it switches a broader row off there alone). Act on a lever only on an explicit user request in this run -
 dormancy alone is never a removal argument.

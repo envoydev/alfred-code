@@ -1,5 +1,6 @@
 ---
-description: "FAST refresh of an existing Alfred Code install to the newest release - no selection questions (it asks only when the release adds an item this install would not otherwise carry, or a root, the instruction file or the projects joined below need a decision): every installed item and stack plugin moves to the release's own content and pins, and what the stack itself retired or renamed upstream since the stamp is pruned - computed from the stamp compare and meta/migrations.json, never guessed, the MCP servers an earlier release registered included, each with its add-back line; user-authored artifacts and the generated rules are never touched, and one confirmation comes before any migration removal. NOT for choosing items to add or drop - that is /alfred-code:configure; not a first install - that is /alfred-code:init."
+description: "Refresh an existing Alfred Code install to the newest release, fast. Every installed item and stack plugin moves to the release's own content and pins, and what the stack retired or renamed since is pruned, the MCP servers an earlier release registered included, each with its add-back line. It asks only when the release adds an item, or when a root, the instruction file or the projects joined below need a decision, and confirms once before any migration removal. Your own files and the generated rules are never touched. NOT for choosing items to add or drop - that is /alfred-code:configure; not a first install - that is /alfred-code:init."
+argument-hint: "[--docs-versioning git|local]"
 disable-model-invocation: true
 ---
 
@@ -14,14 +15,22 @@ the cheap tier and costs about a THIRD as much there (measured: the same scripte
 frontmatter reference lists `model` and `effort` beside `allowed-tools`), and this command deliberately carries none:
 a pin every install inherits is a behaviour change that ships with its own evidence, and `/model` is the USER's
 command. So on an expensive tier when a cheap one is available, step 0 is a STOP, not an ask: the opening line is the
-whole turn - 'this walk is scripted: `/model sonnet`, then `/alfred-code:update` again, runs it for about a third;
-`/alfred-code:update` again on this model runs it here' - and the turn ends before the snapshot is resolved (audit
-2026-10-11, session 5e550136: the run went on on Opus after the hint, 245.9k cache-read and 83.1k cache-write over 3
-messages, and the user interrupted it and ran it again on Sonnet). **When the gate stops the run, that line is the
+whole turn - 'this walk is scripted: `/model sonnet`, then `/alfred-code:update <typed>` again, runs it for about a third;
+`/alfred-code:update <typed>` again on this model runs it here', `<typed>` being what the user typed after the name, word
+for word, and left out where that is nothing - and the turn ends before the snapshot is resolved. **When the gate stops the run, that line is the
 turn: no tool call, nothing below is read or summarised, and the turn ends on it.** A second `/alfred-code:update` in
 this session goes ahead on whatever tier it finds, with no line. An unattended launch picks its model up front and
 has nobody to switch it: on the expensive tier make the first call `printenv ALFRED_CODE_UNATTENDED`
 (a call of its own), and when it prints `1` log `unattended: tier -> run here` and go on instead of stopping; no output is not unattended.
+
+**The argument, checked before the snapshot is resolved.** This command reads one thing after its name, the docs
+versioning: `--docs-versioning <value>` or `--docs-versioning=<value>`, or words that ask for it ('switch docs
+versioning to git'). The value is `git` or `local` in any letter case - lower-case it, as the installer does; step 3
+passes it on. With nothing after the name, or a bare `--docs-versioning`, nothing is passed and the run is a plain
+refresh. Anything else ends the run here - another value of it, another flag, or any other words, a lone `git` or
+`local` included: print `usage: /alfred-code:update [--docs-versioning git|local]`, then one line naming what was typed,
+and end the turn. Where the words add or drop an item, that line names `/alfred-code:configure`, which does it. Why here:
+the installer refuses a wrong value too, but only at step 3, after step 2's answers may have been written.
 
 **This run needs NO conversation context**, so it is the cheapest thing in the stack to move -
 but only out of a session that is actually loaded, and the measuring is the hook's, never yours.
@@ -29,9 +38,7 @@ but only out of a session that is actually loaded, and the measuring is the hook
 whether a guided run already ran in this session) and, when a move pays, injects a note into this very
 turn that quotes the figure and says 'Do NOT start the run yet'. With that note, step 0 is its ask.
 Without it, step 0 does not exist: never measure, never mention it - no 'step 0 skipped', no 'fresh
-session', no 'context is low, proceeding' - the first line you write is step 1's (audit 2026-10-11,
-session 5e550049: 'Step 0 skipped (fresh session)' on the first message of a fresh session, the line
-this clause forbids). Where the stack's hooks stand down (a legacy install before its first stamp,
+session', no 'context is low, proceeding' - the first line you write is step 1's. Where the stack's hooks stand down (a legacy install before its first stamp,
 `hook_profile: minimal`) no note comes, and the walk runs here.
 
 When the note comes, put the choice through AskUserQuestion - run here anyway vs run in a fresh
@@ -39,13 +46,13 @@ session (recommended). One ordering rule for every ask in this run: **never lead
 the harness has already refused.** Once an installer invocation has come back denied, the
 recommended answer becomes 'you run it yourself' with the command to paste, and the settings rule
 that would pre-authorize it named beside it. State the figure the note quotes and the walk's own
-cost beside it: this body plus its own tool output, measured at ~15-17k tokens of tool results in two audited runs
-(audit 2026-10-20 C15, 5e550115 and 5e550109) - every one of its messages re-sends whatever this session already
+cost beside it: this body plus its own tool output, measured at ~15-17k tokens of tool results in two audited runs -
+every one of its messages re-sends whatever this session already
 carries on top. Never quote a figure measured in another session for the carry.
 
 | answer | next action |
 |---|---|
-| fresh session | give the paste-ready one-liner, end the turn, run nothing |
+| fresh session | give the paste-ready one-liner - `/alfred-code:update <typed>`, as the gate's line has it - end the turn, run nothing |
 | run here | go to step 1 now |
 | not now | say what is owed and end the turn - do not download |
 
@@ -64,15 +71,14 @@ with `--source` in the install step, and remove `$TMP` on EVERY exit path (fast,
 or a user 'no'). The protocol's 'Narrate, don't trace' section governs every tool call: quiet
 machinery, no pasted output, one narration line between steps.
 
-**Budget the CALLS, not the characters.** Every message re-sends the whole carried session (one audited run read 11.1k
-of file content and cost 886.8k), so an extra grep is another full context re-send - fold reads together, and never
+**Budget the CALLS, not the characters.** Every message re-sends the whole carried session, so an extra grep is another full context re-send - fold reads together, and never
 read a file or output the steps do not name.
 
 ## The run - a router; each step's rules ride a call the run makes anyway
 
 This body holds only the gate and the order of calls. The steps live in two references, each read in the SAME Bash
 call as a command the run makes anyway, so a refused run carries none of them and a run that goes ahead pays no extra
-call (audit 2026-10-20 C15: a refused run carried the whole 36.5k-char walk, ~9k tokens, on every later message):
+call:
 
 1. **The protocol** - `source-protocol.md` in ONE Bash `cat`, then resolve `$TMP/repo` per it.
 2. **Preconditions, and the walk** - two calls, each with no chain, so the plugin approves each: first

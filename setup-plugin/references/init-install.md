@@ -78,12 +78,12 @@ At <1M> tokens per message on a 1M window (<300K> on a 300k-1M one, <200K> on a 
 
 ## 2. Permission mode
 
-Read the stack's settings file `permissions.defaultMode` - the project's `.claude/settings.local.json`, at every scope, if it already carries one - and report the current value in one line (`unset` if the key is absent). Read it with one call, the file's path in forward slashes inside the script - `node -e 'let v;try{v=(JSON.parse(require("fs").readFileSync("<file>","utf8")).permissions||{}).defaultMode}catch{}console.log(v||"unset")'` - it prints the mode, or `unset` for an absent key or a missing or unreadable file. The file is read inside the script, never as an argument or through `cat`: the secret guard refuses a credential file named as a command word on hosts it cannot mask (Cursor, an older Claude Code), and the masker covers the output everywhere else; `jq` is absent on Git for Windows, and `--presence` prints only a length. Ask ONE AskUserQuestion - keeping writes nothing, since Claude Code's own documented settings precedence (user -> project -> local, later overrides earlier) has the project read whatever the target file already has, or Claude Code's own default when the key is absent:
+Read the stack's settings file `permissions.defaultMode` - the project's `.claude/settings.local.json`, at every scope, if it already carries one - and report the current value in one line (`unset` if the key is absent). Read it with one call, the file's path in forward slashes inside the script - `node -e 'let v;try{v=(JSON.parse(require("fs").readFileSync("<file>","utf8")).permissions||{}).defaultMode}catch{}console.log(v||"unset")'` - it prints the mode, or `unset` for an absent key or a missing or unreadable file. The file is read inside the script, never as an argument or through `cat`: the secret guard refuses a credential file named as a command word on hosts it cannot mask (Cursor, an older Claude Code), and the masker covers the output everywhere else; `jq` is absent on Git for Windows, and `--presence` prints only a length. Ask ONE AskUserQuestion - keeping writes nothing. `auto` and `bypassPermissions` never give their mode from this file (set them in the account's `settings.json`): `auto` does nothing, and `bypassPermissions` starts a terminal session in Manual where no other file sets a mode. Where the value reported is one of these, the question says so:
 
 ```ask
 Permission mode for this project? It is <the value reported | unset> today.
 - 'Keep it as it is (Recommended)' - nothing is written here
-- 'Set the default for this project' - writes permissions.defaultMode into this project's .claude/settings.local.json only; the next ask offers the value reported first, then default / plan / acceptEdits / bypassPermissions / auto / dontAsk
+- 'Set the default for this project' - writes permissions.defaultMode into this project's .claude/settings.local.json only; the next ask offers default / plan / acceptEdits / dontAsk
 ```
  No-project mode: skip. Applied at step 10 (Install), the same merge-only-this-key discipline as screen B's environment choices - every other key in `permissions` (`allow` / `deny` / `ask` / `additionalDirectories`) and the rest of the file stay exactly as the installer left them.
 
@@ -223,7 +223,7 @@ Then apply the step-1 environment choices where they differ from what the instal
 
 The docs root is always `<data root>/docs`, which the installer stamped into `.alfred/stack/rules/alfred-docs-root.md`; every later update re-stamps it.
 
-On a step-2 'set the default for this project' answer, merge `permissions.defaultMode: <value>` into the project's `.claude/settings.local.json`, at every scope - never the account file - touching ONLY that key inside `permissions` (`allow` / `deny` / `ask` / `additionalDirectories` and everything else in the file untouched). A 'keep it as it is' answer writes nothing.
+On a step-2 'set the default for this project' answer of `default`, `plan`, `acceptEdits` or `dontAsk`, merge it as `permissions.defaultMode` into the project's `.claude/settings.local.json`, at every scope - never the account file - touching ONLY that key, as step 2 says. 'Keep it as it is' writes nothing; so does a typed `auto` or `bypassPermissions`: say step 2's reason.
 
 ### 10a. Plugin settings - apply the step-8 answer
 

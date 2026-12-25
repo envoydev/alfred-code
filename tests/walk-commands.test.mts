@@ -68,7 +68,7 @@ const EXPECTED_PROMPTS: Prompt[] = [
     { walk: 'init', prefix: 'uname -s ; git rev-parse --show-toplevel ; pwd', why: NO_RUN_DIR },
     { walk: 'init', prefix: "node -e 'let v;try{v=(JSON.parse(", why: NODE_EVAL },
     { walk: 'configure', prefix: 'node .claude/hooks/docs.js status', why: PROJECT_ENGINE },
-    { walk: 'configure', prefix: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/permission-mode.js" set --root . auto', why: ELEVATED_MODE },
+    { walk: 'configure', prefix: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/permission-mode.js" set --root . acceptEdits', why: ELEVATED_MODE },
     { walk: 'update', prefix: 'printenv ALFRED_CODE_UNATTENDED', why: NO_RUN_DIR },
     { walk: 'validate', prefix: 'node .claude/hooks/docs.js status', why: PROJECT_ENGINE },
 ];
