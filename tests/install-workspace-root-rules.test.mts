@@ -334,8 +334,9 @@ test('a child updated before its broken root keeps its own always-on copies unti
 test('after an install at a broken root, the next update changes nothing', skipWithout(OLD), () =>
 {
     const old = releaseExport(OLD)!;
-    // Line by line, so a failure shows the lines that moved and not the whole stamp.
-    const lines = (text: string) => text.split('\n').map((l) => l.split(/[,]/));
+    // Line by line, so a failure shows the lines that moved and not the whole stamp. The unfilled seed is left out: an install
+    // leaves the one v3.28.0 wrote, and the update alone refreshes it (install-rules-rename-seed.test.mts).
+    const lines = (text: string) => text.split('\n').map((l) => l.split(/[,]/).filter((item) => !/^\s*AGENTS\.md=/.test(item)));
     for (const [state, verb] of [['pruned', 'plain'], ['pruned', 'selection'], ['held for a member', 'plain'], ['held for a member', 'selection']])
     {
         const box = sandbox();
