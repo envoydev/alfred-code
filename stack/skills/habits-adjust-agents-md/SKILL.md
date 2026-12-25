@@ -105,7 +105,7 @@ two parts share stays in the root file.
 1. Write the sections the template's outline numbers, in its order, only where step 3 found a fact -
    an empty section is not written, and the report names it as the user's to give. The H1 is the project's own name.
 2. Delete the template's two comment blocks once the sections are in. No rules list: every rule loads
-   itself (from `.claude/rules/`, or `.cursor/rules/` in Cursor, through the plugin where a copy is missing).
+   itself (from `.claude/rules/`, through the plugin where a copy is missing; in Cursor from `.cursor/rules/`).
 3. Write each part's `<part>/<name>`.
 
 The write needs no second ask when the user asked for it; a run the user did not ask for shows the

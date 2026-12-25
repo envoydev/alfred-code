@@ -687,7 +687,8 @@ test('rule route: the template and the fill skill say where a rule loads from to
     assert.match(SHIPPED_TEMPLATE, /every rule loads itself from \.claude\/rules\//);
     assert.match(SHIPPED_TEMPLATE, /Cursor loads its copies from \.cursor\/rules\//);
     assert.doesNotMatch(SHIPPED_TEMPLATE, /every rule to Cursor/);
-    assert.match(skill, /every rule loads\s+itself \(from `\.claude\/rules\/`, or `\.cursor\/rules\/` in Cursor/);
+    assert.match(skill, /every rule loads\s+itself \(from `\.claude\/rules\/`, through the plugin where a copy is missing; in Cursor from `\.cursor\/rules\/`\)/);
+    assert.doesNotMatch(SHIPPED_TEMPLATE, /the plugin sends it/, 'the plugin sends Cursor no rule');
     assert.doesNotMatch(skill, /`\.alfred\/stack\/rules\/` through the plugin/);
 });
 

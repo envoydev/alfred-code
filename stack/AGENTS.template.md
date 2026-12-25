@@ -13,8 +13,8 @@ ends on the deterministic check; by hand, the steps are:
 1. Write the sections from the authoring outline in the comment below - the H1 carries the folder name the
    seed stamped (`__PROJECT_NAME__` in a hand copy): make it the project's own name - then delete that comment.
 2. List no rules here: every rule loads itself from .claude/rules/ (the `alfred-*` set each session, a path-scoped
-   rule on its own `paths:`) - the library ones as the installer's native copies (the plugin sends one that has no
-   copy yet; Cursor loads its copies from .cursor/rules/, and the plugin sends it the others), the generated ones as
+   rule on its own `paths:`) - the library ones as the installer's native copies (in Claude Code the plugin sends one
+   that has no copy yet; Cursor loads its copies from .cursor/rules/), the generated ones as
    their capture writes them - so a list only repeats them in every session.
 
 If the repo already has a root AGENTS.md (for other agent tooling), it IS the project's file: the
