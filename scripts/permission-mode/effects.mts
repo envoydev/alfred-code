@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { formatOf, parseJson, stringifyLike } from '../../stack/hooks/json-file.mts';
-import { ACCOUNT_DIR_NAME, ACCOUNT_FILE, CONFIG_DIR_ENV, PROJECT_DIR_NAME, PROJECT_FILE } from './constants.mts';
+import { ACCOUNT_DIR_NAME, ACCOUNT_FILE, ACCOUNT_ONLY_MODES, CONFIG_DIR_ENV, PROJECT_DIR_NAME, PROJECT_FILE } from './constants.mts';
 import { isInside, isObject, showLine, withMode } from './mode.mts';
 import type { JsonObject, Mode } from './types.mts';
 
@@ -54,9 +54,10 @@ function refuseLinks(root: string, file: string): void
     if (fs.existsSync(folder) && !isInside(realRoot, fs.realpathSync(folder))) throw new Error(`${folder} resolves outside ${root}; nothing written`);
 }
 
-/** Merges `permissions.defaultMode` into the project's scope file, keeping its BOM, line ends and indent; returns the line to print. Throws, writing nothing, on a file that is no JSON object. */
+/** Merges `permissions.defaultMode` into the project's scope file, keeping its BOM, line ends and indent; returns the line to print. Throws, writing nothing, on an account-only mode or a file that is no JSON object. */
 export function setMode(root: string, mode: Mode): string
 {
+    if (ACCOUNT_ONLY_MODES.includes(mode)) throw new Error(`${mode} does not take effect from a project's settings file, so set it in your account's settings.json; nothing written`);
     const file = projectFileOf(root);
     refuseLinks(root, file);
     let text: string | null = null;

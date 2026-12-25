@@ -135,11 +135,11 @@ test('set: a file with no permissions block gets one, a BOM file keeps its BOM',
 {
     const w = world();
     put(w.projectFile, `${BOM}{\n  "env": { "A": "1" }\n}\n`);
-    assert.strictEqual(set(w, 'auto').code, 0);
+    assert.strictEqual(set(w, 'plan').code, 0);
     const text = fs.readFileSync(w.projectFile, 'utf8');
     assert.ok(text.startsWith(BOM), 'BOM kept');
     assert.ok(!text.slice(1).includes(BOM));
-    assert.deepStrictEqual(JSON.parse(text.slice(1)), { env: { A: '1' }, permissions: { defaultMode: 'auto' } });
+    assert.deepStrictEqual(JSON.parse(text.slice(1)), { env: { A: '1' }, permissions: { defaultMode: 'plan' } });
 });
 
 test('set: a CRLF file stays CRLF and a 4-space file stays 4-space, only the key changes', () =>
@@ -150,18 +150,64 @@ test('set: a CRLF file stays CRLF and a 4-space file stays 4-space, only the key
     assert.strictEqual(fs.readFileSync(crlf.projectFile, 'utf8'), '{\r\n  "permissions": {\r\n    "defaultMode": "dontAsk"\r\n  }\r\n}\r\n');
     const four = world();
     put(four.projectFile, '{\n    "permissions": {\n        "defaultMode": "default",\n        "allow": ["x"]\n    }\n}\n');
-    assert.strictEqual(set(four, 'bypassPermissions').code, 0);
-    assert.strictEqual(fs.readFileSync(four.projectFile, 'utf8'), '{\n    "permissions": {\n        "defaultMode": "bypassPermissions",\n        "allow": [\n            "x"\n        ]\n    }\n}\n');
+    assert.strictEqual(set(four, 'acceptEdits').code, 0);
+    assert.strictEqual(fs.readFileSync(four.projectFile, 'utf8'), '{\n    "permissions": {\n        "defaultMode": "acceptEdits",\n        "allow": [\n            "x"\n        ]\n    }\n}\n');
 });
 
-test('set: every mode of the closed set is accepted', () =>
+test('set: the four modes a project file gives are written', () =>
 {
-    for (const mode of ['default', 'plan', 'acceptEdits', 'bypassPermissions', 'auto', 'dontAsk'])
+    for (const mode of ['default', 'plan', 'acceptEdits', 'dontAsk'])
     {
         const w = world();
         assert.strictEqual(set(w, mode).code, 0, mode);
         assert.strictEqual(show(w).out, `account: unset · project: ${mode}\n`);
     }
+});
+
+// From a project or local file `auto` and `bypassPermissions` never give their mode (code.claude.com/docs/en/permission-modes,
+// 'Which mode a session starts in'), so `set` writes neither.
+const ACCOUNT_ONLY = ['auto', 'bypassPermissions'];
+
+test('set: auto and bypassPermissions are refused with one line naming the account settings.json, and nothing is written', () =>
+{
+    for (const mode of ACCOUNT_ONLY)
+    {
+        const none = world();
+        const got = set(none, mode);
+        assert.strictEqual(got.code, 1, mode);
+        assert.strictEqual(got.out, '', mode);
+        assert.match(got.err, /^permission-mode: .*does not take effect from a project.*account's settings\.json.*nothing written/, mode);
+        assert.ok(got.err.includes(mode), got.err);
+        assert.strictEqual(got.err.trim().split('\n').length, 1, 'one line');
+        assert.ok(!fs.existsSync(path.dirname(none.projectFile)), 'no folder and no file made');
+        const stored = world();
+        put(stored.accountFile, modeFile('default'));
+        put(stored.projectFile, modeFile('plan'));
+        const before = [hashOf(stored.projectFile), hashOf(stored.accountFile)];
+        assert.strictEqual(set(stored, mode).code, 1, mode);
+        assert.deepStrictEqual([hashOf(stored.projectFile), hashOf(stored.accountFile)], before);
+    }
+});
+
+test('show: a stored auto or bypassPermissions in the project file is still named, and a set of it changes no byte', () =>
+{
+    for (const mode of ACCOUNT_ONLY)
+    {
+        const w = world();
+        put(w.projectFile, modeFile(mode));
+        const before = hashOf(w.projectFile);
+        assert.strictEqual(set(w, mode).code, 1, mode);
+        assert.strictEqual(hashOf(w.projectFile), before);
+        assert.strictEqual(show(w).out, `account: unset · project: ${mode}\n`);
+        assert.strictEqual(set(w, 'default').code, 0, 'one of the four replaces it');
+        assert.strictEqual(show(w).out, 'account: unset · project: default\n');
+    }
+});
+
+test('set: the usage line names the four modes set writes, not the two it refuses', () =>
+{
+    const got = set(world(), 'nope');
+    assert.match(got.err, /set --root <project> <default\|plan\|acceptEdits\|dontAsk>/);
 });
 
 test('set: a mode outside the set exits 2 and writes nothing', () =>
@@ -235,8 +281,8 @@ test('set: an empty or blank file is read as no settings and written with the on
     {
         const w = world();
         put(w.projectFile, text);
-        assert.strictEqual(set(w, 'auto').code, 0, JSON.stringify(text));
-        assert.deepStrictEqual(JSON.parse(fs.readFileSync(w.projectFile, 'utf8')), { permissions: { defaultMode: 'auto' } });
+        assert.strictEqual(set(w, 'plan').code, 0, JSON.stringify(text));
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(w.projectFile, 'utf8')), { permissions: { defaultMode: 'plan' } });
     }
 });
 
@@ -250,7 +296,7 @@ test('set: a settings.local.json that is a symlink to the account file is refuse
     fs.mkdirSync(path.dirname(w.projectFile), { recursive: true });
     fs.symlinkSync(w.accountFile, w.projectFile, 'file');
     const before = hashOf(w.accountFile);
-    const got = set(w, 'bypassPermissions');
+    const got = set(w, 'acceptEdits');
     assert.strictEqual(got.code, 1, got.err);
     assert.strictEqual(hashOf(w.accountFile), before, 'the account file is untouched');
     assert.ok(fs.lstatSync(w.projectFile).isSymbolicLink(), 'the link stays a link');
@@ -316,7 +362,7 @@ test('set: a settings.local.json that is a hard link to the account file is refu
     fs.mkdirSync(path.dirname(w.projectFile), { recursive: true });
     fs.linkSync(w.accountFile, w.projectFile);
     const before = hashOf(w.accountFile);
-    const got = set(w, 'bypassPermissions');
+    const got = set(w, 'acceptEdits');
     assert.strictEqual(got.code, 1, got.err);
     assert.strictEqual(hashOf(w.accountFile), before, 'the account file is untouched');
     assert.strictEqual(hashOf(w.projectFile), before, 'and so is the linked file');

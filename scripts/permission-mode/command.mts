@@ -2,12 +2,13 @@
 // THE PERMISSION MODE of /alfred-code:configure (steps 9 and 11): the read of the two scope files and the one-key write.
 //
 //   node scripts/permission-mode.js show --root .
-//   node scripts/permission-mode.js set --root . <default|plan|acceptEdits|bypassPermissions|auto|dontAsk>
+//   node scripts/permission-mode.js set --root . <default|plan|acceptEdits|dontAsk>
 //
 // `show` prints `account: <mode|unset> · project: <mode|unset>` - the account's `permissions.defaultMode` from
 // `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json` and the project's from `.claude/settings.local.json` - and no other value of either
 // file. `set` merges only `permissions.defaultMode` into `.claude/settings.local.json`; it never writes the account file or `settings.json`.
-// A mode outside the set exits 2; a project file that is no JSON object exits 1, written as it was.
+// A mode outside the set exits 2; `auto` or `bypassPermissions` (account only) and a project file that is no JSON object exit 1,
+// nothing written.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { USAGE } from './constants.mts';
