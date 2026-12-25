@@ -283,3 +283,98 @@ test('the untouched 3.28.0 doc with an own last entry holding a never closed fen
     assert.strictEqual(run(root).preferences.git, 'updated consent');
     assert.match(read(root), /Under auto-run no pick of the run's is that word/);
 });
+
+// An editor's hard wrap: the parser reads a field's first line only, and the rest of the released text is not the user's.
+const wrapped = (doc: string, width: number, indent: string): string =>
+{
+    let fenced = false;
+    return doc.split('\n').flatMap((line) =>
+    {
+        if (line.startsWith('```')) fenced = !fenced;
+        if (fenced || !line.startsWith('- ')) return [line];
+        const out: string[] = [];
+        let cur = '';
+        for (const word of line.split(' '))
+        {
+            if (cur && `${cur} ${word}`.length > width) { out.push(cur); cur = `${indent}${word}`; }
+            else cur = cur ? `${cur} ${word}` : word;
+        }
+        return [...out, cur];
+    }).join('\n');
+};
+// Four updates of `body`: the doc after each, and what they logged.
+function updates(body: string): { docs: string[], said: string }
+{
+    const root = path.join(TMP, `w-${seq++}`);
+    const file = path.join(root, FILE);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, body);
+    const logs: string[] = [];
+    const docs = [1, 2, 3, 4].map(() => { seedGitPreferences(root, file, (m) => logs.push(m)); return fs.readFileSync(file, 'utf8'); });
+    return { docs, said: logs.join('\n') };
+}
+const settled = (body: string): { doc: string, said: string } =>
+{
+    const { docs, said } = updates(body);
+    for (const doc of docs) assert.strictEqual(doc, docs[0], said);
+    return { doc: docs[0]!, said };
+};
+
+test('a released seed an editor hard-wrapped ends byte for byte as the unwrapped one does', () =>
+{
+    const failures: string[] = [];
+    for (const version of ['2.9.0', '3.19.6', '3.28.0'])
+    {
+        const want = settled(released(version)).doc;
+        for (const [width, indent] of [[80, '  '], [100, '  '], [120, '  '], [80, '']] as const)
+        {
+            const body = wrapped(released(version), width, indent);
+            assert.notStrictEqual(body, released(version));
+            const got = settled(body);
+            if (got.doc !== want || /line\(s\) of your own|!!/.test(got.said)) failures.push(`${version} at ${width} indent ${indent.length}`);
+        }
+    }
+    assert.deepStrictEqual(failures, []);
+});
+
+test('a hand-made break inside a released G1 Rule leaves no old sentence behind', () =>
+{
+    for (const indent of ['  ', ''])
+    {
+        const got = settled(released('3.28.0').replace('A commit ask always marks one option, ', `$&\n${indent}`));
+        assert.strictEqual(got.doc, settled(released('3.28.0')).doc);
+        assert.match(got.said, /updated the locked 'consent' entry \(G1\) to this release's text$/m);
+    }
+});
+
+test('a note typed directly under a wrapped released field is all that is kept of it', () =>
+{
+    for (const note of ['  and ask me on Fridays', 'and ask me on Fridays'])
+    {
+        const doc = wrapped(released('3.28.0'), 80, '  ').replace('\n- Scope:', () => `\n${note}\n- Scope:`);
+        const [head, ...rest] = settled(released('3.28.0')).doc.split(/\n(?=## G2 )/);
+        assert.strictEqual(settled(doc).doc, [`${head!.trimEnd()}\n\n${note}\n`, ...rest].join('\n'));
+    }
+});
+
+test('an edited field wrapped with an indent is logged whole; a line at the margin under it stays in the doc', () =>
+{
+    const edit = (under: string): string => current().replace(/- Rule: Do NOT[^\n]*/, () => `- Rule: Never commit\n${under}`);
+    const got = settled(edit('  on Fridays, and never push'));
+    assert.strictEqual(got.doc, settled(current()).doc);
+    assert.match(got.said, /it read: Rule: Never commit on Fridays, and never push$/m);
+    const margin = settled(edit('  on Fridays\nmy note at the margin'));
+    assert.match(margin.said, /it read: Rule: Never commit on Fridays; 1 line\(s\) of your own were kept$/m);
+    assert.match(margin.doc, /- Why: the user owns what leaves the working tree\.\n\nmy note at the margin\n/);
+    assert.doesNotMatch(margin.doc, /on Fridays/);
+});
+
+test('an added or a dropped field wrapped with an indent loses no word', () =>
+{
+    const added = settled(current().replace('- Why: the user owns', '- Except:\n  on Fridays\n$&'));
+    assert.match(added.doc, /on Fridays/);
+    const except = settled(current().replace('- Why: the user owns', '- Except: hotfix\n  on Fridays\n$&'));
+    assert.match(except.said, /Except: hotfix on Fridays/);
+    const dropped = settled(released('2.9.0').replace('- Scope: new branches', '$&\n  and tags of mine'));
+    assert.match(dropped.doc, /## G5 - Branch names[\s\S]*and tags of mine/);
+});

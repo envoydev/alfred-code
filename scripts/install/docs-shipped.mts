@@ -5,7 +5,8 @@ import path from 'node:path';
 import type { Log, Keys, SeedEntry, Section, SectionParser, Span } from './docs-types.mts';
 import { removeKeepingHistory, OS_LITTER } from './docs-plans.mts';
 
-type Unit = { text: string, fenced: boolean, gap: boolean };
+type Unit = { at: number, text: string, fenced: boolean, gap: boolean };
+type Wraps = { fields: Section['fields'], released: Set<number>, whole: Section['fields'], edited: Set<number> };
 type Shipped = { text: string, sec: Section };
 type Carried = { text: string, retired: string[], removed: string[], locked: (string | null | undefined)[], unlocked: (string | undefined)[] };
 
@@ -20,6 +21,10 @@ const LOCKED = /<!--\s*locked:\s*([a-z][a-z-]*)\s*-->/g;
 const LOCKED_LINE = /^\s*<!--\s*locked:\s*[a-z][a-z-]*\s*-->\s*$/;
 const ID_LINE = /^\s*<!--\s*id:\s*[^\s]+\s*-->\s*$/;
 const FIELD_LINE = /^- (Rule|Scope|Why|Except|Check):\s*(.*?)\s*$/;
+// Where a field's wrapped lines end, and a list item's own start: a hard wrap can put a dash of the text first on an
+// indented line, so only a released text may run over one.
+const WRAP_END = /^\s*(#{1,6}(\s|$)|<!--)|^([-*+]|\d+[.)])(\s|$)/;
+const LIST_ITEM = /^\s*([-*+]|\d+[.)])(\s|$)/;
 
 // The seed's entries, each with its locked key: the text from its `##` heading up to the next one.
 function seedEntries(seed: string): SeedEntry[]
@@ -87,7 +92,7 @@ function unitsOf(block: string[]): Unit[]
         const fenced = at[i] !== -1;
         if (fenced && at[i] === at[i - 1]) { (out[out.length - 1] as Unit).text += `\n${line}`; continue; }
         if (!fenced && !line.trim()) { gap = true; continue; }
-        out.push({ text: line, fenced, gap });
+        out.push({ at: i, text: line, fenced, gap });
         gap = false;
     }
     return out;
@@ -97,8 +102,8 @@ const knownUnits = (entries: string[]): Set<string> => new Set(entries.flatMap((
 // The user's own lines of an entry: all but its heading, the id, lock and field lines the capture's parser reads (the
 // first of each) and the lines a release wrote there (`known`). A further line of a field the entry's text (`seeded`)
 // lacks is indented, or it would be the one read after a restore. An empty field the text lacks holds nothing to log, so
-// it is the user's line.
-function ownLines(block: string[], known: Set<string>, seeded: Section['fields']): string[]
+// it is the user's line. `wrapped` are the lines that belong to a field line (`wraps`).
+function ownLines(block: string[], known: Set<string>, seeded: Section['fields'], wrapped: Set<number>): string[]
 {
     const read = new Set<string>();
     const out: string[] = [];
@@ -106,6 +111,7 @@ function ownLines(block: string[], known: Set<string>, seeded: Section['fields']
     for (const unit of unitsOf(block))
     {
         gap ||= unit.gap;
+        if (wrapped.has(unit.at)) continue;
         const field = unit.fenced ? null : FIELD_LINE.exec(unit.text);
         const name = field?.[1];
         const kind = unit.fenced ? undefined : ID_LINE.test(unit.text) ? 'id' : LOCKED_LINE.test(unit.text) ? 'locked' : name;
@@ -118,6 +124,48 @@ function ownLines(block: string[], known: Set<string>, seeded: Section['fields']
         if (out.length && gap) out.push('');
         out.push(...`${name && !(name in seeded) ? '  ' : ''}${unit.text}`.split('\n'));
         gap = false;
+    }
+    return out;
+}
+
+// A field line's wrapped lines, those right under it: the parser reads the first line alone. Where the field with its
+// first k lines is that field of a released entry (`refs`), those are `released` text: `fields` holds it joined. Where no k
+// is, the field was edited, and its indented lines (`edited`) are part of it: `whole` holds it joined.
+function wraps(block: string[], sec: Section, refs: Section[]): Wraps
+{
+    const out: Wraps = { fields: { ...sec.fields }, released: new Set(), whole: {}, edited: new Set() };
+    const edits: [string, number[]][] = [];
+    const { at } = fences(block);
+    const read = new Set<string>();
+    block.forEach((line, i) =>
+    {
+        const name = at[i] === -1 ? FIELD_LINE.exec(line)?.[1] : undefined;
+        if (!name || read.has(name)) return;
+        read.add(name);
+        let end = i + 1;
+        while (end < block.length && at[end] === -1 && (block[end] as string).trim() && !WRAP_END.test(block[end] as string)) end++;
+        const run = block.slice(i + 1, end);
+        const known = new Set(refs.map((r) => r.fields[name]).filter((v) => v !== undefined).map(foldText));
+        const joined = (rest: string[]): string => foldText([sec.fields[name], ...rest].join(' '));
+        let k = run.length;
+        while (k >= 0 && !known.has(joined(run.slice(0, k)))) k--;
+        if (k > 0)
+        {
+            out.fields[name] = joined(run.slice(0, k));
+            for (let n = 1; n <= k; n++) out.released.add(i + n);
+        }
+        // an empty field no release has is not read, so nothing would log its lines
+        else if (k < 0 && (foldText(sec.fields[name]) || known.size))
+        {
+            const list = run.findIndex((l) => LIST_ITEM.test(l));
+            edits.push([name, run.slice(0, list < 0 ? run.length : list).flatMap((l, n) => (/^\s/.test(l) ? [i + 1 + n] : []))]);
+        }
+    });
+    out.whole = { ...out.fields };
+    for (const [name, rows] of edits)
+    {
+        out.whole[name] = foldText([sec.fields[name], ...rows.map((n) => block[n])].join(' '));
+        for (const n of rows) out.edited.add(n);
     }
     return out;
 }
@@ -169,15 +217,19 @@ function carryShippedEntries(text: string, seed: string, rel: string, log: Log):
     for (const span of entrySpans(lines).reverse())
     {
         const block = lines.slice(span.start, span.end);
-        const [sec] = parse(block.join('\n'));
-        if (!sec || (sec.locked && nowLocked.has(sec.locked))) continue;
+        const [read] = parse(block.join('\n'));
+        if (!read || (read.locked && nowLocked.has(read.locked))) continue;
+        // a released field an editor wrapped reads as released; an edited one stays as the parser reads it, and its lines
+        // are the user's, since nothing here logs them
+        const wrap = wraps(block, read, [...now, ...shipped.map((e) => e.sec)]);
+        const sec = { ...read, fields: wrap.fields };
         const name = sec.id || sec.heading;
         const same = shipped.filter((e) => fieldsOf(e.sec) === fieldsOf(sec));
         const key = same.find((e) => e.sec.locked)?.sec.locked;
         const back = Boolean(key && nowLocked.has(key) && !have.has(key));
         const stale = dropped.has(fieldsOf(sec));
         const untouched = stale && same.some((e) => foldText(e.sec.title) === foldText(sec.title))
-            && !ownLines(block, knownUnits([...same.map((e) => e.text), nowText.get(key) || '']), same[0]?.sec.fields || {}).length;
+            && !ownLines(block, knownUnits([...same.map((e) => e.text), nowText.get(key) || '']), same[0]?.sec.fields || {}, wrap.released).length;
         const adopt = !sec.locked && [...nowLocked].find(([key, s]) => !have.has(key) && fieldsOf(s) === fieldsOf(sec));
         if (adopt)
         {
@@ -270,18 +322,20 @@ function restoreLocked(text: string, seed: string, rel: string, log: Log): { tex
         const seeded = seedText.get(sec.locked);
         if (seeded === undefined) throw new TypeError("Cannot read properties of undefined (reading 'split')");
         const body = seeded.split('\n').slice(1).filter((l) => !/^\s*<!--\s*id:/.test(l));
-        const known = knownUnits([seeded, ...entries.filter((e) => e.sec.locked === sec.locked).map((e) => e.text)]);
-        const own = ownLines(block.slice(0, last), known, want.fields);
+        const released = entries.filter((e) => e.sec.locked === sec.locked);
+        const known = knownUnits([seeded, ...released.map((e) => e.text)]);
+        const wrap = wraps(block, sec, [want, ...released.map((e) => e.sec)]);
+        const own = ownLines(block.slice(0, last), known, want.fields, new Set([...wrap.released, ...wrap.edited]));
         lines.splice(span.start, last, (block[0] as string), idLine, ...body, ...(own.length ? ['', ...own] : []));
         const count = own.filter((l) => l.trim()).length;
         const kept = count ? `; ${count} line(s) of your own were kept` : '';
-        if (shipped.has(`${sec.locked}\n${fieldsOf(sec)}`))
+        if (shipped.has(`${sec.locked}\n${fieldsOf({ ...sec, fields: wrap.fields })}`))
         {
             log(`  preferences: ${rel} - updated the locked '${sec.locked}' entry (${sec.id || sec.heading}) to this release's text${kept}`);
             updated.unshift(sec.locked);
             continue;
         }
-        const was = moved.map((f) => `${f}: ${sec.fields[f] === undefined ? '(none)' : sec.fields[f]}`).join('; ');
+        const was = moved.map((f) => `${f}: ${sec.fields[f] === undefined ? '(none)' : wrap.whole[f]}`).join('; ');
         log(`  preferences: ${rel} - restored the locked '${sec.locked}' entry (${sec.id || sec.heading}) from the seed; it read: ${was}${kept}`);
         restored.unshift(sec.locked);
     }
