@@ -1074,7 +1074,7 @@
       "file": "rules-session.js",
       "matcher": "@SessionStart",
       "event": "--part 1",
-      "note": "the one start part (9,900 characters): the store rules Claude Code does not load itself - one with no same-name file in .claude/rules yet - with the update hint, the workspace members index, and the line saying the stack's agents moved out of the plugin; a rule over the room is named, never cut. A Cursor payload gets every rule and each member's rules here. Prints nothing when every rule is native and no member or notice applies"
+      "note": "the one start part (9,900 characters): the store rules Claude Code does not load itself - one with no same-name file in .claude/rules yet - with the update hint, the workspace members index, and the line saying the stack's agents moved out of the plugin; a rule over the room is named, never cut. A Cursor payload gets here every rule with no marked .cursor/rules copy in the opened project, and each member's rules. Prints nothing when every rule is native and no member or notice applies"
     },
     {
       "file": "rules-session.js",

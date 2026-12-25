@@ -22,7 +22,8 @@
 //   todo        - a TODO left in the live text
 //   template    - a live line still carries the template's own authoring text
 //   stack-rules - a `## Rules` section listing the stack's `alfred-*` rules, which an older template seeded: every
-//                 rule loads itself (`.alfred/stack/rules/` through the plugin, `.claude/rules/` natively), so the list
+//                 rule loads itself (from `.claude/rules/`, or `.cursor/rules/` in Cursor, through the plugin where a
+//                 copy is missing), so the list
 //                 only repeats them (the user's ruling of 2026-10-21)
 //   shadowed    - a CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md on an AGENTS.md's path keeps Claude Code
 //                 from reading it (the project's or any folder above for the root file, a part's own folder for a

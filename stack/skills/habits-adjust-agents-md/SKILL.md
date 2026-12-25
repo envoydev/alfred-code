@@ -20,7 +20,7 @@ never mixed:
 
 - A project's AGENTS.md written, filled in or brought up to date: the seeded `.claude/AGENTS.md` still unfilled, an AGENTS.md gone stale against the code (a moved path, a changed build or test command, a missing setup step), an audit or improvement of the instruction file, a separate part of the repo (web/, api/, a package) that needs its own AGENTS.md, or what the AGENTS.md check reported.
 - Covers setup, commands, key files and architecture sections, what to keep out, and the deterministic check that closes it.
-- Not for a skill, a rule or a hook, nor a README, nor a preference or lesson, which Claude Code's own memory or the preferences docs keep.
+- Not for a skill, a rule or a hook, nor a README, nor a preference or lesson, which Claude Code's own memory or the preferences docs keep - section 6 has the one exception.
 
 ## 1. Resolve the stack's files
 
@@ -67,7 +67,10 @@ Never the same facts written twice.
 
 ## 3. Gather the facts - read, never guessed
 
-Every fact a section states comes from a file that states it, in this order:
+Two sources are no file, where section 6 lets the fact in: what the user states for a section, and a correction by
+the user or a review once the code confirms it. A forbid-list entry needs no confirmation, since old code may still
+show what it bans. Check the names in both, a path or a package. Every other fact a section states comes from a file
+that states it, in this order:
 
 1. **The first-look scan** - `node "<stack>/scripts/scan-evidence.js" --orientation --root .` prints the
    stack, the modules, the build / test / run commands and the entry points, read from the manifests.
@@ -85,6 +88,11 @@ Every fact a section states comes from a file that states it, in this order:
    the rest. Beside the full-suite test command, the scoped one (one project, a filter, a spec path).
 5. **Key files** - the entry points the scan printed and the configs that decide behaviour, one line
    each on what the file decides.
+6. **Sections 7 to 13** - what the repo states: the README, CONTRIBUTING and the ADRs for patterns, the
+   forbid-list, conventions, operational notes and lockstep changes, the config files for where secrets live (never
+   a value), the test projects and CI filters for testing. For 'Load by artifact', only a skill git tracks in
+   `.claude/skills/` or one of a plugin the committed `.claude/settings.json` enables, so a teammate has it too.
+   A pattern the code shows and nobody states is no rule.
 
 A separate part is a top-level folder with its own manifest whose stack or commands differ from the
 root's (a `web/package.json` beside a .NET solution, an `api/` with its own solution). It gets its own
@@ -95,9 +103,9 @@ two parts share stays in the root file.
 ## 4. Create - fill the outline
 
 1. Write the sections the template's outline numbers, in its order, only where step 3 found a fact -
-   an empty section is not written. The H1 is the project's own name.
+   an empty section is not written, and the report names it as the user's to give. The H1 is the project's own name.
 2. Delete the template's two comment blocks once the sections are in. No rules list: every rule loads
-   itself (`.alfred/stack/rules/` through the plugin, `.claude/rules/` natively).
+   itself (from `.claude/rules/`, or `.cursor/rules/` in Cursor, through the plugin where a copy is missing).
 3. Write each part's `<part>/<name>`.
 
 The write needs no second ask when the user asked for it; a run the user did not ask for shows the
@@ -148,8 +156,8 @@ Either way the report names every file written with its line count.
    ONE AskUserQuestion:
 
    ```ask
-   Apply these changes to <the files>? <N> additions and <N> verified fixes rest on facts read this run; <N> check fixes are heuristic - read each diff in this reply.
-   - 'Apply the additions and verified fixes (Recommended)' - every line backed by a fact or a target confirmed on disk
+   Apply these changes to <the files>? <N> additions and <N> verified fixes rest on facts read this run or stated by you; <N> check fixes are heuristic - read each diff in this reply.
+   - 'Apply the additions and verified fixes (Recommended)' - every line backed by a fact, your own word or a target confirmed on disk
    - 'Also apply the check fixes' - the heuristic rows too, each one read first
    - 'Apply some' - I ask which changes next, in plain text; a check row named 'keep' gets the keep marker
    - 'Skip' - nothing is written
@@ -180,7 +188,8 @@ Hold every line to the template's keep-out test and its five shapes. On top of t
 this file is never the home of:
 
 - **A session's learnings, a correction or a personal preference** - Claude Code's own memory keeps
-  them; an AGENTS.md line is neither. A
+  them; an AGENTS.md line is neither. One exception: a fact about this code that was wrong twice, or that
+  a review caught, is a line of the file. A
   code, architecture or git preference is the user's to record with `/capture-preferences` instead -
   the template's wishlist shape.
 - **A `CLAUDE.local.md` of personal notes** - the same memory, for the same reason; it also makes Claude Code stop reading AGENTS.md, unless the user sets Project instructions to 'claude-md-and-agents-md' in `/config`.

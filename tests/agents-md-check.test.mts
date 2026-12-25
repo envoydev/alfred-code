@@ -665,6 +665,13 @@ test('SD04 --outline: each numbered outline section with the heading that holds 
     assert.match(cli(bare, ['--outline']).stdout, /^CLAUDE\.md: outline 1\. What this project is - lacks$/m, 'an H1 with no paragraph under it says nothing about the project');
 });
 
+test('outline and fill: the skill names a source for every section after the sixth, up to the outline\'s last', () =>
+{
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-adjust-agents-md', 'SKILL.md'), 'utf8');
+    const last = Math.max(...[...SHIPPED_TEMPLATE.matchAll(/^(\d+)\. .+? - /gm)].map((m) => Number(m[1])));
+    assert.ok(skill.includes(`**Sections 7 to ${last}**`), `step 3 covers the outline up to section ${last}`);
+});
+
 test('cli --outline: a template with no authoring outline stops the run with exit 2 and says so', () =>
 {
     const root = tree({ 'CLAUDE.md': '# Orders\n', 'bare.md': '# A template with no outline\n' }, { git: true });
@@ -672,6 +679,16 @@ test('cli --outline: a template with no authoring outline stops the run with exi
     assert.strictEqual(r.status, 2, r.stdout + r.stderr);
     assert.match(r.stderr, /^agents-md-check: the template's authoring outline is unreadable - no section list to compare against$/m);
     assert.strictEqual(r.stdout, '');
+});
+
+test('rule route: the template and the fill skill say where a rule loads from today - .claude/rules/, and .cursor/rules/ for Cursor', () =>
+{
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-adjust-agents-md', 'SKILL.md'), 'utf8');
+    assert.match(SHIPPED_TEMPLATE, /every rule loads itself from \.claude\/rules\//);
+    assert.match(SHIPPED_TEMPLATE, /Cursor loads its copies from \.cursor\/rules\//);
+    assert.doesNotMatch(SHIPPED_TEMPLATE, /every rule to Cursor/);
+    assert.match(skill, /every rule loads\s+itself \(from `\.claude\/rules\/`, or `\.cursor\/rules\/` in Cursor/);
+    assert.doesNotMatch(skill, /`\.alfred\/stack\/rules\/` through the plugin/);
 });
 
 test('shadowed: a CLAUDE.md on the seed\'s path keeps .claude/AGENTS.md from loading - unless it imports it or carries the keep marker', () =>
@@ -706,4 +723,13 @@ test('4c agents-md-check: a reference to .alfred/stack/rules/alfred-* is a stack
     const check = (text: string) => kinds(checkText({ root, file: 'AGENTS.md', text, template: TEMPLATE, locate: onPath([]), isIgnored: () => true }));
     assert.deepStrictEqual(check(['# App', '', '## Rules', '', '| `.alfred/stack/rules/alfred-git.md` | x |'].join('\n')), ['3 stack-rules ## Rules']);
     assert.deepStrictEqual(check(['# App', '', '## Rules', '', '| `.alfred/stack/rules/team-style.md` | x |'].join('\n')), [], 'a project\'s own store rule is no stack rule');
+});
+
+test('add a line: the template and the fill skill both let in a fact about this code that was wrong twice or that a review caught', () =>
+{
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-adjust-agents-md', 'SKILL.md'), 'utf8');
+    assert.match(SHIPPED_TEMPLATE, /same fact about this code wrong twice, or a review catches/);
+    assert.match(skill, /One exception: a fact about this code that was wrong twice, or that\s+a review caught, is a line of the file/);
+    assert.match(skill, /what the user states for a section, and a correction by\s+the user or a review once the code confirms it/);
+    assert.match(skill, /A forbid-list entry needs no confirmation/);
 });
