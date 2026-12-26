@@ -53,7 +53,8 @@ function closedOnText(row: Row | null | undefined): boolean
 {
     const content = row && row.message && row.message.content;
     const last = Array.isArray(content) ? content.filter((b) => b && (b.type === 'text' || b.type === 'tool_use')).pop() : null;
-    return Boolean(last && last.type === 'text' && !/\?\s*$/.test(String(last.text || '')));
+    // the marks that may close a question: '**Which one?**', '(a or b?)', '"x?"'
+    return Boolean(last && last.type === 'text' && !/\?[\s*_~)\]"'`\u2019\u201d]*$/.test(String(last.text || '')));
 }
 // THE ONE FLOW-END RULE (card items 5, 7 and 12, 2026-11-23) - the compact state, the auto-run walk guard and the stop
 // guard's solve-task cycle all read it. A flow a typed slash command or a Skill call opened ends at the first prompt the user
@@ -160,8 +161,7 @@ export function pluginWalkNow(input?: Payload | null, prompt: unknown = null): s
     }
     catch { return ''; }
 }
-// Why no fresh-session ask is made for this payload, else '': the project's variable (the mode file's, as the loader set it),
-// then auto-run for this prompt - the typed line first (autoRunFor). The v1 session switch file is gone (mode commands v2).
+// What the no-ask line says for each cause compactCause (hook-prelude.mts) gives.
 export const COMPACT_SAID: Readonly<Record<string, string>> = { project: 'ALFRED_CODE_AUTO_COMPACT=1', 'auto-run': 'auto-run is on' };
 // The run marker: one per session, open while a run in auto-run goes (spec section 2). The Stop hold, its cap and the
 // dispatch guard's run-active reads key on it; the mode itself lives in the root APPROVAL stamp for the session.

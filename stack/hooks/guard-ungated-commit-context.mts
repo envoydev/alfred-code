@@ -31,7 +31,6 @@ export type UngatedCommitContext = {
   root: string;
   gitTop: string | null;
   preExistingCache: Set<string> | undefined;
-  docsRoot: string;
   ACT_SCANNERS: RegExp[];
   bareSkill: (s: unknown) => string;
   reviewKind: ((s: unknown) => string) | (() => null);

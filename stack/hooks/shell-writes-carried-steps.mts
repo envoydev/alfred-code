@@ -11,6 +11,11 @@ import { gitWord } from './shell-writes-git.mts';
 import type { CarriedContext } from './shell-writes-carried-context.mts';
 
 export const unread = (ctx: CarriedContext, at: number, why: string, p?: string | null | undefined, force?: boolean | undefined) => ctx.run.unread.push({ at, why, path: p || null, ...(force ? { force: true } : {}) });
+// A shell-run string that is one `$NAME` / `${NAME}` the same command bound to a LITERAL before the use is carried as
+// that literal - the newest assignment, `shellVars` `literalOf` (final review 2026-10-30, FC: `C='rm -rf ~'; bash -c
+// "$C"` passed the rm guard, and so did `sh -c`, `eval` and the runner's line). The word is bare or double-quoted, so the
+// calling shell expands it; a bare one is read whole, which errs toward judging. A name bound to a substitution, or
+// never bound, stays out of model. Such a text is marked `bound`: it maps to no span of the command.
 export const boundText = (ctx: CarriedContext, word: unknown, at: number) => {
   const m = NAME_WORD.exec(String(word));
   if (!m) return null;
@@ -89,9 +94,6 @@ export const producersAt = (ctx: CarriedContext, p: number) => {
 };
 export const resetPrint = (ctx: CarriedContext) => { ctx.deepPrint = false; ctx.paramPrint = false; ctx.oddPrint = false; };
 export const printText = (ctx: CarriedContext, name: string, words: string[]) => { const r = name === 'echo' ? echoPrint(words) : printfPrint(words); if (r.odd) ctx.oddPrint = true; return r.text; };
-// A heredoc body as its command reads it: an unquoted one with each `$( )` and backtick replaced by what it prints, where
-// that is an echo, printf or cat (the eleventh review: `sh <<E` holding `$(echo git push)` fed sh a push); another program's
-// output stays as written
 // `$NAME` / `${NAME}` in text the shell expands, as the literal the command bound it to - an escaped one, or one
 // bound to anything else, stays as written (the twelfth review, 3: `x="git push"; sh <<<"$x"` ran a push read as `$x`)
 export const boundIn = (ctx: CarriedContext, text: string, at: number) => {
@@ -113,6 +115,8 @@ export const boundIn = (ctx: CarriedContext, text: string, at: number) => {
   }
   return out + text.slice(last);
 };
+// Each `set` that sets the positional words: after `--` or `-`, or from its first word that is no option (`set -e --
+// git push`, `set - git push` - the thirteenth review), its words read lazily, each expanded as a command word is
 export const setsOf = (ctx: CarriedContext) => {
   if (ctx.setsAt) return ctx.setsAt;
   ctx.setsAt = [];
@@ -159,6 +163,10 @@ export const elementSetBetween = (ctx: CarriedContext, name: string, from: numbe
   while (lo < hi) { const mid = (lo + hi) >> 1; if ((ps[mid] as number) <= from) lo = mid + 1; else hi = mid; }
   return lo < ps.length && (ps[lo] as number) < to;
 };
+// Whether anything binding `name` - a loop's word list, an assignment, an append, an element - names git as a word (the
+// thirteenth review: `for c in "git push"; do $c; done` and `cmd=(git); cmd+=(push); "${cmd[@]}"` ran unread)
+// Bounded (review 14, 6: `\([^)]*\)` rescanned to the end of the text at each `a=(`, 8.8 s on 200 KB): a loop list is read
+// to 1 KB - a longer one is judged as naming git - and an array to its first `)`, found once for every array after it.
 export const binderGit = (ctx: CarriedContext, name: string): boolean => {
   if (ctx.binders.has(name)) return ctx.binders.get(name) as boolean;
   let v = false;
@@ -241,6 +249,17 @@ const loopNameOk = (ctx: CarriedContext, name: string, heads: Map<Cmd, LoopHead>
   ctx.loopOk.set(name, ok);
   return ok;
 };
+// The words a loop runs a name through (review 14, 5: `for t in git node; do $t --version; done` read as an unknown git
+// command): a use INSIDE the body of a `for` / `select` binding the name over plain words reads the words of its
+// innermost such loop - and of each same-name loop that opened inside that body before the use - as the command in
+// turn. Review 15, 1: after the loop, or in a script a parent's assignment reaches, the name holds what the reader cannot
+// see (`(for t in git; do :; done); $t`), so only a body counts, by the parser's `for` / `done` pairs; and only when the
+// name appears nowhere but those heads and plain uses (`${t:=...}`), every IFS set is blanks, no builtin assigns a name
+// the command computes (`read "$v"`), and no eval, source or `.` runs in the body before the use. Review 16: those are
+// read as command words, never as text (`find . -name`, `cd .` and `export FOO=1` kept nothing from being read), a head
+// counts where the parser opens its block (`do for t in ...`, `then for ...`), and a use reads its own loop's words, not
+// every same-name loop's (1,000 repeated loops pushed a million calls). Anything else gives null - the conservative
+// reading stands.
 const loopItems = (ctx: CarriedContext, name: string, cmd: Cmd) => {
   const at = loopAt(ctx.P, name, cmd);
   if (!at || !loopNameOk(ctx, name, loopHeadsIn(ctx.P).get(name) as Map<Cmd, LoopHead>)) return null;

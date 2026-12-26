@@ -14,6 +14,12 @@ export function compactHoldFile() {
 const STATUS_RE = /^\s*[-*]\s*\**status\**\s*:\s*\**\s*`?([A-Za-z_]+)/im;
 const HOLD_EXIT = `If the remaining work is a single short step, or fewer messages than the payback, say so in one line -\n`
   + `'single short step: <what>' or 'fewer messages than the payback: <what>, ~N messages' - and retry this call.`;
+// The hold itself. Released - never denied again - once an ask was answered after the compaction, the turn wrote the
+// single-short-step line, a fresh session would not pay back with the cache warm (the engine's verdict - audit
+// 2026-10-10 C26, 5e550101: 120k carry over a 90k floor, the unconditional ask cost two turns), no person to ask
+// (a live AUTO waiver included), or it has denied twice; a hold past 12h is stale. With no post-compaction reading yet
+// (ctx 0) the call passes and the hold stays armed, no denial spent, for the first changing call that has one. A seat's call is the parent's work in
+// flight, never held. One `compact-hold` row (`idle-hold` on the idle route, `tick-hold` on the tick route) records how it ended.
 export function compactHold() {
   let hold;
   try { hold = JSON.parse(fs.readFileSync(compactHoldFile(), 'utf8')); } catch { return; }

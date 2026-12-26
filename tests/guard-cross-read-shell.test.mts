@@ -68,6 +68,23 @@ test('an inline script naming a path asks', withFixture((fx) => {
   passes(fx, bash('node -e "console.log(1/2, \'a\')"'), {}, 'a script naming no path');
 }));
 
+test('a recursion cluster, a leading find option and a bare -m leave the path after them judged', withFixture((fx) => {
+  const other = path.dirname(fx.other);
+  for (const command of ['ls -lR ~', 'ls -laR ~', 'find -E ~ -name x', 'find -x ~ -name x', 'find -O3 ~ -name x',
+    `du -m ${other}`, `wc -m ${fx.other}`, `sort -m ${fx.other}`, `ls -m ${other}`, 'ls ./..']) asks(fx, bash(command), {}, command);
+  fx.put('work/proj/src/a.js');
+  for (const command of ['ls -lr ~', 'ls -la ~', 'find . -E -name x', 'git commit -m ~/other-proj', 'ls src/..']) passes(fx, bash(command), {}, command);
+  passes(fx, { tool_name: 'PowerShell', tool_input: { command: 'Get-ChildItem -ReadOnly ~' } }, {}, 'a PowerShell switch with an R in it');
+}));
+
+test('a quoted path with a blank in it is found inside a script', withFixture((fx) => {
+  const spaced = fx.put('other-proj/My Notes/a.txt');
+  asks(fx, bash(`node -e "require('fs').readFileSync('${spaced}')"`), {}, 'node -e');
+  asks(fx, bash(`python3 -c "open('${spaced}').read()"`), {}, 'python3 -c');
+  asks(fx, bash(`python3 - <<'EOF'\nprint(open("${spaced}").read())\nEOF\n`), {}, 'a body on stdin');
+  passes(fx, bash(`node -e "console.log('/ or the word after it', '${path.join(fx.proj, 'My Notes')}')"`), {}, 'a text that opens on a slash');
+}));
+
 test('prose never asks', withFixture((fx) => {
   const other = path.dirname(fx.other);
   passes(fx, bash(`git commit -m "see ${other}"`), {}, 'a commit message');
@@ -78,6 +95,14 @@ test('prose never asks', withFixture((fx) => {
   passes(fx, bash(`printf '%s' ${fx.other}`), {}, 'printf');
   passes(fx, bash(`git commit -m "$(cat <<'EOF'\nsee ${fx.other}\nEOF\n)"`), {}, 'a commit message heredoc');
   passes(fx, bash(`cat <<'EOF' > ${path.join(fx.proj, 'note.txt')}\nsee ${fx.other}\nEOF\n`), {}, 'a heredoc written to a project file');
+}));
+
+test('a search flag with its value attached takes no word after it', withFixture((fx) => {
+  const other = path.dirname(fx.other);
+  fx.put('work/proj/src/a.js');
+  for (const command of [`rg -tmd TODO ${other}`, `rg -trust TODO ${other}`, `rg -tswift TODO ${other}`, `rg -lt md TODO ${other}`, `grep -rnefoo ${other}`,
+    `grep -A3 foo ${fx.other}`, `rg -nf ${fx.other} src`, `rg --type=md TODO ${other}`]) asks(fx, bash(command), {}, command);
+  for (const command of ['rg -tmd "/" src', 'rg -t md "/" src', 'grep -rne "/" src']) passes(fx, bash(command), {}, command);
 }));
 
 test('system paths and missing paths pass', withFixture((fx) => {

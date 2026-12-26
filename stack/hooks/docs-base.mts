@@ -1,4 +1,4 @@
-// docs-base.mts - the engine's shapes and constants and the helpers that read no state: the glob matcher, the slug and safe-name helpers, the map names.  Part of the docs engine, copied beside docs-command.mts (HOOK_ENGINES); docs-command.mts re-exports every name.
+// docs-base.mts - the engine's shapes and constants and the helpers that read no state: the glob matcher, the slug and safe-name helpers, the map names.  Part of the docs engine, copied beside docs-command.mts (HOOK_ENGINES); docs-command.mts re-exports only the names its callers read.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -95,6 +95,12 @@ export const HOOK_FOOTER = /^\s*(?:How this project is documented - read this be
 export const COMMENT = /^\s*<!--.*-->\s*$/;
 export const STOP = new Set(['test', 'tests', 'common', 'features', 'endpoints', 'endpoint', 'src', 'file', 'class', 'async', 'http', 'json', 'with', 'from', 'this', 'that', 'into', 'over', 'core', 'main', 'code']);
 export const norm = (t: unknown) => String(t).replace(/\r\n/g, '\n').replace(/\n+$/, '');
+// A doc checked out on Windows ends its lines in CRLF. Its lines are read without the '\r', which hid a fence and a blank
+// line from every reader below, and a rewrite keeps the line end the file's first line has.
+export const docLines = (raw: string): string[] => raw.split(/\r?\n/);
+export const keepEol = (raw: string, text: string): string => (/^[^\n]*\r\n/.test(raw) ? text.replace(/\r?\n/g, '\r\n') : text);
+// JSON a Windows tool wrote can open with a byte order mark, which JSON.parse refuses.
+export const parseJson = (text: string) => JSON.parse(text.replace(/^\uFEFF/, ''));
 // The message of a caught value: every caller here catches an Error, but `catch` binds unknown.
 export const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 // The bounds the readers below keep. Each value is the one the code used inline before it was named.
@@ -114,17 +120,32 @@ export const CEILING_ROW_CHARS = 160; // characters of a ceilings row the CLI pr
 // THE TIME BUDGET (card items 1, 2 and 9, the 2026-11-22/23 sessions): a hook caller sets an absolute deadline, and every
 // git call after it is skipped while each one before it is cut to the time left - a cold, large checkout cancelled the
 // session hook at Claude Code's 10s timeout on every start, compaction and Stop, and a cancelled hook sends nothing.
-// OUT_OF_TIME says a call was skipped or cut, so the caller drops what git would have decided. No deadline (the CLI, a
-// skill's call) changes nothing.
+// OUT_OF_TIME says a call was skipped or cut, so the caller drops what git would have decided. With no deadline (the CLI, a
+// skill's call) no call is skipped, and one its own timeout cuts still sets it.
 export const GIT_TIMEOUT_MS = 5000;
 export const MIN_GIT_MS = 100;
 export const timedOut = (e: unknown): boolean => e instanceof Error && (('code' in e && e.code === 'ETIMEDOUT') || ('signal' in e && Boolean(e.signal) && 'status' in e && e.status === null));
 
 export const safe = (b: unknown) => String(b).replace(/[^\w.-]+/g, '-').replace(/^-|-$/g, '') || 'detached';
+// '.' and '..' name the overlay folder itself and the docs root above it, never a branch: git allows neither name.
+export const dotName = (b: unknown) => /^\.\.?$/.test(safe(b));
 
 export const slug = (h: string) => h.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
 
-export const globList = (s: unknown) => String(s).split(/[,\s]+/).map((g) => g.trim()).filter(Boolean);
+// A covers list is parted by commas and spaces. A space after a word that ends no glob - it has a '/', and no '*', '/' or file extension
+// at its end - may belong to a folder's name, so the joined name counts beside its words: 'src/My App/**', 'bin/run bin/build'.
+export const globList = (s: unknown): string[] => String(s).split(',').flatMap((list) => {
+  const globs: string[] = [];
+  let open: string[] = [];
+  const close = () => { if (open.length > 1) globs.push(open.join(' ')); open = []; };
+  for (const word of list.split(/\s+/).filter(Boolean)) {
+    globs.push(word);
+    open.push(word);
+    if (!open.some((w) => w.includes('/')) || /(?:[*/]|\.\w+)$/.test(word)) close();
+  }
+  close();
+  return globs;
+});
 // glob -> regex: '**' spans directories, '*' stops at one.
 export const globRe = (g: string) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')).join('.*')}$`);
 export const matches = (globs: string[], p: string) => globs.some((g) => globRe(g).test(p));
@@ -149,7 +170,7 @@ export const COVERLESS_SHAS = 2;
 const walkFiles = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : [])
   .flatMap((e) => (e.isDirectory() ? walkFiles(path.join(dir, e.name)) : [path.join(dir, e.name)]))
   .filter((f) => f.endsWith('.md'));
-// The env keys that can declare the mode, in precedence order. ONE list, and every message below names the key that
+// The env keys that can declare the mode, in precedence order. ONE list, and every message about the mode names the key that
 // ACTUALLY answered rather than spelling one - a twin reading a different spelling then diverges on this line alone
 // instead of on the header, the two status lines and the two mismatch sentences.
 export const VERSIONING_KEYS = ['ALFRED_CODE_DOCS_VERSIONING'];
@@ -177,8 +198,6 @@ export const key = (file: string) => path.basename(file, '.md');
 export const stripMd = (s: unknown) => String(s).replace(/\.md$/, '');
 export const safeRead = (file: string) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
 
-// A rename row ('R  old -> new') carries both sides: the old path is otherwise never seen again, so a caller
-// watching it would miss its disappearance. Every other row still yields its one path.
 // Past PORCELAIN_CAP paths the ones a watch entry or a source root names are kept first: the cap took the first 2,000 in
 // git's order, so 2,000 untracked paths sorting ahead of a new `src/New/Program.cs` cost it its ask (audit 2026-10-08).
 export const PORCELAIN_CAP = 2000;

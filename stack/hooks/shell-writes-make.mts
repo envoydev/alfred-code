@@ -64,12 +64,14 @@ function makefileOf(run: Run, file: string, depth = 0): MakefileInfo | null {
   run.makefiles.set(file, res);
   return res;
 }
+const FILE_VALUES: ReadonlyMap<string, string> = new Map(); // no variable given: the file's own values
 // The shell text `make` runs: each recipe line in its own subshell, prerequisites first, `$(VAR)` read from the file's
 // simple variables, `$$` a dollar, `$@` / `$<` / `$^` the rule's own names. `make -n` runs nothing.
 export function makeRun(run: Run, argv: string[], cwd: string): ScriptCwd[] | UnreadFile {
   let dir = cwd;
   let file = null;
   const goals = [];
+  const set = new Map<string, string>(); // `make NAME=value`: the command line's value wins over the file's; the file's is judged too
   for (let k = 0; k < argv.length; k++) {
     const a = argv[k] as string;
     if (a === '-C' || a === '--directory') { const v = argv[++k]; if (v && !isVar(v)) dir = path.resolve(dir, normPath(v)); continue; }
@@ -77,10 +79,12 @@ export function makeRun(run: Run, argv: string[], cwd: string): ScriptCwd[] | Un
     if (a.startsWith('-C') && a.length > 2 && !a.startsWith('--')) { dir = path.resolve(dir, normPath(a.slice(2))); continue; }
     if (a === '-f' || a === '--file' || a === '--makefile') { file = argv[++k]; continue; }
     if (/^--(?:file|makefile)=/.test(a)) { file = a.slice(a.indexOf('=') + 1); continue; }
-    if (/^-[A-Za-z]*n/.test(a) && !a.startsWith('--') || /^--(?:just-print|dry-run|recon)$/.test(a)) return [];
+    if (/^-f./.test(a)) { file = a.slice(2); continue; }
+    if (/^-[bBdeikLmpqrRsStvw]*n/.test(a) || /^--(?:just-print|dry-run|recon)$/.test(a)) return [];
     if (a === '-I' || a === '-o' || a === '-W' || a === '--include-dir' || a === '--old-file' || a === '--what-if') { k++; continue; }
     if (a === '-j' || a === '-l') { if (/^\d+$/.test(argv[k + 1] || '')) k++; continue; }
-    if (a.startsWith('-') || ASSIGN.test(a)) continue;
+    if (a.startsWith('-')) continue;
+    if (ASSIGN.test(a)) { const eq = a.indexOf('='); set.set(a.slice(0, eq).replace('+', ''), a.slice(eq + 1)); continue; }
     goals.push(a);
   }
   let mf = null;
@@ -92,7 +96,7 @@ export function makeRun(run: Run, argv: string[], cwd: string): ScriptCwd[] | Un
   const lines: string[] = [];
   const seen = new Set();
   let missing = false;
-  const expand = (text: string, target: string, rule: MakeRule): string => {
+  const expand = (text: string, target: string, rule: MakeRule, given: ReadonlyMap<string, string> = set): string => {
     let t = text.replace(/\$\$/g, '\u0000');
     for (let pass = 0; pass < 5 && /\$[({@<^]/.test(t); pass++) {
       t = t.replace(/\$@/g, target).replace(/\$</g, rule.prereqs[0] || '').replace(/\$\^/g, rule.prereqs.join(' '))
@@ -100,6 +104,7 @@ export function makeRun(run: Run, argv: string[], cwd: string): ScriptCwd[] | Un
           const k = (a || b) as string;
           if (k === 'MAKE' || k === 'MAKE_COMMAND') return 'make';
           if (k === 'CURDIR') return mf.dir;
+          if (given.has(k)) return given.get(k) as string;
           return mf.vars.has(k) ? (mf.vars.get(k) as string) : m;
         });
     }
@@ -113,7 +118,11 @@ export function makeRun(run: Run, argv: string[], cwd: string): ScriptCwd[] | Un
     for (const p of rule.prereqs) walk(p, d + 1);
     for (const line of rule.recipe) {
       const body = line.replace(/^[ \t@+-]+/, '');
-      if (body.trim()) lines.push(`( ${expand(body, target, rule)} )`);
+      if (!body.trim()) continue;
+      const run = expand(body, target, rule);
+      lines.push(`( ${run} )`);
+      const own = set.size ? expand(body, target, rule, FILE_VALUES) : run;
+      if (own !== run) lines.push(`( ${own} )`);
     }
   };
   for (const g of goals) walk(g, 0);

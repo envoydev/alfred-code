@@ -29,7 +29,7 @@ export function editLines(oldText: unknown, newText: unknown): LineLists
     return { added, removed };
 }
 
-// The result of each tool call in the rows, by call id: { isError, result }.
+// The result of each tool call in the rows, by call id: { isError, result, at }, `at` the time of its row.
 export function resultsOf(rows: TranscriptRow[]): Map<string, ToolResult>
 {
     const out = new Map<string, ToolResult>();
@@ -131,7 +131,7 @@ function fits(lines: string[], own: Map<string, number>): boolean
 }
 
 // Whether every line a diff changes is the session's own: the lines the discard loses were added by own edits of that
-// file and the lines it puts back were taken out by them, counted. Returns the lost line count, or -1 when not own.
+// file and the lines it puts back were taken out by them, counted. Returns the count of both, or -1 when not own.
 export function diffOwnLines(diff: unknown, top: string, own: Map<string, OwnNet>, filesMax: number): number
 {
     const files = diffLines(diff);

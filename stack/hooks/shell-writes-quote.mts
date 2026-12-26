@@ -127,7 +127,7 @@ export function blankComments(command: string): string {
 }
 
 // Quoted spans: a `>` or a verb inside '...' / "..." is text an outer command carries (a commit message, an echo, a grep
-// pattern), never a write of its own. The write TARGET may still be quoted - the rules below dequote it - only the verb's
+// pattern), never a write of its own. The write TARGET may still be quoted - the write rules (-rules) dequote it - only the verb's
 // own position is checked. A `$( ... )` or a backtick inside a double-quoted span is SHELL again, with its own quoting
 // (`"$(grep -o 'Sdk="[^"]*"' f)"` once flipped every span after it - replayed at exit 2, ~112k tokens re-sent): lexShell
 // pauses the outer span there and resumes it after the substitution.
@@ -179,8 +179,6 @@ export function shellWords(text: string): string[] {
   if (started) out.push(cur);
   return out;
 }
-// One shell word as the shell reads it: quotes removed, a backslash escape outside single quotes resolved (inside
-// double quotes only before `$`, a backtick, `"`, `\` or a newline), `$'...'` read with its escapes.
 // `$'...'`'s escapes as bash and zsh read them: the letters, \NNN octal, \xHH, \uHHHH, \UHHHHHHHH, \cX a control character,
 // \' \" \? (review 14: `$'\x67\x69\x74' push` and `eval $'gi\x74 push'` ran a push read as no git)
 const unescape = (s: unknown): string => {
@@ -217,6 +215,8 @@ export function subsIn(lex: LexResult, s: number, e: number): Map<number, number
   for (let k = firstFrom(0, s); k < a.length && (a[k] as Span)[0] < e; k = firstFrom(k + 1, (a[k] as Span)[1] + 1)) map.set((a[k] as Span)[0] - s, Math.min((a[k] as Span)[1], e - 1) - s);
   return map;
 }
+// One shell word as the shell reads it: quotes removed, a backslash escape outside single quotes resolved (inside
+// double quotes only before `$`, a backtick, `"`, `\` or a newline), `$'...'` read with its escapes.
 export function dequote(raw: string, platform: string = process.platform, subsHint: Map<number, number> | null = null): string {
   if (PLAIN_WORD.test(raw)) return raw;
   if (platform === 'win32' && WIN_PATH_WORD.test(raw)) return raw;

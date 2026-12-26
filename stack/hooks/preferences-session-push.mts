@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'path';
 import type { Context, Doc, DocDef, EntryPush, HookInput, Layout, Marks, Member, Need, Prelude, RecordFiles, SeatDocs, SeatFile } from './preferences-session-types.mts';
 import { clean, nameList, readDoc } from './preferences-session-docs.mts';
-import { ALL_DOCS, CODE_DOCS, INLINE_CAP, PERSONAL_DOC, PUSH_CAP, STAMP_BYTES } from './preferences-session-consts.mts';
+import { ALL_DOCS, CODE_DOCS, FS_COPY, FS_WRITE, INLINE_CAP, PERSONAL_DOC, PUSH_CAP, STAMP_BYTES } from './preferences-session-consts.mts';
 import { layout, prelude, shellReader, toolsLib } from './preferences-session-base.mts';
 import { loadMarks, saveMarks } from './preferences-session-marks.mts';
 import { PRECEDENCE, codeNeeds, codeParts } from './preferences-session-needs.mts';
@@ -89,8 +89,8 @@ export const NO_ORDER_SEAT = /^(?:claude-code-guide|statusline-setup)$/;
 // THE HOST'S SHELL TRAPS (audit 2026-10-14 RU13, the user's ruling; moved here from the retired memory-session.js on
 // 2026-10-24, the one other hook that spoke at every start). The always-on navigation rule carried the Windows Git Bash line
 // into every macOS / Linux session and the zsh lines into every bash one; each host now gets only its own, at the
-// session's and every seat's start. Keyed on this process's platform and $SHELL - the shell the Bash tool runs
-// (shell-guards.js reads the same variable for its zsh rewrite). A per-host line is no per-OS rule copy (rule-prose.test.mts
+// session's and every seat's start. Keyed on this process's platform and the shell the Bash tool runs (bashToolShell, the
+// reading shell-guards-checks.mts gives its zsh rewrite). A per-host line is no per-OS rule copy (rule-prose.test.mts
 // M68), and the rule keeps a one-line pointer here.
 const ZSH_LINES = [
   "- zsh aborts the WHOLE command on an unmatched bare path glob, status 1 like a genuine no-match, so an aborted scan reads as 'nothing there': list a path glob that may match nothing with `find <dir> -name '<pat>'`.",
@@ -99,8 +99,11 @@ const ZSH_LINES = [
 const WINDOWS_LINES = [
   "- On Windows (Git Bash): pass a `/tmp/x` path to native `node` through `cygpath -w` (or write under `$TEMP`); prefix a `git show <rev>:<path>` with `MSYS2_ARG_CONV_EXCL='*'`, or path conversion rewrites it; run PowerShell as a quoted-heredoc (`<<'EOF'`) `.ps1` via `-File \"$(cygpath -w <file>)\"`, never a double-quoted `-Command` (Bash expands its `$_`).",
 ];
-export function hostLines(platform: string = process.platform, shell: string | undefined = process.env.SHELL): string[] {
-  const name = (String(shell || '').split(/[\\/]/).pop() as string).replace(/\.exe$/i, '').toLowerCase();
+const shellName = (value: string | undefined): string => (String(value || '').split(/[\\/]/).pop() as string).replace(/\.exe$/i, '').toLowerCase();
+// CLAUDE_CODE_SHELL where it names a bash or a zsh, else $SHELL where it does (code.claude.com/docs/en/env-vars).
+const bashToolShell = (env: NodeJS.ProcessEnv): string | undefined => [env.CLAUDE_CODE_SHELL, env.SHELL].find((value) => /^(?:bash|zsh)$/.test(shellName(value)));
+export function hostLines(platform: string = process.platform, shell: string | undefined = bashToolShell(process.env)): string[] {
+  const name = shellName(shell);
   const lines = [...(platform === 'win32' ? WINDOWS_LINES : []), ...(name === 'zsh' ? ZSH_LINES : [])];
   return lines.length ? ['Shell commands on this host:', ...lines] : [];
 }
@@ -189,11 +192,15 @@ export function ownerOf(input: HookInput, start: string): { member: Member | nul
     const cwd = typeof input.cwd === 'string' && input.cwd ? path.resolve(start, input.cwd) : start;
     const lay = (layout as Layout);
     const held = (f: string) => { const d = path.dirname(path.resolve(f)); return path.join(lay.realpathOrSelf(lay.mainCounterpart(d) || d), path.basename(f)); };
-    const raw = ((['file_path', 'notebook_path', 'path'].map((k) => t[k]).find((v) => typeof v === 'string' && v)) as string | undefined);
+    const named = (keys: readonly string[]) => (keys.map((k) => t[k]).filter((v) => typeof v === 'string' && v) as string[]);
+    const [raw] = named(['file_path', 'notebook_path', 'path', 'filePath']);
+    // a move names two paths, the one it writes first, and a copy writes its destination alone
+    const tool = String(input.tool_name || '');
+    const moved = raw || !FS_WRITE.test(tool) ? [] : named(FS_COPY.test(tool) ? ['destination'] : ['destination', 'source']).map((p) => path.resolve(cwd, p));
     const command = isShell(input.tool_name) && shellReader && typeof t.command === 'string' ? t.command : '';
     const at: { dir?: string } = {};
     const git = !!command && gitWrites(command, cwd, at);
-    const targets = command ? shellTargets(command, cwd) : [];
+    const targets = command ? shellTargets(command, cwd) : moved;
     const tries = raw ? [path.resolve(cwd, raw)] : typeof t.relative_path === 'string' && t.relative_path ? [path.resolve(start, t.relative_path)]
       : git && at.dir ? [path.join(at.dir, 'git-call')] : targets.length ? targets : [path.join(cwd, 'call')];
     const found = tries.map((f: string): [string, Member | null] => [f, lay.memberOf(f, start)]).find(([, m]) => m);

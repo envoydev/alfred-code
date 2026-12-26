@@ -1,14 +1,14 @@
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 // The data-class guard. The judges are pure functions with no effects. A Read of a data dump or a business document asks
-// the user; an outside query that carries project code is refused with the exact tokens to remove. `main` holds the
-// effects: stdin, the file system, git and the ledger.
+// the user; an outside query that carries project code asks too and names the exact tokens to remove. Where nobody can
+// answer, both are refused. `main` holds the effects: stdin, the file system, git and the ledger.
 
 import fs, { existsSync, realpathSync } from 'fs';
 import { createRequire } from 'node:module';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
-import { askText, deadlineMs, denyText, egressFindings, elapsedMs, insideRel, isAbsoluteToken, isTracked, judgedTexts, nameCandidates, namesArgv, namesFound, pathCandidates, pathsArgv, pathsFound, readHead, realOf, relativeTo, relativizeTokens, rewriteBrief, runGit, tokensOf } from './guard-data-class-brief.mts';
+import { askText, deadlineMs, denyText, egressFindings, elapsedMs, insideRel, isAbsoluteToken, isTracked, judgedTexts, nameCandidates, namesArgv, namesFound, pathCandidates, pathsArgv, pathsFound, presentArgv, readHead, realOf, relativeTo, relativizeTokens, rewriteBrief, runGit, tokensOf } from './guard-data-class-brief.mts';
 import { DATA_EXTS, DEFAULT_DATA_ROOT, DOC_EXTS, DUMP_MIN_BYTES, HOOK_BLOCKS_DIR, HOOK_NAME, LIST_FILE, LIST_NAME, PART, SERVERS_ENV, SESSION_STORES, TEXT_DATA_EXTS, documentVerdict, dumpVerdict, parseSensitivePaths, pathState, piiCounts, sessionStore } from './guard-data-class-pii.mts';
 import type { Ctx, JudgeCtx, Outcome, Prelude, RepoFound, SensitiveLists, SessionStores } from './guard-data-class-types.mts';
 export { DUMP_MIN_BYTES, PII_MIN, HEAD_BYTES, EGRESS_DEADLINE_MS, DATA_EXTS, TEXT_DATA_EXTS, DOC_EXTS, PUBLIC_NAMES, DOC_SERVERS, cardDigits, sessionStore, piiCounts, parseSensitivePaths, globMatch, pathState, dumpVerdict, documentVerdict } from './guard-data-class-pii.mts';
@@ -52,8 +52,9 @@ function readFacts(ctx: JudgeCtx, file: string, stat: import('fs').Stats) {
   return { ext, base: path.basename(file), bytes: stat.size, head, dumpsOn, docsOn, tracked: needsTracked ? isTracked(file) : true };
 }
 
+// The prelude's own mode for a critical block, so the text fits the verdict: a seat, or a user away under auto-run, gets no ask.
 function nobodyAnswers(ctx: JudgeCtx): boolean {
-  return !ctx.prelude.canAsk(ctx.payload);
+  return ctx.prelude.guardMode(ctx.payload, process.env, 'critical') !== 'ask';
 }
 
 function readOutcome(ctx: JudgeCtx): Outcome | null {
@@ -101,27 +102,31 @@ function projectRoots(root: string, cwd: string, budgetMs: number): string[] {
 function searchRepo(text: unknown, cwd: string, budgetMs: number, root: string): RepoFound {
   const tokens = tokensOf(text);
   const relative = tokens.some(isAbsoluteToken) ? relativizeTokens(tokens, projectRoots(root, cwd, budgetMs)) : { tokens, aliases: [] };
-  const steps: { key: 'paths' | 'names', wanted: string[], argv: (candidates: string[]) => string[], okStatuses: (number | null | undefined)[], read: (output: unknown, candidates: string[]) => string[] }[] = [
-    { key: 'paths', wanted: pathCandidates(relative.tokens), argv: pathsArgv, okStatuses: [0], read: pathsFound },
-    { key: 'names', wanted: nameCandidates(tokens), argv: namesArgv, okStatuses: [0, 1], read: namesFound },
-  ];
   const found: RepoFound = { paths: [], names: [], aliases: relative.aliases, unjudged: false };
-  for (const step of steps) {
-    if (!step.wanted.length) continue;
-    const left = budgetMs - elapsedMs();
-    if (left <= 0) {
-      found.unjudged = true;
-      break;
+  let dir = cwd;
+  // One git read in the budget that is left, null where it says nothing. A cwd in no repository, or one that is gone, is
+  // read from the project root instead.
+  const ask = (argv: string[], okStatuses: (number | null | undefined)[]): string | null => {
+    for (;;) {
+      const left = budgetMs - elapsedMs();
+      const result = left > 0 ? runGit(argv, dir, left) : { kind: 'timeout', stdout: '' };
+      if (result.kind === 'done' && okStatuses.includes(result.status)) return result.stdout;
+      if (result.kind !== 'norepo' && result.kind !== 'absent') found.unjudged = true;
+      else if (dir !== root) {
+        dir = root;
+        continue;
+      }
+      return null;
     }
-    const result = runGit(step.argv(step.wanted), cwd, left);
-    if (result.kind === 'norepo' || result.kind === 'absent') break;
-    if (result.kind === 'done' && step.okStatuses.includes(result.status)) {
-      found[step.key] = step.read(result.stdout, step.wanted);
-      continue;
-    }
-    found.unjudged = true;
-    if (result.kind === 'timeout') break;
-  }
+  };
+  const paths = pathCandidates(relative.tokens);
+  if (paths.length) found.paths = pathsFound(ask(pathsArgv(paths), [0]) ?? '', paths);
+  const names = nameCandidates(tokens);
+  if (!names.length) return found;
+  // The fixed-string pass is 20 times as fast as the declaration search, which then takes the names the repository holds.
+  const held = ask(presentArgv(names), [0, 1]);
+  const present = held === null ? names : namesFound(held, names);
+  if (present.length) found.names = namesFound(ask(namesArgv(present), [0, 1]) ?? '', present);
   return found;
 }
 
@@ -155,6 +160,8 @@ function verdictFieldsOf(prelude: Prelude): object {
   try { return prelude.verdictFields(); } catch { return {}; }
 }
 
+// `detail.mode` is the judge's reading; `decision`, from the prelude, is what the call got: an outside query is 'deny' there and 'ask' here
+// where a person can answer.
 function writeLedger(ctx: Ctx, outcome: Outcome) {
   const { payload } = ctx;
   try {

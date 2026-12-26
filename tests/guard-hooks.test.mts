@@ -46,7 +46,7 @@ const hookSpawn = (args: string[], options: SpawnSyncOptionsWithStringEncoding):
 const typedUser = (text: string, timestamp = '2000-01-01T00:00:00Z') => ({ type: 'user', timestamp, message: { role: 'user', content: text } });
 // an answered: receipt names a label an ask of this session was answered with
 const answeredRow = (label: string) => ({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Go on?': label } } });
-const REVIEWED = reviewedTranscript(TMP, [JSON.stringify(typedUser('push it')), JSON.stringify(answeredRow('Commit now')), JSON.stringify(typedUser('commit it', '2026-11-27T09:00:00Z'))]);
+const REVIEWED = reviewedTranscript(TMP, [...['skip the review', 'just push', 'commit it without the review', 'push it'].map((text) => JSON.stringify(typedUser(text))), JSON.stringify(answeredRow('Commit now')), JSON.stringify(typedUser('commit it', '2026-11-27T09:00:00Z'))]);
 const BIG = path.join(import.meta.dirname, 'guard-hooks.test.mts'); // a real, long file in this repo - this test file, which stays long
 
 // What the hook decided, as one word (hook-test-env.mts verdictOf): 0 a pass, 'ask' or 'deny' a converted guard's block, 2 a
@@ -2248,6 +2248,18 @@ test('instrument-tool-usage: a credential in a description or a pattern is maske
   assert.doesNotMatch(text, /ghp_|sk-ant/);
 });
 
+test('instrument-tool-usage: a PowerShell or a Monitor row has a hint as a Bash row does, and no split character breaks one', () => {
+  const log = path.join(TMP, 'ledger-shells.jsonl');
+  const env = { ...process.env, ALFRED_CODE_INSTRUMENT: '1', ALFRED_CODE_INSTRUMENT_LOG: log };
+  for (const [tool_name, tool_input] of [['PowerShell', { command: 'Get-Content C:\\me\\private.txt' }], ['PowerShell', { command: 'git commit -m x', description: 'commit it' }], ['Monitor', { command: 'tail -f a.log', description: 'watch the log' }]] as const)
+    assert.equal(runIn('instrument-tool-usage.js', { tool_name, tool_input, session_id: 's3' }, { env }).status, 0);
+  // the payload is far past one read of stdin, so a chunk ends inside a two-byte character
+  assert.equal(runIn('instrument-tool-usage.js', { tool_name: 'Skill', tool_input: { args: `x${'\u00e9'.repeat(200000)}`, skill: 'a' }, session_id: `s${'\u00e9'.repeat(200000)}` }, { env }).status, 0);
+  const rows = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map((r) => r.detail), ['Get-Content', 'commit it', 'watch the log', 'a']);
+  assert.ok(!rows[3].session.includes('\ufffd'), 'every character is whole');
+});
+
 test('guard-unapproved-dispatch: a symbol question never goes to a grep-shaped seat', () => {
   const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
   const disp = (seat: string, prompt: string) => runIn('guard-unapproved-dispatch.js',
@@ -4036,7 +4048,7 @@ test('guard-read-whole-file: every source-read denial says where the navigation 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loadline-'));
   const big = path.join(dir, 'big.ts');
   fs.writeFileSync(big, Array.from({ length: 600 }, (_, i) => `const a${i} = ${i};`).join('\n') + '\n');
-  const deny = (command: string) => runIn('guard-read-whole-file.js', { tool_name: 'Bash', tool_input: { command } }, { cwd: dir });
+  const deny = (command: string) => runIn('guard-read-whole-file.js', { tool_name: 'Bash', tool_input: { command } }, { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }); // a file outside the project names grep instead
   // a runtime print left this list with the print analyser (complexity stage 1 A5)
   for (const c of [`for f in ${dir}/*.ts; do cat $f; done`, `head -n 99999 ${big}`]) {
     const r = deny(c);
@@ -5319,6 +5331,23 @@ test('guard-stop-contract: the ask-fixed row is dropped for a hook ask the user 
   } finally { for (const f of printed) fs.rmSync(f, { force: true }); }
 });
 
+// Hooks audit 2026-12-25: a line cut short in the waiting rows' file is dropped alone, and the row beside it still settles.
+test('guard-stop-contract: a torn line beside an ask-fixed row does not hold the row back', () => {
+  const root = fs.mkdtempSync(path.join(TMP, 'askfixed-torn-'));
+  const logDir = fs.mkdtempSync(path.join(TMP, 'askfixed-torn-log-'));
+  const tp = path.join(root, 'session.jsonl');
+  const waiting = path.join(logDir, 'guard-stop-askfixed-aft.jsonl');
+  const row = { hook: 'guard-stop-contract.js', event: 'PreToolUse', tool: 'AskUserQuestion', kind: 'ask-fixed' };
+  fs.writeFileSync(tp, [{ type: 'user', message: { content: 'set it up' } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Your questions have been answered: "Pick"="A (Recommended)".' }] } }].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  fs.writeFileSync(waiting, `{"id":"t0","at":17\n${JSON.stringify({ id: 't1', at: Date.now(), row })}\n`);
+  runIn('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'aft', transcript_path: tp, last_assistant_message: 'Picked A.' },
+    { env: { ...process.env, CLAUDE_PROJECT_DIR: root, ALFRED_CODE_HOOK_LOG_DIR: logDir } });
+  const written = fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', 'aft.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepStrictEqual(written.filter((r) => r.kind === 'ask-fixed').map((r) => r.tool_use_id), ['t1'], 'the whole row settles');
+  assert.ok(!fs.existsSync(waiting), 'and nothing waits any more');
+});
+
 // The ask-fixed row's result read keeps its 4MB reach: a result with 3MB of later transcript behind it still settles the row.
 test('guard-stop-contract: an ask-fixed row settles on a result 3MB back from the end of the transcript', () => {
   const root = fs.mkdtempSync(path.join(TMP, 'askfixed-wide-'));
@@ -5914,10 +5943,18 @@ test('audit 2026-10-30 HK-12, HK-15: a chained switch, a configured refspec, gh 
     'git send-pack origin feature',
     'git send-pack --force origin feature',
   ]) allows(c, 'HK-15 twin');
+  for (const c of ['git push --force --branches origin', 'git push --prune --all origin', 'git push --branches --prune origin',
+    'gh api -X=DELETE repos/o/r/git/refs/heads/main', 'gh api -iX DELETE repos/o/r/git/refs/heads/main', 'gh api -iXPATCH repos/o/r/git/refs/heads/main -F=force=true', 'gh api -X PATCH -t -Fmt repos/o/r/git/refs/heads/main -F force=true']) blocks(c, 'another spelling');
+  for (const c of ['git push --all origin', 'git push --branches origin', 'git push --prune origin feature', 'gh api -i repos/o/r/git/refs/heads/main', 'gh api -iX DELETE repos/o/r/git/refs/heads/feature']) allows(c, 'another spelling');
   // from a checkout of main, switching away first leaves nothing protected
   git('checkout', '-q', 'main');
   allows('git switch feature && git push --force', 'HK-12 twin from main');
   blocks('git push --force', 'control: a bare force on main');
+  // a rebase that names its branch leaves HEAD on it
+  for (const c of ['git rebase main && git push -f', 'git rebase feature src/x.ts && git push -f', 'git rebase --abort; git push -f']) blocks(c, 'a rebase that stays on main');
+  git('checkout', '-q', 'feature');
+  for (const c of ['git rebase trunk main && git push -f', 'git rebase --root main && git push -f']) blocks(c, 'a rebase of main, from a feature branch');
+  for (const c of ['git rebase main && git push -f', 'git rebase -X theirs main && git push -f', 'git rebase --onto trunk main && git push -f']) allows(c, 'a rebase of the branch checked out');
 });
 
 test('audit 2026-10-30 HK-13, HK-14: every $HOME spelling and the other write verbs reach the cross-project guard', () => {

@@ -42,6 +42,8 @@ function rowText(content: string | ContentBlock[] | undefined): string {
   return typeof content === 'string' ? content
     : Array.isArray(content) ? content.filter((block) => block && block.type === 'text').map((block) => block.text || '').join('\n') : '';
 }
+// A user row the harness wrote: a compaction's summary, a task notice, a side agent's note. Nobody typed it, so it is no turn.
+const harnessRow = (row: TranscriptRow, text: string): boolean => !!row.isMeta || !!row.isCompactSummary || communicationReminderState.harnessPrompt?.(text) === true;
 // In order: { role, len } - assistant rows merged by message.id, prose only; a user turn also keeps
 // its text, and an interruption row is marked, because it sits between an answer and its correction.
 function conversationTurns(): { turns: Turn[]; lastUserText: string } {
@@ -60,10 +62,10 @@ function conversationTurns(): { turns: Turn[]; lastUserText: string } {
       if (id && id === lastId && prev && prev.role === 'assistant') prev.len += len;
       else turns.push({ role: 'assistant', len });
       lastId = id || null;
-    } else if (row.type === 'user' && !row.isMeta) {
+    } else if (row.type === 'user') {
       const typed = rowText(row.message.content);
       // tool results, harness markers and slash commands are not corrections
-      if (!typed.trim() || /^\s*</.test(typed)) continue;
+      if (!typed.trim() || /^\s*</.test(typed) || harnessRow(row, typed)) continue;
       lastUserText = typed.trim();
       turns.push({ role: 'user', len: lastUserText.length, text: lastUserText, interrupt: /^\[Request interrupted by user/.test(lastUserText) });
     }
@@ -150,9 +152,9 @@ export function repeatsLastPrompt(currentPrompt: unknown): boolean {
       try { row = JSON.parse(line) as TranscriptRow | null; } catch { continue; }
       if (!row || !row.message) continue;
       if (row.type === 'assistant') { answered = true; continue; }
-      if (row.type !== 'user' || row.isMeta) continue;
+      if (row.type !== 'user') continue;
       const text = rowText(row.message.content);
-      if (!text.trim() || /^\s*[</]/.test(text.trim())) continue;
+      if (!text.trim() || /^\s*[</]/.test(text.trim()) || harnessRow(row, text)) continue;
       typed.push(text.trim());
       answered = false;
     }
@@ -171,15 +173,22 @@ export function repeatsLastPrompt(currentPrompt: unknown): boolean {
 // (5e550070). So each answer that matches none of the offered labels writes one `ask-answer-typed` row, a short one
 // carrying a correction marker also writes the `correction` row (the same test, the same nudge mode), and one naming a
 // path gets a note to open it and restate what it changes before acting. Log and inject only - it never blocks.
-export const PATH_IN_ANSWER_RE = /(?:^|[\s'"(`])((?:~|\.{1,2})?\/?(?:[\w.@-]+\/){2,}[\w.@-]*)/;
+// Letters of any script, either slash, a drive letter; a date ('24/12/2026') is no path.
+export const PATH_IN_ANSWER_RE = /(?:^|[\s'"(`])(?!\d{1,4}\/\d{1,2}\/\d{1,4}(?![\p{L}\p{N}_\/-]))((?:~|\.{1,2}|[A-Za-z]:)?[\\/]?(?:[\p{L}\p{M}\p{N}_.@-]+[\\/]){2,}[\p{L}\p{M}\p{N}_.@-]*)/u;
 // The save line both correction routes inject. A correction often carries a PROJECT FACT (audit 2026-10-10, T5
 // cross-track, 5e550024: 'api from develop is for current version' - a branch pairing acted on, never stored) or a stated
 // preference (audit 2026-10-11 SD16, session 5e550022: 'I do not want it global but per project scope' was never stored and
-// restated 3 minutes later). The stack depends on no memory server since 2026-10-24, so the line names the two homes that
-// outlast the session: the preferences docs for how the user wants the work done, Claude Code's own memory for the rest.
+// restated 3 minutes later). The stack depends on no memory server since 2026-10-24, so the line names the homes that outlast
+// the session: the preferences docs for how the user wants the work done, the project's instruction file for a fact about this code that was
+// wrong before (the instruction-file template's own rule for a recurring mistake), Claude Code's own memory for the rest.
 export const SAVE_LINE = 'keep what it teaches before continuing - a preference it states (\'per project, never global\') as an entry '
   + 'in the preferences docs (/capture-preferences), and the lesson or a project fact it states (a branch, an environment, a '
-  + 'version pairing) in Claude Code\'s own memory';
+  + 'version pairing) in Claude Code\'s own memory, or, where the same fact about this code was wrong before, as a line of the project\'s instruction file';
+// Whether an answer holds offered labels alone, each at most once: a label may hold a comma, so the answer is not split at commas.
+function pickedOnly(answer: string, labels: string[]): boolean {
+  return labels.some((label) => answer === label || (answer.startsWith(`${label},`)
+    && pickedOnly(answer.slice(label.length + 1).trim(), labels.filter((other) => other !== label))));
+}
 export function typedAnswers(input: HookPayload): { question: string; answer: string }[] {
   const asked = input.tool_input && input.tool_input.questions;
   const questions = Array.isArray(asked) ? asked : [];
@@ -197,9 +206,8 @@ export function typedAnswers(input: HookPayload): { question: string; answer: st
     const answer = String(given || '').trim();
     if (!answer) continue;
     const spec = questions.find((x) => x && String(x.question || '').trim() === questionText.trim());
-    const labels = new Set(((spec && spec.options) || []).map((o) => String((o && o.label) || '').trim()));
-    const parts = spec && spec.multiSelect ? answer.split(/,\s*/) : [answer];
-    if (labels.size && parts.every((x) => labels.has(x.trim()))) continue;
+    const labels = ((spec && spec.options) || []).map((o) => String((o && o.label) || '').trim()).filter(Boolean);
+    if (spec && spec.multiSelect ? pickedOnly(answer, labels) : labels.includes(answer)) continue;
     out.push({ question: questionText, answer });
   }
   return out;

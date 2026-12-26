@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cells, fencer, indexTable } from './docs-sections.mts';
 import type { DocsCtx } from './docs-ctx.mts';
-import { blobsOf, porcelainPaths } from './docs-read.mts';
+import { blobsOf, porcelainPaths, repoPrefix } from './docs-read.mts';
 import { git, outOfTime } from './docs-repo.mts';
 import { docsRel, shown } from './docs-write.mts';
 
@@ -67,20 +67,22 @@ function ownCommitFiles(ctx: DocsCtx, snap: Snapshot, range: string[]): string[]
     if (log ? log.own.has(sha) || (log.replay.has(sha) && at >= snap.at) : ct >= snap.at) shas.push(sha);
   }
   if (!shas.length) return [];
-  const touched = new Set((git(ctx, ['show', '--name-only', '--format=', ...shas.slice(0, SHOWN_COMMITS_MAX)]) || '').split('\n').filter(Boolean));
+  const touched = new Set((git(ctx, ['show', '--name-only', '--relative', '--format=', ...shas.slice(0, SHOWN_COMMITS_MAX)]) || '').split('\n').filter(Boolean));
   return range.filter((f) => touched.has(f));
 }
 
 export function changedSince(ctx: DocsCtx, snap: Snapshot | null | undefined) {
   const out = new Set<string>();
   if (!snap) return { files: [], dirs: [] };
-  if (snap.head) for (const f of ownCommitFiles(ctx, snap, (git(ctx, ['diff', '--name-only', `${snap.head}..HEAD`]) || '').split('\n').filter(Boolean))) out.add(f);
+  if (snap.head) for (const f of ownCommitFiles(ctx, snap, (git(ctx, ['diff', '--name-only', '--relative', `${snap.head}..HEAD`]) || '').split('\n').filter(Boolean))) out.add(f);
   const before = snap.dirty || {};
+  const prefix = repoPrefix(ctx);
   const listed = new Set(porcelainPaths(ctx));
   // Every path is hashed ONCE: what is dirty now, plus what was dirty at snapshot time and is not listed any more
   // (committed, reverted or deleted) - those still need their blob to say whether the content moved.
   for (const [f, blob] of blobsOf(ctx, [...listed, ...Object.keys(before).filter((f) => !listed.has(f))])) {
-    if (before[f] !== blob) out.add(f);
+    // a snapshot of a release up to 3.28 names a file from the repository's top, with no blob: it was dirty before the session
+    if (before[f] !== blob && !(prefix && Object.hasOwn(before, prefix + f))) out.add(f);
   }
   const known = new Set(snap.dirs || []);
   const created = new Set<string>();
@@ -108,14 +110,14 @@ function adrRecords(ctx: DocsCtx, dir: string = ADR_DIR(ctx)): AdrRecord[] {
   let names = [];
   try { names = fs.readdirSync(dir).filter((n) => ADR_FILE.test(n)); } catch { return []; }
   return names.map((file) => {
-    const lines = norm(safeRead(path.join(dir, file))).split('\n');
+    const lines = norm(safeRead(path.join(dir, file))).replace(/^\uFEFF/, '').split('\n');
     const h1 = lines.find((l) => /^#\s+\S/.test(l)) || '';
-    const title = h1.replace(/^#\s+/, '').replace(/^ADR[-\s]?\d+\s*[:.-]\s*/i, '').trim() || file.replace(/^\d+-|\.md$/g, '').replace(/-/g, ' ');
+    const title = h1.replace(/^#\s+/, '').replace(/^ADR[-\s]?\d+\s*[:.-]\s*|^\d+\.\s+/i, '').trim() || file.replace(/^\d+-|\.md$/g, '').replace(/-/g, ' ');
     // Nygard keeps the status under its own heading; MADR in front matter.
     const fm = lines[0] === '---' ? lines.slice(1, lines.indexOf('---', 1)).find((l) => /^status:/i.test(l)) : '';
     const at = lines.findIndex((l) => /^##\s+Status\s*$/i.test(l));
     const under = at >= 0 ? lines.slice(at + 1).find((l) => l.trim()) || '' : '';
-    const status = (fm ? fm.replace(/^status:\s*/i, '') : /^#/.test(under) ? '' : under).trim().replace(/^[*_]+|[*_]+$/g, '');
+    const status = (fm ? fm.replace(/^status:\s*/i, '') : /^#/.test(under) ? '' : under).trim().replace(/^[*_"']+|(?<![*_"'])[*_"']+$/g, '');
     const num = ((ADR_FILE.exec(file) as RegExpExecArray)[1] as string);
     return { n: Number(num), num, file, title, status: status || '-' };
   }).sort((a, b) => a.n - b.n || a.file.localeCompare(b.file));

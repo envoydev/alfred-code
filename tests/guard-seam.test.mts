@@ -289,7 +289,7 @@ test('seam: without shell-writes.mts a safe command runs unasked and a harmful o
       ['git status', 'git push origin feature', 'git push --force origin feature', 'git push -f origin feature/main-fix',
         'git push -f origin feat && git checkout main', 'git push -f origin trunk', "sh -c 'git push origin feature'"],
       [['git push --force origin main', SHARED], ['git push origin :main', SHARED], ['git push -fu origin main', SHARED],
-        ['git push -f origin HEAD:main', SHARED], ['git push origin +main', SHARED], ['git push --mirror origin', SHARED],
+        ['git push -f origin HEAD:main', SHARED], ['git push origin +main', SHARED], ['git push --mirror origin', SHARED], ['git push --force --all origin', SHARED],
         ["bash -c 'git push --force origin main'", SHARED],
         ['git push --force', /force-pushes the current branch.*Recommended: approve if the current branch is not main, master, develop, else deny\./]]],
     ['guard-ungated-commit.js',

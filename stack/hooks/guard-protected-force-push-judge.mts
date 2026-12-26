@@ -73,9 +73,10 @@ export function isProtectedForcePush(command: string, cwd: string): string | nul
         const hasDeleteFlag = after.includes('--delete') || after.some(t => /^-[A-Za-z]*d[A-Za-z]*$/.test(t) && !t.startsWith('--'));
 
         // --mirror / --mirror=<value> (and a forced --all) rewrite/prune every remote ref,
-        // protected ones included, without naming them - always catastrophic on a shared remote.
+        // protected ones included, without naming them - always catastrophic on a shared remote. `--branches` is git's other name
+        // for `--all`, and `--prune` beside either deletes each remote branch this clone does not hold.
         if (after.some(t => t === '--mirror' || t.startsWith('--mirror='))
-            || (after.includes('--all') && hasForceFlag))
+            || (after.some(t => t === '--all' || t === '--branches') && (hasForceFlag || after.includes('--prune'))))
         {
             return 'mirror-or-all';
         }

@@ -99,8 +99,11 @@ test("an answered: label no answer holds, or only a hook's, opens no small commi
 test("an answered: label a person's earlier answer holds opens a small commit", () => {
   passes({ rows: [typed(EARLIER), picked('Commit now (Recommended)', '10:01:00'), newestRow('now fix the typo')], receipt: answered });
 });
-test("the large path's judgement of an unproven waiver is unchanged", () => {
-  passes({ files: ['a.txt', 'b.txt', 'c.txt'], rows: later, receipt: 'WAIVED - "just commit"\n' });
+const JUST_COMMIT = typed('just commit the small fixes');
+test('a WAIVED quote opens a large commit only where the user typed it', () => {
+  const large = { files: ['a.txt', 'b.txt', 'c.txt'], receipt: 'WAIVED - "just commit"\n' };
+  assert.match(asks({ ...large, rows: later }), /quote was not found in the user's messages/);
+  passes({ ...large, rows: [JUST_COMMIT, newestRow('now fix the typo')] });
 });
 
 // 3. a large commit against the newest message
@@ -122,8 +125,8 @@ test("a person's later consent opens the large commit again", () => {
 });
 test('a receipt written inside the command answers to the newest message too', () => {
   const command = 'printf \'WAIVED - "just commit"\' > .alfred/state/approvals/COMMIT-GATE && git commit -m x';
-  asks({ files: big, rows: [newestRow('do not commit yet')], command });
-  passes({ files: big, rows: [newestRow('now fix the typo')], command });
+  asks({ files: big, rows: [JUST_COMMIT, newestRow('do not commit yet')], command });
+  passes({ files: big, rows: [JUST_COMMIT, newestRow('now fix the typo')], command });
 });
 
 // 4. a commit of docs or state files alone
@@ -170,7 +173,7 @@ test('a large commit is held only by a refusal of the act or a path it takes in'
 // 4. a receipt written inside the command, on a small change
 const inCommand = 'printf \'WAIVED - "just commit"\' > .alfred/state/approvals/COMMIT-GATE && git commit -m x';
 test('a receipt written inside the command needs a proven word on a small change', () => {
-  assert.match(asks({ rows: later, command: inCommand }), /quote was not found in the user's messages/);
+  asks({ rows: later, command: inCommand });
   passes({ rows: [typed('just commit the small fixes'), newestRow('now fix the typo')], command: inCommand });
   passes({ rows: [newestRow('commit it')], command: inCommand });
 });
@@ -239,7 +242,7 @@ test('an in-command receipt on a commit that cannot be measured passes, unless t
   // only the call `measure` makes spells `--numstat -z`; the staged scan puts `-z` first
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" --numstat -z "*) exit 128;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
   const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
-  passes({ rows: later, command: inCommand, env });
-  asks({ rows: [newestRow('do not commit yet')], command: inCommand, env });
+  passes({ rows: [JUST_COMMIT, newestRow('now fix the typo')], command: inCommand, env });
+  asks({ rows: [JUST_COMMIT, newestRow('do not commit yet')], command: inCommand, env });
   assert.match(asks({ rows: later, env }), /could not be measured here/);
 });

@@ -14,6 +14,7 @@ import * as prelude from './hook-prelude.mts';
 import { freshSessionState } from './fresh-session-state.mts';
 import type { Payload, Env, Usage, Block, Row } from './fresh-session-types.mts';
 import { DEFAULT_SEED } from './fresh-session-window.mts';
+import { LOCAL_ONLY_RE, harnessPrompt } from './hook-prelude-transcript.mts';
 
 // The parts hold the moved declarations; the names this file exported stay exported from here.
 export { compactWindowIgnored, autoCompactWindow, settleCompactPoints, boundaryFresh, idleCompaction, knownWindow, ctxThreshold, ctxThresholdWhy, triggerReason, triggerText } from './fresh-session-settle.mts';
@@ -94,15 +95,16 @@ export function usageFromTail(text: string): Usage | null {
 // A `user` record the harness wrote is not the user speaking. Measured 2026-09-14: a slash skill's
 // own body lands as an `isMeta` user record on the very next line, so every run's FIRST sub-skill
 // call read its own start as a prior run and offered a fresh session inside a fresh session.
-// The other harness-written kinds in the corpus: compact summaries, local-command output and
-// task notifications.
+// The other harness-written kinds in the corpus: compact summaries, a `!` line's or a local command's rows, task
+// notifications and the frames another session's message arrives in.
+const harnessText = (text: string): boolean => LOCAL_ONLY_RE.test(text) || harnessPrompt(text) || /^\s*Stop hook feedback:/.test(text);
 export function isHumanTurn(line: string): boolean {
   let row;
   try { row = JSON.parse(line); } catch { return false; }
   if (row.type !== 'user' || row.isMeta || row.isCompactSummary) return false;
   const c = row.message && row.message.content;
   const t = typeof c === 'string' ? c : (Array.isArray(c) ? (c.find((x: { type?: string }) => x && x.type === 'text') || {}).text || '' : '');
-  return !/^\s*<(local-command-stdout|local-command-caveat|task-notification)>/.test(t);
+  return !harnessText(t);
 }
 // A RUN is what the user typed: the slash route's `<command-name>` marker in a HUMAN turn's own prompt.
 const RUN_MARKER_RE = /<command-name>\s*\/?([A-Za-z0-9:_-]+)\s*<\/command-name>/;
@@ -178,7 +180,8 @@ export function isTypedTurn(o: { message: { content?: unknown }, isMeta?: boolea
 // Measured (5e550124): a capture skill's own gate asked 'Fresh session (Recommended) / Continue here', the user
 // answered, and the fresh-session block on the close forced an identical second ask; task-solve's stop asks carry
 // 'Resume in a fresh session', and after 'Implement' the phase Skill call was denied with the same question. The
-// choice is made either way - 'Continue here' included. A Stop hook's own feedback row is no typed prompt. Fail-open.
+// choice is made either way - 'Continue here' included. A row the harness wrote (`harnessText`: a Stop hook's feedback, a
+// background task's notice) is no typed prompt and ends no turn. Fail-open.
 const FRESH_ASK_RE = /(?:fresh session|new session|fresh chat)/i;
 // An AskUserQuestion input that puts the fresh-session choice - the one test every reader of an answered choice makes,
 // the idle ask route's too (review fix pass, run B, M4).
@@ -207,7 +210,7 @@ export function freshAskAnsweredThisTurn(): boolean {
             if (answeredBlock(o, b)) answered.add(b.tool_use_id);
           }
         }
-        if (isTypedTurn(o) && !(typeof c === 'string' && /^Stop hook feedback:/.test(c))) return false;
+        if (isTypedTurn(o) && !harnessText(typeof c === 'string' ? c : (c as Block[]).map((b) => (b && b.type === 'text' && b.text) || '').join('\n'))) return false;
         continue;
       }
       if (o.type !== 'assistant' || !Array.isArray(c)) continue;

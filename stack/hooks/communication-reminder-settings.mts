@@ -10,18 +10,21 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
 
 const FILES = ['.claude/settings.json', '.claude/settings.local.json'];
 
-// The 1-based line and column of an index in the text.
-function lineColumn(text: string, index: number): { line: number; column: number } {
-  const before = text.slice(0, Math.max(0, Math.min(index, text.length)));
-  const line = before.split('\n').length;
-  return { line, column: before.length - (before.lastIndexOf('\n') + 1) + 1 };
+// ' (line L, column C)' of the parse error, by the variables file's own reader; '' in a copy without it.
+function placeOf(text: string, message: string): string {
+  try {
+    const { line, column } = (require('./layout-variables-json.mts') as typeof import('./layout-variables-json.mts')).jsonPosition(text, message);
+    return ` (line ${line}, column ${column})`;
+  } catch { return ''; }
 }
 
-const noteText = (file: string, line: number, column: number): string =>
-  `!! ${file} does not parse (line ${line}, column ${column}): Claude Code reads only strict JSON, so at the next start it reports a Settings Error and this file's permission rules and hooks are not in effect. Fix the file now.`;
+const noteText = (file: string, place: string): string =>
+  `!! ${file} does not parse${place}: Claude Code reads only strict JSON, so at the next start it reports a Settings Error and this file's permission rules and hooks are not in effect. Fix the file now.`;
 
 // One line per broken file whose state differs from the last one reported, empty otherwise.
 export function settingsParseNotes(root: string, stateDir: string = os.tmpdir()): string[] {
@@ -41,9 +44,7 @@ export function settingsParseNotes(root: string, stateDir: string = os.tmpdir())
         try { JSON.parse(text); delete next[file]; continue; } catch (e) {
           if (!(e instanceof SyntaxError)) continue;
           if (seen[file] === key) continue;
-          const at = /position (\d+)/.exec(e.message);
-          const { line, column } = lineColumn(text, at ? Number(at[1]) : text.length);
-          notes.push(noteText(file, line, column));
+          notes.push(noteText(file, placeOf(text, e.message)));
           next[file] = key;
         }
       } catch { /* a missing or unreadable file adds nothing */ }

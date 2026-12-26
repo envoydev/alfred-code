@@ -25,6 +25,19 @@ const WIN_LINE = /^- On Windows \(Git Bash\): pass a `\/tmp\/x` path to native `
 const ZSH_LINE = /^- zsh aborts the WHOLE command on an unmatched bare path glob/m;
 const SPLIT_LINE = /^- zsh never word-splits `\$VAR`/m;
 
+test('the host lines follow CLAUDE_CODE_SHELL where it names a bash or a zsh, else $SHELL', () =>
+{
+    const had = { CLAUDE_CODE_SHELL: process.env.CLAUDE_CODE_SHELL, SHELL: process.env.SHELL };
+    const zshLines = (claude: string, shell: string): boolean => { process.env.CLAUDE_CODE_SHELL = claude; process.env.SHELL = shell; return hostLines('darwin').length > 0; };
+    try
+    {
+        assert.strictEqual(zshLines('/opt/homebrew/bin/bash', '/bin/zsh'), false, 'a bash named for Claude Code');
+        assert.strictEqual(zshLines('/bin/zsh', '/bin/bash'), true, 'a zsh named for it');
+        assert.strictEqual(zshLines('/usr/bin/fish', '/bin/zsh'), true, 'one it does not support is passed over');
+    }
+    finally { for (const [key, value] of Object.entries(had)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+});
+
 test('RU13: win32 gets the Windows line, a zsh $SHELL the zsh lines, bash neither', () =>
 {
     const text = (platform: string, shell: string) => hostLines(platform, shell).join('\n');

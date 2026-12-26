@@ -15,7 +15,7 @@ export const docsRootEnv = () => guardConfigProtectionState.envOf(process.env, '
 // layout.mts finds the settings files; without it beside this file the settings paths are not read.
 export let layout: typeof import('./layout.mts') | null = null;
 try { layout = require('./layout.mts') as typeof import('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
-// The prelude (hook-prelude.mts) supplies PROTECTIVE and HOOK_RENAMED below; with no prelude PROTECTIVE falls back to a fixed list and HOOK_RENAMED to none.
+// The prelude (hook-prelude.mts) supplies PROTECTIVE and HOOK_RENAMED (guard-config-protection-switches.mts); with no prelude PROTECTIVE falls back to a fixed list and HOOK_RENAMED to none.
 export let prelude: Prelude | null = null;
 try { prelude = (require('./hook-prelude.mts') as unknown as Prelude); } catch { prelude = null; }
 // The shell route's one reader (scanShell, carriedScripts, the copy plans); without it the shell route is not judged.

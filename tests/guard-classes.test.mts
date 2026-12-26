@@ -31,7 +31,7 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/guard-fresh-session-start-flow.mts': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/guard-fresh-session-start-hold.mts': { route: 4, critical: 0, routine: 0 },
   'stack/hooks/guard-protected-force-push-command.mts': { route: 0, critical: 1, routine: 0 },
-  'stack/hooks/guard-read-whole-file-command.mts': { route: 11, critical: 0, routine: 0 },
+  'stack/hooks/guard-read-whole-file-command.mts': { route: 10, critical: 0, routine: 0 },
   'stack/hooks/guard-read-whole-file-rules.mts': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/guard-secret-value-command.mts': { route: 11, critical: 1, routine: 0 },
   'stack/hooks/guard-stop-contract-command.mts': { route: 4, critical: 0, routine: 0 },   // the fourth: the re-sent approval over an unshown diff, a second blind-ask deny that names its route (kg-findings D5.6, 4d0dc9407)

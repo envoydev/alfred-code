@@ -118,7 +118,7 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   const paths = docsSessionState.OWNER && docsSessionState.OWNER.file && !docsSessionState.isShellTool(input.tool_name || '') ? [toPosix(path.relative(root, docsSessionState.OWNER.file))] : toolPaths(input, root);
   // One root per domain, not one hardcoded architecture/ - a project documented only in preferences/ must still
   // get credit for reading it. domains() is already required to succeed for this hook to have run at all (see
-  // main()'s own gate above), so no extra guard is needed here.
+  // main()'s own gate in docs-session-command.mts), so no extra guard is needed here.
   // A recomputed domain is left out: reading the assessment is no orientation, so it earns no credit.
   const docRoots = durableOf(docs).map((d) => toPosix(path.relative(root, docs.domainDir(d))));
   // Only these tools can name a source target, so nothing else pays for the watch list.
@@ -189,7 +189,7 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
     try { const f = docs.findFile(String(c).split('#')[0]); return !!f && !notPrefs(f); } catch { return false; }
   };
   const gate = gateOf(state, input);
-  const consults = consultedBy(input, paths, docRoots, docs, planDirsOf(root).map((d) => toPosix(path.relative(root, d)))).filter((c) => !prefsRef(c));
+  const consults = consultedBy(input, paths.map(unWorktree), docRoots, docs, planDirsOf(root).map((d) => toPosix(path.relative(root, d)))).filter((c) => !prefsRef(c));
   if (consults.length) {
     // One shell command can read a doc AND write a file - the shape the orientation block and the gate together
     // teach - so the read must not swallow the write.
@@ -236,8 +236,11 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   // cover-less section was pasted as 'the convention this change follows' for a test helper - 5e550142, 5e550008 - and
   // a module-size inventory for a one-line fix - 5e550053); word-only hits are named as candidates, and the hold does
   // not repeat. The code style is a preferences doc since 2026-10-21, handed over by preferences-session.js.
-  const covering = hits.filter((h) => { try { return h.covers && h.covers.length > 0 && docs.matches(h.covers, (targets[0] as string)); } catch { return false; } });
-  const first = covering[0];
+  // A command can change several files: a cover of any of them counts, one of the first target leading.
+  const coveredBy = (h: { covers: string[] }): string | undefined => { try { return h.covers && h.covers.length > 0 ? targets.find((t) => docs.matches(h.covers, t)) : undefined; } catch { return undefined; } };
+  const covering = hits.filter((h) => coveredBy(h) !== undefined);
+  const first = covering.find((h) => coveredBy(h) === targets[0]) ?? covering[0];
+  const target = (first && coveredBy(first)) || (targets[0] as string);
   const shown = (h: { id: string, chars: number }): string => `${h.id} (${h.chars} chars, \`${READ} show ${h.id}\`)`;
   let reason;
   if (!hits.length) {
@@ -246,7 +249,7 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
     gate.candidates = true;
     saveState(input.session_id, state);
     reason = [
-      `Docs not read yet in this session. No section declares ${targets[0]}; these name its words:`,
+      `Docs not read yet in this session. No section declares ${targets.length > 1 ? `${target} or the ${targets.length - 1} other file(s) of this command; these name their words` : `${target}; these name its words`}:`,
       ...hits.map((h) => `  ${shown(h)}`),
       '',
       'Read one if it bears on this change; otherwise make the change as it is - this hold does not repeat.',
@@ -259,14 +262,14 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
     saveState(input.session_id, state);
     log(root, input, { event: 'consult', refs: [first.id], tool: 'gate-inline' });
     reason = [
-      `Docs not read yet in this session. ${first.id} covers ${targets[0]} - here it is:`,
+      `Docs not read yet in this session. ${first.id} covers ${target} - here it is:`,
       '', body, '',
-      ...(alsoCovering.length ? [`Also covering it: ${alsoCovering.map(shown).join(', ')}`, ''] : []),
+      ...(alsoCovering.length ? [`Also covering ${targets.length > 1 ? 'these files' : 'it'}: ${alsoCovering.map(shown).join(', ')}`, ''] : []),
       ...(words.length ? [`Naming its words: ${words.map(shown).join(', ')}`, ''] : []),
       'That is the documented context for this path. Now make the change.',
     ].join('\n');
   }
-  log(root, input, { event: 'hold', target: targets[0], offered: hits.map((h) => h.id), via: first ? 'cover' : hits.length ? 'words' : 'none' });
+  log(root, input, { event: 'hold', target, offered: hits.map((h) => h.id), via: first ? 'cover' : hits.length ? 'words' : 'none' });
   deny(input, reason);
   blockRow(root, input, reason);
 }

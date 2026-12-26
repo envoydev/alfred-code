@@ -153,6 +153,19 @@ test('stage 1 A4: the dead exports are gone', () => {
 // does not move to <dir>, and `D=<dir> node -e "... '$D/f' ..."` writes no file under <dir>. shellVars leaves a prefix
 // assignment unknown; gitText's callDir and the runtime-script reader must too, or a commit in the project reads as one
 // in a detached scratch checkout and passes ungated.
+// Audit 2026-12-25 B7-6: these wrote into a sibling folder and named no target, where cp, tar and git clone named one.
+test('ditto, zip, 7z and gh repo clone name their destination', () => {
+  const raws = (c: string) => shell.scanShell(c, {}).targets.map((t: { raw: string }) => t.raw);
+  for (const [c, want] of [
+    ['ditto src ../sib/src', '../sib/src'], ['ditto -c -k src ../sib/a.zip', '../sib/a.zip'], ['ditto a b ../sib/all', '../sib/all'],
+    ['zip -r ../sib/a.zip src', '../sib/a.zip'], ['zip -t 2026-01-01 -r ../sib/a.zip src', '../sib/a.zip'], ['zip --password pw --temp-path /x -r ../sib/a.zip src', '../sib/a.zip'],
+    ['zip a.zip src --out ../sib/b.zip', '../sib/b.zip'], ['7z a -mx9 ../sib/a.7z src', '../sib/a.7z'], ['zip -r out.zip src', 'out.zip'], ['ditto -c -k src out.zip', 'out.zip'],
+    ['zip ../sib/a.zip a b', '../sib/a.zip'],
+    ['gh repo clone o/r ../sib/r', '../sib/r'], ['gh repo clone o/r ../sib/r -- --depth 1', '../sib/r'], ['gh repo clone -u up o/r ../sib/r', '../sib/r'],
+  ] as const) assert.deepStrictEqual(raws(c), [want], c);
+  for (const c of ['ditto --help', 'ditto src', 'zip -r - src', '7z l ../sib/a.7z', '7z x a.7z', 'gh repo clone o/r', 'gh repo clone o/r -- --depth 1', 'gh repo view o/r', 'gh pr list']) assert.deepStrictEqual(raws(c), [], c);
+});
+
 test('a prefix assignment is no literal for the words of its own command', () => {
   // by its long name: the guard resolves a directory natively, and CI's Windows temp is the 8.3 RUNNER~1
   const dir = realLong(fs.mkdtempSync(path.join(TMP, 'prefix-')));

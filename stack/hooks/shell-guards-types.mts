@@ -13,7 +13,7 @@ export interface LedgerFields { hook?: string; mode?: string; kind?: string; rea
 export interface SeatWrite { what: string; matched: string }
 export type ShellWrites = typeof import('./shell-writes.mts');
 export type GitRead = NonNullable<ReturnType<ShellWrites['gitText']>>;
-export interface Word { name: string; argv: string[] }
+export interface Word { name: string; argv: string[]; at: number }
 export interface Hso { permissionDecision?: string | undefined; permissionDecisionReason?: string | undefined; additionalContext?: string | undefined; updatedInput?: Record<string, unknown> | undefined; hookEventName?: string | undefined }
 export interface HookJson { hookSpecificOutput?: Hso; systemMessage?: string; decision?: string; reason?: string }
 export interface Context { text: string; asked: boolean }

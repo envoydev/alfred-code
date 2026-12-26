@@ -140,8 +140,24 @@ export function configuredFor(read: GitRead, push: { at: number, config: string[
 // `gh api -X PATCH repos/o/r/git/refs/heads/main -F force=true` force-moves the branch on the server, `-X DELETE` on it
 // deletes it, and `gh repo sync --force` hard-resets a branch (the default one when no `--branch` is given).
 const GH_API_VALUE = new Set(['-H', '--header', '--input', '-q', '--jq', '-t', '--template', '--hostname', '-p', '--preview', '--cache']);
-export function ghApiForce(argv: string[]): boolean
+// A short flag's value joined with `=`, or the flag behind `-i` (gh api's only short flag with no value), as gh reads it.
+const GH_API_SHORT = /^-i*([FHXfpqt])=?([\s\S]*)$/;
+const ghApiWords = (argv: string[]): string[] =>
 {
+    const out: string[] = [];
+    let value = false; // the word is the value of the flag before it, a dash at its start or not
+    for (const w of argv)
+    {
+        const m: RegExpExecArray | null = value ? null : GH_API_SHORT.exec(w);
+        out.push(...(m ? [`-${m[1]}`, ...(m[2] ? [m[2]] : [])] : [w]));
+        value = !value && (m ? !m[2] : GH_API_VALUE.has(w) || /^--(?:method|(?:raw-)?field)$/.test(w));
+    }
+
+    return out;
+};
+export function ghApiForce(args: string[]): boolean
+{
+    const argv = ghApiWords(args);
     let method = '';
     let endpoint: string | null = null;
     const fields: string[] = [];

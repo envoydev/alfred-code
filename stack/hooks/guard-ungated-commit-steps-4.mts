@@ -77,8 +77,9 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     return m ? ((m[1] ?? m[2] ?? m[3] ?? m[4]) as string).trim() : null;
   };
   const consents = (t: string) => consentIn(t, opts && opts.gate);
+  const userTyped = (quote: string) => quoteTyped(ctx, quote, transcriptScan(ctx), opts && opts.gate);
   // the findings line's waiver, one test for the commit and the push: the user's own quoted English waiver, or the label they picked
-  const findingsWaived = (fnd: string | null, fndQuote: string | null) => (fndQuote && WAIVER_WORDS.test(fndQuote) && !foreignQuote(fndQuote) && !isOwnOptionLabel(ctx, fndQuote)) || (!fndQuote && answeredWaiver(ctx, fnd || '') && !answeredWaiver(ctx, fnd)?.problem);
+  const findingsWaived = (fnd: string | null, fndQuote: string | null) => (fndQuote && WAIVER_WORDS.test(fndQuote) && !foreignQuote(fndQuote) && !isOwnOptionLabel(ctx, fndQuote) && userTyped(fndQuote)) || (!fndQuote && answeredWaiver(ctx, fnd || '') && !answeredWaiver(ctx, fnd)?.problem);
 
   if (waived) {
     const w = quotedOf(first);
@@ -93,6 +94,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     // (habits-commit-checkpoint), and an option label this run wrote is the model's sentence, not the user's.
     else if (!WAIVER_WORDS.test(w)) r.problem = `the WAIVED quote (${JSON.stringify(w).slice(0, 60)}) waives nothing - a waiver is the user's own words skipping the review ('skip the review', 'just push', 'commit it without the check'); an instruction to commit is no waiver`;
     else if (isOwnOptionLabel(ctx, w)) r.problem = 'the WAIVED quote is character-identical to an option label THIS run wrote - that is the model\'s sentence, not the user\'s waiver';
+    else if (!userTyped(w)) r.problem = `the WAIVED quote was not found in the user's messages (${JSON.stringify(w).slice(0, 60)}) - quote the user's own words as typed, or ask and write \`WAIVED - answered: <the label they picked>\``;
     // O9 (burn-down 2026-11-04): a session whose reviews ran unseen went round the waiver words alone; name the route.
     const unseen = r.problem && opts && opts.gate === 'COMMIT-GATE' ? transcriptScan(ctx).unprovenFindings : [];
     if (unseen.length) r.problem += `. ${unseen.join(', ')} ran in this session but no result line reached the transcript - print ${unseen.length > 1 ? 'each report' : 'its report'} as text, or ${receiptRoute(unseen.length)}`;
@@ -276,7 +278,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (opts && opts.gate === 'COMMIT-GATE') {
     const fmt = field('format');
     const fmtQuote = quotedOf(fmt);
-    const fmtWaived = (fmtQuote && WAIVER_WORDS.test(fmtQuote) && !foreignQuote(fmtQuote) && !isOwnOptionLabel(ctx, fmtQuote)) || (!fmtQuote && answeredWaiver(ctx, fmt || '') && !answeredWaiver(ctx, fmt)?.problem);
+    const fmtWaived = (fmtQuote && WAIVER_WORDS.test(fmtQuote) && !foreignQuote(fmtQuote) && !isOwnOptionLabel(ctx, fmtQuote) && userTyped(fmtQuote)) || (!fmtQuote && answeredWaiver(ctx, fmt || '') && !answeredWaiver(ctx, fmt)?.problem);
     if (!fmtWaived && (!fmt || !/\bclean\b/i.test(fmt))) {
       r.problem = `${fmt ? `format: ${fmt.slice(0, 60)} carries no clean verdict` : 'no format: line'} - a commit receipt records the formatter CHECK run over every staged file, \`format: <the check command> - clean over <N> staged files\` (a project with no formatter: \`format: none configured - clean over <N> staged files\`; the user's own waiver: \`format: skipped - "<their words>"\`)`;
       return r;
@@ -289,7 +291,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     const fndWaived = findingsWaived(fnd, fndQuote);
     // a findings line that says the review was skipped is a waiver, and a waiver is the user's quoted words
     if (!fndWaived && (!(fnd && fnd.replace(/[-:\s]/g, '')) || /\b(?:skip(?:s|ped)?|waived?|not\s+run)\b/i.test(fnd))) {
-      r.problem = `${fnd && fnd.replace(/[-:\s]/g, '') ? `findings: ${fnd.slice(0, 60)} skips the review with no quoted waiver` : 'no findings: line'} - a commit receipt carries the review's Findings field, copied: \`findings: <a count by severity, or none>\` (the user's own waiver: \`findings: skipped - "<their words>"\`)`;
+      r.problem = `${fnd && fnd.replace(/[-:\s]/g, '') ? `findings: ${fnd.slice(0, 60)} skips the review with no waiver the user typed or picked` : 'no findings: line'} - a commit receipt carries the review's Findings field, copied: \`findings: <a count by severity, or none>\` (the user's own waiver: \`findings: skipped - "<their words>"\`)`;
       return r;
     }
     // The findings rule the receipt writer enforces: a count above 0 needs `answered:` equal to the commit label.
@@ -376,8 +378,8 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   }
   // A stamp minted from a CARRIED resume block must say so, or a 9h30m-old answer mints fresh
   // consent in 45 seconds and defeats the freshness check.
-  // The loop arm names both spellings: the 1.x `quality-loop` and the 2.0.0 `alfred-loop-<name>` and the 2.2.0 `loop-<name>`
-  // family - the rename left this arm matching nothing, so a receipt naming the loop minted consent.
+  // Each review the line names is read by its kind (`reviewsNotRun`), so a loop under any of its names needs its run: a
+  // rename once left this check matching nothing, and a receipt naming the loop minted consent.
   const notRun = field('carried') ? [] : reviewsNotRun(ctx, first);
   if (notRun.length) {
     // a type read from a word of the line: name the word, and ask for no report that may never have been made

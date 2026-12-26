@@ -93,6 +93,13 @@ export function sentSince(ctx: UngatedCommitContext, at: number): string[] {
   return out;
 }
 
+// The files this commit takes in that changed after the newest review COVERING each started, or that no review covered
+// - a version no review saw (2026-10-22, a side agent's note; the user's ruling 'After the last edit'; a review pointed at
+// paths covers those alone, the ruling 'Match path targets'), each as { rel, at }. The 2s slack is the receipt check's.
+// A file gone from the tree whose index still stages a version of its own is late whatever the times say: that version is
+// committed and its time is unknown (a staged removal commits no content and is skipped). A file a review's snapshot saw
+// with the content it holds now passes whatever its time says: a stash and pop or a branch round-trip moved the time,
+// not the code (a third side note; the user's ruling 'Snapshot at review' - hook-prelude.mts snapshotReview).
 // `claimed`: the loop-quality types the receipt's line names (null: it names no review). A unit of another type does not count.
 export function editedAfterReview(ctx: UngatedCommitContext, claimed: ReadonlySet<string> | null = null) {
   const set = commitSetFromBar(ctx);
@@ -278,7 +285,7 @@ export const receiptOpts = (ctx: UngatedCommitContext, name: string, receiptMtim
   receiptMtimeMs,
 });
 
-// --- the PUBLISH gate ---------------------------------------------------------------------
+// --- what a push names, for the PUBLISH gate of guard-ungated-commit-command.mts ----------
 // Pushing and merging are what put the work where other people and CI get it, and until this
 // existed nothing gated either: replayed across four bundles, every `git push` and `gh pr merge`
 // passed every guard. In one session the FIRST state-changing act published unpushed commits 18

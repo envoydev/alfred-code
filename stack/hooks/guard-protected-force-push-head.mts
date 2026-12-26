@@ -161,6 +161,33 @@ function switchTarget(call: GitCall): SwitchTarget | null
     return track && (before[0] as string).includes('/') ? { branch: (before[0] as string).replace(/^[^/]+\//, '') } : { branch: before[0], verify: true };
 }
 
+// `git rebase <upstream> <branch>` checks <branch> out first and leaves HEAD on it, as `git rebase --root <branch>` does.
+const REBASE_VALUE = new Set(['--onto', '-s', '--strategy', '-X', '--strategy-option', '-x', '--exec', '-C', '--whitespace', '--empty', '--trailer']);
+function rebaseTarget(call: GitCall): SwitchTarget | null
+{
+    const named: string[] = [];
+    for (let i = 0; i < call.argv.length; i++)
+    {
+        const w = (call.argv[i] as string);
+        if (REBASE_VALUE.has(w))
+        {
+            i++;
+        }
+        else if (!w.startsWith('-'))
+        {
+            named.push(w);
+        }
+    }
+    const branch = named[call.argv.includes('--root') ? 0 : 1];
+
+    return branch === undefined ? null : { branch, verify: true };
+}
+function protectedRebase(call: GitCall): SwitchTarget | null
+{
+    const t = rebaseTarget(call);
+    return t && PROTECTED.includes(t.branch as string) ? t : null;
+}
+
 // One HEAD per checkout: the nearest folder holding `.git` (a linked worktree's `.git` file is its own checkout).
 function checkoutOf(dir: string): string
 {
@@ -236,7 +263,7 @@ function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
     let prev: Cursor = { kind: 'previous' };
     for (const c of callsInRunOrder(read))
     {
-        if ((!c.gh && c.sub !== 'switch' && c.sub !== 'checkout') || read.orderOf(c.at, push.at) >= 0)
+        if ((!c.gh && c.sub !== 'switch' && c.sub !== 'checkout' && c.sub !== 'rebase') || read.orderOf(c.at, push.at) >= 0)
         {
             continue;
         }
@@ -250,7 +277,7 @@ function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
         {
             continue;
         }
-        let t = switchTarget(c);
+        let t = c.sub === 'rebase' ? protectedRebase(c) : switchTarget(c);
         if (!t)
         {
             continue;
@@ -280,7 +307,7 @@ function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
         {
             continue; // a path or a commit, not a branch
         }
-        prev = cur;
+        if (c.sub !== 'rebase') prev = cur;   // `git checkout -` does not go back over a rebase
         cur = t.detached ? { kind: 'detached' } : { kind: 'branch', name: t.branch };
     }
     const name = cur.kind === 'current' ? currentBranch(dir) : cur.kind === 'previous' ? previousBranch(dir) : cur.kind === 'branch' ? cur.name : null;

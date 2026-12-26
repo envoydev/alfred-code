@@ -179,7 +179,7 @@ async function main(): Promise<number> {
   const p = profile(cwd, process.env);
   // A malformed overlay is ignored - said to the user once a session, or the words they added go unread unnoticed.
   let notice: string | null | undefined = null;
-  if (event === 'SessionStart') { try { notice = forge.loadLexicon(cwd, process.env).notice; } catch { notice = null; } }
+  if (event === 'SessionStart') { try { notice = forge.loadLexicon(p.root, process.env).notice; } catch { notice = null; } }
   process.stdout.write(JSON.stringify({ ...(notice ? { systemMessage: `Forge: ${notice}.` } : {}), hookSpecificOutput: { hookEventName: event, additionalContext: profileLine(p) } }));
   return 0;
 }

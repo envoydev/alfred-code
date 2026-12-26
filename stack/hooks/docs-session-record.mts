@@ -43,7 +43,31 @@ export function recordWrite(root: string, input: HookInput, wrote: string[]) {
 // Stop ask's 'no actor claimed' bucket - how a script's output is asked about - counts only when the main session ran
 // such a command (the 2026-10-17 usage audit: a session that only read was asked about another session's uncommitted
 // diff, which no claim of that session named). A read is every step one of READ_STEP.
-const READ_STEP = /^(?:git\s+(?:-C\s+\S+\s+)?(?:status|diff|log|show|branch|rev-parse|ls-files|ls-tree|grep|blame|remote|fetch|describe|tag\s+(?:-l|--list|--contains|--points-at)|config\s+--get|check-ignore|merge-base|rev-list|shortlog|cat-file|for-each-ref|stash\s+list|worktree\s+list)\b|(?:ls|cat|head|tail|grep|egrep|fgrep|rg|wc|echo|printf|pwd|which|type|test|\[|\[\[|stat|file|uniq|cut|tr|date|jq|diff|cmp|du|df|tree|true|false|sleep|cd|pushd|popd|basename|dirname|realpath|readlink|whoami|uname|env|printenv)\b|sort\b(?![^|;&]*(?:\s-[a-zA-Z]*o|\s--output\b))|gh\b(?![^|;&]*(?:\b(?:checkout|clone|download|sync|install)\b|\s-o\b|\s--output\b))|sed\s+-n\b|awk\b(?![^|;&]*>)|find\b(?![^|;&]*(?:-delete|-exec|-ok))|node\s+\S*docs\.js\s+(?:show|status|stale|lint|find)\b)/;
+const READ_STEP = /^(?:git\s+(?:(?:-C|-c)\s+(?:"[^"]*"|'[^']*'|[^\s"']\S*)\s+|--no-pager\s+)*(?:status|diff|log|show|branch|rev-parse|ls-files|ls-tree|grep|blame|remote|fetch|describe|tag\s+(?:-l|--list|--contains|--points-at)|config\s+--get|check-ignore|merge-base|rev-list|shortlog|cat-file|for-each-ref|stash\s+list|worktree\s+list)\b|(?:ls|cat|head|tail|grep|egrep|fgrep|rg|wc|echo|printf|pwd|which|type|test|\[|\[\[|stat|file|uniq|cut|tr|date|jq|diff|cmp|du|df|tree|true|false|sleep|cd|pushd|popd|basename|dirname|realpath|readlink|whoami|uname|env|printenv)\b|sort\b(?![^|;&]*(?:\s-[a-zA-Z]*o|\s--output\b))|gh\b(?![^|;&]*(?:\b(?:checkout|clone|download|sync|install)\b|\s-o\b|\s--output\b))|sed\s+-n\b|awk\b(?![^|;&]*>)|find\b(?![^|;&]*(?:-delete|-exec|-ok))|node\s+\S*docs\.js\s+(?:show|status|stale|lint|find)\b)/;
+// The command as the shell reads its steps: comments and heredoc bodies blanked, and what `hide` names masked inside a quoted
+// span, so the `|` of a grep pattern or the `&` of a URL is no shell syntax. A span that runs a command itself (`$(`, a
+// backtick) stays as written; with no reader, or one that throws, the whole command does.
+function maskQuoted(command: string, hide: RegExp): string {
+  const reader = docsSessionState.shellReader;
+  if (!reader) return command;
+  try {
+    const text = reader.blankHeredocs(reader.blankComments(command));
+    let out = '';
+    let at = 0;
+    for (const [from, to] of reader.quotedSpans(text)) {
+      if (from < at) continue;
+      const span = text.slice(from, to);
+      out += text.slice(at, from) + (/\$\(|`/.test(span) ? span : span.replace(hide, '_'));
+      at = to;
+    }
+    return out + text.slice(at);
+  } catch { return command; }
+}
+const QUOTED_SEPARATOR = /[|;&\n]/g;
+const QUOTED_TEXT = /[^\n]/g;
+// A shell handed its command as text: what stands in its quotes is run, so nothing is masked.
+const SHELL_TAKES_TEXT = /\b(?:(?:ba|z|da)?sh|pwsh|powershell|cmd|eval)\b/i;
+const inBackground = (command: string): boolean => BACKGROUND_COMMAND.test(SHELL_TAKES_TEXT.test(command) ? command : maskQuoted(command, QUOTED_TEXT));
 // The longest a foreground call runs: Claude Code's default and cap, each raised by the variable that sets it when that is a
 // positive number (a larger limit than ours only lengthens the span, the safe way). A call past its timeout, or one the user
 // sends to the background with Ctrl+B, goes on after the span ends - the sticky `sawBackground` mark of the actor covers it.
@@ -54,7 +78,7 @@ const limit = (floor: number, name: string): number => { const v = Number(proces
 export function runSpan(input: HookInput, now: number): RunSpan {
   const args = input.tool_input || {};
   const command = typeof args.command === 'string' ? args.command : '';
-  if (args.run_in_background === true || input.tool_name === 'Monitor' || BACKGROUND_COMMAND.test(command)) return { at: now, until: null };
+  if (args.run_in_background === true || input.tool_name === 'Monitor' || inBackground(command)) return { at: now, until: null };
   const asked = args.timeout;
   const timeout = typeof asked === 'number' && Number.isFinite(asked) && asked >= 0 ? Math.min(asked, limit(RUN_TIMEOUT_MAX_MS, RUN_TIMEOUT_ENV.max)) : limit(RUN_TIMEOUT_DEFAULT_MS, RUN_TIMEOUT_ENV.default);
   return { at: now, until: now + timeout + RUN_SLACK_MS };
@@ -98,10 +122,12 @@ export function noteStop(session: string | undefined, key: string, stopAt: numbe
 }
 // A step that runs another command through `env` is that command's: `env node gen.mjs` is a run, a bare `env` a read.
 const unEnv = (x: string): string => { const m = /^env\b(?:\s+(?:-\S+|[A-Za-z_]\w*=\S*))*\s+(?![A-Za-z_]\w*=)(\S.*)$/.exec(x); return m && m[1] ? m[1] : x; };
+// A redirect into a file, read with the quoted text masked; one into /dev/null, PowerShell's `$null` or another stream writes none.
+const FILE_REDIRECT = /(?:^|[;|\s])\d?>>?(?!>|\s*(?:\/dev\/null\b|\$null\b|&))/;
 export function recordRun(input: HookInput, command: string | undefined) {
   if (docsOff('ask') || !command) return;
-  const steps = String(command).split(/\|\||&&|[;|\n]/).map((x) => x.trim().replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '').replace(SYSTEM_BIN, '')).filter(Boolean);
-  if (steps.every((x) => READ_STEP.test(unEnv(x)) && !/(?:^|\s)\d?>>?\s*(?!\/dev\/null|&)/.test(x))) return;
+  const steps = maskQuoted(String(command), QUOTED_SEPARATOR).split(/\|\||&&|[;|\n]/).map((x) => x.trim().replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '').replace(SYSTEM_BIN, '')).filter(Boolean);
+  if (steps.every((x) => READ_STEP.test(unEnv(x))) && !FILE_REDIRECT.test(maskQuoted(String(command), QUOTED_TEXT))) return;
   const key = actorKey(input);
   const a = loadAgent(input.session_id, key);
   const now = Date.now();
@@ -115,11 +141,16 @@ export function recordRun(input: HookInput, command: string | undefined) {
   saveState(input.session_id, a, key);
 }
 // The files a `git stash` in this command moves into or out of the working tree, read BEFORE it runs: a push takes the
-// tree's changes (its pathspec after `--`, untracked files with -u / -a), a pop or apply brings the named entry's. No
+// tree's changes (its pathspec, untracked files with -u / -a), a pop or apply brings the named entry's. No
 // parser names them as targets, so a sibling session's stash push read as this session's change at its Stop - 'you
 // changed <file>' for a file it never touched (audit 2026-10-20 C25, 5e550075) - and a stash this session
 // applied read as its own authoring (5e550011). Moved is not authored: recorded apart from `wrote`, it claims the file for
 // its session against the others and is never asked about itself. 1.5s per git call; a failure records nothing.
+const STASH_MESSAGE = /^(?:-[a-z]*m|--message)$/;
+function pushPaths(words: string[]): string[] {
+  const at = words.indexOf('--');
+  return at >= 0 ? words.slice(at + 1) : words.filter((w, i) => !w.startsWith('-') && !STASH_MESSAGE.test(words[i - 1] || ''));
+}
 export function stashMoves(command: string, base: string, root: string): string[] {
   if (!docsSessionState.shellReader || !/\bstash\b/.test(command)) return [];
   const lines = (dir: string, args: string[]): string[] => {
@@ -143,8 +174,7 @@ export function stashMoves(command: string, base: string, root: string): string[
       files = lines(dir, ['stash', 'show', '--name-only', '--include-untracked', '--relative', ref]);
       if (!files.length) files = lines(dir, ['stash', 'show', '--name-only', '--relative', ref]);
     } else if (verb === 'push' || verb === 'save') {
-      const at = rest.indexOf('--');
-      const spec = verb === 'push' && at >= 0 ? rest.slice(at + 1) : [];
+      const spec = verb === 'push' ? pushPaths(rest) : [];
       files = lines(dir, ['diff', '--name-only', '--relative', 'HEAD', '--', ...spec]);
       if (rest.some((w) => /^(?:-u|--include-untracked|-a|--all)$/.test(w))) files.push(...lines(dir, ['ls-files', '--others', '--exclude-standard', '--', ...spec]));
     }
@@ -178,7 +208,8 @@ export function pathsUnder(paths: string[], sub: string, caseFold: boolean): str
   const prefix = `${sub}/`;
   return paths.filter((p) => (caseFold ? String(p).toLowerCase() : String(p)).startsWith(prefix)).map((p) => String(p).slice(prefix.length));
 }
-// Every path an actor of ANOTHER session recorded on this same checkout - or under it, from a folder above (pathsUnder) -
+// Every path an actor of ANOTHER session recorded on this same checkout - under it, from a folder above (pathsUnder), or in
+// a project below it, a package of a monorepo with its own install, whose paths take that folder's name in front -
 // since `since` (the snapshot's epoch seconds).
 // Two sessions on one project - a second terminal, a parallel run - each saw the other's edits as a change no actor of
 // their own claimed, so a read-only session was asked about a migration the other session wrote (2026-10-16, an aspnet
@@ -199,6 +230,8 @@ export function otherSessionWrites(session: string | undefined, root: string, si
       if (v.root === key) for (const p of claimedPaths) out.add(p);
       else if (typeof v.root === 'string' && key.startsWith(`${v.root}/`)) {
         for (const p of pathsUnder(claimedPaths, key.slice(v.root.length + 1), process.platform === 'win32')) out.add(p);
+      } else if (typeof v.root === 'string' && v.root.startsWith(`${key}/`)) {
+        for (const p of claimedPaths) out.add(`${v.root.slice(key.length + 1)}/${p}`);
       }
     } catch {}
   }

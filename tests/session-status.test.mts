@@ -576,12 +576,12 @@ function legacyStray(root: string, sub: string, id: string)
     return file;
 }
 
-test('baseOf is the project root: a subfolder cwd never makes a base (the root decides)', () =>
+test('rootOf is the project root: a subfolder cwd never makes a base (the root decides)', () =>
 {
-    assert.strictEqual(S().baseOf({ cwd: '/r/sub' }, { CLAUDE_PROJECT_DIR: '/r' }), '/r');
-    assert.strictEqual(S().baseOf({ cwd: '/r/sub' }, {}), '/r/sub', 'no project dir: the cwd stands in');
-    assert.strictEqual(S().baseOf({}, { CLAUDE_PROJECT_DIR: '/r' }), '/r');
-    assert.strictEqual(S().baseOf(null, {}), null);
+    assert.strictEqual(S().rootOf({ cwd: '/r/sub' }, { CLAUDE_PROJECT_DIR: '/r' }), '/r');
+    assert.strictEqual(S().rootOf({ cwd: '/r/sub' }, {}), '/r/sub', 'no project dir: the cwd stands in');
+    assert.strictEqual(S().rootOf({}, { CLAUDE_PROJECT_DIR: '/r' }), '/r');
+    assert.strictEqual(S().rootOf(null, {}), null);
 });
 
 test('T9 ids and payloads', () =>

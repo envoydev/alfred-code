@@ -101,8 +101,8 @@ function linkTokens(link: string, nowS: number): LinkToken[]
         out.push({ token: credential[1] ?? '', key: 'X-Amz-Credential', host: url.host, seconds: expires, kind: 's3' });
     return out;
 }
-// A JSON-escaped ampersand is the link's own `&`: a Go CLI's JSON prints `&`, and a transcript row escapes that
-// backslash again.
+// A JSON-escaped ampersand is the link's own `&`: a Go CLI's JSON prints it as a backslash and `u0026`, and a transcript row
+// escapes that backslash again.
 const unescapeLinks = (text: unknown): string => String(text || '').replace(/\\+u0026/g, '&');
 export function shortLivedLinks(text: unknown, now = Date.now()): LinkToken[]
 {

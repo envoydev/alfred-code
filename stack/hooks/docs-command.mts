@@ -21,6 +21,8 @@
 //   prune [branch]                  drop one branch's overlay, or overlays of branches gone for 30 days
 //   lint [domain]                   metadata and budget problems (exit 1 when any); a domain limits the rows to it
 //   lint <domain> --map | --no-map  awareness/ split by part: the map's files, ORIENTATION and 'architecture: ' entries, or the rest
+//   ceilings [--prune]              the closed and stale rows of the map's Known ceilings register; --prune moves the closed
+//                                   ones to history/
 //   seed-ids                        give every section a stable id (idempotent); one `ids added: <file> (+n)` line
 //                                   per file rewritten, then the total
 //   watch <path...> [--dir <dir...>]  which watch.json entries these changed paths (and new folders) hit
@@ -48,7 +50,7 @@ import type { DocsCtx } from './docs-ctx.mts';
 // beside docs-base and docs-sections (copied with this file as engines; the 350-line cap). Each load of this file builds its OWN state object (ctx,
 // typed in docs-ctx.mts) - docs-session.js loads the engine once per workspace root (a ?root= query) and once plain - and the parts take it as their first
 // parameter, bound once by docs-bind.mts. A part holds no state of its own. This file keeps the load-time wiring, status, lint and the command block,
-// and exports every name.
+// and exports the names its callers read.
 
 export { mapNames, RESERVED_DOMAIN_NAMES, HOOK_FOOTER, matches, VERSIONING_KEYS, key, shownFrom } from './docs-base.mts';
 
@@ -86,20 +88,13 @@ const DOCS = path.join(DOCS_ROOT, mapDomain());
 export const BLOCK_FILE = path.join(DOCS, mapNames(mapDomain()).block);
 const BRANCHES = path.join(DOCS_ROOT, '.branches');
 
-// One section as the finish ask needs it: the heading a person would say it by, where it lives, its first sentence,
-// and the hash a later `set --expect` refuses a stale rewrite against. Takes a ref (bare or <domain>/<file>#<id>),
-// not a bare section id directly - a section's own id never carries a domain, so a domain-qualified ref must be
-// routed through findFile like every other reader before it can be matched against one.
-// The Known ceilings register only grows: the build closes append rows and the capture carries them row for row, so the
-// section passed its size cap and stayed there (audit 2026-10-20 C27, 5e550093: 10,171 chars). A row is CLOSED when its
-// revisit cell opens on lifted / closed / resolved / done (the build that lifted it marks it so). `ceilings` lists them;
-// `--prune` moves them to history/known-ceilings-closed.md (history, never read at orientation) and rewrites the section
-// without them. A row whose where path (one holding a '/') is gone is only named STALE, never moved: a rename or a move
-// in a refactor leaves the shortcut in the code, so the row is re-anchored or marked by whoever knows.
-// At the map's home (mapDomain): awareness/ARCHITECTURE-AWARENESS.md, or architecture/ARCHITECTURE.md, the legacy home, before the move.
+// The Known ceilings register (ceilings in docs-refs.mts) at the map's home (mapDomain): awareness/ARCHITECTURE-AWARENESS.md, or architecture/ARCHITECTURE.md, the legacy home, before the move.
 const CEILINGS_REF = `${mapDomain()}/${mapNames(mapDomain()).map}#${KNOWN_CEILINGS}`;
 Object.assign(ctx, { ROOT, DOCS, BLOCK_FILE, BRANCHES, CEILINGS_REF, DEADLINE: null, OUT_OF_TIME: false, FILES: null,
     WIDTH: new Map(), DIFFS: new Map(), ADDED: new Map(), MAINLINE_CACHE: new Map(), ANCESTRY: new Map(), COMMITS: new Map(), FIRST_PARENT: new Map() });
+
+// The sections of one branch's overlay that a promote could not fold in, by the markers it left.
+const conflictsOf = (dir: string): string[] => overrideFiles(path.join(dir, '.conflict')).map((f) => `${path.basename(path.dirname(f))}#${path.basename(f, '.md')}`);
 
 export function status() {
   const b = branch();
@@ -144,6 +139,7 @@ export function status() {
     deletedUnmerged: stuck.deleted,
     liveOnMainline: stuck.onMainline,
     shallow: gitRepo && isShallow(),
+    ownConflicts: b && gitRepo && !gitVersioned() && isMainline(b) ? conflictsOf(path.join(BRANCHES, safe(b))) : [],
     legacyDelta: MAP_DOMAINS.some((d) => fs.existsSync(path.join(DOCS_ROOT, d, 'BRANCH-DELTA.md'))),
     stranded,
     clash,
@@ -178,7 +174,7 @@ export function lint(domain?: string | undefined, { part = null }: { part?: stri
       else seen.set(s.declaredId, s.start);
       if (!hist && s.ownChars > MAX_SECTION_CHARS) {
         // The map's Known ceilings is a register the build closes append rows to and the capture carries row for row
-        // (doc-shapes.md): no run may split it, so the cap would be a PROBLEM row nothing can close (audit 2026-10-20
+        // (capture-awareness references/architecture-doc-shapes.md): no run may split it, so the cap would be a PROBLEM row nothing can close (audit 2026-10-20
         // C27, 5e550027 / 5e550093: 7,858 then 10,171 chars, red on every capture). Its size stays visible as a note.
         if (s.declaredId === KNOWN_CEILINGS && isMapFile(f) && MAP_KEYS.includes(relKey(f))) notes.push(`${key(f)}#${KNOWN_CEILINGS} is ${s.ownChars} chars (a row register: carried row for row, exempt from the ${MAX_SECTION_CHARS} cap; 'docs.js ceilings --prune' moves its closed rows to history)`);
         else problems.push(`oversized section (${s.ownChars} chars, cap ${MAX_SECTION_CHARS}): ${key(f)}#${s.declaredId || slug(s.heading)} - split it`);
@@ -265,8 +261,16 @@ function blockingStdio(streams: (NodeJS.WriteStream & { _handle?: { setBlocking?
         catch { /* a stream that cannot block keeps Node's default */ }
     }
 }
+// A path as the globs spell it, however it was typed: './src/a.cs', an absolute path or a Windows one becomes 'src/a.cs'.
+// A trailing '/' stays, and a path outside the project is left as typed.
+function projectPath(typed: string): string
+{
+    const rel = shown(path.resolve(ROOT, typed));
+    if (!rel || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) return typed;
+    return /[\\/]$/.test(typed) ? `${rel}/` : rel;
+}
 // One line per doc file of this load's docs root: its key, where it sits and its size.
-export const fileLines = (): string[] => docFiles().map((f) => `${key(f)}  ${shown(f)} (${fs.statSync(f).size} chars, ${sections(f).length} sections${isHistory(f) ? ', history' : ''})`);
+export const fileLines = (): string[] => docFiles().map((f) => `${key(f)}  ${shown(f)} (${fs.readFileSync(f, 'utf8').length} chars, ${sections(f).length} sections${isHistory(f) ? ', history' : ''})`);
 // W4.1: each joined member's doc files under a `<member rel>/` prefix. The member's own engine load reads its docs root
 // (the same step docs-session takes for a call in a member), and the env it changed is put back.
 async function membersLines(): Promise<string[]> {
@@ -312,7 +316,7 @@ function main(): void {
       console.log(args.filter((a) => !a.startsWith('--')).map((a) => show(a)).join('\n\n'));
     },
     where: () => {
-      const hits = where(args);
+      const hits = where(args.map(projectPath));
       console.log(hits.length ? hits.map((s) => `${s.id} - ${s.heading} (${s.chars} chars)`).join('\n') : 'no section matches those paths');
     },
     files: () => {
@@ -371,6 +375,7 @@ function main(): void {
     prune: () => {
       if (!args[0] && hasGit() && gitVersioned()) { console.log("git versioning: git carries the docs with the branch, so nothing is swept - 'prune <branch>' still drops one overlay by name"); return; }
       const d = prune(args[0]);
+      if (d === null) { console.log('git gave no answer on the branches, so nothing was pruned - run it again'); process.exit(1); }
       console.log(d.length ? `pruned: ${d.join(', ')}` : 'nothing to prune');
     },
     status: () => {
@@ -386,6 +391,7 @@ function main(): void {
         `orientation: ${s.orientation === 'provisional' ? 'provisional - a first-look scan, stale by definition until the architecture capture replaces it' : s.orientation}`,
         ...(s.deletedUnmerged.length ? [`deleted branches never detected as merged: ${s.deletedUnmerged.join(', ')}`] : []),
         ...(s.liveOnMainline && s.liveOnMainline.length ? [`branches sitting on mainline with no proof they merged: ${s.liveOnMainline.join(', ')} - if one landed, 'promote <branch>' folds it in; one that only caught up needs nothing`] : []),
+        ...(s.ownConflicts.length ? [`conflicts of this branch's own older version: ${s.ownConflicts.join(', ')} - 'show <file>#<id> --conflict ${s.branch}' prints both sides, and 'set' settles it`] : []),
         ...(s.shallow ? ['shallow clone: merged branches cannot be detected'] : []),
         ...(s.stranded.length ? [`stranded branch versions: ${s.stranded.join(', ')} - this install versions the docs with git, so nothing reads or promotes .branches/ any more; re-apply what is still wanted with 'set', then 'prune <branch>'`] : []),
         ...(s.clash ? [`.branches/${safe(s.branch)} belongs to ${s.clash}, whose name folds onto the same directory - this branch reads mainline and cannot write a branch version; rename one branch, or promote/prune ${s.clash} first`] : []),
@@ -420,7 +426,7 @@ function main(): void {
       const at = args.indexOf('--dir');
       const dirs = at >= 0 ? args.slice(at + 1) : [];
       const files = at >= 0 ? args.slice(0, at) : args;
-      const hits = watchHits(files, dirs);
+      const hits = watchHits(files.map(projectPath), dirs.map(projectPath));
       console.log(hits.length ? hits.map((h) => `${h.kind}: ${h.files.join(', ')} -> ${h.sections.join(', ')}`).join('\n') : 'nothing hit');
     },
     'watch-merge': () => {

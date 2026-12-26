@@ -330,13 +330,13 @@ export function gatedStepHold() {
     `put the stop to the user now: Result, Progress and Leftovers, then ONE AskUserQuestion with the next step recommended`,
   );
 }
-// --- AUTO-RUN: on for the SESSION (stack-modes spec section 2, 2026-10-27; the mode-commands spec, 2026-11-12) ---
-// `/alfred-code:mode:auto-run on` writes the AUTO stamp at its own prompt (modePrompt, above); a typed
-// `/mode-auto-run <request>` is its own waiver and writes it here, naming the session (hook-prelude.mts approvalStamp),
+// --- AUTO-RUN: on for the CHECKOUT (stack-modes spec section 2, 2026-10-27; the mode-commands spec, 2026-11-12) ---
+// `/alfred-code:mode:auto-run on` saves ALFRED_CODE_AUTO_RUN=1 to the checkout's mode file at its own prompt
+// (guard-fresh-session-start-mode.mts modePrompt); a typed `/mode-auto-run <request>` is its own waiver and writes the AUTO stamp here, naming the session (hook-prelude.mts approvalStamp),
 // BEFORE the run's first step. From there every hook that asks a person reads the session as unattended, and the stop
-// contract answers each ask that marks a Recommended option. The stamp is the MODE; each typed family command under it
+// contract answers each ask that marks a Recommended option. The variable or the stamp is the MODE; each typed family command under it
 // opens a RUN - the marker `<data root>/state/sessions/AUTO-RUN-<session>` (hook-prelude.mts writeRunMarker), which the
-// Stop hold and the dispatch guard read and the run's close deletes. Only `/alfred-code:mode:auto-run off` ends the
+// Stop hold and the dispatch guard read and the Stop hook deletes at the run's close. Only `/alfred-code:mode:auto-run off` ends the
 // mode. The model never starts one (its Skill call is no typed word), nor does a seat: the session that dispatched it
 // owns the run. A digit is part of a skill name (`task-migrate-v2`).
 export const AUTO_SKILL_RE = /^(?:alfred-code:)?(?:alfred-)?(?:task|capture|loop|issue|mode)-[a-z][a-z0-9-]*$/;   // hook-prelude.mts FLOW_FAMILY_RE

@@ -1,6 +1,5 @@
 import { type ExecFileSyncOptionsWithStringEncoding } from 'child_process';
 
-
 export type Env = NodeJS.ProcessEnv;
 export type Payload = Record<string, unknown>;
 export type Exec = (cmd: string, argv: string[], opts: ExecFileSyncOptionsWithStringEncoding) => string | Buffer;

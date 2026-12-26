@@ -89,10 +89,12 @@ function pushReceipt(head: string, over: ReceiptPieces = {}) {
 const typedQuotes = new Set(['commit it', 'push it', 'commit and push']);
 const typedQuoteRows = () => [...typedQuotes].map((text) => JSON.stringify({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: text } }));
 const typeQuoteOf = (body: string) => {
-  const said = /^authorized:\s*"(.*)"\s*$/m.exec(String(body))?.[1];
-  if (said === undefined || typedQuotes.has(said)) return;
-  typedQuotes.add(said);
-  typeQuotes();
+  for (const m of String(body).matchAll(/^(?:authorized:|WAIVED -|(?:format|findings): (?:skipped|WAIVED) -)\s*"(.*)"\s*$/gm)) {
+    const said = m[1] as string;
+    if (typedQuotes.has(said)) continue;
+    typedQuotes.add(said);
+    typeQuotes();
+  }
 };
 // Some rows quote a hold, so the last of them asks for the push again: the newest word on a push is a yes.
 const PUSH_AGAIN = JSON.stringify({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: 'push it' } });
@@ -537,6 +539,36 @@ test('audit 2026-10-08: a WAIVED quote must waive the review, in the user\'s wor
   assert.equal(r.status, 2, 'an option label this run wrote is the model\'s sentence, not the user\'s waiver');
 });
 
+test('a waiver quote the user never typed waives nothing: the commit, the push, the format: and the findings: line', () => {
+  const { dir, git } = pushRepo();
+  const QUOTE = 'skip the review';
+  fs.writeFileSync(path.join(dir, 'a.txt'), `${forty()}more\n`);
+  fs.writeFileSync(path.join(dir, 'b.txt'), forty());
+  git('add', '-A');
+  const tp = path.join(dir, '..', 'waiver-typed.jsonl');
+  const row = (text: string) => JSON.stringify({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: text } });
+  const judge = (name: string, body: string, command: string, typed: string[]) => {
+    fs.writeFileSync(tp, `${[REVIEW_ROW, ...typed.map(row)].join('\n')}\n`);
+    writeReceipt(dir, name, body);
+    return gateWith(dir, command, { transcript_path: tp });
+  };
+  const verified = (over: Record<string, string>) => commitReceipt(headOf(dir), { first: 'VERIFIED the checkpoint', spec: 'spec: 2 files', ...over });
+  const cases: [string, string, string, RegExp][] = [
+    ['COMMIT-GATE', `WAIVED - "${QUOTE}"\n`, 'git commit -m x', /the WAIVED quote was not found in the user's messages/],
+    ['COMMIT-GATE', verified({ format: `format: skipped - "${QUOTE}"` }), 'git commit -m x', /carries no clean verdict/],
+    ['COMMIT-GATE', verified({ findings: `findings: skipped - "${QUOTE}"` }), 'git commit -m x', /with no waiver the user typed or picked/],
+    ['PUSH-GATE', `WAIVED - "${QUOTE}"\n`, 'git push', /the WAIVED quote was not found in the user's messages/],
+  ];
+  for (const [name, body, command, why] of cases) {
+    if (name === 'PUSH-GATE') git('commit', '-qm', 'next');
+    const invented = judge(name, body, command, ['commit it', 'push it']);
+    assert.equal(invented.status, 2, `${name}: ${body}`);
+    assert.match(invented.stderr, why);
+    const said = judge(name, body, command, [`Skip the review this time`, 'commit it', 'push it']);
+    assert.equal(said.status, 0, `${name}, typed: ${said.stderr}`);
+  }
+});
+
 test('audit 2026-10-08: a publish receipt written before this session began is absent, and the denial names the verb, never the command', () => {
   const { dir } = pushRepo();
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
@@ -736,6 +768,17 @@ test('guard-ungated-commit: a hidden character on an added line blocks, a byte-0
   fs.mkdirSync(path.dirname(allow), { recursive: true });
   fs.writeFileSync(allow, 'late.js:1\n');
   assert.equal(gateIn(dir, 'git add -A && git commit -m late'), 2, 'a receipt naming the hit opens nothing now (guards ask, D3)');
+});
+
+// A hit has a route - remove it and stage again - so the scan denies at the default guard level and prompts at level 'high' alone. The
+// texts that describe it (the command file's comment, the checkpoint skill) follow this verdict.
+test('the staged scan denies with its route at the default level, and asks at level high', () => {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.ts'), 'debugger;\n');
+  git('add', '-A');
+  const textAt = (level: string) => gateFull(dir, 'git commit -m x', { ALFRED_CODE_GUARD_LEVEL: level }).stderr;
+  assert.match(textAt('medium'), /^Not asked - take this route instead: remove the flagged lines, stage again, then commit\n/);
+  assert.match(textAt('high'), /^Blocked: the commit adds what must never land -\n {2}b\.ts:1 - a debugger statement\n/);
 });
 
 // O1 and M7 (inventory A, E-batch) pinned the STAGED-SCAN-ALLOW receipt's session and line rules. Guards ask (D3, 2026-11-25): no
@@ -1587,6 +1630,19 @@ test('audit 2026-10-10 C17: one receipt covers a reviewed batch - head: an ances
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(reviewed, { first: 'VERIFIED the checkpoint' }));
   const future = Date.now() / 1000 + 60; fs.utimesSync(gate, future, future); // the receipt reads as written after commit 1
   assert.match(gateFull(dir, 'git add c.txt && git commit -m two').stderr, /made before this receipt was written/, 'an older commit is outside the receipt');
+});
+
+test('hooks audit 2026-12-25 B4-12: a project folder with an accent counts as a touched project', () => {
+  const { dir, git } = pushRepo();
+  for (const app of ['caf\u00e9', 'consumer']) {
+    fs.mkdirSync(path.join(dir, 'apps', app), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'apps', app, 'a.ts'), forty());
+  }
+  git('add', '-A'); git('commit', '-qm', 'feat: two apps');
+  writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { scope: null }));
+  const r = gateFull(dir, 'git push');
+  assert.equal(r.status, 2, 'two projects and no scope: line');
+  assert.match(r.stderr.normalize('NFC'), /caf\u00e9/, 'the denial names the folder as it is written');
 });
 
 test('audit 2026-10-10 C17: a single-project push needs no scope: line', () => {
@@ -2522,7 +2578,7 @@ test('a refused type names the word it was read from, and pushes for no report t
 test('review 2026-10-23: a prelude without the review words refuses what needs a review, never crashes open', () => {
   const dir = scratchRepo();
   const hooks = fs.mkdtempSync(path.join(os.tmpdir(), 'old-prelude-'));
-  for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts'))) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
+  for (const f of fs.readdirSync(HOOKS)) if (/\.(?:js|mts|json)$/.test(f)) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
   const words = ['bareSkill', 'reviewKind', 'REVIEW_SKILL', 'REVIEW_SEAT', 'codeReviewCall', 'reviewTargets', 'reviewCovers', 'briefTargets', 'REVIEW_PROOF', 'reviewProof', 'REVIEW_SNAPSHOT', 'snapshotReview', 'readReviewSnapshots', 'heldByReview', 'outcomeParts', 'reviewsMet', 'reviewsAsked'];
   // an ES module's exports cannot be deleted after load: the copy declares each word without exporting it - or, where the word moved
   // to a part file, drops it from the `export { ... } from` list of hook-prelude.mts
@@ -3051,7 +3107,7 @@ test('audit 2026-10-20 H4: a commit receipt written before this session began is
   fs.rmSync(tp, { force: true });
   fs.writeFileSync(tp, '');
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-  fs.appendFileSync(tp, `${[REVIEW_ROW, ...typedQuoteRows()].join('\n')}\n`); // the session ran the review: a fresh VERIFIED receipt needs one
+  fs.appendFileSync(tp, `${[REVIEW_ROW, ...typedQuoteRows(), JSON.stringify({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: 'skip the review and just commit it' } })].join('\n')}\n`); // the session ran the review: a fresh VERIFIED receipt needs one
   const st = fs.statSync(tp);
   if (!(st.birthtimeMs && st.birthtimeMs !== st.ctimeMs)) { t.skip('no birthtime on this file system: the session floor is unknown'); return; }
   const gate = path.join(dir, '.alfred', 'docs', 'flow', 'COMMIT-GATE');

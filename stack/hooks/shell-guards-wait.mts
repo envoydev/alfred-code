@@ -37,10 +37,10 @@ export function pollLoopIn(text: string): boolean
 // THE POWERSHELL WAIT (hooks audit 2026-11-29 B13-RG1): a foreground PowerShell call holds the turn as a Bash one does, so
 // its two shapes are read as the Bash ones are - a `while` / `do` loop whose body runs `Start-Sleep` (or its `sleep`
 // alias), and a `Get-Content` (`gc`, `cat`, `type`) with `-Wait`, the `tail -f` twin. Strings, here-strings and comments
-// are blanked first, newlines kept, and each search runs forward once, so the work stays linear in the command. PowerShell
-// reads its words in any case. No bound is read: PowerShell has no `timeout` command that wraps a call.
-const PS_LOOP_HEAD = /(?:^|[\s;|({}])(?:while|do)(?=$|[\s({])/gi;
-const PS_SLEEP = /(?:^|[\s;|({}])(?:start-sleep|sleep)(?=$|[\s;|)}])/gi;
+// are blanked first, newlines kept, and each search runs forward once, so the work stays linear in the command. A sleep
+// counts between the brackets of the loop alone, its condition included: one after a finished loop is a single pause.
+// PowerShell reads its words in any case. No bound is read: PowerShell has no `timeout` command that wraps a call.
+const PS_TOKEN = /[(){};|]|[^\s(){};|]+/g;
 const PS_FOLLOW = /^[\s(&.]*(?:get-content|gc|cat|type)(?=\s)[\s\S]*\s-wait(?=$|[\s)])/i;
 const PS_COMMENT_AT = /[\s;|(){}]/;
 function powershellCode(text: string): string
@@ -72,14 +72,30 @@ function powershellCode(text: string): string
     }
     return out.join('');
 }
+function sleepsInLoop(code: string): boolean
+{
+    // the brackets open here: `cond` the condition of a `while` or an `until`, `loop` whatever a loop runs again
+    const open: Array<{ cond: boolean; loop: boolean }> = [];
+    let next: '' | 'cond' | 'body' = '';
+    for (const [token] of code.matchAll(PS_TOKEN))
+    {
+        const word = token.toLowerCase();
+        const was = next;
+        const inside = open.at(-1)?.loop ?? false;
+        next = '';
+        if (word === 'while' || word === 'until') next = 'cond';
+        else if (word === 'do') next = 'body';
+        else if (word === '(') open.push({ cond: was === 'cond', loop: inside || was === 'cond' });
+        else if (word === '{') open.push({ cond: false, loop: inside || was === 'body' });
+        else if (word === ')' || word === '}') { if (open.pop()?.cond) next = 'body'; }
+        else if (inside && (word === 'start-sleep' || word === 'sleep')) return true;
+    }
+    return false;
+}
 export function powershellWait(command: unknown): boolean
 {
     const code = powershellCode(String(command || ''));
     if (code.length > 50000) return false;   // the bound the Bash loop reading keeps
     if (code.split(/[;|\n{}]/).some((statement) => PS_FOLLOW.test(statement))) return true;
-    PS_LOOP_HEAD.lastIndex = 0;
-    const head = PS_LOOP_HEAD.exec(code);
-    if (!head) return false;
-    PS_SLEEP.lastIndex = head.index + head[0].length;
-    return PS_SLEEP.test(code);
+    return sleepsInLoop(code);
 }

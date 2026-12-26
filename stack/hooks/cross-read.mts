@@ -9,7 +9,7 @@ interface ShellCandidateWord { name: string; at: number; chain: readonly string[
 interface ShellCommand { redirs: readonly ShellRedirect[]; cands: readonly ShellCandidateWord[]; words: readonly ShellWord[]; end?: number | undefined }
 interface ArgEntry { word: ShellWord; text: string; search: boolean }
 interface PathCandidate { text: string; index: number; search: boolean; scanned: boolean; moves?: boolean }
-interface FlagSpec { pattern: RegExp; file: RegExp | null; none: RegExp | null; values: Set<string> }
+interface FlagSpec { pattern: RegExp; file: RegExp | null; none: RegExp | null; values: Set<string>; attached?: boolean }
 interface ReadHit { tool: string | undefined; path: string; search: boolean }
 interface ScanUnit { cmds: readonly ShellCommand[]; expandVars: (text: string, at: number) => string; anchorAt: (at: number) => string | undefined; texts?: readonly { text: string; index: number }[] }
 interface ReadEnv {
@@ -81,6 +81,8 @@ const LITERAL_TILDE_VERBS = Object.freeze(['git', 'rg', 'ls', 'cat', 'sed', 'tar
 // The flags whose value is a sentence for a person: a commit message, a PR title or body. `-F` is no sentence flag: git
 // commit and tag read the file it names, so its value is a plain word, judged like any other (`-F -` is stdin, a flag).
 const PROSE_FLAGS = new Set(['-m', '--message', '--body', '--title', '--notes', '--description', '--subject']);
+// The verbs whose `-m` is a unit, a merge or a layout and takes no value.
+const BARE_M_VERBS = new Set(['du', 'df', 'wc', 'sort', 'ls']);
 // A verb whose first plain word is its pattern, never a root, unless a flag gives the pattern (`pattern`: its value is the
 // pattern) or means there is none (`none`). `file` names a file of patterns, read like any file. `values` are the flags
 // that take the next word, one set for each verb.
@@ -99,17 +101,18 @@ const ACK_FLAGS: FlagSpec = Object.freeze({ pattern: /^-g$/, file: null, none: /
   '--after-context', '--before-context', '--context', '--pager']) });
 const PATTERN_VERBS = new Map<string, FlagSpec>([['grep', GREP_FLAGS], ['egrep', GREP_FLAGS], ['fgrep', GREP_FLAGS], ['rg', RG_FLAGS], ['ag', AG_FLAGS], ['ack', ACK_FLAGS]]);
 const SHORT_CLUSTER = /^-[A-Za-z]{2,}$/;
+const SHORT_FLAG = /^-[A-Za-z]/;
 // A verb whose every plain word is a root it walks, and the ones that walk only with a recursion flag.
 const ROOT_VERBS = new Set(['fd', 'fdfind', 'tree', 'du', 'locate', 'plocate']);
 const LISTING_VERB = /^(?:ls|dir|gci|get-childitem)$/i;
 // `-R` and `--recursive` are case-sensitive (`ls -r` reverses the sort). PowerShell's own `-Recurse` and `-r` fold case: for
 // `gci` and `Get-ChildItem` anywhere, and for `ls` and `dir` (its aliases) when the call runs under the PowerShell tool.
-const RECURSE_FLAG = /^(?:-R|--recursive)$/;
+const RECURSE_FLAG = /^(?:-(?!ReadOnly$)[A-Za-z1]*R[A-Za-z1]*|--recursive)$/;
 const POWERSHELL_RECURSE_FLAG = /^-(?:r|recurse)$/i;
 const POWERSHELL_LISTING_VERB = /^(?:gci|get-childitem)$/i;
 const FIND_VERBS = new Set(['find', 'gfind']);
 // find's own leading options, which come before its roots.
-const FIND_OPTION = /^-[HLP]$/;
+const FIND_OPTION = /^-(?:[EHLPXdsx]+|O\d)$/;
 // Where find's roots end: its first test, action or group.
 const FIND_EXPRESSION = /^(?:-.*|\(|\\\(|!)$/;
 // A runtime or shell whose script words are searched for a path, and a database client whose every argument is.
@@ -121,6 +124,9 @@ const QUOTED_TILDE = /^["']/;
 const EXPLICIT_PATH = /^(?:[~/]|\.\.[/\\])/;
 const WIN_ABS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 const PATH_IN_TEXT = /(?<![\w.~/\\:-])(?:~[\\/]|\$\{?(?:HOME|USERPROFILE)\}?[\\/]|[A-Za-z]:[\\/]|\/)[^\s'"`;,)<>|&]+/g;
+// A path that is the whole of a quoted text, so a blank in it is part of the name; the caller asks the disk whether it is one.
+const QUOTED_PATH = /(['"`])((?:~[\\/]|\$\{?(?:HOME|USERPROFILE)\}?[\\/]|[A-Za-z]:[\\/]|\/)[^'"`\n]*)\1/g;
+const pathsIn = (text: string): string[] => [...(text.match(PATH_IN_TEXT) || []), ...[...text.matchAll(QUOTED_PATH)].map((found) => found[2] as string).filter((found) => /\s/.test(found))];
 const POWERSHELL_TOOL = /^PowerShell$/i;
 const READ_ALSO = 'Blocked: this call also reads outside this workspace (No keeps the work workspace only) - ';
 
@@ -170,11 +176,21 @@ export function readText(hits: readonly [ReadHit, ...ReadHit[]], { boundary, hom
 
 // Whether a word names a place by itself: absolute, `~`-rooted, reaching up with `..`, or a drive path on win32.
 function isExplicitPath(raw: string, platform: string): boolean {
-  return EXPLICIT_PATH.test(raw) || raw === '..' || raw.includes('/../') || (platform === 'win32' && WIN_ABS_PATH.test(raw));
+  return EXPLICIT_PATH.test(raw) || raw === '..' || raw.includes('/../') || raw.endsWith('/..') || (platform === 'win32' && WIN_ABS_PATH.test(raw));
 }
 
-// The flag a word stands for: a short cluster (`-rf`) ends in the flag that may take a value, `--file=x` is `--file`.
-const flagOf = (text: string): string => (SHORT_CLUSTER.test(text) ? `-${text.slice(-1)}` : text.startsWith('--') ? text.split('=')[0] as string : text);
+// The flag a word stands for, and whether its value is the next word: `--file=x` is `--file` with its value, and in a short cluster the
+// first letter that takes a value ends it (`-rne` is `-e`, `-tmd` is `-t` with `md`).
+function flagOf(text: string, spec: FlagSpec | null): { flag: string; next: boolean } {
+  if (text.startsWith('--')) return { flag: text.split('=')[0] as string, next: !text.includes('=') };
+  if (!spec || !SHORT_FLAG.test(text)) return { flag: text, next: true };
+  // `rg -rf <file>` reads as `-r f` and as `-r -f <file>`: the word after a cluster that ends in a file flag stays a file
+  const last = `-${text.slice(-1)}`;
+  if (!spec.attached && SHORT_CLUSTER.test(text) && (spec.file?.test(last) || spec.none?.test(last))) return { flag: last, next: true };
+  const known = (flag: string) => spec.values.has(flag) || [spec.pattern, spec.file, spec.none].some((re) => re?.test(flag));
+  for (let at = 1; at < text.length; at++) if (known(`-${text[at]}`)) return { flag: `-${text[at]}`, next: at === text.length - 1 };
+  return { flag: text, next: true };
+}
 
 // The words of one command word's own arguments that can name a path, as { word, text, search } - `search` marks a root a
 // search verb walks. A pattern, a sentence flag's value and a quoted `~` (a literal name to the shell) are no path.
@@ -187,19 +203,19 @@ function argEntries(name: string, words: readonly ShellWord[], dequote: Dequote,
   const spec = PATTERN_VERBS.get(name) || null;
   const recurses = (text: string) => RECURSE_FLAG.test(text) || ((powershell || POWERSHELL_LISTING_VERB.test(name)) && POWERSHELL_RECURSE_FLAG.test(text));
   const walks = ROOT_VERBS.has(name) || (LISTING_VERB.test(name) && texts.some(recurses));
-  const patternGiven = (given: FlagSpec, text: string) => { const flag = flagOf(text); return given.pattern.test(flag) || (given.file && given.file.test(flag)) || (given.none && given.none.test(flag)); };
+  const patternGiven = (given: FlagSpec, text: string) => { const { flag } = flagOf(text, given); return given.pattern.test(flag) || (given.file && given.file.test(flag)) || (given.none && given.none.test(flag)); };
   let needsPattern = spec !== null && !texts.some((text) => patternGiven(spec, text));
   let rootsEnded = false;
   let flagsEnded = false;
   for (let at = 0; at < words.length; at++) {
     const text = texts[at] as string;
     const word = words[at] as ShellWord;
-    const flag = flagOf(text);
+    const { flag, next } = flagOf(text, spec);
     if (!flagsEnded && text === '--') { flagsEnded = true; continue; }
-    if (!flagsEnded && spec && spec.pattern.test(flag) && !text.includes('=')) { at++; continue; }
-    if (!flagsEnded && spec && spec.file && spec.file.test(flag) && !text.includes('=')) { if (at + 1 < words.length) keep(at + 1, texts[at + 1] as string, false); at++; continue; }
-    if (!flagsEnded && spec && spec.values.has(flag) && !text.includes('=')) { at++; continue; }
-    if (!flagsEnded && !spec && PROSE_FLAGS.has(text)) { at++; continue; }
+    if (!flagsEnded && spec && spec.pattern.test(flag) && next) { at++; continue; }
+    if (!flagsEnded && spec && spec.file && spec.file.test(flag) && next) { if (at + 1 < words.length) keep(at + 1, texts[at + 1] as string, false); at++; continue; }
+    if (!flagsEnded && spec && spec.values.has(flag) && next) { at++; continue; }
+    if (!flagsEnded && !spec && PROSE_FLAGS.has(text) && !(text === '-m' && BARE_M_VERBS.has(name))) { at++; continue; }
     if (!flagsEnded && text.startsWith('-')) {
       const attached = gitFile ? GIT_FILE_ATTACHED.exec(text) : null;
       if (attached) {
@@ -290,7 +306,7 @@ function stepsBack(cmds: readonly ShellCommand[], dequote: Dequote): Set<number>
 function shellCandidates(cmds: readonly ShellCommand[], dequote: Dequote, powershell = false): PathCandidate[] {
   const out: PathCandidate[] = [];
   const push = (text: string, index: number, search: boolean, scanned: boolean, moves = false) => { if (out.length < SHELL_WORDS_MAX) out.push({ text, index, search, scanned, moves }); };
-  const scanText = (text: string, index: number) => { for (const found of text.match(PATH_IN_TEXT) || []) push(found, index, false, true); };
+  const scanText = (text: string, index: number) => { for (const found of pathsIn(text)) push(found, index, false, true); };
   for (const cmd of cmds) {
     for (const redir of cmd.redirs) {
       const text = dequote(redir.target.raw);
@@ -325,7 +341,7 @@ export function shellReadHits(units: readonly ScanUnit[], env: ReadEnv): ReadHit
   let existing = 0;
   for (const unit of units) {
     const cands: PathCandidate[] = shellCandidates(unit.cmds, env.dequote, POWERSHELL_TOOL.test(String(env.tool || '')));
-    for (const body of unit.texts || []) for (const found of body.text.match(PATH_IN_TEXT) || []) cands.push({ text: found, index: body.index, search: false, scanned: true });
+    for (const body of unit.texts || []) for (const found of pathsIn(body.text)) cands.push({ text: found, index: body.index, search: false, scanned: true });
     const back = stepsBack(unit.cmds, env.dequote);
     for (const cand of cands) {
       if (existing >= SHELL_PATHS_MAX) return hits;

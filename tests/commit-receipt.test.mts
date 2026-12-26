@@ -21,7 +21,7 @@ test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const typed = (text: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: text } });
 // an answered: receipt names a label an ask of this session was answered with
 const answer = (label: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:01:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Go on?': label } } });
-const REVIEWED = reviewedTranscript(TMP, [...['commit it', 'commit the "parser" fix', 'push it'].map(typed), ...['Commit with the findings named', 'Push with the findings named'].map(answer)]);
+const REVIEWED = reviewedTranscript(TMP, [...['skip the review, just commit', 'commit it', 'commit the "parser" fix', 'push it'].map(typed), ...['Commit with the findings named', 'Push with the findings named'].map(answer)]);
 
 const forty = () => Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
 function repo({ remote = false }: { remote?: boolean } = {}) {

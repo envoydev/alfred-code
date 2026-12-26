@@ -28,6 +28,15 @@ export function parseCheck(value: string | undefined): Check | null
     return m ? { regex: m[1] as string, include: globsOf(m[2]), exclude: globsOf(m[3]) } : null;
 }
 
+// The fence that stands open after a line: a block closes on a line of the character that opened it, at least as many and nothing
+// after them, as the preferences hook reads it (preferences-session-docs.mts fencedLines).
+function fenceAfter(open: string, line: string): string
+{
+    const [, marks = '', rest = ''] = FENCE.exec(line) ?? [];
+    if (open) return marks.startsWith(open) && !rest.trim() ? '' : open;
+    return marks.startsWith('`') && rest.includes('`') ? '' : marks;
+}
+
 // Every `##` section with what lint needs beside the fields: the heading, its id line, the raw Check: text. A fenced
 // block is the entry's text: a `## ` line or a field inside one is an example, never read (audit 2026-10-21 PF-19).
 // `field` is the doc's field pattern: the four entry docs' by default, the tools doc's own from tools.js.
@@ -35,12 +44,12 @@ export function parseSections(text: string | null, field: RegExp = FIELD): Secti
 {
     const out: Section[] = [];
     let cur: Section | null = null;
-    let fence: string | null | undefined = null;
+    let fence = '';
     for (const line of String(text || '').split(/\r?\n/))
     {
-        const fm = FENCE.exec(line);
-        if (fence) { if (fm && (fm[1] as string)[0] === fence) fence = null; continue; }
-        if (fm) { fence = (fm[1] as string)[0]; continue; }
+        const was = fence;
+        fence = fenceAfter(fence, line);
+        if (was || fence) continue;
         const h = HEADING.exec(line);
         if (h)
         {
@@ -65,12 +74,12 @@ export function parseSections(text: string | null, field: RegExp = FIELD): Secti
 function headOf(text: string | null): string
 {
     const out: string[] = [];
-    let fence: string | null | undefined = null;
+    let fence = '';
     for (const line of String(text || '').split(/\r?\n/))
     {
-        const f = FENCE.exec(line);
-        if (fence) { if (f && (f[1] as string)[0] === fence) fence = null; continue; }
-        if (f) { fence = (f[1] as string)[0]; continue; }
+        const was = fence;
+        fence = fenceAfter(fence, line);
+        if (was || fence) continue;
         if (HEADING.test(line)) break;
         out.push(line);
     }
@@ -83,13 +92,12 @@ export function entrySpans(text: string): { heading: string; id: string | null; 
 {
     const out: { heading: string; id: string | null; lines: string[] }[] = [];
     let cur: { heading: string; id: string | null; lines: string[] } | null = null;
-    let fence: string | null | undefined = null;
+    let fence = '';
     for (const line of String(text || '').replace(/\r\n/g, '\n').split('\n'))
     {
-        const fm = FENCE.exec(line);
-        if (fence) { if (fm && (fm[1] as string)[0] === fence) fence = null; }
-        else if (fm) fence = (fm[1] as string)[0];
-        else
+        const was = fence;
+        fence = fenceAfter(fence, line);
+        if (!was && !fence)
         {
             const h = HEADING.exec(line);
             if (h) { const heading = h[1] as string; const id = ENTRY_ID.exec(heading); cur = { heading, id: id ? `${id[1]}${id[2]}` : null, lines: [] }; out.push(cur); }

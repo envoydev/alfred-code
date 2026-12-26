@@ -33,14 +33,16 @@ const labelPattern = (labels: readonly string[], flags: string, end = ''): RegEx
 const FIELD_LINE_PATTERN = labelPattern(FIELD_LABELS, 'i');
 const BARE_FIELD_LINE_PATTERN = labelPattern(FIELD_LABELS, 'i', '$');
 const CLOSE_LINE_PATTERN = labelPattern([CLOSE_LABEL], 'im');
-const CODE_BLOCK_PATTERN = /```[\s\S]*?```/g;
+// A fenced block: three or more marks at the line's start, closed by a line of as many of the same mark, else open to the end. A pair on one line is code too.
+const CODE_BLOCK_PATTERN = /^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+)?(`{3,}(?=[^`\n]*$)|~{3,})[^\n]*(?:\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))|(?![\s\S]))|```[^\n]*?```/gm;
 const INLINE_CODE_PATTERN = /`[^`]*`/g;
 const INLINE_CODE_STAND_IN = 'X';
 const TABLE_ROW_START = '|';
 const HEADING_START = '#';
-const BULLET_PATTERN = /^\s*(?:[-*]|\d+[.)])\s+/;
+const BULLET_PATTERN = /^\s*(?:[-*+]|\d+[.)])\s+/;
 const CONTINUATION_PATTERN = /^[ \t]+\S/;
-const SENTENCE_BREAK = /(?<=[.!?])\s+/;
+// A small letter behind the mark goes on with the sentence ('e.g. the first').
+const SENTENCE_BREAK = /(?<=[.!?])\s+(?!\p{Ll})/u;
 const WORD_GAP = /\s+/;
 const NEWLINE = '\n';
 // A turn nobody typed opens with one of these where its transcript entry records no origin.
@@ -114,7 +116,7 @@ function typedRequestOf(entry: TranscriptEntry): string | null {
   const { attachment } = entry;
   const queued = entry.type === ENTRY_TYPE.attachment && attachment && attachment.type === QUEUED_COMMAND;
   if (entry.type !== ENTRY_TYPE.user && !queued) return null;
-  const said = queued ? attachment.prompt : textOf(entry);
+  const said = textOf(queued ? { message: { content: attachment.prompt } } : entry);
   if (typeof said !== 'string' || said.trim() === '' || entry.isMeta || entry.isCompactSummary) return null;
   const origin = queued ? attachment.origin : entry.origin;
   const kind = origin && origin.kind;

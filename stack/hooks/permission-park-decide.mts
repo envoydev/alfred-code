@@ -158,12 +158,12 @@ function patternStays(value: unknown): boolean
 }
 
 // A read tool: every path member is a string that passes readTargetOk (none reads as the working folder), a Glob
-// pattern stays inside the project, and a Grep call carries no glob.
+// pattern stays inside the project, and no call carries a 'glob' member.
 function readCallOk(input: Record<string, unknown>, f: ParkFacts, fold: boolean): boolean
 {
     const fields = PATH_FIELDS.filter((k) => input[k] !== undefined);
     if (!GLOB_FIELDS.every((k) => patternStays(input[k]))) return false;
-    // A Grep glob picks the files a search reads, dot names included: no glob is judged, every one parks.
+    // A 'glob' member picks the files a search reads, dot names included: it is never judged. A Grep itself parks before this (allowed).
     if (input.glob !== undefined) return false;
     if (!fields.length) return readTargetOk(path.resolve(f.cwd), f, fold);
     return fields.every((k) => typeof input[k] === 'string' && input[k] !== '' && readTargetOk(path.resolve(f.cwd, input[k] as string), f, fold));

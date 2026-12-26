@@ -64,7 +64,24 @@ function printedRanges(w: { argv: string[], name: string }, lines: (file: string
     return [f, [fromStart ? [Math.max(n, 1), total] : [Math.max(total - n + 1, 1), total]]];
   });
 }
-// What a shell command marks: a whole-file reader naming a doc (no pipe into a cutter, no head/tail flag), a
+// The folder the shell stands in at a word of the command: the cwd moved by every `cd` before the word, or null after one
+// the reader cannot follow. The text is scanned at the first question.
+function standsAt(command: unknown, cwd: string): (w: ShellWord) => string | null {
+  const reader = (shellReader as ShellReader);
+  let anchor: ((at: number) => string | null) | null = null;
+  return (w) => {
+    if (anchor === null) {
+      try {
+        const scan = reader.scanShell(String(command), { cwd, files: false });
+        anchor = (at) => reader.anchorAt(scan.cds, at, cwd, shellNorm);
+      } catch { anchor = () => null; }
+    }
+    return anchor(w.at);
+  };
+}
+// The later stages of a pipeline that still print the whole of what they are fed.
+const PASSES_ALL = /^(?:tee|out-string|out-host)$/i;
+// What a shell command marks: a whole-file reader naming a doc by its path and printed where the model reads it, a
 // `docs.js show <doc>#<id>` of one section, or a `sed -n` / `head` / `tail` range printing whole sections - each
 // section from its heading to its last line of text, and the doc when the ranges reach all of it, as a Read's do
 // (usage audit 2026-11-03 U18: `sed -n 32,112p` and `238,294p` of two sections marked nothing, and a 21.4k plan
@@ -74,34 +91,46 @@ export function shellMarks(ctx: Context, command: string, targets: string[], cwd
   const reader = (shellReader as ShellReader);
   let words: ShellWord[] = [];
   try { words = (reader.commandWords(command) as ShellWord[]); } catch { return []; }
-  const docByBase = (arg: unknown) => ALL_DOCS.find((d) => path.basename(String(arg)) === d.file) || null;
+  const where = standsAt(command, cwd);
+  // The docs a whole-file reader's argument names: by its path, or by the file name alone where a `$`, a glob folder or a
+  // `cd` the reader cannot follow hides the folder.
+  const docsAt = (w: ShellWord, arg: string): DocDef[] => {
+    const p = shellNorm(arg);
+    const name = path.basename(p);
+    const glob = /[*?[]/.test(name) ? globRe(name) : null;
+    const named = ALL_DOCS.filter((d) => (glob ? glob.test(d.file) : d.file === name));
+    if (!named.length) return [];
+    const base = path.isAbsolute(p) ? cwd : where(w);
+    if (base === null || /[$*?[]/.test(path.dirname(p))) return glob ? [] : named;
+    const dir = path.resolve(base, path.dirname(p));
+    return named.filter((d) => { const file = path.join(dir, d.file); return fs.existsSync(file) && docOfPath(ctx, file)?.key === d.key; });
+  };
   const written = (d: DocDef) => targets.some((x) => path.basename(String(x)) === d.file);
-  const partial = words.some((w) => PARTIAL_WORD.test(w.name));
+  // a cutter fed by a pipe or by a substitution of its own: what the command prints is a part
+  const partial = words.some((w) => PARTIAL_WORD.test(w.name) && ((w.cmd && w.cmd.stage > 0) || w.argv.some((a) => /[$<]\(|`/.test(a))));
   const out: string[] = [];
   const spans: Map<string, { d: DocDef, ranges: [number, number][] }> = new Map();   // doc key -> { d, ranges }
-  let anchor: ((at: number) => string | null) | null = null;
-  const where = (w: ShellWord) => {
-    if (anchor === null) {
-      try {
-        const scan = reader.scanShell(String(command), { cwd, files: false });
-        anchor = (at) => reader.anchorAt(scan.cds, at, cwd, shellNorm);
-      } catch { anchor = () => null; }
-    }
-    return anchor(w.at);
+  const textOf = (w: ShellWord) => { const first = w.cmd && w.cmd.words && w.cmd.words[0]; return first ? first.src : ''; };
+  const redirsOf = (w: ShellWord) => (w.cmd && Array.isArray(w.cmd.redirs) ? w.cmd.redirs : []);
+  // stdout sent to a file (`2>/dev/null`, `>&2` and `2>&1` keep it on the terminal)
+  const toFile = (w: ShellWord) => redirsOf(w).some((r) => {
+    if (!(/^(?:>|>>|>\||&>|&>>)$/.test(r.op) || (r.op === '>&' && r.target && !/^(?:\d+|-)$/.test(r.target.raw)))) return false;
+    const fd = /(?:^|[\s;&|(])(\d+)$/.exec(textOf(w).slice(0, r.at));
+    return !(fd && fd[1] !== '1') && !(r.target && r.target.raw === '/dev/stderr');
+  });
+  const piped = (w: ShellWord) => {
+    const end = Math.max(...((w.cmd && w.cmd.words) || []).map((t) => t.e), ...redirsOf(w).map((r) => (r.target ? r.target.e : r.at + 1)), 0);
+    return /^[ \t]*\|(?!\|)/.test(textOf(w).slice(end));
   };
-  // printed where the model reads it: no pipe on to another stage, no stdout redirect to a file (`2>/dev/null`, `>&2` and
-  // `2>&1` keep it on the terminal)
-  const toTerminal = (w: ShellWord) => {
-    const c = ((w.cmd || {}) as Partial<ShellCmd>);
-    const text = c.words && c.words[0] ? c.words[0].src : '';
-    const redirs = Array.isArray(c.redirs) ? c.redirs : [];
-    const end = Math.max(...(c.words || []).map((t) => t.e), ...redirs.map((r) => (r.target ? r.target.e : r.at + 1)), 0);
-    if (/^[ \t]*\|(?!\|)/.test(text.slice(end))) return false;
-    return !redirs.some((r) => {
-      if (!(/^(?:>|>>|>\||&>|&>>)$/.test(r.op) || (r.op === '>&' && r.target && !/^(?:\d+|-)$/.test(r.target.raw)))) return false;
-      const fd = /(?:^|[\s;&|(])(\d+)$/.exec(text.slice(0, r.at));
-      return !(fd && fd[1] !== '1') && !(r.target && r.target.raw === '/dev/stderr');
-    });
+  // printed where the model reads it: no pipe on to another stage, no redirect to a file
+  const toTerminal = (w: ShellWord) => !piped(w) && !toFile(w);
+  // the same for a whole-file reader, which a later stage of its own pipeline may print whole again (`| less`, `| tee x`)
+  const printsAll = (w: ShellWord) => {
+    if (toFile(w)) return false;
+    if (!piped(w)) return true;
+    const at = w.cmd;
+    const later = words.filter((x) => at && x.cmd && x.cmd.stage > at.stage && x.cmd.index - x.cmd.stage === at.index - at.stage);
+    return later.length > 0 && later.every((x) => (WHOLE_READER.test(x.name) || PASSES_ALL.test(x.name)) && !toFile(x));
   };
   for (const w of words) {
     if (!/^(?:sed|head|tail)$/i.test(w.name) || w.via === 'xargs' || w.via === 'find' || !toTerminal(w)) continue;
@@ -137,7 +166,8 @@ export function shellMarks(ctx: Context, command: string, targets: string[], cwd
   }
   for (const w of words) {
     if (WHOLE_READER.test(w.name) && !partial && !w.argv.some((a) => PARTIAL_FLAG.test(a))) {
-      for (const a of w.argv) { const d = docByBase(a); if (d && !written(d)) out.push(d.key); }
+      const docs = w.argv.flatMap((a) => docsAt(w, a)).filter((d) => !written(d));
+      if (docs.length && printsAll(w)) out.push(...docs.map((d) => d.key));
       continue;
     }
     let showArgs: string[] = [];
@@ -227,16 +257,17 @@ export function shellReads(ctx: Context, command: unknown, cwd: string): { grep:
   let expand: (text: string) => string = (t) => t;
   try { const scan = reader.scanShell(String(command), {}); expand = (t) => scan.expandVars(t); } catch { /* no expansion: a $ argument stays unseen */ }
   const outsidePrefs = (p: string) => !inPrefs(ctx, p);
-  const onDisk = (raw: unknown) => {
+  const where = standsAt(command, cwd);
+  const onDisk = (raw: unknown, base: string) => {
     let a = String(raw).replace(/^['"]|['"]$/g, '');
     if (a.includes('$')) { try { a = String(expand(a)); } catch { return null; } }
     if (!a || a.startsWith('-') || a.includes('$')) return null;
-    const p = path.resolve(cwd, a);
+    const p = path.resolve(base, a);
     if (fs.existsSync(p)) return p;
     const segs = a.split(/[\\/]/);
     const at = segs.findIndex((x) => /[*?[]/.test(x));
     if (at < 0) return null;
-    const dir = path.resolve(cwd, segs.slice(0, at).join('/') || '.');
+    const dir = path.resolve(base, segs.slice(0, at).join('/') || '.');
     try { const re = globRe((segs[at] as string)); return fs.readdirSync(dir).some((n) => re.test(n)) ? dir : null; } catch { return null; }
   };
   let reads = false;
@@ -244,12 +275,13 @@ export function shellReads(ctx: Context, command: unknown, cwd: string): { grep:
   const hit = (w: ShellWord) => { reads = true; if (SHELL_GREP.test(w.name)) grep = true; };
   for (const w of words) {
     if (!SHELL_READ.test(w.name)) continue;
-    if (w.via === 'xargs') { if (outsidePrefs(cwd)) hit(w); continue; }
+    const base = where(w) ?? cwd;
+    if (w.via === 'xargs') { if (outsidePrefs(base)) hit(w); continue; }
     if (w.via === 'find') {
       const f = words.find((x) => x.name === 'find' && x.cmd === w.cmd);
       const roots = [];
       for (const a of (f ? f.argv : [])) { if (/^[-(!]/.test(a)) break; roots.push(a); }
-      const at = roots.length ? (roots.map(onDisk).filter(Boolean) as string[]) : [cwd];
+      const at = roots.length ? (roots.map((r) => onDisk(r, base)).filter(Boolean) as string[]) : [base];
       if (at.some(outsidePrefs)) hit(w);
       continue;
     }
@@ -258,12 +290,12 @@ export function shellReads(ctx: Context, command: unknown, cwd: string): { grep:
     for (const raw of w.argv) {
       if (String(raw).startsWith('-')) continue;
       if (program) { program = false; continue; }
-      const p = onDisk(raw);
+      const p = onDisk(raw, base);
       if (!p) continue;
       named = true;
       if (outsidePrefs(p)) hit(w);
     }
-    if (named || !outsidePrefs(cwd)) continue;
+    if (named || !outsidePrefs(base)) continue;
     const piped = (w.cmd && w.cmd.stage > 0) || (w.cmd && (w.cmd.redirs || []).some((r) => /^<(?:<<)?$/.test(r.op)));
     const recursive = w.argv.some((a) => /^-[A-Za-z]*[rR]/.test(a) || /^--(?:dereference-)?recursive$/.test(a));
     const listed = !!w.cmd && w.cmd.stage > 0 && words.some((x) => x.cmd && x.cmd.index < (w.cmd as ShellCmd).index && x.cmd.index >= (w.cmd as ShellCmd).index - (w.cmd as ShellCmd).stage && LISTER.test(x.name));

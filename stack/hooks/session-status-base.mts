@@ -37,11 +37,8 @@ export const envOf = (d: Deps, suffix: string): string | undefined =>
   return value === '' ? undefined : value;
 };
 
-// The base is the project root (status-file-root design, Part 1): a subfolder cwd never makes a folder of its own. The
-// root is the project dir, else the cwd.
-export function baseOf(payload: unknown, env: Env = process.env): string | null {
-  return rootOf(payload, env);
-}
+// The project root (status-file-root design, Part 1): the project dir, else the cwd. A subfolder cwd never makes a folder of
+// its own.
 export function rootOf(payload: unknown, env: Env = process.env): string | null {
   const p = objectOf(payload) || {};
   return env.CLAUDE_PROJECT_DIR || (typeof p.cwd === 'string' && p.cwd) || null;

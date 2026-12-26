@@ -3,7 +3,8 @@
 // rules-session.js - the rule loader: the rules in `.alfred/stack/rules` (and each workspace member's) sent as context.
 // A SessionStart and a SubagentStart row (`--part 1`) send part 1 alone on Claude Code: the always-on rules it does not load
 // itself (a store rule with no same-name file in .claude/rules yet), the members index, and the notes an update clears; its
-// `--part 2`-`5` SessionStart rows print nothing there, and SubagentStart has none. A Cursor payload, which reads no .claude/rules
+// `--part 2`-`5` SessionStart rows print nothing there, and SubagentStart has none. A Cursor payload (from the copy route's rows:
+// the plugin's are node plus args, which Cursor does not run), which reads no .claude/rules
 // and sends no touch event, gets every rule with no marked .cursor/rules copy in the project folder it opened (path rules with
 // their globs named) and each member's rules in up to five parts at SessionStart; two members sharing a
 // rule name get no note about each other. No store: nothing. Its PreToolUse branch (folded into file-guards, Claude Code only)
@@ -31,7 +32,9 @@ export const RULE_PARTS = 5;
 // meta/recommendations.json `always.rules`, which the installer locks; lint holds the two lists equal.
 export const LOCKED_RULES = Object.freeze(['alfred-docs-root', 'alfred-interaction', 'alfred-navigation', 'alfred-preferences',
     'alfred-quality-gates', 'alfred-security', 'markdown-docs']);
-const NO_RULES_SEAT = /^(Explore|Plan)$/;   // the built-in types load no project rule (stage 0, P8)
+// The built-in types that load no project rule (stage 0, P8). `web-fetch` loads none either and needs no entry: Claude Code
+// runs SubagentStart hooks for it from managed settings only (code.claude.com/docs/en/hooks, 'SubagentStart').
+const NO_RULES_SEAT = /^(Explore|Plan)$/;
 // The members index a root's start opens part 1 with: a line a child, at most MEMBER_LINES of them and MEMBER_CHARS in all.
 const MEMBER_LINES = 12;
 const MEMBER_CHARS = 1500;

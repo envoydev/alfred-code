@@ -31,7 +31,7 @@ export const SESSION_STORES = Object.freeze({ accountDir: '.claude', transcripts
 export const WINDOWS_ABSOLUTE = /^[A-Za-z]:[\\/]/;
 export const NAMES_EXCLUDE_MAGIC = ':(top,exclude,glob)';
 export const NAMES_EXCLUDE_GLOBS = ['**/*.md', '**/*.txt', '**/*.min.*', '**/vendor/**', '**/dist/**', '**/public/build/**', '**/public/js/**', '**/third_party/**', '**/node_modules/**'];
-export const SPLIT = /[\s"'`()[\]{},;]+/;
+export const SPLIT = /[\s"'`()[\]{},;<>]+/;
 export const DEFAULT_DATA_ROOT = '.alfred';
 export const LIST_NAME = '.sensitive-paths';
 export const LIST_FILE = `${DEFAULT_DATA_ROOT}/${LIST_NAME}`;
@@ -204,12 +204,23 @@ export function globMatch(glob: string, rel: string): boolean {
   return new RegExp(re + '$', 'i').test(rel);
 }
 
+// The globs a list line stands for, written as a person writes a path: a leading ./ and Windows separators are read, and a line
+// that names a folder covers what is under it - at any depth where the line holds no other slash, as a bare glob matches.
+function globsOf(line: string): string[] {
+  const glob = line.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+  if (glob.startsWith('/') || glob.split('/').includes('..')) return [];
+  const folder = glob.replace(/(?<!\/)\/+$/, '');
+  if (!folder || (folder === glob && /[*?]/.test(glob))) return glob ? [glob] : [];
+  const under = `${folder.includes('/') ? '' : '**/'}${folder}/**`;
+  return folder === glob ? [glob, under] : [under];
+}
+
 export function pathState(rel: string | null | undefined, lists: SensitiveLists | null | undefined): 'cleared' | 'listed' | null {
   if (rel === null || rel === undefined) return null;
   const usable = (g: string) => !g.includes('..') && !g.startsWith('/');
   const hit = (globs: string[] | null | undefined) => (globs || []).filter(usable).some((g) => globMatch(g, rel));
   if (hit(lists && lists.cleared)) return 'cleared';
-  if (hit(lists && lists.listed)) return 'listed';
+  if ((lists?.listed || []).flatMap(globsOf).some((g) => globMatch(g, rel))) return 'listed';
   return null;
 }
 

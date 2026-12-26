@@ -65,6 +65,8 @@ const ownOrNone = (text: string, words: RegExp, lead?: RegExp): boolean => [...t
 const stopsBuild = (text: string): boolean => ownOrNone(text, STOP_WORD_RE);
 const STOP_RES = [
   new RegExp(`${CLAUSE}(?:not yet|not now)\\b`, 'i'),
+  // the run itself, with nothing after it that names another thing
+  new RegExp(`${CLAUSE}(?:stop|hold|halt|pause|cancel|abort|end)\\s+(?:the|this)\\s+(?:(?:whole|current|entire)\\s+)?(?:run|task)(?=\\s*(?:[.!,;\\n]|$|(?:now|please|here|for now)\\b))`, 'i'),
   /^\s*(?:(?:no|nope)[ ,]+)?(?:no|nope|later|don['\u2019]?t|do not)\s*[.!]*\s*$/i,
   /\b(?:do not|don['\u2019]?t|never|not)\s+(?:\w+\s+)?(?:build|start|implement|dispatch|proceed|continue|begin|go ahead|run (?:it|that|the (?:plan|build|seats)))\b/i,
   /\b(?:go(?:ing)? back|tak(?:e|ing) (?:(?:it|that|my [\w-]+) )?back|back to the drawing board|scratch that|interrupted by user)\b/i,
@@ -136,6 +138,8 @@ const GO_WORDS: ReadonlySet<string> = new Set(['ok', 'okay', 'yes', 'go', 'on', 
 const wordOf = (planId: string) => new RegExp(`(?<![\\w-])${planId.replace(/\./g, '\\.')}(?![\\w-])`, 'gi');
 // the plan's page, file or ticks are not the plan as a thing to build
 const PLAN_PART_RE = /\bplan(?:['\u2019]s)?[ -](?:page|file|ticks?|status|progress|estimates?)\b/gi;
+// 'pls stop' is a stop
+const SHORT_PLEASE_RE = /\bpl[sz]\b/gi;
 type Kind = 'stop' | 'change' | '';
 export function takenBack(said: string, planId: string): Kind {
   const named = said.replace(wordOf(planId), 'plan');
@@ -143,8 +147,9 @@ export function takenBack(said: string, planId: string): Kind {
   const text = named.replace(PLAN_PART_RE, ' ');
   const asked = text.replace(ASKING_LEAD_RE, '');
   if ((asked === text ? QUESTION_RE : LED_QUESTION_RE).test(asked) && !NOT_ASKING_RE.test(asked)) return '';
-  if (stopsBuild(text) || neverMindHolds(text) || ownOrNone(text, new RegExp(CHANGED_MIND_RE, 'gi'), /^(?:about|on)\b[ \t]*/i)
-    || STOP_RES.some((re) => re.test(text)) || autoEventOf(said) === 'off') return 'stop';
+  const spelled = text.replace(SHORT_PLEASE_RE, 'please');
+  if (stopsBuild(spelled) || neverMindHolds(text) || ownOrNone(text, new RegExp(CHANGED_MIND_RE, 'gi'), /^(?:about|on)\b[ \t]*/i)
+    || STOP_RES.some((re) => re.test(spelled)) || autoEventOf(said) === 'off') return 'stop';
   if (CHANGE_RE.test(text) || CHANGED_MIND_RE.test(text)) return 'change';
   if (!/\bplan\b/i.test(text) || goesAhead(text)) return '';
   return (text.toLowerCase().match(/[\p{L}\p{N}'\u2019]+/gu) ?? []).every((w) => GO_WORDS.has(w)) ? '' : 'stop';

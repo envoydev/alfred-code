@@ -1,4 +1,4 @@
-// docs-sections.mts - the section text helpers that read no state: the heading and id writers, the fence reader, the stamp and sentence cutters.  Part of the docs engine, copied beside docs-command.mts (HOOK_ENGINES); docs-command.mts re-exports every name.
+// docs-sections.mts - the section text helpers that read no state: the heading and id writers, the fence reader, the stamp and sentence cutters.  Part of the docs engine, copied beside docs-command.mts (HOOK_ENGINES).
 import crypto from 'node:crypto';
 import { COMMENT, ID, META_LINES_MAX, STAMP, STOP, norm } from './docs-base.mts';
 import type { AdrRecord } from './docs-base.mts';
@@ -18,7 +18,8 @@ export const trailingBlanks = (lines: string[]) => { let k = 0; while (k < lines
 // A section text always starts with its heading and carries its id, so the override can be found again whatever the
 // writer left out; the file name of the override is the authority on the id.
 export function ensureHeadingAndId(text: unknown, id: string, fallbackHeading: string): string[] {
-  const lines = String(text).replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n');
+  // a text file a Windows tool wrote can open with a byte order mark, which would hide the heading
+  const lines = String(text).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n');
   while (lines.length && !(lines[0] as string).trim()) lines.shift();
   if (!/^#{2,4}\s+\S/.test(lines[0] || '')) lines.unshift(fallbackHeading);
   let j = 1;

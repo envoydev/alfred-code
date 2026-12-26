@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { low } from './workspace-file.mts';
-import { PARTS, SHORT, pathsOf, quoteWord, readArgs, type Skill } from './quality-args.mts';
+import { PARTS, SHORT, pathsOf, readArgs, type Skill } from './quality-args.mts';
 import { clearRefused, dropRun, recordVerdict, unsaid, verdictAsk, isLive, isRunId, lastOf, markRefused, newRunId, nextTaken, quoted, readRun, refusedOf, runToResume, runsDir, runsOf, sessionId, stampOf, sweep, transcriptOf, unfinished, unwritable, withLock, writeRun, type Run, type Stamp, type UnitState } from './quality-run-store.mts';
 import { Refusal, brokenHolds, brokenIn, fileNote, handOffLine, handedOn, heldLine, hereOf, holdsOn, idOf, joinedAt, leaveOut, lostHolds, markGone, nameOf, notWritten, openOf, projectsOf, refuse, rootOf, say, sayAnswers, sayRun, sayState, tidy, unitLine, withAnswer, type Here, type Line } from './quality-run-units.mts';
 
@@ -98,8 +98,6 @@ function lost(here: Here, id: string, why: string): string
     return refuse(`the run file ${why}, and ${held}`);
 }
 const elsewhere = (run: Run, here: Here): string => `run ${run.id} was planned under ${run.root}, and this folder is ${here.root}: go on there`;
-// The run a step names, held to the session that owns it and to no later holder of its projects; a step taken after a release says the
-// session went on by itself. A string is why its file cannot be read: gone or broken.
 // A call to run from the folder that holds its run: every word, quoted for the shell. One with a control character cannot stand on a line.
 function callFrom(at: string, words: readonly string[]): string
 {
@@ -107,6 +105,8 @@ function callFrom(at: string, words: readonly string[]): string
     const args = words.map((word) => (/^[\w.:=-]+$/.test(word) ? word : quoted(word))).join(' ');
     return `call it from there - cd ${quoted(at)} && node ${quoted(ENTRY_FILE)} ${args}`;
 }
+// The run a step names, held to the session that owns it and to no later holder of its projects; a step taken after a release says the
+// session went on by itself. A string is why its file cannot be read: gone or broken.
 function ownRun(here: Here, words: readonly string[], id: string): Run | string
 {
     if (!isRunId(id)) return refuse(`'${id}' is no run id: the 'run:' line has it`);
@@ -339,12 +339,28 @@ function unit(type: string | undefined, project: string): void
     const line: Line = { project: at, root, part, id: idOf(here, at, part), leave: leaveOut(here, at), answers: handedOn(mine?.answers) };
     say(unitLine(line, { skill: 'loop', root: here.root, target: '', staged: false, units: [] }));
 }
+const VALUE_FLAG = /^--(?:skill|projects|note|baseline|round|verdict|answer|first|mode|commit|said)(?==|$)/;
+// A value may be joined to its flag ('--note=x'): it is split off, so both spellings read alike. The word behind a flag is its value, whatever it holds.
+function splitFlags(words: readonly string[]): string[]
+{
+    const out: string[] = [];
+    for (let i = 0; i < words.length; i++)
+    {
+        const word = words[i] as string;
+        const flag = VALUE_FLAG.exec(word)?.[0];
+        if (flag === undefined) out.push(word);
+        else if (word === flag) out.push(word, ...words.slice(++i, i + 1));
+        else out.push(flag, word.slice(flag.length + 1));
+    }
+    return out;
+}
 export function main(argv: readonly string[]): number
 {
-    const [command, ...rest] = argv;
-    const cut = rest.indexOf('--');
-    const flags = cut < 0 ? rest : rest.slice(0, cut);
-    const raw = cut < 0 ? '' : rest.slice(cut + 1).join(' ');
+    const [command, ...typed] = argv;
+    const cut = typed.indexOf('--');
+    const flags = splitFlags(cut < 0 ? typed : typed.slice(0, cut));
+    const rest = cut < 0 ? flags : [...flags, ...typed.slice(cut)];
+    const raw = cut < 0 ? '' : typed.slice(cut + 1).join(' ');
     const flag = (name: string): string => { const at = flags.indexOf(name); return at < 0 ? '' : flags[at + 1] ?? ''; };
     const skill = (): Skill => { const s = flag('--skill'); return s === 'capture' || s === 'loop' ? s : refuse('--skill takes capture or loop'); };
     try

@@ -292,6 +292,24 @@ test('bullets right after a bare field label belong to the field, indented or no
     assert.match(check(`${lead}\nNotes:\n${items}`).note ?? '', /^Last reply/);
 });
 
+test('a fence closes on its own mark and length', () => {
+    const body = 'word '.repeat(300);
+    for (const block of [`\`\`\`\`md\n\`\`\`js\n${body}\n\`\`\`\n${body}\n\`\`\`\``, `~~~\n${body}\n~~~`, `\`\`\`\n${body}`, `- a step\n  \`\`\`\n  ${body}\n  \`\`\``])
+        assert.strictEqual(check(`Here it is.\n\n${block}`).note, null, block.slice(0, 12));
+    assert.match(check(`~~~\na\n~~~\n${body}`).note ?? '', /^Last reply/, 'the prose behind a closed block counts');
+    assert.match(check(`Use \`\`\`a\`\`\` here ${body}`).note ?? '', /^Last reply/, 'a pair on one line hides itself alone');
+});
+
+test('a small letter behind a full stop goes on with the sentence, and a plus opens a bullet', () => {
+    assert.strictEqual(check('We use one, e.g. the first of them, i.e. the short one, vs. the long one. It is done now.').note, null);
+    assert.strictEqual(check('It is done now.\n+ One point is here. Two points are here. Three points are here. Four points are here.').note, null);
+});
+
+test('a queued message that comes as parts is the request', () => {
+    const queued = entry({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt: [{ type: 'text', text: 'explain it in detail' }, { type: 'image' }] } });
+    assert.strictEqual(replyCheckOf(lines(typed('what changed?'), queued, reply('a'.repeat(901)))).note, null);
+});
+
 test('a Checks line inside a code block does not exempt the reply', () => {
     const long = 'a'.repeat(1200);
     assert.match(check(`${long}\n\`\`\`\nChecks: lint passed\n\`\`\``).note ?? '', /^Last reply/);

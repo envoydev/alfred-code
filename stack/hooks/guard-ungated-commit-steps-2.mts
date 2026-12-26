@@ -5,13 +5,11 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
-import { CONSENT_PR, CONSENT_VERB, REVIEW_NAMED_RE, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, prelude, readTurn, takenBack, typedRowText, consentSaid, refusesCommit } from './guard-ungated-commit-receipts.mts';
+import { REVIEW_NAMED_RE, TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, bareLabel, consentIn, harnessRow, madePrAsk, namesPr, normQuote, prelude, readTurn, takenBack, typedRowText, consentSaid, refusesCommit } from './guard-ungated-commit-receipts.mts';
 import { clausesOf, mayRefuse, namesNo, asksDespite, picksSay, turnSays, type Act, type Goes } from './guard-ungated-commit-receipts.mts';
 import { rejectedWords } from './hook-prelude-transcript.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { quoteTyped, receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
-
-const requireHere = createRequire(import.meta.url);
 
 const require = createRequire(import.meta.url);
 // The code loop's spelling before 2.2.0: with words no run took, it proves by its result line, as the other older loops do.
@@ -603,7 +601,7 @@ export function pickConsents(question: string, label: string, gate: string | und
 }
 
 export const PICK_ROUTE_FILE = 'guard-stop-contract-steps-4.mts';
-const pickRoute = () => requireHere(`./${PICK_ROUTE_FILE}`) as typeof import('./guard-stop-contract-steps-4.mts');
+const pickRoute = () => require(`./${PICK_ROUTE_FILE}`) as typeof import('./guard-stop-contract-steps-4.mts');
 export function pickRouteLoads(): boolean {
   try { return typeof pickRoute().commitConsentPick === 'function'; } catch { return false; }
 }

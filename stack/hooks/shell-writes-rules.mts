@@ -5,7 +5,7 @@ import type { Cmd, CommandWord, GitCall, Parsed, PsRow, Redir, WritesOpts, Write
 import { blankComments, blankHeredocs, isVar, joinContinuations, SED_SCRIPT, SED_SCRIPT_ARG } from './shell-writes-quote.mts';
 import { FOLDS_CASE, parseShell, type Tok } from './shell-writes-walk.mts';
 import type { Cand } from './shell-writes-words.mts';
-import { extractsHere, gitDestinations, gitPathWrites, verbDestinations } from './shell-writes-verbs.mts';
+import { copyPlan, extractsHere, gitDestinations, gitPathWrites, verbDestinations } from './shell-writes-verbs.mts';
 import { findTargets } from './shell-writes-find.mts';
 
 // ---- the write rules ---------------------------------------------------------------------------------------------
@@ -30,7 +30,7 @@ export function gitMutates(sub: string | null, argv: string[]): boolean {
       if (argv.some((a) => /^(?:-d|--delete)$/.test(a))) return true;
       if (argv.some((a) => /^(?:-l|--list|-n\d*|--(?:no-)?contains(?:=.*)?|--points-at(?:=.*)?|--(?:no-)?merged(?:=.*)?|--sort(?:=.*)?|--column(?:=.*)?|--format(?:=.*)?|-v|--verify)$/.test(a))) return false;
       return argv.length > 0 && argv.some((a) => !a.startsWith('-'));
-    case 'branch': return argv.length > 0 && /^-[dDm]/.test(argv[0] as string);
+    case 'branch': return argv.some((a) => /^-[A-Za-z]*[dDmMcCf]|^--(?:delete|move|copy|force)$/.test(a));
     default: return false;
   }
 }
@@ -120,7 +120,6 @@ function psOutTargets(row: PsRow, words: string[]): string[] {
 const FS_CHANGE = new Set(['rm', 'rmdir', 'mkdir', 'touch', 'truncate', 'chmod', 'chown', 'rimraf', 'unlink', 'shred', 'trash', 'trash-put']);
 const SHRED_VALUE = new Set(['-n', '--iterations', '-s', '--size']);
 const COPY_VERBS = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
-const TRAILING_SWITCH = /^(?:-[vfinrRpaudl]+|--(?:verbose|force|interactive|no-clobber|recursive|update|archive))$/;
 const IN_PLACE = /^-[A-Za-z]*i(?![A-Za-z0-9_])/;
 // sed's own argument grammar (GNU and BSD): which words are its in-place TARGETS. The script is the first operand unless
 // -e / -f (or --expression / --file) name it, so every other operand is a file, whatever its text looks like - reading
@@ -197,9 +196,9 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     }
   } else if (COPY_VERBS.has(name)) {
     const args = c.argv;
-    // the destination ends the argument list, any switch written after it aside (GNU reads `mv a dir -v` so); with
-    // `-t <dir>` / `--target-directory` it is named first (review M3)
-    const last = args.findLastIndex((a) => !TRAILING_SWITCH.test(a));
+    // the destination ends the argument list, any switch written after it aside (GNU reads `mv a dir -v` so, and `rsync a b
+    // --delete`); with `-t <dir>` / `--target-directory` it is named first (review M3)
+    const last = args.findLastIndex(plain);
     // With `mv -t <dir>` the last word is a source: it is moved away, and the folder named by the flag is written into.
     const movedLast = name === 'mv' && args.some((a) => /^(?:--target-directory(?:=|$)|-[A-Za-z]*t)/.test(a));
     if (last >= 1 && plain(args[last] as string)) push((args[last] as string), movedLast ? 'a move OUT of another project' : 'a copy/move destination');
@@ -212,6 +211,9 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
         if (short && !a.startsWith('--') && /^[A-Za-z]*$/.test(short[1] as string)) { const v = short[2] || args[i + 1]; if (v) push(v, 'a copy/move destination'); }
       }
     }
+    // an option's value written last (`rsync a b --exclude x`, `install a b -m 755`) is no destination: copyPlan knows which options take one
+    const named = copyPlan(name, args).dest;
+    if (named && args.includes(named) && !out.slice(before).some((t) => t.raw === named)) push(named, 'a copy/move destination');
     // `mv` REMOVES its source, so an out-of-tree source is a write to that tree even when the destination is local
     if (name === 'mv') { const src = args.find(plain); if (src) push(src, 'a move OUT of another project'); }
   } else if (PS_OUT.has(lower)) {
@@ -264,10 +266,11 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
 // `--config-env=<key>=<var>`, and any other flag alone. The first word past them is the subcommand. Matching them with
 // one regex let every option-like word be an option or the previous option's value, and every such word doubled the
 // work (re-verify 3 R3-M4). A git word in an argument position - an echo, a file name, a grep pattern - is no call
-// (R3-m7). Each call: { at (the git word), end (its list element's end), sub (normalised; null when none), subAt,
-// subRaw, opaque (the subcommand is an expansion: `$C`, `$(...)`, a backtick, a brace), argv (the dequoted words after the
-// subcommand), args (their tokens), dirs (-C values, in order), config (-c values), gitDir, workTree, configEnv,
-// via (the wrapper before git: `xargs` makes the subcommand the input's), words (the tokens before the subcommand) }.
+// (R3-m7). Each call: { at (the git word), cmd, cand (its simple command and command word), end (its list element's end),
+// stop (where its last word ends), sub (null when none), subAt, subRaw, subEnd, opaque (the subcommand is an expansion:
+// `$C`, `$(...)`, a backtick, a brace), argv (the dequoted words after the subcommand), args (their tokens), dirs (-C
+// values, in order), config (-c values), configEnv, gitDir, workTree, via (the wrapper before git), xargs (one of the
+// wrappers is `xargs`, so the subcommand can be its input's) }.
 const GIT_VALUE_LONG = new Set(['--git-dir', '--work-tree', '--namespace', '--super-prefix']);
 export function gitCallOf(cmd: Cmd, c: Cand): GitCall {
   const w = c.args;
@@ -308,15 +311,15 @@ export function gitCallOf(cmd: Cmd, c: Cand): GitCall {
   return call;
 }
 // Every git call of a command, in order. `text` is parsed the way scanShell parses it (heredoc bodies and comments
-// blanked); `P` reuses a parse. The text may carry scripts appended after it (the commit guard's `withCarried`).
+// blanked); `P` reuses a parse. The text may carry scripts appended after it (`withCarried` in shell-writes.mts's gitText).
 export function gitCalls(text: unknown, P?: Parsed | null): GitCall[] {
   const parsed = P || parseShell(joinContinuations(blankComments(blankHeredocs(String(text || '')))));
   const out = [];
   for (const cmd of parsed.cmds) for (const c of cmd.cands) if (c.name === 'git') out.push(gitCallOf(cmd, c));
   return out.sort((a, b) => a.at - b.at);
 }
-// Every command word of a command, in order - { at, name, argv, via, cmd } - for a caller that looks for one verb
-// (the commit guard's `gh pr merge`, the cross guard's probe).
+// Every command word of a command, in order - { at, name, argv, via, chain, cmd, cand } - for a caller that looks for one
+// verb (the commit guard's `gh pr merge`).
 export function commandWords(text: unknown, P?: Parsed | null): CommandWord[] {
   const parsed = P || parseShell(joinContinuations(blankComments(blankHeredocs(String(text || '')))));
   const out = [];

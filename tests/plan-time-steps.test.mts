@@ -86,6 +86,17 @@ test('parseCall: the plan path, every flag in the order given, --now apart', () 
     assert.deepStrictEqual(add, { call: { plan: 'a.md', now: null, flags: [{ kind: 'add', title: 'Fix a=b in x', min: 10 }] } });
 });
 
+test('parseCall: a value joined with = reads like the next word', () =>
+{
+    assert.deepStrictEqual(parseCall(['a.md', '--estimate=T1=15', '--start=T1', '--add=Fix a=b=10']), parseCall(['a.md', '--estimate', 'T1=15', '--start', 'T1', '--add', 'Fix a=b=10']));
+    for (const [arg, word] of [['--start=', /--start needs a value/], ['--start=1', /T<n>/], ['--nope=1', /unknown flag --nope=1/]] as const)
+    {
+        const r = parseCall(['a.md', arg]);
+        assert.ok('refused' in r, arg);
+        assert.match(r.refused, word);
+    }
+});
+
 test('parseCall: refuses no plan, two plans, an unknown flag, a missing value, a bad id, a bad estimate and a control character', () =>
 {
     const bad = (argv: string[], word: RegExp): void =>

@@ -309,6 +309,47 @@ test('E2: an async arrow held in an object key is a project name, a type annotat
   silent(search(dir, 'react onChange event typescript type'));
 });
 
+test('B10-2: a path or a name is refused through the punctuation around it, a public question still passes', () => {
+  const dir = codeProject();
+  for (const query of ['why does it throw in src/pricing.js?', `${'.'.repeat(120000)}x applyDiscount`, 'src/pricing.js:42: boom', 'src\\pricing.js throws', 'why applyDiscount?', 'Book::applyDiscount rounds wrong'])
+    assert.equal(verdictOf(search(dir, query)), 'ask', query);
+  for (const query of ['why does fs.rmSync throw EBUSY?', 'next.js getServerSideProps: when?', 'List<OrderLine> in C#?']) silent(search(dir, query));
+});
+
+test('B10-1: a name the repository holds and never declares passes, one beside it that it declares is named alone', () => {
+  const dir = codeProject();
+  silent(search(dir, 'node maxRetries option'));
+  const reason = decision(search(dir, 'maxRetries applyDiscount clampPercent')).additionalContext;
+  assert.ok(reason.includes('Remove: applyDiscount, clampPercent.'), reason);
+});
+
+test('B10-6: a cwd in no repository, or one that is gone, is judged from the project root', () => {
+  const dir = codeProject();
+  const outside = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'data-class-out-')));
+  made.push(outside);
+  for (const cwd of [outside, path.join(outside, 'gone')])
+    assert.equal(verdictOf(run(dir, { cwd, tool_name: 'WebSearch', tool_input: { query: 'why does applyDiscount round' } })), 'ask', cwd);
+});
+
+test('B10-3: a UTF-16 export with 25 emails asks as its UTF-8 copy does', () => {
+  const text = Array.from({ length: 25 }, (_, i) => `Person ${i}\tperson${i}@acme-corp.io`).join('\r\n');
+  const dir = project({ 'people.txt': text, 'people16.txt': Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]) });
+  for (const file of ['people.txt', 'people16.txt']) assert.ok(decision(read(dir, file)).permissionDecisionReason.includes('25 emails'), file);
+});
+
+test('B10-4: a seat is denied with no word of the line that clears a file', () => {
+  const dir = csvProject();
+  const r = read(dir, 'docs/contract.pdf', { agent_id: 'seat-1' });
+  assert.equal(verdictOf(r), 'deny');
+  assert.ok(!blockText(r).includes('.sensitive-paths') && !blockText(r).includes("'!"), blockText(r));
+});
+
+test('B10-13: the prompt names the whole file, a full stop in its name included', () => {
+  const dir = project({ 'docs/Contract No. 12.pdf': 'pdf' });
+  const said = decision(read(dir, 'docs/Contract No. 12.pdf')).permissionDecisionReason;
+  assert.ok(said.includes('Read of docs/Contract No. 12.pdf: it is a business document'), said);
+});
+
 test('E2: the project\'s own code under public/ is searched, its vendored copies are not', () => {
   const dir = project({
     'public/app.js': 'function applyCoupon(code) { return code; }\n',

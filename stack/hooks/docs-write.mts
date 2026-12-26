@@ -1,12 +1,12 @@
 // docs-write.mts - the section writers: the base meta, the in-place write and the overlay write. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
-import { COMMENT, COVERS, MAX_SECTION_CHARS, STAMP, globList, key, matches, messageOf, norm, overlayOwner, overrideFiles, readMetaAt, safe, shownFrom } from './docs-base.mts';
+import { COMMENT, COVERS, MAX_SECTION_CHARS, STAMP, docLines, globList, keepEol, key, matches, messageOf, norm, overlayOwner, overrideFiles, readMetaAt, safe, shownFrom } from './docs-base.mts';
 import type { Meta, Section, SetResult } from './docs-base.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ensureHeadingAndId, sectionHash, sectionId, spliceSection } from './docs-sections.mts';
 import type { DocsCtx } from './docs-ctx.mts';
-import { branch, branchFiles, branchTip, git, gitVersioned, hasGit, inMainline, isMainline, mainlineRefs } from './docs-repo.mts';
+import { branch, branchFiles, branchTip, git, gitVersioned, hasGit, inMainline, isMainline, mainlineRefs, outOfTime } from './docs-repo.mts';
 import { docFiles, fileDomain, findFile, overlayDir, parseRef, relKey } from './docs-versioning.mts';
 import { notOwnedMatch, notOwnedOf, recomputed } from './docs-watch.mts';
 import { parse, sectionOverrides, sections } from './docs-read.mts';
@@ -32,7 +32,10 @@ export function metaFor(ctx: DocsCtx, b: string | null, ref: string, head: strin
 function writeBaseMeta(ctx: DocsCtx, dir: string, b: string | null, ref: string = 'HEAD') {
   const head = git(ctx, ['rev-parse', ref]);
   if (head && inMainline(ctx, head) && readMetaAt(dir)) return;
-  fs.writeFileSync(path.join(dir, 'BASE.json'), `${JSON.stringify(metaFor(ctx, b, ref, head), null, 2)}\n`);
+  const meta = metaFor(ctx, b, ref, head);
+  // A git call the time budget skipped or cut measured nothing: the snapshot on disk stays, and a later start takes it.
+  if (outOfTime(ctx)) return;
+  fs.writeFileSync(path.join(dir, 'BASE.json'), `${JSON.stringify(meta, null, 2)}\n`);
 }
 // Every live overlay is refreshed here, not just this branch's: a branch is only checked out again when someone works
 // on it, so a branch that committed after its sections were written would otherwise carry a snapshot from before
@@ -123,8 +126,8 @@ export function set(ctx: DocsCtx, ref: unknown, newText: unknown, expect?: strin
 function writeInPlace(ctx: DocsCtx, file: string, sec: string, text: string): SetResult {
   const raw = fs.readFileSync(file, 'utf8');
   const own = parse(ctx, file, raw).find((s) => s.id === `${key(file)}#${sec}`);
-  const next = own ? spliceSection(raw.split('\n'), own, text).join('\n') : `${norm(raw)}\n\n${norm(text)}\n`;
-  fs.writeFileSync(file, next);
+  const next = own ? spliceSection(docLines(raw), own, text).join('\n') : `${norm(raw)}\n\n${norm(text)}\n`;
+  fs.writeFileSync(file, keepEol(raw, next));
   const resolved = [];
   if (hasGit(ctx) && !gitVersioned(ctx) && isMainline(ctx, branch(ctx))) {
     const parts = overlayParts(ctx, file, sec);

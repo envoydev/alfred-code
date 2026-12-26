@@ -10,7 +10,8 @@ const require = createRequire(import.meta.url);
 // so is a sub-group word right before a verb that publishes nothing (`az repos policy approver-count create`, `tea releases
 // assets create`).
 // The verb slot also reads the lexicon's `shellVerbs` - short aliases (`tea pulls m`) keyed by the object's class.
-function classifyCli(c: Compiled, name: string, argv: string[]): ForgeResult | null {
+function classifyCli(c: Compiled, name: string, typed: string[]): ForgeResult | null {
+  const argv = name === 'gh' || name === 'glab' ? repoFlagLast(typed) : typed;
   const lead: string[] = [];
   for (const a of argv) { if (isFlag(a)) break; lead.push(a); }
   let i = 0;
@@ -66,6 +67,19 @@ function classifyCli(c: Compiled, name: string, argv: string[]): ForgeResult | n
     if (rest.some((a, k) => isFlag(a) && armedBy(c, tokens(a.replace(/=.*$/, ''))) && !off(k))) extra.armed = true;
   }
   return result(concept, 'known', 'shell', `${label}${cls !== verb.cls ? ` (${cls} by its flags)` : ''}`, extra);
+}
+// The argv with a repo flag that stands before the first other flag moved to its end: 'gh pr -R o/r merge 3' reads as 'gh pr merge 3 -R o/r'.
+function repoFlagLast(argv: string[]): string[] {
+  const words: string[] = [], flags: string[] = [];
+  let i = 0;
+  for (; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (a === '-R' || a === '--repo') flags.push(a, ...argv.slice(++i, i + 1));
+    else if (/^(?:-R.|--repo=)/.test(a)) flags.push(a);
+    else if (isFlag(a)) break;
+    else words.push(a);
+  }
+  return [...words, ...argv.slice(i), ...flags];
 }
 export function classifyShell(c: Compiled, raw: unknown, cwd?: string, pre?: ShellRead | null): ShellResults {
   let sw: typeof import('./shell-writes.mts');

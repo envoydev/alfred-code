@@ -27,11 +27,11 @@ const makeProject = (withGit: boolean): string => {
 const REPO = makeProject(true);
 const PLAIN = makeProject(false);
 
-const ask = (project: string, question: string): string => {
+const ask = (project: string, question: string, command = 'ls'): string => {
   const id = `r${++seq}`;
   const rows = [
     { type: 'user', message: { role: 'user', content: 'go' } },
-    { type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'ls' } }] } },
+    { type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } },
     { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } },
   ];
   const transcript = path.join(TMP, `t${seq}.jsonl`);
@@ -63,6 +63,19 @@ test('B5: the remote branch in a git repo still draws the remote-state note', ()
 
 test('B5: the other state words stay case-insensitive in a git repo', () => {
   assert.match(ask(REPO, 'Merged is not enough, wait for the pipeline?'), REMOTE_NOTE);
+});
+
+// Hooks audit 2026-12-25: git's own options stand before the subcommand (`git -C <dir> status`), and the read was not seen.
+test('a git read with options before its subcommand backs the ask; a git write with them does not', () => {
+  const LOCAL = 'Commit the staged diff now?';
+  const REMOTE = 'Merged already, go on?';
+  for (const command of ['git -C . status --short', 'git --no-pager diff --stat', 'git -c color.ui=false log -3', 'git -C "a b" --no-pager log -3', 'git --git-dir=.git status'])
+    assert.doesNotMatch(ask(REPO, LOCAL, command), ANY_NOTE, command);
+  for (const command of ['git -C . fetch origin', 'git --no-pager log origin/main -3'])
+    assert.doesNotMatch(ask(REPO, REMOTE, command), ANY_NOTE, command);
+  for (const command of ['git -C . commit -m x', 'git --no-pager stash', 'git -C status add a.ts', 'git --version'])
+    assert.match(ask(REPO, LOCAL, command), ANY_NOTE, command);
+  assert.match(ask(REPO, REMOTE, 'git -C . status'), REMOTE_NOTE, 'a local read backs no remote state');
 });
 
 test('B5: the remote branch in a folder with no git draws no remote-state note', () => {

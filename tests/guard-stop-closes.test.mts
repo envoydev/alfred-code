@@ -69,6 +69,25 @@ const askNote = (rows: Row[], questions: Row[]): string => {
 // A merge-or-wait ask, its recommended option first.
 const waitAsk = (question: string): Row[] => [{ question, options: [{ label: 'Wait (Recommended)', description: 'x' }, { label: 'Go now', description: 'y' }] }];
 
+// Hooks audit 2026-12-25: a name that opens with Other, a question mark of another script, and four tools that only read.
+test('an option named Other Income is no pointer at the free-text row', () => {
+  const ask = (label: string) => run({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Where does the refund go?', header: 'Refund', options: [{ label, description: 'x' }, { label: 'Skip', description: 'y' }] }] } }).stdout.includes('to type into Other');
+  for (const label of ['Book it in Other Income (Recommended)', 'Show it under Sales and in Other Fees (Recommended)']) assert.strictEqual(ask(label), false, label);
+  for (const label of ['Type the account in Other (Recommended)', 'Name one via Other, then go on (Recommended)']) assert.strictEqual(ask(label), true, label);
+});
+test('a turn that answers a question through the task list or an MCP resource is read-only', () => {
+  const asked = 'Show me the merge order';
+  const answer = 'Tickets 1 and 2 are already merged, and ticket 3 is committed on `tasks/t3` waiting for its PR.\n\n1. Merge the ticket 3 PR.';
+  for (const name of ['TaskList', 'TaskGet', 'ListMcpResourcesTool', 'ReadMcpResourceTool'])
+    assert.strictEqual(over([typed(asked), call(`q-${name}`, name, {}), result(`q-${name}`, 'ok')], answer).status, 0, name);
+  assert.strictEqual(over([typed(asked), call('q-w', 'TaskUpdate', { taskId: '1', status: 'completed' }), result('q-w', 'ok')], answer).status, 2, 'an update is work');
+});
+test('a close that ends on a full-width or Arabic question mark is a question in prose', () => {
+  const edited = (text: string) => over([typed('Migrate the importer'), call('q-e', 'Edit', { file_path: 'a.ts', old_string: 'a', new_string: 'b' }), result('q-e', 'ok')], text).status;
+  for (const text of ['\u5bfc\u5165\u5668\u5df2\u8fc1\u79fb\u3002\u5bfc\u51fa\u5668\u4e5f\u8981\u8fd9\u6837\u5417\uff1f', '\u062a\u0645 \u0627\u0644\u0646\u0642\u0644. \u0647\u0644 \u0623\u0646\u0642\u0644\u061f']) assert.strictEqual(edited(text), 2, text);
+  assert.strictEqual(edited('\u5bfc\u5165\u5668\u5df2\u8fc1\u79fb\u3002'), 0, 'a statement in the same script');
+});
+
 test('C15: the offer shapes the audit measured unheld are stops', () => {
   for (const [text, why] of [
     ["The 81 changed files are ready for you to review on develop. Say 'commit' when you want them committed.", '5e550037: asked 64 minutes later whether anything was left'],
@@ -310,6 +329,19 @@ test("SD10: an answer just given does not exempt a close handing the user a new 
   assert.strictEqual(over(turn(), close2).status, 2, 'a finished step handing the user a new run-and-report action stays held');
   assert.strictEqual(over(turn(), 'Committed. Tell me when you want it pushed.').status, 0, 'a wait on the decision just made stays exempt');
   assert.strictEqual(over(turn(), "Done - the answer is recorded and nothing else is owed.").status, 0, 'a plain acknowledgement stays exempt');
+});
+
+// Hooks audit 2026-12-25: a lookup through LSP and a PowerShell read cmdlet are reads as Grep and `cat` are.
+test('an answer from LSP or PowerShell reads is read-only; a cmdlet that writes, or one holding a script block, is work', () => {
+  const answer = 'Tickets 1 and 2 are already merged, and ticket 3 is committed on `tasks/t3` waiting for its PR.\n\n1. Merge the ticket 3 PR.';
+  const after = (name: string, input: Row) => { const id = `ro${++seq}`; return over([typed('Show me the merge order'), call(id, name, input), result(id, 'ok')], answer).status; };
+  const ps = (command: string) => after('PowerShell', { command });
+  assert.strictEqual(after('LSP', { operation: 'findReferences', filePath: 'a.ts', line: 1, character: 1 }), 0, 'an LSP lookup');
+  for (const command of ['Get-Content src\\a.ts', 'Get-ChildItem src | Select-Object -First 5', "Select-String -Path a.ts -Pattern 'x'", 'Test-Path a.ts; Write-Output done'])
+    assert.strictEqual(ps(command), 0, `a read: ${command}`);
+  for (const command of ['Set-Content a.ts x', 'Get-ChildItem build | Remove-Item', 'Get-ChildItem | ForEach-Object { Remove-Item $_ }', 'Get-Content (New-Item a.ts)', 'Select-Object { Remove-Item a.ts }',
+    'Get-Content a.ts > b.ts', 'Get-Content a.ts | Out-File b.ts', 'Format-Volume -DriveLetter D', 'test-all'])
+    assert.strictEqual(ps(command), 2, `work: ${command}`);
 });
 
 // 5e550009: 'Show me the merge order as sentences' - a read-only survey and a list opening on a user-owned state.

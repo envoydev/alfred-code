@@ -22,7 +22,7 @@ export function runStartMs(ctx: StopContractContext) {
   } catch { return 0; }
 }
 
-// This session's file in the hook-blocks ledger, where the block telemetry above writes its rows.
+// This session's file in the hook-blocks ledger, where the block telemetry of the command file writes its rows.
 export function hookBlocksFile(ctx: StopContractContext) {
   const root = process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || process.cwd();
   const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, ctx.docsRootEnv(), 'hook-blocks'); } })();
@@ -463,6 +463,7 @@ export function readOnlyCommand(ctx: StopContractContext, command: unknown, dept
     }
     if (head === 'sed') return !words.some((w) => /^-[a-zA-Z]*i|^--in-place/.test(w));
     if (head === 'find') return !words.some((w) => /^-(?:delete|exec|execdir|ok|okdir|fprint\w*|fls)$/.test(w));
-    return READ_HEAD_RE.test(head);
+    // a script block or a parenthesis after a cmdlet can hold any command
+    return READ_HEAD_RE.test(head) && !(head.includes('-') && /[({]/.test(s));
   });
 }

@@ -237,6 +237,10 @@ test('a malformed lexicon overlay is named to the user at start, once - the line
   const start = JSON.parse(runHook(dir, { hook_event_name: 'SessionStart', source: 'startup' }, env).stdout);
   assert.match(start.systemMessage, /forge-lexicon\.json overlay at .* is not valid JSON .* ignored, the base vocabulary applies/);
   assert.match(start.hookSpecificOutput.additionalContext, /^Forge: gitlab\.com \(gitlab\)/);
+  const sub = path.join(dir, 'web');
+  fs.mkdirSync(sub);
+  const below = JSON.parse(runHook(sub, { hook_event_name: 'SessionStart', source: 'startup' }, env).stdout);
+  assert.strictEqual(below.systemMessage, start.systemMessage, 'a session in a folder below the root hears it too');
   const seat = JSON.parse(runHook(dir, { hook_event_name: 'SubagentStart', agent_id: 'a1' }, env).stdout);
   assert.strictEqual(seat.systemMessage, undefined);
   fs.writeFileSync(path.join(dir, '.alfred', 'forge-lexicon.json'), JSON.stringify({ verbs: { merge: ['ship'] } }));

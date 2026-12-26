@@ -195,6 +195,20 @@ test('compact-state: a Windows plan path - backslashes, as Claude Code writes fi
     p.run({ hook_event_name: 'PreCompact', trigger: 'auto', transcript_path: tp });
     assert.match(fs.readFileSync(p.state, 'utf8'), /^live plan: C:\\r\\\.alfred\\docs\\plans\\2026-10-11-live\.md$/m);
 });
+// Audit 2026-12-25 B11-7: the path was cut at its last space or quote, so a resume was sent to a file that is not there.
+test('compact-state: a plan path with a space or an apostrophe is named whole', () =>
+{
+    const live = (name: string, input: Row) =>
+    {
+        const p = project();
+        p.run({ hook_event_name: 'PreCompact', trigger: 'auto', transcript_path: p.transcript([toolUse(name, input)]) });
+        return /^live plan: (.*)$/m.exec(fs.readFileSync(p.state, 'utf8'))?.[1];
+    };
+    for (const file of ['/r/My Project/.alfred/docs/plans/csv export.md', '/r/o\'neil/plans/csv.md', 'C:\\r\\My Project\\plans\\csv.md']) assert.strictEqual(live('Edit', { file_path: file }), file);
+    assert.strictEqual(live('Bash', { command: 'cat "/r/My Project/plans/csv.md" | head' }), '/r/My Project/plans/csv.md');
+    assert.strictEqual(live('Bash', { command: 'cat docs/plans/a.md && cat docs/plans/b.md' }), 'docs/plans/b.md');
+    assert.strictEqual(live('Bash', { command: 'git commit -m "add docs/plans/a.md"' }), 'docs/plans/a.md');
+});
 test('compact-state: compact-points.json is read from state/sessions/, else from the legacy flow/ (2.8.0)', async () =>
 {
     const p = project();

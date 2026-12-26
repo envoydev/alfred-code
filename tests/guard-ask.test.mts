@@ -109,6 +109,16 @@ test('blockVerdict: Held once is dropped too, and a long first sentence is cappe
     assert.strictEqual(long[kept.length], ' ', 'the cut falls on a word boundary');
 });
 
+// Audit 2026-12-25 B10-13: the prompt ended inside the file's name.
+test('blockVerdict: a full stop inside the call\'s own file or folder name ends no sentence', () =>
+{
+    const line = (tool_input: Record<string, unknown>, reason: string) => blockVerdict({ tool_name: 'Read', tool_input }, reason, { env: {}, guard: 'guard-x' }).hookSpecificOutput.permissionDecisionReason.split('\n')[0];
+    assert.strictEqual(line({ file_path: '/w/Contract No. 12.pdf' }, 'Read of Contract No. 12.pdf asks. Then more.'), 'alfred-code guard-x: Read of Contract No. 12.pdf asks.');
+    assert.strictEqual(line({ file_path: 'C:\\w\\St. J. Smith\\a.pdf' }, 'Read of St. J. Smith/a.pdf asks. Then more.'), 'alfred-code guard-x: Read of St. J. Smith/a.pdf asks.');
+    assert.strictEqual(line({ notebook_path: '/w/v. 2.ipynb' }, 'Edit of v. 2.ipynb! Then more.'), 'alfred-code guard-x: Edit of v. 2.ipynb!');
+    assert.strictEqual(line({ file_path: '/w/a.pdf' }, 'Read of a.pdf asks. Then more.'), 'alfred-code guard-x: Read of a.pdf asks.');
+});
+
 test('blockVerdict: a reason with leading blanks still loses its Blocked lead', () =>
 {
     const v = blockVerdict(bash(), '  \n Blocked: lead space. Next.', { env: {}, guard: 'guard-x' });

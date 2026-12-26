@@ -2,6 +2,7 @@
 // A part of that command: it keeps no per-run state, reads the cell where it needs the run, and does no work at load.
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import type { Span, SpanFile } from './guard-read-whole-file-types.mts';
+import { wordOf, wordsIn } from './guard-read-whole-file-base.mts';
 import { BIG_BYTES } from './guard-read-whole-file-constants.mts';
 import { wholeFiles } from './guard-read-whole-file-verbs.mts';
 
@@ -93,7 +94,7 @@ export function segmentSpan(seg: string, fseg: string): { printed: (lc: number) 
 export function spanFiles(seg: string, fseg: string): SpanFile[] {
   const out: SpanFile[] = [];
   for (const [raw] of pipeStagesOf(seg, fseg)) {
-    const words = raw.trim().match(/"[^"]*"|'[^']*'|\S+/g) || [];
+    const words = wordsIn(raw);
     const k = guardReadWholeFileState.commandIndex(words);
     const own = words.slice(k);
     const verb = String(own[0] || '').replace(/^.*[\\/]/, '').toLowerCase();
@@ -102,7 +103,7 @@ export function spanFiles(seg: string, fseg: string): SpanFile[] {
     const ops = [];
     for (let i = 1; i < own.length; i++) {
       if (/^#/.test((own[i] as string))) break; // a comment ends the words the command runs
-      const w = (own[i] as string).replace(/^["']|["']$/g, '');
+      const w = wordOf(own[i]);
       if (valued.test(w)) { i++; continue; }
       if (/^\d*[<>]/.test(w)) { if (/^\d*[<>]+&?$/.test(w)) i++; continue; }
       if (w.startsWith('-')) continue;

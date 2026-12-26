@@ -90,7 +90,7 @@ function parseGitArgs(args: string[], spec: GitSpec)
     return { entries, pos, paths, has, values, count };
 }
 
-// What ONE git call would destroy, as a plan the loss reader in main() answers - or null when the call
+// What ONE git call would destroy, as a plan `readLoss` (below) answers - or null when the call
 // is no destructive form at all. `isRev(word)` says whether a word names a commit or tree: git's own
 // rule for `checkout <tree-ish> <paths>` written without `--`.
 export function gitPlan(verb: string, args: string[], isRev: (word: string) => boolean): Plan | null

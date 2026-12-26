@@ -98,10 +98,11 @@ export function parseCall(argv: string[]): Parsed
     {
         const arg = argv[i] ?? '';
         if (!arg.startsWith('--')) { plans.push(arg); continue; }
-        const name = arg.slice(2);
+        const joined = arg.indexOf('=');
+        const name = joined < 0 ? arg.slice(2) : arg.slice(2, joined);
         if (!VALUE_FLAGS.includes(name)) return { refused: `unknown flag ${arg} - usage: ${USAGE}` };
-        const value = argv[++i];
-        if (value === undefined || value.startsWith('--')) return { refused: `${arg} needs a value` };
+        const value = joined < 0 ? argv[++i] : arg.slice(joined + 1);
+        if (value === undefined || value === '' || value.startsWith('--')) return { refused: `--${name} needs a value` };
         if (name === 'now')
         {
             if (Number.isNaN(Date.parse(value))) return { refused: `--now is not a time: ${value}` };

@@ -216,6 +216,19 @@ test('the lock: held past 1.5 s fails, older than 5 s is broken (AC8)', () =>
     assert.ok(!fs.existsSync(lock));
 });
 
+test('the lock: a dead one that cannot be removed is given up on, never looped over', () =>
+{
+    const { reg } = freshReg();
+    const lock = path.join(reg.dir, `AGENT-CAP-${reg.sid}.lock`);
+    fs.mkdirSync(path.join(lock, 'held'), { recursive: true });
+    const old = (Date.now() - 60 * 1000) / 1000;
+    fs.utimesSync(lock, old, old);
+    const script = `const cap = require(${JSON.stringify(path.join(HOOKS, 'agent-cap.mts'))}); console.log(JSON.stringify(cap.withLock(${JSON.stringify(reg)}, () => 1)));`;
+    const ran = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 20 * 1000 });
+    assert.strictEqual(ran.signal, null, 'it answers inside its own wait');
+    assert.strictEqual(ran.stdout.trim(), '{"ok":false}', ran.stderr);
+});
+
 // CI on windows-2025, 2026-10-27: 8 dispatches at cap 5 let 6 through. A lock another process is deleting while a third
 // stats it sits 'delete pending' on Windows, and an exclusive create of it fails EPERM (EBUSY on a sharing violation),
 // not EEXIST - read as 'no lock to take', the dispatch passed unjudged. Both wait like a held lock.

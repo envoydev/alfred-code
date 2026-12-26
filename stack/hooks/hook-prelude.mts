@@ -34,7 +34,7 @@
 // GATE 5 - the hook profile. The core entry's `hook_profile` userConfig (minimal / standard / strict,
 // set in /config and stored in the ACCOUNT settings' `pluginConfigs` - never a project file) reaches
 // every plugin hook as CLAUDE_PLUGIN_OPTION_HOOK_PROFILE. `minimal` keeps the four PROTECTIVE guards
-// only; `standard`, absent or anything unknown is today's set; `strict` is standard with the seeded-off
+// and the rule loader (rules-session) only; `standard`, absent or anything unknown is today's set; `strict` is standard with the seeded-off
 // switches that are safe on read as on (STRICT_ON - the Stop build check). The project's csv still wins:
 // a hook it names stays off under every profile. A copied hook gets no option variable, so it reads
 // as standard.
@@ -42,7 +42,7 @@
 // GATE 6 - a Cursor host. Cursor loads Claude Code hooks by default (a compatibility toggle) and turns a
 // Claude Stop block into an automatic follow-up with no loop limit, so a hook that asks or blocks can loop
 // a Cursor session forever. Under a Cursor PAYLOAD (cursorHost: a `cursor_version` field, or a camelCase
-// event name - Claude's are PascalCase) only the four PROTECTIVE guards run; every other hook stands down
+// event name - Claude's are PascalCase) only the four PROTECTIVE guards and rules-session run; every other hook stands down
 // silently and writes no ledger row, as under GATE 4. Judged from the payload ALONE, never from the
 // environment: a `claude` session in Cursor's integrated terminal inherits Cursor's variables and keeps
 // every hook. A hook makes the check itself, right after it parsed its own payload (cursorStandDown), so no
@@ -85,6 +85,8 @@ export function blockingStdio(streams: Blockable[] = [process.stdout, process.st
     }
 }
 blockingStdio();
+// Why no fresh-session ask is made for this payload, else '': the project's variable (the mode file's, as the loader set it),
+// then auto-run for this prompt - the typed line first (autoRunFor). The v1 session switch file is gone (mode commands v2).
 export function compactCause(input?: Payload | null, env: Env = process.env, flags: ModeFlags | null = null): string
 {
     try

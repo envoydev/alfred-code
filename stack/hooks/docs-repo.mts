@@ -41,6 +41,8 @@ export const budgetMs = (ctx: DocsCtx, own: number = GIT_TIMEOUT_MS): number => 
   return Math.min(own, left);
 };
 
+// A git call its timeout cut, the budget's or its own: the answer is a guess, and the caller hears of it.
+export const noteTimeout = (ctx: DocsCtx, error: unknown): void => { if (timedOut(error)) ctx.OUT_OF_TIME = true; };
 export const git = (ctx: DocsCtx, args: string[], { raw = false, ...opts }: { raw?: boolean, timeout?: number, env?: NodeJS.ProcessEnv, input?: string, stdio?: import('child_process').StdioOptions } = {}): string | null => {
   const timeoutMs = budgetMs(ctx, opts.timeout || GIT_TIMEOUT_MS);
   if (!timeoutMs) return null;
@@ -48,7 +50,7 @@ export const git = (ctx: DocsCtx, args: string[], { raw = false, ...opts }: { ra
     // quotePath off: a non-ASCII path arrives as written, not octal-escaped; maxBuffer: ls-files on a big tree passes the 1MB default
     const out = execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', ...args], { cwd: ctx.ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, ...opts, timeout: timeoutMs, env: { ...((opts && opts.env) || process.env), GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true });
     return raw ? out : out.trim(); // porcelain rows start with a status column that may be a space
-  } catch (e) { if (timedOut(e) && ctx.DEADLINE !== null) ctx.OUT_OF_TIME = true; return null; }
+  } catch (e) { noteTimeout(ctx, e); return null; }
 };
 // A repo with no commit yet has no HEAD to resolve, but HEAD still names its branch: without the symbolic-ref read a
 // first `set` there went to `.branches/null`, an overlay no reader serves (found by the C27 temp-project matrix, 2026-10-20).
@@ -67,8 +69,8 @@ function rootIgnored(ctx: DocsCtx) {
   if (ctx.IGNORED_CACHE === undefined) { const rel = docsRel(ctx); ctx.IGNORED_CACHE = Boolean(rel) && git(ctx, ['check-ignore', '-q', '--', `${rel}/`]) !== null; }
   return ctx.IGNORED_CACHE;
 }
-// The ONE rule for an ABSENT declaration, shared with both installer seeds and stamp-docs-root.js (a table-driven test
-// runs all four over the same repos): the docs are kept out of git - 'local' - only when no domain is tracked AND
+// The ONE rule for an ABSENT declaration, shared with the installer's seed (scripts/install/docs.mts) and stamp-docs-root.js
+// (tests/docs-versioning-rule.test.mts runs all three over the same repos): the docs are kept out of git - 'local' - only when no domain is tracked AND
 // either (a) a domain exists, or (b) git ignores the docs root. Everything else is 'git', a fresh project whose docs
 // root is not ignored included: its docs will be committed with the code unless someone says otherwise. A tracked
 // domain wins over an ignored root - a doc force-added under an ignore pattern is committed all the same.
@@ -107,7 +109,7 @@ export function isMainline(ctx: DocsCtx, b: string | null) {
   if (ctx.MAINLINE_CACHE.has(b)) return ctx.MAINLINE_CACHE.get(b);
   const names = MAINLINE.slice();
   const originHead = git(ctx, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
-  if (originHead) names.push((originHead.split('/').pop() as string));
+  if (originHead) names.push(originHead.slice(originHead.indexOf('/') + 1)); // past the remote's name: a branch name can hold a '/'
   const result = names.includes(b);
   ctx.MAINLINE_CACHE.set(b, result);
   return result;
@@ -135,7 +137,11 @@ export function branchFiles(ctx: DocsCtx, base: string | null, ref: string = 'HE
 }
 export const isAncestor = (ctx: DocsCtx, sha: string, ref: string) => {
   const k = `${sha}..${ref}`;
-  if (!ctx.ANCESTRY.has(k)) ctx.ANCESTRY.set(k, spawnSync('git', ['-c', 'core.fsmonitor=false', 'merge-base', '--is-ancestor', sha, ref], { cwd: ctx.ROOT, timeout: budgetMs(ctx) || 1, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }).status === 0);
+  if (!ctx.ANCESTRY.has(k)) {
+    const r = spawnSync('git', ['-c', 'core.fsmonitor=false', 'merge-base', '--is-ancestor', sha, ref], { cwd: ctx.ROOT, timeout: budgetMs(ctx) || 1, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true });
+    noteTimeout(ctx, r.error);
+    ctx.ANCESTRY.set(k, r.status === 0);
+  }
   return ctx.ANCESTRY.get(k);
 };
 const isCommit = (ctx: DocsCtx, sha: string | null | undefined) => {
@@ -146,12 +152,18 @@ const isCommit = (ctx: DocsCtx, sha: string | null | undefined) => {
 // Has this commit already reached mainline? Measured against every mainline ref that exists, so the answer does not
 // depend on which branch the session happens to sit on.
 export const inMainline = (ctx: DocsCtx, sha: string) => mainlineRefs(ctx).some((ref) => isAncestor(ctx, sha, ref));
-export const branchTips = (ctx: DocsCtx): Map<string, string> => (ctx.TIPS_CACHE || (ctx.TIPS_CACHE = new Map((git(ctx, ['for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads']) || '')
-  .split('\n').filter(Boolean).map((row) => [row.slice(0, row.lastIndexOf(' ')), row.slice(row.lastIndexOf(' ') + 1)]))));
-export const liveBranches = (ctx: DocsCtx) => new Set([...branchTips(ctx).keys()].map(safe));
+// Null is no answer: git failed or was cut. It is never 'no branches', so nothing is deleted or folded on it.
+export function branchTips(ctx: DocsCtx): Map<string, string> | null {
+  if (ctx.TIPS_CACHE === undefined) {
+    const rows = git(ctx, ['for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads']);
+    ctx.TIPS_CACHE = rows === null ? null : new Map(rows.split('\n').filter(Boolean).map((row) => [row.slice(0, row.lastIndexOf(' ')), row.slice(row.lastIndexOf(' ') + 1)]));
+  }
+  return ctx.TIPS_CACHE;
+}
+export const liveBranches = (ctx: DocsCtx): Set<string> | null => { const tips = branchTips(ctx); return tips && new Set([...tips.keys()].map(safe)); };
 // The branch's ref while it still exists. BASE.json is a snapshot, the ref is the branch itself: a snapshot taken
 // before the branch's first commit says head === base forever, and only the ref can correct it.
-export const branchTip = (ctx: DocsCtx, meta: Meta | null | undefined) => (meta && meta.branch ? branchTips(ctx).get(meta.branch) || null : null);
+export const branchTip = (ctx: DocsCtx, meta: Meta | null | undefined) => (meta && meta.branch ? branchTips(ctx)?.get(meta.branch) || null : null);
 export const isShallow = (ctx: DocsCtx) => (ctx.SHALLOW_CACHE === undefined ? (ctx.SHALLOW_CACHE = git(ctx, ['rev-parse', '--is-shallow-repository']) === 'true') : ctx.SHALLOW_CACHE);
 
 // Direct proof that a branch was merged: a commit in mainline's history names the branch's tip as a parent other
@@ -172,6 +184,8 @@ const onMainlineFirstParent = (ctx: DocsCtx, sha: string, base: string) => {
 // when a merge commit here names its tip.
 export function mergedBranches(ctx: DocsCtx): { name: string, branch: string, how: string }[] {
   if (!hasGit(ctx) || gitVersioned(ctx) || isShallow(ctx)) return [];
+  // With no list of branches a live one reads as deleted, and its last recorded commit as all it did.
+  if (overlayNames(ctx).length > 0 && branchTips(ctx) === null) return [];
   const here = branch(ctx) || '';
   const current = safe(here);
   const out = [];
@@ -204,5 +218,6 @@ export function mergedBranches(ctx: DocsCtx): { name: string, branch: string, ho
       && isAncestor(ctx, tip, 'HEAD') && !onMainlineFirstParent(ctx, tip, meta.base) && mergedInto(ctx, tip);
     if (ancestor || landed || byMerge) out.push({ name, branch: meta.branch || name, how: ancestor ? 'ancestor' : landed ? 'blobs' : 'merge' });
   }
-  return out;
+  // One call cut, and 'the file is gone at HEAD' may be that call's silence: a promote deletes the overlay it folds in.
+  return outOfTime(ctx) ? [] : out;
 }

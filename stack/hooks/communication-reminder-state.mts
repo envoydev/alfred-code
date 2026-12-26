@@ -3,5 +3,6 @@
 import type { HookPayload } from './communication-reminder-types.mts';
 export type CommunicationReminderState = {
   payload: HookPayload;
+  harnessPrompt?: (prompt: unknown) => boolean;   // hook-prelude.mts harnessPrompt, set by the command file for the transcript rows
 };
 export const communicationReminderState = {} as CommunicationReminderState;

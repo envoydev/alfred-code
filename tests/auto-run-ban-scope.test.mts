@@ -104,6 +104,12 @@ test('a stop holds, and is not standing', () =>
     assert.deepStrictEqual(STOPS.filter((text) => !heard(text).stop || heard(text).standing || heard(text).releases), []);
 });
 
+test('a short please hides no stop, and ends none', () =>
+{
+    assert.deepStrictEqual(['pls stop', 'ok pls stop', 'plz wait', 'stop pls'].filter((text) => !heard(text).stop), []);
+    assert.deepStrictEqual(['pls fix the header', 'pls fix the header, the pause button stays small'].filter((text) => heard(text).stop || heard(text).releases), []);
+});
+
 test('an ordinary prompt holds nothing', () =>
 {
     assert.ok(NOTHING.length >= 40);

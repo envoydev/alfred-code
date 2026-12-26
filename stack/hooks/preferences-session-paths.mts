@@ -28,7 +28,7 @@ export const posix = (p: string) => p.split(path.sep).join('/');
 const under = (rel: string, dir: string | null | undefined) => !!dir && (fold(rel) === fold(dir) || fold(rel).startsWith(`${fold(dir)}/`));
 export const safe = (s: unknown) => String(s || 'nosession').replace(/[^\w.-]/g, '_').slice(-80);
 export const squash = (t: unknown) => String(t || '').replace(/\s+/g, ' ').trim();
-// The docs engine's glob, the same spelling (docs.js globRe): a bare `*` stops at one segment, `**` crosses them.
+// The docs engine's glob, the same spelling (docs-base.mts globRe): a bare `*` stops at one segment, `**` crosses them.
 export const globRe = (g: string) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')).join('.*')}$`);
 
 // ---- where the docs are -------------------------------------------------------------------------------------------

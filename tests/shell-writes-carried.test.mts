@@ -245,6 +245,16 @@ test('scanShell: a write that only bash\'s reading of an echo carries is a targe
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// Audit 2026-12-25 B6-3: bash takes the word after `-O` as a shopt name. The reader took it for the script file, so the `-c` after it
+// carried nothing: `bash -O extglob -c 'rm -rf ~'` passed every guard.
+test('carriedScripts: a shopt name after -O is no script file, so the -c after it is read', () => {
+  for (const c of ["bash -O extglob -c 'git push'", "bash +O extglob -c 'git push'", "bash -e -O extglob -O globstar -c 'git push'", "bash -O extglob <<< 'git push'"])
+    assert.deepStrictEqual(r11Carried(c).map((t) => t.trim()), ['git push'], c);
+  for (const c of ["bash -ceo pipefail 'git push'", "bash -c -e 'git push'", "sh -c -- 'git push'", "bash -c -o pipefail 'git push'", "zsh -O -c 'git push'", "zsh -Oc 'git push'"])
+    assert.deepStrictEqual(r11Carried(c), ['git push'], c);
+  for (const c of ["bash -O extglob -n -c 'git push'", "bash -c -n 'git push'", 'bash -c'])
+    assert.deepStrictEqual(r11Carried(c), [], `${c} runs nothing`);
+});
 // The full suite after review 13: the source-protocol snippet's `for T in git tr cut mktemp node; do command -v "$T"`
 // read as an unknown git call once a loop name took its list - and gated the snippet every session runs as a push.
 // `command -v` / `-V` looks a name up and runs nothing; the words after it are names.
@@ -256,4 +266,57 @@ test('gitText: command -v and -V look a name up and run nothing, a loop name inc
     assert.ok(r11Read(c), c);
   assert.strictEqual(shell.commandIndex(['command', '-v', 'rm']), 0, 'the rm and read guards\' walker: the lookup is the command');
   assert.strictEqual(shell.commandIndex(['command', '-p', 'rm', '-rf', 'x']), 2, 'command -p still runs its word');
+});
+
+// Audit 2026-12-25 B6-8 and B6-9: any short option with an `n` in it read as a dry run, a joined `-f` named no file, and the
+// value `make clean DIR=...` gives was dropped, so the recipe was judged by the file's own.
+test('carriedScripts: make reads a joined option and a variable of the command line', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'make-'));
+  fs.writeFileSync(path.join(dir, 'Makefile'), 'DIR = build\nOUT = $(DIR)/out\nclean:\n\trm -rf $(OUT)\n');
+  fs.writeFileSync(path.join(dir, 'main.mk'), 'clean:\n\techo main\n');
+  const read = (c: string) => shell.carriedScripts(c, { cwd: dir, files: true }).map((s) => s.text.replace(/^\( | \)$/g, ''));
+  for (const c of ['make clean', 'make -Oline clean', 'make -Iinc clean', 'make -j4 -k clean']) assert.deepStrictEqual(read(c), ['rm -rf build/out'], c);
+  for (const c of ['make clean DIR=../sib', 'make DIR=../sib clean']) assert.deepStrictEqual(read(c), ['rm -rf ../sib/out )\n( rm -rf build/out'], `${c}: the file's own value stays judged`);
+  assert.deepStrictEqual(read('make -fmain.mk clean'), ['echo main']);
+  for (const c of ['make -n clean', 'make -sn clean', 'make -nk clean', 'make --dry-run clean']) assert.deepStrictEqual(read(c), [], c);
+});
+
+// Audit 2026-12-25 B6-6: an option between `run` and the script's name was read as the script, and `build` as a command of pnpm's
+// and yarn's own (it is bun's), so the script behind each ran unread while `npm run build` was read.
+test('carriedScripts: a package script is read whichever way its call is spelled', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'pkg-'));
+  fs.mkdirSync(path.join(dir, 'packages', 'a'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ workspaces: ['packages/*'], scripts: { build: 'echo root' } }));
+  fs.writeFileSync(path.join(dir, 'packages', 'a', 'package.json'), JSON.stringify({ name: 'a', scripts: { build: 'echo a' } }));
+  const read = (c: string) => shell.carriedScripts(c, { cwd: dir, files: true }).map((s) => s.text);
+  for (const c of ['npm run build', 'npm run -s build', 'npm run --silent build', 'npm run --if-present build', 'pnpm run build', 'pnpm build', 'yarn build', 'yarn run --silent build', 'bun run build'])
+    assert.deepStrictEqual(read(c), ['echo root'], c);
+  for (const c of ['npm -w a run build', 'npm run -w a build', 'npm run --workspace=a build', 'pnpm --filter a build', 'yarn workspace a build'])
+    assert.deepStrictEqual(read(c), ['echo a'], c);
+  for (const c of ['npm run build -w a', 'npm run build --workspace a', 'npm run build --prefix packages/a'])
+    assert.deepStrictEqual(read(c), ['echo root', 'echo a'], `${c}: the package the call stands in stays judged`);
+  const run = shell.newRun();
+  shell.carriedScripts('npm -w nosuch run build', { cwd: dir, files: true, run });
+  assert.strictEqual(run.unread.length, 1, 'a name no package has stays unread');
+  assert.deepStrictEqual(read('npm run build x -w a -- -y'), ["echo root 'x' '-y'", "echo a 'x' '-y'"], 'the words for the script, not the options npm reads');
+  // npm runs the script of the package the call stands in, whatever these options say
+  for (const c of ['npm run build -r', 'npm run build --recursive', 'npm run build --filter=nosuch', 'npm run build --dir=/tmp', 'npm run build --cwd=/tmp'])
+    assert.deepStrictEqual(read(c), ['echo root'], c);
+  for (const c of ['npm run --filter=nowhere build', 'npm run --dir=packages/a build', 'npm -r run build', 'npm --recursive run build', 'npm --dir=/tmp run build', 'npm run -- build', 'npm --workspaces=false run build'])
+    assert.ok(read(c).includes('echo root'), c);
+  assert.ok(read('npm run --dir=/tmp build -w a').includes('echo a'), 'an option npm does not know beside one it does');
+  assert.deepStrictEqual(read('npm run build --dir /tmp -F nosuch'), ["echo root '/tmp' 'nosuch'"], 'words for the script');
+  assert.deepStrictEqual(read('npm run build --prefix /nowhere'), ['echo root'], 'a folder with no package.json');
+  for (const c of ['npm run build --workspaces', 'npm run build -ws -iwr', 'npm run build --workspaces=false', 'npm -- run build -ws'])
+    assert.deepStrictEqual(read(c), ['echo root', 'echo a'], c);
+  assert.deepStrictEqual(read('npm -w a run build --prefix sub'), ['echo a'], 'the workspace named before stays judged');
+  const early = shell.newRun();
+  shell.carriedScripts('npm -w nosuch run build --prefix a', { cwd: dir, files: true, run: early });
+  assert.strictEqual(early.unread.length, 1, 'a name left unread without the option stays unread');
+  // a set of packages, and a name this reader does not place: every script there is, never a call left unread
+  const sets = shell.newRun();
+  for (const c of ["pnpm --filter 'a...' build", "pnpm run --filter './packages/*' build", "pnpm --filter '@x/*' build", 'npm run build -w nosuch'])
+    assert.deepStrictEqual(shell.carriedScripts(c, { cwd: dir, files: true, run: sets }).map((s) => s.text), ['echo root', 'echo a'], c);
+  assert.deepStrictEqual(sets.unread, []);
+  for (const c of ['bun build', 'npm run', 'npm run -s', 'npm build', 'pnpm install']) assert.deepStrictEqual(read(c), [], c);
 });

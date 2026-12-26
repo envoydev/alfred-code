@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import pathMod from 'node:path';
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import { createRequire } from 'node:module';
-import { isVar } from './guard-read-whole-file-base.mts';
+import { isVar, wordOf, wordsIn } from './guard-read-whole-file-base.mts';
 const require = createRequire(import.meta.url);
 
 // A pattern that matches the empty string matches every line: `^`, `.*`, `\s?`, an empty alternative.
@@ -52,8 +52,10 @@ const SHELL_RUNS = /\b(?:bash|sh|zsh|dash|ksh|fish|su|script|pwsh|powershell)\b/
 // print, as `cat a > b` does - the segment cuts split it at its own `;`, so the `cat` inside read as a dump. The spans
 // [open, close, target] of each such group on the quote-filled text; a terminal device or an fd target (`>&2`) still prints, and a
 // substitution's parens (`$(`, `<(`, `>(`, `=(`, `((`) open no group.
-const GROUP_TO_FILE = /^[ \t]*(?:1|&)?>>?[ \t]*(?!&)([^\s;&|<>()]+)/;
-const TERMINAL_OUT = /^\/dev\/(?:std(?:out|err)|tty|fd\/[12])$|^\/proc\/self\/fd\/[12]$/;
+// PowerShell writes the same copy with a last stage: `(Get-Content a.cs) -replace 'x','y' | Set-Content a.cs`.
+const GROUP_TO_FILE = /^[ \t]*(?:1|&)?>>?[ \t]*(?!&)([^\s;&|<>()]+)|^[^;&\n]{0,400}\|\s*(?:set-content|add-content|out-file|out-null)\b/i;
+export const STAGE_TO_FILE = /\|\s*(?:set-content|add-content|out-file|out-null)\b[^|]*$/i;
+export const TERMINAL_OUT = /^\/dev\/(?:std(?:out|err)|tty|fd\/[12])$|^\/proc\/self\/fd\/[12]$/;
 export function redirectedGroups(filled: string): Array<[number, number, string]> {
   const spans: Array<[number, number, string]> = [];
   const stack: Array<{ close: string, at: number, text: boolean }> = [];
@@ -66,7 +68,7 @@ export function redirectedGroups(filled: string): Array<[number, number, string]
     else if ((c === ')' || (c === '}' && /[\s;]/.test(before))) && stack.length && (stack[stack.length - 1] as { close: string }).close === c) {
       const open = (stack.pop() as { close: string, at: number, text: boolean });
       const to = !open.text && GROUP_TO_FILE.exec(filled.slice(i + 1));
-      if (to && !TERMINAL_OUT.test((to[1] as string))) spans.push([open.at, i, (to[1] as string)]);
+      if (to && !TERMINAL_OUT.test(to[1] ?? '')) spans.push([open.at, i, to[1] ?? '']);
     }
   }
   return spans;
@@ -110,8 +112,20 @@ export function unquotedMatch(seg: string, hseg: string, re: RegExp): RegExpExec
   }
   return null;
 }
+// The first match of a verb that stands where a command stands: a stage's command word (past the wrappers), the first one
+// of a carried string, a group or a substitution, or what `xargs`, `watch`, `wsl` and `-exec` run.
+// `grep -n more a.ts` runs no pager. With no shell reader every match counts.
+export function commandMatch(seg: string, hseg: string, re: RegExp): RegExpMatchArray | null {
+  for (const m of seg.matchAll(new RegExp(re.source, re.flags.replace('g', '') + 'g'))) {
+    if (hseg[m.index] === '\x01') continue;
+    const lead = seg.slice(Math.max(hseg.lastIndexOf('|', m.index) + 1, m.index - 400), m.index).replace(/"[^"]*"|'[^']*'/g, 'q').replace(/^[\s\S]*["'`({]/, '').replace(/\S+$/, '');
+    const words = [...wordsIn(lead), 'cat'];
+    if (!guardReadWholeFileState.shellWrites || /\b(?:xargs|watch|wsl)\b|-exec(?:dir)?\s+$/.test(lead) || guardReadWholeFileState.commandIndex(words) === words.length - 1) return m;
+  }
+  return null;
+}
 export function wholeFiles(seg: string, command: string, hseg: string = seg): string[] {
-  const unq = (w: unknown): string => String(w == null ? '' : w).replace(/^["']|["']$/g, '');
+  const unq = wordOf;
   const TERMINAL = /^\/dev\/(?:std(?:out|err)|tty|fd\/[12])$/;
   // operands and flag values; `short` holds the one-letter flags that take a value, `long` the long ones
   const parse = (args: string[], short: string = '', long: RegExp = /^$/) => {
@@ -140,7 +154,7 @@ export function wholeFiles(seg: string, command: string, hseg: string = seg): st
   for (const s of hseg.matchAll(/(?<!\|)\|(?!\|)/g)) { stages.push(seg.slice(from, s.index)); from = s.index + 1; }
   stages.push(seg.slice(from));
   for (const stage of stages) {
-    const words = stage.match(/"[^"]*"|'[^']*'|\S+/g) || [];
+    const words = wordsIn(stage);
     const k = guardReadWholeFileState.commandIndex(words); // past a body's keyword, a group's opener, assignments and shell-writes.mts's one wrapper list (seam M2, delta 1); tidies `words` in place
     const verb = unq(words[k] || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
     const stdin: string[] = [];
@@ -157,6 +171,10 @@ export function wholeFiles(seg: string, command: string, hseg: string = seg): st
     if (verb === 'cat' || verb === 'tee') { files(stdin); continue; }
     if (verb === 'done') { if (readLoopEchoes(command)) files(stdin); continue; }
     if (verb === 'git') { files(gitPrinted(args.map(unq))); continue; }
+    // `sort -u list.txt -o list.txt`, macOS `base64 -i a -o b`: the output is a file
+    const outFile = verb === 'sort' ? parse(args, 'ktoST', /^--output$/) : verb === 'base64' ? parse(args, 'biow', /^--(?:input|output)$/) : null;
+    const outTo = outFile?.val('-o', '--output');
+    if (outTo && outTo !== '-' && !TERMINAL.test(outTo)) continue;
     // the one print-verb table (shell-writes.mts PRINT_VERBS, audit 2026-10-30 a0 / HK-19: `shuf big.ts` passed); the
     // table below stays for a shell-writes.mts older than it
     const printed = verb !== 'cat' && guardReadWholeFileState.shellWrites && typeof guardReadWholeFileState.shellWrites.printedFiles === 'function' ? guardReadWholeFileState.shellWrites.printedFiles(verb, args.map(unq)) : null;
@@ -279,7 +297,7 @@ function blobToken(spec: string, dir: string): string | null {
   return spec;
 }
 function gitPrinted(words: string[]): string[] {
-  let dir = guardReadWholeFileState.payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  let dir = guardReadWholeFileState.here || guardReadWholeFileState.payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
   let i = 0;
   for (; i < words.length; i++) {
     const w = (words[i] as string);
@@ -291,7 +309,7 @@ function gitPrinted(words: string[]): string[] {
   const rest = words.slice(i + 1);
   if (rest.some(isVar)) return [];
   // `<rev>:<path>`, `:<path>`, `:<stage>:<path>`, `<rev>:./<path>` - never `:/<text>`, a search of commit messages
-  if (sub === 'show') return rest.filter((w) => !w.startsWith('-') && /^[^:\s]*:[^\s/]\S*$/.test(w)).map((w) => blobToken(w, dir)).filter((x): x is string => Boolean(x));
+  if (sub === 'show') return rest.filter((w) => !w.startsWith('-') && /^[^:\s]*:[^\s/][^\r\n]*$/.test(w)).map((w) => blobToken(w, dir)).filter((x): x is string => Boolean(x));
   if (sub !== 'diff') return [];
   let cached = false; let noIndex = false; let dashdash = false;
   const revs: string[] = [];

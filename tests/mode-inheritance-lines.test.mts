@@ -63,7 +63,7 @@ const ledgerKinds = (project: string, sid: string): string[] =>
     catch { return []; }
 };
 // The words of the command a refusal prints, as an argv: what follows `workspace.js` up to ` here`, quotes dropped.
-const printedArgv = (line: string): string[] => [...((line.match(/workspace\.js (.+) here to stop/) as RegExpMatchArray)[1] as string).matchAll(/'([^']*)'|(\S+)/g)].map((m) => (m[1] ?? m[2]) as string);
+const printedArgv = (line: string): string[] => [...((line.match(/workspace\.js" (.+) here to stop/) as RegExpMatchArray)[1] as string).matchAll(/'([^']*)'|(\S+)/g)].map((m) => (m[1] ?? m[2]) as string);
 
 test('the bare auto-run line names the member it inherits ON from', { skip: SKIP_GIT }, () =>
 {
@@ -116,7 +116,7 @@ test('auto-run off where git tracks the child\'s file changes no file, names the
     const { root, child } = pair(ROOT_ON, {}, { trackChild: true });
     const [childBefore, rootBefore] = [fs.readFileSync(modeFileOf(child)), fs.readFileSync(modeFileOf(root))];
     const said = startLine(child, '/alfred-code:mode:auto-run off');
-    assert.match(said, /^\[mode\] auto-run stays ON here: it is inherited from \.\., and git tracks this folder's \.claude\/settings\.local\.json, so the off cannot be kept in it - run node \S+\/scripts\/workspace\.js ignore --root \. --add 'env ALFRED_CODE_AUTO_RUN' here to stop inheriting it$/);
+    assert.match(said, /^\[mode\] auto-run stays ON here: it is inherited from \.\., and git tracks this folder's \.claude\/settings\.local\.json, so the off cannot be kept in it - run node "[^"]+\/scripts\/workspace\.js" ignore --root \. --add 'env ALFRED_CODE_AUTO_RUN' here to stop inheriting it$/);
     assert.ok(said.includes(IGNORE_ADD));
     assert.deepStrictEqual([fs.readFileSync(modeFileOf(child)), fs.readFileSync(modeFileOf(root))], [childBefore, rootBefore], 'no mode file changed');
     assert.strictEqual(startLine(child, '/alfred-code:mode:auto-run'), '[mode] auto-run is ON (from ..)');

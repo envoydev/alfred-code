@@ -1,7 +1,6 @@
 // guard-read-whole-file-constants.mts - the gated extensions, size thresholds and the navigation line shared by the parts of guard-read-whole-file-command.mts.
 // Values only: nothing here reads the environment, a file or the clock.
 
-
 // Matched in any case: `BIG.TS` read whole is gated too.
 export const GATED_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html)$/i;
 // The SWEEP branch adds `md`. A loop over every SKILL.md in an install is the single most measured
@@ -17,7 +16,7 @@ export const SWEEP_EXT_ANY = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtm
 // files, and after a block the model read about 80% of the file anyway, one request later. The range cap and every shell
 // span rule bind only above this line count too.
 export const THRESHOLD = 400;
-// The Read-tool half's size cap for a file with no line count to judge (below); the shell route's slice rule reads it too.
+// The Read-tool half's size cap for a file with no line count to judge; the shell route's size and glob checks read it too.
 export const BIG_BYTES = 60 * 1024;
 // A range this short always passes the range cap, whatever share of the file it is (session audit B9): 40 lines cost
 // about what the navigation detour would. A range of 41 lines or more is judged as before.

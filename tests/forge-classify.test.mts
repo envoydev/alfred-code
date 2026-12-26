@@ -377,6 +377,34 @@ test('final review M2: a curl config read from stdin, a descriptor or a non-file
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a value joined to its flag reads as one behind it', () => {
+  const merge = 'repos/o/r/pulls/3/merge', mutation = 'mutation { mergePullRequest(input: {}) { clientMutationId } }';
+  const url = `https://api.github.com/${merge}`, graph = 'https://api.github.com/graphql';
+  for (const command of [`gh api ${merge} -XPUT`, `gh api --method=PUT ${merge}`, `gh api -X=PUT ${merge}`, `gh api -iXPUT ${merge}`, `glab api projects/1/merge_requests/3/merge --method=PUT`,
+    `gh api graphql --raw-field=query='${mutation}'`, `gh api graphql -fquery='${mutation}'`, `gh api graphql -Fquery='${mutation}'`,
+    `curl -Xput ${url}`, `curl -X PUT -sG ${url}`, `curl -X PUT -G ${url}`, `curl -sG -XPUT ${url}`, `curl -sG -T body.json ${url}`, `curl --upload-file body.json -sG ${url}`, `curl -sG -F a=b ${url}`, `curl -kG --form a=b ${url}`, `curl -sXPUT ${url}`, `curl -sd '{"query":"${mutation}"}' ${graph}`, `curl -d'{"query":"${mutation}"}' ${graph}`, `curl -e https://example.test/x -X PUT ${url}`]) {
+    const r = forgeCall(sh(command));
+    assert.deepStrictEqual([r.concept, r.strength], ['change.merge', 'known'], command);
+  }
+  for (const command of ['gh api graphql --input=q.json', `curl -d@body.json ${graph}`, `curl -sd @body.json ${graph}`, `curl -sK missing.cfg ${url}`])
+    assert.strictEqual(forgeCall(sh(command)).strength, 'unknown', command);
+  assert.strictEqual(conceptOf(sh('gh api -XDELETE repos/o/r/git/refs/heads/x')), 'branch.write');
+  assert.strictEqual(conceptOf({ tool_name: 'PowerShell', tool_input: { command: `Invoke-RestMethod -Method:Put -Uri:${url}` } }), 'change.merge');
+  for (const command of [`gh api ${merge} -i`, `gh api ${merge} -q=.merged`, `gh api --jq=.sha ${merge}`, `curl -sSL ${url}`, `curl -o -XPUT ${url}`, `curl -H '-XPUT' ${url}`, `curl -sGd a=b ${url}`, `curl -sG --data-urlencode a=b ${url}`])
+    assert.strictEqual(conceptOf(sh(command)), 'read', command);
+});
+
+test('a repo flag before the verb leaves the call what it is', () => {
+  for (const command of ['gh pr -R o/r merge 3', 'gh pr --repo o/r merge 3', 'gh pr --repo=o/r merge 3', 'gh pr -Ro/r merge 3', 'gh -R o/r pr merge 3', 'glab mr -R o/r merge 3']) {
+    const r = forgeCall(sh(command));
+    assert.deepStrictEqual([r.concept, r.strength, r.change], ['change.merge', 'known', '3'], command);
+  }
+  assert.strictEqual(forgeCall(sh('gh pr -R o/r merge')).branch, null, 'the branches of another repository are not read here');
+  assert.strictEqual(conceptOf(sh('gh release -R o/r create v1')), 'release.write');
+  assert.strictEqual(conceptOf(sh('gh pr -R o/r view 3')), 'read');
+  assert.strictEqual(conceptOf(sh('gh pr -R')), 'read');
+});
+
 test('R015: branchSelector reads the branch a numberless merge names', () => {
   const { branchSelector } = forge;
   assert.strictEqual(branchSelector('gh', ['--squash', '--delete-branch']), '@');

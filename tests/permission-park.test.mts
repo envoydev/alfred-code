@@ -603,6 +603,13 @@ test('fix r3-8 - a trailing dot in any part of a name', () =>
     assert.strictEqual(readTargetOk(at('src', 'a.ts'), facts()), true);
 });
 
+test('an assignment parks wherever a command can start', () =>
+{
+    for (const command of [' PATH=/tmp/x; npm test', '\tPATH=/tmp/x\nnpm test', '! PATH=/tmp/x; npm test', '{ PATH=/tmp/x; npm test; }', 'git status && ! PATH=/tmp/x; npm test', 'PATH+=:/tmp/x; npm test', 'a[0]=x; npm test'])
+        assert.strictEqual(decide(shell(command)), 'park', JSON.stringify(command));
+    for (const command of [' git status', '! git status', 'git log --since=x', 'git status --porcelain=v1; ls']) assert.strictEqual(decide(shell(command)), 'allow', command);
+});
+
 test('fix r3-9 - an interpreter is its name and a version, nothing longer', () =>
 {
     const block = (command: string): string => `## Test\n\`\`\`\n${command}\n\`\`\`\n`;

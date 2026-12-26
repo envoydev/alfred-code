@@ -13,13 +13,13 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import pathMod from 'node:path';
-import { ENTRY_FILE, blockCall, docsRootEnv, isVar } from './guard-read-whole-file-base.mts';
+import { ENTRY_FILE, blockCall, docsRootEnv, isVar, wordOf, wordsIn } from './guard-read-whole-file-base.mts';
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import { CAP, escapeRe, rangeCap } from './guard-read-whole-file-rules.mts';
 import type { SpanFile } from './guard-read-whole-file-types.mts';
 import { JudgeBudget, navHint, stripHeredocsOf, treeState } from './guard-read-whole-file-heredoc.mts';
-import { assignsOf, baseAt, expandWith, globFiles, lineCountOf, namedFindOverCap, resolveLineCount, sizeOf, smallFiles, soleNamedFind, walkNamed } from './guard-read-whole-file-size.mts';
-import { lineHolding, quoteFilled, redirectedGroups, unquotedMatch, wholeFiles } from './guard-read-whole-file-verbs.mts';
+import { assignsOf, baseAt, expandWith, globFiles, lineCountOf, namedFindOverCap, resolvedPath, resolveLineCount, sizeOf, smallFiles, soleNamedFind, walkNamed } from './guard-read-whole-file-size.mts';
+import { STAGE_TO_FILE, TERMINAL_OUT, commandMatch, lineHolding, quoteFilled, redirectedGroups, unquotedMatch, wholeFiles } from './guard-read-whole-file-verbs.mts';
 import { BIG_BYTES, GATED_EXT, LOAD_NAV, SWEEP_EXT_ANY, THRESHOLD } from './guard-read-whole-file-constants.mts';
 import { segmentSpan, spanFiles } from './guard-read-whole-file-spans.mts';
 import { announceWrites, blankQuoted, capSpansOf, countedFrom, gcFilesOf, sweepLoopOf } from './guard-read-whole-file-entry.mts';
@@ -136,6 +136,17 @@ guardReadWholeFileState.anchorDirs = [process.env.CLAUDE_PROJECT_DIR, guardReadW
 // simply contributes nothing. The sibling cross-project guard tracks the same thing positionally.
 const CD_VERB = 'set-location|push-location|chdir|pushd|cd|sl';
 const CD_RE = new RegExp(`(?:^|&&|\\|\\||;|\\n|\\(|\\|)\\s*(?:${CD_VERB})\\s+(?:-(?:literal)?path\\s+)?("[^"]+"|'[^']+'|[^\\s;|&()]+)`, 'gi');
+// A segment that is one `cd` and nothing else, which moves the shell for the segments after it.
+const CD_ALONE = new RegExp(`^\\s*(?:${CD_VERB})\\s+(?:-(?:literal)?path\\s+)?((?:"[^"]+"|'[^']+'|\\\\\\s|[^\\s"'\\\\])+)\\s*$`, 'i');
+// `xargs` and its flags up to the `cat` it runs: a flag's value may be glued to it (`-n1`, `-I{}`) or the next word.
+const XARGS_CAT = String.raw`xargs\s+(?:-(?:[ILnPdEs]\s+(?:"[^"]*"|'[^']*'|[^\s"'-]\S*)|\S+)\s+)*cat\b`;
+const XARGS_CAT_RE = new RegExp(String.raw`\|\s*${XARGS_CAT}`, 'i');
+const SWEEP_CAT_RE = new RegExp(String.raw`-exec(?:dir)?\s+cat\b|\b${XARGS_CAT}`, 'i');
+// One unquoted brace list of a word, as the shell writes it out: `src/{a,b}.ts` is two files.
+const braced = (w: string): string[] => {
+  const m = /^([^{}"']*)\{([^{}"',]*,[^{}"']*)\}([^{}"']*)$/.exec(w);
+  return m ? (m[2] as string).split(',').map((x) => `${m[1]}${x}${m[3]}`) : [w];
+};
 // Git Bash / MSYS spell a Windows path in POSIX MOUNT form (`/c/Users/...`, `/cygdrive/c/...`),
 // which node on win32 resolves against the CURRENT drive instead - the same falsehood that made
 // the cross-project guard block a session's own temp cleanup. Translate before resolving; off
@@ -146,6 +157,9 @@ try { ({ nativePath: guardReadWholeFileState.nativePath } = require(pathMod.join
 // A git object a command prints whole (`git show HEAD:src/a.ts`, `:src/a.ts`), read once and sized as the file it is
 // (audit 2026-10-30 HK-19): its spelling is the key the size and line checks below look up before the disk.
 guardReadWholeFileState.VIRTUAL = new Map();
+// The folder the shell stands in where a name is judged: the call's own until a `cd` of the command moves it, null where
+// the guard cannot follow one.
+guardReadWholeFileState.here = guardReadWholeFileState.payload.cwd || null;
 // Set by the shell matcher when the command cd's somewhere it cannot follow (a variable, `-`): a relative target that
 // resolves nowhere may then sit under that unknown directory.
 guardReadWholeFileState.unfollowedCd = false;
@@ -167,14 +181,15 @@ guardReadWholeFileState.groupsAsCuts = (t) => t;
 try { ({ blankHeredocs: guardReadWholeFileState.blankHeredocs, heredocsOf: guardReadWholeFileState.heredocsOf, heredocBody: guardReadWholeFileState.heredocBody, heredocVerbatim: guardReadWholeFileState.heredocVerbatim, heredocSubstitutions: guardReadWholeFileState.heredocSubstitutions, commandIndex: guardReadWholeFileState.commandIndex, groupsAsCuts: guardReadWholeFileState.groupsAsCuts } = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts')); } catch { /* an install without it */ }
 guardReadWholeFileState.actorKey = String(guardReadWholeFileState.payload.agent_id || 'main');
 // Stage 4c: where a rule store exists the loader's view decides - a store rule (a root's in a joined child too) is named
-// by its path, a native one by .claude/rules. Read only once a write matched a rule; fail-open to the check above.
+// by its path, a native one by .claude/rules. Read only once a write matched a rule (`ruleAt`, in
+// guard-read-whole-file-rules.mts); without the loader its `ruleInstalled` decides.
 guardReadWholeFileState.loaded = undefined;
 guardReadWholeFileState.UNGOVERNED_MD = new RegExp(
   `(?:^|[\\s"'=])(?:\\./)?(?:\\.claude|${escapeRe(docsRootEnv().replace(/^\.\//, '').replace(/\/+$/, ''))})/`);
 // ---- the verbs that print a whole file under another name (2.1.6) -------------------------------------------------------
 // Found while fixing review item 5 of 2.1.6: nl, tac, sort, base64, dd if=, a copy onto /dev/stdout, curl file://, vim's
 // print, an identity sed / awk / perl -p script, grep with an empty pattern and the rest each printed a source file whole
-// past the cat check. wholeFiles names the files a pipeline segment prints whole, for the size gate cat already meets;
+// past the cat check. wholeFiles (guard-read-whole-file-verbs.mts) names the files a pipeline segment prints whole, for the size gate cat already meets;
 // a bounded run (cut of one field, bat -r, a real pattern, output into a file) names none. `grep .` stays an allowed
 // filter.
 // `while read l; do echo "$l"; done < file`: a read loop whose body echoes every line unconditionally is cat. One pass
@@ -210,7 +225,9 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
   // A heredoc body is DATA, not shell: a plan or checklist that merely DESCRIBES a dangerous
   // command is inert text, and matching it blocks a document write for its own prose (reproduced).
   // Blank the payload spans, keeping the character count so any index into the command still holds.
-  const command = stripHeredocsOf(String(input.command || ''));
+  // A comment is blanked the same way: `grep -n x a.ts # not cat a.ts` runs no cat.
+  const uncommented = stripHeredocsOf(String(input.command || ''));
+  const command = guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.blankComments(uncommented) : uncommented;
   // Anchors and same-command assignments, computed once for every check below.
   const assigns = assignsOf(command);
   // Each newline run is one newline for this scan: CD_RE's `\s*` after a newline separator ran every later newline of
@@ -218,7 +235,8 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
   for (const c of command.replace(/\n\s*/g, '\n').matchAll(CD_RE)) {
     const target = expandWith(assigns, (c[1] as string).replace(/^["']|["']$/g, ''));
     if (target === '-' || isVar(target)) { guardReadWholeFileState.unfollowedCd = true; continue; }
-    const abs = pathMod.isAbsolute(guardReadWholeFileState.nativePath(target)) ? guardReadWholeFileState.nativePath(target) : pathMod.join(guardReadWholeFileState.anchorDirs[0] || process.cwd(), target);
+    const abs = pathMod.resolve(guardReadWholeFileState.payload.cwd || guardReadWholeFileState.anchorDirs[0] || process.cwd(), guardReadWholeFileState.nativePath(target));
+    if (c.index === 0) guardReadWholeFileState.here = abs; // a command that opens with a `cd`: its loop, find or xargs runs there
     if (!guardReadWholeFileState.anchorDirs.includes(abs)) guardReadWholeFileState.anchorDirs.push(abs);
   }
   // Only `cat`/`sed` were gated, so the same whole-file dump walked through under any other verb:
@@ -259,27 +277,28 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
   // loop VARIABLE and a gated extension names what that variable walks - in the `in` list or in the operand
   // itself. Every other loop that happens to mention a `.js` (`node x.js`, a `*.jsonl` ledger) passes.
   const loop = sweepLoopOf(command);
-  const sweepM = loop ? null : command.match(/\bfind\b[^\n]*?-exec\s+cat\b[^\n]*/i)?.[0]
-    ?? lineHolding(command, /\|\s*xargs\s+(?:-\w+\s+)*cat\b/i);
+  const sweepM = loop ? null : command.match(/\bfind\b[^\n]*?-exec(?:dir)?\s+cat\b[^\n]*/i)?.[0]
+    ?? lineHolding(command, XARGS_CAT_RE);
   if (loop || sweepM) {
     const sweepText = sweepM ?? '';
     const sweep = loop ? 'a shell loop over a file list'
       : /-exec/i.test(sweepText) ? 'find -exec cat' : 'xargs cat';
     // `-iname` names one file the same way, case folded (audit 2026-10-20 H7: 8 corpus rows of `-iname <literal> | xargs cat`
     // were denied as sweeps)
-    const namedFind = loop ? null : sweepText.match(/-(i?)name\s+(["']?)([^"'\s*?\[\]]+)\2(?=\s|$)/);
+    const namedFind = loop ? null : sweepText.match(/-(i?)name\s+(?=(["']?))((?:"[^"*?[\]]+"|'[^'*?[\]]+'|[^"'\s*?[\]]+))(?=\s|$)/);
+    const oneName = wordOf(namedFind?.[3]);
     // The literal-name exemption rests on 'no glob metacharacter means it names ONE file'. That
     // holds for a source file and fails completely for `-name SKILL.md`, which names one file per
     // skill directory - 35 of them in the measured dump, 46 in the next. So the exemption does not
     // cover markdown: a repeated literal `.md` name across a tree is the sweep, not the idiom.
-    const namedOne = namedFind && !/\.md\b/i.test(namedFind[3] || '');
+    const namedOne = namedFind && !/\.md\b/i.test(oneName);
     const sweepMasked = loop ? '' : blankQuoted(sweepText);
-    const catAt = loop ? -1 : sweepMasked.search(/(?:-exec|\bxargs\b(?:\s+-\w+)*)\s+cat\b/i);
+    const catAt = loop ? -1 : sweepMasked.search(SWEEP_CAT_RE);
     const counted = catAt >= 0 && countedFrom(sweepMasked, catAt + sweepMasked.slice(catAt).search(/\bcat\b/) + 3);
     // ... and the files it names are SIZED, as a `cat` of each would be (H7: `find src -name big.ts -exec cat {} \;` printed
     // a 900-line file whole). Found under the find's start points, a bounded walk; one over THRESHOLD lines or BIG_BYTES is
     // the dump the Read half blocks.
-    const bigNamed = namedOne && !counted ? namedFindOverCap(sweepText, (namedFind[3] as string), namedFind[1] === 'i') : null;
+    const bigNamed = namedOne && !counted ? namedFindOverCap(sweepText, oneName, namedFind[1] === 'i') : null;
     if (bigNamed) blockNamedFind(sweep, bigNamed);
     if (loop || (!namedOne && !counted && SWEEP_EXT_ANY.test(sweepText))) {
       global.BLOCK_DETAIL = loop ? { branch: 'sweep', var: loop.var, operand: loop.operand } : { branch: 'sweep', shape: sweep };
@@ -301,54 +320,58 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
   const cuts = [0];
   for (const s of guardReadWholeFileState.groupsAsCuts(filled).matchAll(/&&|\|\||;|\n/g)) cuts.push(s.index, s.index + s[0].length); // a subshell or group's parens are cuts
   cuts.push(command.length);
+  guardReadWholeFileState.here = guardReadWholeFileState.payload.cwd || null;
+  const stood: Array<string | null> = []; // where the shell stood at each open `(`: a subshell's `cd` ends with it
+  const pushed: Array<string | null> = []; // and at each `pushd`, for the `popd` that returns there
   for (let c = 0; c < cuts.length; c += 2) {
     const at = (cuts[c] as number);
     const seg = command.slice(at, cuts[c + 1]);
     const fseg = filled.slice(at, cuts[c + 1]);
+    if (filled[at - 1] === '(') stood.push(guardReadWholeFileState.here);
+    else if (filled[at - 1] === ')' && stood.length) guardReadWholeFileState.here = stood.pop() ?? null;
+    if (/^\s*(?:popd|pop-location)\s*$/i.test(seg)) { guardReadWholeFileState.here = pushed.pop() ?? null; continue; }
+    const cd = CD_ALONE.exec(seg);
+    if (cd) {
+      if (/^\s*push/i.test(seg)) pushed.push(guardReadWholeFileState.here);
+      const to = expandWith(assigns, wordOf(cd[1]));
+      const dir = guardReadWholeFileState.nativePath(to);
+      guardReadWholeFileState.here = to === '-' || isVar(to) || (!guardReadWholeFileState.here && !pathMod.isAbsolute(dir)) ? null : pathMod.resolve(guardReadWholeFileState.here || '/', dir);
+      continue;
+    }
     const hseg = /\|[ \t]*(?:(?:sudo|env|exec|command)[ \t]+)*(?:\S*\/)?(?:bash|sh|zsh|dash|ksh|fish|pwsh|powershell)\b/i.test(fseg) ? seg : fseg;
     // A pipe into a filter bounds the segment - unless every filter passes its input on (`grep ""`, `awk 1`) or lets
     // more than THRESHOLD lines through (`head -n 9999`): then the segment is judged with what they let through.
     const pipeSpan = segmentSpan(seg, fseg);
     if (!pipeSpan || pipeSpan.printed(1e9) <= THRESHOLD) continue;
     // Output redirected INTO a file never reaches the context - `cat a.ts > copy.ts` is a copy,
-    // not a dump (an fd form like `2>&1` / `>&2` still prints, so only a path target is exempt).
-    if (/\s>>?\s*[^&\s>]/.test(hseg)) continue;
+    // not a dump (an fd form like `2>&1` / `>&2` still prints, so only a path target is exempt) - glued to the name
+    // (`cat a.ts>copy.ts`), spelled `1>` or `&>`, or PowerShell's last stage (`| Set-Content copy.cs`) too.
+    // A terminal device is the terminal, as it is for a group.
+    const target = /(?:^|[^\d&<>])(?:1|&)?>>?\|?\s*([^&\s>|][^\s;|&<>()]*)/.exec(hseg);
+    if ((target && !TERMINAL_OUT.test(target[1] as string)) || STAGE_TO_FILE.test(fseg)) continue;
     // ...and so is every command inside a group or subshell redirected into a file (U25): the cuts split it at its own `;`
     // (the segment's own text from its first word: one cut after `&&` starts with the space before the group's `{`)
     const own = at + seg.length - seg.trimStart().length;
     if (intoFile.some(([a, b]) => own >= a && at + seg.length <= b + 1)) continue;
 
-    // A dump verb whose output is unbounded is a dump: `head -n <huge>` and `tail -n +1` both print
-    // the whole file, while a bounded `head -40` is the targeted read this gate exists to encourage.
-    const unb = unquotedMatch(seg, hseg, /\bhead\s+-n\s*\d{5,}\s+((?:-\S+\s+)*\S+)/)
-      || unquotedMatch(seg, hseg, /\btail\s+-n\s*\+\s*1\s+((?:-\S+\s+)*\S+)/)
-      || unquotedMatch(seg, hseg, /\b(?:less|more)\s+((?:-\S+\s+)*\S+)/)
-      || unquotedMatch(seg, hseg, /\bawk\s+(?:['"])1(?:['"])\s+((?:-\S+\s+)*\S+)/);
-    if (unb && gatedIn((unb[1] as string))) {
-      blockCall(guardReadWholeFileState.payload, 'route',
-        'Blocked: unbounded whole-file dump (head -n <huge> / tail -n +1 / less / awk \'1\').\n' +
-        'Per alfred-navigation.md, read the located range - the navigation tools\' goToDefinition, or a bounded\n' +
-        'sed -n \'<start>,<end>p\' once you know where to look. Where the navigation tools are deferred, load them first with\n' + LOAD_NAV,
-        "read the located range with sed -n '<start>,<end>p' '<file>'",
-      );
-    }
-
     // Per pipeline segment: a bare `cat <gated file>` (or sed -n '1,$p') with no limiting
-    // filter after it is a whole-file dump; `cat f | head -40` / grep / wc are targeted.
-    const catAll = unquotedMatch(seg, hseg, /\bcat\s+((?:(?:-\w+|"[^"]+"|'[^']+'|[^\s;&|<>]+)\s*)+)/);
-    const files = catAll
-      ? (catAll[1] as string).trim().split(/\s+/).filter((t) => !t.startsWith('-')).map((t) => t.replace(/^["']|["']$/g, ''))
-      : [];
+    // filter after it is a whole-file dump; `cat f | head -40` / grep / wc are targeted. `less` and `more` have no
+    // terminal here and print the file, so they are cat; a `head -n <huge>`, a `tail -n +1` and an `awk 1` are sized
+    // with the spans and wholeFiles below - each was refused whatever the file's size until the sizes decided.
+    // PowerShell's reader: bounded by -TotalCount / -Head / -First / -Tail / -Last; its path is the
+    // positional argument or -Path / -LiteralPath, and the values of its other parameters are not paths.
+    // The verb must be the segment's COMMAND (its start, or after a pipe, a paren, a brace or the quote of a script a shell runs, `pwsh -Command "..."`) - `grep type a.ts`
+    // and `git gc` name the word as an argument. On the PowerShell tool `cat` is its alias.
+    const powershell = guardReadWholeFileState.payload.tool_name === 'PowerShell';
+    const gcM = unquotedMatch(seg, hseg, powershell ? /(?:^\s*|[|(&{"']\s*)(?:get-content|gc|type|cat)\s+((?:(?:-\w+|"[^"]+"|'[^']+'|[^\s;&|<>]+)\s*)+)/i
+      : /(?:^\s*|[|(&{"']\s*)(?:get-content|gc|type)\s+((?:(?:-\w+|"[^"]+"|'[^']+'|[^\s;&|<>]+)\s*)+)/i);
+    const catAll = powershell && gcM ? null : commandMatch(seg, hseg, /(?<![=-])\b(?:cat|less|more)\s+((?:(?:-\w+|"[^"]+"|'[^']+'|[^\s;&|<>]+)\s*)+)/);
+    const files = catAll ? wordsIn(catAll[1] as string).filter((t) => !t.startsWith('-')).flatMap(braced).map(wordOf) : [];
     const sedM = unquotedMatch(seg, hseg, /\bsed\s+-n\s+["']1,\$p["']\s+("[^"]+"|'[^']+'|[^\s;&|<>]+)/);
     if (sedM) files.push((sedM[1] as string).replace(/^["']|["']$/g, ''));
     // `echo "$(cat f)"` prints what its substitution read; an assignment or a runtime's `-e "$(cat f)"` does not.
     const subM = unquotedMatch(seg, hseg, /\b(?:echo|printf)\b[^;&|\n]{0,200}?(?:\$\(|`)\s*(?:cat|nl|tac)\s+(?:-\w+\s+)*("[^"]+"|'[^']+'|[^\s;&|<>)`]+)/);
     if (subM) files.push((subM[1] as string).replace(/^["']|["']$/g, ''));
-    // PowerShell's reader: bounded by -TotalCount / -Head / -First / -Tail / -Last; its path is the
-    // positional argument or -Path / -LiteralPath, and the values of its other parameters are not paths.
-    // The verb must be the segment's COMMAND (its start, or after a pipe, a paren, a brace or the quote of a script a shell runs, `pwsh -Command "..."`) - `grep type a.ts`
-    // and `git gc` name the word as an argument.
-    const gcM = unquotedMatch(seg, hseg, /(?:^\s*|[|(&{"']\s*)(?:get-content|gc|type)\s+((?:(?:-\w+|"[^"]+"|'[^']+'|[^\s;&|<>]+)\s*)+)/i);
     const gcSpans: SpanFile[] = [];
     gcFilesOf(gcM, files, gcSpans);
     files.push(...wholeFiles(seg, filled, hseg));
@@ -375,17 +398,21 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
     for (const { f: rawF, printed, range } of entries) {
     const f = expandWith(assigns, rawF);
     const shown = (lc: number) => pipeSpan.printed(printed(lc));
-    if (range && !isVar(f) && !/[*?[]/.test(f) && GATED_EXT.test(f) && shown(1e9) === printed(1e9)) capSpans.push({ f, range });
+    // A file of exactly this name is that file: a route folder names `[id].tsx` and `$slug.tsx`, no glob and no variable.
+    const literal = guardReadWholeFileState.VIRTUAL.has(f) || resolvedPath(f) !== null;
+    const isGlob = !literal && /[*?[]/.test(f);
+    const unread = !literal && isVar(f);
+    if (range && !unread && !isGlob && GATED_EXT.test(f) && shown(1e9) === printed(1e9)) capSpans.push({ f, range });
     if (shown(1e9) <= THRESHOLD) continue; // a span that never prints past the threshold is the targeted read
     // A target still carrying an unexpanded variable is unknowable - the sibling guard's rule:
     // judge nothing rather than deny on a guess. This failed CLOSED before, and half the denials
     // in one measured project were `$R/...` paths the session had every right to read.
-    if (isVar(f)) continue;
+    if (unread) continue;
     // A glob is a sweep - markdown included, the most measured sweep (`cat skills/*/SKILL.md`) - unless it expands to
     // files that together print no more than one cat the size gate lets through (audit 2026-10-20 C28, 5e550096 /
     // 5e550089: `cat Req/ReorderCategories*.cs` over two 2-line files, and a glob matching one generated migration or
     // none, were denied and the next call read the same files by name). A glob it cannot expand stays a sweep.
-    if (/[*?[]/.test(f) && (GATED_EXT.test(f) || SWEEP_EXT_ANY.test(f))) {
+    if (isGlob && (GATED_EXT.test(f) || SWEEP_EXT_ANY.test(f))) {
       const matched = guardReadWholeFileState.unfollowedCd ? null : globFiles(guardReadWholeFileState.nativePath(f));
       if (matched && smallFiles(matched)) continue;
       blockCall(guardReadWholeFileState.payload, 'route',
@@ -397,7 +424,7 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
     if (!GATED_EXT.test(f)) {
       // Any other extension is judged by SIZE, as the Read half is: a 130KB `cat big.md` printed whole passed the shell
       // route (audit 2026-10-08, route gap S2). Only a whole print that reaches the terminal - no program reading it.
-      if (/[*?[]/.test(f) || pipeSpan.consumer || shown(1e9) !== 1e9) continue;
+      if (isGlob || pipeSpan.consumer || shown(1e9) !== 1e9) continue;
       const size = sizeOf(f);
       if (size > BIG_BYTES) {
         global.BLOCK_DETAIL = { branch: 'size', bytes: size };
@@ -551,7 +578,8 @@ if (wholeShape) {
   );
 }
 
-// Cumulative cap: one rule with the shell's literal spans (rangeCap, above).
+// Cumulative cap: one rule with the shell's literal spans (rangeCap, in guard-read-whole-file-rules.mts). A range that
+// starts past the last line reads nothing, so it is no row: its negative count let every later range of the file pass.
 const end = Math.min(lineCount, offset + (input.limit != null ? input.limit : lineCount) - 1);
-rangeCap(pathMod.resolve(guardReadWholeFileState.anchorDirs[0] || process.cwd(), path), path, lineCount, offset, end);
+if (offset <= lineCount) rangeCap(pathMod.resolve(guardReadWholeFileState.anchorDirs[0] || process.cwd(), path), path, lineCount, offset, end);
 process.exit(0);

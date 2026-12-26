@@ -115,7 +115,8 @@ function commitTail(words: readonly Token[]): { rest: Token[]; commit: '' | 'yes
         const tail = words.slice(at);
         if (tail.some((t) => t.quoted || t.join)) continue;
         const said = tail.map((t) => t.text.replace(/\u2019/g, '\'')).join(' ').toLowerCase();
-        const commit = COMMIT_FORMS.yes.includes(said) ? 'yes' : COMMIT_FORMS.no.includes(said) ? 'no' : '';
+        // a no is a no with its full stop too; a yes is taken in its exact form alone
+        const commit = COMMIT_FORMS.yes.includes(said) ? 'yes' : COMMIT_FORMS.no.includes(said.replace(/(?<![.!])[.!]+$/, '')) ? 'no' : '';
         if (!commit) continue;
         const rest = words.slice(0, at);
         while (rest.at(-1)?.join) rest.pop();

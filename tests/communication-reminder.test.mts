@@ -293,6 +293,20 @@ test('the correction test needs an answer before it, a typed turn and at most 20
     assert.deepStrictEqual(correctionRows('nudge-none'), [], 'no transcript, no answer to correct - fail-open');
 });
 
+// Audit 2026-12-25 B11-6: a compaction's summary and a side agent's note are user rows nobody typed, and each hid the user's last turn.
+test('a compaction summary or a side note between two typed turns is no turn', () => {
+    const user = (text: string, more: Record<string, unknown> = {}) => ({ type: 'user', message: { role: 'user', content: text }, ...more });
+    const answer = (id: string) => ({ type: 'assistant', message: { id, role: 'assistant', content: [{ type: 'text', text: 'It runs lint and tests.' }] } });
+    const question = 'why does the build fail on the server?';
+    for (const between of [user('This session is being continued from a previous conversation.', { isCompactSummary: true }), user('Here is a note offered by a side agent: the build is red'),
+        user('[SYSTEM NOTIFICATION - NOT USER INPUT] a task ended'), user('a reminder', { isMeta: true })]) {
+        assert.strictEqual(prompted('no, the other workflow', { rows: [user('set up the pipeline'), answer('a1'), between] }).rows.length, 1, `a correction: ${JSON.stringify(between)}`);
+        assert.match(prompted(question, { rows: [user(question), answer('a1'), between, answer('a2')] }).ctx, /VERBATIM RE-ASK/, `a re-ask: ${JSON.stringify(between)}`);
+    }
+    const typed = [user(question), answer('a1'), user('and on Windows?'), answer('a2')];
+    assert.doesNotMatch(prompted(question, { rows: typed }).ctx, /VERBATIM RE-ASK/, 'a typed turn between them still counts');
+});
+
 test('ALFRED_CODE_CORRECTION_NUDGE: log writes the row only, inject adds the save line, 0 is off', () => {
     const LINE = /this reads as a correction - keep what it teaches before continuing/;
     const log = prompted('no, shorter');
@@ -309,6 +323,7 @@ test('ALFRED_CODE_CORRECTION_NUDGE: log writes the row only, inject adds the sav
     assert.doesNotMatch(inject.ctx, /mcp__|memory_store/, 'the save line names no server');
     // 5e550024 (audit 2026-10-10, T5 cross-track): a stated project fact rode a correction and was never stored
     assert.match(inject.ctx, /a project fact it states \(a branch, an environment, a version pairing\) in Claude Code's own memory/, 'the save line names the fact\'s home too');
+    assert.match(inject.ctx, /own memory, or, where the same fact about this code was wrong before, as a line of the project's instruction file/, 'a repeated mistake goes to the instruction file');
     assert.doesNotMatch(prompted('how much time is left?', { env: { ALFRED_CODE_CORRECTION_NUDGE: 'inject' } }).ctx, LINE, 'no correction, no line');
     for (const off of ['0', 'off']) {
         const o = prompted('no, shorter', { env: { ALFRED_CODE_CORRECTION_NUDGE: off } });
@@ -350,6 +365,15 @@ test('an answer typed into an ask is logged, a correction in it counts, a path i
     assert.strictEqual(dir.rows[0].detail.path, true);
     const multi = answered({ 'Which?': 'A, B' }, { questions: [{ question: 'Which?', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }] });
     assert.deepStrictEqual(multi.rows, [], 'a multi-select pick of offered labels is no typed answer');
+    // Audit 2026-12-25 B11-4: a label that holds a comma was split at it, and the pick read as typed
+    const commas = [{ question: 'Which?', multiSelect: true, options: [{ label: 'Lint, types and tests' }, { label: 'Lint' }, { label: 'Docs' }] }];
+    for (const picks of ['Lint, types and tests', 'Lint, types and tests, Docs', 'Lint, Docs', 'Docs, Lint, types and tests']) assert.deepStrictEqual(answered({ 'Which?': picks }, { questions: commas }).rows, [], picks);
+    for (const own of ['Lint, but later', 'Lint, types and tests, and the docs', 'Linting']) assert.strictEqual(answered({ 'Which?': own }, { questions: commas }).rows.length, 1, own);
+    // B11-5: a path outside ASCII was cut or missed, a Windows one missed, and a date was a path to open
+    for (const named of ['docs/planung/Übersicht/plan.md', 'docs/плани/тест.md', 'C:\\work\\api\\notes.md', '~/work/api/notes.md'])
+        assert.ok(answered({ 'Run the demo login?': `see ${named} first` }).ctx.includes(`names a path (${named}).`), named);
+    assert.strictEqual(answered({ 'Run the demo login?': 'after 24/12/2026, please' }).ctx, '', 'a date is no path');
+    assert.match(answered({ 'Run the demo login?': 'it is in 2026/12/24/notes.md' }).ctx, /names a path \(2026\/12\/24\/notes\.md\)/, 'a folder per day is one');
     const textForm = answered(null, { text: 'The user answered: "Run the demo login?"="no, wrong account". Read the answers carefully.' });
     assert.deepStrictEqual(textForm.rows.map((r) => r.kind), ['ask-answer-typed', 'correction'], 'the text form of the result is read too');
     const off = answered({ 'Run the demo login?': 'no, wrong account' }, { env: { ALFRED_CODE_CORRECTION_NUDGE: '0' } });

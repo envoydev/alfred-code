@@ -32,7 +32,7 @@ const CRITICAL_SITES: Record<string, number> = {
     'stack/hooks/guard-config-protection-command.mts': 5,
     'stack/hooks/guard-cross-project-write-command.mts': 4,   // the fourth: a find that follows links and writes, a discard past the workspace
     'stack/hooks/guard-cross-project-write-plugin.mts': 4,
-    'stack/hooks/guard-data-class-command.mts': 2,
+    'stack/hooks/guard-data-class-command.mts': 3,   // the third: the judge reads the mode of the same block, so that its text fits; no site of its own
     'stack/hooks/guard-protected-force-push-command.mts': 1,
     'stack/hooks/guard-protected-force-push.js': 1,
     'stack/hooks/guard-secret-value-command.mts': 1,
@@ -44,7 +44,7 @@ const CRITICAL_SITES: Record<string, number> = {
     'stack/hooks/guard-web-command.js': 1,
     'stack/hooks/hook-prelude-host.mts': 1,
     'stack/hooks/shell-guards-merge.mts': 1,
-    'stack/hooks/shell-guards-runner-line.mts': 1,
+    'stack/hooks/shell-guards-runner-line.mts': 2,   // the second: a runner line the secret guard gave no answer on
     'stack/hooks/shell-guards.js': 1,
 };
 

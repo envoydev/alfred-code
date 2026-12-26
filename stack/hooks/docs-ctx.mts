@@ -12,7 +12,7 @@ export type DocsCtx = {
   BRANCHES: string;
   CEILINGS_REF: string;
   DOMAINS_CACHE: string[] | undefined;
-  // watchOf below reads and parses one domain's watch.json; domainFiles calls it (through notOwnedOf) on
+  // watchOf (docs-watch.mts) reads and parses one domain's watch.json; domainFiles calls it (through notOwnedOf) on
   // every file it lists, so an uncached watchOf is one read per domain per domainFiles call - 5 domains
   // measured at 5 reads per parseRef call, 65 for one lint run. Cached the same way as DOMAINS_CACHE, for
   // the same reason (a process runs one CLI command or one hook event; the docs root does not change
@@ -30,7 +30,7 @@ export type DocsCtx = {
   FILES: string[] | null;
   // A recomputed domain is never outgrown: its capture rewrites it from the code, and the session close asks for it.
   STALE_ROWS: StaleRow[] | undefined;
-  // The RAW git fact: are the doc files committed? Only two callers want it - the mode fallback below, and the
+  // The RAW git fact: are the doc files committed? Only two callers want it - the mode fallback (docsMode in docs-repo.mts), and the
   // mismatch report, which exists precisely to say that this fact and the declared mode disagree. Everything that
   // DECIDES behaviour asks gitVersioned() instead.
   // Every DOMAIN is probed, never one folder: a watch.json is what makes a domain and nothing requires
@@ -40,7 +40,7 @@ export type DocsCtx = {
   // docs ignored. ANY tracked domain is enough: the doc text is committed where it matters, and a domain added
   // today but not committed yet must not flip a committed install onto the overlay. No durable domain at all - a fresh
   // project, or a docs root holding only a recomputed quality/ - reads as not tracked, exactly as an absent
-  // architecture/ did: a recomputed domain casts no vote, here or in keptOutOfGit below.
+  // architecture/ did: a recomputed domain casts no vote, here or in keptOutOfGit (docs-repo.mts).
   TRACKED_CACHE: boolean | undefined;
   // Does git ignore the docs root? Asked of `<root>/` with the trailing slash: git answers check-ignore for a path that
   // does not exist yet (a fresh project), but a directory-only pattern ('.alfred/docs/') matches the bare name only
@@ -58,8 +58,11 @@ export type DocsCtx = {
   // local, so a branch cut from the remote-tracking ref is measured against that ref too.
   MAINLINE_REFS_CACHE: string[] | undefined;
   // Every local branch and its tip, in one call: an overlay is looked up here once per process rather than costing a
-  // rev-parse each, and the live branch set below reads the same answer.
-  TIPS_CACHE: Map<string, string> | undefined;
+  // rev-parse each, and the live branch set (liveBranches in docs-repo.mts) reads the same answer.
+  // Null where git gave no answer, which is not 'no branches'.
+  TIPS_CACHE: Map<string, string> | null | undefined;
+  // Where the project sits in its repository: '' at the top, 'pkg/' for a package of a monorepo (repoPrefix in docs-read.mts).
+  PREFIX_CACHE: string | undefined;
   SHALLOW_CACHE: boolean | undefined;
   WIDTH: Map<string, number>;
   // Which covered files moved since the section was captured. Works in both modes: a feature branch outruns its docs
@@ -74,7 +77,7 @@ export type DocsCtx = {
   // Is this a commit the repo actually has? A recorded fork point can name one it does not - pruned, re-cloned,
   // hand-edited - and then `head !== base` is true by accident and every measurement from it is fiction.
   COMMITS: Map<string, boolean>;
-  // The proof above is not enough on its own. A branch that only caught UP with mainline sits on a mainline commit,
+  // The merge-commit proof (mergedInto in docs-repo.mts) is not enough on its own. A branch that only caught UP with mainline sits on a mainline commit,
   // and that commit becomes somebody's SECOND parent the moment another mainline ref merges the branch it sits on
   // (develop released into main, the shape this repo itself uses) - so the merge commit would name a branch that
   // committed nothing. A commit on a mainline ref's own first-parent chain is mainline's work, never a branch's.

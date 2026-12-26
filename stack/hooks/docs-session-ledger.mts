@@ -7,7 +7,7 @@ import type { HookInput, Prelude, Docs, Hit, Resolved, AskRow, WarnRow } from '.
 import { layout } from './docs-session-base.mts';
 import { createRequire } from 'node:module';
 import { ASK_SECTIONS, SWEEP_MS } from './docs-session-constants.mts';
-import { agentKey, docsOff, docsRootEnv, gitSafe, gitTimeout, loadAgent, saveState, toPosix } from './docs-session-store.mts';
+import { agentKey, docsOff, docsRootEnv, gitAnswered, gitSafe, gitTimeout, loadAgent, saveState, toPosix } from './docs-session-store.mts';
 import { docsLogFile, emit, orientation } from './docs-session-record.mts';
 import { integrityLine } from './docs-session-start.mts';
 const require = createRequire(import.meta.url);
@@ -19,13 +19,12 @@ const require = createRequire(import.meta.url);
 // sweep one in is blocked unless the user names it. Root-relative, spelled as git lists them with core.quotePath=false,
 // at most UNTRACKED_CAP paths (past it a path reads as the change's own), and a record past SWEEP_MS goes when the
 // next one is written. Only a session's FIRST start (`source` startup, clear, or none) may take a snapshot, and it
-// names the record it used in `untracked-session-<sid>`: a compact or resume start reuses that record and never
+// names the record it used in `untracked-session-<sid>`: a compact, resume or fork start (a fork carries the conversation
+// it was made from, under a new id) reuses that record, or the one of this HEAD, and never
 // snapshots, since a HEAD the session itself moved has no record yet and a snapshot then lists the session's own new
 // files as pre-existing (audit 2026-10-10 C09, session 5e550025: 7 of its own files, and the commit guard would have
 // blocked their git add). guard-ungated-commit.js reads the session's pointer first.
 const UNTRACKED_CAP = 20000;
-// 2.8.0: the records and pointers are session scratch, <data root>/state/sessions/ (layout.mts); one an older hook left
-// in the pre-2.8.0 <docs-path>/flow/ is still read, so a session it started keeps its record.
 // workspace.json design, Section 1: each workspace record the chain read as not valid JSON - this project's own, a parent's,
 // or the main checkout's for a linked worktree - named once at the main session's start, its path from this project.
 // Fail-open: no layout, the switch off or any read error says nothing.
@@ -40,6 +39,8 @@ export function garbageRecordLines(input: HookInput, root: string): string[] {
     });
   } catch { return []; }
 }
+// 2.8.0: the untracked records and pointers are session scratch, <data root>/state/sessions/ (layout.mts); one an older hook
+// left in the pre-2.8.0 <docs-path>/flow/ is still read, so a session it started keeps its record.
 export function recordUntracked(input: HookInput, root: string): string {
   let file: string | undefined;
   let list: string[] | undefined;
@@ -48,7 +49,7 @@ export function recordUntracked(input: HookInput, root: string): string {
     const find = (name: string): string => (layout ? layout.findState(root, 'sessions', name) : path.join(legacyFlow, name));
     const sid = String(input.session_id || '').replace(/[^\w.-]/g, '_');
     const pointer = sid ? `untracked-session-${sid}` : '';
-    const later = input.source === 'compact' || input.source === 'resume';
+    const later = input.source === 'compact' || input.source === 'resume' || input.source === 'fork';
     if (later && pointer) {
       try {
         const named = path.basename(fs.readFileSync(find(pointer), 'utf8').trim());
@@ -57,7 +58,8 @@ export function recordUntracked(input: HookInput, root: string): string {
     }
     if (!file) {
       let head = '';
-      try { head = execFileSync(...gitSafe(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim(); } catch { /* no commit yet, or no repo - ls-files below tells them apart */ }
+      try { head = execFileSync(...gitSafe(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim(); }
+      catch (error) { if (!gitAnswered(error)) return ''; /* no commit yet, or no repo - ls-files below tells them apart */ }
       file = find(`untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`);
     }
     if (fs.existsSync(file)) list = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
@@ -96,7 +98,9 @@ export function sweepRecords(dir: string, now: number = Date.now(), { project = 
   } catch { /* a sweep never fails the start */ }
 }
 // Claude Code's own seats that write no project code: the orientation block is ~1-4KB they never use and the snapshot
-// feeds an ask they never earn (deep hooks review 2026-10-16). A stack seat or general-purpose still gets both.
+// feeds an ask they never earn (deep hooks review 2026-10-16). A stack seat or general-purpose still gets both. The built-in
+// `web-fetch` seat needs no entry: Claude Code runs SubagentStart hooks for it from managed settings only
+// (code.claude.com/docs/en/hooks, 'SubagentStart').
 const NO_DOCS_SEATS = new Set((['Explore', 'Plan', 'claude-code-guide', 'statusline-setup'] as (string | undefined)[]));
 export function subagentStart(input: HookInput, root: string, docs: Docs) {
   if (NO_DOCS_SEATS.has(input.agent_type)) return;

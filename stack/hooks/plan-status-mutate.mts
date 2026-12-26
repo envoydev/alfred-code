@@ -86,7 +86,11 @@ export function takeLock(lock: string, where: string = path.dirname(lock)): stri
                 // with no lock is the folder refusing the write (a deny-write ACL, an immutable folder) - exit 4.
                 if (code !== 'EEXIST' && ++denied >= 2) throw new Refusal(4, `cannot write in ${where}: ${code}`);
             }
-            if (age !== null && age > LOCK_STALE_MS) { removeQuiet(lock); continue; }
+            if (age !== null && age > LOCK_STALE_MS)
+            {
+                removeQuiet(lock);
+                if (!fs.existsSync(lock)) continue;   // one that cannot go is waited on, then refused
+            }
             if (Date.now() - start >= LOCK_WAIT_MS) throw new Refusal(4, `${path.basename(lock)} is held - run the call again`);
             if (age !== null || code !== 'EEXIST') sleep(LOCK_RETRY_MS);
         }

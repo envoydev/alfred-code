@@ -99,9 +99,6 @@ const scoringPath = (prefix: string) => (root: string, sessionId: unknown, env: 
 // under - one sweep prefix takes both (and the v1 session switch files it leaves behind).
 export const scoringHeldFile = scoringPath('SCORING-HELD-');
 export const scoringNotedFile = scoringPath('SCORING-NOTED-');
-// Usable first: either hook standing down or its `scoring` part switched off, or no loadable copy of the skill, makes the
-// scoring unusable - no line, no hold, stacks included. A user-invocable-only copy still grades a typed stack, so it is
-// usable but never on by itself. Then ALFRED_CODE_SCORING (on when unset, B1), which the mode file sets through the loader.
 // Mode inheritance D3: where the scoring switch's value came from - the workspace member whose mode file holds it, else the env.
 // mode-settings.mts is required on use, as in heldHere above: a copy route without it reads 'env'.
 function scoringSource(root: string, env: Env): string
@@ -113,6 +110,9 @@ function scoringSource(root: string, env: Env): string
     }
     catch { return 'env'; }
 }
+// Usable first: either hook standing down or its `scoring` part switched off, or no loadable copy of the skill, makes the
+// scoring unusable - no line, no hold, stacks included. A user-invocable-only copy still grades a typed stack, so it is
+// usable but never on by itself. Then ALFRED_CODE_SCORING (on when unset, B1), which the mode file sets through the loader.
 export function scoringState(root: string, sessionId: unknown, env: Env = process.env): ScoringState
 {
     const state: ScoringState = { usable: false, on: false, level: 80, rounds: 3, end: 'rounds', stall: 3, outputs: [...SCORING_AUTOMATIC], ignored: [], source: 'env', copy: null };

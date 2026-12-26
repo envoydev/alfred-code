@@ -52,7 +52,6 @@ export function sourceKind(word: CommandWord): CriticalKind | null
     return null;
 }
 
-// Is the argument a flag that hands the interpreter its script text?
 // PowerShell's script flags are the prefixes of `-Command`, `-File` and `-EncodedCommand`; `-NoProfile`, `-NonInteractive` and the like
 // end in one of RUN_FLAG's letters and are no script flag there.
 const PS_SCRIPT_FLAGS_FULL: readonly string[] = ['command', 'file', 'encodedcommand'];
@@ -74,6 +73,7 @@ const isPowerShellValueFlag = (arg: string): boolean =>
 const CMD_RUN_SWITCH = /^\/[cr]$/i;
 const CMD_KEEP_SWITCH = /^\/k$/i;
 const CMD_SWITCH = /^\/[a-z?]/i;
+// Is the argument a flag that hands the interpreter its script text?
 const isScriptFlag = (name: string, arg: string): boolean =>
     (POWERSHELL.has(fold(name)) ? isPowerShellScriptFlag(arg) : (SHELLS.has(fold(name)) ? SHELL_RUN_FLAG : RUN_FLAG).test(arg));
 const hasScriptFlag = (word: CommandWord): boolean => word.argv.some((arg) => isScriptFlag(word.name, arg));

@@ -24,12 +24,7 @@ export function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: Sca
   ctx.anchor = cwd ? (at) => compiledAnchor(ctx.P.cds, cwd, normPath)(at) : () => null;
   let writtenMap: Map<string, { at: number; text: string }> | null = null; // read only when a script file is looked for: most commands run none
   ctx.written = { get: (abs: string) => { if (!writtenMap) writtenMap = ctx.files ? writtenScripts(ctx.P, ctx.raw, heredocs, ctx.anchor, ctx.run) : new Map(); return writtenMap.get(abs); } };
-  // A shell-run string that is one `$NAME` / `${NAME}` the same command bound to a LITERAL before the use is carried as
-  // that literal - the newest assignment, `shellVars` `literalOf` (final review 2026-10-30, FC: `C='rm -rf ~'; bash -c
-  // "$C"` passed the rm guard, and so did `sh -c`, `eval` and the runner's line). The word is bare or double-quoted, so the
-  // calling shell expands it; a bare one is read whole, which errs toward judging. A name bound to a substitution, or
-  // never bound, stays out of model. Such a text is marked `bound`: it maps to no span of the command.
-  ctx.vars = null;
+  ctx.vars = null; // the variable expander, made on the first word that needs it
   ctx.out = [];
   const heredocAt = heredocs.filter((h) => !ctx.P.inQuotes(h.index));
   const owners = heredocOwners(ctx.P, heredocAt);
@@ -43,52 +38,20 @@ export function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: Sca
     (ctx.docsOf.get(o) as Heredoc[]).push(h);
     if (o.elem) { if (!ctx.docsByElem.has(o.elem)) ctx.docsByElem.set(o.elem, []); (ctx.docsByElem.get(o.elem) as Heredoc[]).push(h); }
   }
-  // What the substitution at [a, e) of `src` prints through echo, printf or a cat of a heredoc or here-string - the one
-  // stream its own commands write (never those of a substitution inside it, already in place), its trailing newlines
-  // removed as a substitution removes them: null when none prints. Prints nested past PRINT_DEPTH, or past the parser's
-  // nesting limit, are unread (`deepPrint`); each level parses its text once, and what it parses and makes is charged to the
-  // scan budget, so no nest of prints grows past it unread
+  // Three answers a print gives, reset before each word is read (resetPrint): nested past PRINT_DEPTH or the parser's limit, made
+  // inside a parameter expansion, or holding a printf conversion the reader does not model. Each is unread (`flagged`).
   ctx.deepPrint = false;
-  ctx.paramPrint = false; // a print inside a parameter expansion: unread, as `deepPrint`
-  ctx.oddPrint = false; // a printf conversion the reader does not model
-  // A command word's expansions, as the shell makes them into fields (the twelfth review, 4: `cmd=(git push); "${cmd[@]}"`,
-  // `set -- git push; "$@"`, `x=$(echo git push); $x`, `${x:-git push}`, zsh's `${=x}`, `IFS=,` and `$x$y` each ran a
-  // push read as one word, or as none). Read: a bound literal, an array `${a[@]}` / `${a[*]}` (`$a` as every element, as
-  // zsh), the positional words of the newest `set --`, a `:-` / `-` default, an assignment that is one print substitution
-  // and a print substitution in place. An unquoted part is split on IFS (its bound literal, else blanks), a double-quoted
-  // one is one field, `"${a[@]}"` and `"$@"` one per element. Returns { fields, plain, bound } - `plain` when the word
-  // is only quoted variables, which the command's own name already reads - or { unknown, git } when a part is another
-  // program's output or a value the command does not spell out, `git` when its binding or the word names git; null when
-  // the word expands nothing.
+  ctx.paramPrint = false;
+  ctx.oddPrint = false;
   ctx.within = frameWithin;
-  // Each `set` that sets the positional words: after `--` or `-`, or from its first word that is no option (`set -e --
-  // git push`, `set - git push` - the thirteenth review), its words read lazily, each expanded as a command word is
-  ctx.setsAt = null;
-  // A set's words, read oldest set first: a `"$@"` in one reads the set before it, already read, so a chain of
-  // `set -- "$@" a` costs one level of recursion, never one per set (review 14, 2: 2,000 sets overflowed the stack and
-  // every guard failed open)
-  ctx.setsRead = 0;
+  ctx.setsAt = null; // each `set` that sets the positional words (setsOf)
+  ctx.setsRead = 0; // how many of them are read, oldest first (argsOf)
   ctx.arrays = new Map<AssignEvent, ElementsRead>();
   // `name[i]=...` / `name[i]+=...` between an array's assignment and its use: the elements are no longer the list's
   ctx.elemAt = null;
-  // Whether anything binding `name` - a loop's word list, an assignment, an append, an element - names git as a word (the
-  // thirteenth review: `for c in "git push"; do $c; done` and `cmd=(git); cmd+=(push); "${cmd[@]}"` ran unread)
-  // Bounded (review 14, 6: `\([^)]*\)` rescanned to the end of the text at each `a=(`, 8.8 s on 200 KB): a loop list is read
-  // to 1 KB - a longer one is judged as naming git - and an array to its first `)`, found once for every array after it.
-  ctx.binders = new Map<string, boolean>();
-  // The words a loop runs a name through (review 14, 5: `for t in git node; do $t --version; done` read as an unknown git
-  // command): a use INSIDE the body of a `for` / `select` binding the name over plain words reads the words of its
-  // innermost such loop - and of each same-name loop that opened inside that body before the use - as the command in
-  // turn. Review 15, 1: after the loop, or in a script a parent's assignment reaches, the name holds what the reader cannot
-  // see (`(for t in git; do :; done); $t`), so only a body counts, by the parser's `for` / `done` pairs; and only when the
-  // name appears nowhere but those heads and plain uses (`${t:=...}`), every IFS set is blanks, no builtin assigns a name
-  // the command computes (`read "$v"`), and no eval, source or `.` runs in the body before the use. Review 16: those are
-  // read as command words, never as text (`find . -name`, `cd .` and `export FOO=1` kept nothing from being read), a head
-  // counts where the parser opens its block (`do for t in ...`, `then for ...`), and a use reads its own loop's words, not
-  // every same-name loop's (1,000 repeated loops pushed a million calls). Anything else gives null - the conservative
-  // reading stands.
+  ctx.binders = new Map<string, boolean>(); // whether what binds a name names git (binderGit)
   ctx.loopScan = null; // once per command: an assignment to a computed name anywhere, and each eval / source / `.`
-  ctx.loopOk = new Map<string, boolean>();
+  ctx.loopOk = new Map<string, boolean>(); // whether a loop's name may be read as its words (loopItems)
   const unsureAt = lexShell(ctx.raw).unsure;
   if (unsureAt >= 0) unread(ctx, unsureAt, 'a heredoc with no terminator line inside a substitution, which bash 3.2 ends at its ) and bash 5 and zsh do not');
   if (lexShell(ctx.raw).doubt >= 0) unread(ctx, lexShell(ctx.raw).doubt, lexShell(ctx.raw).doubtWhy);
@@ -148,7 +111,7 @@ export function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: Sca
       const name = c.name;
       // A command word that is an unquoted substitution or variable: the shell splits what it expands to into words, the
       // first of them the command (beside the eleventh review: `$(echo git push)`, ``echo git` push`, `x="git push"; $x` and
-      // `x="rm -rf /"; $x` each ran unread). The words are literal - `literalWords` - and a word quoted outside its
+      // `x="rm -rf /"; $x` each ran unread). The words are literal - `fieldWord` - and a word quoted outside its
       // substitutions is one word, a command of that whole name. A variable is read from the literal the command bound it to,
       // never its name as a path (`rm -rf /` named nothing); another program's output is not known before it runs, and stays
       // as it was read. A word that names no print is not parsed again.
@@ -177,26 +140,33 @@ export function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: Sca
       if (SHELLS.has(name)) {
         const args = c.args;
         const argv = c.argv;
+        let script = false; // `-c` was given: its script is the first word that is no option, not always the next one
         let cform = -1;
         let noexec = false;
         let stdin = false;
         let file = -1;
         for (let k = 0; k < argv.length; k++) {
           const w = argv[k] as string;
-          if (w === '--' || w === '-') { if (w === '--' && k + 1 < argv.length) file = k + 1; stdin = stdin || w === '-'; break; }
+          if (w === '--' || w === '-') {
+            if (script) cform = k + 1;
+            else { if (w === '--' && k + 1 < argv.length) file = k + 1; stdin = stdin || w === '-'; }
+            break;
+          }
           if (w.startsWith('--')) { if (w === '--rcfile' || w === '--init-file') k++; continue; }
           if (/^[-+][A-Za-z]+$/.test(w)) {
             if (w[0] === '-' && w.includes('n')) noexec = true;
-            if (w[0] === '-' && w.includes('c')) { cform = k + 1; break; }
+            if (w[0] === '-' && w.includes('c')) script = true;
             if (w[0] === '-' && w.includes('s')) stdin = true;
-            if (w.includes('o')) { if (argv[k + 1] === 'noexec' && w[0] === '-') noexec = true; k++; }
+            // `-o <name>` and bash's `-O <shopt>` take the next word: read as a script file it hid the -c after it. zsh's `-O` takes none
+            if (w.includes('o') || (w.includes('O') && name !== 'zsh')) { if (argv[k + 1] === 'noexec' && w[0] === '-') noexec = true; k++; }
             continue;
           }
+          if (script) { cform = k; break; }
           file = k;
           if (STDIN_FILE.test(w)) stdin = true;
           break;
         }
-        if (noexec) continue;
+        if (noexec || (script && cform < 0)) continue;
         if (cform >= 0) {
           if (cform >= args.length) continue;
           const t = args[cform] as Tok;

@@ -292,19 +292,24 @@ export function reviewCovers(targets: readonly string[] | null | undefined, abs:
 }
 // What a review SEAT was pointed at (2026-10-22, the user's 'Fix ALL left gaps': a seat cleared every file): its brief.
 // A brief that reads the whole uncommitted change - `git diff` with no range, no second revision, no `--no-index` and no
-// pathspec - covers the whole change (null). Otherwise the paths it names that exist, as review-code's arguments are read
+// pathspec, after `--` or not - covers the whole change (null). Otherwise the paths it names that exist, as review-code's arguments are read
 // (a word shaped like a path: a `/` inside it, a trailing `/` or a file extension; a `:line` suffix dropped). A brief
 // naming neither covers nothing ([]): what the seat read is free text no hook can judge.
 export function briefTargets(prompt: unknown, base?: string): string[] | null
 {
     const text = String(prompt || '');
+    const out = new Set<string>();
     for (const m of text.matchAll(/\bgit(?:\s+-C\s+\S+)?\s+diff\b([^\n;&|)`]*)/g))
     {
         const words = (m[1] ?? '').trim().split(/\s+/).filter(Boolean);
         if (words.includes('--') || words.includes('--no-index') || words.some((w) => w.includes('..'))) continue;
-        if (words.filter((w) => !w.startsWith('-')).length <= 1) return null;
+        const given = words.filter((w) => !w.startsWith('-'));
+        if (given.length > 1) continue;
+        // one word that names a file or a folder is a pathspec, no revision
+        const only = given[0] ? resolveTarget(given[0], base || '') : null;
+        if (!only) return null;
+        out.add(only);
     }
-    const out = new Set<string>();
     for (const raw of text.split(/[\s,;()[\]{}<>]+/))
     {
         const w = raw.replace(/^[`'"@*]+|[`'"*.,:!?]+$/g, '').replace(/:\d+(?:[-:]\d+)*$/, '');

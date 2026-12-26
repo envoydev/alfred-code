@@ -58,15 +58,15 @@ function parseArgs(argv: string[]): { flags: Flags; rest: string[] }
     {
         const a = argv[i] ?? '';
         if (!a.startsWith('--')) { rest.push(a); continue; }
-        const name = a.slice(2);
+        const [, name = '', inline] = /^--([^=]*)(?:=([\s\S]*))?$/.exec(a) ?? [];   // --plan x, or --plan=x
         if (VALUE_FLAGS.includes(name))
         {
-            const v = argv[i + 1];
-            if (v === undefined || v.startsWith('--')) throw new Refusal(2, `--${name} needs a value`);
+            const v = inline ?? argv[i + 1];
+            if (v === undefined || (inline === undefined && v.startsWith('--'))) throw new Refusal(2, `--${name} needs a value`);
             flags[name] = v;
-            i++;
+            if (inline === undefined) i++;
         }
-        else if (BOOL_FLAGS.includes(name)) flags[name] = true;
+        else if (BOOL_FLAGS.includes(name) && inline === undefined) flags[name] = true;
         else throw new Refusal(2, `unknown flag ${a}`);
     }
     return { flags, rest };

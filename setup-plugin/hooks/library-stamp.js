@@ -2,11 +2,13 @@
 // @ts-check
 'use strict';
 // SessionStart, core entry: plugins update themselves, LIBRARY copies move only on
-// /alfred-code:update. When the project's copies are from an older release than the stack that is
-// running, say so once per session - to the user (who runs the update) and to the model (so it does
-// not trust a copy's content as current). Silent in every other case, and never fails a session.
+// /alfred-code:update. It tells the user (who runs the update) and the model (so it does not trust a copy's content as
+// current) when the project's copies are from an older release than the stack that is running, when the seats that came
+// through the plugin are gone, and when an account skill overrides the project's copy. On a startup alone it adds the
+// two Node lines (a node in one nvm version folder, a Node under the floor). It is wired at a startup, a clear, a resume
+// and a fork, never at a compaction. Silent in every other case, and never fails a session.
 //
-// The project's own stamp is the one read: a repo never set up gets silence (B-I1).
+// The library lines read the project's own stamp alone: a repo never set up gets none of them (B-I1).
 //
 // THE 2.1.0 SKEW WINDOW. 2.1.0 moved every skill out of the core into the project; the seats followed as library
 // copies linked per pick, and the core carries none. The core updates itself (another project's update, auto-update);
@@ -16,9 +18,12 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+// Node's compile cache keeps the type-stripped, compiled TypeScript between runs, as in every other entry: a run took
+// 91 ms without it, 47 ms with it (2026-12-25).
+try { require('node:module').enableCompileCache(path.join(os.tmpdir(), 'alfred-v8-modules')); } catch { /* only a Node with no enableCompileCache throws here; a dir it cannot write returns status FAILED and the hook loads uncached */ }
 // STACK HOOK GATES (2.1.5 M4) - the core's hook-prelude.mts from the plugin root: the csv opt-out, `hook_profile:
-// minimal` and a Cursor payload stand it down; GATE 4 is skipped (`setUp: false`) - the stamp
-// reads below already say nothing in a repo never set up.
+// minimal` and a Cursor payload stand it down; GATE 4 is skipped (`setUp: false`) - the Node lines are said in a repo
+// never set up too, and the stamp reads below already say nothing there.
 const PRELUDE = path.join(__dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.mts');
 
 const NODE_PATH_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 'node-path.mts');
@@ -119,7 +124,8 @@ function listsMember(folder, member)
     try
     {
         const record = JSON.parse(fs.readFileSync(path.join(folder, WORKSPACE_RECORD), 'utf8'));
-        return Array.isArray(record.children) && record.children.includes(member);
+        const ignored = Array.isArray(record.ignoredChildren) && record.ignoredChildren.includes(member);
+        return !ignored && Array.isArray(record.children) && record.children.includes(member);
     }
     catch { return false; }
 }

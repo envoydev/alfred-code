@@ -146,6 +146,20 @@ test('an open unit keeps a note and its verdict on the line resume and next prin
     assert.match(over.err, /unit 1 is done/);
 });
 
+test('a value joined to its flag reads as one behind it', () =>
+{
+    const w = workspace(['app']);
+    const acct = account();
+    session(acct, 's1');
+    const id = idOf(exact(w.root, acct, 's1', 'plan', '--skill=loop', '--', 'code app').out);
+    assert.strictEqual(exact(w.root, acct, 's1', 'set', id, '--mode=INLINE', '--said=in this session', '--opened').code, 0);
+    assert.strictEqual(exact(w.root, acct, 's1', 'set', id, '1', '--baseline=abcdef1').out[0], 'baseline abcdef1');
+    assert.strictEqual(exact(w.root, acct, 's1', 'set', id, '1', '--round=1').out[0], 'round 1');
+    assert.strictEqual(exact(w.root, acct, 's1', 'set', id, '1', '--note', '--round=2 was not needed').out[0], 'unit 1: noted', 'the word behind a flag is its value');
+    assert.strictEqual(exact(w.root, acct, 's1', 'set', id, '1', 'skipped', '--note=left for later').code, 0);
+    assert.match(exact(w.root, acct, 's1', 'next', id).out.join('\n'), /left for later/, 'the note is kept');
+});
+
 test('no question of the project ask holds one option', () =>
 {
     assert.deepStrictEqual([2, 5, 9, 13, 16].map(splitAsk), [[2], [3, 2], [3, 3, 3], [4, 3, 3, 3], [4, 4, 4, 4]]);

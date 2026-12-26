@@ -61,6 +61,8 @@ const FOREGROUND_WAIT = 'Blocked: a FOREGROUND wait - nothing ran. Wait in the b
 // A target the shell expands at run time (`> "$OUT"`, a computed interpreter path) cannot be judged and passes.
 const READ_ONLY_SEAT = /^(?:alfred-code:)?(?:[a-z][\w-]*-verifier|[a-z][\w-]*-solution-designer|integration-reviewer|security-auditor|evidence-gatherer|[a-z][\w-]*-analyzer|issue-diagnoser-[a-z][\w-]*)$/;
 const SEAT_GIT_WRITES = new Set(['update-index', 'update-ref', 'symbolic-ref', 'worktree', 'gc', 'prune', 'notes', 'replace', 'filter-branch', 'read-tree', 'checkout-index']);
+// A shell word as the path it names: unquoted, `~` the home folder, in this system's own spelling.
+const pathWord = (sw: ShellWrites) => (word: string): string => sw.nativePath(sw.unquote(word).replace(/^~(?=$|[\\/])/, os.homedir()));
 function readOnlySeatWrite(payload: Payload, command: string, cwd: string, sw: ShellWrites): SeatWrite | null
 {
     if (!READ_ONLY_SEAT.test(String(payload.agent_type || ''))) return null;
@@ -77,7 +79,7 @@ function readOnlySeatWrite(payload: Payload, command: string, cwd: string, sw: S
     catch { scan = null; }
     if (scan)
     {
-        const norm = (t: string): string => sw.nativePath(sw.unquote(t).replace(/^~(?=$|[\\/])/, os.homedir()));
+        const norm = pathWord(sw);
         for (const t of scan.targets)
         {
             const raw = scan.expandVars(t.raw);
@@ -260,7 +262,7 @@ export function ownChecks(stdin: Buffer): OwnChecks
     };
     // Bounded means every wait in the command together stays inside 120s: told to bound one loop, the model chained 110s
     // loops instead, and the turn stayed held in 9 of 11 episodes (deep hooks review 2026-10-16).
-    const limits = words.filter((w) => w.name === 'timeout').map((w) => timeoutSeconds(w.argv));
+    const limits = words.filter((w) => /^g?timeout$/.test(w.name)).map((w) => timeoutSeconds(w.argv));
     const bounded = limits.length > 0 && limits.every(Number.isFinite) && limits.reduce((a, b) => a + b, 0) <= 120;
     // ... or swapped the loop for `timeout 280 tail -f` - a follow is the same wait
     const follows = words.some((w) => w.name === 'tail' && w.argv.some((a) => /^-[A-Za-z0-9]*[fF][A-Za-z0-9]*$|^--follow(?:=|$)/.test(a)));
@@ -269,7 +271,7 @@ export function ownChecks(stdin: Buffer): OwnChecks
     const blankQuotes = chars.join('');
     // a command past 50,000 characters is not judged for a loop, as before the linear scan
     const loopIn = (t: string): boolean => t.length <= 50000 && pollLoopIn(t);
-    const shellScript = words.filter((w) => /^(?:ba|z|da|k)?sh$/.test(w.name)).map((w) => w.argv[w.argv.indexOf('-c') + 1] || '').filter(Boolean);
+    const shellScript = words.filter((w) => /^(?:ba|z|da|k)?sh$/.test(w.name)).map((w) => w.argv[w.argv.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a)) + 1] || '').filter(Boolean);
     if (tool === 'Bash' && input.run_in_background !== true && !bounded && (follows || loopIn(blankQuotes) || shellScript.some(loopIn)))
     {
         const text = FOREGROUND_WAIT;
@@ -382,6 +384,8 @@ export function ownChecks(stdin: Buffer): OwnChecks
 
     // -- an unaddressed sed -i s/// over several lines --
     const notes: string[] = [];
+    const toPath = pathWord(sw);
+    let cds: ReturnType<ShellWrites['scanShell']>['cds'] | null | undefined; // read once for the command: one scan for each sed took 9 s over 2,000
     for (const w of words)
     {
         if (w.name !== 'sed' || !w.argv.some((a) => /^(?:-[A-Za-z]*i|--in-place)/.test(a)) || notes.length) continue;
@@ -389,18 +393,29 @@ export function ownChecks(stdin: Buffer): OwnChecks
         const files: string[] = [];
         let ere = false;
         let scriptFile = false;
-        const explicit = w.argv.some((a) => a === '-e' || a === '--expression');
+        const explicit = w.argv.some((a) => /^(?:-e|--expression(?:=[\s\S]*)?)$/.test(a));
         for (let k = 0; k < w.argv.length; k++)
         {
             const a = w.argv[k] ?? '';
             if (a === '-e' || a === '--expression') { scripts.push(w.argv[++k] || ''); continue; }
-            if (a === '-i' && w.argv[k + 1] === '') { k++; continue; }
-            if (/^(?:-f|--file)$/.test(a)) { scriptFile = true; break; }
+            if (a.startsWith('--expression=')) { scripts.push(a.slice('--expression='.length)); continue; }
+            // BSD sed takes the backup suffix as the next word: '' or .bak
+            if (a === '-i' && /^(?:\.[\w-]+)?$/.test(w.argv[k + 1] ?? '-')) { k++; continue; }
+            if (/^(?:-f|--file(?:=[\s\S]*)?)$/.test(a)) { scriptFile = true; break; }
             if (/^-[A-Za-z]*[Er]/.test(a)) ere = true;
             if (a.startsWith('-')) continue;
             if (!explicit && !scripts.length) scripts.push(a); else files.push(a);
         }
         if (scriptFile || files.length > 4) continue;
+        // the folder a `cd` before the sed moved to; one the text does not name leaves nothing to count
+        let folder: string | null = null;
+        try
+        {
+            if (cds === undefined) { cds = null; cds = sw.scanShell(command, { cwd }).cds; }
+            if (cds) folder = sw.anchorAt(cds, w.at, cwd, toPath);
+        }
+        catch { /* not counted */ }
+        if (folder === null) continue;
         for (const script of scripts)
         {
             for (const cmd of script.split(/[;\n]/).map((x) => x.trim()))
@@ -419,7 +434,7 @@ export function ownChecks(stdin: Buffer): OwnChecks
                     let text = '';
                     try
                     {
-                        const abs = path.resolve(cwd, f);
+                        const abs = path.resolve(folder, f);
                         if (fs.statSync(abs).size > 2 * 1024 * 1024) continue;
                         text = fs.readFileSync(abs, 'utf8');
                     }

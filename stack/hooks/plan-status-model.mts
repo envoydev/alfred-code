@@ -117,7 +117,7 @@ export interface MovePlan { move: string[]; mixed: string[]; kept: Array<[string
 export interface TaskSnap { status: string; startedAt: string | null; doneAt: string | null }
 export interface StartRecord { session: string; plan: string; task: string; at: string; head: string; tasks: Record<string, TaskSnap>; dirty: PathHashes; resumedAt?: string }
 export interface BranchRecord { branch: string; plan: string; task: string; at: string }
-// The prefix and the cap of the lines the move prints, and the folders of the data root that are no work of a task.
+// The folders of the data root that are no work of a task.
 export const WIP_NOT_WORK = ['state', 'statistics'];
 // A path the move prints is C-quoted when it holds a control character, a quote or a backslash, as `git status` prints it without -z.
 export const PATH_QUOTE_RE = /[\x00-\x1f\x7f-\x9f\u2028\u2029"\\]/;

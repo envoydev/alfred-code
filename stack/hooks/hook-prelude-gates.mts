@@ -36,7 +36,7 @@ export function profileOff(hook: unknown, env?: Env): boolean
 }
 // A hook's OLD name in the csv still switches it off (audit 2026-10-20, the hooks track's minor list: the csv is the
 // user's own text, and an update never rewrites it). Old name -> new, the manifest's `renamed.hooks`, copied here so the
-// prelude stays standalone; hook-prelude.test.mts holds the two equal. A value may name a PART (`<hook>:<part>`, E-batch B-m6:
+// prelude stays standalone; tests/hook-prelude-review.test.mts holds the two equal. A value may name a PART (`<hook>:<part>`, E-batch B-m6:
 // the retired memory-session.js's host traps live on as preferences-session's `host`): it switches that part off in partOff, never a hook.
 export const HOOK_RENAMED: Readonly<Record<string, string>> = Object.freeze({ 'guard-answer-length': 'communication-reminder', 'guard-answer': 'communication-reminder', 'memory-session': 'preferences-session:host',
     'guard-answer:scorer': 'communication-reminder:scoring', 'guard-answer:scoring': 'communication-reminder:scoring',

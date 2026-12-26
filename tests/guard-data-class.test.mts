@@ -249,12 +249,12 @@ test('git argv shapes', () => {
   const joined = argv.join(' ');
   assert.ok(!/\\s/.test(joined) && !/\\b/.test(joined));
   assert.ok(!argv.includes('-w'));
-  assert.equal(argv.filter((a) => a === '-e').length, 4);
+  assert.equal(argv.filter((a) => a === '-e').length, 2, 'one pattern per shape, not per name');
   const pathspecs = argv.slice(argv.indexOf('--'));
   assert.deepEqual(pathspecs.slice(0, 2), ['--', ':/']);
   assert.deepEqual(pathspecs.slice(2), ['**/*.md', '**/*.txt', '**/*.min.*', '**/vendor/**', '**/dist/**', '**/public/build/**', '**/public/js/**', '**/third_party/**', '**/node_modules/**'].map((g) => ':(top,exclude,glob)' + g));
-  assert.ok(argv.some((a) => a.includes('[[:space:]]+other([^[:alnum:]_$]|$)')));
-  const own = argv.filter((a) => a.includes('other([[:space:]]*:'));
+  assert.ok(argv.some((a) => a.includes('[[:space:]]+(my\\$Var1|other)([^[:alnum:]_$]|$)')));
+  const own = argv.filter((a) => a.includes('|other)([[:space:]]*:'));
   assert.equal(own.length, 1);
   assert.ok(own[0]?.includes('[[:space:]]*:[[:space:]]*((async[[:space:]]+)?function|async[[:space:]]*\\()') && own[0].includes('[[:space:]]*=[[:space:]]*(async[[:space:]]+)?(function|\\()'));
   assert.ok(!own[0]?.includes('[:=]'));
@@ -342,6 +342,36 @@ test('pathCandidates strips leading parent folders and drops an inner one', () =
   assert.deepEqual(pathCandidates(['./../src/pricing.js']), ['src/pricing.js']);
   assert.deepEqual(pathCandidates(['src/../x.js']), []);
   assert.deepEqual(pathCandidates(['../../src/../x.js']), []);
+});
+
+// Audit 2026-12-25 B10-2: a question mark, a colon or a full stop after it hid a path or a name the query carried.
+test('a path or a name is read through the punctuation around it', () => {
+  for (const text of ['in src/pricing.js?', 'in src/pricing.js.', 'src/pricing.js: boom', 'src/pricing.js:42: boom', '<src/pricing.js>', 'src\\pricing.js', '..\\src\\pricing.js!'])
+    assert.deepEqual(pathCandidates(tokensOf(text)), ['src/pricing.js'], text);
+  for (const text of ['why applyDiscount?', 'applyDiscount: boom', 'Book::applyDiscount', 'Book#applyDiscount', '$book->applyDiscount', 'List<applyDiscount>'])
+    assert.deepEqual(nameCandidates(tokensOf(text)), ['applyDiscount'], text);
+  assert.deepEqual(tokensOf('wait ... what ?'), ['wait', 'what']);
+  const brief = rewriteBrief({ tool: 'WebSearch', text: 'why does ../../src/pricing.js or src\\pricing.js or Book::applyDiscount? round wrong', paths: ['src/pricing.js'], names: ['applyDiscount'], codeLines: 0 });
+  assert.ok(brief.includes('e.g. "why does or or round wrong",'), brief);
+});
+
+test('serverOf reads the server of a claude.ai connector', () => {
+  assert.equal(serverOf('mcp__claude_ai_Context7__query-docs'), 'Context7'); // mcp-fixture
+  assert.deepEqual(judgedTexts('mcp__claude_ai_Context7__query-docs', { query: 'how to x' }, []), ['how to x']); // mcp-fixture
+  assert.deepEqual(judgedTexts('mcp__claude_ai_Ref__search', { q: 'find' }, ['claude_ai_Ref']), ['find']); // mcp-fixture
+});
+
+// Audit 2026-12-25 B10-5: each of these lines named a folder and covered nothing in it.
+test('pathState: a line that names a folder covers what is under it', () => {
+  const state = (line: string, rel: string) => pathState(rel, parseSensitivePaths(line));
+  for (const line of ['hr', 'hr/', './hr/', './hr/**', 'hr\\*.txt', 'HR/']) assert.equal(state(line, 'hr/list.txt'), 'listed', line);
+  assert.equal(state('hr', 'team/hr/a/b.txt'), 'listed', 'no slash: at any depth, as a bare glob');
+  assert.equal(state('team/hr', 'team/hr/a/b.txt'), 'listed');
+  assert.equal(state('team/hr', 'x/team/hr/a.txt'), null, 'a line with a slash stays anchored');
+  assert.equal(state('!hr/*.txt', 'hr/list.txt'), 'cleared', 'a glob clears as before');
+  for (const line of ['hr', 'hr/']) assert.equal(state(line, 'hrx/list.txt'), null, line);
+  for (const line of ['/', './', '../hr', '/hr/', 'a/../hr']) assert.equal(state(line, 'hr/list.txt'), null, line);
+  assert.equal(state('hr/*.txt', 'hr/a/list.txt'), null, 'a star stays in its folder');
 });
 
 test('denyText never names the list file, even for the kind a listed document carries', () => {

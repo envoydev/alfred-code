@@ -42,7 +42,7 @@ export function scoringStopText(ctx: StopContractContext): string {
 }
 
 export function askRun4(ctx: StopContractContext): void {
-  const fixProse = (t: unknown) => (ctx.voice.length ? String(t).replace(new RegExp(`\\s*${ctx.DASH}\\s*`, 'g'), ' - ').replace(/["“”]/g, "'") : String(t));
+  const fixProse = (t: unknown) => (ctx.voice.length ? String(t).replace(new RegExp(`[^\\S\\n]*${ctx.DASH}[^\\S\\n]*`, 'g'), ' - ').replace(/["“”]/g, "'") : String(t));
   const fixAbove = (t: unknown) => (ctx.pointsAbove2 ? String(t).replace(ASK_ABOVE_RE, 'the resume block, printed after this answer') : String(t));
   const fix = (t: unknown) => String(t).split(/(```[\s\S]*?```|`[^`\n]*`)/).map((s: string, i: number) => (i % 2 ? s : fixProse(s))).join('');
   ctx.k = (n: number) => `~${Math.round(n / 1000)}k`;
@@ -220,7 +220,7 @@ export function askRun7(ctx: StopContractContext, notes: any[]): void {
       + `Use single dashes for the rest of this turn.`);
   }
 
-  // 6. FLOW STOP FIELDS (flowFieldNotes, below).
+  // 6. FLOW STOP FIELDS (flowFieldNotes, guard-stop-contract-steps-6.mts).
   notes.push(...flowFieldNotes(ctx, ctx.questions, ctx.askText, turnText));
 
   // 4. CREDENTIAL.

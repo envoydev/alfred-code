@@ -171,8 +171,8 @@ export function userHeardAt(file: string): number
 }
 // The AUTO stamp's proof (HK-03). A stamp the start hook wrote names its session and records the transcript's size when
 // it was written (`transcript-size:`); it counts when a typed row turning auto-run on sits near that offset - the prompt
-// row lands just before the hook on some builds and just after it on others, and the model's Skill route writes it up to
-// lastTypedPrompt's 4MB tail after the row - read by position - AND no typed row turns auto-run off after the newest such
+// row lands just before the hook on some builds and just after it on others, and the model's Skill route writes the stamp up to
+// AUTO_WINDOW bytes after the row - read by position - AND no typed row turns auto-run off after the newest such
 // row (the final review of 2026-10-30 FA-1: a stamp the model rewrote over an old on-row, after the user typed the
 // off-flag, got the model's own SHOW ask answered and opened the secret receipt). The off read is a typed-line read from that row to the end, and an off-row of any session in this file counts.
 // Its quoted words are the typed line's or, on the Skill route, the model's args, so they are never matched. A stamp with

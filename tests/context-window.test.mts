@@ -100,7 +100,8 @@ const PAGE_IDS = [
   ...['claude-fable-5-2', 'global.anthropic.claude-fable-5-2', 'claude-mythos-5-2', 'global.anthropic.claude-mythos-5-2', 'claude-haiku-5-5',
     'anthropic.claude-haiku-5-5', 'claude-fable-5-1', 'claude-mythos-5-1', 'claude-fable-5', 'claude-mythos-5', 'claude-opus-5-5', 'claude-opus-5',
     'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6',
-    'anthropic.claude-opus-5-5', 'anthropic.claude-sonnet-5-5', 'claude-opus-5-5[1m]'].map((id): [string, number] => [id, 1000000]),
+    'anthropic.claude-opus-5-5', 'anthropic.claude-sonnet-5-5', 'claude-opus-5-5[1m]', 'claude-opus-5-6', 'global.anthropic.claude-opus-5-6',
+    'claude-sonnet-5-6', 'global.anthropic.claude-sonnet-5-6'].map((id): [string, number] => [id, 1000000]),
   ...['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'claude-haiku-4-5@20251001', 'anthropic.claude-haiku-4-5',
     'claude-opus-4-5', 'claude-opus-4-5-20251101', 'anthropic.claude-opus-4-5-20251101-v1:0', 'claude-opus-4-5@20251101',
     'claude-sonnet-4-5', 'claude-sonnet-4-5-20250929', 'anthropic.claude-sonnet-4-5-20250929-v1:0', 'claude-sonnet-4-5@20250929',
@@ -114,7 +115,7 @@ test('every model id on the models pages takes its own window, not a sibling\'s 
     assert.equal(offered(route, session(id, carry(at)), extra), false, `${id} (${window}): ${at} is AT its trigger`);
     assert.equal(offered(route, session(id, carry(at + 1)), extra), true, `${id} (${window}): ${at + 1} is past it`);
   }
-  for (const key of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-4-5', 'claude-sonnet-4-5'])
+  for (const key of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-4-5', 'claude-sonnet-4-5'])
     assert.ok(Object.hasOwn(TABLE, key), `${key} has its own row`);
 });
 

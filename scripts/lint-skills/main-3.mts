@@ -182,7 +182,7 @@ export function ruleLoaderAndPlacement(): void
         if (n > 3) flag(`the shipped pathless rules take ${n} rule-loader parts, over 3 of its 5 - trim a rule (check 73)`);
         for (const [f, t] of texts)
             for (const g of rulesSession.pathsOf(t))
-                if (!rulesSession.pathGlob(g)) flag(`${f}: glob '${g}' uses ? [ { or !, which the rule loader cannot match (check 73)`);
+                if (!rulesSession.pathGlob(g)) flag(`${f}: glob '${g}' opens with ! or leaves a [ or { open, which the rule loader cannot match (check 73)`);
         const locked = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'recommendations.json'), 'utf8')).always.rules;
         if ([...locked].sort().join() !== [...rulesSession.LOCKED_RULES].sort().join())
             flag(`rules-session-command.mts LOCKED_RULES (${rulesSession.LOCKED_RULES.join(', ')}) differs from recommendations.json always.rules (check 73)`);

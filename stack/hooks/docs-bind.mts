@@ -1,5 +1,5 @@
 // docs-bind.mts - the engine's functions bound to one load's state. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
-// docs-command.mts calls bindDocs once per load with its own state object (ctx), and exports what it returns: each entry is the part's
+// docs-command.mts calls bindDocs once per load with its own state object (ctx), and exports the ones its callers read: each entry is the part's
 // function with ctx passed as its first parameter, so the callers see the signatures the engine had before the split.
 import type { DocsCtx } from './docs-ctx.mts';
 import { branch, docsMode, domainDir, domains, git, gitVersioned, hasGit, isMainline, isShallow, mapDomain, outOfTime, resetDomains, setDeadline, tracked, versioningMismatch } from './docs-repo.mts';

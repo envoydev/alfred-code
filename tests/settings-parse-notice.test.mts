@@ -34,6 +34,21 @@ test('a broken file adds the line with its line and column', () => {
     assert.ok(String(notes[0]).includes('Settings Error'));
 });
 
+// Audit 2026-12-25 B11-3: the parser names no position for an unexpected token, and the notice gave the last line of the file.
+test('a lost quote, a comma too many and a comment are named at their own line', () => {
+    const at = (text: string) => {
+        const { root, state } = fixture({ 'settings.json': text });
+        return /\(line \d+, column \d+\)/.exec(String(settingsParseNotes(root, state)[0]))?.[0];
+    };
+    const rest = '  "b": 1,\n  "c": 2,\n  "d": 3\n}\n';
+    assert.strictEqual(at(`{\n  "a": foo,\n${rest}`), '(line 2, column 8)');
+    assert.strictEqual(at(`{\n  "a": 'x',\n${rest}`), '(line 2, column 8)');
+    assert.strictEqual(at(`{\n  "a": [1, 2,],\n${rest}`), '(line 2, column 14)');
+    assert.strictEqual(at(`// note\n{\n${rest}`), '(line 1, column 1)');
+    assert.strictEqual(at('{\n  "a": 1,\n  "b": 2,\n}\n'), '(line 4, column 1)');
+    assert.strictEqual(at('{\n  "a": 1'), '(line 2, column 9)');
+});
+
 test('an env value that lost its quotes leaks nothing', () => {
     const { root, state } = fixture({ 'settings.json': '{"env":{"TOKEN":sk-abcdef1}}' });
     const notes = settingsParseNotes(root, state);

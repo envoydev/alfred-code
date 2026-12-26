@@ -29,8 +29,10 @@ export function endRunOnTypedStop(ctx: StopContractContext, input: Payload, mark
 export function settleAskFixed(ctx: StopContractContext) {
   const ASKFIXED_DENIED_RE = /alfred-code layer-table gate|PreToolUse:AskUserQuestion hook (?:error|blocking error)|hook blocked|Blocked: /;
   const file = askFixedFile(ctx);
-  let pending;
-  try { pending = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return; }
+  let text: string;
+  try { text = fs.readFileSync(file, 'utf8'); } catch { return; }
+  // a torn line is dropped alone, so the rows beside it still settle
+  const pending = text.split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
   const results: Record<string, ReturnType<Prelude['toolResultOf']>> = {};
   try {
     const pre = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
@@ -125,7 +127,7 @@ export function turnProseBeforeAsk(ctx: StopContractContext) {
 // plan `Completed:` stamp was written and whether a typed prompt followed it - a NEW cycle opened in a chat that
 // already finished one (audit 2026-10-10 C08, 5e550064: cycle 2's first ask carried no fresh-session option and its
 // design ran in-chat at 362-384k, ~2.0M avoidable; the user took the resume the moment it was offered).
-// (Every pattern is built in a function, not a top-level const: the ask branch above runs before a const this far
+// (Every pattern is built in a function, not a top-level const: the ask branch of the command file runs before a const this far
 // down exists.)
 export function flowStateFile(ctx: StopContractContext) {
   const key = String(ctx.payload.transcript_path || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);

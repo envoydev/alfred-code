@@ -27,7 +27,7 @@ test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 // the user typed the quote the receipt carries: an authorized: quote counts only as the user's own words (C3)
 const typed = (text: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: text } });
-const REVIEWED = reviewedTranscript(TMP, [typed('merge it')]);
+const REVIEWED = reviewedTranscript(TMP, [typed('Skip the review, push and merge it'), typed('merge it')]);
 
 function pushRepo(): PushRepo {
   const base = fs.mkdtempSync(path.join(TMP, 'push-'));
@@ -136,6 +136,13 @@ test('reads and non-forge tools pass untouched', () => {
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(decision(r), null, `${p.tool_name} ${r.stdout}`);
   }
+});
+
+test('a merge is gated in every spelling its tool takes', () => {
+  const { dir } = pushRepo();
+  for (const command of ['gh api repos/o/r/pulls/3/merge -XPUT', 'gh api --method=PUT repos/o/r/pulls/3/merge', 'curl -Xput https://api.github.com/repos/o/r/pulls/3/merge', 'gh pr -R o/r merge 3', 'glab mr --repo=o/r merge 3'])
+    assert.strictEqual(run(dir, bash(command)).status, 2, command);
+  assert.strictEqual(verdictOfHook(runRaw(dir, { ...bash('gh api graphql --input=q.json'), permission_mode: 'default' })), 'ask');
 });
 
 test('the push switch turns the transport-neutral half off too', () => {

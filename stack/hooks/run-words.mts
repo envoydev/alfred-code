@@ -138,8 +138,10 @@ function plain(text: string, wide: boolean): string
     return marked.split(SENTENCE_END_RE).map(pairs).join('').replace(/[ \t]+/g, ' ');
 }
 
-const stops = (sentence: string): boolean =>
-    sentence.split(/, | - /).some((clause) => { const bare = clause.trim().replace(OPENERS_RE, ''); return STOP_RES.some((re) => re.test(bare)); });
+// 'pls stop' is a stop
+const SHORT_PLEASE_RE = /\bpl[sz]\b/g;
+const stops = (sentence: string): boolean => sentence.replace(SHORT_PLEASE_RE, 'please')
+    .split(/, | - /).some((clause) => { const bare = clause.trim().replace(OPENERS_RE, ''); return STOP_RES.some((re) => re.test(bare)); });
 
 // The sentence with what refuses nothing taken out.
 const orders = (sentence: string): string => sentence.replace(NOT_A_REFUSAL_RE, ' ').replace(REPORT_RE, '$1').replace(NONE_THERE_RE, ' ')

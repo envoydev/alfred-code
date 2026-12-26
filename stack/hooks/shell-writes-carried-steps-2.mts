@@ -64,6 +64,11 @@ export const stdinTexts = (ctx: CarriedContext, cmd: Cmd, el: Elem, at: number) 
   const seen = new Set<string>();
   return texts.filter((t) => !seen.has(t.text) && seen.add(t.text));
 };
+// What the substitution at [a, e) of `src` prints through echo, printf or a cat of a heredoc or here-string - the one
+// stream its own commands write (never those of a substitution inside it, already in place), its trailing newlines
+// removed as a substitution removes them: null when none prints. Prints nested past PRINT_DEPTH, or past the parser's
+// nesting limit, are unread (`deepPrint`); each level parses its text once, and what it parses and makes is charged to the
+// scan budget, so no nest of prints grows past it unread
 const printOf = (ctx: CarriedContext, src: string, a: number, e: number, depth: number) => {
   const bt = src[a] === '`';
   let inner = src.slice(a + (bt ? 1 : 2), e - 1);
@@ -92,6 +97,9 @@ const printOf = (ctx: CarriedContext, src: string, a: number, e: number, depth: 
   if (!ctx.run.budget.take(out.length)) { ctx.deepPrint = true; return null; }
   return out;
 };
+// A heredoc body as its command reads it: an unquoted one with each `$( )` and backtick replaced by what it prints, where
+// that is an echo, printf or cat (the eleventh review: `sh <<E` holding `$(echo git push)` fed sh a push); another program's
+// output stays as written
 const bodyText = (ctx: CarriedContext, src: string, h: Heredoc, depth: number) => {
   const body = bodyOf(src, h);
   if (h.quoted || !/[$`]/.test(body)) return body;
@@ -170,6 +178,9 @@ const printedWords = (ctx: CarriedContext, src: string, k: Cmd, c: Cand, depth: 
   return p !== null ? p : dequote(src.slice(t.s, t.e), process.platform, t.lex && /[$`]/.test(t.raw) ? subsIn(t.lex, t.s, t.e) : null);
 });
 export const subPrint = (ctx: CarriedContext, t: Tok) => subPrintIn(ctx, ctx.raw, t, 0);
+// A set's words, read oldest set first: a `"$@"` in one reads the set before it, already read, so a chain of
+// `set -- "$@" a` costs one level of recursion, never one per set (review 14, 2: 2,000 sets overflowed the stack and
+// every guard failed open)
 const argsOf = (ctx: CarriedContext, st: SetEntry): PosArgs => {
   if (st.args) return st.args;
   const list = setsOf(ctx);
@@ -228,6 +239,15 @@ const nameValue = (ctx: CarriedContext, name: string, at: number): NameValue => 
   const p = assignedPrint(ctx, ev, name);
   return p !== null ? { v: p } : { unknown: true, git: gitWord(r) };
 };
+// A command word's expansions, as the shell makes them into fields (the twelfth review, 4: `cmd=(git push); "${cmd[@]}"`,
+// `set -- git push; "$@"`, `x=$(echo git push); $x`, `${x:-git push}`, zsh's `${=x}`, `IFS=,` and `$x$y` each ran a
+// push read as one word, or as none). Read: a bound literal, an array `${a[@]}` / `${a[*]}` (`$a` as every element, as
+// zsh), the positional words of the newest `set --`, a `:-` / `-` default, an assignment that is one print substitution
+// and a print substitution in place. An unquoted part is split on IFS (its bound literal, else blanks), a double-quoted
+// one is one field, `"${a[@]}"` and `"$@"` one per element. Returns { fields, plain, bound } - `plain` when the word
+// is only quoted variables, which the command's own name already reads - or { unknown, git } when a part is another
+// program's output or a value the command does not spell out, `git` when its binding or the word names git; null when
+// the word expands nothing.
 export const expandWord = (ctx: CarriedContext, tok: Tok, at: number, frame: PFrame | null, nosplit = false): Expanded | null => {
   const src = tok.raw;
   const subs: [number, number][] = tok.lex ? [...subsIn(tok.lex, tok.s, tok.e)].sort((x, y) => x[0] - y[0]) : [];

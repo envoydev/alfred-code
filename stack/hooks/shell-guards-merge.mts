@@ -33,7 +33,7 @@ const joinBlocks = (texts: string[]): string => (texts.length === 1 ? (texts[0] 
 // person can answer and denies where nobody can. A Cursor deny is exit 2 with the text on stderr. With no prelude (a copy set
 // without it) the block is today's exit 2. `guard` is the result's guard file name; the prompt names it without `.js`.
 // `cls` and `route` are the block's class and route (guard prompt classes), which decide ask, deny or park; with no class the
-// prelude asks or denies and never parks (hook-prelude.mts deliverVerdict).
+// prelude asks or denies and never parks (hook-prelude-verdict.mts deliverVerdict).
 export function blockResult(payload: Payload, text: string, guard: string, cls?: string, route?: string, forceDeny?: boolean)
 {
     try
@@ -46,18 +46,98 @@ export function blockResult(payload: Payload, text: string, guard: string, cls?:
     catch { return { guard, code: 2, stdout: '', stderr: text }; } // guard-ask fallback: no prelude
 }
 
-// A PROTECTIVE guard that gave no answer - its entry missing, or it threw, or it ended with a code other than 0 and 2 - judged nothing,
-// and a call nobody judged is no pass: the answer is an ask (a deny where nobody can answer), naming the guard. Another guard
-// keeps its failure as a non-blocking note. Returns null where the guard answered, or is no protective one, or the call is no PreToolUse.
+// Whether a guard that is on gave no answer: its entry missing, or it threw, or it ended with a code other than 0 and 2.
+const gaveNone = (result: GuardResult): boolean => Boolean(result.missing) || result.error !== undefined || (result.code !== 0 && result.code !== 2);
+export function lacksAnswer(result: GuardResult): boolean
+{
+    if (!gaveNone(result)) return false;
+    try { return !preludeOf()?.standDown(result.guard.replace(/\.js$/, '')); } // the user switched this guard off: its failure asks nothing
+    catch { return true; }
+}
+
+// A PROTECTIVE guard that gave no answer (lacksAnswer) judged nothing,
+// and a call nobody judged is no pass: the answer is an ask (a deny where nobody can answer), naming the guard. The two guards of
+// CRITICAL_MATTER ask the same on a call that names their matter. Any other guard keeps its failure as a non-blocking note. Returns
+// null where the guard answered, or neither case holds, or the call is no PreToolUse.
 export function unjudged(stdin: Buffer, result: GuardResult, protective: ReadonlySet<string>): GuardResult | null
 {
     const name = result.guard.replace(/\.js$/, '');
-    if (!protective.has(name)) return null;
-    if (!(result.missing || result.error !== undefined || (result.code !== 0 && result.code !== 2))) return null;
-    try { if (preludeOf()?.standDown(name)) return null; } catch { /* the guard stays on */ } // the user switched this guard off: its failure asks nothing
+    // the config guard judges a switch-off under every stand-down (its header), so its failure is judged there too
+    if (!(name === 'guard-config-protection' ? gaveNone(result) : lacksAnswer(result))) return null;
+    if (!protective.has(name) && !namesItsMatter(name, payloadOf(stdin))) return null;
     const payload = payloadOf(stdin);
     if (payload && typeof payload.hook_event_name === 'string' && payload.hook_event_name !== 'PreToolUse') return null;
     return blockResult(payload ?? {}, `${name} could not finish its check (its file is missing or it failed), so this call was not judged.`, result.guard, 'critical');
+}
+
+// Two guards outside PROTECTIVE judge one critical act each: a commit, a push or a merge, and a guard switched off. The words a call
+// that does one shows, every pattern of a row together; any other call goes on when the guard fails. The first row speaks only where
+// the gate's own readers give no answer (publishes): 'git log origin/release' shows its words too. The second row names
+// the files the config guard watches (settingsAt, STORE_RE), the two folders named whole (a copy, an extract, a removal, a `cd`) and
+// the plugin CLI; a line that only reads them is none of its matter (onlyReads).
+const COMMIT_GATE = 'guard-ungated-commit';
+const CRITICAL_MATTER: Readonly<Record<string, readonly RegExp[]>> = {
+    [COMMIT_GATE]: [/\b(?:git|gh|glab|hub|tea|az)\b/i, /\b(?:commit|push|merge|release|create|completed)\b/i],
+    'guard-config-protection': [new RegExp([
+        String.raw`(?<![\w.-]|\.vscode[\\/])(?:managed-)?settings(?:\.local)?\.json|managed-settings\.d\b`,
+        String.raw`\.alfred[\\/](?:\.?variables|workspace\.json|\.sensitive-paths|stack(?:[\\/]rules\b|[\\/]?(?![\w.\\/-])))`,
+        String.raw`\.(?:claude|cursor)[\\/]hooks|\.(?:claude|alfred)[\\/]?(?![\w.\\/*-])`,
+        String.raw`ALFRED_CODE_|\bclaude(?:\.\w+)?["']?\s+plugins?\b`,
+    ].join('|'), 'i')],
+};
+const showsWords = (name: string, text: string): boolean => CRITICAL_MATTER[name]?.every((re) => re.test(text)) === true;
+function namesItsMatter(name: string, payload: Payload | null): boolean
+{
+    const input = payload?.tool_input;
+    if (!payload || !input || !Object.hasOwn(CRITICAL_MATTER, name)) return false;
+    try { if (name === COMMIT_GATE && preludeOf()?.cursorStandDown(payload, `${name}.js`)) return false; } // the gate judges nothing in Cursor
+    catch { /* a prelude that is not whole: the gate counts as on */ }
+    const text = [input.command, input.file_path, input.notebook_path].filter((v) => typeof v === 'string').join('\n');
+    return name === COMMIT_GATE ? publishes(input.command, folderOf(payload)) : showsWords(name, text) && !onlyReads(input.command, folderOf(payload));
+}
+const folderOf = (payload: Payload): string => payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+const shellReader = () => require('./shell-writes.mts') as typeof import('./shell-writes.mts');
+
+// Whether the shell reader finds nothing but reads in a line ('ls .claude'): no write, no git write, no script, no inline code and
+// nothing it could not read. A plugin command may be the switch itself, and a reader that fails has shown nothing: both ask.
+function onlyReads(command: unknown, cwd: string): boolean
+{
+    if (typeof command !== 'string' || /\bplugins?\b/i.test(command)) return false;
+    try
+    {
+        const scan = shellReader().scanShell(command, { cwd, landing: true });
+        return [scan.targets, scan.unread, scan.carried, scan.gitWrites, scan.runtimes].every((found) => !found?.length);
+    }
+    catch { return false; }
+}
+
+// What the commit gate holds: a commit, a push, a git call whose verb is an alias or built by the shell, and a merge or a branch write
+// through a forge's CLI or its API (curl, Invoke-RestMethod, inline code). A local merge and a release count too. The gate's own
+// readers say it, so a read asks nothing here. Where a reader does not load or fails, the words above or a forge's API path decide,
+// in the line and in the scripts it runs.
+const FORGE_PATH = /\/(?:pulls|pullrequests|merge_requests|merges|refs|branches|tags|releases|contents|graphql|repository\/(?:commits|files))\b/i;
+function withScripts(command: string, cwd: string): string
+{
+    try { return [command, ...shellReader().carriedScripts(command, { cwd, files: true }).map((script) => script.text)].join('\n'); }
+    catch { return command; }
+}
+function publishes(command: unknown, cwd: string): boolean
+{
+    if (typeof command !== 'string' || !command.trim()) return false;
+    try
+    {
+        const read = shellReader().gitText(command, cwd);
+        if (read.unreadAt >= 0 || read.calls.some((call) => call.opaque || (call.xargs && !call.sub) || call.sub === 'commit' || call.sub === 'push'
+            || (call.sub === 'merge' && !call.argv.includes('--abort')))) return true;
+        const forge = require('./forge.mts') as typeof import('./forge.mts');
+        return forge.classifyCommand(read.command, cwd, { parsed: read.parsed }).some((act) => act.strength === 'unknown' || forge.PUBLISH.has(act.concept)
+            || act.concept === forge.CONCEPTS.RELEASE || (act.concept === forge.CONCEPTS.CREATE && act.transport === 'shell'));
+    }
+    catch
+    {
+        const text = withScripts(command, cwd);
+        return showsWords(COMMIT_GATE, text) || FORGE_PATH.test(text);
+    }
 }
 
 // Whether a guard's answer is a deny - an exit 2 or a JSON `permissionDecision: deny`. An ask is no deny: the protective
@@ -85,7 +165,7 @@ function preludeOf(): Prelude | null
     catch { return null; }
 }
 
-// The helper's recommendation line ends each of its prompts (hook-prelude.mts ASK_RECOMMENDATION). Joined prompts keep it once,
+// The helper's recommendation line ends each of its prompts (hook-prelude-host.mts ASK_RECOMMENDATION). Joined prompts keep it once,
 // after the last text, so the user reads one recommendation and never a copy beside each harm.
 const RECOMMENDED_LINE_RE = /\nRecommended: [^\n]*$/; // its own line only: a missing-helper ask's mid-line advice stays
 function joinPrompts(reasons: string[]): string
@@ -243,16 +323,6 @@ export function lateRefusal(stdin: Buffer, self: string, at: string, results: Gu
     return blockResult(payload, text, `${at}.js`, 'routine', undefined, true);
 }
 
-// ---- the sensitive runner's line (audit 2026-10-30 HK-01, the BLOCKER) ---------------------------------------------
-// `node <guard> --with-sensitive -- "<command line>"` runs its line through a shell with the store's values in its
-// environment, masking only those values' exact text in the output. shell-writes.mts carries the line like `sh -c`, so
-// every guard reading through it judges the line already; the guards that keep a reader of their own - the secret guard
-// (`cat .env` raw: the masker knows only the store's values) and the read guard - judge each line here, as the command
-// it is. Their block, deny or rewrite of the line blocks the whole call: a rewrite cannot be spliced into the runner's
-// quoted argument, and a line that needs one would print what the runner does not mask.
-// At most RUNNER_LINES_MAX lines are judged (each is two guard runs); a command handing the runner more, or one naming it
-// where the reader stopped (past the carried-script depth or the scan budget), blocks - judged conservatively past a cap,
-// never let through (final review 2026-10-30, FB: four `-- "true"` calls then `-- "cat .env"` passed).
 // The reason an inner guard's block ask carries for the model: after ASKED_PREFIX its additionalContext ends with
 // 'If the user declined: <the full reason>'. Any other ask (a guard's own question, no block) gives null and is ignored.
 const DECLINED_MARK = 'If the user declined: ';

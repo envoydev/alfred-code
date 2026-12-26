@@ -161,6 +161,9 @@ export function memberMemory(t: string): MemberMemory | null {
   const hit = members.find((m) => memInside(t, m.dir)) || (GLOB_CHAR.test(String(t)) && members.find((m) => globReaches(t, m.dir)));
   return hit && !own.some((o) => memInside(o, hit.dir) && memInside(t, o)) ? hit : null;
 }
+// The memory folder the user's own settings name outside the account dir (the managed or account settings.json, or a
+// settings.local.json git does not track - never a file a clone can carry), whatever the switch says - unless it holds
+// the project or the home folder, which would swallow the gate (`ownMemory` below tests that).
 export function trustedMemoryFolder(): string | null {
   if (guardCrossProjectWriteState.memoryFolder === undefined) {
     guardCrossProjectWriteState.memoryFolder = null;

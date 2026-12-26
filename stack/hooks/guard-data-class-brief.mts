@@ -15,8 +15,10 @@ export function serverOf(toolName: unknown): string | null {
     const rest = server.slice('plugin_'.length);
     return rest.slice(rest.lastIndexOf('_') + 1) || null;
   }
-  return server;
+  return bareServer(server);
 }
+// A claude.ai connector's server is `claude_ai_<Name>`: the name is what follows the prefix.
+const bareServer = (server: string): string => server.replace(/^claude_ai_(?=.)/, '');
 
 export function judgedTexts(toolName: unknown, input: unknown, extraServers?: string[] | null): string[] | null {
   const inp = ((input && typeof input === 'object' ? input : {}) as Record<string, unknown>);
@@ -35,7 +37,7 @@ export function judgedTexts(toolName: unknown, input: unknown, extraServers?: st
   }
   const server = serverOf(toolName);
   if (!server) return null;
-  const known = DOC_SERVERS.concat(extraServers || []).map((s) => String(s).toLowerCase());
+  const known = DOC_SERVERS.concat(extraServers || []).map((s) => bareServer(String(s)).toLowerCase());
   if (!known.includes(server.toLowerCase())) return null;
   return QUERY_FIELDS.filter((f) => typeof inp[f] === 'string' && inp[f]).map((f) => (inp[f] as string));
 }
@@ -44,18 +46,25 @@ export function tokensOf(text: unknown): string[] {
   const out: string[] = [];
   for (const raw of String(text).split(SPLIT)) {
     if (!raw) continue;
-    out.push(raw.replace(/:\d+(?::\d+)?$/, ''));
+    // the sentence's own punctuation goes first: 'in src/a.js:42:', 'why applyDiscount?'
+    const token = raw.replace(/(?<![.:!?])[.:!?]+$/, '').replace(/:\d+(?::\d+)?$/, '');
+    if (token) out.push(token);
     if (out.length >= TOKENS_MAX) break;
   }
   return out;
 }
 
+// A token as git spells a path: forward slashes, no leading ./ or ../ steps.
+const asPath = (token: string): string => token.replace(/\\/g, '/').replace(/^(?:\.{1,2}\/)+/, '');
+// The names in a token: `Book.total`, `Book::total` and `Book#total` hold two.
+const nameParts = (token: string): string[] => token.split(/\.|::|#/);
+
 export function pathCandidates(tokens: string[]): string[] {
   const out: string[] = [];
   for (const t of tokens) {
-    if (!t.includes('/') || !/\.[A-Za-z0-9]+$/.test(t)) continue;
-    if (/[*?[\]{}\\]|:\(/.test(t)) continue;
-    const c = t.replace(/^(?:\.{1,2}\/)+/, '');
+    if (/[*?[\]{}]|:\(/.test(t)) continue;
+    const c = asPath(t);
+    if (!t.replace(/\\/g, '/').includes('/') || !/\.[A-Za-z0-9]+$/.test(c)) continue;
     if (!c || c.split('/').includes('..')) continue;
     if (!out.includes(c)) out.push(c);
   }
@@ -100,16 +109,18 @@ export function pathsArgv(candidates: string[]): string[] {
   return ['ls-files', '-z', '--'].concat(candidates.map((c) => ':(top,glob)**/' + c));
 }
 
+const namesPathspecs = (): string[] => ['--', ':/'].concat(NAMES_EXCLUDE_GLOBS.map((glob) => NAMES_EXCLUDE_MAGIC + glob));
+// Every place a name stands at all: fixed strings, which git finds far faster than the declaration shapes below.
+export function presentArgv(candidates: string[]): string[] {
+  return ['grep', '-o', '-h', '-I', '-F'].concat(candidates.flatMap((c) => ['-e', c]), namesPathspecs());
+}
+// One alternation for all the names: git tries each pattern on each line, so a pattern per name multiplied the time.
 export function namesArgv(candidates: string[]): string[] {
-  const argv = ['grep', '-o', '-h', '-I', '-E'];
-  for (const raw of candidates) {
-    const c = raw.replace(/\$/g, '\\$');
-    argv.push('-e', `(function|class|def|interface|type|enum|struct|record|func|fn|module|namespace)[[:space:]]+${c}([^[:alnum:]_$]|$)`);
-    argv.push('-e', `(^|[^[:alnum:]_$.])${c}([[:space:]]*:[[:space:]]*((async[[:space:]]+)?function|async[[:space:]]*\\()|[[:space:]]*=[[:space:]]*(async[[:space:]]+)?(function|\\())`);
-  }
-  argv.push('--', ':/');
-  for (const glob of NAMES_EXCLUDE_GLOBS) argv.push(NAMES_EXCLUDE_MAGIC + glob);
-  return argv;
+  const names = `(${candidates.map((c) => c.replace(/\$/g, '\\$')).join('|')})`;
+  return ['grep', '-o', '-h', '-I', '-E',
+    '-e', `(function|class|def|interface|type|enum|struct|record|func|fn|module|namespace)[[:space:]]+${names}([^[:alnum:]_$]|$)`,
+    '-e', `(^|[^[:alnum:]_$.])${names}([[:space:]]*:[[:space:]]*((async[[:space:]]+)?function|async[[:space:]]*\\()|[[:space:]]*=[[:space:]]*(async[[:space:]]+)?(function|\\())`,
+  ].concat(namesPathspecs());
 }
 
 export function pathsFound(lsOutput: unknown, candidates: string[]): string[] {
@@ -152,7 +163,7 @@ export function egressFindings(text: unknown, found: { paths?: string[] | undefi
 export function nameCandidates(tokens: string[]): string[] {
   const out: string[] = [];
   for (const t of tokens) {
-    for (const part of t.split('.')) {
+    for (const part of nameParts(t)) {
       if (out.length >= NAME_CANDIDATES_MAX) return out;
       if (part.length < NAME_MIN_LENGTH || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(part)) continue;
       if (!/.[A-Z]/.test(part) && !/[A-Za-z]_[A-Za-z]/.test(part)) continue;
@@ -175,7 +186,7 @@ export function rewriteBrief({ tool, text, paths, names, codeLines: lines, alias
     .split(/\s+/)
     .filter((w) => {
       if (!w) return false;
-      return !tokensOf(w).some((t) => pathSet.has(t.replace(/^\.\//, '')) || t.split('.').some((p) => nameSet.has(p)));
+      return !tokensOf(w).some((t) => pathSet.has(t) || pathSet.has(asPath(t)) || nameParts(t).some((p) => nameSet.has(p)));
     });
   const example = kept.length >= 2 ? ` e.g. "${kept.join(' ')}",` : '';
   return [
@@ -238,7 +249,9 @@ export function readHead(file: string, size: number): string | undefined {
     fd = fs.openSync(file, 'r');
     const buffer = Buffer.alloc(Math.min(size, HEAD_BYTES));
     const count = fs.readSync(fd, buffer, 0, buffer.length, 0);
-    return buffer.subarray(0, count).toString('utf8');
+    // a UTF-16 mark at the start: Excel's 'Unicode Text' export
+    const utf16 = count > 1 && buffer[0] === 0xff && buffer[1] === 0xfe;
+    return buffer.subarray(0, count).toString(utf16 ? 'utf16le' : 'utf8');
   } catch {
     return undefined;
   } finally {

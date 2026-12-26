@@ -27,11 +27,22 @@ function askWithoutCommand()
     /** @type {any} */
     let payload = {};
     try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { /* no payload: nothing to judge */ }
-    const tools = /^(?:Read|Grep)$/;
-    if (payload === null || typeof payload !== 'object' || payload.hook_event_name !== 'PreToolUse' || !tools.test(String(payload.tool_name))) process.exit(0);
-    // the protective guards this entry runs: all of them switched off by the csv opt-out leaves nothing to judge
+    if (payload === null || typeof payload !== 'object' || payload.hook_event_name !== 'PreToolUse') process.exit(0);
+    // A Read or a Grep is the secret guard's call. An edit is asked about only where its file can switch a guard off, the config guard's
+    // matter; every other edit passes.
+    const tool = String(payload.tool_name);
+    const input = payload.tool_input && typeof payload.tool_input === 'object' ? payload.tool_input : {};
+    const path = require('node:path');
+    const file = String(input.file_path || input.notebook_path || '');
+    const account = process.env.CLAUDE_CONFIG_DIR;
+    const watched = /(?:^|[\\/])(?:\.(?:claude|cursor)[\\/](?:settings(?:\.local)?\.json$|hooks(?:\.json$|[\\/]))|managed-settings(?:\.json$|\.d[\\/])|\.alfred[\\/](?:\.?variables|workspace\.json$|\.sensitive-paths$|stack(?:[\\/]rules(?:[\\/]|$)|$)))/i;
+    const switches = watched.test(file) || (account && path.resolve(file) === path.resolve(account, 'settings.json'));
+    const guard = /^(?:Read|Grep)$/.test(tool) ? 'guard-secret-value'
+        : /^(?:Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && switches ? 'guard-config-protection' : '';
+    if (!guard) process.exit(0);
+    // that guard switched off leaves nothing to judge; the config guard holds under every stand-down
     let off = false;
-    try { const prelude = require('./hook-prelude.mts'); off = ['guard-secret-value'].every((guard) => prelude.standDown(guard)); } catch { /* an install without the prelude keeps the guards running */ }
+    try { off = guard !== 'guard-config-protection' && require('./hook-prelude.mts').standDown(guard); } catch { /* an install without the prelude keeps the guards running */ }
     if (off) process.exit(0);
     const text = 'file-guards could not finish its check (its code did not load), so this call was not judged.';
     let code = 2;

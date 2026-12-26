@@ -69,7 +69,16 @@ test('a cd then a bare restore is a write to the read-only judges', async () => 
   assert.strictEqual(ticks.writesNothing(command), false);
   assert.strictEqual(steps.readOnlyCommand({ shellWrites: shell } as never, command), false);
   assert.strictEqual(ticks.writesNothing(`cd ${TMP} && git status`), true);
+  // audit 2026-12-25 B11-8: a print to nothing or to the terminal writes no file
+  for (const reading of ['Get-Content a.md 2>$null', 'Get-ChildItem *> $null', 'cat a.md 2>/dev/null', 'cat a.md | tee /dev/stderr']) assert.strictEqual(ticks.writesNothing(reading), true, reading);
+  for (const writing of ['Get-Content a.md > null.txt', 'cat a.md | tee b.md', 'cat a.md > $nullable']) assert.strictEqual(ticks.writesNothing(writing), false, writing);
   assert.strictEqual(steps.readOnlyCommand({ shellWrites: shell } as never, `cd ${TMP} && git status`), true);
+});
+// Audit 2026-12-25 B7-6: an archive written into another folder named no file.
+test('git archive names the file its -o writes', () => {
+  for (const call of ['archive -o ../sib/a.tar HEAD', 'archive -o../sib/a.tar HEAD', 'archive --output=../sib/a.tar HEAD', 'archive --format=tar --output ../sib/a.tar HEAD'])
+    assert.deepStrictEqual(targets(`git ${call}`), ['../sib/a.tar'], call);
+  for (const call of ['archive HEAD', 'archive --list', 'archive --format=zip HEAD src']) assert.deepStrictEqual(targets(`git ${call}`), [], call);
 });
 // `git rm` deletes the paths it names from the tree and the index; `git mv` takes every source but the last word away. Both name their paths, so the
 // docs-session stop and the cross-project guard judge them as they judge a restore. `rm --cached` and a dry run touch no file.

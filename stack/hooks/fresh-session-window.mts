@@ -174,8 +174,9 @@ export function tableWindow(): number | null {
 // window': 'how full the context window can get before Claude Code compacts'; settings-reference `autoCompactWindow` /
 // `modelSettings`). Read in the documented order: the environment variable (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the docs'
 // one spelling; `CLAUDE_CODE_AUTOCOMPACT_WINDOW` too, which they do not name), then each
-// settings file from the highest scope down - a `modelSettings` entry for this session's model before that file's
-// top-level key. The top-level key counts in EVERY file, the user's included: the settings reference gives it 'Scope:
+// project's and the user's settings files, the local one first (managed settings are not read) - a `modelSettings` entry
+// for this session's model before that file's top-level key. Claude Code writes an entry under the model's canonical name and
+// matches its dated, `[1m]` and provider ids to it (settings-reference, `modelSettings`, read 2026-12-25), as modelKey does. The top-level key counts in EVERY file, the user's included: the settings reference gives it 'Scope:
 // Any file' and no model limit (re-read 2026-10-14, audit HK03) - the Opus 5 / Fable 5.1 limit on the user file is
 // `effortLevel`'s, and skipping it here left a user window under the trigger (390k) unread until a compaction was recorded.
 // 'auto', garbage or a value above 1M is no window; an env value under 100K reads as the 100K minimum Claude Code applies (model-config, 'Values and warnings'). This only ever LOWERS the window: the harness caps the
@@ -195,15 +196,14 @@ export function configuredCompactWindow(): CompactWindow | null {
   try {
     const root = process.env.CLAUDE_PROJECT_DIR || freshSessionState.payload.cwd || process.cwd();
     const account = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir() || '', '.claude');
-    const id = String(sessionModelId() || '').toLowerCase();
     const files = [path.join(root, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.json'), path.join(account, 'settings.json')];
     for (const file of files) {
       let s: { modelSettings?: unknown, autoCompactWindow?: unknown } | null | undefined;
       try { s = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }
       if (!s || typeof s !== 'object') continue;
-      const per = s.modelSettings && typeof s.modelSettings === 'object' && id
-        ? Object.entries(s.modelSettings as Record<string, unknown>).find(([k]) => k.toLowerCase() === id || id.endsWith(`/${k.toLowerCase()}`) || id.endsWith(`.${k.toLowerCase()}`)) : null;
-      const entry = per ? per[1] : null;
+      const perModel = (s.modelSettings && typeof s.modelSettings === 'object' ? s.modelSettings : {}) as Record<string, unknown>;
+      const key = modelKey(sessionModelId(), Object.keys(perModel));
+      const entry = key === null ? null : perModel[key];
       const n = valid(entry && typeof entry === 'object' && 'autoCompactWindow' in entry ? entry.autoCompactWindow : undefined) || valid(s.autoCompactWindow);
       if (n) { let mtimeMs: number | null = null; try { mtimeMs = fs.statSync(file).mtimeMs; } catch { /* read a moment ago */ } return { n, source: file, mtimeMs }; }
     }

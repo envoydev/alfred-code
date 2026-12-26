@@ -15,7 +15,7 @@ export const overlayDir = (ctx: DocsCtx) => {
 };
 
 // One domain's own files - root, references/, history/ - the shape every domain is read from. A file
-// the domain's own watch.json (or the map's orientation block, a default folded in below) lists
+// the domain's own watch.json (or the map's orientation block, a default: NOT_OWNED_DEFAULTS in docs-base.mts) lists
 // under notOwned never counts as one of them: never sectioned, never overlaid, never a lint target.
 export function domainFiles(ctx: DocsCtx, d: string) {
   const out: string[] = [];

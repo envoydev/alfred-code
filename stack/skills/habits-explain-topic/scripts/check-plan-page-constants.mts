@@ -30,7 +30,7 @@ export const MESSAGE = {
 } as const;
 
 export const TASK_HEADING = /^### Task ([1-9]\d*) - (.+)$/;
-export const FENCE = /^(`{3,}|~{3,})/;
+export const FENCE = /^(`{3,}|~{3,})(.*)$/;
 export const SECTION_HEADING = /^#{1,3} /;
 export const ACCEPTANCE_LINE = /^\s*-\s*acceptance:\s*(.*)$/;
 // A line that continues the line above: it is indented and holds text, and its first word is no '- ' item mark.

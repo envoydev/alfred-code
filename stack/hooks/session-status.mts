@@ -2,11 +2,11 @@
 // session for session-inspector at <project root>/.alfred/state/sessions/status/<session id>.json, schema 1 (the data
 // root's own .gitignore keeps it out of git; through 3.12.1 it was <root>/.claude/session-inspector/status/). A public
 // contract: a field is never renamed, dropped or retyped, only added. No stdin and no process of its own -
-// history-session.js calls it at SessionStart and Stop, communication-reminder.js at UserPromptSubmit, each inside a try.
+// history-session.js calls it at SessionStart and Stop, communication-reminder.js at UserPromptSubmit, guard-fresh-session-start.js
+// at a plan call, each inside a try.
 // Fail-open: nothing here throws, and a failed write leaves no half-written file.
 import fs from 'fs';
 import path from 'path';
-import { createRequire } from 'node:module';
 import type { Deps, DepsInput, Fields, Gate, HistoryEntry, ModesSource, OpenPlan, Payload, ScorerField, StatusFile, WriteOptions, WriteResult } from './session-status-types.mts';
 import { CONTROL_RE, depsOf, envOf, legacyStatusDir, linkedState, objectOf, posInt, posix, readList, rootOf, same, statusFolder } from './session-status-base.mts';
 import { DAY_MS, FIELDS, ID_RE, PROMPT_MAX, PRUNE_MS, PRUNE_NAME, SLOW_MS, SWEEP_ROOT_MIN_AGE_MS } from './session-status-constants.mts';
@@ -14,11 +14,10 @@ import { readerOn } from './session-status-managed.mts';
 import { isFolder, removeStatus } from './session-status-remove.mts';
 export type { ManagedOptions } from './session-status-types.mts';
 export { FIELDS, PRUNE_MS, SLOW_MS, EXCLUDE_COMMENT, SWEEP_ROOT_MIN_AGE_MS } from './session-status-constants.mts';
-export { baseOf, rootOf, statusFolder, linkedState } from './session-status-base.mts';
+export { rootOf, statusFolder, linkedState } from './session-status-base.mts';
 export { registrySettings, managedPlugins, enabledPluginKeys, readerOn } from './session-status-managed.mts';
 export { ensureExcluded, removeStatus } from './session-status-remove.mts';
 
-const require = createRequire(import.meta.url);
 const msSince = (from: bigint): number => Math.round(Number(process.hrtime.bigint() - from) / 1e4) / 100;
 
 // The file a write goes to, and whether a linked data-root segment refused it. `readerIsOn`, when a boolean, is the

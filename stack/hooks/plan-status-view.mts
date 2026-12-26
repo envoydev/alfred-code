@@ -194,15 +194,24 @@ function wordsOf(text: string): string[]
     return words;
 }
 
+// A line carried on to the next: Bash's backslash, PowerShell's backtick after a blank.
+const LINE_JOIN_RE = /(?:\\|(?<=[ \t])`)\r?\n/g;
+
 export function parseCall(command: unknown): { verb: string; plan: string | null; task: string | null } | null
 {
     if (typeof command !== 'string' || !command) return null;
-    const m = CALL_RE.exec(command);
+    const text = command.replace(LINE_JOIN_RE, '');
+    const m = CALL_RE.exec(text);
     if (!m) return null;
-    const words = wordsOf(command.slice(m.index + m[0].length));
+    const words = wordsOf(text.slice(m.index + m[0].length));
     const verb = words[0];
     if (verb === undefined || ![...VERBS.write, ...VERBS.read].includes(verb)) return null;
-    const valueOf = (flag: string): string | null => { const i = words.indexOf(flag); return i >= 0 && i + 1 < words.length ? words[i + 1] ?? null : null; };
+    const valueOf = (flag: string): string | null =>
+    {
+        const i = words.findIndex((w) => w === flag || w.startsWith(`${flag}=`));
+        if (i < 0) return null;
+        return (words[i] === flag ? words[i + 1] : words[i]?.slice(flag.length + 1)) ?? null;
+    };
     const plan = valueOf('--plan');
     if (plan !== null && /[$`]/.test(plan)) return null;
     const namesNone = verb === 'list' || (verb === 'check' && words.includes('--all'));

@@ -82,6 +82,19 @@ test('an older library stamp warns once, to the user and the model', () =>
     assert.match(out.hookSpecificOutput.additionalContext, /alfred-code:update/);
 });
 
+test('the hook keeps the compiled TypeScript between runs, as every other entry does', () =>
+{
+    const f = fx({ stampVersion: '1.3.0', stackVersion: '1.4.0' });
+    const tmp = path.join(f.config, 'tmp');
+    fs.mkdirSync(tmp);
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PLUGIN_ROOT: f.plugin, CLAUDE_CONFIG_DIR: f.config, TMPDIR: tmp, TEMP: tmp, TMP: tmp };
+    for (const key of ['CLAUDE_PROJECT_DIR', 'NODE_COMPILE_CACHE', 'NODE_DISABLE_COMPILE_CACHE']) delete env[key];
+    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ cwd: f.project, hook_event_name: 'SessionStart' }), env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(JSON.parse(r.stdout).systemMessage, /library copies are from 1\.3\.0/);
+    assert.ok(fs.existsSync(path.join(tmp, 'alfred-v8-modules')), 'the compile cache folder of the other entries');
+});
+
 // T16 W4.5: a member's update comes from the root that lists it, so the line names that root.
 const stampRootOf = (f: Fixture, record: string | null, stamped = true): string =>
 {
@@ -98,6 +111,13 @@ test('a member under a stamped root that lists it is told to update at that root
     stampRootOf(f, JSON.stringify({ role: 'root', children: ['proj'] }));
     const out = JSON.parse(runHook(f));
     assert.match(out.systemMessage, /library copies are from 1\.3\.0, the stack is 1\.4\.0 - run \/alfred-code:update in \.\. - it updates its members\./);
+});
+
+test('a member the workspace ignores is not sent to the root', () =>
+{
+    const f = fx({ stampVersion: '1.3.0', stackVersion: '1.4.0' });
+    stampRootOf(f, JSON.stringify({ role: 'root', children: ['proj'], ignoredChildren: ['proj'] }));
+    assert.match(JSON.parse(runHook(f)).systemMessage, /the stack is 1\.4\.0 - run \/alfred-code:update to take the newer skills and agents\./);
 });
 
 test('a root that does not list the project, has no stamp or holds an unreadable record keeps today\'s text', () =>

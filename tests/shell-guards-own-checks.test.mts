@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { askText, blockText, verdictOf } from '../scripts/hook-test-env.mts';
 import { repo } from './docs-fixture.mts';
+import { powershellWait } from '../stack/hooks/shell-guards-wait.mts';
 import { HOOKS, DISPATCH, shell, TMP, ROUTE_LEAD, build, git, project, PLUGIN_ROOT, run, bashPayload, ledgerRows, r, deny, own, ZSH, DECLINED, type HookSpecific, type LedgerRow } from './shell-guards-fixture.mts';
 
 const rowsIn = (dir: string): LedgerRow[] => { try { return fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', 'own.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
@@ -144,6 +145,10 @@ test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is block
   assert.doesNotMatch(r.text, /timeout 60 <the loop>/, 'no bounded-loop hint - the model chained them (deep hooks review 2026-10-16)');
   assert.equal(own(dir, 'while true; do curl -s localhost:1 && break; sleep 2; done').verdict, 'ask');
   assert.equal(own(dir, "bash -c 'until test -f done.flag; do sleep 1; done'").verdict, 'ask', 'inside a shell -c string');
+  for (const shellWord of ['bash -lc', 'zsh -ic', 'bash -e -c', 'sh -ec'])
+    assert.equal(own(dir, `${shellWord} 'until test -f done.flag; do sleep 1; done'`).verdict, 'ask', `inside a ${shellWord} string`);
+  assert.equal(own(dir, 'gtimeout 60 bash -c "until test -f done.flag; do sleep 1; done"').verdict, 0, 'coreutils on macOS names it gtimeout');
+  assert.equal(own(dir, 'gtimeout 600 bash -c "until test -f done.flag; do sleep 1; done"').verdict, 'ask', 'its 600s bound is the wait too');
   assert.equal(own(dir, 'until grep -q READY run.log; do sleep 5; done', { extra: { run_in_background: true } }).verdict, 0, 'in the background');
   assert.equal(own(dir, 'timeout 60 bash -c "until test -f done.flag; do sleep 1; done"').verdict, 0, 'bounded at 60s');
   assert.equal(own(dir, 'timeout 600 bash -c "until test -f done.flag; do sleep 1; done"').verdict, 'ask', 'a 600s bound is the wait it replaces');
@@ -188,6 +193,17 @@ test('B13-RG1: a foreground PowerShell poll loop or Get-Content -Wait is blocked
     "Write-Host 'while (1) { Start-Sleep 1 }'", 'Write-Host "do { sleep 1 }"', '# while ($true) { Start-Sleep 1 }', 'Get-Content run.log | Select-String -Pattern Wait'])
     assert.equal(ps(c).verdict, 0, `PowerShell: ${c} passes`);
   assert.ok(rowsIn(dir).some((x) => !x.mode && x.tool === 'PowerShell' && x.detail && x.detail.branch === 'poll-loop'), 'a block row on the PowerShell route');
+});
+test('a PowerShell sleep counts inside a loop alone, its condition included', () =>
+{
+  for (const c of ['while ($i -lt 3) { $i++ }\nStart-Sleep 2', 'do { $i++ } while ($i -lt 3); Start-Sleep -Seconds 5; Get-Content run.log', 'do { $i++ } until ($i -gt 3)\nsleep 1', 'while ($a) { foreach ($b in $c) { $b } }; & { Start-Sleep 1 }'])
+    assert.equal(powershellWait(c), false, c);
+  for (const c of ['while ($true)\n{\n  if (Test-Path x) { break }\n  Start-Sleep 5\n}', 'do\n{ Start-Sleep 5 } while (-not (Test-Path x))', 'while (-not (Test-Path x)) { foreach ($f in 1..3) { Start-Sleep 1 } }',
+    'while ((Start-Sleep 1) -or $true) { $i++ }', 'do { Get-Date } until (Start-Sleep 5)', 'while ($i -lt 3) { $i++ }; while ($true) { sleep 1 }', 'while ($true) { Start-Sleep 5'])
+    assert.equal(powershellWait(c), true, c);
+  const start = process.hrtime.bigint();
+  powershellWait('while ('.repeat(7000));
+  assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 1000, 'unclosed brackets stay linear');
 });
 // audit 2026-10-14 RU04: the watch mechanics left the always-on quality-gates rule (533 chars every session) for the
 // first background call of each actor, where they apply (a background Bash call in 24.8% of sessions).
@@ -274,8 +290,24 @@ test('audit 2026-10-10: an unaddressed sed -i s/// over several lines of its fil
   assert.equal(own(dir, "sed -i '' '2s/^- status: TODO$/- status: IN_PROGRESS/' plan.md").context, '', 'an addressed command');
   assert.equal(own(dir, "sed -i '' 's/^# plan$/# Plan/' plan.md").context, '', 'one line matches');
   assert.equal(own(dir, "sed -i '' 's/(/[/' plan.md").context, '', 'a pattern that is not a regex in JS is skipped, never thrown');
+  assert.match(own(dir, "sed -i .bak 's/^- status: TODO$/- status: DONE/' plan.md").context, /matches 2 lines of plan\.md/, 'a BSD backup suffix');
+  assert.match(own(dir, "sed -i '' --expression='s/^- status: TODO$/- status: DONE/' plan.md").context, /matches 2 lines of plan\.md/, 'the long spelling');
   const sedRow = rowsIn(dir).find((x) => x.detail && x.detail.branch === 'sed-multi-match');
   assert.strictEqual(sedRow?.kind, 'sed-multi-match', 'the probe row names its kind (item 7)');
+});
+test('the sed note counts the file of the folder a cd moved to', () => {
+  const dir = project('sed-cd-');
+  fs.mkdirSync(path.join(dir, 'pkg'));
+  fs.writeFileSync(path.join(dir, 'a.md'), 'foo\nx\nfoo\n');
+  fs.writeFileSync(path.join(dir, 'pkg', 'a.md'), 'foo\n');
+  fs.writeFileSync(path.join(dir, 'pkg', 'b.md'), 'x\nfoo\nfoo\n');
+  const note = (command: string) => own(dir, command).context;
+  for (const c of ["cd pkg && sed -i 's/foo/bar/' a.md", "(cd pkg && sed -i 's/foo/bar/' a.md)", 'cd "$SOMEWHERE" && sed -i \'s/foo/bar/\' a.md']) assert.equal(note(c), '', c);
+  assert.match(note("cd pkg && sed -i 's/foo/bar/' b.md"), /matches 2 lines of b\.md \(lines 2, 3\)/);
+  for (const c of ["(cd pkg; ls); sed -i 's/foo/bar/' a.md", "cd pkg; cd ..; sed -i 's/foo/bar/' a.md", "sed -i 's/foo/bar/' a.md && cd pkg"]) assert.match(note(c), /matches 2 lines of a\.md \(lines 1, 3\)/, c);
+  const start = process.hrtime.bigint();
+  own(dir, "sed -i s/a/b/ absent.txt;".repeat(3000));
+  assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 6000, 'one scan for all of them');
 });
 test('stage 1 A3: a recursive symbol grep in the main session writes no probe row', () => {
   const dir = project('sym-');

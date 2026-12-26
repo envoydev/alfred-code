@@ -15,6 +15,9 @@ export const docsOff = (part: Part) => docsSessionState.partOff('docs-session', 
 export const docsRootEnv = () => (layout && typeof layout.docsRoot === 'function' ? layout.docsRoot() : docsSessionState.envOf(process.env, 'DOCS_PATH') || '.alfred/docs');
 export const budgetLeft = () => (docsSessionState.DEADLINE === null ? Infinity : docsSessionState.DEADLINE - Date.now());
 export const gitTimeout = (own = 5000) => Math.max(0, Math.min(own, budgetLeft()));
+// Whether a git call that threw gave an answer: an exit code. One cut at its timeout, or that never started, says nothing
+// about the repository, so its caller must not read it as 'no'.
+export const gitAnswered = (error: unknown): boolean => typeof (error as { status?: unknown } | null)?.status === 'number';
 export const phase = <T,>(name: string, run: () => T): T => { const at = Date.now(); try { return run(); } finally { docsSessionState.PHASES[name] = (docsSessionState.PHASES[name] || 0) + Date.now() - at; } };
 // ONE spelling for every path this hook records, compares or matches against a source root: git answers in forward
 // slashes, and on win32 `path.relative` answers in backslashes, so an unnormalised path matches nothing git reports -

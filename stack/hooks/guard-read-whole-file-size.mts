@@ -1,9 +1,10 @@
 // guard-read-whole-file-size.mts - the line and byte counts of guard-read-whole-file-command.mts: a path sized by its anchors, a glob, a loop and a find by what each names.
 // A part of that command: it keeps no per-run state, reads the cell where it needs the run, and does no work at load.
 import fs from 'node:fs';
+import os from 'node:os';
 import pathMod from 'node:path';
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
-import { isVar } from './guard-read-whole-file-base.mts';
+import { isVar, wordOf, wordsIn } from './guard-read-whole-file-base.mts';
 import { BIG_BYTES, GATED_EXT, THRESHOLD } from './guard-read-whole-file-constants.mts';
 import { shellWordsOf } from './guard-read-whole-file-rules.mts';
 
@@ -19,13 +20,21 @@ export const assignsOf = (cmd: unknown): Map<string, string> => {
     m.set((a[1] as string), (a[2] as string).replace(/^["']|["']$/g, ''));
   return m;
 };
-export const expandWith = (assigns: Map<string, string>, s: unknown): string => String(s).replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g,
-  (m, br, bare) => (assigns.has(br || bare) ? (assigns.get(br || bare) as string) : m));
+// So are a leading `~`, `$HOME` and `$PWD`, which the shell itself sets: `cat ~/app/big.ts` was sized as a folder named `~`.
+const homeOf = (): string => { try { return os.homedir(); } catch { return ''; } };
+export const expandWith = (assigns: Map<string, string>, s: unknown): string => String(s).replace(/^~(?=[\\/]|$)/, (m) => homeOf() || m)
+  .replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, br, bare) => {
+    const name = br || bare;
+    return assigns.get(name) ?? ((name === 'HOME' && homeOf()) || (name === 'PWD' && guardReadWholeFileState.here) || m);
+  });
+// The folders a relative name is tried in: the one the shell stands in where it is named, then the anchors. The project
+// came first until this order, so `cd packages/b && cat index.ts` was judged by the `index.ts` of the project root.
+const foldersOf = (): string[] => (guardReadWholeFileState.here ? [guardReadWholeFileState.here, ...guardReadWholeFileState.anchorDirs] : guardReadWholeFileState.anchorDirs);
 // The byte size of a possibly-relative path, anchored like the line count; 0 when it is no regular file.
 export const sizeOf = (raw: string): number => {
   if (guardReadWholeFileState.VIRTUAL.has(raw)) return (guardReadWholeFileState.VIRTUAL.get(raw) as { lc: number, bytes: number }).bytes;
   const p = guardReadWholeFileState.nativePath(raw);
-  for (const abs of pathMod.isAbsolute(p) ? [p] : guardReadWholeFileState.anchorDirs.map((d) => pathMod.join(d, p))) {
+  for (const abs of pathMod.isAbsolute(p) ? [p] : foldersOf().map((d) => pathMod.join(d, p))) {
     try { const st = fs.statSync(abs); return st.isFile() ? st.size : 0; } catch { /* next anchor */ }
   }
   return 0;
@@ -34,7 +43,7 @@ export const resolveLineCount = (raw: string): { lc: number, resolved: boolean }
   if (guardReadWholeFileState.VIRTUAL.has(raw)) return { lc: (guardReadWholeFileState.VIRTUAL.get(raw) as { lc: number, bytes: number }).lc, resolved: true };
   const p = guardReadWholeFileState.nativePath(raw);
   if (pathMod.isAbsolute(p)) return { lc: lineCountOf(p), resolved: true };
-  for (const d of guardReadWholeFileState.anchorDirs) {
+  for (const d of foldersOf()) {
     const abs = pathMod.join(d, p);
     if (fs.existsSync(abs)) return { lc: lineCountOf(abs), resolved: true };
   }
@@ -43,7 +52,7 @@ export const resolveLineCount = (raw: string): { lc: number, resolved: boolean }
 // The path a possibly-relative target names on disk, anchored the same way, or null when nothing is there.
 export const resolvedPath = (raw: string): string | null => {
   const p = guardReadWholeFileState.nativePath(raw);
-  for (const abs of pathMod.isAbsolute(p) ? [p] : guardReadWholeFileState.anchorDirs.map((d) => pathMod.join(d, p))) if (fs.existsSync(abs)) return abs;
+  for (const abs of pathMod.isAbsolute(p) ? [p] : foldersOf().map((d) => pathMod.join(d, p))) if (fs.existsSync(abs)) return abs;
   return null;
 };
 // The first file a `find <start ...> -name|-iname <literal>` names that is too big to print whole, sized like a `cat` of it
@@ -52,11 +61,11 @@ export const resolvedPath = (raw: string): string | null => {
 // anchored like any target; the walk skips `.git` and `node_modules` and stops judging past NAMED_FIND_CAP entries.
 const NAMED_FIND_CAP = 20000;
 export function namedFindOverCap(text: string, name: string, folded: boolean): { file: string, why: string } | null {
-  const words = text.replace(/^[\s\S]*?\bfind\b/, '').trim().split(/\s+/);
+  const words = wordsIn(text.replace(/^[\s\S]*?\bfind\b/, ''));
   const starts: string[] = [];
   for (const w of words) {
     if (/^[-(!\\|;&]/.test(w)) { if (/^-[HLP]$/.test(w)) continue; break; }
-    starts.push(w.replace(/^["']|["']$/g, ''));
+    starts.push(expandWith(new Map(), wordOf(w)));
   }
   const roots: string[] = [];
   for (const start of starts.length ? starts : ['.']) {
@@ -208,7 +217,7 @@ export function globFiles(p: string): string[] | null {
   const first = parts.findIndex((s) => /[*?[]/.test(s));
   if (first < 0) return null;
   const head = parts.slice(0, first).join('/');
-  const root = pathMod.isAbsolute(p) ? (head || '/') : guardReadWholeFileState.anchorDirs.map((d) => pathMod.join(d, head)).find((d) => fs.existsSync(d));
+  const root = pathMod.isAbsolute(p) ? (head || '/') : foldersOf().map((d) => pathMod.join(d, head)).find((d) => fs.existsSync(d));
   if (!root) return null;
   let level = [root];
   let read = 0;

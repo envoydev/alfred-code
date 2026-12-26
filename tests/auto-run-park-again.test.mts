@@ -42,6 +42,23 @@ test('the same act after the user\'s next message gets a prompt', () =>
     assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes), { payload: { agent_id: 'seat-1' } }), 'deny', 'a seat is never asked');
 });
 
+// Audit 2026-12-25 B10-10: a call that names no command, file_path or path had no key, so it parked for ever.
+test('a Glob by its pattern and a notebook edit are asked again too', () =>
+{
+    const { fx, notes } = made();
+    const glob = (dir: string): Row => ({ tool_name: 'Glob', tool_input: { pattern: `${path.dirname(dir)}/*.md` } });
+    const book = (name: string): Row => ({ tool_name: 'NotebookEdit', tool_input: { notebook_path: path.join(fx.proj, '.alfred', 'stack', 'rules', name), new_source: 'x' } });
+    for (const [first, another] of [[glob(notes), glob(fx.put('shared/more/x.md'))], [book('a.ipynb'), book('b.ipynb')]] as [Row, Row][])
+    {
+        const s = session(fx);
+        assert.strictEqual(verdict(fx, OUTSIDE, s, first), 'deny', 'parked');
+        assert.strictEqual(verdict(fx, OUTSIDE, s, first), 'deny', 'no typed message since');
+        comesBack(s);
+        assert.strictEqual(verdict(fx, OUTSIDE, s, first), 'ask', JSON.stringify(first));
+        assert.strictEqual(verdict(fx, OUTSIDE, s, another), 'deny', 'another call parks');
+    }
+});
+
 test('the key is the whole unmasked call, and the list outlives the close', () =>
 {
     const { fx, notes } = made();

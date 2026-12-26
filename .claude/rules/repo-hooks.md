@@ -37,8 +37,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `ALFRED_CODE_HOOKS_VIA_PLUGIN=false` restores the 0.2.x copy route (the
   core's copies stand down for the wired ones); the walk writes the hooks it did NOT pick into
   `ALFRED_CODE_HOOKS_OFF`. The six gates live in `hook-prelude.mts`, never inlined: the csv opt-out;
-  the core's `hook_profile` userConfig (`/config`, account-level; `minimal` keeps only the rm, secret
-  and force-push guards, `strict` reads `ALFRED_CODE_TURN_CHECK` as on, the csv still wins);
+  the core's `hook_profile` userConfig (`/config`, account-level; `minimal` keeps only the rm, secret,
+  force-push and web-command guards and the rule loader, `strict` reads `ALFRED_CODE_TURN_CHECK` as on, the csv still wins);
   the plugin copy standing down beside a still-wired copied twin - only a REAL one (`yieldToCopiedTwin`, audit 2026-10-30
   HK-02: an entry naming the twin under matcher `Nothing`, no file on disk, stood both dispatchers down): the copied file
   on disk and entries covering every plugin row the run stands for (the event, a matcher firing on each of the row's
@@ -70,7 +70,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `env`, the launch env, then each workspace member's `variables.json` - so a hook reads `process.env.ALFRED_CODE_*` as
   before, whichever file holds the value. Beside the gates,
   The csv opt-out reads a hook's OLD name too (`HOOK_RENAMED`, the manifest's `renamed.hooks` copied inline and held equal
-  by `hook-prelude.test.mts`: `guard-answer-length` and `guard-answer` still switch communication-reminder off - audit 2026-10-20 and the rename of 2026-11-22, the hooks track's
+  by `tests/hook-prelude-review.test.mts`: `guard-answer-length` and `guard-answer` still switch communication-reminder off - audit 2026-10-20 and the rename of 2026-11-22, the hooks track's
   minor list). A value may name a PART (E-batch B-m6): `memory-session` -> `preferences-session:host`, where the retired
   hook's host traps live on - `partOff` reads the old name as that part, `hookDisabled` never as a whole hook, the settings
   writer re-spells a stored one, and `selection.mts` keeps it out of every hook name and selection line.
@@ -120,7 +120,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   scoring keys (three) - and the mode stays on, new sessions included, until its off; every hook reads it through
   `layout.applyVariables`, and an auto-run `1` counts only from the checkout's own untracked file
   (`mode-settings.mts autoRunHeld` / `hook-prelude-approval.mts autoRunStanding`: a tracked or unvouched one is said, never taken). A joined child with no value of its own reads each mode key from the nearest workspace member that holds it, that member's mode file before its `variables.json` (`layout.inheritedModes`, `mode-settings.mts autoRunInherited`), an inherited `1` under the same untracked-and-vouched bar, and every state line names the member (`ON (from <rel>)`, `inherited from <rel>`). A session started in a child's sub-folder reads the child's chain: `layout.applyVariables` first resolves the folder it is handed to the project that owns it (`owningProject`, the nearest folder up to the git top holding the install record), and the mode file stays the one Claude Code reads for the launch folder (`modeFile`).
-  `mode-settings.mts` and `json-file.js` are copied hook modules (`HOOK_MODULES`). The per-session switch files
+  `mode-settings.mts` and `json-file.mts` are copied hook modules (`HOOK_MODULES`). The per-session switch files
   (`AUTO-COMPACT-<session>`, `SCORING-<session>`) are gone, and an ask's answer counts as the user's only when its own
   row's `permissionDecision.source` opens `user` (`hook-prelude-approval.mts byUser`, D25), so under the standing variable no
   hook-answered ask opens a picked waiver.
@@ -161,7 +161,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   is typed.
   `guard-stop-contract.js`
   then answers - under a stamp naming THIS session only, never a hand-written one (audit HK02: it answered a second
-  session's asks), whoever is at the terminal (`autoAnswer` is `autoRun`: a stamp live for this session, no plugin walk, no typed stop; the field ruling of 2026-12-19, D1, dropped the away-only reading of 2026-12-09, so `userAway` gates no ask) - each `AskUserQuestion` takes one of four routes and is never shown. APPROVE: a spec, design or plan approval (`APPROVE_LABEL_RE` on the one marked label, `APPROVE_OBJECT_RE` on the question) is answered even where its question opens 'waits for you:', carries a grade under its pass level, names the commits of its tasks after its own ask ('Approve the plan? It commits each task.') or sits beside an option whose description holds a deletion or overwrite word; it is judged before the commit-consent read and the decide gate (`isPlanApproval`, D1.2), so the picked option's description is no longer read for `DECIDE_HOLD_RE`, as for any single-mark approval. The consent read cuts the question at its first '?' followed by a space or the end (`approvalClause`) only when the clause ending there holds a plan word or an approve word AND the tail after it passes a strict allow-list that fails closed: the tail holds only letters, digits, spaces, commas, apostrophes and sentence ends (any dash, slash, bracket, colon or quote keeps the whole question), and each tail clause (split at sentence ends, ',', ' and ', ' so ', ' then ', ' but ') holding a commit, push, merge or land stem opens with It, Its, Each, Every, The, This or These, names no I, we, me, us, my, our, you or your, and holds the act word only as 'commits' / 'pushes' / 'merges' / 'lands', a passive ('is committed') or after a word ending in s ('Its tasks commit'); so 'Ready? Commit the plan.', 'Plan done. OK? Commit it now.', 'Approve the plan? It is ready to commit now.', 'Approve the plan? The agent should commit it.' and 'Approve the plan? It is ready -- commit it now.' park, and 'Approve the plan? It commits each task.' is answered; the pick's outward read (`AUTO_OUTWARD_RE`) takes the whole question, so 'Approve the plan and push to origin?' parks, and so does 'Approve and push'. ANSWER: every question marks ONE `(Recommended)` option - `allow` with the questions
+  session's asks), whoever is at the terminal (`autoAnswer` is `autoRun`: a stamp live for this session, no plugin walk, no typed stop; the field ruling of 2026-12-19, D1, dropped the away-only reading of 2026-12-09, so `userAway` gates no ask) - each `AskUserQuestion` takes one of four routes and is not shown; a present user still gets the projects of a workspace run and a plan approval a later message holds back. APPROVE: a spec, design or plan approval (`APPROVE_LABEL_RE` on the one marked label, `APPROVE_OBJECT_RE` on the question) is answered even where its question opens 'waits for you:', carries a grade under its pass level, names the commits of its tasks after its own ask ('Approve the plan? It commits each task.') or sits beside an option whose description holds a deletion or overwrite word; it is judged before the commit-consent read and the decide gate (`isPlanApproval`, D1.2), so the picked option's description is no longer read for `DECIDE_HOLD_RE`, as for any single-mark approval. The consent read cuts the question at its first '?' followed by a space or the end (`approvalClause`) only when the clause ending there holds a plan word or an approve word AND the tail after it passes a strict allow-list that fails closed: the tail holds only letters, digits, spaces, commas, apostrophes and sentence ends (any dash, slash, bracket, colon or quote keeps the whole question), and each tail clause (split at sentence ends, ',', ' and ', ' so ', ' then ', ' but ') holding a commit, push, merge or land stem opens with It, Its, Each, Every, The, This or These, names no I, we, me, us, my, our, you or your, and holds the act word only as 'commits' / 'pushes' / 'merges' / 'lands', a passive ('is committed') or after a word ending in s ('Its tasks commit'); so 'Ready? Commit the plan.', 'Plan done. OK? Commit it now.', 'Approve the plan? It is ready to commit now.', 'Approve the plan? The agent should commit it.' and 'Approve the plan? It is ready -- commit it now.' park, and 'Approve the plan? It commits each task.' is answered; the pick's outward read (`AUTO_OUTWARD_RE`) takes the whole question, so 'Approve the plan and push to origin?' parks, and so does 'Approve and push'. ANSWER: every question marks ONE `(Recommended)` option - `allow` with the questions
   echoed and an `answers` map in `updatedInput` (code.claude.com/docs/en/hooks, 'Tools that require user interaction'), a
   real answer the commit gate's `answered:` reads - taking the next option when the marked one is the fresh-session
   hand-off, and PARKING an ask whose recommended act is OUTWARD (a `deny` that says 'Not asked - ... Leave it undone, list it under Left for you', an `auto-ask-parked` row; the ask is never shown; `AUTO_OUTWARD_RE`:
@@ -276,8 +276,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   delimiter (`s#a#b#`, `s|a|b|`) and an address's `a\` / `i\` / `c\` text are scripts, chmod's mode and chown's owner
   are no path, `NAME=( ... )` is an array assignment and never a subshell, and a `git tag` listing (`--contains`,
   `--points-at`, `--merged`, `-l`, `-n`) is a read. It is the ONE home of shell text
-  carried into a shell (`carriedScripts`, re-verify N4, re-verify 2 R2-M5 / R2-m2): `sh -c` (long options and `-o
-  <name>` before the `-c`), `eval`, a heredoc, a here-string, `< file`, an `echo` / `printf` (its format cycled over its
+  carried into a shell (`carriedScripts`, re-verify N4, re-verify 2 R2-M5 / R2-m2): `sh -c` (long options, `-o
+  <name>` and `-O <name>` before the `-c`), `eval`, a heredoc, a here-string, `< file`, an `echo` / `printf` (its format cycled over its
   arguments) / `cat <file>` stage piped in past any `tee`, and a script FILE a shell runs (`bash x.sh`, `. x.sh`,
   `source`, `./x.sh` with a shell shebang or none), read from disk against the caller's cwd - or from the text the same
   command wrote into it first - inside the scan budget (`hook-prelude-review.mts` `SCAN_LIMITS`: 8MB of text scanned, 3 levels
@@ -319,7 +319,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   hook to act as a gate'; the agent-sdk page's deny-on-timeout is the SDK callback family, not these; 2.1.5 M2 - every
   git call in the docs engine carries a 5s timeout),
   and the protective ones run first (`RUN_ORDER`; the messages keep the manifest's order). The dispatcher's entry
-  carries `onFailure: "block"` on both routes (`settings.mts` `BLOCK_ON_FAILURE` / `onFailureFor`, read by
+  carries `onFailure: "block"` on both routes (`settings-hook-table.mts` `BLOCK_ON_FAILURE` / `onFailureFor`, read by
   `build-marketplace.mts`; audit 2026-10-14 HK07, the user's ruling): on 2.1.295+ a dispatcher that cannot start, exits
   other than 0 / 2, prints invalid output or stalls past its budget blocks the call as an exit 2 would ('Block the action
   when a hook fails'), the price being that a broken install blocks every shell call until fixed. The FILE dispatcher
@@ -376,7 +376,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   and a critical act parks when the user is away (`awayNow`: 10 minutes with no typed or queued message and no answered
   ask, `userHeardAt` / `heardLately`) or at level `low`.
   **A parked act is asked again** (2026-12-22): `parkAct` also appends `{ ts, key }` to `<parked file>.seen` (the key a
-  sha256 of the tool name and the whole command or path, at most 200 rows, never cleared by `clearParked`; the sweep
+  sha256 of the tool name and the whole command or path, or of the whole input where the call has neither, at most 200 rows, never cleared by `clearParked`; the sweep
   takes old `.seen` files and never the parked list). A routine act whose key was parked before the user's newest plain
   typed or queued message (`lastSaidAt`), with the user present, asks instead of parking; an unreadable list parks. The
   park's text promises that prompt only where one can come: at level `low` or where `canAsk` says no
@@ -435,7 +435,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   any other value asks) brings the plain block back everywhere, a route site with its route lead; under auto-run a critical or routine act still parks (level `high` aside). The helper never answers `allow`: a call no guard judged harmful gets
   no output, as before, and a failure inside it writes a `deny`, never nothing. It sets `global.BLOCK_VERDICT`, so the block row each
   guard writes is as before and `analyze-usage.js --hook-blocks` still counts each fired block. Since guard prompt classes (2026-12-03) each block row also carries `decision` (`ask`, `deny` or `park`), `cls` (`route`, `critical` or `routine`) and `run` (the run marker's `at:` value, else `session:<id>`), from `hook-prelude-verdict.mts verdictFields`: the row is written AFTER the verdict, ONE row per block, and a row naming a `mode` (a probe or a hand-over) or a Stop or PostToolUse hold, which no ask or deny answers, carries none. The dispatchers collect each guard's
-  answer (`shell-guards.js` `combine`): two asks join into ONE prompt, their user texts a blank line apart, and a deny beside an ask
+  answer (`shell-guards-merge.mts` `combine`): two asks join into ONE prompt, their user texts a blank line apart, and a deny beside an ask
   keeps the ask's full reason after it as `Also:`; they end the run early on a PROTECTIVE guard's deny alone (`isDenied`), so a
   protective ask lets every later guard judge and the one prompt names every harm. The dispatcher's own blocks (a read-only seat's
   write, the foreground wait, the runner's line cap and a runner line a guard blocks) use the same helper (`blockResult`). What does not change: Stop,
@@ -459,8 +459,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   and bypassPermissions show the hook's prompt, its reason and Yes / No (the docs are silent on bypassPermissions); in a
   `-p` run every mode - default, acceptEdits, dontAsk, bypassPermissions - refuses the call and shows Claude the reason;
   a safe push ran unasked. A deny or ask rule still holds (code.claude.com/docs/en/permissions).
-  Plain text on exit 0 is no failure; a guard that throws inside a dispatcher fails open alone and the
-  dispatcher still returns, and a cold dispatcher answers well inside its budget (`hooks-entry.test.mts`, HK-21). The
+  Plain text on exit 0 is no failure; a guard that throws inside a dispatcher fails open alone - a protective one asks (`unjudged`), on a runner line too (`heldLine`) - and so do the commit gate and the
+  config guard on a call that names their matter (`CRITICAL_MATTER`), and the dispatcher still returns, and a cold dispatcher answers well inside its budget (`hooks-entry.test.mts`, HK-21). The
   rollback is dropping the dispatcher's `BLOCK_ON_FAILURE` row - an update then takes the key off the copy route's entry -
   or `claude plugin disable` on the plugin route. An older Claude Code drops the key: its hook entry is a non-strict
   zod object, so the entry parses with the key stripped (the 2.1.100 and 2.1.294 bundles read 2026-10-14; the 2.1.294
@@ -480,10 +480,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   command on either - 44 aborted scans in one session; in `auto` permission mode no input is changed: the call is denied
   at every guard level and the command given back quoted); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
   `tail -f` / `-F` / `--follow` - and on the PowerShell tool a `while` / `do` loop that runs `Start-Sleep` or a
-  `Get-Content -Wait`, read with its strings and comments blanked and no bound (hooks audit 2026-11-29 B13-RG1) - is
+  `Get-Content -Wait`, read with its strings and comments blanked, a sleep counted between the loop's own brackets alone, and no bound (hooks audit 2026-11-29 B13-RG1) - is
   blocked, naming `run_in_background` and the Monitor tool (a `while read` loop, a
   background run and `timeout`s that SUM to 120s or less pass - one `timeout 60` per poll in an unbounded loop summed to
-  hours, deep hooks review 2026-10-16); an unaddressed `sed -i` `s///` whose pattern matches more than one line of its file gets an
+  hours, deep hooks review 2026-10-16); an unaddressed `sed -i` `s///` whose pattern matches more than one line of its file (in the folder a `cd` moved to) gets an
   `additionalContext` note naming the lines; the FIRST `run_in_background: true` Bash call of each actor (the main
   session, or one `agent_id`) gets `BACKGROUND_NOTE` as `additionalContext` - how to watch it: a lone command needs
   nothing, a suite or a condition takes `Monitor`, no whole-log re-read, no bare process-name grep, and the user hears ONE
@@ -522,7 +522,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   three node processes): the read guard, the secret guard, the data-class guard, the post-compaction hold, the config and cross-project guards,
   docs-session, preferences-session and the rule loader (`rules-session.js`: the touch record behind the summary line and, on an edit tool, the key lines of the path rules matching the file, once per session, actor and file), each
   run only for the tools its own manifest row names (its `GUARDS` table, held to the manifest by a test), the secret
-  guard run first and its exit 2 answered at once; instrumentation stays its own `.*` row. Both still launch in shell form (below). Measured on real Windows (ab-H15, 2026-11-21, Claude Code 2.1.309, Haiku `claude -p` on a Windows 11 VM, the copy route's shell-form rows): the file dispatcher's secret guard blocked a Read of a JSON holding an `openai_api_key`; with `file-guards.js` renamed away the Read was still blocked (`onFailure: block` holds there); and an exec-form SessionStart hook (`"command": "node"`, `args`) ran and wrote its marker - so exec form launches node on Windows. A `.env` Read proves nothing there: a permission deny rule refuses it before any hook runs.
+  guard run first and its exit 2 answered at once; instrumentation stays its own `.*` row. Where its code does not load, the entry asks
+  on a Read, a Grep and an edit of a file the config guard watches, and lets any other edit run. Both launch in exec form. Measured on real Windows (ab-H15, 2026-11-21, Claude Code 2.1.309, Haiku `claude -p` on a Windows 11 VM, the copy route's shell-form rows): the file dispatcher's secret guard blocked a Read of a JSON holding an `openai_api_key`; with `file-guards.js` renamed away the Read was still blocked (`onFailure: block` holds there); and an exec-form SessionStart hook (`"command": "node"`, `args`) ran and wrote its marker - so exec form launches node on Windows. A `.env` Read proves nothing there: a permission deny rule refuses it before any hook runs.
   Every guard appends one row per BLOCK to `<data root>/statistics/hook-blocks/<session>.jsonl`
   (`analyze-usage.js --hook-blocks` tallies it, split main session / seat by the row's `agent`, joined to its call by
   `tool_use_id`) - the block RATE is what says a gate earns its keep.
@@ -546,19 +547,19 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   command arrived unparseable and the call ran raw. Loading `hook-prelude.mts` makes stdout and stderr blocking
   (`blockingStdio`, libuv's `setBlocking`); every other entry that writes and exits calls it in its main block, the
   self-contained ones through a pinned inline copy (`blocking-stdio` in `meta/shared-rules.json`), and a sweep in
-  `hook-prelude.test.mts` fails an entry that does neither. Launchers under `stack/mcp/` are exempt: they hand stdio to a server.
+  `tests/hook-prelude-sweep.test.mts` fails an entry that does neither. Launchers under `stack/mcp/` are exempt: they hand stdio to a server.
   GIT FROM A HOOK (audit 2026-10-20 H2): a hook runs before the permission prompt, often in a repository the model only
   named, and the read, rm and commit guards ran that repository's own `core.fsmonitor` program (replayed). Every git a hook
   spawns goes through `hook-prelude-review.mts gitSafe(argv, opts)` - `-c core.fsmonitor=false` and `GIT_OPTIONAL_LOCKS=0` - or,
   in the engines copied without the prelude (`docs.js`, `history.js`, `memory.js`) and `check-turn-build.js` /
   `shell-writes.mts`, spells the same two inline; the rm, force-push and commit guards keep an inline twin for a missing
-  prelude, and a sweep in `hook-prelude.test.mts` fails a git spawn that does neither. Known ceiling: a repository-local
+  prelude, and a sweep in `tests/hook-prelude-process.test.mts` fails a git spawn that does neither. Known ceiling: a repository-local
   `filter.*.clean` still runs inside a status refresh (the secret guard's probe alone checks for one).
   NO WINDOW PER CHILD (the user's report of 2026-11-15: console windows opening and closing on Windows): a child started
   without `windowsHide: true` opens a console window there when its parent has none, so `gitSafe` always sets it,
   `commandPlan` sets it on every plan (`scripts/install/runtime.mts`, and its two copies held equal by tests -
   `secrets-run.js` and the capture-preferences `mcp-client.mts`), each inline spawn spells it, and a second sweep in
-  `scripts/hook-prelude.test.mts` fails a process start under `stack/hooks/`, `setup-plugin/` or `scripts/install/` that
+  `tests/hook-prelude-process.test.mts` fails a process start under `stack/hooks/`, `setup-plugin/` or `scripts/install/` that
   does none of these. libuv sets `CREATE_NO_WINDOW` only when no stdio is inherited (`src/win/process.c`, read
   2026-11-15), so an attached installer run keeps its console. Limit: the hook processes themselves are started by Claude
   Code, and whether IT hides them is not this repo's to set; the effect on a Windows screen was not seen when this landed.
@@ -593,15 +594,15 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `shell-writes.mts`'s `gitText` (below), so a push counts past a wrapper (`timeout 60`, `env A=1`, `nohup`), in an
     `if` / `for` body, `bash -c '...'`, a heredoc or here-string into a shell, `eval`, a script file and a git alias
     (`alias.pf = push --force`), each from the directory a leading `cd` moved it to; a computed name (`bash -c "$(...)"`,
-    `source <(...)`, a loop variable) is out of model (2.1.6 seam review M3). It loads `shell-writes.mts` inside a try and
-    passes the call when the file is absent (the parity test's copy set), as the rm and commit guards do. An option's
+    `source <(...)`, a loop variable) is out of model (2.1.6 seam review M3). It loads `shell-writes.mts` inside a try; where
+    the file is absent it reads the raw text and asks only about a push that forces or deletes (`askUnread`). An option's
     value is never a refspec (`-o ci.skip`, `--repo x`), a `-d` inside a short cluster deletes (`-ud`), and a wildcard
-    destination forced or under `--prune` is the `--all` case (audit 2026-10-08). The remote's DEFAULT branch is protected
+    destination, `--all` or `--branches`, forced or under `--prune`, names every branch (audits 2026-10-08, 2026-12-25). The remote's DEFAULT branch is protected
     beside main / master / develop - read from `refs/remotes/<remote>/HEAD` (clone or `git remote set-head` sets it; no
     network), and only for a force or a delete, so an ordinary push spawns no git; no recorded remote HEAD, no default. The
-    denial says the push is the user's to run themselves, the exact command handed over, never a route around (audit
-    2026-10-20, the hooks track's minor list). Audit 2026-10-30 HK-12 / HK-15: HEAD is the branch checked out when the
-    push runs - each `git switch` / `checkout` before it in the same checkout moves it (a path checkout moves nothing), so
+    text says the push is the user's to decide and is run again after their next message, so the guard can ask them, never a
+    way around. Audit 2026-10-30 HK-12 / HK-15: HEAD is the branch checked out when the
+    push runs - each `git switch` / `checkout`, and a `git rebase <upstream> <branch>` of a protected branch, before it in the same checkout moves it (a path checkout moves nothing), so
     `git switch main && git push --force` blocks; a bare push takes the refspec its own `-c` or an earlier `git config`
     sets (`remote.<r>.push`, `remote.<r>.mirror`); and a forced `send-pack`, a `gh api` PATCH with force or a DELETE of a
     protected ref and `gh repo sync --force` of a protected or the default branch block too (`gitText` exposes
@@ -662,7 +663,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     operand is sized by what it expands to (segment by segment, at most 2,000 entries) and passes while its files
     together stay within THRESHOLD lines and BIG_BYTES, and a loop, `find -exec cat` or `xargs cat` whose next stage is
     `wc` is a count (audit 2026-10-20 C28: a two-file glob and a `| wc -l` were denied as sweeps); a
-    leading `cd` moves the anchor; a runtime script (`node -e`, `python3 -c`, one fed through a heredoc or here-string)
+    `cd` moves the folder the names after it are read in (a subshell's ends with it, `popd` returns), and a relative name is tried there before the project; a runtime script (`node -e`, `python3 -c`, one fed through a heredoc or here-string)
     is not read - complexity stage 1 A5 removed the print analyser that judged what it PRINTS (2.1.6 K2), whose one real
     fire was a print the host caps at 30,000 characters of Bash output. A heredoc body is its program's script only when that program takes its script from stdin
     (`stdinIsScript`; the secret guard's copy left with its shell judging in swap 1): each option word is read
@@ -977,6 +978,12 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     the refusal of a run, a move or a feed of one left with the shell judging (swap 1 ruling 1) - above the floor a
     run of one is a command like any other and its output is masked; in core mode a command naming one, the word or
     the word plus `.js` resolving to a file, is refused.
+  - `guard-data-class.js` (PreToolUse `Read`, `WebSearch|WebFetch` and the query-shaped MCP names; 2026-11-21) - keeps client data and
+    project code inside the machine. It asks before a Read of a data dump (its name, more than 100 KB untracked, or 20 personal-data
+    values in the first 512 KB) or of an untracked business document, and before an outside query that carries a tracked path, a name the
+    project declares or code lines, with the tokens to remove. Where nobody can answer it denies, with no word of the list. The project's
+    `.alfred/.sensitive-paths` holds a glob or a folder a line; `!` clears it. A git search past 4 s passes the query and writes
+    one `egress-unjudged` row. Not judged, on record: a shell read, a Grep (`docs/data-class-guard-evidence.md` has the counts).
   - `guard-unapproved-dispatch.js` (PreToolUse `Task|Agent|SendMessage`, `SubagentStart`, `SubagentStop`) - blocks an `*-implementer` dispatch (bare or
     `alfred-code:`-prefixed; a foreign plugin's is not the flow's seat) without its plan's gate file (written on explicit approval or an AUTO waiver) -
     PER PLAN since 2.8.0 (spec Part 4, the user's ruling of 2026-10-20: two sessions on two plans shared one stamp): the brief
@@ -1081,7 +1088,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     absent (the transcript's birthtime, the dispatch guard's APPROVAL rule; the commit half since audit 2026-10-20 H4 - a
     WAIVED commit receipt carries no `head:` and opened every session's commits for 2h); a `WAIVED` quote must waive the review in the
     user's own words (skip, without the review, just push - a bare 'commit it' is no waiver, an option label this run
-    wrote is no user's words - unless a turn the user TYPED carries the quote, audit 2026-10-10 5e550008); `head:` is the
+    wrote is no user's words - unless a turn the user TYPED carries the quote, audit 2026-10-10 5e550008), and it must stand in the user's own messages as an `authorized:` quote must, on the `format:` and `findings:` lines too (2026-12-25); `head:` is the
     first sha word on its line, and one receipt covers a reviewed BATCH: a `head:` that is an ancestor of HEAD passes
     when no merge landed since it, every commit since it was made after the receipt was written, and those commits plus
     this act take in only the paths `spec:` names (or no more files than its count). A COMMIT receipt carries
@@ -1148,7 +1155,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     existing file or folder, realpath'd from the row's `cwd`; words naming none - a branch, a PR - cover none of the
     uncommitted change); no target word, `task-verify-code` and a loop cover the whole change. A SEAT covers what its
     brief names (`briefTargets`; 'Fix ALL left gaps': a seat cleared every file): a `git diff` with no range, no second
-    revision, no `--no-index` and no pathspec covers the whole change; else each path-shaped word that exists (a `:line`
+    revision, no `--no-index` and no pathspec, after `--` or not, covers the whole change; else each path-shaped word that exists (a `:line`
     suffix dropped); else nothing - the house verifier briefs (review-code's and review-security's seat dispatch) name
     their read commands. Each committed file is judged by the newest timed review covering it (`reviewCovers`,
     `timedCodeReviews`), one no review covered is refused as such, and a pointed review's snapshot holds only its targets.
@@ -1220,8 +1227,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `--only`, on top of the index under `--include`; at most 2MB, a binary file or one past the cap
     skipped, and past the total the scan stops reading but keeps its hits): a conflict marker, a debugger, a focused test (a comment-only line and an ordinary call such as `fit(...)` never count), a
     credential-shaped literal or a hidden character (`hidden-chars.mts`, the lint's class; a byte-0 BOM
-    passes, and so does a joiner or direction mark a script needs) asks, and no COMMIT-GATE receipt opens it - a hit meant to land is the user's Yes at that prompt, each
-    time (no `STAGED-SCAN-ALLOW` file is read since 2026-11-25). A message-only
+    passes, and so does a joiner or direction mark a script needs) refuses, and no COMMIT-GATE receipt opens it. A hit has a
+    route (remove it, stage again), so its class is `route` since 2026-12-03: a deny at the default guard level, a prompt at
+    level `high` alone. A hit meant to land is the user's own commit (no `STAGED-SCAN-ALLOW` file is read since 2026-11-25). A message-only
     amend (`--amend --only` or `-o`, no path, no `-a`) takes nothing from the index, so nothing staged is scanned or
     counted (E-batch U26a).
     What was untracked when the change started (`docs-session.js`'s record, below - the one this session's first start
@@ -1558,7 +1566,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `guard-fresh-session-start.js` (saved per session in `<data root>/state/sessions/models.json`, the newest 40; the
     only id before the first reply) and the transcript's last model row. A known window is only LOWERED by two measured facts (audit 2026-10-10 C08): the install's
     documented auto-compact window (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, else the highest settings file naming one - its
-    `modelSettings` entry for the model first, then its top-level `autoCompactWindow` - the USER file's included, 'Scope:
+    `modelSettings` entry for the model first (matched as `modelKey` does: dated, `[1m]` and provider ids too), then its top-level `autoCompactWindow` - the USER file's included, 'Scope:
     Any file' with no model limit in the settings reference; the Opus 5 / Fable 5.1 limit is `effortLevel`'s, audit HK03)
     and 90% of the lowest automatic compaction this project recorded for the model
     (`<data root>/state/sessions/compact-points.json`, 30 days). Claude Code's IDLE compaction (about an hour after the
@@ -1858,7 +1866,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `${HOME}`, `~`, `$USERPROFILE`, `$env:USERPROFILE`, `$PWD` after a followed `cd`, `$CLAUDE_PROJECT_DIR`, assigned names,
     `$(echo ...)`), so `echo x > "$HOME/.zshrc"` is judged; the write targets gain curl `-o` / `--output` /
     `--output-dir`, wget `-O` / `-P`, tar `-C` on extract and the archive on create, `unzip -d`, `dd of=`, patch's file,
-    `-o`, `-r` and `-d`, `git init` / `clone` / `apply --directory`, and .NET's `[IO.File]::` writes from PowerShell or a
+    `-o`, `-r` and `-d`, `git init` / `clone` / `apply --directory` / `archive -o`, `ditto`, `zip`, `7z a` and `gh repo clone`, and .NET's `[IO.File]::` writes from PowerShell or a
     pwsh script. A removal (`rm`, PowerShell's remove) of a symbolic link is judged where the link lives - its folder
     resolved, its name kept - unless a trailing slash follows it (audit 2026-10-10 C31, session 5e550019: `rm -f` of the
     session's own link to a sibling repo was blocked as a write into it). A PowerShell command's backslashes read as `/`
@@ -1912,7 +1920,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     the CLI's `--add-dir` grants a directory only for that launch and no hook payload carries it, so such a directory still asks (list it in `ALFRED_CODE_ALLOW_WRITE_OUTSIDE`, in `AllowWriteOutside` of an untracked `variables.json`, or in the account settings' `additionalDirectories`);
     a `CLAUDE_CONFIG_DIR` outside HOME is judged only in part (its account dir asks on a Grep, its `projects/` does
     not, and a Read there is never in the zone); words past the 512th, paths past the 64th and scripts past the 8th fail open;
-    `rm -rf` of another project's memory asks with 'reads' wording; `-m` as a prose flag on every verb also skips `ls -m <path>`;
+    `rm -rf` of another project's memory asks with 'reads' wording; `-m` as a prose flag skips the word after it on every verb but `du`, `df`, `wc`, `sort` and `ls`;
     `rg -rf <file>` over-asks; a `CLAUDE_PLUGIN_ROOT` set to the account dir would open other projects' memory (Claude Code never sets it so); a glob that reaches only the own memory asks, since its fixed prefix is `projects/`. Update step:
     none (the plugin replaces the hook files; the copy route re-copies `cross-read.mts` on each run). The user's list: Update step: reader - the guard keeps reading `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` from the env as before and reads an unconverted old variables file as no key; the copy route re-copies `variables-trust.mts` and `guard-cross-project-write-allow.mts` (both in `HOOK_MODULES`) on each run.
     The config dir's allowance stops at the RECORD (final review 2026-10-30 FC: a Write, an Edit or a shell append to a transcript passed, and the rows other hooks read back could be forged): a write to or removal of a `*.jsonl` under `<config dir>/projects/` (`CLAUDE_CONFIG_DIR`, else `~/.claude`) or of the payload's own `transcript_path` wherever it lives - a removal of a folder holding one (a bounded walk, 5,000 entries, past which it holds one), a copy or move into a folder holding one directly, a project-relative name when a transcript sits in the project - is blocked - an ask where a person can answer, a deny where nobody can - with no allowance route (`recordAt`, branch `transcript`); memory and `settings.json` stay open; a Read, a grep and a copy OUT are no write, and the read half asks for another project's transcript as for any read past the workspace.
@@ -1984,7 +1992,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     exit 2: its preToolUse does not enforce an ask). The guard switch-off above is judged first. There is no off switch:
     an unattended run that edits a store rule waits at the host's prompt, the stated cost.
   - `guard-web-command.js` (2026-12-11; the user's brief on ClickFix, the fake captcha) - asks before a command a web page
-    handed the model reaches the machine. Four rows, three manifest entries: the RECORD row (`@PostToolUse` on
+    handed the model reaches the machine. Five rows, four manifest entries: the RECORD row (`@PostToolUse` on
     `WebFetch|WebSearch|mcp__.*`) reads the result and keeps its risky lines - a critical command, or a persistence step
     (`launchctl load|bootstrap|submit`, `crontab -` or a file, `chmod +x` then running it, `Register-ScheduledTask`,
     `schtasks /create`, a `Run` key) - and EVERY line of a lure page (a human-check phrase within 600 characters of a
@@ -2130,7 +2138,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     server's two edit tools, listing paths in `turn-edits-<session>`) is gone - a process waited on after every edit in
     every project while no project had the check on (hooks review 2026-10-16); git also sees a shell `sed -i` the
     old list never did. Outside a git work tree, or with no marker and no readable start, nothing is this turn's. Then
-    it runs ONE scoped check per nearest root - the project's own `tsc --noEmit -p` for TypeScript, `dotnet build --no-restore
+    it runs ONE scoped check per nearest root (a solution `tsconfig.json`, `"files": []` with references, stands for the configs it names beside it) - the project's own `tsc --noEmit -p` for TypeScript, `dotnet build --no-restore
     -v q` for C# - and hands the first 20 error lines back as a block, once per turn (its own continuation Stop
     passes). A missing compiler or a timeout is a pass, and so is a C# project never restored (every error line
     `NETSDK1004`, which `--no-restore` cannot get past), written as one `mode: probe` row (audit 2026-10-08). It starts
@@ -2140,7 +2148,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     generators fold its Stop row into history-session's (`history-session.js wiringRows`, `RIDERS`), which takes its 60s;
     with history-session not picked its own row stays.
   - `communication-reminder.js` (`guard-answer.js` before 2026-11-22 and `guard-answer-length.js` before 2026-10-20 - the user's rulings: the hook defends nothing, it only sends the reminder; `renamed.hooks` carries both straight to the new name) (`UserPromptSubmit` + `SessionStart:compact` + `PostToolUse` `AskUserQuestion`; never blocks) - injects the answer budget every turn (a
-    453-char delta of the rule's section, measured 2026-11-03 - its lift list names 'step by step' beside in detail / walk me
+    1,032-char delta of the rule's section, measured 2026-12-25 - its lift list names 'step by step' beside in detail / walk me
     through / write a plan since ruling S9 (the user's, 2026-10-20), and the rule's 'or the same ask in any language' since
     audit 2026-11-03 SYS-05, the rule staying its home - audit 2026-10-14 RU06; it was 751 on every prompt), and
     again after a compaction, which drops that injection - only then since the deep hooks review 2026-10-16 (startup,
@@ -2158,7 +2166,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     verb and a 'not working' inside a because-clause, audit 2026-10-20 C20) writes one `correction` probe row;
     `ALFRED_CODE_CORRECTION_NUDGE` is seeded `log`, `inject` adds the save line (`SAVE_LINE`) - a stated preference into the preferences docs
     (`/capture-preferences`, audit 2026-10-11 SD16, 5e550022), the lesson or a project fact the correction states into
-    Claude Code's own memory (audit 2026-10-10, T5 cross-track); no memory server since 2.10.1 - `0` is off. Its `PostToolUse` `AskUserQuestion` half reads an
+    Claude Code's own memory (audit 2026-10-10, T5 cross-track), a fact about the code that was wrong before into the project's instruction file (audit 2026-12-25); no memory server since 2.10.1 - `0` is off. Its `PostToolUse` `AskUserQuestion` half reads an
     answer typed into an ask (matching no offered label): one `ask-answer-typed` probe row, the same correction test and
     row over a short one, and a note to open a path it names and restate what it changes (audit 2026-10-10 C15 / C07).
     An ask the idle timeout closed (ruling S3, `hook-prelude-transcript.mts` `askTimedOut`) gets one `ask-timeout` probe row, the
@@ -2177,8 +2185,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     line is injected, so nothing is graded and the backstop owes nothing (AC1-AC6, AC13, AC19, AC20, AC23-AC25;
     `communication-reminder.test.mts`). A line carrying only a `--mode-*` token is no stack. While auto-run is on, the context also carries `auto-run: on
     - each ask takes its (Recommended) option or is parked; only /alfred-code:mode:auto-run off ends it`. THE ON LINE (the stack-modes spec section 3): every typed prompt while a mode is on gets one
-    user-visible `systemMessage`, `Modes ON: auto-run, scoring <level> rounds <r>, auto-compact` (`scoring <level> level <s>` in level mode), listing only the modes on (`auto-compact` for the causes
-    `auto-run` and `mode`, never for the project's variable alone) - each computed
+    user-visible `systemMessage`, `Modes ON: auto-run, scoring <level> rounds <r>, auto-compact` (`scoring <level> level <s>` in level mode), listing only the modes on (`auto-compact` for every cause, the project's
+    variable included) - each computed
     from the prompt's own mode command (auto-run's `on` only when `autoRunRefusal` says nothing), else the stored state, never read
     back after the start hook's write, since the two run in parallel; a compaction's start re-emits both context lines and
     no `systemMessage`. A seat's prompt carries none: the session that receives its report grades what it acts on.
@@ -2190,12 +2198,12 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   - `instrument-tool-usage.js` - wired env-gated: skipped unless `ALFRED_CODE_INSTRUMENT` (seeded "0")
     is exactly "1". It runs `async: true` on both routes (`settings.mts asyncFor`, the one async hook since the stop contract's shell-result halves went in the deep hooks review 2026-10-16 - a log never
     blocks or decides, so no call waits on its spawn; code.claude.com/docs/en/hooks, 'Run hooks in the background').
-    The copy route also skips the spawn with a `[ ... ] ||` shell test; the plugin route does not, since a shell-form
-    hook runs under PowerShell where Git Bash is absent ('Exec form and shell form') and the test would fail every
-    call there. A `detail` hint (a description, a pattern) is masked with the pinned credential shapes before it is
+    Both routes spawn it and it reads the switch itself: the copy route's `[ ... ] ||` shell test left in 3.0.0, when the
+    switch moved into `variables.json`, and an update rewrites the old text (`settings-hooks.mts`). A Bash, PowerShell or
+    Monitor row with no description holds the command's verb. A `detail` hint is masked with the pinned credential shapes before it is
     cut (audit 2026-10-08).
   - `docs-session.js` (`SessionStart`, `SubagentStart`, `SubagentStop`, PreToolUse on Read/Edit/Write/MultiEdit/NotebookEdit/Grep (no Glob since 2026-10-16: it did nothing there), the shell route and a navigation server's two edit tools `rename_symbol` / `safe_delete_symbol` under any registration name (N6) - held like an Edit, the file in `relative_path` (I12) - and a filesystem server's `write_file` / `edit_file` / `move_file` / `append_file` / `copy_file` the same way, each read as the Write, MultiEdit, `mv` or `cp` it stands for (`asFileTool`, hooks audit 2026-11-29 B2-S1: the config and cross-project guards took them since SYS-02, this hook did not; an `append_file` is the MultiEdit of the text the file holds plus its content, a Write where the file is absent or past 4MB, batch 74); a rename is credited to that declaring file alone - the references it rewrote in other files fall to the Stop ask's 'no actor claimed' bucket and outside the turn check's root, an accepted gap (final review R9) - PreToolUse `SubagentHandback`, `Stop`) with its engine `docs.js` (copied beside it, not wired) - every docs DOMAIN (a top-level folder under the docs root holding a `watch.json`, plus the grandfathered `architecture/`) follows the branch, and HOW is declared at install time in `ALFRED_CODE_DOCS_VERSIONING` (`--docs-versioning` writes it; absent, ONE rule seeds it and is the engine's fallback, in three homes - `install/docs.mts`, `stamp-docs-root.js`, `docs.js` - pinned by one table-driven test: `local` only when the docs are kept out of git - no domain tracked, and a domain exists or git ignores the docs root - else `git`, a fresh project included): `git` means the docs are committed and git versions them per branch, `local` means per-branch section overlays under `<docs-path>/.branches/`, folded into mainline at the first mainline session after the branch merges. The setting WINS over what the repo does, and a disagreement is reported in `status` and the start block rather than resolved the other way. The start block pushes the map's orientation block (`awareness/ARCHITECTURE-ORIENTATION-AWARENESS.md`, `architecture/ORIENTATION.md` at the legacy home), cut at 4KB with a note so the read lines after it survive the harness's 10,000-character context cap (audit 2026-10-08), each branch list after it (conflicts, deleted-unmerged, on-mainline, overrides, stranded) cut at six names with a count (audit 2026-10-20, the hooks track's minor list), less any line that copies the hook's own footer (`docs.js HOOK_FOOTER`; one project's file carried a stale copy into 310 starts, and `docs.js lint` now names it - deep hooks review 2026-10-16); `SubagentStart` skips Claude Code's own seats that write no project code (`Explore`, `Plan`, `claude-code-guide`, `statusline-setup`: no block, no snapshot, never asked - the block was 27% of all hook text, 40 of its starts on those seats), and names conflict markers and duplicate ids from the engine's `integrity()` (one parse per file, never the whole lint) - a PROVISIONAL one (the first-look scan's, `scan-evidence.js --orientation`) with a stale warning, and `status` / `stale` call it stale by definition; the first change under a source root waits for a section read, per actor - a section handed to a seat never reached the main context, nor the main session's read a seat (loading audit 2026-10-21 G4) - (two holds, then a logged bypass; no hold when no doc file can be read by section) - a `docs.js show` the shell RUNS of a ref the engine resolves, or a Read, Grep or reading shell command of a `.md` under a domain; a Glob, an `ls`, a `watch.json` read, an echoed show line and a show of a missing ref are no read (audit 2026-10-08), and a read of a plan under `<docs-path>/work/plans/` credits the sections its `Oriented:` line names when the engine resolves them (audit 2026-10-20 C25: the first edit of every /clear resume was held); the hold pastes only a section that DECLARES a cover of the target, as 'the documented context for this path', and never one of the preferences domain - preferences-session hands those over, so one denial never carries a section twice (2026-10-21; a covering code-style section was pasted first, as 'the convention this change follows', before); word-only hits are named as candidates with their `show` line and the hold does not repeat (audit 2026-10-10 C03 / C23: a cover-less section matched on words was pasted as the convention for a test helper); a path git ignores, or one under a `TestResults/` folder, is a run artifact and leaves the hold's targets (audit 2026-10-11 SD09, session 5e550021: `rm -f` of an ignored `.trx` was held); the FINISH ask fires only when a changed file hits the capture's `watch.json` - for what a seat WROTE at its first `SubagentHandback`, denied once with the ask so the report it sends again carries the docs line (deep hooks review 2026-10-16: asked at `SubagentStop`, 48 of 48 asks came after the hand-back had delivered the report and 41 were the transcript's last row; PreToolUse fires on that tool, 35 runs recorded), else at `SubagentStop` for a seat that stopped without one (a harness with no such tool, Cursor among them) (a tool event carries `agent_id` only inside a subagent, so every write is attributed to its actor - the main session included, under one key of its own - and intersected with the tree diff; a read-only seat running beside a writer is never asked, a write the gate DENIED is never credited, and paths are compared in git's spelling on every platform), then once at `Stop` for what the session wrote itself plus every change no actor claimed - that bucket only once the main session ran a shell command that may write (`recordRun`: any step outside `READ_STEP`, or a redirect; the 2026-10-17 usage audit: a session that only read was asked about another session's uncommitted diff no claim named; a `changed-unclaimed` row instead; a `git stash` push / pop / apply records the files it moves as `moved`, claimed against sibling sessions and never asked of the session that only moved them, and the Stop ask is deferred - at most three times, an `ask-deferred` row each - while the payload's `background_tasks` shows unsettled work: audit 2026-10-20 C25) (a script's output, a tool this hook is not wired on), both in the same shape: the section named, its file, its current FIRST SENTENCE quoted, and a `set ... --expect <hash> < <file holding its new text>` that refuses a rewrite of a section another agent moved meanwhile, with a line saying the new text is the section as `show` prints it, from a file or piped in (audit 2026-10-11 SD09, session 5e550009). A section whose own text names a hit file verbatim (`docs.js` `namingSections`) is asked about before the watch entry's sections, and 'changed' counts only the commits made since the snapshot (merges aside) within the tree diff, so a checkout or merge bringing another branch's commit in is not the session's change (audit 2026-10-10 C23: sessions 5e550023 and 5e550006). HEAD's reflog since the snapshot says how each commit arrived (audit 2026-10-11 SD09, sessions 5e550026 / 5e550028): a `commit` entry (amend, initial) is the session's own, a rebase or cherry-pick pick is its own only when AUTHORED after the snapshot, and a pull, merge or checkout brings commits no entry names; with no entry since the snapshot the committer clock decides. An unclaimed change whose file was last written inside an idle span of the transcript (10 minutes or more between rows, 30s off each edge, newest 32MB) is the user's own: logged as `changed-outside-session`, never asked (session 5e550018: a version bump made in the IDE during a 4h33m gap). So is a change another session on the same checkout recorded as its own write: each actor file carries the project `root` beside `wrote`, and one written after this session's snapshot claims its paths for that session - logged as `changed-by-other-session`, never asked; a file this session wrote too stays its own, and a claim with no `root`, another root, an older write or an unreadable file claims nothing (2026-10-16: a read-only session was asked about a parallel session's migration). At `Stop` the ask also says its reply is the session's last message: the docs line, then the task summary in at most three lines (pilot 4: all 8 flow cells ended on 'docs ok'); a seat's `SubagentStop` ask closes on its reply being what the caller receives - the docs line, then the report its brief asks for, its `status:` / `contract_version:` lines unchanged (audit 2026-10-08 row 25) - and the hand-back ask on the report not being delivered: answer, then `SubagentHandback` again with the docs line first and the report unchanged; that retry passes and writes the `ask-answer` row (`via: handback`). With nobody at the terminal the hold and the Stop ask each write one `mode: unattended` row - once per kind per session, an exclusive `alfred-docs-unattended-<session>-<kind>` marker in the hook temp dir (audit 2026-10-20 H11: one per Stop and per held write, 61 in one session); with no watch entry and no new-module rule in any domain neither stop diffs the tree; the per-session state is written through a temp file and a rename, so a parallel call never reads it half-written; and past 2,000 dirty paths the ones a watch glob or a source root names are kept first. At `SessionStart`, before any domain check, it writes `<data root>/state/sessions/untracked-at-start-<HEAD sha>` ONCE per HEAD - the paths untracked when the change began, at most 20,000 (past the cap a path reads as the change's own), which the commit guard and `habits-commit-checkpoint` keep out of the change. Every later session on that HEAD (a resume, a compact start, a fresh-session hand-off, a `/clear`) reuses it, so an earlier session's new files stay the change's own; a commit moves HEAD, the next session takes a fresh one, and the guard falls back to the newest record until then. Only a first start (`source` startup, clear or none) snapshots, and it names the record in `<data root>/state/sessions/untracked-session-<sid>`: a compact or resume start reuses that record and never snapshots a HEAD the session itself moved (audit 2026-10-10 C09, session 5e550025: a compact start after a checkout listed 7 of the session's own new files), and the commit guard reads the session's pointer first. Writing a record sweeps the ones past 7 days. It is named in one start line when it is not empty. Also at PreToolUse, before any domain check: a write to `<docs-path>/work/plans/<name>.md` stamped `Completed:` is denied unless every line it adds or removes is a stamp line (Gated, Approved, Conformance, Completed, Status, Deviations, Result) - an Edit by its strings, a Write against the file, a shell write always - except the close that ADDED the stamp: its own actor's writes to that plan pass until an ask is answered or a prompt typed after it (`closeStillOpen`, a temp-dir marker holding the transcript's size; the 2026-10-17 usage audit: the memories line written right after the stamp was denied) - since new scope after the stamp is a new plan file or a stated `ungated: <why>` (audit 2026-10-10, session 5e550024). Beside it (the user's ruling S3, 2026-10-20): while this session's ask-timeout marker stands (the answer hook writes it when an AskUserQuestion closes on Claude Code's idle timeout and clears it on the next answer or typed prompt), a main-session write that puts an `APPROVED` / `AUTO` line into `<data root>/state/approvals/APPROVAL` - a file tool, or a shell write carrying the word - is denied 'the question timed out - re-ask'; a delete of the stamp and every other flow file pass. Also before any domain check (a first capture writes before one exists): a main-session write to the architecture map (`awareness/ARCHITECTURE-AWARENESS.md`, its orientation block, `BRANCH-DELTA.md`, `references/` or `history/` under the docs root, or anything under the legacy `architecture/` home) - a file tool, a shell write, a `docs.js set` of an architecture ref - is denied while a capture analyzer seat (`architecture` / `code-quality` / `code-style` / `related-project` / `test-coverage-analyzer`, bare or `alfred-code:`) this session dispatched has not handed back: its tool_result, or for a background seat a DELIVERED task notification with a status, its `[Subagent hand-back]` message or a TaskStop naming it, read only on such a write and only past where the last read stopped (`seatsOut`, newest 8MB); held once per dispatch (the write sent again passes, a `seat-bypass` row), never for a seat's own call, an unreadable transcript or `_GATE=0` (audit 2026-10-20 C43, 5e550027: 42 reference Edits landed while a sixth analyzer ran; a replay of the 130 audit transcripts holds that one write and no other). `docs-session:block` / `:gate` / `:ask` in `ALFRED_CODE_HOOKS_OFF` switch the parts off (the old
-    `ALFRED_CODE_DOCS_BLOCK` / `_GATE` / `_ASK` at `0` are read for the 2.x line, and an update folds them in). The engine's `ceilings [--prune]` lists the map's Known-ceilings rows that are closed (a revisit cell opening on lifted / closed / resolved / done) and moves them to `architecture/history/known-ceilings-closed.md`, one appended table, through `set` with the section's own hash - the register only grew before (audit 2026-10-20 C27, the user's ruling 'prune only'); a row whose `where` path (holding a '/') is gone is named `stale` and kept, never moved, since a rename or move in a refactor leaves the shortcut in the code.
+    `ALFRED_CODE_DOCS_BLOCK` / `_GATE` / `_ASK` at `0` are read for the 2.x line, and an update folds them in). The engine's `ceilings [--prune]` lists the map's Known-ceilings rows that are closed (a revisit cell opening on lifted / closed / resolved / done) and moves them to `history/known-ceilings-closed.md` at the home of the map, one appended table, through `set` with the section's own hash - the register only grew before (audit 2026-10-20 C27, the user's ruling 'prune only'); a row whose `where` path (holding a '/') is gone is named `stale` and kept, never moved, since a rename or move in a refactor leaves the shortcut in the code.
     Audit 2026-11-03 SYS-04: the start block's 'Versioning mismatch' line for a `git` declaration needs the docs root
     ignored, or a commit of it in history the index no longer holds (`docs.js versioningMismatch`; docs never committed
     are not committed yet - the installer's untracked GIT-PREFERENCES.md seed read 'mismatch' at every start), and the
@@ -2207,10 +2215,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     script's literals, past one after `+` or holding `${`, and the words after it - resolves under a temp root
     (`hook-prelude-review.mts tempRoots`: the OS temp dir and the harness's `/tmp/claude-<uid>`, realpath'd) and outside the
     project is no source write, and a word holding `$` keeps the old reading (U27-2). The engine's `stale` lists a
-    section with NO covers line, in any domain but `preferences`, once a commit since its stamp ADDS a file outside
+    section with NO covers line, in any domain but `preferences`, once a commit since its stamp ADDS a file in a top-level folder the tree of the stamp lacks, outside
     the data root (`no-covers-new-files`; the covered reason is `covered-files-changed`): one `git rev-list --no-walk
     --ignore-missing` orders the stamps newest first and drops an unknown sha, only the newest two are diffed
-    (`--diff-filter=A <sha> HEAD`, 1s and 1.5s timeouts, inside the hook's 10s), a failed call lists nothing; `status`
+    (`--diff-filter=A <sha> HEAD`, 1s for the order, 1.2s a diff and 0.5s a tree, inside the hook's 10s), a failed call lists nothing; `status`
     keeps `outgrown` for the covered rows and lists these as `addedSince`, and the start block names them in one line
     (U36: a capture written before a module existed read as current for good).
     PLAN FOLDERS (PF1, 3.12; R31, R32; `planFolderWrite`, before the stamped-plan read, for any actor): a file-tool
@@ -2251,7 +2259,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     holds share ONE room when one command triggers both, git first (`INLINE_CAP` 7,000 of pasted text, the names of what was
     left out capped at 700, the rest named as a `node .claude/hooks/docs.js show <ref>` line when the engine and
     `preferences/watch.json` are there, else a Read line). Only a WHOLE read marks a doc read (audit 2026-10-21 H-Q1): a Read
-    with no range or one reaching its last line, a whole-file shell reader naming it (no `head`, `grep` or pipe into one), a
+    with no range or one reaching its last line, a whole-file shell reader naming it by its path and printed where the model reads it (`| less` is, a pipe into a cutter or a program and a redirect to a file are not), a
     `docs.js show` of each of its sections; a `sed -n a,bp`, `head` or `tail` range marks each section it covers from
     heading to last line, every line the whole doc, and a partial, piped or redirected range nothing (usage audit
     2026-11-03 U18: a section read by range was held again and a 21.4k plan Write discarded). A judge (`JUDGE`: an `agent_type` ending `solution-designer` or `-verifier`, or
@@ -2260,18 +2268,18 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `alfred-code:<seat>` still, for an older session's spelling, so another plugin's or the project's own `security-auditor` is no judge: side notes
     of 2026-10-22, the user's rulings 'Alfred's own, all judges' and 'drop the names') holds no edit tool (checked against `meta/seat-tools.json`), so no edit hold reaches it: `SubagentStart` hands it the code
     docs, every project-doc section the room fits, and marks them in its record; the entries one room could not hold come
-    with its first reads (the user's ruling of 2026-10-22) - each Read, Grep (`path`) or LSP call (`filePath`) outside the preferences folder - a held Grep's denial adds
+    with its first reads (the user's ruling of 2026-10-22) - each Read, Grep (`path`) or LSP call (`filePath`) outside the preferences folder - a Grep's hand-over adds
     `GREP_STEER`, locate through the navigation tools (the LSP), Grep only for a literal already located (the user's
     ruling 'Hold both, steer off Grep'; Grep rides `file-guards.js`, LSP its own row) - and each
     navigation-server symbol lookup (`NAV_READ`: `find_symbol`, `find_referencing_symbols`, `get_symbols_overview`,
     `find_declaration`, `find_implementations` - a seat told to locate before it reads may never call Read), and each
     shell read of a file (`shellReads`: `cat`, `sed`, `head`, `grep`, `rg` ... with an argument naming a path on disk outside
     the preferences folder - as written, through a variable the command itself sets (`scanShell` `expandVars`), or as a glob
-    one entry matches; never `wc`, `ls`, a pattern or a sed / awk program; a search given no path, `rg` reading no pipe or
+    one entry matches, each looked up where the command's own `cd` leaves the shell; never `wc`, `ls`, a pattern or a sed / awk program; a search given no path, `rg` reading no pipe or
     `<` input or a recursive `grep`, reads the folder it runs in, as the Grep tool does; so does a reader `find -exec` or
     `xargs` runs, and a `Select-String` fed by a file listing; a grep word earns the steer too - the user's answer 'Stale
     run + cheap shell cases'; a computed path `$(...)` and an inline script `node -e` stay unseen, the next visible read
-    holding instead), gets the next part as `additionalContext` and runs (card item 13, 2026-11-23: a denied read and its
+    bringing it instead), gets the next part as `additionalContext` and runs (card item 13, 2026-11-23: a denied read and its
     retry cost two calls a part - 11 in two sessions; only an edit or a git write still waits for its docs)
     until every entry has come, so an install whose docs fit one room sees nothing handed on a Read. The main session's RUN - the last
     `capture-` / `loop-` / `task-` / `issue-` skill, `review-code` or `review-security` (or a built-in `code-review` /
@@ -2281,7 +2289,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     A review run (`REVIEW_RUN`: `review-code`, `review-security`, the two built-in reviews and the code and architecture quality captures and loops) is the
     main session reviewing without an edit, which no edit hold reached (the user's ruling 'Hold its first review skill'):
     its first Skill call is handed the code docs as `additionalContext` and runs (card item 13), a typed one is handed them at its expansion, and the main
-    session's reads then hold like a judge's until every entry has come. A design run (`DESIGN_RUN`: `task-design`, `issue-diagnoser`,
+    session's reads then bring the next part like a judge's until every entry has come. A design run (`DESIGN_RUN`: `task-design`, `issue-diagnoser`,
     `task-build-from-scratch`; item 4, 2026-10-25) ends in a plan and may never make a scoped edit, so its chat load - the
     Skill call or the typed expansion - is handed the code docs as `additionalContext` beside the skill's text and never
     denied: one room (`INLINE_CAP`), the rest named one `read <doc> '<entry>'` line each (capped at `NAMED_CAP`), only what
@@ -2303,15 +2311,16 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     from the record, and a transcript that cannot be read keeps the run. A compaction keeps the run and the `arch` mark, a
     `/clear` ends both. Any other typed message ends it; a later analyzer then reads the doc on the brief's mark. The actor key
     drops an `agent-` prefix, since the documented examples spell one seat's id with it on one event and without it on
-    another. Any other seat gets nothing there: the other analyzers and diagnosers record or diagnose rather than judge
+    another. Any other seat that can write (`seatGetsPush`) is handed the code docs at its start, its first edit bringing
+    the rest. One that cannot gets nothing there: the other analyzers and diagnosers record or diagnose rather than judge
     against the preferences, so alfred-preferences.md alone points them at the docs. The record is per actor, `<data root>/state/sessions/preferences-<session>-<actor>.json` (the OS temp
     dir when that cannot be written, and a one-line note instead of a hold when neither can), written through a temp file and
     a rename and swept past 7 days (`sweepStale`). A PreToolUse call loads, decides and saves it under `<record>.lock` (an
     exclusive create, waited up to 3 s, taken over past 10 s, unlocked when neither works): Claude Code runs the hooks of one
     message's parallel Reads at once (T10 live check ta-M4, 2026-11-04, 2.1.318 - three 1.5 s hooks overlapped, two parallel
-    Writes did not), and two unlocked calls each handed a judge the same part. A `compact` or `clear` start deletes that actor's marks, since the summary
-    dropped the docs (a compaction keeps the run and the `arch` mark), and a seat's own compaction - which runs the SessionStart hooks inside the seat, the payload carrying
-    its `agent_id` (loading audit 2026-10-21 G3: 77 of 77 seat compactions) - deletes only its record and pushes nothing.
+    Writes did not), and two unlocked calls each handed a judge the same part. A `clear` start deletes that actor's marks. A `compact`
+    one keeps them, the run and the `arch` mark, and adds a note naming the docs read before it (`compactNote`), and a seat's own compaction - which runs the SessionStart hooks inside the seat, the payload carrying
+    its `agent_id` (loading audit 2026-10-21 G3: 77 of 77 seat compactions) - pushes that seat's tool order, the host lines and the note.
     `PERSONAL-PREFERENCES.md` - how the user wants the assistant to work (the user's ruling of 2026-10-21: loaded at session
     start and present after a compaction) - binds every main turn, so every main SessionStart (startup, resume, clear,
     compact, fork) PUSHES it as `additionalContext`, comment lines dropped, cut at a line past `PUSH_CAP` (3,200;
@@ -2349,7 +2358,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     603 / 450 with 2.10.0's three stack plugins, against the 207 / 321 chars of the memory line it replaced).
     THE HOST'S SHELL TRAPS (audit 2026-10-14 RU13, the user's ruling; here since memory-session.js retired on 2026-10-24): every
     push it makes at a start - a main session's, every seat's (the guides' too) and a seat's own compaction - ends on THIS host's
-    `hostLines`: the Windows Git Bash line on win32, the two zsh lines under a zsh `$SHELL`, nothing on bash, so a start with
+    `hostLines`: the Windows Git Bash line on win32, the two zsh lines where the Bash tool runs a zsh (`CLAUDE_CODE_SHELL`, else `$SHELL`), nothing on bash, so a start with
     nothing else to push still says them. They left the always-on `alfred-navigation.md`; a per-host hook line is no per-OS
     rule copy (`rule-prose.test.mts` M68). `preferences-session:host` in `ALFRED_CODE_HOOKS_OFF` drops them and nothing else.
     Its stdin is read as the guards read theirs, `fs.readFileSync(0)` (the file and shell dispatchers run it in-process, which a
@@ -2382,8 +2391,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     PreToolUse call whose file sits in a joined member by THAT member's docs. The member test runs first and is cheap:
     `layout.hasMembers(start)` reads the start's own workspace record, so a project with no member (no record, or a
     child that is its root's only child) never loads the owner rule and replies as before. The owner rule is
-    `preferences-session.js ownerOf(input, start)` - ONE member per call: a file tool's path, a navigation tool's
-    `relative_path`, a git write's folder (`-C`, a leading `cd`) before its targets, else the first shell write target
+    `preferences-session.js ownerOf(input, start)` - ONE member per call: a file tool's path (an LSP call's `filePath`, a move's destination then its source, a copy's
+    destination), a navigation tool's `relative_path`, a git write's folder (`-C`, a leading `cd`) before its targets, else the first shell write target
     that `layout.memberOf` places in a member, each resolved where the command's own `cd` leaves it and a seat's
     worktree path (`.claude/worktrees/<n>/...`) read as its main checkout's. `layout.enterMember(root)` then puts the
     member's `ALFRED_CODE_DOCS_PATH` and `ALFRED_CODE_HOOKS_OFF` into the env for the call and gives back the undo, so its
@@ -2496,7 +2505,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     api -F <key>=@<file>` is a hidden body; curl's `-K` / `--config` file is read (64KB, from where the call runs) and
     parsed with the call, one it cannot read or past the cap making the call `unknown` - a descriptor (`/dev/stdin`,
     `/dev/fd/N`, `/proc/self/fd/N`) is never opened (the hook's own stdin is drained) and a non-file is refused by stat
-    before any open a FIFO would block (final review M2). Nothing is ledgered: the act ledger (`ACTS-<session>.jsonl`) and the ref watch that read it left in
+    before any open a FIFO would block (final review M2). A value joined to its flag reads as one behind it (`-XPUT`, `--method=PUT`, curl's `-sd`, PowerShell's `-Method:Put`), and a repo flag before the verb changes nothing (`gh pr -R o/r merge 3`). Nothing is ledgered: the act ledger (`ACTS-<session>.jsonl`) and the ref watch that read it left in
     complexity stage 1 (B9, 0 fires in 442 sessions); files an older release wrote under `<data root>/state/forge/` stay,
     inert. A forge publish act chained behind a
     push is gated as if it stood alone (E-batch 4b, a side review of fn-9): it needs the receipt when the push moves
@@ -2541,8 +2550,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     reaches only the members whose stamps pick it. A file that is a link or over 64 KB is skipped.
     - CLAUDE CODE, part 1 only (`SessionStart` and `SubagentStart` - a subagent loads the native rule files itself, so it needs no rule text: check 3, `docs/layered-native-rules-evidence.md`): the always-on store rules that have no same-name file in `.claude/rules` yet, with the line 'run /alfred-code:update so Claude Code loads them itself', the members index of a root's main-session start (`memberIndex`: a line for each child its record lists, ignored ones out and one whose own record does not point back at this root left out too (hop rule N1), naming the child's instruction file and its rule-file count - at most 12 lines and 1,500 characters, then `- and <k> more`, which the `rules-push` row's `members` does not count; no index while `ALFRED_CODE_WORKSPACE` is 0; none at a seat start), and, at a session start, the line that the stack's agents moved out of the plugin while the stamp still says `seats-route: plugin` and no seat is linked. Part 1 is one part of at most 9,900 characters (the harness caps one hook's context at 10,000); a rule that does not fit is named on an unsent line, never cut. `--part 2` to `--part 5` print nothing, and no `SubagentStart` row wires them: no path rule and no member block is sent on a touch any more, since the native files hold them. `Explore` and `Plan` seats get nothing. `resume` and `fork` send like a startup. Part 1 appends one `rules-push` probe row (`mode: probe`, chars, parts, unsent, source, members - the index's line count) to the session's `hook-blocks` ledger.
     - CURSOR (judged from the payload): it reads no `.claude/rules` and sends no touch event, so a `SessionStart` sends it every rule with no marked copy in the project folder it opened - path rules with their globs named - and each member's rules in up to five parts of 9,900 characters (a rule too long for one part cut at line ends, its last chunk sharing its part with rules that fit; past part 5 named on an unsent line); a member rule named like one the workspace holds is headed as replacing it, and two members sharing a rule name get no note about each other. A Cursor `subagentStart` gets nothing. Only a session opened in the project folder itself (the real path of `CLAUDE_PROJECT_DIR`, else the payload `cwd`, equals the project's) stands down, because the copies are read for the folder the session opened: a linked worktree or a subfolder gets every rule's text. NOT VERIFIED: whether the editor also loads a parent folder's `.cursor/rules` when it opens a subfolder (the vendor page does not say); if it does, a subfolder session gets each rule twice, and the history's editor check asks for it. In that folder a rule whose `<project>/.cursor/rules/<name>.mdc` is a regular marked file (no link at any of the three levels, 65,536 bytes or less, opened once with `O_NOFOLLOW` and `O_NONBLOCK` and judged by its descriptor) is not sent; members unchanged; a read error sends the text.
-    - THE FILE-TOOL ROW (Claude Code only, `rules-summary.mts`, a module the hook calls, never wired): every file tool records which child folder holding its own `.claude/rules` the file sits in (`<data root>/state/sessions/rules-touched-<session>.json`, real-pathed, a record past 7 days swept), and an Edit, Write, MultiEdit or NotebookEdit gets the key line (`keyLine`, 240 characters) of each path-scoped native rule whose `paths:` match its file, walked up from the file's folder and kept inside the session folder, plus the child's `alfred-awareness` line, once per session, actor and file (`rules-edit-<session>-<actor>.json`); a Read prints nothing. A glob matches the way Claude Code reads it (`**/`, a trailing `/**`, `*`; a glob with `? [ { !` matches nothing and check 73 fails a shipped one).
-    - THE SUMMARY LINE: `communication-reminder.js` adds `Native rules, full text in context - follow them: <level> (<a> always-on, <p> by path) + <child> (<n>)` to each prompt reminder - a count pair for each level from the topmost ancestor below the home folder down to the session folder (after the session folder's `claudeMdExcludes`), then each touched child's total. Nothing when no level holds a rule.
+    - THE FILE-TOOL ROW (Claude Code only, `rules-summary.mts`, a module the hook calls, never wired): every file tool records which child folder holding its own `.claude/rules` the file sits in (`<data root>/state/sessions/rules-touched-<session>.json`, real-pathed, a record past 7 days swept), and an Edit, Write, MultiEdit or NotebookEdit gets the key line (`keyLine`, 240 characters) of each path-scoped native rule whose `paths:` match its file, walked up from the file's folder and kept inside the session folder, plus the child's `alfred-awareness` line, once per session, actor and file (`rules-edit-<session>-<actor>.json`); a Read prints nothing. A glob matches the way Claude Code reads it (`**/`, a trailing `/**`, `*`, `?`, `[...]`, `{a,b}`, and a pattern with no `/` in any folder; a glob with a leading `!` or an unclosed `[` or `{` matches nothing and check 73 fails a shipped one).
+    - THE SUMMARY LINE: `communication-reminder.js` adds `Native rules, full text in context - follow them: <level> (<a> always-on, <p> by path) + <child> (<n>)` to each prompt reminder - a count pair for each level from the topmost ancestor below the home folder down to the session folder (after the `claudeMdExcludes` of the session folder's two settings files and the account's, matched against a rule's path and its link target), then each touched child's total. Nothing when no level holds a rule.
     It reads its gates through the prelude
     (since stage 4c it is not switchable: `hook-prelude-gates.mts UNSWITCHABLE` keeps it on under the off-list and `minimal`, and
     `selection.LOCKED_HOOKS` holds it and the config guard on in every answered selection - a None turns every other hook

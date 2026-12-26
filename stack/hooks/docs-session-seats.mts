@@ -135,14 +135,39 @@ function seatAsk(input: HookInput, root: string, docs: Docs, a: AgentState, key:
   log(root, input, { event: 'ask-update', agent: key, agentType: input.agent_type || '', via: a.via, sections: asks.map((r) => r.id), warnings: warnings.map((r) => r.id), files: files.slice(0, 5), kinds: [...new Set(hits.map((h) => h.kind))] });
   return reason;
 }
+// The path words of a shell command with their places: each bare word holding a slash (a backslash on
+// Windows), and each quoted span that does,
+// whole, since a folder name can hold a space.
+function pathWords(command: string): { word: string, index: number }[] {
+  const out = [...command.matchAll(/[^\s;|&<>()'"`]+/g)].filter((m) => /[\w.-][\\/][\w.-]/.test(m[0]))
+    .map((m) => ({ word: m[0].replace(/^[^\w./~-]+|[,:]+$/g, '').replace(/:\d+(:\d+)?$/, ''), index: m.index }));
+  try {
+    for (const [from, to] of docsSessionState.shellReader?.quotedSpans(command) ?? []) {
+      const word = command.slice(from, to).replace(/^['"]|['"]$/g, '');
+      if (/ /.test(word) && /[\\/]/.test(word) && !word.includes('\n')) out.push({ word, index: from });
+    }
+  } catch { /* the bare words stand */ }
+  return out;
+}
+// Where the shell stands at a place in a command: `cwd`, moved by each `cd` before it; null where that cannot be followed.
+function shellPlace(command: string, cwd: string): (index: number) => string | null {
+  const reader = docsSessionState.shellReader;
+  if (!reader) return () => null;
+  try {
+    const { cds } = reader.scanShell(command, {});
+    return (index) => reader.anchorAt(cds, index, cwd);
+  } catch { return () => null; }
+}
 // What the tool is about to touch, project-relative.
 export function toolPaths(input: HookInput, root: string): string[] {
   const t = input.tool_input || {};
-  const out = [];
+  const out: string[] = [];
   for (const p of [t.file_path, t.path, t.relative_path, t.notebook_path]) if (typeof p === 'string' && p) out.push(p);
   if (typeof t.command === 'string') {
-    for (const w of t.command.split(/[\s;|&<>()'"`]+/)) {
-      if (/[\w.-]\/[\w.-]/.test(w)) out.push(w.replace(/^[^\w./~-]+|[,:]+$/g, '').replace(/:\d+(:\d+)?$/, ''));
+    const placed = shellPlace(t.command, typeof input.cwd === 'string' && input.cwd ? input.cwd : root);
+    for (const { word, index } of pathWords(t.command)) {
+      const at = placed(index);
+      out.push(word, ...(at ? [path.resolve(at, word)] : []));
     }
   }
   return [...new Set(out.map((p) => toPosix(path.relative(root, path.resolve(root, p)))).filter((p) => p && !p.startsWith('..')))];

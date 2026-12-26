@@ -76,6 +76,15 @@ let n = 1000000;
         assert.strictEqual(JSON.parse(nobody.stdout).hookSpecificOutput.additionalContext, undefined);
     });
 
+    // Hooks audit 2026-12-25: the fix took the line break beside a dash with it, and a list of options became one line.
+    test('a dash that opens a line is fixed in its line: the ask keeps its line breaks', () => {
+        const root = project();
+        const question = 'Which fix first?\n\u2014 the cache\n\u2014 the docs \u2014 short';
+        const r = run(root, { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: 'sess-lines', tool_use_id: `t-${++n}`, transcript_path: transcript(root, [typed('clean up'), say('ok')]),
+            tool_input: { questions: [{ question, header: 'Fix', options: [{ label: 'The cache (Recommended)', description: 'x' }, { label: 'The docs', description: 'y' }] }] } });
+        assert.strictEqual(JSON.parse(r.stdout).hookSpecificOutput.updatedInput.questions[0].question, 'Which fix first?\n - the cache\n - the docs - short');
+    });
+
     test('a B61 ask writes one hook-blocks row', () => {
         const root = project();
         const r = voiceRun(root, 'row');

@@ -156,7 +156,7 @@ export function coreEntry(options: BuildOptions = {}): CoreEntry
                 // docs/en/hooks, 'if': each subcommand is checked); the hook leaves at once on a non-walk node call.
                 matcher: 'Bash',
                 // 2026-12-09 (the user's pick): both Bash gates fail closed - a crashed or stalled hook blocks the call, as
-                // settings.mts BLOCK_ON_FAILURE says of the dispatchers. The AskUserQuestion rows keep the default: a slow
+                // settings-hook-table.mts BLOCK_ON_FAILURE says of the dispatchers. The AskUserQuestion rows keep the default: a slow
                 // hook there would stop the user's own answers. Their bound is the shell dispatcher's, which runs beside them on
                 // every Bash call: a 10 s row was measured cancelled at about 44 s on a cold Windows start, and with the block
                 // each cancel refused a call that the dispatcher's 100 s let through (final review, 2026-12-09).

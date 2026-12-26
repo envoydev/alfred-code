@@ -45,9 +45,6 @@ export const withoutDataAlias = (p: string): string => (process.platform === 'da
 // matches no path, and the tree the project genuinely owns is blocked (measured on windows-latest).
 export const expandTilde = (p: string): string => (p === '~' || p.startsWith('~/') || (process.platform === 'win32' && p.startsWith('~\\')))
   && HOME ? path.join(HOME, p.slice(1)) : p;
-// The memory folder the user's own settings name outside the account dir (the managed or account settings.json, or a
-// settings.local.json git does not track - never a file a clone can carry), whatever the switch says - unless it holds
-// the project or the home folder, which would swallow the gate (the containment rule above).
 // Claude Code's own test (permissions docs, 'When your local settings file needs trust'): a file git tracks, or one under
 // a symlinked `.claude`, is the repository's - and so is one in a repository nested at `.claude` (a submodule). Untracked
 // = a plain file in a real `.claude` and git answering 'no match' (exit 1) with no inherited GIT_* variable steering it;

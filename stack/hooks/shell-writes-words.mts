@@ -143,9 +143,6 @@ export function bodyLookup(bodies: Body[]): (at: number) => Body | undefined {
     return held[lo];
   };
 }
-// The words a body's positional parameter can name: one per call of its function, from the calls' own words. A word the
-// shell makes (`d $(cat list)`) is handed on as written and judged as the inline form is. Null where `word` holds no
-// positional or no body holds it.
 const POSITIONAL = /\$\{?([@*]|[1-9])(?::?[-?=][^}]*)?\}?|\$args(?:\[(\d+)\])?/i;
 interface Calls { byName: Map<string, { s: number; c: Cand; size: number }[]>; read: Map<Body, Map<string, CallWords | null>>; names: Map<Body, string[]>; work: number }
 // `cut`: calls stand past a cap, read by no one.
@@ -166,6 +163,9 @@ function callsOf(P: Parsed): Calls {
   callCache.set(P, calls);
   return calls;
 }
+// The words a body's positional parameter can name: one per call of its function, from the calls' own words. A word the
+// shell makes (`d $(cat list)`) is handed on as written and judged as the inline form is. Null where `word` holds no
+// positional or no body holds it.
 export function callWords(P: Parsed, word: string, at: number): CallWords | null {
   const m = P.bodyAt ? POSITIONAL.exec(word) : null;
   if (!m) return null;
@@ -203,9 +203,6 @@ export function callWords(P: Parsed, word: string, at: number): CallWords | null
   read.set(word, out);
   return out;
 }
-// The command words of one simple command: { at (its index in words), name (normalised), word (dequoted), via (the
-// wrapper before it, if any), args (the argument words that command reads: to the end of the simple command, or to
-// an -exec action's `;` / `+`) }.
 const dqTok = (t: Tok): string => (t.dq === undefined ? (t.dq = dequote(t.raw, process.platform, t.lex && /[$`]/.test(t.raw) ? subsIn(t.lex, t.s, t.e) : null)) : t.dq);
 // One command word: its `args` (the tokens it reads) and `argv` (those dequoted) are made on first use - most command
 // words are never asked, and a megabyte of script is a hundred thousand of them.
@@ -224,6 +221,9 @@ const CHAIN_MAX = 100;
 const CHAIN_TAIL = 20;
 const CHAIN_HEAD = 4;
 const LOOKUP_FLAG = /^-[pvV]*[vV][pvV]*$/; // `command -v`, `-V`, `-pv`: a lookup, no run
+// The command words of one simple command: { at (its index in words), name (normalised), word (dequoted), via (the
+// wrapper before it, if any), args (the argument words that command reads: to the end of the simple command, or to
+// an -exec action's `;` / `+`) }.
 export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: AssignEvent[], headers = false, bodyEnd?: (at: number) => number | undefined): Cand[] {
   const w = cmd.words;
   let brace = -1; // the next `{` word, found once

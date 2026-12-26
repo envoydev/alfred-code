@@ -73,6 +73,10 @@ test('briefTargets: a whole-change git diff, else the paths a brief names that e
     assert.deepStrictEqual(t('review `git diff HEAD -- src/a.ts` only'), [path.join(dir, 'src', 'a.ts')], 'a pathspec narrows to its path');
     assert.deepStrictEqual(t('review `git diff main..HEAD`'), [], 'a commit range reads none of the uncommitted change');
     assert.deepStrictEqual(t('review git diff HEAD~3 HEAD'), [], 'two revisions compare commits');
+    // audit 2026-12-25 B10-11
+    assert.deepStrictEqual(t('review `git diff src/a.ts` only'), [path.join(dir, 'src', 'a.ts')], 'a path with no -- is a pathspec too');
+    assert.deepStrictEqual(t('git diff --stat src'), [path.join(dir, 'src')], 'a folder without a slash');
+    assert.strictEqual(t('git diff main'), null, 'a revision covers the whole change');
     assert.deepStrictEqual(t('check src/a.ts:12 and (src/b.ts).'), [path.join(dir, 'src', 'a.ts'), path.join(dir, 'src', 'b.ts')], 'paths with a line suffix or punctuation');
     assert.deepStrictEqual(t('look at notes.md, e.g. the intro'), [path.join(dir, 'notes.md')], 'a bare file name that exists');
     assert.deepStrictEqual(t('the src/ folder'), [path.join(dir, 'src')], 'a folder');

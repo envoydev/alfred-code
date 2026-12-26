@@ -111,7 +111,7 @@ export function humanTurn(line: string): boolean {
   if (row.type !== 'user' || row.isMeta || row.isCompactSummary) return false;
   const c = row.message && row.message.content;
   const t = typeof c === 'string' ? c : (Array.isArray(c) ? (c.find((x: { type?: string }) => x && x.type === 'text') || {}).text || '' : '');
-  return !/^\s*<(local-command-stdout|local-command-caveat|task-notification)>/.test(t);
+  return !/^\s*<(bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat|task-notification)>/.test(t);
 }
 // The cache-aware verdict on one route (fresh-session.mts freshVerdict): its probe row goes to the ledger once per
 // session, route and answer, so a suppressed offer is counted beside a made one.
@@ -121,12 +121,6 @@ export function paysAt(route: string, ctx: number) {
   if (row) ledgerRow(row);
   return !!v.pays;
 }
-// The hold itself. Released - never denied again - once an ask was answered after the compaction, the turn wrote the
-// single-short-step line, a fresh session would not pay back with the cache warm (the engine's verdict - audit
-// 2026-10-10 C26, 5e550101: 120k carry over a 90k floor, the unconditional ask cost two turns), no person to ask
-// (a live AUTO waiver included), or it has denied twice; a hold past 12h is stale. With no post-compaction reading yet
-// (ctx 0) the call passes and the hold stays armed, no denial spent, for the first changing call that has one. A seat's call is the parent's work in
-// flight, never held. One `compact-hold` row (`idle-hold` on the idle route) records how it ended.
 const SHORT_STEP_RE = /\b(?:single|one) short step\b/i;
 // AC-6 (session 5e550017: held after 9.8h idle for a task of ~3 messages under a quoted payback of ~26): the second exit,
 // work shorter than the payback the hold quoted. Its count must be under the payback the hold recorded at its denial; said
@@ -161,11 +155,12 @@ export function shortStepSince(from: number, payback: number = 0): string {
 // SD11) and the compaction route alike (audit 2026-10-20 C12, 5e550027: the first call after a compaction, a read-only
 // `cat COMPACT-STATE; grep`, was denied before any post-compaction context could be read - the next call would have read
 // 82k over a 74k floor and released the hold as not worth resuming, with no ask).
+const NO_FILE_RE = /^(?:\/dev\/(?:null|stdout|stderr|tty)|\$null)$/i;   // the null device, PowerShell's own spelling of it, and the terminal
 export function writesNothing(command: unknown) {
   try {
     const sw = require(nodePath.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts');
     const scan = sw.scanShell(String(command || ''));
-    return !!String(command || '').trim() && !scan.targets.some((t: { raw?: unknown }) => t.raw !== '/dev/null') && !(scan.gitWrites && scan.gitWrites.length)
+    return !!String(command || '').trim() && !scan.targets.some((t: { raw?: unknown }) => !NO_FILE_RE.test(String(t.raw))) && !(scan.gitWrites && scan.gitWrites.length)
       && !(scan.unread && scan.unread.length);
   } catch { return false; }
 }
@@ -199,6 +194,5 @@ export function typedAfterAnswer(hold: Hold) {
   } catch { /* unreadable - the hold stands */ }
   return false;
 }
-// The parse of a prior run - the typed marker, the human turn after it, the answered-run count - is
-// fresh-session.mts priorWalkFromTail, shared with the context-gate script; this keeps the file read.
+// A row a person typed, by the engine's test; without the engine, by the stand-in's.
 export function isHumanTurn(line: string): boolean { return (typeof guardFreshSessionStartState.fresh.isHumanTurn === 'function' ? guardFreshSessionStartState.fresh.isHumanTurn : humanTurn)(line); }

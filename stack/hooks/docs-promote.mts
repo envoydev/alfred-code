@@ -1,6 +1,6 @@
 // docs-promote.mts - promote a branch's overrides into mainline and prune the overlays. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
-import { COVERS, DAY_MS, LOCK_STALE_MS, MAP_DOMAINS, ORPHAN_OVERLAY_DAYS, globList, newestFileMs, norm, overlayOwner, overrideFiles, safe, safeRead } from './docs-base.mts';
+import { COVERS, DAY_MS, LOCK_STALE_MS, MAP_DOMAINS, ORPHAN_OVERLAY_DAYS, docLines, dotName, globList, keepEol, newestFileMs, norm, overlayOwner, overrideFiles, safe, safeRead } from './docs-base.mts';
 import type { MergeResult, Meta, PromoteOk, PromoteResult, PromoteRow } from './docs-base.mts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { spliceSection, stripStamp, withStamp } from './docs-sections.mts';
 import type { DocsCtx } from './docs-ctx.mts';
-import { branch, branchTip, branchTips, budgetMs, domainDir, domains, gitVersioned, hasGit, isAncestor, isMainline, liveBranches, mapDomain, mergedBranches } from './docs-repo.mts';
+import { branch, branchTip, branchTips, budgetMs, domainDir, domains, gitVersioned, hasGit, isAncestor, isMainline, liveBranches, mapDomain, mergedBranches, noteTimeout, outOfTime } from './docs-repo.mts';
 import { overlayNames, readMeta, shown } from './docs-write.mts';
 import { domainFiles } from './docs-versioning.mts';
 import { notOwnedOverride } from './docs-watch.mts';
@@ -22,6 +22,7 @@ export function merge3(ctx: DocsCtx, ours: string, base: string, theirs: string,
     const trim = (t: unknown) => `${String(t).replace(/\n+$/, '')}\n`;
     const [a, o, b] = (['mainline', 'base', 'branch'].map((n, i) => { const p = path.join(tmp, n); fs.writeFileSync(p, trim([ours, base, theirs][i])); return p; }) as [string, string, string]);
     const r = spawnSync('git', ['-c', 'core.fsmonitor=false', 'merge-file', '-p', '-L', 'mainline', '-L', 'base', '-L', name, a, o, b], { encoding: 'utf8', timeout: budgetMs(ctx) || 1, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true });
+    noteTimeout(ctx, r.error);
     if (r.status === null || r.status > 127) return { error: (r.stderr || 'git merge-file failed').trim() };
     return { text: r.stdout, conflicts: r.status };
   } finally {
@@ -47,11 +48,11 @@ function takeLock(ctx: DocsCtx): (() => void) | null {
 
 export function promote(ctx: DocsCtx, name: string): PromoteResult {
   const dir = path.join(ctx.BRANCHES, safe(name));
-  if (!fs.existsSync(dir)) return { error: `no doc overrides for ${name}` };
+  if (dotName(name) || !fs.existsSync(dir)) return { error: `no doc overrides for ${name}` };
   // Both names fold onto one directory. Promoting by a name that is a live branch of its own, while the overlay
   // records a DIFFERENT branch, would fold one branch's decisions into mainline under the other's name.
   const owner = overlayOwner(dir);
-  if (owner && owner !== name && branchTips(ctx).has(name)) {
+  if (owner && owner !== name && branchTips(ctx)?.has(name) !== false) {
     return { error: `${shown(ctx, dir)} holds ${owner}'s doc versions, not ${name}'s (both names fold onto one directory) - promote ${owner} instead` };
   }
   const release = takeLock(ctx);
@@ -137,7 +138,10 @@ function promoteLocked(ctx: DocsCtx, name: string, dir: string): PromoteResult {
     const restamp = (t: unknown) => withStamp(t, captureStamp(ctx, covers(t)));
     if (!hit) {
       if (norm(base)) { flagConflict('mainline removed this section', ''); continue; }
-      fs.writeFileSync(mainline, `${norm(raw)}\n\n${norm(restamp(mine))}\n`);
+      const text = norm(restamp(mine));
+      // The time budget ran out: the merge or the stamp above is a guess. This section and the rest stay for the next start.
+      if (outOfTime(ctx)) break;
+      fs.writeFileSync(mainline, keepEol(raw, `${norm(raw)}\n\n${text}\n`));
       results.push({ id: label, result: 'added', path: over });
       continue;
     }
@@ -146,13 +150,18 @@ function promoteLocked(ctx: DocsCtx, name: string, dir: string): PromoteResult {
     // second, independent decision for the same id and is never silently taken as the winner.
     if (!norm(base)) {
       if (stripStamp(hit.text) !== stripStamp(mine)) { flagConflict('both added this section', hit.text); continue; }
-      fs.writeFileSync(mainline, spliceSection(raw.split('\n'), hit, norm(restamp(mine))).join('\n'));
+      const text = norm(restamp(mine));
+      if (outOfTime(ctx)) break;
+      fs.writeFileSync(mainline, keepEol(raw, spliceSection(docLines(raw), hit, text).join('\n')));
       results.push({ id: label, result: 'merged', path: over });
       continue;
     }
     const m = merge3(ctx, stripStamp(hit.text), stripStamp(base), stripStamp(mine), name);
+    if (outOfTime(ctx)) break;
     if (m.error || m.conflicts) { flagConflict(m.error || 'both sides changed the same lines', hit.text); continue; }
-    fs.writeFileSync(mainline, spliceSection(raw.split('\n'), hit, norm(restamp(m.text))).join('\n'));
+    const text = norm(restamp(m.text));
+    if (outOfTime(ctx)) break;
+    fs.writeFileSync(mainline, keepEol(raw, spliceSection(docLines(raw), hit, text).join('\n')));
     results.push({ id: label, result: 'merged', path: over });
   }
   for (const r of results.filter((x) => x.result !== 'conflict')) {
@@ -176,7 +185,12 @@ export function autoPromote(ctx: DocsCtx): ({ branch: string, how: string } & Pr
   // (any slash), and only the recorded one passes promote's own owner check. An overlay a promote refuses -
   // removed since mergedBranches listed it (another session's start promoted it), or kept under a folder its recorded
   // branch no longer names - folds nothing here and yields no row.
-  return mergedBranches(ctx).flatMap((m) => {
+  // An overlay of the mainline itself: a release up to 3.28 cut a default branch 'release/next' to 'next' and wrote its
+  // sections as a feature branch's. Nothing serves them on the mainline, so they are folded in first.
+  const own = overlayOwner(path.join(ctx.BRANCHES, safe(b))) === b ? [{ branch: b, how: 'mainline' }] : [];
+  // Once the time budget is spent the list is a guess: nothing more is folded, and the next start asks again.
+  return [...own, ...mergedBranches(ctx)].flatMap((m) => {
+    if (outOfTime(ctx)) return [];
     const p = promote(ctx, m.branch);
     return p.error === undefined ? [{ branch: m.branch, how: m.how, ...p }] : [];
   });
@@ -195,6 +209,7 @@ export function unpromotable(ctx: DocsCtx): { deleted: string[], onMainline: str
   const live = liveBranches(ctx);
   const current = safe(branch(ctx) || '');
   const merged = new Set(mergedBranches(ctx).map((m) => m.name));
+  if (live === null || outOfTime(ctx)) return { deleted: [], onMainline: [] };
   const rest = overlayNames(ctx).filter((n) => n !== current && !merged.has(n));
   // Only a session ON mainline can act on the second list, and only there is HEAD the ref to ask - which is also
   // the question mergedBranches just asked about most of these tips, so the answer is usually already paid for.
@@ -204,10 +219,11 @@ export function unpromotable(ctx: DocsCtx): { deleted: string[], onMainline: str
 }
 export const deletedUnmerged = (ctx: DocsCtx) => unpromotable(ctx).deleted;
 
-export function prune(ctx: DocsCtx, name?: string): string[] {
+// The names it dropped, or null where git gave no answer on the branches: then nothing is dropped.
+export function prune(ctx: DocsCtx, name?: string): string[] | null {
   if (name) {
     const dir = path.join(ctx.BRANCHES, safe(name));
-    if (!fs.existsSync(dir)) return [];
+    if (dotName(name) || !fs.existsSync(dir)) return [];
     fs.rmSync(dir, { recursive: true, force: true });
     return [safe(name)];
   }
@@ -218,6 +234,7 @@ export function prune(ctx: DocsCtx, name?: string): string[] {
   if (!hasGit(ctx) || gitVersioned(ctx)) return [];
   const live = liveBranches(ctx);
   const merged = new Set(mergedBranches(ctx).map((m) => m.name));
+  if (live === null || outOfTime(ctx)) return null;
   const dropped = [];
   for (const n of overlayNames(ctx)) {
     if (live.has(n) || merged.has(n)) continue;

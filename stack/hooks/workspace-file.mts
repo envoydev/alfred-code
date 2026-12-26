@@ -10,6 +10,7 @@
 //   parent    a run of `..` segments - or role "root" / "standalone", never both: a record holding both reads parent
 //   above     the nearest stamped folder above when the role was last answered (a `..` run, or "none")
 //   children  direct children only, relative, `/` separated
+//   ignoredChildren  paths below a root that take nothing from it; an entry in both lists reads as ignored
 //   includedChildren / includeAsked  child lists of a root: the joined children whose stack it includes, and those it asked about
 //   keptFor   child -> ignore lines ('<category> <name>') the root keeps for a child it set aside
 //   ignore    category -> names: an inherited item this project leaves out (docs and memory take only "root")
@@ -140,7 +141,8 @@ const readText = (file: string): TextRead =>
     try { return { text: fs.readFileSync(file, 'utf8') }; }
     catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? { missing: true } : { error: true }; }
 };
-// The record a data-root folder holds: { state, source, file, record, unknown, invalid, problems, text }.
+// The record a data-root folder holds: { state, source, file, singular, record, unknown, invalid, problems, text }.
+// `singular` is true for a record with no plural stack kind, which the writer then keeps in the singular spelling.
 // `file` is workspace.json's path when it exists or neither file does, else the old file's; `text` is workspace.json's
 // text as read (a BOM kept), for the writer's shape.
 export function readRecord(dir: string): RecordRead
@@ -229,7 +231,8 @@ function keptForOut(record: RecordLike, scalar: (key: string) => InvalidEntry | 
     if (Object.keys(kept).length) return kept;
     return scalar('keptFor') ? (scalar('keptFor') as InvalidEntry).value : undefined;
 }
-// The object to write: keys in the fixed order (parent or role, above, children, ignore), each invalid value back by its
+// The object to write: keys in the fixed order (parent or role, above, children, ignoredChildren, includedChildren,
+// includeAsked, keptFor, ignore), each invalid value back by its
 // shape - a list entry after the valid entries; a scalar or a wrong-typed key as read while the record holds no value for
 // that key (a parent excludes any role) - the unknown keys last, empty keys left out, parentNone never written.
 export function renderRecord(record: RecordLike, unknown: Record<string, unknown> = {}, invalid: InvalidEntry[] = [], singular = false): Record<string, unknown>

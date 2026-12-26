@@ -10,8 +10,8 @@ import { layout } from './hook-prelude-layout.mts';
 import { HELD_MARKER_SUFFIX, PARKED_FILE_PREFIX, PARKED_FILE_SUFFIX, PARK_ACT_MAX, PARK_REASON_MAX, PARK_SHELL_TOOLS, PUSH_MARKER_SUFFIX, RUN_AT_RE, SEEN_ROWS_MAX, SEEN_SUFFIX, classOf, nestedGuard, redactShapes, rootOfCall } from './hook-prelude-host.mts';
 import { runMarkerFile } from './hook-prelude-flow.mts';
 
-// The act a block stands for, as the user can run or approve it: the command of a shell tool, else '<tool> <file_path or
-// path>', with credential values masked and line breaks joined into spaces, cut to 300 characters. A closing line names it by
+// The act a block stands for, as the user can run or approve it: the command of a shell tool, else '<tool> <its path, or a
+// Glob's pattern>', with credential values masked and line breaks joined into spaces, cut to 300 characters. A closing line names it by
 // its first 80.
 export function actOf(input?: Payload | null): string
 {
@@ -19,7 +19,7 @@ export function actOf(input?: Payload | null): string
     {
         const tool = input && typeof input.tool_name === 'string' ? input.tool_name : '';
         const given: ToolInput = input && input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
-        const target = [given.file_path, given.path].find((value) => typeof value === 'string' && value) || '';
+        const target = [given.file_path, given.notebook_path, given.path, given.pattern].find((value) => typeof value === 'string' && value) || '';
         const act = PARK_SHELL_TOOLS.has(tool) && typeof given.command === 'string' ? given.command : `${tool} ${target}`.trim();
         return redactShapes(act).replace(/\s*[\r\n]+\s*/g, ' ').slice(0, PARK_ACT_MAX);
     }
@@ -59,11 +59,13 @@ function tornTail(file: string): boolean
     }
     catch { return false; }
 }
-// What names one call: its tool and the whole unmasked command or path, hashed; null where the call has neither.
+// What names one call: its tool and the whole unmasked command or path, hashed. A call that names neither, as a
+// Glob by its pattern, is named by its whole input; null where that is empty.
 function actKey(input: Payload): string | null
 {
     const given: ToolInput = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
-    const text = [given.command, given.file_path, given.path].find((value) => typeof value === 'string' && value);
+    const named = [given.command, given.file_path, given.notebook_path, given.path].find((value) => typeof value === 'string' && value);
+    const text = named || (Object.keys(given).length ? JSON.stringify(Object.entries(given).sort()) : '');
     return text ? crypto.createHash('sha256').update(JSON.stringify([String(input.tool_name || ''), text])).digest('hex') : null;
 }
 // Adds the call to the session's seen list and keeps its newest SEEN_ROWS_MAX rows. A list that takes no row only loses

@@ -38,20 +38,24 @@ const homeOf = (env: Env): string => path.resolve(env.HOME || env.USERPROFILE ||
 const realOf = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
 const readJson = (file: string): unknown => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 
-// The claudeMdExcludes patterns of the given folders' settings files (local first; the callers pass the session folder alone), each as a RegExp; a pattern that
-// is no glob is dropped. They match an absolute path without its leading separator.
-function excludesOf(folders: readonly string[]): RegExp[]
+// The claudeMdExcludes patterns of the session folder's two settings files and the account's own, each as a RegExp: Claude Code
+// merges the lists of every settings layer (code.claude.com/docs/en/memory). A pattern that is no glob is dropped, and so is
+// one with no slash: they match an absolute path, here without its leading separator, and no such pattern matches one.
+function excludesOf(session: string, env: Env): RegExp[]
 {
-    const patterns = folders.flatMap((dir) => SETTINGS_FILES.flatMap((f) =>
+    const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(homeOf(env), '.claude'), 'settings.json');
+    const patterns = [...SETTINGS_FILES.map((f) => path.join(session, '.claude', f)), account].flatMap((file) =>
     {
-        const doc = readJson(path.join(dir, '.claude', f));
+        const doc = readJson(file);
         const list = doc && typeof doc === 'object' && 'claudeMdExcludes' in doc ? doc.claudeMdExcludes : undefined;
-        return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
-    }));
+        return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string' && x.includes('/')) : [];
+    });
     return patterns.map(pathGlob).filter((re): re is RegExp => Boolean(re));
 }
 const asGlobPath = (file: string): string => file.split(path.sep).join('/').replace(/^\//, '');
-
+// A linked rule is out where a pattern matches its own path or the file it links to.
+const isExcluded = (file: string, excludes: readonly RegExp[]): boolean => excludes.length > 0
+    && [file, realOf(file)].some((at) => excludes.some((re) => re.test(asGlobPath(at))));
 // The rule files of one folder that count, as { always, scoped }: a `paths:` frontmatter makes a rule scoped; an excluded one is out.
 function countRules(root: string, excludes: readonly RegExp[]): RuleCounts
 {
@@ -60,7 +64,7 @@ function countRules(root: string, excludes: readonly RegExp[]): RuleCounts
     for (const f of mdFiles(dir))
     {
         const file = path.join(dir, f);
-        if (excludes.some((re) => re.test(asGlobPath(file)))) continue;
+        if (isExcluded(file, excludes)) continue;
         let text = '';
         try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
         counts[pathsOf(text).length ? 'scoped' : 'always'] += 1;
@@ -81,7 +85,7 @@ function ancestorsOf(start: string, env: Env): string[]
 export function levelsOf(start: string, env: Env = process.env): RuleLevel[]
 {
     const folders = ancestorsOf(start, env);
-    const excludes = excludesOf([realOf(start)]);
+    const excludes = excludesOf(realOf(start), env);
     return folders.map((root) => ({ root, name: path.basename(root), ...countRules(root, excludes) })).filter((l) => l.always + l.scoped > 0);
 }
 
@@ -146,7 +150,7 @@ export function summaryLine(start: string, sessionId: unknown, env: Env = proces
         const levels = levelsOf(start, env);
         if (!levels.length) return '';
         const shown = new Set(levels.map((l) => l.root));
-        const excludes = excludesOf([realOf(start)]);
+        const excludes = excludesOf(realOf(start), env);
         const touched = touchedOf(start, sessionId, env).filter((root) => !shown.has(root)).map((root) =>
         {
             const n = countRules(root, excludes);
@@ -168,7 +172,7 @@ function matchingRules(folder: string, real: string, excludes: readonly RegExp[]
     for (const f of mdFiles(dir))
     {
         const file = path.join(dir, f);
-        if (excludes.some((re) => re.test(asGlobPath(file)))) continue;
+        if (isExcluded(file, excludes)) continue;
         let text = '';
         try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
         const hit = pathsOf(text).some((glob) => { const re = pathGlob(glob); return re && re.test(rel); });
@@ -189,7 +193,7 @@ export function editReminder(file: string, start: string, env: Env = process.env
         const session = realOf(start);
         const real = path.join(realFolderOf(file), path.basename(file));
         if (!isBelow(session, real)) return '';   // a file outside the session folder: Claude Code loaded none of that tree's rules
-        const excludes = excludesOf([session]);
+        const excludes = excludesOf(session, env);
         const lines: string[] = [];
         let child = '';
         for (let at = path.dirname(real); at === top || isBelow(top, at); at = path.dirname(at))

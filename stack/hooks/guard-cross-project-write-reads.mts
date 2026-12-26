@@ -230,7 +230,7 @@ export function askRead(hits: ReadHitList) {
 // THE READ HALF on the shell route (the judging is cross-read.mts `shellReadHits`): the units are the command itself and each
 // script it carries - a heredoc or here-string into a shell, a `-c` string, a piped-in script, a script file - down to the
 // depth the shared reader scans (`SCAN_LIMITS.depth`, cross-read.mts `scriptUnits`: at most eight scripts, each once) - and the
-// bodies a runtime is handed. All come from the one scan above (shell-writes.mts `scanShell`: `cmds`, `carried` with the
+// bodies a runtime is handed. All come from the command file's one scan (shell-writes.mts `scanShell`: `cmds`, `carried` with the
 // `carried` and `runtimes` of each, `runtimes`), so no script file is read, parsed or charged to the scan budget a second time.
 export function shellReadHits() {
   const max = crossReader().SHELL_SCRIPTS_MAX;

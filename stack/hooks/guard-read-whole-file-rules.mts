@@ -71,9 +71,10 @@ export function rangeCap(abs: string, shown: string, lineCount: number, a: numbe
       if (row && row.compact === true && row.ag === guardReadWholeFileState.actorKey) merged = [];
       // a row written before 2026-10-10 carries no actor or version: the main session's, of this version
       if (!row || row.f !== fileKey || (row.ag || 'main') !== guardReadWholeFileState.actorKey || (row.v && row.v !== ver)) continue;
+      if (Math.min(row.b, lineCount) < row.a) continue; // a range past the end of the file read nothing
       const next = mergeIn(merged, row.a, Math.min(row.b, lineCount));
       if (row.id === rowId) { prior = merged; merged = next; mine = true; break; }
-      if (coverOf(next) <= lineCount * CAP) merged = next; // an earlier row past the cap was blocked: it read nothing
+      if (coverOf(next) <= lineCount * CAP) merged = next; // an earlier row past the cap was blocked, or was a short range the cap lets by: neither counts
     }
   } catch { /* no log - this range alone */ }
   if (!mine) { prior = merged; merged = mergeIn(merged, a, b); }

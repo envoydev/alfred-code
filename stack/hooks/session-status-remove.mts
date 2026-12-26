@@ -5,7 +5,6 @@ import { CONTROL_RE, depsOf, gitCall, layoutOf, legacyStatusDir, linkedState, li
 import { EXCLUDE_COMMENT, EXCLUDE_DEADLINE_MS, PRUNE_NAME, ROOT_FORM_LINE } from './session-status-constants.mts';
 import type { Deps, DepsInput, ExcludeGroup, RemoveOptions, RemoveResult, StatusItem } from './session-status-types.mts';
 
-
 // Out of git: `/<base from its top>/.claude/session-inspector/status/` in the common dir's info/exclude, one gitSafe
 // spawn per common dir - a main checkout and its linked worktrees share one.
 function excludeLine(top: string, base: string): string | null {
@@ -29,6 +28,8 @@ function excludeOne(common: string, top: string, base: string): string {
     return 'added';
   } catch { return 'failed'; }
 }
+// Only the tests call this since the status file moved to the data root: they make the exclude pairs an older release
+// wrote, the ones `removeStatus` takes back.
 export function ensureExcluded(bases: unknown, deps?: DepsInput | null): string[] {
   const d = depsOf(deps);
   const list: string[] = Array.isArray(bases) ? bases : [];
@@ -62,20 +63,7 @@ export function ensureExcluded(bases: unknown, deps?: DepsInput | null): string[
   return out;
 }
 
-// UNINSTALL (audit 2026-11-03 SYS-03): what this module wrote for the project goes - under the root and each listed base,
-// every file a status write names (`<id>.json`, a crashed write's `.tmp`), then the `status/`, `session-inspector/` and
-// `.claude/` folders each only once empty; each exclude pair it added for those bases (the comment with the anchored line
-// right under it); and the list of bases. Never a file session-inspector keeps there (HANDOFF.md, plans/, scores/), a
-// file no status write names, a refused base (outside the project, a linked folder), a line of the user's own, nor
-// another project's pair still in use in a shared git dir. A stack pair whose status folder exists in NONE of the
-// repository's work trees goes too (E-batch SYS-03: a base the list had dropped kept its pair): it excludes nothing, and
-// no write adds one back (the status file lives in the data root). Only a non-root pair is swept - the root-form pair goes through the list alone -
-// and with no worktree listing (git failed or timed out) nothing is swept, today's reading.
-// THE SWEEP (status-file-root design, Part 3): with `options` - `except` (a base left whole) or `rootMinAgeMs` (a file
-// at the root, or in a listed linked worktree's own top, younger than that stays: a new-version session owns it) - the
-// same care runs at SessionStart over the folders earlier versions left. A base still holding a status file, or one whose
-// exclude group the deadline did not reach, keeps its list entry and its pair; the list is rewritten to those and removed
-// only when none is left. An uninstall past the deadline keeps the list the same way. Returns { files, folders, lines } (and `bases` kept, when sweeping, and `late`, the bases not reached, when any); fail-open like the rest.
+// Whether a legacy status folder still holds a file a status write names.
 function holdsStatusFile(dir: string): boolean {
   try {
     return fs.readdirSync(dir).some((name) => { try { return PRUNE_NAME.test(name) && fs.lstatSync(path.join(dir, name)).isFile(); } catch { return false; } });
@@ -120,6 +108,20 @@ function removeStateStatus(root: string, d: Deps, out: RemoveResult): void {
     try { fs.rmdirSync(folder); out.folders.push(folder); } catch { /* not empty, or gone */ }
   }
 }
+// UNINSTALL (audit 2026-11-03 SYS-03): what this module wrote for the project goes - under the root and each listed base,
+// every file a status write names (`<id>.json`, a crashed write's `.tmp`), then the `status/`, `session-inspector/` and
+// `.claude/` folders each only once empty; each exclude pair it added for those bases (the comment with the anchored line
+// right under it); and the list of bases. Never a file session-inspector keeps there (HANDOFF.md, plans/, scores/), a
+// file no status write names, a refused base (outside the project, a linked folder), a line of the user's own, nor
+// another project's pair still in use in a shared git dir. A stack pair whose status folder exists in NONE of the
+// repository's work trees goes too (E-batch SYS-03: a base the list had dropped kept its pair): it excludes nothing, and
+// no write adds one back (the status file lives in the data root). Only a non-root pair is swept - the root-form pair goes through the list alone -
+// and with no worktree listing (git failed or timed out) nothing is swept, today's reading.
+// THE SWEEP (status-file-root design, Part 3): with `options` - `except` (a base left whole; only the tests pass one) or `rootMinAgeMs` (a file
+// at the root, or in a listed linked worktree's own top, younger than that stays: a new-version session owns it) - the
+// same care runs at SessionStart over the folders earlier versions left. A base still holding a status file, or one whose
+// exclude group the deadline did not reach, keeps its list entry and its pair; the list is rewritten to those and removed
+// only when none is left. An uninstall past the deadline keeps the list the same way. Returns { files, folders, lines } (and `bases` kept, when sweeping, and `late`, the bases not reached, when any); fail-open like the rest.
 export function removeStatus(root: unknown, deps?: DepsInput | null, options?: RemoveOptions | null): RemoveResult {
   const d = depsOf(deps);
   const opt: RemoveOptions = options && typeof options === 'object' ? options : {};

@@ -12,12 +12,12 @@
 // shell runs and an alias git expands (`alias.pf = push --force`), each from the directory a leading `cd` moved it to.
 // It blocks a `git push` that would irreversibly rewrite or remove main / master / develop:
 //   - a force: -f / --force / --force-with-lease / --force-if-includes, a
-//     '+'-prefixed refspec, --mirror (incl. --mirror=<value>), or a forced --all;
+//     '+'-prefixed refspec, --mirror (incl. --mirror=<value>), or --all / --branches forced or under --prune;
 //   - a deletion: a `:branch` (empty-source) refspec, or --delete / -d;
 //   - named explicitly (refspec, normalized past any refs/heads/ prefix and one
 //     layer of surrounding quotes), or a bare force/delete while HEAD is on a
 //     protected branch - HEAD as it stands when the push runs, after any `git switch` /
-//     `git checkout` earlier in the command (audit 2026-10-30 HK-12);
+//     `git checkout` / `git rebase <upstream> <branch>` earlier in the command (audit 2026-10-30 HK-12);
 //   - a bare push whose configured refspec (`-c remote.<r>.push=...`, or a `git config` earlier in
 //     the command) forces or deletes one, or a `remote.<r>.mirror` so set; a forced `git send-pack`;
 //     `gh api -X PATCH .../git/refs/heads/<protected> -F force=true` or `-X DELETE` on it; and
@@ -99,10 +99,11 @@ const PUSH_HARM = (c: unknown): { why: string, advice: string } | null =>
         const pos = g.rest.filter((a) => !a.startsWith('-'));
         const refs = pos.slice(1);
         const forced = opts.some((a) => /^--(?:force(?:-with-lease|-if-includes)?(?:=.*)?|mirror|delete)$/.test(a) || /^-[a-zA-Z]*[fd][a-zA-Z]*$/.test(a))
+            || (opts.includes('--prune') && opts.some((a) => /^--(?:all|branches)$/.test(a)))
             || refs.some((r) => /^[+:]/.test(r));
         if (!forced) continue;
         const dsts = refs.map((r) => (r.replace(/^\+/, '').split(':').pop() as string).replace(/^refs\/heads\//, ''));
-        if (opts.includes('--mirror') || dsts.some((d) => PROTECTED.includes(d)))
+        if (opts.some((a) => /^--(?:mirror|all|branches)$/.test(a)) || dsts.some((d) => PROTECTED.includes(d)))
             return { why: `This force-pushes or deletes a shared branch (${PROTECTED.join(', ')}), rewriting history others build on`, advice: 'Recommended: deny, unless you meant to rewrite it.' };
         if (!dsts.length)
             return { why: 'This force-pushes the current branch, and without the helper this guard cannot see which branch that is', advice: `Recommended: approve if the current branch is not ${PROTECTED.join(', ')}, else deny.` };

@@ -21,16 +21,17 @@
 // PROTECTIVE guard's deny (force-push, rm, secret, web command; an exit 2 or a JSON deny - an ask does not end the run, so every later guard
 // judges the call and the one prompt names every harm), which is answered at once: the guards run one after
 // another, so a later one stalling past the budget would drop it - a timed-out command hook has its output discarded
-// (code.claude.com/docs/en/hooks, 'Timeouts'). This hook carries `onFailure: "block"` (scripts/install/settings.mts
+// (code.claude.com/docs/en/hooks, 'Timeouts'). This hook carries `onFailure: "block"` (scripts/install/settings-hook-table.mts
 // BLOCK_ON_FAILURE), so the call is then refused with the timeout notice and the guard's reason is lost; where the host
 // drops that key, a timed-out PreToolUse hook 'doesn't block the tool call' and the call goes through the normal
 // permission flow. The deny-on-timeout of the agent-sdk page is the SDK callback family. So the protective ones run first
 // (RUN_ORDER). Context
 // (`additionalContext`) is joined with a newline and delivered even beside a block, as separate
 // hooks' was; `updatedInput` (a guard's rewrite of the command) applies only when nothing blocks, and every
-// guard judged the ORIGINAL command, as it did beside the others in parallel. A guard that throws or
-// exits non-zero without JSON fails open for ITSELF - the others' verdicts stand - and the user gets
-// the same notice a separate hook's failure gave (a `systemMessage`, never seen by the model).
+// guard judged the same command: the one written, or the dispatcher's own zsh fix of it (ownChecks). A guard that throws or
+// exits non-zero without JSON asks where `unjudged` (shell-guards-merge.mts) says its answer cannot be lost, a PROTECTIVE one
+// always. Any other fails open for ITSELF - the others' verdicts stand - and the user gets the same notice a separate
+// hook's failure gave (a `systemMessage`, never seen by the model).
 //
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them; each guard runs its own.
 // The dispatcher's one is GATE 2 for itself: a project that wires the copied dispatcher (the hooks
@@ -146,7 +147,7 @@ async function main(): Promise<void>
     const started = performance.now();
     globals.PARK_ONCE = new Set(); // hook-prelude.mts parkAct: this call's act is listed once, whichever guard parks it
     let own: OwnChecks = { stdin, results: [] };
-    // a throw here fails open like a crashed guard's: the guards still judge, and the user gets the same notice
+    // a throw here loses these checks alone, with a notice to the user: every guard below still judges the call
     try { own = ownChecks(stdin); }
     catch (err) { own.results.push({ guard: `${SELF}.js`, code: 1, stdout: '', stderr: `${err instanceof Error ? err.stack : String(err)}\n` }); }
     stdin = own.stdin;
@@ -184,7 +185,12 @@ async function main(): Promise<void>
     {
         const at = performance.now();
         try { results.push(...await runnerResults(stdin, guards)); }
-        catch { /* a runner read that fails leaves the guards' own verdicts */ }
+        catch (error)
+        {
+            // nothing judged the lines, so the secret guard's answer on them is lost
+            const lost = guards.includes('guard-secret-value') ? unjudged(stdin, { guard: 'guard-secret-value.js', code: 1, stdout: '', stderr: '', error }, PROTECTIVE) : null;
+            if (lost) results.push(lost);
+        }
         spent['sensitive-runner'] = Math.round(performance.now() - at);
     }
     // a bare pattern beside a command something else refuses: its block stops recommending the run

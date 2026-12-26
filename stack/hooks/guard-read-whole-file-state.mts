@@ -6,6 +6,7 @@ export type GuardReadWholeFileState = {
   envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined;
   payload: Payload;
   anchorDirs: string[];
+  here: string | null;
   actorKey: string;
   JUDGE_WORK: { used: number, max: number };
   nativePath: (p: unknown) => string;

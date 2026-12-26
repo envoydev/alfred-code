@@ -1,9 +1,9 @@
-# Forge routes evidence - the routes forge.js reads, and how the forge-neutral branch was proven
+# Forge routes evidence - the routes forge.mts reads, and how the forge-neutral branch was proven
 
-`stack/hooks/forge.js` reads every shell and MCP call as a forge concept (merge, branch write, create, release,
+`stack/hooks/forge.mts` reads every shell and MCP call as a forge concept (merge, branch write, create, release,
 annotate, pipeline write, watch, read) through the WORDS in `stack/hooks/forge-lexicon.json`, never a list of CLIs or
 servers. `scripts/fixtures/forge-corpus.js` turns each route below into a classifier fixture, so a lexicon change that
-breaks one fails `scripts/forge-classify.test.js`. Measured 2026-10-23 on macOS (arm64) with Claude Code's hook
+breaks one fails `tests/forge-classify.test.mts`. Measured 2026-10-23 on macOS (arm64) with Claude Code's hook
 payload shape; the CLIs ran in the `node:22` Linux image the local gate uses.
 
 ## CLI routes checked against each CLI's help

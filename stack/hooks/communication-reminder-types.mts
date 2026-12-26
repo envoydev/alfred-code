@@ -38,5 +38,5 @@ export type ModesPrelude = Prelude & Pick<PreludeModule, 'scoringState' | 'SCORI
   | 'sweepScoringFolders' | 'autoRunRefusal' | 'approvalStamp' | 'modeFlags' | 'stackNamed' | 'hookDisabled'>
   & Partial<Pick<PreludeModule, 'autoRunFor' | 'pluginWalkNow' | 'compactCause' | 'guardLevel'>>;
 export interface ContentBlock { type?: string; text?: string }
-export interface TranscriptRow { type?: string; isMeta?: boolean; message?: { id?: string; content?: string | ContentBlock[] } }
+export interface TranscriptRow { type?: string; isMeta?: boolean; isCompactSummary?: boolean; message?: { id?: string; content?: string | ContentBlock[] } }
 export interface Turn { role: 'assistant' | 'user'; len: number; text?: string; interrupt?: boolean }

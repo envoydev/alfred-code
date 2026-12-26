@@ -3,10 +3,21 @@
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { GuardResult, Hso, Payload, Prelude, ShellWrites } from './shell-guards-types.mts';
-import { askedReason, blockResult, firstLine, ledgerRow, parseOut } from './shell-guards-merge.mts';
+import { askedReason, blockResult, firstLine, lacksAnswer, ledgerRow, parseOut } from './shell-guards-merge.mts';
 import { isPayload } from './shell-guards-base.mts';
-import { runGuard } from './shell-guards-runner.mts';
+import { PROTECTIVE, runGuard } from './shell-guards-runner.mts';
 const require = createRequire(import.meta.url);
+
+// ---- the sensitive runner's line (audit 2026-10-30 HK-01, the BLOCKER) ---------------------------------------------
+// `node <guard> --with-sensitive -- "<command line>"` runs its line through a shell with the store's values in its
+// environment, masking only those values' exact text in the output. shell-writes.mts carries the line like `sh -c`, so
+// every guard reading through it judges the line already; the guards that keep a reader of their own - the secret guard
+// (`cat .env` raw: the masker knows only the store's values) and the read guard - judge each line here, as the command
+// it is. Their block, deny or rewrite of the line blocks the whole call: a rewrite cannot be spliced into the runner's
+// quoted argument, and a line that needs one would print what the runner does not mask.
+// At most RUNNER_LINES_MAX lines are judged (each is two guard runs); a command handing the runner more, or one naming it
+// where the reader stopped (past the carried-script depth or the scan budget), blocks - judged conservatively past a cap,
+// never let through (final review 2026-10-30, FB: four `-- "true"` calls then `-- "cat .env"` passed).
 
 const OWN_READERS = ['guard-secret-value', 'guard-read-whole-file'];
 const RUNNER_CAP_ROUTE = 'run at most 4 runner calls per command, each at the top level or inside one shell';
@@ -17,6 +28,20 @@ const CHILD_CLASSES: string[] = ['route', 'critical', 'routine'];
 function childBlockResult(payload: Payload, text: string, guard: string, cls: string | null | undefined, route: string | null | undefined)
 {
     return blockResult(payload, text, guard, typeof cls === 'string' && CHILD_CLASSES.includes(cls) ? cls : 'routine', route || RUNNER_LINE_ROUTE);
+}
+// Why one guard holds a runner line back, with the class of the block; null where it lets the line run. A PROTECTIVE guard that gave
+// no answer judged nothing, so its line is held too.
+export function heldLine(result: GuardResult, prelude: Prelude | null): { why: string; cls: string | undefined } | null
+{
+    const name = result.guard.replace(/\.js$/, '');
+    if (PROTECTIVE.has(name) && lacksAnswer(result))
+        return { why: `${name} could not finish its check (its file is missing or it failed), so this line was not judged.`, cls: 'critical' };
+    const { json } = parseOut(result.stdout);
+    const hso: Hso = json && json.hookSpecificOutput && typeof json.hookSpecificOutput === 'object' ? json.hookSpecificOutput : {};
+    const why = result.code === 2 ? result.stderr : hso.permissionDecision === 'deny' ? String(hso.permissionDecisionReason || '')
+        : askedReason(hso, prelude)
+        ?? (hso.updatedInput ? `${String(hso.additionalContext || '')}\nRewritten outside the runner, it would run as: ${String(hso.updatedInput.command || '').slice(0, 400)}` : null);
+    return why === null ? null : { why, cls: result.verdict?.cls };
 }
 const RUNNER_LINES_MAX = 4;
 export async function runnerResults(stdin: Buffer, guards: string[]): Promise<GuardResult[]>
@@ -30,13 +55,12 @@ export async function runnerResults(stdin: Buffer, guards: string[]): Promise<Gu
     if (!toolInput || typeof toolInput.command !== 'string') return [];
     const command = toolInput.command;
     if (!/with-sensitive/.test(command)) return [];
-    let sw: ShellWrites;
-    try { sw = require('./shell-writes.mts') as ShellWrites; }
-    catch { return []; }
+    // a reader that does not load throws from here: no line was judged, and the dispatcher asks
+    const sw = require('./shell-writes.mts') as ShellWrites;
     const cwd = typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : (process.env.CLAUDE_PROJECT_DIR || process.cwd());
     let lines: ReturnType<ShellWrites['sensitiveRuns']> = [];
     try { lines = sw.sensitiveRuns(command, { cwd }); }
-    catch { lines = []; }
+    catch { lines = Object.assign([], { unread: true }); }
     const out: GuardResult[] = [];
     let prelude: Prelude | null = null;
     try { prelude = require('./hook-prelude.mts') as Prelude; }
@@ -59,18 +83,13 @@ export async function runnerResults(stdin: Buffer, guards: string[]): Promise<Gu
         for (const g of OWN_READERS.filter((name) => guards.includes(name)))
         {
             const r = await runGuard(path.join(import.meta.dirname, `${g}.js`), inner, { nested: true });
-            const { json } = parseOut(r.stdout);
-            const hso: Hso = json && json.hookSpecificOutput && typeof json.hookSpecificOutput === 'object' ? json.hookSpecificOutput : {};
-            const asked = askedReason(hso, prelude);
-            const why = r.code === 2 ? r.stderr : hso.permissionDecision === 'deny' ? String(hso.permissionDecisionReason || '')
-                : asked !== null ? asked
-                : hso.updatedInput ? `${String(hso.additionalContext || '')}\nRewritten outside the runner, it would run as: ${String(hso.updatedInput.command || '').slice(0, 400)}` : null;
-            if (why === null) continue;
+            const held = heldLine(r, prelude);
+            if (held === null) continue;
             const text = `Blocked: the --with-sensitive runner runs \`${line.text.slice(0, 120)}\` through a shell, and that line is judged as the command it is - `
                 + 'the runner masks only the stored values\' exact text in its output, so it never makes a line safe.\n'
-                + `${g}.js on the line:\n${String(why).trim()}\n`
+                + `${g}.js on the line:\n${held.why.trim()}\n`
                 + 'Run the line\'s safe form instead, outside the runner or inside it; nothing ran.';
-            out.push(childBlockResult(payload, text, `${g}.js`, r.verdict && r.verdict.cls, r.verdict && r.verdict.route));
+            out.push(childBlockResult(payload, text, `${g}.js`, held.cls, r.verdict && r.verdict.route));
             ledgerRow(payload, prelude, { reason: firstLine(text).slice(0, 200), agent: payload.agent_id || null, tool_use_id: payload.tool_use_id || null,
                 detail: { branch: 'sensitive-runner', guard: g, matched: line.text.slice(0, 120) } });
         }

@@ -342,7 +342,7 @@ test('mode banner: auto-mode ON says every ask takes its Recommended option and 
     assert.strictEqual(on.status, 0, on.stderr);
     const said = contextOf(on);
     assert.match(said, /^auto-run is ON for this \/loop-quality run/, 'the contract first, its shape unchanged');
-    assert.match(said, /Nobody answers until the run ends, whoever is at the terminal: an ask is answered, parked or yours to decide, never shown\. \(1\) Every stop takes its \(Recommended\) option/, 'the contract says the answers hold whoever is at the terminal');
+    assert.match(said, /Nobody answers until the run ends, whoever is at the terminal: an ask is answered, parked or yours to decide\. Three asks still go to the user: one their own message asked for and, while they are there, the projects of a workspace run and a plan approval their later message holds back\. \(1\) Every stop takes its \(Recommended\) option/, 'the contract says the answers hold whoever is at the terminal, and which asks still go to the user');
     assert.doesNotMatch(said, /no typed prompt in the last 10 minutes|an ask waits for them/, 'the contract names no presence test for asks');
     assert.strictEqual(said.split(BANNER_HEAD).length, 2, 'the banner once');
     assert.deepStrictEqual(bannerOf(on), [
@@ -513,6 +513,15 @@ test('pluginWalkOf: another plugin\'s walk is read, and a compaction summary nam
     assert.strictEqual(pluginWalkOf([pluginCommand('alfred-code', 'mode:auto-run', 'on')]), null, 'a mode switch decides nothing');
     assert.strictEqual(pluginWalkOf([pluginCommand('alfred-tools', 'update'), summary('The user ran /alfred-tools:update; two fixes are left.')]), 'update', 'a summary naming the walk');
     assert.strictEqual(pluginWalkOf([pluginCommand('alfred-tools', 'update'), summary('The user fixed a bug in /Users/x/acme-app/src:install.')]), '', 'a path is no command');
+});
+
+// Audit 2026-12-25 B10-12: a question in bold or in brackets read as a close, so the user's answer ended the walk.
+test('pluginWalkOf: an answer to a question in bold, in brackets or in quotes stays inside the walk', () =>
+{
+    const says = (text: string) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+    const walk = (text: string) => pluginWalkOf([pluginCommand('alfred-code', 'init'), says(text)], true);
+    for (const text of ['Which one?', '**Which one?**', '_Go on?_', 'Pick one (a or b?)', 'Keep "x?"', 'Which one? ']) assert.strictEqual(walk(text), 'init', text);
+    for (const text of ['Done.', '**Done.**', 'I asked "why?" and went on.']) assert.strictEqual(walk(text), '', text);
 });
 
 // B3 (R4 5e550095 rows 211-222): Claude Code's auto-mode classifier refused a call - a tool_result with is_error true and 'denied by the

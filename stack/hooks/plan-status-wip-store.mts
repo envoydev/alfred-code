@@ -62,7 +62,7 @@ export function dirtyHashes(top: string, skip: string[] = [], skipFile: (rel: st
         catch { out[rel] = null; continue; }
         if (st.isDirectory()) continue;
         if (st.isSymbolicLink()) out[rel] = must(top, ['hash-object', '-w', '--stdin'], fs.readlinkSync(path.join(top, rel))).trim();
-        else if (rel.includes('\n')) out[rel] = must(top, ['hash-object', '-w', '--', rel]).trim();
+        else if (/^"|\n/.test(rel)) out[rel] = must(top, ['hash-object', '-w', '--', rel]).trim();
         else batch.push(rel);
     }
     if (batch.length)

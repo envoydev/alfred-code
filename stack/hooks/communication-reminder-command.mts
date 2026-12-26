@@ -14,7 +14,7 @@
 //   the CORRECTION probe: one ledger row per correction turn (ALFRED_CODE_CORRECTION_NUDGE, seeded
 //   `log`; `inject` adds the save line).
 //   And the modes' lines (stack-modes spec section 3): `/alfred-code:mode:scoring on|off` switches the scoring
-//   for the session and gets its `[mode]` line, an on line names what to grade, a typed stack gets the stacked line - the state is
+//   for the checkout and gets its `[mode]` line, an on line names what to grade, a typed stack gets the stacked line - the state is
 //   the prelude's, shared with the stop contract; while auto-run is on, its line; and the user-visible ON line, a
 //   `systemMessage` listing the modes on.
 // No Stop wiring since 2026-10-20 (the user's ruling): the length cap and the em-dash block at Stop are gone - the
@@ -267,6 +267,7 @@ function main(): void {
     // budget rode a background gate's completion notice, ~195 tokens carried on every later message; 2026-10-14 HK14: and
     // every seat's hand-back - 351 of 960 injections in a week).
     if (harnessPrompt(communicationReminderState.payload.prompt)) process.exit(0);
+    communicationReminderState.harnessPrompt = harnessPrompt;
     clearTimeoutMarker();
     // A denial the agent cap recorded lives for one typed prompt: the Stop half never continues once the user moved on.
     try {
@@ -274,7 +275,7 @@ function main(): void {
       const reg = agentCap.openRegistry(projectRoot(), communicationReminderState.payload.session_id, process.env);
       if (reg) agentCap.clearDenied(reg);
     } catch { /* no module: nothing recorded */ }
-    const repeat =repeatsLastPrompt(communicationReminderState.payload.prompt) ? ' VERBATIM RE-ASK: this prompt is identical to ' +
+    const repeat = repeatsLastPrompt(communicationReminderState.payload.prompt) ? ' VERBATIM RE-ASK: this prompt is identical to ' +
       'the previous one. The last answer missed - do not re-answer it longer or from a different angle. ' +
       'Ask ONE AskUserQuestion about the goal, with the readings you are choosing between as options ' +
       '(measured: three identical turns, /model and /effort escalated between them, before the run asked).'

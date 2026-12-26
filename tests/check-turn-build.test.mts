@@ -349,6 +349,48 @@ test('turn-build: groupRoots ignores a path outside the project and a non-source
     assert.strictEqual(roots[0]?.config, path.join(root, 'tsconfig.json'));
 });
 
+// A solution tsconfig compiles nothing itself: the Angular CLI and Vite put the files in configs beside it.
+test('turn-build: groupRoots checks the configs a solution tsconfig names beside it, and any other tsconfig as itself', () =>
+{
+    const root = fs.mkdtempSync(path.join(TMP, 'solution-'));
+    const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+    const configs = (rel: string) => groupRoots([path.join(root, rel, 'src', 'a.ts'), path.join(root, rel, 'src', 'b.ts')], root).map((r) => [path.relative(root, r.config).split(path.sep).join('/'), path.relative(root, r.cwd)]);
+    const refs = (...paths: string[]) => paths.map((p) => `{ "path": "${p}" }`).join(', ');
+    put('ng/tsconfig.json', `/* the CLI's comment */\n{ "compilerOptions": { "strict": true }, "files": [], "references": [${refs('./tsconfig.app.json', './tsconfig.spec.json', './tsconfig.e2e.json', './tsconfig.gone.json')}] }`);
+    put('ng/tsconfig.app.json', '{}');
+    put('ng/tsconfig.spec.json', '{ "references": [] }');
+    put('ng/tsconfig.e2e.json', `{ "references": [${refs('./tsconfig.app.json')}] }`);
+    assert.deepStrictEqual(configs('ng'), [['ng/tsconfig.app.json', 'ng'], ['ng/tsconfig.spec.json', 'ng']], 'a config that reads another project\'s build is left out');
+    put('nx/tsconfig.json', `{ "files": [], "include": [], "references": [${refs('./tsconfig.lib.json')}] }`);
+    put('nx/tsconfig.lib.json', '{}');
+    assert.deepStrictEqual(configs('nx'), [['nx/tsconfig.lib.json', 'nx']], 'an empty include holds no file');
+    put('own/tsconfig.json', `{ "include": ["src"], "references": [${refs('./tsconfig.node.json')}] }`);
+    put('own/tsconfig.node.json', '{}');
+    assert.deepStrictEqual(configs('own'), [['own/tsconfig.json', 'own']], 'a config with files of its own');
+    put('folders/tsconfig.json', `{ "files": [], "references": [${refs('./api', '../ng/tsconfig.app.json')}] }`);
+    assert.deepStrictEqual(configs('folders'), [['folders/tsconfig.json', 'folders']], 'a reference to another folder is not this folder\'s check');
+});
+
+test('turn-build: a reference that was never built is no error of this turn', () =>
+{
+    const roots: Root[] = [{ kind: 'ts', config: '/p/tsconfig.json', cwd: '/p', bin: '/p/tsc' }];
+    const said = "app/b.ts(1,21): error TS6305: Output file '/p/out/a.d.ts' has not been built from source file '/p/lib/a.ts'.\napp/b.ts(2,28): error TS7006: Parameter 'n' implicitly has an 'any' type.\n";
+    assert.deepStrictEqual(runChecks(roots, { spawn: () => ({ status: 2, stdout: said, stderr: '' }) }), { errors: [], outcomes: [{ root: '/p/tsconfig.json', outcome: 'not-built' }] });
+});
+
+test('turn-build: an error behind a solution tsconfig blocks the Stop and names the config that holds it', { skip: !posix && 'stub binaries are shell scripts' }, () =>
+{
+    const p = project();
+    p.file('tsconfig.json', '{ "files": [], "references": [{ "path": "./tsconfig.app.json" }] }');
+    p.file('tsconfig.app.json', '{}');
+    p.tsc('.', 1);
+    p.write('src/a.ts');
+    const r = p.run({ hook_event_name: 'Stop' });
+    assert.strictEqual(r.status, 2, r.stderr);
+    assert.match(r.stderr, /tsc --noEmit -p tsconfig\.app\.json \(in \.\)/);
+    assert.match(p.spawned().join('\n'), /--noEmit -p tsconfig\.app\.json$/);
+});
+
 test('turn-build: garbage stdin, garbage list lines and the hooks-off switch never block', () =>
 {
     const p = project();

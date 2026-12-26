@@ -10,9 +10,8 @@ import type { Prelude } from './guard-fresh-session-start-types.mts';
 const require = createRequire(import.meta.url);
 // --- the MODE BANNER (the user's ruling, 2026-10-15) ---
 // A typed task, capture, loop, issue or mode command opens its first reply with two lines saying how this session
-// will behave during the run: whether auto-run is on (each ask answered with its Recommended option while the user is away - no
-// typed prompt in the last 10 minutes - and waiting for them otherwise, or each one waiting
-// for the user), and how it meets a full context - it compacts (hook-prelude.mts compactCause), or it offers
+// will behave during the run: whether auto-run is on (each ask answered with its Recommended option, whoever is at the
+// terminal, or each one waiting for the user), and how it meets a full context - it compacts (hook-prelude.mts compactCause), or it offers
 // a fresh session at its trigger - with the numbers behind it, from the same engine every offer reads. Once per typed
 // command: the expansion fires once, and the lines say they are not repeated. Never on a phase's Skill call, a seat's or
 // a session nobody is at. It rides AFTER whatever else this expansion injects, so each of those keeps its own shape.
@@ -87,9 +86,6 @@ export function modeBanner(autoOn: boolean) {
   const acwNote = acwIgnoredNote();
   return `${acwNote ? `${acwNote}\n\n` : ''}${BANNER_HEAD}\n${mode}\n${ctxLine}`;
 }
-// Nobody at the terminal is judged WITHOUT the session's own AUTO stamp (a payload with no session id reads none): that
-// stamp is the auto-run this banner reports ON, and the person who typed the command is there to read it. A print-mode
-// run, ALFRED_CODE_UNATTENDED=1 or a hand-written stamp still reads as nobody.
 // One typed prompt can expand more than once (a stacked `/mode-output-scoring /task-solve X`): the
 // contract and the banner go out on its first expansion only (R093). The mark is the prompt's `prompt_id`
 // (code.claude.com/docs/en/hooks, 'Common input fields'), else the typed line's hash for SAID_FALLBACK_MS - with no id the
@@ -155,6 +151,8 @@ export function lastUsage(tail = 512 * 1024) {
 // case. Completion is deliberately NOT required: a prior run still in flight makes the case for a
 // fresh session stronger, not weaker. What IS required is a human turn between the two, so a run
 // re-entering its own skill mid-flight is never read as a second run.
+// The parse of a prior run - the typed marker, the human turn after it, the answered-run count - is
+// fresh-session.mts priorWalkFromTail, shared with the context-gate script; this keeps the file read.
 const CHAIN_TAIL = 8 * 1024 * 1024;   // measured over the audited corpus: p90 transcript 0.7MB, largest 10.6MB
 export function priorOrchestrationRun() {
   try {

@@ -122,13 +122,13 @@ export const REMOTE_READ_RE = /\bgh\s+(?:repo\s+view|api\s+user)\b|\bgit\s+(?:fe
 // user's word was 'run everything with the recommended options'. So an ask whose every question marks ONE option
 // '(Recommended)' is answered with it - the documented route: `allow` with the questions echoed and an `answers` map in
 // `updatedInput` (code.claude.com/docs/en/hooks, 'Tools that require user interaction'), which records a real answer the
-// commit gate's `answered:` line can name. An ask with a question that marks none, or two, waits for the user - that is
-// the 'ask only when nothing is recommended' half - and so does one whose recommended answer pushes, merges, deploys or
-// publishes: auto-mode commits but never ships. A seat has no AskUserQuestion; its parent's ask is the one judged.
+// commit gate's `answered:` line can name. An ask with a question that marks none, or two, is decided by the run or parked, never
+// shown (the field ruling of 2026-12-19, D1) - and one whose recommended answer pushes, merges, deploys or
+// publishes is parked: auto-mode commits but never ships. A seat has no AskUserQuestion; its parent's ask is the one judged.
 // OUTWARD is anything another person sees or nothing local undoes (audit 2026-10-14 HK01, replayed: 'Open the PR',
 // 'Post the comment', 'Send it to the team channel', 'Create the GitHub issue', 'Delete the 4 remote branches', 'Ship',
 // 'Rotate it now', 'Reset the branch to origin/main' and a database 'Drop it' were all answered, and an answered 'Open
-// the PR' is push consent to the commit gate). The ask waits: a false hit costs one wait, a miss acts for the user.
+// the PR' is push consent to the commit gate). The ask is parked: a false hit leaves one act undone, a miss acts for the user.
 // A money word counts outside a path segment ('/purchases/' in a URL) and not as the cost idiom 'too small to pay for
 // seats' - a task-solve approval in auto-mode waited for the user on it (2026-10-16, the user's bug report).
 export const AUTO_FRESH_RE = /\bfresh session\b|\bresume (?:it |this |the run )?(?:in|from) a (?:new|fresh)\b/i;

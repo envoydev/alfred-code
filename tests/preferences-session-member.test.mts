@@ -325,3 +325,23 @@ test('W4.2: a pathless MCP call in a member gets the member\'s preferences', () 
     }
     finally { p.rm(); }
 });
+
+test('member: a move, a copy and an LSP call belong to the member their paths are in', () =>
+{
+    const p = joined();
+    try
+    {
+        const at = (rel: string) => path.join(p.root, rel);
+        const fsCall = (tool: string, source: string, destination: string, cwd = p.root) => pre(`mcp__filesystem__${tool}`, { source: at(source), destination: at(destination) }, sid(), { cwd });
+        const moved = reason(p.hook(fsCall('move_file', 'api/src/a.ts', 'api/src/b.ts')));
+        assert.match(moved, /API-CODE/, 'a move inside the member, from the root');
+        assert.match(moved, /Before changing src\/b\.ts/, 'and it names the path');
+        assert.match(reason(p.hook(fsCall('copy_file', 'src/a.ts', 'api/src/b.ts'))), /API-CODE/, 'a copy into the member');
+        const out = reason(p.hook(fsCall('move_file', 'src/a.ts', 'src/b.ts', at('api'))));
+        assert.match(out, /ROOT-CODE/, 'a move at the root, from the member');
+        assert.doesNotMatch(out, /API-CODE/);
+        const read = p.hook(pre('LSP', { operation: 'documentSymbol', filePath: at('api/src/a.ts') }, sid(), { agent_id: 'v1', agent_type: 'alfred-code:aspnet-verifier' }));
+        assert.match(heldText(read), /API-CODE/, 'a judge\'s LSP call in the member');
+    }
+    finally { p.rm(); }
+});

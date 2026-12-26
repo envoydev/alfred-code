@@ -1,4 +1,4 @@
-// shell-writes-scripts.mts - package scripts (packageAt, packageRun) and the files a command writes a script into (writtenScripts).
+// shell-writes-scripts.mts - package scripts (packageAt, packageRun), the files a command writes a script into (writtenScripts) and the sensitive runner's line (runnerLine).
 // A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import type { Cand } from './shell-writes-words.mts';
 import { heredocOwners, wordsAfter } from './shell-writes-interp.mts';
 import { echoOut, GLOB_CHARS, globMatch, isDir, listDir, normPath, printfOut, readScript, statOf } from './shell-writes-carried.mts';
 
-// ---- package scripts and make recipes ----------------------------------------------------------------------------
+// ---- package scripts ----------------------------------------------------------------------------------------------
 const PKG_RUN: Record<string, Set<string>> = { npm: new Set(['run', 'run-script', 'rum', 'urn']), pnpm: new Set(['run', 'run-script']), yarn: new Set(['run']), bun: new Set(['run']) };
 const PKG_LIFECYCLE = new Set(['test', 't', 'tst', 'start', 'stop', 'restart']);
 const PKG_BUILTIN = new Set(['install', 'i', 'ci', 'add', 'remove', 'rm', 'uninstall', 'un', 'update', 'up', 'upgrade', 'exec', 'dlx', 'x', 'create',
@@ -17,8 +17,10 @@ const PKG_BUILTIN = new Set(['install', 'i', 'ci', 'add', 'remove', 'rm', 'unins
   'cache', 'login', 'logout', 'whoami', 'help', 'bin', 'root', 'prefix', 'dedupe', 'prune', 'rebuild', 'store', 'workspace', 'workspaces',
   'import', 'patch', 'patch-commit', 'env', 'fetch', 'node', 'global', 'tag', 'dist-tag', 'owner', 'team', 'token', 'profile', 'search',
   'doctor', 'explain', 'fund', 'query', 'repo', 'docs', 'bugs', 'edit', 'explore', 'shrinkwrap', 'star', 'unstar', 'stars', 'deprecate',
-  'access', 'hook', 'org', 'ping', 'completion', 'plugin', 'constraints', 'dedupe', 'npm', 'set-script', 'pkg', 'sbom', 'diff', 'test', 'build']);
-// The nearest package.json at or above `dir`: { dir, scripts, workspaces } or null.
+  'access', 'hook', 'org', 'ping', 'completion', 'plugin', 'constraints', 'npm', 'set-script', 'pkg', 'sbom', 'diff', 'test']);
+const BUN_BUILTIN = 'build'; // bun's own bundler; pnpm and yarn run the script of that name
+// The nearest package.json at or above `dir`: { dir, file, scripts, name, workspaces }, { dir, file, unread, why } past the scan
+// budget, or null.
 function packageAt(run: Run, dir: string): PackageInfo | null {
   const visited = []; // every directory walked through answers the same, cached for the next call
   let res: PackageInfo | null = null;
@@ -80,56 +82,87 @@ function workspaceDirs(run: Run, pkg: PackageRead): string[] | null {
   }
   return out;
 }
-// The shell text a package-manager call runs, as [{ text, cwd, at }] - or { unread, path, why } when the call names
+// The shell text a package-manager call runs, as [{ text, cwd }] - or { unread, path, why } when the call names
 // scripts the reader cannot place (a workspace it cannot resolve).
 export function packageRun(run: Run, name: string, argv: string[], cwd: string): ScriptCwd[] | UnreadFile {
   let dir = cwd;
   let k = 0;
-  let ws = null;
-  let allWs = false;
-  const takeDir = (v: string | undefined): void => { if (v && !isVar(v)) dir = path.resolve(dir, normPath(v)); };
-  for (; k < argv.length && (argv[k] as string).startsWith('-'); k++) {
-    const a = argv[k] as string;
-    const eq = a.indexOf('=');
-    const key = eq < 0 ? a : a.slice(0, eq);
-    const val = () => (eq < 0 ? argv[++k] : a.slice(eq + 1));
-    if (key === '--prefix' || key === '-C' || key === '--dir' || key === '--cwd') takeDir(val());
-    else if (key === '-w' || key === '--workspace' || key === '--filter' || key === '-F') ws = val();
-    else if (key === '-ws' || key === '--workspaces' || key === '-r' || key === '--recursive') allWs = true;
-    else if (eq < 0 && /^--(?:loglevel|registry|userconfig|cache|reporter)$/.test(a)) k++;
-  }
-  let sub = argv[k];
-  if (name === 'yarn' && sub === 'workspace') { ws = argv[k + 1]; k += 2; sub = argv[k]; }
-  if (!sub) return [];
+  const ws: string[] = []; // each workspace the call names
   let script: string | undefined;
-  if (PKG_RUN[name] && PKG_RUN[name].has(sub)) { script = argv[k + 1]; k += 2; } else if (PKG_LIFECYCLE.has(sub) && name !== 'bun') { script = sub === 't' || sub === 'tst' ? 'test' : sub; k += 1; } else if (name !== 'npm' && !PKG_BUILTIN.has(sub)) { script = sub; k += 1; } else return [];
+  let allWs = false as boolean;
+  const takeDir = (v: string | undefined): void => { if (v && !isVar(v)) dir = path.resolve(dir, normPath(v)); };
+  const takeWs = (v: string | undefined): void => { if (v) ws.push(v); };
+  const strange = new Set<number>(); // where an option stands that npm does not know, so it runs the script as if it were not there
+  // Read before the command word, between `run` and the script's name, and after an npm script's name.
+  const options = (): void => {
+    for (; k < argv.length && (argv[k] as string).startsWith('-') && argv[k] !== '--'; k++) {
+      const a = argv[k] as string;
+      const eq = a.indexOf('=');
+      const key = eq < 0 ? a : a.slice(0, eq);
+      const val = () => (eq < 0 ? argv[++k] : a.slice(eq + 1));
+      if (name === 'npm' && (/^(?:--dir|--cwd|--filter|-F|-r|--recursive)$/.test(key) || (script === undefined && /^(?:-ws|--workspaces)=false$/.test(a)))) {
+        if (script !== undefined) continue;
+        strange.add(k);
+      }
+      if (key === '--prefix' || key === '-C' || key === '--dir' || key === '--cwd') takeDir(val());
+      else if (key === '-w' || key === '--workspace' || key === '--filter' || key === '-F') takeWs(val());
+      else if (key === '-ws' || key === '--workspaces' || key === '-r' || key === '--recursive') allWs = true;
+      else if (eq < 0 && /^--(?:loglevel|registry|userconfig|cache|reporter)$/.test(a)) k++;
+    }
+  };
+  options();
+  while (argv[k] === '--') { k += 1; options(); }
+  let sub = argv[k];
+  if (name === 'yarn' && sub === 'workspace') { takeWs(argv[k + 1]); k += 2; sub = argv[k]; }
+  if (!sub) return [];
+  let led = false; // spelled in a way no script was read from before: an option between `run` and the name, or a bare `build`
+  if (PKG_RUN[name] && PKG_RUN[name].has(sub)) { k += 1; const from = k; options(); if (argv[k] === '--') k += 1; led = k > from; script = argv[k]; k += 1; } else if (PKG_LIFECYCLE.has(sub) && name !== 'bun') { script = sub === 't' || sub === 'tst' ? 'test' : sub; k += 1; } else if (name !== 'npm' && !PKG_BUILTIN.has(sub) && !(name === 'bun' && sub === BUN_BUILTIN)) { script = sub; led = sub === 'build'; k += 1; } else return [];
   if (!script || script.startsWith('-')) return [];
   // what follows the script name - after `--`, or directly (pnpm, yarn, bun) - is handed to it
-  let rest = argv.slice(k);
-  for (let j = 0; j < rest.length; j++) if ((rest[j] as string).startsWith('-') && rest[j] !== '--' && !rest.includes('--')) { if (name === 'npm') { rest = []; break; } }
-  if (rest[0] === '--') rest = rest.slice(1);
+  let rest: string[];
+  const start = dir;
+  let late = false; // an option after the script's name names another package: what the call runs without it is judged too
+  const at = k;
+  if (name === 'npm') {
+    // npm reads its own options after the script's name too (`npm run build -w web`), up to a `--`
+    const words: string[] = [];
+    const named = ws.length;
+    const every = allWs;
+    while (k < argv.length && argv[k] !== '--') { if ((argv[k] as string).startsWith('-')) options(); else words.push(argv[k++] as string); }
+    rest = [...words, ...argv.slice(k + 1)];
+    late = dir !== start || ws.length > named || allWs !== every;
+  } else {
+    rest = argv.slice(k);
+    if (rest[0] === '--') rest = rest.slice(1);
+  }
   const extra = rest.length ? ` ${rest.map((r) => `'${r.replace(/'/g, "'\\''")}'`).join(' ')}` : '';
+  const stood = strange.size ? packageRun(run, name, argv.filter((_, i) => !strange.has(i)), cwd) : late ? packageRun(run, name, [...argv.slice(0, at), '--', ...rest], cwd) : [];
+  if (!Array.isArray(stood)) return stood;
   const root = packageAt(run, dir);
-  if (!root) return [];
+  if (!root) return stood;
   if (root.unread) return { unread: true, path: root.file, why: root.why };
   let pkgs: PackageInfo[] = [root];
-  if (ws || allWs) {
+  if (ws.length || allWs) {
     const dirs = workspaceDirs(run, root);
     if (dirs === null) return { unread: true, path: root.file, why: 'a workspace list past 256 packages' };
     const all = dirs.map((d) => packageAt(run, d)).filter((p): p is PackageInfo => Boolean(p));
     if (allWs) pkgs = all;
     else {
-      const byPath = path.resolve(dir, normPath(ws));
-      pkgs = all.filter((p) => p.dir === byPath || p.name === ws);
-      if (!pkgs.length) return { unread: true, path: root.file, why: `the workspace '${ws}' it could not resolve` };
+      const named = (w: string): PackageInfo[] => all.filter((p) => p.dir === path.resolve(dir, normPath(w)) || p.name === w);
+      const lost = ws.find((w) => !named(w).length);
+      // `pnpm --filter 'web...' build` names a set, and a call from inside a package one this reader does not place. In a
+      // spelling no script was read from before, every package there is gets judged; any other call stays unread, and asks.
+      if (lost !== undefined && !(led || late)) return { unread: true, path: root.file, why: `the workspace '${lost}' it could not resolve` };
+      pkgs = [...new Set(lost === undefined ? ws.flatMap(named) : [root, ...all])];
     }
   }
-  const out = [];
+  const out: ScriptCwd[] = [...stood];
   for (const p of pkgs) {
     if (p.unread) return { unread: true, path: p.file, why: p.why };
     for (const s of [`pre${script}`, script, `post${script}`]) {
       const body = p.scripts[s];
-      if (typeof body === 'string' && body.trim()) out.push({ text: `${body}${s === script ? extra : ''}`, cwd: p.dir });
+      const text = `${body}${s === script ? extra : ''}`;
+      if (typeof body === 'string' && body.trim() && !stood.some((t) => t.cwd === p.dir && t.text === text)) out.push({ text, cwd: p.dir });
     }
   }
   return out;

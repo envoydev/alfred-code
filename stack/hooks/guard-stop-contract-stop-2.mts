@@ -155,7 +155,7 @@ function awayHold(ctx: StopContractContext): 'hold' | 'pass' | 'capped' {
 export function stopRun7(ctx: StopContractContext, autoOn: boolean): boolean {
   // Every branch below asks a PERSON something - a decision, a pending step, a fresh session - and
   // with nobody at the terminal (hook-prelude.mts unattended) the block only buys another turn. The
-  // probes above still log, and so does the credential branch - its row is the record of the exposure.
+  // probes of guard-stop-contract-stop-1.mts still log, and so does the credential branch - its row is the record of the exposure.
   if (ctx.unattended(ctx.payload)) {
     // 'Next: the docs pass.' leaves a step pending in words the done-close read does not know: for an away run it is one, unless
     // a done-close exemption holds nothing there, or the close hands the user the paste for a fresh session.
@@ -172,7 +172,7 @@ export function stopRun7(ctx: StopContractContext, autoOn: boolean): boolean {
     }
     process.exit(0);
   }
-  // The fresh-session pick's close carries the paste text in a fenced block (RESUME_PICK_RE above) - held once per cycle.
+  // The fresh-session pick's close carries the paste text in a fenced block (RESUME_PICK_RE, guard-stop-contract-closes.mts) - held once per cycle.
   ctx.pointsAbove = !fencedPasteShown(ctx.text) && RESUME_ABOVE_RE.test(ctx.text.replace(/```[\s\S]*?```/g, ' ')) && !fencedPasteShown(shownSinceTyped(ctx));
   return false;
 }
@@ -502,7 +502,7 @@ function awayFromAsk(ctx: StopContractContext): boolean {
 }
 
 export function entryRun6(ctx: StopContractContext): void {
-ctx.autoAskWaits = false;   // set where an auto-run ask waits for the user: the notes block below tells the model the answer is theirs
+ctx.autoAskWaits = false;   // set where an auto-run ask waits for the user: the command file's notes block tells the model the answer is theirs
 if (ctx.autoRun) {
   const input = ctx.payload.tool_input || {};
   const waited: Why = {};
@@ -687,7 +687,7 @@ export function askRun3(ctx: StopContractContext, otherQ: AskQ | null | undefine
   // approved unseen, then the user typed 'show me it here'). Denied once per ask text, like the others: an ask whose
   // subject sits in a file the user has open is re-sent unchanged and passes.
   ctx.blind = approvalOverNothingShown(ctx, ctx.questions);
-  // 12. A SMALL CLOSE WITH NO REVIEW RECEIPT (smallCloseOwesReview, below) - denied once per ask text: the verifier runs
+  // 12. A SMALL CLOSE WITH NO REVIEW RECEIPT (smallCloseOwesReview, guard-stop-contract-patterns.mts) - denied once per ask text: the verifier runs
   // before the close is put to the user, not after the answer.
   ctx.noReview = (() => { try { const f = flowState(ctx); return f.flow ? smallCloseOwesReview(f, `${turnProseBeforeAsk(ctx)}\n${ctx.askText}`) : null; } catch { return null; } })();
   // 13. A FRESH-SESSION OPTION WHERE THE SESSION COMPACTS INSTEAD (hook-prelude.mts compactCause, the user's ruling of

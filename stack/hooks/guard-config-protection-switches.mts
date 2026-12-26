@@ -43,7 +43,7 @@ export const fsPath = (p: unknown): string | null => {
 // guard from the list, or any other key, passes. Not read: the variables file (variables.json or the old one - layout.mts never reads HOOKS_OFF there, D7) and a
 // workspace member's files (they hand a child `<hook>:<part>` entries only, and no protective guard has a part). Review fix
 // pass run B: a copy, move, link, install, rsync, Copy-Item or tar / unzip extract is judged by the watched files it LANDS
-// (landedAt below; a folder destination takes the source's last name), content it cannot read asks, `sponge` writes, a
+// (landedAt, guard-config-protection-landed.mts; a folder destination takes the source's last name), content it cannot read asks, `sponge` writes, a
 // new hooks entry wiring a copied twin (TWIN_GUARDED) is a switch-off, and so is a twin file written while the plugin route
 // is live. Ceilings: a destination or a value the shell computes, a runtime script that builds the JSON, a git checkout or
 // clone laying a settings file down, and another extract tool. The core switched off in `enabledPlugins` or by the CLI is
@@ -134,7 +134,7 @@ function wiredTwins(data: { hooks?: unknown } | null | undefined): Set<string> {
 // THE PLUGIN SWITCH-OFF (SYS-01b; a side agent's note, the user's design of 2026-11-03): `enabledPlugins` holding the core
 // `alfred-code@<key>` at false - or a file that enabled it no longer enabling it, since a dropped key loads nothing
 // (docs/plugin-cli-evidence.md S29) - stands EVERY Alfred Code guard down from the next session, wider than any off-list
-// entry; so do `claude plugin disable|uninstall|remove` of the core and `disable --all` (pluginCliOff, below). The same ask.
+// entry; so do `claude plugin disable|uninstall|remove` of the core and `disable --all` (pluginCliOff, guard-config-protection-landed.mts). The same ask.
 // A reinstall or re-enable of the core later in the same command is no switch-off (the
 // update notes' same-version re-release). Ceilings: a scoped `claude plugin marketplace remove` of the core's marketplace,
 // and a dropped key on a route that cannot parse the file it leaves (a fragment, a shell write by name).
@@ -144,14 +144,14 @@ export const PLUGIN_OFF_VERBS = new Set(['disable', 'uninstall', 'remove']);
 export const DISABLE_ALL_KEY = 'disableAllHooks';
 export const ENABLED_PLUGINS_KEY = 'enabledPlugins';
 export const isCoreId = (k: unknown): boolean => (String(k).split('@')[0] as string).toLowerCase() === CORE_PLUGIN;
-// The core's key named `false`, by text: `"alfred-code@envoydev": false`, `["alfred-code@envoydev"] = false`.
-export const CORE_FALSE_RE = new RegExp(`(?<![\\w-])${CORE_PLUGIN}(?:@[\\w.-]+)?["'\\]\\s]*[:=]\\s*["']?false\\b`, 'i');
+// The core's key named `false`, by text: `"alfred-code@envoydev": false`, `["alfred-code@envoydev"] = false`, PowerShell's `$false`.
+export const CORE_FALSE_RE = new RegExp(`(?<![\\w-])${CORE_PLUGIN}(?:@[\\w.-]+)?["'\\]\\s]*[:=]\\s*["'$]?false\\b`, 'i');
 // What a settings text switches off - { off: the protective guards its csv names, all: disableAllHooks is true, twins: the
 // guarded hooks it wires a copied twin of, core: enabledPlugins holds the core at false, coreOn: the core keys it holds at
 // true } - read as JSON (a BOM, comments and trailing commas forgiven), or null when it is no object.
 // Mode commands v2: auto-run is the user's typed word, so a write that leaves the variable at 1 is never the model's.
 export const [AUTO_RUN_KEY, AUTO_RUN_DENY] = [layout?.AUTO_RUN_KEY || 'ALFRED_CODE_AUTO_RUN', 'auto-run is turned on by typing /alfred-code:mode:auto-run on, never by a write'];
-const AUTO_RUN_RE = new RegExp(`${AUTO_RUN_KEY}["'\\\\\\s]*[:=]\\s*["']?1(?![\\w.])`);
+const AUTO_RUN_RE = new RegExp(`${AUTO_RUN_KEY}["'\\\\\\]\\s]*[:=]\\s*["']?1(?![\\w.])`);
 export function offState(text: unknown): SettingsState | null {
   const src = String(text == null ? '' : text).replace(/^\uFEFF/, '');
   let data = null;

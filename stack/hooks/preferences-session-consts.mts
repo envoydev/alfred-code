@@ -24,7 +24,7 @@ export const INLINE_CAP = 7000;
 export const CODE_MIN_ROOM = 1000;
 export const DOC_READ_BYTES = 512 * 1024;
 export const EDIT_TOOLS = /^(Write|Edit|MultiEdit|NotebookEdit)$/;
-// A navigation server's two edit tools, by name under any registration (docs-session.js NAV_EDIT).
+// A navigation server's two edit tools, by name under any registration (docs-session-pretool.mts NAV_EDIT).
 export const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;
 // A filesystem server's five write tools - the set the config and cross-project guards take (audit 2026-11-03 SYS-02;
 // append_file and copy_file, batch 74) - and the keys naming what each writes: a write, an edit or an append its `path`, a
@@ -43,7 +43,7 @@ export const GREP_STEER = 'Locate a symbol through the navigation tools your sta
 // The shell's grep words, which earn the same line.
 export const SHELL_GREP = /^(?:grep|egrep|fgrep|rg|select-string|sls)$/i;
 // The main session's RUN - the last orchestration skill it started, typed (UserPromptExpansion) or called (Skill), bare
-// only: another plugin's skill is its own. A review run's first Skill call waits for the code docs, and a typed one is
+// only: another plugin's skill is its own. A review run's first Skill call runs with the code docs as context, and a typed one is
 // handed them, its first reads bringing the rest (the user's ruling of 2026-10-22, 'Hold its first review skill'); the
 // architecture analyzer is handed the architecture doc only inside an architecture quality run, never the map capture's.
 export const RUN_NAME = /^(?:(?:alfred-)?(?:capture|loop|task|issue|mode)-[\w-]+|review-code|review-security|code-review|security-review)$/;
@@ -80,7 +80,8 @@ export const SHELL_READ = /^(?:cat|bat|less|more|nl|type|get-content|gc|head|tai
 export const JUDGE = /^(?:[\w-]*solution-designer|[\w-]+-verifier|code-quality-analyzer|security-auditor|integration-reviewer|output-scoring)$/;
 export const ARCH_SEAT = /^architecture-analyzer$/;
 // The built-in seats that never write: they get no push at their start (C10, 2026-11-27). A closed set - any other built-in,
-// general-purpose among them, may edit.
+// general-purpose among them, may edit. The built-in `web-fetch` seat needs no entry: Claude Code runs SubagentStart hooks
+// for it from managed settings only (code.claude.com/docs/en/hooks, 'SubagentStart').
 export const READ_ONLY_BUILTINS = Object.freeze(['Explore', 'Plan', 'claude-code-guide', 'statusline-setup']);
 // A seat definition's own `tools:` entry (a line, or a list of `- tool` lines under it) inside its frontmatter, the edit
 // tools that make a seat write, and the grant of every tool.

@@ -6709,6 +6709,19 @@
         }
       ]
     },
+    "covers-list": {
+      "_note": "How a covers list parts into globs: at a comma and at a space, a folder's name with a space joined beside its words. The docs engine (docs-command.mts and its parts, globList in docs-base.mts) ships alone beside the engine copy and preferences-session-docs.mts ships with the plugin, so neither can import the other.",
+      "owner": {
+        "file": "stack/hooks/docs-base.mts",
+        "marker": "const globList = (s: unknown): string[] => String(s).split(',').flatMap((list) => {\n  const globs: string[] = [];\n  let open: string[] = [];\n  const close = () => { if (open.length > 1) globs.push(open.join(' ')); open = []; };\n  for (const word of list.split(/\\s+/).filter(Boolean)) {\n    globs.push(word);\n    open.push(word);\n    if (!open.some((w) => w.includes('/')) || /(?:[*/]|\\.\\w+)$/.test(word)) close();\n  }\n  close();\n  return globs;\n});"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/preferences-session-docs.mts",
+          "marker": "const globList = (s: unknown): string[] => String(s).split(',').flatMap((list) => {\n  const globs: string[] = [];\n  let open: string[] = [];\n  const close = () => { if (open.length > 1) globs.push(open.join(' ')); open = []; };\n  for (const word of list.split(/\\s+/).filter(Boolean)) {\n    globs.push(word);\n    open.push(word);\n    if (!open.some((w) => w.includes('/')) || /(?:[*/]|\\.\\w+)$/.test(word)) close();\n  }\n  close();\n  return globs;\n});"
+        }
+      ]
+    },
     "legacy-docs-root": {
       "_note": "The docs root a release before 2.0.0 read with no key. The installer moves a stranded root from it, and the docs-session hook, which ships alone, reads it to name the files left there.",
       "owner": {
@@ -7136,15 +7149,15 @@
       ]
     },
     "outside-fences": {
-      "_note": "The fenced-block reader of a plan's Markdown: a fence opens on three or more backticks or tildes and closes on the same character. The plan-page check is a skill script and cannot reach the hooks folder, so it carries a copy of outsideFences from stack/hooks/plan-status-plan.mts.",
+      "_note": "The fenced-block reader of a plan's Markdown: a fence opens on three or more backticks or tildes and closes on a line of the same character, at least as many and nothing after them. The plan-page check is a skill script and cannot reach the hooks folder, so it carries a copy of outsideFences from stack/hooks/plan-status-plan.mts.",
       "owner": {
         "file": "stack/hooks/plan-status-plan.mts",
-        "marker": "if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }"
+        "marker": "if (fence) { if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = null; return false; }"
       },
       "sites": [
         {
           "file": "stack/skills/habits-explain-topic/scripts/check-plan-page-plan.mts",
-          "marker": "if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }"
+          "marker": "if (fence) { if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = null; return false; }"
         }
       ]
     },
@@ -8384,7 +8397,7 @@
       ]
     },
     "data-path-setting": {
-      "_note": "How a script outside a session reads an ALFRED_CODE_ setting (env, then the project's settings.local.json, settings.json, the account) - data-root.mts's settingFrom, copied byte for byte into the hooks' layout.js for the workspace chain (release 2), which cannot require stack/mcp/.",
+      "_note": "How a script outside a session reads an ALFRED_CODE_ setting (env, then the project's settings.local.json, settings.json, the account) - data-root.mts's settingFrom, copied but for the type of env into the hooks' layout.mts for the workspace chain (release 2), which cannot require stack/mcp/.",
       "owner": {
         "file": "stack/mcp/data-root.mts",
         "marker": "export function settingFrom({ env, projectDir, suffix }: { env: NodeJS.ProcessEnv, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: NodeJS.ProcessEnv) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"

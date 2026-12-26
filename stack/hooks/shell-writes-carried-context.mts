@@ -1,4 +1,4 @@
-// shell-writes-carried-context.mts - the locals of carriedOf that its lifted functions read, as one type (Rule L of the file-splits plan).
+// shell-writes-carried-context.mts - the locals of carriedOf that its lifted functions read, as one type.
 // A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. carriedOf makes one object of this type per call.
 import type { AssignEvent, Carried, Cmd, Elem, ElementsRead, Heredoc, Parsed, Run, SetEntry } from './shell-writes-constants.mts';
 import type { frameWithin } from './shell-writes-make.mts';

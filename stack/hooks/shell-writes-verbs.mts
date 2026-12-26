@@ -4,9 +4,10 @@ import { type CopyPlan, type FlagValue, type GitCall, present, type TarPlan, typ
 import { PS_VALUE_PARAMS } from './shell-writes-rules.mts';
 
 // ---- the other write verbs' destinations (audit 2026-10-30 HK-14) --------------------------------------------------
-// `curl -o`, `wget -O`, `tar -C` / `tar cf`, `unzip -d`, `dd of=`, `patch <file>`, and `git init` / `git clone` /
-// `git apply --directory` wrote into a sibling folder unjudged. Each verb's own option grammar names its destination;
-// `-` (stdout) and a remote-named download (`curl -O`, `wget` with no `-O`) name none.
+// `curl -o`, `wget -O`, `tar -C` / `tar cf`, `unzip -d`, `dd of=`, `patch <file>`, `ditto <src> <dst>`, `zip <archive>`, `7z a <archive>`,
+// `gh repo clone <repo> <dir>`, and `git init` / `git clone` / `git archive -o` / `git apply --directory` wrote into a sibling
+// folder unjudged. Each verb's own option grammar names its destination; `-` (stdout) and a remote-named download (`curl -O`,
+// `wget` with no `-O`) name none.
 const CURL_FLAGS = 'sSLfkviIONgGjJlnqR#:Z';
 function flagValue(argv: string[], i: number, letter: string, flags: string): FlagValue | null {
   // a cluster of value-less flags ending in `letter` takes the next word; one with text after `letter` holds it
@@ -24,6 +25,16 @@ function longValue(argv: string[], i: number, names: string[]): FlagValue | null
   }
   return null;
 }
+// The operands of a call: its words up to `--`, past each flag and the value a flag of `values` takes.
+function operandsOf(argv: string[], values: ReadonlySet<string>): string[] {
+  const end = argv.indexOf('--');
+  return (end < 0 ? argv : argv.slice(0, end)).filter((a, i, words) => a && (a === '-' || !a.startsWith('-')) && !values.has(words[i - 1] ?? ''));
+}
+const NO_VALUES: ReadonlySet<string> = new Set();
+const ZIP_VALUE: ReadonlySet<string> = new Set(['-b', '--temp-path', '-n', '--suffixes', '-t', '--from-date', '-tt', '--before-date', '-P', '--password', '-s', '--split-size',
+  '-lf', '--logfile-path', '-Z', '--compression-method']);
+const ZIP_OUT: ReadonlySet<string> = new Set(['-O', '--output-file', '--out']);
+const GH_CLONE_VALUE: ReadonlySet<string> = new Set(['-u', '--upstream-remote-name']);
 export function verbDestinations(verb: string, argv: string[]): string[] {
   const out = [];
   const take = (v: string | undefined): void => { if (v && v !== '-') out.push(v); };
@@ -44,6 +55,18 @@ export function verbDestinations(verb: string, argv: string[]): string[] {
   } else if (verb === 'sort') {
     // `-o <file>`, alone or ending a cluster of sort's own flags (`-uo`), so PowerShell's `Sort-Object -Property` names none
     walk((i) => longValue(argv, i, ['--output']) || flagValue(argv, i, 'o', 'bdfghiMnRrVcCmsuz'));
+  } else if (verb === 'ditto') {
+    const operands = operandsOf(argv, NO_VALUES);
+    if (operands.length > 1) take(operands[operands.length - 1]);
+  } else if (verb === 'zip') {
+    // the archive is the first operand, unless an option names another file to write
+    const to = argv.findIndex((a) => ZIP_OUT.has(a));
+    take(to < 0 ? operandsOf(argv, ZIP_VALUE)[0] : argv[to + 1]);
+  } else if (verb === '7z') {
+    const operands = operandsOf(argv, NO_VALUES);
+    if (operands[0] === 'a') take(operands[1]);
+  } else if (verb === 'gh' && argv[0] === 'repo' && argv[1] === 'clone') {
+    take(operandsOf(argv.slice(2), GH_CLONE_VALUE)[1]);
   }
   return out;
 }
@@ -230,7 +253,7 @@ function patchDestinations(argv: string[]): string[] {
   if (positional[0]) out.push(positional[0]);
   return out.filter((v): v is string => Boolean(v) && v !== '-');
 }
-// git: `init <dir>` (and `--separate-git-dir`), `clone <repo> <dir>`, `apply --directory=<root>`.
+// git: `init <dir>` (and `--separate-git-dir`), `clone <repo> <dir>`, `apply --directory=<root>`, `archive -o <file>`.
 const CLONE_VALUE = new Set(['-b', '--branch', '-o', '--origin', '--depth', '--reference', '--reference-if-able', '-c', '--config', '--template',
   '--separate-git-dir', '-u', '--upload-pack', '-j', '--jobs', '--filter', '--shallow-since', '--shallow-exclude', '--bundle-uri', '--server-option', '--ref-format']);
 const INIT_VALUE = new Set(['--template', '--separate-git-dir', '-b', '--initial-branch', '--object-format', '--ref-format']);
@@ -293,5 +316,6 @@ export function gitDestinations(call: GitCall): string[] {
   if (call.sub === 'init') { const p = positional(INIT_VALUE); if (p[0]) out.push(p[0]); }
   else if (call.sub === 'clone') { const p = positional(CLONE_VALUE); if (p[1]) out.push(p[1]); }
   else if (call.sub === 'apply') { for (let i = 0; i < argv.length; i++) { const lv = longValue(argv, i, ['--directory']); if (lv) { out.push(lv.value); i += lv.skip; } } }
+  else if (call.sub === 'archive') { for (let i = 0; i < argv.length; i++) { const v = longValue(argv, i, ['--output']) || flagValue(argv, i, 'o', 'vl'); if (v) { out.push(v.value); i += v.skip; } } }
   return out.filter(present);
 }

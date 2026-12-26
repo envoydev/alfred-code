@@ -1,7 +1,7 @@
 // docs-watch.mts - the watch.json of each domain: its read, its merge, the integrity check and the seed of section ids. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
 import fs from 'node:fs';
-import { COVERLESS_DOMAINS, ID, NOT_OWNED_DEFAULTS, RESERVED_DOMAIN_NAMES, WATCH_ROOTS, deepFreeze, key, matches, messageOf, slug, stripMd } from './docs-base.mts';
+import { COVERLESS_DOMAINS, ID, NOT_OWNED_DEFAULTS, RESERVED_DOMAIN_NAMES, WATCH_ROOTS, deepFreeze, docLines, keepEol, key, matches, messageOf, parseJson, slug, stripMd } from './docs-base.mts';
 import type { DomainWatch, NewModuleEntry, Section, WatchEntry } from './docs-base.mts';
 import { fencer, metaUnder } from './docs-sections.mts';
 import path from 'node:path';
@@ -34,7 +34,8 @@ export function integrity(ctx: DocsCtx): string[] {
 export function seedIds(ctx: DocsCtx, onFile: (file: string, count: number) => void = () => {}): number {
   let added = 0;
   for (const f of docFiles(ctx)) {
-    const lines = fs.readFileSync(f, 'utf8').split('\n');
+    const raw = fs.readFileSync(f, 'utf8');
+    const lines = docLines(raw);
     const used = new Set(parse(ctx, f, lines.join('\n')).map((s) => s.declaredId).filter(Boolean));
     const out = [];
     const inFence = fencer();
@@ -51,7 +52,7 @@ export function seedIds(ctx: DocsCtx, onFile: (file: string, count: number) => v
       out.push(`<!-- id: ${id} -->`);
       here++;
     }
-    if (here) { fs.writeFileSync(f, out.join('\n')); onFile(f, here); }
+    if (here) { fs.writeFileSync(f, keepEol(raw, out.join('\n'))); onFile(f, here); }
     added += here;
   }
   return added;
@@ -74,7 +75,7 @@ function watchOfUncached(ctx: DocsCtx, domain: string): DomainWatch {
   const file = path.join(domainDir(ctx, domain), 'watch.json');
   if (!fs.existsSync(file)) return { ...empty, problems: [], missing: true };
   let j;
-  try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { ...empty, problems: [`${domain}/watch.json is not valid JSON: ${messageOf(e)}`] }; }
+  try { j = parseJson(fs.readFileSync(file, 'utf8')); } catch (e) { return { ...empty, problems: [`${domain}/watch.json is not valid JSON: ${messageOf(e)}`] }; }
   if (!j || typeof j !== 'object' || Array.isArray(j)) return { ...empty, problems: [`${domain}/watch.json must be an object with sourceRoots, watch, newModule and notOwned`] };
   const problems = [];
   const strings = (v: unknown, what: string, required?: boolean): string[] | null => {
@@ -131,7 +132,7 @@ export function watchMerge(ctx: DocsCtx, domain: string | undefined, input: stri
     if (Object.keys(seeded).some((k) => k === 'watch' || UNSAFE.has(k))) return { error: '--seed may not name watch: the entries come on stdin' };
   }
   let entries;
-  try { entries = JSON.parse(input); } catch (e) { return { error: `stdin is not valid JSON: ${messageOf(e)}` }; }
+  try { entries = parseJson(input); } catch (e) { return { error: `stdin is not valid JSON: ${messageOf(e)}` }; }
   if (!Array.isArray(entries)) return { error: 'stdin must be a JSON array of watch entries' };
   const strings = (v: unknown) => Array.isArray(v) && v.length && v.every((x) => typeof x === 'string' && x);
   const byKind = (e: { kind: string }) => typeof e.kind === 'string' && (kinds.some((p) => e.kind.startsWith(p)) || kind.includes(e.kind));
@@ -147,7 +148,7 @@ export function watchMerge(ctx: DocsCtx, domain: string | undefined, input: stri
   const file = path.join(domainDir(ctx, domain), 'watch.json');
   let j: Record<string, unknown> = {};
   if (fs.existsSync(file)) {
-    try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { error: `${domain}/watch.json is not valid JSON (${messageOf(e)}) - fix it by hand; nothing written` }; }
+    try { j = parseJson(fs.readFileSync(file, 'utf8')); } catch (e) { return { error: `${domain}/watch.json is not valid JSON (${messageOf(e)}) - fix it by hand; nothing written` }; }
     if (!j || typeof j !== 'object' || Array.isArray(j)) return { error: `${domain}/watch.json is not an object - fix it by hand; nothing written` };
     if (j.watch !== undefined && !Array.isArray(j.watch)) return { error: `${domain}/watch.json watch is not a list - fix it by hand; nothing written` };
   }

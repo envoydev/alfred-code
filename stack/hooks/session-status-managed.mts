@@ -6,7 +6,6 @@ import type { Deps, DepsInput, Env, ManagedOptions } from './session-status-type
 import { MANAGED_CONTROL_KEYS, MANAGED_DROPIN_DIR, MANAGED_MERGE, MDM_DIR, MDM_DOMAIN, POLICY_KEYS, POLICY_OFF_KEY, POLICY_OFF_VALUE, POLICY_TIMEOUT_MS, POLICY_VALUE, READER_PLUGIN_RE, REG_VALUE_RE, REMOTE_CACHE_MAX_MS, REMOTE_SETTINGS_FILE, SETTINGS_FILE } from './session-status-constants.mts';
 import { depsOf, layoutOf } from './session-status-base.mts';
 
-
 const plainObject = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null);
 // One settings file as an object, or null: a file that is missing, unreadable, not JSON or no plain object adds nothing.
 function settingsOf(file: string): Record<string, unknown> | null {

@@ -201,6 +201,24 @@ test('runtimeScripts: a double-quoted script keeps each backslash bash keeps, an
 
 // E1-2c (inventory A): unlink, shred, trash and trash-put remove files like rm, so each operand is a write target;
 // shred's -n / -s values are counts, never paths.
+// Audit 2026-12-25 B6-4: the reader knew nine switches after a destination, so an rsync that ends in `--delete` named no target
+// and one that ends in `--exclude x` named x - a write into another project passed with no ask.
+test('a copy names its destination whatever options stand after it', () => {
+  const targets = (c: string) => shell.scanShell(c).targets.map((t) => t.raw);
+  for (const c of ['rsync -a src/ ../sib/dst --delete', 'rsync -a src/ ../sib/dst -z', 'rsync -a src/ ../sib/dst --exclude node_modules',
+    'cp -R a ../sib/dst --preserve=mode', 'install a ../sib/dst -m 755'])
+    assert.ok(targets(c).includes('../sib/dst'), c);
+  assert.deepStrictEqual(targets('rsync -a --delete src/ ../sib/dst'), ['../sib/dst'], 'the options in front read as before');
+  assert.deepStrictEqual(targets('mv a ../sib/dst -v'), ['../sib/dst', 'a']);
+  assert.deepStrictEqual(targets('cp -t ../sib/dst a'), ['a', '../sib/dst'], 'a folder -t names is a target once');
+});
+// Audit 2026-12-25 B6-14: `git branch --delete x` read as a listing, where `-d` read as the write it is.
+test('gitMutates: a branch deleted, moved, copied or forced is a write however the flag is spelled', () => {
+  for (const argv of [['-d', 'x'], ['-D', 'x'], ['-m', 'y'], ['-M', 'y'], ['-rd', 'origin/x'], ['--delete', 'x'], ['--move', 'x', 'y'], ['-C', 'x', 'y'], ['-f', 'x', 'main'], ['--force', 'x', 'main'], ['-q', '-D', 'x']])
+    assert.strictEqual(shell.gitMutates('branch', argv), true, argv.join(' '));
+  for (const argv of [[], ['-a'], ['-r'], ['-vv'], ['-avv'], ['--list', 'feat/*'], ['--merged', 'main'], ['--show-current'], ['--format=%(refname)'], ['--contains', 'abc1234']])
+    assert.strictEqual(shell.gitMutates('branch', argv), false, argv.join(' '));
+});
 test('E1-2c: unlink, shred and trash name their operands as writes', () => {
   const targets = (c: string) => shell.scanShell(c, {}).targets.map((t: { raw: string }) => t.raw);
   for (const cmd of ['unlink a/f', 'shred -u a/f', 'trash a/f', 'trash-put a/f'])

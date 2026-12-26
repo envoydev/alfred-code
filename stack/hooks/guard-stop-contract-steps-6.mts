@@ -69,7 +69,7 @@ export function flowFieldNotes(ctx: StopContractContext, questions: Array<AskQ |
       + `and it went out without ${owed.length === 1 ? 'it' : 'them'}: ${owed.join('; ')}. State ${owed.length === 1 ? 'it' : 'them'} in your next message `
       + '- a receipt is the proof the step\'s read or purge ran, and a stop without it reads as skipped.');
   }
-  // A bug cycle's stop past design names whether the reported error was reproduced (reproOwed, above).
+  // A bug cycle's stop past design names whether the reported error was reproduced (reproOwed, guard-stop-contract-patterns.mts).
   const repro = reproOwed(flow, `${turnText}\n${askText}`, questions);
   if (repro) {
     notes.push(`The ask just answered was a stop in a bug cycle (${repro}), and it went out with no \`Repro:\` line. State it in `
@@ -147,6 +147,8 @@ export function solveStepSinceTyped(flow: FlowFacts) {
 
 // Did a repository/remote state read run since the last typed user turn? The ask's scope has to be
 // derived at ask time, and the cheap proof of that is a state-reading call in the same turn.
+// Git's own options before the subcommand (`git -C <dir> status`, `git --no-pager log`), dropped before a command is read.
+const GIT_OWN_OPTIONS_RE = /\bgit(?:\s+(?:(?:-C|-c|--git-dir|--work-tree)\s+(?:"[^"\n]*"|'[^'\n]*'|[^\s"';|&-][^\s"';|&]*)|--?[a-zA-Z][\w-]*(?:=[^\s;|&]*)?))+(?=\s)/g;
 export function freshStateReadThisTurn(ctx: StopContractContext, remote: boolean) {
   try {
     const p = ctx.payload.transcript_path;
@@ -165,7 +167,7 @@ export function freshStateReadThisTurn(ctx: StopContractContext, remote: boolean
           if (!b || b.type !== 'tool_use') continue;
           if (forgeRead(ctx, b)) return true;
           if (!SHELL_TOOL_RE.test(String(b.name))) continue;
-          const cmd = String((b.input && b.input.command) || '');
+          const cmd = String((b.input && b.input.command) || '').replace(GIT_OWN_OPTIONS_RE, 'git');
           if ((remote ? REMOTE_READ_RE : /\bgit\s+(status|diff|log|show|rev-parse|rev-list|ls-files|fetch)\b/).test(cmd)) return true;
         }
       }

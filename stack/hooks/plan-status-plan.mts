@@ -27,7 +27,7 @@ export const LABEL_FLAGS: Record<string, string[]> = {
 };
 export const BOOL_FLAGS = ['with-open', 'full', 'all', 'waited'];
 // What each verb takes; `need` lists the flags it cannot run without. A verb the engine has no handler for yet is an
-// unknown verb (HANDLERS below).
+// unknown verb (plan-status-command.mts HANDLERS).
 export const TAKES: Record<string, { flags: string[]; need: string[] }> = {
     sync: { flags: ['plan'], need: ['plan'] },
     gate: { flags: ['plan'], need: ['plan'] },
@@ -134,15 +134,16 @@ interface Card { id: string; title: string; estimateMin: number | null; estimate
 export const CARD_RE = /^### Task ([1-9]\d*) - (.+)$/;
 const CARD_LIKE_RE = /^### Task(?: |$)/;
 const ESTIMATE_RE = /^\s*-\s*estimate:\s*(\d+)\s*m\b/i;
-// Per line, whether it sits outside every fenced block: a fence's own lines and the lines between them are inside.
+// Per line, whether it sits outside every fenced block: a fence's own lines and the lines between them are inside. A block closes
+// on a line of the character that opened it, at least as many and nothing after them.
 export function outsideFences(lines: string[]): boolean[]
 {
     let fence: string | null = null;
     return lines.map((line) =>
     {
-        const marker = /^(`{3,}|~{3,})/.exec(line);
-        if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }
-        if (marker) { fence = marker[1]?.[0] ?? null; return false; }
+        const marker = /^(`{3,}|~{3,})(.*)$/.exec(line);
+        if (fence) { if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = null; return false; }
+        if (marker && !(marker[1]?.startsWith('`') && marker[2]?.includes('`'))) { fence = marker[1] ?? null; return false; }
         return true;
     });
 }

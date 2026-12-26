@@ -1,6 +1,6 @@
-// Three routes into ONE decision: a DELIBERATE orchestration run - a capture, a loop, a solve
+// The routes into ONE decision: a DELIBERATE orchestration run - a capture, a loop, a solve
 // flow - must start in a session that is not already carrying a finished run's history.
-//   PreToolUse (Skill)      - the run arrives as a Skill call. Blocks it (blockCall below).
+//   PreToolUse (Skill)      - the run arrives as a Skill call. Blocks it (guard-fresh-session-start-block.mts blockCall).
 //   UserPromptExpansion     - the run arrives as a SLASH COMMAND, which emits NO Skill event at
 //                             all: measured 4 of 4 runs slash-injected, ZERO Skill tool_use events
 //                             in 45 messages, two captures entered at 150k and 164k, both ungated.
@@ -22,7 +22,10 @@
 // sessions, one of which NAMED the fresh-session need in its own text ('a fresh session is the
 // right home for a loop like this') and then ran the loop anyway, to 380k tokens per message.
 // Same step run fresh in the next session cost 134k. This is that rule mechanized.
-//   UserPromptSubmit        - the mode prompt (modePrompt: a mode command switching its mode for the session, a retired
+//   PreToolUse (the rest)   - the holds after a compaction, an idle gap or a ticked plan card (guard-fresh-session-start-hold.mts).
+//   PreCompact              - the snapshot a resume reads (guard-fresh-session-start-entry.mts writeCompactState).
+//   PostModelSwitch         - the session's model, saved for the window (below).
+//   UserPromptSubmit        - the mode prompt (modePrompt: a mode command switching its mode for the checkout, a retired
 //                             flag's pointer, the takeover notice; any other typed prompt is input to the run - the
 //                             user's ruling of 2026-10-15), else the idle-gap offer (audit 2026-10-10 C09): the prompt ending a
 //                             gap past the clock route's hours injects the offer once per gap. It runs beside the
@@ -32,17 +35,15 @@
 //
 // The incoming skill must be one of the orchestration entry points below - everything else passes -
 // and then EITHER trigger is enough: the session's context is already past the threshold, or - on
-// the slash route only - this session has already made one typed run (see priorOrchestrationRun
-// below, which is what reaches the chained case the size trigger structurally cannot).
+// the slash route only - this session has already made one typed run (guard-fresh-session-start-banner.mts
+// priorOrchestrationRun, which is what reaches the chained case the size trigger structurally cannot).
 // A block goes through blockCall: hook-prelude.mts askOrBlock asks, or denies where nobody can answer, and the hook
 // exits 2 only on a Cursor deny or park, or with no prelude; every other exit it makes is 0. Fail-open on anything unparseable.
-import { createHash } from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import nodePath from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
-import { fileURLToPath } from 'node:url';
+
 import { lastUsage, firstExpansion, BANNER_RE, modeBanner, solveFlowLine, sweepOffers, compactNoteFile, sizeOfferedAt, sizeOfferAnswered, REOFFER_GROWTH, chainedOfferSpent, priorOrchestrationRun, chainedOfferFile, recordSizeOffer, sizeOfferFile } from './guard-fresh-session-start-banner.mts';
 import { ENTRY_FILE, docsRootEnv, COMPACT_STATE, permissionModeLine } from './guard-fresh-session-start-base.mts';
 import { blockCall, ledgerRow } from './guard-fresh-session-start-block.mts';
@@ -207,7 +208,7 @@ try { guardFreshSessionStartState.fresh = require(nodePath.join(import.meta.dirn
 }
 guardFreshSessionStartState.fresh.use(guardFreshSessionStartState.payload);
 // THE SESSION'S MODEL (the user's ruling, 2026-10-21): every SessionStart saves the `model` it carries and a /model switch
-// the `to_model`, so the window is the model's own capacity from the first prompt on (fresh-session.mts readModelId). Only
+// the `to_model`, so the window is the model's own capacity from the first prompt on (fresh-session-window.mts readModelId). Only
 // the compaction start goes on from here.
 // A seat's own compaction runs the SessionStart hooks inside the seat, its agent_id on the payload (loading audit
 // 2026-10-21 G3, 77 of 77 compacted seats in transcripts): the model, the snapshot pointer, the hold and the offer are
@@ -349,7 +350,7 @@ if (IS_SKILL_CALL && Object.prototype.hasOwnProperty.call(BUILTIN_REVIEW, guardF
     );
   }
 }
-// A phase Skill call after a compaction is a change like any other (the post-compaction hold above).
+// A phase Skill call after a compaction is a change like any other (guard-fresh-session-start-hold.mts compactHold).
 if (IS_SKILL_CALL) compactHold();
 // Why this command's auto-run did not start, for the banner: a refusal the user cannot see is a run they think is
 // unattended and is not (a side review of the hooks track, 2026-10-20). hook-prelude.mts autoRunRefusal is the one check
@@ -359,6 +360,9 @@ guardFreshSessionStartState.autoRefused = '';
 guardFreshSessionStartState.autoAlreadyOn = false;
 const auto = guardFreshSessionStartState.EVENT === 'UserPromptExpansion' ? autoModeStart() : null;
 const SAY = firstExpansion();
+// Nobody at the terminal is judged WITHOUT the session's own AUTO stamp (a payload with no session id reads none): that
+// stamp is the auto-run this banner reports ON, and the person who typed the command is there to read it. A print-mode
+// run, ALFRED_CODE_UNATTENDED=1 or a hand-written stamp still reads as nobody.
 const banner = SAY && guardFreshSessionStartState.EVENT === 'UserPromptExpansion' && !guardFreshSessionStartState.payload.agent_id && BANNER_RE.test(guardFreshSessionStartState.skill) && !guardFreshSessionStartState.unattended({ ...guardFreshSessionStartState.payload, session_id: '' })
   ? modeBanner(Boolean(auto) || guardFreshSessionStartState.autoAlreadyOn) : '';
 // Every UserPromptExpansion output goes through here, the banner after the text; `leave` is an exit with nothing else to say.
@@ -380,7 +384,8 @@ if (auto) {
   const contract = (auto.markerFailed ? '!! the run marker could not be written - each ask still takes its (Recommended) option or is parked, but no hook sends a turn back between steps; tell the user so in one line.\n' : '')
     + `auto-run is ON for this /${auto.run} run: ${standingHere() ? `auto-run is on for this checkout, new sessions included (${standingFile()})`
       : `auto-run is on for this session (${auto.file} holds the user's words)`}${m ? `, and ${m} marks this run` : ''}. `
-    + 'Nobody answers until the run ends, whoever is at the terminal: an ask is answered, parked or yours to decide, never shown. '
+    + 'Nobody answers until the run ends, whoever is at the terminal: an ask is answered, parked or yours to decide. '
+    + 'Three asks still go to the user: one their own message asked for and, while they are there, the projects of a workspace run and a plan approval their later message holds back. '
     + '(1) Every stop takes its (Recommended) option: an AskUserQuestion whose every question marks one is answered with it by the stop hook; '
     + 'one whose recommended option acts outward (push, merge, deploy, publish, open a PR, post, send, delete a remote, rotate a credential, reset, drop, spend on a billed run) is parked - leave the act undone and list it under Left for you; one that marks no single option is yours to decide, logged as auto:; a pick that holds such an act (\'Hold - push later\') is answered; '
     + "a guard's security ask (a credential shown, work discarded, a write outside the project, a protective guard switched off) is never auto-run's to allow: take its safe option and list the act for the user in the close; "

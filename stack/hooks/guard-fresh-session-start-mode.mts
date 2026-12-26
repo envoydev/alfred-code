@@ -9,8 +9,8 @@ import type { ApprovalStamp, Prelude, ModeFlags, WriteResult } from './guard-fre
 const require = createRequire(import.meta.url);
 // THE MODE PROMPT (the mode-commands spec of 2026-11-12, section 3): a mode is switched by its command alone -
 // `/alfred-code:mode:<auto-run|auto-compact|scoring> on|off`, typed on its own line (scoring is communication-reminder.js's to
-// write and say). Auto-run lasts the session, so no other typed prompt ends it - neither a remark mid-run nor 'stop
-// auto-mode' nor a new flow command (a stop asked in words ends the RUN, which the model does by deleting its marker).
+// write and say). Auto-run lasts for the checkout until its off, so no other typed prompt ends it - neither a remark mid-run nor 'stop
+// auto-mode' nor a new flow command (a stop asked in words ends the RUN: the model prints its close and the Stop hook removes the marker).
 // A retired flag gets its pointer and switches nothing. While a run marker is open, a message that is no slash command
 // is input to that run. A session whose stamp another session took (`taken-from:`) is told once. A seat's prompt and a
 // harness prompt (hook-prelude.mts harnessPrompt, HK14) are nobody typing. Only this session's own AUTO stamp is read.
@@ -197,8 +197,10 @@ export function livePlan() {
           if (res && res.ok) return res.rel;
         }
         // PF1 flat plan - until 4.0.0
-        const hit = String(input.file_path || input.command || '').match(/[^\s'"]*plans[\\/][^\s'"]+\.md/g);
-        if (hit) return hit[hit.length - 1];
+        if (typeof input.file_path === 'string' && /plans[\\/].+\.md$/.test(input.file_path)) return input.file_path;
+        // a quoted path that opens as one may hold a space; any other word ends at a space or a quote
+        const hits = [...String(input.command || '').matchAll(/(["'])((?:~|\.{1,2}|[A-Za-z]:)?[\\/][^"'\n;&|<>]*\.md)\1|[^\s'"]+/g)].map((m) => /^.*plans[\\/].+\.md/.exec(m[2] ?? m[0])?.[0]).filter(Boolean);
+        if (hits.length) return hits[hits.length - 1];
       }
     }
   } catch { /* no transcript - fall through to the docs root */ }

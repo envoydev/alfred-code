@@ -11,7 +11,7 @@ import { UNATTENDED_SKIP, compactHoldFile } from './guard-fresh-session-start-ho
 import { livePlan } from './guard-fresh-session-start-mode.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 
-// The context this compaction happened at, kept per project for the fresh-session trigger (fresh-session.mts
+// The context this compaction happened at, kept per project for the fresh-session trigger (fresh-session-settle.mts
 // observedCompaction - audit 2026-10-10 C08). PreCompact carries no token count (code.claude.com/docs/en/hooks), so it
 // records the last real model call's context; the compact start below adds the boundary row's own `preTokens`. A HELD
 // point (fresh-session.mts idleCompaction: a 50-minute gap, perhaps Claude Code's idle compaction) counts toward no trigger
@@ -54,7 +54,7 @@ export function compactStart(compactNote: string) {
   if (String(guardFreshSessionStartState.payload.source || '') !== 'compact') process.exit(0);
   const pointer = compactPointer();
   const boundary = boundaryPreTokens();
-  // The boundary row's own measurement of where the harness compacted (fresh-session.mts observedCompaction) - held, and
+  // The boundary row's own measurement of where the harness compacted (fresh-session-settle.mts observedCompaction) - held, and
   // no fresh session offered, when it is Claude Code's idle compaction, which no full context caused.
   const verdict = boundary && boundary.trigger === 'auto' ? idleVerdict({ atBoundary: true }) : { idle: false, held: false };
   const idle = verdict.idle;

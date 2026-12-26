@@ -226,6 +226,12 @@ test('parseCards: the title, the cards, the estimates; CRLF; each problem', () =
     assert.deepStrictEqual(P.parseCards('# T - plan\n\n### Tasks overview\n').problems, [], 'not a card heading');
 });
 
+test('sync: a block fenced with four marks holds the three-mark block it shows', () =>
+{
+    const md = ['# T - plan', '', '### Task 1 - One', '', '````md', '```markdown', '### Task 9 - a quoted template', '```', '````', '', '### Task 2 - Two', ''].join('\n');
+    assert.deepStrictEqual(P.parseCards(md).cards.map((c) => c.id), ['1', '2']);
+});
+
 test('sync: a heading inside a fence is no card', () =>
 {
     const md = ['# CSV export - plan', '', '## Tasks', '', '### Task 1 - One', '', '```markdown', '### Task 9 - a quoted template', '- estimate: 99m', '```', '- estimate: 5m', '', '~~~', '### Task - no id', '~~~', '', '### Task 2 - Two', '- estimate: 10 m', ''].join('\n');
@@ -764,6 +770,9 @@ test('parseCall: the verb, the plan ref and the task from a shell command\'s tex
         ['node .claude/hooks/plan-status.js check', null],
         ['echo plan-status.js done --plan csv', null],
         ['node scripts/build.js --plan csv', null],
+        ['node .claude/hooks/plan-status.js done --plan=csv --task=3', { verb: 'done', plan: 'csv', task: '3' }],
+        ['node .claude/hooks/plan-status.js done \\\n  --plan csv \\\n  --task 3 <<\'EOF\'\nresult: ok\nEOF', { verb: 'done', plan: 'csv', task: '3' }],
+        ['node .claude/hooks/plan-status.js done `\r\n  --plan csv `\r\n  --task 3', { verb: 'done', plan: 'csv', task: '3' }],
     ];
     for (const [command, want] of rows) assert.deepStrictEqual(P.parseCall(command), want, command);
     for (const not of [undefined, null, 7, '']) assert.strictEqual(P.parseCall(not), null);
@@ -789,6 +798,19 @@ test('race: two processes, fifty writes each - the file parses and holds all hun
     const want = ['a', 'b'].flatMap((tag) => Array.from({ length: 50 }, (_, i) => `${tag}${i}`));
     assert.deepStrictEqual(s.decisions.map((d: { choice: string }) => d.choice).sort(), want.sort());
     assert.deepStrictEqual(fs.readdirSync(p.dir).sort(), ['csv.md', 'status.json'], 'no lock and no temp file left');
+});
+
+// A folder in the lock's place stands for a lock no call can remove, on every system.
+test('lock: a dead lock that cannot be removed is exit 4 after the wait, not a spin', () =>
+{
+    const p = plan();
+    const lock = `${p.file}.lock`;
+    fs.mkdirSync(lock);
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, old, old);
+    const c = spawnSync(process.execPath, [ENGINE, 'sync', '--plan', 'csv'], { cwd: p.root, input: '', encoding: 'utf8', timeout: 8000, env: { ...process.env, CLAUDE_PROJECT_DIR: p.root } });
+    assert.strictEqual(c.signal, null, 'the call ended on its own');
+    assert.deepStrictEqual([c.status, c.stderr], [4, 'plan-status: status.json.lock is held - run the call again\n']);
 });
 
 // Review fix pass (PF1): a folder that refuses the lock file with EPERM or EBUSY and holds no lock is exit 4, never a spin.
@@ -859,6 +881,16 @@ test('stdinFor: a stdin verb reads a pipe or a file, never a terminal; any other
     assert.strictEqual(P.stdinFor(['decide'], { isTTY: undefined, read: () => { throw Object.assign(new Error('again'), { code: 'EAGAIN' }); } }), '');
 });
 
+test('run: --plan=x is --plan x, for each flag that takes a value', () =>
+{
+    const p = plan();
+    ok(call(p, ['sync', '--plan=csv']));
+    ok(call(p, ['approve', '--plan=csv', '--mode=session']));
+    ok(call(p, ['start', '--plan', 'csv', '--task=1']));
+    assert.strictEqual(read(p).tasks[0].status, 'in_progress');
+    refused(call(p, ['check', '--all=1']), 2, /^plan-status: unknown flag --all=1\n$/);
+});
+
 test('a stdin label passed as a flag is the same label: --suite x is suite: x; twice is refused (PF1 A/B rep round, 2026-11-14)', () =>
 {
     // 3 of 3 auto-close runs wrote `complete --suite ...` and met 'unknown flag --suite'; one never closed the plan
@@ -922,6 +954,16 @@ test('the state files are named whole, each id reduced to letters, digits, dash 
         assert.strictEqual(path.dirname(file), sessions, 'no id moves the file out of the folder');
         assert.match(path.basename(file), /^(?:wip-branches-[A-Za-z0-9_-]+\.jsonl|task-start-[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.json)$/);
     }
+});
+
+test('start records the tree with a dirty file whose name opens with a quote', { skip: process.platform === 'win32' && 'file names with a quote' }, () =>
+{
+    const r = gitPlan();
+    r.put('"q".txt', 'quoted\n');
+    ok(wipCall(r, 'start', '1'));
+    const { dirty } = JSON.parse(fs.readFileSync(r.record, 'utf8'));
+    assert.deepStrictEqual(Object.keys(dirty).sort(), ['"q".txt', 'u.txt', 'v.txt']);
+    assert.strictEqual(r.git('cat-file', '-p', dirty['"q".txt']), 'quoted');
 });
 
 test('start records the tree', () =>
@@ -1111,6 +1153,9 @@ test('cardPaths: the files lines of a card, in order, without the note after the
 {
     assert.deepStrictEqual(cardPaths('### Task 1 - x\n\n- files: src/a.cs (create) - the model\n- files: `src/b.cs` (modify)\n- files: ./src/c.cs\n- test: t\n'), ['src/a.cs', 'src/b.cs', 'src/c.cs']);
     assert.deepStrictEqual(cardPaths('- files:\n  - src/n1.cs (modify)\n  - src/n2.cs\n- test: t\n'), ['src/n1.cs', 'src/n2.cs']);
+    assert.deepStrictEqual(cardPaths('- files: `src/My App/a.cs` (modify) - why\n- files: src/My App/b.cs (create)\n'), ['src/My App/a.cs', 'src/My App/b.cs'], 'a path with a space');
+    assert.deepStrictEqual(cardPaths('- files: src/a.cs, src/b.cs (modify) - one, two\n- files: `src/c.cs`, `src/d.cs` (create)\n- files: src/e.cs (create), src/f.cs\n'), ['src/a.cs', 'src/b.cs', 'src/c.cs', 'src/d.cs', 'src/e.cs', 'src/f.cs'], 'more paths on one line');
+    assert.deepStrictEqual(cardPaths('- files: src/a.cs - replaces b.cs (modify)\n'), ['src/a.cs'], 'a note is no path');
     assert.deepStrictEqual(cardPaths(null), []);
     assert.deepStrictEqual(cardPaths(''), []);
     assert.deepStrictEqual(cardPaths('no files here\n- estimate: 5m\n'), []);

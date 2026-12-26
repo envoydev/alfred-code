@@ -63,7 +63,7 @@ export function approvalStamps(root: string, env: Env = process.env): string[]
 // ---- one setting read from outside a session --------------------------------------------------------------------------
 // The workspace chain's hook-side twin of scripts/install/workspace.mts chain() lives in layout-chain.mts: the hooks cannot require the
 // installer, so the same files are read there with Node's own modules alone, and tests/layout-workspace.test.mts holds the two equal on
-// every tree. The reader below is a byte-for-byte copy of stack/mcp/data-root.mts's (data-path-setting in meta/shared-rules.json).
+// every tree. The reader below is stack/mcp/data-root.mts's, copied but for the type of env (data-path-setting in meta/shared-rules.json).
 
 // One ALFRED_CODE_<suffix> setting as a script outside a session sees it: the shell env, then this machine's file before
 // the shared one, then the account's.

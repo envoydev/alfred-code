@@ -75,10 +75,11 @@ export function sweepLoopOf(command: string) {
   }
   return null;
 }
-// PowerShell's reader: the words after Get-Content / gc / type name the files it prints, or the span it bounds.
+// PowerShell's reader: the words after Get-Content / gc / type (and `cat` on the PowerShell tool) name the files it prints,
+// or the span it bounds. A comma parts two paths, and a `\` is PowerShell's folder separator on every system.
 export function gcFilesOf(gcM: RegExpMatchArray | null, files: string[], gcSpans: SpanFile[]) {
   if (gcM) {
-    const words = (gcM[1] as string).trim().match(/"[^"]+"|'[^']+'|\S+/g) || [];
+    const words = (gcM[1] as string).match(/"[^"]+"|'[^']+'|[^\s,"']+/g) || [];
     // A count is a span like head -n / tail -n (B7-RG1): past THRESHOLD lines it is the dump its Bash twin is, and under
     // it the span joins the range cap; a count that is no number stays a bound, as before.
     const at = words.findIndex((w) => GC_BOUND.test(w));
@@ -90,7 +91,7 @@ export function gcFilesOf(gcM: RegExpMatchArray | null, files: string[], gcSpans
         if (/^-(?:path|literalpath|lp|pspath)$/i.test(w)) continue;
         if (GC_BOUND.test(w)) { k++; continue; }
         if (/^-/.test(w)) { if (/^-(?:encoding|delimiter|readcount|filter|include|exclude|stream|credential)$/i.test(w)) k++; continue; }
-        const file = w.replace(/(?<!\))\)+$/, '').replace(/^["']|["']$/g, '');
+        const file = w.replace(/(?<!\))\)+$/, '').replace(/^["']|["']$/g, '').replace(/\\/g, '/');
         if (bound) gcSpans.push({ f: file, printed: bound, range: bound.range }); else files.push(file);
       }
     }

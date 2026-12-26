@@ -64,7 +64,7 @@ export function entryRun3(ctx: StopContractContext): void {
 // guard-fresh-session-start.js. An update from an older install can run this hook before that file
 // lands: the stand-in keeps every fresh-session offer OFF and the rest of this hook running.
 try { ctx.fresh = require(path.join(import.meta.dirname, 'fresh-session.mts')) as Fresh; } catch {
-  // the stand-in names only what the code below reads of the engine, so it is cast to the engine's type
+  // the stand-in names only what this hook reads of the engine, so it is cast to the engine's type
   ctx.fresh = {
     use() {}, freshAt: (k: unknown, d: unknown) => d, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
     sessionModelId: () => null, tableWindow: () => null, recordSessionModel: () => false, knownWindow: () => null,
@@ -85,7 +85,7 @@ ctx.FRESH_AFTER_HOURS = (() => {
   return n === null ? CLOCK_HOURS : n;
 })();
 
-// How far the context must grow before the fresh-session offer is made again (see below) - the engine's, shared with the
+// How far the context must grow before the fresh-session offer is made again (stopRun9, guard-stop-contract-stop-2.mts) - the engine's, shared with the
 // tick hold (usage audit 2026-11-03 U13).
 ctx.REOFFER_GROWTH = typeof ctx.fresh.REOFFER_GROWTH === 'number' ? ctx.fresh.REOFFER_GROWTH : 1.5;
 // The close's text before the hand-off's lead paragraph, fences blanked: the done-close exemption reads its pending items there.
@@ -150,8 +150,8 @@ export function stopRun1(ctx: StopContractContext): void {
   ctx.agentCap = null;
   try { ctx.agentCap = require('./agent-cap.mts') as typeof import('./agent-cap.mts'); } catch { /* no module: no cap */ }
   if (ctx.agentCap) ctx.agentCap.stopReconcile(ctx.payload, process.env);
-  try { settleAskFixed(ctx); } catch { /* the ask-fixed rows wait (below); never decides */ }
-  // The scoring backstop (scoringOwed, above): a close that owes a Scored: line and lacks it is held ONCE per typed prompt
+  try { settleAskFixed(ctx); } catch { /* the ask-fixed rows wait for the next run; never decides */ }
+  // The scoring backstop (scoringOwed, guard-stop-contract-steps-2.mts): a close that owes a Scored: line and lacks it is held ONCE per typed prompt
   // - the SCORING-HELD marker names the cycle - so a grader's notification turn is never held again. It runs before the
   // stopHeld exit (R17): a rewrite after this hook's own hold for another reason is still judged. A grader seat still
   // running is the loop's own wait; a seat's own Stop never owes it. Fail-open: a throw reads as not owed.
@@ -188,8 +188,8 @@ export function stopRun2(ctx: StopContractContext): void {
   // Only a continuation THIS hook caused stands down; one a sibling Stop hook caused is judged once more, and this
   // hook still blocks at most once per cycle (hook-prelude.mts, the Stop chain - audit 2026-10-08 S1).
   // A close written right after this hook's own hold is a Stop the chain passes unread (the temp-project drive of
-  // 2026-11-27), so a run close there ends the run first. Any other close goes on to every hold below - the rotation ask,
-  // the auto-fields hold - and ends the run in the AUTO-RUN section (review 2026-11-27, finding 2).
+  // 2026-11-27), so a run close there ends the run first. Any other close goes on to every later hold - the rotation ask,
+  // the auto-fields hold - and ends the run in the command file's AUTO-RUN section (review 2026-11-27, finding 2).
   if (ctx.stopHeld(ctx.payload)) {
     endRunOnClose(ctx, ctx.payload, ctx.payload.last_assistant_message);
     parkedOnHeldPass(ctx, ctx.payload, ctx.payload.last_assistant_message);
@@ -232,7 +232,7 @@ export function stopRun2(ctx: StopContractContext): void {
   // Fenced spans are PAYLOAD, not prose: the fresh-session contract asks the turn to end with a
   // paste-ready resume block, and judging inside that fence made this hook block its own mandated
   // deliverable (measured: DONE_RE matched `green` and PENDING_RE matched `NOT pushed`, both inside
-  // the fence; replay exit 2 at both window tiers). the answer hook's proseOf() strips
+  // the fence; replay exit 2 at both window tiers). communication-reminder's proseOf() strips
   // fences the same way - this is the same rule for the contract check.
   ctx.prose = ctx.text.replace(/(?<!`)(```+)(?!`)[\s\S]*?\1/g, ' ');
   // Under auto-run the acts listed under 'Left for you' are the user's: no question, hand-back or pending step is read there.
@@ -280,7 +280,7 @@ export function stopRun2(ctx: StopContractContext): void {
   // decision question ('What's the deploy target?', 'Which one should we go with?') walked
   // straight past it (reproduced). A turn that ends on a question and hands nothing to a tool is
   // the shape the contract is about, whatever words it uses.
-  ctx.endsOnQuestion = /\?["')\]]*\s*$/.test(ctx.tail.trim())
+  ctx.endsOnQuestion = /[?\uff1f\u061f]["')\]\u300d\u300f\uff09]*\s*$/.test(ctx.tail.trim())
     || /\b(which|what|who|where|when|how|should|do you|would you|prefer)\b[^?]{0,120}\?\s*$/i.test(ctx.tail.trim());
   // ...but a question ABOUT something already settled, or a rhetorical aside mid-report, is not a
   // stop: require the question to be the turn's last word, which the tests above already encode.

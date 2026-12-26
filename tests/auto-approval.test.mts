@@ -496,6 +496,16 @@ test('a wider no and a withdrawn yes stay stops', () =>
         assert.notStrictEqual(takenBack(text, 'billing'), '', text);
 });
 
+test('a stop of the run itself, and a stop with a short please, take the approval back', () =>
+{
+    const stops = ['stop the run', 'please cancel the run.', 'ok, pause this run for now', 'stop the current run, I want to look first', 'end the run', 'abort the task',
+        'pls stop', 'ok pls stop', 'plz wait', 'stop pls', 'pls stop the run'];
+    assert.deepStrictEqual(stops.filter((text) => takenBack(text, 'billing') !== 'stop'), []);
+    const others = ['stop the run button from flickering', 'cancel the old CI run, it is stuck', 'cancel the task when the user logs out', 'pls fix the header',
+        'the run stopped twice', 'end the task list with a summary'];
+    assert.deepStrictEqual(others.filter((text) => takenBack(text, 'billing') !== ''), []);
+});
+
 // The same ask sent again through the hook, after the person's message: `ago` is how old that message is.
 function askAgain(a: Asked, later: Row[], ago: number)
 {

@@ -1,4 +1,4 @@
-// The web-command guard's rows, and the process they run in. One entry, two manifest rows, and a third that rides another process:
+// The web-command guard's rows, and the process they run in. One entry, four manifest rows, and a fifth that rides another process:
 //   PostToolUse WebFetch, WebSearch, mcp__*  the record row: keep what a web result held, say so on a lure page
 //   PreToolUse  Bash, PowerShell, Monitor    the shell row: ask before a critical command, or a stored web line
 //   PreToolUse  mcp__*__(PowerShell|Shell|execute_shell_command)  the MCP shell row: the shell row's verdict on the tool's `command`

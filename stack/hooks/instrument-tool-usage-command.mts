@@ -69,6 +69,8 @@ const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0
 // verbatim (replayed: `ghp_...`, `sk-ant-...`). Masked on the whole text, then cut, so a cut never splits a token out
 // of its shape.
 const hint = (s: unknown, cap = 60): string => String(s).replace(new RegExp(SECRET_SHAPE.source, 'g'), '[redacted]').slice(0, cap);
+// The tools that take a `command` and a `description`.
+const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell', 'Monitor']);
 
 // The stack version this hook ran from, read from disk once per call, never from the model: the plugin route's own
 // manifest two folders up (`<plugin root>/setup-plugin/.claude-plugin/plugin.json`), else the copy route's install
@@ -92,6 +94,7 @@ function main(): void {
   // off (audit 2026-10-08 row 29). The gate went in 3.0.0 - the switch lives in variables.json, which no shell test reads.
   if (String(envOf(process.env, 'INSTRUMENT') || '').trim() !== '1') process.exit(0); // off unless explicitly switched on
   let raw = '';
+  process.stdin.setEncoding('utf8'); // a character split between two chunks stays whole
   process.stdin.on('data', (chunk: Buffer | string) => (raw += chunk));
   process.stdin.on('end', () => logCall(raw));
 }
@@ -131,7 +134,7 @@ function logCall(raw: string): void {
     // in one session, so the whole session read as detail-blind). Fall back to the command's VERB -
     // the first token, plus a second one only when it is a bare subcommand (`git commit`, `npm
     // test`): no path, no flag, no argument, so nothing sensitive can ride along.
-    else if (tool === 'Bash') {
+    else if (SHELL_TOOLS.has(tool)) {
       if (input.description) detail = hint(input.description);
       else {
         const tok = String(input.command || '').trim().split(/\s+/).filter(Boolean);

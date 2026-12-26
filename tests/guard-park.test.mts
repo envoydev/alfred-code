@@ -220,6 +220,8 @@ test('actOf: the command of a shell tool, else the tool and its path, cut to 300
     assert.strictEqual(actOf({ tool_name: 'Bash', tool_input: { command: 'ls ~/x' } }), 'ls ~/x');
     assert.strictEqual(actOf({ tool_name: 'Read', tool_input: { file_path: '/a/b.txt' } }), 'Read /a/b.txt');
     assert.strictEqual(actOf({ tool_name: 'Grep', tool_input: { path: '/a' } }), 'Grep /a');
+    assert.strictEqual(actOf({ tool_name: 'NotebookEdit', tool_input: { notebook_path: '/a/n.ipynb', new_source: 'x' } }), 'NotebookEdit /a/n.ipynb');
+    assert.strictEqual(actOf({ tool_name: 'Glob', tool_input: { pattern: '/a/**' } }), 'Glob /a/**');
     assert.strictEqual(actOf({ tool_name: 'Bash', tool_input: { command: 'x'.repeat(400) } }).length, 300);
     assert.strictEqual(actOf({ tool_name: 'Edit', tool_input: { file_path: `/${'y'.repeat(400)}` } }).length, 300);
     assert.strictEqual(actOf(null), '');

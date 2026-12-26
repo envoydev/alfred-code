@@ -7,7 +7,7 @@ import { docsSessionState } from './docs-session-state.mts';
 import type { Docs, HookInput, State } from './docs-session-types.mts';
 import { layout } from './docs-session-base.mts';
 import { HOOK_BUDGET_MS, LEGACY_DOCS_ROOT, READ } from './docs-session-constants.mts';
-import { budgetLeft, docsOff, docsRootEnv, gateOf, gitSafe, gitTimeout, phase, saveState, toPosix } from './docs-session-store.mts';
+import { budgetLeft, docsOff, docsRootEnv, gateOf, gitAnswered, gitSafe, gitTimeout, phase, saveState, toPosix } from './docs-session-store.mts';
 import { docsLogFile, emit, log, orientation, workspaceDocsLines } from './docs-session-record.mts';
 import { durableDocFiles } from './docs-session-ledger.mts';
 import { blockRow } from './docs-session-writes.mts';
@@ -149,7 +149,7 @@ export function sweepStrandedRoot(root: string): number | null {
   try {
     const tracked = execFileSync(...gitSafe(['ls-files', '-z', '--', LEGACY_DOCS_ROOT], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] }));
     if (tracked.length) return null;
-  } catch { /* no repo: nothing is tracked */ }
+  } catch (error) { if (!gitAnswered(error)) return null; /* no repo: nothing is tracked */ }
   let files = 0;
   // Where a stranded entry goes: its 2.8.0 home (layout.mts) - a receipt in state/approvals/, other flow/ scratch in
   // state/sessions/, a session record in state/history/, a ledger in statistics/ - read the way the hooks read it

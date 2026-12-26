@@ -71,6 +71,11 @@ const CS_ERROR_LINE = /: error [A-Z]+\d+/;
 const NOT_RESTORED_LINE = /error NETSDK1004\b/;
 const TS_FILE = /\.(ts|tsx|mts|cts)$/i;
 const CS_FILE = /\.cs$/i;
+const NO_OWN_FILES = /"files"\s*:\s*\[\s*\]/;
+const OWN_INCLUDE = /"include"\s*:\s*\[\s*[^\]\s]/;
+const OWN_REFERENCES = /"references"\s*:\s*\[\s*[^\]\s]/;
+const NOT_BUILT_LINE = /error TS6305\b/;
+const REFERENCE_FILE = /"path"\s*:\s*"(?:\.\/)?([^"/\\]+\.json)"/g;
 const WIN = process.platform === 'win32';
 
 const inside = (file: string, root: string): boolean => { const rel = path.relative(root, file); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
@@ -88,6 +93,19 @@ function nearestUp<T>(dir: string, root: string, has: (dir: string) => T | null)
 const tsconfigIn = (d: string): string | null => { const f = path.join(d, 'tsconfig.json'); return fs.existsSync(f) ? f : null; };
 const csprojIn = (d: string): string | null => { try { const n = fs.readdirSync(d).filter((x) => /\.csproj$/i.test(x)).sort()[0]; return n ? path.join(d, n) : null; } catch { return null; } };
 const tscIn = (d: string): string | null => { const f = path.join(d, 'node_modules', '.bin', WIN ? 'tsc.cmd' : 'tsc'); return fs.existsSync(f) ? f : null; };
+// A solution tsconfig - `"files": []` and references, as the Angular CLI and Vite write it - compiles nothing itself, so
+// the configs beside it are checked in its place. A reference to a folder needs no row: that folder's own tsconfig.json is
+// the nearest one to its files. A config that references another itself is left out: the compiler reads that project from its
+// last build, and a missing or an old one gives errors on correct code. Read by pattern, since the file may hold comments; unreadable or any other shape is itself.
+const standsAlone = (config: string): boolean => { try { return !OWN_REFERENCES.test(fs.readFileSync(config, 'utf8')); } catch { return false; } };
+function configsOf(config: string): string[]
+{
+  let text = '';
+  try { text = fs.readFileSync(config, 'utf8'); } catch { return [config]; }
+  if (!NO_OWN_FILES.test(text) || OWN_INCLUDE.test(text)) return [config];
+  const beside = [...text.matchAll(REFERENCE_FILE)].map((m) => path.join(path.dirname(config), m[1] as string)).filter(standsAlone);
+  return beside.length ? [...new Set(beside)] : [config];
+}
 
 // The written source files, grouped by the root each one builds under: one entry per tsconfig or csproj.
 export function groupRoots(files: string[], root: string): Root[]
@@ -100,9 +118,10 @@ export function groupRoots(files: string[], root: string): Root[]
     if (TS_FILE.test(file))
     {
       const config = nearestUp(dir, root, tsconfigIn);
-      if (!config || roots.has(config)) continue;
+      if (!config) continue;
       const cwd = path.dirname(config);
-      roots.set(config, { kind: 'ts', config, cwd, bin: nearestUp(cwd, root, tscIn) });
+      for (const own of configsOf(config))
+        if (!roots.has(own)) roots.set(own, { kind: 'ts', config: own, cwd, bin: nearestUp(cwd, root, tscIn) });
     }
     else if (CS_FILE.test(file))
     {
@@ -141,6 +160,8 @@ export function runChecks(roots: Root[], { budgetMs = BUDGET_MS, spawn = spawnSy
     if (result.status === null) { outcomes.push({ root: target.config, outcome: 'timeout' }); continue; }
     const pattern = target.kind === 'ts' ? TS_ERROR_LINE : CS_ERROR_LINE;
     const lines = `${result.stdout || ''}\n${result.stderr || ''}`.split(/\r?\n/).filter((l) => pattern.test(l));
+    // TS6305: a project this config references was never built, so its types are unknown and every line after may come from that.
+    if (target.kind === 'ts' && lines.some((l) => NOT_BUILT_LINE.test(l))) { outcomes.push({ root: target.config, outcome: 'not-built' }); continue; }
     // A project never restored fails `--no-restore` with NETSDK1004 (no assets file) on every line - not this turn's
     // error, and the check never restores, as its header says. A pass, said in the outcome (audit 2026-10-08 row 45).
     if (target.kind === 'cs' && result.status !== 0 && lines.length && lines.every((l) => NOT_RESTORED_LINE.test(l)))

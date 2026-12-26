@@ -6,7 +6,7 @@ import { parseShell, type Tok } from './shell-writes-walk.mts';
 import type { Cand } from './shell-writes-words.mts';
 
 // ---- interpreter scripts -----------------------------------------------------------------------------------------
-// An INTERPRETER with an inline script is a write route the rules above CANNOT see, and the reason is structural: a
+// An INTERPRETER with an inline script is a write route the rules in shell-writes-rules.mts CANNOT see, and the reason is structural: a
 // script body is always inside quotes (`node -e "…"`) or inside a heredoc, whose body is blanked as data. So it is read
 // HERE, on the raw text. Measured as a blocked/allowed PAIR on one operation five seconds apart in the same session -
 // the shell `rm -f "$B"/*/x` denied, the identical unlink through `python3 - <<'PY' … f.unlink()` allowed. Only a

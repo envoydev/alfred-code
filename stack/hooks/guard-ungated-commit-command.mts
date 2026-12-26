@@ -1,6 +1,6 @@
 // PreToolUse gate (matchers: Bash|PowerShell|Monitor and ^mcp__.*): the PUBLISH ceremony, mechanized - one hook because commit
-// and push are one gate family and share the receipt machinery, the heredoc blanking and the
-// quote masking below. A non-trivial
+// and push are one gate family and share the receipt machinery (the `-receipts` and `-steps` parts beside this file) and
+// the one shell reader, shell-writes.mts. A non-trivial
 // `git commit` runs only after the house review gate (task-verify-code or review-code, plus
 // review-security on auth/crypto/data-access paths) or the user's explicit waiver -
 // recorded as a receipt file the gate step writes. Prose measured unreliable: 8 ungated
@@ -60,12 +60,6 @@ const GIT_TIMEOUT_ROUTE = 'run the same commit again';
 // called a push.
 const gitTimeoutPublishBlock = (verb: string) => `Blocked: ${verb} - the guard's git reads ran past their ${GIT_BUDGET_MS / 1000}s budget, so the guard could not read what this publishes. A busy machine does this; nothing is wrong with the call itself. Run the same command again.`;
 const GIT_TIMEOUT_PUBLISH_ROUTE = 'run the same command again';
-
-
-
-
-
-
 
 function main(): void {
   const ctx = {} as UngatedCommitContext;
@@ -159,7 +153,6 @@ if (cursorOff) process.exit(0);
     exit(code);
   }) as typeof process.exit;
 })();
-// The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 // A commit or push whose git read its timeout cut off is refused with a retry that names the act (GIT_TIMEOUT_BLOCK,
 // gitTimeoutPublishBlock); any other failure returns.
 function refuseTimedOut(e: unknown, input: Payload, publishVerb?: string, ctx?: UngatedCommitContext) {
@@ -169,6 +162,7 @@ function refuseTimedOut(e: unknown, input: Payload, publishVerb?: string, ctx?: 
   if (spent) blockCall(input, 'route', spent.text, spent.route);
   blockCall(input, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
 }
+// The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 function blockCall(input: Payload, cls: string, text: string, route?: string) {
   let code = 2;
   try { const p = prelude(); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-ungated-commit', cls, route })); }
@@ -234,7 +228,6 @@ if (!ctx.commitMatch && !ctx.publishMatch && !ctx.createsPr && !releaseAct) { if
 
 entryRun2(ctx);
 
-ctx.docsRoot = docsRootEnv();
 entryRun3(ctx);
 
 // Opening a pull request where the user's message refused one: judged by the act alone, with or without a push in it.
@@ -488,8 +481,9 @@ refuseNoLayout();
 // --- staged-diff scan: facts a verifier misses and a formatter never sees ------------------------
 // Conflict markers, a debugger, a focused test, a credential-shaped literal and a hidden character
 // (hidden-chars.mts beside this hook, the lint's own class) on an ADDED line of what THIS act commits. It runs before the trivial-diff exemption and before every commit-gate
-// receipt - the review receipt is a different claim - and a hit the user means to keep is asked about through
-// the permission prompt each time. What the act commits: the index; plus the unstaged
+// receipt - the review receipt is a different claim. A hit has a route, so at the default guard level the scan denies and no
+// prompt comes; at level `high` it asks each time. A hit meant to land is the user's own commit.
+// What the act commits: the index; plus the unstaged
 // tracked changes under `commit -a` or a chained `git add` (nothing is staged yet when this hook
 // runs); plus the untracked files that add takes in. A commit NAMING paths commits their working
 // tree against HEAD - alone under `--only` (the default), on top of the index under `--include`.

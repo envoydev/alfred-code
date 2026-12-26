@@ -1,6 +1,5 @@
 import type { EngineName, StatusFile } from './session-status-types.mts';
 
-
 // `plan` came last in 3.12 (PF1 D12): a file without it is still read, and upgraded in place at its next write.
 export const FIELDS: readonly (keyof StatusFile)[] = Object.freeze(['schema', 'session', 'fullContext', 'updatedAt', 'model', 'window', 'resumeAt', 'autoRun', 'scorer', 'autoCompact',
   'handoffPrompt', 'plan']);

@@ -9,19 +9,19 @@
 //     cover it (a later edit a not-yet-handed entry or section reaches waits again);
 //   - the FIRST git write of each actor (a call that moves the index, the tree, a ref or a stash, makes a branch, a tag
 //     or a release, or a `gh pr merge` / `gh pr create`) waits until GIT-PREFERENCES.md was read;
-//   - a solution designer, a verifier and the three finding seats (JUDGE) hold no edit tool (verified against
-//     meta/seat-tools.json), so no edit hold fires for them: each is handed the code docs at its SubagentStart, marked in
-//     its record, and what one room could not hold comes with its first reads - each Read, Grep or LSP call outside
-//     the preferences folder, navigation-server symbol lookup, or shell read of a file (`cat`, `sed`, `grep` ...), waits,
-//     handing over the next part, until every entry has come (the user's rulings of 2026-10-22; a held Grep or shell
-//     grep also says to locate through the navigation server). A bare seat name counts only where the install stamp
+//   - a solution designer, a verifier, the three finding seats and the output scoring (JUDGE) hold no edit tool (verified
+//     against meta/seat-tools.json), so no edit hold fires for them: each is handed the code docs at its SubagentStart,
+//     marked in its record, and what one room could not hold comes with its first reads - each Read, Grep or LSP call
+//     outside the preferences folder, navigation-server symbol lookup, or shell read of a file (`cat`, `sed`, `grep` ...)
+//     runs with the next part as context, until every entry has come (the user's rulings of 2026-10-22; a Grep or a shell
+//     grep is also told to locate through the navigation server). A bare seat name counts only where the install stamp
 //     records its copy - a project's own agent of that name is no stack seat;
-//   - the main session's RUN - the last capture-, loop-, task- or issue- skill, review-code or review-security (or a
+//   - the main session's RUN - the last capture-, loop-, task-, issue- or mode- skill, review-code or review-security (or a
 //     built-in code-review / security-review the user types) it
 //     started, until the user's next typed turn (a go-on reply such as 'continue' is none), typed (UserPromptExpansion: a typed command makes no Skill call) or called (Skill) - is kept in its
-//     record: a review run's first Skill call waits for the code docs, a typed one is handed them at its expansion, and
-//     its first reads bring the rest; the architecture analyzer is handed the architecture doc alone at its start only
-//     inside an architecture quality run - the map capture dispatches it to describe the code as it is.
+//     record: a review run's first Skill call runs with the code docs as context, a typed one is handed them at its
+//     expansion, and its first reads bring the rest; the architecture analyzer is handed the architecture doc alone at its
+//     start only inside an architecture quality run - the map capture dispatches it to describe the code as it is.
 // The hold HANDS THE DOCS OVER in its denial (the docs-session gate's pattern), so a retry is all it costs: the user's own
 // two docs' entries (each without its Check: line), then the project doc's covering and cover-less sections; the git doc
 // read live, its locked entries first AS THE SEED STATES THEM (an edited copy is named, never handed over as locked).
@@ -100,9 +100,10 @@ function lockRecord(files: string[]): boolean {
       try { fs.writeFileSync(lock, id, { flag: 'wx' }); heldLock = { lock, id }; return true; }
       catch (e) {
         if (!e || (e as NodeJS.ErrnoException).code !== 'EEXIST') break;   // this place takes no lock: the next one
+        // The entry itself is read, never what it links to: a link to nothing is held to the create above and gone to a stat.
         let age = 0;
-        try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { continue; }   // released meanwhile: try again
-        if (age > LOCK_STALE_MS) { try { fs.rmSync(lock, { force: true }); } catch {} continue; }
+        try { age = Date.now() - fs.lstatSync(lock).mtimeMs; } catch { /* released meanwhile: tried again until the deadline */ }
+        if (age > LOCK_STALE_MS) { try { fs.unlinkSync(lock); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') break; } continue; }   // one that cannot go: the next place
         if (Date.now() > deadline) return false;
         pause(15);
       }
@@ -179,7 +180,7 @@ function emit(event: string, extra: { block?: boolean, additionalContext?: strin
   if (keys.length) { const push = (PUSH as EntryPush); push.marks.entered = keys.length === push.pieces.length || [...push.sent, ...keys]; saveMarks(push.files, push.marks); }
 }
 
-// A held read: the next part of the docs `seat` names; false once every entry has come, or once the main session's review
+// A read that brings the next part of the docs `seat` names, as context beside it; false once every entry has come, or once the main session's review
 // run has ended (its record then drops the run, so no later read reads the transcript again).
 function seatHold(ctx: Context, input: HookInput, files: RecordFiles, marks: Marks, seat: SeatDocs, grep: boolean): boolean {
   const docs = (seat.defs.map((d) => readDoc(ctx, d)).filter(Boolean) as Doc[]);
@@ -221,7 +222,7 @@ function main(): void {
   // the session's own scratch (exempt): its id and the harness's scratchpad folder, absent when the session has none
   ctx.sid = typeof input.session_id === 'string' ? input.session_id : '';
   ctx.scratchpad = typeof input.scratchpad_dir === 'string' && path.isAbsolute(input.scratchpad_dir) ? input.scratchpad_dir : '';
-  // The documented examples spell one seat 'agent-abc123' on one event and 'abc123' on another (docs-session.js
+  // The documented examples spell one seat 'agent-abc123' on one event and 'abc123' on another (docs-session-store.mts
   // agentKey), so the prefix is dropped: the start's marks must reach the seat's own Reads.
   const actor = input.agent_id ? String(input.agent_id).replace(/^agent-/, '') : 'main';
   const files = Object.assign(recordFiles(base, input.session_id, member ? `${actor}-m-${member.key}` : actor), { strip: member && RUN_KEYS });
@@ -347,7 +348,7 @@ function main(): void {
     if (FS_DRY_RUN.test(name) && t.dryRun === true) return;
     const written = (FS_COPY.test(name) ? ['destination'] : FS_PATH_KEYS).map((k) => t[k]).filter((p) => typeof p === 'string' && p);
     if (!written.length) return;
-    editTargets = owner && owner.file ? [owner.file] : written.map((p) => path.resolve(cwd, p));
+    editTargets = owner && owner.targets.length ? owner.targets : owner && owner.file ? [owner.file] : written.map((p) => path.resolve(cwd, p));
   } else if (/^mcp__/.test(name) && forgeLib) {
     gitWrite = mcpGitWrite(input);
     if (!gitWrite) return;

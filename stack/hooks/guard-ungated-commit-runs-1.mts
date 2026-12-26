@@ -9,7 +9,6 @@ import { CONSENT_PR, CONSENT_VERB, HISTORY_MOVER, MCP_COMMIT_TOOL, NEVER, commit
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { actText, unopenedAt, xargsReplaces, pushAlone, forgeVerb, topOf, git } from './guard-ungated-commit-steps-1.mts';
 import { pushNamesOtherRefs } from './guard-ungated-commit-steps-3.mts';
-import { readReceipt } from './guard-ungated-commit-steps-4.mts';
 import { barSet, wipPassBranch, wipPassRow } from './guard-ungated-commit-steps-5.mts';
 import { createdPr, createdRelease } from './guard-ungated-commit-receipts.mts';
 const require = createRequire(import.meta.url);
@@ -49,13 +48,14 @@ const PUSH_GATE_ON = !(() => { try { return (require('./hook-prelude.mts') as ty
 ctx.publishMatch = null;
 ctx.askMatch = null;
 ctx.forgeLib = null;
-try { ctx.forgeLib = require(path.join(import.meta.dirname, 'forge.mts')) as typeof import('./forge.mts') as unknown as ForgeLib; } catch { /* an install without it: the git parse alone */ }
+// With no forge reader nothing judges a merge, so the gate throws: the dispatcher asks, and an MCP row's onFailure refuses. So does a
+// reader that throws on a call, below. The publish half alone reads with it.
+if (PUSH_GATE_ON) ctx.forgeLib = require(path.join(import.meta.dirname, 'forge.mts')) as typeof import('./forge.mts') as unknown as ForgeLib;
 ctx.isMcpCall = /^mcp__/.test(String(ctx.payload.tool_name || ''));
 if (ctx.forgeLib || PUSH_GATE_ON) {
   const known = (r: ForgeAct | null) => r && r.strength === 'known' && ctx.forgeLib?.PUBLISH.has(r.concept);
   if (ctx.isMcpCall) {
-    let r: ForgeAct | null = null;
-    try { r = ctx.forgeLib && ctx.forgeLib.classify(ctx.payload); } catch { r = null; }
+    const r: ForgeAct | null = ctx.forgeLib && ctx.forgeLib.classify(ctx.payload);
     const act = `${String(ctx.payload.tool_name).replace(/^mcp__/, '')} ${JSON.stringify(ctx.payload.tool_input || {}).slice(0, 120)}`;
     if (ctx.forgeLib && known(r)) ctx.publishMatch = { index: 0, call: null, git: false, act, forge: (r as ForgeAct) };
     else if (r && r.strength === 'unknown') ctx.askMatch = { ...r, act };
@@ -72,7 +72,7 @@ if (ctx.forgeLib || PUSH_GATE_ON) {
       if (u >= 0) hidden = { at: u, stop: Math.min(ctx.command.length, u + 80), sub: null, argv: [], dirs: [], config: [], configEnv: [], gitDir: null, workTree: null, opaque: true, xargs: false };
     }
     let acts: ForgeAct[] = [];
-    if (!push && ctx.parsed && ctx.forgeLib) { try { acts = ctx.forgeLib.classifyCommand(ctx.command, ctx.gitCwd, { parsed: ctx.parsed }); } catch { acts = []; } }
+    if (!push && ctx.parsed && ctx.forgeLib) acts = ctx.forgeLib.classifyCommand(ctx.command, ctx.gitCwd, { parsed: ctx.parsed });
     const pub = acts.find(known);
     const spanText = (r: ForgeAct) => ctx.command.slice(r.at, r.end).trim().replace(/\s+/g, ' ');
     // Opening a change request from a CLI pushes the current branch when no remote holds it (`gh pr create`: 'a prompt will
@@ -96,10 +96,8 @@ if (ctx.forgeLib || PUSH_GATE_ON) {
 // these are read here once - each needs the receipt even when the push itself moves nothing, and each merge gets its own
 // unseen-head check.
 ctx.chainedPublish = [];
-if (ctx.publishMatch && ctx.publishMatch.git && ctx.forgeLib && ctx.forgeLib.classifyCommand) {
-  try { ctx.chainedPublish = ctx.forgeLib.classifyCommand(ctx.command, ctx.gitCwd, { parsed: ctx.parsed }).filter((a) => a && a.strength === 'known' && ctx.forgeLib!.PUBLISH.has(a.concept)); }
-  catch { ctx.chainedPublish = []; }
-}
+if (ctx.publishMatch && ctx.publishMatch.git && ctx.forgeLib && ctx.forgeLib.classifyCommand)
+  ctx.chainedPublish = ctx.forgeLib.classifyCommand(ctx.command, ctx.gitCwd, { parsed: ctx.parsed }).filter((a) => a && a.strength === 'known' && ctx.forgeLib!.PUBLISH.has(a.concept));
 // The pull request a call opens, whether or not it can push (`--head` names a branch a remote holds).
 ctx.createsPr = PUSH_GATE_ON && ctx.forgeLib ? createdPr(ctx.forgeLib, { mcp: ctx.isMcpCall, payload: ctx.payload, command: ctx.command, cwd: ctx.gitCwd, parsed: ctx.parsed }) : null;
 ctx.createsRelease = PUSH_GATE_ON && !ctx.isMcpCall ? createdRelease(ctx.command, ctx.parsed) : '';
@@ -137,12 +135,6 @@ ctx.root = ctx.callDir(firstAct);
 ctx.gitTop = topOf(ctx, ctx.root);
 if (ctx.projectDir && ctx.gitTop && ctx.gitTop === topOf(ctx, ctx.projectDir)) ctx.root = ctx.projectDir;
 else if (ctx.gitTop) ctx.root = ctx.gitTop;
-// What was untracked when this change started (docs-session.js writes it once per HEAD at session start,
-// root-relative, spelled with core.quotePath=false) is not the change: out of the count and the trivial bar. The record
-// for this HEAD first; a commit made since the session started has none yet, so the newest record stands - a path it lists that is still untracked is still not the change,
-// and one it lists that got committed no longer matters. No record at all - an older install, no SessionStart - is an
-// empty set. Before either: the record this session's first start used, named in `untracked-session-<sid>` (audit
-// 2026-10-10 C09), so a HEAD the session moved never hands it another session's snapshot.
 }
 
 export function entryRun3(ctx: UngatedCommitContext): void {

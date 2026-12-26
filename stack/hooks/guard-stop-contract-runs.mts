@@ -320,7 +320,7 @@ export const nothingPending = (tail: string, closeTail: string) => NOTHING_PENDI
 // run_in_background shell, a Monitor still watching - is a status line: that work's completion notice is what
 // re-invokes the session, so nothing waits on the user. Two such closes were blocked in one orchestrating
 // session (2026-09-29), each naming the agents still running and that their reports would wake it. The
-// SubagentStop branch above asks the same question of a subagent (`reportsBack`); here it is asked of the
+// SubagentStop branch of the command file asks the same question of a subagent (`reportsBack`); here it is asked of the
 // transcript's newest 8MB. A launch is a tool_use whose result says it went to the background (an Agent's
 // `async_launched`, a shell's background task id, a Monitor's task id); it ends when a <task-notification>
 // naming its tool-use id or task id carries a <status> - a Monitor also on its expiry - or a TaskStop names it.
@@ -604,8 +604,9 @@ export const OFFER_TAIL_RE = /\bI (?:can|could) [^.\n]{0,120}\b(?:now|next|from 
 // and a list opening on a ticket 'committed ... waiting for its PR'; the done-close block forced a 'Nothing is waiting
 // on me' retry at 338k). The model's own next move, an approval hand-back or any changing call keeps the close judged.
 export const INFO_PROMPT_RE = /^\s*(?:please\s+|can you\s+|could you\s+)?(?:show|list|explain|describe|summari[sz]e|tell me|give me|walk me through|what|which|how|why|where|who|whose|is|are|was|were|does|do|did|has|have)\b|\?\s*$/i;
-export const READ_ONLY_TOOL_RE = /^(?:Read|Grep|Glob|LS|WebFetch|WebSearch|ToolSearch|TodoWrite|TaskOutput|BashOutput)$|^mcp__.+__(?:find|get|search|list|read|query|resolve|fetch)[\w-]*$/i;
-export const READ_HEAD_RE = /^(?:ls|cat|head|tail|grep|egrep|fgrep|rg|wc|cut|sort|uniq|tr|column|echo|printf|pwd|cd|true|stat|file|du|df|which|whoami|date|uname|tree|jq|diff|cmp|realpath|basename|dirname|nl|awk)$/;
+export const READ_ONLY_TOOL_RE = /^(?:Read|Grep|Glob|LS|LSP|WebFetch|WebSearch|ToolSearch|TodoWrite|TaskOutput|BashOutput|TaskList|TaskGet|ListMcpResourcesTool|ReadMcpResourceTool)$|^mcp__.+__(?:find|get|search|list|read|query|resolve|fetch)[\w-]*$/i;
+// PowerShell's read verbs stand beside the POSIX heads, in the capitals its cmdlets carry: `test-all` is a project script.
+export const READ_HEAD_RE = /^(?:ls|cat|head|tail|grep|egrep|fgrep|rg|wc|cut|sort|uniq|tr|column|echo|printf|pwd|cd|true|stat|file|du|df|which|whoami|date|uname|tree|jq|diff|cmp|realpath|basename|dirname|nl|awk|(?:Get|Select|Measure|Sort|Test|Resolve)-[A-Z][A-Za-z]+|Format-(?:Table|List|Wide|Hex)|Write-(?:Output|Host))$/;
 export const GIT_SAFE_SUB = /^(?:status|log|show|diff|rev-parse|rev-list|ls-files|ls-tree|ls-remote|describe|blame|shortlog|merge-base|cat-file|for-each-ref|show-ref|grep|name-rev|check-ignore|cherry|fetch)$/;
 export const GIT_LIST_FORM: Record<string, RegExp> = { branch: /^(?:--show-current|-[arvl]+|-vv|--all|--remotes|--list|--merged|--no-merged|--no-color)$/, tag: /^(?:-l|--list|-n\d*)$/, remote: /^-v$/ };
 export const GIT_LIST_SUB = /^(?:stash (?:list|show)|worktree list|reflog(?: show)?|remote (?:show|get-url))(?:\s|$)/;

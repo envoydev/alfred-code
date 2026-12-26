@@ -140,7 +140,7 @@ export function withLock<T>(reg: Registry, fn: () => T): { ok: boolean; value?: 
             // A failed stat (released in between, or a dangling link) waits like a held lock: read as infinitely old, it
             // deleted the lock a third process had just taken (final review I1).
             const m = mtimeOf(lock);
-            if (m && Date.now() - m > LOCK_STALE_MS) { remove(lock); continue; }
+            if (m && Date.now() - m > LOCK_STALE_MS) { remove(lock); if (!mtimeOf(lock)) continue; }   // one that cannot go is waited on, then given up
             if (Date.now() >= deadline) return { ok: false };
             sleep(LOCK_RETRY_MS);
         }

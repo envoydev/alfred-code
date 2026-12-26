@@ -8,7 +8,42 @@ import path from 'node:path';
 
 export const RULE_FILES = ['.claude', 'rules'];
 const isFile = (p: string) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
-export const mdFiles = (dir: string) => { try { return fs.readdirSync(dir).filter((f) => f.endsWith('.md') && isFile(path.join(dir, f))).sort(); } catch { return []; } };
+// The rule files under a folder, subfolders included (code.claude.com/docs/en/memory, 'Set up rules'), named from it with '/'.
+// A linked folder is read, as Claude Code reads it: after every folder of the project's own, and each real folder once, so neither a
+// circle nor many links to one folder reads a file again. Every Read, Edit and prompt walks here, in the process of the guards, so
+// the walk has two ends. Past them a rule is in no count and gives no edit-time line; Claude Code loads it all the same.
+const MAX_RULE_FOLDERS = 500;
+const MAX_RULE_FILES = 2000;
+export const mdFiles = (dir: string): string[] =>
+{
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const own = [{ at: dir, rel: '' }];
+    const linked: typeof own = [];
+    let left = MAX_RULE_FOLDERS;
+    for (const list of [own, linked]) for (const { at, rel } of list) // both grow while they are read
+    {
+        if (left-- <= 0 || out.length >= MAX_RULE_FILES) break;
+        let entries: fs.Dirent[];
+        try
+        {
+            const real = fs.realpathSync(at);
+            if (seen.has(real)) continue;
+            seen.add(real);
+            entries = fs.readdirSync(at, { withFileTypes: true });
+        }
+        catch { continue; }
+        for (const e of entries)
+        {
+            const next = { at: path.join(at, e.name), rel: `${rel}${e.name}/` };
+            if (e.name.endsWith('.md') && isFile(next.at)) out.push(rel + e.name);
+            else if (e.isDirectory()) list.push(next);
+            else if (e.isSymbolicLink()) linked.push(next);
+            if (out.length >= MAX_RULE_FILES) break;
+        }
+    }
+    return out.sort();
+};
 
 // What the model is sent of a rule: Claude Code drops the frontmatter and block-level HTML comments, a fenced one
 // kept (code.claude.com/docs/en/memory). Lint check 33 counts the always-on surface with this same function.
@@ -142,23 +177,34 @@ export function descriptionOf(raw: string): string | null
     return value.replace(/[ \t]#.*$/, '').trimEnd();
 }
 
-// The frontmatter's `paths:` as a list: an inline `["a", "b"]`, a scalar or `- item` lines; [] when there is none.
+// One YAML scalar: its quotes off, the ` # comment` after it dropped.
+function scalarOf(raw: string): string
+{
+    const value = raw.trim();
+    const quoted = /^(["'])(.*?)\1[ \t]*(?:#.*)?$/.exec(value);
+    return quoted ? quoted[2] ?? '' : value.replace(/(?:^|[ \t])#.*$/, '').trim();
+}
+
+// The frontmatter's `paths:` as a list: an inline `["a", "b"]` on one line or several, `- item` lines, or a comma-separated
+// string whose braces keep their commas (code.claude.com/docs/en/memory, 'Rule frontmatter reference'); [] when there is none.
 export function pathsOf(text: unknown): string[]
 {
-    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text));
-    const m = fm && /^paths:[ \t]*(.*)((?:\r?\n[ \t]*-.*)*)/m.exec(fm[1] ?? '');
+    const fm = (/^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text)) || [])[1] ?? '';
+    const list = /^paths:[ \t]*\[([\s\S]*?)\][ \t]*(?:#.*)?$/m.exec(fm);
+    if (list) return ((list[1] ?? '').match(/"[^"]*"|'[^']*'|[^,\s][^,]*/g) || []).map(scalarOf).filter(Boolean);
+    const m = /^paths:[ \t]*(.*)((?:\r?\n[ \t]*(?:-.*|#.*|$))*)/m.exec(fm);
     if (!m) return [];
-    const inline = (m[1] ?? '').trim();
-    const list = /^\[(.*)\]$/.exec(inline);
-    const items = !inline ? (m[2] ?? '').split(/\r?\n/).map((l) => l.replace(/^\s*-/, '')) : list ? (list[1] ?? '').match(/"[^"]*"|'[^']*'|[^,]+/g) || [] : [inline];
-    return items.map((s) => s.trim().replace(/^(["'])(.*)\1$/, '$2')).filter(Boolean);
+    const inline = scalarOf(m[1] ?? '');
+    if (inline) return (inline.match(/(?:\{(?:[^{}]|\{[^{}]*\})*\}|[^,])+/g) || []).map((s) => s.trim()).filter(Boolean);
+    return (m[2] ?? '').split(/\r?\n/).filter((l) => /^\s*-/.test(l)).map((l) => scalarOf(l.replace(/^\s*-/, ''))).filter(Boolean);
 }
 
 // A glob as an anchored RegExp, the way Claude Code matches a rule's paths: `**/` any folders, a trailing `/**` all below,
-// `*` and `?` within a segment, `[...]` a class, `{a,b}` (nested too) either, a leading `/` the rule's own folder;
-// null on a negation or an unclosed brace or class.
+// `*` and `?` within a segment, `[...]` a class, `{a,b}` (nested too) either, a leading `/` the rule's own folder, no `/` at
+// all any folder (`*.md`: code.claude.com/docs/en/memory, 'Path-specific rules'); null on a negation or an unclosed brace or class.
 export function pathGlob(glob: unknown): RegExp | null
 {
+    const anyFolder = String(glob).includes('/') ? '' : '(?:.*/)?';
     const g = String(glob).replace(/^\//, '');
     if (g.startsWith('!')) return null;
     let depth = 0;
@@ -182,7 +228,7 @@ export function pathGlob(glob: unknown): RegExp | null
         else if (g[i] === ',' && depth) { re += '|'; i += 1; }
         else { re += (g[i] ?? '').replace(/[.+^$()|\\\]}]/, (c) => `\\${c}`); i += 1; }
     }
-    return depth ? null : new RegExp(`^${re}$`);
+    return depth ? null : new RegExp(`^${anyFolder}${re}$`);
 }
 
 // The KEY LINE of a rule (card 'Layered native rules', 2026-11-23): its first sentence once the frontmatter, every HTML

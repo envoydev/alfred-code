@@ -16,7 +16,7 @@ import { runnerQuote } from './shell-writes-scripts.mts';
 // null when no cwd was given or a cd cannot be followed). `sourced` marks a script run in the CURRENT shell (`.`,
 // `source`, `eval`), whose cds outlive it. A script the reader CANNOT read is not dropped: it is named in the run's
 // `unread` list ({ at, why, path }) and every caller judges it conservatively. The shapes:
-//   - `sh -c '<script>'` (bash, zsh, dash, ksh, fish too), long options and `-o <name>` before the `-c`;
+//   - `sh -c '<script>'` (bash, zsh, dash, ksh, fish too), long options, `-o <name>` and bash's `-O <shopt>` before the `-c`;
 //   - `eval '<words>'`, its words joined;
 //   - a shell with no -c and no script file, reading stdin: a heredoc, a here-string, `< <file>`, or the stage before
 //     its pipe - an `echo`, a `printf` (its format cycled over its arguments, as the builtin does), a `cat <file>` -
@@ -323,7 +323,7 @@ export function stdoutOf(cmd: Cmd, text: string): string {
 }
 export const echoOut = (words: string[]) => echoPrint(words).text;
 export const printfOut = (words: string[]) => printfPrint(words).text;
-// carriedOf's own constants and helpers that use nothing of the function (R7 of the file-splits plan), at module scope so a lift can reach them
+// carriedOf's own constants and the helpers that read nothing of a call's context, so the -carried-steps parts can import them
 export const NAME_WORD = /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))$/;
 // A word's text with its substitutions taken out: what quotes it as a whole, never a quote inside a substitution
 export const outsideSubs = (t: Tok) => {
@@ -333,10 +333,6 @@ export const outsideSubs = (t: Tok) => {
   for (const [off, end] of [...subsIn(t.lex, t.s, t.e)].sort((x, y) => x[0] - y[0])) { out += t.raw.slice(last, off); last = end + 1; }
   return out + t.raw.slice(last);
 };
-// The words a shell splits an expansion into, as a line that reads back the same words: each is literal - no tilde,
-// variable or quote in it is read again, and `;`, `|` or `&` is text - so any word holding one is quoted; a glob still
-// expands on a split word, so `*`, `?` and `[ ]` stay bare
-export const literalWords = (text: unknown) => String(text).split(/[ \t\n]+/).filter(Boolean).map((w) => (/^[\w@%+=:,./*?[\]-]+$/.test(w) ? w : runnerQuote(w))).join(' ');
 export const reaches = (k: Cmd, text: string) => {
   if (stdoutOf(k, text) === 'out') return true;
   shellWritesState.readingsDiffer = true;
@@ -347,6 +343,9 @@ export const lineEnd = (t: string) => (!t || t.endsWith('\n') ? t : `${t}\n`);
 export const LIST_MAX = 1024;
 export const ASSIGNING = new Set(['read', 'readarray', 'mapfile', 'getopts', 'declare', 'typeset', 'local', 'export', 'readonly', 'unset', 'let', 'vared', 'coproc', 'zparseopts', 'zstyle', 'zformat', 'strftime', 'sysread', 'getln', 'zregexparse', 'pcre_match']);
 export const SOURCING = new Set(['eval', 'source', '.']);
+// One of the words a shell splits an expansion into, spelled so a line reads back the same word: it is literal - no tilde,
+// variable or quote in it is read again, and `;`, `|` or `&` is text - so a word holding one is quoted; a glob still
+// expands on a split word, so `*`, `?` and `[ ]` stay bare
 export const fieldWord = (w: string) => (/^[\w@%+=:,./*?[\]-]+$/.test(w) ? w : runnerQuote(w));
 // `$'...'`: bash's and zsh's C-style string, its escapes read (\c ends it)
 export const ansiC = (src: string, i: number) => {

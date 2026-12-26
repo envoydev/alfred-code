@@ -18,6 +18,7 @@ interface Layout
     workspaceOn(opts: { env: Env; projectRoot: string }): boolean;
     workspaceChain(projectRoot: string, opts: { env: Env }): { members: Member[] };
     chainProjectOf(projectRoot: string): string;
+    readText(file: string): string;
 }
 const layout = layoutModule as unknown as Layout;
 
@@ -35,8 +36,13 @@ const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typ
 export function readFile(file: string): FileRead
 {
     let data: unknown;
-    try { data = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); }
-    catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { state: 'absent', hosts: {}, problems: [] }; }
+    try { data = JSON.parse(layout.readText(file)); }
+    catch (e)
+    {
+        const { code } = e as NodeJS.ErrnoException;
+        if (code === 'ENOENT') return { state: 'absent', hosts: {}, problems: [] };
+        if (code) return { state: 'garbage', hosts: {}, problems: [`cannot be read (${code}) - the file is ignored`] };
+    }
     if (!isObject(data)) return { state: 'garbage', hosts: {}, problems: ['not JSON - the file is ignored'] };
     const out: FileRead = { state: 'ok', hosts: {}, problems: [] };
     const rowsOf = (value: unknown, at: string): [string, unknown][] => (isObject(value) ? Object.entries(value) : (out.problems.push(`${at}: not an object - skipped`), []));
@@ -72,7 +78,7 @@ export function entries({ start, env = process.env, host }: { start: string; env
         for (const kind of from === 'here' ? KINDS : ['agents'])
             for (const [name, model] of Object.entries((read.hosts[host] || {})[kind] || {}))
                 if (!out.applied.some((row) => row.kind === kind && row.name === name)) out.applied.push({ kind, name, model, from });
-        out.problems.push(...read.problems.filter((text) => from === 'here' || /^([a-z]+\.agents[.:]|not JSON)/.test(text)).map((text) => ({ from, text })));
+        out.problems.push(...read.problems.filter((text) => from === 'here' || /^([a-z]+\.agents[.:]|not JSON|cannot be read)/.test(text)).map((text) => ({ from, text })));
     }
     return out;
 }

@@ -10,7 +10,8 @@ import * as rulesSession from '../stack/hooks/rules-session-command.mts';
 import { injectedRuleText } from '../scripts/always-on-surface.mts';
 import { MARKER as NATIVE_MARKER } from '../scripts/install/native-rules-constants.mts';
 import { mdcText } from '../scripts/install/cursor-rules/text.mts';
-import { cursorCopyHeld } from '../stack/hooks/rules-session-read.mts';
+import { pathToFileURL } from 'node:url';
+import { cursorCopyHeld, mdFiles } from '../stack/hooks/rules-session-read.mts';
 
 // No inherited stack env, entrypoint or project dir, and the suite fails on a stray write (hook-test-env.mts).
 isolateHookSuite();
@@ -1424,4 +1425,63 @@ test('hook: a child\'s marked copies stand the child down, the root\'s member te
     assert.ok(!child.includes('M-ROOT-SAME') && !child.includes('M-API-OWN'), child);
     const root = part(t.root, 1, CURSOR_START);
     assert.ok(root.includes('M-ROOT-SAME') && root.includes('M-API-OWN'), root);
+});
+
+// Hooks audit 2026-12-25 batch 9: a user's own rule file is read here too, in each form the memory page gives.
+test('pathsOf: a comma-separated string, comments, blank lines and a list over several lines', () =>
+{
+    const { pathsOf } = loader();
+    const of = (paths: string): string[] => pathsOf(`---\n${paths}\n---\nx`);
+    assert.deepStrictEqual(of('paths: src/**, tests/**'), ['src/**', 'tests/**']);
+    assert.deepStrictEqual(of('paths: "src/**/*.{ts,tsx}, lib/{a,{b,c}}/**"'), ['src/**/*.{ts,tsx}', 'lib/{a,{b,c}}/**'], 'a comma in braces stays');
+    assert.deepStrictEqual(of('paths:\n  - "src/**"  # api\n  # more\n\n  - tests/** # t\nother: x\n'), ['src/**', 'tests/**']);
+    assert.deepStrictEqual(of('paths: ["src/a/**", "src/**/*.{ts,tsx}"] # both'), ['src/a/**', 'src/**/*.{ts,tsx}']);
+    assert.deepStrictEqual(of('paths: [\n  "src/**",\n  \'src/[ab].ts\'\n]\nother: [x]'), ['src/**', 'src/[ab].ts']);
+    assert.deepStrictEqual(pathsOf('---\r\npaths:\r\n  - src/** # api\r\n\r\n  - "b/**"\r\n---\r\nx'), ['src/**', 'b/**'], 'CRLF');
+    assert.deepStrictEqual(of('paths:\ndescription: x - y'), []);
+});
+
+test('pathGlob: a pattern with no slash matches in any folder, a leading slash keeps it at the top', () =>
+{
+    const { pathGlob } = loader();
+    const m = (glob: string, file: string) => pathGlob(glob)?.test(file);
+    assert.ok(m('*.md', 'a.md') && m('*.md', 'docs/x/a.md') && m('package.json', 'apps/api/package.json'));
+    assert.ok(m('/*.md', 'a.md') && !m('/*.md', 'docs/a.md'));
+    assert.ok(!m('package.json', 'apps/my-package.json') && !m('src/*.ts', 'x/src/a.ts'));
+});
+
+test('mdFiles: a rule in a subfolder of .claude/rules counts, as Claude Code loads it, and a folder named x.md does not', () =>
+{
+    const dir = path.join(tree({ '.claude/rules/a.md': 'a', '.claude/rules/web/b.md': 'b', '.claude/rules/web/note.txt': 'n' }), '.claude', 'rules');
+    fs.mkdirSync(path.join(dir, 'x.md'));
+    assert.deepStrictEqual(mdFiles(dir), ['a.md', 'web/b.md']);
+    assert.deepStrictEqual(mdFiles(path.join(dir, 'none')), []);
+});
+
+test('mdFiles: links that lead back to the folder end, and a linked folder is read', () =>
+{
+    const root = tree({ '.claude/rules/a.md': 'a', 'shared/b.md': 'b', 'shared/deep/c.md': 'c' });
+    const dir = path.join(root, '.claude', 'rules');
+    for (const [name, to] of [['one', dir], ['two', dir], ['shared', path.join(root, 'shared')]] as const) fs.symlinkSync(to, path.join(dir, name), 'junction');
+    // in a process of its own: a walk that does not end holds no test run
+    const file = pathToFileURL(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'rules-session-read.mts')).href;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { mdFiles } from ${JSON.stringify(file)}; console.log(JSON.stringify(mdFiles(process.argv[1])));`, dir], { encoding: 'utf8', timeout: 10_000 });
+    assert.strictEqual(r.signal, null, 'the walk ends');
+    assert.deepStrictEqual(JSON.parse(r.stdout), ['a.md', 'shared/b.md', 'shared/deep/c.md']);
+});
+
+test('mdFiles: each real folder is read once, the project\'s own before a linked one, and the walk has an end', () =>
+{
+    const root = tree({ '.claude/rules/a/one.md': '1', '.claude/rules/zz/real.md': 'r', 'shared/b.md': 'b' });
+    const dir = path.join(root, '.claude', 'rules');
+    for (let k = 0; k < 30; k++) fs.symlinkSync(path.join(dir, 'a'), path.join(dir, `l${k}`), 'junction');
+    assert.deepStrictEqual(mdFiles(dir), ['a/one.md', 'zz/real.md'], 'a folder behind many links');
+    // a link into a tree of more folders than the walk reads hides neither the project's own rules nor the link beside it
+    for (let k = 0; k < 510; k++) fs.mkdirSync(path.join(root, 'big', `d${k}`), { recursive: true });
+    fs.symlinkSync(path.join(root, 'big'), path.join(dir, 'aa'), 'junction');
+    fs.symlinkSync(path.join(root, 'shared'), path.join(dir, 'team'), 'junction');
+    assert.deepStrictEqual(mdFiles(dir), ['a/one.md', 'team/b.md', 'zz/real.md'], 'a link into a large tree');
+    fs.mkdirSync(path.join(root, 'many'));
+    for (let k = 0; k < 2010; k++) fs.writeFileSync(path.join(root, 'many', `f${k}.md`), 'x');
+    assert.strictEqual(mdFiles(path.join(root, 'many')).length, 2000, 'the end on files');
 });

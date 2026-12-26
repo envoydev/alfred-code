@@ -5,13 +5,13 @@ import type { GitRead, Payload } from './guard-catastrophic-rm-types.mts';
 import { reader } from './guard-catastrophic-rm-base.mts';
 
 
-// A recursive flag: --recursive, a short cluster of rm's own letters containing r/R (-r, -R, -rf,
-// -fr, -Rf, -rfv), or PowerShell's -Recurse and its prefixes. --force alone never recurses - and
+// A recursive flag: --recursive (GNU takes any prefix of it), a short cluster of rm's own letters containing r/R (-r, -R,
+// -rf, -fr, -Rf, -rfv, and BSD's -rfP, -rfx, -rfW), or PowerShell's -Recurse and its prefixes. --force alone never recurses - and
 // PowerShell's -Force is one word, not a cluster: read as letters it carried an r, so `rm -Force *`
 // was judged a recursive wipe.
 function hasRecursive(args: string[]): boolean
 {
-    return args.some(t => t === '--recursive' || (/^-[fiIrRdv]+$/.test(t) && /[rR]/.test(t))
+    return args.some(t => /^--r[a-z]*$/.test(t) || (/^-[fiIrRdvPWx]+$/.test(t) && /[rR]/.test(t))
         || /^-rec(?:u(?:r(?:se?)?)?)?(?::\$true)?$/i.test(t));
 }
 
@@ -119,6 +119,7 @@ export function isCatastrophic(tok: string): boolean
         || t === '$HOME' || t === '${HOME}' || t === '$HOME/*' || t === '${HOME}/*'
         || t === '$PWD' || t === '${PWD}' || t === '$PWD/*' || t === '${PWD}/*'
         || t === '*' || t === './*' || t === '.' || t === '..' || t === '../*'
+        || /^(?:(?:~|\$HOME|\$\{HOME\}|\$PWD|\$\{PWD\})\/)?(?:\*\*|\.\*)$/.test(t) // `.*` holds .git, and `**` is `*`
         || t === '.git' || (t.endsWith('/.git') && !t.includes('$'));                 // the commits, stashes and reflog; a variable path is not judged
 }
 
@@ -143,11 +144,31 @@ function commandOf(seg: string): { cmd: string, args: string[] }
     return { cmd: tokens[i] || '', args: tokens.slice(i + 1) };
 }
 
-// The path arguments of a delete or a listing: not a flag, not a pattern parameter's value.
-const pathArgs = (args: string[]): string[] => args.filter((a, k) => !a.startsWith('-') && !(k > 0 && VALUE_PARAMS.test(args[k - 1] as string)));
+// PowerShell reads `a, b` and `a,b` as one argument of two items: the words a comma joins are put together, then split.
+const LIST_ITEM_RE = /(?:"[^"]*"|'[^']*'|[^,])+/g;
+function commaJoined(args: string[]): string[]
+{
+    const out: string[] = [];
+    for (const arg of args)
+    {
+        const last = out.at(-1);
+        if (last !== undefined && (last.endsWith(',') || arg.startsWith(','))) out[out.length - 1] = last + arg;
+        else out.push(arg);
+    }
+    return out;
+}
+// The path arguments of a delete or a listing: not a flag, not a pattern parameter's value. PowerShell's list items are
+// judged beside the words as they stand, so reading the list only ever adds a path.
+const namedPaths = (words: string[]): string[] => words.filter((a, k) => !a.startsWith('-') && !(k > 0 && VALUE_PARAMS.test(words[k - 1] as string)));
+function pathArgs(args: string[], powershell: boolean = false): string[]
+{
+    const paths = namedPaths(args);
+    return powershell ? [...paths, ...namedPaths(commaJoined(args)).flatMap((a) => a.match(LIST_ITEM_RE) ?? [])] : paths;
+}
 
-// find's own leading options, before the start points (`-D` takes a value).
-const FIND_LEAD = /^-(?:H|L|P|O\d*)$/;
+// find's own leading options, before the start points (`-D` takes a value; -E, -X, -s and a cluster with -d or -x are BSD's;
+// a lone -d or -x is left to the filters below, which ask).
+const FIND_LEAD = /^-(?:(?![dx]$)[EHLPXdsx]+|O\d*)$/;
 // Expression words that do not narrow what find walks - traversal and depth options, the type test (every
 // file of a kind is still the tree's content), the print actions and `-prune` / `-quit` (actions, not tests;
 // `-delete` turns on `-depth`, under which `-prune` does nothing). `-mindepth 1` keeps the start point itself
@@ -353,7 +374,7 @@ export function isCatastrophicRm(command: string, powershell: boolean = false): 
     if (/\$\(|[<>]\(|`/.test(command) && substitutionBodies(command, powershell).some((body) => isCatastrophicRm(body, powershell))) return true;
     // Split a compound command (`a && rm -rf / ; b`) into segments so each delete is inspected on its own;
     // the separators are kept (odd indexes) so a pipe can hand its listing to the remove after it.
-    // Best-effort: subshell/expansion forms fall through to allow.
+    // Best-effort: a target the shell computes falls through to allow.
     const parts = splitOutsideMessages(reader().groupsAsCuts(command)); // a subshell or group's parens are cuts
     for (let k = 0; k < parts.length; k += 2)
     {
@@ -384,14 +405,14 @@ export function isCatastrophicRm(command: string, powershell: boolean = false): 
             continue;
         }
 
-        const paths = pathArgs(args);
+        const paths = pathArgs(args, powershell);
         if (!paths.length && k >= 2 && parts[k - 1] === '|')
         {
             const lister = commandOf(parts[k - 2] as string);
             if (LISTERS.has(lister.cmd.toLowerCase()) && (hasRecursive(args) || hasRecursive(lister.args))
                 && !lister.args.some((a) => VALUE_PARAMS.test(a)))
             {
-                const targets = pathArgs(lister.args);
+                const targets = pathArgs(lister.args, powershell);
                 if (wipes(targets.length ? targets : ['.'])) return true;
             }
             continue;

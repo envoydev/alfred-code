@@ -1,7 +1,7 @@
 // guard-config-protection.js - PreToolUse (Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor, and a filesystem
-// server's write_file / edit_file / move_file / append_file / copy_file under any registration name - SYS-02, below).
+// server's write_file / edit_file / move_file / append_file / copy_file under any registration name - SYS-02, guard-config-protection-switches.mts).
 // Two checks, on every route and under every stand-down: a write that switches a PROTECTIVE guard off asks the user
-// (SYS-01, below), and so does a write to a project rule source or the workspace file (THE RULE STORE, below). The
+// (SYS-01, guardOffShell and guardOffFile), and so does a write to a project rule source or the workspace file (THE RULE STORE, below). The
 // lint-config judge that shared this file - a change to an existing lint, format or strictness config, and the
 // CONFIG-EDIT-ALLOW receipt that opened one - left in complexity stage 1 (B11): 0 fires in 442 sessions.
 // So `guard-config-protection` in the hooks off-list, and the old ALFRED_CODE_CONFIG_PROTECT=0, switch nothing off.
@@ -26,7 +26,7 @@ const require = createRequire(import.meta.url);
 // this hook running - envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour) the same
 // way.
 guardConfigProtectionState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
-// The stand-downs are read (the prelude's gate contract, which hook-prelude.test.mts holds every hook to) and none is
+// The stand-downs are read (the prelude's gate contract, which tests/hook-prelude-setup.test.mts holds every hook to) and none is
 // applied: the guard switch-off half (SYS-01, below) holds under every one of them. R86: a repo never set up gets no
 // block row from that half.
 let off = false;

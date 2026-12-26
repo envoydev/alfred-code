@@ -127,8 +127,8 @@ export const ARCH_RENAME = Object.freeze({
     references: 'references', history: 'history',
 });
 // Which file is the project's run book (the project split, 2026-10-29): the new name, else the old one an install not
-// yet updated holds, else the new name (nothing captured yet). One home for the code's readers; docs-command.mts
-// re-exports it, and awareness-state-command.mts keeps its own two-name list, held to this one by a test.
+// yet updated holds, else the new name (nothing captured yet). One home for the code's readers; layout.mts
+// re-exports it, and capture-awareness's awareness-constants.mts keeps its own two-name list, held to this one by a test.
 export function runBookKey(docsDir: string): string
 {
     const has = (key: string) => exists(path.join(docsDir, 'awareness', `${key}.md`));

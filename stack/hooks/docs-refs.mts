@@ -13,6 +13,12 @@ import { notOwnedOf } from './docs-watch.mts';
 import { parse, sections } from './docs-read.mts';
 import { outgrownFiles } from './docs-files.mts';
 
+// The Known ceilings register only grows: the build closes append rows and the capture carries them row for row, so the
+// section passed its size cap and stayed there (audit 2026-10-20 C27, 5e550093: 10,171 chars). A row is CLOSED when its
+// revisit cell opens on lifted / closed / resolved / done (the build that lifted it marks it so). `ceilings` lists them;
+// `--prune` moves them to history/known-ceilings-closed.md (history, never read at orientation) and rewrites the section
+// without them. A row whose where path (one holding a '/') is gone is only named STALE, never moved: a rename or a move
+// in a refactor leaves the shortcut in the code, so the row is re-anchored or marked by whoever knows.
 function ceilingRows(ctx: DocsCtx): { s: Section, lines: string[], header: string, rows: CeilingRow[] } | null {
   const file = path.join(ctx.DOCS, mapNames(mapDomain(ctx)).map);
   const s = allSections(ctx).find((x) => x.file === file && x.id === `${key(file)}#${KNOWN_CEILINGS}`);
@@ -64,6 +70,10 @@ export function ceilings(ctx: DocsCtx, pruneRows?: boolean): CeilingsResult {
   return { closed, stale, total: r.rows.length, moved: closed.length, wrote: res.wrote, history: h.wrote };
 }
 
+// One section as the finish ask needs it: the heading a person would say it by, where it lives, its first sentence,
+// and the hash a later `set --expect` refuses a stale rewrite against. Takes a ref (bare or <domain>/<file>#<id>),
+// not a bare section id directly - a section's own id never carries a domain, so a domain-qualified ref must be
+// routed through findFile like every other reader before it can be matched against one.
 export function askRef(ctx: DocsCtx, ref: unknown) {
   const [fileKey, sec] = String(ref).split('#');
   if (!sec) return null;
@@ -86,7 +96,7 @@ export function askRef(ctx: DocsCtx, ref: unknown) {
 
 // A section in a file the DOMAIN declares notOwned - askRef's opposite number: that file carries no
 // parsed sections at all (notOwnedOf excludes it from domainFiles, which is the one mechanism that
-// makes the write refusal hold at every path - see set() above), so there is nothing for allSections()
+// makes the write refusal hold at every path - see set() in docs-write.mts), so there is nothing for allSections()
 // to have found. This reads the file directly, off mainline only, for QUOTING alone: nothing here is a
 // write path, and a protected file is never served from a branch overlay (nothing here is allowed to
 // write one - an overlay predating the notOwned declaration is the separate, already-handled orphan
@@ -128,7 +138,7 @@ export function toc(ctx: DocsCtx, fileKey: unknown): string {
   try { file = findFile(ctx, fileKey); } catch (e) { return messageOf(e); }
   if (!file) return `no such doc file: ${fileKey}. Known: ${docFiles(ctx).map((a) => knownKey(ctx, a)).join(', ')}`;
   const secs = sections(ctx, file);
-  if (!secs.length) return `${key(file)} has no headings (${fs.statSync(file).size} chars)`;
+  if (!secs.length) return `${key(file)} has no headings (${fs.readFileSync(file, 'utf8').length} chars)`;
   return secs.map((s) => `${s.id}  ${'  '.repeat(s.level - 2)}${s.heading} (${s.chars} chars)${s.overrideOf ? (s.conflict ? ' [this branch, CONFLICT]' : ' [this branch]') : ''}`).join('\n');
 }
 

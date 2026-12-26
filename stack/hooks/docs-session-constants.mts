@@ -15,8 +15,9 @@ export const RUNS_KEPT = 50;
 export const RUN_TIMEOUT_DEFAULT_MS = 120000;
 export const RUN_TIMEOUT_MAX_MS = 600000;
 export const RUN_SLACK_MS = 2000;
-// A run that outlives its call: a PowerShell job, a command sent to the background with an `&`, nohup, setsid.
-export const BACKGROUND_COMMAND = /\bStart-Job\b|-AsJob\b|(?:^|[^&>|\s])\s*&(?![&>])|\b(?:nohup|setsid)\b/i;
+// A run that outlives its call: a PowerShell job, a command sent to the background with an `&`, nohup, setsid. An `&` that
+// opens a statement is PowerShell's call operator (`& "C:\tools\gen.exe"`), which waits for its program.
+export const BACKGROUND_COMMAND = /\bStart-Job\b|-AsJob\b|[^&<>|;\s{(=][ \t]*&(?![&>])|\b(?:nohup|setsid)\b/i;
 // The system folders a read verb is run from by its full path (`/usr/bin/grep`): the folder is dropped before the read test.
 export const SYSTEM_BIN = /^\/(?:usr\/(?:local\/)?|opt\/homebrew\/)?s?bin\//;
 // Claude Code's own limits for a shell call: the default and the cap come from these variables when they are set.

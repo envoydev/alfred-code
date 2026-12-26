@@ -217,6 +217,8 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
         if (loaded)
         {
             if (loaded.ran) await loaded.ran;
+            // an empty command file loads with nothing in it: the guard is as good as missing
+            else if (code && !Object.keys(loaded).length && !saved.read(code, 'utf8').trim()) result.missing = true;
         }
         else
         {

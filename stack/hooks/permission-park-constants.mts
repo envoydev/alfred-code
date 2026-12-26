@@ -105,7 +105,7 @@ export const SHELL_BAD_CHARS = /[<>`$]/;
 // `$?` is blanked inside a double quote only, must follow a space there and end at a space or the closing quote.
 export const NULL_REDIRECT = /(^|\s|(?<=\d))(?:2>\/dev\/null|&>\/dev\/null|>\/dev\/null|2>&1)(?=$|\s|;|\||&&|\))/g;
 export const EXIT_STATUS = /(^|\s)\$\?(?=$|\s|["'])/g;
-export const PREFIX_ASSIGN = /(^|[;&|(\n]\s*)[A-Za-z_][A-Za-z0-9_]*=/;
+export const PREFIX_ASSIGN = /(?:^\s*|[;&|(\n][^\S\n]*)(?:[!{][^\S\n]+)*[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]\s]*\])?\+?=/;
 export const TEE_WORD = /\btee\b/;
 export const LINE_JOIN = /\\\r?\n/;
 export const COMMAND_MAX = 64 * 1024;

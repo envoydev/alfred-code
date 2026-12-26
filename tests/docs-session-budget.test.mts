@@ -180,3 +180,37 @@ test('a fast checkout keeps the full start block and writes no slow row', { skip
     assert.deepStrictEqual(slowRows(r, sid), []);
   } finally { r.rm(); }
 });
+
+// Hooks audit 2026-12-25 batch 9: a git call cut at its timeout answered nothing, and two readers took it for 'no'.
+function hangingGit(verb: string): { env: Record<string, string>; rm: () => void } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanging-git-'));
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\ncase " $* " in *" ${verb} "*) sleep 7 </dev/null >/dev/null 2>&1 ;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  return { env: { PATH: `${dir}${path.delimiter}${process.env.PATH}` }, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('a stranded docs root git could not be asked about in time stays, and one git does not track is folded', { skip }, () => {
+  const r = repo({ docsPath: '.alfred/docs', files: { '.claude/docs/docs-log.jsonl': '{}\n' }, docs: { 'references/patterns.md': PATTERNS } });
+  const git = hangingGit('ls-files');
+  const start = { hook_event_name: 'SessionStart', session_id: 'budget-stranded-1', source: 'startup' };
+  try {
+    claudeHook(r, start, { ...git.env, ALFRED_CODE_DOCS_PATH: '.alfred/docs' });
+    assert.ok(r.exists('.claude/docs/docs-log.jsonl'), 'the tracked file is not folded away');
+    r.git('rm', '-q', '--cached', '.claude/docs/docs-log.jsonl');
+    claudeHook(r, { ...start, session_id: 'budget-stranded-2' }, { ALFRED_CODE_DOCS_PATH: '.alfred/docs' });
+    assert.ok(!r.exists('.claude/docs/docs-log.jsonl'), 'an untracked one is');
+  } finally { git.rm(); r.rm(); }
+});
+
+test('a start that could not read HEAD in time records no untracked list under the unborn key', { skip }, () => {
+  const r = repo({ docsPath: '.alfred/docs', files: { 'src/a.cs': 'a\n' }, docs: { 'references/patterns.md': PATTERNS } });
+  const git = hangingGit('rev-parse');
+  try {
+    r.write('src/new.cs', 'n\n');
+    claudeHook(r, { hook_event_name: 'SessionStart', session_id: 'budget-head-1', source: 'startup' }, { ...git.env, ALFRED_CODE_DOCS_PATH: '.alfred/docs' });
+    assert.ok(!r.exists('.alfred/state/sessions/untracked-at-start-unborn'));
+    r.git('update-ref', '-d', 'HEAD');
+    claudeHook(r, { hook_event_name: 'SessionStart', session_id: 'budget-head-2', source: 'startup' }, { ALFRED_CODE_DOCS_PATH: '.alfred/docs' });
+    assert.match(r.read('.alfred/state/sessions/untracked-at-start-unborn'), /^src\/new\.cs$/m, 'a repository with no commit still records it');
+  } finally { git.rm(); r.rm(); }
+});

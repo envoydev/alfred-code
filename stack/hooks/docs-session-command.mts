@@ -184,7 +184,7 @@ function budgeted(docs: Docs): Docs {
   docsSessionState.DOCS = docs;
   return docs;
 }
-// One probe row for a run past SLOW_MS or cut by the budget: the script, the event and each phase's ms.
+// What slowRow (docs-session-start.mts) reads for its one probe row of a slow run or one the budget cut.
 docsSessionState.RUN = null;
 docsSessionState.DOCS = null;
 // The agent that made a change is the only context that knows why it was made - the main session usually does not -
@@ -220,7 +220,8 @@ const SUMMARY_LAST = [
 // Work this session launched that is still out at Stop, from the harness's own registry - the Stop payload's
 // `background_tasks` (code.claude.com/docs/en/hooks, 'Stop input': empty when nothing is in flight; the stop contract
 // reads the same field). Any unsettled entry counts: a watch that resumes the build is the pause this defers for. No
-// registry in the payload (an older Claude Code) reads as none, the old behaviour.
+// registry in the payload (an older Claude Code) reads as none, the old behaviour. (The reader is liveBackgroundWork in
+// docs-session-finish.mts.)
 const MAX_DEFERS = 3;
 // A code or architecture preference entry whose Scope: reaches no file (D4 of the docs-watch spec): the capture's own
 // reader decides (preferences.js deadScopes, beside these hooks where preferences-session.js finds it). The user's words

@@ -83,8 +83,8 @@ export function codeParts(ctx: Context, needs: Need[], room: number, fullRoom: b
   return { parts, named, later, laterRel, marks, used: parts.reduce((k, p) => k + p.length + 1, 0) };
 }
 
-// The edit hold's text (`change`), a seat's or a reviewing session's read hold (`read`), a review skill's hold
-// (`review`), or a design load's hand-over (`design`): the same parts, worded for the work it does; `kind` names the docs a
+// The edit hold's text (`change`), or the context beside a seat's or a reviewing session's read (`read`), a review skill's
+// call (`review`) or a design load (`design`): the same parts, worded for the work it does; `kind` names the docs a
 // seat was handed. A design load is no hold, so nothing comes with a retry: it marks only what it pasted whole and names
 // the rest, which the first scoped edit still hands over.
 export function codeReason(ctx: Context, needs: Need[], targets: string[], room: number, fullRoom: boolean, mode: 'change' | 'read' | 'review' | 'design' = 'change', kind: string = 'code'): { text: string, marks: string[], used: number } {

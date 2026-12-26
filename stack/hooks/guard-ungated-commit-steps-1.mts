@@ -284,10 +284,10 @@ function projectOf(ctx: UngatedCommitContext, f: string) {
 export function pushTouchedProjects(ctx: UngatedCommitContext) {
   let files: string[] = [];
   // A read the budget cut off is no 'no projects': the timeout goes up to the retry refusal, as the commit half's reads do.
-  try { files = git(ctx, 'diff @{u}..HEAD --name-only').split('\n').filter(Boolean); }
+  try { files = git(ctx, '-c core.quotePath=false diff @{u}..HEAD --name-only').split('\n').filter(Boolean); }
   catch (e) {
     if (ctx.gitTimedOut(e)) throw e;
-    try { files = git(ctx, 'log --name-only --format= HEAD --not --remotes').split('\n').filter(Boolean); } catch (e2) { if (ctx.gitTimedOut(e2)) throw e2; files = []; }
+    try { files = git(ctx, '-c core.quotePath=false log --name-only --format= HEAD --not --remotes').split('\n').filter(Boolean); } catch (e2) { if (ctx.gitTimedOut(e2)) throw e2; files = []; }
   }
   const pre = docsPrefix(ctx);
   // ab-HO3: what an act never commits is no project either - the data root's state/ and statistics/ beside the docs root

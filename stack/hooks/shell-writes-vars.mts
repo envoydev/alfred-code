@@ -17,9 +17,9 @@ import { anchorer } from './shell-writes-words.mts';
 // expands through here (the rm, cross-project and secret guards each kept a partial copy: HOME but no PWD, `~` only).
 // shellVars(P, opts): P is parseShell's result; `opts.cwd` the shell's start directory, `opts.home` (default the account
 // home), `opts.project` ($CLAUDE_PROJECT_DIR), `opts.regions` ([{ from, to, cwd }], gitText's carried scripts, each
-// starting from its own directory). Returns { expand(word, at), valueOf(name, at), pwdAt(at) }.
+// starting from its own directory). Returns { expand(word, at), valueOf(name, at), literalOf(name, at), eventOf(name, at), pwdAt(at) }.
 const VAR_BINDERS = [
-  /\bfor\s+([A-Za-z_]\w*)\s+in\b/g,/\bselect\s+([A-Za-z_]\w*)\s+in\b/g, /\b([A-Za-z_]\w*)\+=/g, /\blet\s+([A-Za-z_]\w*)/g,
+  /\bfor\s+([A-Za-z_]\w*)\s+in\b/g, /\bselect\s+([A-Za-z_]\w*)\s+in\b/g, /\b([A-Za-z_]\w*)\+=/g, /\blet\s+([A-Za-z_]\w*)/g,
   /\(\(\s*([A-Za-z_]\w*)/g, /\bgetopts\s+\S+\s+([A-Za-z_]\w*)/g, /\bprintf\s+-v\s+([A-Za-z_]\w*)/g,
 ];
 const READ_WORDS = /\b(?:read|mapfile|readarray)\b([^;&|\n]*)/g;

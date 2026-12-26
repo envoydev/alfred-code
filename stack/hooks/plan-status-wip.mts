@@ -25,7 +25,9 @@ export const isSecretName = (rel: string): boolean => SECRET_NAME_RE.test(rel);
 
 const FILES_LINE_RE = /^\s*[-*]\s*files:[ \t]*(.*)$/i;
 const NESTED_ITEM_RE = /^\s{2,}[-*]\s+(.+)$/;
-const PATH_WORD_RE = /^`?([^`\s]+)`?/;
+// One path of a card's line, with the mark after it and the comma that leads to the next: a backticked one whole, else the words
+// up to the card's own mark, else one word.
+const CARD_PATH_RE = /^\s*(?:`([^`]+)`|`?([^`,\s]+(?: (?!- )[^`,\s]+)*?)(?=\s*\((?:create|modify)\b)|`?([^`,\s]+)`?)\s*(?:\([^)]*\))?\s*(,)?/;
 
 // A path in `now` and not in `start` moves. In both with another hash it moves and is mixed: the task changed text that was
 // dirty before it began. In `start` and not in `now` the task cleaned it, which is mixed too and moves nothing. An equal
@@ -57,8 +59,22 @@ function cleanPath(word: string): string | null
     return slashed;
 }
 
+// The paths of one entry: parted by commas, and what follows the last one is its note.
+function entryPaths(item: string): string[]
+{
+    const out: string[] = [];
+    for (let rest = item; ;)
+    {
+        const m = CARD_PATH_RE.exec(rest);
+        if (!m) return out;
+        const clean = cleanPath((m[1] ?? m[2] ?? m[3] ?? '').trim());
+        if (clean !== null) out.push(clean);
+        if (!m[4]) return out;
+        rest = rest.slice(m[0].length);
+    }
+}
 // The `- files:` entries of a plan card: one `- files: <path> (create | modify) - why` line each, or a `- files:` line over
-// an indented list. Only the first word of an entry is the path.
+// an indented list.
 export function cardPaths(card: string | null): string[]
 {
     const out: string[] = [];
@@ -70,9 +86,7 @@ export function cardPaths(card: string | null): string[]
         const listed: string | null = !head && nested ? NESTED_ITEM_RE.exec(line)?.[1] ?? null : null;
         const item: string | null = head ? inline : listed;
         nested = head ? !inline.trim() : nested && listed !== null;
-        const word = item === null ? null : PATH_WORD_RE.exec(item.trim());
-        const clean = word ? cleanPath(word[1] ?? '') : null;
-        if (clean !== null) out.push(clean);
+        if (item !== null) out.push(...entryPaths(item));
     }
     return out;
 }

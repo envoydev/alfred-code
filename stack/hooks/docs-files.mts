@@ -145,18 +145,26 @@ export function verifyBlock(ctx: DocsCtx): string[] {
   if (!fs.existsSync(ctx.BLOCK_FILE)) return [`no ${path.basename(ctx.BLOCK_FILE)}: sessions start with no map`];
   const block = fs.readFileSync(ctx.BLOCK_FILE, 'utf8');
   const ids = new Set(allSections(ctx).map((s) => s.id));
-  for (const ref of [...new Set(block.match(/[\w.-]+#[\w-]+/g) || [])]) {
+  // 'C#14', 'F#-first' and 'J#' are languages, not sections.
+  for (const ref of [...new Set(block.match(/(?<![\w.-])(?![CFJ]#)[\w.-]+#[\w-]+/g) || [])]) {
     if (!ids.has(ref)) problems.push(`points at a section that does not exist: ${ref}`);
   }
   // A path the block names must exist. '<Area>' style placeholders and globs stand for any one segment. Matched from
-  // a path's FIRST segment only: inside `web/src/main.ts` the tail `src/main.ts` is not a path the block names.
-  for (const raw of [...new Set(block.match(/(?<![\w./-])(?:src|tests|contracts|docs|scripts)\/[\w./<>*-]*/g) || [])]) {
-    const p = raw.replace(/[.,;:]$/, '');
+  // a path's FIRST segment only: inside `web/src/main.ts` the tail `src/main.ts` is not a path the block names. A letter
+  // of any script is part of a name, and a name with a space is read to the end of its code span.
+  const read = new Set<string>();
+  for (const m of block.matchAll(/(?<![\p{L}\p{N}_./-])(?:src|tests|contracts|docs|scripts)\/[\p{L}\p{M}\p{N}_./<>*-]*/gu)) {
+    const p = m[0].replace(/[.,;:]$/, '');
+    if (read.has(p)) continue;
     const hasHole = /[<*]/.test(p);
     if (!hasHole) {
-      if (!fs.existsSync(path.join(ctx.ROOT, p))) problems.push(`names a path that does not exist: ${p}`);
+      const span = ((/^[^`\n]*(?=`)/.exec(block.slice(m.index)) || [''])[0] as string).trim();
+      if (fs.existsSync(path.join(ctx.ROOT, p)) || (span && fs.existsSync(path.join(ctx.ROOT, span)))) continue;
+      read.add(p);
+      problems.push(`names a path that does not exist: ${p}`);
       continue;
     }
+    read.add(p);
     const re = globRe(p.replace(/<[^>]*>/g, '*').replace(/\/$/, '/**'));
     const found = allFiles(ctx).some((f) => re.test(f) || re.test(`${f.split('/').slice(0, -1).join('/')}/`));
     if (!found) problems.push(`names a path pattern nothing matches: ${p}`);
@@ -200,7 +208,7 @@ function allFiles(ctx: DocsCtx): string[] {
 export function outgrownFiles(ctx: DocsCtx, section: Section) {
   if (!section.stamp || !section.covers.length) return [];
   // one diff per stamp: most sections of a file share it
-  if (!ctx.DIFFS.has(section.stamp)) ctx.DIFFS.set(section.stamp, git(ctx, ['diff', '--name-only', `${section.stamp}...HEAD`]));
+  if (!ctx.DIFFS.has(section.stamp)) ctx.DIFFS.set(section.stamp, git(ctx, ['diff', '--name-only', '--relative', `${section.stamp}...HEAD`]));
   const changed = (ctx.DIFFS.get(section.stamp) as string | null);
   if (changed === null) return [];
   const seen = section.stampWith || {};
@@ -223,7 +231,7 @@ export function captureStamp(ctx: DocsCtx, covers: string[]) {
 function addedSince(ctx: DocsCtx, sha: string) {
   if (!ctx.ADDED.has(sha)) {
     const own = [ctx.DOCS_ROOT, path.dirname(ctx.DOCS_ROOT)].map((d) => path.relative(ctx.ROOT, d).split(path.sep).join('/')).filter((d) => d && !d.startsWith('..'));
-    const out = git(ctx, ['diff', '--name-only', '--diff-filter=A', sha, 'HEAD'], { timeout: 1200 });
+    const out = git(ctx, ['diff', '--name-only', '--relative', '--diff-filter=A', sha, 'HEAD'], { timeout: 1200 });
     const tree = out === null ? null : git(ctx, ['ls-tree', '--name-only', sha], { timeout: 500 });
     const had = new Set(tree === null ? [] : tree.split('\n').filter(Boolean));
     ctx.ADDED.set(sha, tree === null ? [] : (out as string).split('\n').filter(Boolean)

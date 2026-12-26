@@ -739,13 +739,6 @@ export const REVIEW_NAMED_RE = /(?<![\w-])[\w-]*?(?:verify-(?:code|plan)|quality
 export const receiptRoute = (n: number) => (n > 1
   ? 'write the receipt with the checkpoint\'s receipt.js in its own call after the reviews, its output shown and no seat they sent still running: that call\'s `wrote` line is their result line; then commit in the next call'
   : 'write the receipt with the checkpoint\'s receipt.js in its own call after the review, its output shown and no seat it sent still running: that call\'s `wrote` line is its result line; then commit in the next call');
-// The files this commit takes in that changed after the newest review COVERING each started, or that no review covered
-// - a version no review saw (2026-10-22, a side agent's note; the user's ruling 'After the last edit'; a review pointed at
-// paths covers those alone, the ruling 'Match path targets'), each as { rel, at }. The 2s slack is the receipt check's.
-// A file gone from the tree whose index still stages a version of its own is late whatever the times say: that version is
-// committed and its time is unknown (a staged removal commits no content and is skipped). A file a review's snapshot saw
-// with the content it holds now passes whatever its time says: a stash and pop or a branch round-trip moved the time,
-// not the code (a third side note; the user's ruling 'Snapshot at review' - hook-prelude.mts snapshotReview).
 // B15 (session audit 2026-11-27): prose is a closed list. An edit to prose files only after the review, or after the receipt,
 // leaves the review standing - a README or a changelog holds no code to review. Prose is a file with a prose extension, a
 // CHANGELOG file with no extension or a prose one (`scripts/changelog.js` is code), and a file under `docs/` whose extension is
