@@ -34,6 +34,7 @@ rows('the flags and the targets rm and find take', [
     ['rm --recurs ~', 'ask'],
     ['rm -rf .*', 'ask'],
     ['rm -rf ~/.*', 'ask'],
+    ['rm -rf ../.*', 'ask'],
     ['rm -rf **', 'ask'],
     ['find -E . -type f -delete', 'ask'],
     ['find -x . -delete', 'ask'],

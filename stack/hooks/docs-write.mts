@@ -109,7 +109,7 @@ export function set(ctx: DocsCtx, ref: unknown, newText: unknown, expect?: strin
   const meta: string[] = [];
   while (j < lines.length && COMMENT.test(lines[j] as string)) meta.push(lines[j++] as string);
   const kept = meta.filter((m) => !STAMP.test(m));
-  if (hit && hit.declared && !kept.some((m) => COVERS.test(m))) kept.unshift(`<!-- covers: ${hit.covers.join(', ')} -->`);
+  if (hit && hit.declared && !kept.some((m) => COVERS.test(m))) kept.unshift(`<!-- covers: ${(COVERS.exec(hit.text) || [])[1]} -->`);
   const own = globList((COVERS.exec(kept.join('\n')) || [])[1] || '');
   const stampLine = gitRepo ? captureStamp(ctx, own.length ? own : (hit ? hit.covers : [])) : '';
   const text = [lines[0], lines[1], ...kept, ...(stampLine ? [stampLine] : []), ...lines.slice(j)].join('\n');

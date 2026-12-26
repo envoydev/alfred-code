@@ -135,9 +135,8 @@ function seatAsk(input: HookInput, root: string, docs: Docs, a: AgentState, key:
   log(root, input, { event: 'ask-update', agent: key, agentType: input.agent_type || '', via: a.via, sections: asks.map((r) => r.id), warnings: warnings.map((r) => r.id), files: files.slice(0, 5), kinds: [...new Set(hits.map((h) => h.kind))] });
   return reason;
 }
-// The path words of a shell command with their places: each bare word holding a slash (a backslash on
-// Windows), and each quoted span that does,
-// whole, since a folder name can hold a space.
+// The path words of a shell command with their places: each bare word holding a slash or a backslash, and each quoted
+// span that holds one and a space, whole, since a folder name can hold a space.
 function pathWords(command: string): { word: string, index: number }[] {
   const out = [...command.matchAll(/[^\s;|&<>()'"`]+/g)].filter((m) => /[\w.-][\\/][\w.-]/.test(m[0]))
     .map((m) => ({ word: m[0].replace(/^[^\w./~-]+|[,:]+$/g, '').replace(/:\d+(:\d+)?$/, ''), index: m.index }));

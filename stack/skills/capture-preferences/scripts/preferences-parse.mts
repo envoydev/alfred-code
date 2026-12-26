@@ -144,7 +144,8 @@ function globSource(glob: string): string
         }
         else out += c.replace(/[.+^$()|[\]\\{}]/g, '\\$&');
     }
-    return out;
+    // a run of `**/` or of `**` is one: a group for each would backtrack through every split of the path, inside a hook
+    return out.replace(/(?:\.\*|\(\?:\.\*\/\)\?){2,}/g, (run) => (run.split('(?:.*/)?').join('') ? '.*' : '(?:.*/)?'));
 }
 export const globRe = (glob: string): RegExp => new RegExp(`^${globSource(glob.replace(/^\.\//, ''))}$`);
 

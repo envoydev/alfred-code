@@ -74,6 +74,7 @@ test('C01: check 61 fails an ask option that tells the user to type into Other, 
         "- 'Apply some - name them in Other' - only the changes you list",
         "- 'I will type them via Other' - the run maps the locations you type",
         "- 'Changes needed' - type them into the Other box",
+        "- 'Type the port in Other' - Your own number",
     ]) {
         const out = lintAskTemplates([{ file: 'x.md', text: block("- 'Approve (Recommended)' - build it", bad) }]).join('\n');
         assert.match(out, /x\.md.*tells the user to type into Other/, bad);

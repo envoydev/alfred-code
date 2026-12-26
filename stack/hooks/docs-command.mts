@@ -93,6 +93,8 @@ const CEILINGS_REF = `${mapDomain()}/${mapNames(mapDomain()).map}#${KNOWN_CEILIN
 Object.assign(ctx, { ROOT, DOCS, BLOCK_FILE, BRANCHES, CEILINGS_REF, DEADLINE: null, OUT_OF_TIME: false, FILES: null,
     WIDTH: new Map(), DIFFS: new Map(), ADDED: new Map(), MAINLINE_CACHE: new Map(), ANCESTRY: new Map(), COMMITS: new Map(), FIRST_PARENT: new Map() });
 
+const CUT = 'a git call ran out of time, so some sections were left as they were - run it again';
+
 // The sections of one branch's overlay that a promote could not fold in, by the markers it left.
 const conflictsOf = (dir: string): string[] => overrideFiles(path.join(dir, '.conflict')).map((f) => `${path.basename(path.dirname(f))}#${path.basename(f, '.md')}`);
 
@@ -357,12 +359,13 @@ function main(): void {
         if (hasGit() && gitVersioned()) { console.log('git versioning: git carries the docs with the branch, so there is nothing to promote'); return; }
         if (isShallow()) { console.log('shallow clone: merged branches cannot be detected - nothing promoted'); return; }
         const rows = autoPromote();
-        if (!rows.length) { console.log('nothing merged'); return; }
-        if (rows.every((p) => p.locked)) { console.log('another promote is running: nothing promoted'); return; }
+        if (!rows.length && !outOfTime()) { console.log('nothing merged'); return; }
+        if (rows.length && rows.every((p) => p.locked)) { console.log('another promote is running: nothing promoted'); return; }
         for (const p of rows) {
           if (p.changed) docsLog({ event: 'promote', branch: p.branch, how: p.how, results: p.results });
           for (const x of p.results) console.log(`${p.branch} (${p.how}) ${x.id}: ${x.result}${x.why ? ` (${x.why})` : ''}`);
         }
+        if (outOfTime()) { console.log(CUT); process.exit(1); }
         return;
       }
       const p = promote(String(args[0]));
@@ -370,6 +373,7 @@ function main(): void {
       if (p.locked) { console.log('another promote is running: nothing promoted'); return; }
       if (p.changed) docsLog({ event: 'promote', branch: args[0], how: 'manual', results: p.results });
       for (const x of p.results) console.log(`${x.id}: ${x.result}${x.why ? ` (${x.why})` : ''}`);
+      if (outOfTime() && !p.removed) { console.log(CUT); process.exit(1); }
       process.exit(p.results.some((x) => x.result === 'conflict') ? 1 : 0);
     },
     prune: () => {

@@ -146,8 +146,9 @@ export const globList = (s: unknown): string[] => String(s).split(',').flatMap((
   close();
   return globs;
 });
-// glob -> regex: '**' spans directories, '*' stops at one.
-export const globRe = (g: string) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')).join('.*')}$`);
+// glob -> regex: '**' spans directories, '*' stops at one. A run of `**/` or of stars is one:
+// each part of its own would backtrack through every split of the path.
+export const globRe = (g: string) => new RegExp(`^${g.replace(/\*{3,}/g, '**').replace(/(?:\*\*\/)+(?=\*\*)/g, '').split('**').map((part) => part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')).join('.*')}$`);
 export const matches = (globs: string[], p: string) => globs.some((g) => globRe(g).test(p));
 
 // What a merge folded into mainline and nobody has caught up with: the ids promoteLocked wrote into its own ledger

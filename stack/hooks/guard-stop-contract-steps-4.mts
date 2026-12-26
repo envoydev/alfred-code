@@ -248,7 +248,7 @@ export function recordBlockCtx(ctx: StopContractContext, ctxTokens: number) {
   try { fs.writeFileSync(blockStateFile(ctx), String(ctxTokens)); } catch { /* never let state break the gate */ }
 }
 
-// function declarations, never consts: the Stop branch above runs before this line is reached
+// function declarations, never consts: the Stop branch of the command file runs before this line is reached
 export function cycleMarkerFile(ctx: StopContractContext) { return blockStateFile(ctx).replace(/\.blocked$/, '.cycle'); }
 
 export function readCycleMarker(ctx: StopContractContext) { try { return fs.readFileSync(cycleMarkerFile(ctx), 'utf8').trim(); } catch { return ''; } }

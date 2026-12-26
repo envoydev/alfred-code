@@ -56,6 +56,7 @@ const asGlobPath = (file: string): string => file.split(path.sep).join('/').repl
 // A linked rule is out where a pattern matches its own path or the file it links to.
 const isExcluded = (file: string, excludes: readonly RegExp[]): boolean => excludes.length > 0
     && [file, realOf(file)].some((at) => excludes.some((re) => re.test(asGlobPath(at))));
+
 // The rule files of one folder that count, as { always, scoped }: a `paths:` frontmatter makes a rule scoped; an excluded one is out.
 function countRules(root: string, excludes: readonly RegExp[]): RuleCounts
 {

@@ -136,7 +136,7 @@ const memInside = (target: string, dir: string): boolean => {
 // order (`*` and `?` within a segment, a `[...]` class) until the folder's run out, the rest anything - and a `**`
 // segment (bash globstar) matches any number of folders, none included (final review m5: it counted as one).
 const GLOB_CHAR = /[*?[]/;
-const segGlob = (seg: string): RegExp => new RegExp(`^${seg.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`, 's');
+const segGlob = (seg: string): RegExp => new RegExp(`^${seg.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`, 's');
 function globReaches(target: string, dir: string): boolean {
   const t = memFold(realish(target)).split(path.sep);
   const d = memFold(dir).split(path.sep);

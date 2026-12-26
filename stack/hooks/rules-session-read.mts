@@ -201,7 +201,7 @@ export function pathsOf(text: unknown): string[]
 
 // A glob as an anchored RegExp, the way Claude Code matches a rule's paths: `**/` any folders, a trailing `/**` all below,
 // `*` and `?` within a segment, `[...]` a class, `{a,b}` (nested too) either, a leading `/` the rule's own folder, no `/` at
-// all any folder (`*.md`: code.claude.com/docs/en/memory, 'Path-specific rules'); null on a negation or an unclosed brace or class.
+// all any folder (`*.md`: code.claude.com/docs/en/memory, 'Path-specific rules'); null on a negation, an unclosed brace or class, or a class no RegExp takes (`[z-a]`).
 export function pathGlob(glob: unknown): RegExp | null
 {
     const anyFolder = String(glob).includes('/') ? '' : '(?:.*/)?';
@@ -228,7 +228,10 @@ export function pathGlob(glob: unknown): RegExp | null
         else if (g[i] === ',' && depth) { re += '|'; i += 1; }
         else { re += (g[i] ?? '').replace(/[.+^$()|\\\]}]/, (c) => `\\${c}`); i += 1; }
     }
-    return depth ? null : new RegExp(`^${anyFolder}${re}$`);
+    if (depth) return null;
+    // a run of `**/` or of `**` is one: a group for each would backtrack through every split of the path, inside the guards' own process
+    const one = re.replace(/(?:\.\*|\(\?:\.\*\/\)\?){2,}/g, (run) => (run.split('(?:.*/)?').join('') ? '.*' : '(?:.*/)?'));
+    try { return new RegExp(`^${anyFolder}${one}$`); } catch { return null; }
 }
 
 // The KEY LINE of a rule (card 'Layered native rules', 2026-11-23): its first sentence once the frontmatter, every HTML

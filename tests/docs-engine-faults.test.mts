@@ -230,6 +230,26 @@ test('prune deletes no overlay where git gives no list of branches, and says so'
   } finally { fs.rmSync(bin, { recursive: true, force: true }); r.rm(); }
 });
 
+test('a promote one git call of which runs out of time says so and exits 1, and the branch keeps its version', { skip: process.platform === 'win32' && 'the stand-in for git is a shell script' }, () => {
+  const r = repo({ files: { 'src/a.cs': 'one\n' }, docs: { 'references/patterns.md': PATTERNS } });
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-git-'));
+  try {
+    r.git('switch', '-qc', 'feat/x');
+    r.write('src/a.cs', 'two\n');
+    r.git('commit', '-qam', 'work');
+    assert.strictEqual(r.cli(['set', 'patterns#orders'], ORDERS('Refunds are capped.')).status, 0);
+    r.git('switch', '-q', 'develop');
+    r.git('merge', '-q', '--no-ff', '-m', 'merge', 'feat/x');
+    fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\ncase " $* " in *" merge-file "*) exec sleep 20;; esac\nPATH="${PATH#*:}" exec git "$@"\n', { mode: 0o755 });
+    for (const which of ['feat/x', '--merged']) {
+      const out = r.cli(['promote', which], undefined, { PATH: `${bin}:${process.env.PATH}` });
+      assert.deepStrictEqual([out.status, out.stdout.trim()], [1, 'a git call ran out of time, so some sections were left as they were - run it again'], which);
+      assert.ok(r.exists('.claude/docs/.branches/feat-x/architecture/references/patterns/orders.md'), which);
+    }
+    assert.match(r.cli(['promote', '--merged']).stdout, /patterns#orders: merged/);
+  } finally { fs.rmSync(bin, { recursive: true, force: true }); r.rm(); }
+});
+
 test('status names a section the mainline could not fold in from its own older version, until it is settled', () => {
   const r = repo({ files: { 'src/a.cs': 'one\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try {
@@ -378,6 +398,8 @@ test('a covers glob takes a folder name with a space, and a list parted by space
     for (const p of ['Makefile', 'Dockerfile', 'scripts/x.sh', 'src/A B C/d.ts']) assert.match(r.cli(['where', p]).stdout, /^patterns#ops - /, p);
     for (const p of ['bin/run', 'bin/build', 'docker/Dockerfile', 'deploy/a.yml']) assert.match(r.cli(['where', p]).stdout, /^patterns#bin - /, p);
     for (const p of ['src/Web/a.ts', 'src/Site/index.ts', 'src/Api/a.cs']) assert.match(r.cli(['where', p]).stdout, /^patterns#web - /, p);
+    for (const text of ['One.', 'Two.']) assert.strictEqual(r.cli(['set', 'patterns#app'], `## app\n${text}\n`).status, 0);
+    assert.match(r.read(MAP), /^<!-- covers: src\/My App\/\*\*, src\/Lib\/\*\* -->\n(?:<!-- captured[^\n]*\n)?Two\.$/m, 'a write with no covers line keeps the old one as it was');
   } finally { r.rm(); }
 });
 

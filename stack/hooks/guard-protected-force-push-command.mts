@@ -17,7 +17,7 @@
 //   - named explicitly (refspec, normalized past any refs/heads/ prefix and one
 //     layer of surrounding quotes), or a bare force/delete while HEAD is on a
 //     protected branch - HEAD as it stands when the push runs, after any `git switch` /
-//     `git checkout` / `git rebase <upstream> <branch>` earlier in the command (audit 2026-10-30 HK-12);
+//     `git checkout` / `git rebase <upstream> main` (or another protected branch) earlier in the command (audit 2026-10-30 HK-12);
 //   - a bare push whose configured refspec (`-c remote.<r>.push=...`, or a `git config` earlier in
 //     the command) forces or deletes one, or a `remote.<r>.mirror` so set; a forced `git send-pack`;
 //     `gh api -X PATCH .../git/refs/heads/<protected> -F force=true` or `-X DELETE` on it; and

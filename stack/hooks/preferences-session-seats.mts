@@ -60,7 +60,7 @@ export function seatGetsPush(seat: SeatFile | 'other' | null, type: unknown): bo
 export const runOf = (name: unknown) => { const n = String(name || '').trim().replace(/^\//, ''); return RUN_NAME.test(n) ? n : ''; };
 // A run starts where the transcript stood when it was recorded, and ends at the user's next typed turn - any but the run's
 // own command row (the user's answer of 2026-10-22, 'Transcript check at the hold'): read only at an architecture
-// analyzer's start and a reviewing main session's held read, never per prompt. No transcript, or one that cannot be read,
+// analyzer's start and a reviewing main session's read while entries are left, never per prompt. No transcript, or one that cannot be read,
 // keeps the run.
 const RUN_TAIL = 8 * 1024 * 1024;
 export function recordRun(marks: Marks, run: string, input: HookInput): void {
@@ -80,7 +80,7 @@ export function recordRun(marks: Marks, run: string, input: HookInput): void {
   if (parts.length) marks.parts = parts; else delete marks.parts;
   delete marks.part;
   // the call's id: a hook that refused the call (the built-in review's deny, the fresh-session hold) ends the run at its
-  // first held read, where the record was made before anyone knew the call would run (review 2026-10-23)
+  // first read that would bring docs, where the record was made before anyone knew the call would run (review 2026-10-23)
   if (input.tool_use_id) marks.runId = String(input.tool_use_id); else delete marks.runId;
   const file = typeof input.transcript_path === 'string' ? input.transcript_path : '';
   let size = NaN;

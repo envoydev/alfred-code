@@ -224,7 +224,7 @@ const SUMMARY_LAST = [
 // docs-session-finish.mts.)
 const MAX_DEFERS = 3;
 // A code or architecture preference entry whose Scope: reaches no file (D4 of the docs-watch spec): the capture's own
-// reader decides (preferences.js deadScopes, beside these hooks where preferences-session.js finds it). The user's words
+// reader decides (deadScopes of the capture-preferences skill, which docs-session-finish.mts loads). The user's words
 // are never rewritten - the close names the entry. No copy, a throw or no row adds nothing.
 docsSessionState.prefsReader = undefined!;
 // The dead rows the witness read of this same Stop found (scopesMayBeDead's miss): taken here instead of listing the

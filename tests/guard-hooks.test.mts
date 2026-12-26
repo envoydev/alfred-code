@@ -2251,13 +2251,13 @@ test('instrument-tool-usage: a credential in a description or a pattern is maske
 test('instrument-tool-usage: a PowerShell or a Monitor row has a hint as a Bash row does, and no split character breaks one', () => {
   const log = path.join(TMP, 'ledger-shells.jsonl');
   const env = { ...process.env, ALFRED_CODE_INSTRUMENT: '1', ALFRED_CODE_INSTRUMENT_LOG: log };
-  for (const [tool_name, tool_input] of [['PowerShell', { command: 'Get-Content C:\\me\\private.txt' }], ['PowerShell', { command: 'git commit -m x', description: 'commit it' }], ['Monitor', { command: 'tail -f a.log', description: 'watch the log' }]] as const)
+  for (const [tool_name, tool_input] of [['PowerShell', { command: 'Get-Content notes' }], ['PowerShell', { command: 'Get-Content C:\\me\\private.txt' }], ['PowerShell', { command: 'git commit -m x', description: 'commit it' }], ['Monitor', { command: 'tail -f a.log', description: 'watch the log' }]] as const)
     assert.equal(runIn('instrument-tool-usage.js', { tool_name, tool_input, session_id: 's3' }, { env }).status, 0);
   // the payload is far past one read of stdin, so a chunk ends inside a two-byte character
   assert.equal(runIn('instrument-tool-usage.js', { tool_name: 'Skill', tool_input: { args: `x${'\u00e9'.repeat(200000)}`, skill: 'a' }, session_id: `s${'\u00e9'.repeat(200000)}` }, { env }).status, 0);
   const rows = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(rows.map((r) => r.detail), ['Get-Content', 'commit it', 'watch the log', 'a']);
-  assert.ok(!rows[3].session.includes('\ufffd'), 'every character is whole');
+  assert.deepEqual(rows.map((r) => r.detail), ['Get-Content', 'Get-Content', 'commit it', 'watch the log', 'a']);
+  assert.ok(!rows[4].session.includes('\ufffd'), 'every character is whole');
 });
 
 test('guard-unapproved-dispatch: a symbol question never goes to a grep-shaped seat', () => {
@@ -5655,6 +5655,9 @@ test('guard-cross-project-write: R072 a glob that can match a member\'s memory i
       assert.equal(r.status, 2, `${command}: ${r.stderr}`);
       assert.match(r.stderr, /memory of/, r.stderr);
     }
+    const started = Date.now();
+    bash(`echo x > '${projects}'/${'*'.repeat(7)}zz/memory/x.md`);
+    assert.ok(Date.now() - started < 3000, 'a run of stars in a name is one star');
     // The write half allows it; the read half asks about a glob starting at projects/ (plan outside-workspace-reads), so it is off here.
     const mine = w.run('ws/api', { tool_name: 'Bash', tool_input: { command: `cp f '${projects}'/${own.slice(0, -1)}?/memory/x.md` } }, { ALFRED_CODE_HOOKS_OFF: 'guard-cross-project-write:read' });
     assert.equal(mine.status, 0, mine.stderr);
@@ -5955,6 +5958,8 @@ test('audit 2026-10-30 HK-12, HK-15: a chained switch, a configured refspec, gh 
   git('checkout', '-q', 'feature');
   for (const c of ['git rebase trunk main && git push -f', 'git rebase --root main && git push -f']) blocks(c, 'a rebase of main, from a feature branch');
   for (const c of ['git rebase main && git push -f', 'git rebase -X theirs main && git push -f', 'git rebase --onto trunk main && git push -f']) allows(c, 'a rebase of the branch checked out');
+  for (const c of ['git rebase trunk main && git rebase main feature && git push -f', 'git rebase trunk main && git rebase trunk develop && git rebase main feature && git push -f']) allows(c, 'main rebased first, then the feature branch');
+  for (const c of ['git rebase trunk main; git rebase main src/x.ts; git push -f']) blocks(c, 'the second rebase names no branch');
 });
 
 test('audit 2026-10-30 HK-13, HK-14: every $HOME spelling and the other write verbs reach the cross-project guard', () => {

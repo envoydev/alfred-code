@@ -306,7 +306,9 @@ export function briefTargets(prompt: unknown, base?: string): string[] | null
         const given = words.filter((w) => !w.startsWith('-'));
         if (given.length > 1) continue;
         // one word that names a file or a folder is a pathspec, no revision
-        const only = given[0] ? resolveTarget(given[0], base || '') : null;
+        // the stop of the sentence is no part of it: 'Read the git diff.', 'git diff src/a.ts.'
+        const word = /^[.,:!?]/.test(m[1] ?? '') ? '' : (given[0] ?? '').replace(/(?<=[^.,:!?])[.,:!?]+$/, '');
+        const only = word ? resolveTarget(word, base || '') : null;
         if (!only) return null;
         out.add(only);
     }

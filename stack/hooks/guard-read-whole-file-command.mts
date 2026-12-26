@@ -116,9 +116,6 @@ if (cursorOff) process.exit(0);
 // The image formats the Read tool renders for the model (the vision page's supported formats), costed in visual tokens by
 // their pixel dimensions, not by their bytes.
 const RENDERED_IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
-// Same extensions as GATED_EXT, unanchored - a sweep command names its files inside a glob or a loop body,
-// never as the string's own tail, so the anchored GATED_EXT (guard-read-whole-file-constants.mts) can never match a command line.
-const GATED_EXT_ANY = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html)\b/i;
 // The harness's own output files, read back by the model and never project code: tool results under
 // <config dir>/projects/<project>/<session>/tool-results/, and a session's background task output under
 // <tmp>/claude-<uid>/<project>/<session>/tasks/<id>.output.
@@ -249,13 +246,10 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
   const DUMP_VERBS = /\bcat\b|\bsed\b|\bhead\b|\btail\b|\bless\b|\bmore\b|\bawk\b|\bopen\(|\breadFileSync\b|\breadTextFile(?:Sync)?\b|File\.read|\bget-content\b|\bgc\b|\btype\b|\b(?:nl|tac|rev|fmt|expand|unexpand|fold|pr|od|xxd|hexdump|base64|strings|paste|column|sort|uniq|bat|batcat|cut|iconv|zcat|gzcat|zmore|zless|dd|cp|curl|vim?|nvim|gvim|ex|view|look|tee|done|split|diff|comm|sqlite3|[ef]?grep|rg|perl|ruby|php|open|readline|read_file|slurp|file_get_contents|readfile)\b|\b(?:shuf|vis|join|bzcat|xzcat|zstdcat|lz4cat|gzip|gunzip|bzip2|bunzip2|xz|unxz|lzma|unlzma|zstd|unzstd|lz4|brotli)\b|\bgit\b(?=[^\n;&|]*\b(?:show|diff)\b)/i;
   if (!DUMP_VERBS.test(command) && !DUMP_VERBS.test(String(input.command || ''))) process.exit(0);
   // EVERY test below is PER SEGMENT, and the extension is tested against the PATH the verb names -
-  // never against the whole command. Testing `GATED_EXT_ANY` against the whole compound command
+  // never against the whole command. Testing the extensions against the whole compound command
   // denied a command for an unrelated `*.js` glob sitting in a SIBLING segment (replayed: exit 2;
   // the same command minus that segment exit 0), and the sweep test running above the loop denied
   // an exact-filename `find -name` because a co-located bounded `grep | head -20` shared the line.
-  // A path this guard cannot resolve is judged by its own segment, which is the old behaviour
-  // narrowed to one segment rather than the whole line.
-  const gatedIn = (text: string) => GATED_EXT_ANY.test(text);
 
   // Three shapes dumped whole source trees straight past the single-file check below (measured in
   // 5 sessions, 16-23 .cs files each, ~20k tokens a sweep): a shell loop whose cat argument is the

@@ -261,6 +261,7 @@ function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
     const key = checkoutOf(dir);
     let cur: Cursor = { kind: 'current' };
     let prev: Cursor = { kind: 'previous' };
+    let rebased: { from: Cursor, to: Cursor } | null = null; // the rebase that moved HEAD to a protected branch, and HEAD before it
     for (const c of callsInRunOrder(read))
     {
         if ((!c.gh && c.sub !== 'switch' && c.sub !== 'checkout' && c.sub !== 'rebase') || read.orderOf(c.at, push.at) >= 0)
@@ -276,6 +277,16 @@ function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
         if (checkoutOf(cDir) !== key)
         {
             continue;
+        }
+        if (c.sub === 'rebase' && rebased && cur === rebased.to)
+        {
+            // a further rebase of another branch leaves the protected one, so HEAD reads as it did before the first
+            const branch = rebaseTarget(c)?.branch;
+            if (branch && !PROTECTED.includes(branch) && namesBranch(cDir, branch))
+            {
+                cur = rebased.from;
+                continue;
+            }
         }
         let t = c.sub === 'rebase' ? protectedRebase(c) : switchTarget(c);
         if (!t)
@@ -307,8 +318,10 @@ function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
         {
             continue; // a path or a commit, not a branch
         }
+        const from: Cursor = rebased && cur === rebased.to ? rebased.from : cur;
         if (c.sub !== 'rebase') prev = cur;   // `git checkout -` does not go back over a rebase
         cur = t.detached ? { kind: 'detached' } : { kind: 'branch', name: t.branch };
+        if (c.sub === 'rebase') rebased = { from, to: cur };
     }
     const name = cur.kind === 'current' ? currentBranch(dir) : cur.kind === 'previous' ? previousBranch(dir) : cur.kind === 'branch' ? cur.name : null;
     return { name, unsure: !!cur.unsure };

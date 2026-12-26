@@ -312,7 +312,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   Monitor command). The eleven guards with a
   `Bash|PowerShell|Monitor` row are wired as ONE hook, `shell-guards.js` (R11; both generators fold the rows,
   `wiringRows`): each guard runs in-process with its own gates and ledger row (its `global.BLOCK_DETAIL` cleared before and after it), every block reason
-  reaches the model, a throwing guard fails open alone - except that a PROTECTIVE guard's exit 2 (force-push, rm,
+  reaches the model, a throwing guard fails open alone unless its answer cannot be lost (`unjudged`) - and a PROTECTIVE guard's exit 2 (force-push, rm,
   secret, web command) is answered at once, since the guards run one after another and a later one stalling past the budget would
   drop it (a timed-out `command` hook's output is discarded and, on PreToolUse, the call CONTINUES through the normal
   permission flow with every verdict dropped - code.claude.com/docs/en/hooks, 'Timeouts': 'don't count on a stalled
@@ -473,7 +473,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   (`scanShell`'s targets, PowerShell's write cmdlets included) and every git call that moves the index, the tree, a ref or
   a stash (`gitMutates` plus the plumbing; `stash list`, `clean -n`, `apply --check` read) - audit 2026-10-20 A-T1: a
   verifier's `git reset -q` unstaged a user's `git rm`; a target the shell expands at run time passes, and implementers,
-  resolvers and the main session are never judged (`readOnlySeatWrite`, one `read-only-seat` block row); under zsh (`$SHELL`) a tool-owned glob
+  resolvers and the main session are never judged (`readOnlySeatWrite`, one `read-only-seat` block row); under zsh (`CLAUDE_CODE_SHELL`, else `$SHELL`) a tool-owned glob
   (`--include=` / `--exclude=` / `--exclude-dir=`, `-name` / `-path` and their `i` forms, a brace list expanded one
   word per alternative) and a bare word opening with `=` (`=====`, a `==` outside `[[ ]]` / `(( ))`) are single-quoted
   and every guard judges the fixed command (`updatedInput`, a guard's own rewrite of it wins; zsh aborts the whole
@@ -982,7 +982,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     project code inside the machine. It asks before a Read of a data dump (its name, more than 100 KB untracked, or 20 personal-data
     values in the first 512 KB) or of an untracked business document, and before an outside query that carries a tracked path, a name the
     project declares or code lines, with the tokens to remove. Where nobody can answer it denies, with no word of the list. The project's
-    `.alfred/.sensitive-paths` holds a glob or a folder a line; `!` clears it. A git search past 4 s passes the query and writes
+    `.alfred/.sensitive-paths` holds a glob or a folder a line; a `!` before a path or a glob clears it (`!hr/**`). A git search past 4 s passes the query and writes
     one `egress-unjudged` row. Not judged, on record: a shell read, a Grep (`docs/data-class-guard-evidence.md` has the counts).
   - `guard-unapproved-dispatch.js` (PreToolUse `Task|Agent|SendMessage`, `SubagentStart`, `SubagentStop`) - blocks an `*-implementer` dispatch (bare or
     `alfred-code:`-prefixed; a foreign plugin's is not the flow's seat) without its plan's gate file (written on explicit approval or an AUTO waiver) -
@@ -2138,10 +2138,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     server's two edit tools, listing paths in `turn-edits-<session>`) is gone - a process waited on after every edit in
     every project while no project had the check on (hooks review 2026-10-16); git also sees a shell `sed -i` the
     old list never did. Outside a git work tree, or with no marker and no readable start, nothing is this turn's. Then
-    it runs ONE scoped check per nearest root (a solution `tsconfig.json`, `"files": []` with references, stands for the configs it names beside it) - the project's own `tsc --noEmit -p` for TypeScript, `dotnet build --no-restore
+    it runs ONE scoped check per nearest root (a solution `tsconfig.json`, `"files": []` with references, stands for the configs it names beside it, but for one that references another project itself) - the project's own `tsc --noEmit -p` for TypeScript, `dotnet build --no-restore
     -v q` for C# - and hands the first 20 error lines back as a block, once per turn (its own continuation Stop
     passes). A missing compiler or a timeout is a pass, and so is a C# project never restored (every error line
-    `NETSDK1004`, which `--no-restore` cannot get past), written as one `mode: probe` row (audit 2026-10-08). It starts
+    `NETSDK1004`, which `--no-restore` cannot get past) or a TypeScript project that references one never built (`TS6305`), each written as one `mode: probe` row (audit 2026-10-08). It starts
     no process of its own (the user's ruling of 2026-10-16: a node start every Stop, in every project, to read a switch
     that is off): `history-session.js`'s Stop runs its `stopCheck` in-process with the check's OWN gates (`HOOKS_OFF`,
     `TURN_CHECK`, the Cursor and Stop chain gates), so either hook switched off leaves the other running, and both
@@ -2282,7 +2282,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     bringing it instead), gets the next part as `additionalContext` and runs (card item 13, 2026-11-23: a denied read and its
     retry cost two calls a part - 11 in two sessions; only an edit or a git write still waits for its docs)
     until every entry has come, so an install whose docs fit one room sees nothing handed on a Read. The main session's RUN - the last
-    `capture-` / `loop-` / `task-` / `issue-` skill, `review-code` or `review-security` (or a built-in `code-review` /
+    `capture-` / `loop-` / `task-` / `issue-` / `mode-` skill, `review-code` or `review-security` (or a built-in `code-review` /
     `security-review` the user types) it started, bare - is kept in its
     record: from a `Skill` call, or from `UserPromptExpansion`, since a typed command makes no Skill call
     (code.claude.com/docs/en/hooks, read 2026-10-22: typing /name bypasses PreToolUse); a skill that is no run leaves it.
@@ -2306,7 +2306,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     tool result are no turn, nor a reply that only says go on (`GO_ON`: continue, go on, proceed, carry on, resume, keep
     going, yes, ok - the user's answer 'Keep go-on replies', after a side note that a typed 'continue' after an Esc ended
     the run) (`typedTurn`) - checked only where it matters, an analyzer's start and a
-    reviewing main session's held read, from the transcript offset the record took when the run started (`runAt`,
+    reviewing main session's read while entries are left, from the transcript offset the record took when the run started (`runAt`,
     `runFile`; the user's answer 'Transcript check at the hold', so no hook runs per prompt); an ended review run is dropped
     from the record, and a transcript that cannot be read keeps the run. A compaction keeps the run and the `arch` mark, a
     `/clear` ends both. Any other typed message ends it; a later analyzer then reads the doc on the brief's mark. The actor key

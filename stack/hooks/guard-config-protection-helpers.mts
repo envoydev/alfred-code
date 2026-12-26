@@ -136,7 +136,7 @@ export function sourcesOf(word: string, resolveWord: Resolver): string[] | null 
   const dir = path.dirname(abs);
   if (/[*?[]/.test(dir)) return null;
   const pat = path.basename(abs);
-  const re = new RegExp(`^${pat.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\\\[!/g, '[^').replace(/\\\[/g, '[')}$`);
+  const re = new RegExp(`^${pat.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\\\[!/g, '[^').replace(/\\\[/g, '[')}$`);
   let names = [];
   try { names = fs.readdirSync(dir); } catch { return []; }
   const hits = names.filter((n) => (pat.startsWith('.') || !n.startsWith('.')) && re.test(n));

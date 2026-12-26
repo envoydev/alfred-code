@@ -6700,12 +6700,12 @@
       "_note": "The docs engine's glob to regex ('**' crosses segments, a bare '*' stops at one). the docs engine (docs-command.mts and its parts, globRe in docs-base.mts) ships alone beside the engine copy and preferences-session-paths.mts ships with the plugin, so neither can import the other.",
       "owner": {
         "file": "stack/hooks/docs-base.mts",
-        "marker": "const globRe = (g: string) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
+        "marker": "const globRe = (g: string) => new RegExp(`^${g.replace(/\\*{3,}/g, '**').replace(/(?:\\*\\*\\/)+(?=\\*\\*)/g, '').split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
       },
       "sites": [
         {
           "file": "stack/hooks/preferences-session-paths.mts",
-          "marker": "const globRe = (g: string) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
+          "marker": "const globRe = (g: string) => new RegExp(`^${g.replace(/\\*{3,}/g, '**').replace(/(?:\\*\\*\\/)+(?=\\*\\*)/g, '').split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
         }
       ]
     },

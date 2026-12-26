@@ -223,7 +223,7 @@ ctx.PROGRESS_RE = new RegExp(String.raw`${LABEL_HEAD}Progress${LABEL_TAIL}(\d+)\
 // literal over every ask template's options (scripts/lint-skills.mts hookOtherRe reads it from this line, so keep it one
 // literal on one line): the stack's own templates taught 'say what changes in Other' and every flow paid one denied round
 // trip per run (audit 2026-10-20 C01, 5e550094, 5e550011).
-const OTHER_RE = /\b(?:in|into|via|through|using) (?:the )?['‘’]?Other\b(?!\s+[A-Z])|\btype (?:it|them|\w+) (?:in|into)\b[^.]{0,20}\bOther\b(?!\s+[A-Z])/;
+const OTHER_RE = /\b(?:in|into|via|through|using) (?:the )?['‘’]?Other\b(?! +[A-Z])|\btype (?:it|them|\w+) (?:in|into)\b[^.]{0,20}\bOther\b(?! +[A-Z])/;
 // 'above' as a pointer at earlier text: after a noun phrase ('the five groups above', 'the drafts shown above') or 'as
 // noted' - never a comparison ('above zero', 'above what the docs allow', 'above-average', 'above or below'), 'above 5' or
 // 'above the line' (the review of 2026-11-03: every 'above' had read as a pointer, a shipped template's among them).
@@ -468,8 +468,8 @@ if (ctx.payload.tool_name === 'AskUserQuestion') {
     askRun2(ctx);
     // 8. TYPE IT INTO OTHER (OTHER_RE, above).
     // The question and header too (usage audit 2026-11-03 U11: 'write your own in Other' sat in the question).
-    const otherQ = ctx.questions.find((q) => q && (OTHER_RE.test(`${q.question || ''} ${q.header || ''}`)
-      || (Array.isArray(q.options) && q.options.some((o: AskOption | null) => o && OTHER_RE.test(`${o.label || ''} ${o.description || ''}`)))));
+    const otherQ = ctx.questions.find((q) => q && (OTHER_RE.test(`${q.question || ''}\n${q.header || ''}`)
+      || (Array.isArray(q.options) && q.options.some((o: AskOption | null) => o && OTHER_RE.test(`${o.label || ''}\n${o.description || ''}`)))));
     askRun3(ctx, otherQ);
     if (ctx.voice.length || ctx.numbers || ctx.typeIntoOther || ctx.unmarked || ctx.misMarked || ctx.newCycle || ctx.blind || ctx.noReview || ctx.compactFresh || ctx.pointsAbove2 || ctx.dropHandoff) {
       askRun4(ctx);

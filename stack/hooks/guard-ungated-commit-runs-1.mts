@@ -52,7 +52,7 @@ ctx.forgeLib = null;
 // reader that throws on a call, below. The publish half alone reads with it.
 if (PUSH_GATE_ON) ctx.forgeLib = require(path.join(import.meta.dirname, 'forge.mts')) as typeof import('./forge.mts') as unknown as ForgeLib;
 ctx.isMcpCall = /^mcp__/.test(String(ctx.payload.tool_name || ''));
-if (ctx.forgeLib || PUSH_GATE_ON) {
+if (PUSH_GATE_ON) {
   const known = (r: ForgeAct | null) => r && r.strength === 'known' && ctx.forgeLib?.PUBLISH.has(r.concept);
   if (ctx.isMcpCall) {
     const r: ForgeAct | null = ctx.forgeLib && ctx.forgeLib.classify(ctx.payload);
@@ -101,10 +101,6 @@ if (ctx.publishMatch && ctx.publishMatch.git && ctx.forgeLib && ctx.forgeLib.cla
 // The pull request a call opens, whether or not it can push (`--head` names a branch a remote holds).
 ctx.createsPr = PUSH_GATE_ON && ctx.forgeLib ? createdPr(ctx.forgeLib, { mcp: ctx.isMcpCall, payload: ctx.payload, command: ctx.command, cwd: ctx.gitCwd, parsed: ctx.parsed }) : null;
 ctx.createsRelease = PUSH_GATE_ON && !ctx.isMcpCall ? createdRelease(ctx.command, ctx.parsed) : '';
-if (!PUSH_GATE_ON) {
-  ctx.publishMatch = null;
-  ctx.askMatch = null;
-}
 
 // Every `git add` in the command: what a commit after it takes in (the staged-diff scan and the receipt count, below).
 ctx.addCalls = ctx.calls.filter((c) => c.sub === 'add');

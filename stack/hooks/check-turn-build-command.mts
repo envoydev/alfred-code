@@ -316,15 +316,14 @@ export function stopCheck(rawPayload: unknown): StopResult
     }
     catch { /* a log row never throws */ }
   };
-  // A root left unchecked because it was never restored is one `mode: probe` row, so the week's tally can tell a
-  // checked turn from one the check could not judge; the block rate skips it like every mode row.
-  if (outcomes.some((o) => o.outcome === 'not-restored'))
+  // A root left unchecked - never restored, or reading a project that was never built - is one `mode: probe` row a kind, so
+  // the week's tally can tell a checked turn from one the check could not judge; the block rate skips it like every mode row.
+  for (const [kind, why] of [['not-restored', 'a project the turn changed was never restored, so dotnet build --no-restore could not judge it'],
+    ['not-built', 'a project the turn changed references one that was never built, so tsc --noEmit could not judge it']] as const)
   {
-    ledgerRow({
-      mode: 'probe', kind: 'not-restored',
-      reason: 'probe: a project the turn changed was never restored, so dotnet build --no-restore could not judge it - logged, not blocked',
-      detail: { roots: outcomes.filter((o) => o.outcome === 'not-restored').map((o) => path.relative(root, o.root)) },
-    });
+    const unjudged = outcomes.filter((o) => o.outcome === kind);
+    if (!unjudged.length) continue;
+    ledgerRow({ mode: 'probe', kind, reason: `probe: ${why} - logged, not blocked`, detail: { roots: unjudged.map((o) => path.relative(root, o.root)) } });
   }
   if (!errors.length) return PASS;
 

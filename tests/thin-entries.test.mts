@@ -18,7 +18,7 @@ const FLOOR_MODULE = "node-floor.js')";
 
 const sourceOf = (rel: string): string => readFileSync(path.join(REPO, rel), 'utf8').replace(/\r\n/g, '\n');
 
-// These hold the floor's own logic, so they print it without the lines every other entry carries.
+// These hold the floor's own logic, so they print it without the floor call every other entry carries.
 const OWN_FLOOR = [
     'scripts/install/node-floor.js',            // the floor and its line live here
     'scripts/install/node-floor-constants.js',  // the numbers node-floor.js requires

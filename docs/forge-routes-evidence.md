@@ -32,7 +32,7 @@ row is classified as `<cli> <subcommand> 1`. The first pass found **29 that aske
 annotation noun after a change noun as part of the object, and skips one sub-group word before a verb, but never onto a
 merge or a push: `yarn run build git push` is a script's arguments. After that: **0 ask**, and the only publishes are
 `az repos ref create / delete`, `gh pr merge`, `glab mr merge`, `tea pulls merge` and `tea pulls m`.
-`scripts/forge-classify.test.js` holds all 315.
+`tests/forge-classify.test.mts` holds all 315.
 
 `glab mcp serve` also exists in glab 1.124.0 (marked deprecated in favour of GitLab's hosted server, still shipping), so
 `glab mcp` is one of the launch marks that list a configured server as a forge server in the session line. tea ships no
@@ -84,7 +84,7 @@ classified). The replay ran again after the final-review fixes, with the same co
 
 Zero reads were classified as a publish. The 7 asks were 4 distinct inline-interpreter calls: python heredocs writing a
 release-download link, an image link and a repository link into files, and a `node -e` printing one. An ask is a deny in
-auto mode, so `forge.js` now reads a URL in inline code as a call only when the code holds a `requestCalls` word
+auto mode, so `forge.mts` now reads a URL in inline code as a call only when the code holds a `requestCalls` word
 (`fetch(`, `requests.`, `urlopen(`, `Invoke-RestMethod`, ...). Inline code using an HTTP client no word names goes
 unasked; the ref watch still reports what it moved.
 

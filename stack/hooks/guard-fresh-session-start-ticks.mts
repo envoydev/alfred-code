@@ -103,7 +103,7 @@ export function planCall(): PlanCall | null {
     return { verb: call.verb, task: call.task, dir: res.dir, md: res.md, rel: res.rel };
   } catch { return null; }
 }
-// A typed turn, as fresh-session.mts isHumanTurn judges it. The stand-in (an engine missing or from before the shared
+// A typed turn, close to fresh-session.mts isHumanTurn, which also leaves out another session's message, a side note and a Stop hook's feedback. The stand-in (an engine missing or from before the shared
 // parses) keeps this copy: the active flow of a PreCompact note and the gated step's one hold read it, and neither is an offer.
 export function humanTurn(line: string): boolean {
   let row;

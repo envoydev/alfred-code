@@ -71,9 +71,9 @@ const waitAsk = (question: string): Row[] => [{ question, options: [{ label: 'Wa
 
 // Hooks audit 2026-12-25: a name that opens with Other, a question mark of another script, and four tools that only read.
 test('an option named Other Income is no pointer at the free-text row', () => {
-  const ask = (label: string) => run({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Where does the refund go?', header: 'Refund', options: [{ label, description: 'x' }, { label: 'Skip', description: 'y' }] }] } }).stdout.includes('to type into Other');
+  const ask = (label: string) => run({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Where does the refund go?', header: 'Refund', options: [{ label, description: 'Your own account' }, { label: 'Skip', description: 'y' }] }] } }).stdout.includes('to type into Other');
   for (const label of ['Book it in Other Income (Recommended)', 'Show it under Sales and in Other Fees (Recommended)']) assert.strictEqual(ask(label), false, label);
-  for (const label of ['Type the account in Other (Recommended)', 'Name one via Other, then go on (Recommended)']) assert.strictEqual(ask(label), true, label);
+  for (const label of ['Type the account in Other (Recommended)', 'Type the account in Other', 'Name one via Other, then go on (Recommended)']) assert.strictEqual(ask(label), true, label);
 });
 test('a turn that answers a question through the task list or an MCP resource is read-only', () => {
   const asked = 'Show me the merge order';
@@ -86,6 +86,14 @@ test('a close that ends on a full-width or Arabic question mark is a question in
   const edited = (text: string) => over([typed('Migrate the importer'), call('q-e', 'Edit', { file_path: 'a.ts', old_string: 'a', new_string: 'b' }), result('q-e', 'ok')], text).status;
   for (const text of ['\u5bfc\u5165\u5668\u5df2\u8fc1\u79fb\u3002\u5bfc\u51fa\u5668\u4e5f\u8981\u8fd9\u6837\u5417\uff1f', '\u062a\u0645 \u0627\u0644\u0646\u0642\u0644. \u0647\u0644 \u0623\u0646\u0642\u0644\u061f']) assert.strictEqual(edited(text), 2, text);
   assert.strictEqual(edited('\u5bfc\u5165\u5668\u5df2\u8fc1\u79fb\u3002'), 0, 'a statement in the same script');
+});
+test('a typed question in another script, answered read-only, may close on a clarifying question as an English one does', () => {
+  const answered = (asked: string, tool: string, text: string) => over([typed(asked), call('q-c', tool, { file_path: 'a.ts' }), result('q-c', 'ok')], text).status;
+  const zh = ['\u4e3a\u4ec0\u4e48\u7f13\u5b58\u4f1a\u5931\u6548\uff1f', '\u952e\u91cc\u5305\u542b\u8bed\u8a00\u3002\u4f60\u6307\u7684\u662f\u54ea\u79cd\u8bed\u8a00\uff1f'] as const;
+  assert.strictEqual(answered('Why does the cache miss?', 'Read', 'The key holds the locale. Which locale do you mean?'), 0, 'English');
+  assert.strictEqual(answered(zh[0], 'Read', zh[1]), 0, 'Chinese');
+  assert.strictEqual(answered(zh[0], 'Edit', zh[1]), 2, 'a turn that edited stays held');
+  assert.strictEqual(answered('\u4fee\u590d\u7f13\u5b58\u3002', 'Read', zh[1]), 2, 'an order is no question');
 });
 
 test('C15: the offer shapes the audit measured unheld are stops', () => {
@@ -337,10 +345,10 @@ test('an answer from LSP or PowerShell reads is read-only; a cmdlet that writes,
   const after = (name: string, input: Row) => { const id = `ro${++seq}`; return over([typed('Show me the merge order'), call(id, name, input), result(id, 'ok')], answer).status; };
   const ps = (command: string) => after('PowerShell', { command });
   assert.strictEqual(after('LSP', { operation: 'findReferences', filePath: 'a.ts', line: 1, character: 1 }), 0, 'an LSP lookup');
-  for (const command of ['Get-Content src\\a.ts', 'Get-ChildItem src | Select-Object -First 5', "Select-String -Path a.ts -Pattern 'x'", 'Test-Path a.ts; Write-Output done'])
+  for (const command of ['Get-Content src\\a.ts', 'Get-ChildItem src | Select-Object -First 5', "Select-String -Path a.ts -Pattern 'x'", 'Test-Path a.ts; Write-Output done', 'Get-Content a.ts 2>$null', 'Get-ChildItem src *>$NULL; git status'])
     assert.strictEqual(ps(command), 0, `a read: ${command}`);
   for (const command of ['Set-Content a.ts x', 'Get-ChildItem build | Remove-Item', 'Get-ChildItem | ForEach-Object { Remove-Item $_ }', 'Get-Content (New-Item a.ts)', 'Select-Object { Remove-Item a.ts }',
-    'Get-Content a.ts > b.ts', 'Get-Content a.ts | Out-File b.ts', 'Format-Volume -DriveLetter D', 'test-all'])
+    'Get-Content a.ts > b.ts', 'Get-Content a.ts > $nullable', 'Get-Content a.ts | Out-File b.ts', 'Format-Volume -DriveLetter D', 'test-all'])
     assert.strictEqual(ps(command), 2, `work: ${command}`);
 });
 

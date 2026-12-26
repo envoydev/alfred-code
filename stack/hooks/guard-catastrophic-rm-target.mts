@@ -119,7 +119,7 @@ export function isCatastrophic(tok: string): boolean
         || t === '$HOME' || t === '${HOME}' || t === '$HOME/*' || t === '${HOME}/*'
         || t === '$PWD' || t === '${PWD}' || t === '$PWD/*' || t === '${PWD}/*'
         || t === '*' || t === './*' || t === '.' || t === '..' || t === '../*'
-        || /^(?:(?:~|\$HOME|\$\{HOME\}|\$PWD|\$\{PWD\})\/)?(?:\*\*|\.\*)$/.test(t) // `.*` holds .git, and `**` is `*`
+        || /^(?:(?:~|\.\.|\$HOME|\$\{HOME\}|\$PWD|\$\{PWD\})\/)?(?:\*\*|\.\*)$/.test(t) // `.*` holds .git, and `**` is `*`
         || t === '.git' || (t.endsWith('/.git') && !t.includes('$'));                 // the commits, stashes and reflog; a variable path is not judged
 }
 

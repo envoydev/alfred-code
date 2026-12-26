@@ -439,10 +439,11 @@ export function readOnlyCommand(ctx: StopContractContext, command: unknown, dept
   const cmd = substitutionsRead(ctx, raw, depth);
   if (cmd === null) return false;
   const scan = ctx.shellWrites.scanShell(cmd);
-  if (scan.targets.some((t) => t.raw !== '/dev/null') || (scan.unread && scan.unread.length)) return false;
+  // `$null` is PowerShell's null device, in any letter case
+  if (scan.targets.some((t) => !/^(?:\/dev\/null|\$[Nn][Uu][Ll][Ll])$/.test(t.raw)) || (scan.unread && scan.unread.length)) return false;
   const chars = scan.command.split('');
   for (const [a, b] of scan.quoted) for (let i = a; i < b; i += 1) if (chars[i] !== '\n') chars[i] = ' ';
-  return chars.join('').replace(/\d*[<>]&\d*-?|&>>?|\d*>>?\s*\/dev\/null/g, ' ').split(/&&|\|\||[;|&\n]/).every((seg) => {
+  return chars.join('').replace(/\d*[<>]&\d*-?|&>>?|[\d*]*>>?\s*(?:\/dev\/null|\$[Nn][Uu][Ll][Ll]\b)/g, ' ').split(/&&|\|\||[;|&\n]/).every((seg) => {
     let s = seg.trim();
     while (SHELL_GRAMMAR_RE.test(s)) s = s.replace(SHELL_GRAMMAR_RE, '');
     if (/^(?:done|fi|esac|\}|\)|break|continue|true|false|:)?$/.test(s) || /^for\s+\w+(?:\s+in\b|$)/.test(s)) return true;

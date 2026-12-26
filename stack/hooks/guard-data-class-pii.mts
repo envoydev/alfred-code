@@ -201,10 +201,12 @@ export function globMatch(glob: string, rel: string): boolean {
       re += c.replace(/[.+^${}()|[\]\\/]/g, '\\$&');
     }
   }
+  // a run of `**/` or of `**` is one: a group for each would backtrack through every split of the path
+  re = re.replace(/(?:\.\*|\(\?:\.\*\/\)\?){2,}/g, (run) => (run.split('(?:.*/)?').join('') ? '.*' : '(?:.*/)?'));
   return new RegExp(re + '$', 'i').test(rel);
 }
 
-// The globs a list line stands for, written as a person writes a path: a leading ./ and Windows separators are read, and a line
+// The globs a line stands for (pathState says which lines are read so), written as a person writes a path: a leading ./ and Windows separators are read, and a line
 // that names a folder covers what is under it - at any depth where the line holds no other slash, as a bare glob matches.
 function globsOf(line: string): string[] {
   const glob = line.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');

@@ -42,7 +42,7 @@ export function buildTestRun(command: unknown): { kind: string, key: string } | 
 }
 export const buildTestKind = (command: unknown) => buildTestRun(command)?.kind || null;
 // --- a red build or test run, as the runner reports it ------------------------------------------------
-// Read by the Stop branch's rationalization probe below. A piped run (`npm test | tail`) exits 0 whatever the tests
+// Read by the rationalization probe of the Stop branch, in guard-stop-contract-stop-1.mts. A piped run (`npm test | tail`) exits 0 whatever the tests
 // did, so the runner's own red summary is read too. Nx's own verdict joins the list (audit 2026-10-10 C02, 5e550019:
 // 'Running target test for 25 projects failed' and 'Failed tasks:' were a real red run the probe never saw). The
 // PostToolUse root-cause probe that also read it was dropped in the deep hooks review 2026-10-16 (27,380 async runs for
@@ -53,7 +53,7 @@ export const RED_SUMMARY_RE = /(?:^|\n)\s*(?:ℹ|#)\s*fail\s+[1-9]|\b[1-9]\d*\s+
 export const NG_RED_RE = /(?:^|\n)Error: /;
 // A run that SKIPPED tests says so in its own summary (node --test, jest, vitest, pytest, mocha's
 // 'pending', dotnet's 'Skipped:'); an edit that adds a skip marker skips one at the source. Both are
-// what the rationalization probe below counts as something to dismiss, beside a red run.
+// what that rationalization probe counts as something to dismiss, beside a red run.
 export const SKIPPED_RE = /(?:^|\n)\s*(?:ℹ|#)\s*(?:skipped|skip)\s+[1-9]|\b[1-9]\d*\s+(?:skipped|pending)\b|\bSkipped:\s*[1-9]/;
 export const SKIP_MARKER_RE = /\b(?:it|test|describe|context)\.skip\s*\(|\bx(?:it|test|describe)\s*\(|\bSkip\s*=\s*["']|@pytest\.mark\.skip|\bt\.skip\s*\(|\[Ignore\b|@Disabled\b|\{\s*skip\s*:\s*true/;
 // The CLOCK the same offer is judged against in the AskUserQuestion branch (never in the Stop
@@ -407,7 +407,11 @@ export function onlyHandoffPending(closeTail: string) {
   }
   return handed;
 }
+// A question in another script holds none of the English words below: a letter of that script before the closing mark says it.
+// Every caller asks for a read-only turn too, so a request worded as a question keeps a turn that changed something judged.
+const OTHER_SCRIPT_QUESTION_RE = /(?!\p{Script=Latin})\p{L}["')\]\u300d\u300f\uff09]*\s*[?\uff1f\u061f]["')\]\u300d\u300f\uff09]*\s*$/u;
 export function typedQuestion(prompt: unknown) {
+  if (OTHER_SCRIPT_QUESTION_RE.test(typedWords(prompt))) return true;
   const sentences = typedWords(prompt).split(/(?<=[.!?])\s+|\n+/).map((s) => s.replace(TYPED_LEAD_RE, '')).filter((s) => /\w/.test(s));
   const asks = (s: string): boolean => TYPED_ASKS_RE.test(s) || (sentences.length === 1 && TYPED_BARE_RE.test(s));
   return sentences.length > 0 && sentences.every((s) => TYPED_OPEN_RE.test(s) && asks(s) && !TYPED_ORDER_RE.test(s));

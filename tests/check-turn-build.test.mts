@@ -378,6 +378,19 @@ test('turn-build: a reference that was never built is no error of this turn', ()
     assert.deepStrictEqual(runChecks(roots, { spawn: () => ({ status: 2, stdout: said, stderr: '' }) }), { errors: [], outcomes: [{ root: '/p/tsconfig.json', outcome: 'not-built' }] });
 });
 
+test('turn-build: a turn the check could not judge for an unbuilt reference is one probe row', { skip: !posix && 'stub binaries are shell scripts' }, () =>
+{
+    const p = project();
+    p.file('tsconfig.json', '{}');
+    p.tsc('.', 0);
+    fs.writeFileSync(path.join(p.root, 'node_modules', '.bin', 'tsc'), "#!/bin/sh\necho \"src/a.ts(1,1): error TS6305: Output file 'out/l.d.ts' has not been built from source file 'lib/l.ts'.\"\nexit 2\n");
+    p.write('src/a.ts');
+    const r = p.run({ hook_event_name: 'Stop' });
+    assert.deepStrictEqual([r.status, r.stderr], [0, '']);
+    const rows = fs.readFileSync(path.join(p.root, '.alfred', 'statistics', 'hook-blocks', 'sess.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepStrictEqual(rows.map((x) => [x.mode, x.kind, x.detail.roots]), [['probe', 'not-built', ['tsconfig.json']]]);
+});
+
 test('turn-build: an error behind a solution tsconfig blocks the Stop and names the config that holds it', { skip: !posix && 'stub binaries are shell scripts' }, () =>
 {
     const p = project();

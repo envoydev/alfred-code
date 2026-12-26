@@ -65,8 +65,9 @@ function makefileOf(run: Run, file: string, depth = 0): MakefileInfo | null {
   return res;
 }
 const FILE_VALUES: ReadonlyMap<string, string> = new Map(); // no variable given: the file's own values
-// The shell text `make` runs: each recipe line in its own subshell, prerequisites first, `$(VAR)` read from the file's
-// simple variables, `$$` a dollar, `$@` / `$<` / `$^` the rule's own names. `make -n` runs nothing.
+// The shell text `make` runs: each recipe line in its own subshell, prerequisites first, `$(VAR)` read from the command
+// line's `VAR=value` and from the file's simple variables, `$$` a dollar, `$@` / `$<` / `$^` the rule's own names. A
+// recipe the two values read apart is given once for each. `make -n` runs nothing.
 export function makeRun(run: Run, argv: string[], cwd: string): ScriptCwd[] | UnreadFile {
   let dir = cwd;
   let file = null;

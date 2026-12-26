@@ -199,8 +199,6 @@ test('runtimeScripts: a double-quoted script keeps each backslash bash keeps, an
   assert.strictEqual(js?.body, 'console.log("a\\b$c")', 'an escaped quote, backslash and dollar are undone');
 });
 
-// E1-2c (inventory A): unlink, shred, trash and trash-put remove files like rm, so each operand is a write target;
-// shred's -n / -s values are counts, never paths.
 // Audit 2026-12-25 B6-4: the reader knew nine switches after a destination, so an rsync that ends in `--delete` named no target
 // and one that ends in `--exclude x` named x - a write into another project passed with no ask.
 test('a copy names its destination whatever options stand after it', () => {
@@ -219,6 +217,8 @@ test('gitMutates: a branch deleted, moved, copied or forced is a write however t
   for (const argv of [[], ['-a'], ['-r'], ['-vv'], ['-avv'], ['--list', 'feat/*'], ['--merged', 'main'], ['--show-current'], ['--format=%(refname)'], ['--contains', 'abc1234']])
     assert.strictEqual(shell.gitMutates('branch', argv), false, argv.join(' '));
 });
+// E1-2c (inventory A): unlink, shred, trash and trash-put remove files like rm, so each operand is a write target;
+// shred's -n / -s values are counts, never paths.
 test('E1-2c: unlink, shred and trash name their operands as writes', () => {
   const targets = (c: string) => shell.scanShell(c, {}).targets.map((t: { raw: string }) => t.raw);
   for (const cmd of ['unlink a/f', 'shred -u a/f', 'trash a/f', 'trash-put a/f'])

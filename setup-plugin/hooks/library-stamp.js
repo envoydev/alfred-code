@@ -117,7 +117,7 @@ function updateAdvice(project)
     return PLAIN_ADVICE;
 }
 
-// True when the folder's workspace record lists `member` (a path below it, `/` separated) among its children.
+// True when the folder's workspace record lists `member` (a path below it, `/` separated) among its children and does not ignore it.
 /** @param {string} folder @param {string} member */
 function listsMember(folder, member)
 {

@@ -139,7 +139,8 @@ function logCall(raw: string): void {
       else {
         const tok = String(input.command || '').trim().split(/\s+/).filter(Boolean);
         const verb = tok[0] && /^[A-Za-z][\w.-]*$/.test(tok[0]) ? tok[0] : null;
-        const sub = verb && tok[1] && /^[a-z][a-z0-9:._-]*$/.test(tok[1]) ? tok[1] : null;
+        const cmdlet = /^[A-Z][A-Za-z]*-[A-Z]/.test(verb ?? ''); // `Get-Content notes`: a cmdlet has no subcommand, so the word is an argument
+        const sub = verb && !cmdlet && tok[1] && /^[a-z][a-z0-9:._-]*$/.test(tok[1]) ? tok[1] : null;
         detail = verb ? (sub ? `${verb} ${sub}` : verb) : null;
       }
     }
