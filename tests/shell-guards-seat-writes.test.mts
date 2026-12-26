@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { blockText, verdictOf } from '../scripts/hook-test-env.mts';
-import { HOOKS, DISPATCH, shell, TMP, build, git, project, run, bashPayload, ledgerRows, r, deny, own, ZSH } from './shell-guards-fixture.mts';
+import { HOOKS, DISPATCH, TMP, git, project, run, bashPayload, ledgerRows, r, own, ZSH } from './shell-guards-fixture.mts';
 
 // Audit 2026-10-20 A-T1: a read-only seat carries Bash, and a verifier's `git reset -q` unstaged a user's `git rm` (audit
 // 2026-10-10). The dispatcher's own check denies such a seat - by the payload's agent_type, bare or house-prefixed - a

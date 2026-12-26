@@ -2,11 +2,13 @@
 
 // The closed set of modes `permissions.defaultMode` takes; a value outside it is never written, and never printed.
 export const MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions', 'auto', 'dontAsk'] as const;
+// Another name a settings file may hold for a mode, and the mode it is (code.claude.com/docs/en/permission-modes).
+export const MODE_ALIASES: ReadonlyMap<string, (typeof MODES)[number]> = new Map([['manual', 'default']]);
 
 // The modes a project or local file never gives (code.claude.com/docs/en/permission-modes, 'Which mode a session starts in'):
 // `show` still names a stored one, `set` writes neither.
 export const ACCOUNT_ONLY_MODES: readonly string[] = ['bypassPermissions', 'auto'];
-export const SET_MODES = MODES.filter((mode) => !ACCOUNT_ONLY_MODES.includes(mode));
+const SET_MODES = MODES.filter((mode) => !ACCOUNT_ONLY_MODES.includes(mode));
 
 export const SHOW = 'show';
 export const SET = 'set';

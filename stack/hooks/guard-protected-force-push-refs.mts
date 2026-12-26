@@ -1,8 +1,6 @@
+// guard-protected-force-push-refs.mts - what the words of a push, a `git config` and a `gh` call name: refspecs, destinations, forces. Pure.
+import { CONFIG_READ_FLAGS, CONFIG_READ_SUBS, CONFIG_VALUE_OPTIONS, GH_API_SHORT, GH_API_VALUE, PROTECTED, VALUE_OPTIONS } from './guard-protected-force-push-constants.mts';
 import type { GitRead } from './guard-protected-force-push-types.mts';
-
-
-export const PROTECTED = ['main', 'master', 'develop'];
-export const FORCE_FLAG = /^(?:-f|--force|--force-with-lease|--force-if-includes)(?:=\S*)?$/;
 
 // Strip one layer of surrounding quotes (same shape as the rm guard) so a quoted
 // refspec - `git push origin "main" --force` - normalizes to the bare token.
@@ -53,7 +51,6 @@ export function isBarePush(tokensAfterPush: string[]): boolean
 
 // The push's words with each option's VALUE dropped: `-o ci.skip` read `ci.skip` as a refspec, so `git push -f -o
 // ci.skip origin` on main was no bare push and passed (audit 2026-10-08). A value attached with `=` is one word already.
-const VALUE_OPTIONS = new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
 export function pushWords(argv: string[]): string[]
 {
     const out: string[] = [];
@@ -75,9 +72,6 @@ export function pushWords(argv: string[]): string[]
 // remote.origin.push=+HEAD:main push` and `git config remote.origin.push +HEAD:refs/heads/main && git push` forced main
 // and passed. Read: the push's own `-c`, and a `git config` that sets one earlier in the same command. The config
 // already on disk is not read (no git spawned per push) - a stated ceiling.
-const CONFIG_VALUE_OPTIONS = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value']);
-const CONFIG_READ_FLAGS = /^(?:--get|--get-all|--get-regexp|--get-urlmatch|--get-color|--get-colorbool|--unset|--unset-all|-l|--list|--remove-section|--rename-section|-e|--edit)$/;
-const CONFIG_READ_SUBS = new Set(['get', 'list', 'unset', 'remove-section', 'rename-section', 'edit', 'rename', 'remove']);
 function configSet(argv: string[]): string | null
 {
     const pos: string[] = [];
@@ -139,9 +133,6 @@ export function configuredFor(read: GitRead, push: { at: number, config: string[
 // ---- the same act through gh (audit 2026-10-30 HK-15) -----------------------------------------------------------
 // `gh api -X PATCH repos/o/r/git/refs/heads/main -F force=true` force-moves the branch on the server, `-X DELETE` on it
 // deletes it, and `gh repo sync --force` hard-resets a branch (the default one when no `--branch` is given).
-const GH_API_VALUE = new Set(['-H', '--header', '--input', '-q', '--jq', '-t', '--template', '--hostname', '-p', '--preview', '--cache']);
-// A short flag's value joined with `=`, or the flag behind `-i` (gh api's only short flag with no value), as gh reads it.
-const GH_API_SHORT = /^-i*([FHXfpqt])=?([\s\S]*)$/;
 const ghApiWords = (argv: string[]): string[] =>
 {
     const out: string[] = [];

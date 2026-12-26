@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { settingsPluginState, settingsPlugins } from '../stack/skills/capture-awareness/scripts/awareness-routing.mts';
-import { crossCheckPlugins } from '../stack/skills/capture-awareness/scripts/awareness-probes.mts';
+import { crossCheckPlugins } from '../stack/skills/capture-awareness/scripts/awareness-listings.mts';
 import { enabledPlugins } from '../stack/skills/capture-preferences/scripts/tools-registrations.mts';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-readers-'));

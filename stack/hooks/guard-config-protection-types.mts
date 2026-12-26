@@ -1,5 +1,8 @@
 // guard-config-protection-types.mts - the shapes guard-config-protection-command.mts, its state cell and its parts share.
-import type { ToolInput } from './guard-config-protection-helpers.mts';
+export type ToolInput = Record<string, unknown>;
+export type Edit = { old_string?: unknown, new_string?: unknown, replace_all?: unknown };
+// A word of a command as the path it names; null when the shell computes it.
+export type Resolver = (word: string | undefined) => string | null;
 export type Payload = { cwd?: string, session_id?: unknown, agent_id?: unknown, tool_use_id?: unknown, hook_event_name?: string, tool_name?: string, tool_input?: ToolInput, cursor_version?: unknown };
 export type WatchedFile = { abs: string, shown: string, kind?: 'settings' | 'variables' };
 // `listFiles`: the folded real paths in `files` that are a data root's variables.json (the rest are settings files).
@@ -9,7 +12,8 @@ export type Watched = { files: Map<string, string>, reals: Map<string, string>, 
 export type State = { off: Set<string>, all: boolean, twins: Set<string>, core: boolean, coreOn: Set<string> | undefined, coreOff?: Set<string>, autoRun: boolean, allow: Set<string>, allowEnv: Set<string>, allowNamed: boolean };
 export type SettingsState = State & { coreOn: Set<string>, coreOff: Set<string> };
 export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean, core?: boolean, autoRun?: boolean, twinFile?: string, unread?: string, removed?: boolean, cli?: boolean, allowAdded?: string[], untracks?: boolean };
-// `w`: the folded key of the watched path; `at`: the path itself, the one that is read.
+// `w`: the folded key of the watched path; `at`: the path itself, the one that is read; `from`: the source that lands on it, null when it is unknown; `text`: what an archive entry
+// lands, null when it cannot be read; `kind`: 'settings', 'variables', 'twin' or 'dropins'.
 export type Landing = { w: string, at: string, kind: string, from?: string | null, deep?: boolean, src?: string | null, text?: string | null };
 export type LandingContext = { how?: string, carried?: (src: string) => State | null };
 export type ArchiveEntry = { type: string, read: () => string | null };
@@ -17,7 +21,7 @@ export type PluginAct = { verb: string, id: string, scope: string, at: number };
 export type ScanTarget = { verb?: string, raw?: string, index: number, argv?: string[], what?: string };
 export type Scan = { cds: unknown, targets: ScanTarget[], expandVars: (text: string, at: number) => string };
 export type CopyPlan = { sources: string[], dest: string | null, intoDir: boolean, fileDest: boolean, recursive: boolean, parents: boolean, symbolic: boolean };
-export type ExtractPlan = { mode?: string, archive: string | null, strip: number, renamed?: boolean, absolute?: boolean, junk?: boolean, extracts?: boolean };
+type ExtractPlan = { mode?: string, archive: string | null, strip: number, renamed?: boolean, absolute?: boolean, junk?: boolean, extracts?: boolean };
 export interface Shell
 {
   heredocsOf: (command: string) => Array<{ bodyStart: number, bodyEnd: number }>;

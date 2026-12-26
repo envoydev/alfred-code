@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { headingOf, headingHash, pastHeadings, GONE } from '../scripts/install/skill-headings.mts';
+import { headingOf, headingHash, pastHeadings } from '../scripts/install/skill-headings.mts';
+import { GONE } from '../scripts/install/skill-headings-constants.mts';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { write } from '../scripts/skill-headings.mts';
 

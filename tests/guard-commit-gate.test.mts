@@ -10,9 +10,10 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 // Non-English text is generated from code points (foreignWords): no other language is written into this repo's code.
-import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, verdictOf, blockText } from '../scripts/hook-test-env.mts';
+import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, blockText } from '../scripts/hook-test-env.mts';
 import { loadManifest } from '../scripts/install/manifest.mts';
-import { GIT_BUDGET_MS, gitTimedOut } from '../stack/hooks/guard-ungated-commit-command.mts';
+import { gitTimedOut } from '../stack/hooks/guard-ungated-commit-block.mts';
+import { GIT_BUDGET_MS } from '../stack/hooks/guard-ungated-commit-constants.mts';
 import { must } from '../scripts/test-assert.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { forty, runIn, scratchRepo } from './auto-run-fixture.mts';
@@ -779,6 +780,15 @@ test('the staged scan denies with its route at the default level, and asks at le
   const textAt = (level: string) => gateFull(dir, 'git commit -m x', { ALFRED_CODE_GUARD_LEVEL: level }).stderr;
   assert.match(textAt('medium'), /^Not asked - take this route instead: remove the flagged lines, stage again, then commit\n/);
   assert.match(textAt('high'), /^Blocked: the commit adds what must never land -\n {2}b\.ts:1 - a debugger statement\n/);
+});
+
+// The findings were handed over as the arguments of one call. Past about 125,000 of them it threw, into the catch that keeps what
+// was found so far - nothing - and the scan said nothing.
+test('the staged scan holds a commit with more findings than one call takes as arguments', () => {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.ts'), 'debugger;\n'.repeat(130_000));
+  git('add', '-A');
+  assert.match(gateFull(dir, 'git commit -m x', { ALFRED_CODE_GUARD_LEVEL: 'high' }).stderr, /^Blocked: the commit adds what must never land -\n {2}b\.ts:1 - a debugger statement\n/);
 });
 
 // O1 and M7 (inventory A, E-batch) pinned the STAGED-SCAN-ALLOW receipt's session and line rules. Guards ask (D3, 2026-11-25): no

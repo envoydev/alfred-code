@@ -1,12 +1,13 @@
-// docs-watch.mts - the watch.json of each domain: its read, its merge, the integrity check and the seed of section ids. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
+// docs-watch.mts - the checks and the writers over each domain's watch.json: the integrity check, the seed of section ids, the merge, the files a domain does not own and the watch hits (its read is watchOf in docs-versioning.mts). Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
 import fs from 'node:fs';
-import { COVERLESS_DOMAINS, ID, NOT_OWNED_DEFAULTS, RESERVED_DOMAIN_NAMES, WATCH_ROOTS, deepFreeze, docLines, keepEol, key, matches, messageOf, parseJson, slug, stripMd } from './docs-base.mts';
-import type { DomainWatch, NewModuleEntry, Section, WatchEntry } from './docs-base.mts';
-import { fencer, metaUnder } from './docs-sections.mts';
+import { CONFLICT_MARKERS, COVERLESS_DOMAINS, ID, RESERVED_DOMAIN_NAMES } from './docs-constants.mts';
+import { docLines, keepEol, key, matches, messageOf, parseJson, slug, stripMd } from './docs-base.mts';
+import type { Section } from './docs-types.mts';
+import { conflictRow, duplicateRow, fencer, metaUnder } from './docs-sections.mts';
 import path from 'node:path';
 import type { DocsCtx } from './docs-ctx.mts';
-import { docFiles, domainFiles, parseRef, relKey } from './docs-versioning.mts';
+import { docFiles, domainFiles, durableDomains, loadWatch, notOwnedOf, recomputed, relKey } from './docs-versioning.mts';
 import { parse, sections } from './docs-read.mts';
 import { domainDir, domains, resetDomains } from './docs-repo.mts';
 
@@ -18,11 +19,11 @@ export function integrity(ctx: DocsCtx): string[] {
   for (const f of docFiles(ctx)) {
     let raw;
     try { raw = fs.readFileSync(f, 'utf8'); } catch { continue; }
-    if (/^(<{7}|>{7})( |$)/m.test(raw)) problems.push(`merge conflict markers in ${relKey(ctx, f)} - resolve them before any reader trusts this file`);
-    const seen = new Map();
+    if (CONFLICT_MARKERS.test(raw)) problems.push(conflictRow(relKey(ctx, f)));
+    const seen = new Map<string, number>();
     for (const s of parse(ctx, f, raw)) {
       if (!s.declaredId) continue;
-      if (seen.has(s.declaredId)) problems.push(`duplicate id ${key(f)}#${s.declaredId} (lines ${seen.get(s.declaredId) + 1} and ${s.start + 1})`);
+      if (seen.has(s.declaredId)) problems.push(duplicateRow(key(f), s.declaredId, seen.get(s.declaredId) as number, s.start));
       else seen.set(s.declaredId, s.start);
     }
   }
@@ -57,63 +58,6 @@ export function seedIds(ctx: DocsCtx, onFile: (file: string, count: number) => v
   }
   return added;
 }
-export function watchOf(ctx: DocsCtx, domain: string): DomainWatch {
-  if (!ctx.WATCH_CACHE) ctx.WATCH_CACHE = new Map();
-  if (ctx.WATCH_CACHE.has(domain)) return (ctx.WATCH_CACHE.get(domain) as DomainWatch);
-  const result = deepFreeze(watchOfUncached(ctx, domain));
-  ctx.WATCH_CACHE.set(domain, result);
-  return result;
-}
-function watchOfUncached(ctx: DocsCtx, domain: string): DomainWatch {
-  // sourceRoots empty, not WATCH_ROOTS: a domain that declares none contributes none. The default belongs to
-  // the UNION in loadWatch (nothing declared anywhere -> WATCH_ROOTS), and having it here as well made a
-  // domain's silence widen every other domain's declaration - the shipped `{}` watch.json, documented as
-  // declaring nothing, turned a project whose source root is 'app' into 'app,src,tests', so the first-change
-  // gate held changes under src/ and tests/ that no domain documents and `where` had nothing to hand over.
-  // A single-domain install is unchanged: its empty union still falls back to WATCH_ROOTS.
-  const empty: Omit<DomainWatch, 'problems' | 'missing'> = { sourceRoots: [], watch: [], newModule: null, notOwned: [], recomputed: false };
-  const file = path.join(domainDir(ctx, domain), 'watch.json');
-  if (!fs.existsSync(file)) return { ...empty, problems: [], missing: true };
-  let j;
-  try { j = parseJson(fs.readFileSync(file, 'utf8')); } catch (e) { return { ...empty, problems: [`${domain}/watch.json is not valid JSON: ${messageOf(e)}`] }; }
-  if (!j || typeof j !== 'object' || Array.isArray(j)) return { ...empty, problems: [`${domain}/watch.json must be an object with sourceRoots, watch, newModule and notOwned`] };
-  const problems = [];
-  const strings = (v: unknown, what: string, required?: boolean): string[] | null => {
-    if (v === undefined) { if (required) problems.push(`${domain}/watch.json ${what} is missing`); return null; }
-    if (!Array.isArray(v) || !v.length || v.some((x) => typeof x !== 'string' || !x)) { problems.push(`${domain}/watch.json ${what} must be a non-empty list of strings`); return null; }
-    return v;
-  };
-  const sourceRoots = (strings(j.sourceRoots, 'sourceRoots') || []).map((r) => r.replace(/\/+$/, ''));
-  const watch: WatchEntry[] = [];
-  if (j.watch !== undefined && !Array.isArray(j.watch)) problems.push(`${domain}/watch.json watch must be a list`);
-  for (const [i, e] of (Array.isArray(j.watch) ? j.watch : []).entries()) {
-    const globs = strings(e && e.globs, `watch[${i}].globs`, true);
-    const secs = strings(e && e.sections, `watch[${i}].sections`, true);
-    if (globs && secs) watch.push({ kind: typeof e.kind === 'string' && e.kind ? e.kind : `watch[${i}]`, globs, sections: secs, domain });
-  }
-  let newModule: NewModuleEntry | null = null;
-  if (j.newModule !== undefined) {
-    const globs = strings(j.newModule && j.newModule.globs, 'newModule.globs', true);
-    const secs = strings(j.newModule && j.newModule.sections, 'newModule.sections', true);
-    if (globs && secs) newModule = { globs: globs.map((g) => (g.endsWith('/') ? g : `${g}/`)), sections: secs, domain };
-  }
-  let notOwned: string[] = [];
-  if (j.notOwned !== undefined) {
-    if (!Array.isArray(j.notOwned) || j.notOwned.some((x: unknown) => typeof x !== 'string' || !x)) problems.push(`${domain}/watch.json notOwned must be a list of strings`);
-    else notOwned = j.notOwned;
-  }
-  // A RECOMPUTED domain (quality/: a capture rewrites it whole from the code) is watched like any other, but its text
-  // is never a branch's to keep apart, never a vote on how the docs are versioned and never a durable section's rival
-  // (the docs-watch-every-domain spec of 2026-10-27, D1). Anything but a boolean reads as false - today's behaviour.
-  if (j.recomputed !== undefined && typeof j.recomputed !== 'boolean') problems.push(`${domain}/watch.json recomputed must be true or false`);
-  return { sourceRoots, watch, newModule, notOwned, recomputed: j.recomputed === true, problems };
-}
-export const recomputed = (ctx: DocsCtx, domain: string | null | undefined) => Boolean(domain) && watchOf(ctx, domain as string).recomputed === true;
-// The domains whose text is written to last: every domain but a recomputed one.
-export const durableDomains = (ctx: DocsCtx) => domains(ctx).filter((d) => !recomputed(ctx, d));
-// Whether a section ref names a recomputed domain's file; a ref nothing resolves is not one.
-export const refRecomputed = (ctx: DocsCtx, ref: unknown) => { try { return recomputed(ctx, parseRef(ctx, ref).domain); } catch { return false; } };
-
 // The ONE writer of model-written watch entries (D2): a part of a capture replaces only the entries in its SCOPE - the
 // union of `kinds` (a kind prefix), `kind` (an exact kind) and `doc` (every section ref in that doc) - so a second
 // writer's entries and a hand-added one keep their place. Every stdin entry must fall in the scope by its own kind.
@@ -191,10 +135,6 @@ export function watchMerge(ctx: DocsCtx, domain: string | undefined, input: stri
   }
   return { kept: list.length - replaced, replaced, added: entries.length, file };
 }
-// The declared notOwned list, exactly as that domain's own watch.json states it - no default folded
-// in, so a caller that wants the whole effective list (domainFiles, set) goes through notOwnedOf below.
-export const unowned = (ctx: DocsCtx, domain: string) => watchOf(ctx, domain).notOwned;
-export const notOwnedOf = (ctx: DocsCtx, domain: string) => (NOT_OWNED_DEFAULTS[domain] ? [...new Set([...NOT_OWNED_DEFAULTS[domain], ...unowned(ctx, domain)])] : unowned(ctx, domain));
 // A bare ref (no <domain>/ prefix) to a notOwned file resolves no domain at all: parseRef's own domain
 // search runs over domainFiles, which has already excluded the file, so 'no such doc file' is what a bare
 // spelling gets today even though the domain-qualified spelling of the SAME file gets the true refusal.
@@ -241,26 +181,6 @@ export function notOwnedOverride(ctx: DocsCtx, dir: string, over: string) {
   const target = `${relParts.join('/')}.md`;
   const mainline = `${path.join(domainDir(ctx, domain), ...relParts)}.md`;
   return fs.existsSync(mainline) && matches(notOwnedOf(ctx, domain), target) ? { domain, target } : null;
-}
-
-// Every domain's own watch.json, read on its own and merged: a malformed or missing one never blinds
-// another domain's watch. sourceRoots union (the 'first change under a source root' gate reads every
-// domain's own roots at once); watch and newModule concatenate, each entry still carrying which domain
-// it came from so a hit can be attributed and the section resolved without guessing.
-// WATCH_ROOTS is the fallback HERE and nowhere else: a union of DECLARED roots, defaulted once when no
-// domain declared any (a pre-watch.json install, or one whose only watch.json is empty). Per-domain
-// defaulting would let one domain's silence widen another's declaration.
-export function loadWatch(ctx: DocsCtx) {
-  const per = domains(ctx).map((d) => ({ d, w: watchOf(ctx, d) }));
-  const present = per.filter((p) => !p.w.missing);
-  const sourceRoots = [...new Set(present.flatMap((p) => p.w.sourceRoots))];
-  return {
-    sourceRoots: sourceRoots.length ? sourceRoots : WATCH_ROOTS,
-    watch: present.flatMap((p) => p.w.watch),
-    newModule: present.flatMap((p) => (p.w.newModule ? [p.w.newModule] : [])),
-    problems: per.flatMap((p) => p.w.problems),
-    missing: present.length === 0,
-  };
 }
 
 // Whether any section can answer the first-change gate's line 'read the section covering the file' (audit 2026-11-03

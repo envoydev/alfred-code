@@ -4,8 +4,9 @@ import path from 'node:path';
 import { parseJson } from './json-file.mts';
 import * as variables from './variables.mts';
 import { SettingsError, readSettings } from './settings-files.mts';
+import { TRACKED_LOCAL } from './settings-targets-constants.mts';
 import type { Settings } from './settings-types.mts';
-import { plain } from './settings-shape.mts';
+import { isPlainObject } from '../core/values.mts';
 
 // T16/R47 (I1): the ONE place that decides which file THIS run's own settings writes go to - a
 // `local`-scope install's stack settings (and, per R47, its `autoMemoryEnabled` switch-off) are
@@ -21,9 +22,6 @@ function dangles(file: string): boolean
     try { return !fs.existsSync(file) && !fs.existsSync(path.dirname(path.resolve(path.dirname(file), fs.readlinkSync(file)))); }
     catch { return false; } // no link there
 }
-
-/** The reason, and the advice, for a local settings file git tracks. */
-export const TRACKED_LOCAL = 'tracked by git - git rm --cached it';
 
 // '' when the stack may write the local settings file, else why not: a read error or a folder there, a parse or shape error,
 // a file the repository owns, a file or nearest folder the run cannot write (Ruling 3).
@@ -59,7 +57,7 @@ export function unreadableSettings(claudeDir: string): string[]
 // its own merge.
 export function readBackSettings(claudeDir: string, scope: string): Settings
 {
-    const obj = (v: unknown): Record<string, unknown> => (plain(v) ? v : {});
+    const obj = (v: unknown): Record<string, unknown> => (isPlainObject(v) ? v : {});
     const read = (name: string): Record<string, unknown> => { try { return obj(parseJson(fs.readFileSync(path.join(claudeDir, name), 'utf8'))); } catch { return {}; } };
     if (scope !== 'local') return read('settings.json');
     const shared = read('settings.json');

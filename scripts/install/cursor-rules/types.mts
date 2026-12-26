@@ -4,7 +4,7 @@ import type { ACTION, FILE_KIND, MODE } from './constants.mts';
 // Git's answer for one file: 'yes' (tracked), 'no' (not tracked, or no repository) or 'failed' (git did not answer clearly).
 export type TrackedAnswer = 'yes' | 'no' | 'failed';
 
-export type Mode =(typeof MODE)[keyof typeof MODE];
+export type Mode = (typeof MODE)[keyof typeof MODE];
 
 // `other`: a folder or special file at the name.
 export type FileState =
@@ -70,7 +70,7 @@ export interface SyncResult
 }
 
 // The removal at uninstall and remove-nested: the stamp's record and created-dirs in, the folders left to the caller out.
-// `excludes`: also take this project's `.git/info/exclude` lines for the files it removed (local scope only).
+// `excludes`: also take this project's `.git/info/exclude` lines for the files it removed: an uninstall at every scope, never remove-nested.
 // `guard`: asked before each removal and each rmdir, with the absolute path; false keeps it.
 export interface RemoveInput
 {

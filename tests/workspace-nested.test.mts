@@ -9,9 +9,10 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { POSIX_ONLY } from '../scripts/seed-sandbox.mts';
+import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
 import { CURSOR_VERSIONING_IGNORE } from '../scripts/install/agent-folders/constants.mts';
-import { SOURCE, WORKSPACE, SELECTION, COPY_ROUTE, PLUGINS, EXIT_REFUSED, hashOf, treeHash, layOutNested, sandboxEnv, withNested, seedRun } from '../scripts/nested-sandbox.mts';
+import { SOURCE, WORKSPACE, COPY_ROUTE, EXIT_REFUSED, hashOf, treeHash, layOutNested, sandboxEnv, withNested } from '../scripts/nested-sandbox.mts';
+import { SELECTION, PLUGINS } from '../scripts/hooks-off-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 interface RunResult { code: number | null; out: string; err: string }
@@ -284,7 +285,7 @@ test('remove-nested only unlinks an item-level link to the root\'s copy and leav
 test('remove-nested also takes the stamp\'s .mcp.json entries, mcp-denied rows and tool-ignore block, and names a kept .mcp.json', POSIX_ONLY, () =>
 {
     const { entryHash } = require('../scripts/install/stamp-command.mts') as typeof import('../scripts/install/stamp-command.mts');
-    const { MARK, END } = require('../scripts/install/tool-ignores.mts') as typeof import('../scripts/install/tool-ignores.mts');
+    const { MARK, END } = require('../scripts/install/tool-ignores-constants.mts') as typeof import('../scripts/install/tool-ignores-constants.mts');
     const got = withNested((repo, run, work) =>
     {
         const pkg = path.join(repo, 'pkg');
@@ -331,7 +332,7 @@ test('the guard allows a folder\'s own files, refuses a target whose folder is a
         assert.ok(!guard.canRemove(path.join(nested, '.claude', 'skills', 'x')), 'an item below a linked folder');
         assert.ok(!guard.canWrite(path.join(nested, '.claude', 'settings.json')), 'a write through a linked file');
         assert.ok(guard.canRemove(path.join(nested, '.claude', 'settings.json')), 'a linked file is only unlinked');
-        const ledger = { env: { 'a.json': { K: 'h' }, 'b.json': { K: 'h' } }, deny: [{ file: 'a.json', entry: 'e' }], hooks: [{ file: 'b.json', id: 'i' }], settings: {} };
+        const ledger = { env: { 'a.json': { K: 'h' }, 'b.json': { K: 'h' } }, deny: [{ file: 'a.json', entry: 'e' }], hooks: [{ file: 'b.json', hook: 'h', id: 'i' }], settings: {} };
         const left = ledgerWithout(ledger, ['a.json']);
         assert.deepStrictEqual([Object.keys(left.env ?? {}), left.deny?.length, left.hooks?.length], [['b.json'], 0, 1]);
     }

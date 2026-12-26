@@ -1,6 +1,6 @@
 // The run-dir gate's named values: the hook's name, the patterns that find and read a run dir, the reason texts, and the
 // closed sets the walk's command forms are made of.
-const HOOK_NAME = 'run-dir-gate';
+export const HOOK_NAME = 'run-dir-gate';
 export const OFF_SWITCH = `ALFRED_CODE_HOOKS_OFF=${HOOK_NAME}`;
 export const TABLE_FILE = 'setup-plugin/hooks/protocol-blocks.json';
 export const GENERATED_BY = 'scripts/protocol-blocks.mts';
@@ -24,7 +24,6 @@ export const RESOLVE_LINE = 'printf \'%s\\n\' "$TMP" > "$MARK"';
 
 const RESOLVE_AGAIN = 'Run the resolve block again and use the run dir its newest RESOLVED or REUSING line prints.';
 export const REASON = Object.freeze({
-    resolveAgain: RESOLVE_AGAIN,
     wrongDir: (dir: string) => `This call names a run dir that is not this run's dir. This run's dir is ${dir}. ${RESOLVE_AGAIN} To switch this check off, set ${OFF_SWITCH}.`,
 });
 
@@ -44,10 +43,10 @@ export const PLACEHOLDER_RE = /<[A-Za-z][^<>\n]*>/;
 // A comment: from a `#` that opens a word to the line's end. A placeholder there is never run, so it is not judged.
 export const COMMENT_RE = /(^|[ \t])#.*$/gm;
 export const HASH = 'sha256';
-// A script the walk runs from the snapshot: `"$TMP/repo/<path>.js"`, or the run dir written as a `<...>` placeholder.
 // An inline code span: the walk's short commands sit there, prose around it never counts.
 export const INLINE_CODE_RE = /`([^`\n]+(?:\n[^`\n]+){0,3})`/g;
 export const LINE_BREAK_RE = /\s*\n\s*/g;
+// A script the walk runs from the snapshot: `"$TMP/repo/<path>.js"`, or the run dir written as a `<...>` placeholder.
 export const SCRIPT_RE = /"(?:\$TMP|<[^<>"\n]+>)\/repo\/([A-Za-z0-9_./-]+\.js)"/g;
 
 export const OP = Object.freeze({
@@ -59,7 +58,7 @@ export const BOUNDARY_CHARS: ReadonlySet<string> = Object.freeze(new Set([' ', O
 export const TOKEN = Object.freeze({ word: 'word', op: 'op' });
 export const KIND = Object.freeze({ pipeline: 'pipeline', group: 'group' });
 export const QUOTE = Object.freeze({ none: '', single: "'", double: '"' });
-export const FLAG = Object.freeze({ dash: '-', long: '--', assign: '=', shortLength: 2 });
+export const FLAG = Object.freeze({ dash: '-', long: '--', assign: '=' });
 
 export const SHELL = Object.freeze({
     space: ' ',
@@ -127,7 +126,7 @@ export const VERDICT = Object.freeze({
 });
 
 export const WORD = Object.freeze({
-    node: 'node', cat: 'cat', grep: 'grep', head: 'head', rm: 'rm', tee: 'tee', cd: 'cd', echo: 'echo', set: 'set', update: 'update', scope: 'scope', here: '.',
+    node: 'node', cat: 'cat', grep: 'grep', head: 'head', rm: 'rm', tee: 'tee', cd: 'cd', echo: 'echo', update: 'update', scope: 'scope', here: '.',
 });
 // A parent read's `cd` target: one or more `..` segments joined by `/`, a trailing `/` allowed - the folder above, never a named one.
 export const ANCESTOR_TARGET_RE = /^\.\.(?:\/\.\.)*\/?$/;
@@ -150,8 +149,6 @@ export const ARG = Object.freeze({
     shortFlag: /^-[A-Za-z]$/,
     modeWord: /^[a-z][a-z0-9-]*$/,
     allDots: /^\.+$/,
-    badPathChar: /[|;&<>*?[\]{}()]/,
-    relativePath: /^(?:\.\/)?[A-Za-z0-9._:@,=+-]+(?:\/[A-Za-z0-9._:@,=+-]+)*$/,
     // A path segment of plain characters that does not end in a dot: Windows reads `repo.` and `repo ` as `repo`.
     targetSegment: /^[A-Za-z0-9._-]*[A-Za-z0-9_-]$/,
     // A drive letter and a colon: on Windows `C:..` and `D:` name a folder of that drive, so no word or phrase may start so.
@@ -159,8 +156,6 @@ export const ARG = Object.freeze({
     passthrough: '--',
     noMode: '',
 });
-// A flag whose value the walk fills with a path - a folder of the account, a file of the snapshot's meta: a placeholder there is
-// no `word`, since the real value holds a `/`. The account's folder is its own kind; any other such value prompts.
 // The account's own config dir: what the walk bodies call `<account dir>`, and how the hook works it out from its environment.
 export const ACCOUNT = Object.freeze({
     dirFlag: '--config-dir',
@@ -179,8 +174,6 @@ export const ACCOUNT = Object.freeze({
 // `TMP=<value>;` assignments, the value bare or double-quoted and made of path characters only, the last one not a backslash.
 export const RUN_TOKENS = Object.freeze({
     cdHere: 'cd . && ',
-    runDir: 'TMP',
-    winDir: 'TMP_WIN',
     marker: 'MARK',
     assignment: /^(TMP_WIN|TMP|MARK)=(?:"([A-Za-z0-9._:/\\@%+,-]*[A-Za-z0-9._:/@%+,-])"|([A-Za-z0-9._:/@%+,-]+))[ \t]*(?:;|&&)[ \t]*/,
     reference: /^\$(?:\{(TMP_WIN|TMP|MARK)\}|(TMP_WIN|TMP|MARK)(?![A-Za-z0-9_]))/,
@@ -189,6 +182,8 @@ export const RUN_TOKENS = Object.freeze({
     status: '$?',
     backtick: '`',
 });
+// A flag whose value the walk fills with a path - a folder of the account, a file of the snapshot's meta: a placeholder there is
+// no `word`, since the real value holds a `/`. The account's folder is its own kind; any other such value prompts.
 export const PATH_VALUE_FLAGS: ReadonlySet<string> = Object.freeze(new Set(['--config-dir', '--recs']));
 export const OUTPUT_FLAGS: ReadonlySet<string> = Object.freeze(new Set(['--out', '--emit', '--plan-out']));
 export const INSTALLER_MODES: ReadonlySet<string> = Object.freeze(new Set(['install', 'update']));

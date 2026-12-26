@@ -4,24 +4,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { DEFAULT_ON, MARKED, SCORING_AUTOMATIC, SCORING_LEVEL, SCORING_OUTPUTS_DEFAULT, SCORING_ROUNDS, SCORING_STALL, STACK_RE, STRICT_ON } from './hook-prelude-scoring-constants.mts';
 import { SCORING_SKILLS, safeSession } from './hook-prelude-constants.mts';
-import type { Env, Row, ScoringState } from './hook-prelude-constants.mts';
+import type { Env, Row, ScoringState } from './hook-prelude-types.mts';
 import { layout } from './hook-prelude-layout.mts';
 import { envOf, hookProfile, partOff } from './hook-prelude-gates.mts';
 import { standDown } from './hook-prelude-verdict.mts';
-import { STALE_BUDGET_MS, STALE_MS, SWEEP_EVERY_MS, leavesProject, sweepStamp } from './hook-prelude-stop.mts';
-import { bareSkill } from './hook-prelude-review.mts';
+import { STALE_BUDGET_MS, STALE_MS, SWEEP_EVERY_MS, claimSweep, leavesProject, sweepStamp } from './hook-prelude-stop.mts';
+import { bareSkill } from './hook-prelude-words.mts';
 
 const require = createRequire(import.meta.url);
 
-// The seeded-off switches strict turns on: a deterministic check, never a monitor that judges the
-// model's habits (those stay log-only until measured) nor instrumentation (measurement, not a check).
-const STRICT_ON = new Set(['TURN_CHECK']);
 // A hook's own on-switch (`ALFRED_CODE_<suffix>=1`), with the profile applied: strict reads a STRICT_ON
 // switch as on over the seeded 0. The csv needs no case here - a hook it names stood down before this. A DEFAULT_ON
 // switch reads an unset key as its catalog default, on (the scoring since 2026-11-03, B1); only an explicit value but 1
 // turns it off.
-const DEFAULT_ON = new Set(['SCORING']);
 export function switchOn(suffix: string, env?: Env): boolean
 {
     const source = env || process.env;
@@ -67,9 +64,7 @@ export function skillCopyState(root: string, name: string, env: Env = process.en
     return 'on';
 }
 export const oursLoadable = (root: string, ours: string, env: Env = process.env): boolean => skillCopyState(root, ours, env) === 'on';
-// The automatic outputs, in the order every list of them is printed, and the phrase the injected line names each by.
-const SCORING_AUTOMATIC = Object.freeze(['designer-plan', 'root-cause', 'inline-plan']);
-export const SCORING_PHRASES = Object.freeze({ 'designer-plan': 'designer plan file', 'root-cause': 'root-cause verdict', 'inline-plan': 'inline plan for work started now' });
+// A whole number inside the range, else the other value; prelude-whole-in in meta/shared-rules.json holds its copies equal.
 function wholeIn(value: unknown, min: number, max: number, otherwise: number): number
 {
     const s = String(value === undefined || value === null ? '' : value).trim();
@@ -77,17 +72,16 @@ function wholeIn(value: unknown, min: number, max: number, otherwise: number): n
     const n = Number(s);
     return n >= min && n <= max ? n : otherwise;
 }
-export const scoringLevel = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_LEVEL'), 60, 100, 80);
-export const scoringRounds = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_ROUNDS'), 1, 10, 3);
+export const scoringLevel = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_LEVEL'), SCORING_LEVEL.min, SCORING_LEVEL.max, SCORING_LEVEL.unset);
+export const scoringRounds = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_ROUNDS'), SCORING_ROUNDS.min, SCORING_ROUNDS.max, SCORING_ROUNDS.unset);
 // How the scoring loop ends (R2): `level` or, for anything else, `rounds`; and the rounds in a row with no progress that stop `level`.
 export const scoringEnd = (env: Env = process.env): 'rounds' | 'level' => (String(envOf(env, 'SCORING_END') ?? '').trim().toLowerCase() === 'level' ? 'level' : 'rounds');
-export const scoringStall = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_STALL'), 1, 10, 3);
+export const scoringStall = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_STALL'), SCORING_STALL.min, SCORING_STALL.max, SCORING_STALL.unset);
 // The opt-in floor: `1` only; unset, empty or any other value is no floor.
 export const scoringFloor = (env: Env = process.env): boolean => String(envOf(env, 'SCORING_FLOOR') ?? '').trim() === '1';
 // The csv read case-insensitively and trimmed; a name outside the three is reported back. Unset, empty (an empty value is
 // unset, as layout.mts valueIn reads it) or a list naming no valid output is the catalog default, plan files only (B1,
 // 2026-11-03): all three names grade every output.
-const SCORING_OUTPUTS_DEFAULT = Object.freeze(['designer-plan']);
 export function scoringOutputs(env: Env = process.env): { outputs: string[]; ignored: string[] }
 {
     const names = String(envOf(env, 'SCORING_OUTPUTS') ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -100,7 +94,7 @@ const scoringPath = (prefix: string) => (root: string, sessionId: unknown, env: 
 export const scoringHeldFile = scoringPath('SCORING-HELD-');
 export const scoringNotedFile = scoringPath('SCORING-NOTED-');
 // Mode inheritance D3: where the scoring switch's value came from - the workspace member whose mode file holds it, else the env.
-// mode-settings.mts is required on use, as in heldHere above: a copy route without it reads 'env'.
+// mode-settings.mts is required on use, as hook-prelude-approval.mts heldHere does: a copy route without it reads 'env'.
 function scoringSource(root: string, env: Env): string
 {
     try
@@ -115,7 +109,7 @@ function scoringSource(root: string, env: Env): string
 // usable but never on by itself. Then ALFRED_CODE_SCORING (on when unset, B1), which the mode file sets through the loader.
 export function scoringState(root: string, sessionId: unknown, env: Env = process.env): ScoringState
 {
-    const state: ScoringState = { usable: false, on: false, level: 80, rounds: 3, end: 'rounds', stall: 3, outputs: [...SCORING_AUTOMATIC], ignored: [], source: 'env', copy: null };
+    const state: ScoringState = { usable: false, on: false, level: SCORING_LEVEL.unset, rounds: SCORING_ROUNDS.unset, end: 'rounds', stall: SCORING_STALL.unset, outputs: [...SCORING_AUTOMATIC], ignored: [], source: 'env', copy: null };
     try
     {
         Object.assign(state, { level: scoringLevel(env), rounds: scoringRounds(env), end: scoringEnd(env), stall: scoringStall(env), floor: scoringFloor(env), ...scoringOutputs(env) });
@@ -132,14 +126,8 @@ export function scoringState(root: string, sessionId: unknown, env: Env = proces
     }
     catch { return { ...state, usable: false, on: false }; }
 }
-// A typed stack names the skill as a word of the prose: the slash form anywhere, a `<command-args>` row counting (the `>`
-// and `<`), or the bare name right after a usage word - 'using', 'with', 'via', 'run', 'stack', 'through'. A bare name in
-// other prose ('why did mode-output-scoring not run?') is talk about the tool, never a stack (final review 4).
-export const STACK_RE = /(?:^|[\s(>])(?:\/|(?:using|with|via|run|stack|through)\s+(?:the\s+)?)mode-output-scor(?:ing|er)(?=[\s.,;:)!?<]|$)/i;
+// Whether a typed text names the scoring skill as a stack (STACK_RE), quotes and code aside.
 export const stackNamed = (text: unknown): boolean => STACK_RE.test(proseOf(String(text || '')));
-// The skills that READ a plan rather than write one (the backstop's T2 exemption), and the names producerMarks looks for.
-export const PLAN_READERS = Object.freeze(['task-implement', 'task-verify-plan', 'task-verify-code']);
-const MARKED = Object.freeze([...PLAN_READERS, ...SCORING_SKILLS]);
 // The names in `names` one raw transcript row marks: an assistant Skill call, or a typed user row (never a tool result)
 // holding a `<command-name>`. A row cut short, or not JSON, marks nothing.
 export function producerMarks(line: string, names: readonly string[] = MARKED): string[]
@@ -164,9 +152,7 @@ export function producerMarks(line: string, names: readonly string[] = MARKED): 
 export function sweepScoringFolders(dir: string, { now = Date.now(), project = process.env.CLAUDE_PROJECT_DIR }: { now?: number | undefined; project?: string | undefined } = {}): number
 {
     if (!dir || leavesProject(dir, project)) return 0;
-    const stamp = sweepStamp(dir, 'scoring');
-    try { if (now - fs.statSync(stamp).mtimeMs < SWEEP_EVERY_MS) return 0; } catch { /* no stamp yet - this call sweeps */ }
-    try { fs.writeFileSync(stamp, ''); const t = new Date(now); fs.utimesSync(stamp, t, t); } catch { return 0; }
+    if (!claimSweep(sweepStamp(dir, 'scoring'), SWEEP_EVERY_MS, now)) return 0;
     const deadline = Date.now() + STALE_BUDGET_MS;
     const newest = (at: string, depth: number): number =>
     {

@@ -6,8 +6,9 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { clean, parseDoc } from '../stack/hooks/preferences-session-command.mts';
-import { GIT, HOOK, PERSONAL, PREFS, bash, denied, edit, heldRead, heldText, project, reason, record, sid, type Payload } from './preferences-session-fixture.mts';
+import { clean } from '../stack/hooks/preferences-session-docs.mts';
+import { parseDoc } from '../stack/hooks/preferences-session-files.mts';
+import { GIT, HOOK, PERSONAL, PREFS, bash, denied, edit, heldRead, project, reason, record, sid, type Payload } from './preferences-session-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';

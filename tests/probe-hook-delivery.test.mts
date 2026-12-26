@@ -159,6 +159,47 @@ test('hook-delivery probe: an existing run folder is refused', () =>
     finally { s.done(); }
 });
 
+test('hook-delivery probe: a streamed request gets the step as the events of a streamed answer', () =>
+{
+    const s = setup();
+    try
+    {
+        const talker = path.join(s.root, 'talker.js');
+        const heard = path.join(s.root, 'heard.txt');
+        const body = JSON.stringify({ model: 'm', stream: true, tools: [{ name: 'Read' }], messages: [{ role: 'user', content: 'hi' }] });
+        fs.writeFileSync(talker, `fetch(\`\${process.env.ANTHROPIC_BASE_URL}/v1/messages\`, { method: 'POST', body: ${JSON.stringify(body)} }).then((res) => res.text()).then((text) => require('node:fs').writeFileSync(${JSON.stringify(heard)}, text));`);
+        assert.strictEqual(s.run('streamed', '--claude', talker, '--read', 'a.md').status, 0);
+        const text = fs.readFileSync(heard, 'utf8');
+        assert.deepStrictEqual([...text.matchAll(/^event: (.+)$/gm)].map((match) => match[1]),
+            ['message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
+        assert.match(text, /"type":"tool_use".*"name":"Read"/);
+        assert.match(text, /"stop_reason":"tool_use"/);
+    }
+    finally { s.done(); }
+});
+
+test('hook-delivery probe: a command line it cannot use exits 2 before any folder is made, so the label is not used up', () =>
+{
+    const s = setup();
+    try
+    {
+        const list = path.join(s.root, 'list.json');
+        fs.writeFileSync(list, '[]');
+        const flags = [['--inject-size', '5'], ['--inject-size', 'many'], ['--usage', 'x'], ['--step', '{bad'], ['--step', '{"input":{}}'], ['--settings', path.join(s.root, 'none.json')], ['--settings', list],
+            ['--no-such-flag'], ['--read']];
+        for (const bad of flags)
+        {
+            const r = s.run('label', ...bad);
+            assert.strictEqual(r.status, 2, `${bad.join(' ')}: ${r.stdout}${r.stderr}`);
+            assert.ok(!fs.existsSync(path.join(s.runs, 'label')), `${bad.join(' ')} made no run folder`);
+        }
+        const none = spawnSync(process.execPath, [PROBE], { encoding: 'utf8' });
+        assert.strictEqual(none.status, 2);
+        assert.match(none.stderr, /^usage: node hook-delivery\.mts/);
+    }
+    finally { s.done(); }
+});
+
 test('hook-delivery probe: --inject-size pads the session text to n characters', () =>
 {
     const s = setup();

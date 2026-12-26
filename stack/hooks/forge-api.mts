@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ApiCall, Compiled, CurlConfig, ForgeResult, Transport } from './forge-types.mts';
-import { ANNOTATE, MERGE, METHODS, READ, armedBy, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
+import { ANNOTATE, MERGE, METHODS, READ } from './forge-constants.mts';
+import { armedBy, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
 
 
 // ---- the API route -------------------------------------------------------------------------------------------------

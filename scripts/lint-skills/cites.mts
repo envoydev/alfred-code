@@ -1,66 +1,8 @@
-// The cite checks: a load directive that names a skill, an agent or a plugin the install can lack, and a seat's preload claims.
-import * as yaml from 'js-yaml';
-import { type CiteOptions } from './constants.mts';
-import { isObject, escapeRe } from './checks-1.mts';
-
-// A backticked cite of an OPTIONAL skill inside a load directive must carry an
-// availability guard, or the model calls Skill(<name>) in a project that never
-// installed it and gets 'Unknown skill: <name>' (measured 2026-09-04 in a
-// consuming project: the architecture capture told the session to load
-// `dotnet-architecture-tests`, which meta/evidence.json installs only when
-// NetArchTest/ArchUnitNET is in the manifests). A cite that merely POINTS at a
-// skill ('boundary enforcement lives in `x`') is not a directive and is not
-// flagged - only an instruction to load it.
-//
-// Two directive shapes are scanned:
-//   A. prose - a load verb in the SAME SENTENCE before the token ('load `x` when
-//      judging fit'); scoping to the sentence keeps an earlier 'Load when ...'
-//      about the file itself from flagging a later pointer on the same line
-//   B. a router-table row - the token sits in the last cell of a row under a
-//      '| ... | Load |' header (or '| Also load |' - any header cell whose last WORD is
-//      'load'; 'Payload' is not one), which is the house routing shape
-//
-// The remedy is NOT a guard phrase next to the name. A skill is selected by matching
-// what it says it covers against the installed inventory, so a directive that must
-// survive a trimmed install DESCRIBES the capability ('the skill covering Angular
-// hardening') instead of naming it: the name only works where the skill exists, while
-// the description also tells a seat without it what to do. Naming stays correct for a
-// skill guaranteed alongside the citing artifact - a frontmatter preload, an own-stack
-// skill - which is why the check is scoped to the ones that can be absent.
-//
-// One escape: a file opening with an explicit '**Availability**' callout blankets its
-// cites. That is for the ROUTER HUBS, whose whole content is a name -> area table and
-// which are stack-scoped anyway.
-// `re-enter` / `re-invoke` are the flow twins' spelling ('re-enter `x`' measured unflagged in three
-// always-on skills). `run` / `runs` / `see` were tried and rejected: 'Run migrations (mechanics in
-// `x`)' and 'see `x`' are pointers, and the trial flagged 11 of them for zero directives.
-const LOAD_VERB = /\b(?:load|loads|invoke|invokes|reach for|pull in|add|consult|open|re-enter|re-invoke)\b/i;
-// 35. A load verb is not the only shape a directive takes. Five more route the reader BY NAME with
-// no verb at all, and the 2026-09-12 audits measured them walking straight past this scan: a
-// `Companions:` list in a description (dotnet-architecture-tests:3, postgres:3), a `Points at ...`
-// routing line (devops:3, ionic-security:3), a `routes to` / `routes through` sentence
-// (a quality loop's body, four resolver seats named in an ALWAYS skill), a
-// `hands off to` / `dispatches` hand-over, and a `that mechanism is x` pointer. Each one tells the
-// reader which artifact owns the next step, which is a directive whatever the verb - and each one
-// names something most installs do not have. `routes to` is included beside the brief's
-// `routes through` because the measured miss uses it.
-const DIRECTIVE_SHAPE = /(?:\bcompanions?(?:\s+skills?)?\s*:|\bpoints?\s+at\b|\broutes?\s+(?:to|through)\b|\bthat\s+mechanism\s+is\b|\bhands?\s+off\s+to\b|\bdispatch(?:es|ed|ing)?\b)/i;
-// 35b. The verb can also come AFTER the name, and the scan above only ever read the text BEFORE
-// it - so two live directives walked straight past: 'belongs to `x` ... load both alongside this'
-// and 'is owned by `x`; reach for it'. Both name a skill the citing install can lack. The trailing
-// form is deliberately NARROW - the verb must be followed by a back-reference (both / it / them /
-// the pair) rather than a fresh object - because a plain trailing verb turns every pointer into a
-// directive ('mechanics live in `x`. Load the migration tool' is two different artifacts), and the
-// pointer-versus-directive line is the whole thing this scan protects.
-const TRAILING_DIRECTIVE = /\b(?:load|loads|invoke|invokes|reach for|pull in|consult|re-enter|re-invoke)\s+(?:both|it|them|that one|those|the (?:one|pair|two)\b)/i;
-const AVAILABILITY_GUARD = /\b(?:in (?:your|the) skill list|not installed|never installed|is absent|are absent|installed only (?:where|when|if)|(?:when|where|if) installed)\b/i;
-// A blanket guard covers every cite in its file, and it must be DELIBERATE: an explicit
-// '**Availability**' callout carrying a guard phrase. The earlier form also accepted any
-// line pairing a guard phrase with a common word ('every', 'rows', 'below'), which silenced
-// 13 of 263 files by accident - the architecture capture's SKILL.md among them, the very
-// file whose unguarded cite produced the measured 'Unknown skill' error. Proven by mutation:
-// a fresh unguarded load directive added to a blanketed file was not flagged.
-const AVAILABILITY_BLANKET = /\*\*Availability\b/;
+// The cite checks: a load directive that names a skill, a seat or a plugin the install can lack, and a seat's preload claims (checks 25, 26 and 35 to 38). Pure.
+import { AVAILABILITY_BLANKET, AVAILABILITY_GUARD, CLAUSE_AFTER, CLAUSE_BEFORE, DIRECTIVE_SHAPE, LOAD_VERB, TRAILING_DIRECTIVE } from './constants-patterns.mts';
+import { preloadedSkills } from './frontmatter-yaml.mts';
+import type { CiteOptions } from './types.mts';
+import { escapeRe } from './values.mts';
 
 // 38. The blanket covers the callout's OWN SECTION, never the whole file. The router hubs put the
 // callout at the top of the routing table it speaks for, and a whole-file blanket then silenced
@@ -73,7 +15,7 @@ const AVAILABILITY_BLANKET = /\*\*Availability\b/;
 export function availabilityCoverage(lines: string[]): boolean[]
 {
     const covered: boolean[] = new Array(lines.length).fill(false);
-    const levelOf = (l: string): number => ((/^(#{1,6})\s/.exec(l) || [, ''])[1] ?? '').length;
+    const levelOf = (l: string): number => /^(#{1,6})\s/.exec(l)?.[1]?.length ?? 0;
     for (let i = 0; i < lines.length; i++)
     {
         if (!AVAILABILITY_BLANKET.test((lines[i] ?? '')) || !AVAILABILITY_GUARD.test((lines[i] ?? ''))) continue;
@@ -105,26 +47,6 @@ function tableCells(line: string): string[] | null
     if (parts.length > 0 && (parts[parts.length - 1] ?? '').trim() === '') parts.pop();
 
     return parts.map(c => c.trim());
-}
-
-// The names a citer is GUARANTEED to have beside it whatever the install: its own frontmatter
-// `skills:` preload. Naming those is sanctioned by the house rule, so they never carry a finding.
-function frontmatterPreloads(text?: string): Set<string>
-{
-    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text || '');
-    const out = new Set<string>();
-    if (!fm) return out;
-    try
-    {
-        const meta = yaml.load(fm[1] ?? '');
-        if (isObject(meta) && Array.isArray(meta.skills)) for (const s of meta.skills) out.add(String(s).split(':').pop() ?? '');
-    }
-    catch
-    {
-        // broken frontmatter is check 18's finding, not this one's
-    }
-
-    return out;
 }
 
 // Which lines of the frontmatter block NO cite check may scan: every key except `description:` and
@@ -167,6 +89,34 @@ function citeMatcher(names: string[]): RegExp | null
     return new RegExp(`(?<![A-Za-z0-9_./-])(${alts})(?![A-Za-z0-9_-]|\\.[A-Za-z0-9]|/)`, 'g');
 }
 
+// A backticked cite of an OPTIONAL skill inside a load directive must carry an
+// availability guard, or the model calls Skill(<name>) in a project that never
+// installed it and gets 'Unknown skill: <name>' (measured 2026-09-04 in a
+// consuming project: the architecture capture told the session to load
+// `dotnet-architecture-tests`, which meta/evidence.json installs only when
+// NetArchTest/ArchUnitNET is in the manifests). A cite that merely POINTS at a
+// skill ('boundary enforcement lives in `x`') is not a directive and is not
+// flagged - only an instruction to load it.
+//
+// Two directive shapes are scanned:
+//   A. prose - a load verb in the SAME SENTENCE before the token ('load `x` when
+//      judging fit'); scoping to the sentence keeps an earlier 'Load when ...'
+//      about the file itself from flagging a later pointer on the same line
+//   B. a router-table row - the token sits in the last cell of a row under a
+//      '| ... | Load |' header (or '| Also load |' - any header cell whose last WORD is
+//      'load'; 'Payload' is not one), which is the house routing shape
+//
+// The remedy is NOT a guard phrase next to the name. A skill is selected by matching
+// what it says it covers against the installed inventory, so a directive that must
+// survive a trimmed install DESCRIBES the capability ('the skill covering Angular
+// hardening') instead of naming it: the name only works where the skill exists, while
+// the description also tells a seat without it what to do. Naming stays correct for a
+// skill guaranteed alongside the citing artifact - a frontmatter preload, an own-stack
+// skill - which is why the check is scoped to the ones that can be absent.
+//
+// One escape: a file opening with an explicit '**Availability**' callout blankets its
+// cites. That is for the ROUTER HUBS, whose whole content is a name -> area table and
+// which are stack-scoped anyway.
 export function lintOptionalCites(file: string, text: string, optional: Set<string>, opts: CiteOptions = {}): string[]
 {
     const findings: string[] = [];
@@ -174,7 +124,8 @@ export function lintOptionalCites(file: string, text: string, optional: Set<stri
     const lines = text.split(/\r?\n/);
     const covered = availabilityCoverage(lines);
     const skipFm = frontmatterSkipLines(lines);
-    const guaranteed = frontmatterPreloads(text);
+    // its own `skills:` preload is guaranteed beside a citer, so naming one carries no finding
+    const guaranteed = new Set(preloadedSkills(text));
     const candidates = [...optional, ...agents]
         .filter(n => n !== opts.self && !guaranteed.has(n));
     const matcher = citeMatcher(candidates);
@@ -226,6 +177,9 @@ export function lintOptionalCites(file: string, text: string, optional: Set<stri
     return findings;
 }
 
+/** Whether a cite carries the clause that says what the named thing gives, straight after it or straight before it in its sentence. */
+const carriesClause = (before: string, after: string): boolean => CLAUSE_AFTER.test(after) || CLAUSE_BEFORE.test(before.slice(before.lastIndexOf('. ') + 1));
+
 // 37. A plugin-qualified name (`superpowers:verification-before-completion`) is a cite of a skill
 // the stack does not own and cannot guarantee: the plugin is per-install on Claude Code and
 // absent wherever it was never installed. Naming it BARE teaches a seat without the plugin
@@ -256,25 +210,19 @@ export function lintPluginCites(file: string, text: string, pluginNames?: Set<st
     for (let i = 0; i < lines.length; i++)
     {
         if (skipFm.has(i)) continue;   // a `skills:` preload is the guarantee, not a cite
-        for (const m of (lines[i] ?? '').matchAll(token))
+        const line = lines[i] ?? '';
+        for (const m of line.matchAll(token))
         {
-            const after = (lines[i] ?? '').slice(m.index + m[0].length).replace(/^`/, '');
-            const before = (lines[i] ?? '').slice(0, m.index).replace(/`$/, '');
-            const sentenceBefore = before.slice(before.lastIndexOf('. ') + 1);
-            const clauseAfter = /^\s*[-:(]\s*\S[^\n]{11,}/.test(after);
-            const clauseBefore = /\s-\s[^-]{12,}$/.test(sentenceBefore);
-            if (clauseAfter || clauseBefore) continue;
+            if (carriesClause(line.slice(0, m.index).replace(/`$/, ''), line.slice(m.index + m[0].length).replace(/^`/, ''))) continue;
             findings.push(`${file}:${i + 1} cites \`${m[1]}:${m[2]}\` BARE - the plugin is per-install, so a seat `
                 + `without it reads a name and nothing else. Pair the name with what it contains in the same sentence `
                 + `(the shape alfred-quality-gates.md uses: the name, then ' - ' and the one clause that says what `
                 + `the method demands), so the rule still stands where the plugin is absent`);
         }
 
-        for (const m of (lines[i] ?? '').matchAll(bare))
+        for (const m of line.matchAll(bare))
         {
-            const after = (lines[i] ?? '').slice(m.index + m[0].length);
-            const sentenceBefore = (lines[i] ?? '').slice(0, m.index).slice((lines[i] ?? '').slice(0, m.index).lastIndexOf('. ') + 1);
-            if (/^\s*[-:(]\s*\S[^\n]{11,}/.test(after) || /\s-\s[^-]{12,}$/.test(sentenceBefore)) continue;
+            if (carriesClause(line.slice(0, m.index), line.slice(m.index + m[0].length))) continue;
             findings.push(`${file}:${i + 1} names the plugin \`${m[1]}\` BARE - it is per-install and droppable, `
                 + `so a seat on an install without it reads a name and nothing else. Say what it GIVES in the same `
                 + `sentence (the name, then ' - ' and the one clause that says what it provides), so the guidance `
@@ -296,21 +244,7 @@ export function lintPluginCites(file: string, text: string, pluginNames?: Set<st
 export function lintPreloadClaims(agentFile: string, text: string, skillDirs: Set<string>): string[]
 {
     const findings: string[] = [];
-    const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    let declared: string[] = [];
-    try
-    {
-        const meta = fm ? yaml.load(fm[1] ?? '') : null;
-        if (isObject(meta) && Array.isArray(meta.skills))
-        {
-            // frontmatter entries may be plugin-namespaced ('superpowers:x')
-            declared = meta.skills.map(s => String(s).split(':').pop() ?? '');
-        }
-    }
-    catch
-    {
-        // broken agent frontmatter is check 18's finding, not this one's
-    }
+    const declared = preloadedSkills(text);
 
     const claimed = (token: string): void =>
     {

@@ -1,5 +1,5 @@
 // REMOVE-NESTED - the stack's own files out of an install that sits in a plain subfolder of the same git repository
-// (workspace.js `remove-nested`; update offers it on a `nested:` row).
+// (scripts/workspace.js `remove-nested`; update offers it on a `nested:` row).
 //
 // The installer's `uninstall` is never run for this: the installer resolves the project root to the git TOP, so it would
 // take out the repository's own install. Every step below takes the nested folder as the project root and `<folder>/.claude`
@@ -17,96 +17,25 @@
 // and any file the stamp does not record. A step that fails is a `!!` line, the others run, and the stamp stays then.
 import fs from 'node:fs';
 import path from 'node:path';
-import * as copyModule from './copy.mts';
-import * as linksModule from './links.mts';
-import * as mcpModule from './mcp.mts';
-import * as settingsModule from './settings.mts';
-import * as stampModule from './stamp-command.mts';
-import * as workspaceModule from './workspace.mts';
-import { ENUMS } from './args.mts';
+import * as copy from './copy.mts';
+import * as links from './links.mts';
+import * as mcp from './mcp.mts';
+import * as settings from './settings.mts';
+import * as stampLayer from './stamp-command.mts';
+import * as workspace from './workspace.mts';
+import { ENUMS } from './args-constants.mts';
 import * as guarding from './nested-guard.mts';
-import { OUTSIDE_WHY } from './nested-constants.mts';
+import { isLink, realOf, toPosix } from './nested-guard.mts';
+import { DATA_ROOT_WHY, KEEP_INSTRUCTION_FILE, LEFTOVER_CAP, LEFTOVER_WHY, LINE, OUTSIDE_WHY, PREFIX, SETTINGS_FILE, STACK_FOLDERS } from './nested-constants.mts';
+import type { Checked, CheckOptions, Collected, Log, Named, Refused, RemoveOptions, Segments } from './nested-types.mts';
 import * as modes from './modes.mts';
 import * as toolIgnores from './tool-ignores.mts';
 import * as uninstall from './uninstall-command.mts';
 import * as runtime from './runtime.mts';
 import { FOLDER_CURSOR, LOG as CURSOR_LOG } from './cursor-rules/constants.mts';
-import { removeCursorRules } from './cursor-rules/effects.mts';
+import { removeCursorRules } from './cursor-rules/remove.mts';
 import { ownExcludeLines } from './cursor-rules/exclude.mts';
-
-type Log = (line: string) => void;
-type Exec = (bin: string, argv: string[], options: Record<string, unknown>) => string | Buffer;
-// The ledger a stamp recorded; the guard's own type, with the two kinds this file reads. `check` has refused a stamp with no ledger by then.
-type Ledger = Parameters<typeof guarding.ledgerWithout>[0] & { files?: Record<string, string>; mcp?: Record<string, string> };
-interface LinkRow { path: string; kind: string; hash: string }
-interface LibraryRead { skills: Record<string, string>; agents: Record<string, string>; rules: Record<string, string> }
-interface Segments { why: string; parts?: undefined }
-interface Named { why?: undefined; parts: string[] }
-interface Refused { why: string; nested?: undefined; file?: undefined; rel?: undefined }
-interface Checked { why?: undefined; nested: string; file: string; rel: string }
-interface CheckOptions { root: string; rel: unknown; exec?: Exec | undefined }
-interface RemoveOptions { nested: string; file: string; rel: string; sourceDir: string; shippedDeny: string[]; out: Log }
-// The stack's CommonJS modules have inferred types that do not hold here: the members this file uses.
-interface StampApi
-{
-    stampFiles(at: { projectRoot: string }): { read: string | null; write: string };
-    readLedger(file: string): Ledger;
-    readLibrary(file: string): LibraryRead | null;
-    readLinks(file: string): LinkRow[];
-    readToolIgnores(file: string): Record<string, string>;
-    readCursorRules(file: string): Record<string, string>;
-    readCreatedDirs(file: string): string[];
-    readInstructionsFile(file: string): string;
-    readStampScope(file: string): string;
-    readMcpDenied(file: string): { scope: string; name: string }[];
-}
-interface LinksApi
-{
-    homeOf(projectRoot: string, kind: string, options: { write: boolean }): { dir: string };
-    removeLinks(options: { projectRoot: string; record: LinkRow[]; log: Log }): void;
-}
-interface SettingsApi
-{
-    applyMcpDeny(options: { file: string; lift: string[]; log: Log; note: Log }): void;
-    removeManagedSettings(options: { claudeDir: string; ledger: Ledger; shippedDeny: string[]; mcpRemoved: string[]; scope: string; skip: string[]; log: Log; note: Log }): void;
-}
-interface CopyApi { stampedDocsRoot(projectRoot: string): string | null }
-interface McpApi { removeManagedMcp(options: { mcpFile: string; managed?: Record<string, string> | undefined; log: Log; note: Log }): { removed: string[] } }
-interface WorkspaceApi { sameRepo(childRoot: string, parentRoot: string, options: { exec?: Exec | undefined }): boolean }
-
-const stampLayer = stampModule as unknown as StampApi;
-const links = linksModule as unknown as LinksApi;
-const settings = settingsModule as unknown as SettingsApi;
-const copy = copyModule as unknown as CopyApi;
-const mcp = mcpModule as unknown as McpApi;
-const workspace = workspaceModule as unknown as WorkspaceApi;
-
-const PREFIX = 'remove-nested';
-const STACK_FOLDERS = Object.freeze(['skills', 'agents', 'hooks', 'rules']);
-const KEEP_INSTRUCTION_FILE = 'keep';
-const LINE = Object.freeze({
-    copyKept: /^\s+(\S+) (.+?): kept - (.+)$/,
-    pathKept: /^\s+(\S+): kept(?: on your answer)? - (.+)$/,
-    generatedKept: /^\s+kept: (\S+) - (.+)$/,
-    linkKept: /^\s+\S+ kept: (\S+) - (.+)$/,
-    markerKept: /^\s+hooks marker kept: (\S+) - (.+)$/,
-    settingsKept: /^\s+(settings(?:\.local)?\.json)(?: env)?: (\S+) kept - (.+)$/,
-    removed: /^\s+(?:skill|agent|rule|file|hook|mcp) removed: /,
-    cursorRemoved: /^\s*cursor rule removed: /,
-    cursorKept: /^\s*cursor rule kept: (\S+) - (.+)$/,
-    // A developer's own agents value left on purpose (no literal, or a file that is not the run's to write) is kept, never an unfinished step.
-    ownValueKept: /^\s+!! (settings\.local\.json) env: (ALFRED_CODE_AGENTS) kept - (.+)$/,
-    problem: /^\s+!! /,
-});
-
-const LEFTOVER_CAP = 20;
-const LEFTOVER_WHY = 'not in the stamp, or edited since - yours';
-const DATA_ROOT_WHY = 'the data root stays: its docs, state and your own files';
-
-const isDir = (p: string): boolean => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-const isLink = (p: string): boolean => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
-const realOf = (p: string): string | null => { try { return fs.realpathSync.native(p); } catch { return null; } };
-const toPosix = (p: string): string => p.split(path.sep).join('/');
+import { isDirectory } from '../core/disk-reads.mts';
 
 // The refusal for a `--path` before any file is looked at, or the segments it names.
 function segmentsOf(rel: unknown): Segments | Named
@@ -127,18 +56,18 @@ export function check({ root, rel, exec }: CheckOptions): Refused | Checked
     const rootReal = realOf(root);
     const shown = named.parts.join('/') || '.';
     if (!named.parts.length) return { why: `${rel} is the root itself - its install is removed by /alfred-code:uninstall, never here` };
-    // The JavaScript let `path.join(null, ...)` throw this for a root that is not there.
-    if (rootReal === null) throw new TypeError('The "path" argument must be of type string. Received null');
+    // The command refuses a --root that is not there before it calls this, so only a folder taken away in between ends here.
+    if (rootReal === null) throw new Error(`the root ${root} is not there`);
     const spelled = path.join(rootReal, ...named.parts);
     const nested = realOf(spelled);
-    if (!nested || !isDir(nested)) return { why: `${shown} holds no Alfred install - no stamp there` };
+    if (!nested || !isDirectory(nested)) return { why: `${shown} holds no Alfred install - no stamp there` };
     if (nested === rootReal) return { why: `${shown} is the root itself - its install is removed by /alfred-code:uninstall, never here` };
     if (nested !== spelled) return { why: `${shown} is ${toPosix(path.relative(rootReal, nested))} on disk, or outside --root - name the real folder below it` };
     const claudeDir = path.join(nested, '.claude');
     if (isLink(claudeDir)) return { why: `${shown}/.claude is a link to ${guarding.pointsAt(claudeDir)} - nothing is removed through one` };
     const file = stampLayer.stampFiles({ projectRoot: nested }).read;
     if (!file) return { why: `${shown} holds no Alfred install - no stamp there` };
-    if (!workspace.sameRepo(nested, rootReal, { exec })) return { why: `${shown} is a project with its own git repository, or outside this one - run /alfred-code:update there` };
+    if (!workspace.sameRepo(nested, rootReal, exec ? { exec } : {})) return { why: `${shown} is a project with its own git repository, or outside this one - run /alfred-code:update there` };
     if (!stampLayer.readLedger(file)) return { why: `${shown}'s stamp predates the install ledger, so what the stack wrote there cannot be told apart from your files - run /alfred-code:update there once` };
     const stampRel = toPosix(path.relative(nested, file));
     const reaches = guarding.refusal({ nested, rel: shown, extra: [stampRel, ...Object.keys(stampLayer.readToolIgnores(file))] });
@@ -147,8 +76,9 @@ export function check({ root, rel, exec }: CheckOptions): Refused | Checked
 }
 
 // One log collector per step: the kept lines it reports, the removals it counts, the problems it names.
-function collector({ nested, rel }: { nested: string; rel: string }): { state: { kept: string[]; removed: number; problems: string[] }; log: (raw: unknown) => void } {
-    const state: { kept: string[]; removed: number; problems: string[] } = { kept: [], removed: 0, problems: [] };
+function collector({ nested, rel }: { nested: string; rel: string }): { state: Collected; log: (raw: unknown) => void }
+{
+    const state: Collected = { kept: [], removed: 0, problems: [] };
     const at = (p: string): string => `${rel}/${p.replace(/^\.\//, '')}`;
     const keep = (p: string, why: string): number => state.kept.push(`${PREFIX}: ${rel} kept ${at(p)} - ${why}`);
     const claude = (p: string): string => `.claude/${p}`;
@@ -170,7 +100,7 @@ function collector({ nested, rel }: { nested: string; rel: string }): { state: {
     return { state, log };
 }
 
-// Where an item `uninstall.js` named as `<kind> <name>` sits in the nested folder, for the kept line.
+// Where an item uninstall-command.mts named as `<kind> <name>` sits in the nested folder, for the kept line.
 function keptPath(nested: string, kind: string, name: string): string
 {
     const table: Record<string, [string, ...string[]]> = {
@@ -203,7 +133,7 @@ function leftoverLines({ nested, rel, known, extra = [] }: { nested: string; rel
         .filter((line) => !known.some((k) => k.startsWith(`${line.slice(0, line.indexOf(' - '))} - `)));
     const shown = left.slice(0, LEFTOVER_CAP);
     if (left.length > shown.length) shown.push(`${PREFIX}: ${rel} kept ${left.length - shown.length} more file(s) under ${rel}/.claude - ${LEFTOVER_WHY}`);
-    if (isDir(path.join(nested, '.alfred'))) shown.push(`${PREFIX}: ${rel} kept ${rel}/.alfred - ${DATA_ROOT_WHY}`);
+    if (isDirectory(path.join(nested, '.alfred'))) shown.push(`${PREFIX}: ${rel} kept ${rel}/.alfred - ${DATA_ROOT_WHY}`);
     return shown;
 }
 
@@ -212,8 +142,6 @@ function removeFile(file: string, log: Log): boolean
     try { fs.rmSync(file, { force: true }); return true; }
     catch (e) { log(`  !! ${path.basename(file)} could not be removed (${(e as NodeJS.ErrnoException).code || (e as Error).message})`); return false; }
 }
-
-const SETTINGS_FILES = Object.freeze(['settings.json', 'settings.local.json'] as const);
 
 // True when nothing is at the path: absent, or a folder on the way is a file (ENOTDIR). Any other failure (EACCES) cannot say it is gone.
 function fileIsGone(file: string): boolean
@@ -228,7 +156,7 @@ function fileIsGone(file: string): boolean
 function removeCursorFolder({ nested, created, canRemove, log, note }: { nested: string; created: string[]; canRemove: (target: string) => boolean; log: Log; note: Log }): void
 {
     const folder = path.join(nested, FOLDER_CURSOR);
-    if (isLink(folder) || !isDir(folder)) return;
+    if (isLink(folder) || !isDirectory(folder)) return;
     if (!canRemove(folder) || !canRemove(path.join(folder, '.gitignore'))) { log(CURSOR_LOG.keptOutside(FOLDER_CURSOR)); return; }
     uninstall.removeAgentFolders({ projectRoot: nested, claudeDir: path.join(nested, '.claude'), created, log, note, folders: [FOLDER_CURSOR] });
 }
@@ -238,9 +166,10 @@ export function removeNested({ nested, file, rel, sourceDir, shippedDeny, out }:
 {
     const claudeDir = path.join(nested, '.claude');
     const ledger = stampLayer.readLedger(file);
+    if (ledger === null) throw new Error(`${file} holds no install ledger - check refuses such a stamp`);
     const library = stampLayer.readLibrary(file) || {};
     const record = stampLayer.readLinks(file);
-    const toolRecord = stampLayer.readToolIgnores(file);
+    const toolRecord: Record<string, string> = stampLayer.readToolIgnores(file);
     const instructionsKind = stampLayer.readInstructionsFile(file);
     const rawScope = stampLayer.readStampScope(file).toLowerCase();
     const scope = rawScope === 'global' ? 'user' : ENUMS.scope.values.includes(rawScope) ? rawScope : 'project';
@@ -297,20 +226,20 @@ export function removeNested({ nested, file, rel, sourceDir, shippedDeny, out }:
     step('mcp file', () =>
     {
         if (!Object.keys(ledger.mcp || {}).length || !mayWrite('.mcp.json')) return;
-        mcpRemoved = mcp.removeManagedMcp({ mcpFile: at('.mcp.json'), managed: ledger.mcp, log, note }).removed;
+        mcpRemoved = mcp.removeManagedMcp({ mcpFile: at('.mcp.json'), managed: ledger.mcp ?? {}, log, note }).removed;
     });
     step('mcp-denied rows', () =>
     {
-        for (const where of ['local', 'project'])
+        for (const where of ['local', 'project'] as const)
         {
             const names = stampLayer.readMcpDenied(file).filter((e) => e.scope === where).map((e) => e.name);
-            const name = SETTINGS_FILES[where === 'local' ? 1 : 0];
+            const name = SETTINGS_FILE[where];
             if (names.length && mayWrite(`.claude/${name}`)) settings.applyMcpDeny({ file: path.join(claudeDir, name), lift: names, log, note });
         }
     });
     step('settings', () =>
     {
-        const blocked = SETTINGS_FILES.filter((name) => !mayWrite(`.claude/${name}`) && fs.lstatSync(path.join(claudeDir, name), { throwIfNoEntry: false }));
+        const blocked = Object.values(SETTINGS_FILE).filter((name) => !mayWrite(`.claude/${name}`) && fs.lstatSync(path.join(claudeDir, name), { throwIfNoEntry: false }));
         settings.removeManagedSettings({ claudeDir, ledger: guarding.ledgerWithout(ledger, blocked), shippedDeny, mcpRemoved, scope, skip: blocked, log, note });
     });
     step('tool ignores', () =>
@@ -343,4 +272,3 @@ export function removeNested({ nested, file, rel, sourceDir, shippedDeny, out }:
     else out(`${PREFIX}: done ${rel}`);
     return failures.length || skipped ? 1 : 0;
 }
-

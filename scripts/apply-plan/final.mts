@@ -1,6 +1,18 @@
 // Validate's final selection: the read-back's installed set, plus each accepted add, minus each accepted remove. Pure - no file, no process.
-import { CARRIED_KEYS, CATEGORY_LAYER, LAYER_KEYS, SIGNS } from './final-constants.mts';
-import { AcceptedLineError, type Accepted, type Category, type Entry, type FinalSelection, type Sign } from './final-types.mts';
+import { CATEGORY_LAYER } from '../stack-select/constants.mts';
+import { CARRIED_KEYS, LAYER_KEYS, SIGNS } from './final-constants.mts';
+import type { Accepted, Category, Entry, FinalSelection } from './final-types.mts';
+
+/** A line of the accepted file that is no `+ <category> <name>`, `- <category> <name>` or `+ plugin <name> [<scope>]`. */
+export class AcceptedLineError extends Error
+{
+    readonly line: string;
+    constructor(line: string)
+    {
+        super(`malformed accepted line: ${line}`);
+        this.line = line;
+    }
+}
 
 const isCategory = (word: string): word is Category => Object.hasOwn(CATEGORY_LAYER, word);
 const nameOf = (entry: Entry): string => (typeof entry === 'object' ? entry.name : String(entry));
@@ -18,7 +30,7 @@ export function parseAccepted(text: string): Accepted[]
         const plugin = category === 'plugin';
         // Only an added plugin may carry a scope, and it need not.
         if (scope !== undefined && !(plugin && sign === SIGNS.add)) throw new AcceptedLineError(line);
-        out.push({ sign: sign as Sign, category, name, ...(scope !== undefined ? { scope } : {}), text: line });
+        out.push({ sign, category, name, ...(scope !== undefined ? { scope } : {}), text: line });
     }
     return out;
 }

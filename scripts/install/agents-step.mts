@@ -9,15 +9,16 @@ import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
 import { readAgents, teamAgents } from './agents-read.mts';
 import { AGENTS_MINE_REMOVE, AGENTS_MINE_TEAM, agentsDoubt, accountUnread, mineBlocked, nameHold, ownValueServes, servedAgents, settingsUnread, teamState, unknownWhy, unreadChoice } from './agents-mine.mts';
+import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE } from './cursor-rules/constants.mts';
 import { log, plain } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
-import type { ParsedArgs } from './args.mts';
+import type { ParsedArgs } from './args-types.mts';
 
 export interface AgentsChoice { value: string; claude: boolean; cursor: boolean; source: 'saved' | '--agents' | 'default - both' | 'yours'; dropped: boolean }
 /** The stamp's `told-tracked` entry for the line that says the tuning keys of a Claude Code left out stay. */
 export const TUNING_LEFT = 'tuning-left:claude';
 
-export const choiceLine = (c: AgentsChoice): string => `agents: ${c.value} (${c.source})`;
+const choiceLine = (c: AgentsChoice): string => `agents: ${c.value} (${c.source})`;
 
 // The place a saved value was read from, as a reader of the refusal can open it ('own' is the project's variables file, the one
 // it holds; 'env' is a layer of settings.json files, since the installer's read holds no launch env; the other names are a workspace member's).
@@ -91,14 +92,14 @@ export function chooseAgents(o: { flag: string; saved: AgentsRead; scope: string
     const name = o.name ?? variables.FILE;
     // A flag the team's file holds, equal or differing, is never written: a differing one is said, an equal one needs no line (the team's value already serves,
     // and a copy in settings.local.json would pin this developer to it). Both leave the mark, so the guided update does not ask again.
-    const dropped = Boolean(flag) && o.scope === 'local' && o.tracked;
-    if (dropped && (o.team.error !== '' || flag!.value !== o.team.value))
+    const dropped = flag !== null && o.scope === 'local' && o.tracked;
+    if (dropped && (o.team.error !== '' || flag.value !== o.team.value))
     {
         const reads = o.team.error !== '' ? `holds an invalid value (${o.team.error})` : `reads ${o.team.saved ? o.team.value : `nothing (read as ${AGENTS_DEFAULT})`}`;
-        lines.push(`  !! variables: ${AGENTS_KEY} - ${name} is tracked here and the chain ${reads}; change it with the team - to choose for yourself alone, pass --agents-mine ${flag!.value}`);
+        lines.push(`  !! variables: ${AGENTS_KEY} - ${name} is tracked here and the chain ${reads}; change it with the team - to choose for yourself alone, pass --agents-mine ${flag.value}`);
     }
     const read = flag && !dropped ? flag : o.saved;
-    const source: AgentsChoice['source'] = flag && !dropped ? '--agents' : o.saved.saved ? 'saved' : 'default - both';
+    const source: AgentsChoice['source'] = flag && !dropped ? AGENTS_FLAG_SOURCE : o.saved.saved ? 'saved' : AGENTS_DEFAULT_SOURCE;
     return { choice: { value: read.value, claude: read.claude, cursor: read.cursor, source, dropped }, lines };
 }
 

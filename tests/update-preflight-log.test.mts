@@ -52,6 +52,17 @@ test('policy-rev: an install still holding the pre-2.1.6 file name is read, not 
     assert.match(run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile]).out, /^policy-rev: current$/m);
 });
 
+// The step that names the log can lose its folder variable between two calls: the close must not read that as a clean run.
+test('--log mode: a log that cannot be read is said, owed and answered with a restart, never read as a clean run', () => {
+    const missing = path.join(tempDir('preflight-log-'), 'install.log');
+    const r = run(['--log', missing]);
+    assert.strictEqual(r.code, 0);
+    assert.strictEqual(r.out, [
+        `warn: !! the install log ${missing} could not be read (ENOENT) - what this update renamed, pruned and left to do is not known`,
+        'renamed: unknown', 'pruned: unknown', 'retired-kept: unknown', 'owed: 1', 'restart: yes', '',
+    ].join('\n'));
+});
+
 test('--log mode: restart yes on a repaired registration in the installer log, and names each !! line', () => {
     const dir = tempDir('preflight-log-');
     const log = path.join(dir, 'install.log');

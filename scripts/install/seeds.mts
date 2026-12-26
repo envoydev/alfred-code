@@ -13,13 +13,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hashBuffer, hashItem } from './library.mts';
 import { AGENTS_MD_NOTE, INSTRUCTION_FILES, INSTRUCTION_NAMES, PROJECT_NAME_TOKEN } from './seeds-constants.mts';
+import type { GitMove, Log } from './seeds-types.mts';
 
-export type Log = (line: string) => void;
-export type GitMove = (from: string, to: string) => void;
-
-// INSTALL only, once. The H1 placeholder is stamped with the repo folder name - the same __TOKEN__
-// convention as the docs-root rule, and because the seed runs once a hand-written title is never
-// clobbered.
+// The H1 placeholder is stamped with the repo folder name - the same __TOKEN__ convention as the docs-root rule.
 // The body the seed writes into .claude/AGENTS.md for this project, or null with no template - also the
 // ledger fallback's test that an AGENTS.md is still the unfilled seed (R10).
 export function agentsMdBody({ projectRoot, sourceDir, name = path.basename(projectRoot) }: { projectRoot: string, sourceDir: string, name?: string | undefined }): string | null
@@ -73,6 +69,7 @@ export function locateSeed(projectRoot: string, kind: string = 'agents', held: s
     return seededAgentsMdPath(projectRoot, kind);
 }
 
+// INSTALL only, once: a hand-written title is never clobbered. True when the file was seeded.
 export function seedAgentsMd({ projectRoot, sourceDir, at = '', kind = 'agents', log = () => {}, note = () => {} }: { projectRoot: string, sourceDir: string, at?: string, kind?: string, log?: Log, note?: Log }): boolean
 {
     const name = instructionName(kind);

@@ -1,16 +1,16 @@
 // docs-refs.mts - the commands that show a section: the ceilings, the ask ref, the protected ref, toc and show. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
-import { CEILINGS_HISTORY, CLOSED_CELL_RE, KNOWN_CEILINGS, SHOW_CHARS, key, mapNames, matches, messageOf, norm, slug, stripMd, tableCells } from './docs-base.mts';
-import type { CeilingRow, CeilingsResult, Section } from './docs-base.mts';
+import { CEILINGS_HISTORY, CLOSED_CELL_RE, KNOWN_CEILINGS, SHOW_CHARS } from './docs-constants.mts';
+import { key, mapNames, matches, messageOf, norm, slug, stripMd } from './docs-base.mts';
+import type { CeilingRow, CeilingsResult, Section } from './docs-types.mts';
 import path from 'node:path';
 import fs from 'node:fs';
-import { firstSentence, sectionHash } from './docs-sections.mts';
+import { cells, firstSentence, sectionHash } from './docs-sections.mts';
 import type { DocsCtx } from './docs-ctx.mts';
 import { domainDir, domains, mapDomain } from './docs-repo.mts';
-import { allSections, set, shown } from './docs-write.mts';
-import { docFiles, findFile, knownKey } from './docs-versioning.mts';
-import { notOwnedOf } from './docs-watch.mts';
-import { parse, sections } from './docs-read.mts';
+import { set, shown } from './docs-write.mts';
+import { docFiles, findFile, knownKey, notOwnedOf } from './docs-versioning.mts';
+import { allSections, parse, sections } from './docs-read.mts';
 import { outgrownFiles } from './docs-files.mts';
 
 // The Known ceilings register only grows: the build closes append rows and the capture carries them row for row, so the
@@ -30,12 +30,12 @@ function ceilingRows(ctx: DocsCtx): { s: Section, lines: string[], header: strin
     if (!/^\s*\|/.test(line)) return;
     if (header < 0) { header = i; return; }
     if (/^\s*\|[\s:|-]+\|?\s*$/.test(line)) return;
-    const cells = tableCells(line);
+    const row = cells(line);
     let why = '';
     let stale = '';
-    if (CLOSED_CELL_RE.test(cells[cells.length - 1] || '')) why = `marked ${((cells[cells.length - 1] as string).replace(/\*/g, '').split(/\s+/)[0] as string).toLowerCase()}`;
+    if (CLOSED_CELL_RE.test(row[row.length - 1] || '')) why = `marked ${((row[row.length - 1] as string).replace(/\*/g, '').split(/\s+/)[0] as string).toLowerCase()}`;
     else {
-      const named = (((/`([^`]+)`/.exec(cells[0] || '') || [])[1] || cells[0] || '').split(/[:#\s]/)[0] as string);
+      const named = (((/`([^`]+)`/.exec(row[0] || '') || [])[1] || row[0] || '').split(/[:#\s]/)[0] as string);
       if (named.includes('/') && !/[*?{[]/.test(named) && !fs.existsSync(path.join(ctx.ROOT, named))) stale = `${named} is gone`;
     }
     rows.push({ i, line, why, stale });
@@ -57,7 +57,7 @@ export function ceilings(ctx: DocsCtx, pruneRows?: boolean): CeilingsResult {
   const day = new Date().toISOString().slice(0, 10);
   const rowsOut = closed.map((x) => `${x.line.trim().replace(/\s*\|?\s*$/, '')} | pruned ${day}: ${x.why} |`);
   if (!fs.existsSync(hist)) {
-    const cols = tableCells(r.header).length + 1;
+    const cols = cells(r.header).length + 1;
     fs.mkdirSync(path.dirname(hist), { recursive: true });
     fs.writeFileSync(hist, `# Known ceilings - closed rows\n\nRows \`docs.js ceilings --prune\` moved out of ${mapNames(mapDomain(ctx)).map}#${KNOWN_CEILINGS}, oldest first.\n\n## Closed rows\n<!-- id: closed-rows -->\n\n${r.header.trim().replace(/\s*\|?\s*$/, '')} | pruned |\n|${' --- |'.repeat(cols)}\n`);
   }

@@ -2,15 +2,25 @@
 paths:
   - "meta/**"
   - "scripts/lint*"
+  - "scripts/lint*/**"
   - "scripts/build-*"
+  - "scripts/build-*/**"
   - "scripts/analyze-usage*"
+  - "scripts/analyze-usage*/**"
   - "scripts/scan-evidence*"
+  - "scripts/scan-evidence*/**"
   - "scripts/skill-comply*"
+  - "scripts/skill-comply*/**"
   - "scripts/plugin-*"
+  - "scripts/plugin-*/**"
   - "scripts/gate*"
+  - "scripts/gate*/**"
   - "scripts/session-surface*"
+  - "scripts/session-surface*/**"
   - "scripts/profile-fixture*"
+  - "scripts/profile-fixture*/**"
   - "scripts/skill-headings*"
+  - "scripts/skill-headings*/**"
   - "scripts/git-hooks/**"
   - "tests/lint*"
   - "tests/build-*"
@@ -40,8 +50,7 @@ What each meta file owns and what the repo-level scripts (lint, usage analysis, 
     checks 44 and 45 fail when the file is stale, a second plugin appears, or an item has no home or
     two. The 2.0.0 and 2.2.0 renamed MCP ids were listed as RETIRED aliases through 2.2.0; from 2.2.1 (the user's
     ruling of 2026-10-06) none is (the MCP prune drops each from the live file, lint 49 names one still there), and
-    update still migrates an install that holds one. No MCP id is listed since 2.10.1 (`build-marketplace.mts mcpEntry` drops every server entry, the six 2.4.0 aliases
-    with them). No `renames` key - a rename strands an install
+    update still migrates an install that holds one. No MCP id is listed since 2.10.1 (`scripts/build-marketplace.mts` writes the core entry alone). No `renames` key - a rename strands an install
     (`docs/plugin-cli-evidence.md` S11); lint 49 fails on a `renames` key or an
     `alfred-code-hooks` entry.
   - `evals/library/` - one `claude plugin eval` case per stack profile, graded `arm: both`, plus the

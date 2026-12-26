@@ -1,6 +1,5 @@
-import { COMPILE_INCLUDE, CS_SUFFIX, IMPORT_TAG, KIND, LINK_UNREAD, PROJECT_SDK, ROOT_DIR, SDK_ATTR, SDK_ELEMENT, SDK_PROPS_PROJECT } from './constants.mts';
-
-const isUnder = (dir: string, base: string): boolean => base === ROOT_DIR || dir === base || dir.startsWith(`${base}/`);
+import { COMPILE_INCLUDE, CS_SUFFIX, IMPORT_TAG, KIND, LINK_UNREAD, PROJECT_SDK, SDK_ATTR, SDK_ELEMENT, SDK_PROPS_PROJECT } from './constants.mts';
+import { dirOf, isUnder } from './folders.mts';
 
 // The SDK a csproj names: the `<Project Sdk>` value, else the `<Sdk Name>` value, else the `Sdk` of the first
 // `<Import Project="Sdk.props">` tag (any attribute order), else ''. No MSBuild evaluation: a property or a version suffix is read as written.
@@ -34,8 +33,7 @@ export function testRelsOf(projects: readonly { rel: string; dir: string; kind: 
     const rels = new Set(projects.filter((project) => project.kind === KIND.test).map((project) => project.rel));
     for (const props of propsRels)
     {
-        const dir = props.includes('/') ? props.slice(0, props.lastIndexOf('/')) : ROOT_DIR;
-        const below = projects.filter((project) => isUnder(project.dir, dir));
+        const below = projects.filter((project) => isUnder(project.dir, dirOf(props)));
         if (below.length > 0 && below.every((project) => project.kind === KIND.test)) rels.add(props);
     }
     return rels;

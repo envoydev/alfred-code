@@ -1,6 +1,6 @@
-// scorecard-types.mts - the shapes scorecard-command.mts and its parts share: a call, a rubric, a grade, a round, rounds.log and a scoring.json.
+// scorecard-types.mts - the shapes scorecard-command.mts and its parts share: a call, a rubric, a grade, a round, rounds.log, a move and a scoring.json.
 // The hook modules this script loads by a computed path - layout.mts and the plan-status.js entry - and the members it calls on them.
-export interface PlanOf
+interface PlanOf
 {
     shape: string;
     md: string;
@@ -69,20 +69,20 @@ export interface Finding
     needs: string[];
     closable: boolean;
 }
-export interface FindingLine
+interface FindingLine
 {
     severity: string;
     title: string;
     disposition: string;
     needs: string[];
 }
-export interface DiscardedFinding
+interface DiscardedFinding
 {
     id: string;
     severity: string;
     missing: string[];
 }
-export interface GradeBase
+interface GradeBase
 {
     exit: number;
     total: number | null;
@@ -175,6 +175,58 @@ export interface Round
     selfHeld: boolean;
 }
 export type GradedRound = Round & { value: number; ceiling: number };
+// What the rounds of an attempt are read with: `scoreText` gives a grade's score file, null where there is none.
+export interface Grading
+{
+    folder: string;
+    rubric: Rubric;
+    level: number;
+    scoreText: (id: string) => string | null;
+}
+export interface NextCall
+{
+    log: RoundsLog;
+    grading: Grading;
+    runCap: number;
+    levelMode: boolean;
+    stallAt: number;
+    floor: boolean;
+    auto: boolean;
+    spend: string | null;
+}
+// The one move `next` prints: its lines, the round they name and the line it leaves in rounds.log.
+export interface Move
+{
+    lines: string[];
+    named: Round | null;
+    mark: string | null;
+}
+// The ask `next` puts where the loop stops: attempt 1 can still go on, attempt 2 is the last.
+export type StopAction = 'ask-continue' | 'withhold-final';
+export type Decision = 'accept' | 'revise' | 'answer' | 'keep';
+// What `decide` prints, and whether rounds.log takes the line too.
+export interface DecisionLine
+{
+    line: string;
+    logged: boolean;
+}
+export interface StartCall
+{
+    slug: string;
+    log: RoundsLog | null;
+    of: string | null;
+    retry: boolean;
+    hasAnswers: boolean;
+    // null in `level` mode, which has none
+    runCap: number | null;
+}
+export interface StartedGrade
+{
+    attempt: number;
+    round: number;
+    // the grade whose draft this one grades again; null for a draft of its own
+    draftId: string | null;
+}
 export type FixOutcome = { incomplete: string; round?: never; line?: never } | { round: Round; line: string; incomplete?: never };
 export interface ScoringEntry
 {

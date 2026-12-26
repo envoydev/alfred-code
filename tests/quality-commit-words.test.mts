@@ -4,7 +4,8 @@ import assert from 'node:assert';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { COMMIT_FORMS } from '../stack/hooks/quality-args.mts';
 isolateHookSuite();
-const { consentIn, consentSaid, refusesCommit } = await import('../stack/hooks/guard-ungated-commit-receipts.mts');
+const { consentIn } = await import('../stack/hooks/guard-ungated-commit-consent.mts');
+const { consentSaid, refusesCommit } = await import('../stack/hooks/guard-ungated-commit-turns.mts');
 const tagged = (args: string) => `<command-message>loop-quality</command-message>\n<command-name>/loop-quality</command-name>\n<command-args>${args}</command-args>`;
 const opens = (text: string): boolean => { const said = consentSaid(text, false); return Boolean(said?.words && consentIn(said.words, 'COMMIT-GATE')); };
 

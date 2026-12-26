@@ -2,7 +2,7 @@
 paths:
   - "stack/hooks/handoff.js"
   - "stack/mcp/data-root.mts"
-  - "scripts/install/data-root*"
+  - "stack/mcp/data-root/**"
   - "scripts/install/docs.mts"
   - "scripts/install/docs-*"
   - "tests/data-root*"
@@ -15,7 +15,7 @@ The stores and what each holds, where the docs root and the data root live, and 
 - **No memory server and no memory level** (2.10.1, the user's ruling of 2026-10-24: the stack depends on no MCP
   server). Claude Code's own memory stays ON - the stack switches it off only for a project on custom memory (`ALFRED_CODE_MEMORY=custom`, ledgered), in the file that holds the choice - `settings.local.json` when its env carries the key, else the run's own file - and a scope move keeps the two together (final review I1: a personal choice wrote the switch-off into the committed `settings.json`). A personal choice never takes the team's switch-off out of `settings.json` while that file's own env still says custom (fix-pass review I1: one developer's local key stripped it, and teammates' runs wrote it back). The first update or uninstall past
   2.10.1 lifts the `autoMemoryEnabled: false` an earlier release's memory level wrote, from the run's own settings file
-  alone and only for a stamp before 2.10.1 (`alfred-code.js liftMemorySwitchOff`); a switch-off set after that is the
+  alone and only for a stamp before 2.10.1 (`alfred-code-mcps.mts liftMemorySwitchOff`); a switch-off set after that is the
   user's and stays. `--memory-level` is accepted and ignored with one line, `ALFRED_CODE_MEMORY_DB` leaves the settings,
   and the database the install pointed at stays on disk, named in the retire block beside its add-back line
   (`stack/mcp/original-mcps.json`, `repo-mcp.md`).
@@ -27,7 +27,7 @@ The stores and what each holds, where the docs root and the data root live, and 
     names them for a stated preference (`/capture-preferences`).
   - The seats' HANDOFF bus (`stack/hooks/handoff.js`, an engine copied beside `docs.js`) - one note per
     `<feature>/<contract_version>/<seat>[/<task>]`, in `<data root>/state/handoff/<feature>.jsonl` of the MAIN checkout
-    (`layout-plans.mts projectRootOf`, so a linked worktree's seat writes where the next reads), read by exact name, purged at
+    (`layout-roots.mts projectRootOf`, so a linked worktree's seat writes where the next reads), read by exact name, purged at
     the run's close, never committed - the EPHEMERAL bus, never a place for what should outlast the run.
   - The session HISTORY (`<data root>/state/history/`, `history-session.js`) - machine-local and never shared: what
     each session did and what the user ruled, script-written, read back at the next start on the same branch - a
@@ -42,7 +42,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   is always `<data root>/docs` (the user's ruling of 2026-10-20): `ALFRED_CODE_DOCS_PATH` is retired - no run writes it,
   every reader still reads a leftover one first for the 2.x line, and every code home of the fallback spells
   `<data root>/docs` (`tests/docs-root-default.test.mts` holds them to it). ONE `.gitignore` (the user's ruling of 2026-10-13): the data root's carries the docs rules
-  by `ALFRED_CODE_DOCS_VERSIONING` (`data-root.mts dataIgnoreText`, `alfred-code.js ignoreStep`), and an update removes the
+  by `ALFRED_CODE_DOCS_VERSIONING` (`data-root.mts dataIgnoreText`, `alfred-code-layers.mts ignoreStep`), and an update removes the
   docs root's own file and the nested ones earlier releases wrote (`history/`, the run book's `project-capabilities/`, the
   project memory folder) while each holds exactly the stack's text (`docs.pruneNestedIgnores`). A docs root OUTSIDE the data root, or under a data root whose file is
   the project's own, keeps its own (`docs.ensureDocsIgnore`, never under `.claude/`). `local` keeps the whole docs root out of
@@ -58,7 +58,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   file is current, moves it straight to `statistics/usage-report/`, never moving raw copies to a path git would not ignore, never over a session folder the new
   one holds). A file holding a text an earlier release wrote (`DOCS_IGNORE_FORMER`) is the stack's
   and is rewritten; any other text is the project's and kept. THE DRAIN (2.8.0, `docs.docsMovePlan`,
-  `alfred-code.js docsRootStep`): every run moves the stack's docs, unasked, to `<data root>/docs` - from the root a
+  `alfred-code-layers.mts docsRootStep`): every run moves the stack's docs, unasked, to `<data root>/docs` - from the root a
   leftover key names (settings.local.json over settings.json, Claude Code's merge), else on a stamped install with no key
   from an older install's folder's `docs/` (the one-time move carries it) or the pre-2.0.0 `.claude/docs` - then removes the key from
   both settings files (`settings.mts applyEnv` 3b). A HAND-SET root (`handSet`: a value no release seeded - not `<data root>/docs`, `.alfred/docs`, `.claude/docs` or
@@ -118,7 +118,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   2026-11-12), where the text is `/*` alone, the run also writes `.claude/.gitignore` holding `*` (`agent-folders/constants.mts
   CLAUDE_IGNORE`, `agent-folders/effects.mts apply`: never over a file of the user's, never where git tracks a file
   under `.claude`, ledgered as the `managed-files` row `.gitignore`, taken back at another scope and by uninstall) and
-  the stack's own line leaves `.git/info/exclude` (`git-hygiene.js rewriteOwnLine`, `drop`). WORKSPACE VERSIONING
+  the stack's own line leaves `.git/info/exclude` (`git-hygiene/effects.mts rewriteOwnLine`, `drop`). WORKSPACE VERSIONING
   (D1-D7, `scripts/install/versioning/`, `agent-folders/`): `ALFRED_CODE_DOCS_VERSIONING` is read through the workspace
   chain, so a linked child with no value of its own inherits the nearest member's (`stack/hooks/layout.mts`: it left
   `MEMBER_NEVER`; `CHAIN_PRUNE_NEVER` keeps every join and W1 prune off a child's own value). Every installer step reads
@@ -146,7 +146,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   first write (`!! data root: ... merge them into .alfred by hand`); at local scope a folder the team owns (named in
   `.claude/settings.json`, or tracked by git) stops the same way. The run then removes the key from both settings
   files and writes no data line into the stamp. `--data-path`, `--data-move` and `--docs-move` are ignored with one
-  line each (`args.js RETIRED_FLAGS`). THE SKEW WINDOW: until an older custom-root install runs
+  line each (`args-constants.mts RETIRED_FLAGS`). THE SKEW WINDOW: until an older custom-root install runs
   `/alfred-code:update`, the new hooks read `.alfred` - defaults, no chain, the old folder's store known only by
   content - so a session left open across the update is restarted (the release note says so).
 - **A data root reached through a link is written through** (the run's ruling of 2026-11-18). When `.alfred` or a

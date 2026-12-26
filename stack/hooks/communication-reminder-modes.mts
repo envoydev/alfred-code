@@ -1,5 +1,5 @@
-// communication-reminder-modes.mts - the helpers of the modes section of communication-reminder-command.mts: the auto-run and scoring lines, the scoring bounds and the compaction point.
-// A part of communication-reminder-command.mts: modesText and its callers of ledgerRow stay there, beside dataRoot.
+// communication-reminder-modes.mts - the helpers of the modes section of communication-reminder-command.mts: the auto-run and scoring lines and the compaction point.
+// A part of communication-reminder-command.mts: the typed switches and modesText are communication-reminder-switches.mts, the ledger row stays in the command, beside dataRoot.
 import { communicationReminderState } from './communication-reminder-state.mts';
 import { createRequire } from 'node:module';
 import type { Fresh, ModeFlags, ModeSettings, ModesPrelude, ScoringState } from './communication-reminder-types.mts';
@@ -47,10 +47,6 @@ export function autoRunNow(prelude: ModesPrelude, flags: ModeFlags | null): bool
     return Boolean(stamp && stamp.live && stamp.session && stamp.session === String(communicationReminderState.payload.session_id || '') && /^AUTO\b/.test(String(stamp.first)));
   } catch { return false; }
 }
-// The range a typed scoring level and run cap may take.
-export const SCORING_LEVEL = Object.freeze({ min: 60, max: 100 });
-export const SCORING_ROUNDS = Object.freeze({ min: 1, max: 10 });
-export const SCORING_STALL = Object.freeze({ min: 1, max: 10 });
 // ' (at 400k)' when a settings file names this session's model's compaction window (the engine's own reader), else ''.
 export function compactAt(): string {
   try { const fresh = require('./fresh-session.mts') as Fresh; fresh.use(communicationReminderState.payload); const compactWindow = fresh.autoCompactWindow();

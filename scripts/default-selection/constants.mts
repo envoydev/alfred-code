@@ -7,9 +7,6 @@ export const ALWAYS_KEY = 'always';
 export const PICK_LAYERS = ['skills', 'agents', 'rules', 'hooks', 'plugins', 'mcps'] as const;
 // The layers `scan-evidence` reports that init pre-selects: an MCP server ships no more, so none is picked.
 export const EVIDENCE_LAYERS = ['skills', 'plugins'] as const;
-export const LINE_OF_LAYER: Record<(typeof PICK_LAYERS)[number], string> = {
-    skills: 'skill', agents: 'agent', rules: 'rule', hooks: 'hook', plugins: 'plugin', mcps: 'mcp',
-};
 
 export const KEEP_EXISTING_LINE = 'selection: kept - this project already holds an install, so it is refreshed as it is and never widened (--all installs the whole library)';
 export const NO_RECOMMENDATIONS_LINE = "selection: the snapshot's recommendations could not be read - installing the whole library";

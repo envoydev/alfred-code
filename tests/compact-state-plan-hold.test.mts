@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SHELL, FILES, TMP, ledgerOf, project, usageRow, boundary, startText, ago, holdOf, reply, type Env, type Row, type Project } from './compact-state-fixture.mts';
+import { SHELL, FILES, TMP, ledgerOf, project, usageRow, boundary, startText, ago, holdOf, type Env, type Row, type Project } from './compact-state-fixture.mts';
 
 // Usage audit 2026-11-03 U13: past the trigger, the fresh-session offer waited for a Stop - and a build that ticks its plan
 // card by card emits none between tasks, so the next task ran at the full carry. A tick past the trigger now arms the

@@ -1,5 +1,5 @@
 // TEST HELPER (not shipped): the usage scope's trees and transcripts for tests/usage-scope.test.mts and
-// scripts/analyze-usage.test.mts. A tree is a throwaway workspace with its own config dir and an env pointing HOME,
+// the tests/analyze-usage-*.test.mts suites. A tree is a throwaway workspace with its own config dir and an env pointing HOME,
 // USERPROFILE and CLAUDE_CONFIG_DIR inside it; a session is a synthetic transcript under that config dir, never a
 // real session's text. Nothing here asserts.
 import fs from 'node:fs';

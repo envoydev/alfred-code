@@ -44,16 +44,8 @@ export const FOLDER_RULES = '.cursor/rules';
 // `dir`: the `.cursor` folder that stays because it holds the user's files, said once.
 export const TOLD = { kept: (name: string): string => `cursor-rule:${name}`, link: 'cursor-rules:link', linkUnpicked: 'cursor-rules:link-unpicked', dir: 'cursor-rules:dir' } as const;
 
-// A temp file of a write sits beside its target and takes this suffix, so a killed run leaves no half file at the target.
-// One value for every writer: the shared ignore-file module's.
-export { TEMP_SUFFIX, ABSENT_CODE } from '../../core/ignore-file-constants.mts';
-
 // A name joins a path only when none of these is in it: a separator, a comma, an equals sign, a colon, a control character, '..', a leading dot.
 export const UNSAFE_NAME = /[/\\,=:\u0000-\u001f\u007f]|\.\.|^\./;
-
-// The shape of an item name in the stamp (ITEM_NAME in install/stamp-items.mts, kept here because that module reads the disk): lowercase
-// letters, digits, dot, underscore and hyphen, starting with a letter or digit. A name outside it is never joined to a path.
-export const ITEM_NAME = /^[a-z0-9][a-z0-9._-]*$/;
 
 // A Windows device name, with or without an extension, in any case: a file of that name opens the device.
 export const WINDOWS_DEVICE = /^(con|conin\$|conout\$|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
@@ -139,8 +131,8 @@ export const LOG = {
     keptAt: (name: string, why: string): string => `cursor rule kept: ${FILE_PATH(name)} - ${why}`,
     keptFolder: (at: string, why: string): string => `cursor rule kept: ${at} - ${why}`,
     keptOutside: (at: string): string => `  kept: ${at} - ${OUTSIDE_WHY}`,
-    // remove-nested names a local install's exclude line it does not remove (the file is the repository's).
     // An uninstall in a linked worktree: its exclude file is the main checkout's, so the pairs of the copies it removed stay there.
     excludeShared: (lines: string[]): string => `exclude lines left: ${lines.join(', ')} in .git/info/exclude - a linked worktree shares the main checkout's file, so none is taken out; remove them by hand where the main checkout holds no such copy`,
+    // remove-nested names a local install's exclude line it does not remove (the file is the repository's).
     excludeLeft: (line: string): string => `exclude line left: ${line} in .git/info/exclude - the file is gone; remove the line by hand`,
 } as const;

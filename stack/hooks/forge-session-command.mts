@@ -12,16 +12,16 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Lexicon } from './forge-types.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./forge-session.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The engines beside this file, and the shapes it builds. Hints reads the lexicon's clis and install too, which
-// forge.mts's Lexicon type does not name yet.
+// The engines beside this file, and the shapes it builds.
 type Forge = typeof import('./forge.mts');
 type Prelude = typeof import('./hook-prelude.mts');
-interface InstallHint { brew?: string; after?: string[]; how?: string }
-interface Hints { clis?: Record<string, string>; kinds?: Record<string, string>; mcpLaunch?: string[]; install?: Record<string, InstallHint> }
+type Hints = NonNullable<Lexicon['hints']>;
+type InstallHint = NonNullable<Hints['install']>[string];
 interface Profile { host: string | null; kind: string | null; remote: string | null; clis: string[]; mcp: string[]; root: string }
 interface ProfileView { host: string | null; kind: string | null; remote: string | null; clis?: string[]; mcp?: string[] }
 interface PlanOptions { platform?: string; hasBrew?: boolean; env?: NodeJS.ProcessEnv }
@@ -124,7 +124,7 @@ export function cliPlan(p: Profile | null | undefined, { platform = process.plat
 }
 // Init's one read: the session line, then whether its forge-CLI ask is due - the forge known, its CLI absent, no forge MCP
 // server configured.
-export function askLine(p: Profile): string {
+function askLine(p: Profile): string {
   const plan = cliPlan(p);
   if (plan.action === 'none') return `forge-cli: no ask - no CLI is known for ${p.remote ? `an ${p.kind} forge` : 'a repo with no remote'}`;
   if (plan.action === 'present') return `forge-cli: no ask - ${plan.cli} is on PATH`;

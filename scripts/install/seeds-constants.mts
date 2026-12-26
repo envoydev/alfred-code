@@ -6,7 +6,7 @@ export const PROJECT_NAME_TOKEN = '__PROJECT_NAME__';
 // The first Claude Code release that reads AGENTS.md itself, and only while no CLAUDE.md, .claude/CLAUDE.md or
 // CLAUDE.local.md sits in the working directory or above it (code.claude.com/docs/en/memory, 'When Claude Code reads
 // AGENTS.md'). The sessions that still read CLAUDE.md only are listed there under 'When AGENTS.md support is unavailable'.
-export const AGENTS_MD_FLOOR = '2.1.277';
+const AGENTS_MD_FLOOR = '2.1.277';
 // The line a run logs beside an AGENTS.md it seeds, moves or leaves: the floor, the files that switch it off, and where
 // the sessions that read CLAUDE.md only are listed - read there, since that list changes with the releases.
 export const AGENTS_MD_NOTE = `Claude Code ${AGENTS_MD_FLOOR} or later reads AGENTS.md itself, and only while no CLAUDE.md or CLAUDE.local.md sits beside or above it - the sessions that read CLAUDE.md only are listed at code.claude.com/docs/en/memory, 'When AGENTS.md support is unavailable'`;

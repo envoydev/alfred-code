@@ -11,40 +11,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { OLD_KEYS, OLD_VARIABLES_FILE, VARIABLES_FILE, envNameOf, readDotenv, readVariables, readText } from '../../stack/hooks/layout.mts';
-import { sleepMs, takeLock } from './file-lock.mts';
+import { takeLock } from './file-lock.mts';
 import { formatOf, stringifyLike } from './json-file.mts';
-import { heldByGit, renameBusy, write, writeFailure } from './variables.mts';
-import type { WriteOptions } from './variables.mts';
+import { LOCK_RETRY_MS, STALE_LOCK_MS } from './lock-constants.mts';
+import { renameBusy, replaceFile } from './replace-file.mts';
+import { write } from './variables.mts';
+import { LOCK_WAIT_BUDGETS, RESTART, SKEW } from './variables-constants.mts';
 import { BACKUP_NAME, bakPath, buildJson, collides, commentCount, mergePlan, mismatch } from './variables-convert.mts';
+import { heldByGit } from './variables-git.mts';
+import { writeFailure } from './variables-text.mts';
+import type { ConvertOptions, ConvertResult } from './variables-types.mts';
+import { errorText } from '../core/values.mts';
+import { isFile } from '../core/disk-reads.mts';
+import { sleepSync } from '../core/sleep.mts';
 
-export type ConvertScope = 'project' | 'user' | 'local';
-export type ConvertState = 'none' | 'converted' | 'merged' | 'left';
-export interface ConvertOptions
-{
-    dataDir: string;
-    scope: ConvertScope;
-    projectRoot: string;
-    log: (line: string) => void;
-    // The stamp ledger's rows (env name -> valueHash) under the new label. The merge reads them to tell the stack's own seed from a user's value; the
-    // caller moves the renamed rows (step 9) - this function leaves them as they are.
-    ledgerRows: Record<string, string>;
-    // Only the lock timings (`now`, `sleep`, `retryMs`, `staleMs`) - there is no write seam.
-    timing?: Pick<WriteOptions, 'now' | 'sleep' | 'retryMs' | 'staleMs'> | undefined;
-    // The one test seam: called with the variables.json path inside both locks, after step 8's write and before the read-back.
-    afterWrite?: ((jsonFile: string) => void) | undefined;
-}
-export interface ConvertResult { state: ConvertState; keys: number; comments: number; reason?: string }
-
-const SKEW = 'commit both; a teammate on 3.28.0 or older reads none of them until they update';
-const RESTART = 'restart open sessions: they read the old file until then';
-const isFileAt = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
-const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 // Removes a file; null when it is gone, else the reason it stays.
 function remove(file: string): string | null
 {
     try { fs.rmSync(file, { force: true }); return null; }
-    catch (e) { return why(e); }
+    catch (e) { return errorText(e); }
 }
 
 export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite, ledgerRows }: ConvertOptions): ConvertResult
@@ -53,14 +39,14 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
     const json = path.join(dataDir, VARIABLES_FILE);
     const none: ConvertResult = { state: 'none', keys: 0, comments: 0 };
     const left = (reason: string, comments = 0): ConvertResult => { log(`variables: ${reason}`); return { state: 'left', keys: 0, comments, reason }; };
-    if (!isFileAt(old)) return none;
+    if (!isFile(old)) return none;
     // A local-scope run never moves a file git tracks (or cannot say it does not): it is the team's, a project-scope run converts it.
     if (scope === 'local' && heldByGit(old)) return left(`${OLD_VARIABLES_FILE} is tracked by git here - left for a project-scope run`);
     // The file this run would create, or merge into, may be one the team tracks (the working tree may have lost it): a local-scope run never writes it either.
     if (scope === 'local' && heldByGit(json)) return left(`${VARIABLES_FILE} is tracked by git here - left for a project-scope run`);
 
-    const { now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000 } = timing;
-    const lockOptions = { now, sleep, retryMs: retryMs * 3, staleMs };
+    const { now = Date.now, sleep = sleepSync, retryMs = LOCK_RETRY_MS, staleMs = STALE_LOCK_MS } = timing;
+    const lockOptions = { now, sleep, retryMs: retryMs * LOCK_WAIT_BUDGETS, staleMs };
     const locks: string[] = [];
     let wrote = false;
 
@@ -101,7 +87,7 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
         if (bad !== null) return stop(`${VARIABLES_FILE} did not read back with the keys moved in from ${OLD_VARIABLES_FILE} (${bad}) - both files left as they are${movedNote}; the next update tries again`);
         const bak = bakPath(dataDir, (p) => fs.existsSync(p));
         try { renameBusy(old, bak, { now, sleep, retryMs }); }
-        catch (e) { return stop(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${why(e)}) - ${VARIABLES_FILE} holds the keys moved in and ${OLD_VARIABLES_FILE} is left as it is${movedNote}; the next update tries again`); }
+        catch (e) { return stop(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${errorText(e)}) - ${VARIABLES_FILE} holds the keys moved in and ${OLD_VARIABLES_FILE} is left as it is${movedNote}; the next update tries again`); }
         const leftover = path.basename(bak);
         for (const key of moved) log(`variables: ${key} moved in from ${OLD_VARIABLES_FILE} - ${VARIABLES_FILE} ${Object.hasOwn(current.values, key) ? "held the stack's own seed" : 'did not hold it'}`);
         // An off-case spelling is never read: with no PascalCase key beside it the effective value is the default, so the line names the spelling and the
@@ -127,7 +113,7 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
             locks.push(lock);
         }
         // Another run may have converted or merged while this one waited for the locks.
-        if (!isFileAt(old)) return none;
+        if (!isFile(old)) return none;
 
         const dotenv = readDotenv(old);
         if (!dotenv) return left(`${OLD_VARIABLES_FILE} cannot be read - left as it is`);
@@ -139,15 +125,13 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
         const comments = commentCount(readText(old));
 
         const expected = buildJson(dotenv.values, OLD_KEYS);
-        if (isFileAt(json)) return merge(expected, comments);
+        if (isFile(json)) return merge(expected, comments);
         const done = write(json, expected, { ...timing, held: true });
         if (done.why) return left(`${writeFailure(VARIABLES_FILE, done.why)} - ${OLD_VARIABLES_FILE} left as it is`, comments);
-        if (!isFileAt(json))
+        if (!isFile(json))
         {
             // Nothing to write (only comments, or no line at all): the writer makes no file of nothing, the conversion still needs one.
-            const tmp = `${json}.${process.pid}.${Date.now()}.tmp`;
-            fs.writeFileSync(tmp, stringifyLike({}, formatOf(null)));
-            fs.renameSync(tmp, json);
+            replaceFile(json, stringifyLike({}, formatOf(null)));
         }
         wrote = true;
         afterWrite?.(json);
@@ -170,9 +154,9 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
             if (stuck === null)
             {
                 wrote = false;
-                return left(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${why(e)}) - not converted: the new file is removed and ${OLD_VARIABLES_FILE} is left as it is`, comments);
+                return left(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${errorText(e)}) - not converted: the new file is removed and ${OLD_VARIABLES_FILE} is left as it is`, comments);
             }
-            return left(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${why(e)}) and the verified ${VARIABLES_FILE} could not be removed (${stuck}) - both files stand and ${VARIABLES_FILE} is read; move ${OLD_VARIABLES_FILE} to ${BACKUP_NAME} by hand, or run: rm "${json}"`, comments);
+            return left(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${errorText(e)}) and the verified ${VARIABLES_FILE} could not be removed (${stuck}) - both files stand and ${VARIABLES_FILE} is read; move ${OLD_VARIABLES_FILE} to ${BACKUP_NAME} by hand, or run: rm "${json}"`, comments);
         }
         wrote = false;
 
@@ -184,8 +168,8 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
     {
         const stuck = wrote ? remove(json) : null;
         return left(stuck === null
-            ? `${OLD_VARIABLES_FILE} was not converted (${why(e)}) - left as it is`
-            : `${OLD_VARIABLES_FILE} was not converted (${why(e)}) and ${VARIABLES_FILE} could not be removed (${stuck}) - it is not verified and is read before ${OLD_VARIABLES_FILE} until it is gone: rm "${json}"`);
+            ? `${OLD_VARIABLES_FILE} was not converted (${errorText(e)}) - left as it is`
+            : `${OLD_VARIABLES_FILE} was not converted (${errorText(e)}) and ${VARIABLES_FILE} could not be removed (${stuck}) - it is not verified and is read before ${OLD_VARIABLES_FILE} until it is gone: rm "${json}"`);
     }
     finally
     {
@@ -194,7 +178,7 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
         for (const lock of locks.reverse())
         {
             try { fs.unlinkSync(lock); }
-            catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') stuck.push(`variables: ${path.basename(lock)} could not be removed (${why(e)}) - remove it by hand: rm "${lock}"`); }
+            catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') stuck.push(`variables: ${path.basename(lock)} could not be removed (${errorText(e)}) - remove it by hand: rm "${lock}"`); }
         }
         for (const line of stuck) log(line);
     }

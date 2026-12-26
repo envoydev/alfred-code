@@ -1,6 +1,7 @@
 // The shapes of the context gate (scripts/context-gate/): what the walk asks for and what effects.mts read.
+import type { WALKS } from './constants.mts';
 
-export type Walk = 'configure' | 'validate';
+export type Walk = (typeof WALKS)[number];
 
 // What the transcript and the engine said, before any wording. `sum` is the last reply's input + cache read + cache
 // write, null when no usage row was found; `at` is the trigger in tokens, null when the engine switched it off.

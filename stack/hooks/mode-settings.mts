@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import * as layout from './layout.mts';
+import { isPlainObject, wsReal } from './layout-chain.mts';
 import { parseJson, formatOf, stringifyLike } from './json-file.mts';
 
 const require = createRequire(import.meta.url);
@@ -14,6 +15,8 @@ interface Settings { env?: Record<string, unknown> | undefined; modelSettings?: 
 export interface WriteResult { changed: boolean; why: string; windows: Record<string, number>; replaced: string[]; left: string[]; unignored: boolean }
 interface InheritedVerdict { held: string; from: string }
 type Updates = Record<string, string | null>;
+// A settings file as read, and the name a line gives it.
+type NamedSettings = [data: unknown, name: string];
 
 // git's exit status in the folder holding `.claude` (fsmonitor off, no optional locks, no inherited GIT_*); null when it cannot run.
 export function localGitStatus(file: string, args: string[] = ['ls-files', '--error-unmatch', '--', ':(icase).claude/settings.local.json']): number | null {
@@ -28,29 +31,29 @@ export function localTrust(file: string, status: (file: string) => number | null
   const claude = path.dirname(file);
   try { const st = fs.lstatSync(claude, { throwIfNoEntry: false });
     if (st && (st.isSymbolicLink() || fs.existsSync(path.join(claude, '.git')))) return 'unknown'; } catch { return 'unknown'; }
-  return !layout.gitTopOf(path.dirname(claude)) ? 'own' : (({ 0: 'tracked', 1: 'own' }) as Record<number, string>)[((status(file)) as number)] || 'unknown';
+  if (!layout.gitTopOf(path.dirname(claude))) return 'own';
+  const answer = status(file);
+  return answer === 0 ? 'tracked' : answer === 1 ? 'own' : 'unknown';
 }
 const AUTO_RUN = layout.AUTO_RUN_KEY;
 const COMPACT = 'ALFRED_CODE_AUTO_COMPACT';
 export const WHY: Record<string, string> = { unreadable: 'the file is not valid JSON', tracked: 'git tracks the file', unvouched: 'git cannot say the file is yours alone',
   unwritable: 'the file cannot be written' };
-const plain = (o: unknown): o is Record<string, unknown> => o !== null && typeof o === 'object' && !Array.isArray(o);
 const readObj = (file: string): unknown => { try { return parseJson(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-const windowOf = (o: unknown, id: string): unknown => (plain(o) && plain(o.modelSettings) && plain(o.modelSettings[id]) ? o.modelSettings[id].autoCompactWindow : undefined);
+const windowOf = (o: unknown, id: string): unknown => (isPlainObject(o) && isPlainObject(o.modelSettings) && isPlainObject(o.modelSettings[id]) ? o.modelSettings[id].autoCompactWindow : undefined);
 // One model's window row; `undefined` takes it out, with the entry and the modelSettings it leaves empty.
 function setWindow(data: Settings, id: string, value?: unknown) {
-  const ms = plain(data.modelSettings) ? data.modelSettings : (data.modelSettings = {});
+  const ms = isPlainObject(data.modelSettings) ? data.modelSettings : (data.modelSettings = {});
   if (value !== undefined) ms[id] = { ...ms[id], autoCompactWindow: value };
-  else if (plain(ms[id]) && delete ms[id].autoCompactWindow && !Object.keys(ms[id]).length) delete ms[id];
+  else if (isPlainObject(ms[id]) && delete ms[id].autoCompactWindow && !Object.keys(ms[id]).length) delete ms[id];
   if (!Object.keys(ms).length) delete data.modelSettings;
 }
 // The tier triggers the windows are seeded from: the mode file's own folder's, when the file is another folder's (a session
 // started in a sub-folder or a worktree reads its start folder's variables, which hold none of them) - so the command typed
 // there writes the bytes the top's own write and the installer's refresh give (Task 10's matrix, M12).
-const realOr = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
 function tierEnv(root: string, file: string, env: Env): Env {
   const owner = path.dirname(path.dirname(file));
-  if (realOr(root) === realOr(owner)) return env;
+  if (wsReal(root) === wsReal(owner)) return env;
   const values = layout.variablesOf(owner, { env }).values;
   return { ...env, ...Object.fromEntries(Object.entries(values).filter(([k]) => k.startsWith('ALFRED_CODE_CONTEXT_WINDOW_'))) };
 }
@@ -58,7 +61,8 @@ function tierEnv(root: string, file: string, env: Env): Env {
 // `had`: the block held the key before the updates - a removal of a key never there leaves both of Claude Code's keys
 // untouched (spec 3.4; the final review's finding 1: init's --auto-compact off took a user's own window).
 function compactStep(data: Settings, file: string, updates: Updates, env: Env, out: WriteResult, had: boolean) {
-  const models = (((((readObj(path.join(import.meta.dirname, 'model-windows.json')) || {}) as { models?: unknown })).models || {}) as Record<string, unknown>);
+  const tiers = readObj(path.join(import.meta.dirname, 'model-windows.json'));
+  const models = isPlainObject(tiers) && isPlainObject(tiers.models) ? tiers.models : {};
   if (updates[COMPACT] === null) {
     if (had) { delete data.autoCompactEnabled; Object.keys(models).forEach((id) => setWindow(data, id)); }
     return;
@@ -66,17 +70,19 @@ function compactStep(data: Settings, file: string, updates: Updates, env: Env, o
   const value = (data.env || {})[COMPACT];
   if (value === '0' && updates[COMPACT] === '0') data.autoCompactEnabled = false;
   if (value !== '1') return;
-  if (!((([undefined, true]) as unknown[])).includes(data.autoCompactEnabled)) out.replaced.push(`replaced autoCompactEnabled ${data.autoCompactEnabled}`);
+  if (data.autoCompactEnabled !== undefined && data.autoCompactEnabled !== true) out.replaced.push(`replaced autoCompactEnabled ${data.autoCompactEnabled}`);
   data.autoCompactEnabled = true;
-  const others = (([[path.dirname(file), '.claude/settings.json'], [env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'),
-    'the account settings.json']]) as [string, string][]).map(([dir, name]) => (([readObj(path.join(dir, 'settings.json')), name]) as [unknown, string]));
-  const top = (([[data, '.claude/settings.local.json'], ...others]) as [unknown, string][]).find(([o]) => plain(o) && o.autoCompactWindow !== undefined);
+  const others: NamedSettings[] = [[readObj(path.join(path.dirname(file), 'settings.json')), '.claude/settings.json'],
+    [readObj(path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json')), 'the account settings.json']];
+  const all: NamedSettings[] = [[data, '.claude/settings.local.json'], ...others];
+  const top = all.find(([o]) => isPlainObject(o) && o.autoCompactWindow !== undefined);
   if (top) return void out.left.push(`window for every model left to ${top[1]}`);
   const seeds = (require('./fresh-session.mts') as typeof import('./fresh-session.mts')).compactWindowSeeds(models, env);
   for (const id of Object.keys(models)) {
     const named = others.find(([o]) => windowOf(o, id) !== undefined);
     if (named) { out.left.push(`window for ${id} left to ${named[1]}`); continue; }
-    if (!((([undefined, seeds[id]]) as unknown[])).includes(windowOf(data, id))) out.replaced.push(`replaced autoCompactWindow ${windowOf(data, id)} for ${id}`);
+    const held = windowOf(data, id);
+    if (held !== undefined && held !== seeds[id]) out.replaced.push(`replaced autoCompactWindow ${held} for ${id}`);
     setWindow(data, id, seeds[id]);
     if (seeds[id]) out.windows[id] = seeds[id];
   }
@@ -93,7 +99,7 @@ export function writeModes(root: string, updates: Updates = {}, env: Env = proce
   let [text, data]: [string | null, Settings | null] = [null, {}];
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return refuse('unwritable'); }
   try { if (text !== null) data = parseJson(text); } catch { data = null; }
-  if (!plain(data) || (Object.hasOwn(data, 'env') && !plain(data.env))) return refuse('unreadable');
+  if (!isPlainObject(data) || (Object.hasOwn(data, 'env') && !isPlainObject(data.env))) return refuse('unreadable');
   const trust = localTrust(file);
   if (trust === 'tracked' || (trust !== 'own' && updates[AUTO_RUN] === '1')) return refuse(trust === 'tracked' ? 'tracked' : 'unvouched');
   const [out, block] = [refuse(''), data.env || {}];
@@ -136,8 +142,8 @@ export function indexMisses(file: string): 1 | null {
   } catch { return null; }
 }
 // '' unless the mode file's env holds ALFRED_CODE_AUTO_RUN '1'; then its trust - only 'own' is a standing auto-run.
-export const autoRunHeld = (root: string | null, file: string = layout.modeFile((root as string)), data: unknown = readObj(file)): string =>
-  (plain(data) && plain(data.env) && data.env[AUTO_RUN] === '1' ? localTrust(file, (f) => indexMisses(f) ?? localGitStatus(f)) : '');
+export const autoRunHeld = (root: string | null, file: string = layout.modeFile(root as string), data: unknown = readObj(file)): string =>
+  (isPlainObject(data) && isPlainObject(data.env) && data.env[AUTO_RUN] === '1' ? localTrust(file, (f) => indexMisses(f) ?? localGitStatus(f)) : '');
 // D2 (mode inheritance): the standing auto-run a joined child reads from a workspace member's mode file. `held` is the
 // member file's trust ('own', 'tracked', 'unvouched' - the word writeModes uses for git's 'unknown') for a 1, else '0'; null
 // when the checkout's own file decided, the switch is off, an ignore line stopped it or no member holds it. One verdict a root a process.
@@ -155,7 +161,8 @@ export function autoRunInherited(root: string, env: Env = process.env): Inherite
 {
     const checkout = layout.projectRootOf(root).checkout;   // a sub-folder reads the checkout it sits in
     const key = layout.pathKey(checkout);
-    if (inheritedAt.has(key)) return ((inheritedAt.get(key)) as InheritedVerdict | null);
+    const known = inheritedAt.get(key);
+    if (known !== undefined) return known;
     const entry = inheritedRecord(checkout, key, env).modes[AUTO_RUN];
     let verdict: InheritedVerdict | null = null;
     if (entry)

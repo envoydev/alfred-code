@@ -88,7 +88,7 @@ export function correctionStreak(currentPrompt: unknown): number {
     return streak;
   } catch { return 0; }
 }
-// --- correction-turn test (the one single-turn test; analyze-usage-command.mts carries the pinned copy) ---
+// --- correction-turn test (the one single-turn test; scripts/analyze-usage/text.mts carries the pinned copy) ---
 // The old test was a SHAPE - a short turn right after a 1,500+ char answer - so it counted whatever
 // the user said next: replayed over the local transcripts, 51 of its 60 hits were status checks,
 // questions and requests (and it missed the corrections that followed a short answer). A correction

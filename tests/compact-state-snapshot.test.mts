@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { planFolder } from './plan-folder-fixture.mts';
-import { WINDOW_ACCOUNT, project, userRow, usageRow, startText, reply, point, type Row, type HookResult, type Project } from './compact-state-fixture.mts';
+import { WINDOW_ACCOUNT, project, userRow, usageRow, startText, point, type Row, type HookResult, type Project } from './compact-state-fixture.mts';
 
 const toolUse = (name: string, input: Row) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', name, input }] } });
 test('compact-state: PreCompact writes the live plan, the flow stamps with ages and the files this session wrote', () =>

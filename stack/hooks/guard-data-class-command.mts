@@ -1,47 +1,25 @@
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
-// The data-class guard. The judges are pure functions with no effects. A Read of a data dump or a business document asks
-// the user; an outside query that carries project code asks too and names the exact tokens to remove. Where nobody can
-// answer, both are refused. `main` holds the effects: stdin, the file system, git and the ledger.
+// The data-class guard. A Read of a data dump or a business document asks the user; an outside query that carries project
+// code asks too and names the exact tokens to remove. Where nobody can answer, both are refused. The judges are pure
+// (guard-data-class-pii.mts, guard-data-class-brief.mts); git, the files and the ledger are guard-data-class-effects.mts.
 
 import fs, { existsSync, realpathSync } from 'fs';
 import { createRequire } from 'node:module';
-import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
-import { askText, deadlineMs, denyText, egressFindings, elapsedMs, insideRel, isAbsoluteToken, isTracked, judgedTexts, nameCandidates, namesArgv, namesFound, pathCandidates, pathsArgv, pathsFound, presentArgv, readHead, realOf, relativeTo, relativizeTokens, rewriteBrief, runGit, tokensOf } from './guard-data-class-brief.mts';
-import { DATA_EXTS, DEFAULT_DATA_ROOT, DOC_EXTS, DUMP_MIN_BYTES, HOOK_BLOCKS_DIR, HOOK_NAME, LIST_FILE, LIST_NAME, PART, SERVERS_ENV, SESSION_STORES, TEXT_DATA_EXTS, documentVerdict, dumpVerdict, parseSensitivePaths, pathState, piiCounts, sessionStore } from './guard-data-class-pii.mts';
-import type { Ctx, JudgeCtx, Outcome, Prelude, RepoFound, SensitiveLists, SessionStores } from './guard-data-class-types.mts';
-export { DUMP_MIN_BYTES, PII_MIN, HEAD_BYTES, EGRESS_DEADLINE_MS, DATA_EXTS, TEXT_DATA_EXTS, DOC_EXTS, PUBLIC_NAMES, DOC_SERVERS, cardDigits, sessionStore, piiCounts, parseSensitivePaths, globMatch, pathState, dumpVerdict, documentVerdict } from './guard-data-class-pii.mts';
-export { serverOf, judgedTexts, tokensOf, pathCandidates, relativizeTokens, trackedArgv, pathsArgv, namesArgv, pathsFound, namesFound, codeLines, egressFindings, nameCandidates, readHead, rewriteBrief, askText, denyText } from './guard-data-class-brief.mts';
+import { askText, deadlineMs, denyText, egressFindings, insideRel, isAbsoluteToken, judgedTexts, nameCandidates, namesArgv, namesFound, pathCandidates, pathsArgv, pathsFound, presentArgv, relativizeTokens, rewriteBrief, tokensOf } from './guard-data-class-brief.mts';
+import { DATA_EXTS, DOC_EXTS, DUMP_MIN_BYTES, HOOK_NAME, LIST_FILE, PART, SERVERS_ENV, TEXT_DATA_EXTS } from './guard-data-class-constants.mts';
+import { elapsedMs, isTracked, listFileOf, readHead, readLists, realOf, relativeTo, runGit, sessionStores, writeLedger } from './guard-data-class-effects.mts';
+import { documentVerdict, dumpVerdict, pathState, piiCounts, sessionStore } from './guard-data-class-pii.mts';
+import type { Ctx, GitResult, JudgeCtx, Outcome, Prelude, RepoFound } from './guard-data-class-types.mts';
+// The guard's face: the replay script and the tests read its judges through this file.
+export { HEAD_BYTES, PUBLIC_NAMES, TEXT_DATA_EXTS } from './guard-data-class-constants.mts';
+export { readHead } from './guard-data-class-effects.mts';
+export { sessionStore, piiCounts, parseSensitivePaths, globMatch, pathState, dumpVerdict, documentVerdict } from './guard-data-class-pii.mts';
+export { serverOf, judgedTexts, tokensOf, pathCandidates, relativizeTokens, trackedArgv, pathsArgv, namesArgv, pathsFound, namesFound, codeLines, egressFindings, nameCandidates, rewriteBrief, askText, denyText } from './guard-data-class-brief.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-data-class.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
-
-// The data root's folder name: layout.mts's reading, else the default where an older copy route has no layout.mts.
-function dataRootName(): string {
-  try {
-    return (require('./layout.mts') as typeof import('./layout.mts')).dataRoot();
-  } catch {
-    return DEFAULT_DATA_ROOT;
-  }
-}
-
-function listFileOf(root: string): string {
-  return path.resolve(root, dataRootName(), LIST_NAME);
-}
-
-function sessionStores(root: string): SessionStores {
-  const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), SESSION_STORES.accountDir);
-  return { configDir, root, dataRoot: dataRootName() };
-}
-
-function readLists(listFile: string): SensitiveLists {
-  try {
-    return parseSensitivePaths(fs.readFileSync(listFile, 'utf8'));
-  } catch {
-    return parseSensitivePaths(null);
-  }
-}
 
 function readFacts(ctx: JudgeCtx, file: string, stat: import('fs').Stats) {
   const ext = path.extname(file).toLowerCase();
@@ -109,7 +87,7 @@ function searchRepo(text: unknown, cwd: string, budgetMs: number, root: string):
   const ask = (argv: string[], okStatuses: (number | null | undefined)[]): string | null => {
     for (;;) {
       const left = budgetMs - elapsedMs();
-      const result = left > 0 ? runGit(argv, dir, left) : { kind: 'timeout', stdout: '' };
+      const result: GitResult = left > 0 ? runGit(argv, dir, left) : { kind: 'timeout', stdout: '' };
       if (result.kind === 'done' && okStatuses.includes(result.status)) return result.stdout;
       if (result.kind !== 'norepo' && result.kind !== 'absent') found.unjudged = true;
       else if (dir !== root) {
@@ -153,40 +131,6 @@ export function judgeCall(ctx: JudgeCtx): Outcome | null {
   if (tool === 'Read') return readOutcome(ctx);
   if (!ctx.prelude.partOff(HOOK_NAME, PART.egress)) return egressOutcome(ctx);
   return null;
-}
-
-// The decision, class and run of the block just delivered; {} where the prelude holds no verdict.
-function verdictFieldsOf(prelude: Prelude): object {
-  try { return prelude.verdictFields(); } catch { return {}; }
-}
-
-// `detail.mode` is the judge's reading; `decision`, from the prelude, is what the call got: an outside query is 'deny' there and 'ask' here
-// where a person can answer.
-function writeLedger(ctx: Ctx, outcome: Outcome) {
-  const { payload } = ctx;
-  try {
-    let dir;
-    try {
-      dir = (require('./layout.mts') as typeof import('./layout.mts')).statsPath(ctx.root, [HOOK_BLOCKS_DIR]);
-    } catch {
-      dir = path.resolve(ctx.root, DEFAULT_DATA_ROOT, SESSION_STORES.statsDir, HOOK_BLOCKS_DIR);
-    }
-    fs.mkdirSync(dir, { recursive: true });
-    const row = {
-      ts: new Date().toISOString(),
-      hook: path.basename(ENTRY_FILE),
-      event: payload.hook_event_name || payload.tool_name || '',
-      tool: payload.tool_name || '',
-      agent: payload.agent_id || null,
-      tool_use_id: payload.tool_use_id || null,
-      reason: `data-class ${outcome.branch}`,
-      detail: { branch: outcome.branch, mode: outcome.mode, base: outcome.base, counts: outcome.counts },
-      ...verdictFieldsOf(ctx.prelude),
-    };
-    fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify(row) + '\n');
-  } catch {
-    /* a lost row is a lost measurement, never a changed verdict */
-  }
 }
 
 // The row follows the verdict, so it carries the decision, the class and the run; a mode with no block writes its row alone.

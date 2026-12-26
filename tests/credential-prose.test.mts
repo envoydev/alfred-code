@@ -8,8 +8,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { autoStamp } from './auto-run-fixture.mts';
-import { ROTATE_RE, credentialTodo } from '../stack/hooks/guard-stop-contract-credentials.mts';
-import { credentialScan } from '../stack/hooks/guard-stop-contract-steps-3.mts';
+import { credentialTodo } from '../stack/hooks/guard-stop-contract-credentials.mts';
+import { ROTATE_RE } from '../stack/hooks/guard-stop-contract-credentials-constants.mts';
+import { credentialScan } from '../stack/hooks/guard-stop-contract-exposure.mts';
 isolateHookSuite({ ownTmp: true });
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');

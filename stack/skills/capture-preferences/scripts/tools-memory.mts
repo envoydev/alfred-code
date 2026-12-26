@@ -1,10 +1,11 @@
 // tools-memory.mts - the memory mode and where it is switched off.
 import path from 'node:path';
 import os from 'node:os';
-import crypto from 'node:crypto';
 import type { Env, MemorySetting, Variables } from './tools-types.mts';
-import { loader, readText } from './tools-base.mts';
-import { readJsonFile } from './tools-registrations.mts';
+import { MEMORY_SERVER_RETIRED_IN } from './tools-constants.mts';
+import { loader } from './tools-base.mts';
+import { readJsonFile, readText } from './preferences-io.mts';
+import { managedHash, sha256, stampField } from './tools-stamp.mts';
 
 // The memory mode (ALFRED_CODE_MEMORY), one of the stack's variables: the loader's winner (settings.local.json, the
 // project's variables.json, settings.json, the account file, the process env, a linked member - spec D4). Anything but
@@ -58,19 +59,16 @@ export function teamSwitchOff(projectRoot: string, setting: MemorySetting | null
 // Whose switch-off that false is when the stack wrote it, else null. Custom memory's: the stamp's ledger records it in that
 // file at its value - after a hand-edit back to default it is the stack's until the next update removes it, never 'yours'
 // (final review M6). The old memory server's: an install from before its retirement never ledgered it, and the first update
-// past it lifts the false from the run's own file (alfred-code.js liftMemorySwitchOff, fix-pass review m5).
-const MEMORY_SERVER_RETIRED_IN = '2.10.1';
+// past it lifts the false from the run's own file (scripts/install/alfred-code-mcps.mts liftMemorySwitchOff, fix-pass review m5).
 export function stackSwitchOff(projectRoot: string, setting: MemorySetting | null): string | null
 {
     if (!setting || !setting.project || setting.value !== false) return null;
-    const text = readText(path.join(projectRoot, '.claude', 'alfred-code.stamp')) || '';
-    const field = (key: string): string => ((text.match(new RegExp(`^${key}: *(.*)$`, 'm')) || [])[1] || '').trim();
-    const hash = crypto.createHash('sha256').update('false').digest('hex');
+    const stamp = readText(path.join(projectRoot, '.claude', 'alfred-code.stamp'));
     const name = path.basename(setting.abs);
-    if (field('managed-settings').split(',').map((s) => s.trim()).includes(`${name}:autoMemoryEnabled=${hash}`)) return "custom memory's switch-off";
-    const version = field('version').split('.').map(Number);
+    if (managedHash(stamp, name, 'autoMemoryEnabled') === sha256('false')) return "custom memory's switch-off";
+    const version = stampField(stamp, 'version').split('.').map(Number);
     const floor = MEMORY_SERVER_RETIRED_IN.split('.').map(Number);
     const at = version.findIndex((n, i) => n !== floor[i]);
     const older = version.length === 3 && version.every(Number.isInteger) && at !== -1 && (version[at] as number) < (floor[at] as number);
-    return older && name === (field('scope') === 'local' ? 'settings.local.json' : 'settings.json') ? "the old memory server's switch-off" : null;
+    return older && name === (stampField(stamp, 'scope') === 'local' ? 'settings.local.json' : 'settings.json') ? "the old memory server's switch-off" : null;
 }

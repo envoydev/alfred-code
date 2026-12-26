@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { answers, decision, kinds, live, parkText, project, q, reason, rowsOf, send, typedAgo, type Question } from './auto-run-asks-fixture.mts';
-import { USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_HELD_RE } from '../stack/hooks/guard-stop-contract-patterns.mts';
+import { USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_HELD_RE } from '../stack/hooks/guard-stop-contract-ask-constants.mts';
 
 const W = (text: string): string => `waits for you: ${text}`;
 const LAYOUT = W('a design choice. Which layout?');

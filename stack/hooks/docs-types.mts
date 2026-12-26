@@ -1,0 +1,47 @@
+// docs-types.mts - the shapes the parts of the docs engine hand each other: a section, a domain's watch, the answers of set, promote, ceilings and adr.
+// Part of the docs engine, copied beside docs-command.mts (HOOK_ENGINES): types only, nothing runs.
+export type Section = {
+  id: string;
+  file: string;
+  from: string;
+  heading: string;
+  level: number;
+  start: number;
+  end: number;
+  ownEnd: number;
+  text: string;
+  chars: number;
+  ownChars: number;
+  covers: string[];
+  declared: boolean;
+  declaredId: string;
+  history: boolean;
+  stamp: string;
+  stampWith: Record<string, string>;
+  overlaid: boolean;
+  overrideOf?: string;
+  conflict?: boolean;
+  orphan?: boolean;
+  added?: boolean;
+};
+export type WatchEntry = { kind: string, globs: string[], sections: string[], domain: string };
+export type NewModuleEntry = { globs: string[], sections: string[], domain: string };
+export type DomainWatch = { sourceRoots: string[], watch: WatchEntry[], newModule: NewModuleEntry | null, notOwned: string[], recomputed: boolean, problems: string[], missing?: boolean };
+export type Meta = { branch: string | null, base: string | null, head: string | null, files: Record<string, string>, updated: string };
+export type StaleRow = { s: Section, files: string[], reason: string };
+export type SetResult = { error?: string, wrote?: string, inPlace?: boolean, added?: boolean, resolved?: string[], base?: string, into?: string };
+export type PromoteRow = { id: string, result: string, why?: string | undefined };
+export type PromoteResult = PromoteOk | { error: string, results?: undefined, removed?: undefined, changed?: undefined, locked?: undefined };
+export type CeilingRow = { i: number, line: string, why: string, stale: string };
+export type CeilingsResult = { error: string, closed?: undefined } | CeilingsOk;
+export type Snapshot = { head: string | null, at: number, dirty: Record<string, string>, dirs: string[] };
+export type AdrRecord = { n: number, num: string, file: string, title: string, status: string };
+export type AdrIndexResult = { file: string, error: string, rows?: undefined } | { file: string, rows: number, error?: undefined };
+export type AdrNewResult = { error: string, file?: undefined } | AdrNewOk;
+export type MergeResult = { error: string, text?: undefined, conflicts?: undefined } | { error?: undefined, text: string, conflicts: number };
+export type OverrideRange = { start: number, end: number, id: string, path?: string | undefined, conflict?: boolean, orphan?: boolean, added?: boolean };
+export type NamingHit = { id: string, domain: string, files: string[], chars: number };
+export type Heading = { level: number, heading: string, line: number };
+export type PromoteOk = { error?: undefined, results: PromoteRow[], removed: boolean, changed: boolean, locked?: boolean };
+type AdrNewOk = { error?: undefined, file: string, num: string, seeded: string | null, index: AdrIndexResult };
+type CeilingsOk = { error?: undefined, closed: CeilingRow[], stale: CeilingRow[], total: number, chars?: number, moved?: number, wrote?: string | undefined, history?: string | undefined };

@@ -9,7 +9,8 @@ import { autoStamp } from './auto-run-fixture.mts';
 import { cpuMs } from './cpu-fixture.mts';
 import { TMP, decision, project, q, reason, send, typedAgo } from './auto-run-asks-fixture.mts';
 import { BILLED, HARMLESS, HARMLESS_DESCRIBED, LOSSES, PARKED_HARMLESS, POINTED_LOSSES } from './reader-review-tables.mts';
-import { autoBilled, recommendsLoss } from '../stack/hooks/guard-stop-contract-patterns.mts';
+import { autoBilled } from '../stack/hooks/guard-stop-contract-ask.mts';
+import { recommendsLoss } from '../stack/hooks/guard-stop-contract-loss.mts';
 import { commitConsentPick } from '../stack/hooks/guard-stop-contract-steps-4.mts';
 import { approvalSubject } from '../stack/hooks/guard-stop-contract-closes.mts';
 

@@ -3,8 +3,19 @@
 
 import fs from 'node:fs';
 import { isPlainObject } from './hook-prelude-constants.mts';
-import type { Payload, Row } from './hook-prelude-constants.mts';
+import type { Payload, Row } from './hook-prelude-types.mts';
+import { readSpan } from './hook-prelude-bytes.mts';
+import {
+    ASK_TIMEOUT_RE, AWAY_AFTER_MS, FIRST_ROW_BYTES, LOCAL_ONLY_RE, REJECTED_RE, ROW_PARSE_MAX, SCAN_CHUNK, TRANSCRIPT_WINDOWS, WIDEST_WINDOW,
+} from './hook-prelude-transcript-constants.mts';
 
+// The whole lines of `file` from byte `start` to `size`: the first is dropped where the cut can fall inside a row.
+function linesFrom(file: string, start: number, size: number): string[]
+{
+    const lines = readSpan(file, start, size - start).toString('utf8').split('\n');
+    if (start > 0) lines.shift();
+    return lines;
+}
 // UNATTENDED - no person can answer (print mode, or auto-run once the user is away), so a Stop block or an offer reaches no person: it only buys
 // the model another turn (pilot 2, 2026-09-27: 8 of 12 print-mode cells ended on 'docs ok', nine
 // em-dash blocks re-sent finished answers). Not a gate every hook runs - the hooks that ASK call it at
@@ -14,7 +25,6 @@ import type { Payload, Row } from './hook-prelude-constants.mts';
 // and bookkeeping rows (last-prompt, atis-latch, cost-state) carry none (measured, 12 pilot-2 cells).
 // The newest row decides, so a resumed session is judged by who is there now. Anything unreadable - no
 // file, an empty one, a torn or garbage LAST row - is a person: the behaviour they expect.
-const TRANSCRIPT_WINDOWS = [256 * 1024, 8 * 1024 * 1024];
 export function transcriptField(file: string, key: string): string | null
 {
     let found: fs.Stats;
@@ -26,17 +36,7 @@ export function transcriptField(file: string, key: string): string | null
     for (const span of TRANSCRIPT_WINDOWS)
     {
         const start = Math.max(0, size - span);
-        let text: string;
-        const fd = fs.openSync(file, 'r');
-        try
-        {
-            const buf = Buffer.alloc(size - start);
-            fs.readSync(fd, buf, 0, buf.length, start);
-            text = buf.toString('utf8');
-        }
-        finally { fs.closeSync(fd); }
-        const lines = text.split('\n');
-        if (start > 0) lines.shift();   // cut mid-row
+        const lines = linesFrom(file, start, size);
         let last = true;
         for (let i = lines.length - 1; i >= 0; i--)
         {
@@ -55,8 +55,6 @@ export function transcriptField(file: string, key: string): string | null
     }
     return null;
 }
-// How long after the user's newest typed prompt a session under a live auto-run stamp counts as unattended (card item 11).
-export const AWAY_AFTER_MS = 10 * 60 * 1000;
 // Whether the user is away under a live stamp: the newest row the user TYPED (typedRowText) in the transcript's tail
 // windows is AWAY_AFTER_MS old or more. No transcript, no typed row in the widest window, or one with no timestamp is
 // away - the stamp's old reading.
@@ -79,19 +77,10 @@ function windowStartAt(file: string): number | null
     try
     {
         const size = fs.statSync(file).size;
-        const span = TRANSCRIPT_WINDOWS[TRANSCRIPT_WINDOWS.length - 1] as number;
-        if (size <= span) return null;
-        const fd = fs.openSync(file, 'r');
-        try
-        {
-            const buf = Buffer.alloc(Math.min(span, 2 * 1024 * 1024));
-            const got = fs.readSync(fd, buf, 0, buf.length, size - span);
-            const lines = buf.subarray(0, got).toString('utf8').split('\n');
-            lines.shift();   // cut mid-row
-            for (const line of lines) { const row = rowOf(line); if (row && typeof row === 'object') return tsOfRow(row); }
-            return 0;
-        }
-        finally { fs.closeSync(fd); }
+        const start = size - WIDEST_WINDOW;
+        if (start <= 0) return null;
+        for (const line of linesFrom(file, start, start + FIRST_ROW_BYTES)) { const row = rowOf(line); if (row && typeof row === 'object') return tsOfRow(row); }
+        return 0;
     }
     catch { return null; }
 }
@@ -104,16 +93,9 @@ export function fromTail(file: string, find: (lines: string[], wider: boolean) =
     for (const [at, span] of TRANSCRIPT_WINDOWS.entries())
     {
         const start = Math.max(0, size - span);
-        let text: string;
-        try
-        {
-            const fd = fs.openSync(file, 'r');
-            try { const buf = Buffer.alloc(size - start); fs.readSync(fd, buf, 0, buf.length, start); text = buf.toString('utf8'); }
-            finally { fs.closeSync(fd); }
-        }
+        let lines: string[];
+        try { lines = linesFrom(file, start, size); }
         catch { return 0; }
-        const lines = text.split('\n');
-        if (start > 0) lines.shift();   // cut mid-row
         const found = find(lines, start > 0 && at < TRANSCRIPT_WINDOWS.length - 1);
         if (found || start === 0) return found;
     }
@@ -122,7 +104,7 @@ export function fromTail(file: string, find: (lines: string[], wider: boolean) =
 // Plain typed text: it opens with no tag but the ones of a typed command. A teammate's, a hook's or a paste's text does.
 const opensPlain = (text: string): boolean => !/^\s*<(?!\/?command-(?:message|name|args)>)/.test(text);
 // The timestamp (ms) of the newest typed row in the transcript's tail windows, else 0.
-export const lastTypedAt = (file: string): number => newestAt(file, isTypedCandidate, typedRowText);
+const lastTypedAt = (file: string): number => newestAt(file, isTypedCandidate, typedRowText);
 // The same for the user's newest plain word, a message queued while the model worked included.
 export const lastSaidAt = (file: string): number => newestAt(file, (line) => isTypedCandidate(line) || line.includes('"queued_command"'), saidPlain);
 function saidPlain(row: Row | null): string
@@ -156,8 +138,6 @@ function newestAt(file: string, candidate: (line: string) => boolean, textOf: (r
 // consent in this file any more: a chat yes opens no guard (guards ask instead, 2026-11-25), and the proof receipts
 // (COMMIT-GATE, PUSH-GATE, APPROVAL) are read by their own guards.
 // A payload with no transcript (a CLI run, a test fixture) keeps the time rule alone: every real session carries one.
-const SCAN_CHUNK = 4 * 1024 * 1024;
-const ROW_PARSE_MAX = 4 * 1024 * 1024;
 // Every line of `file` that holds one of `needles`, in file order: onLine(lineBuffer, byteOffset). A needle is searched in
 // the raw bytes and only a line it hits is handed on, so a long transcript costs its read and no per-line work. `from`
 // starts the read at a line's first byte.
@@ -221,7 +201,6 @@ export function typedRowText(row: Row | null | undefined): string
 }
 // The words the person gave with a call they rejected, out of the call's error result; '' for any other result. Anchored
 // near the start, so a long failed output is read once. The harness's own note after the words is not theirs.
-const REJECTED_RE = /^[\s\S]{0,400}?\btool use was rejected\b[\s\S]*?the user said:[ \t]*\n([\s\S]*)$/i;
 export function rejectedWords(content: unknown): string
 {
     const body = Array.isArray(content) ? (content as { text?: unknown }[]).map((c) => String(c?.text || '')).join('\n') : String(content || '');
@@ -239,10 +218,6 @@ export function answerLabelsOf(row: Row | null | undefined): string[] | null
     for (const a of Object.values(answers)) for (const one of [a, ...String(a).split(/,\s*/)]) if (normLabel(one)) labels.push(normLabel(one));
     return labels.length ? labels : null;
 }
-export const ANSWER_NEEDLE = '"answers":';
-export const AUTO_NEEDLE = 'auto-run';
-// An AskUserQuestion call in an assistant row, as Claude Code serializes it (compact JSON, the needles above alike).
-export const ASK_NEEDLE = '"name":"AskUserQuestion"';
 export const isTypedCandidate = (line: Buffer | string): boolean => line.includes('"type":"user"') && !line.includes('"tool_result"');
 // A UserPromptSubmit prompt the HARNESS wrote, not the user: a task notice, a command's output, and a seat's hand-back
 // ('Another Claude session sent a message:' over an `<agent-message>` frame - its transcript row is `isMeta` with
@@ -256,10 +231,6 @@ export function harnessPrompt(prompt: unknown): boolean
 {
     return HARNESS_PROMPT_RE.test(String(prompt || ''));
 }
-// A user row that cannot start a model call: a compaction summary, a meta row (a local command's caveat, a reminder), a
-// `!` line's rows and a local command's output. A command row (`<command-name>` / `<command-message>`) is judged by the
-// caller: a local command's output row follows it, a prompt command's model call does not.
-export const LOCAL_ONLY_RE = /^\s*<(?:bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat)>/;
 // AN ASK NOBODY ANSWERED (ruling S3, 2026-10-20): Claude Code 2.1.304 closes an AskUserQuestion left idle past its
 // auto-continue timeout itself - the tool result carries `afkTimeoutMs` ('Set when the dialog auto-resolved ...
 // Absent on every human-resolved path', the bundle's output schema) and the model reads 'No response after <N>s - the
@@ -267,7 +238,6 @@ export const LOCAL_ONLY_RE = /^\s*<(?:bash-input|bash-stdout|bash-stderr|local-c
 // 'Question auto-continue timeout'). That is no answer: no approval, no consent, no pick. `askTimedOut` takes the PostToolUse
 // `tool_response`, a transcript row's `toolUseResult` or the result text; `askTimeoutMarker` is the per-session file the
 // answer hook writes on a timeout and removes on the next answer or typed prompt, which the dispatch guard reads.
-export const ASK_TIMEOUT_RE = /\bNo response after \d+\s*s\s*(?:\u2014|\u2013|-{1,2})\s*the user may be away from keyboard/i;
 export function askTimedOut(response: unknown): boolean
 {
     if (isPlainObject(response) && Number(response.afkTimeoutMs) > 0) return true;

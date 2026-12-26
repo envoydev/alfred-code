@@ -1,14 +1,21 @@
-// analyzeTranscript's row steps (Rule L2) - the row-level steps for attachments, session facts and slash commands.
+// the steps every transcript row goes through: its attachments, its session facts, its slash commands and skill bodies.
 
 import { idleByTiming, idleFloor, isIdleNotice, localOnlyRow } from '../../stack/hooks/hook-prelude.mts';
 import { ACTIVITY_ROW_TYPES, FLOW_SKILL_RE } from './constants.mts';
 import { styleMarkersOf } from './doc-touch.mts';
-import { houseBare } from './inventory-use.mts';
+import { houseBare } from './inventory-disk.mts';
 import { hookCommandKey, hookFileOf, hookJsonOf } from './plugins.mts';
-import { headingFingerprint, loadedBodyOf, paraFingerprint } from './text.mts';
+import { headingFingerprint, loadedBodyOf, paraFingerprint, textOf } from './text.mts';
+import { COMMAND_NAME_G, IDLE_NOTICE_MS, INTERRUPT_MARKER, SKILL_BODY_RE, SKILL_FOLDER_RE, SYNTHETIC_MODEL } from './transcript-constants.mts';
 import type { TranscriptContext } from './transcript-context.mts';
-import { bump, onHumanTurn, openCompactionTracker, stopCandidate, sum } from './transcript-steps.mts';
-import type { Row } from './types.mts';
+import { countRuleAttach, onHumanTurn, openCompactionTracker, stopCandidate, sumModelUsage } from './transcript-steps.mts';
+import type { Attachment, Row, Stats } from './types.mts';
+
+type LoadedBody = Stats['loadedSkillBodies'][string];
+// The body a session loaded, as the vintage check compares it with the file on disk.
+const loadedRecord = (body: string, path: string | null, ts: string | undefined, via: string | undefined): LoadedBody =>
+  ({ chars: body.length, headings: headingFingerprint(body), paras: paraFingerprint(body), path, ts: ts || null, via });
+const skillFolderOf = (text: string): string | null => SKILL_FOLDER_RE.exec(text)?.[1]?.trim() || null;
 
 // the row's attachments: queued prompts, instructions, rosters, loaded skill bodies, hook runs, rule attaches.
 export function attachmentsRow(ctx: TranscriptContext, o: Row, foreign: boolean): void {
@@ -30,25 +37,17 @@ export function attachmentsRow(ctx: TranscriptContext, o: Row, foreign: boolean)
   // attachment naming the governing rule (157 rows, 10 distinct rules). Neither is inferred, so
   // the glob proxy the report also prints is a FLOOR under them, never the only signal.
   {
-    const ats = [];
+    const ats: Attachment[] = [];
     if (o.attachment && typeof o.attachment === 'object') ats.push(o.attachment);
     if (Array.isArray(o.attachments)) for (const a of o.attachments) if (a && typeof a === 'object') ats.push(a);
     for (const at of ats) {
-      // The session's OWN statement of what it had: the harness writes the skill roster it gave
-      // the model (`skill_listing`, carrying `names`) and the agent types it registered
-      // (`agent_listing_delta`). That is the installed set AT THE TIME, which the project
-      // directory on disk stops being the moment the install moves - the drift that had reports
-      // scoring a session against skills it never had.
       // A prompt the person typed while the model was busy arrives as a `queued_command` attachment, never as a user
-      // row - one authorized a seat dispatch, and the header read 'user prompts 3' over 5 (audit 2026-10-10, 5e550064
-      // and 5e550048). A task notification rides the same attachment and is no person.
+      // row. A task notification rides the same attachment and is no person.
       if (at.type === 'queued_command' && !foreign && at.commandMode !== 'task-notification'
         && (at.humanTurn === true || (at.origin && at.origin.kind === 'human'))) {
-        const p = at.prompt;
-        const typed = typeof p === 'string' ? p : Array.isArray(p) ? p.filter((b) => b && b.type === 'text').map((b) => b.text || '').join('\n') : '';
         ctx.s.userPrompts++;
         ctx.s.queuedPrompts = (ctx.s.queuedPrompts || 0) + 1;
-        onHumanTurn(ctx, typed, o.timestamp || at.timestamp);
+        onHumanTurn(ctx, textOf(at.prompt), o.timestamp || at.timestamp);
         stopCandidate(ctx, o.timestamp);
       }
       // What the session was GIVEN as standing instructions - each CLAUDE.md / AGENTS.md / always-on rule with its
@@ -59,6 +58,10 @@ export function attachmentsRow(ctx: TranscriptContext, o: Row, foreign: boolean)
           path: (x.path ?? '').replace(/\\/g, '/'), type: x.type || null, chars: typeof x.content === 'string' ? x.content.length : 0,
         }));
       }
+      // The session's OWN statement of what it had: the harness writes the skill roster it gave
+      // the model (`skill_listing`, carrying `names`) and the agent types it registered
+      // (`agent_listing_delta`). That is the installed set AT THE TIME, which the project
+      // directory on disk stops being the moment the install moves.
       if (at.type === 'skill_listing') {
         const names = Array.isArray(at.names) && at.names.length ? at.names
           : [...String(at.content || '').matchAll(/^- ([A-Za-z0-9_:.-]+):/gm)].map((m) => m[1] ?? '');
@@ -76,7 +79,7 @@ export function attachmentsRow(ctx: TranscriptContext, o: Row, foreign: boolean)
           if (!sk || !sk.name) continue;
           const body = loadedBodyOf(sk.content);
           if (!body) continue;
-          ctx.s.loadedSkillBodies[sk.name] = { chars: body.length, headings: headingFingerprint(body), paras: paraFingerprint(body), path: sk.path || null, ts: o.timestamp || null, via: (ctx.s.loadedSkillBodies[sk.name] || {}).via };
+          ctx.s.loadedSkillBodies[sk.name] = loadedRecord(body, sk.path || null, o.timestamp, ctx.s.loadedSkillBodies[sk.name]?.via);
         }
       }
       // A hook's run is on record when the row names its command: `hook_success`, the error and
@@ -138,15 +141,15 @@ export function attachmentsRow(ctx: TranscriptContext, o: Row, foreign: boolean)
       if (at.type === 'nested_memory') {
         const p = String(at.displayPath || at.path || '').replace(/\\/g, '/');
         const m = /(?:^|\/)\.claude\/rules\/([^/]+\.md)$/.exec(p);
-        if (m) bump(ctx, o, m[1] ?? '', 'records');
+        if (m) countRuleAttach(ctx, o, m[1] ?? '', 'records');
       } else if (at.type === 'hook_additional_context') {
         const txt = Array.isArray(at.content) ? at.content.join('\n') : String(at.content || '');
         // one notice can name its rule twice - the notice is the event, not each mention
         const named = new Set([...txt.matchAll(/(?:\.claude|\.alfred[\\/]stack)[\\/]rules[\\/]([A-Za-z0-9._-]+\.md)/g)].map((x) => x[1] ?? ''));
         // the rule loader's block: one `## <name> (<path>)` heading per rule sent, a continued chunk not counted again
         const sent = new Set([...txt.matchAll(/^## ([A-Za-z0-9._-]+) \([^)\n]+\.md\)$/gm)].map((x) => `${x[1]}.md`));
-        for (const r of named) if (!sent.has(r)) bump(ctx, o, r, 'shellNotices');
-        for (const r of sent) bump(ctx, o, r, 'loaderBlocks');
+        for (const r of named) if (!sent.has(r)) countRuleAttach(ctx, o, r, 'shellNotices');
+        for (const r of sent) countRuleAttach(ctx, o, r, 'loaderBlocks');
       }
     }
   }
@@ -166,7 +169,7 @@ export function sessionRow(ctx: TranscriptContext, o: Row, raw: string): void {
     if (!ctx.s.anyLastTs || o.timestamp >= ctx.s.anyLastTs) { ctx.s.anyLastTs = o.timestamp; ctx.s.anyLastType = o.type || null; }
     if (ACTIVITY_ROW_TYPES.has(o.type)) { if (!ctx.s.firstTs) ctx.s.firstTs = o.timestamp; ctx.s.lastTs = o.timestamp; }
   }
-  if (o.type === 'assistant' && !o.isSidechain && o.message && o.message.model !== '<synthetic>') {
+  if (o.type === 'assistant' && !o.isSidechain && o.message && o.message.model !== SYNTHETIC_MODEL) {
     ctx.idleReplyTs = o.timestamp || null; ctx.idlePrompt = false; ctx.idleCommand = false; ctx.replySinceBoundary = true;
   } else if (o.type === 'user' && o.message) {
     const c = o.message.content;
@@ -177,7 +180,7 @@ export function sessionRow(ctx: TranscriptContext, o: Row, raw: string): void {
   }
   if (isIdleNotice(o)) {
     const last = ctx.s.compactionEvents[ctx.s.compactionEvents.length - 1];
-    if (last && last.ts && Math.abs(Date.parse(o.timestamp || '') - Date.parse(last.ts)) <= 30000) last.idle = true;
+    if (last && last.ts && Math.abs(Date.parse(o.timestamp || '') - Date.parse(last.ts)) <= IDLE_NOTICE_MS) last.idle = true;
   }
   if (!ctx.s.ccVersion && o.version) ctx.s.ccVersion = o.version;
   // TWO records name the model, and they can DISAGREE: `cost-state.modelUsage` keys off the id
@@ -198,10 +201,7 @@ export function sessionRow(ctx: TranscriptContext, o: Row, raw: string): void {
   // queue-operation record, and those outnumbered the real thing - measured across one project's
   // transcripts: 6 genuine interrupts against 7 raw-line hits, none of the 7 an interrupt.
   if (o.type === 'user' && o.message) {
-    const c = o.message.content;
-    const ownText = typeof c === 'string' ? c
-      : Array.isArray(c) ? c.filter((b) => b && b.type === 'text').map((b) => b.text || '').join('\n') : '';
-    if (ownText.includes('[Request interrupted by user')) {
+    if (textOf(o.message.content).includes(INTERRUPT_MARKER)) {
       ctx.s.userInterrupts += 1;
       if (o.timestamp) ctx.s.lastInterruptTs = o.timestamp;
     }
@@ -214,20 +214,17 @@ export function sessionRow(ctx: TranscriptContext, o: Row, raw: string): void {
   if (o.type === 'cost-state' && o.modelUsage) {
     // the record is CUMULATIVE and written more than once per session - take the largest,
     // so a resume that restarts the counter cannot shrink the total
-    const think = Object.values(o.modelUsage).reduce((n, v) => n + ((v && v.thinkingTokens) || 0), 0);
+    const think = sumModelUsage(o, 'thinkingTokens');
     if (think > ctx.s.thinkingTokens) ctx.s.thinkingTokens = think;
     for (const id of Object.keys(o.modelUsage)) if (!ctx.s.modelIdsFull.includes(id)) ctx.s.modelIdsFull.push(id);
     if (o.totalCostUSD != null && (ctx.s.totalCostUSD == null || o.totalCostUSD > ctx.s.totalCostUSD)) ctx.s.totalCostUSD = o.totalCostUSD;
     // The bill's own totals: the harness's post-turn recap call (`away_summary`) is billed and
     // written to no transcript row, so this is the only side that sees it.
-    const cr = sum(ctx, o, 'cacheReadInputTokens');
-    if (!ctx.s.costState || cr > ctx.s.costState.cacheRead) ctx.s.costState = { cacheRead: cr, cacheCreate: sum(ctx, o, 'cacheCreationInputTokens'), input: sum(ctx, o, 'inputTokens'), output: sum(ctx, o, 'outputTokens') };
+    const cr = sumModelUsage(o, 'cacheReadInputTokens');
+    if (!ctx.s.costState || cr > ctx.s.costState.cacheRead) ctx.s.costState = { cacheRead: cr, cacheCreate: sumModelUsage(o, 'cacheCreationInputTokens'), input: sumModelUsage(o, 'inputTokens'), output: sumModelUsage(o, 'outputTokens') };
   }
   if (o.compactMetadata) {
     ctx.compactMeta++;
-    // The metadata was read and only a COUNT was printed - 738,247 dropped tokens and 4m02s of
-    // wall clock discarded across one session's compactions, the single largest unexplained
-    // number in several reports.
     const cm = o.compactMetadata;
     const pre = cm.preTokens ?? cm.preCompactTokens ?? null;
     const post = cm.postTokens ?? cm.postCompactTokens ?? null;
@@ -259,44 +256,30 @@ export function commandRow(ctx: TranscriptContext, o: Row, raw: string): void {
   // Record the context level each API error fired at - reports guessed at causes when
   // errors clustered at high ctx (measured: 22 errors at ~200k ctx read as flakiness).
   if (o.isApiErrorMessage) { ctx.s.apiErrors++; ctx.s.apiErrorEvents.push({ ts: o.timestamp || null, ctx: ctx.prevCtx }); }
-  // Count slash commands only from the session's OWN user turns - the old whole-line scan
-  // also matched markers quoted inside tool_result payloads (measured: a foreign session's
-  // /exit surfaced as this session's own invocation in two bundles), and a non-global
-  // match dropped every marker after the first on a line.
-  // A slash run's body is the isMeta row the expansion writes right after the command (`Base directory for this
-  // skill: ...`), never an `invoked_skills` attachment - and a manual-only skill is in no roster, so without it the
-  // run read as a harness command (5e550056: 'No skill or slash-command run', 'used 0 of 72').
-  // A Skill CALL's body is the same isMeta row, written after the call's result and naming the call in
-  // `sourceToolUseID` - read only from `invoked_skills` (a compaction's copy), 12 of 14 vintage rows of an
-  // uncompacted session said 'body not captured' over a body the transcript held (audit 2026-10-10 C04).
-  const metaText = (o.type === 'user' && o.isMeta && o.message) ? (() => {
-    const c = o.message.content;
-    return typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x && x.type === 'text').map((x) => x.text || '').join('\n') : '';
-  })() : '';
-  const callSkill = metaText && /^Base directory for this skill:/.test(metaText)
+  const ownText = o.type === 'user' && o.message ? textOf(o.message.content) : '';
+  // A Skill CALL's body is the isMeta row written after the call's result, naming the call in `sourceToolUseID`.
+  const opensBody = Boolean(o.isMeta) && SKILL_BODY_RE.test(ownText);
+  const callSkill = opensBody
     ? (o.sourceToolUseID ? ctx.skillCallIds.get(o.sourceToolUseID) : (!ctx.slashPending && ctx.lastSkillResult)) || null
     : null;
   if (callSkill) {
-    const body = loadedBodyOf(metaText);
-    const dir = (/^Base directory for this skill:\s*(.*)/.exec(metaText) || [])[1] || null;
-    if (body) ctx.s.loadedSkillBodies[callSkill] = { chars: body.length, headings: headingFingerprint(body), paras: paraFingerprint(body), path: dir && dir.trim(), ts: o.timestamp || null, via: 'skill' };
+    const body = loadedBodyOf(ownText);
+    if (body) ctx.s.loadedSkillBodies[callSkill] = loadedRecord(body, skillFolderOf(ownText), o.timestamp, 'skill');
     ctx.lastSkillResult = null;
   } else if (ctx.slashPending && o.type === 'user' && o.message) {
-    const c = o.message.content;
-    const txt = Array.isArray(c) ? c.filter((x) => x && x.type === 'text').map((x) => x.text || '').join('\n') : typeof c === 'string' ? c : '';
-    if (o.isMeta && /^Base directory for this skill:/.test(txt)) {
-      const body = loadedBodyOf(txt);
-      const dir = (/^Base directory for this skill:\s*(.*)/.exec(txt) || [])[1] || null;
+    // A SLASH run's body is the isMeta row the expansion writes right after the command, never an `invoked_skills`
+    // attachment, and a manual-only skill is in no roster: this row alone says a skill ran.
+    if (opensBody) {
+      const body = loadedBodyOf(ownText);
       if (body) {
-        ctx.s.loadedSkillBodies[ctx.slashPending.name] = { chars: body.length, headings: headingFingerprint(body), paras: paraFingerprint(body), path: dir && dir.trim(), ts: o.timestamp || null, via: 'slash' };
+        ctx.s.loadedSkillBodies[ctx.slashPending.name] = loadedRecord(body, skillFolderOf(ownText), o.timestamp, 'slash');
         ctx.s.slashSkillRuns[ctx.slashPending.name] = true;
       }
       ctx.slashPending = null;
-    } else if (o.isMeta && !o.isCompactSummary && txt.trim() && !/^\s*</.test(txt)) {
-      // A COMMAND's expansion carries no `Base directory` line: `/alfred-code:update` loaded 63,950 chars as one isMeta
-      // row and the vintage said no copy existed (audit 2026-10-10, 5e550061). The harness's own rows open with a tag.
-      const body = loadedBodyOf(txt);
-      if (body) ctx.s.loadedSkillBodies[ctx.slashPending.name] = { chars: body.length, headings: headingFingerprint(body), paras: paraFingerprint(body), path: null, ts: o.timestamp || null, via: 'command' };
+    } else if (o.isMeta && !o.isCompactSummary && ownText.trim() && !/^\s*</.test(ownText)) {
+      // A COMMAND's expansion carries no `Base directory` line. The harness's own rows open with a tag.
+      const body = loadedBodyOf(ownText);
+      if (body) ctx.s.loadedSkillBodies[ctx.slashPending.name] = loadedRecord(body, null, o.timestamp, 'command');
       ctx.slashPending = null;
     } else if (!o.isMeta && !raw.includes('<command-name>')) ctx.slashPending = null;
   } else if (o.type === 'assistant') ctx.slashPending = null;
@@ -308,19 +291,13 @@ export function commandRow(ctx: TranscriptContext, o: Row, raw: string): void {
   // preload, never a command the session ran (audit 2026-10-10, 5e550059: six preloads scored 'slash command x1').
   const preloadRow = o.type === 'user' && o.isMeta && o.message && raw.includes('<command-name>') && raw.includes('<skill-format>true</skill-format>');
   if (preloadRow) {
-    const c = o.message?.content;
-    const own = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x && x.type === 'text').map((x) => x.text || '').join('\n') : '';
-    for (const m of own.matchAll(/<command-name>\s*\/?\s*([A-Za-z0-9_:-]+)\s*<\/command-name>/g)) {
+    for (const m of ownText.matchAll(COMMAND_NAME_G)) {
       if (!((m[1] ?? '') in ctx.s.preloadedSkills)) ctx.s.preloadedSkills[m[1] ?? ''] = o.timestamp || null;
     }
   }
+  // Slash commands are read from the row's OWN text: a marker quoted inside a tool_result payload is another session's.
   if (!preloadRow && o.type === 'user' && o.message && raw.includes('<command-name>')) {
-    const own = typeof o.message.content === 'string' ? o.message.content
-      : Array.isArray(o.message.content) ? o.message.content.filter((c) => c.type === 'text').map((c) => c.text || '').join('\n') : '';
-    // A LEADING SPACE inside the tag suppressed the match, and a whole guided-command run then
-    // charged its ~2.75M to the previous command's window instead of appearing in the SKILLS
-    // table at all.
-    for (const m of own.matchAll(/<command-name>\s*\/?\s*([A-Za-z0-9_:-]+)\s*<\/command-name>/g)) {
+    for (const m of ownText.matchAll(COMMAND_NAME_G)) {
       const cmdName = m[1] ?? '';
       ctx.s.commandInvocations[cmdName] = (ctx.s.commandInvocations[cmdName] || 0) + 1;
       ctx.slashPending = { name: cmdName };

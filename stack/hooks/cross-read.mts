@@ -47,7 +47,7 @@ const SHELL_PATHS_MAX = 64;
 const SHELL_WORDS_MAX = 512;
 export const SHELL_SCRIPTS_MAX = 8;
 const PROSE_VERBS = new Set(['echo', 'printf']);
-// The verbs that move the shell's folder (shell-writes.mts CD_VERBS). Their operand is judged at the verb's own index, so it
+// The verbs that move the shell's folder (shell-writes-words-constants.mts CD_VERB). Their operand is judged at the verb's own index, so it
 // resolves from the folder before that move: `cd sub; cd ..` reads `..` from `sub`, once.
 const CD_VERBS = new Set(['cd', 'pushd', 'chdir', 'sl', 'set-location', 'push-location']);
 // A step back up from a folder the guard does not know (stepsBack): the whole word of a `cd` into a plain variable, the
@@ -62,7 +62,6 @@ const QUIET_VERBS = new Set(['echo', 'printf', 'pwd', 'true', ':']);
 const QUOTED_WORD = /^(?:'[^']*'|"[^"]*")$/;
 // A word `echo` prints as it stands: no glob, variable, redirect or substitution in it.
 const PLAIN_TEXT = /^[^*?[\]{}()$`<>\\'"~]+$/;
-const PRINTS = new Set(['echo', 'printf']);
 // `${name=word}` and `${name:=word}`, which give the name a value.
 const DEFAULT_ASSIGNS = /\$\{([A-Za-z_]\w*):?=/g;
 // `-F<file>`, the file attached to the flag, of `git commit` and `git tag`: only the boolean short flags of those verbs may stand
@@ -291,7 +290,7 @@ function stepsBack(cmds: readonly ShellCommand[], dequote: Dequote): Set<number>
       continue;
     }
     const quiet = name === 'for' || (name === 'ls' && operands.every((raw) => raw.startsWith('-')))
-      || (name !== null && QUIET_VERBS.has(name) && operands.every((raw) => raw.startsWith('-') || QUOTED_WORD.test(raw) || (PRINTS.has(name) && PLAIN_TEXT.test(raw))));
+      || (name !== null && QUIET_VERBS.has(name) && operands.every((raw) => raw.startsWith('-') || QUOTED_WORD.test(raw) || (PROSE_VERBS.has(name) && PLAIN_TEXT.test(raw))));
     if (!quiet) last = Math.max(last, at);
   }
   for (const left of open) last = Math.max(last, left.at);

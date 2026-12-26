@@ -1,34 +1,81 @@
-// docs-promote.mts - promote a branch's overrides into mainline and prune the overlays. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
+// docs-promote.mts - the proof that a branch landed, the promote of its overrides into mainline and the prune of the overlays. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
-import { COVERS, DAY_MS, LOCK_STALE_MS, MAP_DOMAINS, ORPHAN_OVERLAY_DAYS, docLines, dotName, globList, keepEol, newestFileMs, norm, overlayOwner, overrideFiles, safe, safeRead } from './docs-base.mts';
-import type { MergeResult, Meta, PromoteOk, PromoteResult, PromoteRow } from './docs-base.mts';
+import { COVERS, DAY_MS, LOCK_STALE_MS, MAP_DOMAINS, ORPHAN_OVERLAY_DAYS } from './docs-constants.mts';
+import { docLines, dotName, globList, keepEol, newestFileMs, norm, overlayClash, overlayOwner, overrideFiles, safe, safeRead } from './docs-base.mts';
+import type { Meta, PromoteOk, PromoteResult, PromoteRow } from './docs-types.mts';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-import { spawnSync } from 'node:child_process';
 import { spliceSection, stripStamp, withStamp } from './docs-sections.mts';
 import type { DocsCtx } from './docs-ctx.mts';
-import { branch, branchTip, branchTips, budgetMs, domainDir, domains, gitVersioned, hasGit, isAncestor, isMainline, liveBranches, mapDomain, mergedBranches, noteTimeout, outOfTime } from './docs-repo.mts';
-import { overlayNames, readMeta, shown } from './docs-write.mts';
-import { domainFiles } from './docs-versioning.mts';
+import { branch, branchTip, branchTips, domainDir, domains, git, hasGit, inMainline, isAncestor, isMainline, isShallow, liveBranches, mainlineRefs, mapDomain, outOfTime } from './docs-repo.mts';
+import { metaFor, overlayNames, readMeta, shown } from './docs-write.mts';
+import { domainFiles, gitVersioned } from './docs-versioning.mts';
 import { notOwnedOverride } from './docs-watch.mts';
-import { parse } from './docs-read.mts';
+import { merge3, parse } from './docs-read.mts';
 import { captureStamp } from './docs-files.mts';
 
-// Three-way merge of three texts through git merge-file; conflicts come back as marked text.
-export function merge3(ctx: DocsCtx, ours: string, base: string, theirs: string, name: string): MergeResult {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-merge-'));
-  try {
-    const trim = (t: unknown) => `${String(t).replace(/\n+$/, '')}\n`;
-    const [a, o, b] = (['mainline', 'base', 'branch'].map((n, i) => { const p = path.join(tmp, n); fs.writeFileSync(p, trim([ours, base, theirs][i])); return p; }) as [string, string, string]);
-    const r = spawnSync('git', ['-c', 'core.fsmonitor=false', 'merge-file', '-p', '-L', 'mainline', '-L', 'base', '-L', name, a, o, b], { encoding: 'utf8', timeout: budgetMs(ctx) || 1, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true });
-    noteTimeout(ctx, r.error);
-    if (r.status === null || r.status > 127) return { error: (r.stderr || 'git merge-file failed').trim() };
-    return { text: r.stdout, conflicts: r.status };
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+const isCommit = (ctx: DocsCtx, sha: string | null | undefined) => {
+  if (!sha) return false;
+  if (!ctx.COMMITS.has(sha)) ctx.COMMITS.set(sha, git(ctx, ['rev-parse', '--verify', `${sha}^{commit}`]) !== null);
+  return ctx.COMMITS.get(sha);
+};
+
+// Direct proof that a branch was merged: a commit in mainline's history names the branch's tip as a parent other
+// than its first, so a merge commit brought it in.
+const mergedInto = (ctx: DocsCtx, tip: string) => (git(ctx, ['rev-list', '--parents', '--ancestry-path', '--merges', `${tip}..HEAD`]) || '')
+  .split('\n').filter(Boolean).some((row) => row.split(' ').slice(2).includes(tip));
+const onMainlineFirstParent = (ctx: DocsCtx, sha: string, base: string) => {
+  const k = `${sha}|${base}`;
+  if (!ctx.FIRST_PARENT.has(k)) {
+    ctx.FIRST_PARENT.set(k, mainlineRefs(ctx)
+      .some((ref) => (git(ctx, ['rev-list', '--first-parent', `${base}..${ref}`]) || '').split('\n').includes(sha)));
   }
+  return ctx.FIRST_PARENT.get(k);
+};
+
+// A branch landed when its last recorded commit is part of HEAD - provided it had commits of its own - or when every
+// file it changed now holds, at HEAD, the content the branch gave it (a squash or a rebase leaves no ancestor), or
+// when a merge commit here names its tip.
+function mergedBranches(ctx: DocsCtx): { name: string, branch: string, how: string }[] {
+  if (!hasGit(ctx) || gitVersioned(ctx) || isShallow(ctx)) return [];
+  // With no list of branches a live one reads as deleted, and its last recorded commit as all it did.
+  if (overlayNames(ctx).length > 0 && branchTips(ctx) === null) return [];
+  const here = branch(ctx) || '';
+  const current = safe(here);
+  const out = [];
+  for (const name of overlayNames(ctx)) {
+    // Skip the overlay of the branch checked out here - by OWNER, not by directory name: 'feature/login' and
+    // 'feature-login' share a directory, and skipping by name alone would hide the owner's landed work from
+    // every session that happens to sit on the other branch.
+    if (name === current && !overlayClash(path.join(ctx.BRANCHES, name), here)) continue;
+    const stored = readMeta(ctx, name);
+    if (!stored || !stored.head) continue;
+    const tip = branchTip(ctx, stored);
+    // A live branch still short of mainline can be re-measured from its ref, which replaces a snapshot taken before
+    // its first commit. Once its tip IS in mainline only the snapshot can still say what the branch's own work was,
+    // so there the stored numbers stand and the merge commit carries the proof instead.
+    const meta = tip && tip !== stored.head && !inMainline(ctx, tip) ? metaFor(ctx, stored.branch || name, tip) : stored;
+    // Both routes below that reason from the fork point stand down when it is not a commit this repo has: with a
+    // base nothing can be measured against, `head !== base` means nothing and the first-parent guard cannot tell
+    // mainline's own commits apart. The blob route carries its own evidence and is left alone.
+    const baseOk = isCommit(ctx, meta.base);
+    const ownCommits = baseOk && meta.head !== meta.base;
+    const ancestor = ownCommits && meta.head !== null && isAncestor(ctx, meta.head, 'HEAD');
+    const files = Object.entries(meta.files || {});
+    const landed = !ancestor && files.length > 0 && files.every(([f, blob]) => (blob === '-'
+      ? git(ctx, ['cat-file', '-e', `HEAD:${f}`]) === null
+      : (git(ctx, ['rev-parse', `HEAD:${f}`]) || '').startsWith(blob)));
+    // Only a snapshot the ref has outgrown needs this route: when the two agree, the ancestor check above already
+    // asked about that same commit. Everything else here keeps a branch that committed nothing of its own out of
+    // it: the tip must have left the RECORDED fork point, and it must not be a commit mainline itself made.
+    const byMerge = !ancestor && !landed && baseOk && tip !== null && meta.base !== null && tip !== stored.head && tip !== meta.base
+      && isAncestor(ctx, tip, 'HEAD') && !onMainlineFirstParent(ctx, tip, meta.base) && mergedInto(ctx, tip);
+    if (ancestor || landed || byMerge) out.push({ name, branch: meta.branch || name, how: ancestor ? 'ancestor' : landed ? 'blobs' : 'merge' });
+  }
+  // One call cut, and 'the file is gone at HEAD' may be that call's silence: a promote deletes the overlay it folds in.
+  return outOfTime(ctx) ? [] : out;
 }
+
 function takeLock(ctx: DocsCtx): (() => void) | null {
   const file = path.join(ctx.BRANCHES, '.promote.lock');
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -217,7 +264,6 @@ export function unpromotable(ctx: DocsCtx): { deleted: string[], onMainline: str
     .filter((n) => { const m = readMeta(ctx, n); const t = branchTip(ctx, m); return Boolean(t) && t !== (m as Meta).base && isAncestor(ctx, (t as string), 'HEAD'); });
   return { deleted: rest.filter((n) => !live.has(n)), onMainline: here };
 }
-export const deletedUnmerged = (ctx: DocsCtx) => unpromotable(ctx).deleted;
 
 // The names it dropped, or null where git gave no answer on the branches: then nothing is dropped.
 export function prune(ctx: DocsCtx, name?: string): string[] | null {

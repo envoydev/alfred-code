@@ -358,14 +358,14 @@ test('5e550026#3: the ledger row carries the stack version its hook ran from, an
   const dir = tmp();
   try {
     const hookSrc = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'instrument-tool-usage.js');
-    const hookCode = hookSrc.replace(/\.js$/, '-command.mts');
     const log = path.join(dir, 'ledger.jsonl');
-    // The entry loads its -command.mts from its own folder, so each placed hook carries that file beside it.
+    // The entry loads its -command.mts, and that its other parts, from its own folder, so each placed hook carries them beside it.
+    const parts = fs.readdirSync(path.dirname(hookSrc)).filter((name) => /^instrument-tool-usage-[a-z-]+\.mts$/.test(name));
     const place = (rel: string): string => {
       const to = path.join(dir, rel);
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.copyFileSync(hookSrc, to);
-      fs.copyFileSync(hookCode, path.join(path.dirname(to), path.basename(hookCode)));
+      for (const part of parts) fs.copyFileSync(path.join(path.dirname(hookSrc), part), path.join(path.dirname(to), part));
       return to;
     };
     const fire = (hook: string) => spawnSync(process.execPath, [hook], { encoding: 'utf8',

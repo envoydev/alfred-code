@@ -1,6 +1,7 @@
 // shell-guards-wait.mts - the foreground waits the dispatcher blocks: the poll loop of a shell and the PowerShell sleep and follow loops.
 // A part of the dispatcher shell-guards-command.mts: it keeps no state and does no work at load.
-
+import { DO_WORD, DONE_WORD, LOOP_KEYWORD, PS_COMMENT_AT, PS_FOLLOW, PS_TOKEN, READ_LOOP, SLEEP_WORD } from './shell-guards-wait-constants.mts';
+import { LOOP_MAX_CHARS } from './shell-guards-constants.mts';
 
 // ---- the poll loop ------------------------------------------------------------------------------
 // A `while` / `until` loop whose body sleeps: the keyword (at the text's start or after a space, `;`, `&`, `|`, `(`
@@ -8,11 +9,7 @@
 // the one before, so the scan is linear: the one regex it replaced, with three lazy spans, took 28 s on a
 // 49,515-character command (code audit 2026-12-07). The answers are the old pattern's, the read loop included: a
 // keyword followed by one blank and `read` (or `IFS=<x> read`) is no poll loop.
-const LOOP_KEYWORD = /(?:until|while)(\s+)/g;
-const READ_LOOP = /(?:IFS=\S*\s+)?read\b/y;
-const DO_WORD = /\bdo\b/g;
-const SLEEP_WORD = /\bsleep\s+[\d.]+[smh]?\b/g;
-const DONE_WORD = /\bdone\b/g;
+// Where the first match of `re` at or after `from` ends; -1 for none.
 const after = (re: RegExp, text: string, from: number): number => { re.lastIndex = from; const m = re.exec(text); return m ? m.index + m[0].length : -1; };
 export function pollLoopIn(text: string): boolean
 {
@@ -40,9 +37,6 @@ export function pollLoopIn(text: string): boolean
 // are blanked first, newlines kept, and each search runs forward once, so the work stays linear in the command. A sleep
 // counts between the brackets of the loop alone, its condition included: one after a finished loop is a single pause.
 // PowerShell reads its words in any case. No bound is read: PowerShell has no `timeout` command that wraps a call.
-const PS_TOKEN = /[(){};|]|[^\s(){};|]+/g;
-const PS_FOLLOW = /^[\s(&.]*(?:get-content|gc|cat|type)(?=\s)[\s\S]*\s-wait(?=$|[\s)])/i;
-const PS_COMMENT_AT = /[\s;|(){}]/;
 function powershellCode(text: string): string
 {
     const out = text.split('');
@@ -75,7 +69,7 @@ function powershellCode(text: string): string
 function sleepsInLoop(code: string): boolean
 {
     // the brackets open here: `cond` the condition of a `while` or an `until`, `loop` whatever a loop runs again
-    const open: Array<{ cond: boolean; loop: boolean }> = [];
+    const open: { cond: boolean; loop: boolean }[] = [];
     let next: '' | 'cond' | 'body' = '';
     for (const [token] of code.matchAll(PS_TOKEN))
     {
@@ -95,7 +89,7 @@ function sleepsInLoop(code: string): boolean
 export function powershellWait(command: unknown): boolean
 {
     const code = powershellCode(String(command || ''));
-    if (code.length > 50000) return false;   // the bound the Bash loop reading keeps
+    if (code.length > LOOP_MAX_CHARS) return false;
     if (code.split(/[;|\n{}]/).some((statement) => PS_FOLLOW.test(statement))) return true;
     return sleepsInLoop(code);
 }

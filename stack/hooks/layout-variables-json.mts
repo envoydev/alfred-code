@@ -1,55 +1,29 @@
-// layout-variables-json.mts - the stack's variables file, either format: the file names, the env-name to PascalCase key table, the list
-// keys, splitList, the dotenv reader (readText, readDotenv) and the variables.json reader with its held-file rule. Part of the layout
-// engine, copied beside layout.mts (HOOK_ENGINES); layout-variables.mts re-exports every name and layout.mts re-exports them in turn.
+// layout-variables-json.mts - the stack's variables file, either format: the file names, the env-name to PascalCase key rule, splitList, the
+// dotenv reader (readText, readDotenv) and the variables.json reader with its held-file rule. Part of the layout engine, copied beside
+// layout.mts (HOOK_ENGINES); layout-variables.mts and layout.mts re-export its names.
 // A hook cannot import the installer, so the installer imports these names from here.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Env } from './layout-plans.mts';
 import { isPlainObject } from './layout-chain.mts';
+import { COMMENT_LINE, DOTENV_LINE, DOTENV_LINES, VARIABLE_JSON_NAMES } from './layout-variables-constants.mts';
+import type { Dotenv, Env, VariablesPos, VariablesRead } from './layout-types.mts';
 
-interface Dotenv { values: Record<string, string>; bad: number[] }
-// A position in a file's text, 1-based.
-export interface VariablesPos { line: number; column: number }
-// One variables file as read, either format. `bad`: a dotenv line number or a JSON key; `caseOff`: [written, right].
-export interface VariablesRead { values: Record<string, string>; bad: Array<number | string>; malformed: VariablesPos | null; envSpelled: string[]; caseOff: Array<[string, string]> }
 // The two files and the ledger's two labels. The old names are read only by the reader fallback, variablesFileOf and the update step.
 export const VARIABLES_FILE = 'variables.json';
 export const OLD_VARIABLES_FILE = '.variables';
 export const VARIABLES_LEDGER = 'variables.json';
 export const OLD_VARIABLES_LEDGER = '.variables';
-// Env name -> JSON key, written out. The rule: drop ALFRED_CODE_, split at `_`, capitalise each part's first letter and lower the
-// rest; a part that starts with a digit stays as written (`1M`, `300K`). layout-variables.test.mts holds this to jsonNameOf and the catalog.
-export const VARIABLE_JSON_NAMES: Readonly<Record<string, string>> = Object.freeze({
-    ALFRED_CODE_AGENTS: 'Agents', ALFRED_CODE_SCORING_OUTPUTS: 'ScoringOutputs', ALFRED_CODE_DOCS_VERSIONING: 'DocsVersioning',
-    ALFRED_CODE_INSTRUMENT: 'Instrument', ALFRED_CODE_CORRECTION_NUDGE: 'CorrectionNudge', ALFRED_CODE_TURN_CHECK: 'TurnCheck',
-    ALFRED_CODE_SCORING: 'Scoring', ALFRED_CODE_SCORING_LEVEL: 'ScoringLevel', ALFRED_CODE_SCORING_ROUNDS: 'ScoringRounds',
-    ALFRED_CODE_SCORING_END: 'ScoringEnd', ALFRED_CODE_SCORING_STALL: 'ScoringStall', ALFRED_CODE_SCORING_FLOOR: 'ScoringFloor',
-    ALFRED_CODE_HISTORY: 'History', ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: 'ContextWindowFor1M',
-    ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: 'ContextWindowFor300K', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: 'ContextWindowFor200K',
-    ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: 'ContextWindowDefault', ALFRED_CODE_AUTO_COMPACT: 'AutoCompact',
-    ALFRED_CODE_MAXIMUM_RUN_AGENTS: 'MaximumRunAgents', ALFRED_CODE_MEMORY: 'Memory',
-    ALFRED_CODE_FRESH_SESSION_AFTER_HOURS: 'FreshSessionAfterHours', ALFRED_CODE_FRESH_SESSION_PAYBACK: 'FreshSessionPayback',
-    ALFRED_CODE_WORKSPACE: 'Workspace', ALFRED_CODE_ROOT_SKILLS: 'RootSkills', ALFRED_CODE_GUARD_ASK: 'GuardAsk',
-    ALFRED_CODE_GUARD_LEVEL: 'GuardLevel', ALFRED_CODE_PLAN_PAGE: 'PlanPage',
-});
 export function jsonNameOf(envName: string): string
 {
     return envName.replace(/^ALFRED_CODE_/, '').split('_').map((part) => (/^\d/.test(part) ? part : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())).join('');
 }
 const ENV_OF_JSON: ReadonlyMap<string, string> = new Map(Object.entries(VARIABLE_JSON_NAMES).map(([env, json]) => [json, env]));
 export const envNameOf = (jsonKey: string): string | undefined => ENV_OF_JSON.get(jsonKey);
-// The keys stored as arrays; layout-variables.test.mts holds them to the `"list": true` rows of meta/environment.json.
-export const LIST_KEYS: readonly string[] = Object.freeze(['ALFRED_CODE_AGENTS', 'ALFRED_CODE_SCORING_OUTPUTS']);
 // A csv as items: split at `,`, trim each, drop the empty ones. The one list rule for the writer, listOf and the update step.
 export const splitList = (text: unknown): string[] => String(text ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 // The items of a list key as the loader leaves it in `env` (an array's text form is its items joined with a comma).
 export const listOf = (envName: string, env: Env = process.env): string[] => splitList(env[envName]);
-// The dotenv reader of the `.secrets` grammar (secret-chain.mts reads its stores through it; guard-sensitive-data.test.mts
-// holds the guard, data-root.mts and this to one fixture): optional `export`, quotes stripped, `#` / `;` comments.
-export const DOTENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
 export const unquote = (v: string): string => v.trim().replace(/^(["'])(.*)\1$/, '$2');
-const DOTENV_LINES = /\r?\n/;
-export const COMMENT_LINE = /^\s*(?:[#;]|$)/;
 const swap16 = (buf: Buffer) => Buffer.from(buf.subarray(0, buf.length - (buf.length % 2))).swap16();
 // A file is text in the encoding its writer chose: a BOM decides it; without one, NUL bytes on every other position of
 // the first 64 bytes and none on the rest decide UTF-16.
@@ -285,88 +259,3 @@ export const variablesName = (dataDir: string): string => path.basename(variable
 // Whether an old dotenv file stands beside a variables.json that is the held file (`held` is variablesFileOf's answer, already resolved).
 export const leftoverIn = (dataDir: string, held: string): boolean =>
     path.basename(held) === VARIABLES_FILE && isFileAt(path.join(dataDir, OLD_VARIABLES_FILE));
-// ---- AllowWriteOutside: the folders outside the workspace the user lists (pure: no file system, no git) ----------------
-// The key of variables.json, the env variable it extends, and the most folders it holds. Past the most, or with one bad item, the whole key opens nothing.
-export const ALLOW_OUTSIDE_KEY = jsonNameOf('ALFRED_CODE_ALLOW_WRITE_OUTSIDE');
-export const ALLOW_OUTSIDE_ENV = 'ALFRED_CODE_ALLOW_WRITE_OUTSIDE';
-export const ALLOW_OUTSIDE_MAX = 64;
-// What status and validate say when git's answer closes the key (variables-trust.mts gives the verdict).
-export const ALLOW_OUTSIDE_TRACKED_NOTE = 'AllowWriteOutside is ignored: variables.json is tracked - list the folders in ALFRED_CODE_ALLOW_WRITE_OUTSIDE (settings.local.json) or use a local install';
-export const ALLOW_OUTSIDE_NOREPO_NOTE = 'AllowWriteOutside is ignored: the project is in no git repository - list the folders in ALFRED_CODE_ALLOW_WRITE_OUTSIDE (settings.local.json)';
-export const ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE = 'AllowWriteOutside is ignored: git cannot say variables.json is untracked';
-// An item is absolute or `~`-rooted on some platform: a `~`, `/`, a drive letter or a UNC prefix. The guard narrows it by platform.
-const ALLOW_OUTSIDE_ITEM = /^(?:~(?:[\\/]|$)|\/|[A-Za-z]:[\\/]|\\\\)/;
-const ALLOW_OUTSIDE_SHOWN = 80;
-// A control character (NUL and a tab included), DEL, and the Unicode line breaks NEL, LS and PS: none stands in a one-line folder path.
-const CONTROL_CHAR = /[\x00-\x1f\x7f\u0085\u2028\u2029]/;
-// The folders of the key and why the key is not read: `problem` is null for a key that reads (empty and absent included) and for a
-// file that is no object (fileNotes names a malformed file). One bad item drops every item.
-export interface AllowOutsideRead { entries: string[]; problem: string | null }
-const noEntries = (problem: string | null): AllowOutsideRead => ({ entries: [], problem });
-export function allowOutsideOfParsed(data: Record<string, unknown> | null): AllowOutsideRead
-{
-    if (!data) return noEntries(null);
-    if (!Object.hasOwn(data, ALLOW_OUTSIDE_KEY))
-    {
-        const off = Object.keys(data).find((key) => key.toLowerCase() === ALLOW_OUTSIDE_KEY.toLowerCase());
-        return noEntries(off === undefined ? null : `${off.slice(0, ALLOW_OUTSIDE_SHOWN)} is not read - the key is ${ALLOW_OUTSIDE_KEY}`);
-    }
-    const value = data[ALLOW_OUTSIDE_KEY];
-    if (!Array.isArray(value)) return noEntries(`${ALLOW_OUTSIDE_KEY} must be a list of folders`);
-    if (value.length > ALLOW_OUTSIDE_MAX) return noEntries(`${ALLOW_OUTSIDE_KEY} holds ${value.length} folders - the most is ${ALLOW_OUTSIDE_MAX}`);
-    const entries: string[] = [];
-    for (const [i, item] of value.entries())
-    {
-        if (typeof item !== 'string') return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} is not a folder path`);
-        if (item.trim() === '') return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} is empty`);
-        if (CONTROL_CHAR.test(item)) return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} holds a control or line-break character`);
-        if (!ALLOW_OUTSIDE_ITEM.test(item)) return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} is a relative path '${item.slice(0, ALLOW_OUTSIDE_SHOWN)}' - write the whole path or start it with ~`);
-        entries.push(item);
-    }
-    return { entries, problem: null };
-}
-// What the refusal rule needs, all resolved by the caller (the guard, which owns the file system): `root` the project root, `home` the home
-// folder ('' when unknown), `accountDirs` each Claude account folder, `accountPrefix` the `~/.claude-` prefix (null for none), `pluginTrees`
-// each account's `plugins` folder, `pluginRoot` CLAUDE_PLUGIN_ROOT, `fold` the platform's case fold (lower case on win32, else the path itself).
-export interface AllowRefusalContext { root: string; home: string; accountDirs: readonly string[]; accountPrefix: string | null; pluginTrees: readonly string[]; pluginRoot: string | null; fold: (p: string) => string }
-export const ALLOW_REFUSED_ROOT = 'a filesystem root';
-export const ALLOW_REFUSED_HOME = 'the home folder or a folder above it';
-export const ALLOW_REFUSED_ACCOUNT = 'a Claude account folder or a folder that holds one';
-export const ALLOW_REFUSED_PLUGINS = 'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)';
-export const ALLOW_REFUSED_PROJECT = 'a folder that holds this project';
-export const ALLOW_REFUSED_FORM = 'a path in the other system\'s form (Windows or POSIX) than this project\'s';
-// An entry in the Windows form (a drive letter or a leading `\\`) is judged as a Windows path on any host: both separators, case folded.
-const WINDOWS_FORM = /^(?:[A-Za-z]:|\\\\)/;
-const DATA_VOLUME_ALIAS = '/System/Volumes/Data';
-// Whether a path is a filesystem root in the POSIX or the Windows form (`/`, `C:\`, `C:/`, a UNC share), a trailing separator aside.
-function isRootPath(entry: string): boolean
-{
-    const bare = (p: string): string => p.replace(/[\\/]+$/, '');
-    return [path.posix, path.win32].some((flavour) => { const root = flavour.parse(entry).root; return root !== '' && bare(root) === bare(entry); });
-}
-// The reason an entry of the key is refused, or null for an entry that stands. Compares folded paths with no trailing separator, on a
-// folder boundary, so `/a/b` never covers `/a/bc`. First match in the order: root, home or above, account, plugin code, project.
-export function allowOutsideRefusal(given: string, ctx: AllowRefusalContext): string | null
-{
-    // macOS spells every path twice, through the data volume's firmlink (guard-cross-project-write-helpers.mts withoutDataAlias is the same fixed-prefix strip): both sides read the plain spelling.
-    const plain = (p: string): string => (process.platform === 'darwin' && (p === DATA_VOLUME_ALIAS || p.startsWith(`${DATA_VOLUME_ALIAS}/`)) ? p.slice(DATA_VOLUME_ALIAS.length) || '/' : p);
-    const entry = plain(given);
-    const windows = WINDOWS_FORM.test(entry);
-    const sep = windows ? '\\' : '/';
-    const norm = (p: string): string => (windows ? ctx.fold(p).replace(/\//g, '\\').toLowerCase() : ctx.fold(plain(p))).replace(windows ? /\\+$/ : /\/+$/, '');
-    // `inner` is `outer` or a folder below it.
-    const within = (inner: string, outer: string): boolean => `${inner}${sep}`.startsWith(`${outer}${sep}`);
-    if (isRootPath(entry)) return ALLOW_REFUSED_ROOT;
-    // The project root's own form decides what a listed folder can be: a path of the other form never names a folder this guard compares with.
-    if (windows !== WINDOWS_FORM.test(ctx.root)) return ALLOW_REFUSED_FORM;
-    const e = norm(entry);
-    if (ctx.home !== '' && within(norm(ctx.home), e)) return ALLOW_REFUSED_HOME;
-    const prefix = ctx.accountPrefix === null ? null : norm(ctx.accountPrefix);
-    // What follows the `~/.claude-` prefix: `work` for an account folder, `work/plugins/...` below one.
-    const rest = prefix !== null && e.startsWith(prefix) ? e.slice(prefix.length) : null;
-    if (ctx.accountDirs.some((dir) => dir !== '' && within(norm(dir), e)) || (rest !== null && !rest.includes(sep))) return ALLOW_REFUSED_ACCOUNT;
-    const trees = [...ctx.pluginTrees, ...(ctx.pluginRoot === null ? [] : [ctx.pluginRoot])].filter((tree) => tree !== '');
-    if (trees.some((tree) => within(e, norm(tree))) || (rest !== null && rest.split(sep)[1] === 'plugins')) return ALLOW_REFUSED_PLUGINS;
-    if (within(norm(ctx.root), e)) return ALLOW_REFUSED_PROJECT;
-    return null;
-}

@@ -1,25 +1,30 @@
 // quality-run-command.mts - the run of /capture-quality and /loop-quality: which units there are, which is next, and what each came to.
 //   plan --skill <capture|loop> [--projects '<picked>'] -- '<raw arguments>'
 //   next <run id> | set <run id> [<n>] ... | unit <type> <project> | resume --skill <s> -- '<raw arguments>' | resume --skill <s> --own | release <run id>
-// It writes the run file alone; quality-run-units.mts reads the workspace, the holds, the docs' states and git. A refusal is one line on
+// It writes the run file alone (quality-run-store.mts); its parts read the workspace (-units), the holds (-holds) and the docs'
+// states (-lines), and quality-run-change.mts holds the steps of `set`. A refusal is one line on
 // stderr and exit 2. Loaded by quality-run.js.
 // The rule behind the run file: a session acts on a unit only while no other live session holds that project, and each call that takes
 // or changes a run checks it under the lock. What cannot be read counts as held.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { low } from './workspace-file.mts';
 import { PARTS, SHORT, pathsOf, readArgs, type Skill } from './quality-args.mts';
-import { clearRefused, dropRun, recordVerdict, unsaid, verdictAsk, isLive, isRunId, lastOf, markRefused, newRunId, nextTaken, quoted, readRun, refusedOf, runToResume, runsDir, runsOf, sessionId, stampOf, sweep, transcriptOf, unfinished, unwritable, withLock, writeRun, type Run, type Stamp, type UnitState } from './quality-run-store.mts';
-import { Refusal, brokenHolds, brokenIn, fileNote, handOffLine, handedOn, heldLine, hereOf, holdsOn, idOf, joinedAt, leaveOut, lostHolds, markGone, nameOf, notWritten, openOf, projectsOf, refuse, rootOf, say, sayAnswers, sayRun, sayState, tidy, unitLine, withAnswer, type Here, type Line } from './quality-run-units.mts';
+import { handedOn } from './quality-run-answers.mts';
+import { changeRun, save } from './quality-run-change.mts';
+import { VALUE_FLAG } from './quality-run-constants.mts';
+import { brokenHolds, heldLine, holdsOn, lostHolds } from './quality-run-holds.mts';
+import { sayAnswers, sayRun, sayState, unitLine } from './quality-run-lines.mts';
+import { withLock } from './quality-run-lock.mts';
+import { ENTRY_FILE, Refusal, brokenIn, callFrom, fileNote, handOffLine, nameOf, notWritten, openOf, refuse, say } from './quality-run-output.mts';
+import { clearRefused, dropRun, isLive, isRunId, lastOf, lockFile, markGone, markRefused, newRunId, nextTaken, readRun, refusedOf, runToResume, runsDir, runsOf, sessionId, stampOf, sweep, transcriptOf, unfinished, unwritable, writeRun } from './quality-run-store.mts';
+import type { Here, Line, Run, Stamp, UnitState } from './quality-run-types.mts';
+import { hereOf, idOf, joinedAt, leaveOut, projectsOf, rootOf } from './quality-run-units.mts';
 
-const ENTRY_FILE = fileURLToPath(new URL('./quality-run.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
-const MAX_ROUNDS = 3;
-const MAX_NOTE = 2000;
 
 // One call at a time judges and writes the run files of a workspace.
-const locked = <T,>(here: Here, work: () => T): T => withLock(here.outer, (file) => refuse(`another call holds the run files: type the command again, or delete ${file}`), work);
+const locked = <T,>(here: Here, work: () => T): T => withLock(lockFile(here.outer), (file) => refuse(`another call holds the run files: type the command again, or delete ${file}`), work);
 const takenNext = (here: Here): number => nextTaken(here.folders.flatMap((dir) => runsOf(dir).runs));
 // Refuses a run that may not act now, and records the run the refusal named for this session's `resume anyway`.
 function holdCheck(here: Here, run: Run, after: Stamp | null, me: string): string[]
@@ -28,13 +33,6 @@ function holdCheck(here: Here, run: Run, after: Stamp | null, me: string): strin
     if (!held) return notes;
     if (by) markRefused(by.root, me, by.id);
     return refuse(held);
-}
-// Where the write fails the whole list goes behind the note, with what this call was told.
-function save(run: Run): boolean
-{
-    const why = writeRun(run.root, run, say);
-    if (why) { say(notWritten(why)); sayState(run, true, true); }
-    return !why;
 }
 // Takes the run's open projects for this session. The file is read again after the write, and the others' too: a call with no lock, or
 // another writer, then steps back. `undo` puts the folder back as it was.
@@ -98,13 +96,6 @@ function lost(here: Here, id: string, why: string): string
     return refuse(`the run file ${why}, and ${held}`);
 }
 const elsewhere = (run: Run, here: Here): string => `run ${run.id} was planned under ${run.root}, and this folder is ${here.root}: go on there`;
-// A call to run from the folder that holds its run: every word, quoted for the shell. One with a control character cannot stand on a line.
-function callFrom(at: string, words: readonly string[]): string
-{
-    if (words.some((word) => /[\x00-\x1f\x7f]/.test(word))) return `make the same call again from ${at}`;
-    const args = words.map((word) => (/^[\w.:=-]+$/.test(word) ? word : quoted(word))).join(' ');
-    return `call it from there - cd ${quoted(at)} && node ${quoted(ENTRY_FILE)} ${args}`;
-}
 // The run a step names, held to the session that owns it and to no later holder of its projects; a step taken after a release says the
 // session went on by itself. A string is why its file cannot be read: gone or broken.
 function ownRun(here: Here, words: readonly string[], id: string): Run | string
@@ -146,94 +137,12 @@ function next(id: string): void
 function set(id: string, rest: string[]): void
 {
     const here = hereOf(process.cwd());
-    locked(here, () => change(here, id, rest));
-}
-function change(here: Here, id: string, rest: string[]): void
-{
-    const run = ownRun(here, ['set', id, ...rest], id);
-    if (typeof run === 'string') return say(fileNote(run));
-    const value = (flag: string): string | undefined => { const at = rest.indexOf(flag); return at < 0 ? undefined : rest[at + 1] ?? ''; };
-    const mode = value('--mode');
-    const commit = value('--commit');
-    const opened = rest.at(-1) === '--opened';
-    if (mode !== undefined || rest[0] === '--opened')
+    locked(here, () =>
     {
-        if (mode !== undefined && mode !== 'DELEGATED' && mode !== 'INLINE') return refuse('--mode takes DELEGATED or INLINE');
-        if (!mode && !run.mode) return refuse('the run has no mode yet: store it with --mode first, so a run that stops here is asked again');
-        if (mode) { Object.assign(run, { mode, modeSaid: tidy(value('--said') ?? '') }); say(`mode: ${mode}`); }
-        if (opened) { run.opened = true; say('opening: done'); }
-        return void save(run);
-    }
-    if (commit !== undefined)
-    {
-        if (commit !== 'yes' && commit !== 'no') return refuse('--commit takes yes or no');
-        run.commit = commit;
-        run.commitFrom = 'asked';
-        say(`commit: asked ${commit}`);
-        return void save(run);
-    }
-    const unit = run.units.find((u) => String(u.n) === rest[0]);
-    if (!unit) return refuse(`run ${run.id} has no unit ${String(rest[0])}: it has 1 to ${run.units.length}`);
-    const note = tidy(value('--note') ?? '');
-    if (note.length > MAX_NOTE) return refuse(`--note takes ${MAX_NOTE} characters at most, this one has ${note.length}: say it shorter`);
-    const baseline = value('--baseline');
-    const round = value('--round');
-    const answer = value('--answer');
-    const first = value('--first');
-    const verdict = value('--verdict');
-    if (verdict !== undefined)
-    {
-        const why = recordVerdict(run, unit, verdict);
-        if (why) return refuse(why);
-        say(`unit ${unit.n}: verdict ${verdict}`);
-    }
-    else if (answer !== undefined)
-    {
-        unit.answers = withAnswer(unit, run.skill, answer, tidy(rest.slice(rest.indexOf('--answer') + 2).join(' ')));
-        say(`unit ${unit.n}: answers ${unit.answers.join(', ')}`);
-    }
-    else if (first !== undefined)
-    {
-        // The test runner of a project that has none, before its other units. Its end clears the baseline: the unit's own turn takes a new one.
-        if (run.skill !== 'loop' || SHORT[unit.part] !== 'tests' || !['', 'done'].includes(first)) return refuse('--first takes the tests unit of a loop, and \'done\' behind it once the runner stands');
-        unit.first = !first;
-        if (first) { unit.baseline = ''; unsaid(unit); }
-        say(`unit ${unit.n}: ${first ? 'open, in its own turn' : 'first, for the test runner'}`);
-    }
-    else if (baseline !== undefined)
-    {
-        if (!/^[0-9a-f]{7,64}$/i.test(baseline)) return refuse('--baseline takes a commit sha');
-        unit.baseline = baseline;
-        unsaid(unit);
-        say(`baseline ${baseline}`);
-    }
-    else if (round !== undefined)
-    {
-        if (!/^[1-3]$/.test(round)) return refuse(`--round takes 1 to ${MAX_ROUNDS}: the cap holds over all sessions`);
-        if (Number(round) < unit.round) return refuse(`unit ${unit.n} is at round ${unit.round}: a lower round is refused, since the cap holds over all sessions`);
-        unit.round = Number(round);
-        unsaid(unit);
-        say(`round ${round}`);
-    }
-    else if (rest[1] === '--note')
-    {
-        // What the unit still holds open, kept for a session that takes the run over.
-        if (unit.state !== 'open') return refuse(`unit ${unit.n} is ${unit.state}: --note alone goes on an open unit`);
-        unit.note = note;
-        say(`unit ${unit.n}: noted`);
-    }
-    else
-    {
-        const state = rest[1];
-        if (state !== 'done' && state !== 'blocked' && state !== 'skipped') return refuse('set takes done, blocked or skipped, --note <text>, --baseline <sha>, --round <k> or --answer <kind>');
-        // Where the file takes no write, no verdict could be recorded: the step goes on to say so, with the whole list.
-        if (state === 'done' && run.skill === 'loop' && !unit.verdict && !unwritable(run.root)) return refuse(`unit ${unit.n} has no verdict: record it first - ${verdictAsk(run, unit.n)}`);
-        if (state !== 'done') unsaid(unit);
-        unit.state = state;
-        unit.note = note;
-        say(`unit ${unit.n}: ${state}`);
-    }
-    save(run);
+        const run = ownRun(here, ['set', id, ...rest], id);
+        if (typeof run === 'string') say(fileNote(run));
+        else changeRun(run, rest);
+    });
 }
 // The run a typed resume goes on with. `resume anyway` takes the run a refusal named to this session, and never another one.
 function pickRun(here: Here, skill: Skill, anyway: boolean, me: string): Run
@@ -339,7 +248,6 @@ function unit(type: string | undefined, project: string): void
     const line: Line = { project: at, root, part, id: idOf(here, at, part), leave: leaveOut(here, at), answers: handedOn(mine?.answers) };
     say(unitLine(line, { skill: 'loop', root: here.root, target: '', staged: false, units: [] }));
 }
-const VALUE_FLAG = /^--(?:skill|projects|note|baseline|round|verdict|answer|first|mode|commit|said)(?==|$)/;
 // A value may be joined to its flag ('--note=x'): it is split off, so both spellings read alike. The word behind a flag is its value, whatever it holds.
 function splitFlags(words: readonly string[]): string[]
 {

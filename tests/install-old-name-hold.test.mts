@@ -197,6 +197,34 @@ function scanProject(files: [string, string | Buffer][], options: { maxBytes?: n
 }
 const NAMES_OLD_STORE = 'a .alfred/.sensitive-data';
 
+// The most text git's list may print before the scan stops it (old-name-hold/constants.mts MAX_LIST_BYTES).
+const GIT_LIST_LIMIT = 64 * 1024 * 1024;
+
+test('a git list cut short by its size limit holds the rename: the files it never named were not read', POSIX_ONLY, () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-name-'));
+    const pathBefore = process.env.PATH;
+    try
+    {
+        // A git whose list is one byte past the limit: the spawn stops it and reports ENOBUFS.
+        fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh
+exec head -c ${GIT_LIST_LIMIT + 1} /dev/zero
+`, { mode: 0o755 });
+        process.env.PATH = `${dir}${path.delimiter}${pathBefore}`;
+        const short = scanOldNameReferences({ projectRoot: dir, root: ROOT, installed: INSTALLED });
+        assert.deepStrictEqual(short, { files: [], capped: true });
+        assert.strictEqual(holdsRename(short.files, short.capped), true);
+    }
+    finally { process.env.PATH = pathBefore; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a project under no repository has no list to cut: its rename goes', POSIX_ONLY, () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-name-'));
+    try { assert.deepStrictEqual(scanOldNameReferences({ projectRoot: dir, root: ROOT, installed: INSTALLED }), { files: [], capped: false }); }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('L1-27: a file with a NUL in its first 8 KB is binary and skipped; one with a NUL only past 8 KB is read as text', POSIX_ONLY, () =>
 {
     const early = Buffer.concat([Buffer.from('\u0000'), Buffer.from(NAMES_OLD_STORE)]);

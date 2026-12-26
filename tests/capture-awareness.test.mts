@@ -272,7 +272,7 @@ test('the asks: every template marks one recommended option first; each run-book
     assert.match(asks[7] ?? '', /^\s*Where are this project's tracker, wiki, error monitor and CI\?/);
     const siblings = asksOf(related);
     assert.match(siblings[0] ?? '', /^\s*Does this project depend on sibling repos the capture should map\? Each is a local path or a git URL/);
-    // The ask hook denies a question that tells the user to type into Other (stack/hooks/guard-stop-contract.js OTHER_RE,
+    // The ask hook denies a question that tells the user to type into Other (stack/hooks/guard-stop-contract-command.mts OTHER_RE,
     // read over the question since usage audit U11), so no question of the capture names it (audit 2026-11-18 SET-01).
     for (const ask of [...router, ...asks, ...siblings]) assert.doesNotMatch(groupAt(ask.trim().split('\n'), 0), /\bOther\b/, 'a question that names Other is denied at run time');
     assert.match(siblings[0] ?? '', /- 'None - a standalone repo \(Recommended\)' - the doc records the answer with no entry/, 'an unattended run records a standalone repo, never invents siblings');

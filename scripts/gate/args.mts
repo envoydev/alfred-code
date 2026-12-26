@@ -1,6 +1,6 @@
 // The gate's command line and the pre-push ref lines.
-import type { Options } from './run-types.mts';
-import { LEGS, ZERO_SHA } from './run-constants.mts';
+import type { Options } from './types.mts';
+import { LEGS, NO_BRANCH, ZERO_SHA } from './constants.mts';
 
 export function parseArgs(argv: string[]): Options
 {
@@ -50,8 +50,8 @@ export function readPrePush(text: unknown): { sha: string; branch: string; label
     {
         const [localRef, localSha, remoteRef, remoteSha] = line.trim().split(/\s+/);
         if (!localSha || !/^[0-9a-f]{40,64}$/i.test(localSha) || ZERO_SHA.test(localSha) || localSha === remoteSha) continue;
-        const branch = /^refs\/heads\/(.+)$/.exec(remoteRef || '')?.[1] || /^refs\/heads\/(.+)$/.exec(localRef || '')?.[1] || 'alfred-gate';
-        const label = branch !== 'alfred-gate' ? branch : String(remoteRef || localRef || '').replace(/^refs\/(tags|heads)\//, '') || branch;
+        const branch = /^refs\/heads\/(.+)$/.exec(remoteRef || '')?.[1] || /^refs\/heads\/(.+)$/.exec(localRef || '')?.[1] || NO_BRANCH;
+        const label = branch !== NO_BRANCH ? branch : String(remoteRef || localRef || '').replace(/^refs\/(tags|heads)\//, '') || branch;
         if (!out.has(localSha)) out.set(localSha, { branch, label });
     }
     return [...out].map(([sha, t]) => ({ sha, ...t }));

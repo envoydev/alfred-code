@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { coverageLine } from '../stack/skills/capture-preferences/scripts/lsp-coverage-report.mts';
+import { WALK_CAP } from '../stack/skills/capture-preferences/scripts/lsp-coverage-constants.mts';
 
 const require = createRequire(import.meta.url);
 const lsp = require(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'lsp-coverage.mts')) as typeof import('../stack/skills/capture-preferences/scripts/lsp-coverage.mts');
@@ -121,7 +123,7 @@ test('a server on PATH whose extensions match a tracked file covers them', () =>
         const r = lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled: s.enabled });
         assert.deepStrictEqual(r.covered, ['.ts']);
         assert.strictEqual(r.servers[0]?.onPath, true);
-        assert.strictEqual(lsp.coverageLine(r), 'lsp: covers .ts (ts-lsp)');
+        assert.strictEqual(coverageLine(r), 'lsp: covers .ts (ts-lsp)');
     }
     finally { s.done(); }
 });
@@ -136,7 +138,7 @@ test('a declared server whose command is not on PATH covers nothing, and the lin
         assert.strictEqual(r.servers[0]?.onPath, false);
         assert.deepStrictEqual(r.covered, []);
         assert.deepStrictEqual(r.missing, [{ plugin: 'ts-lsp', command: 'tsls' }]);
-        assert.strictEqual(lsp.coverageLine(r), "lsp: none covers this project's files - navigation starts at the grep; ts-lsp's tsls is not on PATH; /alfred-code:update checks again");
+        assert.strictEqual(coverageLine(r), "lsp: none covers this project's files - navigation starts at the grep; ts-lsp's tsls is not on PATH; /alfred-code:update checks again");
     }
     finally { s.done(); }
 });
@@ -208,11 +210,11 @@ test('writeCoverage writes the file, then nothing when only the date changed', (
 
 test('coverageLine: the states', () =>
 {
-    assert.strictEqual(lsp.coverageLine(null), 'lsp: not checked yet - the next update or /alfred-code:init checks it');
-    assert.strictEqual(lsp.coverageLine({ servers: [], covered: [], missing: [] }), "lsp: none covers this project's files - navigation starts at the grep; /alfred-code:update checks again");
-    assert.strictEqual(lsp.coverageLine({ servers: [], covered: [], missing: [], settled: false, why: 'empty' }), 'lsp: not settled - the project holds no files yet, so LSP stays in the order; /alfred-code:update checks again');
-    assert.strictEqual(lsp.coverageLine({ servers: [], covered: [], missing: [], settled: false, why: 'capped' }), `lsp: not settled - the walk stopped at ${lsp.WALK_CAP} files before a covered one, so LSP stays in the order; /alfred-code:update checks again`);
-    assert.strictEqual(lsp.coverageLine({ servers: [{ plugin: 'ts-lsp', command: 'tsls', onPath: true, exts: ['.ts', '.tsx'] }], covered: ['.ts', '.tsx'], missing: [] }), 'lsp: covers .ts, .tsx (ts-lsp)');
+    assert.strictEqual(coverageLine(null), 'lsp: not checked yet - the next update or /alfred-code:init checks it');
+    assert.strictEqual(coverageLine({ servers: [], covered: [], missing: [] }), "lsp: none covers this project's files - navigation starts at the grep; /alfred-code:update checks again");
+    assert.strictEqual(coverageLine({ servers: [], covered: [], missing: [], settled: false, why: 'empty' }), 'lsp: not settled - the project holds no files yet, so LSP stays in the order; /alfred-code:update checks again');
+    assert.strictEqual(coverageLine({ servers: [], covered: [], missing: [], settled: false, why: 'capped' }), `lsp: not settled - the walk stopped at ${WALK_CAP} files before a covered one, so LSP stays in the order; /alfred-code:update checks again`);
+    assert.strictEqual(coverageLine({ servers: [{ plugin: 'ts-lsp', command: 'tsls', onPath: true, exts: ['.ts', '.tsx'] }], covered: ['.ts', '.tsx'], missing: [] }), 'lsp: covers .ts, .tsx (ts-lsp)');
 });
 
 test('in git, files not committed yet count, and ignored ones do not', () =>
@@ -443,7 +445,7 @@ test('a missing server is named beside one that covers, unless another covers it
         for (const f of ['a.ts', 'b.cs']) writeText(path.join(s.root, f), 'x');
         const r = lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled: s.enabled });
         assert.deepStrictEqual(r.missing, [{ plugin: 'cs-lsp', command: 'csls' }]);
-        assert.strictEqual(lsp.coverageLine(r), "lsp: covers .ts (ts-lsp); cs-lsp's csls is not on PATH");
+        assert.strictEqual(coverageLine(r), "lsp: covers .ts (ts-lsp); cs-lsp's csls is not on PATH");
     }
     finally { s.done(); }
 });

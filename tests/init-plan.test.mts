@@ -9,7 +9,8 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { plan, render, unattended, isUnattended, DESTRUCTIVE_MACHINE } from '../scripts/init-plan-command.mts';
+import { isUnattended } from '../scripts/core/unattended.mts';
+import { plan, render, unattended, DESTRUCTIVE_MACHINE } from '../scripts/init-plan-command.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import type { WorkspaceRecord } from './workspace-fixture.mts';
 

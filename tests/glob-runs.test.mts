@@ -8,7 +8,7 @@ import test from 'node:test';
 import { globRe as docsGlob } from '../stack/hooks/docs-base.mts';
 import { sourcesOf } from '../stack/hooks/guard-config-protection-helpers.mts';
 import { globMatch } from '../stack/hooks/guard-data-class-pii.mts';
-import { globRe as preferencesGlob } from '../stack/hooks/preferences-session-paths.mts';
+import { globRe as preferencesGlob } from '../stack/hooks/preferences-session-text.mts';
 import { pathGlob } from '../stack/hooks/rules-session-read.mts';
 import { globRe as captureGlob, scopeOf } from '../stack/skills/capture-preferences/scripts/preferences-parse.mts';
 

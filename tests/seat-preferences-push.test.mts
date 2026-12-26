@@ -4,19 +4,17 @@ import test from 'node:test';
 import { isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { realLong } from '../scripts/test-paths.mts';
+import { seatGetsPush } from '../stack/hooks/preferences-session-seats.mts';
 
 isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 
-const require = createRequire(import.meta.url);
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'preferences-session.js');
 interface SeatKind { frontmatter: string }
-const { seatGetsPush } = require(HOOK) as { seatGetsPush: (seat: 'other' | SeatKind, type: string | null | undefined) => boolean };
 type HookResult = SpawnSyncReturns<string>;
 interface Payload { hook_event_name?: string; session_id?: string; agent_id?: string; agent_type?: string; source?: string }
 interface AgentIds { agent_id?: string; agent_type?: string }

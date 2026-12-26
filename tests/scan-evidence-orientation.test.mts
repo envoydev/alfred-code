@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SCRIPT, scan } from './scan-evidence-fixture.mts';
-import { execFileSync, spawnSync, spawnSync as run } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 // --orientation (plan 4.12): the first-look scan. The same manifests the evidence scan reads, printed as a provisional
 // ORIENTATION.md - stack, modules, build / test / run commands, entry points - so a project with no architecture
@@ -234,4 +234,15 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
         assert.doesNotMatch(orient(root).stdout, /nx build|nx application/, 'a project.json with no nx.json is no Nx workspace - never guessed');
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('--orientation counts the stack row past its cap, so a monorepo of 140 packages keeps every later row', () =>
+{
+    const names = Array.from({ length: 140 }, (_, i) => `packages/feature-module-${String(i).padStart(3, '0')}/package.json`);
+    const root = tree(Object.fromEntries(names.map((name) => [name, JSON.stringify({ scripts: { build: 'tsc' }, devDependencies: { typescript: '5' } })])));
+    const md = orient(root).stdout;
+    fs.rmSync(root, { recursive: true, force: true });
+    assert.match(md, /\| Stack \| [^\n]*\(\+\d+ more\) \|/);
+    assert.match(md, /\| Entry points \| none declared \|/);
+    assert.ok(Buffer.byteLength(md) <= 4096);
 });

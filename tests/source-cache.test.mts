@@ -695,7 +695,7 @@ test('READER-1: the snapshot reads a moved plugins root; unset, empty or blank r
         // a snapshot without plugins-root.mts reads <config>/plugins as before
         const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'srccache-noroot-'));
         fs.mkdirSync(path.join(bare, 'scripts', 'install'), { recursive: true });
-        for (const f of ['source.mts', 'brand.mts']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'scripts', 'install', f), path.join(bare, 'scripts', 'install', f));
+        for (const f of ['source.mts', 'source-constants.mts', 'brand.mts']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'scripts', 'install', f), path.join(bare, 'scripts', 'install', f));
         try { assert.strictEqual((require(path.join(bare, 'scripts', 'install', 'source.mts')) as typeof import('../scripts/install/source.mts')).pluginCache(cfg, { [VAR]: moved }), home, 'no plugins-root.mts: <config>/plugins/cache'); }
         finally { fs.rmSync(bare, { recursive: true, force: true }); }
     }

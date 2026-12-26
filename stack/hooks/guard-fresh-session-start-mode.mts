@@ -1,8 +1,11 @@
+// guard-fresh-session-start-mode.mts - the mode prompt: a typed mode command, a retired flag, the takeover notice and a message typed mid-run; and the live plan a snapshot names.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import nodePath from 'node:path';
 import { layout, docsRootEnv, projectRoot } from './guard-fresh-session-start-base.mts';
-import { ledgerRow } from './guard-fresh-session-start-block.mts';
+import { addContext, ledgerRow } from './guard-fresh-session-start-block.mts';
+import { AUTO_ON, MODE_TYPO_RE, PLAN_TAIL_BYTES, SCORING_GRAMMAR } from './guard-fresh-session-start-constants.mts';
+import { readTail } from './guard-fresh-session-start-files.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import { planStatusEngine } from './guard-fresh-session-start-ticks.mts';
 import type { ApprovalStamp, Prelude, ModeFlags, WriteResult } from './guard-fresh-session-start-types.mts';
@@ -15,7 +18,6 @@ const require = createRequire(import.meta.url);
 // is input to that run. A session whose stamp another session took (`taken-from:`) is told once. A seat's prompt and a
 // harness prompt (hook-prelude.mts harnessPrompt, HK14) are nobody typing. Only this session's own AUTO stamp is read.
 // Returns true when the prompt was a mode command or it wrote the prompt's context.
-export const AUTO_SELF_RE = /^(?:alfred-code:)?(?:alfred-)?mode-auto-run$/;
 export const relToRoot = (root: string, file: string) => nodePath.relative(root, file).split(nodePath.sep).join('/') || file;
 // The AUTO stamp an auto-run start writes, naming its session: the user's words on one line, and the transcript's size
 // now - the reader proves the stamp by the typed row turning auto-run on near that offset (hook-prelude.mts
@@ -35,13 +37,6 @@ export function writeAutoStamp({ root, sid, skill: name, words, current }: { roo
   if (from) ledgerRow({ mode: 'auto', kind: 'auto-takeover', reason: `auto-run: session ${sid.slice(0, 8)} took the stamp of idle session ${from.slice(0, 8)}`, detail: { from: from.slice(0, 8), to: sid.slice(0, 8) } });
   return { file, from };
 }
-// A mode command's `[mode]` line after its save to the mode file (mode commands v2, spec 3.3), which the command file
-// tells the model to say. A mode stays on for the checkout, new sessions included, until its off.
-const AUTO_ON = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option, and an act that waits for you is parked and listed at the close.'
-  + ' auto-compact is ON with it';
-// The one plain word typed after a mode command, as typed: 'om' in `auto-run om`, in the tagged form's args too. A line
-// with a second token, a digit or a flag after the command has none, and keeps the TYPE_ALONE line.
-const MODE_TYPO_RE = /^[A-Za-z]{1,20}$/;
 // What follows the command: its `<command-args>` row, else the line after its name.
 const modeArgs = (prompt: string): string => {
   const tagged = /<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(prompt);
@@ -51,8 +46,6 @@ function modeTypoWord(prompt: string) {
   const [word, ...more] = modeArgs(prompt).match(/\S+/g) || [];
   return word && !more.length && MODE_TYPO_RE.test(word) ? word : '';
 }
-// The scoring command's own grammar (R7): said when `on` or `off` is followed by something that is no level or end.
-const SCORING_GRAMMAR = '[mode] scoring takes on or off, then a level from 60 to 100, then level [stall], stall <n>, rounds <n> or <n>, then floor last after on - nothing changed';
 const scoringBadEnd = (prompt: string): boolean => /^\s*(?:on|off)[ \t]+\S/i.test(modeArgs(prompt)) && !/[\r\n]/.test(modeArgs(prompt).trim());
 function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: ApprovalStamp | null, markerFile: string | null) {
   if (flags.mode === 'guard-level') return '';   // communication-reminder.js saves it and says the line, a wrong word included
@@ -63,7 +56,7 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
   }
   if (flags.mode !== 'auto-run' && flags.mode !== 'auto-compact') return '';   // scoring: communication-reminder.js saves it and says the line
   // required on use, never imported at the top: an update that runs this hook before mode-settings.mts lands (as with
-  // fresh-session.mts above) still answers every other route
+  // fresh-session.mts in the command file) still answers every other route
   const ms = require('./mode-settings.mts') as typeof import('./mode-settings.mts');
   if (flags.mode === 'auto-compact' && flags.compact && !ms.claudeServed(root, process.env)) return ms.COMPACT_NOT_SERVED;   // Claude Code's own keys: nothing written
   const [input, held, envIs] = [{ ...guardFreshSessionStartState.payload, cwd: root }, ms.autoRunHeld(root), (k: string) => String(pre.envOf(process.env, k) ?? '').trim()];
@@ -121,7 +114,7 @@ export function modePrompt() {
   if (!sid || guardFreshSessionStartState.payload.agent_id || guardFreshSessionStartState.harnessPrompt(prompt)) return false;
   let pre;
   try { pre = (require('./hook-prelude.mts') as Prelude); } catch { return false; }
-  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+  const root = projectRoot();
   const markerFile = pre.runMarkerFile(root, sid);
   // Of a parked session only its seen list goes: the parked list is a close's to print, however old.
   if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-', 'AUTO-APPROVED-', 'PARKED-']) pre.sweepStale(nodePath.dirname(markerFile), prefix, prefix === 'PARKED-' ? { suffix: '.seen' } : {});
@@ -167,20 +160,14 @@ export function modePrompt() {
         + `asks to stop or pause the run, print its close with its \`Done:\` and \`Left for you:\` lines - the Stop hook then removes ${rel}, which ends this run; never delete it yourself or ask the user to; auto-run stays on until /alfred-code:mode:auto-run off.`);
     }
   }
-  if (lines.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: lines.join('\n') } }));
+  if (lines.length) addContext('UserPromptSubmit', lines.join('\n'));
   return Boolean(flags.mode) || lines.length > 0;
 }
 export function livePlan() {
   // The LAST plan file a tool call touched in the transcript tail, else the newest plan under the docs root.
   try {
     const p = guardFreshSessionStartState.payload.transcript_path;
-    if (!p) throw new TypeError('no transcript');   // what statSync does with none
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - 2 * 1024 * 1024);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    const lines = buf.toString('utf8').split('\n');
+    const lines = p ? readTail(p, PLAN_TAIL_BYTES).text.split('\n') : [];
     for (let i = lines.length - 1; i >= 0; i--) {
       const row = (lines[i] as string);
       if (!row.includes('"tool_use"') || !(/plans[\\/]/.test(row) || row.includes('plan-status.js'))) continue;
@@ -204,7 +191,7 @@ export function livePlan() {
       }
     }
   } catch { /* no transcript - fall through to the docs root */ }
-  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+  const root = projectRoot();
   // PF1: the newest folder plan under the plans folder, by its Markdown's or status.json's time
   let folder = null;
   try {
@@ -230,12 +217,11 @@ export function livePlan() {
   return pick ? `${pick.rel} (newest under the docs root)` : null;
 }
 // How long auto-run lasts here (hook-prelude.mts autoLasts); with no prelude, the session wording.
-const PROJECT_ROOT = () => process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
-export const lasts = () => { try { return (require('./hook-prelude.mts') as Prelude).autoLasts(PROJECT_ROOT()); } catch { return 'auto-run stays on for the session until'; } };
-export const standingHere = () => { try { return (require('./hook-prelude.mts') as Prelude).autoRunStanding(PROJECT_ROOT()); } catch { return false; } };
+export const lasts = () => { try { return (require('./hook-prelude.mts') as Prelude).autoLasts(projectRoot()); } catch { return 'auto-run stays on for the session until'; } };
+export const standingHere = () => { try { return (require('./hook-prelude.mts') as Prelude).autoRunStanding(projectRoot()); } catch { return false; } };
 // Where the standing auto-run is held, for the run contract: this folder's own mode file, or - mode inheritance D3 - the member's it inherits.
 export const standingFile = () => {
-  try { const i = (require('./mode-settings.mts') as typeof import('./mode-settings.mts')).autoRunInherited(PROJECT_ROOT(), process.env);
+  try { const i = (require('./mode-settings.mts') as typeof import('./mode-settings.mts')).autoRunInherited(projectRoot(), process.env);
     if (i && i.held === 'own') return `${i.from}/.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1 - this folder inherits it`; } catch { /* the own file's wording */ }
   return '.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1';
 };

@@ -33,149 +33,69 @@
 // here too, line numbers kept. With no --file it checks the root and .claude/ AGENTS.md and CLAUDE.md and
 // every part's own git does not ignore (outside git, the vendored and build folders are skipped by
 // name). Exit 1 on any finding, 0 when clean or when the project has neither file, 2 on a usage error.
-import fs, { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { TEMPLATE_DEFAULT, findFiles, normalize, posix, projectIndex, readFileOrNull, stripComments, unfilledSeed } from './agents-md-check/files.mts';
-import type { Output, ReportedFinding, Writer } from './agents-md-check/files.mts';
-import { checkText, docsRootOf, shadowedRows } from './agents-md-check/check-text.mts';
 import { fileURLToPath } from 'node:url';
-export { findFiles } from './agents-md-check/files.mts';
-export { GENERATED_STEM, checkText, shadowedRows } from './agents-md-check/check-text.mts';
+import { resolveDocsRoot } from './install/copy.mts';
+import { parseArguments } from './agents-md-check/arguments.mts';
+import { EXIT, NOTHING_TO_CHECK, REPORT, USAGE } from './agents-md-check/constants.mts';
+import { TEMPLATE_DEFAULT, checkText, findFiles, projectTree, readFileOrNull, readTarget, shadowedRows } from './agents-md-check/effects.mts';
+import { outlineRows, outlineSections } from './agents-md-check/outline.mts';
+import { findingLines, sizeLine } from './agents-md-check/report.mts';
+import type { Output, ReportedFinding } from './agents-md-check/types.mts';
+export { GENERATED_STEM } from './agents-md-check/constants.mts';
+export { checkText, findFiles, shadowedRows };
+
 const ENTRY_FILE = fileURLToPath(new URL('./agents-md-check.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
-const require = createRequire(import.meta.url);
-// A read error as the output names it: its code, else its message.
-function readError(e: unknown): string
-{
-    if (e instanceof Error) return ('code' in e && typeof e.code === 'string' && e.code) || e.message;
-    return String(e);
-}
-const USAGE = 'usage: node agents-md-check.js [--root <dir>] [--file <path> ...] [--template <file>] | --list [--root <dir>] | --outline [--root <dir>] [--file <path> ...]';
 
-function main(argv: string[], { out = (s: string) => process.stdout.write(s), err = (s: string) => process.stderr.write(s) }: Output = {}): number
+// Hands each file's text to `visit` in order; the first one it cannot read stops the run.
+function visitFiles(root: string, files: readonly string[], { err }: Output, visit: (file: string, text: string) => void): number
 {
-    let root = process.cwd();
-    let templateFile = TEMPLATE_DEFAULT;
-    const fileArgs: string[] = [];
-    let list = false;
-    let outline = false;
-    for (let i = 0; i < argv.length; i++)
+    for (const file of files)
     {
-        const flag = argv[i] ?? '';
-        const value = argv[i + 1];
-        if (flag === '--list') { list = true; continue; }
-        if (flag === '--outline') { outline = true; continue; }
-        if (['--root', '--file', '--template'].includes(flag) && value && !value.startsWith('--'))
-        {
-            if (flag === '--root') root = path.resolve(value);
-            else if (flag === '--file') fileArgs.push(value);
-            else templateFile = path.resolve(value);
-            i++;
-            continue;
-        }
-        err(`${USAGE}\n`);
-        return 2;
+        const read = readTarget(path.join(root, file));
+        if ('problem' in read) { err(`${REPORT}: ${file} unreadable (${read.problem})\n`); return EXIT.usage; }
+        visit(file, read.text);
     }
-    const files = fileArgs.map((value) => posix(path.relative(root, path.resolve(root, value))));
-    if (list) return listMain(root, files.length ? files : findFiles(root), { out, err, template: readFileOrNull(templateFile) });
-    if (outline) return outlineMain(root, files.length ? files : findFiles(root), { out, err, template: readFileOrNull(templateFile) });
-    const template = readFileOrNull(templateFile);
-    if (template === null) err(`agents-md-check: template ${templateFile} unreadable - the template-text check did not run\n`);
-    const targets = files.length ? files : findFiles(root);
-    if (!targets.length) { out('agents-md-check: no AGENTS.md or CLAUDE.md in this project\n'); return 0; }
-    const docsRoot = docsRootOf(root);
-    const index = projectIndex(root);
+    return EXIT.clean;
+}
+
+function checkMain(root: string, files: readonly string[], template: string | null, output: Output): number
+{
+    const docsRoot = resolveDocsRoot(root);
+    const tree = projectTree(root);
     const findings: ReportedFinding[] = [];
-    for (const file of targets)
-    {
-        let text: string;
-        try { text = fs.readFileSync(path.join(root, file), 'utf8'); }
-        catch (e) { err(`agents-md-check: ${file} unreadable (${readError(e)})\n`); return 2; }
-        findings.push(...checkText({ root, file, text, template, docsRoot, index }));
-    }
-    findings.push(...shadowedRows(root, targets));
-    for (const f of findings) out(`${f.file}:${f.line} ${f.kind}: ${f.what} - ${f.why}\n`);
-    if (!findings.length) { out(`agents-md-check: clean (${targets.length} file(s))\n`); return 0; }
-    out(`agents-md-check: ${findings.length} finding(s) in ${new Set(findings.map((f) => f.file)).size} file(s)\n`);
-    // AC-8 (2026-11-10): the keep marker existed, but this output never named it - a path row is the one a user may
-    // have written on purpose. The line starts like the summary, so no `<file>:<line> <kind>:` reader counts it.
-    if (findings.some((f) => f.kind === 'path')) out('agents-md-check: a line that names a path on purpose takes <!-- agents-md-check: keep --> and is not checked again\n');
-    return 1;
+    const code = visitFiles(root, files, output, (file, text) => { findings.push(...checkText({ root, file, text, template, docsRoot, tree })); });
+    if (code !== EXIT.clean) return code;
+    findings.push(...shadowedRows(root, files));
+    for (const line of findingLines(findings, files.length)) output.out(`${line}\n`);
+    return findings.length ? EXIT.findings : EXIT.clean;
 }
 
-function listMain(root: string, targets: string[], { out, err, template = null }: { out: Writer; err: Writer; template?: string | null }): number
+function main(argv: readonly string[], output: Output): number
 {
-    if (!targets.length) { out('agents-md-check: no AGENTS.md or CLAUDE.md in this project\n'); return 0; }
-    for (const file of targets)
-    {
-        let text: string;
-        try { text = normalize(fs.readFileSync(path.join(root, file), 'utf8')); }
-        catch (e) { err(`agents-md-check: ${file} unreadable (${readError(e)})\n`); return 2; }
-        const lines = text.replace(/\n$/, '').split('\n').length;
-        const seeded = unfilledSeed(text, template);
-        out(`${file}: ${lines} lines${seeded ? ', the seeded template (unfilled)' : ''}\n`);
-    }
-    return 0;
+    const args = parseArguments(argv, process.cwd());
+    if (args === null) { output.err(`${USAGE}\n`); return EXIT.usage; }
+    const { mode, root } = args;
+    const templateFile = args.templateFile ?? TEMPLATE_DEFAULT;
+    const template = readFileOrNull(templateFile);
+    const sections = mode === 'outline' ? outlineSections(template ?? '') : [];
+    if (mode === 'outline' && !sections.length) { output.err(`${REPORT}: the template's authoring outline is unreadable - no section list to compare against\n`); return EXIT.usage; }
+    if (mode === 'check' && template === null) output.err(`${REPORT}: template ${templateFile} unreadable - the template-text check did not run\n`);
+    const files = args.files.length ? args.files : findFiles(root);
+    if (!files.length) { output.out(`${NOTHING_TO_CHECK}\n`); return EXIT.clean; }
+    if (mode === 'list') return visitFiles(root, files, output, (file, text) => output.out(`${sizeLine(file, text, template)}\n`));
+    if (mode === 'outline') return visitFiles(root, files, output, (file, text) => { for (const row of outlineRows(file, text, sections)) output.out(`${row}\n`); });
+    return checkMain(root, files, template, output);
 }
 
-// The improve pass's section compare, stated by the script (audit 2026-10-11 SD04, session 5e550049: the compare never
-// read the outline and the close said nothing about it). Each numbered section of the template's authoring outline is
-// matched against the file's live `##`-`######` headings by its title words or a common heading for it; section 1 is
-// the paragraph under the H1. A heuristic listing: `lacks` names a candidate addition, which still needs a fact.
-const OUTLINE_STOP = new Set(['what', 'this', 'project', 'is', 'key', 'by', 'the', 'and', 'a', 'of', 'code', 'approach', 'cross', 'cutting']);
-const OUTLINE_ALIASES: Record<string, string[]> = {
-    stack: ['tech', 'technology', 'dependency', 'dependencies'], setup: ['prerequisite', 'requirement', 'install', 'installation', 'environment', 'env', 'getting'],
-    commands: ['build', 'run', 'script', 'usage'], files: ['entry', 'entrypoint'], architecture: ['layer', 'module', 'structure', 'design'],
-    patterns: ['idiom'], operational: ['gotcha', 'pitfall', 'caveat', 'runtime'], secrets: ['credential', 'configuration'],
-    conventions: ['style'], testing: ['test'], artifact: ['skill'],
-};
-const stem = (w: string): string => w.toLowerCase().replace(/ing$/, '').replace(/s$/, '');
-// Equal stems, or a prefix of four letters or more (`config` / `configuration`) - a shorter one (`run` / `runtime`) lies.
-const stemMatch = (a: string, b: string): boolean => { const [s, l]: [string, string] = a.length <= b.length ? [a, b] : [b, a]; return s === l || (s.length >= 4 && l.startsWith(s)); };
-function outlineSections(template: string | null): { n: number; title: string }[]
+// The hook prelude puts a project's variables into process.env as it loads, so only the command's own process loads it.
+async function start(): Promise<void>
 {
-    const block = stripComments(normalize(template || '')).comments.find((c) => /Authoring outline/.test(c)) || '';
-    return [...block.matchAll(/^\s*(\d+)\.\s+(.+?)\s+-\s/gm)].map((m) => ({ n: Number(m[1]), title: (m[2] ?? '').trim() }));
-}
-function outlineMain(root: string, targets: string[], { out, err, template = null }: { out: Writer; err: Writer; template?: string | null }): number
-{
-    const sections = outlineSections(template);
-    if (!sections.length) { err('agents-md-check: the template\'s authoring outline is unreadable - no section list to compare against\n'); return 2; }
-    if (!targets.length) { out('agents-md-check: no AGENTS.md or CLAUDE.md in this project\n'); return 0; }
-    for (const file of targets)
-    {
-        let text: string;
-        try { text = fs.readFileSync(path.join(root, file), 'utf8'); }
-        catch (e) { err(`agents-md-check: ${file} unreadable (${readError(e)})\n`); return 2; }
-        const lines = stripComments(normalize(text)).live.split('\n');
-        const heads: { n: number; text: string; words: string[] }[] = [];
-        let intro = 0;
-        let seenH1 = false;
-        lines.forEach((line, i) =>
-        {
-            const h = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line);
-            if (h && h[1] === '#') { seenH1 = true; return; }
-            if (h) { heads.push({ n: i + 1, text: line.trim(), words: (h[2] ?? '').split(/[^A-Za-z]+/).filter(Boolean).map(stem) }); return; }
-            if (seenH1 && !heads.length && !intro && line.trim() && !line.trim().startsWith('@')) intro = i + 1;
-        });
-        for (const s of sections)
-        {
-            let where: string | null = null;
-            if (s.n === 1) where = intro ? `line ${intro}` : null;
-            const keys = s.title.split(/[^A-Za-z]+/).filter((w) => w && !OUTLINE_STOP.has(w.toLowerCase()));
-            const want = [...keys, ...keys.flatMap((w) => OUTLINE_ALIASES[w.toLowerCase()] || [])].map(stem);
-            if (!where && s.n === 1) want.push(...['overview', 'about', 'purpose', 'introduction'].map(stem));
-            const head = where ? null : heads.find((h) => h.words.some((w) => want.some((x) => stemMatch(w, x))));
-            if (head) where = `line ${head.n} '${head.text}'`;
-            out(`${file}: outline ${s.n}. ${s.title} - ${where ? `has (${where})` : 'lacks'}\n`);
-        }
-    }
-    return 0;
+    const { blockingStdio } = await import('../stack/hooks/hook-prelude.mts');
+    blockingStdio();
+    process.exit(main(process.argv.slice(2), { out: (text) => process.stdout.write(text), err: (text) => process.stderr.write(text) }));
 }
 
-if (IS_MAIN)
-{
-    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
-    process.exit(main(process.argv.slice(2)));
-}
+if (IS_MAIN) void start();

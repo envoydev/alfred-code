@@ -10,14 +10,15 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { Root } from '../stack/hooks/check-turn-build-command.mts';
+import { changedSince, commandFor, groupRoots, runChecks, sessionStartMs } from '../stack/hooks/check-turn-build-checks.mts';
+import { MAX_LINES } from '../stack/hooks/check-turn-build-constants.mts';
+import type { Root } from '../stack/hooks/check-turn-build-types.mts';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
 const require = createRequire(import.meta.url);
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'check-turn-build.js');
-const { runChecks, groupRoots, commandFor, changedSince, sessionStartMs, MAX_LINES } = require(HOOK) as typeof import('../stack/hooks/check-turn-build-command.mts');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-build-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const posix = process.platform !== 'win32';
@@ -196,6 +197,19 @@ test('turn-build: a TypeScript error blocks the Stop with the first 20 error lin
 
 // R13: the core's hook_profile userConfig - strict runs the check over the seeded ALFRED_CODE_TURN_CHECK=0,
 // the project's csv still switches it off, and minimal stands it down even where the project set it on.
+// A child that prints past Node's default buffer of 1 MiB is killed, and its status reads null: the check took it for a
+// timeout and passed a red build (audit 2026-12-26).
+test('turn-build: a compiler that prints more than 1 MiB of errors still blocks the Stop', { skip: !posix && 'stub binaries are shell scripts' }, () =>
+{
+    const p = project();
+    p.file('tsconfig.json', '{}');
+    p.tsc('.', 25000);
+    p.write('src/a.ts');
+    const r = p.run({ hook_event_name: 'Stop' });
+    assert.strictEqual(r.status, 2, r.stderr);
+    assert.match(r.stderr, /The first 20 error line\(s\):\nsrc\/a\.ts\(1,1\): error TS2322: problem 1\n/);
+});
+
 test('turn-build: profile strict runs the check over a seeded 0; the csv and profile minimal still keep it off', { skip: !posix && 'stub binaries are shell scripts' }, () =>
 {
     const setUp = (env: NodeJS.ProcessEnv) =>

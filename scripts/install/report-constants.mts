@@ -1,4 +1,4 @@
-// The named values of the run report (install/report.mts): the two closing lines of a project run.
+// The named values of the run report (install/report.mts): its events, the cap of a listed line and the closing lines of a project run.
 
 import { REPORT_KIND } from './cursor-rules/constants.mts';
 

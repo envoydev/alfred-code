@@ -3,7 +3,7 @@
 // The filesystem has no reflog, so this is the rm analog of the protected-branch
 // force-push guard (guard-protected-force-push.js) - a deterministic, catastrophic,
 // irreversible event enforced by a hook, not left to prose. Reads the tool-call
-// JSON on stdin; exit 2 blocks (stderr fed back to the model), exit 0 allows.
+// JSON on stdin. A call it stops is asked about or denied (blockCall), every other one passes.
 //
 // Scope is deliberately narrow - it fires ~never in normal work. A recursive rm
 // (-r / -R / --recursive, with or without -f) is blocked when a target is:
@@ -39,24 +39,26 @@
 // directory a leading `cd` moved it to. Out of model (an honest mistake never writes these): a target a substitution
 // computes (`bash -c "$(echo ...)"`, `source <(...)`), a delete over ssh or inside `docker exec`, `xargs rm` fed a listing,
 // `find -exec sh -c ...` and text past the scan budget.
-// The git half (main() below) reads EVERY git call in the command from its argv - flags anywhere, a
+// The git half (guard-catastrophic-rm-discards.mts) reads EVERY git call in the command from its argv - flags anywhere, a
 // tree-ish before the paths - and judges each by what it would destroy: the dirty paths a discard
 // names, what `clean -n` of the same flags lists (ignored files included) and a stash entry. One block names
 // every loss. Ceilings: a loss read past its 5s git timeout refuses with a retry, and a command with more
 // destructive git calls than the scan budget's `gitJudged` reads the rest as one whole-tree discard. A reflog
 // expire, a prune and a gc are not read (complexity stage 1 B6: 0 fires in 442 sessions).
-import { execFileSync } from 'child_process';
 import fs, { existsSync, realpathSync } from 'fs';
 import { createRequire } from 'node:module';
-import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
-import type { Env, GitCall, GitRead, GitRun, Group, Harm, Loss, Payload, Plan } from './guard-catastrophic-rm-types.mts';
-import { GIT_MAX_BUFFER, GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_MS, GIT_TIMEOUT_ROUTE, LOOPED_RE, LOSS_VERBS, discardConsented, gitOverflowed, gitPlan, gitSafe, gitTimedOut, readLoss, stashRead } from './guard-catastrophic-rm-loss.mts';
 import { reader, shellWrites } from './guard-catastrophic-rm-base.mts';
-import { commandOpening, isCatastrophicRm, parsedWipe, setAnchors, submoduleRoute, wipeTargetOf } from './guard-catastrophic-rm-target.mts';
+import { FORCED_RE, GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE, LOOPED_RE, LOSS_VERBS, PIPED_SCRIPT, RM_TARGETS } from './guard-catastrophic-rm-constants.mts';
+import { argvOf, discardConsented, readDiscards } from './guard-catastrophic-rm-discards.mts';
+import { homed, isLinkedTree } from './guard-catastrophic-rm-effects.mts';
+import { gitTimedOut, stashRead } from './guard-catastrophic-rm-loss.mts';
+import { setAnchors } from './guard-catastrophic-rm-paths.mts';
 import { runtimeWipe } from './guard-catastrophic-rm-runtime.mts';
-export { gitTimedOut, gitOverflowed } from './guard-catastrophic-rm-loss.mts';
+import { commandOpening, isCatastrophicRm, parsedWipe, submoduleRoute, wipeTargetOf } from './guard-catastrophic-rm-target.mts';
+import { MARKETPLACE_ROUTE, MARKETPLACE_TEXT, groupsOf, joined, lossText, unscopedMarketplace, wipeText } from './guard-catastrophic-rm-text.mts';
+import type { Env, GitCall, GitRead, Harm, Loss, Payload } from './guard-catastrophic-rm-types.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-catastrophic-rm.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -111,11 +113,6 @@ const gitVerb = (w: string[]): { verb: string | undefined, rest: string[] } | nu
     for (i++; i < w.length && (w[i] as string).startsWith('-'); i += /^-[Cc]$/.test(w[i] as string) ? 2 : 1);
     return i < w.length ? { verb: w[i], rest: w.slice(i + 1) } : null;
 };
-const RM_TARGETS = new Set(['/', '/*', '~', '~/', '~/*', '$HOME', '${HOME}', '$HOME/', '${HOME}/', '$HOME/*', '${HOME}/*',
-    '.', './', './*', '..', '../', '../*', '*', '$PWD', '${PWD}', '$PWD/', '$PWD/*', '${PWD}/*']);
-const PIPED_SCRIPT = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|pwsh|powershell)(?:\.exe)?(?=\s*(?:$|[;&|)]|-[a-zA-Z]*s\b))/;
-// git takes any prefix of `--force`.
-const FORCED_RE = /^(?:-f+|--f(?:o(?:r(?:ce?)?)?)?)$/;
 const RM_HARM = (c: unknown): Harm | null =>
 {
     if (PIPED_SCRIPT.test(String(c)))
@@ -156,12 +153,55 @@ function rmOfTrees(read: GitRead, cwd: string): { recursive: boolean, holdsTree:
             if (word.startsWith('-')) continue;
             const at = (c.args[i] as { s: number }).s;
             const written = String(read.vars?.expand(word, at) ?? word);
-            const file = path.resolve(read.vars?.pwdAt(at) ?? cwd, written.replace(/^~(?=$|\/)/, () => os.homedir()), '.git');
-            try { if (fs.lstatSync(file).isFile()) found.holdsTree = true; }
-            catch { /* no `.git` there: no worktree */ }
+            if (isLinkedTree(path.resolve(read.vars?.pwdAt(at) ?? cwd, homed(written)))) found.holdsTree = true;
         }
     }
     return found;
+}
+// A worktree removed over uncommitted work is that work discarded (guard-catastrophic-rm-trees.mts). With that module
+// missing, broken, empty or throwing, nothing can read what a worktree holds: a forced `git worktree remove` and a
+// recursive `rm` whose own word is a folder holding a `.git` file ask, and a removal is told the check did not run.
+function readRemovals(read: GitRead, shellDir: string): { removals: Loss[], cleared: (payload: Payload, losses: Loss[], single: boolean) => boolean }
+{
+    const argv = (call: GitCall): string[] => argvOf(read, call);
+    try
+    {
+        const trees = require('./guard-catastrophic-rm-trees.mts') as typeof import('./guard-catastrophic-rm-trees.mts');
+        return { removals: trees.removalLosses(read, argv, shellDir), cleared: trees.removalCleared };
+    }
+    catch
+    {
+        const removes = read.calls.filter((c) => c.sub === 'worktree').map(argv).filter((words) => words[0] === 'remove');
+        const removals: Loss[] = [];
+        if (removes.some((words) => words.some((w) => FORCED_RE.test(w)))) removals.push({ kind: 'tree', rows: ['a forced worktree removal, and what it holds cannot be checked'], named: true });
+        const { recursive, holdsTree } = rmOfTrees(read, shellDir);
+        if (holdsTree) removals.push({ kind: 'tree', rows: ['a recursive removal of a worktree, and what it holds cannot be checked'], named: true });
+        if (recursive || removes.length)
+            process.stderr.write('alfred-code guard-catastrophic-rm: the worktree check did not run (guard-catastrophic-rm-trees.mts did not load).\n');
+        return { removals, cleared: () => false };
+    }
+}
+
+type Wipe = { detail: { branch: string } | undefined, text: string };
+// The recursive-delete verdict of the command as the block text, or null. The prompt is the user's basis for a Yes,
+// so a lesser harm (a one-file discard, a marketplace removal) never speaks alone for a command that also deletes
+// a catastrophic target (final review 2026-11-26): that sentence goes first and the others follow as 'And ...'.
+// PowerShell's Windows roots (`C:\`) must reach the target test as written - with every backslash read as the path
+// separator it is there: `.\`, `.\*` and `..\` kept the backslash and named no catastrophic target, so
+// `Remove-Item -Recurse -Force .\` passed (audit 2026-10-08).
+function wipeReason(rawCommand: string, powershell: boolean, read: GitRead, payload: Payload): Wipe | null
+{
+    setAnchors(payload);
+    const segmentWipe = isCatastrophicRm(reader().blankHeredocs(powershell ? rawCommand.replace(/\\/g, '/') : read.command), powershell);
+    // the parsed operands (HK-08..HK-10; never a PowerShell text, whose words the segment test reads) and a runtime's delete (HK-11)
+    const parsed = !segmentWipe && !powershell && parsedWipe(read);
+    const runtime = !segmentWipe && !parsed && runtimeWipe(rawCommand, powershell ? null : read, payload, powershell);
+    if (!segmentWipe && !parsed && !runtime) return null;
+    const shown = powershell ? rawCommand : read.command;
+    let target;
+    try { target = wipeTargetOf(parsed, shown); }
+    catch { target = commandOpening(shown); } // the name is a courtesy: a throw here must never let the delete through
+    return { detail: parsed || runtime ? { branch: parsed ? 'rm-resolved-target' : 'runtime-delete' } : undefined, text: wipeText(target, submoduleRoute(parsed)) };
 }
 
 // A loss read that timed out refuses with a retry; any other failure was git's own answer and is no loss.
@@ -245,257 +285,44 @@ function main()
     const rawCommand = String(payload?.tool_input?.command ?? '');
     if (!shellWrites) askUnread(rawCommand, RM_HARM);
 
-    // A marketplace removed with no --scope goes from EVERY settings scope, and the CLI uninstalls every plugin
-    // installed from it, in every project on the machine (`claude plugin marketplace remove --help`: 'Omit to remove
-    // it from every scope'). Measured 2026-10-06: a session asked to drop a retired key at user scope ran the bare
-    // form and four plugins other projects used went with it. The scoped form passes; nothing is lost by naming it.
-    // Read over the shared reader's text too, which joins every carried script (`bash -c '...'`), and the binary may be
-    // spelled by its path (`/usr/local/bin/claude`) - both passed (audit 2026-10-08). Called once `read` exists, below.
-    const marketplaceGate = (text: string) => {
-        const bare = text.replace(/'[^'\n]*'/g, (m) => m.replace(/[^\n]/g, 'x')).replace(/"[^"\n]*"/g, (m) => m.replace(/[^\n]/g, 'x'));
-        for (const seg of bare.split(/&&|\|\||[;|&\n]/))
-        {
-            const m = /(?:^|[\s(/\\])claude(?:\.exe|\.cmd)?\s+plugins?\s+marketplace\s+(?:remove|rm)\b(.*)$/.exec(seg);
-            if (!m || /(?:^|\s)(?:--scope(?:=|\s)|-h\b|--help\b)/.test(m[1] as string)) continue;
-            global.BLOCK_DETAIL = { branch: 'marketplace-remove-unscoped' };
-            blockCall(payload, 'route', withWipe('BLOCKED: `claude plugin marketplace remove` with no --scope removes the marketplace from EVERY scope and '
-                + 'uninstalls every plugin installed from it, in every project on this machine. Name the scope the declaration '
-                + 'sits at - `--scope user`, `project` or `local` (`claude plugin marketplace list --json` shows it) - and run it '
-                + 'once per scope the user asked for.\n'), 'run `claude plugin marketplace remove <name> --scope user|project|local`, with the one scope the user asked for');
-        }
-    };
-
-    // Git destroys uncommitted work with no undo, and this guard had ZERO git coverage: 225 lines
-    // with no occurrence of `git`, so a destructive `git checkout --` replayed exit 0 against every
-    // guard in the stack. These verbs are the same class as a recursive rm - the working tree
-    // is the only copy - and unlike a commit there is no reflog entry to recover from.
-    // Gated on ACTUAL loss: a clean tree has nothing to destroy, so the command passes. That is the
-    // same arithmetic the commit gate's trivial-diff exemption uses, and it keeps the guard silent
-    // in the overwhelmingly common case of resetting an already-clean checkout.
-    // The same class, one step further: a FORCED checkout or switch overwrites the tree on its way to
-    // another branch, and `stash drop` / `stash clear` destroy a recovery point itself.
-    // Each is judged by what it would actually destroy: the dirty paths, what a `clean -n` of the same
-    // flags lists and the stash entries it names.
-    // EVERY git call in the command is read, as git reads its argv (flags anywhere, a tree-ish before
-    // the paths): judging only the first let `git reset --hard && git clean -fd` delete an untracked
-    // file the reset keeps, and the positional regex this replaced let a dozen discard spellings by.
-    //
     // The command is read once by the shared reader (`gitText`): a quoted span, a heredoc body and an `echo`'d
     // sentence are data, a script a shell runs is shell. PowerShell's backslash is a literal path separator and its escape
     // is the backtick, while the reader takes a backslash for an escape and a backtick for a substitution (`src\a.txt`
     // named no file and its discard passed): the text goes in with the two swapped, a translation and no second parser.
     const powershell = /powershell/i.test(String(payload.tool_name || ''));
-    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-    const read = reader().gitText(powershell ? rawCommand.replace(/\\/g, '\\\\').replace(/`([\s\S])/g, '\\$1') : rawCommand, path.resolve(payload.cwd || root)) as GitRead;
-    // The recursive-delete verdict of the same command as the block text, or null. The prompt is the user's basis for a Yes,
-    // so a lesser harm (a one-file discard, a marketplace removal) never speaks alone for a command that also deletes
-    // a catastrophic target (final review 2026-11-26): that sentence goes first and the others follow as 'And ...'.
-    const wipeReason = (): { detail: { branch: string } | undefined, text: string } | null =>
-    {
-        setAnchors(payload);
-        const segmentWipe = isCatastrophicRm(reader().blankHeredocs(powershell ? rawCommand.replace(/\\/g, '/') : read.command), powershell);
-        // the parsed operands (HK-08..HK-10; never a PowerShell text, whose words the segment test reads) and a runtime's delete (HK-11)
-        const parsed = !segmentWipe && !powershell && parsedWipe(read);
-        const runtime = !segmentWipe && !parsed && runtimeWipe(rawCommand, powershell ? null : read, payload, powershell);
-        if (!segmentWipe && !parsed && !runtime) return null;
-        const shown = powershell || !read ? rawCommand : read.command;
-        let target;
-        try { target = wipeTargetOf(parsed, shown); }
-        catch { target = commandOpening(shown); } // the name is a courtesy: a throw here must never let the delete through
-        return {
-            detail: parsed || runtime ? { branch: parsed ? 'rm-resolved-target' : 'runtime-delete' } : undefined,
-            text: `Blocked: this command recursively deletes \`${target}\`.\n` +
-                'The rule blocks a recursive rm of a catastrophic, unrecoverable target (/, ~, $HOME, the cwd, the project or a folder holding ' +
-                'it, a bare *, a .git directory or anything in it, or several top-level system dirs at once - read after the command\'s ' +
-                'own cd and the variables it sets) - or an unfiltered find -delete / -exec rm, a piped Remove-Item, or a runtime\'s ' +
-                'recursive delete (rmtree, rmSync recursive, rm_rf, Directory.Delete), over one - the filesystem has no reflog. A house ' +
-                'rule enforced here, no prose copy to consult. ' +
-                'Delete a specific subdirectory by name, or filter the find (-name, -path) BEFORE its -delete / -exec, ' +
-                'in the same -o branch, instead. A .git directory holds the unpushed commits, stashes and reflog: if the user ' +
-                'wants it gone, they run that themselves.\n' + submoduleRoute(parsed),
-        };
-    };
+    const shellDir = path.resolve(payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd());
+    const read = reader().gitText(powershell ? rawCommand.replace(/\\/g, '\\\\').replace(/`([\s\S])/g, '\\$1') : rawCommand, shellDir) as GitRead;
+    const wipeOf = (): Wipe | null => wipeReason(rawCommand, powershell, read, payload);
     const withWipe = (text: string): string =>
     {
         let wipe;
-        try { wipe = wipeReason(); }
+        try { wipe = wipeOf(); }
         catch { return text; } // a failed rm read keeps the lesser harm's own ask, never lets the call through
         if (!wipe) return text;
         if (wipe.detail) global.BLOCK_DETAIL = wipe.detail;
-        return `${wipe.text.replace(/\n?$/, '\n')}And ${text.replace(/^BLOCKED: |^Blocked: /, '')}`;
+        return joined(wipe.text, text);
     };
-    marketplaceGate(rawCommand);
-    marketplaceGate(read.command);
-    const losses: Loss[] = [];
-    const budget = reader().newRun().budget;
-    const overCap: GitCall[] = []; // the destructive calls past the cap: read conservatively below
-    const gitIn = (gitCwd: string): GitRun => (argv) => execFileSync(...gitSafe(argv, { cwd: gitCwd, timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C' } })).toString();
-    // An abort earlier in the command, of an operation really in progress in that repo (its state file is there now),
-    // keyed by the repo's top level - the reset after it is judged without that operation's rows (readLoss).
-    const ABORTS: Record<string, string[]> = { merge: ['MERGE_HEAD'], 'cherry-pick': ['CHERRY_PICK_HEAD'], revert: ['REVERT_HEAD'], rebase: ['rebase-merge', 'rebase-apply'], am: ['rebase-apply'] };
-    const aborted: Set<string | null> = new Set();
-    const topOf = (gitCwd: string): string | null => { try { return gitIn(gitCwd)(['rev-parse', '--show-toplevel']).trim(); } catch { return null; } };
-    // A pathspec variable the same command assigned a LITERAL before the call is that literal (hooks review 2026-10-16,
-    // sessions 5e550114 and 5e550113: `F=src/big.ts; sed -i ... $F; npm test; git checkout -- $F` was judged as the whole
-    // tree and named a dirty file the command never touched). A loop or `read` variable, a `$(...)` value and an unset
-    // name stay unknowable - the whole tree.
-    const argvOf = (call: GitCall): string[] => (call.argv || []).map((a: string) => (!/\$/.test(a) || !read.literalAt ? a : a.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m: string, br: string | undefined, bare: string | undefined) =>
+
+    // over the shared reader's text too, which joins every carried script (`bash -c '...'`)
+    if (unscopedMarketplace(rawCommand) || unscopedMarketplace(read.command))
     {
-        const name = ((br || bare) as string);
-        if (new RegExp(`\\bfor\\s+${name}\\b|\\bread\\b[^;&|\\n]*\\b${name}\\b|\\b${name}\\+=`).test(read.command)) return m;
-        const v = read.literalAt(name, call.at);
-        return v === null || v === '' ? m : v;
-    })));
-    for (const call of read.calls)
-    {
-        const verb = call.sub;
-        if (verb && ABORTS[verb] && (call.argv || []).includes('--abort'))
-        {
-            const gitCwd = read.callDir(call);
-            try
-            {
-                const run = gitIn(gitCwd);
-                const top = topOf(gitCwd);
-                if (top && ABORTS[verb].some((n) => fs.existsSync(path.resolve(gitCwd, run(['rev-parse', '--git-path', n]).trim())))) aborted.add(top);
-            }
-            catch { /* no repo, no operation - nothing changes */ }
-            continue;
-        }
-        if (!verb || !LOSS_VERBS.has(verb)) continue; // `git add`, `git status`, `git log`: nothing to lose, no git spawned
-        if (!budget.judge()) { overCap.push(call); continue; }
-        const gitCwd = read.callDir(call);
-        // argv, never a shell string: the pathspec used to be single-quoted into an execSync line, and on
-        // win32 that line runs through cmd.exe, where a single quote is a literal character - git was
-        // asked about a file named 'seed.txt' with the quotes, found it clean, and `git restore <dirty
-        // file>` passed on every Windows install (measured: the release CI's windows job). stdio: git's
-        // own stderr is CAPTURED - inherited, a non-repo path printed `fatal: not a git repository` to the
-        // user on a call this gate then PASSED. LC_ALL=C: the dry runs are read by their English words.
-        const run = gitIn(gitCwd);
-        const isRev = (w: string) =>
-        {
-            if (!w || w.startsWith('-')) return false;
-            try { run(['rev-parse', '--verify', '--quiet', `${w}^{tree}`]); return true; }
-            catch { return false; }
-        };
-        const plan = gitPlan(verb, argvOf(call), isRev);
-        if (!plan) continue;
-        // A git that cannot answer (not a repo, git absent) is no loss; one that timed out is no answer, and refuses with a retry.
-        try { losses.push(...readLoss(plan, run, aborted.size > 0 && aborted.has(topOf(gitCwd))).map((l) => ({ ...l, cwd: gitCwd }))); }
-        catch (e) { refuseTimedOut(e, payload); if (gitOverflowed(e)) losses.push({ kind: 'tree', rows: ['git printed more than the guard reads - not judged'], named: false }); }
-    }
-    // Past the cap each call is still read as one whole-tree discard where it runs - and now ALSO by its own plan when
-    // that is no tree plan: the whole-tree read counts no untracked file and reads no stash, so 48
-    // judged calls then `git clean -fd` or `git stash clear` passed (audit 2026-10-08, replayed). A plan is read from the
-    // argv alone (no rev lookup - a checkout's word is a path, judged as the whole tree anyway), once per directory and
-    // kind, at most OVER_CAP_READS of them; past that the rest is a loss nobody read, never let through.
-    const OVER_CAP_READS = 16;
-    const unread = (why: string) => losses.push({ kind: 'tree', rows: [why], named: false });
-    const overCapRead = (plan: Plan, gitCwd: string, seen: Set<string>) =>
-    {
-        const key = `${gitCwd}|${plan.kind}|${plan.kind === 'tree' ? '' : JSON.stringify(plan)}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        if (seen.size > OVER_CAP_READS) { if (seen.size === OVER_CAP_READS + 1) unread(`more distinct git calls than the guard reads (${OVER_CAP_READS}) - not judged`); return; }
-        try { losses.push(...readLoss(plan, gitIn(gitCwd))); }
-        catch (e) { refuseTimedOut(e, payload); if (gitOverflowed(e)) unread('git printed more than the guard reads - not judged'); }
-    };
-    const seenOverCap: Set<string> = new Set();
-    for (const call of overCap)
-    {
-        const gitCwd = read.callDir(call);
-        overCapRead({ kind: 'tree', paths: [], target: undefined }, gitCwd, seenOverCap);
-        let own = null;
-        try { own = gitPlan((call.sub as string), argvOf(call), () => false); } catch { own = null; }
-        if (own && own.kind !== 'tree') overCapRead(own, gitCwd, seenOverCap);
-    }
-    // Text the reader could not read (an alias git cannot answer, a subcommand xargs supplies, text past the scan budget
-    // that names git) is judged as a whole-tree discard where the shell runs, as the scan budget promises
-    // (hook-prelude.mts SCAN_LIMITS: 'never let through') - it passed unjudged before (audit 2026-10-08).
-    if (read.unreadAt >= 0)
-    {
-        const gitCwd = path.resolve(payload.cwd || root);
-        overCapRead({ kind: 'tree', paths: [], target: undefined }, gitCwd, seenOverCap);
+        global.BLOCK_DETAIL = { branch: 'marketplace-remove-unscoped' };
+        blockCall(payload, 'route', withWipe(MARKETPLACE_TEXT), MARKETPLACE_ROUTE);
     }
 
-    // A worktree removed over uncommitted work is that work discarded (guard-catastrophic-rm-trees.mts). With that module
-    // missing, broken, empty or throwing, nothing can read what a worktree holds: a forced `git worktree remove` and a
-    // recursive `rm` whose own word is a folder holding a `.git` file ask, and a removal is told the check did not run.
-    let trees: typeof import('./guard-catastrophic-rm-trees.mts') | null = null;
-    let removals: Loss[] = [];
-    try
-    {
-        trees = require('./guard-catastrophic-rm-trees.mts') as typeof import('./guard-catastrophic-rm-trees.mts');
-        removals = trees.removalLosses(read, argvOf, path.resolve(payload.cwd || root));
-    }
-    catch
-    {
-        trees = null;
-        const forced = read.calls.some((c) => c.sub === 'worktree' && argvOf(c)[0] === 'remove' && argvOf(c).some((w) => FORCED_RE.test(w)));
-        removals = forced ? [{ kind: 'tree', rows: ['a forced worktree removal, and what it holds cannot be checked'], named: true }] : [];
-        const { recursive, holdsTree } = rmOfTrees(read, path.resolve(payload.cwd || root));
-        if (holdsTree) removals.push({ kind: 'tree', rows: ['a recursive removal of a worktree, and what it holds cannot be checked'], named: true });
-        if (recursive || read.calls.some((c) => c.sub === 'worktree' && argvOf(c)[0] === 'remove'))
-            process.stderr.write('alfred-code guard-catastrophic-rm: the worktree check did not run (guard-catastrophic-rm-trees.mts did not load).\n');
-    }
-    // ONE block for the whole command: the losses grouped by what they destroy, every row named.
-    const groupsOf = (list: Loss[]): Map<string, Group> =>
-    {
-        const groups: Map<string, Group> = new Map();
-        for (const l of list)
-        {
-            if (!l.rows.length) continue;
-            const g = groups.get(l.kind) || { kind: l.kind, rows: [], named: true };
-            for (const r of l.rows) if (!g.rows.includes(r)) g.rows.push(r);
-            g.named = g.named && Boolean(l.named);
-            groups.set(l.kind, g);
-        }
-        return groups;
-    };
+    // A discard is the same class as a recursive rm - the working tree is the only copy, and no reflog entry brings it back.
+    const { losses, whole } = readDiscards(read, shellDir, (error) => refuseTimedOut(error, payload));
+    const { removals, cleared } = readRemovals(read, shellDir);
     const discards = groupsOf(losses);
-    const groups = groupsOf([...losses, ...removals]);
     // One discard or stash call alone, read whole: a ref the same command moves first is not the ref judged (review F4).
     // A loop or xargs runs one call many times (re-review N4).
-    const whole = overCap.length === 0 && read.unreadAt < 0 && !LOOPED_RE.test(read.command || rawCommand);
+    const alone = whole && !LOOPED_RE.test(read.command || rawCommand);
     const calls = read.calls.filter((c) => c.sub && (LOSS_VERBS.has(c.sub) || c.sub === 'stash') && !stashRead(c)).length;
-    if ((discards.size && !discardConsented(payload, [...discards.values()], losses, gitIn, whole && calls === 1))
-        || (removals.length && !trees?.removalCleared(payload, removals, whole && calls === 0 && removals.length === 1)))
-    {
-        const kinds = [...groups.values()];
-        const entries = (n: number) => `entr${n === 1 ? 'y' : 'ies'}`;
-        const unseenOnly = (g: Group) => g.rows.every((r) => r.startsWith('!! '));
-        // The prompt shows the first sentence alone, so the names of the unseen files stand in it.
-        const head = (g: Group) =>
-        {
-            if (g.kind === 'stash') return `this destroys ${g.rows.length} stash ${entries(g.rows.length)}: 'drop' deletes the stash ${entries(g.rows.length)}, and ${g.rows.length === 1 ? 'its' : 'their'} changes are gone.\nA dropped stash leaves no reflog entry to recover it from.`;
-            const where = g.named ? 'the path(s) this command names' : 'the working tree';
-            const unseen = g.rows.filter((r) => r.startsWith('!! ')).map((r) => r.slice(3)).join('; ');
-            if (unseenOnly(g)) return `this deletes ${unseen} under ${where}, and git keeps no copy of them.`;
-            return `this ${unseen ? `deletes ${unseen} and ` : ''}discards uncommitted work in ${g.rows.filter((r) => !r.startsWith('!! ')).length} file(s) under ${where}, and there is\nno reflog for a working tree - once it is gone it is gone.`;
-        };
-        // The '!!' rows of a removal go first, so no cut of the list loses them.
-        const body = kinds.map((g, k) => `${k ? 'And ' : 'Blocked: '}${head(g)}\n` +
-            [...g.rows].sort((a, b) => Number(b.startsWith('!! ')) - Number(a.startsWith('!! '))).slice(0, 10).map((r) => `  ${r}`).join('\n') +
-            (g.rows.length > 10 ? `\n  ... and ${g.rows.length - 10} more` : '')).join('\n');
-        const one = kinds.length === 1 ? (kinds[0] as Group).kind : '';
-        const onlyUnseen = one === 'tree' && unseenOnly(kinds[0] as Group);
-        const keep = one === 'stash' ? 'Keep the stash instead: leave it, or `git stash apply` it first.'
-            : onlyUnseen ? 'Keep them instead: copy them out of the worktree first - `git stash -u` leaves ignored files behind.'
-            : one === 'tree' ? 'Keep the work instead: `git stash -u`, or commit it.'
-                : 'Keep it all instead: run none of it; `git stash -u` or commit the work first.';
-        const narrow = one === 'stash' ? 'Narrow it: drop ONE named entry instead of every one.\n'
-            : groups.has('tree') && !onlyUnseen ? 'Narrow it: name the ONE file to revert instead of the whole tree.\n' : '';
-        blockCall(payload, 'critical', withWipe(
-            body +
-            `\nA house rule enforced here, no prose copy to consult - same class as the recursive-rm gate in this file.` +
-            `\n${keep}\n` + narrow +
-            `Reverting these files with Edit or Write instead is the same discard. A line this session added itself - a debug\n` +
-            `probe, a temporary log - is not that work: take out only those lines with Edit and leave the rest.\n`));
-    }
+    if ((discards.size && !discardConsented(payload, [...discards.values()], losses, alone && calls === 1))
+        || (removals.length && !cleared(payload, removals, alone && calls === 0 && removals.length === 1)))
+        blockCall(payload, 'critical', withWipe(lossText(groupsOf([...losses, ...removals]))));
 
-    // PowerShell carries no `sh -c` script, and its Windows roots (`C:\`) must reach the target test as written - with
-    // every backslash read as the path separator it is there (its escape is the backtick): `.\`, `.\*` and `..\` kept
-    // the backslash and named no catastrophic target, so `Remove-Item -Recurse -Force .\` passed (audit 2026-10-08).
-    const wipe = wipeReason();
+    const wipe = wipeOf();
     if (!wipe)
     {
         process.exit(0);

@@ -6,11 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { parseSelection, renderAreas } from '../scripts/status-tables-command.mts';
-import { generalLines, generalRows } from '../scripts/status-tables-general-rows.mts';
-import type { GeneralInput, PlansRead, WorkspaceRead } from '../scripts/status-tables-general-types.mts';
+import { generalLines, generalRows } from '../scripts/status-tables/general-rows.mts';
+import type { Ctx, GeneralInput, PlansRead, WorkspaceRead } from '../scripts/status-tables/types.mts';
 import type { Runner } from '../scripts/variables-env.mts';
-import { agentsRow } from '../scripts/status-tables-general.mts';
-import type { Ctx } from '../scripts/status-tables-context.mts';
+import { agentsRow } from '../scripts/status-tables/general.mts';
 import { BROKEN_LOCAL, UNREAD_TEAM, YOURS_UNKNOWN, layTeam, localText, teamText } from './agents-mine-fixture.mts';
 
 const REPO = path.join(import.meta.dirname, '..');

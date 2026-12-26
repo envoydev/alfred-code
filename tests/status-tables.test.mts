@@ -11,8 +11,8 @@ import test from 'node:test';
 import { buildFixture, fixtureEnv, goldenPath, heldName, normalize, stripCitations, stubRunner, type Fixture, type FixtureName, type VariableFormat } from './command-scripts-fixture.mts';
 import { POSIX_ONLY } from '../scripts/seed-sandbox.mts';
 import { parseAreas, renderAreas } from '../scripts/status-tables-command.mts';
-import { makeCtx } from '../scripts/status-tables-context.mts';
-import { oneClause } from '../scripts/status-tables-report.mts';
+import { makeCtx } from '../scripts/status-tables/context.mts';
+import { oneClause } from '../scripts/status-tables/report.mts';
 import type { Runner } from '../scripts/variables-env.mts';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'scripts', 'status-tables.js');

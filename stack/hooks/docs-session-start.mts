@@ -6,16 +6,16 @@ import path from 'path';
 import { docsSessionState } from './docs-session-state.mts';
 import type { Docs, HookInput, State } from './docs-session-types.mts';
 import { layout } from './docs-session-base.mts';
-import { HOOK_BUDGET_MS, LEGACY_DOCS_ROOT, READ } from './docs-session-constants.mts';
+import { HOOK_BUDGET_MS, LEGACY_DOCS_ROOT, OS_LITTER, READ } from './docs-session-constants.mts';
 import { budgetLeft, docsOff, docsRootEnv, gateOf, gitAnswered, gitSafe, gitTimeout, phase, saveState, toPosix } from './docs-session-store.mts';
 import { docsLogFile, emit, log, orientation, workspaceDocsLines } from './docs-session-record.mts';
-import { durableDocFiles } from './docs-session-ledger.mts';
-import { blockRow } from './docs-session-writes.mts';
+import { durableDocFiles } from './docs-session-domains.mts';
+import { blockRow } from './docs-session-block.mts';
 const COMPACT_NOTE_IDS = 6;
 // The merged branches named in the start block, and the ids and conflicts named per branch: six, then a count, as the
 // block's other lists are cut (audit 2026-10-20, the hooks track's minor list).
 const MERGED_NAMED = 6;
-// THE TIME BUDGET (card items 1, 2 and 9, 2026-11-23): Claude Code cancels this hook at its 10s timeout and drops all it
+// THE TIME BUDGET (card items 1, 2 and 9, 2026-11-23): Claude Code cancels this hook at its row's timeout and drops all it
 // would have said. On the events it runs as its own process, git work stops at HOOK_BUDGET_MS from the process start -
 // node's own start included - and the start block goes out without the git-derived lines. A run past SLOW_MS, or one the
 // budget cut, writes one probe row naming this script, the event and where the time went, since a cancelled hook leaves
@@ -134,7 +134,6 @@ export function slowRow() {
 // litter is touched: one doc, one other entry or one file git tracks there leaves all of it where it is.
 const STATE_DIRS = new Set(['flow', 'hook-blocks', 'history', 'tools-usage']);
 const STATE_FILES = new Set(['docs-log.jsonl']);
-const OS_LITTER = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
 export function sweepStrandedRoot(root: string): number | null {
   const from = path.resolve(root, LEGACY_DOCS_ROOT);
   const to = path.resolve(root, docsRootEnv());

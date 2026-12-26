@@ -1,10 +1,11 @@
 // guard-fresh-session-start-base.mts - the module bindings of guard-fresh-session-start-command.mts (each is a `require` of a module the cache holds once, so its value is the
-// same on every load and the part keeps no per-run state) and the helpers of the PreCompact paths, which read the cell (R2 of the file-splits plan).
+// same on every load and the part keeps no per-run state), the project's paths and the two numbers every offer reads, which read the cell.
 import { createRequire } from 'node:module';
 import nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { REOFFER_GROWTH_FALLBACK } from './guard-fresh-session-start-constants.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
-import type { Layout } from './guard-fresh-session-start-types.mts';
+import type { Layout, Usage } from './guard-fresh-session-start-types.mts';
 const require = createRequire(import.meta.url);
 export const ENTRY_FILE = fileURLToPath(new URL('./guard-fresh-session-start.js', import.meta.url));
 // A copy route without the permissions module leaves the contract's permissions line out; the guard itself still loads.
@@ -20,20 +21,15 @@ try { layout = require('./layout.mts') as Layout; } catch { /* an older copy rou
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(guardFreshSessionStartState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 export const docsRootEnv = () => guardFreshSessionStartState.envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
-// PreCompact: the last moment the whole transcript is still there. Write what a resume needs to
-// <data root>/state/sessions/COMPACT-STATE-<session> - one per session, so a parallel session's PreCompact never
-// overwrites it (loading audit 2026-10-21 G10) - the live plan file, the open flows, the open flow stamps with their ages, the files this session wrote
-// (from docs-session's per-actor attribution state) - with no model call; the SessionStart `compact`
-// injection below points at it. Never blocks a compaction: every failure only leaves a line out.
+/** The project this call belongs to. */
 export const projectRoot = () => process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+/** The pre-2.8.0 state folder. */
 export const legacyFlow = () => nodePath.resolve(projectRoot(), docsRootEnv(), 'flow');
+// One snapshot per session, so a parallel session's PreCompact never overwrites it (loading audit 2026-10-21 G10).
 export const COMPACT_NAME = () => `COMPACT-STATE-${String(guardFreshSessionStartState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80)}`;
 export const COMPACT_STATE = () => (layout ? layout.statePath(projectRoot(), 'sessions', COMPACT_NAME()) : nodePath.join(legacyFlow(), COMPACT_NAME()));
-export const FILES_SHOWN = 50;
-// The idle compaction's line (fresh-session.mts idleCompaction): no full context caused it, so nothing is offered. Claude
-// Code compacts an idle conversation only while it is on the one-hour cache (code.claude.com/docs/en/prompt-caching,
-// 'Compacting the conversation'), so this line and the idle-gap offer's one-hour wait (U16) meet the same gap: the
-// compaction comes first, and the offer reads no context past it.
-export const IDLE_NOTE = "This session was compacted while idle - Claude Code's idle compaction, which runs on the one-hour prompt cache "
-  + 'about an hour after the last reply, before that cache expired - not because the context filled up, so no fresh session is offered. '
-  + 'Continue the work from the summary.';
+/** The tokens a reply's request carried: the context the session held then, 0 with no usage. */
+export const carryOf = (usage: Usage | null | undefined): number => (usage
+  ? (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.input_tokens || 0) : 0);
+/** How far the carry must grow before an offer is made again (fresh-session.mts REOFFER_GROWTH). */
+export const reofferGrowth = (): number => Number(guardFreshSessionStartState.fresh.REOFFER_GROWTH) || REOFFER_GROWTH_FALLBACK;

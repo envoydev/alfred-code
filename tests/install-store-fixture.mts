@@ -48,7 +48,7 @@ export const bare = (text: string) => text.split('\n').filter((l) => !/^installe
 // Workspace stage 3, Task 4: the joined child. `ws` is a plain folder (no repository, so every kind is linkable) holding
 // the root, and `ws/api` a child below it in its own repository; every run is at local scope. A step: { at, act, sel, args, before(ws), after(ws) }.
 export const KID_SEL = 'skill javascript\nrule alfred-security\n';
-// A joined child is its own repository (workspace.js joinVerdict refuses a same-repository or a plain folder).
+// A joined child is its own repository (workspace-tree.mts joinVerdict refuses a same-repository or a plain folder).
 export const gitInit = (dir: string): void => { fs.mkdirSync(dir, { recursive: true }); execCommand('git', ['init', '-q', dir]); };
 // A step of `child`: where it runs (`at`), what (`act`), its selection, env and flags, a hook before the run and what it answers after.
 export interface ChildStep<Answer>

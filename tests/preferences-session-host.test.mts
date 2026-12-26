@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as layoutLib from '../stack/hooks/layout.mts';
-import * as preferencesHook from '../stack/hooks/preferences-session-command.mts';
+import { hostLines } from '../stack/hooks/preferences-session-push.mts';
 import { ARCHITECTURE, HOOK, HOOKS, PERSONAL, PERSONAL_PREFS, bash, codeDoc, denied, edit, entry, handed, memoryLine, out, pre, project, pushed, reason, seatStart, sid, start, typed, type Payload, type Project } from './preferences-session-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -20,7 +20,6 @@ delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never 
 // The always-on navigation rule carried the Windows Git Bash line into every macOS / Linux session and the zsh lines into
 // every bash one. The hook appends only this host's own, keyed on process.platform and $SHELL, at every session and seat
 // start. Each case below mocks one host.
-const { hostLines } = preferencesHook;
 const WIN_LINE = /^- On Windows \(Git Bash\): pass a `\/tmp\/x` path to native `node` through `cygpath -w`/m;
 const ZSH_LINE = /^- zsh aborts the WHOLE command on an unmatched bare path glob/m;
 const SPLIT_LINE = /^- zsh never word-splits `\$VAR`/m;

@@ -13,7 +13,9 @@ export const EXCLUDE_COMMENT = '# alfred-code: session-inspector status files';
 export const EXCLUDE_DEADLINE_MS = 8000;
 export const DAY_MS = 86400000;
 export const PRUNE_NAME = /^[A-Za-z0-9_-]{1,128}\.json(?:\.\d+\.tmp)?$/;
+// The status folder an older release wrote, from its base.
 export const STATUS_PARTS = ['.claude', 'session-inspector', 'status'];
+// The status folder in the data root.
 export const STATUS_FOLDER_PARTS = Object.freeze(['state', 'sessions', 'status']);
 // The reader gate (status-file-root design, Part 2): the mod that reads the file, under either name, in any marketplace.
 export const READER_PLUGIN_RE = /^(alfred-mods|session-inspector)@/;
@@ -42,6 +44,18 @@ export const POLICY_OFF_VALUE = '1';
 // session leaves one (an unchanged file only has its time moved once past 24 hours) - and the root's exclude line.
 export const SWEEP_ROOT_MIN_AGE_MS = 25 * 3600 * 1000;
 export const ROOT_FORM_LINE = '/.claude/session-inspector/status/';
+// The exclude line of a base below the top of its work tree, that base captured.
+export const BASE_FORM_RE = /^\/(.+)\/\.claude\/session-inspector\/status\/$/;
+// The most one git call of the exclude check takes, and what opens a work tree's line in `git worktree list --porcelain`.
+export const EXCLUDE_GIT_MS = 1500;
+export const WORKTREE_LEAD = 'worktree ';
+// The list of the bases an older release wrote under, and the most of it that is read: 32 entries are a few KB.
+export const LIST_FILE = 'status-folders.json';
+export const LIST_MAX = 64 * 1024;
+// A control character in a path would break the exclude line apart, and a file the exclude cannot cover is never written.
+export const CONTROL_RE = /[\u0000-\u001f\u007f]/;
+// The starts that print the modes line: a compaction prints none.
+export const MODES_SOURCES: readonly unknown[] = Object.freeze(['startup', 'resume', 'clear']);
 
 // The engines, each loaded on first use: an unchanged prompt pays one small file read, never fresh-session's load.
 export const ENGINE_FILES: Record<EngineName, string> = { fresh: './fresh-session.mts', prelude: './hook-prelude.mts', history: './history-command.mts', layout: './layout.mts', planStatus: './plan-status-command.mts' };

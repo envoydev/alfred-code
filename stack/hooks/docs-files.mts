@@ -1,16 +1,15 @@
 // docs-files.mts - which sections cover a path, which are stale and what the orientation block says. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
-import { CAPTURE_FILES_MAX, COVERLESS_DOMAINS, COVERLESS_SHAS, FRESH_FOLD_MS, NARROW_CAP_MIN_FILES, NARROW_CAP_SHARE, PROMOTED_TAIL, PROVISIONAL, globRe, key, matches, safeRead } from './docs-base.mts';
-import type { NamingHit, Section, StaleRow } from './docs-base.mts';
+import { ADDED_DIFF_MS, CAPTURE_FILES_MAX, COVERLESS_DOMAINS, COVERLESS_SHAS, FRESH_FOLD_MS, MEMBER_DEPTH_MAX, NARROW_CAP_MIN_FILES, NARROW_CAP_SHARE, PROMOTED_TAIL, PROVISIONAL, SCORED_CHARS_MIN, STAMP_ORDER_MS, STAMP_SHA_MIN, STAMP_TREE_MS, UNREAD_DIRS } from './docs-constants.mts';
+import { globRe, key, matches, parseJson, safeRead } from './docs-base.mts';
+import type { NamingHit, Section, StaleRow } from './docs-types.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { narrowestFirst, tokens } from './docs-sections.mts';
 import type { DocsCtx } from './docs-ctx.mts';
 import { git } from './docs-repo.mts';
-import { allSections } from './docs-write.mts';
-import { recomputed } from './docs-watch.mts';
-import { fileDomain } from './docs-versioning.mts';
-import { porcelainPaths } from './docs-read.mts';
+import { fileDomain, recomputed } from './docs-versioning.mts';
+import { allSections, porcelainPaths } from './docs-read.mts';
 
 function repoFiles(ctx: DocsCtx): string[] {
   if (ctx.FILES) return ctx.FILES;
@@ -106,7 +105,7 @@ function whereAmong(ctx: DocsCtx, current: Section[], paths: string[], limit: nu
         const n = (lower[i] as { head: string, body: string }).body.split(t).length - 1;
         hits += n;
         // Density, not count: a 60k-char review log mentioning a word twelve times is not about it.
-        score += (weight[t] * n * 1000) / Math.max(s.chars, 600);
+        score += (weight[t] * n * 1000) / Math.max(s.chars, SCORED_CHARS_MIN);
         if ((lower[i] as { head: string, body: string }).head.includes(t)) score += 5 * weight[t];
       }
       return { ...s, score, hits };
@@ -173,12 +172,12 @@ export function verifyBlock(ctx: DocsCtx): string[] {
   for (const m of block.matchAll(/(\d+)\s+[\w-]+(?:\s+[\w-]+){0,3}\s+in\s+`?([\w./-]+\.json)`?/gi)) {
     const [, claimed = '', file = ''] = m;
     let json;
-    try { json = JSON.parse(fs.readFileSync(path.join(ctx.ROOT, file), 'utf8')); } catch { problems.push(`counts entries in a file that cannot be read: ${file}`); continue; }
+    try { json = parseJson(fs.readFileSync(path.join(ctx.ROOT, file), 'utf8')); } catch { problems.push(`counts entries in a file that cannot be read: ${file}`); continue; }
     // Only the file's own top-level lists count: a doc counts codes, not the parameters inside each code.
     const lists = (Array.isArray(json) ? [json] : Object.values(json)).filter(Array.isArray);
     const arrays = lists.map((l) => l.length);
     const uniques = lists.flatMap((l) => {
-    const byKey: Record<string, Set<string>> = {};
+      const byKey: Record<string, Set<string>> = {};
       for (const row of l.filter((x) => x && typeof x === 'object')) for (const [k, v] of Object.entries(row)) if (typeof v === 'string') (byKey[k] ||= new Set()).add(v);
       return Object.values(byKey).map((set) => set.size);
     });
@@ -196,7 +195,7 @@ function allFiles(ctx: DocsCtx): string[] {
     let entries = [];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
-      if (/^(node_modules|bin|obj|\.git|dist|\.claude)$/.test(e.name)) continue;
+      if (UNREAD_DIRS.test(e.name)) continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) walk(path.join(dir, e.name), r);
       else out.push(r);
@@ -220,9 +219,10 @@ export function outgrownFiles(ctx: DocsCtx, section: Section) {
   });
 }
 
-// The stamp for a section written now: HEAD, plus the covered files that are changed but not committed yet.
+// The stamp for a section written now: HEAD, plus the covered files that are changed but not committed yet. The length of
+// the hash is asked for: a repository whose core.abbrev is below it wrote a stamp no reader here takes for one.
 export function captureStamp(ctx: DocsCtx, covers: string[]) {
-  const head = git(ctx, ['rev-parse', '--short', 'HEAD']);
+  const head = git(ctx, ['rev-parse', `--short=${STAMP_SHA_MIN}`, 'HEAD']);
   if (!head) return '';
   const withList = porcelainPaths(ctx).filter((f) => covers.length && matches(covers, f)).slice(0, CAPTURE_FILES_MAX)
     .map((f) => `${f}=${fs.existsSync(path.join(ctx.ROOT, f)) ? (git(ctx, ['hash-object', f]) || '').slice(0, 12) : '-'}`);
@@ -231,8 +231,8 @@ export function captureStamp(ctx: DocsCtx, covers: string[]) {
 function addedSince(ctx: DocsCtx, sha: string) {
   if (!ctx.ADDED.has(sha)) {
     const own = [ctx.DOCS_ROOT, path.dirname(ctx.DOCS_ROOT)].map((d) => path.relative(ctx.ROOT, d).split(path.sep).join('/')).filter((d) => d && !d.startsWith('..'));
-    const out = git(ctx, ['diff', '--name-only', '--relative', '--diff-filter=A', sha, 'HEAD'], { timeout: 1200 });
-    const tree = out === null ? null : git(ctx, ['ls-tree', '--name-only', sha], { timeout: 500 });
+    const out = git(ctx, ['diff', '--name-only', '--relative', '--diff-filter=A', sha, 'HEAD'], { timeout: ADDED_DIFF_MS });
+    const tree = out === null ? null : git(ctx, ['ls-tree', '--name-only', sha], { timeout: STAMP_TREE_MS });
     const had = new Set(tree === null ? [] : tree.split('\n').filter(Boolean));
     ctx.ADDED.set(sha, tree === null ? [] : (out as string).split('\n').filter(Boolean)
       .filter((f) => !own.some((d) => f === d || f.startsWith(`${d}/`)) && f.includes('/') && !had.has((f.split('/')[0] as string))));
@@ -243,7 +243,7 @@ function coverlessOutgrown(ctx: DocsCtx, secs: Section[]): StaleRow[] {
   const cand = secs.filter((s) => s.stamp && !s.covers.length && !COVERLESS_DOMAINS.has(fileDomain(ctx, s.file)));
   const shas = [...new Set(cand.map((s) => s.stamp))];
   if (!shas.length) return [];
-  const order = git(ctx, ['rev-list', '--no-walk', '--ignore-missing', ...shas], { timeout: 1000 });
+  const order = git(ctx, ['rev-list', '--no-walk', '--ignore-missing', ...shas], { timeout: STAMP_ORDER_MS });
   if (order === null) return [];
   const newest = order.split('\n').filter(Boolean).slice(0, COVERLESS_SHAS);
   const full = (sha: string) => newest.find((h) => h.startsWith(sha));
@@ -257,7 +257,7 @@ export function stale(ctx: DocsCtx): StaleRow[] {
 export const orientationState = (ctx: DocsCtx) => (!fs.existsSync(ctx.BLOCK_FILE) ? 'none' : PROVISIONAL.test(safeRead(ctx.BLOCK_FILE)) ? 'provisional' : 'captured');
 // W4.1: the joined members below `start`, each { root, rel } with `rel` from `start` - read from the workspace records, a
 // child counting only when its own chain points back (rule N1: workspaceChain lists `start` among its members, so a record
-// that does not point back, an ignored child or a missing stamp is no member). Nested members are walked, at most 8 deep.
+// that does not point back, an ignored child or a missing stamp is no member). Nested members are walked, at most MEMBER_DEPTH_MAX deep.
 // No layout engine beside this one, the workspace switch at 0 or any failure reads as no member.
 export async function memberRoots(start: string): Promise<{ root: string, rel: string }[]> {
   try {
@@ -267,7 +267,7 @@ export async function memberRoots(start: string): Promise<{ root: string, rel: s
     const out: { root: string, rel: string }[] = [];
     const seen = new Set([chain.pathKey(start)]);
     const walk = (dir: string, depth: number): void => {
-      if (depth > 8) return;
+      if (depth > MEMBER_DEPTH_MAX) return;
       for (const c of chain.wsRead(chain.wsDir(chain.wsReal(dir), process.env)).view.children) {
         const child = path.resolve(dir, ...c.split('/'));
         const id = chain.pathKey(child);

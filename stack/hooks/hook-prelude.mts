@@ -3,7 +3,7 @@
 //
 // The gates every stack hook runs before it does anything, kept in ONE file because a copy
 // of the same twelve lines inlined in every hook is a chance to drift per hook. The hooks already reach
-// siblings this way (`require('./layout.mts')`, `model-windows.json` through `import.meta.dirname`), so this is
+// siblings this way (an import of a file beside them, `model-windows.json` through `import.meta.dirname`), so this is
 // the established shape rather than a new one.
 //
 // GATE 1 - ALFRED_CODE_HOOKS_OFF. A csv of hook names a project does not want. It replaces the
@@ -53,7 +53,7 @@
 // Every gate FAILS OPEN. A hook that cannot read the settings file, or reads junk, runs normally: a
 // guard that goes silent on a malformed file is a guard an attacker turns off by corrupting a file.
 import { layout } from './hook-prelude-layout.mts';
-import type { Blockable, Env, ModeFlags, Payload } from './hook-prelude-constants.mts';
+import type { Blockable, Env, ModeFlags, Payload } from './hook-prelude-types.mts';
 import { envOf } from './hook-prelude-gates.mts';
 import { autoRunFor } from './hook-prelude-modes.mts';
 
@@ -97,23 +97,38 @@ export function compactCause(input?: Payload | null, env: Env = process.env, fla
     catch { return ''; }
 }
 
-// Every name this file exported before the split, re-exported from the part that now holds it.
+// The module's face: its callers name this file, whichever part holds the name.
 export { CORE_PLUGIN, PROTECTIVE, SCORING_SKILLS, MODE_LIKE_RE, safeSession } from './hook-prelude-constants.mts';
-export { yieldToCopiedTwin, useSession, writeTwinSnapshot, INSTALL_RECORDS, checkoutsOf, neverSetUp, canAsk, guardMode } from './hook-prelude-twin.mts';
-export { envOf, HOOK_PROFILES, hookProfile, profileOff, HOOK_RENAMED, hookDisabled, PART_SWITCHES, partOff } from './hook-prelude-gates.mts';
-export { switchOn, proseOf, skillCopyState, oursLoadable, SCORING_PHRASES, scoringLevel, scoringRounds, scoringEnd, scoringStall, scoringFloor,
-    scoringOutputs, scoringHeldFile, scoringNotedFile, scoringState, STACK_RE, stackNamed, PLAN_READERS, producerMarks,
+export { yieldToCopiedTwin, useSession, writeTwinSnapshot, INSTALL_RECORDS, checkoutsOf, neverSetUp } from './hook-prelude-twin.mts';
+export { canAsk, guardMode } from './hook-prelude-ask.mts';
+export { envOf, hookProfile, profileOff, hookDisabled, partOff } from './hook-prelude-gates.mts';
+export { HOOK_PROFILES, HOOK_RENAMED, PART_SWITCHES } from './hook-prelude-constants.mts';
+export { switchOn, proseOf, skillCopyState, oursLoadable, scoringLevel, scoringRounds, scoringEnd, scoringStall, scoringFloor,
+    scoringOutputs, scoringHeldFile, scoringNotedFile, scoringState, stackNamed, producerMarks,
     sweepScoringFolders } from './hook-prelude-scoring.mts';
-export { IDLE_GAP_MS, SESSION_ID_RE, idleFloor, isIdleNotice, localOnlyRow, idleByTiming, unreadable, SHORT_LIVED_MAX_S,
-    shortLivedLinks, withoutShortLived, printMode, unattended, unattendedStrict, cursorHost, ASKED_PREFIX, pushLine, GUARD_CLASSES, classOf,
-    guardLevel, awayNow, heardLately, SECRET_SHAPE, redactShapes } from './hook-prelude-host.mts';
-export { transcriptField, AWAY_AFTER_MS, userAway, harnessPrompt, ASK_TIMEOUT_RE, askTimedOut } from './hook-prelude-transcript.mts';
-export { autoRunStanding, autoLasts, approvalStamp, autoStampLive, byUser, answerSource, typedAutoEvent, autoStampVerified } from './hook-prelude-approval.mts';
-export { FLOW_FAMILY_RE, modeFlags, otherSessionLive, autoRunRefusal, autoRunFor } from './hook-prelude-modes.mts';
-export { flowEndStep, pluginWalkOf, pluginWalkNow, COMPACT_SAID, runMarkerFile, runMarkerSkill, writeRunMarker } from './hook-prelude-flow.mts';
+export { PLAN_READERS, SCORING_PHRASES, STACK_RE } from './hook-prelude-scoring-constants.mts';
+export { unreadable, printMode, unattended, unattendedStrict, cursorHost, pushLine, GUARD_CLASSES, classOf, guardLevel, awayNow, heardLately,
+    SECRET_SHAPE, redactShapes } from './hook-prelude-host.mts';
+export { IDLE_GAP_MS, SESSION_ID_RE, SHORT_LIVED_MAX_S, ASKED_PREFIX } from './hook-prelude-constants.mts';
+export { idleFloor, isIdleNotice, localOnlyRow, idleByTiming } from './hook-prelude-idle.mts';
+export { shortLivedLinks, withoutShortLived } from './hook-prelude-links.mts';
+export { transcriptField, userAway, harnessPrompt, askTimedOut } from './hook-prelude-transcript.mts';
+export { ASK_TIMEOUT_RE, AWAY_AFTER_MS } from './hook-prelude-transcript-constants.mts';
+export { autoRunStanding, autoLasts, approvalStamp, autoStampLive } from './hook-prelude-approval.mts';
+export { byUser, answerSource, typedAutoEvent } from './hook-prelude-answers.mts';
+export { autoStampVerified } from './hook-prelude-proof.mts';
+export { otherSessionLive, autoRunRefusal, autoRunFor } from './hook-prelude-modes.mts';
+export { FLOW_FAMILY_RE } from './hook-prelude-constants.mts';
+export { modeFlags } from './hook-prelude-flags.mts';
+export { pluginWalkNow, runMarkerFile, writeRunMarker } from './hook-prelude-flow.mts';
+export { COMPACT_SAID } from './hook-prelude-constants.mts';
+export { flowEndStep, pluginWalkOf, runMarkerSkill } from './hook-prelude-walk.mts';
 export { actOf, runIdOf, parkedFile, parkAct, parkedRows, parkedHeldFile, clearParked } from './hook-prelude-park.mts';
 export { verdictFields, blockVerdict, askOrBlock, blockExitCode, cursorStandDown, standDown } from './hook-prelude-verdict.mts';
 export { stopMarkerFile, stopHeldThisCycle, markStopHeld, STALE_MS, SWEEP_EVERY_MS, sweepStamp, leavesProject, sweepStale, capLog } from './hook-prelude-stop.mts';
-export { SCAN_LIMITS, scanBudget, tempRoots, gitSafe, askTimeoutMarker, toolResultOf, declinedByUser, bareSkill, reviewKind,
-    QUALITY_TOPICS, qualityParts, outcomeParts, reviewsMet, reviewsAsked, reviewsRead, REVIEW_SKILL, REVIEW_SEAT, codeReviewCall, reviewTargets, reviewCovers, briefTargets,
-    REVIEW_PROOF, reviewProof, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview, HOUSE_DASH } from './hook-prelude-review.mts';
+export { reviewTargets, reviewCovers, briefTargets, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview } from './hook-prelude-review.mts';
+export { SCAN_LIMITS, REVIEW_SKILL, REVIEW_SEAT, REVIEW_PROOF, HOUSE_DASH } from './hook-prelude-constants.mts';
+export { tempRoots, gitSafe, askTimeoutMarker } from './hook-prelude-git.mts';
+export { toolResultOf, declinedByUser } from './hook-prelude-results.mts';
+export { scanBudget } from './hook-prelude-scan.mts';
+export { bareSkill, reviewKind, QUALITY_TOPICS, qualityParts, outcomeParts, reviewsMet, reviewsAsked, reviewsRead, codeReviewCall, reviewProof } from './hook-prelude-words.mts';

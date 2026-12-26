@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { loadManifest } from '../scripts/install/manifest.mts';
 import * as selection from '../scripts/install/selection.mts';
-import { ROOT, RENAMED, skill, V21 } from './install-renames-fixture.mts';
+import { ROOT, RENAMED, V21 } from './install-renames-fixture.mts';
 
 // ---------- the table ----------
 

@@ -11,7 +11,7 @@ import { POSIX_ONLY } from '../scripts/seed-sandbox.mts';
 import { SOURCE, EXIT_REFUSED, treeHash, sandboxEnv, withNested } from '../scripts/nested-sandbox.mts';
 import * as library from '../scripts/install/library.mts';
 import * as stamp from '../scripts/install/stamp-command.mts';
-import { MARK, END } from '../scripts/install/tool-ignores.mts';
+import { MARK, END } from '../scripts/install/tool-ignores-constants.mts';
 
 const require = createRequire(import.meta.url);
 const { hashItem } = library;

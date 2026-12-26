@@ -10,10 +10,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-// Finder / Explorer litter a working-tree source can hold (release archives never do - it is untracked): never
-// copied into a project and never hashed, so it neither ships nor reads as a hand edit (audit 2026-10-08 S8).
-import { OS_LITTER } from './docs.mts';
+import { DATA_ROOT_DEFAULT } from '../../stack/mcp/data-root.mts';
 import { removePath } from './remove-path.mts';
+import { OS_LITTER } from '../../stack/hooks/docs-session-constants.mts';
 
 type Render = (rel: string, text: string) => string;
 export type Report = { keep: (label: string, name: string) => void, update: (label: string, name: string) => void, add: (label: string, name: string) => void };
@@ -159,7 +158,7 @@ export function copyLibrary({ sourceDir, skillsDir, agentsDir, rulesDir, skills 
         if (have && was && have !== was) log(`  overwriting a hand-edited copy: ${item.label} ${item.name}`);
         else if (have && !was && claims) log(`  taking over a copy the stamp did not record: ${item.label} ${item.name} - its heading or name is the stack's`);
         const via = (() => { try { return fs.lstatSync(item.dst).isSymbolicLink() && fs.realpathSync(item.dst); } catch { return null; } })();   // a link into this project's store: refresh the item there
-        if (via && via.startsWith(path.join(fs.realpathSync(path.join(item.dst, '..', '..', '..')), '.alfred', 'stack') + path.sep)) item.dst = via;
+        if (via && via.startsWith(path.join(fs.realpathSync(path.join(item.dst, '..', '..', '..')), DATA_ROOT_DEFAULT, 'stack') + path.sep)) item.dst = via;
         removePath(item.dst);
         fs.mkdirSync(path.dirname(item.dst), { recursive: true });
         if (item.file) fs.mkdirSync(item.dst, { recursive: true });
@@ -176,4 +175,3 @@ export function copyLibrary({ sourceDir, skillsDir, agentsDir, rulesDir, skills 
     }
     return out;
 }
-

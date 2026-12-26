@@ -10,31 +10,14 @@
 //     are skipped and reported; the file layers still land.
 //   - A COMMAND'S EXIT CODE IS THE ANSWER, never its output. The verify passes read files.
 import { spawn as spawnAsync, spawnSync } from 'node:child_process';
-import type { ChildProcess, ChildProcessByStdio, SpawnOptions, SpawnSyncOptions } from 'node:child_process';
+import type { ChildProcess, ChildProcessByStdio } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
-
-type Env = NodeJS.ProcessEnv;
-export type CommandOptions = SpawnSyncOptions & SpawnOptions;
-type StringCommandOptions = CommandOptions & { encoding: BufferEncoding };
-export interface CommandResult<Out extends string | Buffer = string | Buffer>
-{
-    status: number | null; signal?: NodeJS.Signals | null | undefined; stdout: Out; stderr: Out; error?: Error | undefined;
-}
-type Resolve = (cmd: string, env?: Env) => string;
-type SpawnSeam = (cmd: string, args: readonly string[], opts: CommandOptions) => CommandResult;
-type SpawnAsyncSeam = (cmd: string, args: readonly string[], opts: CommandOptions) => ChildProcess;
-interface PlanSeams { platform?: string | undefined; resolve?: Resolve | undefined }
-interface SpawnSeams extends PlanSeams { spawn?: SpawnSeam | undefined }
-interface SpawnAsyncSeams extends PlanSeams { spawn?: SpawnAsyncSeam | undefined }
-interface ToolOptions extends SpawnSeams { cwd?: string | undefined; env?: Env | undefined }
-interface LocateSeams extends PlanSeams { env?: Env | undefined }
-interface SourceOptions { repoUrl: string; tmpdir?: string }
-export type CommandPlan =
-    | { cmd: string; args: readonly string[]; opts: CommandOptions; why?: undefined }
-    | { why: string; cmd?: undefined; args?: undefined; opts?: undefined };
+// Types alone, which Node strips: a gate leg runs with this file and no neighbour (scripts/gate/leg-effects.mts copyLeg), so a value
+// it needs - STARTABLE, CMD_META - stays here too.
+import type { CommandOptions, CommandPlan, CommandResult, Env, LocateSeams, PlanSeams, SourceOptions, SpawnAsyncSeams, SpawnSeams, StringCommandOptions, ToolOptions } from './runtime-types.mts';
 
 export const lines = (text: unknown): string[] => String(text).split('\n').map((l) => l.trim()).filter(Boolean);
 
@@ -292,5 +275,3 @@ export function cloneMain({ repoUrl, tmpdir = os.tmpdir() }: SourceOptions): { d
     const rev = gitRevision(dir) || { sha: '', ref: '' };
     return { dir, sha: rev.sha, ref: rev.ref };
 }
-
-export const join = path.join;

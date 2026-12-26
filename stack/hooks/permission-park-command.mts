@@ -13,21 +13,19 @@
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import type { ParkFacts, ParkVerdict } from './permission-park-types.mts';
+import type { Env, ParkFacts, ParkVerdict, Payload } from './permission-park-types.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./permission-park.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-type Payload = Record<string, unknown>;
 type Prelude = typeof import('./hook-prelude.mts');
 type Constants = typeof import('./permission-park-constants.mts');
 type Decide = typeof import('./permission-park-decide.mts');
 type Effects = typeof import('./permission-park-effects.mts');
 type Shell = typeof import('./permission-park-shell.mts');
 
-// The answer for allow, as code.claude.com/docs/en/hooks gives it under 'PermissionRequest decision control'.
-const ALLOW_LINE = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } });
+// The answer for a park; ALLOW_LINE names the page that gives both shapes.
 const denyLine = (message: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message } } });
 
 // The scratchpad hint for a parked Bash call, else ''.
@@ -43,12 +41,12 @@ function scratchHint(payload: Payload, facts: ParkFacts | undefined): string
 
 // The one JSON line for a verdict, or '' where the prompt is left to show. A park writes its row first; the push line joins the
 // message only where the row says this is the run's first park. A sibling that does not load throws: the caller shows the prompt.
-export function answer(payload: Payload, verdict: ParkVerdict, env: NodeJS.ProcessEnv, facts?: ParkFacts): string
+function answer(payload: Payload, verdict: ParkVerdict, env: Env, facts?: ParkFacts): string
 {
+    if (verdict === 'none') return '';
+    const { ALLOW_LINE, HOOK, parkMessage } = require('./permission-park-constants.mts') as Constants;
     if (verdict === 'allow') return ALLOW_LINE;
-    if (verdict !== 'park') return '';
     const prelude = require('./hook-prelude.mts') as Prelude;
-    const { HOOK, parkMessage } = require('./permission-park-constants.mts') as Constants;
     try
     {
         const { first, act } = prelude.parkAct(payload, { guard: HOOK, cls: 'routine', reason: 'parked for the user' }, env);

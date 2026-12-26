@@ -1,31 +1,7 @@
-import fs from 'fs';
-import path from 'path';
-import type { LeftOut } from '../recs-conditions/types.mts';
+// The dependency closure of a selection, and what follows from it: unknown names, dependents and orphans. Pure.
 import { LOCKED_HOOKS } from '../install/selection-constants.mts';
+import type { Category, Closure, Graph, Layer, Orphan, Picks, Selection, SkillNode, Unknown } from './types.mts';
 
-export type Layer = 'skills' | 'agents' | 'rules' | 'hooks' | 'mcps' | 'plugins';
-export type Category = 'skill' | 'agent' | 'rule' | 'hook' | 'mcp' | 'plugin';
-/** A selection or an inventory: a list of names per layer (a layer may be absent). */
-export type Selection = Record<string, string[] | undefined>;
-/** The same, read by layer name only. */
-export type Picks = { [L in Layer]?: string[] | undefined };
-export type EvidenceCatalog = { skills?: Record<string, unknown> | undefined; mcps?: Record<string, unknown> | undefined; plugins?: Record<string, unknown> | undefined };
-type SkillNode = { mcps: string[]; plugins: string[] };
-export type GraphNode = SkillNode & { skills: string[]; agents: string[] };
-export type Graph = { rules: Record<string, GraphNode>; agents: Record<string, GraphNode>; skills: Record<string, SkillNode>; mcps?: Record<string, { skills?: string[] }> | undefined; catalog: { mcps: string[]; plugins: string[]; hooks?: string[] | undefined; dependencyPlugins?: string[] | undefined } };
-export type Closure = { skills: string[]; agents: string[]; rules: string[]; mcps: string[]; plugins: string[]; hooks: string[]; reasons: Record<string, string> };
-export type Need = { need: string; how: string; because?: string | undefined };
-export type When = { optionIncludes?: [string, string]; mcp?: string; plugin?: string; skillPrefix?: string; option?: string };
-type Prereq = { bin: string; need: string; how: string; severity?: string; init?: boolean; env?: string; when?: When; because?: string };
-/** A `manual` plan carries need and how. */
-export type ForgeCli = { action: string; need?: string | undefined; how?: string | undefined };
-export type Detected = { bins: Record<string, boolean>; envs: Record<string, boolean>; forgeCli?: ForgeCli | null | undefined };
-export type Unknown = { category: Category; name: string };
-export type Row4 = [string, string, string, string];
-type Orphan = { category: string; name: string; why: string };
-export type Recs = { always?: Record<string, string[] | undefined>; general?: (Picks & { notes?: Record<string, Record<string, string> | undefined> | undefined }) | undefined; stacks?: Record<string, Picks> | undefined };
-export type TableRow = { n: number; name: string; status: string; why: string; held: boolean };
-export type TableOptions = { raw?: Selection | undefined; recs?: Recs | null | undefined; stacks?: string[] | undefined; installed?: Selection | null | undefined; inherited?: Selection | null | undefined; orphans?: Orphan[] | undefined; evidence?: Record<string, Record<string, string> | undefined> | null | undefined; always?: Record<string, string[] | undefined> | undefined; leftOut?: LeftOut[] | undefined };
 // Expand raw = { skills?, agents?, rules?, mcps?, plugins?, hooks? } into the
 // dependency-complete set. Edges (skills never pull skills): rule -> skill/agent,
 // agent -> skill/agent (to fixpoint), then every kept skill/agent/rule -> its
@@ -91,108 +67,6 @@ export function computeClosure(graph: Graph, raw: Picks): Closure
     return { skills: sort(skills), agents: sort(agents), rules: sort(rules), mcps: sort(mcps), plugins: sort(plugins), hooks: sort(hooks), reasons };
 }
 
-// Phase 1 - always required, a miss is a hard blocker.
-export const HARD_PREREQS: Prereq[] = [
-    { bin: 'node', need: 'Node.js', how: 'install Node.js (https://nodejs.org)' },
-    { bin: 'git', need: 'git', how: 'install git' },
-    { bin: 'claude', need: 'Claude Code CLI', how: 'install Claude Code (https://code.claude.com/docs/en/setup)' },
-];
-
-// Phase 2 - only checked when 'when' matches the closed selection / options.
-// severity: 'blocker' (a kept item will not work) or 'warning' (soft/optional).
-export const SCOPED_PREREQS: (Prereq & { when: When })[] = [
-    { when: { plugin: 'csharp-lsp' }, bin: 'csharp-ls', severity: 'blocker', need: 'csharp-ls tool', how: 'dotnet tool install -g csharp-ls', init: true },
-    // The plugin is an empty package naming `typescript-language-server --stdio`; the server finds tsserver.js in the
-    // workspace's TypeScript, else in one installed beside it. TypeScript 7 ships no tsserver.js, so the install pins
-    // TypeScript 6, as typescript-language-server 6.0.2's own README does (the docs' bare `typescript` now resolves 7).
-    { when: { plugin: 'typescript-lsp' }, bin: 'typescript-language-server', severity: 'blocker', need: 'typescript-language-server', how: 'npm install -g typescript-language-server typescript@6', init: true },
-    { when: { skillPrefix: 'dotnet' }, bin: 'dotnet', severity: 'blocker', need: '.NET SDK', how: 'install the .NET SDK (https://dotnet.microsoft.com)' },
-    { when: { skillPrefix: 'csharp' }, bin: 'dotnet', severity: 'blocker', need: '.NET SDK', how: 'install the .NET SDK (https://dotnet.microsoft.com)' },
-];
-
-export function evaluatePrereqs(selection: { skills?: string[] | undefined; mcps?: string[] | undefined; plugins?: string[] | undefined }, env: Detected, options?: { forgeCli?: boolean; deferInit?: boolean; [key: string]: unknown }): { blockers: Need[]; warnings: Need[]; deferred: Need[]; ok: boolean }
-{
-    options = options || {};
-    const bins = env.bins || {};
-    const envs = env.envs || {};
-    const skills = new Set(selection.skills || []);
-    const mcps = new Set(selection.mcps || []);
-    const plugins = new Set(selection.plugins || []);
-
-    const matches = (when: When): boolean =>
-    {
-        if (when.optionIncludes && !((options[when.optionIncludes[0]] as string[] | undefined) || []).includes(when.optionIncludes[1])) return false;
-        if (when.mcp) return mcps.has(when.mcp);
-        if (when.plugin) return plugins.has(when.plugin);
-        if (when.skillPrefix) return [...skills].some(s => s.startsWith(when.skillPrefix as string));
-        if (when.option) return !!options[when.option];
-        return false;
-    };
-
-    const blockers: Need[] = [];
-    const warnings: Need[] = [];
-    // `init: true` rows are what /alfred-code:init installs in the session after setup: with
-    // options.deferInit (setup's own check) they are named as init's, never a blocker to fix first.
-    const deferred: Need[] = [];
-    const seen: Set<string> = new Set();
-    const add = (bucket: Need[], p: Need) =>
-    {
-        const key = p.need;
-        if (seen.has(key)) return;
-        seen.add(key);
-        bucket.push({ need: p.need, how: p.how, ...(p.because ? { because: p.because } : {}) });
-    };
-
-    for (const p of HARD_PREREQS)
-    {
-        if (!bins[p.bin]) add(p.init && options.deferInit ? deferred : blockers, p);
-    }
-
-    for (const p of SCOPED_PREREQS)
-    {
-        if (!matches(p.when)) continue;
-        const present = p.env ? envs[p.env] : bins[p.bin];
-        if (present) continue;
-        add(p.init && options.deferInit ? deferred : p.severity === 'blocker' ? blockers : warnings, p);
-    }
-
-    // --forge-cli: the CLI the origin's forge needs (forge-session.js cliPlan), named only when the installer cannot put it
-    // on PATH itself - no Homebrew on macOS, or another OS. No CLI known for the forge, or one already there: nothing.
-    const plan = env.forgeCli;
-    if (options.forgeCli && plan && plan.action === 'manual') add(warnings, { need: plan.need as string, how: plan.how as string });
-
-    return { blockers, warnings, deferred, ok: blockers.length === 0 };
-}
-
-// Cross-platform "is this command on PATH": walk PATH with fs directly instead of
-// shelling out - a `command -v` probe under `shell: '/bin/bash'` spawns nothing on
-// native Windows, so every binary read as missing there (all-false rows on Windows
-// are the signature of that bug, not of an empty machine). On win32 each PATHEXT
-// extension is tried, plus the bare name (a Git-Bash shim without an extension
-// still counts as installed); elsewhere the bare name must be an executable file.
-export function onPath(bin: string): boolean
-{
-    const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
-    const exts = process.platform === 'win32'
-        ? [...(process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean), '']
-        : [''];
-    for (const dir of dirs)
-    {
-        for (const ext of exts)
-        {
-            const candidate = path.join(dir, bin + ext);
-            try
-            {
-                if (!fs.statSync(candidate).isFile()) continue;
-                fs.accessSync(candidate, fs.constants.X_OK);
-                return true;
-            }
-            catch { /* not here - keep walking */ }
-        }
-    }
-    return false;
-}
-
 // Selection names the graph does not know: an item this release retired or renamed
 // upstream (or a typo). Reported and EXCLUDED before the closure - an unknown name can
 // never install, so passing it through only trades one clear `unknown:` line for a
@@ -239,11 +113,10 @@ export function categoryOf(closure: Partial<Closure>, name: string): string
 // The picks plus the always-on rules and skills, which ride every install whatever raw.json holds - the walk keeps
 // locked rows out of it, so a closure over raw alone reads what the baseline requires as unrequired (the 2026-10-28
 // fix run: a root install emitted without its baseline, and a FRESH table offered docs-as-code as a free pick).
-export const lockedHooks = (): string[] => LOCKED_HOOKS;
 export function withAlways(raw: Selection, always: Record<string, string[] | undefined> | null | undefined): Selection
 {
     const join = (k: string) => [...new Set([...(Array.isArray(raw[k]) ? raw[k] : []), ...(always && Array.isArray(always[k]) ? always[k] : [])])];
-    const hooks = Array.isArray(raw.hooks) && raw.hooks.length ? [...new Set([...raw.hooks, ...lockedHooks()])] : raw.hooks;   // unanswered stays so
+    const hooks = Array.isArray(raw.hooks) && raw.hooks.length ? [...new Set([...raw.hooks, ...LOCKED_HOOKS])] : raw.hooks;   // unanswered stays so
     return { ...raw, rules: join('rules'), skills: join('skills'), hooks };
 }
 

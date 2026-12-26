@@ -535,7 +535,7 @@
         },
         {
           "path": "scripts/hud-statusline.js",
-          "reason": "a user's Node starts it by path: the statusLine command that scripts/init-plan.js builds (line 102) and writes into a user's settings.json runs this file, so it stays a thin .js entry that checks the Node floor, then loads its .mts code, and init-plan.js imports the .mts module, never the entry"
+          "reason": "a user's Node starts it by path: the command that init's plan prints for the claude-hud item (scripts/init-plan/effects.mts) runs this file, so it stays a thin .js entry that checks the Node floor, then loads its .mts code; init's plan imports the .mts module, never the entry"
         },
         {
           "path": "stack/skills/capture-awareness/scripts/awareness-state.js",

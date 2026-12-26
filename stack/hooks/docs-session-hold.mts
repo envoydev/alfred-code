@@ -1,14 +1,21 @@
 // docs-session-hold.mts - the holds on a write: a stamped plan, the architecture capture and the seats still out.
 // A part of docs-session-command.mts.
 import fs from 'node:fs';
-import path from 'path';
+import path from 'node:path';
 import { docsSessionState } from './docs-session-state.mts';
-import type { HookInput, Docs, SeatScan, SeatOut } from './docs-session-types.mts';
+import type { HookInput, Docs, SeatScan, SeatOut, ToolInput } from './docs-session-types.mts';
+import { ANALYZER_SEAT, COMPLETED_STAMP, MAP_FILE, MAP_REF, SEAT_HELD_CAP, SEAT_WINDOW, STAMP_LINE } from './docs-session-constants.mts';
 import { docsOff, docsRootEnv, loadState, saveState, toPosix } from './docs-session-store.mts';
 import { log, planDirsOf } from './docs-session-record.mts';
-import { blockWrite, isUnknown, writeTargets } from './docs-session-seats.mts';
-import { blockRow, closeStillOpen, markClose } from './docs-session-writes.mts';
+import { blockRow, blockWrite } from './docs-session-block.mts';
+import { isUnknown, writeTargets } from './docs-session-targets.mts';
+import { closeStillOpen, markClose } from './docs-session-writes.mts';
 import { deny } from './docs-session-pretool.mts';
+// The edits a call hands an Edit or a MultiEdit, null for a Write, which hands the whole text.
+function editsOf(name: string, t: ToolInput): NonNullable<ToolInput['edits']> | null {
+  if (name === 'Edit') return [t];
+  return name === 'MultiEdit' ? (Array.isArray(t.edits) ? t.edits : []) : null;
+}
 // A plan stamped `Completed:` is a record (task-solve's CLOSE): new scope after it opens a NEW plan file, or runs under a
 // stated `ungated: <why>`. Four form fixes were written into a stamped plan and counted as that cycle's files (audit
 // 2026-10-10, session 5e550024). A write to `<docs-path>/work/plans/<name>.md` carrying a Completed stamp is denied unless
@@ -18,8 +25,6 @@ import { deny } from './docs-session-pretool.mts';
 // landed - the memories line, a tick, the leftovers - were denied): a write adding the stamp leaves a marker naming the
 // transcript's size, and the same actor's later writes to that plan pass until the close stop is put to the user - an
 // AskUserQuestion answered, or a prompt typed, after the marker.
-const STAMP_LINE = /^\s*(?:[>*-]\s*)*\**\s*(?:Gated|Approved|Conformance|Completed|Status|Deviations|Result)\b/i;
-const COMPLETED_STAMP = /^\s*(?:[>*-]\s*)*\**\s*Completed\**\s*:/im;
 // PF1 flat plan - until 4.0.0: the Completed: stamp of a single-file plan
 export function stampedPlanWrite(input: HookInput, root: string): boolean {
   const name = input.tool_name || '';
@@ -41,11 +46,11 @@ export function stampedPlanWrite(input: HookInput, root: string): boolean {
     const abs = path.resolve(root, t.file_path);
     const text = isPlan(abs) ? textOf(abs) : null;
     if (text != null && COMPLETED_STAMP.test(text)) {
-      const edits = name === 'Edit' ? [t] : name === 'MultiEdit' ? (Array.isArray(t.edits) ? t.edits : []) : null;
+      const edits = editsOf(name, t);
       const ok = edits ? edits.every((e) => e && onlyStamps(e.old_string, e.new_string)) : onlyStamps(text, t.content);
       if (!ok && !closeStillOpen(input, abs)) hit = abs;
     } else if (text != null) {
-      const edits = name === 'Edit' ? [t] : name === 'MultiEdit' ? (Array.isArray(t.edits) ? t.edits : []) : null;
+      const edits = editsOf(name, t);
       const adds = edits ? edits.some((e) => e && COMPLETED_STAMP.test(String(e.new_string || '')) && !COMPLETED_STAMP.test(String(e.old_string || ''))) : COMPLETED_STAMP.test(String(t.content || ''));
       if (adds) markClose(input, abs);
     }
@@ -69,21 +74,7 @@ export function stampedPlanWrite(input: HookInput, root: string): boolean {
   blockRow(root, input, reason);
   return true;
 }
-// The architecture capture writes only once verification is FINISHED, and prose did not hold it: the run announced
-// 'Verification is done', made its first Edit, then dispatched a sixth analyzer and kept editing while it ran (audit
-// 2026-10-20 C43, 5e550027: 114 reference Edits interleaved with probes, the context compacted mid-write). So a write
-// to the map (`<docs-path>/awareness/`'s map files, or the legacy `architecture/` home) by the main session - a file
-// tool, a shell write, a `docs.js set` of a map ref - is denied while a capture analyzer seat this session dispatched has not handed back. Once per dispatch: the same
-// write sent again while that seat is still out passes as a logged `seat-bypass`. A seat's own call, an unreadable
-// transcript and the gate part's off switch (`docs-session:gate`) release it. Placed before the domain gate, since a first capture writes
-// architecture/ before any domain exists.
-const ANALYZER_SEAT = /^(?:alfred-code:)?(?:architecture|code-quality|code-style|related-project|test-coverage)-analyzer$/;
-const SEAT_WINDOW = 8 * 1024 * 1024;
-const SEAT_HELD_CAP = 200;
-// the map's files under awareness/, and a `docs.js set` ref naming one - never a bare `awareness/`, which would hold the
-// run book's own sets
-const MAP_FILE = /^(?:ARCHITECTURE-AWARENESS\.md|ARCHITECTURE-ORIENTATION-AWARENESS\.md|BRANCH-DELTA\.md|references\/|history\/)/;
-const MAP_REF = /^(?:awareness\/)?(?:ARCHITECTURE-AWARENESS#|ARCHITECTURE-ORIENTATION-AWARENESS#|references\/|history\/)/;
+// The map's files a call writes: a file tool's target, a shell write's, a `docs.js set` of a map ref.
 function architectureWrites(input: HookInput, root: string, docs: Docs): string[] {
   const name = input.tool_name || '';
   const t = input.tool_input || {};
@@ -112,33 +103,15 @@ function architectureWrites(input: HookInput, root: string, docs: Docs): string[
   }
   return out;
 }
-// The capture analyzers this session dispatched that have not handed back, read from the transcript where the last read
-// stopped (`scan.at`), at most its newest 8MB - a dispatch before that window is unknown and holds nothing. An Agent call
-// ends with its tool_result unless the result says it went to the background; a background seat ends with a DELIVERED
-// task notification carrying a status, or its `[Subagent hand-back]` message (the stop contract's reading: a queue
-// `enqueue` row is not delivered yet), or a TaskStop naming it. null when the transcript cannot be read.
-function seatsOut(transcriptPath: string, scan: SeatScan | undefined): SeatScan | null {
-  let at = scan && Number.isFinite(scan.at) ? scan.at : 0;
-  let out = scan && scan.out && typeof scan.out === 'object' ? { ...scan.out } : {};
-  let buf;
-  let from;
-  try {
-    const fd = fs.openSync(transcriptPath, 'r');
-    try {
-      const size = fs.fstatSync(fd).size;
-      if (size < at) { at = 0; out = {}; }
-      from = Math.max(at, size - SEAT_WINDOW);
-      if (from > at) out = {};
-      buf = Buffer.alloc(size - from);
-      fs.readSync(fd, buf, 0, buf.length, from);
-    } finally { fs.closeSync(fd); }
-  } catch { return null; }
-  const start = from > at ? buf.indexOf(0x0a) + 1 : 0; // a window cut mid-row drops that row
-  const end = buf.lastIndexOf(0x0a);
-  if (end < start) return { at: from + start, out };
+// The capture analyzers `known` holds, brought up to date with the transcript rows that follow. An Agent call ends with
+// its tool_result unless the result says it went to the background; a background seat ends with a DELIVERED task
+// notification carrying a status, or its `[Subagent hand-back]` message (the stop contract's reading: a queue `enqueue`
+// row is not delivered yet), or a TaskStop naming it.
+function seatsAfter(rows: string, known: Record<string, SeatOut>): Record<string, SeatOut> {
+  const out = { ...known };
   const settle = (named: (id: string) => boolean) => { for (const [id, s] of Object.entries(out)) if (named(id) || (s.agent && named(s.agent))) delete out[id]; };
   const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n') : '');
-  for (const line of buf.toString('utf8', start, end + 1).split('\n')) {
+  for (const line of rows.split('\n')) {
     if (!line) continue;
     const dispatch = line.includes('-analyzer') && line.includes('"tool_use"');
     const notice = line.includes('<task-notification>') || line.includes('<agent-message');
@@ -183,8 +156,40 @@ function seatsOut(transcriptPath: string, scan: SeatScan | undefined): SeatScan 
     }
     for (const m of note.matchAll(/<agent-message from="([\w-]+)">\s*\[Subagent hand-back\]/g)) settle((id) => id === m[1]);
   }
-  return { at: from + end + 1, out };
+  return out;
 }
+// The capture analyzers this session dispatched that have not handed back, read from the transcript where the last read
+// stopped (`scan.at`), at most its newest SEAT_WINDOW - a dispatch before that window is unknown and holds nothing. null when the
+// transcript cannot be read.
+function seatsOut(transcriptPath: string, scan: SeatScan | undefined): SeatScan | null {
+  let at = scan && Number.isFinite(scan.at) ? scan.at : 0;
+  let out = scan && scan.out && typeof scan.out === 'object' ? { ...scan.out } : {};
+  let buf;
+  let from;
+  try {
+    const fd = fs.openSync(transcriptPath, 'r');
+    try {
+      const size = fs.fstatSync(fd).size;
+      if (size < at) { at = 0; out = {}; }
+      from = Math.max(at, size - SEAT_WINDOW);
+      if (from > at) out = {};
+      buf = Buffer.alloc(size - from);
+      fs.readSync(fd, buf, 0, buf.length, from);
+    } finally { fs.closeSync(fd); }
+  } catch { return null; }
+  const start = from > at ? buf.indexOf(0x0a) + 1 : 0; // a window cut mid-row drops that row
+  const end = buf.lastIndexOf(0x0a);
+  if (end < start) return { at: from + start, out };
+  return { at: from + end + 1, out: seatsAfter(buf.toString('utf8', start, end + 1), out) };
+}
+// The architecture capture writes only once verification is FINISHED, and prose did not hold it: the run announced
+// 'Verification is done', made its first Edit, then dispatched a sixth analyzer and kept editing while it ran (audit
+// 2026-10-20 C43, 5e550027: 114 reference Edits interleaved with probes, the context compacted mid-write). So a write
+// to the map (`<docs-path>/awareness/`'s map files, or the legacy `architecture/` home) by the main session - a file
+// tool, a shell write, a `docs.js set` of a map ref - is denied while a capture analyzer seat this session dispatched has not handed back. Once per dispatch: the same
+// write sent again while that seat is still out passes as a logged `seat-bypass`. A seat's own call, an unreadable
+// transcript and the gate part's off switch (`docs-session:gate`) release it. Placed before the domain gate, since a first capture writes
+// architecture/ before any domain exists.
 export function seatHold(input: HookInput, root: string, docs: Docs): boolean {
   if (input.agent_id || docsOff('gate')) return false;
   const writes = architectureWrites(input, root, docs);

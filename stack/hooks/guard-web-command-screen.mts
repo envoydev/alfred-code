@@ -4,18 +4,11 @@ import {
     APP_BATCH, APP_ENDING, ARG_NEEDS_QUOTES, APP_MODES, APP_PREFIX, COMPUTER_BATCH, DESKTOP_APP, DESKTOP_TYPE, ENTER_KEYS, LAUNCHER_KEYS, LAUNCHER_MS, NEWLINE, OPEN_ACTION, OPEN_TOOLS, PASTE_KEYS, PATH_TAIL, WRAPPING_QUOTES, PRESS_ENTER_FIELD, READ_ONLY_APP_TOOLS, RUN_KEYS, SCREEN_KEY_TOOLS,
     SCREEN_KIND, SCREEN_TEXT_TOOLS, SINGLE_QUOTE, SINGLE_QUOTE_ESCAPED, SPACE, SPACES, TERMINAL_FOLDED, TERMINAL_MS, TOOL_SEPARATOR, TRAILING_SLASHES, TYPE_ACTION,
 } from './guard-web-command-constants.mts';
+import { isPlainObject } from './hook-prelude-constants.mts';
 import { criticalKind, persistenceIn } from './guard-web-command-critical.mts';
 import { storedHit } from './guard-web-command-lines.mts';
-import type { MarkKind, ScreenVerdict, WebState } from './guard-web-command-types.mts';
+import type { Action, Context, Found, MarkKind, ScreenVerdict, WebState } from './guard-web-command-types.mts';
 
-type Found = { cls: 'critical' | 'route'; kind: string } | null;
-
-// What an action reads: the tool without its `app_` prefix, whether it was aimed at one app, and its fields.
-interface Action { base: string; scoped: boolean; fields: Record<string, unknown> }
-// What the judge carries from one action to the next: the state, the clock and the marks this call has earned so far.
-interface Context { state: WebState; now: number; earned: MarkKind[] }
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const fold = (value: unknown): string => (typeof value === 'string' ? value.trim().toLowerCase() : '');
 const chordOf = (fields: Record<string, unknown>): string => (fold(fields.combo) || fold(fields.text)).replace(SPACES, '');
 
@@ -85,7 +78,7 @@ function judgeAction(action: Action, tool: string, context: Context): Found
 function batchActions(tool: string, input: Record<string, unknown>): Action[]
 {
     const scoped = tool === APP_BATCH;
-    return (Array.isArray(input.actions) ? input.actions as unknown[] : []).filter(isObject).map((item): Action =>
+    return (Array.isArray(input.actions) ? input.actions as unknown[] : []).filter(isPlainObject).map((item): Action =>
     {
         const name = typeof item.action === 'string' ? item.action : '';
         return { base: scoped && name.startsWith(APP_PREFIX) ? name.slice(APP_PREFIX.length) : name, scoped, fields: scoped ? { ...item, app: input.app } : item };
@@ -133,7 +126,7 @@ function desktopActions(tool: string, fields: Record<string, unknown>): Action[]
 export function judgeScreen(toolName: string, input: unknown, state: WebState, now: number): ScreenVerdict
 {
     const tool = toolOf(toolName);
-    const fields = isObject(input) ? input : {};
+    const fields = isPlainObject(input) ? input : {};
     const context: Context = { state, now, earned: [] };
     const scoped = tool.startsWith(APP_PREFIX);
     let found: Found = null;

@@ -3,6 +3,7 @@
 // a user's slash command (its `<command-args>`) are the user's own. Each case runs through the hook's real entry.
 import test from 'node:test';
 import { isolateHookSuite, legacyBlock, REVIEW_ROW } from '../scripts/hook-test-env.mts';
+import { parseTranscript } from '../scripts/skill-comply/transcript.mts';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -197,8 +198,8 @@ function pushWith(userRow: string) {
     cwd: dir, encoding: 'utf8', env }));
 }
 
-// The opener list has copies: a hook's fallback for a missing prelude, and two readers of typed rows that add openers of
-// their own. A fallback is the same pattern; a longer list takes every opener of it.
+// The opener list has copies: a hook's fallback for a missing prelude, and a reader of typed rows that adds openers of
+// its own. A fallback is the same pattern; a longer list takes every opener of it, and so does skill-comply, which asks the prelude.
 const patternOf = (file: string, name: string): RegExp => {
   const source = fs.readFileSync(path.join(import.meta.dirname, '..', file), 'utf8');
   const found = new RegExp(`${name}[^\\n]*?=[^\\n]*?/(\\^.*?)/(?:\\.test|;)`).exec(source);
@@ -213,12 +214,13 @@ test('every copy of the harness opener list holds the prelude\'s list', () => {
   for (const file of ['stack/hooks/guard-stop-contract-command.mts', 'stack/hooks/guard-fresh-session-start-command.mts', 'stack/hooks/communication-reminder-command.mts']) {
     assert.equal(patternOf(file, 'harnessPrompt').source, list.source, file);
   }
-  for (const file of ['stack/hooks/preferences-session-seats.mts', 'scripts/skill-comply/transcript.mts']) {
-    const copy = patternOf(file, 'HARNESS_ROW');
-    for (const opener of OPENED) {
-      assert.ok(list.test(opener), opener);
-      assert.ok(copy.test(opener), `${file}: ${opener}`);
-    }
+  const copy = patternOf('stack/hooks/preferences-session-consts.mts', 'HARNESS_ROW');
+  for (const opener of [...OPENED, '<bash-stdout>', '<system-reminder>', '[Request interrupted by user]']) {
+    assert.deepEqual(parseTranscript(row(opener, '10:00:00')).marks.map((mark) => mark.kind), ['attachment'], opener);
+  }
+  for (const opener of OPENED) {
+    assert.ok(list.test(opener), opener);
+    assert.ok(copy.test(opener), opener);
   }
 });
 

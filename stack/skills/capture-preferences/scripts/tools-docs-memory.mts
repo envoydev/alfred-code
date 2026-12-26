@@ -2,11 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import type { DocsState, Env, MemorySetting, Refusal, SecretChain, Share } from './tools-types.mts';
-import { engine, hookEngine, loader, readText } from './tools-base.mts';
-import { readJsonFile } from './tools-registrations.mts';
+import type { DocsState, Env, MemorySetting, SecretChain } from './tools-types.mts';
+import { SECRET_MIN } from './tools-constants.mts';
+import { engine, hookEngine, loader } from './tools-base.mts';
+import { readJsonFile, readText } from './preferences-io.mts';
+import { managedHash, sha256 } from './tools-stamp.mts';
+import { docsLine, keptBy, leakRows, standingRows } from './tools-docs-lines.mts';
 import { jobOrder } from './tools-order.mts';
 import { memoryMode, memorySetting, stackSwitchOff, teamSwitchOff } from './tools-memory.mts';
 
@@ -29,19 +31,12 @@ function placeShown(projectRoot: string, abs: string, home: string = os.homedir(
     const inHome = under(home);
     return inHome !== null ? `~/${inHome}` : at.split(path.sep).join('/');
 }
-const sha256 = (text: string): string => crypto.createHash('sha256').update(text).digest('hex');
 // Whether a value is the one the stamp's row vouches for: through the loader's place-under-the-project match, else (a
 // loader too old to know it) the row as an absolute value.
 const rowMatches = (value: unknown, hash: string | null): boolean => (typeof engine().memoryRowMatches === 'function' ? (engine().memoryRowMatches as (value: unknown, hash: string | null) => boolean)(value, hash)
     : hash !== null && sha256(JSON.stringify(value)) === hash);
 // The stamp's hash of the stack's own autoMemoryDirectory (the installer's ledger row, memory-dir.mts), or null.
-function stackMemoryRow(projectRoot: string): string | null
-{
-    const text = readText(path.join(projectRoot, '.claude', 'alfred-code.stamp')) || '';
-    const field = (text.match(/^managed-settings: *(.*)$/m) || [])[1] || '';
-    const row = field.split(',').map((s) => s.trim()).find((s) => s.startsWith('settings.local.json:autoMemoryDirectory='));
-    return row ? row.slice(row.indexOf('=') + 1) : null;
-}
+const stackMemoryRow = (projectRoot: string): string | null => managedHash(readText(path.join(projectRoot, '.claude', 'alfred-code.stamp')), 'settings.local.json', 'autoMemoryDirectory');
 // git's own answer whether a file is tracked; a failed or missing git says no.
 function gitTracked(file: string): boolean
 {
@@ -68,7 +63,6 @@ function docsMemoryState({ projectRoot, env = process.env, tracked = gitTracked,
         share: loader.docsMemoryShare(projectRoot, { env, home }),
     };
 }
-const keptBy = (state: DocsState): string => (state.versioning === 'local' ? 'kept out of git' : 'committed with the docs');
 // Where docs mode stands: 'share', 'refused', 'unset', 'stale' or 'in place'.
 function docsStanding(state: DocsState): string
 {
@@ -76,17 +70,6 @@ function docsStanding(state: DocsState): string
     if (state.refusal) return 'refused';
     if (!state.setting) return 'unset';
     return engine().dirKey(state.setting) === engine().dirKey(state.dir) ? 'in place' : 'stale';
-}
-function docsLines(projectRoot: string, state: DocsState): string[]
-{
-    switch (docsStanding(state))
-    {
-        case 'share': return [`memory: docs - shares ${(state.share as Share).member}'s docs memory, in ${placeShown(projectRoot, (state.share as Share).dir)}/`];
-        case 'refused': return [`memory: docs, but ${(state.refusal as Refusal).text} - Claude's own memory stays at its default place`];
-        case 'unset': return ['memory: docs, but no autoMemoryDirectory is set here - /alfred-code:update writes it'];
-        case 'stale': return [`memory: docs, but autoMemoryDirectory points at ${placeShown(projectRoot, state.setting as string)}, not ${state.shown}/ - /alfred-code:update re-points it`];
-        default: return [`memory: docs - Claude Code's own memory, in ${state.shown}/ (${keptBy(state)})`];
-    }
 }
 // The lines init and configure ask from, after the memory lines: whether docs mode can be written here, and - for a
 // `target` native place other than the current one - how many memory files the copy offer would carry (R5).
@@ -138,47 +121,27 @@ export function memoryStartLine({ projectRoot, env = process.env, platform = pro
     }
     catch { return ''; }
 }
-// R7 (D7): a docs memory committed with the docs is read for what must not be committed - an absolute local path (the
-// project root, the home folder, or a /Users/ /home/ C:\Users\ path) and a secrets-store value of 8 characters or more,
-// named by file:line and key, never the value. Ten rows, then a count.
-const LOCAL_PATH = /(?:^|[\s(`'"=:])(?:\/(?:Users|home)\/[^\s/`'")]+|[A-Za-z]:\\Users\\[^\s\\`'")]+)/;
-const SECRET_MIN = 8;
-const LEAK_ROWS = 10;
+// The leak rows of a docs memory committed with the docs. No store reader beside the loader: paths alone.
 function memoryLeakRows(projectRoot: string, state: DocsState, env: Env = process.env): string[]
 {
-    let chain: SecretChain | null = null;
-    try { chain = hookEngine<SecretChain>('secret-chain.mts', projectRoot); }
-    catch { /* no store reader beside the loader: paths alone */ }
     let values: [string, string][] = [];
-    try { values = chain ? Object.entries(chain.chainOf(projectRoot, { env }).values).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length >= SECRET_MIN) : []; }
-    catch { values = []; }
-    const real = engine().realpathOrSelf || ((p: string) => p);
-    const home = os.homedir();
-    const roots = [...new Set([projectRoot, real(projectRoot), home].filter((p) => typeof p === 'string' && p.length > 1))];
-    const found: string[] = [];
-    for (const name of engine().memoryFiles(state.dir))
+    try
     {
-        (readText(path.join(state.dir, name)) || '').split(/\r?\n/).forEach((line, i) =>
-        {
-            const at = `${state.shown}/${name}:${i + 1}`;
-            if (roots.some((r) => line.includes(r)) || LOCAL_PATH.test(line)) found.push(`!! memory: ${at} holds an absolute local path - it is committed with the docs; make it project-relative`);
-            for (const [key, value] of values) if (line.includes(value)) found.push(`!! memory: ${at} holds the value of ${key} from the secrets store - it is committed with the docs; remove it`);
-        });
+        const chain = hookEngine<SecretChain>('secret-chain.mts', projectRoot);
+        if (chain) values = Object.entries(chain.chainOf(projectRoot, { env }).values).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length >= SECRET_MIN);
     }
-    if (found.length <= LEAK_ROWS) return found;
-    return [...found.slice(0, LEAK_ROWS), `!! memory: ${found.length - LEAK_ROWS} more in ${state.shown}/ - fix the ten above, then run /alfred-code:validate again`];
+    catch { /* the paths alone */ }
+    const real = engine().realpathOrSelf || ((p: string) => p);
+    const roots = [...new Set([projectRoot, real(projectRoot), os.homedir()].filter((p) => typeof p === 'string' && p.length > 1))];
+    const pages = engine().memoryFiles(state.dir).map((name) => ({ name, text: readText(path.join(state.dir, name)) || '' }));
+    return leakRows(pages, { shown: state.shown, roots, values });
 }
 export function docsValidateRows(projectRoot: string, env: Env): string[]
 {
     const state = docsMemoryState({ projectRoot, env });
     if (!state || state.share) return [];
-    const rows: string[] = [];
-    const standing = docsStanding(state);
-    if (standing === 'refused') rows.push(`!! memory: ALFRED_CODE_MEMORY is docs, but ${(state.refusal as Refusal).text} - Claude's own memory stays at its default place`);
-    else if (standing === 'unset') rows.push('!! memory: ALFRED_CODE_MEMORY is docs, but no autoMemoryDirectory is set here - run /alfred-code:update to write it');
-    else if (standing === 'stale') rows.push(`!! memory: ALFRED_CODE_MEMORY is docs, but autoMemoryDirectory points at ${placeShown(projectRoot, state.setting as string)}, not ${state.shown}/ - run /alfred-code:update to re-point it`);
-    if (state.versioning === 'git') rows.push(...memoryLeakRows(projectRoot, state, env));
-    return rows;
+    const rows = standingRows(state, docsStanding(state), (dir) => placeShown(projectRoot, dir));
+    return state.versioning === 'git' ? [...rows, ...memoryLeakRows(projectRoot, state, env)] : rows;
 }
 // R160 (burn-down 2026-11-04): a docs memory left committed after a switch away from docs is still read for leaks.
 export function leftDocsLeakRows(projectRoot: string, env: Env): string[]
@@ -216,7 +179,7 @@ export function memoryLines({ projectRoot, env = process.env, preview = null }: 
     if (preview === 'default' && mode === 'docs') return ["memory: default (preview) - Claude Code's own memory, at its default place"];
     if (mode !== 'custom')
     {
-        const first = mode === 'docs' && docs ? docsLines(projectRoot, docs) : ["memory: default - Claude Code's own memory, at its default place"];
+        const first = mode === 'docs' && docs ? [docsLine(docs, docsStanding(docs), (dir) => placeShown(projectRoot, dir))] : ["memory: default - Claude Code's own memory, at its default place"];
         if (teamSwitchOff(projectRoot, setting, env))
             return [...first, `memory: autoMemoryEnabled is false in ${(setting as MemorySetting).file} - the team's custom memory switch-off, which every update keeps; set autoMemoryEnabled: true in .claude/settings.local.json to turn it on for you`];
         const whose = stackSwitchOff(projectRoot, setting);

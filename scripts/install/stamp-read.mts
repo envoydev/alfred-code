@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { stampText } from './stamp-text.mts';
 import { validItemName } from './stamp-items.mts';
 import type { LinkRow, StoodDown, McpDenied } from './stamp-types.mts';
-import { ENV_KEY } from './stamp-ledger.mts';
+import { ENV_KEY, MEMORY_LIFT_FILES, OWN_CATEGORIES, PICK_CATEGORIES, SHA256_HEX, STOOD_DOWN } from './stamp-constants.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -21,7 +21,6 @@ export function readPicked(file: string | null)
 // Workspace layering (spec 2.2): the picks that are this project's own (`own-picks: <category>/<name>,...`) and the env
 // keys it set itself (`own-env:`), each null when the line is absent - no line is the first child run, an empty line
 // is an answer. An entry of any other shape is dropped (the N1 rule: a stamp is project text).
-const OWN_CATEGORIES = ['skill', 'agent', 'rule', 'hook', 'mcp', 'plugin'];
 function lineOf(file: string | null, key: string)
 {
     const text = stampText(file);
@@ -45,7 +44,7 @@ export const readLinks = (file: string | null) => (lineOf(file, 'links') || []).
 const readPickLine = (file: string | null, key: string) =>
 {
     const items = lineOf(file, key);
-    return items && items.map((s) => s.split('/')).filter((p) => p.length === 2 && ['skill', 'agent', 'rule'].includes(p[0] ?? '') && validItemName(p[1]))
+    return items && items.map((s) => s.split('/')).filter((p) => p.length === 2 && PICK_CATEGORIES.includes(p[0] ?? '') && validItemName(p[1]))
         .map(([c, n]) => `${c} ${n}`);
 };
 export const readMemberPicks = (file: string | null) => readPickLine(file, 'member-picks');
@@ -61,7 +60,7 @@ export function readOwnEnv(file: string | null)
 // 'declined' when the D5 ask was answered 'Leave it' for this project, else ''.
 export const readInstructionsBoth = (file: string | null) => ((lineOf(file, 'instructions-both') || [])[0] === 'declined' ? 'declined' : '');
 // True when a join answered between runs left this project's 2.12 values in settings for the next run to prune
-// (workspace.mts pruneChained under `seeds`); the stamp that run writes carries no such line.
+// (workspace-role-leave.mts pruneChained under `seeds`); the stamp that run writes carries no such line.
 export const readJoinPrune = (file: string | null) => (lineOf(file, 'join-prune') || [])[0] === 'settings';
 
 // One `key: value` line set, replaced or (value null) removed in place, the rest of the stamp left byte for byte - for
@@ -121,7 +120,7 @@ export function readLibrary(file: string | null)
 
 // When the last run wrote the stamp, in ms: its `installed-ms:` line (precise), else - a stamp from before 2.1.6 -
 // its whole-second `installed:` line, not precise; NaN when there is neither. The account-file loss check compares a
-// CLI backup's own millisecond stamp with it (mcp.accountLoss).
+// CLI backup's own millisecond stamp with it (mcp-account.mts accountLoss).
 export function readInstalledAt(file: string | null)
 {
     const text = stampText(file);
@@ -162,7 +161,6 @@ export function readSeatsRoute(file: string | null)
 
 // The `stood-down` record - [] with no stamp or no line. An entry of any other shape is not ours and is
 // dropped, so a hand-edited line can never make a run enable something at a scope it did not name.
-const STOOD_DOWN = /^(project|local):([\w.-]+@[\w.-]+)$/;
 export function readStoodDown(file: string | null): StoodDown[]
 {
     const text = stampText(file);
@@ -206,7 +204,6 @@ export function readDataLines(file: string | null)
 // E-batch mcp-A6: `memory-lift: pending <file>` - the 2.10.1 lift of Claude's own memory switch-off could not read that
 // settings file, so a later run retries it there whatever the stamp's release (alfred-code-mcps.mts liftMemorySwitchOff). '' with no
 // stamp, no line or a file name that is neither settings file.
-export const MEMORY_LIFT_FILES = ['settings.json', 'settings.local.json'];
 export function readMemoryLift(file: string | null)
 {
     const text = stampText(file);
@@ -217,7 +214,7 @@ export function readMemoryLift(file: string | null)
 
 // The record lines a run keeps for the next one: [] with no stamp or no line. E-batch ab-C5: `untrack-told: <path>,<path>` -
 // the tracked state files under the ignored data root an earlier run named with their `git rm --cached` command
-// (docs.migrateLayout), so it names each once.
+// (docs-layout.mts migrateLayout), so it names each once.
 const recordReader = (key: string) => (file: string | null) =>
 {
     const text = stampText(file);
@@ -243,13 +240,13 @@ export function readCursorRules(file: string | null): Record<string, string>
         const cut = entry.indexOf('=');
         const name = entry.slice(0, Math.max(cut, 0)).trim();
         const hash = entry.slice(cut + 1).trim();
-        if (cut > 0 && validItemName(name) && /^[0-9a-f]{64}$/.test(hash)) found[name] = hash;
+        if (cut > 0 && validItemName(name) && SHA256_HEX.test(hash)) found[name] = hash;
     }
     return found;
 }
 
 // The instruction file's name the user answered (`instructions-file: agents|claude`) - '' with no stamp, no line or a
-// garbage one: an install from 2.9.0 or earlier was never asked, so its first update asks (seeds.instructionsFileLine).
+// garbage one: an install from 2.9.0 or earlier was never asked, so its first update asks (seeds.mts instructionsFileLine).
 export function readInstructionsAnswer(file: string | null)
 {
     const text = stampText(file);

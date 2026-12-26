@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { blockText, isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
-import { gitTimedOut } from '../stack/hooks/guard-catastrophic-rm-command.mts';
+import { gitTimedOut } from '../stack/hooks/guard-catastrophic-rm-loss.mts';
 
 isolateHookSuite({ ownTmp: true });
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-catastrophic-rm.js');
@@ -57,6 +57,22 @@ test('a discard whose git read outlasts the timeout is refused with a retry, nev
         assert.notEqual(r.verdict, 0, 'a timed-out read is no clean tree');
         assert.match(r.text, /git did not answer within 5s/);
         assert.match(r.text, /Run the same command again/);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// A git with more words than the system or Node can start a program with failed before it ran, and read as no loss.
+test('a discard with more paths than git can be started with is held, never let through', () =>
+{
+    const dir = dirtyRepo();
+    try
+    {
+        for (const [verb, paths] of [['restore --', `${'p'.repeat(200)} `.repeat(12_000)], ['clean -f --', 'p '.repeat(130_000)]])
+        {
+            const r = judge(dir, `git ${verb} ${paths} seed.txt`);
+            assert.notEqual(r.verdict, 0, verb);
+            assert.match(r.text, /more paths than git can be started with - not judged/);
+        }
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -6,17 +6,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { GUARDED_PATHS } from './nested-constants.mts';
+import type { Guard, RefusalOptions } from './nested-types.mts';
+import type { LedgerRows } from './settings-types.mts';
+import { lstatOrNull } from '../core/disk-reads.mts';
 
-interface RefusalOptions { nested: string; rel: string; extra?: readonly string[] }
-interface Guard { canRemove: (target: string) => boolean; canEnter: (dir: string) => boolean; canWrite: (target: string) => boolean }
-interface LedgerFile { file: string }
-interface Ledger { env?: Record<string, unknown>; settings?: Record<string, unknown>; deny?: LedgerFile[]; hooks?: LedgerFile[]; [key: string]: unknown }
-
-const realOf = (p: string): string | null => { try { return fs.realpathSync.native(p); } catch { return null; } };
-const lstatOf = (p: string): fs.Stats | null => { try { return fs.lstatSync(p); } catch { return null; } };
-const isLink = (p: string): boolean => { const st = lstatOf(p); return Boolean(st && st.isSymbolicLink()); };
-const isShared = (p: string): boolean => { const st = lstatOf(p); return Boolean(st && st.isFile() && st.nlink > 1); };
-const toPosix = (p: string): string => p.split(path.sep).join('/');
+export const realOf = (p: string): string | null => { try { return fs.realpathSync.native(p); } catch { return null; } };
+export const isLink = (p: string): boolean => { const st = lstatOrNull(p); return Boolean(st && st.isSymbolicLink()); };
+const isShared = (p: string): boolean => { const st = lstatOrNull(p); return Boolean(st && st.isFile() && st.nlink > 1); };
+export const toPosix = (p: string): string => p.split(path.sep).join('/');
 const within = (dir: string, base: string): boolean => dir === base || dir.startsWith(base + path.sep);
 
 // Where a link points, for the refusal line: its own text, else the real path.
@@ -33,7 +30,7 @@ export function refusal({ nested, rel, extra = [] }: RefusalOptions): string | n
     for (const sub of [...GUARDED_PATHS, ...extra])
     {
         const at = path.join(nested, ...sub.split('/'));
-        const st = lstatOf(at);
+        const st = lstatOrNull(at);
         if (!st) continue;
         if (st.isSymbolicLink()) return `${rel}/${sub} is a link to ${pointsAt(at)} - nothing is removed through a link; replace it with the real folder or file, or remove it, and run again`;
         if (st.isFile() && st.nlink > 1) return `${rel}/${sub} shares its data with another file (a hard link) - nothing is removed through it; replace it with a copy of its own, and run again`;
@@ -52,11 +49,11 @@ export function guardFor(nested: string): Guard
     const base = realOf(nested);
     const folderOk = (target: string): boolean => { const real = realOf(path.dirname(target)); return Boolean(base && real && within(real, base)); };
     return {
-        canRemove: (target) => !lstatOf(target) || folderOk(target),
+        canRemove: (target) => !lstatOrNull(target) || folderOk(target),
         // A folder whose own real path is the nested folder or below it; one that is not there holds nothing to touch.
         canEnter: (dir) =>
         {
-            if (!lstatOf(dir)) return true;
+            if (!lstatOrNull(dir)) return true;
             const real = realOf(dir);
             return Boolean(base && real && within(real, base));
         },
@@ -65,9 +62,9 @@ export function guardFor(nested: string): Guard
 }
 
 // The ledger without the rows of the settings files named in `blocked`, so the settings pass leaves those files alone.
-export function ledgerWithout(ledger: Ledger, blocked: readonly string[]): Ledger
+export function ledgerWithout(ledger: LedgerRows, blocked: readonly string[]): LedgerRows
 {
-    const drop = (rows: Record<string, unknown> | undefined): Record<string, unknown> => Object.fromEntries(Object.entries(rows || {}).filter(([name]) => !blocked.includes(name)));
+    const drop = <Row,>(rows: Record<string, Row> | null | undefined): Record<string, Row> => Object.fromEntries(Object.entries(rows || {}).filter(([name]) => !blocked.includes(name)));
     return { ...ledger, env: drop(ledger.env), settings: drop(ledger.settings),
         deny: (ledger.deny || []).filter((d) => !blocked.includes(d.file)), hooks: (ledger.hooks || []).filter((h) => !blocked.includes(h.file)) };
 }

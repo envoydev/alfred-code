@@ -10,7 +10,8 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { injectedRuleText, frontmatterOf } from '../scripts/always-on-surface.mts';
+import { injectedRuleText } from '../scripts/always-on-surface.mts';
+import { frontmatterOf } from '../scripts/core/frontmatter.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -108,11 +109,11 @@ test('M68: the browser-only screenshot line leaves the always-on navigation rule
     // The M68 ruling stands - one rule text for every teammate, never a per-OS rule COPY. Audit 2026-10-14 RU13 (the
     // user's ruling): a per-host hook line is no copy, so the Windows line rides preferences-session.js (memory-session.js until
     // 2026-10-24) on win32 only, and the
-    // rule kept one pointer at it (the hook's own cases: preferences-session.test.mts, RU13) - until stack audit 2026-10-20 rules
+    // rule kept one pointer at it (the hook's own cases: preferences-session-host.test.mts, RU13) - until stack audit 2026-10-20 rules
     // row 6 dropped the pointer as a no-op: the hook line arrives on its own, where it applies.
     assert.ok(!nav.includes('The traps of this host\'s own shell'), 'the no-op pointer is gone');
     assert.ok(!nav.includes('cygpath'), 'the Windows line left the always-on rule');
-    const { hostLines } = require('../stack/hooks/preferences-session-command.mts') as typeof import('../stack/hooks/preferences-session-command.mts');
+    const { hostLines } = require('../stack/hooks/preferences-session-push.mts') as typeof import('../stack/hooks/preferences-session-push.mts');
     assert.ok(hostLines('win32', 'C:\\Program Files\\Git\\usr\\bin\\bash.exe').some((l) => l.startsWith('- On Windows (Git Bash): pass a `/tmp/x` path')), 'the hook carries it on win32');
 });
 
@@ -124,7 +125,7 @@ test('M69: the quality gates drop the generic simplicity line and name Monitor a
     assert.ok(!gates.includes('Keep it simple') && !gates.includes('speculative'), 'a generic line with no measured miss');
     assert.ok(gates.includes('Comments: none by default; a why only when the code cannot say it'), 'the implementer bar cites this comments line by name');
     assert.ok(!gates.includes('the wait tool is deferred'), 'the tool is named');
-    // audit 2026-10-14 RU04: the Monitor load line moved to the first background call's note (shell-guards.test.mts RU04)
+    // audit 2026-10-14 RU04: the Monitor load line moved to the first background call's note (shell-guards-own-checks.test.mts RU04)
     assert.ok(!gates.includes('select:Monitor'), 'the load line left the always-on rule');
 });
 
@@ -145,7 +146,7 @@ test('M72: the architecture part writes no rule of its own - the awareness scrip
     const shapes = read('stack/skills/capture-awareness/references/architecture-doc-shapes.md');
     assert.ok(!shapes.includes('## .claude/rules/alfred-architecture.md'), 'no marker rule template is left');
     assert.ok(!squash(read('stack/skills/capture-awareness/references/architecture.md')).includes('with `<docs-path>` baked to the LITERAL resolved root'), 'no step bakes a path');
-    assert.match(read('stack/skills/capture-awareness/scripts/awareness-rule.mts'), /`Architecture map: \\`<docs-path>\/\$\{AWARENESS_DIR\}\/\$\{MAP_DOC\}\\` - only pointed at, never imported: read it by section before a structural change\.`/);
+    assert.match(read('stack/skills/capture-awareness/scripts/awareness-rule-constants.mts'), /`Architecture map: \\`<docs-path>\/\$\{AWARENESS_DIR\}\/\$\{MAP_DOC\}\\` - only pointed at, never imported: read it by section before a structural change\.`/);
 });
 
 // ------------------------------------------------------------------ M73
@@ -197,7 +198,7 @@ test('hooks #14: an ask with no options to name still goes through the tool - th
 test('rules F4: background output is polled from one home, the quality gates', () =>
 {
     assert.ok(!/Monitor/.test(injected('alfred-navigation')), 'the navigation copy is folded away');
-    // audit 2026-10-14 RU04: the polling line rides the first background call's note now (shell-guards.test.mts RU04)
+    // audit 2026-10-14 RU04: the polling line rides the first background call's note now (shell-guards-own-checks.test.mts RU04)
     assert.ok(!/whole-log/.test(injected('alfred-quality-gates')), 'one home: the dispatcher note');
     assert.match(injected('alfred-quality-gates'), /runs in the background while you do work that does not depend on it; the first background call's note says how to watch it\./);
 });
@@ -331,11 +332,11 @@ test('C14: no shipped instruction prescribes the bash-only PIPESTATUS read; the 
     assert.deepStrictEqual(hits, [], 'a shipped text tells the model to read ${PIPESTATUS[0]}');
     const nav = injected('alfred-navigation');
     assert.match(nav, /Read `\$\?` on the very next line, with `set -o pipefail` before a pipe/);
-    // audit 2026-10-14 RU05: shell-guards.js quotes a tool-owned glob and a bare `=word` under zsh (shell-guards.test.mts C14), so the rule drops both
+    // audit 2026-10-14 RU05: shell-guards.js quotes a tool-owned glob and a bare `=word` under zsh (shell-guards-own-checks.test.mts C14), so the rule drops both
     assert.ok(!/opening with `=`|a glob the TOOL owns/.test(nav), 'a hook-held clause left the rule');
     // audit 2026-10-14 RU13: the two zsh traps ride preferences-session.js on a zsh host only
     assert.ok(!/word-splits|bare path glob/.test(nav), 'the zsh lines left the always-on rule');
-    const zsh = (require('../stack/hooks/preferences-session-command.mts') as typeof import('../stack/hooks/preferences-session-command.mts')).hostLines('darwin', '/bin/zsh').join('\n');
+    const zsh = (require('../stack/hooks/preferences-session-push.mts') as typeof import('../stack/hooks/preferences-session-push.mts')).hostLines('darwin', '/bin/zsh').join('\n');
     assert.match(zsh, /never word-splits `\$VAR`/);
     assert.match(zsh, /a path glob that may match nothing with `find <dir> -name '<pat>'`/);
 });
@@ -464,9 +465,9 @@ test('C12: a pasted secret serves its one call only, and a documented seed is ci
 test('C25 / C31 / C07: one background command needs no Monitor, a red run is logged once, a completeness verdict scopes itself', () =>
 {
     const gates = injected('alfred-quality-gates');
-    // audit 2026-10-14 RU04: the one-command / Monitor split rides the first background call's note (shell-guards.test.mts RU04)
+    // audit 2026-10-14 RU04: the one-command / Monitor split rides the first background call's note (shell-guards-own-checks.test.mts RU04)
     assert.match((require('../stack/hooks/shell-guards-command.mts') as typeof import('../stack/hooks/shell-guards-command.mts')).BACKGROUND_NOTE, /one command whose end is all that matters needs nothing more - its exit re-invokes you\. .*a condition inside a run or across several arms takes the `Monitor` tool when you start it/);
-    // audit 2026-10-14 RU05: shell-guards.js blocks a foreground sleep loop (shell-guards.test.mts poll-loop), so the rule drops the clause
+    // audit 2026-10-14 RU05: shell-guards.js blocks a foreground sleep loop (shell-guards-own-checks.test.mts poll-loop), so the rule drops the clause
     assert.ok(!gates.includes('sleep loop'), 'a hook-held clause left the rule');
     assert.match(gates, /A red test or build run is captured once to a scratch log \(`<cmd> > <scratch>\/run\.log 2>&1; tail -n 60 <scratch>\/run\.log`\); every later look greps that log, never a re-run\./);
     assert.match(gates, /A verdict that something is complete against a reference \(parity with another app, everything a spec lists\) leads with what its evidence covers/);

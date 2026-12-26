@@ -10,7 +10,7 @@ import * as childHide from '../scripts/install/child-hide.mts';
 import * as childrenOnly from '../scripts/install/children-only-read.mts';
 import { NAME_ONLY, ROOT_SKILLS, trimLogLine } from '../scripts/install/children-only-constants.mts';
 import * as rt from '../scripts/install/runtime.mts';
-import * as settingsKeys from '../scripts/install/settings-keys.mts';
+import * as settingsKeys from '../scripts/install/settings-key-rows.mts';
 import { SKILL_SHOWN } from '../scripts/install/settings-keys-constants.mts';
 import * as stampLib from '../scripts/install/stamp-command.mts';
 import { seedRun, POSIX_ONLY, outAt, stepAt } from '../scripts/seed-sandbox.mts';

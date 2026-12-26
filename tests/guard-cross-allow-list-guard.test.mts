@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
 import { inProcess, runHook } from '../scripts/hook-inprocess.mts';
-import { editDenyRule } from '../scripts/install/workspace-steps.mts';
+import { editDenyRule } from '../scripts/install/workspace-access.mts';
 import { realLong, samePath } from '../scripts/test-paths.mts';
 import { git, bash, envOf, blockRows, glob, grep, read, run, asks, passes, withFixture } from './cross-read-fixture.mts';
 import type { Fixture } from './cross-read-fixture.mts';

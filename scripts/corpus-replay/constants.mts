@@ -1,5 +1,34 @@
 import type { Route } from './types.mts';
 
+export const FLAG = Object.freeze({
+  corpus: '--corpus', out: '--out', jobs: '--jobs', hook: '--hook', stops: '--stops-per-transcript', limit: '--limit', extractOnly: '--extract-only',
+});
+export const DEFAULT_CORPUS = 'docs/session-investigation';
+export const DEFAULT_STOPS = 10;
+export const EXIT = Object.freeze({ clean: 0, failed: 1 });
+
+export const META_EXT = '.meta.json';
+// The audit's own write-ups, not collected sessions.
+export const WRITE_UPS_FOLDER = 'AUDIT';
+export const LEDGER_NAME = 'hook-blocks';
+export const SUBAGENT_FILE = /[\\/]subagents[\\/](agent-[^\\/]+)\.jsonl$/;
+export const TYPED_COMMAND = /<command-name>\s*\/?([A-Za-z0-9:_-]+)\s*<\/command-name>/;
+// The manifest row that wires the slash route, and the event its matcher is written behind.
+export const SLASH_HOOK = 'guard-fresh-session-start.js';
+export const SLASH_EVENT = '@UserPromptExpansion:';
+
+export const HASH_CHARS = 16;
+// A text block longer than this is a real answer, so the turn can have ended on it.
+export const ANSWER_CHARS = 200;
+export const STDERR_CHARS = 200;
+export const SAMPLE_HASHES = 25;
+export const PROGRESS_EVERY = 500;
+// A share of real traffic above this reads as a false-positive engine until someone looks.
+export const HIGH_RATE_PERCENT = 5;
+export const DENY_EXIT = 2;
+export const PRINTED_VERDICT = /"permissionDecision":"(?:ask|deny)"/;
+export const INJECTED = /additionalContext/;
+
 // ---------------------------------------------------------------------------
 // The wiring. This is the SAME table the installers write into settings.json -
 // keep it in step with meta/stack-manifest.json's `hooks` list, which is the
@@ -144,17 +173,17 @@ export const UNEXERCISED: Record<string, string> = {
   'guard-stop-contract.js::SubagentStop':
     'the field-report stop happened on another machine; 0 of 126 local subagent stops held; the gate fires in guard-hooks.test.mts',
   // Wired 2026-09-23 (improvement plan 2.2). The route writes a snapshot file and prints nothing, so a
-  // replay has no verdict and no injection to count; what it writes is pinned in compact-state.test.mts.
+  // replay has no verdict and no injection to count; what it writes is pinned in compact-state-snapshot.test.mts.
   'guard-fresh-session-start.js::PreCompact':
-    'writes COMPACT-STATE and prints nothing - no verdict to replay; the snapshot is pinned in compact-state.test.mts',
+    'writes COMPACT-STATE and prints nothing - no verdict to replay; the snapshot is pinned in compact-state-snapshot.test.mts',
   // Wired 2026-10-21. A /model switch saves `to_model` for the window the next offer reads; transcripts hold no such
   // event, and the hook prints nothing - the record is pinned in context-window.test.mts.
   'guard-fresh-session-start.js::PostModelSwitch':
     'saves the switched model id and prints nothing - no verdict to replay; the record is pinned in context-window.test.mts',
   // Wired 2026-10-10 (audit C09). The idle-gap offer reads the clock against the transcript's last reply, so a replay on
-  // a later day would read every prompt as idle; it is pinned in compact-state.test.mts.
+  // a later day would read every prompt as idle; it is pinned in compact-state-idle-gap.test.mts.
   'guard-fresh-session-start.js::UserPromptSubmit':
-    'judged against the wall clock, so a later replay reads every prompt as idle; the offer is pinned in compact-state.test.mts',
+    'judged against the wall clock, so a later replay reads every prompt as idle; the offer is pinned in compact-state-idle-gap.test.mts',
   // Wired 2026-10-10 (audit C15 / C07). The replay builds no PostToolUse payload - the corpus holds the calls, not their
   // results; the typed-answer probe is pinned in communication-reminder.test.mts.
   'communication-reminder.js::PostToolUse':
@@ -166,10 +195,10 @@ UNEXERCISED['guard-web-command.js::PostToolUse'] =
   'the replay builds no PostToolUse payload - the corpus holds the calls, not their results; the record and clipboard rows are pinned in guard-web-command-record.test.mts and guard-web-command-clipboard.test.mts';
 
 // Wired 2026-10-10 (audit C09): the post-compaction hold denies only after a compact start wrote its marker, which a
-// per-call replay never runs; the hold is pinned in compact-state.test.mts.
+// per-call replay never runs; the hold is pinned in compact-state-auto-compact.test.mts.
 for (const tool of HOLD_TOOLS) {
   UNEXERCISED[`guard-fresh-session-start.js::PreToolUse:${tool}`] =
-    'the hold needs the marker a SessionStart compact writes, which a per-call replay never runs; pinned in compact-state.test.mts';
+    'the hold needs the marker a SessionStart compact writes, which a per-call replay never runs; pinned in compact-state-auto-compact.test.mts';
 }
 
 // The data-class guard's routes (the data-class spec; docs/data-class-guard-evidence.md measured 0 asks over 3,111 local Reads and

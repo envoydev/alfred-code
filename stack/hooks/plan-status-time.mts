@@ -1,52 +1,26 @@
 // The `## Time` section of a plan document, built from status.json (pure: no file system, no clock). `plan-status-mutate.mts`
 // reads and writes the document; this module makes the section lines, the change lines and the spliced text.
 // The arithmetic follows claude-kit's `plan-time.mjs`; this module adds the blocked and failed rows and the no-estimates line.
-import { CARD_RE, outsideFences } from './plan-status-plan.mts';
-import type { Status, Task, TaskState } from './plan-status-model.mts';
-
-export const TIME_HEADING = '## Time';
-export const TIME_RULE = '---';
-export const TIME_COLUMNS = '| Step | Estimate | Spent (wall clock) | Left (wall clock) | State |';
-export const TIME_DIVIDER = '|---|---|---|---|---|';
-// The ratio is live from this many counted done tasks.
-export const CALIBRATION_MIN = 2;
-export const WAITED_MARK = '(waited)';
-const TASKS_HEADING = '## Tasks';
-const MS_PER_MIN = 60000;
-const SKIPPED = 'skipped';
-// What the state column says for each task state.
-export const STATE_WORDS: Record<TaskState, string> = { done: 'done', in_progress: 'in progress', todo: 'pending', blocked: 'blocked', failed: 'failed' };
-// claude-kit's texts (`.claude/kit/plan-time.mjs`), and the no-estimates line.
-export const RATIO_UNCALIBRATED = 'Ratio uncalibrated - estimates as written.';
-export const RATIO_NO_ESTIMATES = 'Ratio uncalibrated - the plan carries no estimates.';
-export const TIME_NOTE = 'Spent and Left are wall clock; the alfred-mods Plan tab shows working time.';
-const ratioLive = (ratio: number, n: number): string => `Ratio ×${ratioText(ratio)} from ${n} done steps.`;
-// A change line the section holds: `- <date> <time> <what>: total <before> → <after>`. No other bullet is the section's.
-const CHANGE_LINE = /^- \d{4}-\d\d-\d\d \d\d:\d\d .*: total .* → /;
-const HEADING_LINE = /^#{1,3} /;
-const LINE_BREAK_RE = /\r?\n/;
-const LINE_SPLIT_RE = /(\r?\n)/;
-// Line breaks and tabs in a title become one space; any other control character goes.
-const TITLE_BREAK_RE = /[\r\n\t\u2028\u2029]+/g;
-const TITLE_CONTROL_RE = /[\x00-\x1f\x7f-\x9f]/g;
-const BOM = '\uFEFF';
-const WHY_TWO = 'two Time sections';
-const WHY_NO_RULE = 'the Time section has no closing ---';
-
-export type Splice = { ok: true; text: string } | { ok: false; why: string };
+import {
+    BOM, CALIBRATION_MIN, CARD_RE, CHANGE_LINE, HEADING_LINE, LINE_BREAK_RE, LINE_SPLIT_RE, MIN_PER_HOUR, MS_PER_MIN, RATIO_NO_ESTIMATES, RATIO_UNCALIBRATED, SKIPPED, STATE_WORDS, TASKS_HEADING,
+    TIME_COLUMNS, TIME_DIVIDER, TIME_HEADING, TIME_NOTE, TIME_RULE, TITLE_BREAK_RE, TITLE_CONTROL_RE, TOTAL_LABEL, WAITED_MARK, WHY_NO_RULE, WHY_TWO,
+} from './plan-status-constants.mts';
+import type { Found, Splice, Status, Task } from './plan-status-model.mts';
+import { outsideFences } from './plan-status-plan.mts';
 
 // `45m`, `1h 5m`, `1h`; under a minute `<1m`; each rounded to the nearest minute.
 export function formatMinutes(minutes: number): string
 {
     if (minutes < 1) return '<1m';
     const whole = Math.round(minutes);
-    if (whole < 60) return `${whole}m`;
-    const rest = whole % 60;
-    return rest === 0 ? `${Math.floor(whole / 60)}h` : `${Math.floor(whole / 60)}h ${rest}m`;
+    if (whole < MIN_PER_HOUR) return `${whole}m`;
+    const rest = whole % MIN_PER_HOUR;
+    return rest === 0 ? `${Math.floor(whole / MIN_PER_HOUR)}h` : `${Math.floor(whole / MIN_PER_HOUR)}h ${rest}m`;
 }
 
 // One decimal, or the first significant digit under 0.1, never '0.0'.
 export const ratioText = (ratio: number): string => (ratio >= 0.1 ? ratio.toFixed(1) : ratio.toPrecision(1));
+const ratioLive = (ratio: number, n: number): string => `Ratio ×${ratioText(ratio)} from ${n} done steps.`;
 
 // `2026-12-12T14:22Z` as `2026-12-12 14:22`.
 export const sectionStamp = (at: string): string => at.slice(0, 16).replace('T', ' ');
@@ -60,12 +34,16 @@ export function estimateTotal(tasks: Task[]): number | null
 
 const minutesText = (minutes: number | null): string => (minutes === null ? '-' : formatMinutes(minutes));
 
-// Minutes from one stamp to another, never under 0 (a clock behind startedAt); null when either is missing.
+// Minutes from one stamp to another, never under 0 (a clock behind startedAt).
+const spanMinutes = (from: string, to: string): number => Math.max(0, (Date.parse(to) - Date.parse(from)) / MS_PER_MIN);
+// The same as a whole figure, as `done` and `show` print it.
+export const takenMinutes = (from: string, to: string): number => Math.round(spanMinutes(from, to));
+// The same, null when either stamp is missing or is no time.
 function minutesBetween(from: string | null, to: string | null): number | null
 {
     if (from === null || to === null) return null;
-    const span = (Date.parse(to) - Date.parse(from)) / MS_PER_MIN;
-    return Number.isNaN(span) ? null : Math.max(0, span);
+    const span = spanMinutes(from, to);
+    return Number.isNaN(span) ? null : span;
 }
 
 // Wall-clock minutes a task has taken: its own span when done, the span up to the write time while it runs or is blocked.
@@ -109,7 +87,7 @@ export function timeSection(status: Status, at: string, changes: string[]): stri
     });
     const skipped = status.dropped.map((d) => `| ${labelOf(d.id, d.title)} | - | - | - | ${SKIPPED} |`);
     const done = status.tasks.filter((t) => t.status === 'done').length;
-    const totalRow = `| Total | ${minutesText(total)} | ${anySpent ? formatMinutes(spentTotal) : '-'} | ${anyLeft ? `≈${formatMinutes(leftTotal)}` : '-'} | ${done}/${status.tasks.length} done |`;
+    const totalRow = `| ${TOTAL_LABEL} | ${minutesText(total)} | ${anySpent ? formatMinutes(spentTotal) : '-'} | ${anyLeft ? `≈${formatMinutes(leftTotal)}` : '-'} | ${done}/${status.tasks.length} done |`;
     const ratioLine = live ? ratioLive(ratio, counted.length) : total === null ? RATIO_NO_ESTIMATES : RATIO_UNCALIBRATED;
     return [TIME_HEADING, '', TIME_COLUMNS, TIME_DIVIDER, ...rows, ...skipped, totalRow, '',
         `${ratioLine} ${TIME_NOTE} Updated ${sectionStamp(at)}.`, '', ...(changes.length > 0 ? [...changes, ''] : []), TIME_RULE];
@@ -133,8 +111,6 @@ export function changeLines(before: Status | null, after: Status, at: string): s
     }
     return lines;
 }
-
-type Found = { kind: 'none' } | { kind: 'refused'; why: string } | { kind: 'found'; from: number; to: number };
 
 // Where the one Time section sits in `lines`: its heading and its own closing rule, both outside fences.
 function locate(lines: string[], outside: boolean[]): Found

@@ -91,7 +91,7 @@ test('the block is a valid plugin hooks object: node launcher, timeout 10 (30 fo
             {
                 assert.strictEqual(h.type, 'command');
                 // check-turn-build.js runs a real build at Stop - the one wiring allowed past 10s - and since 2026-10-16
-                // it rides history-session's Stop process, which takes its 60 (history-session.js wiringRows).
+                // it rides history-session's Stop process, which takes its 60 (history-session-command.mts wiringRows).
                 // Each dispatcher runs its guards in one process: their 10s each, summed.
                 const script = scriptOf(h).split(' ')[0] ?? '';
                 const expected = event === 'Stop' && /^(check-turn-build|history-session)\.js$/.test(script) ? 60
@@ -532,4 +532,11 @@ test('HK-21: the file dispatcher blocks on failure; a healthy cold one never fai
         writeSettings(opts);
         assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'a re-run changes nothing');
     } finally { fs.rmSync(work, { recursive: true, force: true }); }
+});
+
+test('the lint names the two lists a stray hook module is missing from', (t) => {
+    const { lintHooksEntry } = require('../scripts/lint-skills.mts') as typeof import('../scripts/lint-skills.mts');
+    const real = fs.readdirSync;
+    t.mock.method(fs, 'readdirSync', ((dir: string, ...rest: []) => (String(dir).endsWith(path.join('stack', 'hooks')) ? [...real(dir, ...rest), 'stray.mts'] : real(dir, ...rest))) as typeof fs.readdirSync);
+    assert.match(lintHooksEntry().join('\n'), /^stack\/hooks\/stray\.mts is wired by nothing .* HOOK_ENGINES or HOOK_MODULES/);
 });

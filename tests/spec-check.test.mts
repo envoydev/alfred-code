@@ -219,9 +219,12 @@ test('bug: the ticket kind, the title or a reported failure says yes; a feature 
 // own folder, so it carries its own copy of the script rather than reading into task-solve's (2.1.5 audit M100);
 // the two stay byte-identical.
 test('the cross-task orchestrator carries a byte-identical copy of the script in its own folder', () => {
-  const twin = path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-solve-cross', 'scripts', 'spec-check.js');
-  assert.ok(fs.existsSync(twin), 'task-solve-cross/scripts/spec-check.js exists');
-  assert.strictEqual(((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(twin), ((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(SCRIPT), 'the twin matches the owner byte for byte');
+  const owner = path.dirname(SCRIPT);
+  const twin = path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-solve-cross', 'scripts');
+  const parts = (dir: string): string[] => fs.readdirSync(dir).filter((name) => name.startsWith('spec-check')).sort();
+  assert.ok(parts(owner).includes('spec-check.js'), 'the owner holds the entry');
+  assert.deepStrictEqual(parts(twin), parts(owner), 'the twin holds the same files');
+  for (const name of parts(owner)) assert.strictEqual(fs.readFileSync(path.join(twin, name), 'utf8'), fs.readFileSync(path.join(owner, name), 'utf8'), `the twin's ${name} matches the owner byte for byte`);
 });
 
 // Usage audit 2026-10-11, session 5e550007: a run sized small at a 4-file starting diff ended at 10 touched files and

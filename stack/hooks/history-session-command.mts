@@ -12,17 +12,13 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import type { HistoryResult, RowFields, RowParts, SessionPayload, WiringRow } from './history-types.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./history-session.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of hook-prelude.mts this file reads, and of the payload the hook gets on stdin.
+// The members of hook-prelude.mts this file reads.
 type Prelude = Pick<typeof import('./hook-prelude.mts'), 'envOf' | 'standDown' | 'cursorStandDown'>;
-interface RowFields { file?: unknown; matcher?: unknown; args?: unknown }
-type WiringRow = string | RowFields;
-interface Parts { name: string; matcher: unknown; args: string }
-interface Payload { hook_event_name?: string; cwd?: string; agent_id?: unknown; session_id?: unknown; transcript_path?: unknown }
-interface HistoryResult { entry: ReturnType<HistoryModule['upsert']>; block: string }
 type HistoryModule = typeof import('./history-command.mts');
 type StatusModule = typeof import('./session-status.mts');
 type TurnCheckModule = typeof import('./check-turn-build-command.mts');
@@ -42,16 +38,16 @@ if (IS_MAIN) {
 }
 
 // The rows that ride this hook's Stop process: each one's own Stop row goes once this hook's Stop row is wired. A row
-// is `file::matcher[::args]` or { file, matcher, args } - the shape the dispatchers fold (shell-guards.js wiringRows).
+// is `file::matcher[::args]` or { file, matcher, args } - the shape the dispatchers fold (shell-guards-command.mts wiringRows).
 export const RIDERS = ['check-turn-build'];
 export function wiringRows<Row extends WiringRow>(rows: Row[] | null | undefined): Row[] {
   const list = [...(rows || [])];
-  const parts = (row: Row): Parts => {
+  const parts = (row: Row): RowParts => {
     const fields: RowFields = typeof row === 'object' ? row : {};
     const [file = '', matcher = '', args = ''] = String(fields.file ?? row).split('::');
     return { name: String(fields.file ?? file).replace(/\.js$/, ''), matcher: fields.matcher ?? matcher, args: String(fields.args ?? args).trim() };
   };
-  const stopRow = (p: Parts, name: string): boolean => p.name === name && p.matcher === '@Stop' && !p.args;
+  const stopRow = (p: RowParts, name: string): boolean => p.name === name && p.matcher === '@Stop' && !p.args;
   if (!list.some((row) => stopRow(parts(row), 'history-session'))) return list;
   return list.filter((row) => !RIDERS.some((name) => stopRow(parts(row), name)));
 }
@@ -81,19 +77,21 @@ function readStdinBounded(timeoutMs: number): Promise<string> {
   });
 }
 
+// GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards. No prelude runs the hook.
+function cursorOff(payload: SessionPayload): boolean {
+  try { return (require('./hook-prelude.mts') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { return false; }
+}
+
 // The history half: fail-open and silent, whatever happens here the turn check still runs. It returns the entry upsert
 // wrote, for the status file's branch, or null - and at a session start the block it renders, for main to send.
 const NONE: HistoryResult = { entry: null, block: '' };
-function history(payload: Payload): HistoryResult {
+function history(payload: SessionPayload): HistoryResult {
   if (historyOff) return NONE;
   let H: HistoryModule;
   try { H = require('./history-command.mts') as HistoryModule; } catch { return NONE; }
   const count = H.historyCount(envOf(process.env, 'HISTORY'));
   if (!count) return NONE;
-  // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
-  let cursorOff = false;
-  try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
-  if (cursorOff) return NONE;
+  if (cursorOff(payload)) return NONE;
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   const event = payload.hook_event_name || '';
   try {
@@ -103,7 +101,7 @@ function history(payload: Payload): HistoryResult {
       // A seat's own compaction runs SessionStart inside the seat with the MAIN session's id (loading audit 2026-10-21
       // G3): it would rewrite the main session's entry and inject the branch history into a seat - neither happens.
       const entry = H.upsert(root, payload);
-      H.prune(H.historyDir(root), 200, 180);
+      H.prune(H.historyDir(root));
       const block = entry ? H.renderStartBlock(H.lastForBranch(root, entry.branch, count, entry.session), H.historyCap(count), root) : '';
       return { entry, block };
     }
@@ -113,11 +111,9 @@ function history(payload: Payload): HistoryResult {
 
 // The session status file (session-status.mts, 2026-10-29): written under this hook's own gates, after its output -
 // ALFRED_CODE_HISTORY=0 is no gate, the file is written with no handoff prompt. Returns the session start's modes line.
-function status(payload: Payload, entry: HistoryResult['entry']): string {
+function status(payload: SessionPayload, entry: HistoryResult['entry']): string {
   if (historyOff) return '';
-  let cursorOff = false;
-  try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
-  if (cursorOff) return '';
+  if (cursorOff(payload)) return '';
   try {
     const S = require(path.join(import.meta.dirname, 'session-status.mts')) as StatusModule;
     const event = payload.hook_event_name || '';
@@ -128,14 +124,14 @@ function status(payload: Payload, entry: HistoryResult['entry']): string {
 }
 
 // The turn check's step, when its file ships beside this one; its own gates decide whether it runs at all.
-function turnCheck(payload: Payload): { code: number; stderr: string } {
+function turnCheck(payload: SessionPayload): { code: number; stderr: string } {
   let step;
   try { step = (require('./check-turn-build-command.mts') as TurnCheckModule).stopCheck; } catch { return { code: 0, stderr: '' }; }
   try { return typeof step === 'function' ? step(payload) : { code: 0, stderr: '' }; } catch { return { code: 0, stderr: '' }; }
 }
 
 export async function main(): Promise<number> {
-  let payload: Payload;
+  let payload: SessionPayload;
   try { payload = JSON.parse(await readStdinBounded(STDIN_TIMEOUT_MS)); } catch { return 0; }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 0;
   const { entry, block } = history(payload);

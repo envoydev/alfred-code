@@ -1,6 +1,7 @@
-// the shapes the analyzer reads and builds.
+// the shapes the analyzer reads and builds: the transcript rows, the ledgers, and the stats made from them.
 
-// ---------- the shapes of the transcript rows and of the stats the analyzer builds from them ----------
+import type { ClaimResult } from '../conformance.mts';
+import type { UsageScope } from '../usage-scope.mts';
 
 export type Dict<T> = Record<string, T>;
 export interface TimeWindow { from: number | null; to: number | null; fromStr: string | null | undefined; toStr: string | null | undefined }
@@ -69,7 +70,6 @@ export interface InventoryAcc {
   skills: Map<string, UseRow>; agents: Map<string, UseRow>; rules: Map<string, UseRow>; plugins_: Map<string, UseRow>; mcps: Map<string, UseRow>;
 }
 export interface NTs { n: number; firstTs: string | null }
-interface TsCount { n: number; firstTs: string | null }
 interface LoadedBody { chars: number; headings: string; paras: string[]; path: string | null; ts: string | null; via: string | undefined }
 export interface ToolCallIx { ts: string; tool: string | undefined; id: string | null; detail: string | null; resultTs: string | null }
 export interface ToolStat {
@@ -79,7 +79,7 @@ export interface ToolStat {
 interface McpStat { calls: number; resultChars: number; errors: number; tools: Dict<number>; firstTs: string | null; rejected?: number }
 interface DocTouch { reads: number; writes: number; bashWrites?: number; bashWritesDenied?: number; cleared?: number; bashReads?: number; docsJs?: number }
 interface CompactionEvent { ts: string | null; pre: number | null; post: number | null; dropped: number | null; durationMs: number | null; trigger: string | null; idle: boolean }
-interface Spike { ts: string | undefined; delta: number; ctx: number; causes: unknown; kind?: string }
+interface Spike { ts: string | undefined; delta: number; ctx: number; causes: string; kind?: string }
 export interface Efficiency {
   cacheMisses: number; cacheMissTokens: number; expectedRebuilds: number; expectedRebuildTokens: number; cacheMissAt: { ts: string | null; reprocessed: number; recached: number }[];
   compactionRereads: { ts: string | null; candidates: number; files: number; chars: number }[];
@@ -94,14 +94,14 @@ export interface Efficiency {
 export type CostBlock = { usd: number; prefixUsd: number; byModel: Dict<number>; unpriced: Dict<number>; noSplitMsgs: number; fastMsgs: number; error?: undefined };
 export type CostError = { error: string; usd?: undefined; prefixUsd?: undefined; byModel?: undefined; unpriced?: undefined; noSplitMsgs?: undefined; fastMsgs?: undefined };
 export interface Stats {
-  file: string; cwd: string | null; fileTouches: Dict<TsCount>;
+  file: string; cwd: string | null; fileTouches: Dict<NTs>;
   ruleAttachments: Dict<{ records: number; shellNotices: number; loaderBlocks: number; firstTs: string | null }>;
   commandFirstTs: Dict<string | null>; availableSkills: string[] | null; availableAgents: string[] | null; loadedSkillBodies: Dict<LoadedBody>;
   slashSkillRuns: Dict<boolean>; forkPrefix: { rows: number; msgs: number; cacheRead: number; cacheCreate: number; output: number; toolCalls: number; sessionIds: string[] };
   costState: { cacheRead: number; cacheCreate: number; input: number; output: number } | null; toolCallIdx: ToolCallIx[]; total: Tally; byModel: Dict<Tally>;
   toolCalls: Dict<ToolStat>; skillInvocations: Dict<{ calls: number; injectedChars: number; firstTs: string | null }>;
   skillAttribution: Dict<{ msgs: number; output: number; cacheRead: number; carriedMsgs: number; companionMsgs?: number; companionOut?: number; maxCarryRun?: number }>;
-  mcp: Dict<McpStat>; pluginMcp: Dict<{ calls: number; servers: Dict<number>; firstTs: string | null }>; hookCommands: Dict<TsCount>; diagnostics: Dict<TsCount>;
+  mcp: Dict<McpStat>; pluginMcp: Dict<{ calls: number; servers: Dict<number>; firstTs: string | null }>; hookCommands: Dict<NTs>; diagnostics: Dict<NTs>;
   agentDispatches: { id: string | undefined; desc: string | null; subagentType: string | null; ts: string | null }[]; docTouches: Dict<DocTouch>;
   styleRuleAttaches: number; styleInjections: number; userPrompts: number; compactions: number; compactionEvents: CompactionEvent[]; stopHookBlocks: number;
   harnessDenials: number; denialsByHook: Dict<number>; rewritesByHook: Dict<number>;
@@ -117,7 +117,7 @@ export interface Stats {
   cost: CostBlock | CostError; companionOf: Dict<string>; untranscribed?: { cacheRead: number; contexts: number | null; seatsCacheRead?: number };
   idleTail?: { from: string; to: string; rowType: string | null | undefined };
 }
-export type StatsBuilding = Omit<Stats, 'cost' | 'companionOf'> & Partial<Pick<Stats, 'cost' | 'companionOf'>>;
+export type StatsBuilding = Omit<Stats, 'cost' | 'companionOf'>;
 export interface EvidenceRow { id: string; status: string; count: unknown; why: string }
 export interface Evidence { rows: EvidenceRow[]; collectedAt: string | null; error?: string; file?: string }
 export type LedgerKind = 'tool-usage' | 'hook-blocks';
@@ -138,6 +138,13 @@ export interface BlockLedger {
   correction?: Correction; rationalization?: Rationalization; shellProbes?: Dict<{ rows: number }>; seatRows?: number; mainRows?: number; doneGate?: DoneGate; rootCause?: RootCause;
 }
 export type SettingsFile = { env?: Dict<unknown>; pluginConfigs?: Dict<{ options?: { hook_profile?: unknown } } | null> };
+// One transcript of a session's seats, and the folder below the seats' own that holds it (a workflow's fan-out).
+export interface SeatFile { file: string; group: string | null }
+// What a run over a folder of sessions was asked for.
+export interface RollupOptions {
+  scope: UsageScope | null; target: string; window: TimeWindow | null; asJson: boolean; excludeWhy: ReadonlyMap<string, string>;
+  blockDir: string | null | undefined; inventoryDir: string | null | undefined; pluginsFile: string | null | undefined;
+}
 export interface SeqStep { id: string | undefined; name: string; input: ToolInput; cwd: string | null; ts: string | null; error?: boolean }
 export type CallRef = { ts: string; id?: string | null; tool?: string | undefined; detail?: string | null; resultTs?: string | null };
 export interface JoinRow { ts: string; tool: string; id: string | null; detail: string | null; ms: number; used: boolean }
@@ -155,7 +162,7 @@ export type JoinLog = Pick<HookLog, 'rows' | 'firstTs' | 'lastTs'> & Partial<Pic
 export interface ScoreRow { practice: string; measured: string; tests: string }
 
 export type ReportSources = { evidence?: Evidence | null } & ({ ledgers: Dict<LedgerRef | null>; dir: string } | { ledgers?: undefined; dir?: string });
-type ConformanceRow = import('../conformance.mts').ClaimResult & { claim: string; source: string; evidence: string[] | 'trace' };
+type ConformanceRow = ClaimResult & { claim: string; source: string; evidence: string[] | 'trace' };
 type ConformanceDone = {
   rows: ConformanceRow[]; steps: { skill: string; step: string; windows: number; pass: number; fail: number; skip: number }[]; dataRoot: string | null | undefined;
   hookBlocks: string | null; window?: { from: string | null; to: string | null }; ms: number; error?: undefined;

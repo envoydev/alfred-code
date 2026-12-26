@@ -1,4 +1,4 @@
-// guard-read-whole-file-base.mts - what guard-read-whole-file-command.mts and its parts share: its entry file's path, the data root it reads, the block exit and the variable test.
+// guard-read-whole-file-base.mts - what guard-read-whole-file-command.mts and its parts share: its entry file's path, the data root it reads, the block exit, the variable test and the word readers.
 // A part of that command: no value changes between runs, and the data root reads its environment at call time, so the part keeps no per-run state.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';

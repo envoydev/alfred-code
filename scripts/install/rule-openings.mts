@@ -1,5 +1,5 @@
 // A stack RULE's identity across releases - the rule twin of scripts/skill-headings.mts. A rule has no frontmatter heading, so
-// its identity is its OPENING: the first non-blank line after any frontmatter (what `ruleOpening` in alfred-code-command.mts
+// its identity is its OPENING: the first non-blank line after any frontmatter (what `ruleOpening` in alfred-code-copy.mts
 // reads). `meta/rule-openings.json` holds, per rule the stack ships, a hash of every opening it has shipped under that
 // file name - every state of `stack/rules/<name>.md` and the older `rules/` and `claude/rules/` layouts in git history,
 // plus the working tree's. Append-only within a name, so a shallow clone never drops history it cannot see.
@@ -14,12 +14,8 @@ import crypto from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { execCommand } from './runtime.mts';   // every external command through the one Windows-safe spawn
-
-type Openings = Map<string, Set<string>>;
-
-export const FILE = path.join('meta', 'rule-openings.json');
-const RULE_PATH = /^(?:stack\/|claude\/)?rules\/([^/]+)\.md$/;
-const ZERO = /^0+$/;
+import { NO_BLOB, OPENINGS_FILE, RULE_PATH } from './rule-openings-constants.mts';
+import type { Openings } from './rule-openings-types.mts';
 
 // The first non-blank line after any frontmatter, trailing blanks dropped; null when there is none.
 export function openingOf(text: unknown): string | null
@@ -37,7 +33,7 @@ export function pastOpenings(sourceDir: string): Openings
 {
     try
     {
-        const data = JSON.parse(fs.readFileSync(path.join(sourceDir, FILE), 'utf8'));
+        const data = JSON.parse(fs.readFileSync(path.join(sourceDir, OPENINGS_FILE), 'utf8'));
         return new Map(Object.entries<string[]>(data.rules || {}).map(([name, list]): [string, Set<string>] => [name, new Set(list)]));
     }
     catch { return new Map(); }
@@ -53,7 +49,8 @@ export function stackOpening(name: string, text: unknown, current: unknown, past
     return Boolean(list && list.has(openingHash(theirs)));
 }
 
-export function collect(root: string): Openings
+// Every opening git history and the working tree hold, for the rules the stack ships now.
+function collect(root: string): Openings
 {
     const out: Openings = new Map();
     const add = (name: string, text: string): void =>
@@ -80,7 +77,7 @@ export function collect(root: string): Openings
         const p = RULE_PATH.exec(changed);
         if (!p) continue;
         const [, ruleName = ''] = p;
-        for (const blob of [before, after]) if (!ZERO.test(blob)) blobs.set(blob, ruleName);
+        for (const blob of [before, after]) if (!NO_BLOB.test(blob)) blobs.set(blob, ruleName);
     }
     if (blobs.size)
     {
@@ -113,11 +110,22 @@ export function collect(root: string): Openings
     return out;
 }
 
+// The hashes the generated file holds already; none only where there is no file. One that cannot be read or parsed stops the run:
+// read as empty, the write below would drop every opening a shallow clone's history cannot show again.
+function heldOpenings(file: string): Record<string, string[]>
+{
+    let text: string;
+    try { text = fs.readFileSync(file, 'utf8'); }
+    catch (err) { if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {}; throw err; }
+    try { return JSON.parse(text).rules || {}; }
+    catch (err) { throw new Error(`${OPENINGS_FILE} does not parse, so it was not rewritten - put it back from git, then run this again`, { cause: err }); }
+}
+
+// Writes the generated file under `root`, what it held kept, and says whether it changed.
 export function write(root: string): { file: string; changed: boolean; names: number; hashes: number }
 {
-    const file = path.join(root, FILE);
-    let prior: Record<string, string[]> = {};
-    try { prior = JSON.parse(fs.readFileSync(file, 'utf8')).rules || {}; } catch { prior = {}; }
+    const file = path.join(root, OPENINGS_FILE);
+    const prior = heldOpenings(file);
     const found = collect(root);
     for (const [name, list] of Object.entries(prior))
     {

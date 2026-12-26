@@ -4,9 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { askText, blockText, verdictOf } from '../scripts/hook-test-env.mts';
-import { repo } from './docs-fixture.mts';
 import { powershellWait } from '../stack/hooks/shell-guards-wait.mts';
-import { HOOKS, DISPATCH, shell, TMP, ROUTE_LEAD, build, git, project, PLUGIN_ROOT, run, bashPayload, ledgerRows, r, deny, own, ZSH, DECLINED, type HookSpecific, type LedgerRow } from './shell-guards-fixture.mts';
+import { HOOKS, DISPATCH, shell, TMP, ROUTE_LEAD, git, project, PLUGIN_ROOT, run, bashPayload, ledgerRows, r, own, ZSH, DECLINED, type HookSpecific, type LedgerRow } from './shell-guards-fixture.mts';
 
 const rowsIn = (dir: string): LedgerRow[] => { try { return fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', 'own.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
 test('audit 2026-10-10 C14: under zsh a tool-owned glob and a bare =word are quoted before any guard reads the command', () => {

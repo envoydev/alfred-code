@@ -1,14 +1,13 @@
-// guard-read-whole-file-entry.mts - the steps lifted out of the Shell matcher of guard-read-whole-file-command.mts (Rule L3 of the file-splits plan, task H10).
-// A part of that command: each function is a run of statements, or a nested function, that stood in the matcher's `if`. The statements that block a call (blockCall), the shell-writes.mts requires and the telemetry stay in the command file.
-// The parts hold no state of their own: the command file is imported afresh on every run, so a step reaches per-run state through the cell and takes the locals of the block it came from as parameters.
-import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
+// guard-read-whole-file-entry.mts - the first steps of guard-read-whole-file-shell.mts: the rule notice, the loop sweep, PowerShell's file words and the range cap's spans.
+// A part of guard-read-whole-file-command.mts: it reads the run's cell and keeps no state of its own.
 import { isVar } from './guard-read-whole-file-base.mts';
-import { announceRules, rangeCap } from './guard-read-whole-file-rules.mts';
-import type { CdMatch, SpanFile } from './guard-read-whole-file-types.mts';
+import { GC_BOUND, LOOP_RE, SWEEP_EXT_ANY, THRESHOLD } from './guard-read-whole-file-constants.mts';
 import { stripHeredocsOf } from './guard-read-whole-file-heredoc.mts';
-import { resolvedPath, lineCountOf, smallLiteralLoop } from './guard-read-whole-file-size.mts';
-import { SWEEP_EXT_ANY, THRESHOLD } from './guard-read-whole-file-constants.mts';
-import { GC_BOUND, headTailSpan } from './guard-read-whole-file-spans.mts';
+import { announceRules, rangeCap } from './guard-read-whole-file-rules.mts';
+import { lineCountOf, resolvedPath, smallLiteralLoop } from './guard-read-whole-file-size.mts';
+import { headTailSpan } from './guard-read-whole-file-spans.mts';
+import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
+import type { CapSpan, CdMatch, SpanFile } from './guard-read-whole-file-types.mts';
 
 // Runs FIRST and on EVERY Bash call: the convention rules the write targets name, announced once per session.
 export function announceWrites() {
@@ -23,6 +22,7 @@ export function announceWrites() {
     announceRules(stripHeredocsOf(String((guardReadWholeFileState.payload.tool_input || {}).command || '')), extra, cds);
   } catch { /* an injection never breaks the gate */ }
 }
+// The text with every quoted span blanked, index for index.
 export function blankQuoted(text: string) {
   const chars = text.split('');
   for (const [a, b] of guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.quotedSpans(text) : []) for (let i = a; i < b; i++) if (chars[i] !== '\n') chars[i] = ' ';
@@ -56,7 +56,6 @@ export function countedFrom(masked: string, from: number) {
 // The shell loop of a command that cats its own variable over a gated list - the sweep the loop test names - or null.
 export function sweepLoopOf(command: string) {
   const masked = blankQuoted(command);
-  const LOOP_RE = /\bfor\s+([A-Za-z_]\w*)\s+in\b((?:(?!\bdo\b)[\s\S])*?)\bdo\b((?:(?!\bdone\b)[\s\S])*)/dgi;
   for (const m of masked.matchAll(LOOP_RE)) {
     const [listFrom, listTo] = ((m.indices as RegExpIndicesArray)[2] as [number, number]);
     const [bodyFrom, bodyTo] = ((m.indices as RegExpIndicesArray)[3] as [number, number]);
@@ -97,7 +96,8 @@ export function gcFilesOf(gcM: RegExpMatchArray | null, files: string[], gcSpans
     }
   }
 }
-export function capSpansOf(capSpans: Array<{ f: string, range: (lc: number) => [number, number] }>) {
+// The literal spans a segment prints, each a row of the range cap where its file is past the threshold.
+export function capSpansOf(capSpans: CapSpan[]) {
   for (const { f, range } of capSpans) {
     const at = resolvedPath(f);
     if (!at) continue;

@@ -4,7 +4,6 @@ export type Env = NodeJS.ProcessEnv;
 export type Prelude = typeof import('./hook-prelude.mts');
 export type Fresh = typeof import('./fresh-session.mts');
 export type ModeFlagsView = Partial<ReturnType<Prelude['modeFlags']>> & { request: string };
-export type JsonValue = Record<string, unknown>;
 export type ToolInput = { command?: unknown, file_path?: unknown, [key: string]: unknown };
 export type Payload = {
   session_id?: string,
@@ -37,13 +36,14 @@ export type Usage = { cache_read_input_tokens?: number, cache_creation_input_tok
 /** a model reply read from the transcript: its message blocks merged, and the usage of its last piece */
 export type AssistantRow = MessageRow & { message: { content: Block[] }, contextUsage?: Usage | null };
 export type Subject = { noun: string | null, at: number, pointer?: boolean };
-export type AskQuestion = { question?: unknown, header?: unknown, options?: unknown, multiSelect?: unknown };
 /** the first credential shape a transcript shows in a user row or a tool result (credentialScan) */
 export type Exposure = { at: number, key: string, id: string | null };
 export type ScanInto = { user: Exposure | null, any: number, block: number, answer: number };
 export type ScanState = ScanInto & { v: number, path: string, ino: number, scanned: number, tail: string, lines: number, whole: boolean, parsed: boolean, seen: boolean };
 /** a transcript row that carries a message (turnWork and execLineMissed keep only those) */
 export type MessageRow = Row & { message: NonNullable<Row['message']> };
+/** an approval ask over nothing shown: what it asks over (blindApproval, waitForOwnMessage) */
+export type BlindVerdict = { noun: string | null; shown: number; pointer: boolean };
 export type ParkedState = { acts: boolean, unnamed: Array<Record<string, unknown>> };
 export type ShellStep = { index: number, run: string, file?: undefined, make?: undefined, del?: undefined, mkdir?: undefined }
   | { index: number, run?: undefined, file: string, make: boolean, del: boolean, mkdir: boolean };

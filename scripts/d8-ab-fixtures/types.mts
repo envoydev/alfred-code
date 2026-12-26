@@ -30,3 +30,5 @@ export interface Task
 export interface Layer { layer: 'base' | 'files' | 'reference'; from: string; rel: string }
 export interface RunOptions { cwd: string; env: NodeJS.ProcessEnv; log?: string | undefined }
 export interface RunResult { status: number; output: string }
+export interface CheckLine { ok: boolean; name: string; detail: string }
+export interface Built { project: string; account: string; home: string; base: string; task: Task }

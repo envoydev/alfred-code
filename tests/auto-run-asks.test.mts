@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { foreignWords } from '../scripts/hook-test-env.mts';
-import { OWN_FILES_WORDS } from '../stack/hooks/quality-run-units.mts';
+import { OWN_FILES_WORDS } from '../stack/hooks/quality-run-constants.mts';
 import { transcript as fixtureTranscript } from './auto-run-fixture.mts';
 import { HOOK, TMP, type Question, type Project, PARK_LEAD, DECIDE, REPEAT, COVERED, project, q, typedRow, toolUse, toolResult, classifierDenial, MINUTE, typedAgo, append, send, decision, reason, answers, rowsOf, kinds, live, parkText, assertParked, COMMIT_WHY, HOLD_TAIL } from './auto-run-asks-fixture.mts';
 
@@ -406,7 +406,7 @@ test('a hold that refuses the commit is answered; a hold that goes on to commit 
     }
 });
 
-// D1.3: the done-close hold (stopRun12) under a live stamp says decide and do; without one it keeps its ask text. The user typed a minute
+// D1.3: the done-close hold (holdDoneClose) under a live stamp says decide and do; without one it keeps its ask text. The user typed a minute
 // ago, so the stamp does not read as away (an away user's close is logged, not held). Synthetic reply.
 const DONE_REPLY = 'Step 3 is done. The next step is the docs pass.';
 const DONE_AUTO = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.' + HOLD_TAIL;
@@ -416,7 +416,7 @@ function stopWith(p: Project, sid: string, t: string): { stderr: string; status:
         env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root } });
 }
 
-test('stopRun12 under auto-run says decide and do', () =>
+test('holdDoneClose under auto-run says decide and do', () =>
 {
     const p = live('s12a');
     const r = stopWith(p, 's12a', typedAgo());
@@ -425,7 +425,7 @@ test('stopRun12 under auto-run says decide and do', () =>
     assert.ok(rowsOf(p, 's12a').some((x) => /done-close/.test(JSON.stringify(x))), 'the block row is still written');
 });
 
-test('stopRun12 without auto-run keeps its text', () =>
+test('holdDoneClose without auto-run keeps its text', () =>
 {
     const p = project();
     const r = stopWith(p, 's12b', typedAgo());
@@ -434,7 +434,7 @@ test('stopRun12 without auto-run keeps its text', () =>
     assert.ok(!r.stderr.includes('Auto-run is on'), r.stderr);
 });
 
-// D1.3 (the prose twin of stopRun12): a turn that ends on a decision-shaped question in prose is told to decide or park under a live stamp, never
+// D1.3 (the prose twin of holdDoneClose): a turn that ends on a decision-shaped question in prose is told to decide or park under a live stamp, never
 // to re-emit it as an ask; without a stamp the hold keeps its ask text. Synthetic reply.
 const PROSE_REPLY = 'Two layouts fit the table: a flat one or a nested one. Which layout do you prefer?';
 const PROSE_AUTO = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.' + HOLD_TAIL;
@@ -444,7 +444,7 @@ function stopProse(p: Project, sid: string, t: string): { stderr: string; status
         env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root } });
 }
 
-test('stopRun13 under auto-run says decide or park, never re-ask', () =>
+test('holdProseAsk under auto-run says decide or park, never re-ask', () =>
 {
     const p = live('s13a');
     const r = stopProse(p, 's13a', typedAgo());
@@ -453,7 +453,7 @@ test('stopRun13 under auto-run says decide or park, never re-ask', () =>
     assert.ok(rowsOf(p, 's13a').some((x) => /prose-ask|ends-on-question/.test(JSON.stringify(x))), 'the block row is still written');
 });
 
-test('stopRun13 without auto-run keeps its ask text', () =>
+test('holdProseAsk without auto-run keeps its ask text', () =>
 {
     const p = project();
     const r = stopProse(p, 's13b', typedAgo());

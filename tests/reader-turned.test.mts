@@ -3,11 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { cpuMs } from './cpu-fixture.mts';
-import { autoBilled, namesLoss, recommendsLoss, typedWords, withoutStaleCounts } from '../stack/hooks/guard-stop-contract-patterns.mts';
+import { autoBilled, withoutStaleCounts } from '../stack/hooks/guard-stop-contract-ask.mts';
+import { namesLoss, recommendsLoss } from '../stack/hooks/guard-stop-contract-loss.mts';
+import { typedWords } from '../stack/hooks/guard-stop-contract-typed.mts';
+import { TYPED_ORDER_RE } from '../stack/hooks/guard-stop-contract-typed-constants.mts';
 import { stopsRun } from '../stack/hooks/guard-stop-contract-credentials.mts';
-import { namesOwnStep } from '../stack/hooks/guard-stop-contract-stop-2.mts';
+import { namesOwnStep } from '../stack/hooks/guard-stop-contract-left.mts';
 import { commitConsentPick } from '../stack/hooks/guard-stop-contract-steps-4.mts';
-import { TYPED_ORDER_RE } from '../stack/hooks/guard-stop-contract-runs.mts';
 
 type Ask = [string, string, string?];
 const NEXT = 'Next?';

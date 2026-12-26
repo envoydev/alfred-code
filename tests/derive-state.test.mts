@@ -183,6 +183,13 @@ test('derive-state: a selection file that does not exist fails loudly, never as 
     assert.throws(() => derive(path.join(TMP, 'no-such-selection.txt')), /cannot read/);
 });
 
+test('derive-state: the CLI names itself for a selection file it cannot read', () =>
+{
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'derive-state.js'), '--selection', path.join(TMP, 'no-such-selection.txt')], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 1, r.stdout);
+    assert.match(r.stderr, /^derive-state: cannot read .*no-such-selection\.txt/);
+});
+
 test('derive-state: the CLI prints the same object it returns', () =>
 {
     const file = realSelection();
@@ -539,7 +546,7 @@ test('stampCarried: no move, an uninstalled or parked old home, a parked core, a
 });
 
 // R78: a stamp is a file on disk a hand or a bad merge can change, and a carried name becomes a
-// selection line the library layer joins into a path. The shared validator (stamp.js validItemName)
+// selection line the library layer joins into a path. The shared validator (stamp-items.mts validItemName)
 // gates it, the same check every other stamp reader runs: a name that fails it is never carried.
 test('stampCarried: a stamped name that is no item name - traversal, a separator, a space - is never carried (R78)', () =>
 {

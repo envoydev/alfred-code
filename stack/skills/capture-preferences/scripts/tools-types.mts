@@ -1,8 +1,6 @@
 // tools-types.mts - the shapes tools-command.mts and its parts share: the tools doc, the inventory, the reach of a session and the hooks' loader.
-import type * as client from './mcp-client.mts';
 
 export type Env = NodeJS.ProcessEnv;
-export type ToolInfo = Extract<Awaited<ReturnType<typeof client.listServer>>, { ok: true }>['tools'][number];
 export interface AdapterType
 {
     stack: string[];
@@ -14,7 +12,7 @@ export interface AdapterType
     edit: string[];
     jobs?: Record<string, string[]>;
 }
-export interface AdapterJob
+interface AdapterJob
 {
     purpose?: string;
     default?: string[];
@@ -125,6 +123,13 @@ export interface PluginListEntry
     projectPath?: unknown;
     mcpServers?: unknown;
 }
+// A plugin's record in installed_plugins.json.
+export interface InstallRecord
+{
+    installPath: string;
+    projectPath?: unknown;
+    scope?: unknown;
+}
 export type PluginListing = { ok: true; out: string } | { ok: false };
 export type ListPlugins = (projectRoot: string) => Promise<PluginListing> | PluginListing;
 export interface Classification
@@ -154,6 +159,13 @@ export interface Reach
     lspNone?: boolean;
     skipped?: Skipped[];
     parent?: Reach;
+}
+// What a ranked tool is held against: the shipped types, the machine's inventory and what the main session reaches.
+export interface RankReads
+{
+    adapters: Adapters;
+    inventory: Inventory | null;
+    main: Pick<Reach, 'lspNone' | 'servers'>;
 }
 export interface ResolvedRank
 {
@@ -209,7 +221,7 @@ export interface Variables
     values: Record<string, string | undefined>;
     from: Record<string, string | undefined>;
 }
-export interface SettingsOptions
+interface SettingsOptions
 {
     env?: Env;
     home?: string;

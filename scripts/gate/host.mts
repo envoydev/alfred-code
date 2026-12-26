@@ -1,41 +1,15 @@
-// The host's Node, the VM's shared folder and the Windows leg's paths.
+// What the gate works out of a text or a record: CI's Node major, the VM's shared folder and the Windows leg's paths. Pure.
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { WIN_STAGE } from './constants.mts';
-import { compareVersions, versionParts } from './versions.mts';
-import type { FindNodeSeams, VmInfo, Share } from './run-types.mts';
-import { VM_ID_CHARS, VM_ROOT, VM_REPO, VM_GATE_DIR } from './run-constants.mts';
+import { VM_GATE_DIR, VM_ID_CHARS, VM_REPO, VM_ROOT, WIN_STAGE } from './constants.mts';
+import type { Share, VmInfo } from './types.mts';
 
 // The Node major the test workflow pins - the gate follows CI rather than repeating the number.
 export function ciNodeMajor(ciYml: unknown): number | null
 {
     const m = /node-version:\s*['"]?(\d+)/.exec(String(ciYml || ''));
     return m ? Number(m[1]) : null;
-}
-
-export function findNode(major: number | null, { current = process.execPath, version = process.version, env = process.env, home = os.homedir(), exists = fs.existsSync, list = safeList }: FindNodeSeams = {}): { bin: string; version: string; matches: boolean }
-{
-    const majorOf = (v: unknown) => versionParts(v)[0];
-    if (!major || majorOf(version) === major) return { bin: current, version, matches: true };
-    const found: { bin: string; version: string }[] = [];
-    const nvm = env.NVM_DIR || path.join(home, '.nvm');
-    for (const v of list(path.join(nvm, 'versions', 'node'))) if (majorOf(v) === major) found.push({ bin: path.join(nvm, 'versions', 'node', v, 'bin', 'node'), version: v });
-    for (const prefix of ['/opt/homebrew/opt', '/usr/local/opt'])
-    {
-        const bin = path.join(prefix, `node@${major}`, 'bin', 'node');
-        if (exists(bin)) found.push({ bin, version: `v${major}` });
-    }
-    const usable = found.filter(f => exists(f.bin)).sort((a, b) => compareVersions(b.version, a.version));
-    const [newest] = usable;
-    return newest ? { ...newest, matches: true } : { bin: current, version, matches: false };
-}
-
-export function safeList(dir: string): string[]
-{
-    try { return fs.readdirSync(dir); }
-    catch { return []; }
 }
 
 // The first enabled read-write host shared folder of a `prlctl list -i -j` record. Parallels mounts

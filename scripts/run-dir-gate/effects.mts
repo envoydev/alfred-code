@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, type SpawnSyncOptions } from 'node:child_process';
-import { BODY_DIRS, TABLE_FILE, GENERATED_BY, TABLE_NOTE, SESSION_FILE, WIN32, EFFECTS, HOOK_FILE, EVENT, TOOL, BLOCK_BRANCH, BLOCK_REASON_MAX, VERDICT } from './constants.mts';
+import { BODY_DIRS, TABLE_FILE, GENERATED_BY, HOOK_NAME, TABLE_NOTE, SESSION_FILE, WIN32, EFFECTS, HOOK_FILE, EVENT, TOOL, BLOCK_BRANCH, BLOCK_REASON_MAX, VERDICT } from './constants.mts';
 import { buildTable, type BodyFile, type Table } from './table.mts';
 import { inlineSkillsIn, stackText } from './calls.mts';
 import { findRunDirs, mapRunDir } from './dirs.mts';
@@ -223,7 +223,7 @@ export function emit(verdict: Verdict, payload: HookPayload, { record, env, prel
     if (!output) return;
     if (verdict.decision === VERDICT.deny && prelude && typeof prelude.askOrBlock === 'function') // guard-ask: run-dir verdict, asked below
     {
-        prelude.askOrBlock(payload, verdict.reason, { env, guard: 'run-dir-gate', cls: 'route', route: 'run the resolve block again and use the run dir its newest RESOLVED or REUSING line prints' });
+        prelude.askOrBlock(payload, verdict.reason, { env, guard: HOOK_NAME, cls: 'route', route: 'run the resolve block again and use the run dir its newest RESOLVED or REUSING line prints' });
         if (record) appendBlockRow(payload, verdict.reason ?? '', env, verdictFieldsOf(prelude));
         return;
     }

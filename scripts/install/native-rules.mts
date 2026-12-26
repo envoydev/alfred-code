@@ -5,16 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as links from './links.mts';
 import { MARKER, CHILD_WINS_LINE, RULES_DIR_PARTS, AWARENESS_FILE, RULE_PICK, LOG, REMOVED_WHY, ruleRel } from './native-rules-constants.mts';
+import type { Log, NativeWrite, RuleLibrary, Stats } from './native-rules-types.mts';
 import { bodyStart, eolOf, hasMarker } from '../../stack/hooks/rules-session-read.mts';
-
-export type Stats = import('node:fs').Stats;
-export type Log = (line: string) => void;
-type NativeWrite = { written: string[], updated: string[], kept: string[], skipped: string[], stale: string[] };
-type RuleLibrary = { rules?: Record<string, unknown> } | null | undefined;
+import { readTextOrNull } from '../core/disk-reads.mts';
 
 const rulesDirOf = (projectRoot: string) => path.join(projectRoot, ...RULES_DIR_PARTS);
 const lstatOf = (file: string): Stats | null => fs.lstatSync(file, { throwIfNoEntry: false }) || null;
-const readText = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 
 // `line` as the first line after the frontmatter, in the text's own line ending; the text as it is when it is there already.
 function withLineAfterFrontmatter(text: string, line: string): string
@@ -28,7 +24,7 @@ function withLineAfterFrontmatter(text: string, line: string): string
 
 export const withMarker = (text: string) => withLineAfterFrontmatter(text, MARKER);
 
-// The rule names an ordinary pick list holds: `rule/<name>` (the card's spelling) and `rule <name>` (stamp.js readOwnPicks).
+// The rule names an ordinary pick list holds: `rule/<name>` (the card's spelling) and `rule <name>` (stamp-read.mts readOwnPicks).
 const ruleNamesOf = (picks: string[] | null | undefined) => (picks || []).map((p) => RULE_PICK.exec(p)).filter(Boolean).map((m) => ((m as RegExpExecArray)[1] as string));
 
 // The rules this project writes natively: a root or standalone project takes every library rule except one only a member
@@ -52,18 +48,18 @@ export function writeNative({ projectRoot, names, sourceOf, writable = () => tru
     for (const name of names)
     {
         const source = sourceOf(name);
-        const stackText = source ? readText(source) : null;
+        const stackText = source ? readTextOrNull(source) : null;
         if (stackText === null) continue;
         const target = path.join(rulesDirOf(projectRoot), `${name}.md`);
         const want = withMarker(stackText);
         const at = lstatOf(target);
-        if (at && (at.isSymbolicLink() || !at.isFile() || !hasMarker(readText(target))))
+        if (at && (at.isSymbolicLink() || !at.isFile() || !hasMarker(readTextOrNull(target))))
         {
             out.kept.push(name);
             log(LOG.keptUnmarked(name));
             continue;
         }
-        if (at && readText(target) === want) continue;
+        if (at && readTextOrNull(target) === want) continue;
         if (!writable(ruleRel(name))) { (at ? out.stale : out.skipped).push(name); continue; }
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, want);
@@ -84,14 +80,14 @@ export function pruneNative({ projectRoot, keep, childName, shipped, sourceOf, g
     const dir = rulesDirOf(projectRoot);
     let files = [];
     try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort(); } catch { return out; }
-    const stackTextOf = (rule: string) => { const source = sourceOf(rule); return source ? readText(source) : null; };
+    const stackTextOf = (rule: string) => { const source = sourceOf(rule); return source ? readTextOrNull(source) : null; };
     const remove = (file: string, name: string, why: string) => { fs.unlinkSync(path.join(dir, file)); out.removed.push(name); log(LOG.removed(name, why)); };
     for (const file of files)
     {
         const name = file.slice(0, -3);
         const at = lstatOf(path.join(dir, file));
         if (!at || !at.isFile()) continue;
-        const text = readText(path.join(dir, file));
+        const text = readTextOrNull(path.join(dir, file));
         const childRule = childName && shipped.find((rule) => name === `${childName}.${rule}`);
         if (hasMarker(text))
         {
@@ -123,7 +119,7 @@ export function removeNative({ projectRoot, log = () => {} }: { projectRoot: str
     for (const file of files)
     {
         const at = lstatOf(path.join(dir, file));
-        if (!at || !at.isFile() || !hasMarker(readText(path.join(dir, file)))) continue;
+        if (!at || !at.isFile() || !hasMarker(readTextOrNull(path.join(dir, file)))) continue;
         fs.unlinkSync(path.join(dir, file));
         removed.push(file.slice(0, -3));
         log(`  rule removed: ${file.slice(0, -3)} (native)`);
@@ -132,11 +128,11 @@ export function removeNative({ projectRoot, log = () => {} }: { projectRoot: str
 }
 
 // A root whose record lists a child: its awareness rule carries the child-wins line after the frontmatter; with no child
-// the line goes. True when the file changed. The capture's writer (awareness-state.js) writes the same bytes.
+// the line goes. True when the file changed. The capture-awareness skill's writer (awareness-rule.mts) writes the same bytes.
 export function ensureChildWins({ projectRoot, hasChildren }: { projectRoot: string, hasChildren: boolean }): boolean
 {
     const file = path.join(rulesDirOf(projectRoot), AWARENESS_FILE);
-    const text = readText(file);
+    const text = readTextOrNull(file);
     if (text === null || !(lstatOf(file) as Stats).isFile()) return false;
     let next = text;
     if (hasChildren) next = withLineAfterFrontmatter(text, CHILD_WINS_LINE);
@@ -177,7 +173,7 @@ export function syncNative({ projectRoot, rulesDir, child, listedRules, heldRule
     const waiting = child ? listedRules.filter((name) =>
     {
         const mine = path.join(rulesDirOf(projectRoot), `${name}.md`);
-        return inherited.has(name) && !chainRoots.some((root) => lstatOf(path.join(rulesDirOf(root), `${name}.md`))) && Boolean(lstatOf(mine)?.isFile()) && hasMarker(readText(mine));
+        return inherited.has(name) && !chainRoots.some((root) => lstatOf(path.join(rulesDirOf(root), `${name}.md`))) && Boolean(lstatOf(mine)?.isFile()) && hasMarker(readTextOrNull(mine));
     }) : [];
     const names = [...waiting, ...nativeNames({ projectRoot, library, chainRoots, child: Boolean(child),
         ownPicks: listedRules.filter((name) => !inherited.has(name)).map((name) => `rule/${name}`), memberPicks: heldRules.map((name) => `rule/${name}`) })];
@@ -187,4 +183,4 @@ export function syncNative({ projectRoot, rulesDir, child, listedRules, heldRule
     return { ...wrote, removed: pruned.removed, kept: [...wrote.kept, ...pruned.kept, ...own], names };
 }
 
-export { MARKER, CHILD_WINS_LINE, hasMarker };
+export { hasMarker };

@@ -5,13 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { ruleAt } from '../scripts/install/copy.mts';
-import * as library from '../scripts/install/library.mts';
 import { openingOf, openingHash, pastOpenings } from '../scripts/install/rule-openings.mts';
-import * as selection from '../scripts/install/selection.mts';
 import { headingOf, headingHash, pastHeadings } from '../scripts/install/skill-headings.mts';
 import { installState } from '../scripts/install/stamp-command.mts';
 import { seedRun, POSIX_ONLY, outAt, present, stepAt, skipWithout } from '../scripts/seed-sandbox.mts';
-import { hashItem, ROOT, RENAMED, write, skill, shipped, shippedSkill, renamedLines, inspect, V21, naming } from './install-renames-fixture.mts';
+import { hashItem, ROOT, RENAMED, write, skill, shipped, shippedSkill, renamedLines, inspect, V21 } from './install-renames-fixture.mts';
 
 const COPY_ROUTE = { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false', ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_MCPS_VIA_PLUGIN: 'false' };
 // M1: at local scope the shared settings.json is a file the run never writes - an old seat name only

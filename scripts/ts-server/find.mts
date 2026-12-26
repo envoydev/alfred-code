@@ -1,17 +1,10 @@
 import path from 'node:path';
 import { SERVER_PACKAGE, TYPESCRIPT_PACKAGE, TSSERVER_FILE, PACKAGE_FILE, SHIM_PACKAGES, STATE } from './constants.mts';
-
-interface TsServerSeams
-{
-    realpath: (file: string) => string;
-    readName: (file: string) => string;
-    exists: (file: string) => boolean;
-    resolveFrom: (name: string, dir: string) => string;
-}
+import type { TsServerSeams } from './types.mts';
 
 // The server's package folder from its bin: up from the file the bin resolves to, else below npm's Windows shim.
 // '' when neither holds it.
-export function serverPackageDir(bin: string, { realpath, readName }: Pick<TsServerSeams, 'realpath' | 'readName'>): string
+function serverPackageDir(bin: string, { realpath, readName }: Pick<TsServerSeams, 'realpath' | 'readName'>): string
 {
     const start = realpath(bin) || bin;
     for (let dir = path.dirname(start); ; dir = path.dirname(dir))

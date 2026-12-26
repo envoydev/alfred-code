@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import * as stamp from '../scripts/install/stamp-command.mts';
-import * as workspace from '../scripts/install/workspace.mts';
 import { seedRun, POSIX_ONLY, outAt, present, stepAt } from '../scripts/seed-sandbox.mts';
 import { SELECTION, COPY, ROUTES, stampOf, store, claude, lstat, statOf, ledgerFiles, libraryOf, ignoreClaude, tree } from './install-store-fixture.mts';
 

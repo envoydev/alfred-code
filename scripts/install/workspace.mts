@@ -15,19 +15,26 @@
 // `wx`, retried for 2 s, taken over when older than 30 s), reads, changes, writes a temp file and renames it into place -
 // so two sibling inits cannot overwrite each other's `children` entry.
 //
-// The code is cut into the workspace-*.mts files beside this one - types, record, tree, role, role-leave, excludes,
-// steps, account, checks - and this file re-exports every name it ever held, so no caller changes its import. The
-// modules a part requires inside a function each reach this file back - through stamp-command.mts and
-// derive-state-command.mts, or versioning/effects.mts and child-keep.mts, which load it - so they load at call time
-// (an import cycle).
-export { setParent, setRole, setAbove, addChild, addIgnoredChild, diskFolds, removeChild, addIgnore, removeIgnore, workspaceOn, locate, readWorkspace, inWorkspace, sayGarbage, takeConversions, writeWorkspace, convertOwn, JSON_SINCE, PLURAL_SINCE, olderProjectLines, realOf, realKey } from './workspace-record.mts';
-export { findParent, sameRepo, isCheckout, ignoredBy, markRefusal, joinVerdict, chain, planLines, effectiveLists, delta, ownPicksAfter, chainValues, envPlan } from './workspace-tree.mts';
-export { roleOf, nameOfRel, relName, roleText, WHY, roleAsk, register, applyRole } from './workspace-role.mts';
-export { layerHolding, pruneChained, pruneVersioningSeed, versioningNotices, keepOnLeave, copyIn, subtree, stampedUnder, rescan, nestedInstalls } from './workspace-role-leave.mts';
-export { keepRules, stampedAncestors, ancestorExcludes, WIDE, wideRange, chainExcludes, excludeGlobs, memberPicks, addToStore, refreshBelow } from './workspace-excludes.mts';
-export { planDoubt, readPlan, prepare, recordWord, listLines, workspaceStep, editDenyRule, ancestorAccess, mcpJsonIgnores, parentRegistrations, APPROVE_ONCE, hintLine, hintLines, keptCopiesLine } from './workspace-steps.mts';
-export { INSTRUCTION_KEY, accountPaths, ruleNotes, accountStamps, instructionsBothState, instructionsBothLine, writeLike, applyAccountInstructions, removeAccountInstructions, lastHolder, releaseChildren, leaveParent, garbageOnLeave } from './workspace-account.mts';
+// The code is cut into the workspace-*.mts files beside this one, and this file re-exports what the callers outside them
+// use, so no caller names a part. The parts: types and constants; record and lock; chain, tree and
+// walks; lists, env and layers; role and role-leave; excludes, access, mcp and steps; account, checks and modes. A module
+// that imports this file back, or whose load changes process.env, loads inside the function that needs it.
+export { setParent, setRole, setAbove, addChild, addIgnoredChild, diskFolds, removeChild, addIgnore, removeIgnore, workspaceOn, locate, readWorkspace, inWorkspace, sayGarbage, takeConversions, writeWorkspace, convertOwn, olderProjectLines, realKey } from './workspace-record.mts';
+export { chain } from './workspace-chain.mts';
+export { findParent, sameRepo, isCheckout, ignoredBy, markRefusal, joinVerdict } from './workspace-tree.mts';
+export { planLines, effectiveLists, delta, ownPicksAfter, planDoubt } from './workspace-lists.mts';
+export { chainValues, envPlan } from './workspace-env.mts';
+export { roleOf, nameOfRel, relName, roleText, roleAsk, register, applyRole } from './workspace-role.mts';
+export { pruneChained, pruneVersioningSeed, versioningNotices, keepOnLeave, copyIn } from './workspace-role-leave.mts';
+export { layerHolding } from './workspace-layers.mts';
+export { nestedInstalls, rescan, stampedUnder, subtree } from './workspace-walks.mts';
+export { keepRules, stampedAncestors, ancestorExcludes, wideRange, chainExcludes, excludeGlobs, memberPicks, addToStore, refreshBelow } from './workspace-excludes.mts';
+export { readPlan, prepare, recordWord, listLines, workspaceStep } from './workspace-steps.mts';
+export { editDenyRule, ancestorAccess } from './workspace-access.mts';
+export { mcpJsonIgnores, parentRegistrations, hintLine, hintLines, keptCopiesLine } from './workspace-mcp.mts';
+export { accountPaths, ruleNotes, accountStamps, instructionsBothState, instructionsBothLine, writeLike, applyAccountInstructions, removeAccountInstructions, lastHolder, releaseChildren, leaveParent, garbageOnLeave } from './workspace-account.mts';
 export { managedSettingsFile, checkLoads } from './workspace-checks.mts';
+export { APPROVE_ONCE, INSTRUCTION_KEY, JSON_SINCE, PLURAL_SINCE, WHY, WIDE } from './workspace-constants.mts';
 export type { PlanOut } from './workspace-types.mts';
 export { CATEGORIES, emptyRecord } from '../../stack/hooks/workspace-file.mts';
 export { chainModes, carryModes } from './workspace-modes.mts';

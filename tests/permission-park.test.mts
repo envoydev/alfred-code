@@ -6,17 +6,19 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { askRuleIn, decide, readTargetOk, scriptAllowed, shellAllowed, writeTargetOk } from '../stack/hooks/permission-park-decide.mts';
+import { decide } from '../stack/hooks/permission-park-decide.mts';
 import {
     ANSWER_MODES, GIT_READS, HELPERS, HOOK, OUTWARD_WORDS, PROTECTED_DIRS, PROTECTED_FILES, READ_TOOLS, READ_VERBS, RECEIPT_TAIL, RUN_BOOK_NAMES, SCRIPT_NAMES,
     SCRIPT_PREFIXES, SHELL_TOOLS, STEP_ASIDE_MODES, WAITING_TOOLS, WRITE_TOOLS, parkMessage,
 } from '../stack/hooks/permission-park-constants.mts';
+import { readTargetOk, writeTargetOk } from '../stack/hooks/permission-park-paths.mts';
 import { runBookCommands } from '../stack/hooks/permission-park-runbook.mts';
-import { WIP_BRANCH_RE } from '../stack/hooks/plan-status-wip.mts';
+import { askRuleIn } from '../stack/hooks/permission-park-settings.mts';
+import { WIP_BRANCH_RE } from '../stack/hooks/plan-status-constants.mts';
 import { credentialByName } from '../stack/hooks/guard-secret-value-command.mts';
 import { RUN_BOOK_NAMES as AWARENESS_RUN_BOOK_NAMES } from '../stack/skills/capture-awareness/scripts/awareness-constants.mts';
 import { realLong } from '../scripts/test-paths.mts';
-import { blankNullRedirects } from '../stack/hooks/permission-park-shell.mts';
+import { blankNullRedirects, scriptAllowed, shellAllowed } from '../stack/hooks/permission-park-shell.mts';
 import { parkedHoldText } from '../stack/hooks/guard-stop-contract-steps-3.mts';
 import type { StopContractContext } from '../stack/hooks/guard-stop-contract-context.mts';
 import type { ParkFacts, ParkVerdict } from '../stack/hooks/permission-park-types.mts';

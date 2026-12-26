@@ -69,7 +69,7 @@ test('the committed stack-graph.json is in sync with a fresh build', () => {
 });
 
 // A Windows checkout reads every file with CRLF (git's autocrlf). The builder's patterns are written for `\n`: it leans
-// on lint-skills.mts, which it imports first and which makes every utf8 fs.readFileSync of the process take CRLF as LF.
+// on core/crlf-reads.mts, which it imports first and which makes every utf8 fs.readFileSync of the process take CRLF as LF.
 test('a utf8 read in the graph builder\'s process takes CRLF as LF', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-graph-crlf-'));
     try {

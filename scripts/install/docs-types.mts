@@ -16,7 +16,34 @@ export type WatchFile = { sourceRoots?: string[] | undefined, watch?: WatchEntry
 export type Section = { id?: string | null | undefined, heading?: string | undefined, title: string, locked?: string | null | undefined, fields: Record<string, string | undefined> };
 export type SectionParser = (text: string) => Section[];
 export type Span = { start: number, end: number };
+/** one unit of an entry's body: a line, or a whole fenced block */
+export type Unit = { at: number, text: string, fenced: boolean, gap: boolean };
+export type Wraps = { fields: Section['fields'], released: Set<number>, whole: Section['fields'], edited: Set<number> };
+export type ShippedEntry = { text: string, sec: Section };
+export type CarriedEntries = { text: string, retired: string[], removed: string[], locked: (string | null | undefined)[], unlocked: (string | undefined)[] };
 
 export type EnvValues = Record<string, unknown>;
 export type DocsKey = { file: string, value: string };
 export type DocsMovePlan = { to: string, keys: DocsKey[], from: string | null, moves: string[], tracked: string[], untracked: string[], conflicts: string[], left: string[], shadowed: string[], ignored: boolean, handSet: boolean, unknown: string[], state: string, why?: string, ignoreFile?: string | null };
+
+/** a nested `.gitignore` an earlier release wrote: under the docs root or the data root, with its exact text */
+export type NestedIgnore = { at: 'docs' | 'data', rel: string, text: string };
+/** answers whether a hit in that file stays as written */
+export type KeepFor = (file: string) => (spelled: string) => boolean;
+
+/** one move of the 2.8.0 layout, logged as one line: its source, its destination folder and the file pairs */
+export type LayoutGroup = { from: string, to: string, pairs: [string, string][], data?: boolean, raw?: boolean };
+export type LayoutPlan = { groups: LayoutGroup[], sources: string[], notFolders: [string, string][], notMapped: string[] };
+/** a finished step of the layout move, with what puts it back */
+export type LayoutDone = ['fs' | 'git', string, string] | ['restore', string, string, Buffer, Buffer];
+export type LayoutResult = { moved: string[], kept: string[], removed: string[], merged: string[], untrackTold?: string[] };
+
+/** `cannot`: a rule the call may not edit still ignores the docs, or git could not answer (`reason`); `unrestored` names a file that could not be put back */
+export interface TrackDocsResult
+{
+    result: 'stack' | 'written' | 'cannot';
+    source?: string | undefined;
+    line?: number | undefined;
+    reason?: string | undefined;
+    unrestored?: string[] | undefined;
+}

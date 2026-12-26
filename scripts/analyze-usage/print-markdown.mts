@@ -1,9 +1,9 @@
 // the markdown report skeleton.
 
 import path from 'node:path';
-import { computeAggregates, efficiencyRows } from './aggregates.mts';
-import { CTX_WARN, SHELL_PROBES } from './constants.mts';
-import { approxTok, dur, fmt } from './format.mts';
+import { computeAggregates, efficiencyRows, toolTableRows } from './aggregates.mts';
+import { CTX_WARN, SHELL_PROBES, STALE_CARRY_RUN, TOP_RESULT_ROWS, WAVE_SPAN_RATIO } from './constants.mts';
+import { approxTok, cell, countsText, dur, fmt } from './format.mts';
 import { hookJoinStats, joinUnattributedDenials } from './hook-join.mts';
 import type { InventoryUse } from './inventory-use.mts';
 import { evidenceLines, evidenceTotals, ledgersText, runLines } from './ledgers.mts';
@@ -109,8 +109,8 @@ export function printMarkdown(main: Stats, agents: AgentStats[], hookLog: HookLo
     out.push('## Subagent dispatches (exact per-dispatch cost, grouped by agent type)', '');
     out.push('| agent type | n | output | cache-read | msgs | cost | wall | top tools |', '|---|---|---|---|---|---|---|---|');
     for (const [type, g] of Object.entries(agg.byType).sort((a, b) => b[1].tally.output - a[1].tally.output)) {
-      const top = Object.entries(g.tools).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, c]) => `${n}×${c}`).join(' ');
-      const waves = g.n > 1 && g.span > g.wall * 1.5 ? `, dispatched in waves over ${dur(g.span)}` : '';
+      const top = countsText(g.tools, 3);
+      const waves = g.n > 1 && g.span > g.wall * WAVE_SPAN_RATIO ? `, dispatched in waves over ${dur(g.span)}` : '';
       out.push(`| ${type} | ${g.n} | ${fmt(g.tally.output)} | ${fmt(g.tally.cacheRead)} | ${g.tally.msgs} | ${agg.cost.error ? '-' : fmtUsd(g.cost)} | ${dur(g.wall)}${g.n > 1 ? ` (seat-time ${dur(g.seatMs)}${waves})` : ''} | ${top} |`);
     }
     out.push('');
@@ -124,23 +124,23 @@ export function printMarkdown(main: Stats, agents: AgentStats[], hookLog: HookLo
     out.push('carry-forward after the stamp dropped at a task-notification - inferred, not stamped.');
     out.push('`(+N via companion loads)` = msgs a nested in-protocol reference load would have stolen,');
     out.push('folded back into the invoking skill, and `folded -> <skill>` on the companion row itself -');
-    out.push('its cost is charged there, so the row is not a run that cost nothing; `carry likely stale` = an unbroken 30+-msg carry run -');
+    out.push(`its cost is charged there, so the row is not a run that cost nothing; \`carry likely stale\` = an unbroken ${STALE_CARRY_RUN}+-msg carry run -`);
     out.push("a frozen stamp absorbing later phases, flag it, don't charge it.", '');
     out.push('| skill | cmd | calls | result | attr msgs | attr out | attr cache-rd |', '|---|---|---|---|---|---|---|');
     for (const r of agg.skillRows) {
-      const carried = r.mAttr.carriedMsgs ? ` (${r.mAttr.carriedMsgs} carried${(r.mAttr.maxCarryRun ?? 0) >= 30 ? ', carry likely stale' : ''})` : '';
+      const carried = r.mAttr.carriedMsgs ? ` (${r.mAttr.carriedMsgs} carried${(r.mAttr.maxCarryRun ?? 0) >= STALE_CARRY_RUN ? ', carry likely stale' : ''})` : '';
       const comp = r.mAttr.companionMsgs ? ` (+${r.mAttr.companionMsgs} via companion loads, ~${fmt(r.mAttr.companionOut || 0)} of the out)` : '';
       const folded = r.folded && !r.mAttr.msgs;
       const msgCell = folded ? `folded -> ${r.folded}` : `${r.mAttr.msgs}${carried}${comp}`;
       out.push(`| ${r.skill} | ${r.cmd || ''} | ${r.inv.calls} | ~${fmt(approxTok(r.inv.injectedChars))} | ${msgCell} | ${folded ? '-' : fmt(r.mAttr.output)} | ${folded ? '-' : fmt(r.mAttr.cacheRead)} |`);
       if (r.sub.msgs) {
-        const seats = Object.entries(r.sub.types).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t}×${n}`).join(' ');
+        const seats = countsText(r.sub.types);
         out.push(`| - sub: ${seats} | | | | ${r.sub.msgs} | ${fmt(r.sub.output)} | ${fmt(r.sub.cacheRead)} |`);
       }
     }
     if (agg.unattributed.n || agg.unattributed.selfInvoked) {
-      const types = Object.entries(agg.unattributed.types).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t}×${n}`).join(' ');
-      const guesses = Object.entries(agg.unattributed.guesses).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}×${n}`).join(' ');
+      const types = countsText(agg.unattributed.types);
+      const guesses = countsText(agg.unattributed.guesses);
       const self = agg.unattributed.selfInvoked ? ` +${agg.unattributed.selfInvoked} more stamped only by their own Skill calls.` : '';
       if (agg.unattributed.n) out.push('', `> ${agg.unattributed.n} dispatched seat${agg.unattributed.n === 1 ? '' : 's'} carry no skill stamp and are uncosted in the rows above: ${types}${guesses ? `; dispatch-window suggests ${guesses} - inferred, cite as such, never charge` : ''} - attribution coverage, not fewer dispatches (cross-check the Subagent dispatches table).${self}`);
       else out.push('', `>${self}`);
@@ -164,7 +164,7 @@ export function printMarkdown(main: Stats, agents: AgentStats[], hookLog: HookLo
     out.push('## MCP (main + subagents)', '');
     out.push('| server | calls | results | errors | top tools |', '|---|---|---|---|---|');
     for (const [server, m] of mcpEntries) {
-      const top = Object.entries(m.tools).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, c]) => `${n}×${c}`).join(' ');
+      const top = countsText(m.tools, 3);
       out.push(`| ${server} | ${m.calls} | ~${fmt(approxTok(m.resultChars))} | ${m.errors} | ${top} |`);
     }
     out.push('');
@@ -177,9 +177,7 @@ export function printMarkdown(main: Stats, agents: AgentStats[], hookLog: HookLo
   out.push('`hook-rw` = calls a PreToolUse hook REWROTE (`updatedInput`) before they ran - what ran is not what the model wrote.', '');
   out.push('| tool | calls | results | errors | declines | hook-blk | hook-rw |', '|---|---|---|---|---|---|---|');
   {
-    const rows = Object.entries(agg.tools).sort((a, b) => b[1].resultChars - a[1].resultChars);
-    const shown = rows.slice(0, 15).concat(rows.slice(15).filter(([, t]) => t.errors > 0 || t.hookBlocks > 0 || t.rewrites > 0));
-    for (const [name, t] of shown) {
+    for (const [name, t] of toolTableRows(agg.tools)) {
       out.push(`| ${name} | ${t.calls} | ~${fmt(approxTok(t.resultChars))} | ${t.errors} | ${t.declines || ''} | ${t.hookBlocks || ''} | ${t.rewrites || ''} |`);
     }
     const rmv = Object.values(agg.tools).reduce((n, t) => n + (t.rmVerifyTails || 0), 0);
@@ -220,8 +218,8 @@ export function printMarkdown(main: Stats, agents: AgentStats[], hookLog: HookLo
     out.push('Read named, the seat a dispatch went to - so a result size never has to be mapped back onto');
     out.push('a call by hand (measured: one report re-derived eight of these by eye).', '');
     out.push('| tool | what the call asked for | result | when |', '|---|---|---|---|');
-    for (const r of main.topResults.slice(0, 8)) {
-      out.push(`| ${r.name}${r.error ? ' (error)' : ''} | ${r.label || ''} | ~${fmt(approxTok(r.chars))} | ${r.ts || ''} |`);
+    for (const r of main.topResults.slice(0, TOP_RESULT_ROWS)) {
+      out.push(`| ${r.name}${r.error ? ' (error)' : ''} | ${cell(r.label || '')} | ~${fmt(approxTok(r.chars))} | ${r.ts || ''} |`);
     }
     out.push('');
   }
@@ -229,7 +227,7 @@ export function printMarkdown(main: Stats, agents: AgentStats[], hookLog: HookLo
   out.push('## Efficiency scorecard (machine-written; judge the rate, never the presence)', '');
   out.push('Each row measures the session against one practice - the official Claude Code guidance and the stack\'s own audits agree on all of them. A number here is not yet a finding: the row says what to open before it becomes one.', '');
   out.push('| practice | measured | what it tests |', '|---|---|---|');
-  for (const r of efficiencyRows(main, agg, blockLedger)) out.push(`| ${r.practice} | ${r.measured.replace(/\|/g, '\\|')} | ${r.tests.replace(/\|/g, '\\|')} |`);
+  for (const r of efficiencyRows(main, agg, blockLedger)) out.push(`| ${r.practice} | ${cell(r.measured)} | ${cell(r.tests)} |`);
   out.push('');
 
   if (main.spikes.length) {
@@ -256,9 +254,6 @@ export function printMarkdown(main: Stats, agents: AgentStats[], hookLog: HookLo
     out.push('');
   }
 
-  // The markdown emitter never received the ledger at all, so the bundle reports the sweeps
-  // actually read carried no guard-block section - 7 confirmations, while the terminal report
-  // printed one from the same data.
   out.push('## Guard blocks - FILL IN (which guard fired; a block costs its denial text plus the retried turn)', '');
   if (blockLedger && blockLedger.rows) {
     out.push('_A block is not automatically the gate working. A FALSE positive is the most expensive event in this table - it costs the denial plus the whole retried turn - so read each top reason and say whether it stopped honest work._', '');
@@ -268,7 +263,7 @@ export function printMarkdown(main: Stats, agents: AgentStats[], hookLog: HookLo
     for (const [hook, e] of Object.entries(blockLedger.byHook).sort((a, b) => b[1].blocks - a[1].blocks)) {
       const where = [...e.events].join(',') + (e.tools.size ? ' / ' + [...e.tools].join(',') : '');
       for (const [r, n] of [...e.reasons.entries()].sort((x, y) => y[1] - x[1])) {
-        out.push(`| \`${hook}\` | ${n} | ${where} | ${String(r).replace(/\|/g, '\\|')} |`);
+        out.push(`| \`${hook}\` | ${n} | ${where} | ${cell(r)} |`);
       }
     }
     out.push('', `${blockLedger.rows} block(s) total${blockSplit(blockLedger)}.`, '');

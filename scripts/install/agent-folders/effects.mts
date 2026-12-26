@@ -2,6 +2,8 @@
 // `.claude` and `.cursor` it asks plan.folderPlan what to do, does it, and hands back the two stamp records it keeps.
 import fs from 'node:fs';
 import path from 'node:path';
+import { reasonOf } from '../../core/ignore-file.mts';
+import { NOT_EMPTY_CODES } from '../cursor-rules/constants.mts';
 import { FOLDER, FOLDERS, IGNORE_FILE, ACTION, ABSENT_CODES, ownEntry, notServedEntry, keptLine, linkEntry } from './constants.mts';
 import { linkHomesLine, removedWhy, writtenWhy } from './notices.mts';
 import { folderPlan, folderDir, wantedText, ownEntryGone } from './plan.mts';
@@ -11,16 +13,13 @@ import type { ApplyContext, ApplyOptions, ApplyResult, FileRead, Runtime, TextRe
 function readText(file: string): FileRead
 {
     try { return { ok: true, text: fs.readFileSync(file, 'utf8') }; }
-    catch (err) { return err instanceof Error && 'code' in err && typeof err.code === 'string' && ABSENT_CODES.includes(err.code) ? { ok: true, text: null } : { ok: false, reason: errReason(err) }; }
+    catch (err) { return err instanceof Error && 'code' in err && typeof err.code === 'string' && ABSENT_CODES.includes(err.code) ? { ok: true, text: null } : { ok: false, reason: reasonOf(err) }; }
 }
 
-const errReason = (err: unknown): string =>
-{
-    if (!(err instanceof Error)) return String(err);
-    return ('code' in err && typeof err.code === 'string' && err.code) || err.message;
-};
+/** The folder still holds a file, so it was not removed. */
+const isNotEmpty = (err: unknown): boolean => err instanceof Error && 'code' in err && typeof err.code === 'string' && NOT_EMPTY_CODES.includes(err.code);
 
-export function insideRepo(projectRoot: string, rt: Runtime): boolean
+function insideRepo(projectRoot: string, rt: Runtime): boolean
 {
     const run = rt.spawnCommand('git', ['rev-parse', '--is-inside-work-tree'], { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     return run.status === 0 && String(run.stdout).trim() === 'true';
@@ -55,7 +54,7 @@ function writeText({ folder, dir, file, have, text, log }: TextWrite): { wrote: 
     catch (err)
     {
         if (made) try { fs.rmdirSync(dir); } catch { /* not made, or not empty */ }
-        log(`  !! ${folder}/${IGNORE_FILE} could not be written (${errReason(err)}) - the next run tries again`);
+        log(`  !! ${folder}/${IGNORE_FILE} could not be written (${reasonOf(err)}) - the next run tries again`);
         return { wrote: false, made: false };
     }
     log(`  ${folder}/${IGNORE_FILE} ${have === null ? 'written' : 'rewritten'} - ${writtenWhy(folder, text)}`);
@@ -68,7 +67,7 @@ function removeText({ folder, file, have, cursor, log }: TextRemove): boolean
     try { fs.rmSync(file, { force: true }); }
     catch (err)
     {
-        log(`  !! ${folder}/${IGNORE_FILE} could not be removed (${errReason(err)}) - the next run tries again`);
+        log(`  !! ${folder}/${IGNORE_FILE} could not be removed (${reasonOf(err)}) - the next run tries again`);
         return false;
     }
     log(`  ${folder}/${IGNORE_FILE} removed - ${removedWhy(folder, have, cursor)}`);
@@ -86,9 +85,8 @@ function retryRecordedDir({ dir, folder, log }: { dir: string; folder: string; l
     try { fs.rmdirSync(dir); log(`  ${folder} removed - the stack made it and it is empty`); return true; }
     catch (err)
     {
-        const code = err instanceof Error && 'code' in err ? err.code : undefined;
-        if (code === 'ENOTEMPTY' || code === 'EEXIST') return false;
-        log(`  !! ${folder} could not be removed (${errReason(err)}) - the next run tries again`);
+        if (isNotEmpty(err)) return false;
+        log(`  !! ${folder} could not be removed (${reasonOf(err)}) - the next run tries again`);
         return false;
     }
 }
@@ -151,9 +149,8 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
                 catch (err)
                 {
                     // A folder with files in it is the project's: kept (named once Cursor is left out). Any other error leaves it recorded for the next run.
-                    const code = err instanceof Error && 'code' in err ? err.code : undefined;
-                    if (code === 'ENOTEMPTY' || code === 'EEXIST') { if (cursor === false) log(`  ${keptLine(folder)}`); }
-                    else log(`  !! ${folder} could not be removed (${errReason(err)}) - the next run tries again`);
+                    if (isNotEmpty(err)) { if (cursor === false) log(`  ${keptLine(folder)}`); }
+                    else log(`  !! ${folder} could not be removed (${reasonOf(err)}) - the next run tries again`);
                 }
             }
         }

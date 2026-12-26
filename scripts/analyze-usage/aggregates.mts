@@ -1,6 +1,7 @@
 // the report aggregates and the efficiency rows.
 
-import { ANSWER_BUDGET, CHECK_WINDOW, LONG_ANSWER, NAV_WINDOW, SAVE_WINDOW, STREAK_LONG, STREAK_SHORT, STREAK_TURNS, WHOLE_FILE_HOOK } from './constants.mts';
+import { SHELL_TOOLS } from '../../stack/hooks/shell-writes.mts';
+import { ANSWER_BUDGET, CHECK_WINDOW, HEAVY_PRELOAD_SHARE, HEAVY_SEATS_KEPT, LONG_ANSWER, NAV_WINDOW, SAVE_WINDOW, STREAK_LONG, STREAK_SHORT, STREAK_TURNS, TOOL_ROWS, WHOLE_FILE_HOOK } from './constants.mts';
 import { approxTok, fmt, maskSecrets, sharePct } from './format.mts';
 import { fmtUsd, priceTable } from './prices.mts';
 import { floorPromptTok, floorShare } from './report-lines.mts';
@@ -9,6 +10,7 @@ import type { AgentStats, BlockLedger, Dict, Efficiency, ScoreRow, Stats, TypeGr
 
 // One aggregation, two renderers (text + markdown) - the numbers can never diverge by printer.
 export function computeAggregates(main: Stats, agents: AgentStats[]) {
+  const sources = [main, ...agents.map((a) => a.stats)];
   const agentTotal = newTally();
   const byType: Dict<TypeGroup> = {};
   for (const a of agents) {
@@ -47,7 +49,7 @@ export function computeAggregates(main: Stats, agents: AgentStats[]) {
   for (const a of agents) for (const k of [...Object.keys(a.stats.skillInvocations), ...Object.keys(a.stats.skillAttribution)]) skillSet.add(k);
   const skillRows = [...skillSet].sort().map((k) => {
     const inv = { calls: 0, injectedChars: 0 };
-    for (const src of [main, ...agents.map((a) => a.stats)]) {
+    for (const src of sources) {
       const si = src.skillInvocations[k];
       if (si) { inv.calls += si.calls; inv.injectedChars += si.injectedChars; }
     }
@@ -98,21 +100,21 @@ export function computeAggregates(main: Stats, agents: AgentStats[]) {
   const docRows: Dict<{ main: number; agents: number; writes: number; bashReads: number; bashWrites: number; docsJs: number }> = {};
   let inject = main.styleInjections;
   let attach = main.styleRuleAttaches;
-  for (const [rel, d] of Object.entries(main.docTouches)) {
-    const r = docRows[rel] || (docRows[rel] = { main: 0, agents: 0, writes: 0, bashReads: 0, bashWrites: 0, docsJs: 0 });
-    r.main += d.reads; r.writes += d.writes; r.bashReads += d.bashReads || 0; r.bashWrites += d.bashWrites || 0; r.docsJs += d.docsJs || 0;
-  }
+  const addDocs = (touches: Stats['docTouches'], reader: 'main' | 'agents'): void => {
+    for (const [rel, d] of Object.entries(touches)) {
+      const r = docRows[rel] || (docRows[rel] = { main: 0, agents: 0, writes: 0, bashReads: 0, bashWrites: 0, docsJs: 0 });
+      r[reader] += d.reads; r.writes += d.writes; r.bashReads += d.bashReads || 0; r.bashWrites += d.bashWrites || 0; r.docsJs += d.docsJs || 0;
+    }
+  };
+  addDocs(main.docTouches, 'main');
   for (const a of agents) {
     inject += a.stats.styleInjections;
     attach += a.stats.styleRuleAttaches;
-    for (const [rel, d] of Object.entries(a.stats.docTouches)) {
-      const r = docRows[rel] || (docRows[rel] = { main: 0, agents: 0, writes: 0, bashReads: 0, bashWrites: 0, docsJs: 0 });
-      r.agents += d.reads; r.writes += d.writes; r.bashReads += d.bashReads || 0; r.bashWrites += d.bashWrites || 0; r.docsJs += d.docsJs || 0;
-    }
+    addDocs(a.stats.docTouches, 'agents');
   }
 
   const mcpServers: Dict<{ calls: number; resultChars: number; errors: number; rejected: number; tools: Dict<number> }> = {};
-  for (const src of [main, ...agents.map((a) => a.stats)]) {
+  for (const src of sources) {
     for (const [server, m] of Object.entries(src.mcp)) {
       const e = mcpServers[server] || (mcpServers[server] = { calls: 0, resultChars: 0, errors: 0, rejected: 0, tools: {} });
       e.calls += m.calls; e.resultChars += m.resultChars; e.errors += m.errors; e.rejected += m.rejected || 0;
@@ -121,7 +123,7 @@ export function computeAggregates(main: Stats, agents: AgentStats[]) {
   }
 
   const tools: Dict<{ calls: number; resultChars: number; errors: number; hookBlocks: number; declines: number; rmVerifyTails: number; rewrites: number; errorTs: string[]; rewriteErrors: { ts: string | null; hooks: string[] }[] }> = {};
-  for (const src of [main, ...agents.map((a) => a.stats)]) {
+  for (const src of sources) {
     for (const [name, t] of Object.entries(src.toolCalls)) {
       const e = tools[name] || (tools[name] = { calls: 0, resultChars: 0, errors: 0, hookBlocks: 0, declines: 0, rmVerifyTails: 0, rewrites: 0, errorTs: [], rewriteErrors: [] });
       e.calls += t.calls; e.resultChars += t.resultChars; e.errors += t.errors; e.hookBlocks += t.hookBlocks || 0;
@@ -142,16 +144,16 @@ export function computeAggregates(main: Stats, agents: AgentStats[]) {
     if (!st.total.msgs || !inTok || !st.floorCtx) continue;
     const preload = st.floorCtx * st.total.msgs;
     dispatchOverhead.seats += 1; dispatchOverhead.preloadTokens += preload; dispatchOverhead.seatInputTokens += inTok;
-    if (preload / inTok > 0.6) {
+    if (preload / inTok > HEAVY_PRELOAD_SHARE) {
       dispatchOverhead.heavy += 1;
-      if (dispatchOverhead.heavySeats.length < 8) dispatchOverhead.heavySeats.push({ type: a.meta.agentType || '(unknown)', msgs: st.total.msgs, floor: st.floorCtx, share: Math.round((100 * preload) / inTok) });
+      if (dispatchOverhead.heavySeats.length < HEAVY_SEATS_KEPT) dispatchOverhead.heavySeats.push({ type: a.meta.agentType || '(unknown)', msgs: st.total.msgs, floor: st.floorCtx, share: Math.round((100 * preload) / inTok) });
     }
   }
   // Navigation is counted per transcript - a seat's locate window never reaches into the main
   // session's calls - and summed here, because the seats do most of the code reading.
   const navigation = { reads: 0, located: 0, symbolLocated: 0, grepLocated: 0, symbolCalls: 0, grepCalls: 0 };
   let wholeFileBracket = 0;
-  for (const src of [main, ...agents.map((a) => a.stats)]) {
+  for (const src of sources) {
     const n: Partial<Efficiency['navigation']> = (src.efficiency && src.efficiency.navigation) || {};
     for (const k of Object.keys(navigation) as (keyof typeof navigation)[]) navigation[k] += n[k] || 0;
     wholeFileBracket += (src.denialsByHook && src.denialsByHook[WHOLE_FILE_HOOK]) || 0;
@@ -159,7 +161,7 @@ export function computeAggregates(main: Stats, agents: AgentStats[]) {
   // Dollars: the session is its main transcript plus every seat, each priced from its own folded
   // messages; the seat types are the table's per-seat rows.
   const cost: { usd: number; main: number; subagents: number; seats: number; byType: Dict<number>; unpriced: Dict<number>; noSplitMsgs: number; fastMsgs: number; prefixUsd: number; error: string | null } = { usd: 0, main: 0, subagents: 0, seats: agents.length, byType: {}, unpriced: {}, noSplitMsgs: 0, fastMsgs: 0, prefixUsd: 0, error: null };
-  for (const src of [main, ...agents.map((a) => a.stats)]) {
+  for (const src of sources) {
     const c = src.cost;
     if (c.error) { cost.error = c.error; continue; }
     cost.usd += c.usd || 0; cost.prefixUsd += c.prefixUsd || 0;
@@ -170,12 +172,18 @@ export function computeAggregates(main: Stats, agents: AgentStats[]) {
   for (const [type, g] of Object.entries(byType)) { cost.byType[type] = g.cost; cost.subagents += g.cost; }
   return { agentTotal, grand, byType, skillRows, unattributed, docRows, inject, attach, mcpServers, tools, dispatchOverhead, navigation, wholeFileBracket, cost };
 }
+type Aggregates = ReturnType<typeof computeAggregates>;
+// The TOOLS table both renderers print: the top rows by result volume, PLUS any dropped row carrying errors, hook blocks
+// or rewrites - a 100%-error tool must never vanish on low volume (measured: 2/2-error browser_click did).
+export function toolTableRows(tools: Aggregates['tools']): [string, Aggregates['tools'][string]][] {
+  const rows = Object.entries(tools).sort((a, b) => b[1].resultChars - a[1].resultChars);
+  return rows.slice(0, TOOL_ROWS).concat(rows.slice(TOOL_ROWS).filter(([, t]) => t.errors > 0 || t.hookBlocks > 0 || t.rewrites > 0));
+}
 
 // ---------- the efficiency scorecard ----------
 // One row per practice, each a measured number with its denominator and what the number tests.
 // The report JUDGES the rows; the analyzer never scores a session - a rate is read against the
 // practice, the turn is opened before a row becomes a finding.
-type Aggregates = ReturnType<typeof computeAggregates>;
 export function efficiencyRows(main: Stats, agg: Aggregates, blockLedger: BlockLedger | null | undefined): ScoreRow[] {
   const e: Efficiency = main.efficiency;
   const rows: ScoreRow[] = [];
@@ -226,7 +234,7 @@ export function efficiencyRows(main: Stats, agg: Aggregates, blockLedger: BlockL
   {
     const c = e.checks;
     const t = c.test;
-    const bashChars = ['Bash', 'PowerShell', 'Monitor'].reduce((n, k) => n + ((agg.tools[k] && agg.tools[k].resultChars) || 0), 0);
+    const bashChars = SHELL_TOOLS.reduce((n, k) => n + ((agg.tools[k] && agg.tools[k].resultChars) || 0), 0);
     const checkChars = (['test', 'build', 'lint', 'ci'] as const).reduce((n: number, k) => n + (c[k].chars || 0), 0);
     const share = bashChars ? Math.round((100 * checkChars) / bashChars) : null;
     rows.push({ practice: 'test and build runs', measured: `test ${t.calls} (${t.scoped} scoped, ${t.whole} whole-suite) ~${fmt(approxTok(t.chars))} tok; build ${c.build.calls || 0} ~${fmt(approxTok(c.build.chars || 0))}; lint ${c.lint.calls || 0} ~${fmt(approxTok(c.lint.chars || 0))}; ci ${c.ci.calls || 0}${e.checkLogReads ? `; ${e.checkLogReads} read(s) of a log a check wrote` : ''}${share != null ? ` - ${share}% of shell result volume` : ''}`, tests: 'iterate on ONE test or project, run the whole suite once at the gate; the result chars are what lands in context - a green run needs its summary line, a red run earns its trace' });
@@ -262,7 +270,7 @@ export function efficiencyRows(main: Stats, agg: Aggregates, blockLedger: BlockL
   }
   {
     const d = agg.dispatchOverhead || { seats: 0 };
-    rows.push({ practice: 'dispatch overhead', measured: d.seats ? `${d.heavy} of ${d.seats} seat(s) spent over 60% of their input re-sending their own first-message context; ~${fmt(d.preloadTokens)} of ~${fmt(d.seatInputTokens)} seat input tok is that context${d.heavySeats.length ? ` - ${d.heavySeats.slice(0, 4).map((h) => `${h.type} (${h.msgs} msg, ${h.share}%)`).join(', ')}` : ''}` : 'no dispatch', tests: 'a dispatch pays its preload before any work - a brief that returns less than that preload is a trade lost; a one-message seat is 100% by construction' });
+    rows.push({ practice: 'dispatch overhead', measured: d.seats ? `${d.heavy} of ${d.seats} seat(s) spent over ${Math.round(100 * HEAVY_PRELOAD_SHARE)}% of their input re-sending their own first-message context; ~${fmt(d.preloadTokens)} of ~${fmt(d.seatInputTokens)} seat input tok is that context${d.heavySeats.length ? ` - ${d.heavySeats.slice(0, 4).map((h) => `${h.type} (${h.msgs} msg, ${h.share}%)`).join(', ')}` : ''}` : 'no dispatch', tests: 'a dispatch pays its preload before any work - a brief that returns less than that preload is a trade lost; a one-message seat is 100% by construction' });
   }
   return rows;
 }

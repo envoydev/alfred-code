@@ -6,31 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import * as rt from './runtime.mts'; // every external command through the one Windows-safe spawn (M6)
 import * as layout from '../../stack/hooks/layout.mts';
-
-export type Env = NodeJS.ProcessEnv;
-
-interface StaleLocal { file: string; rootFile: string; rootSets: boolean }
-
-export interface MemoryCtx
-{
-    configDir: string;
-    projectRoot: string;
-    claudeDir: string;
-    platform?: string | undefined;
-    log(line: string): void;
-    note(line: string): void;
-    args: { memory?: string | undefined; memoryCopy?: boolean | undefined; docsVersioning?: unknown };
-    ledger?: { settings?: Record<string, Record<string, string> | undefined> } | undefined;
-    memoryFrom?: string[] | null | undefined;
-    memoryAsked?: string | null | undefined;
-    memoryRefused?: boolean | undefined;
-    memoryDirRow?: string | null | undefined;
-    docsRootPending?: boolean | undefined;
-    docsVersioningMode?: string | undefined;
-    heldUnread?: { name: string } | null | undefined;
-}
-
-type CopyCtx = Pick<MemoryCtx, 'configDir' | 'projectRoot' | 'platform' | 'memoryFrom' | 'log'>;
+import { ATTRIBUTES_TEXT, MEMORY_INDEX, TRACKED_TIMEOUT_MS } from './memory-dir-constants.mts';
+import type { CopyCtx, Env, MemoryCtx, StaleLocal } from './memory-dir-types.mts';
 
 // The env every memoryDirsOf call here reads: the run's account, plus its own CLAUDE_CODE_PROJECT_DIR_NAME, so a renamed
 // project folder names no default place (D10) rather than the default-named one.
@@ -89,7 +66,7 @@ export function copyStep(ctx: CopyCtx, mode: string | undefined): void
     const to = layout.memoryDirsOf(root, { env: memoryEnv(ctx), platform });
     const [target] = to;
     if (to.length !== 1 || target === undefined) { say('memory: copy skipped - the new place is not one folder here'); return; }
-    if (!fs.existsSync(path.join(from, 'MEMORY.md'))) { say(`memory: copy skipped - nothing at ${show(from)}/`); return; }
+    if (!fs.existsSync(path.join(from, MEMORY_INDEX))) { say(`memory: copy skipped - nothing at ${show(from)}/`); return; }
     // G3: on Windows past 200 characters Claude Code names the folder from the path as typed, so the computed name may never
     // be the one it makes - nothing is copied until a folder is there.
     if (platform === 'win32' && path.basename(path.dirname(target)).length > layout.MEMORY_NAME_MAX && !fs.existsSync(path.dirname(target)))
@@ -97,13 +74,12 @@ export function copyStep(ctx: CopyCtx, mode: string | undefined): void
         say(`memory: copy skipped - on Windows Claude Code names a folder past 200 characters from the path as typed, and it has not made one here yet; copy the .md files from ${show(from)}/ by hand once it has`);
         return;
     }
-    if (fs.existsSync(path.join(target, 'MEMORY.md'))) { say(`memory: copy skipped - ${show(target)}/ already has a MEMORY.md`); return; }
+    if (fs.existsSync(path.join(target, MEMORY_INDEX))) { say(`memory: copy skipped - ${show(target)}/ already has a MEMORY.md`); return; }
     copyMemory({ from, to: target, log: say, show });
 }
 
 // R10: under git docs versioning the docs memory gets a union merge for its index, so lessons added on two branches
 // merge clean. The stack's file is known by its text (OD4, the data root's .gitignore precedent; CRLF read as LF, D8).
-export const ATTRIBUTES_TEXT = '# alfred-code: lessons added to the memory index on two branches merge by union (docs memory, R10)\nMEMORY.md merge=union\n';
 // `want`: write it, else remove the stack's. `why` ends the removal line; `rel` spells the folder; `named` false keeps a
 // file of the user's unnamed where nothing would be written.
 export function attributesStep({ dir, want, log = () => {}, why = 'ALFRED_CODE_MEMORY is no longer docs', rel = dir, named = true }: { dir: string; want: boolean; log?: (line: string) => void; why?: string; rel?: string; named?: boolean }): 'written' | 'kept' | 'yours' | 'none' | 'removed'
@@ -141,7 +117,7 @@ export function staleTracked(file: string): boolean
     try
     {
         return rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--error-unmatch', '--', path.basename(file)],
-            { cwd: path.dirname(file), stdio: 'ignore', timeout: 5000, env }).status !== 1;
+            { cwd: path.dirname(file), stdio: 'ignore', timeout: TRACKED_TIMEOUT_MS, env }).status !== 1;
     }
     catch { return true; }
 }

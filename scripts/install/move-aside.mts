@@ -111,17 +111,13 @@ function findRetired(ctx: InstallerContext): OwnFind[]
     return found;
 }
 
-/** The copies under a retired name that a plain run keeps as the project's own, for the close's offer to move them aside. */
-export const retiredKept = (ctx: InstallerContext): AsideItem[] =>
-    findRetired(ctx).map((f) => f.item).filter((item, i, all) => all.findIndex((o) => o.kind === item.kind && o.name === item.name) === i);
-
 // A run takes over only what it installs: a flag for a name nothing picked would move the user's copy and put nothing in its place.
 const installsThisRun = (ctx: InstallerContext, { kind, name }: AsideItem): boolean =>
     (kind === 'skill' ? ctx.lists.skills.map((e) => e.split('|').pop()) : ctx.lists.agents.map((f) => f.replace(/\.md$/, ''))).includes(name);
 
 /**
  * Moves each `wanted` item (`<kind> <name>`) to `<data root>/backup/<date>/<kind>/<name>` (`-2`, `-3` where taken). It is
- * either an own copy right now that this run installs, or a retired copy the stamp does not record (`retiredKept`, which
+ * either an own copy right now that this run installs, or a retired copy the stamp does not record (`findRetired`, which
  * nothing replaces, so this run need not install it). Anything else is named and left. Returns the items it moved.
  */
 export function moveAside(ctx: InstallerContext, wanted: string[]): AsideItem[]

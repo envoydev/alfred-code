@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { cursorTracked, regularCopies } from '../scripts/install/cursor-rules/effects.mts';
+import { cursorTracked, regularCopies } from '../scripts/install/cursor-rules/disk.mts';
 import { sha256 } from '../scripts/install/cursor-rules/plan.mts';
 import { mdcText } from '../scripts/install/cursor-rules/text.mts';
 import type { Runtime } from '../scripts/install/cursor-rules/types.mts';

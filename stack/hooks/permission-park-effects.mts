@@ -8,29 +8,23 @@ import { spawnSync } from 'node:child_process';
 import { autoRunFor, gitSafe, guardLevel, heardLately, pluginWalkNow, userAway } from './hook-prelude.mts';
 import { credentialByName } from './guard-secret-value-command.mts';
 import { dataRoot as dataRootOf, docsRootOf, managedSettingsFile, modeFile } from './layout.mts';
-import { askRuleIn, preToolHookIn } from './permission-park-decide.mts';
-import { RUN_BOOK_NAMES } from './permission-park-constants.mts';
-import { FOLD_DEFAULT, within } from './permission-park-paths.mts';
+import { FOLD_DEFAULT, GIT_TIMEOUT_MS, LINK_DEPTH_MAX, RUN_BOOK_NAMES } from './permission-park-constants.mts';
+import { within } from './permission-park-paths.mts';
 import { runBookCommands } from './permission-park-runbook.mts';
+import { askRuleIn, isObject, preToolHookIn } from './permission-park-settings.mts';
 import { MANAGED_DROPIN_DIR, MDM_DIR, MDM_DOMAIN, REMOTE_SETTINGS_FILE } from './session-status-constants.mts';
 import { depsOf } from './session-status-base.mts';
 import { managedSources } from './session-status-managed.mts';
 import type { Exec } from './session-status-types.mts';
-import type { ParkFacts, SettingsSource } from './permission-park-types.mts';
+import type { Env, ParkFacts, Payload, SettingsSource } from './permission-park-types.mts';
 
-type Payload = Record<string, unknown>;
-type Env = NodeJS.ProcessEnv;
-
-const GIT_TIMEOUT_MS = 3000;
-const LINK_DEPTH_MAX = 40;
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const codeOf = (e: unknown): string => (isObject(e) && typeof e.code === 'string' ? e.code : '');
 // A path that is not there: ENOENT alone. Any other error (a permission, a loop, a path part that is a file) is no answer.
 const absent = (e: unknown): boolean => codeOf(e) === 'ENOENT';
 
 // The real path of `abs`: links followed, and a tail that does not exist kept under the real path of its nearest existing
 // parent. A dangling link is followed to where it points, since a write through it creates its target. Any other error throws.
-export function realOf(abs: string, depth = 0): string
+function realOf(abs: string, depth = 0): string
 {
     if (depth > LINK_DEPTH_MAX) throw new Error('too many links');
     const here = path.resolve(abs);
@@ -46,7 +40,7 @@ export function realOf(abs: string, depth = 0): string
 }
 
 // A stat that follows links: true for a folder, false for a path that is not there, a throw for any other error.
-export function isDirAt(abs: string): boolean
+function isDirAt(abs: string): boolean
 {
     try { return fs.statSync(abs).isDirectory(); }
     catch (e) { if (absent(e)) return false; throw e; }
@@ -59,7 +53,7 @@ function existsAt(file: string): boolean
 }
 
 // One settings scope as read: its text, null where the file is not there, false where it is there and unreadable (a folder, a denied read).
-export function sourceOf(file: string): SettingsSource
+function sourceOf(file: string): SettingsSource
 {
     try { return { file, text: fs.readFileSync(file, 'utf8') }; }
     catch (e) { return { file, text: codeOf(e) === 'ENOENT' || codeOf(e) === 'ENOTDIR' ? null : false }; }

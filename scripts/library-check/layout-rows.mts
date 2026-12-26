@@ -1,53 +1,6 @@
-// The layout rows as decisions on gathered facts: values in, rows out. effects.js gathers the facts from the project.
+// The layout rows as decisions on gathered facts: values in, rows out. effects.mts gathers the facts from the project.
 import { ROW, NOTE_ROWS, KIND, FILE, WHY, rulePath, linkPath, settingsPath } from './constants.mts';
-
-export interface LayoutRow
-{
-    row: string;
-    path: string;
-    why: string;
-    note: boolean;
-}
-export interface RuleFacts
-{
-    picked: string[];
-    hasText: string[];
-    onDisk: Record<string, 'marked' | 'unmarked'>;
-    exempt: string[];
-    // False where ALFRED_CODE_AGENTS leaves Claude Code out: a marked file is then left over from an earlier run, not an unpicked rule.
-    claudeServed?: boolean;
-}
-export interface LinkEntry
-{
-    link: boolean;
-    live: boolean;
-    intoStore: boolean;
-    listed: boolean;
-}
-export interface LinkFacts
-{
-    expected: string[];
-    picked: string[];
-    onDisk: Record<string, LinkEntry>;
-}
-export interface DenyFact
-{
-    file: string;
-    seat: string;
-}
-export interface ExcludeFacts
-{
-    missing: number;
-    stale: number;
-}
-export interface LayoutFacts
-{
-    rules: RuleFacts | null;
-    links: { skills: LinkFacts | null; agents: LinkFacts | null };
-    denies: DenyFact[];
-    excludes: ExcludeFacts | null;
-    sharedRepo: string | null;
-}
+import type { DenyFact, ExcludeFacts, LayoutFacts, LayoutRow, LinkFacts, RuleFacts } from './types.mts';
 
 const row = (name: string, path: string, why: string): LayoutRow => ({ row: name, path, why, note: NOTE_ROWS.has(name) });
 
@@ -71,7 +24,7 @@ function ruleRows(rules: RuleFacts | null): LayoutRow[]
     return rows;
 }
 
-// links: { expected: names that need a link or copy, picked: names this level picks, onDisk: { name: { link, live, intoStore } } }.
+// links: { expected: names that need a link or copy, picked: names this level picks, onDisk: { name: { link, live, intoStore, listed } } }.
 function linkRows(kind: string, links: LinkFacts | null): LayoutRow[]
 {
     if (!links) return [];

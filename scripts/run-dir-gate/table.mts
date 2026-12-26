@@ -52,7 +52,7 @@ export function withoutComments(body: string): string | null
     return normalize(lines.join('\n'));
 }
 
-export const digest = (text: string): string => crypto.createHash(HASH).update(text).digest('hex');
+const digest = (text: string): string => crypto.createHash(HASH).update(text).digest('hex');
 
 // Every fenced block of a markdown text, its language and its body with the fence's indent taken off.
 export function fenceBlocks(markdown: unknown): Block[]

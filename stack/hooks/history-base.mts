@@ -1,39 +1,14 @@
-// history-base.mts - the base of history-command.mts: the types, the data and docs root readers, the layout module binding, the plan-status
-// reader, the record paths and the scrub. Part of the history engine, copied beside history-command.mts (HOOK_ENGINES); history-command.mts
-// re-exports every name it exported.
+// history-base.mts - the base of history-command.mts: the data and docs root readers, the layout module binding, the plan-status
+// reader, the record paths and the scrub. Part of the history engine, copied beside history-command.mts (HOOK_ENGINES).
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
+import { TEXT_CAP } from './history-constants.mts';
 import type { Status } from './plan-status-command.mts';
 
 const require = createRequire(import.meta.url);
 type LayoutModule = typeof import('./layout.mts');
 type PlanStatusModule = typeof import('./plan-status-command.mts');
-export interface Ruling { ts: string; question: string; answer: string }
-export interface Stamp { name: string; ageMin: number }
-// A session's record as upsert writes it; a record an older release wrote, or a test wrote by hand, holds fewer fields.
-export interface HistoryEntry
-{
-  session: string;
-  branch: string;
-  startedAt?: string;
-  startSha?: string;
-  headSha?: string;
-  offset?: number;
-  rulings?: Ruling[];
-  plan?: string | null;
-  commits?: string[];
-  dirty?: { count: number; files: string[] };
-  stamps?: Stamp[];
-  blocks?: Record<string, number>;
-  updatedAt?: string;
-}
-export type Tracked = HistoryEntry & { rulings: Ruling[] };
-// The members of a transcript row this file reads.
-export interface ToolBlock { type?: string; name?: string; input?: { file_path?: unknown; command?: unknown } }
-export interface TranscriptRow { timestamp?: string; cwd?: string; toolUseResult?: { answers?: unknown }; message?: { content?: unknown } }
-export interface StopPayload { session_id?: unknown; transcript_path?: unknown; cwd?: unknown }
-export interface StartItem { text: string; states?: string[]; level?: number; entry?: number; rank?: number | undefined }
 // The stack's setting ALFRED_CODE_<suffix>, '' read as unset. This engine ships alone (copied beside
 // history-session.js, without hook-prelude.mts), so its own copy of envOf is inline rather than
 // required - pinned with the hooks' copy as env-reader (meta/shared-rules.json).
@@ -75,7 +50,7 @@ export const historyDir = (root: string): string => (layout ? path.dirname(layou
 export const recordFile = (root: string, session: string): string => (layout ? layout.findState(root, 'history', `${session}.json`) : path.join(legacyHistoryDir(root), `${session}.json`));
 // pinned copy of guard-secret-value.js SECRET_SHAPE, no g flag (shared-rules: credential-literal-shapes)
 const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
-const TEXT_CAP = 300;
+// A recorded text: its credentials masked, its white space folded, cut at TEXT_CAP.
 export const scrub = (text: unknown): string => String(text == null ? '' : text).replace(new RegExp(SECRET_SHAPE.source, 'g'), '[redacted]').replace(/\s+/g, ' ').trim().slice(0, TEXT_CAP);
 // A plan as the record names it - project-relative, or `~/` under the home directory - as a path on disk.
 export const planFile = (plan: string, root: string): string => (String(plan).startsWith('~/') ? path.join(os.homedir(), String(plan).slice(2)) : path.resolve(root, String(plan)));

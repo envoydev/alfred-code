@@ -1,22 +1,24 @@
 // fresh-session-verdict.mts - the cold floor, the cache-aware verdict and the idle wait, from fresh-session.mts.
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
+import { CACHE_LIFE_MS, CACHE_READ_RATES, HOUR_MS, IDLE_WAIT_FALLBACK_MS, OTHER_READ_RATE, RESUME_READ, TAIL_SMALL, TAIL_SMALL_WIDE, WRITE_RATES } from './fresh-session-constants.mts';
+import { hookLogDir, transcriptTail } from './fresh-session-effects.mts';
+import { firstInFile } from './fresh-session-scan.mts';
 import { freshSessionState } from './fresh-session-state.mts';
-import type { Usage, Env, Ttl, Verdict } from './fresh-session-types.mts';
-import { modelKey, sessionModelId, paybackOf, afterHoursOf } from './fresh-session-window.mts';
+import type { Env, Ttl, Usage, Verdict } from './fresh-session-types.mts';
+import { afterHoursOf, modelKey, paybackOf, sessionModelId } from './fresh-session-window.mts';
 import * as prelude from './hook-prelude.mts';
-const { envOf } = prelude;
+
+// The context of one reply: what its call read from the cache, wrote to it and sent past it.
+export const contextTokens = (u: Usage): number => (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0);
+
 // --- what a fresh session restarts at: the session's own cold floor ---------------------------
 // A large share of the carry can be the INSTALL's own standing inventory - system prompt, CLAUDE.md, the always-on
 // rules - which a fresh session pays again on its first message (87k-134k across the nine audited projects). The
 // verdict below prices that restart against the warm cache.
 // The floor is the FIRST main-session reply's usage, read forward from the head in 512KB chunks up to 8MB: a head of
 // attachment rows or a long paste once hid it in a single 512KB read (and the floor then read as unmeasured), and a
-// sidechain or `<synthetic>` row stood in for it. Lines split on the newline byte, the bytes past a chunk's last one
-// carried into the next, so a line - and a multibyte character on the cut - is decoded whole. Memoized per payload.
-const FLOOR_CHUNK = 512 * 1024;
-const FLOOR_READ_MAX = 8 * 1024 * 1024;
+// sidechain or `<synthetic>` row stood in for it. Memoized per payload.
 function replyUsage(line: string): Usage | null {
   if (!line.includes('"assistant"')) return null;
   let o;
@@ -24,41 +26,14 @@ function replyUsage(line: string): Usage | null {
   if (!o || o.type !== 'assistant' || o.isSidechain || !o.message || o.message.model === '<synthetic>') return null;
   const u = o.message.usage && typeof o.message.usage === 'object' ? o.message.usage : null;
   // a reply that reports no tokens (an error row) is no floor - one read as 0 left the session unmeasured for good
-  return u && (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0) > 0 ? u : null;
+  return u && contextTokens(u) > 0 ? u : null;
 }
-function setFloor(u: Usage) { freshSessionState._firstUsage = u; freshSessionState._floor = (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0); }
-function readFloor() {
+function readFloor(): void {
   if (freshSessionState._floor !== undefined) return;
-  freshSessionState._floor = null;
-  freshSessionState._firstUsage = null;
-  let fd: number | undefined;
-  try {
-    const p = freshSessionState.payload.transcript_path;
-    if (!p) return;
-    fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(FLOOR_CHUNK);
-    let carry = Buffer.alloc(0);
-    let pos = 0;
-    let eof = false;
-    while (pos < FLOOR_READ_MAX) {
-      const n = fs.readSync(fd, buf, 0, Math.min(FLOOR_CHUNK, FLOOR_READ_MAX - pos), pos);
-      if (n <= 0) { eof = true; break; }
-      pos += n;
-      const data = carry.length ? Buffer.concat([carry, buf.subarray(0, n)]) : buf.subarray(0, n);
-      let start = 0;
-      for (let nl = data.indexOf(0x0a); nl !== -1; nl = data.indexOf(0x0a, start)) {
-        const u = replyUsage(data.toString('utf8', start, nl));
-        start = nl + 1;
-        if (u) { setFloor(u); return; }
-      }
-      carry = Buffer.from(data.subarray(start));
-    }
-    // a last line with no newline is whole only at the end of the file
-    const u = eof && carry.length ? replyUsage(carry.toString('utf8')) : null;
-    if (u) setFloor(u);
-  } catch { /* unreadable - no floor */ } finally {
-    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* already closed */ }
-  }
+  const file = freshSessionState.payload.transcript_path;
+  const usage = file ? firstInFile(file, replyUsage) : null;
+  freshSessionState._firstUsage = usage;
+  freshSessionState._floor = usage && contextTokens(usage);
 }
 export function coldFloor(): number | null { readFloor(); return freshSessionState._floor as number | null; }
 // The first reply's usage object (its cached share is reported beside the verdict); null when the floor is unread.
@@ -70,12 +45,6 @@ function firstUsage(): Usage | null { readFloor(); return freshSessionState._fir
 // reads (RESUME_READ, an upper bound). Over P messages fresh is cheaper exactly when G * (w - r) < P * (ctx - G) * r,
 // G = F + R - every term an integer, so the boundary is exact. The cache is judged warm on every route: by the time a
 // hook speaks the request it rides has already been paid (spec 2026-10-28, 'The finding that shapes the design').
-export const RESUME_READ = 13000;
-export const CACHE_READ_RATES: Readonly<Record<string, number>> = Object.freeze({ 'claude-opus-5-6': 50, 'claude-sonnet-5-6': 50, 'claude-opus-5-5': 50, 'claude-sonnet-5-5': 50,
-    'claude-fable-5-2': 25, 'claude-mythos-5-2': 25,
-    'claude-fable-5-1': 25, 'claude-mythos-5-1': 25 });
-const OTHER_READ_RATE = 100;   // an unknown model over-states the read: more offers, the old direction
-export const WRITE_RATES = Object.freeze({ '1h': 2000, '5m': 1250 });
 export function readRateOf(id: unknown): number {
   const key = modelKey(id, Object.keys(CACHE_READ_RATES));
   return key ? (CACHE_READ_RATES[key] as number) : OTHER_READ_RATE;
@@ -88,32 +57,25 @@ export function cacheTtl(): Ttl {
   if (freshSessionState._ttl === undefined) freshSessionState._ttl = readTtl();
   return freshSessionState._ttl;
 }
-function readTtl(tail: number = 64 * 1024): Ttl {
+function readTtl(span: number = TAIL_SMALL): Ttl {
   let version: string | null = null;
-  try {
-    const p = freshSessionState.payload.transcript_path;
-    if (p) {
-      const size = fs.statSync(p).size;
-      const start = Math.max(0, size - tail);
-      const fd = fs.openSync(p, 'r');
-      const buf = Buffer.alloc(size - start);
-      try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-      const lines = buf.toString('utf8').split('\n');
-      for (let i = lines.length - 1; i >= 0; i--) {
-        if (!lines[i]) continue;
-        let o;
-        try { o = JSON.parse(lines[i] as string); } catch { continue; }
-        if (!o || typeof o !== 'object') continue;
-        if (version === null && typeof o.version === 'string') version = o.version;
-        if (o.type !== 'assistant' || o.isSidechain || !o.message || o.message.model === '<synthetic>') continue;
-        const split = o.message.usage && o.message.usage.cache_creation;
-        if (!split) continue;
-        if (split.ephemeral_1h_input_tokens > 0) return { ttl: '1h', ttlFrom: 'split', version };
-        if (split.ephemeral_5m_input_tokens > 0) return { ttl: '5m', ttlFrom: 'split', version };
-      }
-      if (start > 0 && tail < 1024 * 1024) return readTtl(1024 * 1024);
+  const tail = transcriptTail(span);
+  if (tail) {
+    const lines = tail.bytes.toString('utf8').split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!lines[i]) continue;
+      let o;
+      try { o = JSON.parse(lines[i] as string); } catch { continue; }
+      if (!o || typeof o !== 'object') continue;
+      if (version === null && typeof o.version === 'string') version = o.version;
+      if (o.type !== 'assistant' || o.isSidechain || !o.message || o.message.model === '<synthetic>') continue;
+      const split = o.message.usage && o.message.usage.cache_creation;
+      if (!split) continue;
+      if (split.ephemeral_1h_input_tokens > 0) return { ttl: '1h', ttlFrom: 'split', version };
+      if (split.ephemeral_5m_input_tokens > 0) return { ttl: '5m', ttlFrom: 'split', version };
     }
-  } catch { /* unreadable - the default */ }
+    if (tail.start > 0 && span < TAIL_SMALL_WIDE) return readTtl(TAIL_SMALL_WIDE);
+  }
   return { ttl: '5m', ttlFrom: 'fallback', version };
 }
 // ---- the idle wait (usage audit 2026-11-03 U16) ---------------------------------------------------------------------------
@@ -125,9 +87,6 @@ function readTtl(tail: number = 64 * 1024): Ttl {
 // now FOLLOWS THE CACHE: the life the session's last main-conversation reply wrote, read by the host's own reader (the
 // HOST ADAPTER below). A host that keeps no such record, or a reply that wrote none, takes the neutral fallback - the
 // explicit setting, else one hour. An explicit hour count overrides on every host, and `0` turns the route off.
-export const AFTER_HOURS_FOLLOW = 'cache';   // the catalog's default word (meta/environment.json): anything not an hour count follows
-const CACHE_LIFE_MS = Object.freeze({ '1h': 3600000, '5m': 300000 });
-const IDLE_WAIT_FALLBACK_MS = 3600000;
 // THE HOST ADAPTER. A reader per host takes the newest main-conversation reply's usage and answers the cache life that
 // reply wrote, in ms, or null for none. Claude Code's transcript records it as `message.usage.cache_creation` -
 // `ephemeral_1h_input_tokens` / `ephemeral_5m_input_tokens` - the 1h split first, as cacheTtl reads it. Cursor and Codex
@@ -157,12 +116,12 @@ export function cacheLifeOf(usage: unknown, host: string = hostOf()): number | n
 // 'fallback' (no record: one hour).
 export function idleWait(usage: unknown, env: Env = process.env, host: string = hostOf()): { ms: number, from: string } {
   const hours = afterHoursOf(env);
-  if (hours !== null) return { ms: hours * 3600000, from: 'setting' };
+  if (hours !== null) return { ms: hours * HOUR_MS, from: 'setting' };
   const life = cacheLifeOf(usage, host);
   return life ? { ms: life, from: 'cache' } : { ms: IDLE_WAIT_FALLBACK_MS, from: 'fallback' };
 }
 // A gap as the texts print it: whole minutes under an hour ('6 min'), else hours to one decimal ('2.1h').
-export const gapText = (ms: number): string => (ms < 3600000 ? `${Math.max(1, Math.round(ms / 60000))} min` : `${(ms / 3600000).toFixed(1)}h`);
+export const gapText = (ms: number): string => (ms < HOUR_MS ? `${Math.max(1, Math.round(ms / 60000))} min` : `${(ms / HOUR_MS).toFixed(1)}h`);
 // The verdict at this carry. No reading (ctx 0), an unmeasured floor and P 0 each answer no: the arithmetic cannot be
 // done, and no route offers at an unknown carry. `breakEven` is the messages fresh needs to pay back, rounded up; null
 // when the carry is no more than G (or unread). `readShare` is reported, never priced.
@@ -227,7 +186,7 @@ export function verdictRow(route: string, ctx: number, v: Verdict) {
 // it was written already or the marker cannot be.
 export function verdictProbe(route: string, ctx: number, v: Verdict): ReturnType<typeof verdictRow> | null {
   try {
-    const dir = envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir();
+    const dir = hookLogDir();
     const key = String(freshSessionState.payload.session_id || freshSessionState.payload.transcript_path || 'nosession').replace(/[^\w-]/g, '_').slice(-80);
     fs.writeFileSync(path.join(dir, `guard-fresh-verdict-${key}-${String(route).replace(/[^\w-]/g, '_')}-${v.pays}`), new Date().toISOString(), { flag: 'wx' });
     if (typeof prelude.sweepStale === 'function') prelude.sweepStale(dir, 'guard-fresh-verdict-');
@@ -241,30 +200,23 @@ export function worthResuming(ctx: unknown): boolean {
 // The context the LAST assistant message carried, read BACKWARDS from a small tail - for a hook that
 // fires on every tool call, where the Stop hooks' 512KB forward scan would be paid hundreds of times
 // a session. A tail holding no usage row widens once; anything unreadable is 0 (nothing to report).
-export function contextNow(tail: number = 64 * 1024): number {
-  try {
-    const p = freshSessionState.payload.transcript_path;
-    if (!p) return 0;
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - tail);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    const lines = buf.toString('utf8').split('\n');
-    for (let i = lines.length - 1; i >= 0; i--) {
-      // A compaction boundary ends the read: a usage row above it is the PRE-compaction context, and reading it 12s after
-      // the compaction reported 315,542 where the real context was 98,553 (audit 2026-10-10 C08) - unknown until the
-      // first assistant row after the boundary lands.
-      if ((lines[i] as string).includes('"compact_boundary"')) {
-        try { if (JSON.parse(lines[i] as string).subtype === 'compact_boundary') return 0; } catch { /* a cut row - read on */ }
-      }
-      if (!(lines[i] as string).includes('"usage"')) continue;
-      try {
-        const o = JSON.parse(lines[i] as string);
-        const u = o.type === 'assistant' && o.message && o.message.model !== '<synthetic>' && o.message.usage;
-        if (u) return (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0);
-      } catch { /* partial first line of the tail - skip */ }
+export function contextNow(span: number = TAIL_SMALL): number {
+  const tail = transcriptTail(span);
+  if (!tail) return 0;
+  const lines = tail.bytes.toString('utf8').split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    // A compaction boundary ends the read: a usage row above it is the PRE-compaction context, and reading it 12s after
+    // the compaction reported 315,542 where the real context was 98,553 (audit 2026-10-10 C08) - unknown until the
+    // first assistant row after the boundary lands.
+    if ((lines[i] as string).includes('"compact_boundary"')) {
+      try { if (JSON.parse(lines[i] as string).subtype === 'compact_boundary') return 0; } catch { /* a cut row - read on */ }
     }
-    return start > 0 && tail < 1024 * 1024 ? contextNow(1024 * 1024) : 0;
-  } catch { return 0; }
+    if (!(lines[i] as string).includes('"usage"')) continue;
+    try {
+      const o = JSON.parse(lines[i] as string);
+      const u = o.type === 'assistant' && o.message && o.message.model !== '<synthetic>' && o.message.usage;
+      if (u) return contextTokens(u);
+    } catch { /* partial first line of the tail - skip */ }
+  }
+  return tail.start > 0 && span < TAIL_SMALL_WIDE ? contextNow(TAIL_SMALL_WIDE) : 0;
 }

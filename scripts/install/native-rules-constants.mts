@@ -2,7 +2,7 @@
 import { CLAUDE_NOT_SERVED } from '../../stack/hooks/layout-variables.mts';
 
 // The first line after a rule's frontmatter in a file the stack wrote; a file without it is the user's and is never touched. Its home is the hook side.
-export { RULE_MARKER as MARKER } from '../../stack/hooks/rules-session-read.mts';
+export { RULE_MARKER as MARKER } from '../../stack/hooks/rules-session-constants.mts';
 
 // The line a root's awareness rule carries while a child project is listed, so a session inside the child reads the child's own rule.
 export const CHILD_WINS_LINE = 'For a file under a child project\'s folder, that child\'s own .claude/rules/alfred-awareness.md wins over this one.';
@@ -12,7 +12,6 @@ export const CANARY_RULE = 'alfred-rules';
 
 export const RULES_DIR_PARTS = Object.freeze(['.claude', 'rules']);
 export const AWARENESS_FILE = 'alfred-awareness.md';
-export { FRONTMATTER_FENCE } from '../../stack/hooks/rules-session-read.mts';
 export const RULE_PICK = /^rule[ /](.+)$/;
 /** A copy's path from the project root, the spelling git is asked about. */
 export const ruleRel = (name: string): string => `${RULES_DIR_PARTS.join('/')}/${name}.md`;

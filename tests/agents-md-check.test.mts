@@ -255,7 +255,7 @@ test('I1e: a dot-token that is a suffix or a kind of name is no dotfile - `.api.
 
 test('I1f: an absence word denies its clause - is absent, are missing from', () =>
 {
-    // AC-8 (2026-11-10): session 5e550017 raised two cert/ paths on a line that said the folder is absent in the checkout
+    // a run raised two cert/ paths on a line that said the folder is absent in the checkout
     const root = tree({ 'src/': '' });
     const text = [
         '`a/` is absent in this checkout.',
@@ -286,6 +286,25 @@ test('I1h: an absence word denies only the path that is its subject - never one 
         ['1 path t1/unit', '2 path t2/api', '3 path t3/default.json', '4 path t4', '5 path t6', '6 path t7/retry', '7 path t10']);
 });
 
+// The separators of the absence reading backtracked: 7 listed paths took about 2 s, each further one about 15 times as long.
+test('a line that lists many paths is read at once, and its absence word still reaches every one', () =>
+{
+    const root = tree({});
+    const list = Array.from({ length: 7 }, (_, at) => `\`src/part-${at}/file.ts\``).join(', ');
+    const started = performance.now();
+    assert.strictEqual(run(root, `Key files: ${list}.`).length, 7);
+    const spentMs = performance.now() - started;
+    assert.ok(spentMs < 500, `${Math.round(spentMs)} ms`);
+    assert.deepStrictEqual(run(root, `${list} are absent.`), []);
+});
+
+// One call takes about 125,000 arguments, and a list past that threw where it was handed over as arguments.
+test('a line of more words, imports among them, than one call takes is read', () =>
+{
+    const root = tree({ 'a.md': 'x' });
+    assert.deepStrictEqual(run(root, `${'word '.repeat(130_000)}\n\n${'@a.md '.repeat(130_000)}`), []);
+});
+
 test('the <docs-path> placeholder resolves to the install\'s docs root', () =>
 {
     const root = tree({ '.claude/settings.json': JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs/ai' } }), 'docs/ai/architecture/ARCHITECTURE.md': '' });
@@ -298,6 +317,22 @@ test('an @import and a relative markdown link are paths too; a web link and an a
     const root = tree({ 'AGENTS.md': '', 'docs/setup.md': '' });
     const text = ['@../AGENTS.md', '@missing-notes.md', 'Read [setup](docs/setup.md#tools), [gone](docs/gone.md), [site](https://example.invalid), [top](#rules).', 'Mail ops@example.invalid.'].join('\n');
     assert.deepStrictEqual(kinds(run(root, text, { file: '.claude/CLAUDE.md' })), ['2 path missing-notes.md', '3 path docs/gone.md']);
+});
+
+test('a link that escapes a space names the file on disk; a name written with a % is read as written', () =>
+{
+    const root = tree({ 'docs/my notes.md': '', 'docs/100%.md': '' });
+    assert.deepStrictEqual(kinds(run(root, 'Read [notes](docs/my%20notes.md), [all](docs/100%.md) and [gone](docs/no%20notes.md).')), ['1 path docs/no%20notes.md']);
+});
+
+test('a fence opens and closes as markdown reads it: a one-line ``` span is code, a here-string and an unclosed heredoc hide nothing', () =>
+{
+    const root = tree({});
+    const missing = ['later-tool', 'next-tool'];
+    assert.deepStrictEqual(kinds(run(root, '```npm start```\nSee `src/gone.ts`.')), ['2 path src/gone.ts']);
+    assert.deepStrictEqual(kinds(run(root, '```bash\ncat <<< word\nlater-tool\n```', { missing })), ['3 command later-tool']);
+    assert.deepStrictEqual(kinds(run(root, '```bash\ncat <<EOF\nbody\n```\n\n```bash\nnext-tool\n```', { missing })), ['7 command next-tool']);
+    assert.deepStrictEqual(run(root, '```bash\ncat <<EOF\nlater-tool\nEOF\n```', { missing }), [], 'a heredoc body is still no command');
 });
 
 test('every program in a shell block must resolve: builtins, prompts, comments, env prefixes and chains are read the way a shell would', () =>
@@ -415,6 +450,17 @@ test('findFiles: the root file, .claude/CLAUDE.md and a part\'s own file - never
     assert.deepStrictEqual(findFiles(root), ['.claude/CLAUDE.md', 'CLAUDE.md', 'web/CLAUDE.md']);
     const plain = tree({ 'CLAUDE.md': '# a', 'api/CLAUDE.md': '# b', 'node_modules/x/CLAUDE.md': '# d', 'bin/CLAUDE.md': '# e' });
     assert.deepStrictEqual(findFiles(plain), ['CLAUDE.md', 'api/CLAUDE.md'], 'outside git the vendored and build folders are skipped by name');
+});
+
+test('findFiles: a tracked file moved or deleted and not committed yet is none, so the check runs on what is there', () =>
+{
+    const root = tree({ 'AGENTS.md': '# a\n', 'web/CLAUDE.md': '# web\n' }, { git: true });
+    execFileSync('git', ['add', '-A'], { cwd: root });
+    fs.renameSync(path.join(root, 'web', 'CLAUDE.md'), path.join(root, 'web', 'AGENTS.md'));
+    assert.deepStrictEqual(findFiles(root), ['AGENTS.md', 'web/AGENTS.md']);
+    const r = cli(root);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^agents-md-check: clean \(2 file\(s\)\)$/m);
 });
 
 // The CLI: what validate and the skill paste.
@@ -574,7 +620,7 @@ test('I3: the seed holding the user\'s own lines under a renamed H1 is the proje
     assert.match(cli(withAgents, ['--list']).stdout, /unfilled/, 'the import the installer writes under the H1 is the installer\'s');
 });
 
-// Audit 2026-10-11 SD04 (sessions 5e550028, 5e550051, 5e550049, 5e550050, 5e550052, 5e550021): 3 to 4 rows per run, every one
+// Six sessions raised 3 to 4 rows per run, every one
 // correct text, and one 825k detour that reworded a correct line to silence the check. Three shapes, each replayed here.
 const SHIPPED_TEMPLATE = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'AGENTS.template.md'), 'utf8');
 
@@ -716,6 +762,25 @@ test('shadowed: the CLI prints the row with its fix and exits 1; a re-run says t
     assert.strictEqual(first.status, 1, first.stdout + first.stderr);
     assert.match(first.stdout, /^CLAUDE\.md:1 shadowed: \.claude\/AGENTS\.md - is not loaded while this file sits on its path - import it \(`@\.claude\/AGENTS\.md`\) or set Project instructions to claude-md-and-agents-md in \/config$/m);
     assert.strictEqual(cli(root).stdout, first.stdout, 'read-only: a second run changes nothing');
+});
+
+// code.claude.com/docs/en/memory, 'When Claude Code reads AGENTS.md': ~/.claude/CLAUDE.md is not one of the files that count.
+test('shadowed: the user\'s own ~/.claude/CLAUDE.md hides no project under the home folder - the home folder\'s other files do', () =>
+{
+    const home = tree({ '.claude/CLAUDE.md': 'mine\n', 'work/app/AGENTS.md': '# Orders\n' });
+    const app = path.join(home, 'work', 'app');
+    const env = { HOME: home, USERPROFILE: home };
+    const r = cli(app, [], env);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    fs.writeFileSync(path.join(home, 'CLAUDE.md'), 'a folder above\n');
+    assert.match(cli(app, [], env).stdout, /^\.\.\/\.\.\/CLAUDE\.md:1 shadowed: AGENTS\.md /m);
+});
+
+test('shadowed: a CLAUDE.md linked to the AGENTS.md is that file, so it hides nothing', { skip: process.platform === 'win32' && 'a file link needs a right the runner may lack' }, () =>
+{
+    const root = tree({ 'AGENTS.md': '# Orders\n' });
+    fs.symlinkSync('AGENTS.md', path.join(root, 'CLAUDE.md'));
+    assert.deepStrictEqual(shadowedRows(root, ['AGENTS.md']).filter((f) => !f.file.startsWith('../')), []);
 });
 
 test('4c agents-md-check: a reference to .alfred/stack/rules/alfred-* is a stack rule reference', () =>

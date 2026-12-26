@@ -9,7 +9,6 @@ import { deriveState, writable } from '../derive-state-command.mts';
 import * as seeds from './seeds.mts';
 import { seatsLine, countSeatFiles } from './seats-line.mts';
 import * as stampLayer from './stamp-command.mts';
-import { HOOKS_OFF_KEY } from './hooks-off-constants.mts';
 import type { HooksOffInputs } from './hooks-off-types.mts';
 import * as library from './library.mts';
 import * as nativeRules from './native-rules.mts';
@@ -18,7 +17,8 @@ import { AGENTS_MINE_REMOVE, passDiffers, unsavedFlag } from './agents-mine.mts'
 import * as variables from './variables.mts';
 import * as workspace from './workspace.mts';
 import { AGENTS_DEFAULT_SOURCE, DOUBT_LINE, GIT_TIMEOUT_MS, LOCAL_SCOPE, LOG as CURSOR_LOG, MODE as CURSOR_MODE, REPORT_KIND as CURSOR_KIND, TRACKED_STAMP } from './cursor-rules/constants.mts';
-import { cursorTracked, heldRules, regularCopies, syncCursorRules, trackedAnswer } from './cursor-rules/effects.mts';
+import { cursorTracked, regularCopies, trackedAnswer } from './cursor-rules/disk.mts';
+import { heldRules, syncCursorRules } from './cursor-rules/effects.mts';
 import { ask, ownExcludes, syncExcludes } from './cursor-rules/exclude.mts';
 import * as childKeep from './child-keep.mts';
 import * as links from './links.mts';
@@ -27,14 +27,16 @@ import { hookName } from './manifest.mts';
 import { envMigrations } from './env-migrations.mts';
 import { envOf, hookDisabled, PROTECTIVE } from '../../stack/hooks/hook-prelude.mts';
 import type { ForgeCtx, Ctx, ManagedRows } from './alfred-code-types.mts';
-import { HOOK_MODULES, HOOK_ENGINES, ROOTED_RULES, DOCS_ROOT_RULE, SHIPPED_DENY, memoryDenyShipped, browserDenyShipped, SECRET_DENY, RETIRED_DENY } from './alfred-code-lists.mts';
+import { DOCS_ROOT_MARK, DOCS_ROOT_RULE } from './copy-constants.mts';
+import { HOOK_MODULES, HOOK_ENGINES, ROOTED_RULES, SHIPPED_DENY, memoryDenyShipped, browserDenyShipped, SECRET_DENY, RETIRED_DENY } from './alfred-code-lists.mts';
 import { pruneCopies, retiredKeep, copyRender, ruleHome, ruleClaim, skillTestOf } from './alfred-code-copy.mts';
 import { copyLibraryOf, childAway, pruneAway } from './alfred-code-copy-2.mts';
 import { retiredApprovals, serversRetireDue } from './alfred-code-mcps.mts';
+import { HOOKS_OFF_KEY } from '../../stack/hooks/layout-variables-constants.mts';
 
 const require = createRequire(import.meta.url);
 
-// --forge-cli (init's forge ask, answered 'Install'): the CLI the origin's forge needs (forge-session.js cliPlan). Homebrew
+// --forge-cli (init's forge ask, answered 'Install'): the CLI the origin's forge needs (forge-session-command.mts cliPlan). Homebrew
 // installs it on macOS - az then gains its devops extension, which its repos and pipelines groups live in; anywhere else,
 // or with no Homebrew, the run names what to install by hand. Without the flag nothing is installed.
 export function forgeCliStep(ctx: ForgeCtx): void
@@ -53,15 +55,16 @@ export function forgeCliStep(ctx: ForgeCtx): void
     if (plan.action === 'manual') return ctx.note(`forge CLI: ${plan.how}`);
     try
     {
-        ctx.rt.execCommand('brew', ['install', plan.formula as string], { cwd: ctx.projectRoot, env: ctx.env, stdio: 'ignore' });
-        if (plan.after) ctx.rt.execCommand(plan.after[0] as string, plan.after.slice(1), { cwd: ctx.projectRoot, env: ctx.env, stdio: 'ignore' });
+        ctx.rt.execCommand('brew', ['install', plan.formula], { cwd: ctx.projectRoot, env: ctx.env, stdio: 'ignore' });
+        const [command, ...commandArgs] = plan.after ?? [];
+        if (command !== undefined) ctx.rt.execCommand(command, commandArgs, { cwd: ctx.projectRoot, env: ctx.env, stdio: 'ignore' });
         ctx.log(`  forge CLI: ${plan.cli} installed (brew install ${plan.formula}${plan.after ? `, then ${plan.after.join(' ')}` : ''})`);
     }
     catch (err) { ctx.note(`forge CLI: brew install ${plan.formula} failed (${String((err as Error).message).split('\n')[0]}) - ${plan.how}`); }
 }
 
 // The paths of `rels` git says it ignores, in one call. Exit 1 is none of them; any other failure is none too, so nothing is written.
-export function ignoredPaths(projectRoot: string, rels: string[], rt: Ctx['rt']): Set<string>
+function ignoredPaths(projectRoot: string, rels: string[], rt: Ctx['rt']): Set<string>
 {
     if (!rels.length) return new Set();
     const answer = ask(rt, projectRoot, ['-c', 'core.fsmonitor=false', 'check-ignore', '--', ...rels], { timeout: GIT_TIMEOUT_MS, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
@@ -200,7 +203,7 @@ export function installHooksAndRules(ctx: Ctx): void
     // The docs-root rule is compared and written with its root already substituted, so an update
     // that changes nothing about it neither rewrites it nor says it did (Task 8a concern 7).
     const docsRoot = ctx.docsRoot || copy.resolveDocsRoot(ctx.projectRoot, ctx.args.scope);
-    const render = Object.fromEntries(ROOTED_RULES.map((name) => [`rules/${name}`, (text: string) => text.split('__DOCS_ROOT__').join(docsRoot)]));
+    const render = Object.fromEntries(ROOTED_RULES.map((name) => [`rules/${name}`, (text: string) => text.split(DOCS_ROOT_MARK).join(docsRoot)]));
     // A joined child copies no rule a member above holds; the two rendered ones stay its own while its docs root differs (4c).
     const copyRule = (n: string, dir: string) => copyLibraryOf({ sourceDir: ctx.source.dir, rulesDir: dir, rules: [n], render, claims: () => true, note: ctx.note });
     const own = !ctx.child || !ctx.child.top || copy.stampedDocsRoot(ctx.child.top) !== docsRoot ? ROOTED_RULES : [];
@@ -292,11 +295,11 @@ export function installHooksAndRules(ctx: Ctx): void
         retiredHooks: ctx.manifest.retired.hooks.concat(ctx.routes.hooks
             ? catalogHooks
             : (ctx.args.dropApplied || []).filter((l) => l.startsWith('hook ')).map((l) => `${l.slice(5)}.js`)),
-        // `--auto-compact on|off`: setup's answer to 'offer a fresh session, or compact and go on?' (settings.mts applyEnv 3d).
+        // `--auto-compact on|off`: setup's answer to 'offer a fresh session, or compact and go on?' (settings-env.mts applyEnv 3d).
         autoCompact: ctx.args.autoCompact ? { value: ctx.args.autoCompact === 'on' ? '1' : '0' } : null,
-        // `--memory default|custom`: init's and configure's answer to 'which memory?' (settings.mts applyEnv 3e).
+        // `--memory default|custom`: init's and configure's answer to 'which memory?' (settings-env.mts applyEnv 3e).
         memory: ctx.args.memory ? { value: ctx.args.memory } : null,
-        // `--agents <list>`: which agents alfred serves (settings.mts applyEnv 3f).
+        // `--agents <list>`: which agents alfred serves (settings-env.mts applyEnv 3f).
         agents: ctx.args.agents ? { value: ctx.args.agents } : null,
         // `--agents-mine`: one developer's own value, and whether git tracks the team's file (settings-env.mts 3g).
         agentsMine: ctx.agentsMine, agentsTeam: ctx.agentsTeam,
@@ -311,7 +314,6 @@ export function installHooksAndRules(ctx: Ctx): void
             noRepo: Boolean(ctx.versioning.advice && ctx.versioning.advice.noRepo),
         },
         docsPath: ctx.docsPath,
-        // The data root, still written until the key's writes go (the fixed root, Task 2).
         // No server is trusted: every name the stack ever registered leaves enabledMcpjsonServers - except one kept as the
         // user's own under that name, which keeps its approval (A-M3).
         mcpOff: retiredApprovals(ctx),
@@ -328,7 +330,7 @@ export function installHooksAndRules(ctx: Ctx): void
         worktreeBase: { inherited: shared().worktree },
         // The skill listing budget (skill-budget.mts): settings.json's own value and the account's stay.
         skillBudget: { inherited: shared(), account: readJson(path.join(ctx.configDir, 'settings.json')) },
-        // The per-model auto-compact window (settings.mts compactWindowSeeds), in this project's own file at every scope, never
+        // The per-model auto-compact window (fresh-session-window.mts compactWindowSeeds), in this project's own file at every scope, never
         // the account's. settings.json is the sibling it never hides; the account file's own window outranks no project file,
         // so a model it names is left to it.
         compactWindows: {
@@ -340,7 +342,7 @@ export function installHooksAndRules(ctx: Ctx): void
         // A renamed skill's key follows what the prunes left: none for the project's own skill, and a kept one keeps it.
         // `had`: loop-quality stood before this run, so its key is the person's: nothing carries an old loop's value to it again.
         onDisk: { own: skillTestOf(ctx).own, stays: skillTestOf(ctx).holds, had: (name: string) => name === 'loop-quality' && skillTestOf(ctx).recorded(name) },
-        // Where the stack's variables live (variablesStep), and what a joined child seeds and drops (workspace.js envPlan).
+        // Where the stack's variables live (variablesStep), and what a joined child seeds and drops (workspace-env.mts envPlan).
         variablesFile: ctx.variablesFile, childEnv: ctx.childEnv,
         log: ctx.log, note: ctx.note,
     });

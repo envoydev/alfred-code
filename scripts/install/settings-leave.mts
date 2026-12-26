@@ -4,20 +4,25 @@ import path from 'node:path';
 import { formatOf, parseJson, stringifyLike } from './json-file.mts';
 import { stackSeat } from '../derive-state-command.mts';
 import { valueHash } from './stamp-command.mts';
-import * as settingsKeys from './settings-keys.mts';
+import { removeRowKey } from './settings-key-rows.mts';
+import { KEY_PATH, MEMBER_PATH } from './settings-keys-constants.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import * as variables from './variables.mts';
 import { AGENTS_KEY, AGENTS_VALUES } from '../../stack/hooks/layout-variables.mts';
 import { localIsLink, localTracked } from './agents-mine.mts';
-import { TRACKED_LOCAL, localUnusable } from './settings-targets.mts';
+import { localUnusable } from './settings-targets.mts';
+import { TRACKED_LOCAL } from './settings-targets-constants.mts';
+import { APPROVAL_KEYS, ENABLED_SERVERS_KEY } from './settings-write-constants.mts';
 import type { Rows, Log, Settings, LedgerRows, Env } from './settings-types.mts';
 import { readSettings, putFile, WRITTEN } from './settings-files.mts';
 import { finalName, isStackKey } from './settings-env.mts';
-import { plain, MEMBER_PATH, arrayAt, dropEmptyArray, settingAt, dropSetting } from './settings-shape.mts';
+import { arrayAt, dropEmptyArray, settingAt, dropSetting } from './settings-shape.mts';
 import { unwireIds } from './settings-ledger.mts';
 import { removeManagedVariables } from './settings-variables.mts';
 import { typedEntries } from './hooks-off-merge.mts';
-import { BY_STACK_KEY, HOOKS_OFF_KEY } from './hooks-off-constants.mts';
+import { BY_STACK_KEY } from './hooks-off-constants.mts';
+import { isPlainObject } from '../core/values.mts';
+import { HOOKS_OFF_KEY } from '../../stack/hooks/layout-variables-constants.mts';
 
 // R78 (Task 16 round 5), mode v2 stage 2: an install moved from `local` scope to project or user scope. The stack's rows
 // stay in settings.local.json - its file at every scope since stage 2 - so nothing moves into settings.json. Only the
@@ -27,7 +32,6 @@ import { BY_STACK_KEY, HOOKS_OFF_KEY } from './hooks-off-constants.mts';
 // that is not the stack's seed is the user's and comes here, where it still reads over variables.json (D4) - the team reads
 // `variables.json` from here on. `renames` reads an older release's spelling as its new name. A file that cannot be read moves
 // nothing.
-const ENV_PREFIX = 'ALFRED_CODE_';
 export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv: recorded = null, variablesFile = null, ledgerVariables = null,
     log = () => {}, note = () => {} }: { claudeDir: string, seeds?: Record<string, unknown>, renames?: [string, string][], ledgerEnv?: Rows | null, variablesFile?: string | null, ledgerVariables?: Rows | null, log?: Log, note?: Log }): { moved: boolean, refused?: boolean }
 {
@@ -49,18 +53,18 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
     const heldName = variablesFile ? layout.variablesName(path.dirname(variablesFile)) : variables.FILE;
     for (const [key, v] of Object.entries(variablesFile && vars && fs.existsSync(variablesFile) ? vars.read(variablesFile).values : {}))
     {
-        if (!key.startsWith(ENV_PREFIX) || !isVar(key)) continue;
+        if (!isStackKey(key) || !isVar(key)) continue;
         if (seeded(key, v) && (!ledgerVariables || ledgerVariables[key] === valueHash(v))) continue;
-        if (!plain(local.env)) local.env = {};
+        if (!isPlainObject(local.env)) local.env = {};
         if (!Object.hasOwn(local.env, key)) local.env[key] = v;
         lifted.push(key);
         changed = true;
     }
     if (lifted.length && variablesFile) say(`${lifted.join(', ')} moved here from ${path.basename(path.dirname(variablesFile))}/${heldName} - git tracks that file from here on, and a value of yours stays this machine's own`);
-    const env = plain(local.env) ? local.env : null;
+    const env = isPlainObject(local.env) ? local.env : null;
     // C18 (R98): the seeds leave as ONE line - a count and the keys - not a line per key.
     const seedsGone = [];
-    if (env) for (const key of Object.keys(env).filter((k) => k.startsWith(ENV_PREFIX) && isVar(k) && !lifted.includes(k)))
+    if (env) for (const key of Object.keys(env).filter((k) => isStackKey(k) && isVar(k) && !lifted.includes(k)))
     {
         // R10: a stale seed is one the stack WROTE here (the ledger, exact - a seed value the user typed is theirs).
         if (seeded(key, env[key]) && (!recorded || recorded[key] === valueHash(env[key]))) { seedsGone.push(key); delete env[key]; changed = true; }
@@ -153,7 +157,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
         try { ({ data, text: fileText } = readSettings(file)); }
         catch (err) { note(`${(err as Error).message} - nothing of the stack's was removed from it`); continue; }
         let changed = false;
-        if (plain(data.env))
+        if (isPlainObject(data.env))
         {
             // O1: a file holding the hooks-off record writes back only the names the user typed, the record emptied - every
             // name left is the user's, so a reinstall reads it from the record. A user-scope uninstall keeps both keys (offState).
@@ -184,7 +188,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
             if (developers && takeAgentsBack(file, data.env, log)) { changed = true; removed += 1; }
             if (changed && !Object.keys(data.env).length) delete data.env;
         }
-        const perms = plain(data.permissions) ? data.permissions : null;
+        const perms = isPlainObject(data.permissions) ? data.permissions : null;
         if (perms && Array.isArray(perms.deny))
         {
             keptOff.push(...perms.deny.filter((d) => denies.includes(d) && offState(d)));
@@ -200,9 +204,9 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
         const unwired = unwireIds(data, ids).length; changed ||= unwired > 0; removed += unwired;
         for (const [at, hash] of Object.entries(attr))
         {
-            if (settingsKeys.KEY_PATH.test(at))
+            if (KEY_PATH.test(at))
             {
-                const gone = settingsKeys.removeRowKey(data, at, hash);
+                const gone = removeRowKey(data, at, hash);
                 if (gone === 'removed') { changed = true; removed += 1; }
                 else if (gone === 'changed') stays(name, at);
                 continue;
@@ -229,7 +233,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
             changed = true;
             removed += 1;
         }
-        for (const listKey of ['enabledMcpjsonServers', 'disabledMcpjsonServers'])
+        for (const listKey of APPROVAL_KEYS)
         {
             const list = data[listKey];
             if (!Array.isArray(list) || !list.some((n) => mcpRemoved.includes(n))) continue;
@@ -239,7 +243,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
         }
         // An empty list or map sets nothing: the stack creates enabledMcpjsonServers on every write, and
         // the plugin CLI leaves enabledPlugins as {} once the stack's rows are uninstalled.
-        const empties: [string, (v: unknown) => boolean][] = named ? [['enabledMcpjsonServers', (v) => Array.isArray(v) && !v.length], ['enabledPlugins', (v) => plain(v) && !Object.keys(v).length]] : [];
+        const empties: [string, (v: unknown) => boolean][] = named ? [[ENABLED_SERVERS_KEY, (v) => Array.isArray(v) && !v.length], ['enabledPlugins', (v) => isPlainObject(v) && !Object.keys(v).length]] : [];
         for (const [key, empty] of empties)
             if (Object.hasOwn(data, key) && empty(data[key])) { delete data[key]; changed = true; }
         if (!changed) continue;
@@ -254,19 +258,21 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
 
 // An update from an older release moves the stack's rows out of the shared settings.json and can leave it holding `{}`, which a
 // fresh install never writes. Once the run's settings work is done it goes, when it parses to an object with no keys and this
-// run changed it or git does not track it; a tracked `{}` this run left alone is the team's and stays, named. A file that does
-// not parse, or holds a key, is never touched, and one that cannot be removed is named through `note`. Returns whether it was removed.
+// run changed it or git does not track it; a tracked `{}` this run left alone is the team's and stays, named. So does a link, whose
+// file the user keeps elsewhere. A file that does not parse, or holds a key, is never touched, and one that cannot be removed is
+// named through `note`. Returns whether it was removed.
 export function dropEmptySharedSettings({ file, tracked, log = () => {}, note = () => {} }: { file: string, tracked: (file: string) => boolean, log?: Log, note?: Log }): boolean
 {
     let data;
     try { data = parseJson(fs.readFileSync(file, 'utf8')); }
     catch { return false; }
-    if (!plain(data) || Object.keys(data).length) return false;
+    if (!isPlainObject(data) || Object.keys(data).length) return false;
     if (!WRITTEN.has(path.resolve(file)) && tracked(file))
     {
         log(`  ${path.basename(file)}: kept - it holds nothing, but git tracks it and this run did not change it`);
         return false;
     }
+    if (localIsLink(file)) { log(`  ${path.basename(file)}: kept - it holds nothing, but it is a link of yours`); return false; }
     try { fs.rmSync(file); }
     catch (err) { note(`${path.basename(file)} holds nothing but could not be removed (${(err as NodeJS.ErrnoException).code || (err as Error).message}) - remove it by hand`); return false; }
     log(`  ${path.basename(file)} removed - it held nothing`);
@@ -275,7 +281,8 @@ export function dropEmptySharedSettings({ file, tracked, log = () => {}, note = 
 
 // Mode v2 stage 2 (2.2): the rows the last run ledgered in settings.json leave it once, before the pass writes them to the
 // local file. An env key still at its hash comes back for the pass; a changed row stays the user's; ALFRED_CODE_DOCS_PATH stays,
-// its readers read the shared file (Ruling 7). The ledger loses every other settings.json row; a file that cannot be read keeps all.
+// its readers read the shared file (Ruling 7). The ledger loses every other settings.json row; a file that cannot be read or
+// written keeps all, and the next run moves them.
 export function moveToLocal({ claudeDir, ledger, shippedDeny = [], log = () => {}, note = () => {} }: { claudeDir: string, ledger: LedgerRows, shippedDeny?: string[], log?: Log, note?: Log }): Env
 {
     const S = 'settings.json', DOCS = 'ALFRED_CODE_DOCS_PATH';
@@ -286,7 +293,9 @@ export function moveToLocal({ claudeDir, ledger, shippedDeny = [], log = () => {
     let have;
     try { have = Object(readSettings(path.join(claudeDir, S)).data.env); } catch (err) { note(`${(err as Error).message} - its rows move once it is fixed`); return {}; }
     const carried = Object.fromEntries(Object.keys(env).filter((k) => Object.hasOwn(have, k) && valueHash(have[k]) === env[k]).map((k) => [k, have[k]]));
-    const n = removeManagedSettings({ claudeDir, ledger: slice, shippedDeny, only: S, log: (m) => m.includes(': the stack\'s env keys') || log(m), note });
+    let n: number;
+    try { n = removeManagedSettings({ claudeDir, ledger: slice, shippedDeny, only: S, log: (m) => m.includes(': the stack\'s env keys') || log(m), note }); }
+    catch (err) { note(`${S}: the stack's rows could not be moved to settings.local.json (${(err as Error).message}) - make the file writable; the next run tries again`); return {}; }
     const rowsNow: Record<string, Rows> = { ...ledger.env };
     if (docsRow) rowsNow[S] = { [DOCS]: docsRow }; else delete rowsNow[S];
     rowsNow['settings.local.json'] = { ...Object.fromEntries(Object.entries(env).filter(([k]) => Object.hasOwn(carried, k))), ...rowsNow['settings.local.json'] };

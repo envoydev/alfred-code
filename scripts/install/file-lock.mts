@@ -1,6 +1,7 @@
 // The installer's exclusive-create lock, shared by the workspace file and the variables file: a lock file created with `wx`,
 // retried every 50 ms for `retryMs`, taken over when its mtime is older than `staleMs` (a run that died holding it).
 import fs from 'node:fs';
+import { errorCode } from '../core/values.mts';
 
 interface LockOptions
 {
@@ -11,11 +12,6 @@ interface LockOptions
 }
 
 export const STEP_MS = 50;
-
-// Atomics.wait blocks without spinning; the installer and the CLI are synchronous throughout.
-export const sleepMs = (ms: number): unknown => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-const errorCode = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'code' in e ? e.code : undefined);
 
 const isLink = (p: string): boolean => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
 

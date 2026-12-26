@@ -3,7 +3,6 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import * as library from '../scripts/install/library.mts';
 import { agentsMdBody } from '../scripts/install/seeds.mts';
 import { seedRun, POSIX_ONLY, outAt, present, stepAt } from '../scripts/seed-sandbox.mts';
 import { hashItem, ROOT, RENAMED, write, skill, renamedLines, inspect, V13_CLAUDE_MD, CAPABILITIES_RULE, LOCAL_DENY } from './install-renames-fixture.mts';

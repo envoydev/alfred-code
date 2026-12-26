@@ -1,0 +1,164 @@
+// The named values of the rm guard: what it reads in a command, in git's answers and in a worktree, and how long and how much it reads.
+import type { GitSpec } from './guard-catastrophic-rm-types.mts';
+
+// ---- the recursive rm -------------------------------------------------------------------------------------------
+// The command words that delete: rm, and the PowerShell cmdlet with its aliases.
+export const REMOVE_VERBS = new Set(['rm', 'remove-item', 'ri', 'del', 'erase', 'rd', 'rmdir']);
+// PowerShell parameters whose VALUE is a pattern or a name, never a target: `-Include *` narrows the
+// delete to what matches under the path, so the `*` is not the cwd.
+export const VALUE_PARAMS = /^-(?:filter|include|exclude|credential|stream)$/i;
+// PowerShell's list items: `a, b` and `a,b` are one argument of two items.
+export const LIST_ITEM_RE = /(?:"[^"]*"|'[^']*'|[^,])+/g;
+// A PowerShell listing piped into a remove: `Get-ChildItem <target> | Remove-Item -Recurse`.
+export const LISTERS = new Set(['get-childitem', 'gci', 'ls', 'dir', 'get-item', 'gi']);
+// A commit message is data: git never runs it. The text before a quoted span ends in a `git commit`-like call's message flag (`-m`, `-am`, `--message=`),
+// so the span is that message. A span of any other command is shell for this guard - a script a wrapper runs (`ssh host "cd /; rm -rf /"`, `docker exec c sh -c
+// "..."`, `su -c`, `powershell -Command`) keeps being split at its separators, as it always was.
+export const MESSAGE_SPAN_PREFIX = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?git\s+(?:-C\s+\S+\s+)*(?:commit|tag|merge|revert|cherry-pick|notes\s+(?:add|append))\b[\s\S]*?\s(?:-[A-Za-z]*m\s*|--message(?:=|\s+))$/;
+// How much of the command's own opening the prompt names.
+export const TARGET_NAME_MAX = 80;
+// The end of a sentence with more text after it. A `.` ends one only after a character that is no space and no dot: a `.` or
+// `..` path word (`cd ..`, `. ./env.sh`) is no stop.
+export const OPENING_SENTENCE_END = /(?:(?<=[^\s.])\.|[!?])(?=\s)/;
+
+// ---- a `find` that deletes --------------------------------------------------------------------------------------
+// find's own leading options, before the start points (`-D` takes a value; -E, -X, -s and a cluster with -d or -x are BSD's;
+// a lone -d or -x is left to the filters below, which ask).
+export const FIND_LEAD = /^-(?:(?![dx]$)[EHLPXdsx]+|O\d*)$/;
+// Expression words that do not narrow what find walks - traversal and depth options, the type test (every
+// file of a kind is still the tree's content), the print actions and `-prune` / `-quit` (actions, not tests;
+// `-delete` turns on `-depth`, under which `-prune` does nothing). `-mindepth 1` keeps the start point itself
+// and still empties it.
+export const FIND_WIDE = new Set(['-mindepth', '-maxdepth', '-depth', '-d', '-xdev', '-mount', '-x', '-type', '-xtype', '-follow',
+    '-noleaf', '-ignore_readdir_race', '-noignore_readdir_race', '-daystart', '-warn', '-nowarn', '-print', '-print0',
+    '-ls', '-true', '-a', '-and', '!', '\\!', '-not', '-prune', '-quit']);
+export const FIND_WIDE_VALUE = new Set(['-mindepth', '-maxdepth', '-type', '-xtype']);
+// The filter tests that take a value: it is consumed, so `-name "("` names a file and never opens a group.
+export const FIND_TEST_VALUE = /^-(?:i?name|i?path|i?wholename|i?regex|i?lname|[ac]?newer|newer[aBcmt][aBcmt]|[acm](?:time|min)|size|perm|user|group|uid|gid|links|inum|samefile|used|fstype|context)$/;
+export const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir']);
+export const FIND_EXEC_END = new Set([';', '\\;', '+', '\\']);
+
+// ---- what stands in `.git` and is no history --------------------------------------------------------------------
+// What a stuck operation leaves in `.git` - `rebase-merge`, `rebase-apply`, `sequencer`, a `*.lock`, the `*_HEAD` markers -
+// is no history, and removing it is the documented way out.
+export const GIT_TRANSIENT = /^(?:rebase-merge|rebase-apply|sequencer|[^/]*\.lock|MERGE_[A-Z_]+|CHERRY_PICK_HEAD|REVERT_HEAD|BISECT_[A-Z_]+|AUTO_MERGE)(?:\/|$)/;
+// What git regenerates or keeps only as a leftover is no history either (final review 2026-10-30, FB - the lead's ruling):
+// `refs/original` (filter-branch's backup refs, removed by hand by its own docs), one linked worktree's admin dir
+// `worktrees/<name>` (what `git worktree prune` removes) and `lfs/tmp`. A submodule's repository `modules/<path>` (its
+// unpushed commits) and `hooks` stay blocked; the denial names the submodule's safe route.
+export const GIT_REGENERABLE = /^(?:refs\/original|worktrees\/[^/]+|lfs\/tmp)(?:\/|$)/;
+
+// ---- the raw text, where the shared reader is missing -----------------------------------------------------------
+export const RM_TARGETS = new Set(['/', '/*', '~', '~/', '~/*', '$HOME', '${HOME}', '$HOME/', '${HOME}/', '$HOME/*', '${HOME}/*',
+    '.', './', './*', '..', '../', '../*', '*', '$PWD', '${PWD}', '$PWD/', '$PWD/*', '${PWD}/*']);
+export const PIPED_SCRIPT = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|pwsh|powershell)(?:\.exe)?(?=\s*(?:$|[;&|)]|-[a-zA-Z]*s\b))/;
+// git takes any prefix of `--force`.
+export const FORCED_RE = /^(?:-f+|--f(?:o(?:r(?:ce?)?)?)?)$/;
+
+// ---- a runtime's delete -----------------------------------------------------------------------------------------
+// How a script names the home directory and the cwd.
+export const RT_HOME = [
+    /^os\.path\.expanduser\(\s*(['"])~\1\s*\)$/, /^(?:pathlib\.)?Path\.home\(\s*\)$/, /^os\.environ\[\s*(['"])(?:HOME|USERPROFILE)\1\s*\]$/,
+    /^os\.(?:environ\.get|getenv)\(\s*(['"])(?:HOME|USERPROFILE)\1\s*\)$/, /^(?:require\(\s*(['"])(?:node:)?os\1\s*\)|os)\.homedir\(\s*\)$/,
+    /^process\.env(?:\.(?:HOME|USERPROFILE)|\[\s*(['"])(?:HOME|USERPROFILE)\1\s*\])$/, /^\$ENV\{\s*(['"]?)(?:HOME|USERPROFILE)\1\s*\}$/,
+    /^glob\(\s*(['"])~\1\s*\)$/, /^Dir\.home$/, /^ENV\[\s*(['"])(?:HOME|USERPROFILE)\1\s*\]$/, /^\$(?:HOME|env:(?:HOME|USERPROFILE))$/i,
+    /^\[(?:System\.)?Environment\]::GetFolderPath\(\s*(['"]?)UserProfile\1\s*\)$/i,
+];
+export const RT_CWD = [/^os\.getcwd\(\s*\)$/, /^process\.cwd\(\s*\)$/, /^Dir\.pwd$/, /^\$PWD$/, /^\(?\s*Get-Location\s*\)?$/i, /^(?:pathlib\.)?Path\.cwd\(\s*\)$/];
+// The calls that delete a tree: the first group recurses on its own, the others only where their options say so - node's
+// `rm` / `rmdir` on any receiver (`fs.`, `require('fs').`, `fsp.`), and .NET's `Delete`.
+export const RT_DELETE = /(?:\b(shutil\.rmtree|File::Path::rmtree|rmtree|remove_tree|rimraf(?:\.sync)?|(?:fse|fsExtra|fs)\.(?:removeSync|remove|emptyDirSync|emptyDir)|FileUtils\.(?:rm_rf|rm_r|remove_dir|remove_entry(?:_secure)?|rmtree))|((?<=[\w$)\]])\.(?:rmSync|rmdirSync|rm|rmdir))|(\[(?:System\.)?IO\.Directory\]::Delete|\bDirectory\.Delete))(\s*\(|[ \t]+(?=\S))/g;
+// The words one of those calls holds: a script with none of them is not read.
+export const RT_WORDS_RE = /rmtree|remove_tree|rimraf|rm_r|remove_dir|remove_entry|\brm(?:Sync|dir|dirSync)?\s*\(|remove(?:Sync)?\s*\(|emptyDir|Delete\s*\(/;
+
+// ---- a discard, as git reads its argv ---------------------------------------------------------------------------
+// A git read cut by its timeout is no clean tree (the commit guard's gap before cda4d57a): the discard is refused with a
+// retry. A git that answered - not a repository, git absent - still reads as no loss.
+export const GIT_TIMEOUT_MS = 5000;
+export const GIT_MAX_BUFFER = 256 * 1024 * 1024; // the scan's own listing buffer: a large dirty tree is read, not cut
+export const GIT_OVERFLOW = 'ENOBUFS';
+export const GIT_TIMEOUT_BLOCK = `Blocked: git did not answer within ${GIT_TIMEOUT_MS / 1000}s, so the guard could not read what this command discards. A busy machine does this; nothing is wrong with the command itself. Run the same command again.`;
+export const GIT_TIMEOUT_ROUTE = 'run the same command again';
+// The verbs `gitPlan` can find a loss in - any other git call has nothing to lose and spawns nothing.
+export const LOSS_VERBS = new Set(['checkout', 'restore', 'reset', 'switch', 'clean', 'stash']);
+// A `git stash list` or `show` beside the drop reads and moves nothing, so it is no second call: Claude checks the list
+// in the same command (the user's session of 2026-11-27, `git stash list && git stash drop`).
+export const STASH_READ_SUBS = new Set(['list', 'show']);
+// A command that may run a call more than once: a shell loop (zsh's repeat too), xargs, find -exec, fd --exec / -x,
+// parallel or watch, `for((` and zsh `foreach` too (fifth review R5-3). The word is read anywhere, an echo's or a comment's included: a false ask is the safe side
+// (fourth review N7: a command-position reading missed `{ for`, `time for` and `! for`).
+export const LOOPED_RE = /(?:^|[\s;&|(`{!])(?:for|foreach|while|until|select|repeat|xargs|parallel|watch)(?=[\s;(]|$)|\s--?exec(?:dir)?\b|\s-x\s/;
+// Per verb: the short letters and long names that take a VALUE, and the long names this guard reads. A
+// long option may be cut to any unique prefix, as git's own parser allows (`git reset --har` is --hard).
+export const GIT_OPTS: Record<string, GitSpec> = {
+    checkout: { short: 'bB', value: ['orphan', 'conflict', 'pathspec-from-file'], flags: ['force', 'patch', 'ours', 'theirs'] },
+    restore: { short: 's', value: ['source', 'conflict', 'pathspec-from-file'], flags: ['staged', 'worktree', 'patch', 'ours', 'theirs'] },
+    switch: { short: 'cC', value: ['create', 'force-create', 'orphan', 'conflict'], flags: ['force', 'discard-changes'] },
+    reset: { short: '', value: ['pathspec-from-file'], flags: ['hard'] },
+    clean: { short: 'e', value: ['exclude'], flags: ['force', 'dry-run', 'quiet', 'interactive'] },
+};
+
+// The state files that say an operation is in progress, by the verb whose `--abort` ends it.
+export const ABORTS: Record<string, string[]> = { merge: ['MERGE_HEAD'], 'cherry-pick': ['CHERRY_PICK_HEAD'], revert: ['REVERT_HEAD'], rebase: ['rebase-merge', 'rebase-apply'], am: ['rebase-apply'] };
+// How many of a loss's rows the ask lists.
+export const ROWS_SHOWN = 10;
+// How many distinct calls past the scan budget are still read.
+export const OVER_CAP_READS = 16;
+export const OVERFLOW_ROW = 'git printed more than the guard reads - not judged';
+// A git call with more words than the system starts a program with: E2BIG, and ENAMETOOLONG on Windows. Past about 125,000
+// words Node throws a RangeError of its own before it asks the system.
+export const TOO_LONG_CODES: ReadonlySet<unknown> = new Set(['E2BIG', 'ENAMETOOLONG']);
+export const TOO_LONG_ROW = 'more paths than git can be started with - not judged';
+
+// ---- a removed worktree -----------------------------------------------------------------------------------------
+export const RECURSIVE_RE = /^(?:--r(?:e(?:c(?:u(?:r(?:s(?:i(?:ve?)?)?)?)?)?)?)?$|-[a-zA-Z]*[rR])/;
+// A word the shell only fills at run time, and one that names several paths.
+export const UNREADABLE_RE = /[$`]/;
+export const SPECIAL_RE = /[*?[{]/;
+export const NOT_AN_OPERAND_RE = /^(?:-.*|\{\}|\+|;|\\;)$/;
+// What a glob matcher may read wrong: a negated class, an extended glob, an escape and a step up out of the folder.
+export const UNJUDGED_RE = /\[[!^]|[()\\]|(?:^|\/)\.\.(?:\/|$)/;
+// A last part that names every entry of its folder: `*`, `.*`, `{*,.*}`.
+export const EVERY_ENTRY_RE = /^(?:\*+|\.\*|\{[*?.,]+\})$/;
+export const LISTING_RE = /\bworktree[ \t]+list\b/;
+// A value that is one `mktemp` call and nothing else.
+export const MKTEMP_RE = /^("?)(?:\$\(\s*mktemp(?:\s[^()`$;&|<>\\\n'"]*)?\)|`\s*mktemp(?:\s[^()`$;&|<>\\\n'"]*)?`)\1$/;
+// `-u` and `--dry-run` make nothing: the answer may be a folder that is already there.
+export const MAKES_NOTHING_RE = /\s(?:-[a-zA-Z]*u|--dr[a-z-]*)/;
+// The variables that can be put into a word: `$x`, `${x}`, `${x[..]}`, `${x:?..}`, and `${x:-default}`, whose default
+// is a value too. Any other operator leaves a `$` behind, and the word cannot be read.
+export const USE_RE = /\$(?:\{([A-Za-z_]\w*|[0-9@*])(?:\[[^\]}]*\]|:?[-=]([^}$`]*)|:?\?[^}]*)?\}|([A-Za-z_]\w*|[0-9@*]))/g;
+export const PLAIN_VAR_RE = /\$\{(?:[A-Za-z_]\w*|[0-9@*])(?:\[[^\]}]*\])?(?::?\?[^}]*)?\}|\$(?:[A-Za-z_]\w*|[0-9@*])/g;
+export const POSITIONAL_RE = /^(?:[0-9@*]|args)$/;
+// A pipeline or the shell fills these with no word of the command.
+export const SHELL_FILLED_RE = /^(?:_|PSItem|input)$/i;
+// What hands a script positionals no call shows: `set` with words, `shift`, and a shell given a script and arguments.
+export const SETS_POSITIONALS_RE = /(?:^|[;&|({\n])[ \t]*(?:shift(?![\w-])|set[ \t]+(?:[-+][A-Za-z]+[ \t]+)*--|set[ \t]+(?![-+])[^\s;&|#<>])/;
+export const INLINE_SHELL_RE = /(?<![\w.-])(?:ba|z|da|k)?sh(?:\.exe)?[ \t]+(?:-[\w-]+[ \t]+)*?-[A-Za-z]*[cs](?![\w-])/;
+export const DEFAULT_OPENER_RE = /\$\{\w+:?[-=]/g;
+// One word of a `for` list as written, quotes and all.
+export const RAW_WORD_RE = /(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\\[\s\S]|[^\s"'\\])+/g;
+// A variable a word starts with, a `..` step, and what a shell fills with digits or a flag.
+export const HEAD_USE_RE = /^\$(?:\{([A-Za-z_]\w*|[1-9@*])\}|([A-Za-z_]\w*|[1-9@*]))/;
+export const UP_RE = /(?<![\w.-])\.\.(?![\w.-])/;
+export const SPECIAL_VAR_RE = /\$[$?!#]/g;
+export const SUBSTITUTION_RE = /\$\(|`/;
+// Past this many variables, or values of them, a word cannot be read; past this depth neither.
+export const WORDS_MAX = 50;
+export const DEPTH_MAX = 20;
+export const UNREAD_ROW = 'git cannot say what this worktree holds';
+// What a tool makes again. The one list: a dependency or build output folder, skipped only where git ignores that folder
+// as a whole (its row ends in '/'), and a generated file by its ending. `bin/` is not one: people keep scripts there.
+export const REBUILT_DIR_RE = /(?:^|\/)(?:node_modules|dist|build|out|obj|target|coverage|TestResults|\.angular|\.next|\.nuxt|\.cache|\.turbo|\.vite|\.gradle|\.nuget|__pycache__|\.pytest_cache|\.venv|venv)\/$/;
+export const REBUILT_FILE_RE = /(?:\.log\.tmp|\.tsbuildinfo|\.pyc|(?:^|\/)\.DS_Store)$/;
+// How many ignored or hidden files the ask names.
+export const UNSEEN_NAMED = 3;
+export const SHOWN_MAX = 70;
+// The index of a large repository, with each entry's mode.
+export const INDEX_BUFFER = 64 * 1024 * 1024;
+// What `find` takes before its start points, and the only words after them that leave a `-delete` deleting everything.
+export const FIND_OPTION_RE = /^-(?:[HLPEXxs]+|O\d*)$/;
+export const FIND_NO_TEST_RE = /^-(?:delete|depth|d|xdev|mount|follow|print0?|noleaf|ignore_readdir_race)$/;
+export const DEADLINE_MS = 10000;
+// What git may print for one worktree.
+export const TREE_BUFFER = 8 * 1024 * 1024;

@@ -15,7 +15,7 @@ const ROOT = path.join(import.meta.dirname, '..');
 // scripts/run-dir-gate writes the run-dir gate's verdict (setup-plugin/hooks/run-dir-gate.js hands it to emit) and scripts/layer-table the layer-table guard's, so both are swept too.
 const PRELUDE = 'hook-prelude.mts';
 // The prelude's parts (hook-prelude-<part>.mts) hold its verdict code and are the prelude as well.
-const isPrelude = (f: string): boolean => f === PRELUDE || /^hook-prelude-[a-z]+\.mts$/.test(f);
+const isPrelude = (f: string): boolean => f === PRELUDE || /^hook-prelude(?:-[a-z]+)+\.mts$/.test(f);
 // The deny forms read: a PreToolUse deny verdict, an exit 2 (literal, DENY_EXIT or a `{ code: 2 }` result) and a top-level
 // `decision: 'block'`, which Claude Code still reads as a deny on PreToolUse.
 const DENY_RE = /permissionDecision:\s*['"]deny['"]|process\.exit\(\s*(?:2|DENY_EXIT)\s*\)|\bcode:\s*2\b|['"]?\bdecision['"]?\s*:\s*['"]block['"]/;
@@ -56,13 +56,14 @@ const MARKER = Object.freeze({
 const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-stop-contract-command.mts': { [MARKER.stop]: 14, [MARKER.fallback]: 1, [MARKER.blockCall]: 1 },
   // an ask under auto-run is answered or denied, never shown (2026-12-19, D1): its deny is no guard block, so it stays outside askOrBlock
-  'stack/hooks/guard-stop-contract-stop-2.mts': { [MARKER.autoRun]: 1 },
+  'stack/hooks/guard-stop-contract-auto-ask.mts': { [MARKER.autoRun]: 1 },
   'stack/hooks/shell-guards-merge.mts': { [MARKER.combine]: 1, [MARKER.fallback]: 1 },
   'stack/hooks/guard-secret-value-command.mts': { [MARKER.cli]: 2, [MARKER.blockCall]: 1 },
   'stack/hooks/secrets-run-command.mts': { [MARKER.cli]: 1 },
-  'stack/hooks/docs-session-command.mts': { [MARKER.stop]: 1 },
-  'stack/hooks/docs-session-seats.mts': { [MARKER.fallback]: 1, [MARKER.stop]: 1 },
-  'stack/hooks/preferences-session-command.mts': { [MARKER.fallback]: 1 },
+  'stack/hooks/docs-session-stop.mts': { [MARKER.stop]: 1 },
+  'stack/hooks/docs-session-block.mts': { [MARKER.fallback]: 1 },
+  'stack/hooks/docs-session-seats.mts': { [MARKER.stop]: 1 },
+  'stack/hooks/preferences-session-reply.mts': { [MARKER.fallback]: 1 },
   'setup-plugin/hooks/guard-layer-table-command.mts': { [MARKER.fallback]: 1, [MARKER.blockCall]: 1, [MARKER.postToolUse]: 1 },
   // the Stop block of the turn build check, and the usage exits of the handoff CLI
   'stack/hooks/check-turn-build-command.mts': { [MARKER.stop]: 1 },
@@ -75,7 +76,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-protected-force-push-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-read-whole-file-base.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-unapproved-dispatch-command.mts': { [MARKER.blockCall]: 1 },
-  'stack/hooks/guard-ungated-commit-command.mts': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-ungated-commit-block.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-web-command-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-web-command.js': { [MARKER.blockCall]: 1 }, // the entry's ask where the command file did not load
   // the thin entries of the protective guards and of the dispatchers that run them: each asks where its command file did not load (a failed load is no pass)
@@ -96,9 +97,9 @@ const BLOCKING_HOOKS = [
   'guard-secret-value', 'guard-config-protection', 'guard-cross-project-write', 'guard-data-class', 'guard-ungated-commit',
   'guard-fresh-session-start', 'guard-unapproved-dispatch', 'guard-stop-contract', 'docs-session', 'guard-web-command',
 ].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))) ?? f)
-  // docs-session's block (blockWrite) moved to its seats part with the file-splits cut, so the table names that part; the read guard's blockCall
+  // docs-session's block (blockWrite) sits in its block part, so the table names that part; the read guard's blockCall
   // moved to its base part and the dispatcher's blockResult to its merge part.
-  .map((f) => ({ 'stack/hooks/docs-session-command.mts': 'stack/hooks/docs-session-seats.mts', 'stack/hooks/guard-read-whole-file-command.mts': 'stack/hooks/guard-read-whole-file-base.mts', 'stack/hooks/shell-guards-command.mts': 'stack/hooks/shell-guards-merge.mts' })[f] ?? f);
+  .map((f) => ({ 'stack/hooks/preferences-session-command.mts': 'stack/hooks/preferences-session-reply.mts', 'stack/hooks/docs-session-command.mts': 'stack/hooks/docs-session-block.mts', 'stack/hooks/guard-read-whole-file-command.mts': 'stack/hooks/guard-read-whole-file-base.mts', 'stack/hooks/shell-guards-command.mts': 'stack/hooks/shell-guards-merge.mts' })[f] ?? f);
 
 const hookFiles = (): string[] => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
   .filter((f) => /\.(js|mts)$/.test(f) && !isPrelude(f)).map((f) => `${dir}/${f}`));

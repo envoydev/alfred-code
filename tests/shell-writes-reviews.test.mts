@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { appendedCopy } from '../scripts/seed-sandbox.mts';
 import { spawnSync } from 'node:child_process';
-import { G, HOOKS, TMP, shell } from './shell-writes-fixture.mts';
+import { G, TMP, shell } from './shell-writes-fixture.mts';
 
 // Review 14 (fresh Opus review of 010935fa..2c0a6743), each shape checked against bash 3.2, zsh 5.9, sh and dash with a
 // fake git that logs what ran. `ran(c, sub)`: gitText reads the sub, or marks the command unread (the gates' push).
@@ -102,7 +102,7 @@ test('review 15, 7: a reader failure reaches every consumer as unread', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r15-'));
   // an ES module's exports cannot be replaced from outside: the reassignment is appended to the module in a copy of the hooks
   const swapped = "\n;gitText = (raw, cwd) => failedRead(raw, cwd, new RangeError('x'));\n";
-  const copy = path.join(appendedCopy(path.join(dir, 'copy'), 'stack/hooks/shell-writes.mts', swapped, ['stack/hooks']), 'stack', 'hooks');
+  const copy = path.join(appendedCopy(path.join(dir, 'copy'), 'stack/hooks/shell-writes-git-text.mts', swapped, ['stack/hooks']), 'stack', 'hooks');
   // run in a project of its own, so a block row lands in the temp dir, never the checkout's ledger
   const guard = (command: string) => verdictOf(spawnSync(process.execPath, [path.join(copy, 'guard-protected-force-push.js')], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8' }));
   try {

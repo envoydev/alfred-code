@@ -6,10 +6,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { cleanExport } from '../scripts/clean-export.mts';
 import * as stamp from '../scripts/install/stamp-command.mts';
-import * as workspace from '../scripts/install/workspace.mts';
 import { seedRun, POSIX_ONLY, outAt, present, stepAt } from '../scripts/seed-sandbox.mts';
 import { putWorkspace, readWorkspaceValues } from './workspace-fixture.mts';
-import { stampOf, store, claude, lstat, tree, lineOf, lineIn, bare, child } from './install-store-fixture.mts';
+import { stampOf, store, claude, lstat, tree, lineOf, lineIn, bare } from './install-store-fixture.mts';
 
 // Workspace stage 3, Task 3: what a root holds for its joined members (memberPicks, the `member-picks:` line, the seats).
 const member = (repo: string, rel: string, picks: string, route = 'plugin'): void =>

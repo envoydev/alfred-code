@@ -8,7 +8,6 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import * as library from '../scripts/install/library.mts';
 import { GENERATED_RULES, RULE_EXCLUDE } from '../scripts/install/selection.mts';
 import { seedRun, POSIX_ONLY, outAt } from '../scripts/seed-sandbox.mts';
 import { SHIPPED, SEL, UPDATE, GENERATED, NOW, body, rulesOf, stampOf, snap, makeOld } from './install-rules-rename-fixture.mts';

@@ -3,22 +3,16 @@
 // fold case on every platform, since a case-insensitive disk opens `.GIT` as `.git`. Only the root containment folds by
 // platform (the `fold` argument), because a case-sensitive disk keeps `R` and `r` apart.
 import path from 'node:path';
-import { DATA_SECRETS, DOTENV_NAME, LEFTHOOK_FILE, PROTECTED_DIRS, PROTECTED_FILES, SETTINGS_FILE } from './permission-park-constants.mts';
+import {
+    CLAUDE_DIR, DATA_SECRETS, DOTENV_NAME, FOLD_DEFAULT, GIT_DIR, LEFTHOOK_FILE, MCP_FILE, PATH_SEPARATORS, PROTECTED_NAMES, PROTECTED_PAIRS, PROTECTED_SINGLE, SETTINGS_FILE, TRAILING_DOTS, TRAILING_DOTS_OF_PARTS,
+} from './permission-park-constants.mts';
 import type { ParkFacts } from './permission-park-types.mts';
 
-// Windows and macOS disks fold case by default.
-export const FOLD_DEFAULT: boolean = process.platform === 'darwin' || process.platform === 'win32';
-
-const SEPARATORS = /[\\/]+/;
 const lower = (s: string): string => s.toLowerCase();
-// A name as a disk reads it: Windows drops trailing dots and spaces (`.env.` opens `.env`), and a disk may fold case.
-const TRAILING = /[. ]+$/;
-const norm = (s: string): string => lower(s.replace(TRAILING, ''));
-const PROTECTED_SINGLE: ReadonlySet<string> = new Set(PROTECTED_DIRS.filter((d) => !d.includes('/')).map(lower));
-const PROTECTED_PAIRS: ReadonlyArray<readonly string[]> = PROTECTED_DIRS.filter((d) => d.includes('/')).map((d) => d.split('/').map(lower));
-const PROTECTED_NAMES: ReadonlySet<string> = new Set(PROTECTED_FILES.map(lower));
+// A name as a disk reads it: Windows drops its trailing dots and spaces, and a disk may fold case.
+const norm = (s: string): string => lower(s.replace(TRAILING_DOTS, ''));
 
-export const partsOf = (p: string): string[] => p.split(SEPARATORS).filter(Boolean);
+export const partsOf = (p: string): string[] => p.split(PATH_SEPARATORS).filter(Boolean);
 
 // The parts of `child` below `parent`, or null where it is not inside it (the parent itself gives []).
 // With `strip`, a part is compared as a disk reads it (trailing dots and spaces dropped): the form every denial uses.
@@ -39,7 +33,7 @@ export function below(parent: string, child: string, fold: boolean = FOLD_DEFAUL
 export const within = (parent: string, child: string, fold: boolean = FOLD_DEFAULT, strip = false): boolean => below(parent, child, fold, strip) !== null;
 
 // A path as a disk reads it: every part without its trailing dots and spaces (`.aws./credentials` is `.aws/credentials`).
-const plain = (p: string): string => p.replace(/[. ]+(?=[\\/]|$)/g, '');
+const plain = (p: string): string => p.replace(TRAILING_DOTS_OF_PARTS, '');
 
 // Whether a path is a filesystem root: `/`, `C:\\`, a share root.
 const isFsRoot = (p: string): boolean => [path.posix, path.win32].some((m) => m.parse(p).root === p && p.length > 0);
@@ -99,9 +93,9 @@ export function readTargetOk(abs: string, f: ParkFacts, fold: boolean = FOLD_DEF
             {
                 const parts = rel.map(norm);
                 const last = parts[parts.length - 1] ?? '';
-                if (parts.includes('.git')) return false;
-                if (parts.includes('.claude') && SETTINGS_FILE.test(last)) return false;
-                if (last === '.mcp.json' || DOTENV_NAME.test(last)) return false;
+                if (parts.includes(GIT_DIR)) return false;
+                if (parts.includes(CLAUDE_DIR) && SETTINGS_FILE.test(last)) return false;
+                if (last === MCP_FILE || DOTENV_NAME.test(last)) return false;
             }
             if (within(path.join(f.dataRoot, DATA_SECRETS), p, true, true)) return false;
         }

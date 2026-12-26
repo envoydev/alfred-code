@@ -1,12 +1,10 @@
-// THE MANIFEST - the six lists, read from meta/stack-manifest.json.
+// THE MANIFEST - the six lists, read from meta/stack-manifest.json, which is edited by hand. The installer's layers read
+// this loader's result, never the JSON.
 //
-// Until Phase 7b the JSON was generated FROM the sh twin, refusing to build when the ps1 disagreed
-// (T0); the twins are deleted now (R33), so the JSON is hand-edited directly and this is its only
-// reader. This loader renders it into the entry SPELLINGS the shell twins used to write - `repo|name`,
-// `file.js::matcher::event`, `name|args`, `plugin@marketplace` - because every layer of this seed
-// still parses those spellings, and `scripts/build-marketplace.mts`'s hook-wiring generator reads the
-// rendered `hooks` catalog the same way. `tests/install-manifest.test.mts` pins the loader's own
-// contract; `tests/stack-manifest.test.mts` pins the manifest's shape.
+// It renders each row into one string - a skill as `repo|name`, a hook as `file.js::matcher::event`, an MCP server as
+// `name|args`, a plugin as `plugin@marketplace` - because every layer of the installer parses those spellings, and
+// `scripts/build-marketplace.mts`'s hook-wiring generator reads the rendered `hooks` catalog the same way.
+// `tests/install-manifest.test.mts` pins the loader's own contract; `tests/stack-manifest.test.mts` pins the manifest's shape.
 //
 // A row carrying `active: false` is SHIPPED BUT NOT SEEDED - a real state, not an absence. It stays
 // in the catalog (a stamp and an `--installed-only` derivation both need to know the release ships
@@ -17,47 +15,7 @@
 // ones this run did not pick.
 import fs from 'node:fs';
 import path from 'node:path';
-
-export interface SkillRow { repo: string; name: string; active?: boolean }
-export interface FileRow { file: string; active?: boolean }
-export interface HookRow { file: string; matcher?: string; event?: string; active?: boolean }
-export interface PluginRow { id: string; active?: boolean }
-export interface McpRow { name: string; args: string; active?: boolean }
-type Lists = { skills: string[]; agents: string[]; rules: string[]; hooks: string[]; plugins: string[]; mcps: string[] };
-
-/** The shape of meta/stack-manifest.json as this loader reads it; every block may be missing. */
-interface RawManifest
-{
-    skills?: SkillRow[];
-    agents?: FileRow[];
-    rules?: FileRow[];
-    hooks?: HookRow[];
-    plugins?: PluginRow[];
-    mcps?: McpRow[];
-    retired?: Partial<Lists>;
-    renamed?: { skills?: Record<string, string>; agents?: Record<string, string>; rules?: Record<string, string>; mcps?: Record<string, string>; hooks?: Record<string, string> };
-    renamedTopics?: Record<string, string>;
-    umbrellaParts?: Record<string, string[]>;
-}
-
-export interface Manifest extends Lists
-{
-    catalogs: { hooks: string[]; mcps: string[]; plugins: string[]; skills: string[] };
-    retired: Lists;
-    renamed: { skills: Record<string, string>; agents: Record<string, string>; rules: Record<string, string>; mcps: Record<string, string>; hooks: Record<string, string>; topics: Record<string, string>; parts: Record<string, string[]> };
-    rows: RawManifest;
-}
-
-type NameKind = 'skills' | 'agents' | 'rules' | 'hooks';
-export interface StackNames
-{
-    skills: Set<string>;
-    agents: Set<string>;
-    rules: Set<string>;
-    hooks: Set<string>;
-    renamedSkills: Record<string, string>;
-    renamedAgents: Record<string, string>;
-}
+import type { HookRow, Manifest, McpRow, NameKind, RawManifest, SkillRow, StackNames } from './manifest-types.mts';
 
 export const MANIFEST = path.join('meta', 'stack-manifest.json');
 
@@ -136,7 +94,7 @@ export function hookName(row: string): string
 // M3: a name ONLY the stack uses - its `alfred-` / `project-` prefixes, or a renamed item's old name - of a
 // kind `stackNames` read (`skills`, `agents`, `rules`). A catalog name like `typescript`, `npm` or
 // `markdown-docs` is a project's own as often as the stack's, so on its own it proves nothing: not an
-// install to take over (stamp.js legacySignature), not a copy the stack may overwrite (the library layer).
+// install to take over (stamp-install.mts legacySignature), not a copy the stack may overwrite (the library layer).
 export function stackOwnName(names: StackNames | null | undefined, kind: NameKind, name: string): boolean
 {
     if (!names || !names[kind] || !names[kind].has(name)) return false;

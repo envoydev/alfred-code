@@ -1,9 +1,17 @@
 // shell-writes-walk.mts - the command walker: one pass over a command into its words and operators (parseShell, groupsAsCuts).
-// A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
-import type { AssignEvent, Body, Cmd, Ctx, Elem, LexResult, Parsed, PFrame, Reading, Redir, Span, StackEntry } from './shell-writes-constants.mts';
+// A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
+import type { AssignEvent, Cmd, Ctx, Elem, Parsed, PFrame, Reading, Redir, Span, StackEntry } from './shell-writes-types.mts';
 import { lexShell } from './shell-writes-lex.mts';
 import { quotedSpans, sortedByStart, spanTest } from './shell-writes-quote.mts';
-import { bodiesOf, bodyLookup, cdsOf, commandWordsOf } from './shell-writes-words.mts';
+import { Tok } from './shell-writes-tok.mts';
+import { markRan } from './shell-writes-readings.mts';
+import { bodiesOf, bodyLookup } from './shell-writes-bodies.mts';
+import { cdsOf } from './shell-writes-anchor.mts';
+import { commandWordsOf } from './shell-writes-words.mts';
+import { CHAR_CLASS, HEADED, KEYWORDS, MAX_NEST, NO_REDIRS } from './shell-writes-words-constants.mts';
+// Handed on for shell-writes-find.mts, which reads them here.
+export { normCmd, Tok } from './shell-writes-tok.mts';
+export { WRAPPERS } from './shell-writes-words-constants.mts';
 
 // ---- the command walker ------------------------------------------------------------------------------------------
 // ONE pass over a command (heredoc bodies and comments blanked, continuations joined) into its words and operators,
@@ -19,98 +27,6 @@ import { bodiesOf, bodyLookup, cdsOf, commandWordsOf } from './shell-writes-word
 // after `find`'s `-exec` / `-execdir` / `-ok`. A command word may be spelled by path (`/bin/rm`), escaped (`\cp`),
 // quoted (`'git'`), split (`gi""t`), with `.exe`, or through a variable assigned a literal earlier in the same command
 // (`GIT=git; $GIT commit`); on macOS and Windows, whose file systems fold case, `Git` runs git (re-verify 3 R3-m6).
-export const WRAPPERS = new Set(['sudo', 'doas', 'env', 'xargs', 'time', 'nohup', 'nice', 'ionice', 'stdbuf', 'timeout', 'gtimeout', 'caffeinate',
-  'command', 'exec', 'builtin', 'eval', 'coproc', 'npx', 'bunx', 'chronic', 'unbuffer', 'setsid', 'busybox', 'toybox']);
-export const RUN_TOOLS = new Set(['uv', 'poetry', 'pipenv', 'pdm', 'hatch', 'rye']);
-// Heads whose later words are data or files, never a command they run: `echo git push`, `grep git log`, `man git x`.
-export const DATA_HEADS = new Set(['echo', 'printf', 'cat', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'ls', 'll', 'man', 'which', 'whereis', 'type',
-  'sed', 'awk', 'gawk', 'head', 'tail', 'less', 'more', 'diff', 'wc', 'tee', 'touch', 'mkdir', 'rm', 'cp', 'mv', 'ln', 'open', 'code', 'vim', 'vi',
-  'nano', 'emacs', 'jq', 'gh', 'node', 'python', 'python3', 'ruby', 'perl', 'curl', 'wget', 'cd', 'pushd', 'test', 'true', 'false', 'read', 'set',
-  'unset', 'alias', 'source', 'sort', 'uniq', 'cut', 'tr', 'stat', 'file', 'basename', 'dirname', 'realpath', 'readlink', 'chmod', 'chown',
-  'tig', 'lazygit', 'make', 'cmake', 'tar', 'zip', 'unzip', 'ssh', 'scp', 'rsync', 'docker', 'kubectl', 'dotnet', 'cargo', 'go']);
-export const PACKAGE_RUNNERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
-export const PACKAGE_VERBS = new Set(['run', 'exec', 'dlx', 'x']);
-export const KEYWORDS = new Set(['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{', '}', 'fi', 'done', 'esac']);
-export const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
-export const EXEC_ACTIONS = new Set(['-exec', '-execdir', '-ok', '-okdir']);
-export const FOLDS_CASE = process.platform === 'darwin' || process.platform === 'win32';
-const VAR_WORD = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/;
-export const NO_CHAIN: readonly string[] = Object.freeze([]);
-const NO_REDIRS = Object.freeze([]) as unknown as Redir[];
-// One word of a parsed command: where it stands, its text as written (`raw`, cut on first use) and dequoted (`dq`).
-export class Tok {
-  src: string; s: number; e: number; lex: LexResult | null; dq: string | undefined; _raw: string | undefined;
-  constructor(src: string, s: number, e: number, lex?: LexResult | null) { this.src = src; this.s = s; this.e = e; this.lex = lex || null; this.dq = undefined; this._raw = undefined; }
-  get raw() { return this._raw === undefined ? (this._raw = this.src.slice(this.s, this.e)) : this._raw; }
-}
-// The walker's character classes: 0 a plain word character, 1 a blank (never a newline, which ends a list element),
-// 2 a character the walker reads one at a time (quotes, escapes, operators, parens, `$`, backtick, redirections).
-const CHAR_CLASS = new Uint8Array(128);
-for (const ch of ' \t\r\f\v') CHAR_CLASS[ch.charCodeAt(0)] = 1;
-for (const ch of '\n;&|()`$<>"\'\\') CHAR_CLASS[ch.charCodeAt(0)] = 2;
-export const MAX_NEST = 256; // subshells nested deeper than this are unread - no real command opens 256 parens
-
-export function normCmd(word: string, assigns?: Map<string, string> | null): string {
-  let w = word;
-  const v = assigns && VAR_WORD.exec(w);
-  if (v && assigns.has(v[1] as string)) w = assigns.get(v[1] as string) as string;
-  let base = w.slice(w.lastIndexOf('/') + 1);
-  if (process.platform === 'win32') base = base.slice(base.lastIndexOf('\\') + 1);
-  if (/\.exe$/i.test(base)) base = base.slice(0, -4);
-  return FOLDS_CASE ? base.toLowerCase() : base;
-}
-
-// With no `reading` the command is read as release 3.28.0 read it, a function body in place: the first reading, for every
-// caller. A second reading, asked for by name, may only ADD a target or a doubt to it: 'headers' reads the words behind a
-// function's header, and 'bodies' does too and takes no body as run.
-const PARENS = /\([ \t\r\n\\]*\)/;
-const HEADED = /(?<![\w-])(?:function|filter)(?=[ \t\\])|(?<![\w-])(?:begin|process|end)[ \t\r\n]*\{|(?:^|[;&|(\n]|(?<![\w-])(?:then|do|else))[ \t]*\{[^ \t\r\n}]/i;
-export function secondReadings(command: string): Reading[] {
-  if (HEADED.test(command)) return ['headers', 'bodies'];
-  return PARENS.test(command) ? ['bodies'] : [];
-}
-// Each command word holds the words after it, so a long run of wrappers costs their square, and a second reading
-// would hold all of it again: past this it is not read, and its caller says so.
-const HEAVY = 10_000_000;
-export function tooHeavy(cmds: Cmd[]): boolean {
-  let held = 0;
-  for (const cmd of cmds) held += cmd.cands.length * cmd.words.length;
-  return held > HEAVY;
-}
-// A plain `{ }` body whose one name is called by the next command, and written nowhere else, did run: the first reading is
-// the true one for it. No call is resolved - the name counts as a word wherever it stands, a quoted one too.
-// Not plain: a part of it may not run, or what it sets may not outlive it.
-const NOT_PLAIN = /(?<![\w./-])(?:local|declare|typeset|integer|float|private|set|exec|alias|return|exit|if|case|while|until|for|select)(?![\w./-])|\||(?<!&)&(?!&)|[({]|&&[^;\n]*(?:=|\b(?:cd|pushd|popd)\b)/;
-// a command word that is quoted or an expansion may be any of those (`$r`, `ret"urn"`)
-const HIDDEN_WORD = /(?:^|[;\n]|&&)[ \t\r]*[^\s;=&]*["'$`\\]/;
-// The definition stands at the start or right behind `;` or a newline. No frame is tracked: one in an open `if`, loop,
-// group or heredoc, or behind `&&` on the line before, is believed too, as 3.28.0 believes every body.
-const HEADER = /(?:^|[;\n])[ \t\r\n]*(?:function[ \t]+)?[\w-]+[ \t]*(?:\([ \t]*\))?[ \t\r\n]*$/;
-const HEADER_SPAN = 200;
-const RESERVED = /^(?:time|if|then|else|elif|fi|do|done|case|esac|for|select|while|until|function|coproc|command|builtin|eval|exec|exit|return|test)$/;
-const PLAIN_SPAN = 500; // a longer body is not looked through: nested ones would cost their square
-const NEXT_COMMAND = /[ \t\r]*[;\n][ \t\r\n]*/y;
-const PLAIN_ARG = /[ \t]+[\w./-]+/y;
-const COMMAND_END = /[ \t\r]*(?:;|\n|&&|$)/y;
-function markRan(command: string, bodies: Body[]): void {
-  const uses = new Map<string, number>();
-  for (const [word] of command.matchAll(/[^\s;&|(){}<>"'`$=]+/g)) uses.set(word, (uses.get(word) || 0) + 1);
-  for (const body of bodies) {
-    const name = body.names.length === 1 ? body.names[0] as string : '';
-    if (!name || command[body.from] !== '{' || uses.get(name) !== 2 || body.to - body.from > PLAIN_SPAN || RESERVED.test(name)) continue;
-    const inside = command.slice(body.from + 1, body.to);
-    if (NOT_PLAIN.test(inside) || HIDDEN_WORD.test(inside)) continue;
-    const start = Math.max(0, body.from - HEADER_SPAN);
-    const header = HEADER.exec(command.slice(start, body.from));
-    if (!header || (start > 0 && header.index === 0)) continue;
-    NEXT_COMMAND.lastIndex = body.to + 1;
-    if (!NEXT_COMMAND.test(command) || !command.startsWith(name, NEXT_COMMAND.lastIndex)) continue;
-    let at = NEXT_COMMAND.lastIndex + name.length;
-    for (PLAIN_ARG.lastIndex = at; PLAIN_ARG.test(command);) at = PLAIN_ARG.lastIndex;
-    COMMAND_END.lastIndex = at;
-    body.ran = COMMAND_END.test(command);
-  }
-}
 export function parseShell(command: string, opts: { assigns?: Map<string, string>; reading?: Reading | undefined } = {}): Parsed {
   const headers = !!opts.reading;
   const n = command.length;

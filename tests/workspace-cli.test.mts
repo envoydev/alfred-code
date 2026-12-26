@@ -8,7 +8,7 @@ import test from 'node:test';
 import * as agentModels from '../stack/hooks/agent-models.mts';
 import * as ws from '../scripts/install/workspace.mts';
 import * as stampModule from '../scripts/install/stamp-command.mts';
-import { renderPlanTable } from '../scripts/workspace-command.mts';
+import { renderPlanTable } from '../scripts/workspace/plan-table.mts';
 import { putWorkspace, readWorkspaceRecord, readWorkspaceValues, type WorkspaceRecord } from './workspace-fixture.mts';
 import { heldFile, heldValues } from './variables-fixture.mts';
 
@@ -388,7 +388,10 @@ test('answer merges, replaces and refuses', () =>
         assert.match(r.out, /^!! workspace: /m);
         assert.strictEqual(fs.readFileSync(file, 'utf8'), before, refused.join(' '));
     }
+    assert.match(ans('--project', 'api', '--', '--scope', 'user').out, /^!! workspace: the given answers hold --scope - not an answer the cascade passes$/m);
     assert.strictEqual(ans('--project', '../out', '--', '--instructions-at', 'claude').code, 2);
+    fs.writeFileSync(file, JSON.stringify({ api: ['--add'] }));
+    assert.match(ans('--project', 'api', '--', '--add', 'rule alfred-docs').out, /^!! workspace: the answers for api are not <flag> <value> pairs - the file is left as it was$/m);
     fs.writeFileSync(file, '{ not json');
     assert.strictEqual(ans('--project', '.', '--', '--instructions-at', 'claude').code, 2, 'an answers file that does not parse is refused, never replaced');
     assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ not json');
@@ -493,6 +496,15 @@ test('cascade refuses an answers entry outside the allow-list before that projec
     assert.strictEqual(cli('cascade', '--root', at('ws'), '--source', src, '--answers', answers).code, 2);
     fs.rmSync(answers);
     assert.match(cli('cascade', '--root', at('ws'), '--source', src, '--answers', answers).out, /^cascade: done 3 updated, 0 failed, 0 skipped$/m, 'an answers file never written is no answer');
+});
+
+// The answers file is a plain object, so a child named like an inherited member must read as one that gave no answer.
+test('cascade updates a child folder named constructor, which has no entry in the answers file', () =>
+{
+    const at = tree({ ws: { stamp: true, record: { children: ['constructor'] } }, 'ws/constructor': { stamp: true, git: true, record: { parent: '..' } } });
+    const { src } = fakeSource('==> done\n');
+    const r = cli('cascade', '--root', at('ws'), '--source', src);
+    assert.strictEqual(r.out, 'cascade: constructor\tupdated\ncascade: done 1 updated, 0 failed, 0 skipped\n');
 });
 
 test('cascade --hold runs nothing, names every project below held and a gone one gone-kept, out of the count', () =>

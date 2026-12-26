@@ -1,4 +1,3 @@
-export const HOOKS_OFF_KEY = 'ALFRED_CODE_HOOKS_OFF';
 export const BY_STACK_KEY = 'ALFRED_CODE_HOOKS_OFF_BY_STACK';
 
 export const LEDGER_KINDS = ['none', 'stamp', 'missing'] as const;

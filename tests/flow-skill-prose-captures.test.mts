@@ -3,7 +3,7 @@
 import assert from 'node:assert';
 import path from 'node:path';
 import test from 'node:test';
-import { read, exists, flat, body, skill, section, shared, copiesOf, part } from './flow-skill-prose-fixture.mts';
+import { read, exists, flat, body, skill, section, part } from './flow-skill-prose-fixture.mts';
 
 // ---- M77: the CI signatures skill counts the gatherer triggers its reference lists ------------------------------
 test('M77: signatures-ci leaves the dispatch triggers to its fan-out reference, which lists four', () => {

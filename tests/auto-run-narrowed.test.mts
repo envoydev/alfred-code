@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
-import { MANY, OUTSIDE, RM, bash, call, edit, editCall, fixture, gitDid, holds, passes, session, typed, verdict, write, writeCall, type Fixture, type Row } from './auto-run-acts-fixture.mts';
+import { MANY, OUTSIDE, RM, bash, call, edit, fixture, gitDid, holds, passes, session, typed, verdict, write, type Fixture, type Row } from './auto-run-acts-fixture.mts';
 import { git } from './cross-read-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });

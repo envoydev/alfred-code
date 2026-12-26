@@ -1,7 +1,7 @@
 // ENGINE - the one reader of a project's workspace record (spec: the workspace.json design, 2026-11-10). Copied beside
 // layout.mts on both routes and required by the installer, so it needs nothing but Node's own modules.
 // Its types, value checks and old-file reader sit in the sibling parts workspace-file-types.mts, workspace-file-checks.mts and
-// workspace-file-legacy.mts (the 350-line cap), copied with it as engines; this file re-exports every name it exported.
+// workspace-file-legacy.mts (the 350-line cap), copied with it as engines; this file re-exports the names their callers use.
 //
 // The record is `<data root>/workspace.json`:
 //
@@ -294,7 +294,7 @@ export function renderRecord(record: RecordLike, unknown: Record<string, unknown
     return out;
 }
 
-// Every name this file exported before the split, re-exported from the part that now holds it.
+// The module's face: its callers name this file, whichever part holds the name.
 export type { Role, WorkspaceRecord, WorkspaceView } from './workspace-file-types.mts';
 export { CATEGORIES, PARENT_RE, isChildPath, isIgnoreName, isIgnoreEntry, emptyRecord } from './workspace-file-checks.mts';
 export { parseLegacy } from './workspace-file-legacy.mts';

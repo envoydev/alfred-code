@@ -1,33 +1,7 @@
 // The ranked docs versioning answer and the remover's test - pure: values in, values out (spec D2, D3).
 import { KEY, VALUES, RANK } from './constants.mts';
 
-interface Advice {
-    value: string;
-    firm?: boolean;
-}
-interface Ranked {
-    value: string;
-    source: string;
-}
-interface RankInput {
-    flag?: string | null | undefined;
-    carry?: string | null | undefined;
-    reseed?: string | null | undefined;
-    own?: string | undefined;
-    firm?: Advice | undefined;
-    chain?: string | undefined;
-    linked?: boolean | undefined;
-}
-interface SeedInput {
-    value?: string | undefined;
-    atLedgerHash?: boolean | undefined;
-    answeredEnv?: unknown;
-    firm?: boolean | undefined;
-    chain?: string | undefined;
-    linked?: boolean | undefined;
-    heldElsewhere?: boolean | undefined;
-    noRepo?: boolean | undefined;
-}
+import type { Advice, RankInput, Ranked, SeedInput } from './types.mts';
 
 // A value as the key holds it: `git` or `local` in any case, anything else is no value.
 export function normaliseValue(raw: unknown): string | undefined
@@ -60,8 +34,7 @@ export function rankVersioning({ flag, carry, reseed, own, firm, chain, linked }
 // D3's remover rule: a linked child whose chain holds a value loses its own line when it is at its ledger hash, is no
 // answer, and either the seed rule's answer is not firm or equals the chain's. A project outside any git repository
 // (`noRepo`) holds no stack seed at all - only a chosen value chains - so its seed leaves under the same conditions with
-// no chain needed. `answeredEnv` is the stamp's answered
-// keys (a list or a set), or a plain flag for this key. `heldElsewhere`: a layer the loader reads between `variables.json` and
+// no chain needed. `answeredEnv` is the stamp's answered keys (a list or a set), or a plain flag for this key. `heldElsewhere`: a layer the loader reads between `variables.json` and
 // the members (settings.json, the account's, the launch env) holds a value - it would answer once the line left, so it stays.
 export function seedLeaves({ value, atLedgerHash, answeredEnv, firm, chain, linked, heldElsewhere = false, noRepo = false }: SeedInput): boolean
 {

@@ -11,7 +11,7 @@ import { injectedRuleText } from '../scripts/always-on-surface.mts';
 import { MARKER as NATIVE_MARKER } from '../scripts/install/native-rules-constants.mts';
 import { mdcText } from '../scripts/install/cursor-rules/text.mts';
 import { pathToFileURL } from 'node:url';
-import { cursorCopyHeld, mdFiles } from '../stack/hooks/rules-session-read.mts';
+import { cursorCopyHeld, mdFiles } from '../stack/hooks/rules-session-files.mts';
 
 // No inherited stack env, entrypoint or project dir, and the suite fails on a stray write (hook-test-env.mts).
 isolateHookSuite();
@@ -1395,7 +1395,7 @@ test('cursorCopyHeld: a FIFO swapped in after the lstat does not block the hook'
     execFileSync('mkfifo', [fifo]);
     const script = [
         `import fs from 'node:fs';`,
-        `import { cursorCopyHeld } from ${JSON.stringify(path.join(ROOT, 'stack', 'hooks', 'rules-session-read.mts'))};`,
+        `import { cursorCopyHeld } from ${JSON.stringify(path.join(ROOT, 'stack', 'hooks', 'rules-session-files.mts'))};`,
         `const lstat = fs.lstatSync;`,
         `fs.lstatSync = (p, o) => { const real = lstat(p, o); return String(p) === ${JSON.stringify(fifo)} && real ? { ...real, isFile: () => true, isSymbolicLink: () => false, size: 10 } : real; };`,
         `console.log(String(cursorCopyHeld(${JSON.stringify(p)}, 'a')));`,
@@ -1464,7 +1464,7 @@ test('mdFiles: links that lead back to the folder end, and a linked folder is re
     const dir = path.join(root, '.claude', 'rules');
     for (const [name, to] of [['one', dir], ['two', dir], ['shared', path.join(root, 'shared')]] as const) fs.symlinkSync(to, path.join(dir, name), 'junction');
     // in a process of its own: a walk that does not end holds no test run
-    const file = pathToFileURL(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'rules-session-read.mts')).href;
+    const file = pathToFileURL(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'rules-session-files.mts')).href;
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { mdFiles } from ${JSON.stringify(file)}; console.log(JSON.stringify(mdFiles(process.argv[1])));`, dir], { encoding: 'utf8', timeout: 10_000 });
     assert.strictEqual(r.signal, null, 'the walk ends');
     assert.deepStrictEqual(JSON.parse(r.stdout), ['a.md', 'shared/b.md', 'shared/deep/c.md']);

@@ -1,8 +1,8 @@
-// guard-read-whole-file-state.mts - the per-run state of guard-read-whole-file-command.mts, as one cell (Rule S of the file-splits plan).
-// The command file is imported afresh on every run and assigns each field at the place its `let` or `const` stood, so a run starts from the
-// values it started from before; the parts of the hook read and write the fields here and keep no state of their own.
+// guard-read-whole-file-state.mts - the per-run state of guard-read-whole-file-command.mts, as one cell.
+// shell-guards-runner.mts imports the command file afresh for every run and its parts once, so the command file sets every
+// field before it judges, and the parts read and write the fields here and keep no state of their own.
 import type { Heredoc, Payload, ShellWrites } from './guard-read-whole-file-types.mts';
-export type GuardReadWholeFileState = {
+type GuardReadWholeFileState = {
   envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined;
   payload: Payload;
   anchorDirs: string[];

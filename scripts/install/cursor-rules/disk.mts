@@ -2,22 +2,22 @@
 // never taken for an absent one, and a git answer that is not a clear 'no' counts as tracked.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CURSOR_RULES_DIR, CURSOR_RULE_EXT, hasMarker } from '../../../stack/hooks/rules-session-read.mts';
+import { CURSOR_RULES_DIR, CURSOR_RULE_EXT } from '../../../stack/hooks/rules-session-constants.mts';
+import { hasMarker } from '../../../stack/hooks/rules-session-read.mts';
 import { FOLDER, IGNORE_FILE } from '../agent-folders/constants.mts';
 import { isStackTextIn } from '../agent-folders/plan.mts';
 import { ask } from './exclude.mts';
-import { ABSENT_CODE, C_LOCALE, FILE_KIND, GIT_ARGS, GIT_TIMEOUT_MS, GIT_TRACKED_ARGS, LOCAL_SCOPE, LOG, NOT_A_REPOSITORY, NOT_EMPTY_CODES, UNTRACKED_STATUS, WHY_KEPT } from './constants.mts';
+import { ABSENT_CODE } from '../../core/ignore-file-constants.mts';
+import { C_LOCALE, FILE_KIND, GIT_ARGS, GIT_TIMEOUT_MS, GIT_TRACKED_ARGS, LOCAL_SCOPE, LOG, NOT_A_REPOSITORY, NOT_EMPTY_CODES, UNTRACKED_STATUS, WHY_KEPT } from './constants.mts';
 import { isPlainName } from './plan.mts';
 import type { FileState, Look, Runtime, TrackedAnswer } from './types.mts';
-
-export const errorCode = (err: unknown): string | undefined => (err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : undefined);
-export const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+import { errorText, errorCode } from '../../core/values.mts';
 
 // Only ENOENT means nothing is there; any other failure is a path that cannot be judged.
 export function look(file: string): Look
 {
     try { return { stats: fs.lstatSync(file) }; }
-    catch (err) { return errorCode(err) === ABSENT_CODE ? { stats: null } : { error: reasonOf(err) }; }
+    catch (err) { return errorCode(err) === ABSENT_CODE ? { stats: null } : { error: errorText(err) }; }
 }
 
 export function stateOf(file: string): FileState
@@ -51,7 +51,7 @@ export function answerOf(probe: (rel: string) => TrackedAnswer, rel: string): Tr
     catch { return 'failed'; }
 }
 
-export const forget =(told: string[], entry: string): void =>
+export const forget = (told: string[], entry: string): void =>
 {
     const at = told.indexOf(entry);
     if (at !== -1) told.splice(at, 1);
@@ -61,7 +61,7 @@ export const forget =(told: string[], entry: string): void =>
 export function unlinkFile(target: string, name: string, log: (line: string) => void): boolean
 {
     try { fs.unlinkSync(target); }
-    catch (err) { log(LOG.removeFailed(name, reasonOf(err))); return false; }
+    catch (err) { log(LOG.removeFailed(name, errorText(err))); return false; }
     return true;
 }
 
@@ -75,7 +75,7 @@ export function whyKept(state: FileState): string
 // One folder the stamp says the stack made: removed when empty, and its entry leaves `created` once it is gone (or was never
 // there). A link, a file or a path that cannot be looked at is skipped. `guard` refuses a path the caller may not touch.
 // 'full': it still holds files, left without a word. 'failed': another error, named.
-export type FolderOutcome = 'gone' | 'skipped' | 'full' | 'failed';
+type FolderOutcome = 'gone' | 'skipped' | 'full' | 'failed';
 export function removeMadeFolder(o: { entry: string; at: string; created: string[]; log: (line: string) => void; guard?: ((at: string) => boolean) | undefined }): FolderOutcome
 {
     if (!o.created.includes(o.entry)) return 'skipped';
@@ -95,7 +95,7 @@ export function removeMadeFolder(o: { entry: string; at: string; created: string
     catch (err)
     {
         if (NOT_EMPTY_CODES.includes(errorCode(err) ?? '')) return 'full';
-        o.log(LOG.folderKept(o.entry, reasonOf(err)));
+        o.log(LOG.folderKept(o.entry, errorText(err)));
         return 'failed';
     }
 }

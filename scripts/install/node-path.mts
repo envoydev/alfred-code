@@ -6,18 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { WIN32, PATH_DELIMITER, NVM_DIR_REL, NVM_VERSIONS_REL, NVM_CURRENT_BIN_REL, NODE_BIN, VERSION_FOLDER, NVM_HOME_BASE, NVM_ALIAS_REL, NVM_DEFAULT_ALIAS, NVM_NEWEST_ALIAS, NVM_STABLE_ALIAS, NVM_ALIAS_STEPS, NO_SUCH_FILE, INSTALLED_VERSION, VERSION_PREFIX, WARNING, CURRENT_LINK_WARNING } from './node-path-constants.mts';
-
-type Realpath = (value: string) => unknown;
-type ReadFile = (file: string) => unknown;
-type ListDir = (dir: string) => unknown;
-interface NvmRoot { dir: string; base: string }
-// The inputs a caller may hand in: each is checked at run time, so a value of the wrong kind gives no line.
-export interface NvmPathInput
-{
-    execPath?: string | undefined; pathEnv?: string | undefined; home?: string | undefined; platform?: string | undefined;
-    exists?: ((file: string) => unknown) | undefined; nvmDir?: string | undefined; realpath?: Realpath | undefined;
-    read?: ReadFile | undefined; list?: ListDir | undefined;
-}
+import type { ListDir, NvmPathInput, NvmRoot, ReadFile, Realpath } from './node-path-types.mts';
 
 function realpathOrSame(value: string): string
 {
@@ -129,7 +118,7 @@ function newestOf(versions: string[]): string | null
 }
 
 // The version folder nvm's default starts in a new shell, or null where this cannot tell.
-export function nvmDefaultVersion(dir: string, read: ReadFile = readText, list: ListDir = listNames): string | null
+function nvmDefaultVersion(dir: string, read: ReadFile = readText, list: ListDir = listNames): string | null
 {
     const value = defaultAliasValue(dir, read);
     if (value === null) return null;

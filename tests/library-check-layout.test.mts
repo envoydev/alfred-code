@@ -8,7 +8,7 @@ import test from 'node:test';
 import { createRequire } from 'node:module';
 import { ROW } from '../scripts/library-check/constants.mts';
 import { layoutRows } from '../scripts/library-check/layout-rows.mts';
-import type { LayoutFacts, RuleFacts } from '../scripts/library-check/layout-rows.mts';
+import type { LayoutFacts, RuleFacts } from '../scripts/library-check/types.mts';
 import { POSIX_ONLY, seedRun, outAt } from '../scripts/seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);

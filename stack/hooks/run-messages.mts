@@ -4,41 +4,15 @@
 // compactions and size aside (run-scan.mts).
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import { createRequire } from 'node:module';
-import type { TranscriptRow } from './discard-consent.mts';
-import { LOCAL_ONLY_RE, harnessPrompt } from './hook-prelude-transcript.mts';
+import { harnessPrompt } from './hook-prelude-transcript.mts';
+import { LOCAL_ONLY_RE } from './hook-prelude-transcript-constants.mts';
+import { ANSWER_PAIR_RE, ANSWER_RE, DECLINED_KIND, DECLINED_RE, INTERRUPTED_KIND, INTERRUPTED_SAID, NOT_A_PERSON } from './run-made-constants.mts';
+import type { AnyRow, Block, GuardPayload, ReadRow, Run, Said, SaidSoFar } from './run-made-types.mts';
 import { scan } from './run-scan.mts';
-import type { ReadRow } from './run-scan.mts';
 import { heard } from './run-words.mts';
 
 const require = createRequire(import.meta.url);
 type Prelude = typeof import('./hook-prelude.mts');
-
-export interface GuardPayload { tool_name?: unknown; tool_input?: unknown; transcript_path?: unknown; cwd?: unknown; agent_id?: unknown; session_id?: unknown; permission_mode?: unknown; tool_use_id?: unknown }
-// When the newest message that is no bare go-ahead was written and where its row stands (a write is judged by it), and
-// the same for the newest of any kind (a discard is); whether a refusal or a stop holds everything; and the call rows
-// that could bear on files of these names.
-export interface Run { lastAt: number; lastPlace: number; seenAt: number; seenPlace: number; held: boolean; rows: (names: string[]) => TranscriptRow[] }
-// What the rows read so far said; `standing` never ends, `stopped` ends with the next go-ahead or request.
-interface SaidSoFar { lastAt: number; lastPlace: number; seenAt: number; seenPlace: number; standing: boolean; stopped: boolean }
-// A message of a person's, or one that could be. Null holds for the session (a declined prompt, an ask with no answer).
-type Said = string | null;
-interface Block { type?: string; text?: string; is_error?: boolean; content?: unknown }
-type AnyRow = ReadRow & {
-    origin?: { kind?: string } | null; toolDenialKind?: string;
-    attachment?: { type?: string; origin?: { kind?: string } | null; prompt?: unknown };
-    toolUseResult?: { answers?: unknown; annotations?: unknown };
-};
-
-// Claude Code's own rejection of a permission prompt, and the kind its row names one by. An interrupted call is a stop.
-const DECLINED_RE = /^The user doesn't want to proceed with/;
-const DECLINED_KIND = 'user-rejected';
-const INTERRUPTED_KIND = 'interrupted';
-const INTERRUPTED_SAID = '[Request interrupted by user]';
-// An ask's result as text, and the answers in it.
-const ANSWER_RE = /^\s*(?:Your questions have been answered:|User has answered your questions:|The user answered:|The user (?:declined|chose not) to answer)|\btool use was rejected\b/i;
-const ANSWER_PAIR_RE = /="([^"]*)"/g;
-// Rows another program wrote: never a person's.
-const NOT_A_PERSON = new Set(['task-notification', 'peer', 'coordinator']);
 
 const textOf = (content: unknown): string =>
     (typeof content === 'string' ? content

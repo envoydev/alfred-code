@@ -2,7 +2,7 @@
 // F). The two readers alone, one table per rule. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert';
-import { liftsHold, liftsStop, takenBack } from '../stack/hooks/auto-approval.mts';
+import { liftsHold, liftsStop, takenBack } from '../stack/hooks/auto-approval-words.mts';
 
 const lifting = (rows: string[]) => rows.filter((text) => liftsHold(text));
 const still = (rows: string[]) => rows.filter((text) => !liftsHold(text));

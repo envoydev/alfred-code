@@ -13,7 +13,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { which, cliRunner, capture, resolveWin, resolveOnce, cmdArg, commandPlan, spawnCommandAsync, execCommand, locate, unrunnable, gitRoot } from '../scripts/install/runtime.mts';
-import type { CommandOptions, CommandResult } from '../scripts/install/runtime.mts';
+import type { CommandOptions, CommandResult } from '../scripts/install/runtime-types.mts';
 import { foreignWords } from '../scripts/hook-test-env.mts';
 import { seedRun, POSIX_ONLY, present } from '../scripts/seed-sandbox.mts';
 import { isTestFixture } from '../scripts/test-paths.mts';

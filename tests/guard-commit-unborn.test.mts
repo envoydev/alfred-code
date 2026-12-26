@@ -11,8 +11,8 @@ import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, legacyBlock, userPick } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import * as layout from '../stack/hooks/layout.mts';
-import * as receipts from '../stack/hooks/guard-ungated-commit-receipts.mts';
-import { changedSince, editedAfterReview } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
+import { EMPTY_TREE_IDS } from '../stack/hooks/guard-ungated-commit-constants.mts';
+import { changedSince, editedAfterReview } from '../stack/hooks/guard-ungated-commit-late.mts';
 import type { UngatedCommitContext } from '../stack/hooks/guard-ungated-commit-context.mts';
 isolateHookSuite();
 
@@ -136,10 +136,9 @@ test('item 1: a sha256 repository with no record - 5, 5, 6 refuses the third', {
   assert.deepStrictEqual(run(unborn('sha256'), 's8', [5, 5, 6]), [0, 0, 2]);
 });
 test('item 1: both empty-tree ids are known to the gate', () => {
-  const ids = (receipts as { EMPTY_TREE_IDS?: ReadonlySet<string> }).EMPTY_TREE_IDS;
-  assert.ok(ids?.has(EMPTY_SHA1));
-  assert.ok(ids?.has(EMPTY_SHA256));
-  assert.equal(ids?.size, 2);
+  assert.ok(EMPTY_TREE_IDS.has(EMPTY_SHA1));
+  assert.ok(EMPTY_TREE_IDS.has(EMPTY_SHA256));
+  assert.equal(EMPTY_TREE_IDS.size, 2);
 });
 
 // Item 4 (2026-12-18): an answered: pick before the review is measured against the files the commit takes in, and on an unborn

@@ -1,9 +1,6 @@
 // scan-evidence --children: which projects the scan reads and how their finds merge. Pure - values in, values out.
 import { NONE, ROW_OK, DIRECT_DEPTH, LIST_SEPARATOR, PATH_SEPARATOR, HIT_PRESENT, HIT_IN } from './constants.mts';
-
-type Found = Record<string, Record<string, string>>;
-interface ChildFound { rel: string; found: Found }
-interface SubtreeRow { rel: string; depth: number; state: string; root: string }
+import type { ChildFound, ChildPlan, Found, SubtreeRow } from './types.mts';
 
 // A hit is '<path> present' or '<name> in <path>'; the child's folder goes in front of the path.
 export function prefixHit(hit: string, rel: string): string
@@ -54,7 +51,7 @@ export function withBelow(named: string[], rows: SubtreeRow[]): string[]
 
 // What to read for a `--children` value over the `subtree()` rows: the root without any joined project, then each named
 // direct child and every project below it as its own root, with the projects below that root left out of it.
-export function planChildren(value: string, rows: SubtreeRow[])
+export function planChildren(value: string, rows: SubtreeRow[]): ChildPlan
 {
     const direct = new Set(rows.filter((row) => row.depth === DIRECT_DEPTH && row.state === ROW_OK).map((row) => row.rel));
     const named = childList(value);
@@ -63,10 +60,10 @@ export function planChildren(value: string, rows: SubtreeRow[])
     return {
         rootExclude: rows.filter((row) => row.depth >= DIRECT_DEPTH).map((row) => row.rel),
         unknown: named.filter((rel) => !direct.has(rel)),
-        reads: withBelow(named.filter((rel) => direct.has(rel)), readable).map((rel) => ({
-            rel,
-            root: rootOf.get(rel),
-            exclude: rows.filter((row) => row.rel.startsWith(`${rel}${PATH_SEPARATOR}`)).map((row) => row.rel.slice(rel.length + 1)),
-        })),
+        reads: withBelow(named.filter((rel) => direct.has(rel)), readable).flatMap((rel) =>
+        {
+            const root = rootOf.get(rel);
+            return root === undefined ? [] : [{ rel, root, exclude: rows.filter((row) => row.rel.startsWith(`${rel}${PATH_SEPARATOR}`)).map((row) => row.rel.slice(rel.length + 1)) }];
+        }),
     };
 }

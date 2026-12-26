@@ -127,7 +127,7 @@ test('tailTs ends on a 64 KB tail of untimestamped lines that opens on a newline
     // the newline closing `head` sits exactly at size - 64 KB, and nothing after it carries a top-level timestamp
     fs.writeFileSync(file, head + pad(40000) + pad(65535 - 40000));
     assert.strictEqual(fs.statSync(file).size - head.length, 65535);
-    const probe = `process.stdout.write(String(require(${JSON.stringify(path.join(import.meta.dirname, '..', 'scripts', 'collect-stores.mts'))}).tailTs(require('node:fs'), ${JSON.stringify(file)})))`;
+    const probe = `process.stdout.write(String(require(${JSON.stringify(path.join(import.meta.dirname, '..', 'scripts', 'collect-stores', 'edges.mts'))}).tailTs(require('node:fs'), ${JSON.stringify(file)})))`;
     const r = spawnSync(process.execPath, ['-e', probe], { encoding: 'utf8', timeout: 10000 });
     assert.strictEqual(r.signal, null, 'tailTs never returned');
     assert.strictEqual(r.stdout, String(Date.parse('2026-11-01T10:00:00.000Z')));

@@ -13,8 +13,7 @@ import type { Conformance, HookLog, Stats, TimeWindow } from './types.mts';
 // so a report author cannot misquote the numbers (measured: 5 wrong claims across 4
 // hand-written session reports, each a prose restatement of tool output). The FILL IN
 // sections at the end are the only judgment surface.
-// The vintage block: machine-written, so 'the session broke rule X' is checked against the text
-// the session LOADED instead of the text on disk today.
+
 // The versions the tool-usage ledger's rows name, in the order they ran: `v2.2.2 on 40 of 40 rows`, a mid-session update
 // as two spans. Null when no row carries one (no ledger, or a hook older than the field).
 export function ledgerVersionText(hookLog: HookLog | null | undefined): string | null {
@@ -24,6 +23,8 @@ export function ledgerVersionText(hookLog: HookLog | null | undefined): string |
   return vs.map(([ver, r]) => `v${ver} on ${r.rows} of ${hookLog?.rows} rows${span(r)}`).join(', ');
 }
 
+// The vintage block: machine-written, so 'the session broke rule X' is checked against the text
+// the session LOADED instead of the text on disk today.
 export function vintageMarkdown(invUse: InventoryUse | null | undefined, main: Stats, out: string[], hookLog: HookLog | null | undefined): void {
   const v = invUse && invUse.vintage;
   const ledgerVer = ledgerVersionText(hookLog);
@@ -77,21 +78,22 @@ export function inventoryMarkdown(invUse: InventoryUse | null | undefined, out: 
     if (L.unused.length) out.push(`> ${many ? 'never used' : 'unused'} (${L.unused.length}): ${L.unused.join(', ')}`, '');
   }
 }
+// The Conformance section: each claim the stack makes, graded by conformance.mts. The verdict cites these rows; it never
+// recounts them. One parse of the session, its seats and the state the claims read (data/ beside the transcript, else
+// --data-root), graded against meta/conformance.json and every expect.json.
 export function conformanceOf(transcript: string, { dataRoot, hookBlocks, window }: { dataRoot?: string | null | undefined; hookBlocks?: string | null | undefined; window?: TimeWindow | null | undefined } = {}): Conformance {
   const started = Date.now();
   try {
-    const cf = conformanceLib;
-    const sc = skillComplyLib;
-    const whole = cf.loadBundle(transcript, { ...(dataRoot ? { dataRoot } : {}), ...(hookBlocks ? { hookBlocks } : {}) });
+    const whole = conformanceLib.loadBundle(transcript, { ...(dataRoot ? { dataRoot } : {}), ...(hookBlocks ? { hookBlocks } : {}) });
     // a windowed report grades the span it reports, never the whole session around it
-    const bundle = window ? cf.windowBundle(whole, window.from, window.to) : whole;
-    const claims = cf.loadClaims();
-    const rows = cf.gradeClaims(bundle, claims).flatMap((g, i) => { const cl = claims[i]; return cl ? [{ ...g, claim: cl.claim, source: cl.source.file, evidence: cf.evidenceOf(cl) }] : []; });
+    const bundle = window ? conformanceLib.windowBundle(whole, window.from, window.to) : whole;
+    const claims = conformanceLib.loadClaims();
+    const rows = conformanceLib.gradeClaims(bundle, claims).flatMap((g, i) => { const cl = claims[i]; return cl ? [{ ...g, claim: cl.claim, source: cl.source.file, evidence: conformanceLib.evidenceOf(cl) }] : []; });
     const steps: { skill: string; step: string; windows: number; pass: number; fail: number; skip: number }[] = [];
-    for (const skill of sc.listSkills()) {
+    for (const skill of skillComplyLib.listSkills()) {
       let expect: import('../conformance.mts').Expectation;
-      try { expect = sc.loadExpectation(skill).data; } catch { continue; }   // check 52 reports a broken file; the report skips it
-      const graded = cf.gradeSession(bundle.session.main, expect);
+      try { expect = skillComplyLib.loadExpectation(skill).data; } catch { continue; }   // check 52 reports a broken file; the report skips it
+      const graded = conformanceLib.gradeSession(bundle.session.main, expect);
       if (!graded.length) continue;
       for (const s of expect.steps) {
         const vs = graded.map((w) => w.result.steps.find((x) => x.id === s.id)?.verdict);

@@ -1,32 +1,26 @@
-import fs from 'fs';
-import path from 'node:path';
-import type { Cursor, GitCall, GitRead, HeadState, SwitchTarget } from './guard-protected-force-push-types.mts';
-import { PROTECTED, unquote } from './guard-protected-force-push-refs.mts';
-import { currentBranch, namesBranch, previousBranch } from './guard-protected-force-push-git.mts';
+// guard-protected-force-push-head.mts - the branch a push's words and HEAD name when it runs, after every switch before it in the command.
+// Logic alone: what it asks git and the disk comes in as `repo`.
+import { CURRENT_BRANCH, CURRENT_SUB, PROTECTED, REBASE_VALUE, SPELLINGS_MAX, SWITCH_NEW } from './guard-protected-force-push-constants.mts';
+import { unquote } from './guard-protected-force-push-refs.mts';
+import type { Cursor, GitCall, GitRead, HeadState, RepoReads, SwitchTarget } from './guard-protected-force-push-types.mts';
 
-
+// The branch checked out where the SHELL stands at `at` - a substitution runs there, never in a push's `-C` checkout
+// (review 20, F2: `BR=$(git branch --show-current) && cd ../other && git push -f origin "$BR"` read the other checkout).
+// Past a checkout the replay cannot read it is unknown, as in 3.8.0 (review 21, F1: `for b in feat-a feat-b; do git
+// checkout "$b" && git push --force-with-lease origin "$(git branch --show-current)"; done` on main read main).
+function shellHeadAt(read: GitRead, at: number, repo: RepoReads): string | null
+{
+    const here = { at, dirs: [] };
+    const st = headStateAt(read, here, read.callDir(here), repo);
+    return st && !st.unsure && st.name && !st.name.includes('$') ? st.name : null;
+}
 // A branch held in a variable (review 16: `b=main; git push -f origin "$b"` passed): the binding that runs last before the
 // use, when it is a LITERAL, is read as its value; one that asks git for the branch checked out, as the branch checked out
 // where it was assigned (review 17, 4: a `git checkout "$BR"` back to it reads no branch). Anything else - a loop or `read`
 // name, a value any other substitution computes, a binding that runs after the use (review 19, F3: a carried checkout read
 // back to a later one) - stays unread and passes, as in 3.8.0: reviews 17-19 each found new false blocks in reading loop
 // words, so a loop over branches is a stated ceiling. Each variable in the word is read (`$B:$B`).
-const CURRENT_CMD = String.raw`\s*git\s+(?:branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+(?:--short\s+)?HEAD)(?:\s+2>(?:&1|\s*/dev/null))?\s*`;
-const CURRENT_BRANCH = new RegExp(`^"?(?:\\$\\(${CURRENT_CMD}\\)|\`${CURRENT_CMD}\`)"?$`);
-// ... and the same substitution written into the push itself (`git push -f origin "$(git branch --show-current)"` on main
-// passed - a side note to review 16): HEAD as the push runs
-const CURRENT_SUB = new RegExp(`\\$\\(${CURRENT_CMD}\\)|\`${CURRENT_CMD}\``, 'g');
-// The branch checked out where the SHELL stands at `at` - a substitution runs there, never in a push's `-C` checkout
-// (review 20, F2: `BR=$(git branch --show-current) && cd ../other && git push -f origin "$BR"` read the other checkout).
-// Past a checkout the replay cannot read it is unknown, as in 3.8.0 (review 21, F1: `for b in feat-a feat-b; do git
-// checkout "$b" && git push --force-with-lease origin "$(git branch --show-current)"; done` on main read main).
-function shellHeadAt(read: GitRead, at: number): string | null
-{
-    const here = { at, dirs: [] };
-    const st = headStateAt(read, here, read.callDir(here));
-    return st && !st.unsure && st.name && !st.name.includes('$') ? st.name : null;
-}
-function heldValues(read: GitRead, call: { at: number }, name: string): string[] | null
+function heldValues(read: GitRead, call: { at: number }, name: string, repo: RepoReads): string[] | null
 {
     const ev = read.vars.eventOf(name, call.at);
     if (!ev || ev.bound || read.orderOf(ev.at, call.at) >= 0)
@@ -42,26 +36,36 @@ function heldValues(read: GitRead, call: { at: number }, name: string): string[]
     {
         return null;
     }
-    const head = shellHeadAt(read, ev.at);
+    const head = shellHeadAt(read, ev.at, repo);
     return head ? [head] : null;
 }
-export function heldRefs(read: GitRead, call: { at: number }, dir: string): (raw: unknown) => string[]
+/**
+ * Reads a pushed word as every ref it can name.
+ * @param read - The command as the shared reader read it.
+ * @param call - The git call the word stands in.
+ * @param dir - The folder that call runs in.
+ * @param repo - The reads of the checkouts.
+ * @returns For one word: the word itself, and each spelling its variables and substitutions give.
+ */
+export function heldRefs(read: GitRead, call: { at: number }, dir: string, repo: RepoReads): (raw: unknown) => string[]
 {
     const held: Map<string, string[] | null> = new Map();
     const valuesOf = (name: string) =>
     {
         if (!held.has(name))
         {
-            held.set(name, heldValues(read, call, name));
+            held.set(name, heldValues(read, call, name, repo));
         }
         return held.get(name);
     };
     return (raw: unknown) =>
     {
+        // the same substitution written into the push itself (`git push -f origin "$(git branch --show-current)"` on main
+        // passed - a side note to review 16) is HEAD as the push runs
         const word = String(raw).replace(CURRENT_SUB, (m) =>
         {
-            const name = shellHeadAt(read, call.at);
-            return name === null ? m : checkoutOf(read.callDir({ at: call.at, dirs: [] })) === checkoutOf(dir) ? 'HEAD' : name;
+            const name = shellHeadAt(read, call.at, repo);
+            return name === null ? m : repo.checkoutOf(read.callDir({ at: call.at, dirs: [] })) === repo.checkoutOf(dir) ? 'HEAD' : name;
         });
         const vs = read.vars ? [...word.matchAll(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g)] : [];
         if (!vs.length)
@@ -79,7 +83,7 @@ export function heldRefs(read: GitRead, call: { at: number }, dir: string): (raw
             {
                 for (const x of opts)
                 {
-                    if (next.length < 64)
+                    if (next.length < SPELLINGS_MAX)
                     {
                         next.push(o + word.slice(last, v.index) + x);
                     }
@@ -99,7 +103,6 @@ export function heldRefs(read: GitRead, call: { at: number }, dir: string): (raw
 // push in the same checkout moves it: the push names the last branch switched to. A path checkout moves nothing (`git
 // checkout main -- a.txt`, `git checkout main a.txt`), nor does a word naming no branch, local or remote-tracking
 // (`git checkout src/x.ts`) - a protected name is taken as the branch without asking git.
-const SWITCH_NEW = /^(?:-[cCbB]|--create|--force-create|--orphan)$/;
 function switchTarget(call: GitCall): SwitchTarget | null
 {
     const a = call.argv;
@@ -162,7 +165,6 @@ function switchTarget(call: GitCall): SwitchTarget | null
 }
 
 // `git rebase <upstream> <branch>` checks <branch> out first and leaves HEAD on it, as `git rebase --root <branch>` does.
-const REBASE_VALUE = new Set(['--onto', '-s', '--strategy', '-X', '--strategy-option', '-x', '--exec', '-C', '--whitespace', '--empty', '--trailer']);
 function rebaseTarget(call: GitCall): SwitchTarget | null
 {
     const named: string[] = [];
@@ -188,48 +190,28 @@ function protectedRebase(call: GitCall): SwitchTarget | null
     return t && PROTECTED.includes(t.branch as string) ? t : null;
 }
 
-// One HEAD per checkout: the nearest folder holding `.git` (a linked worktree's `.git` file is its own checkout).
-function checkoutOf(dir: string): string
-{
-    let d = dir;
-    for (let i = 0; i < 64; i++)
-    {
-        if (fs.existsSync(path.join(d, '.git')))
-        {
-            return d;
-        }
-        const up = path.dirname(d);
-        if (up === d)
-        {
-            break;
-        }
-        d = up;
-    }
-
-    return dir;
-}
-
 // The branch HEAD names when `push` runs in `dir`: every switch before it in that checkout replayed in run order, once
 // per point (review 19, F3: a switch to a held branch asks where HEAD was when it was bound, so eighteen `BR=$(git branch
 // --show-current); ... git checkout "$BR"` rounds took 15s). A point asked while it is being replayed names no branch.
 const HEAD_AT: WeakMap<GitRead, Map<string, HeadState | null>> = new WeakMap();
-export function headAt(read: GitRead, push: { at: number }, dir: string): string | null | undefined
+/** The branch HEAD names when `push` runs in `dir`; null when it is detached or unknown. */
+export function headAt(read: GitRead, push: { at: number }, dir: string, repo: RepoReads): string | null | undefined
 {
-    const st = headStateAt(read, push, dir);
+    const st = headStateAt(read, push, dir, repo);
     return st ? st.name : null;
 }
-function headStateAt(read: GitRead, push: { at: number }, dir: string): HeadState | null
+function headStateAt(read: GitRead, push: { at: number }, dir: string, repo: RepoReads): HeadState | null
 {
     let memo = HEAD_AT.get(read);
     if (!memo)
     {
         HEAD_AT.set(read, (memo = new Map()));
     }
-    const key = `${checkoutOf(dir)}\0${push.at}`;
+    const key = `${repo.checkoutOf(dir)}\0${push.at}`;
     if (!memo.has(key))
     {
         memo.set(key, null);
-        memo.set(key, replayHead(read, push, dir));
+        memo.set(key, replayHead(read, push, dir, repo));
     }
     return (memo.get(key) as HeadState | null);
 }
@@ -256,9 +238,9 @@ function callsInRunOrder(read: GitRead): GitCall[]
     }
     return (RUN_ORDER.get(read) as GitCall[]);
 }
-function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
+function replayHead(read: GitRead, push: { at: number }, dir: string, repo: RepoReads): HeadState
 {
-    const key = checkoutOf(dir);
+    const key = repo.checkoutOf(dir);
     let cur: Cursor = { kind: 'current' };
     let prev: Cursor = { kind: 'previous' };
     let rebased: { from: Cursor, to: Cursor } | null = null; // the rebase that moved HEAD to a protected branch, and HEAD before it
@@ -270,11 +252,11 @@ function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
         }
         if (c.gh)
         {
-            cur = checkoutOf(read.callDir(c)) === key ? { ...cur, unsure: true } : cur;
+            cur = repo.checkoutOf(read.callDir(c)) === key ? { ...cur, unsure: true } : cur;
             continue;
         }
         const cDir = read.callDir(c);
-        if (checkoutOf(cDir) !== key)
+        if (repo.checkoutOf(cDir) !== key)
         {
             continue;
         }
@@ -282,7 +264,7 @@ function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
         {
             // a further rebase of another branch leaves the protected one, so HEAD reads as it did before the first
             const branch = rebaseTarget(c)?.branch;
-            if (branch && !PROTECTED.includes(branch) && namesBranch(cDir, branch))
+            if (branch && !PROTECTED.includes(branch) && repo.namesBranch(cDir, branch))
             {
                 cur = rebased.from;
                 continue;
@@ -303,7 +285,7 @@ function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
             // a target held in a variable is read as a pushed one is (review 18, F2: `git checkout "$BR"` back to the branch
             // a current-branch binding held stayed on main); one it cannot read still leaves for a branch, and a checkout of
             // it is skipped, both as before (review 19, F2: `git checkout -b "feature/${TICKET}"` stayed on main)
-            const vals = heldRefs(read, c, cDir)(unquote(t.branch)).filter(v => !v.includes('$'));
+            const vals = heldRefs(read, c, cDir, repo)(unquote(t.branch)).filter(v => !v.includes('$'));
             if (vals.length)
             {
                 t = { ...t, branch: vals[0] };
@@ -314,7 +296,7 @@ function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
                 continue;
             }
         }
-        if (t.verify && !PROTECTED.includes(t.branch as string) && !namesBranch(cDir, (t.branch as string)))
+        if (t.verify && !PROTECTED.includes(t.branch as string) && !repo.namesBranch(cDir, (t.branch as string)))
         {
             continue; // a path or a commit, not a branch
         }
@@ -323,6 +305,6 @@ function replayHead(read: GitRead, push: { at: number }, dir: string): HeadState
         cur = t.detached ? { kind: 'detached' } : { kind: 'branch', name: t.branch };
         if (c.sub === 'rebase') rebased = { from, to: cur };
     }
-    const name = cur.kind === 'current' ? currentBranch(dir) : cur.kind === 'previous' ? previousBranch(dir) : cur.kind === 'branch' ? cur.name : null;
+    const name = cur.kind === 'current' ? repo.currentBranch(dir) : cur.kind === 'previous' ? repo.previousBranch(dir) : cur.kind === 'branch' ? cur.name : null;
     return { name, unsure: !!cur.unsure };
 }

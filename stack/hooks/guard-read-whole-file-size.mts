@@ -1,13 +1,15 @@
-// guard-read-whole-file-size.mts - the line and byte counts of guard-read-whole-file-command.mts: a path sized by its anchors, a glob, a loop and a find by what each names.
-// A part of that command: it keeps no per-run state, reads the cell where it needs the run, and does no work at load.
-import fs from 'node:fs';
+// guard-read-whole-file-size.mts - the disk reads of guard-read-whole-file-command.mts: the line and byte counts of a path sized by its anchors, and of a glob, a loop and a find by what each names.
+// A part of that command: it reads the run's cell and keeps no state of its own.
+import fs, { type Dirent } from 'node:fs';
 import os from 'node:os';
 import pathMod from 'node:path';
-import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import { isVar, wordOf, wordsIn } from './guard-read-whole-file-base.mts';
-import { BIG_BYTES, GATED_EXT, THRESHOLD } from './guard-read-whole-file-constants.mts';
-import { shellWordsOf } from './guard-read-whole-file-rules.mts';
+import { ARRAY, BARE_CD, BIG_BYTES, BLOCK_CLOSERS, BLOCK_OPENERS, FIND_TESTS, GATED_EXT, GLOB_SIZE_CAP, MOVE_WORD, NAMED_FIND_CAP, PLAIN_PATH, THRESHOLD, UNCOUNTED_BYTES } from './guard-read-whole-file-constants.mts';
+import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
+import { shellWordsOf } from './guard-read-whole-file-verbs.mts';
 
+// The path behind every link, or the path as given where nothing is there.
+export const realPathOf = (p: string): string => { try { return fs.realpathSync(p); } catch { return p; } };
 export const lineCountOf = (p: string): number => {
   // Lines, not newline-split pieces: a final newline ends the last line, it does not start another -
   // counted as one, a 200-line file sat one over the threshold it is on.
@@ -59,7 +61,6 @@ export const resolvedPath = (raw: string): string | null => {
 // (audit 2026-10-20 H7: `find src -name big.ts -exec cat {} \;` printed a 900-line file unsized): a gated extension past
 // THRESHOLD lines, any other past BIG_BYTES. The start points are the words after `find` up to its first expression word,
 // anchored like any target; the walk skips `.git` and `node_modules` and stops judging past NAMED_FIND_CAP entries.
-const NAMED_FIND_CAP = 20000;
 export function namedFindOverCap(text: string, name: string, folded: boolean): { file: string, why: string } | null {
   const words = wordsIn(text.replace(/^[\s\S]*?\bfind\b/, ''));
   const starts: string[] = [];
@@ -90,7 +91,7 @@ export function walkNamed(roots: string[], name: string, folded: boolean, all = 
     const stack = [root];
     while (stack.length) {
       const dir = (stack.pop() as string);
-      let entries: import('fs').Dirent[] = [];
+      let entries: Dirent[] = [];
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { unsure = true; continue; }
       for (const e of entries) {
         if (++seen > NAMED_FIND_CAP) return 'unsure';
@@ -101,7 +102,7 @@ export function walkNamed(roots: string[], name: string, folded: boolean, all = 
         try { size = fs.statSync(p).size; } catch { unsure = true; continue; }
         count++;
         if (GATED_EXT.test(p)) {
-          const lc = size > 8 * 1024 * 1024 ? Infinity : lineCountOf(p);
+          const lc = size > UNCOUNTED_BYTES ? Infinity : lineCountOf(p);
           lines = all ? lines + lc : lc;
           if (lines > THRESHOLD) return together(p, lines === Infinity ? 'over 8MB' : `${lines} lines`, `${THRESHOLD}-line`);
         } else {
@@ -117,18 +118,6 @@ export function walkNamed(roots: string[], name: string, folded: boolean, all = 
 // keeps it a sweep. Null whenever the find could print anything else, or a folder it searches is not known for certain:
 // a second substitution, an operator or any test or action outside the list, a `-o` or negation, a markdown name (one
 // per skill folder), an unknown folder at the call (`base`), or a start point that is no plain existing directory.
-const FIND_TESTS = new Set(['-name', '-iname', '-type', '-maxdepth', '-mindepth', '-path', '-ipath', '-newer', '-size', '-mtime', '-mmin']);
-const PLAIN_PATH = /^[^$`'"~*?[\]{}\\]+$/;
-// The words that move a shell: one the scan did not count as a move (in an `eval`, quotes, a heredoc) hides the folder.
-const MOVE_WORD = /(?:^|[\s;&|({'"])(?:cd|pushd|popd|chdir|set-location|sl)(?=$|[\s;&|)'"])/gi;
-// A `cd` with no folder goes home, which the scan's anchor does not follow.
-const BARE_CD = /(?:^|[;&|\n(])[ \t]*cd[ \t]*(?=$|[;&|\n)])/;
-// What opens a block whose body may not run (an `if`, a loop, a `case`, a group or a function's `{`), wherever the word
-// stands, and what closes one, at the start of a command alone: a doubt leaves the block open.
-const BLOCK_OPENERS = /(?<=^|[\s;&|()])(?:if|for|while|until|select|case|repeat|foreach|\{)(?=\s|\(|$)/g;
-// the lookbehind stands after the word, so it reads back only where a closer is, never from every blank of a long run
-const BLOCK_CLOSERS = /(?:fi|done|esac|\})(?<=(?:^|[;&\n])[ \t]*(?:fi|done|esac|\}))(?=$|[\s;&|)])/g;
-const ARRAY = /=\(([^()]*)\)/g;
 // Where each opener and each closer stands, outside quotes; a line of an array (`a=(` ... `)`) closes nothing.
 function blocksOf(command: string, inQuotes: (i: number) => boolean): { opened: number[], closed: number[] } {
   const arrays = [...command.matchAll(ARRAY)].map((m) => [m.index, m.index + m[0].length] as const);
@@ -210,7 +199,6 @@ export function soleNamedFind(seg: string, match: string, base: string | null): 
 // opening with a dot), from the first anchor holding its literal head. Null when it cannot be sized: `**`, a bracket
 // class the regex cannot take, a head no anchor holds, or past GLOB_SIZE_CAP entries read (audit 2026-10-20 C28: `WindowsServices/*/Program.cs`,
 // a glob in a folder name, was denied as a sweep over two small entry points).
-const GLOB_SIZE_CAP = 2000;
 export function globFiles(p: string): string[] | null {
   if (p.includes('**')) return null;
   const parts = p.split('/');
@@ -259,7 +247,7 @@ export function smallFiles(files: string[]): boolean {
 // 2026-10-10, sessions 5e550033 and 5e550042).
 export function smallLiteralLoop(list: string): boolean {
   if (/[$`(<]/.test(list)) return false;
-  const words = shellWordsOf(list.replace(/[;\s]+$/, "")).filter(Boolean);
+  const words = shellWordsOf(list.replace(/[;\s]+$/, '')).filter(Boolean);
   if (!words.length) return false;
   const files: string[] = [];
   for (const w of words) {

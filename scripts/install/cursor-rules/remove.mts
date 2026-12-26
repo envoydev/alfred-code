@@ -3,7 +3,8 @@
 // Nothing is removed through a link or past the caller's guard, and a path that cannot be looked at is never read as absent.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CURSOR_RULES_DIR, CURSOR_RULE_EXT, hasMarker } from '../../../stack/hooks/rules-session-read.mts';
+import { CURSOR_RULES_DIR, CURSOR_RULE_EXT } from '../../../stack/hooks/rules-session-constants.mts';
+import { hasMarker } from '../../../stack/hooks/rules-session-read.mts';
 import { ownExcludes, syncExcludes } from './exclude.mts';
 import { ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOG, MODE, WHY_KEPT } from './constants.mts';
 import { answerOf, look, regularCopies, removeMadeFolder, rulesInsideProject, stateOf, trackedAnswer, unlinkFile } from './disk.mts';

@@ -1,77 +1,28 @@
-// One MCP exchange per server - initialize, then tools/list - over stdio or streamable HTTP, for the tools capture's
-// inventory and its refresh on update (tools.js) and for the repo's pin refresh (scripts/refresh-mcp-pins.mts, which
-// requires this file). Each tool comes back with its read-only and destructive hints and its target - the first
+// mcp-client.mts - one MCP exchange per server - initialize, then tools/list - over stdio or streamable HTTP, for the tools
+// capture's inventory and its refresh on update (tools.js) and for the repo's pin refresh, which imports this file
+// (scripts/refresh-mcp-pins.mts). Each tool comes back with its read-only and destructive hints and its target - the first
 // required string argument of its input schema - so the inventory records what a later phase needs without a second
 // start. A server is never left running: the child is killed on the answer, on its exit, and at the timeout. Nothing
 // here prints, so a registration's env and header values never leave the process that starts the server.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams, type SpawnOptions } from 'node:child_process';
-
-type Env = Record<string, string | undefined>;
-type StartFn = (bin: string, argv: string[], opts: SpawnOptions) => ChildProcessWithoutNullStreams;
-type CommandPlan = { cmd: string; args: string[]; opts: SpawnOptions } | { why: string };
-interface ToolInfo
-{
-    name: string;
-    readOnly: boolean | null;
-    destructive: boolean | null;
-    target: string | null;
-}
-type ListResult = { ok: true; tools: ToolInfo[] } | { ok: false; why: string };
-interface RawTool
-{
-    name: string;
-    annotations?: Record<string, unknown> | null;
-    inputSchema?: ToolSchema | null;
-}
-interface ToolSchema
-{
-    properties?: Record<string, { type?: unknown } | undefined>;
-    required?: unknown;
-}
-interface RpcMessage
-{
-    id?: unknown;
-    result?: { tools?: unknown } | null;
-}
-interface StdioOptions
-{
-    env?: NodeJS.ProcessEnv;
-    cwd?: string;
-    timeoutMs?: number;
-    spawn?: StartFn;
-}
-interface ServerOptions
-{
-    env?: Env;
-    pluginRoot?: string | null;
-    timeoutMs?: number;
-    spawn?: StartFn;
-}
-interface ServerDef
-{
-    type?: unknown;
-    url?: unknown;
-    command?: unknown;
-    args?: unknown;
-    env?: unknown;
-    headers?: unknown;
-    cwd?: unknown;
-}
+import { spawn } from 'node:child_process';
+import type { ChildProcess, ChildProcessWithoutNullStreams, SpawnOptions } from 'node:child_process';
+import type { CommandPlan, Env, ListResult, RpcMessage, ServerDef, ServerOptions, StdioOptions } from './mcp-client-types.mts';
+import { CMD_META, DEFAULT_PATHEXT, INIT, LIST_TIMEOUT_MS, STARTABLE } from './mcp-client-constants.mts';
+import { answerOf, expand, expandMap, toolsOf } from './mcp-client-answers.mts';
 
 // ---------------------------------------------------------------- starting a command on every OS
 // A copy of scripts/install/runtime.mts commandPlan and its helpers: a copied skill cannot reach scripts/, and a user's
-// server is often an npm shim (`npx.cmd`) that Node cannot start without cmd.exe. scripts/tools-mcp-client.test.mts
+// server is often an npm shim (`npx.cmd`) that Node cannot start without cmd.exe. tests/tools-mcp-client.test.mts
 // holds the two equal - change both or neither.
-const STARTABLE = ['.com', '.exe', '.bat', '.cmd'];
 const isFileOnDisk = (p: string): boolean => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 const envKey = (env: Env | null | undefined, name: string) => Object.keys(env || {}).find((k) => k.toUpperCase() === name);
 export function resolveWin(cmd: string, env: Env = process.env, isFile: (p: string) => boolean = isFileOnDisk): string
 {
     const read = (name: string) => { const k = envKey(env, name); return k ? String(env[k] || '') : ''; };
     const dirs = read('PATH').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter((d) => path.win32.isAbsolute(d) && /^([A-Za-z]:\\|\\\\)/.test(d));
-    const listed = (read('PATHEXT') || '.COM;.EXE;.BAT;.CMD').split(';').map((e) => e.trim().toLowerCase()).filter((e) => STARTABLE.includes(e));
+    const listed = (read('PATHEXT') || DEFAULT_PATHEXT).split(';').map((e) => e.trim().toLowerCase()).filter((e) => STARTABLE.includes(e));
     const own = path.win32.extname(cmd).toLowerCase();
     const names = STARTABLE.includes(own) ? [cmd] : listed.map((e) => cmd + e);
     for (const dir of dirs)
@@ -82,7 +33,6 @@ export function resolveWin(cmd: string, env: Env = process.env, isFile: (p: stri
         }
     return '';
 }
-const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
 function cmdArg(arg: unknown): string
 {
     const quoted = `"${String(arg).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`;
@@ -108,23 +58,6 @@ function startCommand(bin: string, argv: string[], opts: SpawnOptions): ChildPro
     return ('why' in plan ? spawn(bin, argv, opts) : spawn(plan.cmd, plan.args, plan.opts)) as ChildProcessWithoutNullStreams;
 }
 
-// ---------------------------------------------------------------- one tool's facts
-const hint = (annotations: Record<string, unknown> | null | undefined, key: string): boolean | null => (annotations && typeof annotations[key] === 'boolean' ? annotations[key] : null);
-function targetOf(schema: ToolSchema | null | undefined): string | null
-{
-    const props = (schema && schema.properties) || {};
-    const required: unknown = schema && schema.required;
-    for (const name of (Array.isArray(required) ? required : []) as string[])
-        if (props[name] && props[name].type === 'string') return name;
-    return null;
-}
-const toolsOf = (result: { tools?: unknown } | null | undefined): ToolInfo[] | null => (result && Array.isArray(result.tools)
-    ? result.tools.filter((t: RawTool | null): t is RawTool => Boolean(t && typeof t.name === 'string')).map((t) => ({
-        name: t.name, readOnly: hint(t.annotations, 'readOnlyHint'), destructive: hint(t.annotations, 'destructiveHint'), target: targetOf(t.inputSchema),
-    }))
-    : null);
-
-const INIT = { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'alfred-code-tools', version: '1' } };
 const timedOut = (ms: number) => `timed out at ${Math.round(ms / 1000)}s`;
 
 // ---------------------------------------------------------------- stdio
@@ -152,7 +85,7 @@ export function stopAll(): void
 {
     for (const stop of [...live]) stop();
 }
-export function listStdio(command: string, args: string[] = [], { env = process.env, cwd, timeoutMs = 30000, spawn: start = startCommand }: StdioOptions = {}): Promise<ListResult>
+export function listStdio(command: string, args: string[] = [], { env = process.env, cwd, timeoutMs = LIST_TIMEOUT_MS, spawn: start = startCommand }: StdioOptions = {}): Promise<ListResult>
 {
     return new Promise<ListResult>((resolve) =>
     {
@@ -203,9 +136,7 @@ export function listStdio(command: string, args: string[] = [], { env = process.
 }
 
 // ---------------------------------------------------------------- streamable HTTP
-// A JSON answer, or the `data:` lines of an event stream joined - the two shapes a streamable HTTP server may send.
-const answerOf = (text: string): RpcMessage => JSON.parse(text.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('') || text);
-export async function listHttp(url: string, { headers = {}, timeoutMs = 30000 }: { headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<ListResult>
+export async function listHttp(url: string, { headers = {}, timeoutMs = LIST_TIMEOUT_MS }: { headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<ListResult>
 {
     const signal = AbortSignal.timeout(timeoutMs);
     const base = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers };
@@ -220,7 +151,7 @@ export async function listHttp(url: string, { headers = {}, timeoutMs = 30000 }:
         await note.text();
         const res = await post({ id: 2, method: 'tools/list', params: {} }, session);
         if (!res.ok) return { ok: false, why: `tools/list answered ${res.status}` };
-        const tools = toolsOf(answerOf(await res.text()).result);
+        const tools = toolsOf(answerOf(await res.text(), 2)?.result);
         return tools ? { ok: true, tools } : { ok: false, why: 'tools/list returned no tool list' };
     }
     // Never the message: fetch puts the URL in it, and a URL's userinfo or query can hold a credential.
@@ -228,21 +159,7 @@ export async function listHttp(url: string, { headers = {}, timeoutMs = 30000 }:
 }
 
 // ---------------------------------------------------------------- a registration as Claude Code stores it
-// `${VAR}` and `${VAR:-default}` from the environment, `${CLAUDE_PLUGIN_ROOT}` from the plugin's install path - the
-// expansions Claude Code applies to a server's command, args, env, url and headers. An unset variable with no
-// default is empty.
-export function expand(value: unknown, env: Env = process.env, pluginRoot: string | null = null): string
-{
-    return String(value).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_: string, name: string, fallback: string | undefined) =>
-    {
-        if (name === 'CLAUDE_PLUGIN_ROOT' && pluginRoot) return pluginRoot;
-        const v = env[name];
-        return v !== undefined && v !== '' ? v : (fallback !== undefined ? fallback : '');
-    });
-}
-const expandMap = (map: unknown, env?: Env, pluginRoot?: string | null): Record<string, string> => Object.fromEntries(Object.entries(map && typeof map === 'object' ? map : {}).map(([k, v]) => [k, expand(v, env, pluginRoot)]));
-
-export function listServer(def: unknown, { env = process.env, pluginRoot = null, timeoutMs = 30000, spawn: start }: ServerOptions = {}): Promise<ListResult>
+export function listServer(def: unknown, { env = process.env, pluginRoot = null, timeoutMs = LIST_TIMEOUT_MS, spawn: start }: ServerOptions = {}): Promise<ListResult>
 {
     const d: ServerDef = def && typeof def === 'object' ? def : {};
     const kind = String(d.type || (d.url ? 'http' : 'stdio')).toLowerCase();

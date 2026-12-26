@@ -1,15 +1,15 @@
-// the done-gate, root-cause, correction and rationalization probes.
+// the four probes of a session's block ledger: done gate, root cause, correction, rationalization.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import * as shellWritesLib from '../../stack/hooks/shell-writes.mts';
-import { isShellTool } from './classify-checks.mts';
-import { DONE_GATE_SKILL_RE, EXPECTS_RED_RE, FIX_EDIT_TOOL_RE, FIX_SHELL_WHAT_RE, FIX_SKIP_RE, ROOT_CAUSE_SKILL_RE, TEMP_PATH_RE, TEST_FIRST_SKILL_RE } from './constants.mts';
+import { anchorAt, isShellTool, isVar, scanShell } from '../../stack/hooks/shell-writes.mts';
+import { EXPECTS_RED_RE, FIX_EDIT_TOOL_RE, FIX_SHELL_WHAT_RE, FIX_SKIP_RE, ROOT_CAUSE_SKILL_RE, TEMP_PATH_RE, TEST_FIRST_SKILL_RE } from './constants.mts';
 import { startFolderOf } from './inventory-disk.mts';
+import { parseFrontmatter } from './text.mts';
 import { sessionTranscriptFiles, toolSequence } from './transcript-io.mts';
 import type { BlockLedger, Correction, Dict, DoneGate, DoneGateRow, LedgerDetail, Probes, Rationalization, RootCause, SeqStep, ToolInput } from './types.mts';
+import { DONE_GATE_SKILL_RE } from '../../stack/hooks/guard-stop-contract-work-constants.mts';
 
-// ---------- the two method-skill probes (log-only since 2026-09-25) ----------
 // guard-stop-contract.js writes where `habits-done-gate` and `habits-root-cause` were
 // NEEDED, and never holds or injects: the misses are counted here instead. A done-gate row is a claim
 // over a turn's source edit; its unrun rows split EXCLUSIVELY by the user's two named exceptions
@@ -38,6 +38,50 @@ export const probeLines = (p: Probes): string[] => [
   p.rationalization.closes ? rationalizationLine(p.rationalization) : null,
 ].filter((l): l is string => l !== null);
 
+const newRootCause = (): RootCause => ({ streaks: 0, beforeFix: 0, inContext: 0, preloaded: 0, afterFix: 0, missed: 0, noFix: 0, unmatched: 0, intended: 0, testFirstRed: 0 });
+function fixPath(f: unknown, cwd: string | null | undefined): boolean {
+  if (typeof f !== 'string' || !f || FIX_SKIP_RE.test(f) || f.startsWith('/dev/')) return false;
+  if (!path.isAbsolute(f)) return true;
+  if (!cwd) return !TEMP_PATH_RE.test(f);
+  const rel = path.relative(cwd, f);
+  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+function isFix(name: string, input: ToolInput, cwd: string | null | undefined): boolean {
+  if (FIX_EDIT_TOOL_RE.test(name)) return fixPath(input.file_path || input.notebook_path, cwd);
+  if (!isShellTool(name)) return false;
+  try {
+    const scan = scanShell(String(input.command || ''));
+    return scan.targets.some((t) => {
+      if (!FIX_SHELL_WHAT_RE.test(t.what)) return false;
+      const raw = scan.expandVars(String(t.raw || ''));
+      if (isVar(raw) || /[$`]/.test(raw) || raw.startsWith('~')) return false;
+      if (path.isAbsolute(raw)) return fixPath(raw, cwd);
+      // With a known cwd, no anchor means a cd it cannot follow - never guess; with none, no cd at all.
+      const base = anchorAt(scan.cds, t.index, cwd || null);
+      if (base) return fixPath(path.resolve(base, raw), cwd);
+      return cwd ? false : fixPath(raw, cwd);
+    });
+  } catch { return false; }
+}
+const preloadCache = new Map<string, boolean>();
+// Whether a seat's own definition preloads a skill. `root`: the project the session ran in, whose own .claude/agents is
+// read after the stack's.
+function seatPreloads(agentType: unknown, skillRe: RegExp = ROOT_CAUSE_SKILL_RE, root = process.cwd()): boolean {
+  const name = String(agentType || '').replace(/^.*:/, '');
+  if (!name) return false;
+  const key = `${name}\0${skillRe.source}\0${root}`;
+  if (!preloadCache.has(key)) {
+    let hit = false;
+    for (const f of [path.join(import.meta.dirname, '..', '..', 'stack', 'agents', `${name}.md`), path.join(root, '.claude', 'agents', name, `${name}.md`), path.join(root, '.claude', 'agents', `${name}.md`)]) {
+      try {
+        const { skills = [] } = parseFrontmatter(fs.readFileSync(f, 'utf8'));
+        if ((Array.isArray(skills) ? skills : [skills]).some((skill) => skillRe.test(skill))) { hit = true; break; }
+      } catch { /* not this home */ }
+    }
+    preloadCache.set(key, hit);
+  }
+  return preloadCache.get(key) ?? false;
+}
 // A root-cause row is the first red build or test run of a streak. The ledger cannot know what came
 // next, so the transcript answers it: the run's tool_use_id is found in the session's own transcripts
 // (the main one and every subagent's), and what follows it in that actor's file decides - the skill
@@ -51,51 +95,6 @@ export const probeLines = (p: Probes): string[] => [
 // streak: with that method in context (loaded earlier in the file, or preloaded by the seat) and a call
 // description that expects red ('expecting the new test red', 'expecting it to fail'), it is counted as
 // intended red, outside the streaks (audit 2026-10-10, session 5e550067: 2 such runs read as streaks).
-const newRootCause = () => ({ streaks: 0, beforeFix: 0, inContext: 0, preloaded: 0, afterFix: 0, missed: 0, noFix: 0, unmatched: 0, intended: 0, testFirstRed: 0 });
-function fixPath(f: unknown, cwd: string | null | undefined): boolean {
-  if (typeof f !== 'string' || !f || FIX_SKIP_RE.test(f) || f.startsWith('/dev/')) return false;
-  if (!path.isAbsolute(f)) return true;
-  if (!cwd) return !TEMP_PATH_RE.test(f);
-  const rel = path.relative(cwd, f);
-  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
-}
-function isFix(name: string, input: ToolInput, cwd: string | null | undefined): boolean {
-  if (FIX_EDIT_TOOL_RE.test(name)) return fixPath(input.file_path || input.notebook_path, cwd);
-  if (!isShellTool(name)) return false;
-  const sw = shellWritesLib;
-  try {
-    const scan = sw.scanShell(String(input.command || ''));
-    return scan.targets.some((t) => {
-      if (!FIX_SHELL_WHAT_RE.test(t.what)) return false;
-      const raw = scan.expandVars ? scan.expandVars(String(t.raw || '')) : String(t.raw || '');
-      if (sw.isVar(raw) || /[$`]/.test(raw) || raw.startsWith('~')) return false;
-      if (path.isAbsolute(raw)) return fixPath(raw, cwd);
-      // With a known cwd, no anchor means a cd it cannot follow - never guess; with none, no cd at all.
-      const base = sw.anchorAt(scan.cds, t.index, cwd || null);
-      if (base) return fixPath(path.resolve(base, raw), cwd);
-      return cwd ? false : fixPath(raw, cwd);
-    });
-  } catch { return false; }
-}
-const preloadCache = new Map<string, boolean>();
-// `root`: the project the session ran in (W2), whose own .claude/agents is read after the stack's.
-function seatPreloads(agentType: unknown, skillRe: RegExp = ROOT_CAUSE_SKILL_RE, root = process.cwd()): boolean {
-  const name = String(agentType || '').replace(/^.*:/, '');
-  if (!name) return false;
-  const key = `${name}\0${skillRe.source}\0${root}`;
-  if (!preloadCache.has(key)) {
-    let hit = false;
-    for (const f of [path.join(import.meta.dirname, '..', '..', 'stack', 'agents', `${name}.md`), path.join(root, '.claude', 'agents', name, `${name}.md`), path.join(root, '.claude', 'agents', `${name}.md`)]) {
-      try {
-        const fm = (fs.readFileSync(f, 'utf8').match(/^---\n([\s\S]*?)\n---/) || [])[1] || '';
-        const skills = (fm.match(/^skills:\s*\n((?:\s+-\s+.*\n?)+)/m) || [])[1] || '';
-        if (skills.split('\n').some((l) => skillRe.test(l.replace(/^\s*-\s*/, '').trim()))) { hit = true; break; }
-      } catch { /* not this home */ }
-    }
-    preloadCache.set(key, hit);
-  }
-  return preloadCache.get(key) ?? false;
-}
 function resolveRootCause(details: LedgerDetail[], files: string[], root = process.cwd()): RootCause {
   const t = newRootCause();
   if (!details || !details.length) return t;

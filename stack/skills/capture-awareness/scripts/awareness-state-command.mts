@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// awareness-state.js - the scripted half of /capture-awareness in ONE node pass: the precheck, the full
+// awareness-state-command.mts - the scripted half of /capture-awareness in ONE node pass: the precheck, the full
 // inventory with a printed COUNT per layer (skills, seats, rules, MCP, plugins), the LIVE `claude mcp list`, the
 // MCP routing rows, and with --write <docs-path>/awareness/AGENTS-AWARENESS.md composed from the agents reference's
 // copy target, the compare, the write on differs, the post-write verify and the report lines; with --rule the
@@ -17,22 +17,26 @@
 //   --refresh         write over an empty precheck (the user asked, or the plugin state moved)
 //   --project <dir>   the project root (default: the current directory)
 //
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { argOf, readText } from './awareness-io.mts';
 import { report } from './awareness-inventory.mts';
 import { compare, verify, writeRule } from './awareness-write.mts';
 import { writeAwarenessRule } from './awareness-rule.mts';
 import { printState } from './awareness-chain.mts';
-import { existsSync, realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 // The exports other files read, kept here so no importer changes.
 export { RUN_BOOK_NAMES } from './awareness-constants.mts';
 export { runBookOf } from './awareness-io.mts';
-export { projectKey, parsePluginList, crossCheckPlugins, pluginEntries } from './awareness-probes.mts';
-export { routingMap, dataRoot, routingRow, pluginRoutingRow } from './awareness-routing.mts';
+export { projectKey, parsePluginList } from './awareness-probes.mts';
+export { crossCheckPlugins, pluginEntries } from './awareness-listings.mts';
+export { routingMap, dataRoot } from './awareness-routing.mts';
+export { routingRow, pluginRoutingRow } from './awareness-routing-rows.mts';
 export { docsRoot } from './awareness-project.mts';
-export { awarenessImport, MAP_LINE, composeAwarenessRule, writeAwarenessRule } from './awareness-rule.mts';
+export { MAP_LINE } from './awareness-rule-constants.mts';
+export { awarenessImport } from './awareness-rule-text.mts';
+export { composeAwarenessRule, writeAwarenessRule } from './awareness-rule.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./awareness-state.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -49,13 +53,20 @@ declare global
     }
 }
 
-// ---------------------------------------------------------------- entry
+// The comment block this file opens with, as the help text.
+function helpText(): string
+{
+    const lines = (readText(import.meta.filename) || '').split(/\r?\n/);
+    const head = lines.slice(lines.findIndex((l) => l.startsWith('//')));
+    const end = head.findIndex((l) => !l.startsWith('//'));
+    return head.slice(0, end === -1 ? head.length : end).map((l) => l.replace(/^\/\/ ?/, '')).join('\n').trimEnd();
+}
 
 function main(): number
 {
     if (process.argv.includes('--help') || process.argv.includes('-h'))
     {
-        console.log((readText(import.meta.filename) as string).split('\n').filter((l) => l.startsWith('//')).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+        console.log(helpText());
         return 0;
     }
     const projectRoot = path.resolve(argOf('--project') || process.cwd());

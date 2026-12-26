@@ -360,22 +360,22 @@ function withSlowGit<T>(subcommand: string, body: () => T): T
 }
 const POSIX = { skip: process.platform === 'win32' ? 'the stub git is a shell script' : false };
 
-test('a git that times out on check-ignore or ls-files gives no data-root offer', POSIX, () =>
+test('a git that times out on rev-parse, check-ignore or ls-files gives no data-root offer', POSIX, () =>
 {
     const root = repo({ env: { ALFRED_CODE_DOCS_VERSIONING: 'local' }, files: { '.alfred/docs/a.md': 'x', '.alfred/.gitignore': DATA_IGNORE } });
     assert.strictEqual(dataRootOffer({ projectRoot: root }).state, 'offer', 'the same repo offers with a git that answers');
-    for (const sub of ['check-ignore', 'ls-files'])
+    for (const sub of ['--show-toplevel', 'check-ignore', 'ls-files'])
     {
         const o = withSlowGit(sub, () => dataRootOffer({ projectRoot: root }));
         assert.deepStrictEqual([sub, o.state, o.why], [sub, 'none', 'git did not answer']);
     }
 });
 
-test('a git that times out on check-ignore or ls-files gives no .prettierignore offer', POSIX, () =>
+test('a git that times out on rev-parse, check-ignore or ls-files gives no .prettierignore offer', POSIX, () =>
 {
     const root = repo({ env: { ALFRED_CODE_DOCS_VERSIONING: 'git' }, files: CHILD, workspace: CHILD_WS });
     assert.strictEqual(toolIgnoreOffer({ projectRoot: root, localChild: true }).state, 'offer');
-    for (const sub of ['check-ignore', 'ls-files'])
+    for (const sub of ['--show-toplevel', 'check-ignore', 'ls-files'])
     {
         const t = withSlowGit(sub, () => toolIgnoreOffer({ projectRoot: root, localChild: true }));
         assert.deepStrictEqual([sub, t.state, t.why], [sub, 'none', 'git did not answer']);

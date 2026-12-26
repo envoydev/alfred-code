@@ -30,9 +30,27 @@ const NODE_PATH_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 
 const NODE_FLOOR_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 'node-floor.js');
 const SESSION_START_SOURCE = Object.freeze({ startup: 'startup' });
 const SEATS_GONE = "The stack's agents moved out of the plugin: no stack seat dispatches here until you run /alfred-code:update";
+const PLAIN_ADVICE = ' - run /alfred-code:update to take the newer skills and agents';
+const ROOT_SEARCH_LEVELS = 5;
+const WORKSPACE_RECORD = path.join('.alfred', 'workspace.json');
+// The stack's version and the stamp's are echoed into the session, and the stamp is a project file a clone can fill with any
+// text: only a plain release number is ever read as one.
+const RELEASE_RE = /^\d+\.\d+\.\d+$/;
+/** @typedef {[number, number, number]} Release */
+/** @type {Release} The version that moved every skill into the project (THE 2.1.0 SKEW WINDOW, above). */
+const SKILLS_MOVED = [2, 1, 0];
 
-// True when the stamp says `seats-route: plugin` and no seat is linked (a symlink) in the project's .claude/agents.
-/** @param {string} stampFile @param {string} project @param {((file: string | null) => string | null) | undefined} readSeatsRoute */
+/** @typedef {{ cwd?: string, source?: string }} SessionInput */
+/** @typedef {typeof import('../../scripts/install/stamp-command.mts')} StampModule */
+
+/** @param {string} version one RELEASE_RE accepts, so it is three numbers @returns {Release} */
+const releaseOf = (version) => /** @type {Release} */ (version.split('.').map((part) => parseInt(part, 10)));
+/** @param {Release} x @param {Release} y */
+const newer = (x, y) => (x[0] !== y[0] ? x[0] > y[0] : x[1] !== y[1] ? x[1] > y[1] : x[2] > y[2]);
+
+// True when the stamp says `seats-route: plugin` and no seat is linked (a symlink) in the project's .claude/agents - the
+// predicate rules-session's `seatsMoved` uses, so both say it of the same project.
+/** @param {string | null} stampFile @param {string} project @param {((file: string | null) => string | null) | undefined} readSeatsRoute */
 function seatsMoved(stampFile, project, readSeatsRoute)
 {
     if (!readSeatsRoute || readSeatsRoute(stampFile) !== 'plugin') return false;
@@ -45,6 +63,7 @@ function main()
     let off = false;
     try { off = require(PRELUDE).standDown('library-stamp', process.env, process.argv, { setUp: false }); } catch { /* no prelude: run */ }
     if (off) return;
+    /** @type {SessionInput} */
     let input = {};
     try { input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}') || {}; } catch { input = {}; }
     let cursorOff = false;
@@ -65,7 +84,7 @@ function main()
 
 // A1 (R10): node from one nvm version folder is lost with that version. Said once per session, on a startup only.
 // The module is read from the plugin's own tree: a layout without it gives no line.
-/** @param {{ source?: string }} input */
+/** @param {SessionInput} input */
 function nvmWarning(input)
 {
     if (input.source !== SESSION_START_SOURCE.startup) return '';
@@ -79,7 +98,7 @@ function nvmWarning(input)
 
 // The Node floor for the stack's TypeScript: a Node under it cannot load the stack's code. Said once per session, on a
 // startup only, from the same module init and update use; a layout without it gives no line.
-/** @param {{ source?: string }} input */
+/** @param {SessionInput} input */
 function floorWarning(input)
 {
     if (input.source !== SESSION_START_SOURCE.startup) return '';
@@ -93,9 +112,6 @@ function floorWarning(input)
 
 // A member of a workspace is updated by the root that lists it, so the advice names that root (at most 5 levels up). It
 // is the folder's relative path, built here from `..` and never from the record's text. Any read failure keeps the plain advice.
-const PLAIN_ADVICE = ' - run /alfred-code:update to take the newer skills and agents';
-const ROOT_SEARCH_LEVELS = 5;
-const WORKSPACE_RECORD = path.join('.alfred', 'workspace.json');
 /** @param {string} project */
 function updateAdvice(project)
 {
@@ -130,63 +146,61 @@ function listsMember(folder, member)
     catch { return false; }
 }
 
-// The stale-copy and shadowed-skill line, or '' for silence.
-/** @param {{ cwd?: string }} input @param {string} root */
-function libraryWarning(input, root)
+// What the plugin root gives the check: the stamp reader, the stamp's own path helper and the stack's release. null where
+// any of them does not load.
+/** @param {string} root */
+function stackAt(root)
 {
-    const project = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
-    let readLibrary, validItemName, stampFile, readSeatsRoute;
     try
     {
-        ({ readLibrary, validItemName, readSeatsRoute } = require(path.join(root, 'scripts', 'install', 'stamp-command.mts')));
-        ({ stampFile } = require(path.join(root, 'scripts', 'install', 'brand.mts')));
+        /** @type {StampModule} */
+        const { readLibrary, validItemName, readSeatsRoute } = require(path.join(root, 'scripts', 'install', 'stamp-command.mts'));
+        /** @type {typeof import('../../scripts/install/brand.mts')} */
+        const { stampFile } = require(path.join(root, 'scripts', 'install', 'brand.mts'));
+        const { version } = JSON.parse(fs.readFileSync(path.join(root, 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8'));
+        return { readLibrary, validItemName, readSeatsRoute, stampFile, version: String(version || '') };
     }
-    catch { return ''; }
-    const account = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-    const projectStampFile = stampFile(path.join(project, '.claude')).read;
-    const lib = readLibrary(projectStampFile);
-    if (!lib || !lib.version) return '';
-    let stack = '';
-    try { stack = JSON.parse(fs.readFileSync(path.join(root, 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version || ''; } catch { return ''; }
-    // Both are echoed into the session, and the stamp is a project file a clone can fill with any
-    // text: only a plain release number is ever read as one.
-    const release = /^\d+\.\d+\.\d+$/;
-    if (!release.test(String(lib.version)) || !release.test(String(stack))) return '';
-    // The release test above holds each side to three numbers, so the tuple type is true.
-    /** @param {string} v @returns {[number, number, number]} */
-    const n = (v) => /** @type {[number, number, number]} */ (String(v).split('.').map((x) => parseInt(x, 10) || 0));
-    /** @param {[number, number, number]} x @param {[number, number, number]} y */
-    const newer = (x, y) => (x[0] !== y[0] ? x[0] > y[0] : x[1] !== y[1] ? x[1] > y[1] : (x[2] || 0) > (y[2] || 0));
-    const [a, b] = [n(stack), n(lib.version)];
-    const older = newer(a, b);
-    /** @type {[number, number, number]} */
-    const MOVE = [2, 1, 0];
-    const moved = older && !newer(MOVE, a) && newer(MOVE, b) && !(readSeatsRoute && readSeatsRoute(projectStampFile));
-    // The seats' own loss, apart from the 2.1.0 skills case: the stamp says the seats came through the plugin and no seat is
-    // linked into .claude/agents - the predicate rules-session's `seatsMoved` uses, so both say it of the same project. Said only while the stamp is behind the stack: a current stamp's route is the update's own.
-    const seatsGone = older && seatsMoved(projectStampFile, project, readSeatsRoute);
-    // I6 (R47, fix round 1): a personal skill in the ACCOUNT dir overrides a project library copy of
-    // the same name (Claude Code runs personal over project) - flagged here too, whether or not the
-    // stamp is stale, since library-check.js's own read only runs on demand (validate/status).
-    // N1/N2: a name is validated before it is ever joined against the account skills/ dir - this
-    // line's own comment above promises only a plain name is echoed into the session, and a name
-    // that fails the check is dropped before the isDir probe, never echoed.
-    const acctSkillsDir = path.join(account, 'skills');
-    const shadowed = Object.keys(lib.skills || {}).filter((name) =>
+    catch { return null; }
+}
+
+// The project's skills an account skill of the same name overrides: Claude Code runs personal over project. Said whether or
+// not the stamp is stale, since library-check.js's own read runs only on demand (validate / status). A name is checked before
+// it is joined to the account's skills folder, so only a plain name is ever probed or echoed.
+/** @param {string[]} names @param {StampModule['validItemName']} validItemName */
+function shadowedSkills(names, validItemName)
+{
+    const skillsDir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'skills');
+    return names.filter((name) =>
     {
-        if (!validItemName(name, acctSkillsDir)) return false;
-        let isDir = false;
-        try { isDir = fs.statSync(path.join(acctSkillsDir, name)).isDirectory(); } catch { isDir = false; }
-        return isDir;
+        if (!validItemName(name, skillsDir)) return false;
+        try { return fs.statSync(path.join(skillsDir, name)).isDirectory(); } catch { return false; }
     });
-    if (!older && !shadowed.length && !seatsGone) return '';
+}
+
+// The stale-copy and shadowed-skill line, or '' for silence.
+/** @param {SessionInput} input @param {string} root */
+function libraryWarning(input, root)
+{
+    const stack = stackAt(root);
+    if (!stack) return '';
+    const project = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+    const stampFile = stack.stampFile(path.join(project, '.claude')).read;
+    const lib = stack.readLibrary(stampFile);
+    const from = String((lib && lib.version) || '');
+    if (!lib || !RELEASE_RE.test(from) || !RELEASE_RE.test(stack.version)) return '';
+    const [now, then] = [releaseOf(stack.version), releaseOf(from)];
+    const older = newer(now, then);
+    const moved = older && !newer(SKILLS_MOVED, now) && newer(SKILLS_MOVED, then) && !(stack.readSeatsRoute && stack.readSeatsRoute(stampFile));
+    // Said only while the stamp is behind the stack: a current stamp's route is the update's own.
+    const seatsGone = older && seatsMoved(stampFile, project, stack.readSeatsRoute);
+    const shadowed = shadowedSkills(Object.keys(lib.skills || {}), stack.validItemName);
     const parts = [];
-    if (moved) parts.push(`this project's skills and seats are from ${lib.version}, and 2.1.0 moved every skill into the project, and every seat is now a library copy linked per pick, the core carries none (the stack is ${stack}) - until /alfred-code:update runs here the house skills the rules name are not installed and no seat is linked: run /alfred-code:update now`);
+    if (moved) parts.push(`this project's skills and seats are from ${from}, and 2.1.0 moved every skill into the project, and every seat is now a library copy linked per pick, the core carries none (the stack is ${stack.version}) - until /alfred-code:update runs here the house skills the rules name are not installed and no seat is linked: run /alfred-code:update now`);
     // The seats' loss names the update once: its own line ends in the instruction, so the stale-copy line leaves its own off.
-    else if (older) parts.push(`this project's library copies are from ${lib.version}, the stack is ${stack}${seatsGone ? '' : updateAdvice(project)}`);
+    else if (older) parts.push(`this project's library copies are from ${from}, the stack is ${stack.version}${seatsGone ? '' : updateAdvice(project)}`);
     if (seatsGone) parts.push(SEATS_GONE);
     if (shadowed.length) parts.push(`an account skill overrides this project's own copy of the same name (Claude Code runs personal over project): ${shadowed.join(', ')} - remove the account copy once every project has updated`);
-    return `alfred-code: ${parts.join('; ')}.`;
+    return parts.length ? `alfred-code: ${parts.join('; ')}.` : '';
 }
 
 try { main(); } catch { /* fail open: a session never breaks on this line */ }

@@ -1,11 +1,11 @@
 // The plugin route's closure runs the snapshot's selection-plugins.js over a temp selection file
-// (install/alfred-code-command.mts runSelectionPlugins): the folder goes whether the script answers or fails.
+// (install/alfred-code-ledger.mts runSelectionPlugins): the folder goes whether the script answers or fails.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runSelectionPlugins } from '../scripts/install/alfred-code-command.mts';
+import { runSelectionPlugins } from '../scripts/install/alfred-code-ledger.mts';
 import { lines } from '../scripts/install/runtime.mts';
 
 type RunNode = (script: string, argv: readonly string[]) => { ok: boolean, stdout: string, stderr: string };
@@ -52,6 +52,19 @@ test('a selection-plugins run that fails throws its first stderr line and leaves
     {
         const failing: RunNode = () => ({ ok: false, stdout: '', stderr: 'no catalog\nat line 2' });
         assert.throws(() => runSelectionPlugins(ctxOf(source, failing)), { message: 'plugin set not computed (no catalog)' });
+        assert.deepEqual(fs.readdirSync(tmp), []);
+    });
+});
+
+// An empty copy list reads as 'no library item is picked', which prunes every skill and seat copy.
+test('a --copy run that fails throws its first stderr line instead of handing back an empty copy list', () =>
+{
+    inScratch((tmp, source) =>
+    {
+        const halfFailing: RunNode = (_script, argv) => (argv.includes('--copy')
+            ? { ok: false, stdout: '', stderr: 'no graph\nat line 2' }
+            : { ok: true, stdout: 'alfred-code@envoydev\n', stderr: '' });
+        assert.throws(() => runSelectionPlugins(ctxOf(source, halfFailing)), { message: 'copy list not computed (no graph)' });
         assert.deepEqual(fs.readdirSync(tmp), []);
     });
 });

@@ -233,6 +233,14 @@ test('plan: kept-for-child removes that --drop', () =>
     assert.deepStrictEqual(run(setup(['a', 'b'], ['b', 'c']), { keptForChild: ['skill a'] }), [`${RUN_HEAD} --add 'skill c'`]);
 });
 
+test('plan: when every change is a drop kept for the child, there is nothing to apply - the installer never runs for nothing', () =>
+{
+    const s = setup(['a', 'b'], ['b']);
+    assert.deepStrictEqual(run(s, { keptForChild: ['drop skill a'] }), ['nothing to apply']);
+    assert.strictEqual(fs.readFileSync(s.opts.deltaOut, 'utf8'), 'drop skill a\n', 'the raw delta still names the drop');
+    assert.deepStrictEqual(run(setup(['a', 'b'], ['b']), { keptForChild: ['drop skill a'], docsVersioning: 'local' }), [`${RUN_HEAD} --docs-versioning local`], 'another answer still runs it, without that drop');
+});
+
 test('plan: other changes alone still run the installer', () =>
 {
     assert.deepStrictEqual(run(setup(['a'], ['a']), { otherChanges: 1 }), [RUN_HEAD]);

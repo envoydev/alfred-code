@@ -162,7 +162,7 @@
       ]
     },
     "docs-root-resolution": {
-      "_note": "The docs root is <data root>/docs and the data root is always .alfred (the fixed root, 3.11.0), so .alfred/docs; outside .claude/, the directory Claude Code protects (2.0.0). ALFRED_CODE_DOCS_PATH is retired in 2.8.0 (the user's ruling of 2026-10-20, D7): no run writes it, an update moves the stack's docs from a leftover value and removes it (scripts/install/docs.js docsMovePlan), and every reader still reads a leftover key first for the 2.x line. The always-on alfred-docs-root rule is canonical; the code-level defaults (each hook's inline docsRootEnv() fallback, the installer's resolver, the re-stamp script) must state the same value. Every other code home of the fallback (the engines, the analyzers) is held to the same shape by tests/docs-root-default.test.mts, which also fails on a NEW home spelling another default.",
+      "_note": "The docs root is <data root>/docs and the data root is always .alfred (the fixed root, 3.11.0), so .alfred/docs; outside .claude/, the directory Claude Code protects (2.0.0). ALFRED_CODE_DOCS_PATH is retired in 2.8.0 (the user's ruling of 2026-10-20, D7): no run writes it, an update moves the stack's docs from a leftover value and removes it (scripts/install/docs-root-move.mts docsMovePlan), and every reader still reads a leftover key first for the 2.x line. The always-on alfred-docs-root rule is canonical; the code-level defaults (each hook's inline docsRootEnv() fallback, the installer's resolver, the re-stamp script) must state the same value. Every other code home of the fallback (the engines, the analyzers) is held to the same shape by tests/docs-root-default.test.mts, which also fails on a NEW home spelling another default.",
       "owner": {
         "file": "stack/rules/alfred-docs-root.md",
         "marker": "always `<data root>/docs`, where `<data root>` is `.alfred`"
@@ -4138,11 +4138,11 @@
           "marker": "const isVar = (s: string): boolean => /\\$\\{?[A-Za-z_]/.test(s);"
         },
         {
-          "file": "stack/hooks/shell-writes-words.mts",
+          "file": "stack/hooks/shell-writes-words-constants.mts",
           "marker": "const CD_VERB = 'set-location|push-location|chdir|pushd|cd|sl';"
         },
         {
-          "file": "stack/hooks/guard-read-whole-file-command.mts",
+          "file": "stack/hooks/guard-read-whole-file-constants.mts",
           "marker": "const CD_VERB = 'set-location|push-location|chdir|pushd|cd|sl';"
         }
       ]
@@ -6436,7 +6436,7 @@
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
-          "file": "stack/hooks/instrument-tool-usage-command.mts",
+          "file": "stack/hooks/instrument-tool-usage-constants.mts",
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
@@ -6478,7 +6478,7 @@
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/mcp/data-root.mts",
+          "file": "stack/mcp/data-root/logic.mts",
           "marker": "function envOf(env: NodeJS.ProcessEnv, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
@@ -6486,15 +6486,15 @@
           "marker": "function envOf(env: Record<string, string | undefined>, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-command.mts",
+          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-effects.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve/scripts/spec-check-effects.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-effects.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
@@ -6502,7 +6502,7 @@
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/skills/capture-quality/scripts/quality-state-command.mts",
+          "file": "stack/skills/capture-quality/scripts/quality-state-effects.mts",
           "marker": "const envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined = function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n};"
         }
       ]
@@ -6515,7 +6515,7 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/layout-plans.mts",
+          "file": "stack/hooks/layout-roots.mts",
           "marker": "const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];"
         }
       ]
@@ -6697,14 +6697,14 @@
       ]
     },
     "glob-to-regex": {
-      "_note": "The docs engine's glob to regex ('**' crosses segments, a bare '*' stops at one). the docs engine (docs-command.mts and its parts, globRe in docs-base.mts) ships alone beside the engine copy and preferences-session-paths.mts ships with the plugin, so neither can import the other.",
+      "_note": "The docs engine's glob to regex ('**' crosses segments, a bare '*' stops at one). The docs engine (docs-command.mts and its parts, globRe in docs-base.mts) ships alone beside the engine copy and preferences-session-text.mts ships with the plugin, so neither can import the other.",
       "owner": {
         "file": "stack/hooks/docs-base.mts",
         "marker": "const globRe = (g: string) => new RegExp(`^${g.replace(/\\*{3,}/g, '**').replace(/(?:\\*\\*\\/)+(?=\\*\\*)/g, '').split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
       },
       "sites": [
         {
-          "file": "stack/hooks/preferences-session-paths.mts",
+          "file": "stack/hooks/preferences-session-text.mts",
           "marker": "const globRe = (g: string) => new RegExp(`^${g.replace(/\\*{3,}/g, '**').replace(/(?:\\*\\*\\/)+(?=\\*\\*)/g, '').split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
         }
       ]
@@ -6719,19 +6719,6 @@
         {
           "file": "stack/hooks/preferences-session-docs.mts",
           "marker": "const globList = (s: unknown): string[] => String(s).split(',').flatMap((list) => {\n  const globs: string[] = [];\n  let open: string[] = [];\n  const close = () => { if (open.length > 1) globs.push(open.join(' ')); open = []; };\n  for (const word of list.split(/\\s+/).filter(Boolean)) {\n    globs.push(word);\n    open.push(word);\n    if (!open.some((w) => w.includes('/')) || /(?:[*/]|\\.\\w+)$/.test(word)) close();\n  }\n  close();\n  return globs;\n});"
-        }
-      ]
-    },
-    "legacy-docs-root": {
-      "_note": "The docs root a release before 2.0.0 read with no key. The installer moves a stranded root from it, and the docs-session hook, which ships alone, reads it to name the files left there.",
-      "owner": {
-        "file": "scripts/install/docs-root.mts",
-        "marker": "const LEGACY_DOCS_ROOT = '.claude/docs';"
-      },
-      "sites": [
-        {
-          "file": "stack/hooks/docs-session-constants.mts",
-          "marker": "const LEGACY_DOCS_ROOT = '.claude/docs';"
         }
       ]
     },
@@ -6958,19 +6945,19 @@
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve/scripts/spec-check-effects.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-effects.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/dev-log-convert/scripts/total-time-command.mts",
+          "file": "stack/skills/dev-log-convert/scripts/total-time-effects.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-command.mts",
+          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-effects.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
@@ -6978,7 +6965,7 @@
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/capture-usage-report/scripts/transcript-view-command.mts",
+          "file": "stack/skills/capture-usage-report/scripts/transcript-view-effects.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         }
       ]
@@ -7823,19 +7810,19 @@
       },
       "sites": [
         {
-          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-command.mts",
+          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-effects.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve/scripts/spec-check-effects.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-effects.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "scripts/layer-table/rows.mts",
+          "file": "scripts/layer-table/effects.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(layerTableState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
@@ -7899,7 +7886,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/skills/capture-quality/scripts/quality-state-command.mts",
+          "file": "stack/skills/capture-quality/scripts/quality-state-effects.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         }
       ]
@@ -8369,7 +8356,7 @@
     "secret-file-names": {
       "_note": "The project secret store has two names (item 3, 2026-10-25): .secrets from this release, .sensitive-data until every install has moved. data-root.mts owns the list (the installer, init plan and preflight read it); the secret guard ships apart from stack/mcp on the copy route, so it carries the same line inline. A third name, or a change of order (.secrets is found first), is two edits.",
       "owner": {
-        "file": "stack/mcp/data-root.mts",
+        "file": "stack/mcp/data-root/constants.mts",
         "marker": "export const SECRET_FILES: readonly [string, string] = Object.freeze(['.secrets', '.sensitive-data']);"
       },
       "sites": [
@@ -8384,14 +8371,14 @@
       ]
     },
     "close-label-shape": {
-      "_note": "The close-label line shape (a list marker or table cell, bold or underscore marks, any case) the stop contract reads its fixed close labels with. reply-budget.mts, the module communication-reminder loads for the reply check, keeps the same two lines, so a close's field lines leave the budget exactly where the stop contract reads a label. Each hook loads alone, so the shape is copied: a change is two edits.",
+      "_note": "The close-label line shape (a list marker or table cell, bold or underscore marks, any case) the stop contract reads its fixed close labels with. reply-budget-constants.mts, a part of the module communication-reminder loads for the reply check, keeps the same two lines, so a close's field lines leave the budget exactly where the stop contract reads a label. Each hook loads alone, so the shape is copied: a change is two edits.",
       "owner": {
         "file": "stack/hooks/guard-stop-contract-command.mts",
         "marker": "const LABEL_HEAD = String.raw`^[ \\t]*(?:[-*+][ \\t]+|\\d+[.)][ \\t]+|\\|[ \\t]*)?(?:\\*\\*|__)?`;\nconst LABEL_TAIL = String.raw`(?:\\*\\*|__)?[ \\t]*:(?:\\*\\*|__)?[ \\t]*`;"
       },
       "sites": [
         {
-          "file": "stack/hooks/reply-budget.mts",
+          "file": "stack/hooks/reply-budget-constants.mts",
           "marker": "const LABEL_HEAD = String.raw`^[ \\t]*(?:[-*+][ \\t]+|\\d+[.)][ \\t]+|\\|[ \\t]*)?(?:\\*\\*|__)?`;\nconst LABEL_TAIL = String.raw`(?:\\*\\*|__)?[ \\t]*:(?:\\*\\*|__)?[ \\t]*`;"
         }
       ]
@@ -8399,7 +8386,7 @@
     "data-path-setting": {
       "_note": "How a script outside a session reads an ALFRED_CODE_ setting (env, then the project's settings.local.json, settings.json, the account) - data-root.mts's settingFrom, copied but for the type of env into the hooks' layout.mts for the workspace chain (release 2), which cannot require stack/mcp/.",
       "owner": {
-        "file": "stack/mcp/data-root.mts",
+        "file": "stack/mcp/data-root/effects.mts",
         "marker": "export function settingFrom({ env, projectDir, suffix }: { env: NodeJS.ProcessEnv, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: NodeJS.ProcessEnv) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
       },
       "sites": [
@@ -8799,7 +8786,7 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/guard-stop-contract-runs.mts",
+          "file": "stack/hooks/guard-stop-contract-background-constants.mts",
           "marker": "export const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;"
         },
         {
@@ -8822,7 +8809,7 @@
       ]
     },
     "deepest-existing-folder": {
-      "_note": "Audit 2026-12-04 B74-S1: a path that may not exist yet is resolved through its deepest existing folder with the rest re-attached, so a symlinked or 8.3-short parent reads the same as a root that resolved long. Three homes because the config guard's helpers, the preferences hook and layout-plans.mts (loaded by every hook as layout.mts) ship apart. layout-plans.mts realpathOrSelf resolves the full path first, as the others do, then climbs the same way; its one extra step is a non-native realpath attempt before the climb, so its marker is its whole function. The cross-project guard's climb (guard-cross-project-write-roots.mts realish) reads a cache first and writes its state cell, so it differs for a reason and is not a site. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "_note": "Audit 2026-12-04 B74-S1: a path that may not exist yet is resolved through its deepest existing folder with the rest re-attached, so a symlinked or 8.3-short parent reads the same as a root that resolved long. Three homes because the config guard's helpers, the preferences hook and layout-roots.mts (loaded by every hook through layout.mts) ship apart. layout-roots.mts realpathOrSelf resolves the full path first, as the others do, then climbs the same way; its one extra step is a non-native realpath attempt before the climb, so its marker is its whole function. The cross-project guard's climb (guard-cross-project-write-roots.mts realish) reads a cache first and writes its state cell, so it differs for a reason and is not a site. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
       "owner": {
         "file": "stack/hooks/guard-config-protection-helpers.mts",
         "marker": "export const real = (p: string): string => { const abs = path.resolve(p); const rest: string[] = []; for (let dir = abs; ;) { try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ } const up = path.dirname(dir); if (up === dir) return abs; rest.unshift(path.basename(dir)); dir = up; } };"
@@ -8833,7 +8820,7 @@
           "marker": "export function real(p: string): string { let cur = path.resolve(p); const rest = []; for (;;) { try { return path.join(fs.realpathSync.native(cur), ...rest); } catch { /* not there yet: one folder up */ } const up = path.dirname(cur); if (up === cur) return path.resolve(p); rest.unshift(path.basename(cur)); cur = up; } }"
         },
         {
-          "file": "stack/hooks/layout-plans.mts",
+          "file": "stack/hooks/layout-roots.mts",
           "marker": "export function realpathOrSelf(p: string): string { try { return fs.realpathSync.native(p); } catch { /* not there */ } try { return fs.realpathSync(p); } catch { /* not there */ } // Not created yet: its deepest existing folder resolved natively, the rest re-attached (an 8.3 parent kept short // while its project resolved long - 2.1.7, the windows-2025 job). const abs = path.resolve(p); const rest: string[] = []; for (let dir = abs; ;) { const up = path.dirname(dir); if (up === dir) return abs; rest.unshift(path.basename(dir)); dir = up; try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ } } }"
         }
       ]
@@ -8850,7 +8837,7 @@
           "marker": "sessionStartMs = st.birthtimeMs && st.birthtimeMs !== st.ctimeMs ? st.birthtimeMs : 0;"
         },
         {
-          "file": "stack/hooks/guard-ungated-commit-steps-3.mts",
+          "file": "stack/hooks/guard-ungated-commit-places.mts",
           "marker": "return st.birthtimeMs && st.birthtimeMs !== st.ctimeMs ? st.birthtimeMs : 0;"
         }
       ]
@@ -8893,15 +8880,15 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/guard-ungated-commit-steps-1.mts",
+          "file": "stack/hooks/guard-ungated-commit-places.mts",
           "marker": "const name = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
         },
         {
-          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve/scripts/spec-check-effects.mts",
           "marker": "const record = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
         },
         {
-          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-effects.mts",
           "marker": "const record = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
         }
       ]

@@ -13,7 +13,7 @@ import { acct, at, join, scenario } from './install-workspace-fixture.mts';
 import { askText, blockText, isolateHookSuite, scrubbed, verdictOf } from '../scripts/hook-test-env.mts';
 import { POSIX_ONLY } from '../scripts/seed-sandbox.mts';
 import { realLong } from '../scripts/test-paths.mts';
-import { editDenyRule } from '../scripts/install/workspace-steps.mts';
+import { editDenyRule } from '../scripts/install/workspace-access.mts';
 import * as layoutLib from '../stack/hooks/layout.mts';
 
 // The suite's own temp root - TMPDIR, TEMP and TMP for the suite and every guard it spawns, removed after the run - by its long real name.

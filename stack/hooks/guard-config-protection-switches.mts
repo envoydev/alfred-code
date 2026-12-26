@@ -4,24 +4,15 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { layout, prelude, reader, shell } from './guard-config-protection-base.mts';
-import { appliedChange, type Edit, foldCase, HOOKS_OFF_SUFFIX, offListText, real, stripJsonc, type ToolInput } from './guard-config-protection-helpers.mts';
+import { CARRIED_FILES_MAX, CARRIED_FILE_MAX, CLAUDE_DIR, CORE_FALSE_RE, CORE_PLUGIN, DISABLE_ALL_KEY, ENABLED_PLUGINS_KEY, HOOKS_OFF_SUFFIX, PLUGIN_OFF_VERBS, WATCHED_NAMES } from './guard-config-protection-constants.mts';
+import { appliedChange, foldCase, offListText, real, stripJsonc } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
-import type { Hit, Payload, Prelude, Scan, SettingsState, State, Watched, WatchedFile } from './guard-config-protection-types.mts';
+import type { Edit, Hit, Payload, Prelude, Scan, SettingsState, State, ToolInput, Watched, WatchedFile } from './guard-config-protection-types.mts';
 const require = createRequire(import.meta.url);
 
 export const resolveIn = (p: unknown) => path.resolve(guardConfigProtectionState.CWD, guardConfigProtectionState.nativePath(p));
 
-// A filesystem server the user registers (audit 2026-11-03 SYS-02; HK-26 gave the secret guard its read route): the
-// reference server's schemas (@modelcontextprotocol/server-filesystem, src/filesystem/server.ts in
-// github.com/modelcontextprotocol/servers, read 2026-11-03) - `write_file` { path, content } is judged as a Write,
-// `edit_file` { path, edits: [{ oldText, newText }], dryRun } as an edit (each first exact match replaced, lib.ts
-// applyFileEdits; a dry run writes nothing, and an oldText the file does not hold falls back to the fragments, the file
-// tool's rule), `move_file` { source, destination } by what it removes and what it lands, `append_file` { path, content }
-// on the file's current text plus `content` (the whole text it leaves, never `content` alone), and `copy_file` { source,
-// destination } by what it lands (a copy removes nothing, so a source that is a settings file is no removal). Matched by
-// the tool's name under any registration; a relative path is read at the project root and a leading `~` expanded, as the
-// server does (lib.ts validatePath). A field that is no string names no file.
-export const FS_WRITE_TOOL = /^mcp__.+__(?:write_file|edit_file|move_file|append_file|copy_file)$/;
+// The path a filesystem server's field names, read as the server reads it (FS_WRITE_TOOL, -constants.mts).
 export const fsPath = (p: unknown): string | null => {
   if (typeof p !== 'string' || !p.trim()) return null;
   const home = (require('os') as typeof import('os')).homedir();
@@ -52,14 +43,11 @@ export const PROTECTIVE_GUARDS = (() => { try { return [...(prelude as Prelude).
 const RENAMED_HOOKS: Record<string, string> = (prelude && prelude.HOOK_RENAMED) || {};
 export const under = (dir: string, file: string): string | null => { const r = path.relative(dir, file); return r !== '' && !r.startsWith('..') && !path.isAbsolute(r) ? r.split(path.sep).join('/') : null; };
 export const shownAs = (file: string): string => { const r = real(file); const inRoot = under(real(guardConfigProtectionState.ROOT), r); if (inRoot) return inRoot; const inHome = guardConfigProtectionState.HOME_DIR ? under(real(guardConfigProtectionState.HOME_DIR), r) : null; return inHome ? `~/${inHome}` : r; };
-export const accountDir = () => process.env.CLAUDE_CONFIG_DIR || (guardConfigProtectionState.HOME_DIR ? path.join(guardConfigProtectionState.HOME_DIR, '.claude') : '');
-// The names of the files settingsAt watches (judgeSwitch reads them too).
-export const WATCHED_NAMES = { settings: 'settings.json', local: 'settings.local.json', managed: 'managed-settings.json', dropIns: 'managed-settings.d' } as const;
-export const CLAUDE_DIR = '.claude';
-export const VARIABLES_NAME = layout?.VARIABLES_FILE ?? ''; // no layout engine, no variables file watched
+export const accountDir = () => process.env.CLAUDE_CONFIG_DIR || (guardConfigProtectionState.HOME_DIR ? path.join(guardConfigProtectionState.HOME_DIR, CLAUDE_DIR) : '');
+const VARIABLES_NAME = layout?.VARIABLES_FILE ?? ''; // no layout engine, no variables file watched
 // The outside allow list: the key of variables.json and the settings env variable that extends it, as the layout engine spells them.
-export const ALLOW_KEY = layout?.ALLOW_OUTSIDE_KEY || 'AllowWriteOutside';
-export const ALLOW_ENV = layout?.ALLOW_OUTSIDE_ENV || 'ALFRED_CODE_ALLOW_WRITE_OUTSIDE';
+const ALLOW_KEY = layout?.ALLOW_OUTSIDE_KEY || 'AllowWriteOutside';
+const ALLOW_ENV = layout?.ALLOW_OUTSIDE_ENV || 'ALFRED_CODE_ALLOW_WRITE_OUTSIDE';
 const ALLOW_NAMED = new RegExp(`${ALLOW_KEY}|${ALLOW_ENV.replace(/^ALFRED_CODE_/, '')}`, 'i');
 // The data-root variables.json of a checkout, or null when the layout engine is absent.
 const variablesOf = (checkout: string): string | null => { try { return layout ? path.join(checkout, ...layout.dataRootOf(checkout).split('/'), VARIABLES_NAME) : null; } catch { return null; } };
@@ -91,7 +79,7 @@ export function settingsAt(abs: string): WatchedFile | null {
       if (top && foldCase(real(top)) !== foldCase(real(guardConfigProtectionState.ROOT))) {
         add(path.join(top, CLAUDE_DIR, WATCHED_NAMES.settings));
         add(path.join(top, CLAUDE_DIR, WATCHED_NAMES.local));
-        for (const file of layout!.ownVariablesFiles(top)) addVariables(file);
+        for (const file of layout ? layout.ownVariablesFiles(top) : []) addVariables(file);
       }
     } catch { /* no layout engine, or a folder that cannot be resolved: the root's own files are watched above */ }
     const account = accountDir();
@@ -121,7 +109,7 @@ const offEntry = (e: unknown): string => { const n = String(e).trim().toLowerCas
 // and the file stands it down once an entry names it. The installer writes both through its own process on the copy
 // route (`ALFRED_CODE_HOOKS_VIA_PLUGIN=false`), never through a tool this guard judges, so only the model's writes ask.
 const TWIN_GUARDED = [...new Set(['shell-guards', 'file-guards', ...PROTECTIVE_GUARDS, 'guard-cross-project-write'])];
-export const TWIN_RE = new RegExp(`(?:^|[\\\\/"'\\s=])\\.claude[\\\\/]+hooks[\\\\/]+(${TWIN_GUARDED.join('|')})\\.js(?![\\w.-])`, 'gi');
+const TWIN_RE = new RegExp(`(?:^|[\\\\/"'\\s=])\\.claude[\\\\/]+hooks[\\\\/]+(${TWIN_GUARDED.join('|')})\\.js(?![\\w.-])`, 'gi');
 const twinNames = (text: unknown): Set<string> => new Set([...String(text || '').matchAll(TWIN_RE)].map((m) => (m[1] as string).toLowerCase()));
 // Every hook command a settings object wires, whatever the event or matcher (the twin rule's own reading is narrower).
 function wiredTwins(data: { hooks?: unknown } | null | undefined): Set<string> {
@@ -138,20 +126,13 @@ function wiredTwins(data: { hooks?: unknown } | null | undefined): Set<string> {
 // A reinstall or re-enable of the core later in the same command is no switch-off (the
 // update notes' same-version re-release). Ceilings: a scoped `claude plugin marketplace remove` of the core's marketplace,
 // and a dropped key on a route that cannot parse the file it leaves (a fragment, a shell write by name).
-export const CORE_PLUGIN = 'alfred-code';
-// The verbs of `claude plugin <verb>` that switch a plugin off (pluginCliOff, in -landed.mts, reads them).
-export const PLUGIN_OFF_VERBS = new Set(['disable', 'uninstall', 'remove']);
-export const DISABLE_ALL_KEY = 'disableAllHooks';
-export const ENABLED_PLUGINS_KEY = 'enabledPlugins';
 export const isCoreId = (k: unknown): boolean => (String(k).split('@')[0] as string).toLowerCase() === CORE_PLUGIN;
-// The core's key named `false`, by text: `"alfred-code@envoydev": false`, `["alfred-code@envoydev"] = false`, PowerShell's `$false`.
-export const CORE_FALSE_RE = new RegExp(`(?<![\\w-])${CORE_PLUGIN}(?:@[\\w.-]+)?["'\\]\\s]*[:=]\\s*["'$]?false\\b`, 'i');
-// What a settings text switches off - { off: the protective guards its csv names, all: disableAllHooks is true, twins: the
-// guarded hooks it wires a copied twin of, core: enabledPlugins holds the core at false, coreOn: the core keys it holds at
-// true } - read as JSON (a BOM, comments and trailing commas forgiven), or null when it is no object.
 // Mode commands v2: auto-run is the user's typed word, so a write that leaves the variable at 1 is never the model's.
-export const [AUTO_RUN_KEY, AUTO_RUN_DENY] = [layout?.AUTO_RUN_KEY || 'ALFRED_CODE_AUTO_RUN', 'auto-run is turned on by typing /alfred-code:mode:auto-run on, never by a write'];
+export const AUTO_RUN_KEY = layout?.AUTO_RUN_KEY || 'ALFRED_CODE_AUTO_RUN';
 const AUTO_RUN_RE = new RegExp(`${AUTO_RUN_KEY}["'\\\\\\]\\s]*[:=]\\s*["']?1(?![\\w.])`);
+// What a settings text switches off - { off: the protective guards its csv names, all: disableAllHooks is true, twins: the
+// guarded hooks it wires a copied twin of, core: enabledPlugins holds the core at false, coreOn / coreOff: the core keys it holds at
+// true and at false, autoRun: the variable is at 1, allow / allowEnv: the outside folders it lists } - read as JSON (a BOM, comments and trailing commas forgiven), or null when it is no object.
 export function offState(text: unknown): SettingsState | null {
   const src = String(text == null ? '' : text).replace(/^\uFEFF/, '');
   let data = null;
@@ -267,7 +248,7 @@ export function guardOffAppend(abs: string, content: string): Hit | null {
   return guardOffFile({ file_path: abs, content: current + content });
 }
 // What a shell write can carry into a file: each JSON object it holds (a heredoc body, a quoted literal) read as settings,
-// each existing file it names (a copy's source, a script - at most 16, 1MB each; never a settings file itself) read as
+// each existing file it names (a copy's source, a script - at most CARRIED_FILES_MAX, CARRIED_FILE_MAX bytes each; never a settings file itself) read as
 // settings or by name, and the rest of its text by name.
 export function carriedState(command: string, scan: Scan): State {
   const states: State[] = [];
@@ -290,7 +271,7 @@ export function carriedState(command: string, scan: Scan): State {
   const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
   let read = 0;
   for (const m of reader().blankHeredocs(text).matchAll(/'[^']*'|"(?:[^"\\]|\\.)*"|[^\s;&|<>()]+/g)) {
-    if (read >= 16) break;
+    if (read >= CARRIED_FILES_MAX) break;
     const word = reader().unquote(m[0]);
     if (!word || /^-/.test(word) || /[$`*?]/.test(word)) continue;
     let anchor = guardConfigProtectionState.CWD;
@@ -298,7 +279,7 @@ export function carriedState(command: string, scan: Scan): State {
     const abs = path.resolve(anchor, guardConfigProtectionState.nativePath(word.replace(/^~(?=[\\/])/, guardConfigProtectionState.HOME_DIR || '~')));
     let st = null;
     try { st = fs.statSync(abs); } catch { st = null; }
-    if (!st || !st.isFile() || st.size > 1024 * 1024 || settingsAt(abs)) continue;
+    if (!st || !st.isFile() || st.size > CARRIED_FILE_MAX || settingsAt(abs)) continue;
     read += 1;
     states.push(stateOf(readOr(abs)));
   }
@@ -308,7 +289,7 @@ export function carriedState(command: string, scan: Scan): State {
   return { ...merged(states), coreOn: undefined };
 }
 export const isDirAt = (p: string): boolean => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-// The watched paths a landing is compared with: [{ w (folded real path), at (the real path), kind: 'settings' | 'twin' }].
+// The watched paths a landing is compared with: [{ w (folded real path), at (the real path), kind: 'settings' | 'variables' | 'twin' }].
 export function watchList(): Array<{ w: string, at: string, kind: string }> {
   settingsAt(guardConfigProtectionState.ROOT);
   const watched = guardConfigProtectionState.watched as Watched;

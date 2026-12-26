@@ -315,7 +315,7 @@ test('mode texts: the Stop hold stderr and the auto-input note name the run mark
 });
 
 // ---------------------------------------------------------------------------------------------
-// the asks: guard-stop-contract.js PreToolUse AskUserQuestion
+// the asks: guard-stop-contract.js's PreToolUse AskUserQuestion
 // ---------------------------------------------------------------------------------------------
 const ask = (p: Project, sid: string, questions: Question[], extra: Row = {}) => run('guard-stop-contract.js', {
     hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions }, session_id: sid, cwd: p.root, transcript_path: transcript(), ...extra,
@@ -1676,7 +1676,7 @@ test('auto-mode dispatch: the run\'s stamp approves its implementer seats past 8
 });
 
 // ---------------------------------------------------------------------------------------------
-// the window: settings.mts compactWindowSeeds and the writer
+// the window: fresh-session-window.mts compactWindowSeeds and the writer
 // ---------------------------------------------------------------------------------------------
 const CATALOG = environment.env;
 const MODELS = { 'claude-opus-5-5': 1000000, 'claude-haiku-4-5': 200000, 'claude-x-500k': 500000 };

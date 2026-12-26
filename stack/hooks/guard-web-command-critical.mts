@@ -14,9 +14,10 @@ import {
     RISK_PERSISTENCE, RUN_KEY, RUNDLL_URL_HANDLER, SCHTASKS_CREATE, SCHTASKS_PROGRAMS, URL_ARG, WORD_BREAK,
     CLIPBOARD_READERS, DECODER_WORDS, DOWNLOADERS, PROGRAMS, PS_CLIPBOARD_WORDS, WORD_TOKEN,
 } from './guard-web-command-constants.mts';
+import { JAVASCRIPT_URL } from './guard-web-command-form-constants.mts';
 
 // An AppleScript text that drives a shell or the keyboard: encoded, since the script itself is code the guard cannot read to the end.
-export function appleScriptKind(text: string): CriticalKind | null
+function appleScriptKind(text: string): CriticalKind | null
 {
     return OSASCRIPT_DANGER.test(text) ? CRITICAL_KIND.encoded : null;
 }
@@ -29,7 +30,7 @@ export function appleScriptBodies(text: string): string[]
 }
 
 // Each match of a brace list written as its words with spaces, as bash expands it; the rest of the command is unchanged.
-export function expandBraces(command: string): string
+function expandBraces(command: string): string
 {
     return command.replace(BRACE_WORD, (_whole: string, before: string, list: string) => `${before}${list.split(BRACE_SEPARATOR).join(' ')}`);
 }
@@ -58,7 +59,7 @@ function standaloneKind(word: CommandWord): CriticalKind | null
         case PROGRAMS.regsvr32:
             return argv.some((arg) => REGSVR_REMOTE.test(arg)) && argv.some((arg) => HAS_URL.test(arg) || REGSVR_SCRIPTLET.test(arg)) ? encoded : null;
         case PROGRAMS.rundll32:
-            return argv.some((arg) => RUNDLL_URL_HANDLER.test(arg) || HAS_URL.test(arg) || /^javascript:/i.test(arg)) ? encoded : null;
+            return argv.some((arg) => RUNDLL_URL_HANDLER.test(arg) || HAS_URL.test(arg) || JAVASCRIPT_URL.test(arg)) ? encoded : null;
         case PROGRAMS.osascript:
             return appleScriptKind(argv.join(' '));
         case PROGRAMS.certutil:

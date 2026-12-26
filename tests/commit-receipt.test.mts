@@ -311,6 +311,18 @@ const refused = (r: { status: number | null; stderr: string }, dir: string, name
   assert.ok(!fs.existsSync(approvals(dir, name)), `${why}: nothing written`);
 };
 
+test('push: tracked docs under a package are no project of the push, as the guard leaves them out', () => {
+  const { dir, git } = repo({ remote: true });
+  const web = path.join(dir, 'apps', 'web');
+  for (const file of [path.join(web, '.alfred', 'docs', 'plan.md'), path.join(dir, 'apps', 'api', 'main.ts')]) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, forty()); }
+  git('add', '-A'); git('commit', '-qm', 'the api and the docs of web');
+  const env = { CLAUDE_PROJECT_DIR: web };
+  const r = helper(dir, ['push', '--verified', 'the api', '--authorized', 'push it', '--probe', 'npm test 12/12', '--findings', 'none'], { env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(receiptOf(web, 'PUSH-GATE'), /^spec: 1 commit, 1 file going out - apps\/api\/main\.ts$/m);
+  assert.equal(guard(dir, 'git push', env).status, 0, guard(dir, 'git push', env).stderr);
+});
+
 test('W3.1 commit: a MATERIAL or BLOCKER count needs the exact findings label; any other consent is refused', () => {
   const { dir } = repo();
   fs.writeFileSync(path.join(dir, 'a.txt'), forty());

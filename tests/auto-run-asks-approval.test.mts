@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { cpuMs } from './cpu-fixture.mts';
-import { approvalClause } from '../stack/hooks/guard-stop-contract-patterns.mts';
-import { type Question, q, typedAgo, send, reason, answers, kinds, live, assertParked, COMMIT_WHY } from './auto-run-asks-fixture.mts';
+import { approvalClause } from '../stack/hooks/guard-stop-contract-ask.mts';
+import { type Question, q, typedAgo, send, answers, kinds, live, assertParked, COMMIT_WHY } from './auto-run-asks-fixture.mts';
 
 // D1.2, redone (kg-findings re-review): under auto-run a plan, spec or design approval is answered even where its question names a commit after
 // the approve clause. A commit, push, PR or publish consent always parks, whatever its label opens with.

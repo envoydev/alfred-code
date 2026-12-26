@@ -25,23 +25,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commonJsScope, ruleAt } from './copy.mts';
 import { hashItem } from './library.mts';
+import { CHILD_WINS_LINE } from './native-rules-constants.mts';
 import { locateSeed } from './seeds.mts';
-import { entryHash } from './stamp-command.mts';
+import { GENERATED_FILES } from './selection.mts';
+import * as stamp from './stamp-command.mts';
 import { FOLDER, FOLDERS, IGNORE_FILE } from './agent-folders/constants.mts';
 import { folderDir, isStackTextIn } from './agent-folders/plan.mts';
 import { OUTSIDE_WHY } from './nested-constants.mts';
 import { removePath } from './remove-path.mts';
+import { DATA_ROOT_DEFAULT } from '../../stack/mcp/data-root.mts';
+import type { AwarenessState, ClaudeCli, ItemRow, LedgerFiles, Library, Log, PluginRow, ScopedRegistrations, SeedRow, StatusDeps, StatusModule } from './uninstall-types.mts';
+import { relPosix } from '../core/paths.mts';
 
-type Log = (line: string) => void;
-type LedgerFiles = Record<string, string>;
-interface Library { skills?: Record<string, string>; agents?: Record<string, string>; rules?: Record<string, string> }
-interface PluginRow { name: string; marketplace: string; version?: string | undefined; scope?: string | undefined }
-type ClaudeCli = (argv: string[], options: { quiet: boolean; expect: string }) => boolean;
-interface ScopedRegistrations { state?: string; file?: string; servers: Record<string, unknown> }
-// A thing the ledger names: its kind, its name, where it sits and the hash it was written with.
-type ItemRow = [kind: string, name: string, at: string, hash: string];
-interface SeedRow { row: string; at: string; held: string }
-type StatusDeps = NonNullable<Parameters<typeof import('../../stack/hooks/session-status.mts').removeStatus>[1]>;
 const require = createRequire(import.meta.url);
 const ENTRY_FILE = fileURLToPath(new URL('./uninstall.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -69,7 +64,7 @@ export function seedPlan({ projectRoot, files = {}, instructionsKind = 'agents' 
     return seedRows({ projectRoot, files, instructionsKind }).map(({ at, held }) =>
     {
         const have = hashItem(at);
-        return { rel: path.relative(projectRoot, at).split(path.sep).join('/'), state: !have ? 'none' : have === held ? 'unedited' : 'edited' };
+        return { rel: relPosix(projectRoot, at), state: !have ? 'none' : have === held ? 'unedited' : 'edited' };
     }).filter((p) => p.state !== 'none');
 }
 
@@ -95,7 +90,7 @@ export function removeManagedFiles({ claudeDir, skillsDir, agentsDir = path.join
     // Review finding 4: whatever the stamp named, nothing outside its own .claude folder is ever removed -
     // the item must sit directly inside the folder of its kind (a skill directory, a seat or rule file). The one exception
     // is the seed at the project root - that exact file, at the hash the stack wrote.
-    const home: Record<string, string | string[]> = { skill: skillsDir, agent: agentsDir, rule: [path.join(claudeDir, 'rules'), path.join(path.dirname(claudeDir), '.alfred', 'stack', 'rules')],
+    const home: Record<string, string | string[]> = { skill: skillsDir, agent: agentsDir, rule: [path.join(claudeDir, 'rules'), path.join(path.dirname(claudeDir), DATA_ROOT_DEFAULT, 'stack', 'rules')],
         hook: path.join(claudeDir, 'hooks'), file: claudeDir };
     const seedPaths = new Set([...seeds.values()].map((at) => path.resolve(at)));
     const isSeed = (label: string, at: string): boolean => label === 'file' && seedPaths.has(path.resolve(at));
@@ -111,7 +106,7 @@ export function removeManagedFiles({ claudeDir, skillsDir, agentsDir = path.join
         if (have !== hash) { log(`  ${label} ${name}: kept - changed since the stack wrote it, so it is yours`); continue; }
         if (isSeed(label, at) && seed !== 'remove')
         {
-            const rel = path.relative(path.dirname(claudeDir), at).split(path.sep).join('/');
+            const rel = relPosix(path.dirname(claudeDir), at);
             log(seed === 'keep' ? `  ${rel}: kept on your answer - the instruction file the stack seeded, unedited`
                 : `  ${rel}: kept - the instruction file the stack seeded, unedited; it goes only with --instructions-seed remove (/alfred-code:uninstall asks)`);
             continue;
@@ -129,7 +124,7 @@ export function removeManagedFiles({ claudeDir, skillsDir, agentsDir = path.join
     if (!guard(path.join(hooksDir, 'package.json'))) log(`  hooks marker kept: package.json - ${OUTSIDE_WHY}`);
     else if (!left.length) commonJsScope({ dir: hooksDir, stackFiles: [], log });
     else if (isMarker(path.join(hooksDir, 'package.json'))) log(`  hooks marker kept: package.json - it scopes ${left.join(', ')}, left in .claude/hooks as yours`);
-    const stackDirs = ['stack/rules', 'stack'].map((d) => path.join(path.dirname(claudeDir), '.alfred', d));
+    const stackDirs = ['stack/rules', 'stack'].map((d) => path.join(path.dirname(claudeDir), DATA_ROOT_DEFAULT, d));
     for (const dir of [skillsDir, agentsDir, ...['skills', 'agents', 'rules', 'hooks'].map((d) => path.join(claudeDir, d)), ...stackDirs])
     {
         try { if (!fs.readdirSync(dir).length) fs.rmdirSync(dir); } catch { /* absent, or not ours to empty */ }
@@ -195,7 +190,7 @@ export function removeScopedMcp({ mcpAt = {}, readAt, cli, log = () => {}, note 
         {
             const entry = regs.servers[name];
             if (!entry) continue;
-            if (entryHash(entry) !== hash) { log(`  mcp ${name}: kept - the ${scope}-scope registration changed since the stack registered it, so it is yours; if it should go: claude mcp remove ${name} -s ${scope}`); continue; }
+            if (stamp.entryHash(entry) !== hash) { log(`  mcp ${name}: kept - the ${scope}-scope registration changed since the stack registered it, so it is yours; if it should go: claude mcp remove ${name} -s ${scope}`); continue; }
             if (scope === 'user') { printUser(name); continue; }
             if (cli(['mcp', 'remove', name, '-s', 'local'], { quiet: true, expect: 'reported' })) log(`  mcp removed: ${name} (local scope)`);
             else note(`mcp remove failed: ${name} - remove it by hand: claude mcp remove ${name} -s local`);
@@ -206,13 +201,9 @@ export function removeScopedMcp({ mcpAt = {}, readAt, cli, log = () => {}, note 
 // F26 (the 2026-10-28 workspace run): a rule a capture generated is no ledger row - the user may have edited it - so it
 // outlived the uninstall and kept loading the docs it names. One that equals what its generator writes now goes; an
 // edited one, one the generator would no longer write, and one no generator here can rebuild stay, each named.
-// The one member of awareness-state-command.mts (the entry awareness-state.js loads) this file calls.
-interface AwarenessState { composeAwarenessRule(options: { projectRoot: string; docs: string }): { text: string } }
 export function removeGeneratedRules({ claudeDir, projectRoot, sourceDir, docsPath, log }: { claudeDir: string; projectRoot: string; sourceDir: string; docsPath: string; log: Log }): void
 {
-    const { GENERATED_FILES } = require('./selection.mts') as typeof import('./selection.mts');
     // The awareness rule of a root with a child carries the child-wins line; the record that says so may be gone by now.
-    const { CHILD_WINS_LINE } = require('./native-rules-constants.mts') as typeof import('./native-rules-constants.mts');
     const norm = (text: unknown): string => String(text).replace(/\r\n/g, '\n').replace(`${CHILD_WINS_LINE}\n`, '').replace(/\n+$/, '\n');
     const generators: Record<string, () => string | string[] | null | undefined> = {
         // The retired marker's 3.3.0 text (the capture-awareness merge of 2026-10-29 took its doc-shapes section away),
@@ -239,6 +230,15 @@ export function removeGeneratedRules({ claudeDir, projectRoot, sourceDir, docsPa
     try { if (!fs.readdirSync(rulesDir).length) fs.rmdirSync(rulesDir); } catch { /* none, or the user's files are there */ }
 }
 
+// What removeSessionStatus and sweepSessionStatus share: the module that owns every shape, loaded at the call so a load failure is
+// one line of theirs; what it is called with; and the words both print.
+const loadStatus = (): StatusModule => require(path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'session-status.mts')) as StatusModule;
+const statusDeps = (projectRoot: string, dataRoot: string | undefined, deps: StatusDeps): StatusDeps =>
+    ({ env: { CLAUDE_PROJECT_DIR: projectRoot }, uptime: () => 0, ...deps, ...(dataRoot && dataRoot !== DATA_ROOT_DEFAULT ? { dataRoot } : {}) });
+const ending = (n: number): string => (n === 1 ? '' : 's');
+const emptied = (projectRoot: string, folders: string[]): string => (folders.length ? `, and the emptied ${folders.map((p) => relPosix(projectRoot, p)).join(', ')}` : '');
+const excludeLine = (n: number): string => `  .git/info/exclude: ${n} line${ending(n)} the stack added removed (# alfred-code: session-inspector status files); your own lines stay`;
+
 // The session status files session-status.mts writes in every install: `<data root>/state/sessions/status/<id>.json` (the kept
 // data root and the one the hook writes to, no exclude line covers them) and, from an older release, `.claude/session-inspector/status/<id>.json`
 // under the project root and each folder its list names, with the exclude pair it added to the common git dir's
@@ -246,33 +246,31 @@ export function removeGeneratedRules({ claudeDir, projectRoot, sourceDir, docsPa
 // folders it leaves empty and the pairs it added go - session-inspector's own files and the user's exclude lines stay.
 export function removeSessionStatus({ projectRoot, dataRoot, log = () => {}, note = () => {}, deps = {} }: { projectRoot: string; dataRoot?: string | undefined; log?: Log; note?: Log; deps?: StatusDeps }): void
 {
-    let status: typeof import('../../stack/hooks/session-status.mts');
-    try { status = require(path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'session-status.mts')) as typeof import('../../stack/hooks/session-status.mts'); }
+    let status: StatusModule;
+    try { status = loadStatus(); }
     catch (e) { note(`session status: not removed - the module could not be loaded (${(e as Error).message})`); return; }
-    const got = status.removeStatus(projectRoot, { env: { CLAUDE_PROJECT_DIR: projectRoot }, uptime: () => 0, ...deps, ...(dataRoot && dataRoot !== '.alfred' ? { dataRoot } : {}) });
-    const rel = (p: string): string => path.relative(projectRoot, p).split(path.sep).join('/');
-    if (got.files) log(`  session status: ${got.files} file${got.files === 1 ? '' : 's'} removed${got.folders.length ? `, and the emptied ${got.folders.map(rel).join(', ')}` : ''}`);
-    if (got.late) note(`session status: the exclude clean-up was cut short at the time limit (${got.late} folder${got.late === 1 ? '' : 's'} not reached) - run uninstall again to finish it`);
-    if (got.lines) log(`  .git/info/exclude: ${got.lines} line${got.lines === 1 ? '' : 's'} the stack added removed (# alfred-code: session-inspector status files); your own lines stay`);
+    const got = status.removeStatus(projectRoot, statusDeps(projectRoot, dataRoot, deps));
+    if (got.files) log(`  session status: ${got.files} file${ending(got.files)} removed${emptied(projectRoot, got.folders)}`);
+    if (got.late) note(`session status: the exclude clean-up was cut short at the time limit (${got.late} folder${ending(got.late)} not reached) - run uninstall again to finish it`);
+    if (got.lines) log(excludeLine(got.lines));
 }
 
 // The same take, run by the install and the update: the folders an older release wrote go at once, with the session
 // start's 25 h guard - a root file younger than that may belong to a running session, so it stays for the next session
 // start, which sweeps it. Fail-open: a load failure, a throw and a cut-short pass are log lines, never `note()` - a note
-// counts a failure, and the installer's 'step(s) reported a failure' line then skips the whole cascade.
-export function sweepSessionStatus({ projectRoot, dataRoot, log = () => {}, note = () => {}, deps = {} }: { projectRoot: string; dataRoot?: string | undefined; log?: Log; note?: Log; deps?: StatusDeps }): void
+// counts a failure, and the installer's 'step(s) reported a failure' line then skips the whole cascade. So a `note` handed in is not called.
+export function sweepSessionStatus({ projectRoot, dataRoot, log = () => {}, deps = {} }: { projectRoot: string; dataRoot?: string | undefined; log?: Log; note?: Log; deps?: StatusDeps }): void
 {
     try
     {
-        let status: typeof import('../../stack/hooks/session-status.mts');
-        try { status = require(path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'session-status.mts')) as typeof import('../../stack/hooks/session-status.mts'); }
+        let status: StatusModule;
+        try { status = loadStatus(); }
         catch (e) { log(`  session status: not swept - the module could not be loaded (${(e as Error).message}) - the next session start sweeps them`); return; }
-        const got = status.removeStatus(projectRoot, { env: { CLAUDE_PROJECT_DIR: projectRoot }, uptime: () => 0, ...deps, ...(dataRoot && dataRoot !== '.alfred' ? { dataRoot } : {}) }, { rootMinAgeMs: status.SWEEP_ROOT_MIN_AGE_MS });
-        const rel = (p: string): string => path.relative(projectRoot, p).split(path.sep).join('/');
-        if (got.files) log(`  session status: ${got.files} old status file${got.files === 1 ? '' : 's'} removed from the old .claude/session-inspector/status folders${got.folders.length ? `, and the emptied ${got.folders.map(rel).join(', ')}` : ''}`);
-        if (got.lines) log(`  .git/info/exclude: ${got.lines} line${got.lines === 1 ? '' : 's'} the stack added removed (# alfred-code: session-inspector status files); your own lines stay`);
-        if (got.bases) log(`  session status: ${got.bases} old status folder${got.bases === 1 ? '' : 's'} kept - a file under 25 h old may belong to a running session; the next session start removes it`);
-        if (got.late) log(`  session status: the exclude clean-up was cut short at the time limit (${got.late} folder${got.late === 1 ? '' : 's'} not reached) - run /alfred-code:update again to finish it`);
+        const got = status.removeStatus(projectRoot, statusDeps(projectRoot, dataRoot, deps), { rootMinAgeMs: status.SWEEP_ROOT_MIN_AGE_MS });
+        if (got.files) log(`  session status: ${got.files} old status file${ending(got.files)} removed from the old .claude/session-inspector/status folders${emptied(projectRoot, got.folders)}`);
+        if (got.lines) log(excludeLine(got.lines));
+        if (got.bases) log(`  session status: ${got.bases} old status folder${ending(got.bases)} kept - a file under 25 h old may belong to a running session; the next session start removes it`);
+        if (got.late) log(`  session status: the exclude clean-up was cut short at the time limit (${got.late} folder${ending(got.late)} not reached) - run /alfred-code:update again to finish it`);
     }
     catch (e) { log(`  session status: not swept - ${(e as Error).message} - the next session start sweeps them`); }
 }
@@ -321,7 +319,6 @@ if (IS_MAIN)
     (require('../../stack/hooks/hook-prelude.mts') as typeof import('../../stack/hooks/hook-prelude.mts')).blockingStdio();
     const [cmd, root = '.'] = process.argv.slice(2);
     if (cmd !== 'seed') { process.stderr.write('usage: node uninstall.js seed <project root>\n'); process.exit(2); }
-    const stamp = require('./stamp-command.mts') as typeof import('./stamp-command.mts');
     const projectRoot = path.resolve(root);
     const file = stamp.stampFiles({ projectRoot }).read;
     const ledger = file ? stamp.readLedger(file) : null;

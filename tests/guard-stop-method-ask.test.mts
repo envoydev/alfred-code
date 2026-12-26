@@ -5,14 +5,14 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { verdictOf, blockText, askText } from '../scripts/hook-test-env.mts';
-import { present, project, run, ledger, typed, call, say, transcript, stop } from './guard-stop-method-fixture.mts';
+import { present, project, run, ledger, typed, call, say, transcript } from './guard-stop-method-fixture.mts';
 import type { Row, Env, Result } from './guard-stop-method-fixture.mts';
 
 // This file's own id counter, far above the fixture's, so an ask's tool_use_id never meets a transcript row's.
 let n = 1000000;
 
 // 2026-11-10 (the user's report on 2.9.0, task-solve): the user met a stop's ask with a question, and the same ask came
-// back with the answer. While that question is open (guard-stop-contract.js userQuestion), the SAME ask re-sent is denied
+// back with the answer. While that question is open (guard-stop-contract-turn.mts userQuestion), the SAME ask re-sent is denied
 // ONCE per (ask, question) pair - answer in prose and end the turn - and the identical second send goes out (the valve).
 {
     const Q = 'Which follow-up?';

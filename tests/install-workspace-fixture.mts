@@ -3,7 +3,6 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as layoutLib from '../stack/hooks/layout.mts';
 import * as rt from '../scripts/install/runtime.mts';
 import * as selectionLib from '../scripts/install/selection.mts';
 import * as stampLib from '../scripts/install/stamp-command.mts';

@@ -3,10 +3,10 @@
 export type Docs = typeof import('./docs-command.mts');
 export type Layout = typeof import('./layout.mts');
 export type ShellReader = typeof import('./shell-writes.mts');
-export type GitOptions = import('child_process').ExecFileSyncOptionsWithBufferEncoding;
+type GitOptions = import('child_process').ExecFileSyncOptionsWithBufferEncoding;
 // The switchable parts of this hook.
 export type Part = 'block' | 'gate' | 'ask';
-export type ToolEdit = { old_string?: string | undefined, new_string?: string | undefined, oldText?: string | undefined, newText?: string | undefined };
+type ToolEdit = { old_string?: string | undefined, new_string?: string | undefined, oldText?: string | undefined, newText?: string | undefined };
 export type ToolInput = { command?: string | undefined, file_path?: string | undefined, path?: string | undefined, relative_path?: string | undefined, notebook_path?: string | undefined, content?: string | undefined, old_string?: string | undefined, new_string?: string | undefined, edits?: ToolEdit[] | undefined, message?: string | undefined, source?: string | undefined, destination?: string | undefined, dryRun?: boolean | undefined, run_in_background?: boolean | undefined, timeout?: unknown };
 export type HookInput = { session_id?: string | undefined, agent_id?: string | undefined, agent_type?: string | undefined, hook_event_name?: string | undefined, tool_name?: string | undefined, tool_input?: ToolInput | null | undefined, mcpTool?: string | undefined, cwd?: string | undefined, source?: string | undefined, transcript_path?: string | undefined, stop_hook_active?: boolean | undefined, last_assistant_message?: string | undefined, background_tasks?: ({ status?: unknown } | null)[] | undefined };
 export type Snapshot = NonNullable<ReturnType<Docs['snapshot']>>;

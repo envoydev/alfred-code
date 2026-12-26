@@ -1330,7 +1330,7 @@ test('a local install whose .git/info/exclude cannot be read completes, and the 
 
 test('reincludeAdvice asks git for the prefix with a 5 s timeout, and a failure gives no advice', async () =>
 {
-    const { reincludeAdvice } = await import('../scripts/install/alfred-code-layers.mts');
+    const { reincludeAdvice } = await import('../scripts/install/alfred-code-variables.mts');
     const seen: Array<Record<string, unknown>> = [];
     const ctx = (answer: () => string) => ({ projectRoot: '/x', rt: { execCommand: (_bin: string, _argv: string[], opts: Record<string, unknown>) => { seen.push(opts); return answer(); } } }) as never;
     assert.deepStrictEqual(reincludeAdvice(ctx(() => 'sub/\n'), '.alfred', '.gitignore'), { line: '!/sub/.alfred/variables.json', file: '.gitignore' });

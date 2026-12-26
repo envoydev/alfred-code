@@ -4,11 +4,12 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataRoot } from '../../stack/hooks/layout.mts';
+import { writeJson } from '../core/json-write.mts';
 import { DAY_RE, SHA, STORE_PARTS } from './constants.mts';
 import { rowText } from './check.mts';
 import type { Env, WalkAnswers } from './types.mts';
 
-export const emptyAnswers = (): WalkAnswers => ({ stacks: null, leftRows: [], runHere: [] });
+const emptyAnswers = (): WalkAnswers => ({ stacks: null, leftRows: [], runHere: [] });
 
 // The record's file: `<root>/<data root>/state/walk-answers.json`. An absolute ALFRED_CODE_DATA_PATH is kept (the hooks'
 // reading), anything else is `.alfred` under the project root.
@@ -35,11 +36,7 @@ export function readAnswers(root: string, env: Env = process.env): WalkAnswers
 // Writes the whole record: a temp file in the same folder, then a rename, so no reader sees half a file.
 export function writeAnswers(root: string, answers: WalkAnswers, env: Env = process.env): void
 {
-    const file = storeFile(root, env);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const temp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, `${JSON.stringify(answers, null, 2)}\n`);
-    fs.renameSync(temp, file);
+    writeJson(storeFile(root, env), answers);
 }
 
 // The key of one check row (`<file>:<line> <kind>: ...`): the sha1 of `<file> <rest>`, so a moved line is the same row
@@ -55,11 +52,4 @@ export function today(): string
     const now = new Date();
     const pad = (n: number): string => String(n).padStart(2, '0');
     return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
-// A file's text, or null when it cannot be read.
-export function readText(file: string): string | null
-{
-    try { return fs.readFileSync(file, 'utf8'); }
-    catch { return null; }
 }

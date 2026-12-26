@@ -1,19 +1,19 @@
 // docs-write.mts - the section writers: the base meta, the in-place write and the overlay write. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
-import { COMMENT, COVERS, MAX_SECTION_CHARS, STAMP, docLines, globList, keepEol, key, matches, messageOf, norm, overlayOwner, overrideFiles, readMetaAt, safe, shownFrom } from './docs-base.mts';
-import type { Meta, Section, SetResult } from './docs-base.mts';
+import { COMMENT, COVERS, MAX_SECTION_CHARS, STAMP } from './docs-constants.mts';
+import { docLines, globList, keepEol, key, matches, messageOf, norm, overlayOwner, overrideFiles, readMetaAt, safe, shownFrom } from './docs-base.mts';
+import type { Meta, Section, SetResult } from './docs-types.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ensureHeadingAndId, sectionHash, sectionId, spliceSection } from './docs-sections.mts';
 import type { DocsCtx } from './docs-ctx.mts';
-import { branch, branchFiles, branchTip, git, gitVersioned, hasGit, inMainline, isMainline, mainlineRefs, outOfTime } from './docs-repo.mts';
-import { docFiles, fileDomain, findFile, overlayDir, parseRef, relKey } from './docs-versioning.mts';
-import { notOwnedMatch, notOwnedOf, recomputed } from './docs-watch.mts';
+import { branch, branchFiles, branchTip, git, hasGit, inMainline, isMainline, mainlineRefs, outOfTime } from './docs-repo.mts';
+import { fileDomain, findFile, gitVersioned, notOwnedOf, overlayDir, overlayParts, parseRef, recomputed } from './docs-versioning.mts';
+import { notOwnedMatch } from './docs-watch.mts';
 import { parse, sectionOverrides, sections } from './docs-read.mts';
 import { captureStamp } from './docs-files.mts';
 
 export const shown = (ctx: DocsCtx, p: string) => shownFrom(ctx.ROOT, p);
-export const docsRel = (ctx: DocsCtx) => shown(ctx, ctx.DOCS_ROOT);
 
 // What a branch holds, measured from one ref: its fork point (the nearest mainline merge-base), its tip, and the
 // files it committed since. Sound only while the branch has NOT reached mainline - once it has, the merge-base
@@ -54,11 +54,6 @@ export function refreshBaseMeta(ctx: DocsCtx) {
   }
 }
 export const readMeta = (ctx: DocsCtx, name: string) => readMetaAt(path.join(ctx.BRANCHES, name));
-
-// The domain goes first: two domains can hold the same relKey (every domain owns a references/ folder, and a
-// shared topic name there is ordinary), so without it their overrides, bases and conflict markers would land on
-// the same path and the second write would silently erase the first.
-export const overlayParts = (ctx: DocsCtx, file: string, id: string) => [fileDomain(ctx, file), ...relKey(ctx, file).split('/'), `${id}.md`];
 
 // `expect` is the hash of the text the writer was SHOWN (the finish ask hands it over). Two agents that both rewrite
 // one section used to race: the second `set` won silently and the first's text was gone. A mismatch refuses the write
@@ -187,10 +182,6 @@ function writeOverride(ctx: DocsCtx, file: string, sec: string, text: string, b:
   fs.writeFileSync(target, `${norm(text)}\n`);
   writeBaseMeta(ctx, dir, b);
   return { wrote: shown(ctx, target), base: shown(ctx, base) };
-}
-
-export function allSections(ctx: DocsCtx): Section[] {
-  return docFiles(ctx).flatMap((f) => sections(ctx, f));
 }
 
 export const overlayNames = (ctx: DocsCtx): string[] => (fs.existsSync(ctx.BRANCHES) ? fs.readdirSync(ctx.BRANCHES, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : []);

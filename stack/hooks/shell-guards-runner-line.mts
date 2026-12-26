@@ -5,7 +5,8 @@ import { createRequire } from 'node:module';
 import type { GuardResult, Hso, Payload, Prelude, ShellWrites } from './shell-guards-types.mts';
 import { askedReason, blockResult, firstLine, lacksAnswer, ledgerRow, parseOut } from './shell-guards-merge.mts';
 import { isPayload } from './shell-guards-base.mts';
-import { PROTECTIVE, runGuard } from './shell-guards-runner.mts';
+import { CHILD_CLASSES, OWN_READERS, PROTECTIVE, RUNNER_CAP_ROUTE, RUNNER_LINE_ROUTE, RUNNER_LINES_MAX } from './shell-guards-runner-constants.mts';
+import { runGuard } from './shell-guards-runner.mts';
 const require = createRequire(import.meta.url);
 
 // ---- the sensitive runner's line (audit 2026-10-30 HK-01, the BLOCKER) ---------------------------------------------
@@ -19,13 +20,9 @@ const require = createRequire(import.meta.url);
 // where the reader stopped (past the carried-script depth or the scan budget), blocks - judged conservatively past a cap,
 // never let through (final review 2026-10-30, FB: four `-- "true"` calls then `-- "cat .env"` passed).
 
-const OWN_READERS = ['guard-secret-value', 'guard-read-whole-file'];
-const RUNNER_CAP_ROUTE = 'run at most 4 runner calls per command, each at the top level or inside one shell';
-const RUNNER_LINE_ROUTE = "run the line's safe form instead, outside the runner or inside it";
-const CHILD_CLASSES: string[] = ['route', 'critical', 'routine'];
 // The wrap of a block an inner guard raised on a runner line: the inner guard's own class (a missing one reads as routine),
 // and for a route the inner guard's own route, else the line's safe form. The inner guard ran nested, so it parked nothing.
-function childBlockResult(payload: Payload, text: string, guard: string, cls: string | null | undefined, route: string | null | undefined)
+function childBlockResult(payload: Payload, text: string, guard: string, cls: string | null | undefined, route: string | null | undefined): GuardResult
 {
     return blockResult(payload, text, guard, typeof cls === 'string' && CHILD_CLASSES.includes(cls) ? cls : 'routine', route || RUNNER_LINE_ROUTE);
 }
@@ -43,7 +40,6 @@ export function heldLine(result: GuardResult, prelude: Prelude | null): { why: s
         ?? (hso.updatedInput ? `${String(hso.additionalContext || '')}\nRewritten outside the runner, it would run as: ${String(hso.updatedInput.command || '').slice(0, 400)}` : null);
     return why === null ? null : { why, cls: result.verdict?.cls };
 }
-const RUNNER_LINES_MAX = 4;
 export async function runnerResults(stdin: Buffer, guards: string[]): Promise<GuardResult[]>
 {
     let parsed: unknown;
@@ -80,7 +76,7 @@ export async function runnerResults(stdin: Buffer, guards: string[]): Promise<Gu
     for (const line of lines)
     {
         const inner = Buffer.from(JSON.stringify({ ...payload, cwd: line.cwd || payload.cwd, tool_input: { ...toolInput, command: line.text } }));
-        for (const g of OWN_READERS.filter((name) => guards.includes(name)))
+        for (const g of guarded)
         {
             const r = await runGuard(path.join(import.meta.dirname, `${g}.js`), inner, { nested: true });
             const held = heldLine(r, prelude);

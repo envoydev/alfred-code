@@ -34,7 +34,7 @@ test('R124: a typed capture-quality expansion carrying only the prompt reads its
 // What a run hands out goes by its types: the architecture entries where it holds architecture, the code docs where it holds architecture or code.
 test('runKinds goes by the list of types, for both skills and an older record', async () =>
 {
-    const { runKinds, partsMarked } = await import('../stack/hooks/preferences-session-consts.mts');
+    const { runKinds, partsMarked } = await import('../stack/hooks/preferences-session-runs.mts');
     const A = 'architecture-quality', C = 'code-quality', T = 'test-coverage-quality';
     for (const run of ['capture-quality', 'loop-quality'])
         for (const [parts, review, arch] of [[[A], true, true], [[C], true, false], [[T], false, false], [[C, T], true, false], [[A, T], true, true], [undefined, true, true]] as const)

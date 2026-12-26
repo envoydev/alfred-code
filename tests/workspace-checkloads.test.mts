@@ -264,6 +264,10 @@ test('a child settings.local.json env with ANTHROPIC_API_KEY, or CLAUDE_CODE_USE
     assert.ok(why !== undefined, 'the managed drop-in names a skip');
     assert.match(why, /managed-settings\.d.10-team\.json sets env\.GOOGLE_APPLICATION_CREDENTIALS$/);
     for (const s of [bedrock, managed, dropIn]) assert.ok(!s.ran());
+    // Claude Code ignores a hidden drop-in, so a key in one is no reason to skip.
+    const hidden = setup();
+    put(path.join(path.dirname(hidden.managedFile), 'managed-settings.d', '.10-team.json'), { env: { GOOGLE_APPLICATION_CREDENTIALS: '/k.json' } });
+    assert.strictEqual(hidden.check().state, 'clean', 'a hidden drop-in is not read');
     const fine = setup();
     put(path.join(fine.child, '.claude', 'settings.json'), { env: { ALFRED_CODE_SCORING: '1', ANTHROPIC_MODEL: 'x' } });
     assert.strictEqual(fine.check().state, 'clean', 'a key that neither authenticates nor picks a provider is no skip');

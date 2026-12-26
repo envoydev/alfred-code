@@ -23,15 +23,11 @@
 //     2.1.0 the always SKILLS are copies too, adopted the same way; an always SEAT rides the core and
 //     is adopted unless the user denied it.
 
-export { GENERATED_RULES, GENERATED_FILES, RULE_EXCLUDE, HOOK_EXCLUDE } from './selection-constants.mts';
-export { CATEGORY, parseSelection, LOCKED_HOOKS, applySelection, renderPlan, addLines, closeLines, closeSelection, dropLines } from './selection-lines.mts';
+export { GENERATED_RULES, GENERATED_FILES, RULE_EXCLUDE, HOOK_EXCLUDE, LOCKED_HOOKS, FORMER_PLUGINS } from './selection-constants.mts';
+export { CATEGORY, parseSelection, applySelection, renderPlan, addLines, closeLines, closeSelection, dropLines } from './selection-lines.mts';
 export { deriveFromDisk, hasInstall, adoptHooks, adoptAlways, readBack } from './selection-readback.mts';
-export { FORMER_PLUGINS, dropFormerPicks, renamedTo, flushOwed, renameLines, renamePicked, renameDeny } from './selection-renames.mts';
-export { awarenessDocs, instructionFiles, generatedRules, moveGeneratedRules, respellDocsRoot, respellOwnPlan, foreignRefFiles, respellOwnApply, respellRenamed, respellRosterSeats, respellDesktopRows } from './selection-respell.mts';
+export { dropFormerPicks, renamedTo, flushOwed, renameLines, renamePicked, renameDeny } from './selection-renames.mts';
+export { awarenessDocs, instructionFiles, generatedRules, moveGeneratedRules, respellDocsRoot, respellOwnPlan, respellOwnApply, respellRenamed, respellRosterSeats, respellDesktopRows } from './selection-respell.mts';
+export { foreignRefFiles } from './docs.mts';
 export { planInventory, itemScopes, leftOut, droppedEntries, lockedLines } from './selection-inventory.mts';
-export type { PluginRow, FullLists, ClosureLayer, Manifest, StackNames, Dirent, Picked, Renamed, RenameOptions, DenyOptions, Settings, PlanRow, ReadBack } from './selection-types.mts';
-export type { ReadBackOptions } from './selection-readback.mts';
-export type { ItemWord } from './selection-renames.mts';
-export type { Routes, IsOn, Logger, Layer, Lists, Graph, GraphNode, Keys, ItemKind } from './selection-types.mts';
-
-
+export type { ItemWord, Lists, Picked, ReadBack, Routes, Settings } from './selection-types.mts';

@@ -1,69 +1,18 @@
 // quality-run-store.mts - the state file of a quality run, `<data root>/state/quality-runs/<run id>.json`: read, write, sweep, and
-// whether another session still works on it. An engine (HOOK_ENGINES): it imports the layout alone, never the prelude.
-import { spawnSync } from 'node:child_process';
+// whether another session still works on it. An engine (HOOK_ENGINES): it and its parts import the layout alone, never the prelude.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import * as layout from './layout.mts';
 import type { Skill } from './quality-args.mts';
-
-export type UnitState = 'open' | 'done' | 'blocked' | 'skipped';
-export interface Unit { n: number; project: string; root: string; part: string; id: string; state: UnitState; note: string; baseline: string; round: number; leave?: string[]; answers?: string[]; first?: boolean; verdict?: string; verdictAt?: string; verdictBy?: string }
-// The unit in work: the first open one, a runner that goes first before the rest.
-export const inWork = (units: readonly Unit[]): Unit | undefined => [...units].sort((a, b) => Number(Boolean(b.first)) - Number(Boolean(a.first))).find((u) => u.state === 'open');
-// A unit's verdict is the record the commit gate reads. It is of the work as it stood, so a new start takes it away.
-export const VERDICTS: readonly string[] = ['SATISFIED', 'PLATEAU', 'CAPPED'];
-export const unsaid = (unit: Unit): void => { delete unit.verdict; delete unit.verdictAt; delete unit.verdictBy; };
-const ENTRY_FILE = fileURLToPath(new URL('./quality-run.js', import.meta.url));
-export const quoted = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`;
-// A `set` on a unit as one command that runs as printed from any folder.
-const setCall = (run: Run, n: number): string => `cd ${quoted(run.root)} && node ${quoted(ENTRY_FILE)} set ${run.id} ${n}`;
-// The word the report gives goes behind it: no placeholder, which a shell reads as a redirect.
-export const verdictAsk = (run: Run, n: number): string => `${setCall(run, n)} --verdict followed by the word its report gives: ${VERDICTS.join(', ').replace(/, (?=[^,]+$)/, ' or ')}`;
-// Records it on the unit in work of a loop that has started; returns why not, '' where it did. One verdict for one start: a second would
-// move the time the commit gate judges the edits by.
-export function recordVerdict(run: Run, unit: Unit, word: string): string
-{
-    if (run.skill !== 'loop') return '--verdict is a loop\'s: a capture run has none';
-    if (!VERDICTS.includes(word)) return `--verdict takes ${VERDICTS.join(', ').replace(/, (?=[^,]+$)/, ' or ')}`;
-    if (unit.state !== 'open') return `unit ${unit.n} is ${unit.state}: a verdict is recorded on the unit in work`;
-    if (unit !== inWork(run.units)) return `unit ${unit.n} is not the unit in work: unit ${inWork(run.units)?.n} is`;
-    if (!unit.baseline && !unit.round) return `unit ${unit.n} has not started: set --baseline or --round first`;
-    if (unit.verdict) return `unit ${unit.n} has its verdict (${unit.verdict}) already: a new round takes it away - ${setCall(run, unit.n)} --round ${Math.max(unit.round, 1)}`;
-    Object.assign(unit, { verdict: word, verdictAt: new Date().toISOString(), verdictBy: run.session });
-    return '';
-}
-export interface Run
-{
-    id: string; at: string; skill: Skill; root: string; args: string; target: string; staged: boolean;
-    // `commit` is the answer of the session that owns the run; `typedCommit` the last instruction typed for the run, which only a newer
-    // one replaces. It is text for the hand-off line and opens no commit.
-    mode: string; modeSaid: string; commit: '' | 'yes' | 'no'; commitFrom: '' | 'typed' | 'asked'; typedCommit: string;
-    // `opened`: every question of the opening ask is answered. A stored mode is no such sign, since a person can type one with the command.
-    opened: boolean;
-    session: string; transcript: string; released: string; units: Unit[];
-    // The root the run was planned under. A file from before this field is read as the reading root's.
-    home?: string;
-    // Each session that took the run, by `plan` or `resume`: the run a session took last is the one it works on, and of two sessions on
-    // one project the later taker keeps it. `n` is one more than the highest number in any run file of the workspace.
-    takers: Taker[];
-}
-export interface Taker { session: string; at: string; n?: number }
-export type Stamp = Pick<Taker, 'at' | 'n'>;
-// A second session may take a run after 120 minutes with no write. The longest silent stretch with a command running, over this repo's own
-// session transcripts on 2026-12-23, was 59.8 minutes. A question left unanswered can be silent for hours: the run is then taken, and the
-// first session's next `set` is refused.
-export const LIVE_MINUTES = 120;
-const LOCK_STALE_MS = 30000;
-const GUARD_UNNAMED_MS = 4000;
-const AHEAD_MS = 5000;
-const START_SLACK_MS = 2000;
-const SWEEP_MS = 7 * 24 * 60 * 60 * 1000;
-const RUN_FILE = /^\d{8}-\d{6}-[0-9a-f]{4}\.json$/;
+import { LIVE_MINUTES, LOCK_FILE, RUN_FILE, SWEEP_MS } from './quality-run-constants.mts';
+import { clearGuard, ended } from './quality-run-lock.mts';
+import type { Run, Stamp } from './quality-run-types.mts';
 
 export const runsDir = (root: string): string => path.dirname(layout.statePath(root, 'quality-runs', 'x.json'));
+// The one lock of a workspace's run files, in the data of its outermost root.
+export const lockFile = (root: string): string => path.join(runsDir(root), LOCK_FILE);
 export const newRunId = (now: Date): string => `${now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${crypto.randomBytes(2).toString('hex')}`;
 export const sessionId = (env: NodeJS.ProcessEnv = process.env): string => (/^[A-Za-z0-9-]+$/.test(env.CLAUDE_CODE_SESSION_ID ?? '') ? String(env.CLAUDE_CODE_SESSION_ID) : '');
 
@@ -114,99 +63,6 @@ export function runsOf(root: string): { runs: Run[]; broken: string[]; unread: s
     catch (err) { const { code } = err as NodeJS.ErrnoException; if (code !== 'ENOENT') unread = code ?? 'unknown error'; }
     const read = names.map((name) => ({ name, run: readRun(root, name.slice(0, -5)) }));
     return { runs: read.flatMap((r) => (r.run ? [r.run] : [])).sort((a, b) => later(stampOf(b), stampOf(a))), broken: read.filter((r) => !r.run).map((r) => r.name), unread };
-}
-const pause = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
-const ended = (pid: number): boolean => { try { process.kill(pid, 0); return false; } catch (err) { return (err as NodeJS.ErrnoException).code === 'ESRCH'; } };
-// A pid given to another process since: that one started after the file was written. `ps` alone tells a start without a slow shell, so on
-// Windows such a pid holds until the file is old.
-const startsSeen = new Map<string, { at: number; taken: boolean }>();
-function reused(pid: number, written: number): boolean
-{
-    if (process.platform === 'win32' || Date.now() - written < START_SLACK_MS) return false;
-    const key = `${pid}:${written}`;
-    const known = startsSeen.get(key);
-    // Kept a second, whatever `ps` said: a waiting call judges the lock many times a second.
-    if (known && Date.now() - known.at < 1000) return known.taken;
-    const keep = (taken: boolean): boolean => { startsSeen.set(key, { at: Date.now(), taken }); return taken; };
-    // `etime` is [[days-]hours:]minutes:seconds, the same in every locale.
-    const got = /^\s*(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)\s*$/.exec(spawnSync('ps', ['-o', 'etime=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000, windowsHide: true }).stdout ?? '');
-    if (!got) return keep(false);
-    const [days, hours, minutes, seconds] = got.slice(1).map((n) => Number(n ?? 0)) as [number, number, number, number];
-    return keep(Date.now() - (((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000 > written + START_SLACK_MS);
-}
-// No holder: the process is gone or its pid is another's, or the file is older than any call, or dated ahead of the clock.
-const abandoned = (pid: number, written: number): boolean => { const age = Date.now() - written; return (pid > 0 && (ended(pid) || reused(pid, written))) || age > LOCK_STALE_MS || age < -AHEAD_MS; };
-// The lock's text where nobody holds it; null where it stands or cannot be read.
-function staleLock(file: string): string | null
-{
-    try
-    {
-        const text = fs.readFileSync(file, 'utf8');
-        return abandoned(Number.parseInt(text, 10), fs.statSync(file).mtimeMs) ? text : null;
-    }
-    catch { return null; }
-}
-// The guard of a stale lock goes once the process that made it is gone, which the one file in it names; one with no name yet is given a
-// few seconds.
-function clearGuard(guard: string): void
-{
-    try
-    {
-        const [pid] = fs.readdirSync(guard);
-        const written = fs.statSync(guard).mtimeMs;
-        const age = Date.now() - written;
-        if (pid === undefined ? age <= GUARD_UNNAMED_MS && age >= -AHEAD_MS : !abandoned(Number(pid), written)) return;
-        if (pid !== undefined) fs.rmSync(path.join(guard, pid), { force: true });
-        fs.rmdirSync(guard);
-    }
-    catch { /* its owner, or another call, removed it */ }
-}
-// One call at a time takes a stale lock away. Under its guard the lock is judged again, renamed to a name of its own, checked and only
-// then removed, so a lock another call has just made is never taken for the old one.
-function breakLock(file: string): void
-{
-    const guard = `${file}.break`;
-    const mine = path.join(guard, String(process.pid));
-    try { fs.mkdirSync(guard); }
-    catch { return clearGuard(guard); }
-    try
-    {
-        fs.writeFileSync(mine, '');
-        const text = staleLock(file);
-        if (text === null) return;
-        const aside = `${file}.${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`;
-        fs.renameSync(file, aside);
-        if (fs.readFileSync(aside, 'utf8') !== text) fs.linkSync(aside, file);
-        fs.rmSync(aside, { force: true });
-    }
-    catch { /* the next round judges what is there */ }
-    finally { try { fs.rmSync(mine, { force: true }); fs.rmdirSync(guard); } catch { /* aged out by another call */ } }
-}
-// One call at a time reads the runs of a workspace, judges them and writes. Where no lock can be made the call runs without one: the
-// write that follows fails too and says why, and `claim` still reads the others again after its own write.
-export function withLock<T>(root: string, busy: (file: string) => never, work: () => T): T
-{
-    const file = path.join(runsDir(root), 'claim.lock');
-    // The pid says whether the holder lives; the random part parts two calls, so a call removes no lock but its own.
-    const token = `${process.pid} ${crypto.randomBytes(8).toString('hex')}`;
-    const until = Date.now() + LOCK_STALE_MS + 10000;
-    let held = false;
-    try { fs.mkdirSync(path.dirname(file), { recursive: true }); } catch { return work(); }
-    while (!held)
-    {
-        try { fs.writeFileSync(file, token, { flag: 'wx' }); held = true; }
-        catch (err)
-        {
-            const { code } = err as NodeJS.ErrnoException;
-            // Windows answers EPERM for a file that another process is removing.
-            if (code !== 'EEXIST' && !(code === 'EPERM' && process.platform === 'win32')) break;
-            if (staleLock(file) !== null) breakLock(file);
-            if (Date.now() > until) busy(file);
-            pause(20);
-        }
-    }
-    try { return work(); }
-    finally { if (held) try { if (fs.readFileSync(file, 'utf8') === token) fs.rmSync(file, { force: true }); } catch { /* the next call reads it as stale */ } }
 }
 // The run a refusal named to a session: its `resume anyway` takes that one.
 const refusedFile = (root: string, me: string): string => path.join(runsDir(root), `${me}.refused`);
@@ -315,6 +171,13 @@ export function isLive(run: Run, now: number): boolean
     const minutes = lastWrite(run, now);
     return minutes === null || minutes < LIVE_MINUTES;
 }
+// A unit whose folder is gone cannot run. The count of them, for the caller to store.
+export function markGone(run: Run): number
+{
+    const gone = run.units.filter((u) => u.state === 'open' && !fs.existsSync(u.root));
+    for (const unit of gone) { unit.state = 'blocked'; unit.note = 'the project folder is gone'; }
+    return gone.length;
+}
 export function sweep(root: string, now: number): void
 {
     let names: string[] = [];
@@ -322,8 +185,8 @@ export function sweep(root: string, now: number): void
     for (const name of names)
     {
         const file = path.join(runsDir(root), name);
-        if (name === 'claim.lock.break') { clearGuard(file); continue; }
-        // a half-written file names the process that wrote it: with that one gone, nobody finishes it
+        if (name === `${LOCK_FILE}.break`) { clearGuard(file); continue; }
+        // A half-written file names the process that wrote it: with that one gone, nobody finishes it.
         const writer = Number(/(?:^|\.)(\d+)(?:-[0-9a-f]+)?\.tmp$/.exec(name)?.[1] ?? 0);
         try { if ((writer > 0 && ended(writer)) || ((RUN_FILE.test(name) || /\.(?:tmp|refused|at)$/.test(name)) && now - fs.statSync(file).mtimeMs > SWEEP_MS)) fs.rmSync(file, { force: true }); } catch { /* left for the next plan */ }
     }

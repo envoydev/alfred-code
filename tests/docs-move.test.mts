@@ -88,6 +88,19 @@ test('plan: a leftover root holding the project\'s own files moves only the stac
     assert.deepStrictEqual(p.moves, ['ORIENTATION.md', 'architecture/', 'flow/', 'mydomain/']);
 });
 
+// git with autocrlf checks the stack's own file out with CRLF line ends: it is still the stack's.
+test('plan: the stack\'s own .gitignore at the old root goes with the move, checked out with CRLF too', () =>
+{
+    for (const text of [docs.DOCS_IGNORE.git, docs.DOCS_IGNORE.git.replace(/\n/g, '\r\n')])
+    {
+        const p = plan(repo({ ...EXT, 'docs-ext/.gitignore': text }));
+        assert.strictEqual(p.ignoreFile, '.gitignore');
+        assert.deepStrictEqual(p.left, ['README.md', 'guides'], 'it is not named as the project\'s');
+    }
+    const theirs = plan(repo({ ...EXT, 'docs-ext/.gitignore': 'drafts/\n' }));
+    assert.deepStrictEqual([theirs.ignoreFile, theirs.left], [null, ['.gitignore', 'README.md', 'guides']]);
+});
+
 test('plan: a clash keeps the key and names the files', () =>
 {
     const root = repo({ ...EXT, '.alfred/docs/ORIENTATION.md': '# theirs\n' });

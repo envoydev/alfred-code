@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { run } from '../stack/hooks/plan-status-command.mts';
-import { read, exists, flat, skill, description, section, asks } from './flow-skill-prose-fixture.mts';
+import { read, flat, skill, description, section, asks } from './flow-skill-prose-fixture.mts';
 
 const { lintAskTemplates } = lintSkills;
 

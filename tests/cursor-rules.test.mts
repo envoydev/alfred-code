@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { cpuMs } from './cpu-fixture.mts';
 import { mdcText } from '../scripts/install/cursor-rules/text.mts';
-import { RULE_MARKER, hasMarker, descriptionOf } from '../stack/hooks/rules-session-read.mts';
+import { CURSOR_RULE_EXT, CURSOR_RULES_DIR, RULE_MARKER } from '../stack/hooks/rules-session-constants.mts';
+import { hasMarker, descriptionOf } from '../stack/hooks/rules-session-read.mts';
 import * as nativeConstants from '../scripts/install/native-rules-constants.mts';
-import * as hookSide from '../stack/hooks/rules-session-read.mts';
 import { renderStamp, readCursorRules } from '../scripts/install/stamp-command.mts';
 import { RECORD_KEY, REMOVED_WHY } from '../scripts/install/cursor-rules/constants.mts';
 import { cursorRulePlan, isStackCopy, sha256 } from '../scripts/install/cursor-rules/plan.mts';
@@ -144,12 +144,11 @@ test('descriptionOf: a double-quoted value reads every JSON escape, and a bad on
     assert.strictEqual(descriptionOf('---\ndescription: "bad \\q esc"\n---\nB'), 'bad \\q esc');
 });
 
-test('marker: native-rules-constants still exports the same marker and fence', () =>
+test('marker: native-rules-constants still exports the same marker', () =>
 {
     assert.strictEqual(nativeConstants.MARKER, RULE_MARKER);
-    assert.strictEqual(nativeConstants.FRONTMATTER_FENCE, hookSide.FRONTMATTER_FENCE);
-    assert.deepStrictEqual([...hookSide.CURSOR_RULES_DIR], ['.cursor', 'rules']);
-    assert.strictEqual(hookSide.CURSOR_RULE_EXT, '.mdc');
+    assert.deepStrictEqual([...CURSOR_RULES_DIR], ['.cursor', 'rules']);
+    assert.strictEqual(CURSOR_RULE_EXT, '.mdc');
 });
 
 const H1 = 'a'.repeat(64);

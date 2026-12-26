@@ -9,9 +9,10 @@ import { createRequire } from 'node:module';
 import { MAIN_ACTOR, READ, UNKNOWN_INTERPRETER_WRITE, UNKNOWN_SOURCE_WRITE } from './docs-session-constants.mts';
 import { docsOff, gateOf, loadAgent, loadState, saveState, toPosix, unWorktree } from './docs-session-store.mts';
 import { claimed, log, planDirsOf, recordMoved, recordRun, recordWrite, stashMoves } from './docs-session-record.mts';
-import { durableDocFiles, durableOf, isRecomputedRef } from './docs-session-ledger.mts';
-import { anchoredTargets, blockWrite, coveringTargets, isUnknown, pluginStateOnly, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-seats.mts';
-import { blockRow, consultedBy, interpreterPathWords, relative, unattendedRow } from './docs-session-writes.mts';
+import { durableDocFiles, durableOf, isRecomputedRef } from './docs-session-domains.mts';
+import { blockRow, blockWrite, unattendedRow } from './docs-session-block.mts';
+import { anchoredTargets, coveringTargets, interpreterPathWords, isUnknown, pluginStateOnly, relative, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-targets.mts';
+import { consultedBy } from './docs-session-writes.mts';
 const require = createRequire(import.meta.url);
 const MAX_HOLDS = 2;
 const INLINE_CHARS = 3000;
@@ -30,7 +31,7 @@ const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;
 // of the root's own, no such call, no typed row in the tail, a transcript that cannot be read - a hint is never worth a guess.
 const TURN_TAIL_BYTES = 4 * 1024 * 1024;
 const TURN_TOOLS = /^(?:Read|Edit|MultiEdit|Write|NotebookEdit)$/;
-export function singleMemberTurn(input: HookInput, start: string, ignoring: string = ''): string | null {
+function singleMemberTurn(input: HookInput, start: string, ignoring: string = ''): string | null {
   try {
     const file = input.transcript_path;
     if (!layout || typeof layout.memberOf !== 'function' || typeof file !== 'string' || !file) return null;
@@ -92,7 +93,7 @@ export function memberDocsHint(input: HookInput, root: string, docs: Docs): stri
   } catch { return ''; }
 }
 export const deny = (input: HookInput, reason: string, route?: string) => {
-  // The PATH line follows the reason's first SENTENCE (preferences-session.js withPathLine): that sentence is the prompt's
+  // The PATH line follows the reason's first SENTENCE (preferences-session-reply.mts withPathLine): that sentence is the prompt's
   // summary, so it must say what is held and name no path, while the line still comes before the member-relative paths it governs.
   let text = docsSessionState.PATH_LINE ? (require('./preferences-session-command.mts') as PreferencesSession).withPathLine(reason, docsSessionState.PATH_LINE) : reason;
   if (docsSessionState.ENTRY && text.length + 2 + docsSessionState.ENTRY.text.length <= 7000 && claimed()) text += `\n\n${docsSessionState.ENTRY.text}`;

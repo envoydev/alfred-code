@@ -7,9 +7,8 @@ import { cpuMs, hookCpuMs } from './cpu-fixture.mts';
 import { HOOK, live, typedAgo, typedRow, toolResult, toolUse } from './auto-run-asks-fixture.mts';
 import { openRun } from './auto-run-fixture.mts';
 import { asksForQuestions, stopsRun } from '../stack/hooks/guard-stop-contract-credentials.mts';
-import { QUOTED_RE } from '../stack/hooks/guard-stop-contract-closes.mts';
-import { typedQuestion } from '../stack/hooks/guard-stop-contract-runs.mts';
-import { typedWords } from '../stack/hooks/guard-stop-contract-patterns.mts';
+import { QUOTED_RE } from '../stack/hooks/guard-stop-contract-closes-constants.mts';
+import { typedQuestion, typedWords } from '../stack/hooks/guard-stop-contract-typed.mts';
 
 const rows = (name: string, read: (text: string) => boolean, want: boolean, texts: string[]): void =>
 {

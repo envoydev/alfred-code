@@ -4,7 +4,7 @@
 // settings.json), re-points it after a move, and takes it back on a switch, a refusal or a commit of that file (D11).
 //
 // The rule, the place and the file list live once in stack/hooks/layout.mts (docsMemoryDir, docsMemoryRefusal,
-// docsMemoryShare, memoryFiles), so the installer, tools.js and the session start never disagree. Two calls from
+// docsMemoryShare, memoryFiles), so the installer, the capture-preferences tools and the session start never disagree. Two calls from
 // runLayers: `gate` before the settings pass (a refused `--memory docs` is unset there, so ALFRED_CODE_MEMORY keeps its
 // value), and `step` once the docs root and its versioning are final. The row reaches the stamp through
 // `ctx.memoryDirRow` (ledgerOf): the generic carry drops a local-scope row whenever writeSettings returns rows for that
@@ -15,23 +15,13 @@ import path from 'node:path';
 import * as variables from './variables.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import { parseJson, formatOf, stringifyLike } from './json-file.mts';
+import { managedFiles } from './managed-files.mts';
+import { KEY, LOCAL } from './memory-dir-constants.mts';
 import { shown, memoryEnv, copyStep, attributesStep } from './memory-dir-steps.mts';
-import type { MemoryCtx, Env } from './memory-dir-steps.mts';
-export { shown, copyStep, ATTRIBUTES_TEXT, attributesStep, staleTracked, staleLocalStep } from './memory-dir-steps.mts';
-export type { MemoryCtx } from './memory-dir-steps.mts';
-
-type SettingsData = Record<string, unknown>;
-type LocalFile = { state: 'absent' | 'garbage'; data: null; text?: undefined } | { state: 'ok'; data: SettingsData; text: string }
-interface Refusal { why: string; text: string }
-interface Share { member: string; dir: string }
-
-type RowCtx = Pick<MemoryCtx, 'configDir' | 'projectRoot'>;
-
-interface RowDecision { skip?: true; unread?: string; mode?: string; share?: Share | null; refusal?: Refusal }
-type WarnUnignored = (ctx: MemoryCtx, file: string) => void;
-
-const LOCAL = 'settings.local.json';
-const KEY = 'autoMemoryDirectory';
+import type { Env, LocalFile, MemoryCtx, RowCtx, RowDecision, SettingsData, WarnUnignored } from './memory-dir-types.mts';
+import { isPlainObject } from '../core/values.mts';
+export { ATTRIBUTES_TEXT } from './memory-dir-constants.mts';
+export { attributesStep, copyStep, staleLocalStep } from './memory-dir-steps.mts';
 
 // The row names the folder by its place under the main checkout, so a stamp committed with .claude/ vouches for the same
 // row on every teammate's machine (layout.mts memoryRowHash, P3 review finding 1).
@@ -50,7 +40,6 @@ function valueDir(value: unknown, home = os.homedir()): string | null
 }
 const showValue = (value: unknown, root: string): string => { const dir = valueDir(value); return dir ? shown(dir, root) : String(value); };
 
-const isRecord = (value: unknown): value is SettingsData => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 // The local file: { state: 'absent' | 'ok' | 'garbage', data }. An empty one is {} (settings.mts readSettings, the
 // 2026-10-20 ruling); one that cannot be read keeps the last run's row, as garbage does.
 function readLocal(file: string): LocalFile
@@ -66,7 +55,7 @@ function readLocal(file: string): LocalFile
     try
     {
         const data = parseJson(text);
-        return isRecord(data) ? { state: 'ok', data, text } : { state: 'garbage', data: null };
+        return isPlainObject(data) ? { state: 'ok', data, text } : { state: 'garbage', data: null };
     }
     catch { return { state: 'garbage', data: null }; }
 }
@@ -94,11 +83,7 @@ function removeRow(ctx: MemoryCtx, file: string, data: SettingsData, text: strin
 // The managed value, read where Claude Code reads it first: the drop-ins (the last in name order wins), then the file.
 function managedValue(managed: string): string | null
 {
-    const dropDir = path.join(path.dirname(managed), 'managed-settings.d');
-    let drops: string[] = [];
-    try { drops = fs.readdirSync(dropDir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().reverse().map((n) => path.join(dropDir, n)); }
-    catch { /* no drop-in folder */ }
-    for (const file of [...drops, managed])
+    for (const file of managedFiles(managed))
     {
         let data = null;
         try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }

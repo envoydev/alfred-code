@@ -1,12 +1,8 @@
-// guard-data-class-brief.mts - the pure judges of an outside query, and the git and file reads they lean on - the texts a call carries, the tokens that name project code, the rewritten brief.
-// Moved out of guard-data-class-command.mts unchanged (file-splits plan, task A8); its functions include rewriteBrief, judgedTexts, runGit and relativizeTokens.
-import fs from 'fs';
-import { spawnSync } from 'child_process';
+// guard-data-class-brief.mts - the pure judges of an outside query: the texts a call carries, the tokens that name project code, the git arguments that look for them, and the texts of an ask and a refusal.
 import path from 'path';
-import { createRequire } from 'node:module';
-import { CODE_MARKER, CODE_TEXT_MIN_LENGTH, DEADLINE_ENV, DOC_SERVERS, EGRESS_DEADLINE_MS, GIT_FATAL_STATUS, GIT_MAX_BUFFER, GIT_READ_TIMEOUT_MS, HEAD_BYTES, LIST_FILE, MARKER, NAMES_EXCLUDE_GLOBS, NAMES_EXCLUDE_MAGIC, NAME_CANDIDATES_MAX, NAME_MIN_LENGTH, PUBLIC_SET, QUERY_FIELDS, SPLIT, TOKENS_MAX, WINDOWS_ABSOLUTE } from './guard-data-class-pii.mts';
-import type { Alias, EgressFindings, GitResult } from './guard-data-class-types.mts';
-const require = createRequire(import.meta.url);
+import { CODE_MARKER, CODE_TEXT_MIN_LENGTH, DEADLINE_ENV, DOC_SERVERS, EGRESS_DEADLINE_MS, LIST_FILE, MARKER, NAMES_EXCLUDE_GLOBS, NAMES_EXCLUDE_MAGIC, NAME_CANDIDATES_MAX, NAME_MIN_LENGTH, PUBLIC_SET, QUERY_FIELDS, SPLIT, TOKENS_MAX, WINDOWS_ABSOLUTE } from './guard-data-class-constants.mts';
+import type { Alias, EgressFindings } from './guard-data-class-types.mts';
+
 export function serverOf(toolName: unknown): string | null {
   const m = /^mcp__(.+?)__.+$/.exec(String(toolName || ''));
   if (!m) return null;
@@ -212,71 +208,13 @@ export function denyText(route: string, path: string, detail: unknown): string {
   return `Blocked: Read of ${path}: ${what}, and nobody is here to clear it. Work from a synthetic sample, or leave this read to the user.`;
 }
 
-export const elapsedMs = () => Math.round(process.uptime() * 1000);
-
 export function deadlineMs(env: Record<string, string | undefined>): number {
   const raw = String(env[DEADLINE_ENV] || '').trim();
   return /^[1-9]\d*$/.test(raw) ? Number(raw) : EGRESS_DEADLINE_MS;
 }
 
-export function runGit(argv: string[], cwd: string, timeout: number): GitResult {
-  let result;
-  try {
-    // gitSafe sets windowsHide: true on every call.
-    const [command, args, options] = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(argv, { cwd, timeout, maxBuffer: GIT_MAX_BUFFER });
-    const call: [string, string[], import('child_process').SpawnSyncOptionsWithStringEncoding] = [command, args, { ...options, encoding: 'utf8' }];
-    result = spawnSync(...call);
-  } catch {
-    return { kind: 'fail', stdout: '' };
-  }
-  if (result.error) {
-    const kinds: Record<string, string> = { ETIMEDOUT: 'timeout', ENOENT: 'absent' };
-    const code = 'code' in result.error && typeof result.error.code === 'string' ? result.error.code : '';
-    return { kind: kinds[code] || 'fail', stdout: '' };
-  }
-  if (result.status === GIT_FATAL_STATUS) return { kind: 'norepo', stdout: '' };
-  return { kind: 'done', status: result.status, stdout: result.stdout || '' };
-}
-
-export function isTracked(file: string): boolean {
-  const result = runGit(trackedArgv(file), path.dirname(file), GIT_READ_TIMEOUT_MS);
-  return result.kind === 'done' && result.status === 0;
-}
-
-export function readHead(file: string, size: number): string | undefined {
-  let fd;
-  try {
-    fd = fs.openSync(file, 'r');
-    const buffer = Buffer.alloc(Math.min(size, HEAD_BYTES));
-    const count = fs.readSync(fd, buffer, 0, buffer.length, 0);
-    // a UTF-16 mark at the start: Excel's 'Unicode Text' export
-    const utf16 = count > 1 && buffer[0] === 0xff && buffer[1] === 0xfe;
-    return buffer.subarray(0, count).toString(utf16 ? 'utf16le' : 'utf8');
-  } catch {
-    return undefined;
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
-}
-
-export const realOf = (p: string): string => {
-  try {
-    return fs.realpathSync.native(p);
-  } catch {
-    return p;
-  }
-};
-
 export function insideRel(base: string, target: string): string | null {
   const rel = path.relative(base, target);
   if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return null;
   return rel.split(path.sep).join('/');
-}
-
-export function relativeTo(root: string, file: string): string | null {
-  const direct = insideRel(root, file);
-  if (direct !== null) return direct;
-  const realRoot = realOf(root);
-  const lexical = insideRel(realRoot, file);
-  return lexical !== null ? lexical : insideRel(realRoot, realOf(file));
 }

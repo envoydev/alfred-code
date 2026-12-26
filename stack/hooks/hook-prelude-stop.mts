@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Env, Payload, Row, SweepOptions } from './hook-prelude-constants.mts';
+import type { Env, Payload, Row, SweepOptions } from './hook-prelude-types.mts';
+import { readSpan } from './hook-prelude-bytes.mts';
 import { layout } from './hook-prelude-layout.mts';
 import { baseName, envOf } from './hook-prelude-gates.mts';
 
@@ -24,6 +25,8 @@ export function stopMarkerFile(hook: unknown, input: Payload, env?: Env): string
     const part = (s: unknown): string => String(s || '').replace(/[^\w.-]/g, '_').slice(-80);
     return path.join(dir, `alfred-stop-held-${baseName(hook)}-${part(input.hook_event_name)}-${part(input.session_id || 'nosession')}-${part(input.agent_id || 'main')}`);
 }
+// The tail of the transcript searched for a tool call.
+const CALLS_TAIL_BYTES = 2 * 1024 * 1024;
 // opts.workSince (opt-in, the stop contract): a continuation that made a TOOL CALL after this hook's own block is new
 // work, and its close is judged again - the marker is cleared and the cycle reopens (audit 2026-10-11 SD10, session
 // 5e550005: after a prose-ask block the continuation ran an ask, a Skill, an Edit and a check, then closed on a new
@@ -31,11 +34,8 @@ export function stopMarkerFile(hook: unknown, input: Payload, env?: Env): string
 function toolCallSince(transcriptPath: string, sinceMs: number): boolean
 {
     const size = fs.statSync(transcriptPath).size;
-    const from = Math.max(0, size - 2 * 1024 * 1024);
-    const fd = fs.openSync(transcriptPath, 'r');
-    const buf = Buffer.alloc(size - from);
-    try { fs.readSync(fd, buf, 0, buf.length, from); } finally { fs.closeSync(fd); }
-    const lines = buf.toString('utf8').split('\n');
+    const from = Math.max(0, size - CALLS_TAIL_BYTES);
+    const lines = readSpan(transcriptPath, from, size - from).toString('utf8').split('\n');
     for (let i = lines.length - 1; i >= 0; i -= 1)
     {
         const line = lines[i] ?? '';
@@ -121,16 +121,20 @@ export function leavesProject(dir: string, project: string | undefined = process
     }
     catch { return true; }
 }
+// Whether this call makes the pass: the stamp is `everyMs` old or absent, and it takes the new time. Claimed before the pass, so parallel
+// hooks do not all list the dir; a dir that takes no stamp holds none of our state.
+export function claimSweep(stamp: string, everyMs: number, now: number): boolean
+{
+    try { if (now - fs.statSync(stamp).mtimeMs < everyMs) return false; } catch { /* no stamp yet - this call sweeps */ }
+    try { fs.writeFileSync(stamp, ''); const t = new Date(now); fs.utimesSync(stamp, t, t); return true; } catch { return false; }
+}
 export function sweepStale(dir: string, prefix: string, { now = Date.now(), maxAgeMs = STALE_MS, everyMs = SWEEP_EVERY_MS, project = process.env.CLAUDE_PROJECT_DIR, suffix = '' }: SweepOptions = {}): number
 {
     const key = `${dir}\u0000${prefix}`;
     if (!dir || !prefix || sweptStale.has(key)) return 0;
     sweptStale.add(key);
     if (leavesProject(dir, project)) return 0;
-    const stamp = sweepStamp(dir, prefix);
-    try { if (now - fs.statSync(stamp).mtimeMs < everyMs) return 0; } catch { /* no stamp yet - this call sweeps */ }
-    // Claimed before the pass, so parallel hooks do not all list the dir; a dir that takes no stamp holds none of our state.
-    try { fs.writeFileSync(stamp, ''); const t = new Date(now); fs.utimesSync(stamp, t, t); } catch { return 0; }
+    if (!claimSweep(sweepStamp(dir, prefix), everyMs, now)) return 0;
     const deadline = Date.now() + STALE_BUDGET_MS;
     let removed = 0;
     try
@@ -158,9 +162,8 @@ export function capLog(file: string, maxBytes = 1024 * 1024, keepBytes = 256 * 1
     {
         const size = fs.statSync(file).size;
         if (size <= maxBytes) return false;
-        const fd = fs.openSync(file, 'r');
-        const buf = Buffer.alloc(Math.min(keepBytes, size));
-        try { fs.readSync(fd, buf, 0, buf.length, size - buf.length); } finally { fs.closeSync(fd); }
+        const kept = Math.min(keepBytes, size);
+        const buf = readSpan(file, size - kept, kept);
         const nl = buf.indexOf(0x0a);
         fs.writeFileSync(file, nl >= 0 ? buf.subarray(nl + 1) : buf);
         return true;

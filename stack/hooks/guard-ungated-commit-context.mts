@@ -1,8 +1,12 @@
 // guard-ungated-commit-context.mts - the locals of `main` that its lifted functions and runs read, as one type (Rule L of the file-splits plan).
 // A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 // `main` makes one object of this type per call; nothing here is a value.
-import type { AskMatch, BarSet, Call, CommitSet, ForgeAct, ForgeLib, GitSafe, Payload, PublishMatch, Scan, Scope, ShellWrites, GitRead, Parsed, ReviewSnapshot, StagedRead } from './guard-ungated-commit-types.mts';
-import type { readReceipt } from './guard-ungated-commit-steps-4.mts';
+import type { AskMatch, BarSet, Call, CommitMatch, CommitSet, ForgeAct, ForgeLib, GitSafe, Payload, PublishMatch, Scan, Scope, ShellWrites, GitRead, Parsed, ReviewSnapshot, StagedRead, Verdict } from './guard-ungated-commit-types.mts';
+
+/** The name a refusal gives the act that publishes (PUBLISH_VERB). */
+export type PublishVerb = 'merge' | 'git push' | 'a git call that may push' | 'open a change request' | 'publish' | 'branch write' | 'release';
+/** One receipt as the gate read it: the file read, the file a refusal says to write, and the verdict on what it holds. */
+export type ReceiptRead = Verdict & { gate: string, write: string, stale: boolean };
 
 export type UngatedCommitContext = {
   layout: typeof import('./layout.mts') | null;
@@ -17,7 +21,7 @@ export type UngatedCommitContext = {
   calls: Call[];
   bareText: string | null;
   commitCall: Call | undefined;
-  commitMatch: { index: number; call: Call; opaque: boolean; } | { index: number; call: { at: number; stop: number; sub: string; argv: never[]; dirs: {}[]; config: never[]; configEnv: never[]; gitDir: null; workTree: null; opaque: boolean; xargs: boolean; }; opaque: boolean; } | { index: number; call: null; opaque: boolean; } | null;
+  commitMatch: CommitMatch | null;
   publishMatch: PublishMatch | null;
   createsPr: { at: number, act: string } | null;
   createsRelease: string;
@@ -49,9 +53,9 @@ export type UngatedCommitContext = {
   heldByReview: (reviews: ReviewSnapshot[], abs: string, content?: string | Buffer<ArrayBufferLike> | undefined) => boolean;
   _scan: Scan;
   gated: boolean;
-  actOf: (a: ForgeAct) => "merge" | "open a change request" | "publish" | "branch write" | "release";
-  shown: "merge" | "git push" | "a git call that may push" | "open a change request" | "publish" | "branch write" | "release";
-  pushReceiptRead: ReturnType<typeof readReceipt> | null;
+  actOf: (a: ForgeAct) => PublishVerb;
+  shown: PublishVerb;
+  pushReceiptRead: ReceiptRead | null;
   merges: Array<{ m: ForgeAct, at: number | undefined, shown: string }>;
   hiddenChars: { hiddenInLine: (text: unknown, lineNo: number, file: string, bomAllowed: (file: string) => boolean) => string[] } | null;
   scopeCache: Scope | undefined;
@@ -62,7 +66,8 @@ export type UngatedCommitContext = {
   set: BarSet;
   files: number;
   lines: number;
-  c: ReturnType<typeof readReceipt>;
+  /** The COMMIT-GATE receipt of a commit past the trivial bar. */
+  receipt: ReceiptRead;
   head: string;
   envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined;
   SECRET_SHAPE: RegExp;

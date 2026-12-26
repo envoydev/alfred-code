@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { makeSession, line } from './collect-fixture.mts';
 import type { Fixture } from './collect-fixture.mts';
 import { putWorkspace } from './workspace-fixture.mts';
-import { requireQuiet } from '../scripts/collect-stores.mts';
+import { requireQuiet } from '../scripts/collect-stores/io.mts';
 import { attempt, grepBundle, row, run, type ContextJson } from './collect-session-fixture.mts';
 
 test('requireQuiet puts back every env key a module sets or changes on load', (t) =>

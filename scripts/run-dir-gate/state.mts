@@ -9,7 +9,7 @@ import { canon, resolveWord, isUnder, isStrictlyUnder, sepOf, fold, segmentsBelo
 // alone). A malformed entry is left out, which only narrows what passes. Anything else is empty.
 const compiled = (templates: unknown): CompiledTemplate[] => (Array.isArray(templates) ? templates.map(compileTemplate).filter((template): template is CompiledTemplate => template !== null) : []);
 
-export interface FlagTemplates
+interface FlagTemplates
 {
     values: CompiledTemplate[];
     bare: boolean;

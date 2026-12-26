@@ -133,3 +133,18 @@ test('a throw in layout.ownVariablesFiles leaves the root\'s own variables.json 
     assert.match(blockText(run(list('/x', '/y'))), /adds \/y to AllowWriteOutside/, 'the growth is judged on the fallback file, not asked as unreadable');
     assert.strictEqual(verdictOf(run(list('/x'))), 0, 'a write that adds nothing passes');
 });
+
+// Code audit 2026-12-26: a rule longer than one call takes as arguments threw, and every write of the line was dropped.
+test('a Makefile with a very long rule hides no settings write behind it, for the guard alone and the whole entry, on both payloads', () =>
+{
+    const p = project('make-long');
+    p.file('.claude/settings.json', '{}\n');
+    p.file('Makefile', `big: ${'p '.repeat(130_000)}\n\techo made\n`); // more than one call can take as arguments
+    const line = `make all; echo '${offList('guard-catastrophic-rm').trim()}' > .claude/settings.json`;
+    for (const entry of ['guard-config-protection.js', 'shell-guards.js'])
+        for (const [name, extra] of [['a Claude payload', {}], ['a Cursor payload', { cursor_version: '1.7.0' }]] as Array<[string, Record<string, unknown>]>)
+        {
+            const run = hookX(p, entry, { tool_name: 'Bash', tool_input: { command: line }, ...extra });
+            assert.equal(run.status, 2, `${entry}, ${name}: ${run.stdout}`);
+        }
+});

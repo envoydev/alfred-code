@@ -1,4 +1,4 @@
-// The keyed rows of a settings file (install/settings-keys.mts): the stack's keys of `skillOverrides`, ledgered one row a key.
+// The keyed rows of a settings file (install/settings-keys.mts, install/settings-key-rows.mts): the stack's keys of `skillOverrides`, ledgered one row a key.
 // Real files in a temp folder; no installer run.
 import test from 'node:test';
 import assert from 'node:assert';
@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import * as keysModule from '../scripts/install/settings-keys.mts';
+import { keyRow } from '../scripts/install/settings-key-rows.mts';
 import * as settingsModule from '../scripts/install/settings.mts';
 import * as stamp from '../scripts/install/stamp-command.mts';
 import { createReport } from '../scripts/install/report.mts';
@@ -33,7 +34,6 @@ interface SyncArgs
 }
 interface SettingsKeysApi
 {
-    keyRow: (objectPath: string, key: string) => string;
     syncKeys: (args: SyncArgs) => SyncResult;
 }
 interface SettingsApi
@@ -54,7 +54,7 @@ const ON = 'on';
 const sandbox = () => realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'settings-keys-')));
 const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 const sync = (file: string, want: Rows, prior: Rows = {}, extra: Pick<SyncArgs, 'note' | 'report'> = {}): SyncResult => keys.syncKeys({ file, objectPath: OBJECT, want, prior, ...extra });
-const rowOf = (key: string) => keys.keyRow(OBJECT, key);
+const rowOf = (key: string) => keyRow(OBJECT, key);
 const offHash = stamp.valueHash(JSON.stringify(OFF));
 const onHash = stamp.valueHash(JSON.stringify(ON));
 

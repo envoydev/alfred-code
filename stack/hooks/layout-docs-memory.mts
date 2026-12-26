@@ -4,13 +4,14 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { dirKey, holdsRecord, realpathOrSelf } from './layout-plans.mts';
-import type { Env, IgnoreEntry } from './layout-plans.mts';
-import { docsRootOf, localSettingsFile, managedSettingsFile, memoryDirSetting, memoryDirsOf } from './layout-memory.mts';
-import type { MemoryOpts } from './layout-memory.mts';
-import { SWITCH_KEY, csvOf, hooksOffOf, mainCounterpart, readText, variablesOf, workspaceOn } from './layout-variables.mts';
+import { DOCS_MEMORY_REFUSAL, MEMORY_ROW_DEPTH } from './layout-constants.mts';
+import { SWITCH_KEY } from './layout-variables-constants.mts';
+import { dirKey, holdsRecord, realpathOrSelf } from './layout-roots.mts';
+import { docsRootOf, localSettingsFile, managedSettingsFile, memoryDirNamed, memoryDirSetting, memoryDirsOf } from './layout-memory.mts';
+import { readText } from './layout-variables-json.mts';
+import { csvOf, hooksOffOf, mainCounterpart, variablesOf, workspaceOn } from './layout-variables.mts';
 import { isPlainObject, workspaceChain, wsDir, wsRead, wsReal, wsRel } from './layout-chain.mts';
-import type { Member } from './layout-chain.mts';
+import type { Env, IgnoreEntry, Member, MemoryOpts } from './layout-types.mts';
 
 // ---- memory P3: Claude Code's own memory in the docs root (ALFRED_CODE_MEMORY=docs) ----------------------------------
 // The installer (scripts/install/memory-dir.mts), the capture-preferences tools-command.mts and the session start read the place, the setting and the
@@ -21,15 +22,6 @@ export function docsMemoryDir(root: string, { env = process.env }: { env?: Env |
 {
     return realpathOrSelf(path.join(docsRootOf(mainCounterpart(path.resolve(root)) || path.resolve(root), { env }), 'memory'));
 }
-// Why docs mode cannot be written here, verbatim in the installer's `!!` line, the plan line and the validate row.
-export const DOCS_MEMORY_REFUSAL = Object.freeze({
-    symlink: '.claude is a symlink, so Claude Code reads its settings.local.json as the repository\'s',
-    elsewhere: 'this project is below its repository root: Claude Code reads this project\'s .claude/settings.local.json only as a leftover beside the root\'s, for sessions started here, and the root\'s value wins - docs mode is written at a repository root only',
-    tracked: '.claude/settings.local.json is tracked in git, so Claude Code reads it as the repository\'s - untrack it (git rm --cached .claude/settings.local.json, then add it to .gitignore) to allow docs mode',
-    garbage: '.claude/settings.local.json is not valid JSON - fix it, then run /alfred-code:update again',
-    unreadable: '.claude/settings.local.json cannot be read - give it read access, then run /alfred-code:update again',
-    own: '.claude/settings.local.json sets its own autoMemoryDirectory - yours, so it stays',
-});
 // R4 and the plan's two more causes (D2), first match wins: a symlinked `.claude`; a project below its repository root
 // outside Windows (Claude Code reads the root's file, and this one only as a leftover the root's value outranks); the
 // file tracked (`tracked(file)`, the caller's git check, asked whether or not the file is on disk); not a JSON object; an `autoMemoryDirectory` of the user's own -
@@ -53,7 +45,7 @@ export function docsMemoryRefusal(root: string, { wanted, tracked = () => false,
     // Asked before the file is read: one git still indexes after the update removed it is tracked too (D11).
     if (tracked(file)) return refuse('tracked');
     if (!fs.existsSync(file)) return null;
-    // An empty file reads as {} (settings.mts readSettings, the 2026-10-20 ruling); one that cannot be read is no JSON error.
+    // An empty file reads as {} (settings-files.mts readSettings, the 2026-10-20 ruling); one that cannot be read is no JSON error.
     let text;
     try { text = readText(file); } catch { return refuse('unreadable'); }
     if (!text.trim()) return null;
@@ -65,8 +57,7 @@ export function docsMemoryRefusal(root: string, { wanted, tracked = () => false,
     if (ours(value)) return null;
     if (typeof value === 'string' && wanted)
     {
-        const v = value.trim();
-        const dir = /^~[\\/]/.test(v) ? path.join(home, v.slice(2)) : path.isAbsolute(v) ? path.resolve(v) : null;
+        const dir = memoryDirNamed(value, home);
         if (dir && dirKey(dir) === dirKey(wanted)) return null;
     }
     return refuse('own');
@@ -85,7 +76,6 @@ export function memoryRowHash(value: unknown, root: string): string
 // Whether a value is the one a row was recorded for: its absolute form (a row outside the project, or one an earlier
 // build recorded), else any trailing part of it as a place under the project - so a moved folder, a data-root move
 // and another machine's checkout all still read as the stack's.
-const MEMORY_ROW_DEPTH = 12;
 export function memoryRowMatches(value: unknown, hash: unknown): boolean
 {
     if (typeof value !== 'string' || !value.trim() || typeof hash !== 'string' || !hash) return false;

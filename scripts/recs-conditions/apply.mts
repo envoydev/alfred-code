@@ -1,10 +1,9 @@
 import { CONDITION_KEY, CONDITION_LAYER, NOT_RECOMMENDED, WHY_KEY } from './constants.mts';
 import type { LeftOut, RecsWithConditions } from './types.mts';
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+import { isPlainObject } from '../core/values.mts';
 
 // `<by> is enabled`, then the data's own reason for the plugin where it gives one.
-export const leftOutWhy = (by: string, reason?: unknown): string => (typeof reason === 'string' && reason.trim() ? `${by} is enabled and ${reason.trim()}` : `${by} is enabled`);
+const leftOutWhy = (by: string, reason?: unknown): string => (typeof reason === 'string' && reason.trim() ? `${by} is enabled and ${reason.trim()}` : `${by} is enabled`);
 
 // The always-recommended plugins that the data leaves out because a named plugin (any marketplace) is enabled.
 // `enabledKeys` are `name@marketplace` keys; a malformed condition leaves nothing out.
@@ -12,8 +11,8 @@ export function leftOutPlugins(recs: RecsWithConditions | null | undefined, enab
 {
     const conditions = recs?.[CONDITION_KEY];
     const recommended = recs?.always?.[CONDITION_LAYER];
-    const reasons = isRecord(recs?.[WHY_KEY]) ? recs[WHY_KEY] as Record<string, unknown> : {};
-    if (!isRecord(conditions) || !Array.isArray(recommended)) return [];
+    const reasons = isPlainObject(recs?.[WHY_KEY]) ? recs[WHY_KEY] as Record<string, unknown> : {};
+    if (!isPlainObject(conditions) || !Array.isArray(recommended)) return [];
     const out: LeftOut[] = [];
     for (const [name, blockers] of Object.entries(conditions))
     {

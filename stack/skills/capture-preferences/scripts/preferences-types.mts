@@ -75,3 +75,30 @@ export interface SeedEntry
     title: string;
     fields: Record<string, string>;
 }
+export interface EntrySpan
+{
+    heading: string;
+    id: string | null;
+    chars: number;
+}
+// One Scope: glob of an entry, and the doc it stands in.
+export interface ScopeWant
+{
+    doc: PresentDoc;
+    id: string;
+    part: ScopePart;
+}
+export interface DeadScope
+{
+    doc: PresentDoc;
+    id: string;
+    glob: string;
+}
+// The changed files, and whether git could read the base they were asked against.
+export interface ChangedFiles
+{
+    files: string[];
+    baseRead: boolean;
+}
+// What `check` does with one section: its Check: run, its id left to the reader, or a line saying why nothing is run.
+export type CheckStep = { kind: 'run'; id: string; check: Check } | { kind: 'by hand'; id: string } | { kind: 'skipped'; line: string };

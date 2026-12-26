@@ -1,45 +1,11 @@
-// guard-unapproved-dispatch-steps.mts - the module-level types and bounds of guard-unapproved-dispatch-command.mts and the nested functions of its main, lifted to module scope (Rule L of the file-splits plan, task H5).
-// Each function takes the context of one main call first; this part holds no state of its own (the command file runs once per hook process and makes the context per call).
+// guard-unapproved-dispatch-steps.mts - the readings of the dispatch guard: what a brief asks and gets added, and what the approval stamps on disk say.
+// A part of guard-unapproved-dispatch-command.mts. Each function takes the context of one call first; this part holds no state of its own.
 import fs from 'fs';
 import { createRequire } from 'node:module';
 import path from 'path';
-import type { DispatchContext } from './guard-unapproved-dispatch-context.mts';
+import { NAMED_AFTER, REFERENCE_QUESTION, SPENT_SCAN_BYTES, SPENT_SCAN_FILES, STAMP_HEAD, SYMBOL_LEAD, TIMEOUT_SLACK_MS, TYPE_NAME_AFTER, TYPE_QUESTION, WHERE_QUESTION } from './guard-unapproved-dispatch-constants.mts';
+import type { BriefExtra, DispatchContext, PlanListing, PlanRow, Prelude, SpentWaiver, Stamp, ToolInput } from './guard-unapproved-dispatch-context.mts';
 const require = createRequire(import.meta.url);
-
-// The members of the payload this file reads - type literals, so the payload records of hook-prelude.mts and
-// agent-cap.mts take them.
-export type ToolInput = { subagent_type?: unknown; prompt?: unknown; description?: unknown; to?: unknown; model?: unknown };
-export type HookPayload = {
-  tool_name?: string;
-  tool_input?: ToolInput;
-  cwd?: string;
-  session_id?: string;
-  hook_event_name?: string;
-  agent_id?: string;
-  agent_type?: unknown;
-  tool_use_id?: string;
-  transcript_path?: unknown;
-  agent_transcript_path?: string;
-};
-// The modules this file loads inside a try, typed as they are; a member an older copy may lack is tested before its call.
-export type Prelude = typeof import('./hook-prelude.mts');
-export type ApprovalState = NonNullable<ReturnType<Prelude['approvalStamp']>>;
-export type Layout = typeof import('./layout.mts');
-export type PlanListing = ReturnType<Layout['planFiles']>[number];
-export type AgentCap = typeof import('./agent-cap.mts');
-export type CapGate = NonNullable<ReturnType<AgentCap['capGates']>>;
-export type CapCount = ReturnType<AgentCap['count']> & { byName?: boolean };
-export type CapProbe = ReturnType<AgentCap['probeWriter']>;
-export interface Stamp { file: string; first: string; stale: boolean; state: ApprovalState | null | undefined }
-export interface SpentWaiver { file: string; completed: string; folder?: boolean }
-export type PlanRow = { folder: PlanListing; ms: number; size: number } | { file: string; ms: number; size: number; folder?: undefined };
-export type BriefExtra = { prompt?: string };
-// The bounds this hook reads and quotes with: the head of a run marker and of a stamp, a matched question or a
-// Completed: value in a block's text, and the slack between a stamp's time and the ask-timeout marker's.
-export const MARKER_HEAD = 2048;
-const STAMP_HEAD = 4096;
-export const QUOTE_CAP = 80;
-const TIMEOUT_SLACK_MS = 1000;
 
 export const seatOf = (call: ToolInput | undefined): string => String((call && call.subagent_type) || 'general-purpose');
 
@@ -59,20 +25,18 @@ export function changedInput(ctx: DispatchContext, call: ToolInput, extra: Brief
   return entry || Object.keys(extra ?? {}).length ? { ...call, ...extra, ...(entry ? { model: entry.model } : {}) } : null;
 }
 
-export const capProbe = (ctx: DispatchContext, g: CapGate): CapProbe => (ctx.agentCap ? ctx.agentCap.probeWriter(g.root, ctx.payload, path.basename(ctx.ENTRY_FILE)) : () => undefined);
-
-export const capUnjudged = (ctx: DispatchContext, g: CapGate): void => capProbe(ctx, g)('agent-cap-unjudged', 'probe: the agent cap could not take its lock or write its registry - the call passed unjudged');
-
-const TYPE_NAME_AFTER = /^\s+(?:[Tt]he\s+)?(?:named\s+|called\s+)?(?:`[A-Za-z_$][^`\n]*`|[A-Z][\w$]*)/;
-
-export const symbolQuestion = (ctx: DispatchContext, text: string): [string] | null => {
-  for (const m of text.matchAll(ctx.SYMBOL_LEAD)) {
+const symbolLead = (text: string): string | null => {
+  for (const m of text.matchAll(SYMBOL_LEAD)) {
     const rest = text.slice(m.index + m[0].length);
-    const name = rest.match(ctx.NAMED_AFTER) || rest.match(TYPE_NAME_AFTER);
-    if (name) return [m[0] + name[0]];
+    const name = rest.match(NAMED_AFTER) || rest.match(TYPE_NAME_AFTER);
+    if (name) return m[0] + name[0];
   }
   return null;
 };
+
+// The symbol question a brief asks, in the words that ask it; null for a brief that asks none.
+export const symbolQuestion = (brief: string): string | null => symbolLead(brief)
+  ?? (brief.match(REFERENCE_QUESTION) || brief.match(WHERE_QUESTION) || brief.match(TYPE_QUESTION))?.[0] ?? null;
 
 // An allowed dispatch is ANSWERED, never denied (hookSpecificOutput.updatedInput; every other field carried over), so the
 // permission system still rules the call. THE ONE EXIT of an allowed dispatch: the reply carries `changedInput`;
@@ -115,15 +79,16 @@ export function readStamp(ctx: DispatchContext, file: string, planId?: string): 
   }
 }
 
-const SPENT_SCAN_FILES = 50;
-
-const SPENT_SCAN_BYTES = 1024 * 1024;
-
 // PF1 (spec 6): a folder plan spends the waiver through its status.json - a file of at most SPENT_SCAN_BYTES, newer than
 // the stamp, whose read is ok with completedAt set. Listed by layout.planFiles; an older layout.mts copy keeps the flat loop.
-export const planStatusEngine = (ctx: DispatchContext) => { if (ctx.planStatusMod === undefined) { try { ctx.planStatusMod = require('./plan-status-command.mts') as typeof import('./plan-status-command.mts'); } catch { ctx.planStatusMod = null; } } return ctx.planStatusMod; };
+const planStatusEngine = (ctx: DispatchContext) => {
+  if (ctx.planStatusMod === undefined) {
+    try { ctx.planStatusMod = require('./plan-status-command.mts') as typeof import('./plan-status-command.mts'); } catch { ctx.planStatusMod = null; }
+  }
+  return ctx.planStatusMod;
+};
 
-export function folderSpent(ctx: DispatchContext, p: PlanListing, stampMs: number): SpentWaiver | null {
+function folderSpent(ctx: DispatchContext, p: PlanListing, stampMs: number): SpentWaiver | null {
   if (p.dir === null) return null; // a flat plan has no folder whose status.json could spend the waiver
   const status = path.join(p.dir, 'status.json');
   let st;

@@ -203,7 +203,7 @@ for (const scope of ['project', 'local'])
 }
 
 // ---- The new hook modules reach an install: every relative import of an installed hook file finds its file. ----
-const NEW_MODULES = ['auto-approval.mts', 'run-scan.mts', 'run-words.mts', 'run-made.mts', 'run-made-rows.mts', 'run-messages.mts', 'own-lines.mts', 'guard-catastrophic-rm-trees.mts', 'shell-writes-find.mts'];
+const NEW_MODULES = ['auto-approval.mts', 'run-scan.mts', 'run-words.mts', 'run-made.mts', 'run-made-rows.mts', 'run-messages.mts', 'run-made-constants.mts', 'run-made-git.mts', 'run-words-constants.mts', 'own-lines.mts', 'guard-catastrophic-rm-trees.mts', 'shell-writes-find.mts'];
 const HOOK_PICKS = ['guard-stop-contract', 'guard-unapproved-dispatch', 'guard-catastrophic-rm', 'guard-cross-project-write'];
 const hookFiles = (dir: string): string[] => fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((rel) => /\.(?:js|mts)$/.test(rel) && !/\.test\./.test(rel));
 // The modules a file loads at run time, by its relative `from`, `import` and `require` strings. A type-only line is erased

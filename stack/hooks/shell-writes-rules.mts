@@ -1,10 +1,11 @@
 // shell-writes-rules.mts - the write rules (writesOf, sedTargets, psOutTargets, ...) and the git-call finder (gitCallOf, gitCalls).
-// A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
+// A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
 import path from 'node:path';
-import type { Cmd, CommandWord, GitCall, Parsed, PsRow, Redir, WritesOpts, WriteTarget } from './shell-writes-constants.mts';
-import { blankComments, blankHeredocs, isVar, joinContinuations, SED_SCRIPT, SED_SCRIPT_ARG } from './shell-writes-quote.mts';
-import { FOLDS_CASE, parseShell, type Tok } from './shell-writes-walk.mts';
-import type { Cand } from './shell-writes-words.mts';
+import type { Cand, Cmd, CommandWord, GitCall, Parsed, PsRow, Redir, Tok, WritesOpts, WriteTarget } from './shell-writes-types.mts';
+import { COPY_VERBS, FS_CHANGE, GIT_READ_STASH, GIT_VALUE_LONG, IN_PLACE, PS_MOVE, PS_OUT, PS_PATH_PARAMS, PS_REMOVE, PS_VALUE_PARAMS, PS_WRITE, SED_SCRIPT, SED_SCRIPT_ARG, SED_SUFFIX, SHRED_VALUE, WRITE_REDIRS } from './shell-writes-constants.mts';
+import { blankComments, blankHeredocs, isVar, joinContinuations } from './shell-writes-quote.mts';
+import { parseShell } from './shell-writes-walk.mts';
+import { FOLDS_CASE } from './shell-writes-tok.mts';
 import { copyPlan, extractsHere, gitDestinations, gitPathWrites, verbDestinations } from './shell-writes-verbs.mts';
 import { findTargets } from './shell-writes-find.mts';
 
@@ -15,7 +16,6 @@ import { findTargets } from './shell-writes-find.mts';
 // A relative path joined to its base folder. A variable base is joined as written, never through path.join: that would resolve a `..` against
 // the variable's NAME (`$R` + `../.claude/x` gives `.claude/x`), and the guards expand the variable first and normalise after.
 const joinBase = (base: string, rel: string): string => (isVar(base) ? `${base}/${rel}` : path.join(base, rel));
-const GIT_READ_STASH = new Set<string | undefined>(['list', 'show']);
 // Does a git subcommand with these arguments change the checkout? `stash list` / `stash show` and the listing forms of
 // `tag` (bare, -l, -n) are reads - flagging them as writes blocked honest investigation of the other repo.
 export function gitMutates(sub: string | null, argv: string[]): boolean {
@@ -34,14 +34,6 @@ export function gitMutates(sub: string | null, argv: string[]): boolean {
     default: return false;
   }
 }
-// Remove-Item's family deletes (the done gate counts it as a removal, like `rm`); the rest write.
-const PS_REMOVE = new Set(['remove-item', 'ri', 'del', 'erase', 'rd']);
-const PS_WRITE = new Set(['set-content', 'add-content', 'out-file', 'clear-content', 'new-item', 'ni', ...PS_REMOVE, 'move-item', 'mi', 'move',
-  'copy-item', 'cpi', 'copy', 'rename-item', 'rni', 'ren']);
-const PS_PATH_PARAMS = new Set(['path', 'literalpath', 'lp', 'pspath', 'filepath', 'destination']);
-export const PS_VALUE_PARAMS = new Set(['value', 'encoding', 'itemtype', 'type', 'filter', 'include', 'exclude', 'stream', 'credential',
-  'delimiter', 'width', 'inputobject', 'newname', 'name', 'target', 'erroraction', 'ea', 'warningaction', 'wa', 'informationaction',
-  'ia', 'errorvariable', 'ev', 'warningvariable', 'wv', 'outvariable', 'ov', 'outbuffer', 'ob', 'pipelinevariable', 'pv']);
 // The paths one PowerShell write names: every -Path-like value and every positional argument.
 function psTargets(words: string[]): string[] {
   const out: string[] = [];
@@ -63,8 +55,7 @@ function psTargets(words: string[]): string[] {
   }
   return out;
 }
-// Move-Item and Rename-Item take their SOURCE away as `mv` does: the -Path-like value, else the first positional word (a destination or a new name is no source).
-const PS_MOVE = new Set(['move-item', 'mi', 'move', 'rename-item', 'rni', 'ren']);
+// The source a PowerShell move or rename takes away (PS_MOVE).
 function psSource(words: string[]): string | undefined {  // the word as written; the caller splits a comma list
   let first: string | undefined;
   for (let i = 0; i < words.length; i += 1) {
@@ -80,25 +71,10 @@ function psSource(words: string[]): string | undefined {  // the word as written
   }
   return first;
 }
-// PowerShell's own twins of `tee`, `curl -o`, `unzip -d` and tar's created archive (hooks audit 2026-11-29
-// B14-RG1: each passed every guard while its Bash twin was judged). Per cmdlet: `out`, the parameters and aliases
-// naming what it writes; `values`, its other parameters that take a value; `at`, the position the written path
-// takes when no parameter names it (-1: none), one lower for each parameter of `before` the call names - an
-// earlier positional one, or Tee-Object's -Variable, whose parameter set writes no file (each cmdlet's page on
-// learn.microsoft.com, read 2026-11-29). A parameter is matched by its full name or an alias, as psTargets does.
-const PS_TEE = Object.freeze({ out: ['filepath', 'path', 'literalpath', 'pspath', 'lp'], values: ['variable'], at: 0,
-  before: ['variable'], what: 'a `tee` write' });
-const PS_FETCH = Object.freeze({ out: ['outfile'], values: [], at: -1, before: [],
-  what: 'a download, extract or patch destination' });
-const PS_COMPRESS = Object.freeze({ out: ['destinationpath'], values: ['path', 'literalpath', 'pspath', 'compressionlevel'],
-  at: 1, before: ['path', 'literalpath', 'pspath'], what: 'a download, extract or patch destination' });
-const PS_EXPAND = Object.freeze({ ...PS_COMPRESS, extracts: true });
-const PS_OUT = new Map<string, PsRow>([['tee-object', PS_TEE], ['invoke-webrequest', PS_FETCH], ['iwr', PS_FETCH],
-  ['invoke-restmethod', PS_FETCH], ['irm', PS_FETCH], ['compress-archive', PS_COMPRESS], ['expand-archive', PS_EXPAND]]);
-// The paths one of those cmdlets writes: each value its `out` parameters name, else the word at its position.
+// The paths a cmdlet of PS_OUT writes: each value its `out` parameters name, else the word at its position.
 function psOutTargets(row: PsRow, words: string[]): string[] {
   const out: string[] = [];
-  const positional = [];
+  const positional: string[] = [];
   let at = row.at;
   for (let i = 0; i < words.length; i += 1) {
     const w = words[i];
@@ -116,25 +92,19 @@ function psOutTargets(row: PsRow, words: string[]): string[] {
   if (!out.length && at >= 0 && positional[at]) out.push(positional[at] as string);
   return out;
 }
-// unlink, shred and the trash CLIs remove a file like rm (E1-2c): each operand is a target. shred's -n / -s values are counts.
-const FS_CHANGE = new Set(['rm', 'rmdir', 'mkdir', 'touch', 'truncate', 'chmod', 'chown', 'rimraf', 'unlink', 'shred', 'trash', 'trash-put']);
-const SHRED_VALUE = new Set(['-n', '--iterations', '-s', '--size']);
-const COPY_VERBS = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
-const IN_PLACE = /^-[A-Za-z]*i(?![A-Za-z0-9_])/;
 // sed's own argument grammar (GNU and BSD): which words are its in-place TARGETS. The script is the first operand unless
 // -e / -f (or --expression / --file) name it, so every other operand is a file, whatever its text looks like - reading
 // the script by its SHAPE missed `/a/d;/b/d` and `/x/s/a/b/` and blocked 27 of 47 cross-project writes as an
 // out-of-project path (hooks review 2026-10-16). `-i` / `-I` end their flag word (the rest is the backup suffix:
 // `-i.bak`, `-ie`); a bare one takes the next word as BSD's suffix only when it is one (`''`, `.bak`), so GNU's
 // `sed -i 's/a/b/' f` keeps its script. `--` ends the options.
-const SED_SUFFIX = /^(?:\.[\w.~-]*)?$/;
 function sedTargets(argv: string[]): string[] {
   let inPlace = false;
   let scripted = false;
-  const operands = [];
+  const operands: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
-    if (a === '--') { operands.push(...argv.slice(i + 1)); break; }
+    if (a === '--') { for (const item of argv.slice(i + 1)) operands.push(item); break; }
     if (a.startsWith('--')) {
       const m = /^--([a-z-]+)(=?)/.exec(a) || ['', '', ''];
       if (m[1] === 'in-place') inPlace = true;
@@ -153,7 +123,6 @@ function sedTargets(argv: string[]): string[] {
   }
   return inPlace ? (scripted ? operands : operands.slice(1)) : [];
 }
-const WRITE_REDIRS = new Set(['>', '>>', '>|', '&>', '&>>', '<>']);
 // `>&word` is `&>word` unless the word is a descriptor (`>&2`, `>&-`).
 export const isFileRedir = (r: Redir): r is Redir & { target: Tok } => !!r.target && (WRITE_REDIRS.has(r.op) || (r.op === '>&' && !/^(?:\d+|-)$/.test(r.target.raw)));
 // The target words of one command word, as { raw, index, what, verb, argv }: `raw` dequoted, `index` where the command
@@ -271,7 +240,6 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
 // `$C`, `$(...)`, a backtick, a brace), argv (the dequoted words after the subcommand), args (their tokens), dirs (-C
 // values, in order), config (-c values), configEnv, gitDir, workTree, via (the wrapper before git), xargs (one of the
 // wrappers is `xargs`, so the subcommand can be its input's) }.
-const GIT_VALUE_LONG = new Set(['--git-dir', '--work-tree', '--namespace', '--super-prefix']);
 export function gitCallOf(cmd: Cmd, c: Cand): GitCall {
   const w = c.args;
   const argv = c.argv;
@@ -311,10 +279,10 @@ export function gitCallOf(cmd: Cmd, c: Cand): GitCall {
   return call;
 }
 // Every git call of a command, in order. `text` is parsed the way scanShell parses it (heredoc bodies and comments
-// blanked); `P` reuses a parse. The text may carry scripts appended after it (`withCarried` in shell-writes.mts's gitText).
+// blanked); `P` reuses a parse. The text may carry scripts appended after it (`withCarried` of shell-writes-git-text.mts).
 export function gitCalls(text: unknown, P?: Parsed | null): GitCall[] {
   const parsed = P || parseShell(joinContinuations(blankComments(blankHeredocs(String(text || '')))));
-  const out = [];
+  const out: GitCall[] = [];
   for (const cmd of parsed.cmds) for (const c of cmd.cands) if (c.name === 'git') out.push(gitCallOf(cmd, c));
   return out.sort((a, b) => a.at - b.at);
 }
@@ -322,7 +290,7 @@ export function gitCalls(text: unknown, P?: Parsed | null): GitCall[] {
 // verb (the commit guard's `gh pr merge`).
 export function commandWords(text: unknown, P?: Parsed | null): CommandWord[] {
   const parsed = P || parseShell(joinContinuations(blankComments(blankHeredocs(String(text || '')))));
-  const out = [];
+  const out: CommandWord[] = [];
   for (const cmd of parsed.cmds) for (const c of cmd.cands) out.push({ at: (cmd.words[c.at] as Tok).s, name: c.name, argv: c.argv, via: c.via, chain: c.chain, cmd, cand: c });
   return out.sort((a, b) => a.at - b.at);
 }

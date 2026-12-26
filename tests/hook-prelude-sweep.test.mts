@@ -305,11 +305,11 @@ test('blockingStdio: every entry that writes and calls process.exit makes stdio 
 {
     const ROOT = path.join(import.meta.dirname, '..');
     const exempt = (rel: string) => /\.test\.(js|mts)$/.test(rel) || /^stack\/mcp\//.test(rel) || /^scripts\/fixtures\//.test(rel)
-        || rel === 'scripts/seed-sandbox.mts' || rel === 'stack/hooks/hook-prelude.mts'
+        || rel === 'scripts/seed-sandbox/stub-sources.mts' || rel === 'stack/hooks/hook-prelude.mts'
         // its entry, analyze-usage-command.mts, makes stdio blocking before it calls run(); update-preflight-command.mts
-        // does the same before its flags are read through update-preflight-io.mts
-        // the two Stop parts that write and exit run inside guard-stop-contract-command.mts, which loads the prelude before it calls them; the other parts (steps-1..6, stop-1) write or exit nowhere past that load, so none needs the exemption
-        || rel === 'scripts/analyze-usage/run.mts' || rel === 'scripts/update-preflight-io.mts' || /^stack\/hooks\/guard-stop-contract-stop-[23]\.mts$/.test(rel)
+        // does the same before its flags are read through update-preflight/effects.mts
+        // the two Stop parts that write and exit run inside guard-stop-contract-command.mts, which loads the prelude before it calls them; every other part that writes and exits names the prelude itself, so none needs the exemption
+        || rel === 'scripts/analyze-usage/run.mts' || rel === 'scripts/update-preflight/effects.mts' || /^stack\/hooks\/guard-stop-contract-stop-[23]\.mts$/.test(rel)
         // the parts of the secret guard's main run inside guard-secret-value-command.mts, which loads the prelude before it calls any of them
         || /^stack\/hooks\/guard-secret-value-steps(?:-2)?\.mts$/.test(rel)
         // the entry steps of the fresh-session start guard run inside guard-fresh-session-start-command.mts, which loads the prelude at load time before it calls any of them

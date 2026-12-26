@@ -9,8 +9,9 @@ import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { autoStamp, openRun } from './auto-run-fixture.mts';
 import { decision, project, q, reason, typedAgo } from './auto-run-asks-fixture.mts';
-import { namesSeats, SEAT_LABELS, takenBack } from '../stack/hooks/auto-approval.mts';
-import { emptyStatus } from '../stack/hooks/plan-status-store.mts';
+import { SEAT_LABELS } from '../stack/hooks/auto-approval-constants.mts';
+import { namesSeats, takenBack } from '../stack/hooks/auto-approval-words.mts';
+import { emptyStatus } from '../stack/hooks/plan-status-shape.mts';
 isolateHookSuite({ ownTmp: true });
 
 const ASK_HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');

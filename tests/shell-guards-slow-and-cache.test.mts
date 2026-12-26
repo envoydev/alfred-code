@@ -7,8 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { blockText } from '../scripts/hook-test-env.mts';
-import { repo } from './docs-fixture.mts';
-import { require, HOOKS, DISPATCH, shell, TMP, git, project, PLUGIN_ROOT, run, bashPayload, ledgerRows, r, own } from './shell-guards-fixture.mts';
+import { HOOKS, DISPATCH, shell, TMP, git, project, PLUGIN_ROOT, run, bashPayload, ledgerRows, r } from './shell-guards-fixture.mts';
 
 // ---------------------------------------------------------------------------------------------
 // audit 2026-10-14 HK15: 86 dispatcher runs took 1s or more in a week (max 12,086ms) and no row named the guard that

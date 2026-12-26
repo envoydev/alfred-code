@@ -1,13 +1,11 @@
 // small formatting and value helpers shared by the report code.
 
 import { PEM_PRIVATE_G, SECRET_SHAPE_G } from './constants.mts';
-import type { Block, ToolUseBlock } from './types.mts';
+import type { Block, Dict, ToolUseBlock } from './types.mts';
 
 export const errCode = (e: unknown): unknown => (e instanceof Error && 'code' in e ? e.code : undefined);
 export const errMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 export const isToolUse = (c: Block): c is ToolUseBlock => c.type === 'tool_use';
-
-// ---------- small helpers ----------
 
 export const fmt = (n: number | null | undefined): string => {
   if (n == null) return '-';
@@ -29,7 +27,8 @@ export const maskSecrets = (s: unknown): string => String(s == null ? '' : s)
   .replace(SECRET_SHAPE_G, (m) => `<redacted credential (${m.length} chars)>`)
   .replace(PEM_PRIVATE_G, '<redacted PEM private key>');
 
-// ---------- the Conformance section: each claim the stack makes, graded by conformance.mts ----------
-// The verdict cites these rows; it never recounts them. One parse of the session, its seats and the state the claims
-// read (data/ beside the transcript, else --data-root), graded against meta/conformance.json and every expect.json.
+// One markdown table cell: masked, on one line, its pipes escaped.
 export const cell = (s: unknown): string => maskSecrets(String(s)).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+// `<name>×<count>` pairs, the largest count first, at most `limit` of them.
+export const countsText = (by: Dict<number>, limit = Infinity, separator = ' '): string => Object.entries(by)
+  .sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name, n]) => `${name}×${n}`).join(separator);

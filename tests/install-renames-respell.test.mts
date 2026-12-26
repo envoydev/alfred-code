@@ -7,7 +7,7 @@ import test from 'node:test';
 import { loadManifest } from '../scripts/install/manifest.mts';
 import * as selection from '../scripts/install/selection.mts';
 import { present } from '../scripts/seed-sandbox.mts';
-import { ROOT, RENAMED, write, skill, V13_CLAUDE_MD, CAPABILITIES_RULE } from './install-renames-fixture.mts';
+import { ROOT, RENAMED, write, V13_CLAUDE_MD, CAPABILITIES_RULE } from './install-renames-fixture.mts';
 
 const V13_CLAUDE_MD_NOW = [
     '   /capture-awareness architecture, /capture-awareness project-code-style, /capture-awareness ONLY',

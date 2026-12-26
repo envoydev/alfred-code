@@ -1,9 +1,9 @@
 // The ledger half of a write: the wirings and env rows the run manages.
 import { valueHash } from './stamp-command.mts';
-import { plain } from './settings-shape.mts';
 import { fileOf, hookCommand } from './settings-hooks.mts';
 import type { HookSpecRow, HookSpecParts, Settings, Env, Migrations, Rows, Log } from './settings-types.mts';
 import { isStackKey } from './settings-env.mts';
+import { isPlainObject } from '../core/values.mts';
 
 // --- R10 THE LEDGER ------------------------------------------------------------------------------
 // What this run MANAGES in the settings files, recorded in the stamp (`managed-env`, `managed-deny`,
@@ -18,7 +18,7 @@ const wiringId = (event: string, matcher: string, command: string): string => va
 export function wiringsOf(hooks: unknown): { event: string, hook: string, id: string }[]
 {
     const out = [];
-    for (const [event, entries] of Object.entries(plain(hooks) ? hooks : {}))
+    for (const [event, entries] of Object.entries(isPlainObject(hooks) ? hooks : {}))
         for (const entry of Array.isArray(entries) ? entries : [])
             for (const h of entry && Array.isArray(entry.hooks) ? entry.hooks : [])
                 if (h && typeof h.command === 'string')
@@ -49,7 +49,7 @@ export function releaseWirings(specs: HookSpecRow[] | null | undefined): Set<str
 export function unwireIds(data: Settings, ids: Set<string>): { event: string, hook: string }[]
 {
     const gone: { event: string, hook: string }[] = [];
-    if (!ids.size || !plain(data.hooks)) return gone;
+    if (!ids.size || !isPlainObject(data.hooks)) return gone;
     for (const [event, entries] of Object.entries(data.hooks))
     {
         if (!Array.isArray(entries)) continue;

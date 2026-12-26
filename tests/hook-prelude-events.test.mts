@@ -85,7 +85,7 @@ test('the engine\'s mode-flag pattern is the prelude\'s', async () =>
     assert.strictEqual(String(MODE_FLAG_RE), String(MODE_LIKE_RE));
 });
 
-// the old spelling's half lives in install-renames.test.mts, the test home allowed to spell it
+// the old spelling's half lives in install-renames-quality-respell.test.mts, the test home allowed to spell it
 test('an older copy\'s coverage loop is a review skill of its own kind', () => {
     const { reviewKind, REVIEW_SKILL } = prelude;
     assert.strictEqual(reviewKind('loop-test-coverage-quality'), 'loop-test-coverage-quality'); // legacy

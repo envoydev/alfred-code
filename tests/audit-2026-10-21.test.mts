@@ -142,7 +142,7 @@ test('commands T2-09: status prints the Environment rows from meta/environment.j
     for (const row of JSON.parse(read('meta/environment.json')).env) assert.doesNotMatch(t, new RegExp(`^\\| ${row.key} \\|`, 'm'), `${row.key} is copied`);
     assert.doesNotMatch(t, /^\| autoMemoryEnabled \|/m);
     assert.doesNotMatch(t, /^\| CONTEXT7_API_KEY \(account env\) \|/m);
-    assert.match(read('scripts/status-tables-report.mts'), /'meta', 'environment\.json'/);
+    assert.match(read('scripts/status-tables/report.mts'), /'meta', 'environment\.json'/);
 });
 
 // commands T2-13: validate's step 2 carried a near-verbatim copy of init's stack-marker list, a second home that drifts.

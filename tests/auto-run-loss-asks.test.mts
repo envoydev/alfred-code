@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { autoStamp } from './auto-run-fixture.mts';
 import { decision, project, q, reason, send, typedAgo, typedRow } from './auto-run-asks-fixture.mts';
-import { recommendsLoss } from '../stack/hooks/guard-stop-contract-patterns.mts';
+import { recommendsLoss } from '../stack/hooks/guard-stop-contract-loss.mts';
 
 let n = 0;
 function verdict(question: string, label: string, description = 'd', words = ''): unknown

@@ -63,7 +63,7 @@ test('an abbreviated --worktree writes the tree', () => {
 // `cd <root> && git restore src/a.cs` gives a plain target (no -C, so judged where the shell stands); the two read-only judges read it as a write.
 test('a cd then a bare restore is a write to the read-only judges', async () => {
   const ticks = await import('../stack/hooks/guard-fresh-session-start-ticks.mts');
-  const steps = await import('../stack/hooks/guard-stop-contract-steps-1.mts');
+  const steps = await import('../stack/hooks/guard-stop-contract-work.mts');
   const command = `cd ${TMP} && git restore src/a.cs`;
   assert.deepStrictEqual(targets(command), ['src/a.cs']);
   assert.strictEqual(ticks.writesNothing(command), false);

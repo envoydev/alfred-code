@@ -3,23 +3,34 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseJson } from '../install/json-file.mts';
+import { loadManifest } from '../install/manifest.mts';
 import { stampFile, BRAND } from '../install/brand.mts';
 import { pluginsRoot } from '../../stack/skills/capture-preferences/scripts/plugins-root.mts';
 import { pathKey } from '../../stack/hooks/layout.mts';
 import { rulesFor } from '../../stack/hooks/rules-session-command.mts';
+import { pathsOf } from '../../stack/hooks/rules-session-read.mts';
 import type { UsageScope } from '../usage-scope.mts';
-import { BUNDLE_DIRS, CATALOG_DIR, HEAD_BYTES, HEAD_STEP, LEDGER_FILE_RE, NON_SESSION_DIRS } from './constants.mts';
-import { houseBare } from './inventory-use.mts';
+import { BUNDLE_DIRS, HEAD_BYTES, HEAD_STEP, LEDGER_FILE_RE, NON_SESSION_DIRS, SESSION_WALK_DEPTH } from './constants.mts';
 import { parseFrontmatter } from './text.mts';
 import type { AgentItem, Dict, DirEntry, Inventory, PluginEntry, PluginLayers, RuleItem, SkillItem, Stamp, Stats } from './types.mts';
+import { readTextOrEmpty } from '../core/disk-reads.mts';
+
+const REPO_ROOT = path.join(import.meta.dirname, '..', '..');
+const CATALOG_DIR = path.join(REPO_ROOT, 'stack');
+
+// A stack item's name as the inventory keys it: the house plugin scope stripped (`alfred-code:task-solve`), and an
+// old name a release renamed read as its new one (manifest `renamed`).
+let houseRenamed: Record<string, string> | null = null;
+export function houseBare(name: unknown): string {
+  if (!houseRenamed) { const { renamed } = loadManifest(REPO_ROOT); houseRenamed = { ...renamed.skills, ...renamed.agents }; }
+  const bare = String(name || '').replace(new RegExp(`^${BRAND.core}(?:-[a-z0-9-]+)?:`), '');
+  return Object.hasOwn(houseRenamed, bare) ? houseRenamed[bare] ?? bare : bare;
+}
 
 // A link (a store item linked into .claude) reads as what it points at; a dangling one as neither a folder nor a file.
 function dirEntries(dir: string): DirEntry[] {
   const follow = (e: fs.Dirent): DirEntry => { let st: fs.Stats | null = null; try { st = fs.statSync(path.join(dir, e.name)); } catch { /* dangling */ } return { name: e.name, isDirectory: () => Boolean(st && st.isDirectory()), isFile: () => Boolean(st && st.isFile()) }; };
   try { return fs.readdirSync(dir, { withFileTypes: true }).map((e) => (e.isSymbolicLink() ? follow(e) : e)); } catch { return []; }
-}
-export function readHead(file: string): string {
-  try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
 }
 export const byName = (a: { name: unknown }, b: { name: unknown }): number => String(a.name).localeCompare(String(b.name));
 
@@ -48,7 +59,7 @@ export function loadAgentsDir(dir: string): AgentItem[] {
     const flat = e.isFile() && /\.md$/.test(e.name);
     const file = flat ? path.join(dir, e.name) : path.join(dir, e.name, `${e.name}.md`);
     if (!flat && !(e.isDirectory() && fs.existsSync(file))) continue;
-    const fm = parseFrontmatter(readHead(file));
+    const fm = parseFrontmatter(readTextOrEmpty(file));
     out.push({ name: String(fm.name || e.name.replace(/\.md$/, '')), file, skills: Array.isArray(fm.skills) ? fm.skills : [] });
   }
   return out.sort(byName);
@@ -61,12 +72,15 @@ function loadRulesDir(dir: string): RuleItem[] {
   for (const e of dirEntries(dir)) {
     if (!e.isFile() || !/\.md$/.test(e.name)) continue;
     const file = path.join(dir, e.name);
-    const fm = parseFrontmatter(readHead(file));
-    const globs = Array.isArray(fm.paths) ? fm.paths : (fm.paths ? [String(fm.paths)] : []);
+    const globs = pathsOf(readTextOrEmpty(file));
     out.push({ name: e.name, file, globs, alwaysOn: globs.length === 0 });
   }
   return out.sort(byName);
 }
+// Every session transcript under a folder. The walk is recursive, because a collected corpus nests
+// `<corpus>/<project>/<session-id>/<session-id>.jsonl`, and it leaves out what is NOT a session: a dispatched seat's own
+// transcript, whose cost its parent already counts, and the ledger families, JSONL of the same shape (measured on the
+// local corpus: 313 real transcripts against 345 ledger files).
 export function findSessionFiles(root: string, depth = 0, out: string[] = []): string[] {
   const entries = dirEntries(root);
   const collected = entries.some((e) => e.isFile() && e.name === 'collected.json');
@@ -75,13 +89,16 @@ export function findSessionFiles(root: string, depth = 0, out: string[] = []): s
     if (e.isDirectory()) {
       if (NON_SESSION_DIRS.has(e.name) || e.name.startsWith('.')) continue;
       if (collected && BUNDLE_DIRS.has(e.name)) continue;
-      if (depth < 6) findSessionFiles(full, depth + 1, out);
+      if (depth < SESSION_WALK_DEPTH) findSessionFiles(full, depth + 1, out);
     } else if (e.isFile() && e.name.endsWith('.jsonl') && !LEDGER_FILE_RE.test(e.name)) {
       out.push(full);
     }
   }
   return out;
 }
+// W2: the folder a session was started in - the `cwd` of its first row carrying one, read from the first MB alone (a
+// line that ends past it is not read), else null. Never throws. 3.12 #9: read in 64 KB steps, each whole line parsed as
+// it arrives, so a transcript whose first rows are short costs one small read; only a longer row grows what is held.
 export function startFolderOf(file: string): string | null {
   const cwdOf = (l: string): string | null => { try { const row = JSON.parse(l); return row && typeof row.cwd === 'string' && row.cwd ? row.cwd : null; } catch { return null; } };
   let fd: number | undefined;
@@ -120,8 +137,6 @@ export function sessionsOf(scope: UsageScope): { members: { rel: string; root: s
   return { members: members.map(({ rel, root, files }) => ({ rel, root, files })), other };
 }
 
-// The transcript's `cwd` is the path on the machine that RAN the session - usually not this one,
-// which is exactly why the catalog fallback exists and why it says so in its own label.
 // The install's own vintage, from the stamp every installer run writes. A directory whose stamp
 // POSTDATES the session is not the set that session had: measured, a session that ran with NO
 // `.claude` at all (`test -d .claude` -> no, in its own transcript) was reported as 44 skills /
@@ -140,11 +155,6 @@ function readStampFile(file: string | null): Stamp | null {
   return { version: val('version'), sha: val('sha'), installed: val('installed'), file };
 }
 
-// The install's skills and agents have TWO homes: copied under `.claude/`, or served by the
-// enabled plugins. Reading only the directory reported a plugin-native install as '1 skill, 1
-// agent installed' and scored every unused-but-paid-for row against a set the session never had.
-// The cache is the same layout every Claude Code install uses; when it is not readable (a bundle
-// analysed on another machine) the directory stands alone and the `why` line says so.
 // The entry's OWN item lists, from the plugin's own manifest at its root when it names the plugin (the core since the
 // catalog left its repo, 2026-11-14), else from a marketplace manifest shipped there (an older core). Null when the root
 // carries neither (a plugin with no lists of its own), so the caller scans.
@@ -168,12 +178,17 @@ function pluginEntryItems(root: string, plugin: string): { skills: SkillItem[]; 
   const agents: AgentItem[] = [];
   for (const rel of entry.agents || []) {
     const file = abs(rel);
-    const fm = parseFrontmatter(readHead(file));
+    const fm = parseFrontmatter(readTextOrEmpty(file));
     agents.push({ name: String(fm.name || path.basename(file).replace(/\.md$/, '')), file, skills: Array.isArray(fm.skills) ? fm.skills : [] });
   }
   return { skills: skills.sort(byName), agents: agents.sort(byName) };
 }
 
+// The install's skills and agents have TWO homes: copied under `.claude/`, or served by the
+// enabled plugins. Reading only the directory reported a plugin-native install as '1 skill, 1
+// agent installed' and scored every unused-but-paid-for row against a set the session never had.
+// The cache is the same layout every Claude Code install uses; when it is not readable (a bundle
+// analysed on another machine) the directory stands alone and the `why` line says so.
 export function loadPluginLayers(claudeDir: string): PluginLayers {
   const out: PluginLayers = { skills: [], agents: [], from: [] };
   let enabled: string[] = [];
@@ -219,6 +234,8 @@ export function installedDuring(installed: string | null, firstTs: string | null
   const [i, a, b] = [Date.parse(installed ?? ''), Date.parse(firstTs ?? ''), Date.parse(lastTs ?? '')];
   return Number.isFinite(i) && Number.isFinite(a) && Number.isFinite(b) && a < i && i <= b;
 }
+// Whether a bundle folder carries the stamp copy the collector took.
+export const hasStampCopy = (bundleDir: string): boolean => fs.existsSync(path.join(bundleDir, 'context', BRAND.stamp));
 // `bundleDir` holds the transcript: when no stamp is reachable on this machine (the project is gone, or the bundle was
 // analysed elsewhere), the copy the collector took into `<bundleDir>/context/` stands in, labelled as read at collect time.
 export function resolveInventory(explicitDir: string | null | undefined, cwd: string | null | undefined, sessionLastTs: string | null | undefined, sessionFirstTs: string | null | undefined, bundleDir: string | null | undefined): Inventory {
@@ -238,6 +255,8 @@ function chainRules(project: string): RuleItem[] {
       .map((r) => ({ name: `${r.name}.md`, file: r.file, globs: r.globs, alwaysOn: r.globs.length === 0 }));
   } catch { return []; }
 }
+// The transcript's `cwd` is the path on the machine that RAN the session - usually not this one, which is why the catalog
+// fallback exists and why it says so in its own label.
 function inventoryOnDisk(explicitDir: string | null | undefined, cwd: string | null | undefined, sessionLastTs: string | null | undefined, sessionFirstTs: string | null | undefined, stampOf: (d: string) => Stamp | null): Inventory {
   const tryDir = (d: string | null | undefined, kind: string, why: string): Inventory | null => {
     if (!d) return null;

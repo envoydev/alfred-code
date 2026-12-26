@@ -21,17 +21,19 @@ import { trimWant } from './children-only-read.mts';
 import * as childrenOnly from './children-only-constants.mts';
 import * as hide from '../workspace-include/hide.mts';
 import * as brand from './brand.mts';
-import * as settingsKeys from './settings-keys.mts';
+import * as keyRows from './settings-key-rows.mts';
+import { syncKeys } from './settings-keys.mts';
 import { readSettings } from './settings.mts';
 import { KEY_PATH, OBJECT_PATH, SKILL_HIDDEN, SKILL_SHOWN, LAST_ROW } from './settings-keys-constants.mts';
 import { RULES_DIR_PARTS } from './native-rules-constants.mts';
+import { isPlainObject } from '../core/values.mts';
 
-export type Log = (line: string) => void;
+type Log = (line: string) => void;
 /** ledger rows, a key at the hash of its value */
-export type Rows = Record<string, string>;
+type Rows = Record<string, string>;
 /** the installer run's context, as far as this file reads it */
-export type Ctx = { projectRoot: string, claudeDir: string, env: NodeJS.ProcessEnv, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, linkedSkills?: string[] | undefined, heldUnread?: unknown, held?: { keepOnly: string[] } | null | undefined, lists: { rules: string[] }, localBad?: boolean | undefined, log: Log, note: Log, report?: import('./settings-keys.mts').Report | null | undefined };
-export type SkillKeys = { want: Record<string, string>, said: string[] };
+export type Ctx = { projectRoot: string, claudeDir: string, env: NodeJS.ProcessEnv, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, linkedSkills?: string[] | undefined, heldUnread?: unknown, held?: { keepOnly: string[] } | null | undefined, lists: { rules: string[] }, localBad?: boolean | undefined, log: Log, note: Log, report?: import('./settings-types.mts').Report | null | undefined };
+type SkillKeys = { want: Record<string, string>, said: string[] };
 
 const bare = (file: string): string => file.replace(/\.md$/, '');
 // The native file the root keeps for a rule, when the stack wrote it: a file with no marker is the user's and is left loading.
@@ -42,7 +44,6 @@ function isStackFile(file: string): boolean
     catch { return false; }
 }
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const skillNameOf = (key: string): string => key.slice(key.lastIndexOf(':') + 1);
 
 // The `skillOverrides` object of the root's settings.local.json, or null where it cannot be read or is no object.
@@ -64,17 +65,17 @@ function bareKeysInEffect(ctx: Ctx, names: string[], prior: Rows): Set<string>
 {
     const over = names.length ? fileOverrides(ctx) : null;
     if (!over) return new Set();
-    const nameOnlyHash = settingsKeys.valueRow(childrenOnly.NAME_ONLY);
-    const ours = (name: string): boolean => prior[settingsKeys.keyRow(OBJECT_PATH.skillOverrides, name)] === nameOnlyHash;
+    const nameOnlyHash = keyRows.valueRow(childrenOnly.NAME_ONLY);
+    const ours = (name: string): boolean => prior[keyRows.keyRow(OBJECT_PATH.skillOverrides, name)] === nameOnlyHash;
     return new Set(names.filter((name) => !Object.hasOwn(over, name) || (over[name] === childrenOnly.NAME_ONLY && ours(name))));
 }
 
 // The trims the file holds under the stack's own rows.
 function trimsHeld(ctx: Ctx, prior: Rows): Record<string, string>
 {
-    const nameOnlyHash = settingsKeys.valueRow(childrenOnly.NAME_ONLY);
+    const nameOnlyHash = keyRows.valueRow(childrenOnly.NAME_ONLY);
     return Object.fromEntries(Object.entries(fileOverrides(ctx) ?? {})
-        .filter(([name, value]) => value === childrenOnly.NAME_ONLY && prior[settingsKeys.keyRow(OBJECT_PATH.skillOverrides, name)] === nameOnlyHash)
+        .filter(([name, value]) => value === childrenOnly.NAME_ONLY && prior[keyRows.keyRow(OBJECT_PATH.skillOverrides, name)] === nameOnlyHash)
         .map(([name]) => [name, childrenOnly.NAME_ONLY]));
 }
 
@@ -84,7 +85,7 @@ function trimsHeld(ctx: Ctx, prior: Rows): Record<string, string>
 // `'<name>': 'name-only'` for each skill the root links only for its children (children-only-read.mts); `said` its `!!` lines.
 // A child key whose skill is trimmed is wanted at 'on' while the root's bare key is in effect (`prior`, the ledger's rows of
 // settings.local.json): measured, a `<rel>:<name>` key outranks the bare key for that copy, so a root session working in the
-// child sees the child's copy in full (docs/workspace-layering-evidence.md, G5).
+// child sees the child's copy in full (docs/workspace-layering-evidence.md).
 export function skillKeys(ctx: Ctx, { prior = {} }: { prior?: Rows } = {}): SkillKeys
 {
     const top = fs.realpathSync.native(ctx.projectRoot);
@@ -141,11 +142,11 @@ export function syncSkillKeys(ctx: Ctx): { created: boolean }
     let before = null;
     try { before = fs.readFileSync(file); }
     catch (err) { if (!err || (err as NodeJS.ErrnoException).code !== 'ENOENT') { ctx.note(`settings.local.json could not be read (${err && (err as NodeJS.ErrnoException).code}) - its ${OBJECT_PATH.skillOverrides} keys are left as they are`); return { created: false }; } }
-    const got = settingsKeys.syncKeys({ file, objectPath: OBJECT_PATH.skillOverrides, want, prior, log: ctx.log, note: ctx.note, report: ctx.report });
+    const got = syncKeys({ file, objectPath: OBJECT_PATH.skillOverrides, want, prior, log: ctx.log, note: ctx.note, report: ctx.report });
     if (got.refused) return { created: false };
     for (const name of Object.keys(want))
     {
-        const row = settingsKeys.keyRow(OBJECT_PATH.skillOverrides, name);
+        const row = keyRows.keyRow(OBJECT_PATH.skillOverrides, name);
         if (want[name] === childrenOnly.NAME_ONLY && Object.hasOwn(got.rows, row) && !Object.hasOwn(prior, row)) ctx.log(childrenOnly.trimLogLine(name));
     }
     const others = Object.fromEntries(Object.entries(prior).filter(([row]) => !KEY_PATH.test(row)));

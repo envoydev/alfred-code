@@ -6,23 +6,25 @@ import * as layout from '../../stack/hooks/layout.mts';
 import * as rulesSession from '../../stack/hooks/rules-session-command.mts';
 import type { WorkspaceRecord } from '../../stack/hooks/workspace-file.mts';
 import { parseJson, formatOf, stringifyLike } from './json-file.mts';
+import { replaceFile } from './replace-file.mts';
 import * as stamp from './stamp-command.mts';
+import { INSTRUCTION_IDS, INSTRUCTION_VALUE } from './workspace-constants.mts';
 import { carryModes } from './workspace-modes.mts';
 import type { Log, Env, AccountSettings } from './workspace-types.mts';
-import { setParent, setAbove, removeChild, workspaceOn, readWorkspace, writeWorkspace, realOf, realKey, relPosix, isDir } from './workspace-record.mts';
-import { isStamped, findParent, chain } from './workspace-tree.mts';
+import { relPosix } from '../core/paths.mts';
+import { addChild, setParent, setAbove, removeChild, workspaceOn, readWorkspace, writeWorkspace, realOf, realKey } from './workspace-record.mts';
+import { chain, isStamped } from './workspace-chain.mts';
+import { findParent } from './workspace-tree.mts';
 import { keepOnLeave, copyIn } from './workspace-role-leave.mts';
-import { keepRules, readOr } from './workspace-excludes.mts';
+import { keepRules } from './workspace-excludes.mts';
+import { isPlainObject } from '../core/values.mts';
+import { isDirectory, readTextOrEmpty } from '../core/disk-reads.mts';
 
 // ------------------------------------------------------------------ D5, the account instruction key (spec 3)
 
 // A CLAUDE.md on a child's path silences every AGENTS.md below it; Claude Code loads both only where the account says
 // so. The key lives in the ACCOUNT settings.json (configDir), the project list in the account file (accountFile) - two
 // paths that differ while CLAUDE_CONFIG_DIR is unset, so every function takes the pair.
-export const INSTRUCTION_KEY = 'pluginConfigs.cc-plugin-agents-md@builtin.options.instructionFiles';
-export const INSTRUCTION_IDS: [string, string] = ['cc-plugin-agents-md@builtin', 'agents-md@builtin'];   // the second is the id before 2.1.285, read only
-const INSTRUCTION_VALUE = 'claude-md-and-agents-md';
-
 export function accountPaths(env: Env = process.env): { configDir: string, accountFile: string }
 {
     const home = os.homedir();
@@ -87,7 +89,7 @@ export function accountStamps({ accountFile, except }: { accountFile: string, ex
 
 const declinedIn = (file: string): boolean => stamp.readInstructionsBoth(file) === 'declined';
 
-// What the account settings hold under either id: { state: 'ok', value } or { state: 'unreadable' }.
+// What the account settings hold under either id: { state: 'ok', values, data, text } or { state: 'unreadable' }.
 export function accountValue(configDir: string): AccountSettings
 {
     let text;
@@ -100,7 +102,7 @@ export function accountValue(configDir: string): AccountSettings
     return { state: 'ok', values, data, text };
 }
 
-// ask | set | declined | not-needed | standalone | unreadable - asked only in a joined child with a CLAUDE.md on its
+// ask | set | declined | not-needed | standalone | off | unreadable - asked only in a joined child with a CLAUDE.md on its
 // path, while neither the account's key nor any decline on the account answers it.
 export function instructionsBothState({ projectRoot, env = process.env, configDir, accountFile }: { projectRoot: string, env?: Env, configDir: string, accountFile: string }): string
 {
@@ -149,14 +151,8 @@ function linkTarget(file: string): string
 // auto-update answer (marketplace-autoupdate.js).
 export function writeLike(file: string, text: string, data: unknown): void
 {
-    const body = stringifyLike(data, formatOf(text));
-    const target = linkTarget(file);
-    const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    try { fs.writeFileSync(tmp, body); fs.renameSync(tmp, target); }
-    catch (e) { try { fs.rmSync(tmp, { force: true }); } catch { /* nothing to clean */ } throw e; }
+    replaceFile(linkTarget(file), stringifyLike(data, formatOf(text)));
 }
-
-export const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
 // D5's yes: the key under the current id. A value the user set under either id is kept, a file that does not parse
 // is refused - each named in `why`.
@@ -169,10 +165,10 @@ export function applyAccountInstructions({ configDir }: { configDir: string }): 
     if (held.values.includes(INSTRUCTION_VALUE)) return { written: false, why: 'already set' };
     if (held.values.length) return { written: false, why: `the account holds instructionFiles: ${held.values[0]} - the user's value is kept` };
     const data = held.data === undefined ? {} : held.data;
-    if (!isObj(data) || (data.pluginConfigs !== undefined && !isObj(data.pluginConfigs))) return { written: false, why: `${file}: pluginConfigs is not an object - left as it is` };
+    if (!isPlainObject(data) || (data.pluginConfigs !== undefined && !isPlainObject(data.pluginConfigs))) return { written: false, why: `${file}: pluginConfigs is not an object - left as it is` };
     const configs = ((data.pluginConfigs ??= {}) as Record<string, unknown>);
     const entry = ((configs[INSTRUCTION_IDS[0]] ??= {}) as Record<string, unknown>);
-    if (!isObj(entry) || (entry.options !== undefined && !isObj(entry.options))) return { written: false, why: `${file}: ${INSTRUCTION_IDS[0]} is not an object - left as it is` };
+    if (!isPlainObject(entry) || (entry.options !== undefined && !isPlainObject(entry.options))) return { written: false, why: `${file}: ${INSTRUCTION_IDS[0]} is not an object - left as it is` };
     ((entry.options ??= {}) as Record<string, unknown>).instructionFiles = INSTRUCTION_VALUE;
     try { fs.mkdirSync(configDir, { recursive: true }); writeLike(file, held.text === undefined ? '{}' : held.text, data); }
     catch (e) { return { written: false, why: `${file} could not be written (${(e as NodeJS.ErrnoException).code || (e as Error).message})` }; }
@@ -186,9 +182,9 @@ export function removeAccountInstructions({ configDir, hash }: { configDir: stri
     const held = accountValue(configDir);
     if (held.state === 'unreadable') return { removed: false, why: `${file} is not valid JSON - left as it is` };
     const data = held.data;
-    const configs = isObj(data) && isObj(data.pluginConfigs) ? data.pluginConfigs : null;
+    const configs = isPlainObject(data) && isPlainObject(data.pluginConfigs) ? data.pluginConfigs : null;
     const entry = configs ? configs[INSTRUCTION_IDS[0]] : null;
-    if (!isObj(data) || !configs || !isObj(entry) || !isObj(entry.options) || !Object.hasOwn(entry.options, 'instructionFiles')) return { removed: false, why: 'absent' };
+    if (!isPlainObject(data) || !configs || !isPlainObject(entry) || !isPlainObject(entry.options) || !Object.hasOwn(entry.options, 'instructionFiles')) return { removed: false, why: 'absent' };
     const options = entry.options;
     if (stamp.valueHash(JSON.stringify(options.instructionFiles)) !== hash) return { removed: false, why: 'changed since it was written - kept as the user\'s' };
     delete options.instructionFiles;
@@ -206,7 +202,7 @@ export function lastHolder({ accountFile, projectRoot }: { accountFile: string, 
 {
     const listed = accountStamps({ accountFile, except: projectRoot });
     if (listed.state === 'unreadable') return { last: false, others: [], state: 'unreadable' };
-    const others = listed.stamps.filter((f) => /^managed-account:[ \t]*\S/m.test(readOr(f)));
+    const others = listed.stamps.filter((f) => /^managed-account:[ \t]*\S/m.test(readTextOrEmpty(f)));
     return { last: !others.length, others, state: 'ok' };
 }
 
@@ -230,9 +226,9 @@ export function releaseChildren({ projectRoot, env = process.env, dataRoot, log 
     {
         const child = only ? realOf(only) : path.join(root, ...rel.split('/'));
         // A first install over a kept record that still names a parent: nothing to release yet, and the run says so.
-        if (only && isDir(child) && !isStamped(child) && readWorkspace(child).view.parent)
+        if (only && isDirectory(child) && !isStamped(child) && readWorkspace(child).view.parent)
             log(`workspace: ${rel} is ignored by this workspace and its record still names a parent - this first install leaves the workspace part as it is; the next update releases it`);
-        if (!isDir(child) || !isStamped(child)) continue;
+        if (!isDirectory(child) || !isStamped(child)) continue;
         const points = (record: WorkspaceRecord) => { const v = record.parent; return v && realKey(path.resolve(child, ...v.split('/'))) === realKey(root); };
         // A child that names another parent is that parent's: its line here is stale, and it is left as it is.
         const held = readWorkspace(child);
@@ -265,6 +261,29 @@ export function releaseChildren({ projectRoot, env = process.env, dataRoot, log 
     return released;
 }
 
+// Takes this project's `child` line out of the record of `parentRel`, its half of a leave: { removed } says whether a line went.
+// A parent folder that is gone holds none. A record that cannot be changed is { why, line }, and nothing was removed.
+export function unlistChild(root: string, parentRel: string, { log = () => {} }: { log?: Log } = {}): { removed: boolean, why?: string | undefined, line?: string | undefined }
+{
+    const parent = path.resolve(root, ...parentRel.split('/'));
+    if (!isDirectory(parent)) return { removed: false };
+    const childRel = relPosix(realOf(parent), root);
+    const up = writeWorkspace(parent, (m) => removeChild(m, childRel), { runRoot: root, log });
+    if (!up.ok) return { removed: false, why: up.why, line: `workspace: the workspace file in ${parentRel} could not be changed (${up.why}) - nothing was removed` };
+    if (up.changed) log(`workspace: child ${childRel} removed from ${parentRel}`);
+    return { removed: up.changed };
+}
+
+// The way back: the `child` line `unlistChild` took, put into the record of `parentRel` again. One log line, kept or not.
+export function relistChild(root: string, parentRel: string, { log = () => {} }: { log?: Log } = {}): void
+{
+    const parent = path.resolve(root, ...parentRel.split('/'));
+    const childRel = relPosix(realOf(parent), root);
+    const back = writeWorkspace(parent, (m) => addChild(m, childRel), { runRoot: root, log });
+    log(back.ok ? `workspace: child ${childRel} kept in ${parentRel}`
+        : `!! workspace: child ${childRel} could not be put back in ${parentRel} (${back.why}) - rejoin it at the next update`);
+}
+
 // A child's uninstall, and the CLI's unregister: the parent's `child` line first, then this project's `parent` line.
 // { left } or { left: false, why, line } - `why` is writeWorkspace's, `line` the sentence that names it.
 export function leaveParent({ projectRoot, env = process.env, dataRoot, log = () => {}, note = () => {} }: { projectRoot: string, env?: Env, dataRoot?: string | null | undefined, log?: Log, note?: Log }): { left: boolean, why?: string | undefined, line?: string | undefined }
@@ -272,15 +291,9 @@ export function leaveParent({ projectRoot, env = process.env, dataRoot, log = ()
     const root = realOf(projectRoot);
     const own = readWorkspace(root, { env, dataRoot });
     if (!own.view.parent) return { left: false };
-    const parent = path.resolve(root, ...own.view.parent.split('/'));
     const failed = (why: string, line: string) => { note(line); return { left: false, why, line }; };
-    if (isDir(parent))
-    {
-        const childRel = relPosix(realOf(parent), root);
-        const up = writeWorkspace(parent, (m) => removeChild(m, childRel), { runRoot: root, log });
-        if (!up.ok) return failed(up.why, `workspace: the workspace file in ${own.view.parent} could not be changed (${up.why}) - nothing was removed`);
-        if (up.changed) log(`workspace: child ${childRel} removed from ${own.view.parent}`);
-    }
+    const up = unlistChild(root, own.view.parent, { log });
+    if (up.why !== undefined) return failed(up.why, up.line ?? '');
     const here = writeWorkspace(root, (m) => setParent(m, null), { dataRoot, log });
     if (!here.ok) return failed(here.why, `workspace: this project's workspace file could not be changed (${here.why})`);
     log(`workspace: parent ${own.view.parent} removed`);
@@ -301,12 +314,12 @@ export function garbageOnLeave({ projectRoot, env = process.env, dataRoot }: { p
     if (own.view.parent)
     {
         const parent = path.resolve(root, ...own.view.parent.split('/'));
-        if (isDir(parent)) check(parent);
+        if (isDirectory(parent)) check(parent);
     }
     for (const rel of own.view.children)
     {
         const child = path.join(root, ...rel.split('/'));
-        if (isDir(child) && isStamped(child)) check(child);
+        if (isDirectory(child) && isStamped(child)) check(child);
     }
     return out;
 }

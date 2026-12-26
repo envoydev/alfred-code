@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { planFolder, PLANS as PLAN_ROOT } from './plan-folder-fixture.mts';
-import { SHELL, FILES, TMP, ledgerOf, project, usageRow, engine, holdOf, type Env, type Row } from './compact-state-fixture.mts';
+import { SHELL, FILES, TMP, ledgerOf, project, usageRow, holdOf, type Env, type Row } from './compact-state-fixture.mts';
 
 // ---- PF1 plan 2: a plan-status call sets the session plan and arms the tick hold on done; the hold passes plan calls ----
 type PlanOpts = NonNullable<Parameters<typeof planFolder>[2]>;

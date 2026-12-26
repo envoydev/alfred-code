@@ -8,7 +8,7 @@ import type { spawnSync, SpawnSyncOptions } from 'node:child_process';
 const require = createRequire(import.meta.url);
 
 export type VariablesTrust = 'untracked' | 'tracked' | 'unknown' | 'norepo';
-export interface TrustDeps { run?: (name: string, cwd: string) => number | null; hasGitEntry?: (from: string) => boolean; root?: string; spawn?: typeof spawnSync; lstat?: (entry: string) => unknown }
+interface TrustDeps { run?: (name: string, cwd: string) => number | null; hasGitEntry?: (from: string) => boolean; root?: string; spawn?: typeof spawnSync; lstat?: (entry: string) => unknown }
 const GIT_ASK_TIMEOUT_MS = 3000;
 const GIT_ENTRY = '.git';
 const GIT_VARIABLE = /^GIT_/i;
@@ -41,7 +41,7 @@ function askGit(name: string, dir: string, timeout: number, spawn?: typeof spawn
 {
     try
     {
-        const { gitSafe } = require('./hook-prelude-review.mts') as typeof import('./hook-prelude-review.mts');
+        const { gitSafe } = require('./hook-prelude-git.mts') as typeof import('./hook-prelude-git.mts');
         const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !GIT_VARIABLE.test(key)));
         const options: SpawnSyncOptions = { cwd: import.meta.dirname, stdio: 'ignore', timeout, env: { ...env, GIT_LITERAL_PATHSPECS: '1' } };
         const run = spawn ?? (require('node:child_process') as typeof import('node:child_process')).spawnSync;

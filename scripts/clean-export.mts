@@ -9,17 +9,33 @@
 // reason that has nothing to do with the change under test. Exporting first removes the whole class.
 //
 //   node scripts/clean-export.mts [<repo>] <dest>
-import fs, { existsSync, realpathSync } from 'node:fs';
+import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
+import * as rt from './install/runtime.mts';
+import { RELEASE_SOURCE } from './stamp-compare/constants.mts';
 
 const require = createRequire(import.meta.url);
+const EXPORT_MARK = 'source: clean-export';
+const USAGE = 'usage: clean-export.mts [<repo>] <dest>';
+
+// Whether `dest` may be wiped: absent, an empty folder, or an earlier export.
+function isReplaceable(dest: string): boolean
+{
+    const stat = fs.statSync(dest, { throwIfNoEntry: false });
+    if (stat === undefined) return true;
+    if (!stat.isDirectory()) return false;
+    if (fs.readdirSync(dest).length === 0) return true;
+    try { return fs.readFileSync(path.join(dest, RELEASE_SOURCE), 'utf8').split('\n').includes(EXPORT_MARK); }
+    catch { return false; }
+}
 
 export function cleanExport(repo: string, dest: string): { files: number; dest: string; sha: string; ref: string; version: string }
 {
     const src = path.resolve(repo);
     const out = path.resolve(dest);
+    // One argument is the destination, so `clean-export.mts .` names the working tree itself.
+    if (!isReplaceable(out)) throw new Error(`clean-export: ${out} is not an empty folder and not an earlier export - pick a new folder`);
     let listing: string;
     try
     {
@@ -54,8 +70,7 @@ export function cleanExport(repo: string, dest: string): { files: number; dest: 
     let version = '0.0.0';
     try { version = JSON.parse(fs.readFileSync(path.join(out, 'setup-plugin/.claude-plugin/plugin.json'), 'utf8')).version || version; }
     catch { /* a tree without the plugin manifest still exports */ }
-    fs.writeFileSync(path.join(out, 'RELEASE-SOURCE'),
-        `sha: ${sha}\nref: ${ref}\nversion: ${version}\nsource: clean-export\ntree: ${dirty}\n`);
+    fs.writeFileSync(path.join(out, RELEASE_SOURCE), `sha: ${sha}\nref: ${ref}\nversion: ${version}\n${EXPORT_MARK}\ntree: ${dirty}\n`);
 
     return { files: written, dest: out, sha, ref, version };
 }
@@ -66,16 +81,17 @@ function git(cwd: string, args: string[]): string
     catch { return ''; }
 }
 
-if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
+if (process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === import.meta.filename)
 {
+    // Loaded for the command alone: the prelude puts a project's variables into process.env.
     (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     const args = process.argv.slice(2);
     const [repo = process.cwd(), dest] = args.length >= 2 ? args : [process.cwd(), args[0]];
-    if (!dest) { console.error('usage: clean-export.mts [<repo>] <dest>'); process.exit(1); }
+    if (!dest) { console.error(USAGE); process.exit(1); }
     try
     {
         const result = cleanExport(repo, dest);
         console.log(`clean-export: ${result.files} tracked file(s) @ ${result.ref} ${result.sha.slice(0, 12)} -> ${result.dest}`);
     }
-    catch (err) { console.error(String((err instanceof Error ? err.message : undefined) || err)); process.exit(1); }
+    catch (err) { console.error(err instanceof Error ? err.message : String(err)); process.exit(1); }
 }

@@ -4,10 +4,13 @@
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { PROTECTIVE, hookGlobal, isPlainObject } from './hook-prelude-constants.mts';
-import type { BlockOptions, BlockOutput, BlockRecord, Call, Env, Payload, Verdict } from './hook-prelude-constants.mts';
-import { canAsk, guardMode, neverSetUp, yieldToCopiedTwin } from './hook-prelude-twin.mts';
+import type { BlockOptions, BlockOutput, Call, Env, Payload, Verdict } from './hook-prelude-types.mts';
+import { canAsk, guardMode } from './hook-prelude-ask.mts';
+import { neverSetUp, yieldToCopiedTwin } from './hook-prelude-twin.mts';
 import { baseName, hookDisabled, isCliInvocation, profileOff } from './hook-prelude-gates.mts';
-import { ASKED_PREFIX, ASK_CONTEXT_MIDDLE, ASK_RECOMMENDATION, ASK_SENTENCE_MAX, BLOCK_LEAD_RE, CURSOR_RUNS, PARK_GO_ON, PARK_NO_PROMPT, ROUTE_LEAD, SENTENCE_END_RE, SPAN_SENTENCE_END_RE, classOf, cursorHost, guardLabel, guardLevel, nestedGuard, pushLine, redactShapes, seatLine } from './hook-prelude-host.mts';
+import { classOf, cursorHost, guardLabel, guardLevel, nestedGuard, pushLine, redactShapes, seatLine } from './hook-prelude-host.mts';
+import { ASKED_PREFIX, ASK_CONTEXT_MIDDLE, ASK_RECOMMENDATION, ASK_SENTENCE_MAX, BLOCK_LEAD_RE, CURSOR_RUNS, PARK_GO_ON, PARK_NO_PROMPT, ROUTE_LEAD,
+    SENTENCE_END_RE, SPAN_SENTENCE_END_RE } from './hook-prelude-constants.mts';
 import { parkAct, runIdOf } from './hook-prelude-park.mts';
 
 const require = createRequire(import.meta.url);

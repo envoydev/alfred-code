@@ -10,6 +10,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as layout from '../stack/hooks/layout.mts';
 import * as memoryDir from '../scripts/install/memory-dir.mts';
+import type { MemoryCtx } from '../scripts/install/memory-dir-types.mts';
 import * as stamp from '../scripts/install/stamp-command.mts';
 import * as workspace from '../scripts/install/workspace.mts';
 import { seedRun, POSIX_ONLY, plantOlderRoot, stepAt as nth, stepAt } from '../scripts/seed-sandbox.mts';
@@ -439,7 +440,7 @@ function sameRepoChild()
     const configDir = path.join(top, 'acct');
     writeLocal(parent, { autoMemoryDirectory: layout.docsMemoryDir(parent, { env: { CLAUDE_CONFIG_DIR: configDir } }) });
     const lines: string[] = [];
-    const ctx = (memory: string | undefined): memoryDir.MemoryCtx & { dataInfo: { root: string } } => ({
+    const ctx = (memory: string | undefined): MemoryCtx & { dataInfo: { root: string } } => ({
         projectRoot: child, claudeDir: path.join(child, '.claude'), configDir, args: { memory, memoryCopy: false },
         ledger: stamp.emptyLedger(), dataInfo: { root: '.alfred' }, docsRootPending: false, log: (m: string) => lines.push(m), note: (m: string) => lines.push(`note: ${m}`),
     });

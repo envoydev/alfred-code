@@ -1,9 +1,9 @@
 // the terminal report.
 
 import path from 'node:path';
-import { computeAggregates, efficiencyRows } from './aggregates.mts';
-import { CTX_WARN } from './constants.mts';
-import { approxTok, dur, fmt, pad, rpad } from './format.mts';
+import { computeAggregates, efficiencyRows, toolTableRows } from './aggregates.mts';
+import { CTX_WARN, STALE_CARRY_RUN, TOP_RESULT_ROWS, WAVE_SPAN_RATIO } from './constants.mts';
+import { approxTok, countsText, dur, fmt, pad, rpad } from './format.mts';
 import { hookJoinStats, joinUnattributedDenials } from './hook-join.mts';
 import { installedCell, inventoryLayers, type InventoryUse, onDiskNote, usedCell } from './inventory-use.mts';
 import { evidenceLines, ledgersText, runLines } from './ledgers.mts';
@@ -107,11 +107,11 @@ export function printReport(main: Stats, agents: AgentStats[], hookLog: HookLog 
     console.log('\nSUBAGENTS (exact per-dispatch cost, grouped by agent type)');
     console.log(`  ${pad('agent type', 28)} ${rpad('n', 3)} ${rpad('output', 8)} ${rpad('cache-read', 11)} ${rpad('msgs', 5)} ${rpad('cost', 8)} ${rpad('wall', 7)}  top tools`);
     for (const [type, g] of Object.entries(agg.byType).sort((a, b) => b[1].tally.output - a[1].tally.output)) {
-      const top = Object.entries(g.tools).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, c]) => `${n}×${c}`).join(' ');
+      const top = countsText(g.tools, 3);
       // seat-time is printed for EVERY multi-dispatch group: when seats overlap it shows the
       // parallelism win, when they don't it stops the outer span being read as per-seat cost
       // (measured: a 1h17m span over ~22m of actual seat activity framed as 'most expensive pair').
-      const waves = g.n > 1 && g.span > g.wall * 1.5 ? `, dispatched in waves over ${dur(g.span)}` : '';
+      const waves = g.n > 1 && g.span > g.wall * WAVE_SPAN_RATIO ? `, dispatched in waves over ${dur(g.span)}` : '';
       console.log(`  ${pad(type, 28)} ${rpad(g.n, 3)} ${rpad(fmt(g.tally.output), 8)} ${rpad(fmt(g.tally.cacheRead), 11)} ${rpad(g.tally.msgs, 5)} ${rpad(agg.cost.error ? '-' : fmtUsd(g.cost), 8)} ${rpad(dur(g.wall), 7)}  ${top}${g.n > 1 ? ` (seat-time ${dur(g.seatMs)}${waves})` : ''}`);
       if (g.descs.length) console.log(`  ${pad('', 28)} e.g. ${g.descs.map((d) => JSON.stringify(d.slice(0, 40))).join(', ')}`);
     }
@@ -127,19 +127,19 @@ export function printReport(main: Stats, agents: AgentStats[], hookLog: HookLog 
     console.log('  (sub rows list the seat types carrying the stamp - a seat type foreign to the skill = stamp bleed from an adjacent run, do not charge it)');
     console.log(`  ${pad('skill', 44)} ${rpad('cmd', 4)} ${rpad('calls', 5)} ${rpad('result', 9)} ${rpad('attr msgs', 9)} ${rpad('attr out', 9)} ${rpad('attr cache-rd', 13)}`);
     for (const r of agg.skillRows) {
-      const carried = r.mAttr.carriedMsgs ? ` (${r.mAttr.carriedMsgs} carried${(r.mAttr.maxCarryRun ?? 0) >= 30 ? ', carry likely stale - a frozen stamp absorbing later phases' : ''})` : '';
+      const carried = r.mAttr.carriedMsgs ? ` (${r.mAttr.carriedMsgs} carried${(r.mAttr.maxCarryRun ?? 0) >= STALE_CARRY_RUN ? ', carry likely stale - a frozen stamp absorbing later phases' : ''})` : '';
       const comp = r.mAttr.companionMsgs ? ` (+${r.mAttr.companionMsgs} via companion loads, ~${fmt(r.mAttr.companionOut || 0)} of the out)` : '';
       const folded = r.folded && !r.mAttr.msgs;
       const msgCell = folded ? `folded -> ${r.folded}` : r.mAttr.msgs + carried + comp;
       console.log(`  ${pad(r.skill, 44)} ${rpad(r.cmd || '', 4)} ${rpad(r.inv.calls, 5)} ${rpad('~' + fmt(approxTok(r.inv.injectedChars)), 9)} ${rpad(msgCell, 9)} ${rpad(folded ? '-' : fmt(r.mAttr.output), 9)} ${rpad(folded ? '-' : fmt(r.mAttr.cacheRead), 13)}`);
       if (r.sub.msgs) {
-        const seats = Object.entries(r.sub.types).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t}×${n}`).join(' ');
+        const seats = countsText(r.sub.types);
         console.log(`  ${pad(`    sub: ${seats}`, 44)} ${rpad('', 4)} ${rpad('', 5)} ${rpad('', 9)} ${rpad(r.sub.msgs, 9)} ${rpad(fmt(r.sub.output), 9)} ${rpad(fmt(r.sub.cacheRead), 13)}`);
       }
     }
     if (agg.unattributed.n || agg.unattributed.selfInvoked) {
-      const types = Object.entries(agg.unattributed.types).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t}×${n}`).join(' ');
-      const guesses = Object.entries(agg.unattributed.guesses).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}×${n}`).join(' ');
+      const types = countsText(agg.unattributed.types);
+      const guesses = countsText(agg.unattributed.guesses);
       const self = agg.unattributed.selfInvoked ? ` (+${agg.unattributed.selfInvoked} more stamped only by their own Skill calls)` : '';
       if (agg.unattributed.n) console.log(`  (${agg.unattributed.n} dispatched seat${agg.unattributed.n === 1 ? '' : 's'} carry no skill stamp and are uncosted above: ${types}${guesses ? `; dispatch-window suggests ${guesses} - inferred, cite as such, never charge` : ''} - attribution coverage, not fewer dispatches)${self}`);
       else console.log(`  ${self.trim()}`);
@@ -161,7 +161,7 @@ export function printReport(main: Stats, agents: AgentStats[], hookLog: HookLog 
     console.log('\nMCP (main + subagents; results measured in chars, shown as ~tokens)');
     console.log(`  ${pad('server', 18)} ${rpad('calls', 5)} ${rpad('results', 9)} ${rpad('errors', 6)}  top tools`);
     for (const [server, m] of Object.entries(agg.mcpServers).sort((a, b) => b[1].calls - a[1].calls)) {
-      const top = Object.entries(m.tools).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, c]) => `${n}×${c}`).join(' ');
+      const top = countsText(m.tools, 3);
       console.log(`  ${pad(server, 18)} ${rpad(m.calls, 5)} ${rpad('~' + fmt(approxTok(m.resultChars)), 9)} ${rpad(m.errors, 6)}  ${top}`);
     }
   }
@@ -171,11 +171,7 @@ export function printReport(main: Stats, agents: AgentStats[], hookLog: HookLog 
   console.log('\nTOOLS (main + subagents; result volume = what lands back in context; declines = the USER answering an ask, never a failure; hook-blk = PreToolUse denials - a denial may be a FALSE POSITIVE, so read the block before scoring it as the gate working; hook-rw = calls a PreToolUse hook rewrote before they ran)');
   console.log(`  ${pad('tool', 28)} ${rpad('calls', 5)} ${rpad('results', 9)} ${rpad('errors', 6)} ${rpad('declines', 9)} ${rpad('hook-blk', 8)} ${rpad('hook-rw', 7)}`);
   {
-    // Top 15 by result volume, PLUS any dropped row carrying errors or hook blocks - a
-    // 100%-error tool must never vanish on low volume (measured: 2/2-error browser_click did).
-    const rows = Object.entries(agg.tools).sort((a, b) => b[1].resultChars - a[1].resultChars);
-    const shown = rows.slice(0, 15).concat(rows.slice(15).filter(([, t]) => t.errors > 0 || t.hookBlocks > 0 || t.rewrites > 0));
-    for (const [name, t] of shown) {
+    for (const [name, t] of toolTableRows(agg.tools)) {
       console.log(`  ${pad(name, 28)} ${rpad(t.calls, 5)} ${rpad('~' + fmt(approxTok(t.resultChars)), 9)} ${rpad(t.errors, 6)} ${rpad(t.declines || '', 9)} ${rpad(t.hookBlocks || '', 8)} ${rpad(t.rewrites || '', 7)}`);
     }
     const rmv = Object.values(agg.tools).reduce((n, t) => n + (t.rmVerifyTails || 0), 0);
@@ -206,7 +202,7 @@ export function printReport(main: Stats, agents: AgentStats[], hookLog: HookLog 
   }
   if (main.topResults && main.topResults.length) {
     console.log('\n  biggest single results (the call is named, so nothing has to be mapped back by hand):');
-    for (const r of main.topResults.slice(0, 8)) {
+    for (const r of main.topResults.slice(0, TOP_RESULT_ROWS)) {
       console.log(`  ${pad(r.name + (r.label ? ` ${r.label}` : ''), 60)} ${rpad('~' + fmt(approxTok(r.chars)), 9)} ${r.error ? 'error' : ''}`);
     }
   }
@@ -249,7 +245,7 @@ export function printReport(main: Stats, agents: AgentStats[], hookLog: HookLog 
   if (hookLog) {
     console.log(`\nHOOK LOG join (${hookLog.rows} rows - identity ledger only, tokens come from the transcript)`);
     for (const [tool, t] of Object.entries(hookLog.byTool).sort((a, b) => b[1].calls - a[1].calls).slice(0, 10)) {
-      const top = Object.entries(t.details).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([d, n]) => `${d}×${n}`).join(', ');
+      const top = countsText(t.details, 3, ', ');
       console.log(`  ${pad(tool, 28)} ${rpad(t.calls, 5)}  ${top}`);
     }
     const ledgerVer = ledgerVersionText(hookLog);

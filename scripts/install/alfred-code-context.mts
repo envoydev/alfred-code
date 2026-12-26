@@ -4,7 +4,7 @@
 import type * as selection from './selection.mts';
 import type * as workspace from './workspace.mts';
 import type { readJson } from './json-file.mts';
-import type { Args, Cli, Ctx, DataInfo, droppedByDrop, Effective, Env, Homes, Ledger, LinkRow, Lists, Log, MainIo, Manifest, PickLists, Records, Resolved, Routes, Rt, SkillTest } from './alfred-code-types.mts';
+import type { Args, Cli, Ctx, DataInfo, Effective, Env, Homes, Ledger, LinkRow, Lists, Log, MainIo, Manifest, PickLists, Records, Resolved, Routes, Rt, SkillTest } from './alfred-code-types.mts';
 import type { flatSeatRecords } from './alfred-code-copy.mts';
 import type { AgentsChoice } from './agents-step.mts';
 import type { UnreadVariables } from '../../stack/hooks/layout-variables.mts';
@@ -45,7 +45,7 @@ export type InstallerContext = {
     stampPicks: Set<string> | null;
     carriedPicks: PickLists | null;
     listing: Effective | null;
-    dropEntries: ReturnType<typeof droppedByDrop>;
+    dropEntries: Ctx['dropEntries'];
     leftOut: ReturnType<typeof selection.leftOut>;
     always: ReturnType<typeof readJson>;
     answered: { hooks: boolean; agents: boolean; };

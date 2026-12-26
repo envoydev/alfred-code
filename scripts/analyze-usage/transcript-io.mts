@@ -1,39 +1,40 @@
-// reading transcripts, subagent files and hook logs.
+// reading transcripts, their seats' files and hook logs off disk.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { CLEAR_MARKER_RE, ORIGIN_ID_RE } from './constants.mts';
-import { analyzeTranscript } from './transcript.mts';
-import type { AgentMeta, AgentStats, Block, HookLog, HookLogRow, Row, SeqStep, Stats, TimeWindow } from './types.mts';
+import { ASSISTANT_ROW_RE, SEAT_WALK_DEPTH, SEATS_FOLDER, SESSION_ID_RE } from './transcript-constants.mts';
+import type { Block, HookLog, HookLogRow, Row, SeatFile, SeqStep } from './types.mts';
 
-export function readJsonl<T>(file: string, onObj: (o: T, raw: string) => void): Promise<void> {
+function eachLine(file: string, onLine: (line: string) => void): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    const rl = readline.createInterface({ input: fs.createReadStream(file) });
-    rl.on('line', (l) => { try { onObj(JSON.parse(l), l); } catch { /* skip broken line */ } });
-    rl.on('close', resolve);
-    rl.on('error', reject);
+    const reader = readline.createInterface({ input: fs.createReadStream(file) });
+    reader.on('line', onLine);
+    reader.on('close', resolve);
+    reader.on('error', reject);
   });
 }
-export async function forkParents(file: string, ownId: string, isSessionId: (x: string) => boolean): Promise<{ ids: Set<string>; origins: Set<string> }> {
+// A half-written line, and a row of a shape the reader does not know, are skipped: one bad row never ends the read.
+export function readJsonl<T>(file: string, onObj: (o: T, raw: string) => void): Promise<void> {
+  return eachLine(file, (l) => { try { onObj(JSON.parse(l), l); } catch { /* skipped, as said above */ } });
+}
+// The sessions this file opens as a copy of, and the message ids it shares with them. ORIGIN_ID_RE's note in constants.mts
+// says why the id alone proves nothing.
+export async function forkParents(file: string, ownId: string): Promise<{ ids: Set<string>; origins: Set<string> }> {
   const out = { ids: new Set<string>(), origins: new Set<string>() };
-  if (!isSessionId(ownId)) return out;
+  if (!SESSION_ID_RE.test(ownId)) return out;
   // Pass 1, regex only - no JSON.parse, so naming the candidate parents costs one cheap scan.
   const candidates = new Set<string>();
   let sawAssistant = false;
   let clearOpened = false;
-  await new Promise<void>((resolve, reject) => {
-    const rl = readline.createInterface({ input: fs.createReadStream(file) });
-    rl.on('line', (l) => {
-      if (!sawAssistant) {
-        if (CLEAR_MARKER_RE.test(l)) clearOpened = true;
-        if (/"type"\s*:\s*"assistant"/.test(l)) sawAssistant = true;
-      }
-      const m = ORIGIN_ID_RE.exec(l);
-      if (m && m[1] !== ownId) candidates.add(m[1] ?? '');
-    });
-    rl.on('close', resolve);
-    rl.on('error', reject);
+  await eachLine(file, (l) => {
+    if (!sawAssistant) {
+      if (CLEAR_MARKER_RE.test(l)) clearOpened = true;
+      if (ASSISTANT_ROW_RE.test(l)) sawAssistant = true;
+    }
+    const m = ORIGIN_ID_RE.exec(l);
+    if (m && m[1] !== ownId) candidates.add(m[1] ?? '');
   });
   if (clearOpened || !candidates.size) return out;
   // Pass 2: the named parent's own assistant message ids. A parent this machine cannot reach
@@ -48,79 +49,47 @@ export async function forkParents(file: string, ownId: string, isSessionId: (x: 
     if (ids.size) parentIds.set(origin, ids);
   }
   if (!parentIds.size) return out;
-  // Pass 3: confirm the copy. Only foreign assistant rows are parsed, and the scan stops at the
-  // first shared message id per parent - in a real fork that lands within the first rows.
-  await new Promise<void>((resolve, reject) => {
-    const rl = readline.createInterface({ input: fs.createReadStream(file) });
-    rl.on('line', (l) => {
-      if (parentIds.size === out.origins.size) return;
-      const m = ORIGIN_ID_RE.exec(l);
-      const origin = m ? m[1] ?? '' : '';
-      if (!m || origin === ownId || out.origins.has(origin) || !parentIds.has(origin)) return;
-      if (!/"type"\s*:\s*"assistant"/.test(l)) return;
-      let o: Row;
-      try { o = JSON.parse(l); } catch { return; }
-      const id = o.type === 'assistant' && o.message ? o.message.id : null;
-      if (id && parentIds.get(origin)?.has(id)) out.origins.add(origin);
-    });
-    rl.on('close', resolve);
-    rl.on('error', reject);
+  // Pass 3: confirm the copy. Only foreign assistant rows are parsed, and none once each parent has
+  // a shared message id - in a real fork that lands within the first rows.
+  await eachLine(file, (l) => {
+    if (parentIds.size === out.origins.size) return;
+    const m = ORIGIN_ID_RE.exec(l);
+    const origin = m ? m[1] ?? '' : '';
+    if (!m || origin === ownId || out.origins.has(origin) || !parentIds.has(origin)) return;
+    if (!ASSISTANT_ROW_RE.test(l)) return;
+    let o: Row;
+    try { o = JSON.parse(l); } catch { return; }
+    const id = o.type === 'assistant' && o.message ? o.message.id : null;
+    if (id && parentIds.get(origin)?.has(id)) out.origins.add(origin);
   });
   for (const origin of out.origins) for (const id of parentIds.get(origin) ?? []) out.ids.add(id);
   return out;
 }
 
-// cost-state sums every model the session billed, its seats included, so the main transcript alone is the wrong
-// subtrahend: one session printed a 66.5M 'untranscribed' gap where main + seats left 17.6M (audit 2026-10-10,
-// 5e550047). The seats' transcripts are subtracted before the remainder is named untranscribed.
-export function reconcileUntranscribed(main: Stats, agents: AgentStats[]): void {
-  if (!main.costState) return;
-  const seats = agents.reduce((n, a) => n + ((a.stats && a.stats.total && a.stats.total.cacheRead) || 0), 0);
-  const gap = main.costState.cacheRead - main.total.cacheRead - seats;
-  if (gap <= 0) { delete main.untranscribed; return; }
-  main.untranscribed = { cacheRead: gap, contexts: main.peakCtx ? Math.round((10 * gap) / main.peakCtx) / 10 : null, ...(seats ? { seatsCacheRead: seats } : {}) };
-}
-
-// ---------- subagents (the session's <id>/subagents/ directory) ----------
-
-export async function analyzeSubagents(sessionFile: string, window: TimeWindow | null | undefined): Promise<AgentStats[]> {
-  // Native layout: <sid>.jsonl + <sid>/subagents/. Audit bundles (what the
-  // capture-usage-report skill archives) put subagents/ as a SIBLING of the
-  // transcript - without the fallback a bundle re-analysis silently drops every seat.
-  // Workflow-tool fan-outs nest under subagents/workflows/<wf-id>/agent-*.jsonl - a flat
-  // scan silently dropped 703 transcripts (~35% of output) across two audited bundles,
-  // so recurse (bounded) and tag each nested entry with its group.
-  let dir = path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
-  if (!fs.existsSync(dir)) dir = path.join(path.dirname(sessionFile), 'subagents');
-  if (!fs.existsSync(dir)) return [];
-  const out: AgentStats[] = [];
-  const walk = async (d: string, group: string | null, depth: number): Promise<void> => {
-    for (const f of fs.readdirSync(d)) {
-      const full = path.join(d, f);
-      let st: fs.Stats;
-      try { st = fs.statSync(full); } catch { continue; }
-      if (st.isDirectory()) {
-        if (depth < 2) await walk(full, group ? `${group}/${f}` : f, depth + 1);
-        continue;
-      }
-      if (!f.endsWith('.jsonl')) continue;
-      let meta: AgentMeta = {};
-      try { const read: AgentMeta | null = JSON.parse(fs.readFileSync(path.join(d, f.replace(/\.jsonl$/, '.meta.json')), 'utf8')); if (read && typeof read === 'object') meta = read; } catch { /* meta optional */ }
-      if (group && !meta.agentType) meta.agentType = 'workflow-subagent';
-      const t = await analyzeTranscript(full, window);
-      if (window && t.total.msgs === 0) continue; // dispatched entirely outside the window
-      out.push({ id: f.replace(/^agent-|\.jsonl$/g, ''), group: group || null, meta, stats: t });
+// The transcripts of a session's seats. The harness keeps them in <session id>/subagents/, a collected bundle in a
+// subagents/ folder beside the transcript, and a workflow's fan-out in folders below either, which name its group.
+export function seatTranscripts(sessionFile: string): SeatFile[] {
+  const folders = [path.join(sessionFile.replace(/\.jsonl$/, ''), SEATS_FOLDER), path.join(path.dirname(sessionFile), SEATS_FOLDER)];
+  const root = folders.find((folder) => fs.existsSync(folder));
+  const found: SeatFile[] = [];
+  const walk = (folder: string, group: string | null, depth: number): void => {
+    for (const name of fs.readdirSync(folder)) {
+      const file = path.join(folder, name);
+      let stat: fs.Stats;
+      try { stat = fs.statSync(file); } catch { continue; }
+      if (stat.isDirectory()) { if (depth < SEAT_WALK_DEPTH) walk(file, group ? `${group}/${name}` : name, depth + 1); }
+      else if (name.endsWith('.jsonl')) found.push({ file, group });
     }
   };
-  await walk(dir, null, 0);
-  return out;
+  if (root) walk(root, null, 0);
+  return found;
 }
 
 // ---------- hook-log join ----------
 
 export async function analyzeHookLog(file: string): Promise<HookLog> {
   const byTool: HookLog['byTool'] = {}; let rows = 0; let firstTs: string | null = null; let lastTs: string | null = null;
-  const rowsIdx: HookLog['rowsIdx'] = [];   // { ts, tool } per row - the per-side join needs the rows, not their count
+  const rowsIdx: HookLog['rowsIdx'] = [];   // the per-side join needs the rows, not their count
   // The stack version each row's hook ran from (audit 2026-10-11 SD14): the one record of the install a session
   // LOADED that survives a later install rewriting the stamp. A row from a hook older than the field carries none.
   const versions: HookLog['versions'] = {};
@@ -139,21 +108,9 @@ export async function analyzeHookLog(file: string): Promise<HookLog> {
   });
   return { rows, byTool, firstTs, lastTs, rowsIdx, versions };
 }
-// The main transcript and its subagents' - the layout analyzeSubagents reads.
-export function sessionTranscriptFiles(sessionFile: string): string[] {
-  const files = [sessionFile];
-  let dir = path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
-  if (!fs.existsSync(dir)) dir = path.join(path.dirname(sessionFile), 'subagents');
-  const walk = (d: string, depth: number): void => {
-    let names: fs.Dirent[] = [];
-    try { names = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-    for (const e of names) {
-      if (e.isDirectory()) { if (depth < 2) walk(path.join(d, e.name), depth + 1); } else if (e.name.endsWith('.jsonl')) files.push(path.join(d, e.name));
-    }
-  };
-  walk(dir, 0);
-  return files;
-}
+// The main transcript and its seats'.
+export const sessionTranscriptFiles = (sessionFile: string): string[] => [sessionFile, ...seatTranscripts(sessionFile).map((seat) => seat.file)];
+// Every tool call of one transcript in order, each marked where its result is an error; an unreadable file has none.
 export function toolSequence(file: string): SeqStep[] {
   const seq: SeqStep[] = [];
   const failed = new Set<string | undefined>();

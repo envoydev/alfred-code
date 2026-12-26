@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { TRANSCRIPT_SCAN_MAX } from '../stack/hooks/guard-ungated-commit-receipts.mts';
+import { TRANSCRIPT_SCAN_MAX } from '../stack/hooks/guard-ungated-commit-constants.mts';
 isolateHookSuite();
 
 const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');

@@ -1,5 +1,5 @@
 // Cursor rule files, Task 7: removal where Cursor is not picked (the sync pass, unpicked) and at uninstall and remove-nested
-// (removeCursorRules, install/cursor-rules/effects.mts).
+// (removeCursorRules, install/cursor-rules/remove.mts).
 import test from 'node:test';
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import * as realRuntime from '../scripts/install/runtime.mts';
 import { CURSOR_VERSIONING_IGNORE } from '../scripts/install/agent-folders/constants.mts';
 import { EXCLUDE_COMMENT, LOG, WHY_KEPT } from '../scripts/install/cursor-rules/constants.mts';
-import { removeCursorRules } from '../scripts/install/cursor-rules/effects.mts';
+import { removeCursorRules } from '../scripts/install/cursor-rules/remove.mts';
 import { sha256 } from '../scripts/install/cursor-rules/plan.mts';
 import { ownExcludes } from '../scripts/install/cursor-rules/exclude.mts';
 import type { Runtime } from '../scripts/install/cursor-rules/types.mts';

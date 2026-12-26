@@ -298,3 +298,12 @@ test('an EF reference in a test project alone suggests no data-access or sqlite 
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('a package.json saved with a byte order mark is read, and one that holds null names no package', () =>
+{
+    const root = fs.mkdtempSync(path.join(TMP, 'evscan-bom-'));
+    fs.mkdirSync(path.join(root, 'web'));
+    fs.writeFileSync(path.join(root, 'package.json'), 'null');
+    fs.writeFileSync(path.join(root, 'web', 'package.json'), `\uFEFF${JSON.stringify({ dependencies: { '@angular/material': '^17.0.0' } })}`);
+    assert.match(scan(root).skills['angular-material'] ?? '', /@angular\/material in web\/package\.json/);
+});

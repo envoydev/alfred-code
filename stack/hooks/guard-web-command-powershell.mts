@@ -3,15 +3,14 @@
 // and a script handed to `powershell -Command` is read on its own through `powerShellScripts`.
 import { parseShell } from './shell-writes.mts';
 import type { CommandWord } from './shell-writes.mts';
-import type { CriticalKind, NoteCheck, NoteHeredoc, Statement } from './guard-web-command-types.mts';
+import type { CriticalKind, NoteCheck, NoteHeredoc, Statement, Token } from './guard-web-command-types.mts';
 import {
     CRITICAL_KIND, NOTE_CAT, NOTE_ENDING, NOTE_GIT, NOTE_GIT_VERB, NOTE_HEREDOC_OPS, NOTE_MKDIR, NOTE_MKDIR_FLAG, NOTE_REFUSED_NAME, NOTE_SHEBANG,
     NOTE_STRIP_OP, NOTE_TAG, NOTE_TOKEN, NOTE_WRITE_OPS, POWERSHELL, PS_CLIPBOARD_WORDS, PS_COMMAND_BEFORE, PS_COMMAND_FLAG, PS_DECODE_WORDS, PS_DOWNLOAD_WORDS,
     PS_ENCODED_FLAG, PS_ENCODED_SHORT, PS_FLAG_SPAN, PS_FLAG_VALUES, PS_RUNNERS, PS_SCRIPT_FILE_TOKEN, PS_SCRIPT_FLAGS, PS_SCRIPTBLOCK, PS_SCRIPTBLOCK_CREATE,
     PS_STATEMENT_BREAK, PS_TOKEN, RUNNER_COMMANDS,
 } from './guard-web-command-constants.mts';
-
-interface Token { text: string, at: number }
+import { AFTER_CMD_RUN } from './guard-web-command-form-constants.mts';
 
 // The command with each quoted string replaced by spaces, so offsets stay.
 function blankQuoted(command: string): string
@@ -179,7 +178,7 @@ export function withoutUnreadNotes(command: string, inert: NoteCheck): string
 const tokensOf = (statement: string): Token[] => [...statement.matchAll(PS_TOKEN)].map((match) => ({ text: match[0], at: match.index }));
 
 // A flag that is a prefix of `-Command`, `-EncodedCommand`: the shortest is one letter.
-const flagPrefix = (token: string, full: string): boolean => token.length >= 2 && token.startsWith('-') && full.startsWith(token.slice(1).toLowerCase());
+export const flagPrefix = (token: string, full: string): boolean => token.length >= 2 && token.startsWith('-') && full.startsWith(token.slice(1).toLowerCase());
 
 // The text a runner command hands on: each of its arguments (a quoted script, a remote command), and for powershell the
 // arguments after `-Command` as one script. The caller judges each again.
@@ -219,9 +218,6 @@ function atCommandPosition(statement: string, at: number): boolean
     }
     return before < 0 || PS_COMMAND_BEFORE.test(statement[before] ?? '');
 }
-
-// A command position in `cmd`'s own syntax: the text right after `cmd /c` (or /k, /r, with any other `/x` switch before it) starts a command.
-const AFTER_CMD_RUN = /(?:^|[\s|({&;])cmd(?:\.exe)?(?:\s+\/[a-z])*\s+\/[ckr]\s+$/;
 
 // Right after a `powershell` or `pwsh` at a command position, its flags and their bare values: the first operand is its
 // script text (`which powershell iex` names programs, it runs none).

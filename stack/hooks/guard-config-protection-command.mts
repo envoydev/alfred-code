@@ -1,5 +1,5 @@
-// guard-config-protection.js - PreToolUse (Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor, and a filesystem
-// server's write_file / edit_file / move_file / append_file / copy_file under any registration name - SYS-02, guard-config-protection-switches.mts).
+// guard-config-protection-command.mts - PreToolUse (Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor, and a filesystem
+// server's write_file / edit_file / move_file / append_file / copy_file under any registration name - SYS-02, FS_WRITE_TOOL in guard-config-protection-constants.mts).
 // Two checks, on every route and under every stand-down: a write that switches a PROTECTIVE guard off asks the user
 // (SYS-01, guardOffShell and guardOffFile), and so does a write to a project rule source or the workspace file (THE RULE STORE, below). The
 // lint-config judge that shared this file - a change to an existing lint, format or strictness config, and the
@@ -9,13 +9,13 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HOOKS_OFF_KEY, expandArchiveAsUnzip, foldCase, real, sedApplied, sourcesOf } from './guard-config-protection-helpers.mts';
-import type { Edit } from './guard-config-protection-helpers.mts';
-import { docsRootEnv, layout, prelude, reader, shell } from './guard-config-protection-base.mts';
+import { docsRootEnv, reader, shell } from './guard-config-protection-base.mts';
+import { AUTO_RUN_DENY, CLAUDE_DIR, COPY_FAMILY, CORE_PLUGIN, DOWNLOADS, EXTRACTS, FS_WRITE_TOOL, HOOKS_OFF_KEY, LAYS_NOTHING, PS_EXPANDS, SCRIPT_DEPTH, STORE_RE } from './guard-config-protection-constants.mts';
+import { expandArchiveAsUnzip, foldCase, real, sedApplied, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Hit, Payload, Prelude, Scan, ScanTarget, State } from './guard-config-protection-types.mts';
-import { COPY_FAMILY, DOWNLOADS, EXTRACTS, PS_EXPANDS, copyLanded, extractLanded, guardOffFs, judgeLanded, landedAt, pluginCliOff, removedCore } from './guard-config-protection-landed.mts';
-import { AUTO_RUN_DENY, AUTO_RUN_KEY, CORE_PLUGIN, FS_WRITE_TOOL, allowAskLine, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, NOTHING_OFF, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
+import { copyLanded, extractLanded, guardOffFs, judgeLanded, landedAt, pluginCliOff, removedCore } from './guard-config-protection-landed.mts';
+import { AUTO_RUN_KEY, allowAskLine, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, NOTHING_OFF, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-config-protection.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -29,13 +29,12 @@ guardConfigProtectionState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`]
 // The stand-downs are read (the prelude's gate contract, which tests/hook-prelude-setup.test.mts holds every hook to) and none is
 // applied: the guard switch-off half (SYS-01, below) holds under every one of them. R86: a repo never set up gets no
 // block row from that half.
-let off = false;
 let unsetRepo = false;
 if (IS_MAIN) {
   try {
     const prelude = (require('./hook-prelude.mts') as unknown as Prelude);
     guardConfigProtectionState.envOf = prelude.envOf;
-    off = prelude.standDown('guard-config-protection');
+    prelude.standDown('guard-config-protection');
     unsetRepo = prelude.neverSetUp();
   } catch { /* an install without the prelude runs the hook unchanged */ }
 }
@@ -45,12 +44,10 @@ if (IS_MAIN) {
 guardConfigProtectionState.nativePath = (p) => String(p);
 try { ({ nativePath: guardConfigProtectionState.nativePath } = require(path.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts')); } catch { /* an install without it */ }
 
-guardConfigProtectionState.payload = undefined!;
 try { guardConfigProtectionState.payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { process.exit(0); }
 if (!guardConfigProtectionState.payload || typeof guardConfigProtectionState.payload !== 'object') process.exit(0);
 // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - read for the contract; SYS-01 holds under it.
-let cursorOff = false;
-try { cursorOff = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorStandDown(guardConfigProtectionState.payload, ENTRY_FILE); } catch { /* no prelude: run */ }
+try { (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorStandDown(guardConfigProtectionState.payload, ENTRY_FILE); } catch { /* no prelude: run */ }
 
     // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
     // A block costs a whole turn - the stderr goes back to the model and the work is re-done - so a
@@ -115,7 +112,7 @@ guardConfigProtectionState.CWD = guardConfigProtectionState.payload.cwd || guard
 
 guardConfigProtectionState.HOME_DIR = (() => { try { return (require('os') as typeof import('os')).homedir() || ''; } catch { return process.env.HOME || ''; } })();
 guardConfigProtectionState.watched = null;
-guardConfigProtectionState.HOOKS_DIR = path.join(guardConfigProtectionState.ROOT, '.claude', 'hooks');
+guardConfigProtectionState.HOOKS_DIR = path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, 'hooks');
 guardConfigProtectionState.coreKeptNote = null;
 // The command and its scan, read once for both checks; null when there is no shell reader or nothing to read.
 let scanned: { command: string, scan: Scan } | null | undefined;
@@ -155,11 +152,9 @@ function listTrust(file: string): string {
   try { return (require('./variables-trust.mts') as typeof import('./variables-trust.mts')).variablesTrust(file, { root: guardConfigProtectionState.ROOT }); }
   catch { return 'unknown'; }
 }
-const SCRIPT_DEPTH = 3; // the depth the reader reads nested scripts to
 // The 'untracked' verdict is read BEFORE the command runs, so it exempts an index verb only where no git call of the whole command, its scripts included, can lay
 // other content at the list (`git checkout <ref> -- <list> && git rm --cached <list>`). A closed set: any other subcommand, an alias, a call or a script the reader
 // cannot read drops the exemption.
-const LAYS_NOTHING = new Set(['status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'add', 'commit', 'push', 'fetch', 'rm']);
 function laysNothing(call: import('./shell-writes.mts').GitCall): boolean {
   if (call.opaque || !call.sub) return false;
   if (LAYS_NOTHING.has(call.sub)) return true;
@@ -345,7 +340,6 @@ function guardOffDenial(off: Hit) {
 // so a write to a rule file, the rules or stack folder itself (an rm -r or a mv of either takes every rule out) or a workspace
 // file, or the data-class guard's list (.alfred/.sensitive-paths, its own reason), asks the user - the path's shape decides, as spelled and as resolved, and a removal of .alfred whole is not this
 // check's (it is the data root). A read writes nothing and passes. Cursor's preToolUse does not enforce an ask: exit 2 there.
-const STORE_RE = /[\\/]\.alfred[\\/](?:stack(?:[\\/]rules(?:[\\/][^\\/]+)?)?|workspace\.json|\.sensitive-paths)$/i;
 function storeWrite() {
   const ti = guardConfigProtectionState.payload.tool_input || {};
   const name = String(guardConfigProtectionState.payload.tool_name || '');

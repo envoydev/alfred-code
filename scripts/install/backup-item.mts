@@ -7,7 +7,7 @@ import { backupLeaf, dayOf } from './move-aside-names.mts';
 import type { AsideKind } from './move-aside-types.mts';
 
 /** The project and the data root the backup folder sits under. */
-export type BackupAt = { projectRoot: string; dataInfo: { root: string } };
+type BackupAt = { projectRoot: string; dataInfo: { root: string } };
 
 /** A path as the project reads it, with forward slashes. */
 export const asRel = (ctx: Pick<BackupAt, 'projectRoot'>, at: string): string => path.relative(ctx.projectRoot, at).split(path.sep).join('/');

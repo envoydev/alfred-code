@@ -4,13 +4,14 @@
 // for the parts in READY, which each task adds to as it lands its script (Task 2 `env`, Task 3 `status`, Task 6 `check`
 // and `plan`, Task 7 `report`); until then they are skipped, and the checks below hold the fixtures and goldens themselves.
 import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, heldName, normalize, stampLine, stripCitations, stubKey, stubListing, stubRunner, type Fixture, type FixtureName, type VariableFormat } from './command-scripts-fixture.mts';
-import { cleanLog } from '../scripts/command-scripts-inputs.mts';
-import { check, parseArgs, plan, report }from '../scripts/apply-plan-command.mts';
+import { cleanLog } from '../scripts/command-scripts-inputs/inputs.mts';
+import { check, parseArgs, plan, report } from '../scripts/apply-plan-command.mts';
 import { renderAreas } from '../scripts/status-tables-command.mts';
 import { envRows, formatEnv } from '../scripts/variables-env.mts';
 
@@ -114,6 +115,15 @@ test('cleanLog: the node lines of this machine go, the branch and hash of the so
     const clean = ['==> source: <plugin> (provided) @ <branch> <hash>', '==> stamp: <root>/.claude/alfred-code.stamp @ <hash>',
         '==> report: removed 2 (claudeMdExcludes <root-glob>/.[cC]/[aA].[mM][dD], claudeMdExcludes <root-glob>/[bB].[mM][dD])', '==> done', ''];
     for (const end of ['\n', '\r\n']) assert.strictEqual(cleanLog(made.join(end)), clean.join(end));
+});
+
+test('command-scripts-inputs: a mistyped fixture name is a usage error that lists the fixtures, never a silent run', () =>
+{
+    const script = path.join(import.meta.dirname, '..', 'scripts', 'command-scripts-inputs.mts');
+    const typed = spawnSync(process.execPath, [script, 'copy-rout'], { encoding: 'utf8' });
+    assert.strictEqual(typed.status, 2, typed.stderr);
+    assert.match(typed.stderr, /no fixture named copy-rout\n/);
+    for (const name of FIXTURE_NAMES) assert.ok(typed.stderr.includes(name), `the usage lists ${name}`);
 });
 
 test('stubListing: a win32 root and sandbox go into the listing as JSON, which parses back to the paths', () =>

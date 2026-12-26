@@ -1,8 +1,9 @@
 // shell-writes-vars.mts - the variable expander: what a word names once the shell has expanded it (shellVars, VAR_BINDERS).
-// A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
-import { type AssignEvent, type Cd, homeDir, nativePath, type Parsed, type Pwd, type ShellVars, type VarOpts, type VarRegion } from './shell-writes-constants.mts';
+// A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
+import type { AssignEvent, Cd, Parsed, Pwd, ShellVars, VarOpts, VarRegion } from './shell-writes-types.mts';
+import { homeDir, nativePath } from './shell-writes-constants.mts';
 import { dequote, unquote } from './shell-writes-quote.mts';
-import { anchorer } from './shell-writes-words.mts';
+import { anchorer } from './shell-writes-anchor.mts';
 
 // ---- the variable expander: the ONE home (audit 2026-10-30 a0; HK-04, HK-10, HK-13) --------------------------------
 // What a word names once the shell has expanded it, read from the command's own text: `$NAME` / `${NAME}` (its `:-`,

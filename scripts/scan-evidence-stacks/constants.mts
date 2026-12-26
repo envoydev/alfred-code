@@ -23,7 +23,7 @@ export const DOTNET_STACKS: readonly string[] = [STACK.aspnet, STACK.wpf, STACK.
 // A framework stack carries the language rules itself, so the language seeds are left out beside it.
 export const FRAMEWORK_STACKS: readonly string[] = [STACK.angular, STACK.ionic, STACK.extension];
 
-// `kind` is `dotnetProjects`' word for a csproj (scan-evidence-command.mts); a test project is never its own stack.
+// `kind` is `dotnetProjects`' word for a csproj (scan-evidence/dotnet-projects.mts); a test project is never its own stack.
 export const KIND = {
     test: 'test',
     wpf: 'wpf',
@@ -45,7 +45,6 @@ export const SERVICE_SCAN_KINDS: readonly string[] = [KIND.exe, KIND.worker, KIN
 
 // A folder is a posix path from the scanned root; the root itself is `.`.
 export const ROOT_DIR = '.';
-export const PARENT_DIR = '..';
 export const CSPROJ_SUFFIX = '.csproj';
 export const CS_SUFFIX = '.cs';
 export const WINDOWS_SERVICES = /Microsoft\.Extensions\.Hosting\.WindowsServices/i;

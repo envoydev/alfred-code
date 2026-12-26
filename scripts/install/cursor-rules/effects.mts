@@ -4,14 +4,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as rulesSession from '../../../stack/hooks/rules-session-command.mts';
-import { CURSOR_RULES_DIR, CURSOR_RULE_EXT, hasMarker } from '../../../stack/hooks/rules-session-read.mts';
+import { CURSOR_RULES_DIR, CURSOR_RULE_EXT } from '../../../stack/hooks/rules-session-constants.mts';
+import { hasMarker } from '../../../stack/hooks/rules-session-read.mts';
 import { realKey, realOf } from '../workspace-record.mts';
 import { keptLine, linkEntry } from '../agent-folders/constants.mts';
-import { ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOG, MODE, REMOVED_WHY, TEMP_SUFFIX, TOLD, WHY_KEPT } from './constants.mts';
-import { answerOf, forget, holdsOthersFiles, isInside, look, reasonOf, removeMadeFolder, rulesInsideProject, stateOf, unlinkFile, whyKept } from './disk.mts';
+import { TEMP_SUFFIX } from '../../core/ignore-file-constants.mts';
+import { ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOG, MODE, REMOVED_WHY, TOLD, WHY_KEPT } from './constants.mts';
+import { answerOf, forget, holdsOthersFiles, isInside, look, removeMadeFolder, rulesInsideProject, stateOf, unlinkFile, whyKept } from './disk.mts';
 import { cursorRulePlan, isPlainName, isStackCopy, sha256 } from './plan.mts';
 import { mdcText } from './text.mts';
 import type { Pass, SyncInput, SyncResult } from './types.mts';
+import { errorText } from '../../core/values.mts';
 
 // The folder's parent, as it is on disk, is the project root or inside it. A path that cannot be resolved is not.
 function parentInsideProject(pass: Pass, folder: string): boolean
@@ -59,7 +62,7 @@ function makeFolders(pass: Pass): string | null
             if (!pass.out.created.includes(entry)) pass.out.created.push(entry);
         }
     }
-    catch (err) { return (pass.folders = reasonOf(err)); }
+    catch (err) { return (pass.folders = errorText(err)); }
     if (rulesInsideProject(pass)) return (pass.folders = null);
     pass.input.log(LOG.outside(FOLDER_RULES));
     return (pass.folders = '');
@@ -107,10 +110,10 @@ function writeFile(pass: Pass, name: string, target: string, text: string, fresh
     {
         if (fresh)
         {
-            if (folderError !== '') input.log(LOG.writeFailed(name, reasonOf(err)));
+            if (folderError !== '') input.log(LOG.writeFailed(name, errorText(err)));
             return;
         }
-        input.log(LOG.rewriteFailed(name, reasonOf(err)));
+        input.log(LOG.rewriteFailed(name, errorText(err)));
         removeFile(pass, name, target, REMOVED_WHY.rewriteFailed);
         return;
     }
@@ -257,10 +260,6 @@ export function syncCursorRules(input: SyncInput): SyncResult
     removeMadeFolders(pass);
     return out;
 }
-
-// The removal (remove.mts) and the git and disk reads (disk.mts) live beside this file; the old import path still serves them.
-export { removeCursorRules } from './remove.mts';
-export { cursorTracked, regularCopies, trackedAnswer } from './disk.mts';
 
 // The rules this project holds, as the Cursor session start reads them (the project's own store and its workspace members').
 // null: they could not be read, or the walk found another project or no store - the pass then changes nothing.

@@ -4,29 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resultsOf } from './own-lines.mts';
-import type { TranscriptRow } from './discard-consent.mts';
-
-// One call's time: its own row's, and its result row's; `place` is where the call's row stands in the file.
-export interface Span { from: number; to: number; place: number }
-// One Write or Edit of a file and when it was called; `tool` '' is a call whose outcome is not known.
-export interface Op { tool: string; input: Input; created: boolean; original: unknown; from: number; place: number }
-export interface Made { trees: Map<string, Span>; created: Set<string>; wrote: Map<string, Span>; ops: Map<string, Op[]> }
-interface Input { command?: string; file_path?: string; content?: unknown; old_string?: unknown; new_string?: unknown; replace_all?: unknown; edits?: unknown; run_in_background?: boolean }
-
-// One literal shell word: single quoted, double quoted with nothing the shell expands, or bare with no operator, glob,
-// variable, `~` or escape, and no leading `-`.
-const WORD = String.raw`(?:'[^'\n]*'|"[^"$\x60\\\n]*"|[^\s;&|<>$\x60*?\[\]{}()'"\\~#!-][^\s;&|<>$\x60*?\[\]{}()'"\\~#!]*)`;
-const CD_LEAD = String.raw`(?:cd[ \t]+(${WORD})[ \t]*&&[ \t]*)?`;
-export const CD_LEAD_RE = new RegExp(`^${CD_LEAD}`);
-// The options that keep the add plain: a new branch, detached, quiet - before or after the path, never a force or `-B`.
-const ADD_OPTION = String.raw`(?:[ \t]+-b[ \t]+[\w./][\w./-]*|[ \t]+(?:--detach|--quiet|-q))*`;
-const TREE_ADD_RE = new RegExp(`^${CD_LEAD}git[ \\t]+worktree[ \\t]+add${ADD_OPTION}[ \\t]+(${WORD})${ADD_OPTION}(?:[ \\t]+[\\w./@^~][\\w./@^~-]*)?${ADD_OPTION}$`);
-const TREE_REMOVE_RE = new RegExp(`^${CD_LEAD}git(?:[ \\t]+-C[ \\t]+(${WORD}))?[ \\t]+worktree[ \\t]+remove(?:[ \\t]+(?:--force|-f))*[ \\t]+(${WORD})$`);
-// Any text that may take a worktree away: what is not the plain form above takes every recorded one with it.
-const TREE_UNMADE_RE = /\bworktree\b[\s\S]*\b(?:remove|move)\b/;
-// A command that removes, moves or records a file: one that names a created file ends the run's claim on it.
-const TAKER_RE = /(?:^|[\s;&|(`/])(?:rm|mv|git|rmdir|unlink|del|Remove-Item|Move-Item)(?=[\s;)`]|$)/i;
-const WRITER_TOOL_RE = /^(?:Write|Edit|MultiEdit|NotebookEdit)$/;
+import type { TranscriptRow } from './discard-consent-types.mts';
+import { TAKER_RE, TREE_ADD_RE, TREE_REMOVE_RE, TREE_UNMADE_RE, WRITER_TOOL_RE } from './run-made-constants.mts';
+import type { Input, Made, Op } from './run-made-types.mts';
 
 // The real path: the deepest part that exists, resolved, with the rest re-attached. Null for an entry that is there and
 // resolves nowhere - a dangling link leads out unseen.
@@ -49,7 +29,7 @@ export const isLink = (file: string): boolean => { try { return fs.lstatSync(fil
 export const within = (target: string, dir: string): boolean => target === dir || target.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
 const literal = (word: string | undefined): string => String(word ?? '').replace(/^(['"])([\s\S]*)\1$/, '$2');
 // The folder a `cd` or `-C` word names, against the folder before it; null where neither says.
-export const folderOf = (base: string | null, word: string | undefined): string | null =>
+const folderOf = (base: string | null, word: string | undefined): string | null =>
 {
     if (!word) return base;
     const dir = literal(word);

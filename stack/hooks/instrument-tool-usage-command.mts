@@ -26,6 +26,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DETAIL_MAX } from './instrument-tool-usage-constants.mts';
+import { detailOf, hint } from './instrument-tool-usage-detail.mts';
+
 const ENTRY_FILE = fileURLToPath(new URL('./instrument-tool-usage.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
@@ -63,20 +66,11 @@ if (IS_MAIN) {
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 const docsRootEnv = (): string => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 
-// pinned copy of guard-secret-value.js SECRET_SHAPE, no g flag (shared-rules: credential-literal-shapes)
-const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
-// A dispatch description, a search pattern and a Bash description are the model's own text, and a token rode in them
-// verbatim (replayed: `ghp_...`, `sk-ant-...`). Masked on the whole text, then cut, so a cut never splits a token out
-// of its shape.
-const hint = (s: unknown, cap = 60): string => String(s).replace(new RegExp(SECRET_SHAPE.source, 'g'), '[redacted]').slice(0, cap);
-// The tools that take a `command` and a `description`.
-const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell', 'Monitor']);
-
 // The stack version this hook ran from, read from disk once per call, never from the model: the plugin route's own
 // manifest two folders up (`<plugin root>/setup-plugin/.claude-plugin/plugin.json`), else the copy route's install
 // stamp beside its `.claude/hooks/` folder, else null. A report then names the install a session LOADED when the stamp
 // is gone or was rewritten after it (audit 2026-10-11 SD14: ~8 calls spent deriving one by hand).
-function stackVersion(fs: typeof import('fs'), path: typeof import('path')): string | null {
+function stackVersion(): string | null {
   try {
     const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')) as PluginManifest | null;
     if (manifest && manifest.name === 'alfred-code' && manifest.version) return String(manifest.version).slice(0, 40);
@@ -109,47 +103,13 @@ function logCall(raw: string): void {
     let cursorOff = false;
     try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(ev, ENTRY_FILE); } catch { /* no prelude: run */ }
     if (cursorOff) process.exit(0);
-    const input = ev.tool_input || {};
-    // Every tool call is logged (built-ins like Read/Edit/Grep/Bash/Task + Skill + mcp__*).
-    // `detail` is a lightweight, non-sensitive hint per tool family - NEVER a command body,
-    // file contents, or a full payload: the skill slug, the mcp server, a file's basename,
-    // a search pattern, or a Bash step's description.
-    let detail: unknown = null;
-    if (tool === 'Skill') detail = input.skill || input.name || null;
-    // A PLUGIN server's tools are `mcp__plugin_<plugin>_<server>__<tool>`, so the segment between
-    // the double underscores is `plugin_<plugin>_<server>`, not the server. Server names carry no
-    // underscore, so dropping `plugin_<plugin>_` is one split - and a bare `mcp__<server>__` row
-    // from a pre-1.0.0 registration still reads the same.
-    else if (tool.startsWith('mcp__')) {
-      const seg = tool.split('__')[1] || null;
-      detail = seg && seg.startsWith('plugin_') ? (seg.slice(7).split('_').slice(1).join('_') || seg) : seg;
-    }
-    // A dispatch row with no detail cannot say WHICH seat ran - 65 of 65 Agent rows in an audited
-    // corpus carried `detail: null`, so the ledger could name the cost of dispatching and never the
-    // seat. The seat type is the one field that makes those rows readable, and it is not sensitive.
-    else if (tool === 'Task' || tool === 'Agent') detail = input.subagent_type || input.subagentType || (input.description ? hint(input.description) : null);
-    else if (input.file_path) detail = path.basename(String(input.file_path));
-    else if (input.pattern) detail = hint(input.pattern);
-    // Bash `description` is the model's to write and it is often omitted (measured: 10 of 11 rows
-    // in one session, so the whole session read as detail-blind). Fall back to the command's VERB -
-    // the first token, plus a second one only when it is a bare subcommand (`git commit`, `npm
-    // test`): no path, no flag, no argument, so nothing sensitive can ride along.
-    else if (SHELL_TOOLS.has(tool)) {
-      if (input.description) detail = hint(input.description);
-      else {
-        const tok = String(input.command || '').trim().split(/\s+/).filter(Boolean);
-        const verb = tok[0] && /^[A-Za-z][\w.-]*$/.test(tok[0]) ? tok[0] : null;
-        const cmdlet = /^[A-Z][A-Za-z]*-[A-Z]/.test(verb ?? ''); // `Get-Content notes`: a cmdlet has no subcommand, so the word is an argument
-        const sub = verb && !cmdlet && tok[1] && /^[a-z][a-z0-9:._-]*$/.test(tok[1]) ? tok[1] : null;
-        detail = verb ? (sub ? `${verb} ${sub}` : verb) : null;
-      }
-    }
+    const detail = detailOf(tool, ev.tool_input || {});
     const rec = {
       ts: new Date().toISOString(),
       session: ev.session_id || null,
       tool,
       // the skill slug, a seat type or a basename can carry a token as well, so every detail is masked once more
-      detail: detail == null ? null : hint(detail, 200),
+      detail: detail == null ? null : hint(detail, DETAIL_MAX),
       cwd: ev.cwd || null,
       // ADDED fields only (the row's pinned contract): the call's own id, so a reader joins a row to its call instead of
       // guessing by tool and time - a batched message runs its calls after it finishes streaming, 0.8-12s past their
@@ -157,7 +117,7 @@ function logCall(raw: string): void {
       // subagent the call ran in, null in the main session.
       tool_use_id: ev.tool_use_id || null,
       agent_id: ev.agent_id || null,
-      version: stackVersion(fs, path),
+      version: stackVersion(),
     };
     const dir = process.env.CLAUDE_PROJECT_DIR || ev.cwd || '.';
     // one ledger per session/agent id - the filename matches the transcript's id for the --hook-log join

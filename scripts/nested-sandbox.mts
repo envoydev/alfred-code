@@ -9,13 +9,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { cleanExport } from './clean-export.mts';
 import * as rt from './install/runtime.mts';
-import { scrubStackEnv, seedRun } from './seed-sandbox.mts';
+import { scrubStackEnv, seedRun } from './seed-sandbox/run.mts';
+import { SELECTION, PLUGINS } from './hooks-off-sandbox.mts';
 
 const REPO = path.join(import.meta.dirname, '..');
 export const WORKSPACE = path.join(REPO, 'scripts', 'workspace.js');
-export const SELECTION = 'agent aspnet-implementer\nrule markdown-docs\n';
 export const COPY_ROUTE = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
-export const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
 export const EXIT_REFUSED = 2;
 
 export const SOURCE = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-nested-source-'));
@@ -72,5 +71,3 @@ export function withNested<Result>(inspect: (repo: string, run: (args: string[],
         },
     }).result;
 }
-
-export { seedRun };

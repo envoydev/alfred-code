@@ -2,7 +2,7 @@
 // The command file is imported afresh on every run and assigns each field at the place its `let` or `const` stood, so a run starts from the
 // values it started from before; the parts of the hook read and write the fields here and keep no state of their own.
 import type { Docs, HookInput, Owner, Part, PlanStatusEngine, PrefsReader, DeadRow, ShellReader } from './docs-session-types.mts';
-export type DocsSessionState = {
+type DocsSessionState = {
   envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined;
   unattended: (input?: HookInput, env?: NodeJS.ProcessEnv) => boolean;
   stopHeld: (input: HookInput) => boolean;
@@ -28,7 +28,6 @@ export type DocsSessionState = {
   DOCS: Docs | null;
   planStatusMod: PlanStatusEngine | null | undefined;
   deadFromWitnesses: DeadRow[] | null;
-  ORIENTED_LINE: RegExp;
   prefsReader: PrefsReader | null | undefined;
 };
 export const docsSessionState = {} as DocsSessionState;

@@ -1,5 +1,6 @@
 // awareness-constants.mts - the named values of awareness-state-command.mts: the doc names, the budgets, the rule path and the closed sets.
 import path from 'node:path';
+import type { DocKind, MapHome } from './awareness-types.mts';
 
 export const SKILL_DIR = path.resolve(import.meta.dirname, '..');
 // The agents reference is the ONE home of the doc's copy target, the stamped usage policy and the routing map;
@@ -12,6 +13,9 @@ export const RESOURCES_DOC = 'RESOURCES-AWARENESS.md';
 export const RELATED_DOC = 'RELATED-PROJECTS-AWARENESS.md';
 export const USER_DOC = 'USER-AWARENESS.md';
 export const MAP_DOC = 'ARCHITECTURE-AWARENESS.md';
+// The map's home as the docs engine reads it (docs-repo.mts mapDomain): architecture/ while only it holds the map or its block,
+// else awareness/ - so a provisional ORIENTATION.md alone leaves the map absent at the old home.
+export const MAP_HOMES: Record<MapHome, string[]> = { awareness: [MAP_DOC, 'ARCHITECTURE-ORIENTATION-AWARENESS.md'], architecture: ['ARCHITECTURE.md', 'ORIENTATION.md'] };
 // The run book's two names: RUN-AND-DEBUG-AWARENESS.md since the 2026-10-29 split, PROJECT-AWARENESS.md before an update
 // renames it - the first that exists, else the first (layout.mts runBookKey answers the same; a test holds them equal).
 export const RUN_BOOK_NAMES: [string, string] = ['RUN-AND-DEBUG-AWARENESS.md', 'PROJECT-AWARENESS.md'];
@@ -38,3 +42,7 @@ export const PLAYWRIGHT_SERVER = /^playwright(?:-(?:chrome|msedge|firefox|webkit
 export const CORE_PLUGIN = 'alfred-code';
 export const SEAT_ROLES = ['-solution-designer', '-implementer', '-verifier'];
 export const REQUIRED_HEADINGS = ['## Orchestration skills', '## Subagent seats', '## MCP routing'];
+// How bad a doc's state is: a part reads as the worst of its docs.
+export const DOC_RANK: Record<DocKind, number> = { current: 0, stale: 1, unstamped: 2, absent: 3 };
+export const DOCS_ENGINE_TIMEOUT_MS = 30_000;
+export const MCP_LIST_TIMEOUT_MS = 45_000;

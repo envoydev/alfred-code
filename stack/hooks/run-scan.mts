@@ -4,23 +4,8 @@
 // so the caller's guard asks.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import fs from 'node:fs';
-import type { TranscriptRow } from './discard-consent.mts';
-
-const SCAN_MS = 20000;
-// The row kinds a person's words can stand in.
-const PERSON_TYPES = new Set(['user', 'queue-operation', 'attachment']);
-
-// `place` is where the row's line starts in the file: what came after what, whatever the clocks say.
-export type ReadRow = TranscriptRow & {
-    place?: number; content?: unknown; uuid?: string; parentUuid?: string | null; logicalParentUuid?: string | null; subtype?: string;
-    compactMetadata?: { preservedSegment?: { headUuid?: unknown; tailUuid?: unknown } | null } | null;
-};
-// `broken`: a chain with a row gone, or a row the caller could not read. `calls` are the call rows that could bear on
-// files of these names, each with its result row, in file order: a call that names a worktree or one of the files.
-export interface Scan { broken: boolean; calls: (names: string[]) => TranscriptRow[] }
-
-// The id of each row read, with its parent's.
-type Chain = Map<string, string | null>;
+import { PERSON_TYPES, SCAN_MS } from './run-made-constants.mts';
+import type { Chain, ReadRow, Scan } from './run-made-types.mts';
 
 // A boundary's rows are all there where its logical parent was read before it. Else what it preserved must have been read
 // and hang from a row that was: a preserved tail with nothing before it is a file whose older rows are gone (Claude Code

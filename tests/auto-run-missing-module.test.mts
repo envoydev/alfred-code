@@ -12,7 +12,7 @@ import { bash, edit, fixture, gitDid, readTool, session, verdict, write } from '
 isolateHookSuite({ ownTmp: true });
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const MODULES = ['run-made.mts', 'discard-consent.mts', 'run-messages.mts', 'run-made-rows.mts', 'run-scan.mts', 'run-words.mts', 'own-lines.mts', 'quality-args.mts'];
+const MODULES = ['run-made.mts', 'discard-consent.mts', 'run-messages.mts', 'run-made-rows.mts', 'run-scan.mts', 'run-words.mts', 'run-made-constants.mts', 'run-made-git.mts', 'run-words-constants.mts', 'own-lines.mts', 'quality-args.mts'];
 
 // The worktree-removal check is no unasked route: without its module a forced `git worktree remove` and a recursive `rm`
 // of a folder that holds a `.git` file ask, since nothing else judges them. Every other removal passes, one line says the

@@ -67,6 +67,14 @@ test('show: the account value alone, the project value alone, and both', () =>
     assert.strictEqual(show(both).out, 'account: auto · project: acceptEdits\n');
 });
 
+test('show: `manual`, another name of the default mode, reads default and never unset', () =>
+{
+    const w = world();
+    fs.writeFileSync(w.accountFile, JSON.stringify({ permissions: { defaultMode: 'manual' } }));
+    assert.strictEqual(show(w).out, 'account: default · project: unset\n');
+    assert.notStrictEqual(set(w, 'manual').code, 0, 'set still takes the closed set alone');
+});
+
 test('show: an unreadable account file, a missing key and a value that is no string read unset', () =>
 {
     const w = world();

@@ -1,15 +1,18 @@
-// guard-stop-contract-steps-6.mts - the nested functions of `main`, lifted to module scope; each takes the call's context first.
-// A part of guard-stop-contract-command.mts, whose `main` it was lifted out of (Rule L); it loads once beside it. What the hook is for: see the command file's head.
+// guard-stop-contract-steps-6.mts - the solve-task run as the whole transcript shows it: its kept state, the notes its stops owe, the offer after its close; and the turn's repository reads and typed messages.
+// A part of guard-stop-contract-command.mts, whose head says what the hook is for.
 import fs from 'node:fs';
 import type { AskQ, FlowFacts } from './guard-stop-contract-types.mts';
+import { flowLine, flowStateFile } from './guard-stop-contract-solve-run.mts';
+import { FLOW_VERSION } from './guard-stop-contract-solve-run-constants.mts';
 import { readTail } from './guard-stop-contract-io.mts';
-import { SHELL_TOOL_RE } from './guard-stop-contract-runs.mts';
-import { REMOTE_READ_RE, fieldsStamped, flowReceiptsOwed, isTypedTurn, reproOwed } from './guard-stop-contract-patterns.mts';
+import { fieldsStamped, flowReceiptsOwed, reproOwed } from './guard-stop-contract-flow.mts';
+import { isTypedTurn } from './guard-stop-contract-rows.mts';
+import { REMOTE_READ_RE, SHELL_TOOL_RE } from './guard-stop-contract-work-constants.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { cycleMarkerFile, readCycleMarker } from './guard-stop-contract-steps-4.mts';
-import { flowStateFile, flowLine } from './guard-stop-contract-steps-5.mts';
-import { forgeRead } from './guard-stop-contract-steps-1.mts';
-import { typedMessage } from './guard-stop-contract-steps-2.mts';
+import { cycleMarkerFile, readCycleMarker } from './guard-stop-contract-state.mts';
+import { forgeRead } from './guard-stop-contract-work.mts';
+import { typedMessage } from './guard-stop-contract-turn.mts';
+import { GIT_OWN_OPTIONS_RE, LOCAL_GIT_READ_RE, READ_BYTES } from './guard-stop-contract-turn-constants.mts';
 
 // The post-cycle re-offer's facts (usage audit 2026-11-03 U13): a plan's `Completed:` stamp with a typed turn after it
 // (flowState), no re-offer made for that stamp yet (the `.cycle` marker beside the block record holds the stamp's byte
@@ -46,7 +49,7 @@ export function flowFieldNotes(ctx: StopContractContext, questions: Array<AskQ |
   // new cycle's marker - a typed /task-solve or the flow's Skill call - or a flow step's Skill call after that typed turn
   // (new scope re-enters at task-design) re-arms the notes (usage audit 2026-11-03 U08: 6 of 6 post-cycle asks in one
   // session carried the three-field note; the review of 2026-11-03: a step call is the new cycle too).
-  if (flow.completed !== null && flow.typedAfter && !(flow.flowAt > flow.completed) && !(flow.stepAt > flow.typedAfterAt)) return notes;
+  if (pastCycle(flow)) return notes;
   // No step since the last answer or rejection (2026-11-10, the user's report on 2.9.0: a rejected stop, a typed question,
   // and the same ask back with the three-field and Repro notes): an ask on a turn where the flow did not move - no step
   // Skill call, no new marker, no source edit, no plan written or stamped, no seat dispatched (the cross flow's work) - is
@@ -69,7 +72,7 @@ export function flowFieldNotes(ctx: StopContractContext, questions: Array<AskQ |
       + `and it went out without ${owed.length === 1 ? 'it' : 'them'}: ${owed.join('; ')}. State ${owed.length === 1 ? 'it' : 'them'} in your next message `
       + '- a receipt is the proof the step\'s read or purge ran, and a stop without it reads as skipped.');
   }
-  // A bug cycle's stop past design names whether the reported error was reproduced (reproOwed, guard-stop-contract-patterns.mts).
+  // A bug cycle's stop past design names whether the reported error was reproduced (reproOwed, guard-stop-contract-flow.mts).
   const repro = reproOwed(flow, `${turnText}\n${askText}`, questions);
   if (repro) {
     notes.push(`The ask just answered was a stop in a bug cycle (${repro}), and it went out with no \`Repro:\` line. State it in `
@@ -91,7 +94,7 @@ export function flowState(ctx: StopContractContext): FlowFacts {
     const p = ctx.payload.transcript_path;
     if (!p) return none;
     const size = fs.statSync(p).size;
-    let state: FlowFacts & { v: number, upTo: number } = { v: 13, upTo: 0, ...none, editFiles: [], closedPlans: [], endTrack: {} };
+    let state: FlowFacts & { v: number, upTo: number } = { v: FLOW_VERSION, upTo: 0, ...none, editFiles: [], closedPlans: [], endTrack: {} };
     try {
       const kept = JSON.parse(fs.readFileSync(flowStateFile(ctx), 'utf8'));
       // a shorter file is another transcript under the same name - read it whole; v4 added the no-strategy facts, v5 counts
@@ -99,15 +102,14 @@ export function flowState(ctx: StopContractContext): FlowFacts {
       // the /mode-auto-run read mark, v8 that mark armed only by a request and disarmed by the next typed prompt (M1), v9
       // where a flow step's Skill call sits (the review of 2026-11-03), v10 the newest rejected ask and a closed plan's Repro,
       // v11 the script's close, the closed plans and the plan last touched (PF1), v12 the one flow-end rule's track (card item 7), v13 where the newest typed prompt sits (W2.2)
-      if (kept && kept.v === 13 && kept.upTo > 0 && kept.upTo <= size) state = kept;
+      if (kept && kept.v === FLOW_VERSION && kept.upTo > 0 && kept.upTo <= size) state = kept;
     } catch { /* no state yet, or the old one-word format - read it all */ }
     const fd = fs.openSync(p, 'r');
     try {
-      const CHUNK = 4 * 1024 * 1024;
       let at = state.upTo;
       let carry = Buffer.alloc(0);
       while (at < size) {
-        const buf = Buffer.alloc(Math.min(CHUNK, size - at));
+        const buf = Buffer.alloc(Math.min(READ_BYTES.step, size - at));
         fs.readSync(fd, buf, 0, buf.length, at);
         const whole = Buffer.concat([carry, buf]);
         const start = at - carry.length;
@@ -129,12 +131,14 @@ export function flowState(ctx: StopContractContext): FlowFacts {
 }
 
 // Past the cycle - its plan stamped `Completed:` and the user typed since, with no new marker or step call after that turn -
-// no solve-task close is owed: the same test flowFieldNotes reads (U08). The auto-fields hold kept firing on later closes
+// no solve-task close is owed, and no stop note either (U08). The auto-fields hold kept firing on later closes
 // without it (usage audit 2026-11-19, 5e550001: three holds after the run's close).
+const pastCycle = (flow: FlowFacts): boolean =>
+  flow.completed !== null && flow.typedAfter && !(flow.flowAt > flow.completed) && !(flow.stepAt > flow.typedAfterAt);
 export function solveTaskCycle(ctx: StopContractContext) {
   const flow = flowState(ctx);
   if (flow.flow && flow.flowEndedAt > flow.flowAt) return false;   // the one flow-end rule (card item 7)
-  return flow.flow && !(flow.completed !== null && flow.typedAfter && !(flow.flowAt > flow.completed) && !(flow.stepAt > flow.typedAfterAt));
+  return flow.flow && !pastCycle(flow);
 }
 
 // A solve-task step - a flow Skill call, a plan write, a seat dispatch or a source edit of the cycle - ran since the newest prompt the user typed. The
@@ -147,13 +151,11 @@ export function solveStepSinceTyped(flow: FlowFacts) {
 
 // Did a repository/remote state read run since the last typed user turn? The ask's scope has to be
 // derived at ask time, and the cheap proof of that is a state-reading call in the same turn.
-// Git's own options before the subcommand (`git -C <dir> status`, `git --no-pager log`), dropped before a command is read.
-const GIT_OWN_OPTIONS_RE = /\bgit(?:\s+(?:(?:-C|-c|--git-dir|--work-tree)\s+(?:"[^"\n]*"|'[^'\n]*'|[^\s"';|&-][^\s"';|&]*)|--?[a-zA-Z][\w-]*(?:=[^\s;|&]*)?))+(?=\s)/g;
 export function freshStateReadThisTurn(ctx: StopContractContext, remote: boolean) {
   try {
     const p = ctx.payload.transcript_path;
     if (!p) return false;
-    const lines = readTail(p, 256 * 1024).text.split('\n');
+    const lines = readTail(p, READ_BYTES.turn).text.split('\n');
     // walk BACKWARDS to the turn boundary - the last typed (non-tool_result) user row
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i] ?? '';
@@ -168,7 +170,7 @@ export function freshStateReadThisTurn(ctx: StopContractContext, remote: boolean
           if (forgeRead(ctx, b)) return true;
           if (!SHELL_TOOL_RE.test(String(b.name))) continue;
           const cmd = String((b.input && b.input.command) || '').replace(GIT_OWN_OPTIONS_RE, 'git');
-          if ((remote ? REMOTE_READ_RE : /\bgit\s+(status|diff|log|show|rev-parse|rev-list|ls-files|fetch)\b/).test(cmd)) return true;
+          if ((remote ? REMOTE_READ_RE : LOCAL_GIT_READ_RE).test(cmd)) return true;
         }
       }
     }
@@ -184,7 +186,7 @@ export function typedTurnsBeforeThisReply(ctx: StopContractContext) {
   try {
     const p = ctx.payload.transcript_path;
     if (!p) return 0;
-    const text = readTail(p, 256 * 1024).text;
+    const text = readTail(p, READ_BYTES.turn).text;
     let run = 0;
     let last = 0;
     const rows = [];

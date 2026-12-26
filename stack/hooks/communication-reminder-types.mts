@@ -1,9 +1,9 @@
 // communication-reminder-types.mts - the types of communication-reminder-command.mts and of its parts: the hook's payload, the transcript rows and the prelude members it reads.
 // A part of communication-reminder-command.mts: types only, erased at load.
 // The members of the payload the hook gets on stdin that this file reads; it is parsed JSON, so each may be absent.
-export interface ToolResponse { answers?: Record<string, unknown> | null; afkTimeoutMs?: unknown }
-export interface AskOption { label?: unknown }
-export interface AskQuestion { question?: unknown; options?: AskOption[] | null; multiSelect?: unknown }
+interface ToolResponse { answers?: Record<string, unknown> | null; afkTimeoutMs?: unknown }
+interface AskOption { label?: unknown }
+interface AskQuestion { question?: unknown; options?: AskOption[] | null; multiSelect?: unknown }
 export interface HookPayload
 {
   hook_event_name?: string;
@@ -18,7 +18,7 @@ export interface HookPayload
   tool_response?: ToolResponse | string | null;
   [key: string]: unknown;
 }
-export type PreludeModule = typeof import('./hook-prelude.mts');
+type PreludeModule = typeof import('./hook-prelude.mts');
 // What modeFlags (hook-prelude.mts) returns for a typed line, and the scoring state it reads.
 export type ModeFlags = ReturnType<PreludeModule['modeFlags']>;
 export type ScoringState = ReturnType<PreludeModule['scoringState']>;
@@ -37,6 +37,8 @@ export type Prelude = Pick<PreludeModule, 'envOf' | 'standDown' | 'cursorStandDo
 export type ModesPrelude = Prelude & Pick<PreludeModule, 'scoringState' | 'SCORING_PHRASES' | 'scoringNotedFile' | 'scoringHeldFile' | 'sweepStale'
   | 'sweepScoringFolders' | 'autoRunRefusal' | 'approvalStamp' | 'modeFlags' | 'stackNamed' | 'hookDisabled'>
   & Partial<Pick<PreludeModule, 'autoRunFor' | 'pluginWalkNow' | 'compactCause' | 'guardLevel'>>;
+// What the command file hands the modes (communication-reminder-switches.mts): the prelude, the project and its ledger.
+export interface ModesHost { prelude: ModesPrelude; root: string; ledgerRow: (row: Record<string, unknown>) => void }
 export interface ContentBlock { type?: string; text?: string }
 export interface TranscriptRow { type?: string; isMeta?: boolean; isCompactSummary?: boolean; message?: { id?: string; content?: string | ContentBlock[] } }
 export interface Turn { role: 'assistant' | 'user'; len: number; text?: string; interrupt?: boolean }

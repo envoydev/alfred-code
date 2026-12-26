@@ -17,7 +17,10 @@ import { entryHash } from './stamp-command.mts';
 import ORIGINAL_MCPS from '../../stack/mcp/original-mcps.json' with { type: 'json' };
 import { ENGINES as PW_ENGINES, engineServer } from '../../stack/mcp/data-root.mts';
 import { serverWords } from './mcp-account.mts';
-import type { McpEntry } from './mcp-account.mts';
+import { VALUED_FLAGS } from './mcp-constants.mts';
+import type { AccountFile, McpEntry, Registrations, Renamed, RetiredRow, Snapshot } from './mcp-types.mts';
+import { isPlainObject } from '../core/values.mts';
+export { SELECTION_TOKENS } from './mcp-constants.mts';
 export { mcpArgv, expectShape, wantFor, pwArgsFor, accountBackups, accountLoss, hasShippedTemplate, exactStack } from './mcp-account.mts';
 
 export { PW_ENGINES };
@@ -27,17 +30,6 @@ export const ADD_BACK_NAMES = new Set(Object.keys(ORIGINAL_MCPS.mcpServers));
 // Every name the browser server was registered under: the 1.x single `playwright`, the `playwright-<engine>`
 // servers 2.0.0 renamed, the `browser-<engine>` ones 2026-10-13 renamed, and one `<engine>-control` per engine.
 export const PW_SERVERS = ['playwright', ...PW_ENGINES.map((e) => `playwright-${e}`), ...PW_ENGINES.map((e) => `browser-${e}`), ...PW_ENGINES.map(engineServer)];
-// `browser` sits in the manifest's retired.mcps for the readers that lift approvals and denies, but it was the walk's
-// selection token for the browser engines - each registered as `<engine>-control` - never a registration name, and it has
-// no retirement row to close it: the retire step never walks it, so a user's own server under it is never pruned or named.
-export const SELECTION_TOKENS = ['browser'];
-type Renamed = Record<string, string>;
-type RetiredRow = { name?: string | undefined, retiredIn?: string | undefined, registration?: { url?: string | undefined, package?: string | undefined } | undefined };
-
-type Snapshot = { raw: string, data: unknown };
-
-type AccountFile = { mcpServers?: unknown, projects?: Record<string, { mcpServers?: unknown } | undefined> | undefined, firstStartTime?: unknown };
-type Registrations = { state: string, servers: Record<string, unknown>, file: string, entry?: boolean, started?: string };
 
 // THE MCP RENAMES (meta/stack-manifest.json `renamed.mcps`, old -> new; 2.0.0 gave the servers role names,
 // 2.2.0 the `alfred-` prefix, 2026-10-13 the `-control` names - each old name maps straight to today's, an
@@ -56,9 +48,6 @@ export function renamedFrom(renamed: Renamed = {}): string[]
 {
     return Object.entries(renamed || {}).filter(([, to]) => to !== 'browser').map(([from]) => from);
 }
-
-// The CORE entry is enabled whenever the hooks or the skills ride a plugin route.
-export const corePluginOn = (routes: { hooks?: unknown, skills?: unknown }): boolean => Boolean(routes.hooks || routes.skills);
 
 // The names this run must UNREGISTER: what the release authored as retired and is due here (dueRetired), and every name the
 // renames left behind - this release registers none of them, so one still here is an older install's own (a registration
@@ -107,21 +96,20 @@ export function snapshotMcp(mcpFile: string): Snapshot | null
     try { raw = fs.readFileSync(mcpFile).toString('utf8'); } catch { return null; }
     try { return { raw, data: parseJson(raw) }; } catch { return null; }
 }
-const plainObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 function inOrderOf(now: unknown, was: unknown): unknown
 {
     if (Array.isArray(now)) return now.map((v, i) => inOrderOf(v, Array.isArray(was) ? was[i] : undefined));
-    if (!plainObject(now)) return now;
-    const prior = plainObject(was) ? Object.keys(was).filter((k) => Object.hasOwn(now, k)) : [];
+    if (!isPlainObject(now)) return now;
+    const prior = isPlainObject(was) ? Object.keys(was).filter((k) => Object.hasOwn(now, k)) : [];
     const keys = [...prior, ...Object.keys(now).filter((k) => !prior.includes(k))];
-    return Object.fromEntries(keys.map((k) => [k, inOrderOf(now[k], plainObject(was) ? was[k] : undefined)]));
+    return Object.fromEntries(keys.map((k) => [k, inOrderOf(now[k], isPlainObject(was) ? was[k] : undefined)]));
 }
 // 'restored' | 'reordered' | 'kept' (already in order) | 'none' (no file before, or none readable now).
 export function keepMcpOrder({ mcpFile, before }: { mcpFile: string, before: Snapshot | null }): string
 {
-    if (!before || !plainObject(before.data)) return 'none';
+    if (!before || !isPlainObject(before.data)) return 'none';
     const now = snapshotMcp(mcpFile);
-    if (!now || !plainObject(now.data)) return 'none';
+    if (!now || !isPlainObject(now.data)) return 'none';
     const data = { ...now.data };
     for (const key of Object.keys(before.data)) if (key !== 'mcpServers' && !Object.hasOwn(data, key)) data[key] = before.data[key];
     if (isDeepStrictEqual(data, before.data))
@@ -140,7 +128,6 @@ export function keepMcpOrder({ mcpFile, before }: { mcpFile: string, before: Sna
 // part of its shape that does not move with a pin, a flag, a path or the Windows `cmd /c` wrapper. A
 // registration of the stack's own shape is the stack's to remove; another under the same name is the
 // user's. '' when the entry names neither.
-const VALUED_FLAGS = ['--python', '--with', '--from', '--package', '-p', '--index-url', '--extra-index-url', '--exclude-newer'];
 function packageName(word: unknown): string
 {
     let w = String(word || '').replace(/@[A-Z][A-Z0-9_]*@/g, '').replace(/\[[^\]]*\]/, '');
@@ -204,7 +191,7 @@ export function managedMcp({ servers = {}, prior = null, written = [], adopt = (
 // Uninstall's half: each managed entry whose hash still matches goes, and the file with them when
 // nothing else is left in it. A file that cannot be read is left exactly as it is. The installer
 // never hand-edits the ACCOUNT config, so this is .mcp.json alone - the ledger's local- and user-scope
-// registrations go through the CLI, or are printed (uninstall.js removeScopedMcp).
+// registrations go through the CLI, or are printed (uninstall-command.mts removeScopedMcp).
 export function removeManagedMcp({ mcpFile, managed = {}, log = () => {}, note = () => {} }: { mcpFile: string, managed?: Record<string, string>, log?: (line: string) => void, note?: (line: string) => void }): { removed: string[] }
 {
     const removed: string[] = [];
@@ -215,7 +202,7 @@ export function removeManagedMcp({ mcpFile, managed = {}, log = () => {}, note =
     let data: Record<string, unknown>;
     try { data = parseJson(raw); }
     catch { note('.mcp.json is not valid JSON - left untouched, nothing of the stack\'s was removed from it; fix it and re-run'); return { removed }; }
-    const servers = data && plainObject(data.mcpServers) ? data.mcpServers : null;
+    const servers = data && isPlainObject(data.mcpServers) ? data.mcpServers : null;
     if (!servers) return { removed };
     for (const [name, hash] of Object.entries(managed))
     {
@@ -257,6 +244,6 @@ export function registrationsAt({ scope, mcpFile, accountFile, projectRoot }: { 
         entry = Boolean(held);
         servers = held?.mcpServers;
     }
-    const read = { state: 'read', servers: plainObject(servers) ? servers : {}, file };
+    const read = { state: 'read', servers: isPlainObject(servers) ? servers : {}, file };
     return scope === 'project' ? read : { ...read, entry, started: typeof data?.firstStartTime === 'string' ? data.firstStartTime : '' };
 }

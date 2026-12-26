@@ -1,13 +1,11 @@
 // preferences-constants.mts - the named values of preferences-command.mts: the four docs, their caps and the patterns that read an entry.
-import path from 'node:path';
 import type { Doc } from './preferences-types.mts';
 
-export const SKILL_DIR = path.resolve(import.meta.dirname, '..');
-// The house git lines the installer seeds GIT-PREFERENCES.md with; its locked entries are what lint holds the doc to.
-export const GIT_SEED = path.join(SKILL_DIR, 'references', 'git-seed.md');
 export const PREFS_DIR = 'preferences';
-// The four docs of the user's own words. PROJECT-CODE-PREFERENCES.md beside them is the code-style capture's doc of
-// language sections: read on the code trigger, never entry-linted here. The personal doc (how the user wants the
+// The code-style capture's doc.
+export const PROJECT_CODE_DOC = 'PROJECT-CODE-PREFERENCES.md';
+// The four docs of the user's own words. PROJECT_CODE_DOC beside them holds language sections: read on
+// the code trigger, never entry-linted here. The personal doc (how the user wants the
 // assistant to work, 2026-10-21) is PUSHED at every session start, so it has no `Check:` and a cap of its own.
 export const DOCS: readonly [Doc, Doc, Doc, Doc] = [
     { area: 'code', file: 'PERSONAL-CODE-PREFERENCES.md', prefix: 'C' },
@@ -16,7 +14,7 @@ export const DOCS: readonly [Doc, Doc, Doc, Doc] = [
     { area: 'personal', file: 'PERSONAL-PREFERENCES.md', prefix: 'P', pushed: true },
 ];
 export const AREAS = DOCS.map((d) => d.area);
-// The name the personal code doc had until 2026-10-21; an update renames it (install/docs.mts).
+// The name the personal code doc had until 2026-10-21; an update renames it (scripts/install/docs-preferences.mts).
 export const OLD_CODE_DOC = 'CODE-PREFERENCES.md';
 // The first git write's hold hands the git doc over whole (the user's ruling S-Q3 of 2026-10-21), inside the hook's
 // 7,000-char room. The first edit's hold hands the personal code and architecture docs over entry by entry, in parts past
@@ -37,7 +35,7 @@ export const FIELD = /^- (Rule|Scope|Why|Except|Check):\s*(.*?)\s*$/;
 export const LOCKED_LINE = /^<!--\s*locked:\s*([a-z][a-z-]*)\s*-->\s*$/;
 // The ids removed from a doc, so the next entry skips them - an id is never reused.
 export const RETIRED = /^Retired:\s*(.*?)\s*$/m;
-export const GLOBS = String.raw`\x60[^\x60]+\x60(?:\s*,\s*\x60[^\x60]+\x60)*`;
+const GLOBS = String.raw`\x60[^\x60]+\x60(?:\s*,\s*\x60[^\x60]+\x60)*`;
 export const CHECK = new RegExp(String.raw`^regex \x60([^\x60]+)\x60 in (${GLOBS})(?:\s*,?\s*excluding (${GLOBS}))?$`);
 // What a shell command looks like when it was written where a regex belongs.
 export const COMMAND = /\$\(|\||;|&&|>|^\s*(?:grep|rg|find|sh|bash|node|npm|npx|git|cat|ls)\b/;

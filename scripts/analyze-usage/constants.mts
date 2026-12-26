@@ -1,13 +1,10 @@
 // the named values, patterns and closed sets of the analyzer.
 
-import path from 'node:path';
 import { PEM_PRIVATE, SECRET_SHAPE } from '../credential-shapes.mts';
 import type { CheckKind, LedgerKind } from './types.mts';
 
 export const ACTIVITY_ROW_TYPES = new Set<string | undefined>(['user', 'assistant', 'system', 'attachment']);
 
-// The stack's orchestration flows and their phases (guard-fresh-session-start.js ORCHESTRATION, skills half): a Skill
-// call of one of these opens a phase; any other skill loaded while one is open serves it.
 // A plan's close stamp (U03): `Completed: <date>` opening a line, a list marker or bold allowed.
 // PF1 flat plan - until 4.0.0: a single-file plan closes on its own Completed: line
 export const COMPLETED_STAMP_RE = /(?:^|\n)[ \t]*(?:[-*][ \t]+)?\**Completed:\**[ \t]*\S/;
@@ -20,6 +17,8 @@ export const RECEIPT_PROBE_RE = /--probe\s+(?:'([^']*)'|"([^"]*)"|(\S+))|(?:^|\\
 // one page-update tool counted as guard blocks, none with a ledger row): on an `mcp__` call only a hook's shape counts.
 export const MCP_TOOL_RE = /^mcp__/;
 export const HOOK_DENIAL_SHAPE_RE = /^\s*(?:\[[^\]]*\]\s*)?PreToolUse:[\w-]+ hook error:|hooks[\\/][\w.-]+\.js\b/;
+// The stack's orchestration flows and their phases (guard-fresh-session-start.js ORCHESTRATION, skills half): a Skill
+// call of one of these opens a phase; any other skill loaded while one is open serves it.
 export const FLOW_SKILL_RE = /^(?:task-(?:solve|solve-cross|build-from-scratch|version-upgrade|design|verify-plan|implement|verify-code)|loop-[a-z-]+|capture-[a-z-]+|issue-diagnoser)$/;
 
 // ---------- credential masking on every printed ARGUMENT ----------
@@ -66,13 +65,13 @@ const RUNNER_PATH = String.raw`(?:[\w.@~$/\\-]*[/\\])?`;
 // (`-r ts-node/register`, `--env-file .env`) takes that word with it (audit 2026-11-03 m1: the suite after it read as no run).
 const NODE_FLAGS = String.raw`(?:(?:-r|--require|--import|--env-file|--loader|--experimental-loader|-C|--conditions)\s+\S+\s+|(?!(?:-c|--check|-e|--eval|-p|--print)(?![\w-]))-[\w-]+(?:=\S+)?\s+)*`;
 export const CHECK_RES: Record<CheckKind, RegExp> = {
-  test: new RegExp(String.raw`^${RUNNER_PATH}(?:dotnet\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test\S*|jest|vitest|mocha|playwright\s+test|ng\s+test|pytest|python3?\s+-m\s+pytest|go\s+test|cargo\s+test|node\s+${NODE_FLAGS}(?:--test|[\w.@~$/\\-]+\.test\.[cm]?js)|mvn\s+test|gradlew?\s+test|phpunit)(?![\w.-])`),
+  test: new RegExp(String.raw`^${RUNNER_PATH}(?:dotnet\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test\S*|jest|vitest|mocha|playwright\s+test|ng\s+test|pytest|python3?\s+-m\s+pytest|go\s+test|cargo\s+test|node\s+${NODE_FLAGS}(?:--test|[\w.@~$/\\-]+\.test\.[cm]?[jt]s)|mvn\s+test|gradlew?\s+test|phpunit)(?![\w.-])`),
   build: new RegExp(String.raw`^${RUNNER_PATH}(?:dotnet\s+(?:build|publish)|(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:build|typecheck|type-check)\S*|ng\s+build|tsc|vue-tsc|msbuild|cargo\s+build|go\s+build|mvn\s+(?:package|compile|install)|gradlew?\s+(?:build|assemble))(?![\w.-])`),
   // A formatter CHECK is a lint (`prettier --check` reads, `--write` rewrites), and so is one of the stack's own
   // read-only checkers: `agents-md-check: clean` was a claim the scorecard could not see (audit 2026-10-10, 5e550068).
   // A shell / CI / config linter and a shell syntax pass are a DevOps session's own check: without them a commit after
   // `bash -n`, shellcheck and actionlint scored unchecked (audit 2026-10-20 C41, 5e550069).
-  lint: new RegExp(String.raw`^${RUNNER_PATH}(?:(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:lint|format:check)\S*|eslint|shellcheck|actionlint|hadolint|yamllint|markdownlint(?:-cli2)?|(?:ba|z|da)?sh\s+-n|ng\s+lint|dotnet\s+format|ruff|flake8|golangci-lint|cargo\s+clippy|stylelint|biome\s+(?:check|lint|ci)|prettier\s+(?:\S+\s+)*?(?:--check|-c|--list-different|-l)(?=\s|$)|node\s+${RUNNER_PATH}(?:agents-md-check|library-check|lint-skills)\.js)(?![\w.-])`),
+  lint: new RegExp(String.raw`^${RUNNER_PATH}(?:(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:lint|format:check)\S*|eslint|shellcheck|actionlint|hadolint|yamllint|markdownlint(?:-cli2)?|(?:ba|z|da)?sh\s+-n|ng\s+lint|dotnet\s+format|ruff|flake8|golangci-lint|cargo\s+clippy|stylelint|biome\s+(?:check|lint|ci)|prettier\s+(?:\S+\s+)*?(?:--check|-c|--list-different|-l)(?=\s|$)|node\s+${RUNNER_PATH}(?:agents-md-check\.js|library-check\.js|lint-skills\.mts))(?![\w.-])`),
   ci: /^gh\s+(?:run\s+(?:view|watch|list)|pr\s+checks)(?![\w.-])/,
 };
 export const SCOPED_RE = /--filter[= ]|--test-name-pattern|--testNamePattern|--testPathPattern|\s-t\s|\s-k\s|--grep[= ]|--include[= ]|--run\s+\S|[\w./-]+\.(?:spec|test)\.[cm]?[jt]sx?\b|[\w./-]+_test\.go\b|\btest_\w+\.py\b|::\w|[\w./-]+\.csproj\b|node\s+--test\s+[\w./-]+\.[cm]?js\b|cargo\s+test\s+[\w:]+|go\s+test\s+(?!\.\/\.\.\.)[\w./-]+/;
@@ -89,6 +88,8 @@ export const NX_SCOPED_RE = /--testFile[= ]|--test-file[= ]|--testPathPattern|--
 // length-preserving, so the offsets also cut the unmasked spelling the scope markers are read from.
 export const SEGMENT_SEP_G = /&&|\|\||[;|\n(){}`]|(?<![<>&])&(?![>&])/g;
 export const HEAD_PREFIX_RE = /^(?:\s+|!\s*|(?:if|then|else|elif|do|while|until|time|exec|command|builtin|nohup)\s+|[A-Za-z_]\w*=\S*\s+|timeout(?:\s+-{1,2}[\w-]+(?:=\S+)?)*\s+\d\S*\s+|env(?:\s+-u\s+\S+|\s+-\S+)*\s+|nice(?:\s+-n\s*-?\d+|\s+-\d+)?\s+|stdbuf(?:\s+-\S+)+\s+|(?:caffeinate|unbuffer|xvfb-run|sudo|chronic|setsid)(?:\s+-\S+)*\s+|(?:npx|pnpx|bunx)(?:\s+-[\w-]+)*\s+|(?:pnpm|yarn)\s+(?:exec|dlx)\s+|(?:uv|poetry|pipenv|hatch|pdm|rye)\s+run\s+|bundle\s+exec\s+)/;
+// The most prefixes one segment is read past.
+export const HEAD_PREFIX_ROUNDS = 16;
 
 // NAVIGATION, as alfred-navigation words it: locate with the navigation server or the LSP, then read the range. A
 // read of a SOURCE file is LOCATED when a locate step sits in the NAV_WINDOW tool calls before it, or
@@ -106,22 +107,16 @@ export const SERENA_SYMBOL_TOOLS = new Set(['find_symbol', 'find_referencing_sym
 export const NAVIGATION_SERVERS = new Set(['alfred-navigation', 'navigation', 'serena']);
 export const SHELL_GREP_RE = /^\s*(?:\w+=\S*\s+)*(?:grep|egrep|fgrep|rg|ag|ack|git\s+grep)\b/;
 
-// Every check kind one shell call ran, in the scorecard's order (test, build, lint, ci), each once. A test call is
-// scoped when every test head in it is. `logs` are the files a check head redirected its output into - read later,
-// they are that check's result (below).
+// The scorecard's order.
 export const CHECK_KINDS: CheckKind[] = ['test', 'build', 'lint', 'ci'];
 export const REDIRECT_TARGET_G = /(?:^|[^<>&\d])(?:\d?>>?|&>>?)\s*([^\s<>&;|]+)/g;
 // Usage audit 2026-11-03 U02: a suite run as `for f in <...>.test.cjs; do node "$f"; done` - the variable is a suite file
-// only when the same command's `for` loop lists one - and `ssh <host> '<cmd>'`, whose quoted remote command is read as a
-// command of its own. A loop over a glob runs the suite (unscoped).
+// only when the same command's `for` loop lists one. A loop over a glob runs the suite (unscoped).
 export const LOOP_TEST_G = /(?:^|[\s;&|(])for\s+([A-Za-z_]\w*)\s+in\s+([^;\n]*)/g;
+// A suite file by the name a runner or `node` takes, TypeScript included: Node runs it by type stripping.
+export const SUITE_FILE_RE = /\.test\.[cm]?[jt]s\b/;
 export const NODE_VAR_RE = new RegExp(String.raw`^${RUNNER_PATH}node\s+${NODE_FLAGS}("?)\$\{?([A-Za-z_]\w*)\}?\1(?![\w.-])`);
-// O4 (burn-down 2026-11-04): ssh joins unquoted words into the remote command too. Read as ssh's own getopt does (final
-// review m4 - two regexes misread an option's value as the host and backtracked exponentially on a long failing line):
-// a value option (`-p 2222`, `-p2222`, `-vp 2222`) takes the rest of its word or the next word, other letters are flags,
-// `--` ends the options, the first other word is the host, and what follows it is the remote command - a wholly quoted
-// one unwrapped. A word may hold quoted spaces (`-o 'ProxyJump a b'`). No remote command, or a quote the line leaves open,
-// reads as none.
+// ssh's options that take a value.
 export const SSH_VALUE_OPTS = new Set('bcDEeFIiJLlmOopQRSWw');
 // A check run in the BACKGROUND writes its verdict to a log the session reads later, often in another turn: that read
 // is the check's result reaching the session (audit 2026-10-10, 5e550008: `cat $S/format.log; tail -5 $S/suite.log`
@@ -143,9 +138,7 @@ export const docsPrefixes = ['/.alfred/docs/', '/.claude/docs/'];
 export const DOC_PROBE_HEAD_RE = /^(?:test|\[\[?|ls|stat|realpath|readlink|du|file|dirname|basename)(?=\s|$)/;
 export const IN_PLACE_HEAD_RE = /^(?:g?sed\s+(?:\S+\s+)*?(?:-[a-zA-Z]*i\S*|--in-place\S*)(?=\s|$)|perl\s+(?:\S+\s+)*?-[a-zA-Z0-9]*i[a-zA-Z0-9]*(?=\s|$)|ruby\s+(?:\S+\s+)*?-[a-zA-Z]*i\S*(?=\s|$))/;
 export const DOC_READ_VERB = '(?:cat|head|tail|sed|awk|grep|egrep|rg|less|more|bat|nl|wc|diff|jq|python3?|node)';
-// Where a grep-family command's PATTERN operands sit in its text, as [start, end) offsets: every `-e` / `--regexp`
-// value, else the first operand that is no option and no option's value. A `-f FILE` value is a file the command reads,
-// so it is no pattern. Words are read quote-aware, up to the first unquoted pipe or separator.
+// A grep-family command at a command word; the group is the tool, absent for `git grep`.
 export const GREP_HEAD_RE = /^(?:(?:\S*[/\\])?(grep|egrep|fgrep|rg|ag|ack)(?:\.exe)?|git\s+(?:-[Cc]\s+\S+\s+|-\S+\s+)*grep)(?=\s|$)/;
 export const GREP_VALUE_SHORT = { grep: 'efmABCdD', rg: 'efgtTABCmjMrEd', git: 'efABCmO' };
 export const GREP_VALUE_LONG = /^--(?:regexp|file|max-count|after-context|before-context|context|devices|directories|label|include|exclude|exclude-dir|exclude-from|glob|iglob|type|type-not|type-add|type-clear|threads|max-columns|replace|encoding|max-depth|pre|pre-glob|sort|sortr|max-filesize|path-separator|colors?|context-separator|field-match-separator|field-context-separator|ignore-file|engine|binary-files|open-files-in-pager)$/;
@@ -155,56 +148,29 @@ export const ARGV_READ_RE = /\bsys\.argv\b|\bprocess\.argv\b|\bARGV\b|\$ARGV\b/;
 export const SCRIPT_WRITE_RE = /\bopen\([^)]*,\s*(?:mode\s*=\s*)?["'][wa]\+?b?["']|\.write_(?:text|bytes)\(|\bwriteFileSync\(|\bFile\.write\(|\bopen\s*\(\s*my\s+\$\w+\s*,\s*["']>/;
 // `node <path>/docs.js <verb> ...` at a command word.
 export const DOCS_JS_HEAD_RE = /^node\s+["']?(?:\S*[/\\])?docs\.js["']?\s+(show|toc|set|where|seed-ids|promote|adr)(?=\s|$)/;
-// What a docs.js call read or wrote, from its own output: `show` / `toc` print `<docs path>.md line N` (or a branch
-// version's path) above each section, `set` prints `wrote <ref> into <path>` or `wrote <path> (base kept ...)`, and
-// `where` lists the covering sections - one orientation lookup row. A show of a ref that resolves to nothing prints no
-// path and counts nothing, as docs-session.js reads it.
+// The rows of a docs.js call that names no file.
 export const DOCS_WHERE_ROW = '(docs.js where - section lookup)';
 export const DOCS_SEED_ROW = '(docs.js seed-ids - section ids added, files not named)';
 export const DOCS_PROMOTE_ROW = '(docs.js promote - sections folded into mainline)';
 
-// Directory mode used to read only the `.jsonl` files sitting directly inside the folder it was
-// given, so the collected-bundle layout - `<corpus>/<project>/<session-id>/<session-id>.jsonl`
-// with `subagents/` beside it - printed an empty TOTAL and no inventory at all, and the corpus
-// answer needed a throwaway script. The walk is recursive, and it excludes what is NOT a session:
-// a dispatched seat's own transcript (its cost is already counted under its parent, and counting
-// it again as a session would double the corpus), and the two ledger families, which are JSONL of
-// the same shape and would otherwise open a row per file with a '?' start - measured on the local
-// corpus: 313 real transcripts against 198 ledger files under `tools-usage/` and `hook-blocks/`
-// plus 147 more named `tool-usage-<sid>` / `hook-blocks-<sid>` inside the bundles.
+// The folders of a corpus that hold no session: a dispatched seat's transcripts, counted under their parent, and the
+// two ledger families, which are JSONL of the same shape.
 export const NON_SESSION_DIRS = new Set(['subagents', 'tools-usage', 'tool-usage', 'hook-blocks']);
+// The same two families as files beside a bundle's transcript: `tool-usage-<sid>`, `hook-blocks-<sid>`.
 export const LEDGER_FILE_RE = /^(?:tools?-usage|hook-blocks)-/;
 // A folder the collector wrote (`collected.json` beside the transcript) carries the session's stores as JSONL of
 // other shapes - docs-log, hook temp files, a copied plan - under these names; none of them is a session.
 export const BUNDLE_DIRS = new Set(['data', 'tmp', 'docs', 'context', 'tool-results']);
-
-// W2: the folder a session was started in - the `cwd` of its first row carrying one, read from the first MB alone (a
-// line that ends past it is not read), else null. Never throws. 3.12 #9: read in 64 KB steps, each whole line parsed as
-// it arrives, so a transcript whose first rows are short costs one small read; only a longer row grows what is held.
+// How many folders below the named one the walk reads.
+export const SESSION_WALK_DEPTH = 6;
+// The start folder is read from the first MB of a transcript alone, in steps of 64 KB.
 export const HEAD_BYTES = 1048576;
 export const HEAD_STEP = 65536;
 
-export const CATALOG_DIR = path.join(import.meta.dirname, '..', '..', 'stack');
-
-// A plugin hook's transcript row names it by its `command` - or by its `statusMessage`, which the
-// harness writes into the same field when the hook has one (measured: `command: "Loading ponytail
-// mode..."`). The spelling drifts between a release and the transcript (`node "${CLAUDE_PLUGIN_ROOT}
-// /x.js"` declared, `${CLAUDE_PLUGIN_ROOT}/x.js` recorded by an older one), so both sides are
-// compared without quotes, without a leading interpreter, and with `${VAR}` read as `$VAR`.
+// The interpreter a hook command may lead with, which its transcript row can leave out.
 export const HOOK_INTERPRETER_RE = /^(?:node|bash|sh|zsh|python3?|pwsh|powershell)(?:\.exe)?\s+/i;
 
-// ---------- transcript analysis (main session or one subagent) ----------
-
-// ---------- one quoted-span-and-heredoc discipline, four consumers ----------
-// The same root defect appeared in the commit guard, the publish guard, this script's commit
-// counter and this script's doc matcher: a literal sitting inside PROSE - a heredoc body, a quoted
-// string - read as an invocation. Here it manufactured `git commits 12` for a session that made
-// ZERO, and phantom `flow/COMMIT-GATE` writes, which is the exact fact a protocol check turns on
-// (patched replay of the doc table: 61 rows -> 24).
-//
-// A heredoc body is DATA when it goes to `cat > file` and CODE when it is fed to an interpreter,
-// so only the first kind is masked - blanking both would erase the python doc writes that reach a
-// file from inside a heredoc, which is how this script sees batched doc I/O at all.
+// The interpreters that run a heredoc body as code.
 export const INTERP_RE = /\b(?:python[\d.]*|node|nodejs|ruby|perl|php|deno|bun|osascript|pwsh|powershell)\b/;
 
 // ---------- is this file a FORK, and of which parent? ----------
@@ -226,34 +192,21 @@ export const CLEAR_MARKER_RE = /<command-name>\s*\/?\s*clear\s*<\/command-name>/
 
 export const CTX_WARN = 120000; // avg ctx/msg above this = the conversation, not the tools, is the cost
 
-// ---------- hook-block ledger (which GUARD fired, not just which tool was denied) ----------
-// The transcript shows a denied tool call, never WHICH hook denied it, so the per-hook block rate -
-// the number that says whether a gate is earning its keep or misfiring - was unmeasurable. The
-// guard hooks now append one row per block to <data root>/statistics/hook-blocks/<session>.jsonl; this reads
-// them. A block costs the denial text plus the retried turn, so the count IS the cost signal.
-// A DIRECTORY is the project's shared collection - one file per session - so reading all of it
-// attributes every other session's blocks to the one being analyzed (measured: a bundle's report
-// carried a sibling session's denial). The session being analyzed names its own file, so a
-// directory is narrowed to `<session-id>.jsonl` and, when that is absent, to nothing at all: an
-// empty tally is the truth, a neighbour's rows are not. Pass the file directly to bypass this.
 // The log-only rows shell-guards.js writes, each a table of its own in the Probes section: what the row marks.
 export const SHELL_PROBES = {
   'bg-note': "an actor's first background shell call - the note on how to watch it was sent",
   'monitor-note': "an actor's first Monitor call - the one-start-line note was sent",
   'sed-multi-match': 'an unaddressed sed -i whose pattern matched more than one line - the lines were named',
 };
-// A session's ledger where the bundle keeps it: the copy beside the transcript (`tool-usage-<sid>.jsonl`,
-// `hook-blocks-<sid>.jsonl`), then the collector's `data/statistics/` copy. Null when neither is there.
+// The folder of the collector's `data/statistics/` that holds each ledger.
 export const LEDGER_DATA_DIRS: Record<LedgerKind, string> = { 'tool-usage': 'tools-usage', 'hook-blocks': 'hook-blocks' };
-// `tool-usage: <file> (<from>); hook-blocks: ...` - a flag's value as typed, a default relative to the transcript. An
-// absent tool-usage ledger names the switch it waits on (AC-9, 2026-11-10: 'none found' read as a broken collector).
+// The switch an absent tool-usage ledger waits on (AC-9, 2026-11-10: 'none found' read as a broken collector).
 export const INSTRUMENT_NOTE = 'records only with ALFRED_CODE_INSTRUMENT=1, default 0';
 
 // Guard prompt classes: a tool-call block row carries `decision` ('ask' | 'deny' | 'park') and `run` (a run marker's
 // `at:` value, else `session:<id>`). A row from an older release, or a Stop hold, carries neither: it is `unknown`
 // and grouped under its session, never counted as a deny.
 export const RUN_DECISIONS: readonly string[] = Object.freeze(['ask', 'park', 'deny']);
-export const DONE_GATE_SKILL_RE = /(?:^|:)(?:alfred-)?habits-done-gate$/;
 
 // The Stop build check (check-turn-build.js) ships off and turns on per project 'after a measured
 // week'; the done-gate probe above is that measurement. An UNCHECKED claim is an unrun one the user's
@@ -264,7 +217,7 @@ export const DONE_GATE_SKILL_RE = /(?:^|:)(?:alfred-)?habits-done-gate$/;
 // hook profile (which runs the check anyway) or the minimal one (which switches it off), gets no row.
 export const TURN_CHECK_WINDOW = 10;
 export const TURN_CHECK_THRESHOLD = 3;
-// The probe tallies a rollup sums, and the lines one sum prints - the conditions of the totals' own lines.
+// The probe tallies a rollup sums.
 export const PROBE_KEYS = ['doneGate', 'rootCause', 'correction', 'rationalization'] as const;
 export const ROOT_CAUSE_SKILL_RE = /(?:^|:)(?:alfred-)?habits-root-cause$/;
 export const TEST_FIRST_SKILL_RE = /(?:^|:)(?:alfred-)?habits-test-first$/;
@@ -280,6 +233,33 @@ export const FIX_SHELL_WHAT_RE = /^(?:an in-place edit|an interpreter write|a sh
 // writes a block-ledger row at the moment it denies, so the two join by TIME: nearest row inside
 // the window, each row consumed once. Measured on the case that filed this: 0.3s apart.
 export const DENIAL_JOIN_MS = 5000;
+
+// ---------- the hook-log join ----------
+// One hook's own spawn time, the tolerance on both ends of the ledger's window. The latencies measured in the audit corpus
+// ran 183 to 497 ms, so 250 left half of them outside and printed a false 'ledger wired mid-session'. Do NOT widen it: a
+// row written before the ledger gained `tool_use_id` joins by tool name and timestamp, and every extra millisecond buys
+// matches that are guesses.
+export const HOOK_LATENCY_MS = 750;
+// Two rows of one tool this close cannot be told apart by time.
+export const JOIN_TIE_MS = 100;
+// The span a call with no result on record is given.
+export const OPEN_CALL_SPAN_MS = 60000;
+// The leftovers of each side the report lists.
+export const JOIN_LEFTOVERS_SHOWN = 8;
+// The hook that writes the tool-usage ledger.
+export const INSTRUMENT_HOOK = 'instrument-tool-usage.js';
+
+// ---------- the report's tables, one number for both renderers ----------
+// A seat over this share of its input re-sent its own first-message context.
+export const HEAVY_PRELOAD_SHARE = 0.6;
+export const HEAVY_SEATS_KEPT = 8;
+// An unbroken run of this many carried messages is likely a frozen skill stamp.
+export const STALE_CARRY_RUN = 30;
+// A group whose outer span is this many times its wall was dispatched in waves.
+export const WAVE_SPAN_RATIO = 1.5;
+export const TOOL_ROWS = 15;
+export const TOP_RESULT_ROWS = 8;
+export const LAYER_LABEL = { skills: 'skills', agents: 'agents', rules: 'rules', plugins: 'plugins', mcps: 'MCP servers' } as const;
 
 // ---------- --check-report: the judgment sections against the machine tables ----------
 // The judgment sections of a filled report carried numbers that contradicted the machine tables

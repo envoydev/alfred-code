@@ -1,10 +1,8 @@
+// guard-config-protection-helpers.mts - what the parts of guard-config-protection-command.mts share and that reads no state cell: the text an edit or a sed leaves, real paths, a copy's sources, an archive's bytes and entry names.
 import fs from 'node:fs';
 import path from 'node:path';
-
-
-export type ToolInput = Record<string, unknown>;
-export type Edit = { old_string?: unknown, new_string?: unknown, replace_all?: unknown };
-export type Resolver = (word: string | undefined) => string | null;
+import { ARCHIVE_MAX, EXPAND_ARCHIVE_PARAMS, EXPAND_VALUE_PARAMS, GLOB_SOURCES_MAX, HOOKS_OFF_KEY } from './guard-config-protection-constants.mts';
+import type { Edit, Resolver, ToolInput } from './guard-config-protection-types.mts';
 
 // JSONC's comments and trailing commas removed OUTSIDE strings. Two string-aware passes, so a `//` or `/*` inside a
 // string (`"https://..."`) and a `,}` inside one stay text. A string ends at its closing quote or, unterminated, at
@@ -105,28 +103,12 @@ export const real = (p: string): string => {
     dir = up;
   }
 };
-// The key as envOf spells every stack setting: the prefix, then the suffix.
-export const HOOKS_OFF_SUFFIX = 'HOOKS_OFF';
-export const HOOKS_OFF_KEY = `ALFRED_CODE_${HOOKS_OFF_SUFFIX}`;
 // Case folds on win32 and on darwin (APFS and HFS+ fold case by default), so a case variant of a watched name is the same file there (whole-branch review C3).
 export const foldCase = (p: unknown): string => (process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p));
 // The off-list key as the hooks read it: on win32 the environment is case-insensitive, so `alfred_code_hooks_off` is the
 // same variable (review fix pass run B m8) - every spelling is read and their guards united.
 export const offListText = (env: Record<string, unknown>): string => Object.keys(env).filter((k) => (process.platform === 'win32' ? k.toUpperCase() === HOOKS_OFF_KEY : k === HOOKS_OFF_KEY))
   .map((k) => (env[k] == null ? '' : String(env[k]))).join(',');
-// ---- WHAT A COPY, MOVE, LINK, EXTRACT OR DOWNLOAD LANDS (review fix pass run B M1) ------------------------------------
-// Only a target spelled `*.json` was judged, so a switch-off copied INTO a watched folder passed: `cp <f> .claude/`,
-// `cp -t .claude <f>`, `cd .claude && cp <f> .`, `mv <f> .claude`, `rsync <dir>/ .claude/`, `ln -sf <f> .claude/`,
-// `tar -C .claude -xf x.tar`, and `jq ... f | sponge f` (sponge was no known writer). Now every watched path - each
-// settings file settingsAt reads, a managed drop-in, and while the plugin route is live each guarded hook's twin path -
-// that a call would land is judged on what lands there: a copy by its source as the verb lays it out (a folder
-// destination takes the source's last name, rsync's trailing slash and cp's `/.` its contents, `--parents` its path, a
-// glob in the last name expanded, `ln -s` the file its link points at), an extract by the archive's own entry (tar,
-// gzipped or not, and zip, read here - `--strip-components` followed, `-j` by last name), a move by its source. When
-// the content CANNOT be read - a source the shell computes, a missing file no step of the command writes, an archive
-// in another compressor, a link inside an archive, a download - the call asks. A source the command itself writes first
-// is judged on what the command carries (carriedState), with whatever is on disk now.
-export const ARCHIVE_MAX = 32 * 1024 * 1024;
 // A source word as the shell hands it on: [abs, ...] (a glob in its last name expanded, dotfiles only for a pattern
 // opening with a dot), or null when the shell computes it.
 export function sourcesOf(word: string, resolveWord: Resolver): string[] | null {
@@ -140,9 +122,9 @@ export function sourcesOf(word: string, resolveWord: Resolver): string[] | null 
   let names = [];
   try { names = fs.readdirSync(dir); } catch { return []; }
   const hits = names.filter((n) => (pat.startsWith('.') || !n.startsWith('.')) && re.test(n));
-  return hits.length > 256 ? null : hits.map((n) => path.join(dir, n));
+  return hits.length > GLOB_SOURCES_MAX ? null : hits.map((n) => path.join(dir, n));
 }
-// An archive's entries as Map(key -> { type: 'file' | 'dir' | 'other', read() }), or null when it cannot be read.
+// An archive file's bytes, or null when it is no file, is past ARCHIVE_MAX or cannot be read.
 export function archiveBytes(file: string): Buffer | null {
   let st = null;
   try { st = fs.statSync(file); } catch { return null; }
@@ -157,8 +139,6 @@ export function entryKey(name: unknown, strip: number, junk: unknown): string | 
   if (strip > 0) { if (parts.length <= strip) return null; parts = parts.slice(strip); }
   return parts.length ? foldCase(parts.join('/')) : null;
 }
-const EXPAND_ARCHIVE_PARAMS = new Set(['path', 'literalpath', 'pspath', 'lp']);
-const EXPAND_VALUE_PARAMS = new Set(['destinationpath']);
 // Expand-Archive's words as the unzip argv extractLanded reads: its archive, from -Path / -LiteralPath or else its first
 // positional word (learn.microsoft.com, Expand-Archive: [-Path] <String> [[-DestinationPath] <String>]); none when unnamed.
 export function expandArchiveAsUnzip(argv: string[]): string[] {

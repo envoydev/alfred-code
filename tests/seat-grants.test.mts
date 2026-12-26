@@ -68,7 +68,7 @@ test('the handoff bus: every seat that stores or reads a note runs handoff.js th
 
 // --- audit 2026-10-30 AG-02 (the ruling): no seat names a browser, desktop or mobile tool --------------------------
 // Every meta/seat-tools.json row grants built-ins only, and the start line names a seat only the jobs its grant reaches
-// (capture-preferences tools.js seatReach), so a branch that drove or read those tools could never fire. The six seats
+// (capture-preferences tools-ranks.mts seatReach), so a branch that drove or read those tools could never fire. The six seats
 // below keep only their fallback - the project's own suite or the app's output, else the check reported UNVERIFIED with
 // the reason, pinned under optional-mcp-absence - and devops-verifier lost its MCP pipeline read. A user-registered UI server for seats is the planned seat-tools phase 4.
 // (Replaces I14 / AG08 / I11, which held the job cites.)
@@ -183,7 +183,7 @@ test('I18: related-project-analyzer keeps the restriction and claims no rm-guard
     const text = squash(body('related-project-analyzer'));
     assert.doesNotMatch(text, /guard-catastrophic-rm\.js/, 'the rm guard blocks only catastrophic targets');
     assert.doesNotMatch(text, /blocked at the tool call/);
-    // the read-only seat gate (shell-guards.js READ_ONLY_SEAT, audit 2026-10-20 A-T1) denies a literal write target
+    // the read-only seat gate (shell-guards-constants.mts READ_ONLY_SEAT, audit 2026-10-20 A-T1) denies a literal write target
     // outside the temp dirs, but one the shell expands at run time passes every guard (audit 2026-10-30 AG-10) - so the
     // body claims no net at all rather than a partial one
     assert.match(text, /Never count on a hook to stop a wider delete - a target the shell expands at run time passes every guard/);

@@ -1,9 +1,9 @@
 import { createRequire } from 'node:module';
-import fs from 'fs';
-import path from 'path';
-import { type ExecFileSyncOptionsWithStringEncoding } from 'child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
 import type { Deps, DepsInput, EngineName, Engines, Env, GitCall, Layout, Payload } from './session-status-types.mts';
-import { ENGINE_FILES, STATUS_FOLDER_PARTS, STATUS_PARTS } from './session-status-constants.mts';
+import { CONTROL_RE, ENGINE_FILES, LIST_FILE, LIST_MAX, STATUS_FOLDER_PARTS, STATUS_PARTS } from './session-status-constants.mts';
 const require = createRequire(import.meta.url);
 
 const loaded: { [N in EngineName]?: Engines[N] | null } = {};
@@ -43,6 +43,8 @@ export function rootOf(payload: unknown, env: Env = process.env): string | null 
   const p = objectOf(payload) || {};
   return env.CLAUDE_PROJECT_DIR || (typeof p.cwd === 'string' && p.cwd) || null;
 }
+// Whether a folder's key is another's, or stands under it.
+const keyWithin = (key: string, top: string): boolean => key === top || key.startsWith(top.endsWith(path.sep) ? top : `${top}${path.sep}`);
 // A base belongs to the project: inside its root by real path (case-folded on Windows), or inside a linked worktree
 // whose main checkout is the project's (A8) - so a `cd ~` never writes into the account's own .claude/.
 function ownBase(base: string | null, root: string | null, deps?: DepsInput | null): boolean {
@@ -51,7 +53,7 @@ function ownBase(base: string | null, root: string | null, deps?: DepsInput | nu
     if (!L || !base || !root) return false;
     const b = L.dirKey(base);
     const r = L.dirKey(root);
-    if (b === r || b.startsWith(r.endsWith(path.sep) ? r : `${r}${path.sep}`)) return true;
+    if (keyWithin(b, r)) return true;
     const top = L.gitTopOf(base);
     const rootTop = L.gitTopOf(root);
     if (!top || !rootTop) return false;
@@ -70,8 +72,6 @@ function linkedStatus(base: string, root: string, deps?: DepsInput | null): bool
   }
   return false;
 }
-// A control character in a path would break the exclude line apart, and a file the exclude cannot cover is never written.
-export const CONTROL_RE = /[\u0000-\u001f\u007f]/;
 export const refusedBase = (base: string, root: string, deps?: DepsInput | null): boolean => CONTROL_RE.test(base) || !ownBase(base, root, deps) || linkedStatus(base, root, deps);
 export const legacyStatusDir = (base: string): string => path.join(base, ...STATUS_PARTS);
 
@@ -93,7 +93,6 @@ export function linkedState(root: string, deps?: DepsInput | null): boolean {
     const absolute = isAbsoluteData(raw);
     const anchor = absolute ? path.resolve(raw) : root;
     const anchorKey = L.dirKey(anchor);
-    const inside = (real: string): boolean => { const key = L.dirKey(real); return key === anchorKey || key.startsWith(anchorKey.endsWith(path.sep) ? anchorKey : `${anchorKey}${path.sep}`); };
     let at = anchor;
     const segments = absolute ? STATUS_FOLDER_PARTS : [...raw.split('/').filter(Boolean), ...STATUS_FOLDER_PARTS];
     for (const segment of segments) {
@@ -103,7 +102,7 @@ export function linkedState(root: string, deps?: DepsInput | null): boolean {
       if (!linked) continue;
       let real: string;
       try { real = fs.realpathSync(at); } catch { return true; }
-      if (!inside(real)) return true;
+      if (!keyWithin(L.dirKey(real), anchorKey)) return true;
     }
     return false;
   } catch { return true; }
@@ -111,11 +110,10 @@ export function linkedState(root: string, deps?: DepsInput | null): boolean {
 
 // The legacy folder list: the bases an older release wrote a status file under, absolute with `/`; nothing appends to it now, and the sweep (removeStatus) is its only editor.
 // `dataRoot` is the uninstall's alone: the folder an older install's data still sits in. A hook never hands one.
-export const listFile = (root: string, d: Deps): string | null => (d.dataRoot ? path.join(root, ...String(d.dataRoot).split('/'), 'state', 'sessions', 'status-folders.json')
-  : d.layout ? d.layout.statePath(root, 'sessions', 'status-folders.json', d.env) : null);
-// The list's text, or null: only a regular file (no link, FIFO or device) under 64 KB is read - 32 entries are a few
-// KB, and a link to a FIFO or /dev/zero stalled the session start (R134).
-const LIST_MAX = 64 * 1024;
+export const listFile = (root: string, d: Deps): string | null => (d.dataRoot ? path.join(root, ...String(d.dataRoot).split('/'), 'state', 'sessions', LIST_FILE)
+  : d.layout ? d.layout.statePath(root, 'sessions', LIST_FILE, d.env) : null);
+// The list's text, or null: only a regular file (no link, FIFO or device) under LIST_MAX is read:
+// a link to a FIFO or /dev/zero stalled the session start (R134).
 function readListText(file: string | null): string | null {
   if (file === null) return null;
   try {
@@ -129,14 +127,18 @@ export function readList(root: string, d: Deps): string[] {
     return Array.isArray(list) ? list.filter((b): b is string => typeof b === 'string') : [];
   } catch { return []; }
 }
-export function writeList(root: string, list: string[], d: Deps): void {
-  const file = listFile(root, d);
-  if (!file) return;
+// A file written whole or not at all: beside it first, then renamed over it. Throws where a step fails, with the part removed.
+export function writeWhole(file: string, value: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  try { fs.unlinkSync(tmp); } catch { /* none there */ }
   try {
-    fs.writeFileSync(tmp, `${JSON.stringify(list, null, 2)}\n`);
+    fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { flag: 'wx' });
     fs.renameSync(tmp, file);
   } catch (err) { try { fs.unlinkSync(tmp); } catch { /* none */ } throw err; }
+}
+export function writeList(root: string, list: string[], d: Deps): void {
+  const file = listFile(root, d);
+  if (file) writeWhole(file, list);
 }
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);

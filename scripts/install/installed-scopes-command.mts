@@ -8,9 +8,8 @@
 // read-back holds none. Exit 0, 2 on a usage error, 1 on a file that is missing or not JSON.
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import * as jsonFile from './json-file.mts';
+import { parseJson } from './json-file.mts';
 
-const { parseJson } = jsonFile;
 const ENTRY_FILE = fileURLToPath(new URL('./installed-scopes.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 

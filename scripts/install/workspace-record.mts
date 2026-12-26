@@ -1,18 +1,22 @@
 // The workspace record: its mutators, the switch and the file, and the path helpers every part uses.
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { relPosix } from '../core/paths.mts';
 import * as dataRootMod from '../../stack/mcp/data-root.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import * as workspaceFile from '../../stack/hooks/workspace-file.mts';
 import type { WorkspaceRecord, WorkspaceView, Role } from '../../stack/hooks/workspace-file.mts';
 import { formatOf, stringifyLike } from './json-file.mts';
-import { sleepMs, takeLock } from './file-lock.mts';
+import { takeLock } from './file-lock.mts';
+import * as links from './links.mts';
+import { LOCK_RETRY_MS, STALE_LOCK_MS } from './lock-constants.mts';
+import { replaceFile } from './replace-file.mts';
 import * as stamp from './stamp-command.mts';
+import { JSON_SINCE } from './workspace-constants.mts';
 import type { Log, Env, Located, WorkspaceRead, WriteResult, WriteOptions, Mutate, Conversion } from './workspace-types.mts';
-
-// Call-time requires, as in workspace.mts (an import cycle).
-const require = createRequire(import.meta.url);
+import { shownValue } from '../core/values.mts';
+import { isDirectory } from '../core/disk-reads.mts';
+import { sleepSync } from '../core/sleep.mts';
 
 const { PARENT_RE, JSON_NAME, LEGACY_NAME, LOCK_NAME, isChildPath, isIgnoreName, emptyRecord, readRecord, viewOf, renderRecord } = workspaceFile;
 
@@ -154,7 +158,7 @@ export function readWorkspace(projectRoot: string, opts: { dataRoot?: string | n
 // project's own store is a local-scope install's, no workspace) or member picks, or its record names a parent or a child. A garbage or absent record names nothing.
 export function inWorkspace({ projectRoot, stampFile, dataRoot }: { projectRoot: string, stampFile?: string | null | undefined, dataRoot?: string | null | undefined }): boolean
 {
-    if (stampFile && ((require('./links.mts') as typeof import('./links.mts')).inherited(projectRoot, stamp.readLinks(stampFile)).length || (stamp.readMemberPicks(stampFile) || []).length)) return true;
+    if (stampFile && (links.inherited(projectRoot, stamp.readLinks(stampFile)).length || (stamp.readMemberPicks(stampFile) || []).length)) return true;
     const { view } = readWorkspace(projectRoot, { dataRoot });
     return Boolean(view.parent) || view.children.length > 0;
 }
@@ -181,7 +185,6 @@ export function takeConversions(): Conversion[]
     return taken;
 }
 
-const shownValue = (v: unknown): string => (typeof v === 'string' ? `'${v}'` : JSON.stringify(v));
 // The rendered object's value at an invalid entry's key (`parent`, `ignore.skill`).
 const valueAt = (object: unknown, key: string): unknown => key.split('.').reduce((v: unknown, k: string): unknown => (v && typeof v === 'object'
     ? (k in v ? (v as Record<string, unknown>)[k] : (v as Record<string, unknown>)[String((workspaceFile.PLURAL as Record<string, string | null | undefined>)[k])])
@@ -195,7 +198,7 @@ const valueAt = (object: unknown, key: string): unknown => key.split('.').reduce
 // garbage workspace.json is never written over (`why: 'garbage'`). `runRoot` is the run's own project (default
 // `projectRoot`): the log lines name paths from it, and a conversion of another project's record is named by
 // olderProjectLines.
-export function writeWorkspace(projectRoot: string, mutate: Mutate, { dataRoot, runRoot, plural = false, log = () => {}, now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000 }: WriteOptions = {}): WriteResult
+export function writeWorkspace(projectRoot: string, mutate: Mutate, { dataRoot, runRoot, plural = false, log = () => {}, now = Date.now, sleep = sleepSync, retryMs = LOCK_RETRY_MS, staleMs = STALE_LOCK_MS }: WriteOptions = {}): WriteResult
 {
     const empty = viewOf(emptyRecord());
     const fail = (why: string, view: WorkspaceView = empty): WriteResult => ({ ok: false, why, view, wrote: false, changed: false, converted: false });
@@ -220,17 +223,8 @@ export function writeWorkspace(projectRoot: string, mutate: Mutate, { dataRoot, 
         const converting = current.source === 'legacy' || current.source === 'both';
         const changed = JSON.stringify(object) !== before;
         if (!converting && !changed) return { ok: true, view: viewOf(record), wrote: false, changed: false, converted: false };
-        const tmp = `${at.file}.${process.pid}.${Date.now()}.tmp`;
-        try
-        {
-            fs.writeFileSync(tmp, stringifyLike(object, formatOf(current.text ?? '')));
-            fs.renameSync(tmp, at.file);
-        }
-        catch
-        {
-            try { fs.rmSync(tmp, { force: true }); } catch { /* nothing left to clean */ }
-            return fail('unwritable', viewOf(current.record));
-        }
+        try { replaceFile(at.file, stringifyLike(object, formatOf(current.text ?? ''))); }
+        catch { return fail('unwritable', viewOf(current.record)); }
         const fileRel = relPosix(from, at.file);
         for (const bad of current.invalid)
         {
@@ -265,21 +259,18 @@ export function writeWorkspace(projectRoot: string, mutate: Mutate, { dataRoot, 
 
 // The run's own record converted to workspace.json before the workspace pass reads it - whatever ALFRED_CODE_WORKSPACE
 // says: the conversion carries every value, so the switch's freeze still holds for the content. Writes nothing on a
-// converted project. { ok, why, converted }.
-export function convertOwn({ projectRoot, env = process.env, dataRoot, log = () => {} }: { projectRoot: string, env?: Env, dataRoot?: string | null | undefined, log?: Log }): { ok: boolean, why: string | undefined, converted: boolean }
+// converted project. { ok, why, converted }. `env` is accepted and not read: no launch value decides the conversion.
+export function convertOwn({ projectRoot, dataRoot, log = () => {} }: { projectRoot: string, env?: Env, dataRoot?: string | null | undefined, log?: Log }): { ok: boolean, why: string | undefined, converted: boolean }
 {
     const r = writeWorkspace(projectRoot, (record) => record, { dataRoot, runRoot: projectRoot, log });
     return { ok: r.ok, why: r.why, converted: Boolean(r.converted) };
 }
 
-// The first release that reads workspace.json - the version bump that ships it sets this (review I3, 2026-11-10).
-export const JSON_SINCE = '3.10.0';
-export const PLURAL_SINCE = '3.11.0';   // the first release that reads the plural ignore keys (workspace-file.mts PLURAL)
-
 // After a conversion: each project whose older release would now misread - a child a converted record lists, the parent
 // a converted record names, and the owner of a converted record not this run's own - when its stamp names a release
 // before JSON_SINCE, on either route (its copied engines are its own). One `!!` line each, the run's own project never.
-export function olderProjectLines({ conversions: list = [], release, compare, env = process.env }: { conversions?: Conversion[], release?: string, compare?: (a: string, b: string) => number, env?: Env }): string[]
+// `env` is accepted and not read.
+export function olderProjectLines({ conversions: list = [], release, compare }: { conversions?: Conversion[], release?: string, compare?: (a: string, b: string) => number, env?: Env }): string[]
 {
     if (!release || !compare) return [];
     // A member at JSON_SINCE or later reads workspace.json; a tree not yet at it (the unreleased one) compares with its own.
@@ -298,7 +289,7 @@ export function olderProjectLines({ conversions: list = [], release, compare, en
         for (const [dir, kind] of candidates)
         {
             const key = realKey(dir);
-            if (seen.has(key) || !isDir(dir)) continue;
+            if (seen.has(key) || !isDirectory(dir)) continue;
             const file = stamp.stampFiles({ projectRoot: dir }).read;
             const version = file ? stamp.readVersion(file) : '';
             if (!version || compare(version, floor) >= 0) continue;
@@ -319,5 +310,3 @@ export const realOf = (p: string): string =>
 // filesystem folds case by default. One home, so the installer and the hooks never key a folder two ways. The path alone:
 // callers hand realKey to Array.map, whose index must never reach pathKey's platform.
 export const realKey = (p: string): string => layout.pathKey(p);
-export const relPosix = (from: string, to: string): string => path.relative(from, to).split(path.sep).join('/');
-export const isDir = (dir: string): boolean => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };

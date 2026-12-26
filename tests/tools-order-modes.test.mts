@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as tools from '../stack/skills/capture-preferences/scripts/tools-command.mts';
-import { TOOLS, DOC_REL, STACK, sandbox, server, SERENA_ONLY, NO_PLUGINS, MEM_DEFAULT, settingsAt, type Sandbox } from './tools-order-fixture.mts';
+import { TOOLS, DOC_REL, STACK, sandbox, SERENA_ONLY, NO_PLUGINS, MEM_DEFAULT, settingsAt, type Sandbox } from './tools-order-fixture.mts';
 
 // What navigation each actor gets, said plainly for init, configure and status (spec N1-N3); the memory lines lead.
 const navLine = (s: Sandbox) => tools.modeLines({ projectRoot: s.root, env: s.env }).find((l: string) => l.startsWith('navigation: '));

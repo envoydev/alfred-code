@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { HOLD_TAIL, HOOK, TMP, live, project, rowsOf, toolResult, toolUse, typedAgo, typedRow, type Project, type Row } from './auto-run-asks-fixture.mts';
 import { transcript as fixtureTranscript } from './auto-run-fixture.mts';
 import { cpuMs } from './cpu-fixture.mts';
-import { proseAskMatch } from '../stack/hooks/guard-stop-contract-runs.mts';
+import { proseAskMatch } from '../stack/hooks/guard-stop-contract-prose-ask.mts';
 
 const MAY_I = 'The report folder sits outside the project. May I read it? If yes, type go.';
 const DONE_REPLY = 'Step 3 is done. The next step is the docs pass.';

@@ -1,12 +1,12 @@
 // One run's report: the items the run's writers added, updated, removed or kept as the user's own. The writers feed one
 // collector; `line` renders it. Nothing here reads the disk.
 import { EVENT, SESSION_KINDS, NAME_CAP, NAME_JOIN, NAME_OVERFLOW, DENY_KIND, DENY_ITEM, REPORT_PREFIX } from './report-constants.mts';
-
-type EventName = (typeof EVENT)[keyof typeof EVENT];
+import type { EventName } from './report-types.mts';
 
 // A seat is named without its `.md`; any other name is as the writer gave it (an exclude glob ends in `.md` and keeps it).
-export const itemName = (kind: string, name: unknown): string => `${kind} ${kind === 'agent' ? String(name).replace(/\.md$/, '') : name}`;
+const itemName = (kind: string, name: unknown): string => `${kind} ${kind === 'agent' ? String(name).replace(/\.md$/, '') : name}`;
 
+// One run's collector: the writers' `add`, `update`, `remove`, `keep` and `unkeep`, and the readers a close asks.
 export function createReport()
 {
     const events = Object.fromEntries(Object.values(EVENT).map((event) => [event, new Set<string>()])) as Record<EventName, Set<string>>;

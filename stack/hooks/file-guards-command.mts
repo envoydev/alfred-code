@@ -7,8 +7,8 @@
 // node start alone costs ~30ms on macOS and ~90-130ms on a Windows guest (measured, R11 and the 2026-09-29 hooks
 // audit). This hook is the ONE process for all of them, on shell-guards.js's in-process runtime: each guard runs
 // as its own main module with its own gates, its own ledger row and its own fail-open, and the verdicts merge the
-// way Claude Code merges the same guards wired as separate hooks (shell-guards.js `combine`, whose header states
-// the rules). Every guard's block goes through the prelude's askOrBlock: an ask where a person can answer, a deny
+// way Claude Code merges the same guards wired as separate hooks (`combine` in shell-guards-merge.mts, by
+// the rules the header of shell-guards-command.mts states). Every guard's block goes through the prelude's askOrBlock: an ask where a person can answer, a deny
 // (exit 2 only on Cursor) where nobody can. A PROTECTIVE guard (the secret guard, on a Read or a Grep) runs first and its
 // deny is answered at once; its ask lets every later guard judge the call, so the one prompt names every harm.
 //
@@ -27,7 +27,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./file-guards.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of hook-prelude.mts and shell-guards.js this file reads.
+// The members of hook-prelude.mts and shell-guards-command.mts this file reads.
 interface Prelude
 {
     useSession?: (session: string | undefined) => void;

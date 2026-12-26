@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { formatOf, parseJson, stringifyLike } from '../../stack/hooks/json-file.mts';
 import { ACCOUNT_DIR_NAME, ACCOUNT_FILE, ACCOUNT_ONLY_MODES, CONFIG_DIR_ENV, PROJECT_DIR_NAME, PROJECT_FILE } from './constants.mts';
-import { isInside, isObject, showLine, withMode } from './mode.mts';
+import { isInside, showLine, withMode } from './mode.mts';
 import type { JsonObject, Mode } from './types.mts';
+import { isPlainObject } from '../core/values.mts';
 
 type Env = Record<string, string | undefined>;
 
@@ -69,7 +70,7 @@ export function setMode(root: string, mode: Mode): string
         try { current = parseJson(text); }
         catch { throw new Error(`${file} is not valid JSON; left as it is`); }
     }
-    if (!isObject(current)) throw new Error(`${file} is not a JSON object; left as it is`);
+    if (!isPlainObject(current)) throw new Error(`${file} is not a JSON object; left as it is`);
     const next = withMode(current as JsonObject, mode);
     if (next === null) throw new Error(`permissions in ${file} is not an object; left as it is`);
     fs.mkdirSync(path.dirname(file), { recursive: true });

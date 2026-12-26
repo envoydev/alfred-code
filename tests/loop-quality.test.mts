@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { askBlocks } from '../scripts/ask-blocks.mts';
-import { outcomeParts, reviewsAsked } from '../stack/hooks/hook-prelude-review.mts';
+import { outcomeParts, reviewsAsked } from '../stack/hooks/hook-prelude-words.mts';
 import { PARTS } from '../stack/hooks/quality-args.mts';
 const SKILL = path.join(import.meta.dirname, '..', 'stack', 'skills', 'loop-quality');
 const read = (rel: string): string => fs.readFileSync(path.join(SKILL, rel), 'utf8');

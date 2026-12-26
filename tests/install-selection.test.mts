@@ -11,7 +11,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { ruleAt } from '../scripts/install/copy.mts';
 import { loadManifest, stackNames } from '../scripts/install/manifest.mts';
-import type { Manifest } from '../scripts/install/manifest.mts';
+import type { Manifest } from '../scripts/install/manifest-types.mts';
 import * as sel from '../scripts/install/selection.mts';
 import type { Lists, Picked, ReadBack, Routes, Settings } from '../scripts/install/selection.mts';
 import { compareVersions } from '../scripts/install/source.mts';

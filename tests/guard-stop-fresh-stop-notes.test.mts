@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runIn, transcript, assistantRow, logEnv, close, ctxOf, askIn, oneQ, type Result } from './guard-stop-fresh-fixture.mts';
+import { runIn, transcript, assistantRow, logEnv, ctxOf, askIn, oneQ } from './guard-stop-fresh-fixture.mts';
 
 test('guard-stop-contract: the prose written before an ask is checked for house voice', () => {
   // communication-reminder.js reads the turn's FINAL text only, so prose that ends on a tool call is

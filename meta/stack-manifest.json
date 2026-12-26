@@ -1339,7 +1339,16 @@
       "mode-settings.js",
       "hook-prelude.js",
       "fresh-session.js",
-      "shell-writes.js"
+      "shell-writes.js",
+      "guard-stop-contract-patterns.mts",
+      "guard-stop-contract-runs.mts",
+      "guard-stop-contract-steps-1.mts",
+      "guard-stop-contract-steps-2.mts",
+      "guard-ungated-commit-steps-1.mts",
+      "guard-ungated-commit-steps-2.mts",
+      "guard-ungated-commit-steps-3.mts",
+      "guard-ungated-commit-steps-4.mts",
+      "guard-ungated-commit-steps-5.mts"
     ],
     "mcps": [
       "angular-cli",

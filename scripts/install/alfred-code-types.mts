@@ -1,14 +1,12 @@
-// The shapes the installer command's steps pass between its parts, and droppedByDrop, which Ctx's dropEntries is typed from.
+// The shapes the installer command's steps pass between its parts.
 import type { parseArgs } from './args.mts';
 import type { createSource } from './source.mts';
 import type { loadManifest } from './manifest.mts';
-import * as selection from './selection.mts';
+import type * as selection from './selection.mts';
 import type * as plugins from './plugins-command.mts';
 import type * as dataRoot from '../../stack/mcp/data-root.mts';
 import type * as mcp from './mcp.mts';
 import type * as settings from './settings.mts';
-import { deriveState, homeOf } from '../derive-state-command.mts';
-import { placement } from '../plugin-placement.mts';
 import type * as stampLayer from './stamp-command.mts';
 import type * as library from './library.mts';
 import type { recordView } from './records.mts';
@@ -33,7 +31,6 @@ export type StoodDownRow = { scope: string, spec: string };
 type McpDeniedRow = { scope: string, name: string };
 export type ManagedRows = NonNullable<Ctx['managedSettings']>;
 export type McpEntryArg = Parameters<typeof mcp.exactStack>[1];
-type DroppedListing = Parameters<typeof selection.droppedEntries>[0]['listing'];
 export type Kept = boolean | string | { say?: string } | null | undefined;
 /** The context type a callee declares for itself. The run's context holds more, and null where the callee's slice has no key, so each call below casts to it. */
 export type CtxFor<Fn> = Fn extends (ctx: infer C, ...rest: never[]) => unknown ? C : never;
@@ -71,7 +68,7 @@ export type EnvRow = { key: string, default?: unknown, former_defaults?: unknown
 export type Ctx = {
     args: Args, env: Env, cliEnv: Env, log: Log, note: Log, plain: Log, cli: Cli, rt: Rt, source: Resolved, manifest: Manifest, lists: Lists, routes: Routes,
     projectRoot: string, claudeDir: string, skillsDir: string, agentsDir: string, rulesDir: string, homes: Homes, child: Child | null, configDir: string, mcpFile: string, home: string,
-    stampFile: string | null, hasClaude: boolean, claudeBroken: string | null, picked: Set<string> | null, defaultPicked: boolean, answered: { hooks: boolean, agents: boolean }, dropEntries: ReturnType<typeof droppedByDrop>,
+    stampFile: string | null, hasClaude: boolean, claudeBroken: string | null, picked: Set<string> | null, defaultPicked: boolean, answered: { hooks: boolean, agents: boolean }, dropEntries: ReturnType<typeof selection.droppedEntries>,
     cliScope: string, refreshed: Set<string>, routeKeyWrite: string | null, market: string, marketSeen: { listing: Listing, marketplaces: ReturnType<typeof plugins.parseMarketplaces> } | null, readMarkets: () => ReturnType<typeof plugins.parseMarketplaces>,
     retiredMcpsDue: string[], leavingLocal: boolean, docsReseed: string | null, ledger: Ledger | null, legacyUnstamped: boolean, dataInfo: DataInfo, heldTwice: string[], report: Report, said: Set<string>,
     agentRecord: ReturnType<typeof agentFolders.apply>,
@@ -97,26 +94,5 @@ export type PickLists = { skills: string[], agents: string[] };
 export type SecretsRecord = { by: string | null, fresh?: boolean };
 export type UninstallStamp = { file: string, ledger: Ledger };
 export type UninstallOptions = { stamp: UninstallStamp, dataInfo: DataInfo, projectRoot: string, claudeDir: string, configDir: string, accountFile: string, accountUnread: boolean, backupDirs: string[], env: Env, hasClaude: boolean, claudeBroken: string | null, cli: Cli, readRaw: () => string, readMarkets: () => unknown[], instructionsSeed?: string | undefined, log: Log, note: Log, err: (s: string) => unknown, failures: () => number };
-type DroppedByDropOptions = { kept: string[], closed: string[], stackListing: Effective, sourceDir: string, drop: string[], routes: Routes, market: string, log: Log };
+export type DroppedByDropOptions = { kept: string[], closed: string[], stackListing: Effective, sourceDir: string, drop: string[], routes: Routes, market: string, log: Log };
 export type LiftOptions = { sourceDir: string, stampFile: string | null, legacyUnstamped?: boolean, claudeDir: string, scope: string, ledger?: Ledger | null, memory?: string | null, writerFollows?: boolean, log: Log, note: Log };
-
-// What a --drop did to the plugin set: the entries it took out (disabled later, dependents first),
-// and every dropped skill an entry the project still needs goes on carrying - reported, since no
-// setting can unload a plugin skill (spike S2).
-export function droppedByDrop({ kept, closed, stackListing, sourceDir, drop, routes, market, log }: DroppedByDropOptions)
-{
-    const place = placement();
-    // Only the entries a PLUGIN route put there: on the skills copy route no stack entry carries this
-    // project's items - another install's are not ours.
-    const ours = (name: string) => Boolean(place.plugins[name]) && routes.skills;
-    const setOf = (lines: string[]) => deriveState({ selectionText: lines.join('\n'), sourceDir }).plugins.map((p) => p.split('@')[0] ?? '').filter(ours);
-    const deps = Object.fromEntries(Object.entries(place.plugins).map(([name, p]) => [name, p.dependencies || []]));
-    const after = deriveState({ selectionText: closed.join('\n'), sourceDir });
-    for (const line of drop)
-    {
-        const [category, name = ''] = line.split(' ');
-        if (routes.skills && category === 'skill' && after.skills.carried.includes(name))
-            log(`installed-only: skill ${name} stays loaded - ${homeOf(place, 'skills', name)} carries it and a kept item needs that entry`);
-    }
-    return selection.droppedEntries({ before: setOf(kept), after: setOf(closed), listing: stackListing as unknown as DroppedListing, deps, marketplace: market });
-}

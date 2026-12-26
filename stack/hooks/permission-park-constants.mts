@@ -40,11 +40,28 @@ export const PROTECTED_FILES: readonly string[] = [
 export const LEFTHOOK_FILE = /^\.?lefthook/;
 export const DOTENV_NAME = /^\.env/;
 export const SETTINGS_FILE = /^settings.*\.json$/;
-// The project's own files a read never reaches, as paths under the root.
-export const READ_DENIED_DIRS: readonly string[] = ['.git'];
-export const READ_DENIED_PREFIXES: readonly string[] = ['.claude/settings', '.mcp.json'];
+// The protected folders a path is held against as a disk reads it: the single names, and the pairs of parts.
+export const PROTECTED_SINGLE: ReadonlySet<string> = new Set(PROTECTED_DIRS.filter((d) => !d.includes('/')).map((d) => d.toLowerCase()));
+export const PROTECTED_PAIRS: ReadonlyArray<readonly string[]> = PROTECTED_DIRS.filter((d) => d.includes('/')).map((d) => d.toLowerCase().split('/'));
+export const PROTECTED_NAMES: ReadonlySet<string> = new Set(PROTECTED_FILES.map((name) => name.toLowerCase()));
+// The project's own places a read never reaches: git's folder, a settings file under `.claude`, and the MCP file.
+export const GIT_DIR = '.git';
+export const CLAUDE_DIR = '.claude';
+export const MCP_FILE = '.mcp.json';
 // A name inside the data root a read never reaches.
 export const DATA_SECRETS = '.secrets';
+
+// How a path is read. Windows and macOS disks fold case by default.
+export const FOLD_DEFAULT: boolean = process.platform === 'darwin' || process.platform === 'win32';
+export const PATH_SEPARATORS = /[\\/]+/;
+// Windows drops the trailing dots and spaces of a name (`.env.` opens `.env`), and those of each part of a path.
+export const TRAILING_DOTS = /[. ]+$/;
+export const TRAILING_DOTS_OF_PARTS = /[. ]+(?=[\\/]|$)/g;
+// A pattern that leaves the project: an absolute or drive path, a tilde. A `..` part is looked for apart.
+export const PATTERN_ESCAPES = /^(?:[\\/~]|[A-Za-z]:)/;
+// The most links the real path of a target is followed through.
+export const LINK_DEPTH_MAX = 40;
+export const GIT_TIMEOUT_MS = 3000;
 
 // The shell allow list.
 export const READ_VERBS: readonly string[] = ['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'diff', 'find'];
@@ -113,7 +130,13 @@ export const NAME_PREFIX_OK = '!';
 // A name a glob or a brace in an unquoted word can widen: the shell fills it in with names this hook never saw.
 export const GLOB_CHARS = /[*?[{]/;
 export const QUOTED_SPAN = /'[^']*'|"(?:[^"\\]|\\.)*"|\\./g;
-export const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
+// A mark that opens or closes a quote, or escapes: one left over once the quoted spans are gone has no pair.
+export const QUOTE_MARK = /['"\\]/;
+// In a flag word, a mark that makes it name a path; and a path word that ends as a folder does.
+export const PATH_MARK = /[\\/~]/;
+export const ENDS_AS_FOLDER = /[\\/]$/;
+// What a test glob may not hold: a brace, or a parenthesis that opens an extended pattern.
+export const TEST_GLOB_BAD_CHARS = /[{()]/;
 // A prompt line a run book command may carry before it, and a heading that names a build, a test or a lint.
 export const PROMPT_PREFIX = /^(?:\$|%|>|PS>)\s+/;
 export const RUN_BOOK_HEADING = /\b(?:build|test|lint)\b/i;
@@ -124,15 +147,19 @@ export const RUN_BOOK_BAD_NAMES: ReadonlySet<string> = new Set(['rm', 'rmdir', '
     'npx', 'bunx', 'pnpx', 'uv', 'uvx', 'pipx', 'podman', 'nc', 'ncat', 'socat', 'telnet', 'sftp', 'ftp', 'psql', 'mysql', 'redis-cli', 'mongosh', 'truncate', 'shred']);
 // A package manager's verb that runs a package it fetches.
 export const RUN_BOOK_BAD_VERBS: Readonly<Record<string, readonly string[]>> = { npm: ['exec', 'x'], pnpm: ['dlx', 'exec'], yarn: ['dlx', 'exec'] };
-// An interpreter: with an eval flag it runs the text it is handed.
-// A name, in any case (the reader keeps `Rscript` as written on a case-keeping disk), that is an interpreter: its name and a version, `python3.12` and `pypy3`, never `phpunit` or `nodemon`.
+// An interpreter by its name in any case (the reader keeps `Rscript` as written on a case-keeping disk), with a version or none:
+// `python3.12` and `pypy3`, never `phpunit` or `nodemon`.
 export const INTERPRETER_NAME = /^(?:python|pythonw|pypy|nodejs|node|tsx|ts-node|deno|bun|ruby|perl|php|php-cgi|osascript|lua|luajit|rscript)[0-9.]*$/i;
+// With one of these it runs the text it is handed.
 export const EVAL_FLAG = /^-[A-Za-z]*[ceEprC][A-Za-z]*$|^--(?:eval|print|command|execute)(?:=|$)/;
 export const EVAL_WORD = /^(?:eval|exec)$/;
 
+// The answer for allow, as code.claude.com/docs/en/hooks gives it under 'PermissionRequest decision control'.
+export const ALLOW_LINE = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } });
 export const parkMessage = (act: string): string => `alfred-code permission-park: parked for the user - ${act}. Do the work that does not need it, and list it under Left for you.`;
 // Added where the one parked part of a shell call deletes a folder of the session's own scratchpad: a hint, never an allow.
 export const SCRATCH_DELETE_HINT = ' The delete is in the session\'s scratchpad, which the system clears: send the rest of this command without the delete.';
+// How that delete is read: the parts of the command, a delete with its operands, one operand, and a path no reader can place.
 export const COMMAND_SPLIT = /\s*(?:&&|;|\r?\n)\s*/;
 export const DELETE_PART = /^rm(?:\s+(?:-[A-Za-z]+|--))*\s+((?:"[^"]+"|'[^']+'|[^\s"']+)(?:\s+(?:"[^"]+"|'[^']+'|[^\s"']+))*)$/;
 export const OPERAND = /"[^"]+"|'[^']+'|[^\s"']+/g;

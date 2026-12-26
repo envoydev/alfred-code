@@ -6,7 +6,6 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import * as stamp from '../scripts/install/stamp-command.mts';
 import * as workspace from '../scripts/install/workspace.mts';
 import { POSIX_ONLY, outAt, present, stepAt } from '../scripts/seed-sandbox.mts';
 import { COPY, stampOf, store, claude, lstat, lineOf, lineIn, KID_SEL, gitInit, child, joinTo, joinApi, linkOf, OWN_PICK, inRoot } from './install-store-fixture.mts';

@@ -155,3 +155,12 @@ test('B1: a scope the guard does not read, and a reinstall in one call, keep the
   assert.equal(run(p, `claude plugin uninstall ${CORE} --scope managed`).ask, true, 'an unknown scope asks');
   assert.equal(run(p, `claude plugin uninstall ${CORE} --scope project && claude plugin install ${CORE} --scope project`).ask, false, 'a reinstall');
 });
+
+// Code audit 2026-12-26: the words of an `env -S` string went into one call as its arguments. Past about 125,000 of them it threw,
+// and the removal beside it was never judged.
+test('a removal of the last core beside an `env -S` string of more words than one call takes is still asked about', () => {
+  const p = project('long-env', { user: ON });
+  const r = run(p, `env -S "echo ${'p '.repeat(130_000)}"; claude plugin uninstall ${CORE} --scope user`);
+  assert.equal(r.ask, true, 'the short form asks too');
+  assert.match(r.text, /every Alfred Code guard/);
+});

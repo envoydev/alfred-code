@@ -10,7 +10,7 @@ import { isolateHookSuite, foreignWords } from '../scripts/hook-test-env.mts';
 import { repo, section, HOOKS, type Repo } from './docs-fixture.mts';
 import { must } from '../scripts/test-assert.mts';
 import { putWorkspace } from './workspace-fixture.mts';
-import { STAMP } from '../stack/hooks/docs-base.mts';
+import { STAMP } from '../stack/hooks/docs-constants.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
 type Engine = typeof import('../stack/hooks/docs-command.mts');

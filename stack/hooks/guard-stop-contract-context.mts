@@ -1,6 +1,5 @@
-// guard-stop-contract-context.mts - the locals of `main` that its lifted functions and runs read, as one type (Rule L of the file-splits plan).
-// A part of guard-stop-contract-command.mts, whose `main` it was lifted out of (Rule L); it loads once beside it. What the hook is for: see the command file's head.
-// `main` makes one object of this type per call; nothing here is a value.
+// guard-stop-contract-context.mts - what one run of guard-stop-contract-command.mts knows, as one type: the prelude's readers, the payload, the close as read and the verdicts so far.
+// The command file makes one object of this type per call and hands it to each step; nothing here is a value.
 import type { AskOption, AskQ, Env, Fresh, LaunchScan, ModeFlagsView, Payload, Prelude, ScanInto, ShellWrites, CycleSize } from './guard-stop-contract-types.mts';
 
 export type StopContractContext = {
@@ -41,7 +40,6 @@ export type StopContractContext = {
   partOff: (hook: string, part: string) => boolean;
   askerAway: (input: Payload) => boolean;
   ROTATE_ASK_ON: boolean;
-  NOT_A_RUN_RE: RegExp;
   shellWrites: ShellWrites | null;
   agentCap: typeof import('./agent-cap.mts') | null;
   scoringOwes: boolean;
@@ -57,33 +55,31 @@ export type StopContractContext = {
   // whether a done-close exemption fires on this close, and what an away done hold matched ('' for every other hold)
   doneExempted: () => boolean;
   awayStep: string;
-  // memos of askedFor / autoHolds (guard-stop-contract-steps-5.mts), unset until the first read
+  // memos of askedFor / autoHolds (guard-stop-contract-prompts.mts), unset until the first read
   askedForMemo?: boolean;
   autoHoldsMemo?: boolean;
   // auto-run and a turn that changed nothing: a wait on the user's own act is no ask (proseAsk)
   ownActWait?: boolean;
   exposure: { route: string, key?: string } | null;
   pointsAbove: boolean;
-  AUTO_OUTWARD_RE: RegExp;
-  AUTO_HELD_CLAUSE_RE: RegExp;
   autoRun: boolean;
   autoAnswer: boolean;
   userStepHit: { reason: string } | null;
   autoAskWaits: boolean;
   reaskDenied: boolean;
-  askFixed: any;
+  askFixed: Array<AskQ | null> | null;
   denied: boolean;
   askText: string;
   DASH: string;
-  voice: any[];
+  voice: string[];
   questions: (AskQ | null)[];
   isFreshOpt: (o: AskOption | null) => boolean;
-  numbers: any;
+  numbers: { ctx: number, floor: number | null } | null;
   typeIntoOther: boolean;
   pickLabels: string;
   unmarked: number;
   misMarked: number;
-  newCycle: any;
+  newCycle: { ctx: number, floor: number | null, at: number | null } | null;
   blind: { noun: string | null; shown: number; pointer: boolean; } | null;
   noReview: CycleSize | null;
   compactFresh: boolean;

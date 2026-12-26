@@ -7,7 +7,7 @@ import test from 'node:test';
 import { loadManifest } from '../scripts/install/manifest.mts';
 import { writeSettings, mergedOverride } from '../scripts/install/settings.mts';
 import { present } from '../scripts/seed-sandbox.mts';
-import { ROOT, skill, MERGED, UMB, UMB2, PLAIN, overridesWith, naming, type RenamedMap } from './install-renames-fixture.mts';
+import { ROOT, MERGED, UMB, UMB2, PLAIN, overridesWith, naming, type RenamedMap } from './install-renames-fixture.mts';
 
 const CURRENT_THREE = { 'capture-architecture-quality': 'off', 'capture-code-quality': 'off', 'capture-test-coverage': 'off' };
 function overridesAfter(overrides: Record<string, string>)

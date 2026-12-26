@@ -8,17 +8,13 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import type { GuardResult, Prelude, Verdict, VerdictRecord } from './shell-guards-types.mts';
+import { CACHE_FILE_MODE, CACHE_PREFIX, CREATE_ONLY, ENDS_AT_LOAD, GUARD_NESTED_ENV, GUARD_PARAMS, PROTECTIVE, WRITABLE_BY_OTHERS } from './shell-guards-runner-constants.mts';
 const require = createRequire(import.meta.url);
 
 // the process globals a guard's block leaves behind (hook-prelude.mts blockVerdict) and the dispatcher's own, typed as optional so each can be deleted
 export const globals: { BLOCK_DETAIL?: unknown; BLOCK_VERDICT?: VerdictRecord | undefined; PARK_ONCE?: Set<string>; GUARD_START?: number } = global;
-// The guards whose exit 2 ends the run where it stands (2.1.5 M2) - hook-prelude.mts PROTECTIVE's shell members,
-// spelled here so a dispatcher running without the prelude keeps the rule.
-export const PROTECTIVE = new Set(['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value', 'guard-web-command']);
 
 // ---- one guard, in-process ----------------------------------------------------------------------
-// A guard whose command runs as it loads and ends there: a load that comes back judged nothing, and its thin entry asks.
-const ENDS_AT_LOAD = new Set(['guard-cross-project-write']);
 const guardOf = (file: string): string => path.basename(file).replace(/(?:-command\.mts|\.js|\.mts)$/, '');
 // Such a command also goes on without a shared reader that does not load, so its entry is what runs then: it asks.
 function readersLoad(file: string): boolean
@@ -45,17 +41,11 @@ class GuardExit
 // reads a stale entry; a rejected or unreadable entry is a plain compile, and the entry is written once, after the guard
 // ran, so it holds the functions the run compiled. A `-command.mts` and the helpers take Node's own compile cache, which
 // the thin entry turns on. Any failure here is a plain compile: the cache only saves time.
-const CACHE_PREFIX = 'alfred-v8-';
-const GUARD_PARAMS = ['exports', 'require', 'module', '__filename', '__dirname'];
 // An entry is code V8 runs after checking only the LENGTH of the source against it (replayed in the hooks audit of
 // 2026-11-19: data built from another text of the same length ran in the guard's place), under a key any reader of the
 // plugin can compute. So an entry is read only where this user owns it and no other account can write it - where every
 // account shares the temp dir (Linux /tmp) another one could plant it first - and is written for its owner alone.
 // Windows has no uid (`uid` undefined), and gives each user a temp dir of its own.
-const CACHE_FILE_MODE = 0o600;
-const WRITABLE_BY_OTHERS = 0o022;
-// 'wx' creates the file or fails: a link or a file already at the save's tmp name is never written through (B11-C3).
-const CREATE_ONLY = 'wx';
 export function trustedCacheEntry(stat: Pick<Stats, 'isFile' | 'uid' | 'mode'>, uid: number | undefined): boolean
 {
     if (!stat.isFile()) return false;
@@ -98,13 +88,12 @@ function compileGuard(file: string, source: string): { fn: Function; save: () =>
     }
 }
 
-function restoreEnv(snapshot: NodeJS.ProcessEnv)
+function restoreEnv(snapshot: NodeJS.ProcessEnv): void
 {
     for (const key of Object.keys(process.env)) if (!Object.hasOwn(snapshot, key)) delete process.env[key];
     for (const [key, value] of Object.entries(snapshot)) if (process.env[key] !== value) process.env[key] = value;
 }
 
-const GUARD_NESTED_ENV = 'ALFRED_CODE_GUARD_NESTED';
 // The class and route a guard's block left on `global.BLOCK_VERDICT`; null where it wrote none.
 function verdictOf(record: VerdictRecord | null | undefined): Verdict | null
 {

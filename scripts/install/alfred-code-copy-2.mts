@@ -10,13 +10,15 @@ import * as library from './library.mts';
 import { recordView, recordOf, editedSince } from './records.mts';
 import * as workspace from './workspace.mts';
 import * as childKeep from './child-keep.mts';
-import { takeLock, sleepMs } from './file-lock.mts';
+import { takeLock } from './file-lock.mts';
 import * as links from './links.mts';
-import type { CopyOptions, Ctx, PickLists, Routes, Kind, LibRead, Held, SettleReadArgs, Home } from './alfred-code-types.mts';
+import type { CopyOptions, Ctx, PickLists, Routes, Kind, LibRead, Held, SettleReadArgs } from './alfred-code-types.mts';
 import { CORE_DEP_PLUGINS } from './alfred-code-lists.mts';
 import { pruneCopies, copyRender, retiredKeep, foreignSkill, keepEdited, unpickedSeatKeep, skipsOwnFlatSeat, skillTestOf, projectOwnSeat, skillClaim, foreignLine, flatSeatKept, unrecordedFlatSeat, projectSeat, ownSeatLine } from './alfred-code-copy.mts';
 import { listingRead, engineOn, blindStandDown, retiredBack } from './alfred-code-mcps.mts';
-import { runSelectionPlugins, releaseVersion } from './alfred-code-ledger.mts';
+import { runSelectionPlugins } from './alfred-code-ledger.mts';
+import { releaseVersion } from './release-version.mts';
+import { sleepSync } from '../core/sleep.mts';
 
 /** Each call here copies one kind, and the callee reads only the folders of the lists it is given; every call names its `sourceDir`. */
 export const copyLibraryOf = (options: CopyOptions) => library.copyLibrary(options);
@@ -63,7 +65,7 @@ export function installSkillsAndAgents(ctx: Ctx): void
     // Workspace stage 3: a root holds its members' own picks, read and copied under its workspace lock.
     const lock = ctx.workspace && ctx.workspace.on && !ctx.workspace.parent ? workspace.locate(ctx.projectRoot).lock : null;
     let locked = false;
-    try { if (lock) { fs.mkdirSync(path.dirname(lock), { recursive: true }); locked = takeLock(lock, { now: Date.now, sleep: sleepMs, retryMs: 500, staleMs: 30000 }); } }
+    try { if (lock) { fs.mkdirSync(path.dirname(lock), { recursive: true }); locked = takeLock(lock, { now: Date.now, sleep: sleepSync, retryMs: 500, staleMs: 30000 }); } }
     catch { locked = false; }
     try { ctx.held = membersHeld(ctx, lock ? locked : ctx.workspace && !ctx.workspace.on ? 'off' : null); copyKinds(ctx, closure); }
     finally { if (locked && lock) try { fs.unlinkSync(lock); } catch { /* already gone */ } }
@@ -161,9 +163,9 @@ function membersHeld(ctx: Ctx, locked: boolean | 'off' | null): Held
     for (const l of lines.filter((x) => !own.has(x)))
     {
         const [cat = '', name = ''] = l.split(' ');
-        // An unknown category still throws here, as the untyped lookups did.
-        if (!(shipped[cat] as string[]).includes(name)) continue;
-        if (cat === 'rule' || (ctx.homes[`${cat}s`] as Home).store) (heldByKind[`${cat}s`] as string[]).push(name);
+        const names = shipped[cat];
+        if (names === undefined || !names.includes(name)) continue;
+        if (cat === 'rule' || ctx.homes[`${cat}s`]?.store) heldByKind[`${cat}s`]?.push(name);
         else { ctx.log(`  member pick ${cat}s/${name} not held: .claude/${cat}s is not ignored here`); continue; }
         held.lines.push(l);
     }

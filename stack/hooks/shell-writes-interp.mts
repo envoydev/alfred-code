@@ -1,9 +1,9 @@
-// shell-writes-interp.mts - interpreter scripts a command hands a runtime, and the whole-file print verbs table.
-// A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
-import type { Cmd, Elem, Heredoc, Parsed, PrintSpec, RuntimeScript, WriteTarget } from './shell-writes-constants.mts';
+// shell-writes-interp.mts - interpreter scripts a command hands a runtime, and the files a whole-file print verb names.
+// A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
+import type { Cand, Cmd, Elem, Heredoc, Parsed, RuntimeScript, Tok, WriteTarget } from './shell-writes-types.mts';
+import { DESTROYED, INTERP, LONG_VALUES, OPEN_ARGV, OPEN_CALL, OPEN_NAME, PATH_BIND, PATH_CALL, PATH_NAME_CALL, PRINT_VERBS, PS_FILE_CALL, SCRIPT_FLAG, STR_BIND, UNKNOWN_WRITE, WRITE_ARGV, WRITE_CALL, WRITE_EXPR, WRITE_NAME } from './shell-writes-constants.mts';
 import { blankComments, blankHeredocs, bodyOf, dequote, heredocsOf, joinContinuations, subsIn } from './shell-writes-quote.mts';
-import { parseShell, type Tok } from './shell-writes-walk.mts';
-import type { Cand } from './shell-writes-words.mts';
+import { parseShell } from './shell-writes-walk.mts';
 
 // ---- interpreter scripts -----------------------------------------------------------------------------------------
 // An INTERPRETER with an inline script is a write route the rules in shell-writes-rules.mts CANNOT see, and the reason is structural: a
@@ -25,8 +25,6 @@ export function wordsAfter(src: string, cmd: Cmd, c: Cand): string[] {
 // (2.1.6 misc report, concern 1). A heredoc counts when a stage of the pipeline its `<<` opens is a runtime (`cat
 // <<'PY' | python3` too). An inline script is the WHOLE argument after its flag (`-e`, `-c`, `-p`, `--eval`,
 // `--print`, `-Command`, a perl or ruby cluster ending in one), read quote-aware.
-const INTERP = /^(?:python[\d.]*|node|nodejs|ruby|perl|php|deno|bun|osascript|pwsh|powershell)$/;
-const SCRIPT_FLAG = /^(?:-[A-Za-z]*[eEcr]|-p|--eval|--print|-Command|-command)$/;
 // The shell words after `from` up to the command's end, each unquoted: a double-quoted word drops its escapes (`\"` is
 // `"`), a single-quoted or `$'...'` one is taken as written. `expands`, when given, gets one flag per word: a `$` the
 // shell expands (unquoted or double-quoted) is in it.
@@ -64,41 +62,13 @@ function wordsFrom(text: string, from: number, expands?: boolean[]): string[] {
   if (cur !== null) flush();
   return words;
 }
-const LIT = String.raw`(["'])([^"'\n]+)\1`;
-const DESTRUCTIVE = 'write_text|write_bytes|unlink|mkdir|rmdir|rename|replace|touch|chmod';
-// a write verb whose FIRST argument is the path
-const WRITE_CALL = new RegExp(String.raw`\b(?:writeFileSync|appendFileSync|createWriteStream|writeFile|appendFile|unlinkSync|unlink|rmSync|rmdirSync|rmdir|mkdirSync|mkdir|makedirs|removedirs|renameSync|rename|copyFileSync|copyfile|copy2|truncateSync|truncate|chmodSync|chmod|remove|rmtree|move|touch)\s*\(\s*${LIT}`, 'g');
-// `open(path, 'w')` - a bare `open(path)` is a READ; the mode is read as one quoted word, then tested
-const OPEN_CALL = new RegExp(String.raw`\b(?:open|fopen)\s*\(\s*(?:[fFrRbBuU]{1,2}(?=["']))?${LIT}\s*,\s*(["'])([^"'\n]*)\3`, 'g');
-// pathlib, chained: `Path('…').write_text(…)`
-const PATH_CALL = new RegExp(String.raw`\bPath\s*\(\s*${LIT}\s*\)\s*\.\s*(?:${DESTRUCTIVE})\b`, 'g');
-// `f = Path('…')` … `f.unlink()` - the literal and the destructive call are statements apart, so the binding is
-// followed by NAME; every receiver of a destructive call is collected once, then each binding is looked up in it.
-const PATH_BIND = /(\w+)\s*=\s*(?:pathlib\.)?Path\s*\(\s*(["'])([^"'\n]+)\2/g;
-const DESTROYED = new RegExp(String.raw`(\w+)\s*\.\s*(?:${DESTRUCTIVE})\b`, 'g');
-// A string bound to a name (`p = '...'`, `const f = "..."`), and the write calls that take a NAME as their path.
-const STR_BIND = /(?:^|[\s;{(,])(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*=\s*(["'])([^"'\n]+)\2\s*(?=[;,)\n]|$)/gm;
-const OPEN_NAME = /\b(?:open|fopen)\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*(?:mode\s*=\s*)?(["'])([^"'\n]*)\2/g;
-const WRITE_NAME = /\b(?:writeFileSync|appendFileSync|createWriteStream|writeFile|appendFile)\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g;
-const PATH_NAME_CALL = new RegExp(String.raw`\bPath\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*\.\s*(?:write_text|write_bytes)\b`, 'g');
-// A write whose path is the script's own argument (`process.argv[1]`, `sys.argv[1]`) takes the shell word handed to it,
-// and one whose path is any other expression (`path.join(...)`, a template) is computed (audit 2026-10-20, found beside
-// C25: `node -e 'require("fs").writeFileSync(process.argv[1], ...)' <path>` registered no write at all).
-const WRITE_ARGV = /\b(?:writeFileSync|appendFileSync|createWriteStream|writeFile|appendFile)\s*\(\s*(?:process|sys)\.argv\[(\d+)\]/g;
-const OPEN_ARGV = /\b(?:open|fopen)\s*\(\s*sys\.argv\[(\d+)\]\s*,\s*(?:mode\s*=\s*)?(["'])([^"'\n]*)\2/g;
-const WRITE_EXPR = /\b(?:writeFileSync|appendFileSync|createWriteStream|writeFile|appendFile)\s*\(\s*(?!["']|[A-Za-z_$][\w$]*\s*[,)]|(?:process|sys)\.argv\[\d+\])(?=\S)/g;
-// .NET's file API, called from PowerShell (the tool's own command, or a `pwsh -Command` / heredoc script): the path it
-// writes, and a Copy / Move / Replace's destination - a Move's or Replace's source is removed too (audit 2026-10-30 HK-14:
-// `[IO.File]::WriteAllText('<sibling>/f', ...)` passed). Literal paths only, like every runtime write here.
-export const PS_FILE_CALL = /\[(?:System\.)?IO\.(?:File|Directory)\]::(WriteAllText|WriteAllLines|WriteAllBytes|AppendAllText|AppendAllLines|AppendText|CreateText|CreateDirectory|Create|Delete|OpenWrite|Copy|Move|Replace)\s*\(\s*(["'])([^"'\n]+)\2(?:\s*,\s*(["'])([^"'\n]+)\4)?/gi;
+// The paths one match of PS_FILE_CALL writes.
 export function psFilePaths(m: RegExpMatchArray): string[] {
   const method = (m[1] as string).toLowerCase();
   if (method === 'copy') return m[5] ? [m[5]] : [];
   if (method === 'move' || method === 'replace') return [(m[3] as string), ...(m[5] ? [m[5]] : [])];
   return [(m[3] as string)];
 }
-// The target a script's computed write reports: a variable spelling, so a guard that cannot judge `$NAME` skips it.
-export const UNKNOWN_WRITE = '$UNKNOWN_INTERPRETER_WRITE';
 // Where a script's string literals sit, so a write verb only counts in CODE (audit 2026-10-20 C31, 5e550129: a python
 // heredoc's `s.replace("...", "fs.mkdirSync('/work/out/dumps', ...)")` - text the script writes into a file - was read as
 // a node write outside the project). Quote-aware over ', ", ` and the triple forms; a one-quote string ends at its line's
@@ -150,13 +120,13 @@ export function runtimeScriptsOf(raw: string, P: Parsed, heredocs: Heredoc[]): R
   return scripts;
 }
 // runtimeScripts(raw): the same, read from a command's text (heredocs, comments and continuations as scanShell reads them).
-export function runtimeScripts(raw: unknown) {
+export function runtimeScripts(raw: unknown): (RuntimeScript & { P: Parsed })[] {
   const text = String(raw || '');
   const heredocs = heredocsOf(text);
   const P = parseShell(joinContinuations(blankComments(blankHeredocs(text, heredocs))));
   return P.tooDeep ? [] : runtimeScriptsOf(text, P, heredocs).map((s) => ({ ...s, P }));
 }
-export function interpreterTargets(raw: string, P: Parsed, heredocs: Heredoc[], scripts: RuntimeScript[] = runtimeScriptsOf(raw, P, heredocs)) {
+export function interpreterTargets(raw: string, P: Parsed, heredocs: Heredoc[], scripts: RuntimeScript[] = runtimeScriptsOf(raw, P, heredocs)): WriteTarget[] {
   if (!scripts.length) return [];
   // A `$NAME` the SHELL expands in the script (a double-quoted `-e "..."`, an unquoted heredoc) takes the newest literal
   // the same command assigned it before the runtime (audit 2026-10-20 C25, 5e550138: `D=<docs>/x; node -e "...
@@ -173,7 +143,7 @@ export function interpreterTargets(raw: string, P: Parsed, heredocs: Heredoc[], 
   // script, `unknown`, spelled as a variable so every guard that skips an unexpanded `$NAME` skips it and the docs hook
   // maps it to its first source root (audit 2026-10-10 C13: 34 heredoc edits in 5e550041, 16 in 5e550045, 155 of 183 seat
   // edits in 5e550040 registered no write at all).
-  const unknown = new Set();
+  const unknown = new Set<number>();
   const computed = (index: number): void => {
     if (unknown.has(index)) return;
     unknown.add(index);
@@ -198,8 +168,8 @@ export function interpreterTargets(raw: string, P: Parsed, heredocs: Heredoc[], 
     for (const b of body.matchAll(PATH_BIND)) if (!inStr(b.index) && destroyed.has(b[1])) literal((b[3] as string), index);
     // `p = '<literal>'` ... `open(p, 'w')` / `writeFileSync(f, ...)` / `Path(p).write_text(...)`: the name resolves to every
     // literal the script binds it to (5e550066: 14 such edits to 13 files reached no rule and no docs gate)
-    const bound = new Map();
-    for (const b of body.matchAll(STR_BIND)) { if (!code(b, (b[1] as string))) continue; if (!bound.has(b[1])) bound.set(b[1], []); bound.get(b[1]).push(b[3]); }
+    const bound = new Map<string, string[]>();
+    for (const b of body.matchAll(STR_BIND)) { const name = b[1] as string; if (!code(b, name)) continue; const lits = bound.get(name) ?? []; bound.set(name, lits); lits.push(b[3] as string); }
     const byName = (name: string, index: number): void => { const lits = bound.get(name); if (lits) for (const l of lits) literal(l, index); else computed(index); };
     for (const m of body.matchAll(OPEN_NAME)) if (!inStr(m.index) && /[wax+]/.test(m[3] as string)) byName((m[1] as string), index);
     for (const m of body.matchAll(WRITE_NAME)) if (!inStr(m.index)) byName((m[1] as string), index);
@@ -213,45 +183,19 @@ export function interpreterTargets(raw: string, P: Parsed, heredocs: Heredoc[], 
 }
 // The simple command each heredoc opener belongs to, keyed by the opener's index.
 export function heredocOwners(P: Parsed, heredocs: Heredoc[]): Map<number, Cmd> {
-  const owners = new Map();
+  const owners = new Map<number, Cmd>();
   if (!heredocs.length) return owners;
   const wanted = new Set(heredocs.map((h) => h.index));
   for (const cmd of P.cmds) for (const r of cmd.redirs) if ((r.op === '<<' || r.op === '<<-') && wanted.has(r.at)) owners.set(r.at, cmd);
   return owners;
 }
 
-// ---- the whole-file print verbs: the ONE table (audit 2026-10-30 a0; HK-06, HK-19) --------------------------------
-// The commands that print a file's whole content under another name than `cat` - each was found printing a credential
-// file raw past the secret guard (`shuf .env`, `vis .env`, `join -t= -v1 .env /dev/null`, `gzip -c .env | gunzip`) or a
-// 700-line source past the read guard (`shuf big.ts`). Per verb: `values` - the one-letter flags that take a value (its
-// operand is no file), `long` the long ones, `needs` - flags without which it prints nothing (a compressor writes a
-// file unless told `-c`), `none` - flags with which it reads no file (`shuf -e` echoes its words), `bounded` - flags that
-// cap what it prints, `digits` - `-1` / `-2` are flags (join's fields), never operands, `levels` - a digit is a flag in
-// any cluster (a compressor's `-9c`). printedFiles(verb, argv) names
-// the files a call prints and whether it is bounded; null when the verb prints none. Both guards read this table.
-const LONG_VALUES = /^--(?:tabs|width|lines|key|output|separator|suffix|field-separator|head-count|input-range|random-source|read-bytes|bytes|skip-bytes|format|address-radix)$/;
-// `levels`: a digit is a flag (a compression level), alone or in a cluster - `-9`, `-9c`, `-19` (final review 2026-10-30,
-// FB: `gzip -9c <file>` read `-9c` as the file, and the secret guard kept a local workaround)
-const COMPRESSOR: PrintSpec = { values: 'S', needs: ['-c', '--stdout', '--to-stdout'], levels: true };
-export const PRINT_VERBS = Object.freeze(Object.fromEntries(Object.entries<PrintSpec>({
-  cat: { values: '' }, tac: { values: 's' }, nl: { values: 'bdfhilnsvw' }, rev: { values: '' }, fmt: { values: 'wgpdlt' },
-  expand: { values: 't' }, unexpand: { values: 't' }, fold: { values: 'w' }, pr: { values: 'hlowWsSNe' },
-  od: { values: 'tjNAw', bounded: ['-N', '--read-bytes'] }, xxd: { values: 'lscgo', bounded: ['-l'] },
-  hexdump: { values: 'efns', bounded: ['-n'] }, base64: { values: 'w' }, strings: { values: 'not' }, paste: { values: 'd' },
-  column: { values: 'scNR' }, sort: { values: 'ktoST' }, uniq: { values: 'fsw' },
-  zcat: { values: 'S' }, gzcat: { values: 'S' }, zmore: { values: '' }, zless: { values: '' }, bzcat: { values: '' },
-  xzcat: { values: '' }, zstdcat: { values: '' }, lz4cat: { values: '' },
-  shuf: { values: 'nio', bounded: ['-n', '--head-count'], none: ['-e', '--echo', '-i', '--input-range'] },
-  vis: { values: 'Fe' },
-  join: { values: 'aejot12v', digits: true },
-  gzip: COMPRESSOR, gunzip: COMPRESSOR, bzip2: COMPRESSOR, bunzip2: COMPRESSOR, xz: COMPRESSOR, unxz: COMPRESSOR,
-  lzma: COMPRESSOR, unlzma: COMPRESSOR, zstd: COMPRESSOR, unzstd: COMPRESSOR, lz4: COMPRESSOR, brotli: COMPRESSOR,
-}).map(([k, v]): [string, Readonly<PrintSpec>] => [k, Object.freeze({ ...v })])));
+// The files a whole-file print verb (PRINT_VERBS) prints with these arguments, and whether what it prints is capped; null when it prints none.
 export function printedFiles(verb: string, argv: readonly unknown[] | null | undefined): { files: string[]; bounded: boolean } | null {
   const spec = Object.prototype.hasOwnProperty.call(PRINT_VERBS, verb) ? PRINT_VERBS[verb] : null;
   if (!spec) return null;
   const ops: string[] = [];
-  const flags = new Set();
+  const flags = new Set<string>();
   const words = (argv || []).map(String);
   for (let i = 0; i < words.length; i++) {
     const w = words[i] as string;

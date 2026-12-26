@@ -37,14 +37,15 @@ const CRITICAL_SITES: Record<string, number> = {
     'stack/hooks/guard-protected-force-push.js': 1,
     'stack/hooks/guard-secret-value-command.mts': 1,
     'stack/hooks/guard-secret-value.js': 2,   // the second: the same secret ask, for a run that rejects after it read the call
-    'stack/hooks/guard-ungated-commit-command.mts': 2,
+    'stack/hooks/guard-ungated-commit-publish.mts': 2,
     'stack/hooks/guard-web-command-command.mts': 3,
-    'stack/hooks/guard-web-command-screen.mts': 9,
-    'stack/hooks/guard-web-command-types.mts': 2,
+    'stack/hooks/guard-web-command-screen.mts': 8,
+    'stack/hooks/guard-web-command-types.mts': 3,
     'stack/hooks/guard-web-command.js': 1,
     'stack/hooks/hook-prelude-host.mts': 1,
     'stack/hooks/shell-guards-merge.mts': 1,
-    'stack/hooks/shell-guards-runner-line.mts': 2,   // the second: a runner line the secret guard gave no answer on
+    'stack/hooks/shell-guards-runner-constants.mts': 1,   // the classes a block on a runner line keeps; no site of its own
+    'stack/hooks/shell-guards-runner-line.mts': 1,   // a runner line the secret guard gave no answer on
     'stack/hooks/shell-guards.js': 1,
 };
 

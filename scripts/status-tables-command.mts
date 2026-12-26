@@ -12,22 +12,28 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import type { Runner } from './variables-env.mts';
-import { agents, hooks, plugins, rules, skills } from './status-tables-areas.mts';
-import { general } from './status-tables-general.mts';
-import { AREAS, Unavailable, defaultRun, makeCtx, type Ctx } from './status-tables-context.mts';
-import { docs, environment, usage } from './status-tables-report.mts';
+import { agents, hooks, plugins, rules, skills } from './status-tables/areas.mts';
+import { AREAS, EXIT_USAGE, USAGE } from './status-tables/constants.mts';
+import { Unavailable, makeCtx } from './status-tables/context.mts';
+import { defaultRun } from './status-tables/effects.mts';
+import { general } from './status-tables/general.mts';
+import { docs, environment, usage } from './status-tables/report.mts';
+import type { Areas, Ctx } from './status-tables/types.mts';
+import { errorText } from './core/values.mts';
 
 const require = createRequire(import.meta.url);
 const ENTRY_FILE = fileURLToPath(new URL('./status-tables.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
-const USAGE = 'usage: node scripts/status-tables.js --root <dir> --areas <general|1-8>[,<general|1-8>...]  (general, 1 skills, 2 agents, 3 rules, 4 hooks, 5 plugins, 6 environment, 7 usage, 8 generated docs & data)';
 const RENDER: ((ctx: Ctx) => string[])[] = [skills, agents, rules, hooks, plugins, environment, usage, docs];
+
+// Why an area gave nothing: its own reason, or the message of a read that threw.
+const whyOf = (err: unknown): string => (err instanceof Unavailable ? err.message : `failed - ${errorText(err)}`);
 
 // The general-info block: no banner, and a failed read prints its one `general: unavailable - <why>` line.
 function generalBlock(ctx: Ctx): string
 {
     try { return general(ctx).join('\n'); }
-    catch (err) { return `general: unavailable - ${err instanceof Unavailable ? err.message : `failed - ${(err as Error).message}`}`; }
+    catch (err) { return `general: unavailable - ${whyOf(err)}`; }
 }
 
 export function renderAreas(opts: { root: string; pluginRoot: string; areas: number[]; general?: boolean; run?: Runner; env?: NodeJS.ProcessEnv; now?: () => number }): string
@@ -43,10 +49,7 @@ export function renderAreas(opts: { root: string; pluginRoot: string; areas: num
             if (ctx.left() <= 0) throw new Unavailable('timed out');
             return [...banner, ...(RENDER[n - 1] as (c: Ctx) => string[])(ctx)].join('\n');
         }
-        catch (err)
-        {
-            return [...banner, `${label}: unavailable - ${err instanceof Unavailable ? err.message : `failed - ${(err as Error).message}`}`].join('\n');
-        }
+        catch (err) { return [...banner, `${label}: unavailable - ${whyOf(err)}`].join('\n'); }
     });
     return [...first, ...blocks].join('\n\n');
 }
@@ -59,7 +62,7 @@ export function parseAreas(text: string | undefined): number[] | null
 }
 
 // The `--areas` value: `general` anywhere in the list, and the digits as `parseAreas` reads them; anything else is null.
-export function parseSelection(text: string | undefined): { general: boolean; areas: number[] } | null
+export function parseSelection(text: string | undefined): Areas | null
 {
     if (text === undefined) return null;
     const words = text.split(',');
@@ -70,7 +73,7 @@ export function parseSelection(text: string | undefined): { general: boolean; ar
     return areas === null || (areas.length === 0 && !general) ? null : { general, areas };
 }
 
-export function main(argv: string[], env: NodeJS.ProcessEnv = process.env): number
+function main(argv: string[], env: NodeJS.ProcessEnv = process.env): number
 {
     const arg = (flag: string): string | undefined => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };
     const selection = parseSelection(arg('--areas'));
@@ -78,7 +81,7 @@ export function main(argv: string[], env: NodeJS.ProcessEnv = process.env): numb
     if (selection === null || root === undefined || argv.length !== 4)
     {
         console.error(USAGE);
-        return 2;
+        return EXIT_USAGE;
     }
     console.log(renderAreas({ root, pluginRoot: path.join(import.meta.dirname, '..'), areas: selection.areas, general: selection.general, env }));
     return 0;

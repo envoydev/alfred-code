@@ -1,157 +1,103 @@
-import fs from 'node:fs';
-import os from 'node:os';
+// `workspace.js cascade`: the update itself, every child top-down from its parent's read-back; with a hold, only the names.
 import path from 'node:path';
-import * as ws from '../install/workspace.mts';
-import * as stamp from '../install/stamp-command.mts';
-import { STATE, ROW_GONE } from '../workspace-include/constants.mts';
-import * as includeFx from '../workspace-include/effects.mts';
-import * as rt from '../install/runtime.mts';
 import { REPORT_LINE_AT_TOP } from '../install/report-constants.mts';
-import { HOLD, answersRefused, failureLines, FAILED_LINE, isStringList, readAnswers, treeHash } from './children.mts';
-import { arg, bad, env, exec, field, has, rootArg } from './verbs.mts';
-import type { Out, TreeRow } from './verbs.mts';
+import * as ws from '../install/workspace.mts';
+import { ROW_GONE, STATE } from '../workspace-include/constants.mts';
+import * as includeFx from '../workspace-include/effects.mts';
+import { answersRefused, isStringList } from './answers.mts';
+import { arg, field, has } from './arguments.mts';
+import { HOLD, TOP } from './constants.mts';
+import { env, isSameRepoChild, readAnswers, readBack, rootArg, runUpdate, sourceArg, treeHash, withTempFolder } from './effects.mts';
+import { failureLines, hasFailed } from './run-report.mts';
+import type { CascadeRun, Out, RowResult, TreeRow } from './types.mts';
 
-const { setAside: ASIDE_STATE } = STATE;
-// How long each spawned run may take: a read-back of the plan, the preflight's asks, a whole update.
-const PLAN_TIMEOUT_MS = 120000;
-const PREFLIGHT_TIMEOUT_MS = 60000;
-export const UPDATE_TIMEOUT_MS = 600000;
-
-type Plan = NonNullable<ReturnType<typeof ws.readPlan>['plan']>;
-
-interface PlanEntry { rel: string; scope: string; version: string; add: string; drop: string; asks: string[] }
-type BackRead = { file: string; plan: Plan; why?: undefined } | { why: string | undefined; file?: undefined; plan?: undefined };
-
-// ------------------------------------------------------------------ the cascade
-
-export function sourceArg()
+// The user answered 'only this project': no read-back, no run, and a gone child keeps its line until a real cascade.
+function holdAll(top: string, out: Out): void
 {
-    const source = arg('--source');
-    if (!source) throw bad('--source <repo> is required');
-    if (!fs.existsSync(path.join(source, 'scripts', 'install', 'alfred-code.js'))) throw bad(`--source ${source} holds no scripts/install/alfred-code.js`);
-    return path.resolve(source);
-}
-
-const csv = (lines: string[]) => (lines.length ? lines.join(',') : '-');
-export const installer = (source: string) => path.join(source, 'scripts', 'install', 'alfred-code.js');
-
-// A project's read-back through the installer's own --print-plan, from `parentPlan` when it is a child: { file, plan }
-// or { why } - Task 9's checks (failures, an unreadable settings file, a blind listing) included.
-function readBack(root: string, source: string, file: string, parentPlan: string | null | undefined): BackRead
-{
-    const r = rt.spawnCommand(process.execPath, [installer(source), 'update', '--source', source, '--scope', stamp.installScope(root), '--installed-only',
-        '--print-plan', '--plan-out', file, ...(parentPlan ? ['--parent-plan', parentPlan] : [])], { cwd: root, encoding: 'utf8', stdio: 'pipe', timeout: PLAN_TIMEOUT_MS });
-    if (r.error || r.status !== 0) return { why: r.error ? r.error.message : `the read-back exited ${r.status}` };
-    const read = ws.readPlan(file);
-    return read.plan ? { file, plan: read.plan } : { why: read.why };
-}
-
-const ASK = [/^docs-move: offer /, /^instructions-file: .*\bupdate=ask/, /^instructions-both: ask$/, /^workspace: role-ask /, /^policy-rev: stale /];
-
-// The project's own asks, as update-preflight prints them for it.
-function asksOf(root: string)
-{
-    const r = rt.spawnCommand(process.execPath, [path.join(import.meta.dirname, '..', 'update-preflight.js'), '--asks', '--root', root], { cwd: root, encoding: 'utf8', stdio: 'pipe', timeout: PREFLIGHT_TIMEOUT_MS });
-    return String(r.stdout || '').split('\n').filter((l) => ASK.some((re) => re.test(l)));
-}
-
-// F24 (the 2026-10-28 workspace run): update-workspace.md asked for the project rows as one table and the model built it
-// by hand. The plan prints it, ending on a `total:` line the paste gate (guard-layer-table.js) proves before update asks.
-export function renderPlanTable(entries: PlanEntry[]): string[]
-{
-    const head = ['project', 'scope', 'version', 'adds', 'drops', 'asks'];
-    const rows = entries.map((e) => [e.rel, e.scope, e.version, e.add, e.drop, e.asks.length ? e.asks.join('; ') : '-']);
-    const width = head.map((h, i) => Math.max(h.length, ...rows.map((r) => String(r[i]).length)));
-    const line = (cells: unknown[]) => cells.map((c, i) => String(c).padEnd(width[i] ?? 0)).join(' | ').trimEnd();
-    return [line(head), ...rows.map(line), `total: ${entries.length} projects`];
-}
-
-export function planVerb(out: Out)
-{
-    const top = rootArg();
-    const source = sourceArg();
-    // Off, update reads no cascade text: no tree, no projection, nothing cascades.
-    if (!ws.workspaceOn({ env, projectRoot: top }))
-    {
-        out('workspace-plan: off - ALFRED_CODE_WORKSPACE is 0');
-        return;
-    }
-    let snapshot = '?';
-    try { snapshot = JSON.parse(fs.readFileSync(path.join(source, 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version || '?'; }
-    catch { /* a snapshot with no plugin.json names no version */ }
     const rows = ws.subtree(top, { env });
-    // A listed child that lost its own `.git` is part of this repository now: no project row, only a `nested:` one.
-    // A child the root set aside, and every row below it, runs nothing: it is named once, as `set-aside:`, and never as `nested:`.
-    const aside = includeFx.readSkipped(top, rows, { env });
-    const joinedNested = new Set(rows.filter((r) => isSameRepoChild(r, top) && !aside.skipped.has(r.rel)).map((r) => r.rel));
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-plan-'));
-    try
-    {
-        out(`workspace-plan: ${rows.filter((r) => r.state === 'ok' && !joinedNested.has(r.rel) && !aside.skipped.has(r.rel)).length} projects`);
-        const entries: PlanEntry[] = [];
-        const plans = new Map<string, string>();
-        const parents = new Set(rows.map((r) => r.parentRel).filter((r) => r !== null));
-        for (const [i, row] of rows.entries())
-        {
-            if (row.state !== 'ok' || joinedNested.has(row.rel) || aside.skipped.has(row.rel)) continue;
-            // The top project's own changes and asks are its walk's (the preflight printed them): its read-back is taken
-            // only to project its children, so a standalone update spawns nothing here.
-            if (row.parentRel === null)
-            {
-                if (parents.has(row.rel))
-                {
-                    const got = readBack(row.root, source, path.join(tmp, `${i}.json`), null);
-                    if (got.plan) plans.set(row.rel, got.file);
-                    else out(`!! workspace-plan: the read-back of . failed (${got.why}) - no child is projected`);
-                }
-                const entry: PlanEntry = { rel: '.', scope: stamp.installScope(row.root), version: `${stamp.readVersion(stamp.stampFiles({ projectRoot: row.root }).read) || '?'}->${snapshot}`, add: '-', drop: '-', asks: [] };
-                entries.push(entry);
-                out(`project: .\tscope=${entry.scope}\tversion=${entry.version}\tadd=-\tdrop=-`);
-                continue;
-            }
-            const version = stamp.readVersion(stamp.stampFiles({ projectRoot: row.root }).read) || '?';
-            const parentPlan = plans.get(row.parentRel);
-            let add = '?';
-            let drop = '?';
-            let why = !parentPlan ? `no projection - ${row.parentRel} could not be read` : null;
-            if (!why)
-            {
-                const got = readBack(row.root, source, path.join(tmp, `${i}.json`), parentPlan);
-                if (got.plan)
-                {
-                    plans.set(row.rel, got.file);
-                    const after = ws.planLines(got.plan);
-                    const before = Array.isArray(got.plan.before) ? got.plan.before : after;
-                    add = csv(after.filter((l) => !before.includes(l)));
-                    drop = csv(before.filter((l) => !after.includes(l)));
-                }
-                else why = `no projection - ${got.why}`;
-            }
-            const entry: PlanEntry = { rel: row.rel, scope: stamp.installScope(row.root), version: `${version}->${snapshot}`, add, drop, asks: [] };
-            entries.push(entry);
-            out(`project: ${field(row.rel)}\tscope=${entry.scope}\tversion=${entry.version}\tadd=${add}\tdrop=${drop}`);
-            if (why) out(`  !! ${why}`);
-            for (const l of asksOf(row.root)) { out(`  ${l}`); entry.asks.push(l.trim()); }
-        }
-        for (const rel of aside.heads) out(`${ASIDE_STATE}: ${field(rel)}`);
-        for (const row of rows.filter((r) => r.state === ROW_GONE && !aside.skipped.has(r.rel))) out(`gone: ${field(row.rel)}`);
-        let rescanned = 0;
-        if (has('--rescan'))
-        {
-            const legacy: string[] = [];
-            for (const rel of ws.rescan(top, { env, legacy })) { out(`rescan: ${rel}`); rescanned += 1; }
-            for (const rel of legacy) out(`!! legacy install: ${field(rel)} - run /alfred-code:init there`);
-        }
-        for (const rel of aside.without([...new Set([...(has('--rescan') ? ws.nestedInstalls(top, { env }) : []), ...joinedNested])].sort())) { out(`nested: ${field(rel)}`); rescanned += 1; }
-        if (entries.length >= 2 || rescanned) for (const l of renderPlanTable(entries)) out(l);
-    }
-    finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    const { skipped } = includeFx.readSkipped(top, rows, { env });
+    // A gone row is no project to update later, only its line: it is named apart and left out of the count.
+    const states = rows.filter((r) => r.depth > 0).map((r) => ({ rel: r.rel, state: skipped.has(r.rel) ? STATE.setAside : r.state === ROW_GONE ? 'gone-kept' : 'held' }));
+    for (const { rel, state } of states) out(`cascade: ${field(rel)}\t${state}`);
+    const count = (state: string): number => states.filter((row) => row.state === state).length;
+    const setAside = count(STATE.setAside);
+    out(`cascade: done 0 updated, 0 failed, 0 skipped, ${count('held')} held${setAside ? `, ${setAside} set aside` : ''}`);
 }
 
-// A project row below the top that sits in the top's own git repository: the cascade would resolve it to the top.
-const isSameRepoChild = (row: TreeRow, top: string) => row.depth > 0 && row.state === 'ok' && ws.sameRepo(row.root, top, { exec });
+function removeGone(row: TreeRow, parentRel: string, parentRoot: string, { top, out }: CascadeRun): RowResult
+{
+    const line = parentRel === TOP ? row.rel : row.rel.slice(parentRel.length + 1);
+    const removed = ws.writeWorkspace(parentRoot, (record) => ws.removeChild(record, line), { runRoot: top, log: out });
+    return { state: ROW_GONE,
+        before: removed.ok ? [] : [`!! cascade: ${row.rel} is gone, but ${parentRel}'s workspace file could not be written (${removed.why}) - its child line stays until the next cascade`] };
+}
 
-export function cascade(out: Out)
+// The child's own update, then its read-back where a project below it needs one.
+function updateChild(row: TreeRow, parentPlan: string, given: string[], planFile: string, { source, parents, plans }: CascadeRun): RowResult
+{
+    const before = treeHash(row.root);
+    const run = runUpdate(row.root, source, ['--parent-plan', parentPlan, ...given]);
+    if (hasFailed(run)) return { state: 'failed', after: failureLines(run), blocks: true };
+    if (parents.has(row.rel))
+    {
+        const back = readBack(row.root, source, planFile, parentPlan);
+        if (!back.plan) return { state: 'failed', after: [`  !! the read-back after the run failed (${back.why})`], blocks: true };
+        plans.set(row.rel, back.file);
+    }
+    // the child's own run names itself `.`; below this top it is named by its path
+    const reported = REPORT_LINE_AT_TOP.exec(run.said);
+    return { state: treeHash(row.root) === before ? 'unchanged' : 'updated', after: reported ? [`report: ${field(row.rel)}: ${reported[1]}`] : [] };
+}
+
+function cascadeRow(row: TreeRow, parentRel: string, planFile: string, run: CascadeRun): RowResult
+{
+    const skippedFor = (line: string): RowResult => ({ state: 'skipped', before: [line], blocks: true });
+    if (run.skipped.has(row.rel)) return { state: STATE.setAside };
+    if (run.blocked.has(parentRel)) return { state: 'skipped', blocks: true };
+    const parent = run.byRel.get(parentRel);
+    if (parent === undefined) throw new Error(`cascade: ${row.rel} names ${parentRel}, which is no row of the tree`);
+    if (row.state === ROW_GONE) return removeGone(row, parentRel, parent.root, run);
+    if (isSameRepoChild(row, run.top))
+        return { state: 'nested', before: [`cascade: ${row.rel} is part of this repository now - not updated; /alfred-code:update offers to remove its install`], blocks: true };
+    const first = ws.chain(row.root, { maxDepth: 1 }).members[0];
+    if (!first || ws.realKey(first.root) !== ws.realKey(parent.root))
+        return skippedFor(`!! cascade: ${row.rel} does not name ${parentRel} as its parent - skipped; join it again or run workspace.js unregister there`);
+    // The map's own entry alone: a child folder may carry the name of an object's inherited member.
+    const given = Object.hasOwn(run.answers, row.rel) ? run.answers[row.rel] : [];
+    const refused = answersRefused(given);
+    if (refused || !isStringList(given)) return skippedFor(`!! cascade: the answers for ${row.rel} ${refused}; skipped`);
+    const parentPlan = run.plans.get(parentRel);
+    if (parentPlan === undefined) throw new Error(`cascade: ${row.rel} runs before its parent ${parentRel} has a read-back`);
+    return updateChild(row, parentPlan, given, planFile, run);
+}
+
+// Runs every row in tree order, each printed as it finishes, and returns how many ended in each state.
+function runRows(rows: TreeRow[], run: CascadeRun): Map<string, number>
+{
+    const { out, blocked, plans } = run;
+    const count = new Map<string, number>();
+    // The top project ran before the cascade (update's own run): its read-back is taken once, here.
+    const topBack = readBack(run.top, run.source, path.join(run.folder, '0.json'), null);
+    if (topBack.plan) plans.set(TOP, topBack.file);
+    else
+    {
+        out(`!! cascade: the read-back of . failed (${topBack.why}) - every child is skipped`);
+        blocked.add(TOP);
+    }
+    for (const [i, row] of rows.entries())
+    {
+        if (row.parentRel === null) continue;
+        const result = cascadeRow(row, row.parentRel, path.join(run.folder, `${i}.json`), run);
+        if (result.blocks) blocked.add(row.rel);
+        for (const line of result.before ?? []) out(line);
+        out(`cascade: ${field(row.rel)}\t${result.state}`);
+        for (const line of result.after ?? []) out(line);
+        count.set(result.state, (count.get(result.state) ?? 0) + 1);
+    }
+    return count;
+}
+
+export function cascade(out: Out): void
 {
     const top = rootArg();
     if (!ws.workspaceOn({ env, projectRoot: top }))
@@ -161,108 +107,16 @@ export function cascade(out: Out)
     }
     const file = arg('--answers');
     // An absent file is a walk that answered nothing: each offer stays an offer. An explicit --hold reads none.
-    const answers = file && !has('--hold') ? readAnswers(file, { absentOk: true }) : {};
-    // The user answered 'only this project': no read-back, no run, and a gone child keeps its line until a real cascade.
-    if (has('--hold') || answers['.'] === HOLD)
-    {
-        // A gone row is no project to update later, only its line: it is named apart and left out of the count.
-        const all = ws.subtree(top, { env });
-        const { skipped } = includeFx.readSkipped(top, all, { env });
-        const below = all.filter((r) => r.depth > 0);
-        const heldState = (r: TreeRow) => (skipped.has(r.rel) ? ASIDE_STATE : r.state === ROW_GONE ? 'gone-kept' : 'held');
-        for (const r of below) out(`cascade: ${field(r.rel)}\t${heldState(r)}`);
-        const setAside = below.filter((r) => skipped.has(r.rel)).length;
-        out(`cascade: done 0 updated, 0 failed, 0 skipped, ${below.filter((r) => r.state !== ROW_GONE && !skipped.has(r.rel)).length} held${setAside ? `, ${setAside} set aside` : ''}`);
-        return;
-    }
+    const answers = file && !has('--hold') ? readAnswers(file) : {};
+    if (has('--hold') || answers[TOP] === HOLD) { holdAll(top, out); return; }
     const source = sourceArg();
     const rows = ws.subtree(top, { env });
     const { skipped } = includeFx.readSkipped(top, rows, { env });
-    const byRel = new Map<string | null, TreeRow>(rows.map((r) => [r.rel, r]));
-    const hasChildren = new Set(rows.map((r) => r.parentRel).filter((r) => r !== null));
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-cascade-'));
-    const plans = new Map<string, string>();
-    const blocked = new Set<string>();
-    const count: Record<string, number> = { updated: 0, failed: 0, skipped: 0, nested: 0, [ASIDE_STATE]: 0 };
-    const row = (rel: string, state: string) => { out(`cascade: ${field(rel)}\t${state}`); if (state in count) count[state] = (count[state] ?? 0) + 1; };
-    try
+    withTempFolder('workspace-cascade-', (folder) =>
     {
-        // The top project ran before the cascade (update's own run): its read-back is taken once, here.
-        const topBack = readBack(top, source, path.join(tmp, '0.json'), null);
-        if (topBack.plan) plans.set('.', topBack.file);
-        else
-        {
-            out(`!! cascade: the read-back of . failed (${topBack.why}) - every child is skipped`);
-            blocked.add('.');
-        }
-        for (const [i, r] of rows.entries())
-        {
-            if (r.parentRel === null) continue;
-            if (skipped.has(r.rel)) { row(r.rel, ASIDE_STATE); continue; }
-            if (blocked.has(r.parentRel)) { blocked.add(r.rel); row(r.rel, 'skipped'); continue; }
-            const parent = byRel.get(r.parentRel);
-            if (parent === undefined) throw new Error(`cascade: ${r.rel} names ${r.parentRel}, which is no row of the tree`);
-            if (r.state === ROW_GONE)
-            {
-                const line = r.parentRel === '.' ? r.rel : r.rel.slice(r.parentRel.length + 1);
-                const removed = ws.writeWorkspace(parent.root, (m) => ws.removeChild(m, line), { runRoot: top, log: out });
-                if (!removed.ok) out(`!! cascade: ${r.rel} is gone, but ${r.parentRel}'s workspace file could not be written (${removed.why}) - its child line stays until the next cascade`);
-                row(r.rel, ROW_GONE);
-                continue;
-            }
-            if (isSameRepoChild(r, top))
-            {
-                out(`cascade: ${r.rel} is part of this repository now - not updated; /alfred-code:update offers to remove its install`);
-                blocked.add(r.rel);
-                row(r.rel, 'nested');
-                continue;
-            }
-            const first = ws.chain(r.root, { maxDepth: 1 }).members[0];
-            if (!first || ws.realKey(first.root) !== ws.realKey(parent.root))
-            {
-                out(`!! cascade: ${r.rel} does not name ${r.parentRel} as its parent - skipped; join it again or run workspace.js unregister there`);
-                blocked.add(r.rel);
-                row(r.rel, 'skipped');
-                continue;
-            }
-            const given = answers[r.rel] === undefined ? [] : answers[r.rel];
-            const refused = answersRefused(given);
-            if (refused || !isStringList(given))
-            {
-                out(`!! cascade: the answers for ${r.rel} ${refused}; skipped`);
-                blocked.add(r.rel);
-                row(r.rel, 'skipped');
-                continue;
-            }
-            const parentPlan = plans.get(r.parentRel);
-            if (parentPlan === undefined) throw new Error(`cascade: ${r.rel} runs before its parent ${r.parentRel} has a read-back`);
-            const before = treeHash(r.root);
-            const run = rt.spawnCommand(process.execPath, [installer(source), 'update', '--source', source, '--scope', stamp.installScope(r.root), '--installed-only', '--keep-pins',
-                '--parent-plan', parentPlan, ...given], { cwd: r.root, encoding: 'utf8', stdio: 'pipe', timeout: UPDATE_TIMEOUT_MS });
-            const said = String(run.stdout || '');
-            let failed = Boolean(run.error) || run.status !== 0 || FAILED_LINE.test(said);
-            let why: string[] = [];
-            if (failed) why = failureLines(run, said);
-            if (!failed && hasChildren.has(r.rel))
-            {
-                const back = readBack(r.root, source, path.join(tmp, `${i}.json`), parentPlan);
-                if (back.plan) plans.set(r.rel, back.file);
-                else { failed = true; why = [`  !! the read-back after the run failed (${back.why})`]; }
-            }
-            if (failed)
-            {
-                blocked.add(r.rel);
-                row(r.rel, 'failed');
-                for (const l of why.slice(0, 5)) out(l);
-                continue;
-            }
-            row(r.rel, treeHash(r.root) === before ? 'unchanged' : 'updated');
-            // the child's own run names itself `.`; below this top it is named by its path
-            const reported = REPORT_LINE_AT_TOP.exec(said);
-            if (reported) out(`report: ${field(r.rel)}: ${reported[1]}`);
-        }
-    }
-    finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-    // A nested row is no failure and no skipped one: it follows `skipped`, so a reader of the line up to there keeps matching.
-    out(`cascade: done ${count.updated} updated, ${count.failed} failed, ${count.skipped} skipped${count.nested ? `, ${count.nested} nested` : ''}${count[ASIDE_STATE] ? `, ${count[ASIDE_STATE]} set aside` : ''}`);
+        const count = runRows(rows, { top, source, folder, out, answers, skipped, byRel: new Map(rows.map((r) => [r.rel, r])), parents: new Set(rows.map((r) => r.parentRel)), plans: new Map(), blocked: new Set() });
+        const n = (state: string): number => count.get(state) ?? 0;
+        // A nested row is no failure and no skipped one: it follows `skipped`, so a reader of the line up to there keeps matching.
+        out(`cascade: done ${n('updated')} updated, ${n('failed')} failed, ${n('skipped')} skipped${n('nested') ? `, ${n('nested')} nested` : ''}${n(STATE.setAside) ? `, ${n(STATE.setAside)} set aside` : ''}`);
+    });
 }

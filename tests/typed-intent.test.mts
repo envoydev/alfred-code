@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { HOOK, TMP, answers, decision, live, q, rowsOf, send, typedRow, type Project, type Question, type Row } from './auto-run-asks-fixture.mts';
 import { marker, openRun, runIn, scratchRepo, transcript as fixtureTranscript } from './auto-run-fixture.mts';
 import { asksForQuestions, stopsRun } from '../stack/hooks/guard-stop-contract-credentials.mts';
-import { typedQuestion } from '../stack/hooks/guard-stop-contract-runs.mts';
+import { typedQuestion } from '../stack/hooks/guard-stop-contract-typed.mts';
 
 const MINUTE = 60 * 1000;
 const WISH = 'Plan the export and ask me questions';

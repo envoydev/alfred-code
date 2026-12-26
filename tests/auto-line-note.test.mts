@@ -8,10 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
+import { unrecordedAutoLines } from '../stack/hooks/guard-stop-contract-io.mts';
 isolateHookSuite();
-const require = createRequire(import.meta.url);
 
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 delete process.env.CLAUDE_PLUGIN_ROOT;
@@ -136,9 +135,8 @@ test('the note is context, never a block', () =>
     assert.strictEqual(o.hookSpecificOutput.hookEventName, 'Stop');
 });
 
-test('unrecordedAutoLines counts lines against answers, not rows (the exported check)', () =>
+test('unrecordedAutoLines counts lines against answers, not rows', () =>
 {
-    const { unrecordedAutoLines } = require(HOOK) as typeof import('../stack/hooks/guard-stop-contract-command.mts');
     const row = (answers: Record<string, string>) => ({ kind: 'auto-answer', detail: { answers } });
     assert.strictEqual(unrecordedAutoLines("Auto: 'q?' -> 'a'", []), true);
     assert.strictEqual(unrecordedAutoLines('auto: a -> b\nAuto: c -> d', [row({ x: '1', y: '2' })]), false);

@@ -7,7 +7,6 @@ import path from 'node:path';
 import { buildTable } from '../scripts/run-dir-gate/table.mts';
 import { approvesForms } from '../scripts/run-dir-gate/forms.mts';
 import { decide } from '../scripts/run-dir-gate/verdict.mts';
-import { RESOLVE_LINE } from '../scripts/run-dir-gate/constants.mts';
 import { inlineSkillsIn } from '../scripts/run-dir-gate/calls.mts';
 import { ROOT, D, MARKER, BODY_FILE, readBodies, bodyOf, ctx, stamp, alfred, own, foreign, SHIPPED, shippedCtx } from './run-dir-gate-fixture.mts';
 
@@ -339,4 +338,3 @@ test('decide compares the marker\'s dir and a named dir by real path when it has
     assert.equal(decide({ ...base, command: form, dirs: [spelled], marker: { ...marker, realDir: '/private/var/t/alfred-code.Other1' }, ctx: spelledCtx }).decision, 'deny');
     assert.equal(decide({ ...base, command: form, dirs: [spelled], marker: { ...marker, realDir: undefined }, ctx: spelledCtx }).decision, 'deny', 'without a real path the text decides');
 });
-

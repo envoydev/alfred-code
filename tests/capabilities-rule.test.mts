@@ -185,7 +185,7 @@ test('FSP-9: a broken awareness script or an unreadable skill file fails the sur
     assert.throws(() => surface('dir-skill'), (e: NodeJS.ErrnoException) => e.code === 'EISDIR');
 });
 
-// Audit 2026-10-10 C28 (session 5e550053): the dispatcher lists each seat with its '(Tools: ...)' suffix - 33,635
+// The dispatcher lists each seat with its '(Tools: ...)' suffix - 33,635
 // of the listing's 45,027 chars - and check 33 measured none of it.
 test('C28: the always-on surface measures each seat\'s listed tools suffix and prints it beside the capped parts', () =>
 {

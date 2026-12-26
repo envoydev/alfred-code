@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Compiled, Dict, ForgeResult, McpOptions, ToolAdapters } from './forge-types.mts';
-import { BRANCH, MERGE, METHODS, PIPELINE, RELEASE, WATCH, armedBy, baseLexicon, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
+import { BRANCH, MERGE, METHODS, PIPELINE, RELEASE, WATCH } from './forge-constants.mts';
+import { baseLexicon } from './forge-lexicon.mts';
+import { armedBy, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
 import { classifyApi } from './forge-api.mts';
 const require = createRequire(import.meta.url);
 

@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
-export const dataRoot = (env = process.env) => { const raw = String(guardConfigProtectionState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
+const dataRoot = (env = process.env) => { const raw = String(guardConfigProtectionState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 export const docsRootEnv = () => guardConfigProtectionState.envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 
 // layout.mts finds the settings files; without it beside this file the settings paths are not read.

@@ -3,9 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as workspaceFile from './workspace-file.mts';
-import type { Env, IgnoreEntry } from './layout-plans.mts';
+import type { Env, IgnoreEntry, Member } from './layout-types.mts';
 
-export interface Member { root: string; rel: string; dataRoot: string; ignores: IgnoreEntry[]; kept: string[] }
 // The data root of a folder: always .alfred. The callers keep their call; nothing is read.
 export const dataRootOf: (root?: string, options?: { env?: Env | undefined }) => string = () => '.alfred';
 // The workspace record a data-root folder holds, through the one reader: { file, state, view } - `view` the installer's
@@ -21,10 +20,10 @@ export const wsReal = (p: string): string =>
     try { return fs.realpathSync.native(p); }
     catch { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
 };
-// THE TREE KEY (scripts/install/workspace.mts realKey is this): one spelling per folder for every compare of the folders the installer
+// THE TREE KEY (scripts/install/workspace-record.mts realKey is this): one spelling per folder for every compare of the folders the installer
 // and the hooks walk - the real path (macOS /tmp is /private/tmp, a Windows 8.3 name expanded), `/` separated, case-folded
 // where the disk folds case by default. A path that does not exist keys as its resolved spelling. The plugin listing's
-// projectPath is compared by another rule, the listing key (scripts/install/plugins-command.mts projectKey): the CLI keeps that case.
+// projectPath is compared by another rule, the listing key (scripts/install/plugins-routes.mts projectKey): the CLI keeps that case.
 // path-key: the real path, '/' separated, case-folded on darwin, win32 and any drive-letter path - one rule for every compare of the walked folders (bug 5 of the complexity audit).
 export function pathKey(p: unknown, platform: string = process.platform): string
 {
@@ -46,7 +45,7 @@ export function ownWorkspace(projectRoot: string, { env = process.env }: { env?:
 // a member's `kept` the lines it keeps for the holder just below it (its record's `keptFor` for that child); `ignores` the project's own workspace record's, read once for the loader; `garbage` each record the walk read as not
 // valid JSON, its file relative to the start, the start's own first (docs-session says each at session start); `startData`
 // the start's data root when the caller already read it. A hop needs
-// a strict ancestor holding a stamp whose workspace record lists this folder as a child (scripts/install/workspace.mts chain()); a note
+// a strict ancestor holding a stamp whose workspace record lists this folder as a child (scripts/install/workspace-chain.mts chain()); a note
 // names the file the refused record was read from. An ancestor's record is its `.alfred`'s. The kill switch is the
 // caller's to apply: this reads the chain whatever it says.
 export function workspaceChain(projectRoot: string, { env = process.env, maxDepth = 8, startData }: { env?: Env | undefined, maxDepth?: number | undefined, startData?: string | undefined } = {}): { members: Member[], notes: string[], ignores: IgnoreEntry[], garbage: string[], ignoredBy: string | null }

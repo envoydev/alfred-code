@@ -4,10 +4,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hookGlobal, isPlainObject, safeSession } from './hook-prelude-constants.mts';
-import type { Env, Payload, ToolInput } from './hook-prelude-constants.mts';
+import { HELD_MARKER_SUFFIX, PARKED_FILE_PREFIX, PARKED_FILE_SUFFIX, PARK_ACT_MAX, PARK_REASON_MAX, PARK_SHELL_TOOLS, PUSH_MARKER_SUFFIX, RUN_AT_RE, SEEN_ROWS_MAX, SEEN_SUFFIX,
+    hookGlobal, isPlainObject, safeSession } from './hook-prelude-constants.mts';
+import type { Env, Payload, ToolInput } from './hook-prelude-types.mts';
 import { layout } from './hook-prelude-layout.mts';
-import { HELD_MARKER_SUFFIX, PARKED_FILE_PREFIX, PARKED_FILE_SUFFIX, PARK_ACT_MAX, PARK_REASON_MAX, PARK_SHELL_TOOLS, PUSH_MARKER_SUFFIX, RUN_AT_RE, SEEN_ROWS_MAX, SEEN_SUFFIX, classOf, nestedGuard, redactShapes, rootOfCall } from './hook-prelude-host.mts';
+import { classOf, nestedGuard, redactShapes, rootOfCall } from './hook-prelude-host.mts';
 import { runMarkerFile } from './hook-prelude-flow.mts';
 
 // The act a block stands for, as the user can run or approve it: the command of a shell tool, else '<tool> <its path, or a

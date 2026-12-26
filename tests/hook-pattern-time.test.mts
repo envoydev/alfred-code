@@ -3,21 +3,19 @@
 // and a hook that runs out of time lets its call through. By CPU, not the wall clock: a loaded machine stretches that.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ASK_WISH_RE } from '../stack/hooks/guard-stop-contract-credentials.mts';
-import { AUTO_UPLOADS_VERB } from '../stack/hooks/guard-stop-contract-patterns.mts';
-import { PAST_REPORT_CLAUSE, PERSON_ASK_RE } from '../stack/hooks/guard-stop-contract-runs.mts';
-import { entryRun5 } from '../stack/hooks/guard-stop-contract-stop-2.mts';
-import { EXCLUSION } from '../stack/hooks/guard-ungated-commit-receipts.mts';
+import { ASK_WISH_RE } from '../stack/hooks/guard-stop-contract-credentials-constants.mts';
+import { AUTO_UPLOADS_VERB } from '../stack/hooks/guard-stop-contract-ask-constants.mts';
+import { PAST_REPORT_CLAUSE, PERSON_ASK_RE } from '../stack/hooks/guard-stop-contract-pending-constants.mts';
+import { AUTO_OUTWARD_RE } from '../stack/hooks/guard-stop-contract-auto-ask-constants.mts';
+import { EXCLUSION } from '../stack/hooks/guard-ungated-commit-consent-constants.mts';
 
 const LENGTH = 100_000;
 // A linear scan of LENGTH characters takes milliseconds; the quadratic forms took seconds.
 const LIMIT_MS = 1000;
 const SHAPES = [' ', '\t', '\n', ' \n', 'a', 'ab ', '1', '-', '.', '/a', '"', "'", '`', 'a, ', 'commit ', 'and ', '* '];
 
-const ctx = { payload: {} } as unknown as Parameters<typeof entryRun5>[0];
-entryRun5(ctx);
 const PATTERNS: Record<string, RegExp> = {
-    ASK_WISH_RE, AUTO_UPLOADS_VERB: new RegExp(AUTO_UPLOADS_VERB, 'i'), AUTO_OUTWARD_RE: ctx.AUTO_OUTWARD_RE,
+    ASK_WISH_RE, AUTO_UPLOADS_VERB: new RegExp(AUTO_UPLOADS_VERB, 'i'), AUTO_OUTWARD_RE,
     PERSON_ASK_RE, PAST_REPORT_CLAUSE, EXCLUSION,
 };
 

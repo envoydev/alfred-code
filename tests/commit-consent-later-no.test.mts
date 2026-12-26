@@ -303,7 +303,7 @@ test('m1: a yes that answers the question of the pull request lifts the no', () 
 });
 
 test('a forge read that throws counts as a call that may open a pull request', async () => {
-  const { createdPr } = await import('../stack/hooks/guard-ungated-commit-receipts.mts');
+  const { createdPr } = await import('../stack/hooks/guard-ungated-commit-git-words.mts');
   const forge = { CONCEPTS: { CREATE: 'create' }, classify: () => { throw new Error('x'); }, classifyCommand: () => { throw new Error('x'); } };
   const call = { mcp: false, payload: { tool_name: 'Bash' }, command: 'gh pr create --fill', cwd: dir, parsed: {} };
   assert.ok(createdPr(forge, call));
@@ -425,7 +425,7 @@ test('W5: a no on another ask says nothing, and a commit question of a narrower 
 test('J7: a forced push is read from the parsed words, and a long message costs little', async () => {
   table(['git push origin "+feat/x"', "git push '--force' origin feat/x", 'git push origin feat/x \\\n  --force', 'git push --mirror']
     .map((command): [string, () => void] => [command, () => refused(command, [typed('push it, do not force push')], 'push it')]));
-  const { clausesOf, picksSay, turnSays } = await import('../stack/hooks/guard-ungated-commit-receipts.mts');
+  const { clausesOf, picksSay, turnSays } = await import('../stack/hooks/guard-ungated-commit-refusal.mts');
   for (const fill of [' ', '\t', '"', '\u201C']) {
     const said = `push it ${fill.repeat(100_000)} no`;
     const start = process.cpuUsage().user;

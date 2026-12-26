@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { allowProblemDetail, envRows, formatEnv, invalidReason, spawnRunner, withGuardFacts, type EnvRow, type Runner } from '../scripts/variables-env.mts';
-import { configureView, validateView } from '../scripts/variables-env-view.mts';
+import { configureView, validateView } from '../scripts/variables-env/view.mts';
 import { realLong, samePath } from '../scripts/test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import * as layout from '../stack/hooks/layout.mts';
@@ -78,6 +78,14 @@ test('env: rows follow the catalog order, one per row, then the keys it does not
 {
     const p = project(FULL, { ALFRED_CODE_HOOKS_OFF: 'a', ALFRED_CODE_ZED: '1', ALFRED_CODE_ALPHA: '2' });
     assert.deepStrictEqual(read(p).rows.map((r) => r.key), [...CATALOG.env.map((r) => r.key), 'ALFRED_CODE_ALPHA', 'ALFRED_CODE_ZED']);
+});
+
+test('env: a catalog and a migrations file saved with a byte order mark read as without it', () =>
+{
+    const p = project(FULL);
+    const plain = read(p);
+    for (const file of [p.catalog, p.migrations]) fs.writeFileSync(file, `\u{FEFF}${fs.readFileSync(file, 'utf8')}`);
+    assert.deepStrictEqual(read(p), plain);
 });
 
 test('env: a value that passes the catalog check is ok, with its source and the first clause of what', () =>

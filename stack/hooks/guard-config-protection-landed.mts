@@ -3,10 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { reader, zlib } from './guard-config-protection-base.mts';
-import { ARCHIVE_MAX, archiveBytes, entryKey, foldCase, real, type Resolver, sourcesOf } from './guard-config-protection-helpers.mts';
+import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, DROP_INS_MAX, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_SCOPE_ORDER, WATCHED_NAMES } from './guard-config-protection-constants.mts';
+import { archiveBytes, entryKey, foldCase, real, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
-import { NOTHING_OFF, PLUGIN_OFF_VERBS, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
-import type { ArchiveEntry, CopyPlan, Hit, Landing, LandingContext, PluginAct, Watched } from './guard-config-protection-types.mts';
+import { NOTHING_OFF, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
+import type { ArchiveEntry, CopyPlan, Hit, Landing, LandingContext, PluginAct, Resolver, Watched } from './guard-config-protection-types.mts';
 
 export function guardOffFs(): Hit | null {
   const ti = guardConfigProtectionState.payload.tool_input || {};
@@ -35,8 +36,20 @@ export function guardOffFs(): Hit | null {
   if (ti.dryRun === true || !Array.isArray(ti.edits) || !ti.edits.length) return null;
   return guardOffFile({ file_path: abs, edits: ti.edits.map((e) => ({ old_string: e && typeof e.oldText === 'string' ? e.oldText : '', new_string: e && typeof e.newText === 'string' ? e.newText : '' })) });
 }
+// ---- WHAT A COPY, MOVE, LINK, EXTRACT OR DOWNLOAD LANDS (review fix pass run B M1) ------------------------------------
+// Only a target spelled `*.json` was judged, so a switch-off copied INTO a watched folder passed: `cp <f> .claude/`,
+// `cp -t .claude <f>`, `cd .claude && cp <f> .`, `mv <f> .claude`, `rsync <dir>/ .claude/`, `ln -sf <f> .claude/`,
+// `tar -C .claude -xf x.tar`, and `jq ... f | sponge f` (sponge was no known writer). Now every watched path - each
+// settings file settingsAt reads, a managed drop-in, and while the plugin route is live each guarded hook's twin path -
+// that a call would land is judged on what lands there: a copy by its source as the verb lays it out (a folder
+// destination takes the source's last name, rsync's trailing slash and cp's `/.` its contents, `--parents` its path, a
+// glob in the last name expanded, `ln -s` the file its link points at), an extract by the archive's own entry (tar,
+// gzipped or not, and zip, read here - `--strip-components` followed, `-j` by last name), a move by its source. When
+// the content CANNOT be read - a source the shell computes, a missing file no step of the command writes, an archive
+// in another compressor, a link inside an archive, a download - the call asks. A source the command itself writes first
+// is judged on what the command carries (carriedState), with whatever is on disk now.
 // Each watched path at or under `base` (where `src` lands, as a file or a folder), with the source file that lands on
-// it: [{ w, kind, from }] - `from` null when the source is unknown. `any` (an unknown source into a folder): a watched
+// it (Landing, -types.mts) - `from` null when the source is unknown. `any` (an unknown source into a folder): a watched
 // file directly in `base`, or anywhere under it for a recursive call.
 export function landedAt(base: string, src: string | null, { any = false, recursive = false }: { any?: boolean, recursive?: boolean } = {}): Landing[] {
   const onDisk = real(base);
@@ -57,7 +70,7 @@ export function landedAt(base: string, src: string | null, { any = false, recurs
     else if (b === d || under(b, d)) {
       const dir = src ? path.join(src, b === d ? '' : tailOf(dAt, under(b, d) as string)) : null;
       if (!dir) out.push({ w: d, at: dAt, kind: 'dropins', from: null });
-      else if (isDirAt(dir)) for (const n of fs.readdirSync(dir).filter((x) => /\.json$/i.test(x)).slice(0, 64)) out.push({ w: path.join(d, n), at: path.join(dAt, n), kind: 'settings', from: path.join(dir, n) });
+      else if (isDirAt(dir)) for (const n of fs.readdirSync(dir).filter((x) => /\.json$/i.test(x)).slice(0, DROP_INS_MAX)) out.push({ w: path.join(d, n), at: path.join(dAt, n), kind: 'settings', from: path.join(dir, n) });
     }
   }
   return out;
@@ -92,7 +105,7 @@ export function judgeLanded(l: Landing, ctx: LandingContext = {}): Hit | null {
   if (afterText == null) return unread(`${ctx.how || 'an extract'} whose entry this hook cannot read`);
   return switchedOff(file, before, wholeState(afterText));
 }
-// What one copy / move / link / install / rsync / Copy-Item lands: [{ w, kind, from, ... }].
+// What one copy / move / link / install / rsync / Copy-Item lands.
 export function copyLanded(verb: string, plan: CopyPlan, resolveWord: Resolver): Landing[] {
   if (!plan.dest) return [];
   const destAbs = resolveWord(plan.dest);
@@ -123,6 +136,7 @@ export function copyLanded(verb: string, plan: CopyPlan, resolveWord: Resolver):
   }
   return out;
 }
+// An archive's entries by the name the archive gives each, or null when the archive cannot be read.
 function tarEntries(file: string): Map<string, ArchiveEntry> | null {
   let buf = archiveBytes(file);
   if (!buf) return null;
@@ -153,7 +167,7 @@ function tarEntries(file: string): Map<string, ArchiveEntry> | null {
     paxPath = null;
     const isFile = type === '0' || type === '7';
     out.set(name, { type: isFile ? 'file' : type === '5' ? 'dir' : 'other', read: () => (isFile ? data.toString('utf8') : null) });
-    if (out.size > 100000) return null;
+    if (out.size > ARCHIVE_ENTRIES_MAX) return null;
   }
   return null; // no end marker: a cut archive
 }
@@ -187,7 +201,7 @@ function zipEntries(file: string): Map<string, ArchiveEntry> | null {
   }
   return out;
 }
-// What one extract lands: [{ w, kind, text }] - text null for an entry this hook cannot read; every watched path under a
+// What one extract lands - `text` null for an entry this hook cannot read; every watched path under a
 // destination when the archive itself cannot be read.
 export function extractLanded(verb: string, argv: string[], resolveWord: Resolver, dests: Array<string | undefined>): Landing[] {
   const isTar = verb === 'tar' || verb === 'bsdtar' || verb === 'gtar';
@@ -233,12 +247,6 @@ export function extractLanded(verb: string, argv: string[], resolveWord: Resolve
   }
   return out;
 }
-export const COPY_FAMILY = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
-export const EXTRACTS = new Set(['tar', 'bsdtar', 'gtar', 'unzip']);
-// PowerShell's fetch cmdlets write -OutFile as `curl -o` does, and Expand-Archive lands a zip's entries as `unzip` does
-// (hooks audit 2026-11-29 B14-RG1, replayed by the set planner: each passed while its Bash twin was judged).
-export const DOWNLOADS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm']);
-export const PS_EXPANDS = new Set(['expand-archive']);
 // `claude plugin disable|uninstall|remove` of the core, or `disable --all` (SYS-01b): read in the command and in every
 // script it carries (`bash -c '...'`), at a command position only (`shell-writes.mts` `commandIndex`, past `sudo`, `env`
 // and the rest of the wrapper list; the binary by its path too), with heredoc bodies, comments and quoted text blanked
@@ -246,17 +254,14 @@ export const PS_EXPANDS = new Set(['expand-archive']);
 // message quoting the command asked). A later `claude plugin install|enable` of the core joined by `&&` alone, at the
 // same scope, is a reinstall and switches nothing off - `||`, `;` or a newline runs it whatever the removal did. Returns
 // the off record, its receipt line the act with its options dropped (`claude plugin disable alfred-code@envoydev`).
-const CLAUDE_BIN = /^claude(?:\.exe|\.cmd)?$/i;
-const PLUGIN_ON_VERBS = new Set(['install', 'i', 'enable']);
 // B1 (session audit 2026-11-27): a removal at one `--scope` leaves the core on when, with the act applied to the settings
 // files the guard already reads, the highest scope (local, then project, then user: Claude Code's precedence) that still
 // names the core holds it true. An uninstall or remove drops the core key at its scope, a disable sets it false there, so
 // a disable at a scope beats a true below it. The act then passes with a note. The managed settings file is not read.
-const PLUGIN_SCOPE_ORDER: readonly string[] = Object.freeze(['local', 'project', 'user']);
 const PLUGIN_SCOPE_FILES = Object.freeze({
-  user: () => { const dir = accountDir(); return dir ? path.join(dir, 'settings.json') : null; },
-  project: () => path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.json'),
-  local: () => path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.local.json'),
+  user: () => { const dir = accountDir(); return dir ? path.join(dir, WATCHED_NAMES.settings) : null; },
+  project: () => path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.settings),
+  local: () => path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.local),
 });
 function pluginActs(text: unknown): { acts: PluginAct[], seps: string[] } {
   const src = reader().blankComments(reader().blankHeredocs(String(text || '')));
@@ -351,7 +356,7 @@ export function pluginCliOff(texts: string[]): Hit | null {
 // itself or under its `.claude/` - drops that key (the fresh review of 2026-11-03: `rm .claude/settings.json` and a `mv`
 // of it passed). A folder deeper down, a glob and a shell write that empties the file are ceilings.
 export function removedCore(abs: string): Hit | null {
-  const files = [abs, ...['settings.json', 'settings.local.json'].flatMap((n) => [path.join(abs, n), path.join(abs, '.claude', n)])];
+  const files = [abs, ...[WATCHED_NAMES.settings, WATCHED_NAMES.local].flatMap((n) => [path.join(abs, n), path.join(abs, CLAUDE_DIR, n)])];
   for (const f of files) {
     const file = settingsAt(f);
     if (!file) continue;

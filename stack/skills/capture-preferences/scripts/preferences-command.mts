@@ -1,4 +1,4 @@
-// preferences.js - the scripted half of /capture-preferences: measures each preference's `Check:` over the changed
+// preferences-command.mts - the scripted half of /capture-preferences: measures each preference's `Check:` over the changed
 // files or the tree, holds the four entry docs to their shape and their size caps and the git doc to its locked
 // entries. No rule is written: the shipped alfred-preferences.md names the docs and says when each is read (the user's
 // ruling of 2026-10-21). Node built-ins only - no install, no network.
@@ -12,7 +12,8 @@
 //   --project <dir>   the project root (default: the current directory)
 //
 // A `Check:` is DATA, never a command: regex `<pattern>` in `<glob>`[, `<glob>`] [excluding `<glob>`[, `<glob>`]].
-// A shell command in a committed doc would run whatever a teammate wrote; a regex cannot. `check` always exits 0 -
+// A shell command in a committed doc would run whatever a teammate wrote; a regex cannot. `check` always exits 0:
+// its report is read, and a violation is never an exit code.
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +25,7 @@ import { lint, nextId } from './preferences-lint.mts';
 // The exports other files read, kept here so no importer changes.
 export { CAP, GIT_CAP, PERSONAL_CAP } from './preferences-constants.mts';
 export { dataRoot, docsRoot, prefsDirs, readDirs } from './preferences-docs.mts';
-export { globRe, parseDoc, parseSections, retiredIds, scopeOf } from './preferences-parse.mts';
+export { parseDoc, parseSections, retiredIds, scopeOf } from './preferences-parse.mts';
 export { deadScopes, scopeDocsKey, scopeMismatches, scopeWitnesses } from './preferences-files.mts';
 export { runCheck } from './preferences-check.mts';
 

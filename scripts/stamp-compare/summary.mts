@@ -1,12 +1,11 @@
 // The pure part of `stamp-compare.js --summary`: the changed paths the compare printed, counted by category.
 import { CATEGORIES, NAME_SEPARATOR, OTHER, STACK_PREFIX } from './summary-constants.mts';
-
-export interface Change { filename: string }
+import type { Change } from './types.mts';
 
 const isCategory = (word: string | undefined): word is (typeof CATEGORIES)[number] => (CATEGORIES as readonly string[]).includes(word ?? '');
 
 /** The category of a path by its prefix and the item it names: the folder under the category, or the file's name without its last extension. `other` keeps the whole path. */
-export function itemOf(filename: string): { category: string; name: string }
+function itemOf(filename: string): { category: string; name: string }
 {
     const path = filename.startsWith(STACK_PREFIX) ? filename.slice(STACK_PREFIX.length) : filename;
     const [first, second, ...below] = path.split('/');

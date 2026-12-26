@@ -865,7 +865,7 @@ test('a table still renders when --found and --dropped name missing files (advis
         ], { encoding: 'utf8' });
         assert.strictEqual(r.status, 0, `table render must survive missing advisory files (stderr: ${r.stderr})`);
         assert.match(r.stdout, /^total: \d+ skills/m, 'the table still carries its footer');
-        assert.match(r.stderr, /warning - cannot read --dropped/);
+        assert.strictEqual(r.stderr.split('warning - cannot read --dropped').length - 1, 1, `named once: ${r.stderr}`);
         assert.match(r.stderr, /warning - cannot read --found/);
     }
     finally

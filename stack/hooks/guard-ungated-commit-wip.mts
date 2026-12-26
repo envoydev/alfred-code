@@ -2,10 +2,13 @@
 // commit of a failed step's work onto a wip branch the session's own `plan-status.js fail --wip-branch` recorded needs no
 // review receipt. The pass is narrow on purpose - every condition below must hold, and a fact the gate could not read is a
 // fact that fails it. Pure: the gate gathers the facts, this file only judges them.
-import { WIP_BRANCH_RE } from './plan-status-wip.mts';
+import { WIP_BRANCH_RE } from './plan-status-constants.mts';
+import { PUSH_VALUE_OPT } from './guard-ungated-commit-constants.mts';
+import { HEAD, TAGS_PREFIX } from './guard-ungated-commit-gate-constants.mts';
+import { splitRefspec } from './guard-ungated-commit-git-text.mts';
 import {
-    ADD_PATH_BAD, ADD_SUB, BRANCH_CREATE_FLAG, CURRENT_FOLDER, DIRECT_VERB_RE, END_OF_OPTIONS, GIT_ENV_RE, GIT_WORD, HEAD_REF, HEAD_SWITCHERS, HEAD_WORDS, HEADS_PREFIX, MESSAGE_FLAG, PREVIOUS_BRANCH, PREVIOUS_BRANCH_AS_REF, PREVIOUS_BRANCH_REF, PUSH_ALL_FLAG, PUSH_DELETE_LONG, PUSH_VALUE_FLAGS, REPO_FLAG_RE,
-    REMOTES_PREFIX_RE, REPO_FLAG, REPO_FLAG_EQUALS, REVISION_SUFFIX_RE, SHORT_CLUSTER_RE, SHORT_DELETE_LETTER, SHORT_VALUE_LETTER, SUBJECT_SHOWN_MAX, TAGS_PREFIX, WIP_SUBJECT_PREFIX,
+    ADD_PATH_BAD, ADD_SUB, BRANCH_CREATE_FLAG, CURRENT_FOLDER, DIRECT_VERB_RE, END_OF_OPTIONS, GIT_ENV_RE, GIT_WORD, HEAD_SWITCHERS, HEAD_WORDS, HEADS_PREFIX, MESSAGE_FLAG, PREVIOUS_BRANCH, PREVIOUS_BRANCH_AS_REF, PREVIOUS_BRANCH_REF, PUSH_ALL_FLAG, PUSH_DELETE_LONG, REPO_FLAG_RE,
+    REMOTES_PREFIX_RE, REPO_FLAG, REPO_FLAG_EQUALS, REVISION_SUFFIX_RE, SHORT_CLUSTER_RE, SHORT_DELETE_LETTER, SHORT_VALUE_LETTER, SUBJECT_SHOWN_MAX, WIP_SUBJECT_PREFIX,
 } from './guard-ungated-commit-wip-constants.mts';
 import type { PushRef, PushTargets, WipCall, WipFacts, WipHit, WipTarget } from './guard-ungated-commit-wip-types.mts';
 
@@ -64,7 +67,7 @@ export function pushPositionals(argv: string[]): string[]
     {
         const a = String(argv[i]);
         if (a === END_OF_OPTIONS) { words.push(...argv.slice(i + 1).map(String)); break; }
-        if (PUSH_VALUE_FLAGS.includes(a)) { i++; continue; }
+        if (PUSH_VALUE_OPT.has(a)) { i++; continue; }
         if (SHORT_CLUSTER_RE.test(a)) { if (readShortCluster(a).takesNext) i++; continue; }
         if (!a.startsWith('-')) words.push(a);
     }
@@ -91,7 +94,7 @@ export function pushDeletes(argv: string[]): boolean
     {
         const a = String(argv[i]);
         if (a === END_OF_OPTIONS) break;
-        if (PUSH_VALUE_FLAGS.includes(a)) { i++; continue; }
+        if (PUSH_VALUE_OPT.has(a)) { i++; continue; }
         if (a === PUSH_DELETE_LONG) return true;
         if (SHORT_CLUSTER_RE.test(a)) { const c = readShortCluster(a); if (c.deletes) return true; if (c.takesNext) i++; }
     }
@@ -100,13 +103,13 @@ export function pushDeletes(argv: string[]): boolean
 
 // Where a push's own flags end: the index of the first `--` that is no option's value (the next word of a value flag, or of a short `-o` cluster, is its value even
 // when it reads `--`), else the word count. `pushDeletes` walks the same way.
-export function optionsEnd(argv: string[]): number
+function optionsEnd(argv: string[]): number
 {
     for (let i = 0; i < argv.length; i++)
     {
         const a = String(argv[i]);
         if (a === END_OF_OPTIONS) return i;
-        if (PUSH_VALUE_FLAGS.includes(a)) { i++; continue; }
+        if (PUSH_VALUE_OPT.has(a)) { i++; continue; }
         if (SHORT_CLUSTER_RE.test(a) && readShortCluster(a).takesNext) i++;
     }
     return argv.length;
@@ -134,20 +137,17 @@ export function pushTargets(argv: string[], branch: string, upstream: string | n
     // `--repo` names the remote, but a positional <repository> wins over it: the first word is the remote when it names a configured one, else every word is a refspec.
     const words = pushPositionals(argv);
     const specs = words.slice(flags.some((a) => REPO_FLAG_RE.test(a)) && !remotes.includes(words[0] ?? '') ? 0 : 1);
-    const detached = branch === HEAD_REF;
-    if (specs.length === 0) return { kind: 'refs', targets: detached && upstream === null ? [] : [{ src: HEAD_REF, dst: upstream ?? branch }] };
+    const detached = branch === HEAD;
+    if (specs.length === 0) return { kind: 'refs', targets: detached && upstream === null ? [] : [{ src: HEAD, dst: upstream ?? branch }] };
     const targets: PushRef[] = [];
     for (const spec of specs)
     {
-        const body = spec.replace(/^\+/, '');
-        const cut = body.indexOf(':');
-        const src = cut < 0 ? body : body.slice(0, cut);
-        const dst = cut < 0 ? null : body.slice(cut + 1);
+        const { src, dst } = splitRefspec(spec);
         if (src === '' || dst === '') continue;
         if (src.startsWith(TAGS_PREFIX) || (dst !== null && dst.startsWith(TAGS_PREFIX))) continue;
-        const from = HEAD_WORDS.includes(src) ? HEAD_REF : src;
+        const from = HEAD_WORDS.includes(src) ? HEAD : src;
         if (dst !== null) { targets.push({ src: from, dst: dst.startsWith(HEADS_PREFIX) ? dst.slice(HEADS_PREFIX.length) : dst }); continue; }
-        if (from === HEAD_REF) { if (!detached) targets.push({ src: HEAD_REF, dst: branch }); continue; }
+        if (from === HEAD) { if (!detached) targets.push({ src: HEAD, dst: branch }); continue; }
         targets.push({ src: from, dst: from.startsWith(HEADS_PREFIX) ? from.slice(HEADS_PREFIX.length) : from });
     }
     return { kind: 'refs', targets };
@@ -167,7 +167,7 @@ export function moverNamesWip(words: string[]): boolean
 }
 
 // The words of a `switch` or `checkout` call that are no flag; the previous branch `-` is one.
-export function nonFlagWords(argv: string[]): string[]
+function nonFlagWords(argv: string[]): string[]
 {
     return argv.filter((a) => !a.startsWith('-') || a === PREVIOUS_BRANCH);
 }

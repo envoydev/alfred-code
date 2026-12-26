@@ -1,12 +1,13 @@
-import type { GitRead } from './guard-protected-force-push-types.mts';
-import { remoteDefault, shellWrites } from './guard-protected-force-push-git.mts';
-import { FORCE_FLAG, PROTECTED, configuredFor, ghApiForce, ghRepoSyncForce, isBarePush, normalizeBranch, pushWords, refDestination, refSource, unquote } from './guard-protected-force-push-refs.mts';
+// guard-protected-force-push-judge.mts - whether a command would force-update, delete or mirror a protected branch, and by which route.
+// Logic alone: the shared reader and the reads of the checkouts come in.
+import { FORCE_FLAG, PROTECTED } from './guard-protected-force-push-constants.mts';
 import { headAt, heldRefs } from './guard-protected-force-push-head.mts';
+import { configuredFor, ghApiForce, ghRepoSyncForce, isBarePush, normalizeBranch, pushWords, refDestination, refSource, unquote } from './guard-protected-force-push-refs.mts';
+import type { GitRead, RepoReads, ShellWrites } from './guard-protected-force-push-types.mts';
 
-function ghForce(read: GitRead): string | null
+function ghForce(read: GitRead, shell: ShellWrites): string | null
 {
-    if (!shellWrites) return null;
-    for (const c of shellWrites.commandWords(null, read.parsed))
+    for (const c of shell.commandWords(null, read.parsed))
     {
         if (!/^gh(?:\.exe)?$/i.test(c.name))
         {
@@ -25,19 +26,24 @@ function ghForce(read: GitRead): string | null
     return null;
 }
 
-// Block a push that would force-update, delete, or mirror a protected branch. Returns the route that fired (the block
-// row's branch), or null.
-export function isProtectedForcePush(command: string, cwd: string): string | null
+/**
+ * Judges a command for a push that would force-update, delete or mirror a protected branch.
+ * @param command - The shell command as typed.
+ * @param cwd - The folder it starts in.
+ * @param shell - The shared shell reader.
+ * @param repo - The reads of the checkouts.
+ * @returns The route that fired (the block row's branch), or null for a command to let through.
+ */
+export function protectedPushRoute(command: string, cwd: string, shell: ShellWrites, repo: RepoReads): string | null
 {
-    if (!shellWrites) return null;
-    const read = shellWrites.gitText(command, cwd);
+    const read = shell.gitText(command, cwd);
     // A reader that failed (an exception, not text it chose to leave) on a command naming a push: judged as the push
     // (review 15, 7) - unread text in general stays out of this guard's model, as the header says
     if (read.failed && /\b(?:push|send-pack)\b/.test(command))
     {
         return 'unread';
     }
-    const viaGh = read.parsed ? ghForce(read) : null;
+    const viaGh = read.parsed ? ghForce(read, shell) : null;
     if (viaGh)
     {
         return viaGh;
@@ -53,17 +59,17 @@ export function isProtectedForcePush(command: string, cwd: string): string | nul
         // a variable is read past the remote only: a loop over remotes keeps a bare force bare (review 17, 1)
         const words = pushWords(call.argv);
         const ri = words.findIndex(t => !t.startsWith('-'));
-        const after = ri < 0 ? words : words.slice(0, ri + 1).concat(words.slice(ri + 1).flatMap(heldRefs(read, call, gitCwd)));
+        const after = ri < 0 ? words : words.slice(0, ri + 1).concat(words.slice(ri + 1).flatMap(heldRefs(read, call, gitCwd, repo)));
         // HEAD and @ name the branch checked out where git runs when the push runs - `git push -f origin HEAD` on main
         // is the bare force spelled out, and read literally it named no protected branch and passed.
         let head: string | null | undefined;
-        const branchOf = (ref: string) => (ref === 'HEAD' || ref === '@' ? (head === undefined ? (head = headAt(read, call, gitCwd)) : head) : ref);
+        const branchOf = (ref: string) => (ref === 'HEAD' || ref === '@' ? (head === undefined ? (head = headAt(read, call, gitCwd, repo)) : head) : ref);
         // The first non-option word names the remote; the default branch is read once per call, and only when asked.
         const remoteGiven = after.find(t => !t.startsWith('-'));
         const remote = remoteGiven || 'origin';
         let dflt: string | null | undefined;
         const isProtected = (name: string | null | undefined, risky: boolean) => PROTECTED.includes(name as string)
-            || (risky && !!name && name === (dflt === undefined ? (dflt = remoteDefault(gitCwd, unquote(remote))) : dflt));
+            || (risky && !!name && name === (dflt === undefined ? (dflt = repo.remoteDefault(gitCwd, unquote(remote))) : dflt));
 
         // FORCE_FLAG catches -f / --force / --force-with-lease / --force-if-includes as whole tokens;
         // also catch clustered short flags (-fu, -uf, -fv): single-dash token containing f.
@@ -125,14 +131,9 @@ export function isProtectedForcePush(command: string, cwd: string): string | nul
         // force ('+' prefix or a force flag) or a delete (--delete/-d, or ':dst').
         // Unquote first so a quoted token - `"main"` or `"+main"` - is read correctly.
         const risky = (t: string) => unquote(t).startsWith('+') || hasForceFlag || hasDeleteFlag || refSource(t) === '';
-        const targets = after.filter(t => !t.startsWith('-') && isProtected(branchOf(normalizeBranch(refDestination(t))), t !== remote && risky(t)));
-        for (const t of targets)
+        if (after.some(t => !t.startsWith('-') && risky(t) && isProtected(branchOf(normalizeBranch(refDestination(t))), t !== remote)))
         {
-            const u = unquote(t);
-            if (u.startsWith('+') || hasForceFlag || hasDeleteFlag || refSource(t) === '')
-            {
-                return 'refspec';
-            }
+            return 'refspec';
         }
 
         // Bare push targets HEAD's branch - block a force or delete of a protected one. The flags are read first, so an

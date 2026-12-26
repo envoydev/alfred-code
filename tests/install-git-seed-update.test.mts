@@ -486,3 +486,13 @@ test('an added or a dropped field wrapped with an indent loses no word', () =>
     const dropped = settled(released('2.9.0').replace('- Scope: new branches', '$&\n  and tags of mine'));
     assert.match(dropped.doc, /## G5 - Branch names[\s\S]*and tags of mine/);
 });
+
+test('a seed whose locked entry has no text of its own is named, not reported in the words of a JavaScript error', (t) =>
+{
+    // the made-up seed: the parser passes over the lock quoted in the fence, the split into texts takes it for the entry's own
+    const seed = '# Git\n\n## G1 - Consent\n```\n<!-- locked: quoted -->\n```\n<!-- locked: consent -->\n- Rule: ask first\n';
+    const file = path.join(project(seed.replace('ask first', 'my own')), FILE);
+    const real = fs.readFileSync;
+    t.mock.method(fs, 'readFileSync', ((at: string, ...rest: []) => (path.basename(String(at)) === 'git-seed.md' ? seed : real(at, ...rest))) as typeof fs.readFileSync);
+    assert.throws(() => seedGitPreferences(path.join(file, '../../../..'), file, () => {}), /^Error: the git seed's 'consent' entry has no text of its own$/);
+});

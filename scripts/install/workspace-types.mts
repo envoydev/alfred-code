@@ -1,6 +1,7 @@
 // The shapes the workspace layer passes between its parts.
 import type fs from 'node:fs';
 import type { WorkspaceRecord, WorkspaceView } from '../../stack/hooks/workspace-file.mts';
+import type { inheritKept } from '../workspace-include/keep.mts';
 import type * as runtime from './runtime.mts';
 import type * as stamp from './stamp-command.mts';
 
@@ -10,6 +11,8 @@ export type Exec = typeof runtime.execCommand;
 export type Ignore = { category: string, name: string };
 // one folder of a chain, nearest first
 export type Member = { root: string, rel: string, dataRoot: string, view: WorkspaceView };
+// the chain above a project: its members nearest first, the line of a refused hop, the folder that ignores it
+export type Chain = { members: Member[], notes: string[], ignoredBy: string | null };
 export type LocatedOk = { root: string, dir: string, file: string, legacy: string, lock: string, why?: undefined };
 // the record's places, or why a handed data root is refused
 export type Located = LocatedOk | { why: string, root?: undefined, dir?: undefined, file?: undefined, legacy?: undefined, lock?: undefined };
@@ -31,13 +34,20 @@ export type Parent = { root: string, rel: string };
 export type JoinVerdict = { parent: null, ok: false, why?: undefined, by?: undefined } | { parent: Parent, ok: false, why: 'same-repo' | 'ignored' | 'not-a-checkout', by?: string } | { parent: Parent, ok: true, why?: undefined, by?: undefined };
 export type RoleAnswer = { kind: 'unknown', asked: boolean } | { kind: 'child', rel: string, name: string | null, children: number, asked: boolean } | { kind: 'root', children: number, asked: boolean } | { kind: 'standalone', asked: boolean };
 export type RoleQuestion = { case: string, rel: string | null, options: string[], answers: string[], why?: string };
-export type LedgerEnv = { env: Record<string, Record<string, string>> };
 // a parent's `--plan-out` JSON
 export type PlanOut = { [key: string]: unknown, skills?: string[], agents?: string[], rules?: string[], hooks?: string[], mcps?: string[], plugins?: { name?: string, [key: string]: unknown }[], failures?: unknown, unreadable?: string[], blind?: boolean, root?: string };
+// a plan file read, or why nothing can be inherited from it
+export type PlanRead = { why: string, plan?: undefined } | { plan: PlanOut, why?: undefined };
 export type EnvPlan = { linked: boolean, ignored: string[], copies: string[], seeds: string[], hooksOffDrop: string[], memberEnv: Record<string, string> };
 // stamped folders above a project, nearest first
 export type Ancestors = string[] & { ignored?: string | null, cut?: string[] };
 // what `prepare` reads of the workspace
 export type Prepared = { on: boolean, parent: Member | null, members: Member[], ignores: Ignore[], parentLines: string[] | null, ownPrior: string[] | null | undefined, fileRoot?: string | null | undefined, garbage?: boolean };
+export type PrepareOptions = { projectRoot: string, env?: Env, args: { action?: string, printPlan?: boolean, parentPlan?: string }, sourceDir: string, rt?: typeof runtime, log?: Log, note?: Log, tmpDir?: string, dataRoot?: string | null | undefined, manifest?: { renamed?: Parameters<typeof inheritKept>[2], retired?: Parameters<typeof inheritKept>[3] } };
+export type RecordWordOptions = { projectRoot: string, dataRoot?: string | null | undefined, parentLines: string[], ignores?: Ignore[], drops?: string[], adds?: string[], log?: Log };
+// what the access rows read of the workspace
+export type AccessView = { ignores?: Ignore[] | undefined, members?: (Pick<Member, 'root' | 'dataRoot'> & { view?: { ignores?: Ignore[] | undefined } | undefined })[] | undefined };
+// the account file's local-scope entry of one folder, and its user-scope servers
+export type LocalRegistrations = { state: 'ok' | 'unreadable' | 'ambiguous' | 'nokey', servers: Record<string, unknown>, keys: string[], user: Record<string, unknown> };
 // the installer run's context, as far as this file reads it
-export type Ctx = { projectRoot: string, claudeDir: string, env: Env, args: { action?: string, scope?: string }, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: Prepared | null | undefined, ledger?: Partial<NonNullable<ReturnType<typeof stamp.readLedger>>> | null | undefined, lists: Record<string, string[] | undefined> & { rules: string[] }, userAdds?: string[] | undefined, workspaceBlind?: boolean | undefined, localBad?: boolean | undefined, accountFile?: string | undefined, log: Log, note: Log, report?: import('./settings-keys.mts').Report | null | undefined, ownPicks?: string[] | null | undefined, workspaceRows?: Record<string, string> | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined };
+export type Ctx = { projectRoot: string, claudeDir: string, env: Env, args: { action?: string, scope?: string }, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: Prepared | null | undefined, ledger?: Partial<NonNullable<ReturnType<typeof stamp.readLedger>>> | null | undefined, lists: Record<string, string[] | undefined> & { rules: string[] }, userAdds?: string[] | undefined, workspaceBlind?: boolean | undefined, localBad?: boolean | undefined, accountFile?: string | undefined, log: Log, note: Log, report?: import('./settings-types.mts').Report | null | undefined, ownPicks?: string[] | null | undefined, workspaceRows?: Record<string, string> | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined };

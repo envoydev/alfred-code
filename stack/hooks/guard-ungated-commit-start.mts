@@ -1,12 +1,13 @@
 // guard-ungated-commit-start.mts - the session's start for the trivial bar: the record or ledger pin, the trivial ledger and its sweep.
-// A part of guard-ungated-commit-command.mts, split out of guard-ungated-commit-steps-4.mts (it holds no state of its own: the context of one call carries it). What the hook is for: see the command file head.
+// A part of guard-ungated-commit-command.mts. It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { EMPTY_TREE_IDS, SHA_RE, prelude } from './guard-ungated-commit-receipts.mts';
+import { EMPTY_TREE_IDS, SHA_RE } from './guard-ungated-commit-constants.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { git, layoutOf } from './guard-ungated-commit-steps-1.mts';
-import { emptyTree } from './guard-ungated-commit-steps-3.mts';
+import { prelude } from './guard-ungated-commit-receipts.mts';
+import { emptyTree, git } from './guard-ungated-commit-git.mts';
+import { layoutOf } from './guard-ungated-commit-places.mts';
 
 export const sessionId = (ctx: UngatedCommitContext) => String(ctx.payload.session_id || '').replace(/[^\w.-]/g, '_');
 
@@ -32,7 +33,7 @@ export const sessionId = (ctx: UngatedCommitContext) => String(ctx.payload.sessi
 // With no record (the history hook off) the ledger pins its own start - HEAD at the session's first judged commit, a
 // `{"start"}` row - so a staged one-liner beside unrelated work is still this commit alone (re-verify 3 R3-m9). With no
 // session in the payload, or a start that shares no history with HEAD, there is no start (`sessionStart` returns null) and the bar
-// is the whole-tree bar, as it always was: the uncommitted tree against HEAD, no earlier slice (`measure(ctx, null)` in steps-5.mts).
+// is the whole-tree bar, as it always was: the uncommitted tree against HEAD, no earlier slice (`measure(ctx, null)` in guard-ungated-commit-bar.mts).
 // A session that began on an unborn HEAD has no start sha: its record holds `startSha: ''`, and the start is the empty tree
 // when no commit reachable from HEAD is older than the record's `startedAt` (a record with no usable `startedAt` keeps the
 // whole-tree bar). With no record, the ledger pins the empty tree at the first judged commit (`pinUnbornStart`).
@@ -75,7 +76,7 @@ export function sessionStart(ctx: UngatedCommitContext) {
 }
 
 // The record history-session.js pins for this session; findState takes its pre-2.8.0 spelling where an older hook wrote it.
-export const historyRecord = (ctx: UngatedCommitContext): string => layoutOf(ctx).findState(ctx.projectDir || ctx.root, 'history', `${sessionId(ctx)}.json`);
+const historyRecord = (ctx: UngatedCommitContext): string => layoutOf(ctx).findState(ctx.projectDir || ctx.root, 'history', `${sessionId(ctx)}.json`);
 
 // The empty tree where the record's session began before every commit HEAD reaches, else '' (the whole-tree bar). A read that
 // fails leaves '' - today's bar - and one that timed out re-throws, so the gate refuses the call.

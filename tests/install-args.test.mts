@@ -9,7 +9,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { FLAG_LIST, parseArgs, type ParsedArgs } from '../scripts/install/args.mts';
+import { parseArgs } from '../scripts/install/args.mts';
+import { FLAG_LIST } from '../scripts/install/args-constants.mts';
+import type { ParsedArgs } from '../scripts/install/args-types.mts';
 import { main } from '../scripts/install/alfred-code-command.mts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');

@@ -13,8 +13,9 @@ const MCP_SHELL_MATCHER = 'mcp__.*__(PowerShell|Shell|execute_shell_command)';
 const read = (file: string): string => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const { PROTECTIVE: PRELUDE_PROTECTIVE } = await import('../stack/hooks/hook-prelude.mts');
 const shell = await import('../stack/hooks/shell-guards-command.mts');
+const { copiedHookFiles } = await import('../scripts/lint-hooks-entry/effects.mts');
 const { HOOK_MODULES } = await import('../scripts/install/alfred-code-command.mts');
-const settingsTable = await import('../scripts/install/settings-hook-table.mts');
+const settingsTable = await import('../scripts/install/settings-hook-rows.mts');
 
 interface Row { file: string; matcher: string; event: string; note: string }
 const manifest = JSON.parse(read('meta/stack-manifest.json')) as { hooks: Row[] };
@@ -57,7 +58,7 @@ test('the four PROTECTIVE places agree', () =>
     assert.ok(fallback.includes(`'${GUARD}'`), 'the config guard names it in its fallback list');
     assert.ok(PRELUDE_PROTECTIVE.has(GUARD) && shell.PROTECTIVE.has(GUARD), 'the prelude and the dispatcher hold it');
     assert.deepStrictEqual([...shell.PROTECTIVE].sort(), shell.GUARDS.filter((name: string) => PRELUDE_PROTECTIVE.has(name)).sort());
-    const preludeFiles = fs.readdirSync(path.join(ROOT, 'stack/hooks')).filter((name) => /^hook-prelude(-[a-z]+)?\.mts$/.test(name)).map((name) => `stack/hooks/${name}`);
+    const preludeFiles = fs.readdirSync(path.join(ROOT, 'stack/hooks')).filter((name) => /^hook-prelude(?:-[a-z]+)*\.mts$/.test(name)).map((name) => `stack/hooks/${name}`);
     for (const file of [...preludeFiles, '.claude/rules/repo-hooks.md']) assert.doesNotMatch(read(file), /three protective/i, file);
 });
 
@@ -78,8 +79,8 @@ test('HOOK_MODULES and lint carry every sibling', () =>
     const siblings = fs.readdirSync(HOOKS).filter((name) => name.startsWith(`${GUARD}-`) && name.endsWith('.mts'));
     assert.ok(siblings.length >= 8, siblings.join(', '));
     for (const name of siblings) assert.ok(HOOK_MODULES.includes(name), `HOOK_MODULES lacks ${name}`);
-    const engines = read('scripts/lint-skills.mts');
-    for (const name of siblings) assert.ok(engines.includes(`'${name}'`), `lint's engine list lacks ${name}`);
+    const listed = copiedHookFiles();
+    for (const name of siblings) assert.ok(listed.has(name), `lint's list of copied hook files lacks ${name}`);
 });
 
 test('a copy-route install refuses a critical command', POSIX_ONLY, () =>

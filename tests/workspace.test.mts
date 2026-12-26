@@ -1432,7 +1432,7 @@ test('pruneChained: the join\'s two rules in one call, and a run\'s one', () =>
     assert.deepStrictEqual([r.dropped, r.own], [[W1.LEVEL], [W1.HISTORY, W1.NUDGE]]);
 });
 
-// Task 2: a layer the loader reads between the own file and the members keeps the line (layout.mts ownLayers' order).
+// Task 2: a layer the loader reads between the own file and the members keeps the line (layout-variables.mts ownLayers' order).
 interface LayerSpec { tree?: Partial<W1Args>; project?: unknown; local?: unknown; account?: unknown; env?: Env }
 const layers = (spec: LayerSpec = {}) =>
 {
@@ -1836,6 +1836,57 @@ test('review I2: under a garbage parent record roleOf reads unknown, no role ask
         assert.match(last, /not valid JSON - nothing was changed/, answer);
     }
     assert.strictEqual(fs.readFileSync(jsonOf(at('ws/api')), 'utf8'), before, 'the child keeps its parent');
+});
+
+// A leave writes each value the project read from the workspace into its own file first. Where that file cannot be written the
+// project stays a child: gone from the chain it would read the stack's defaults.
+test('a leave whose values cannot be kept stops, and the project stays a child of its parent', () =>
+{
+    for (const answer of ['leave:standalone', 'leave:root', 'standalone'])
+    {
+        const at = roleTree({ ws: { stamp: true, git: true, vars: 'ALFRED_CODE_HISTORY=9\n', record: { children: ['api'] } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
+        fs.mkdirSync(path.join(at('ws/api'), '.alfred'), { recursive: true });
+        fs.writeFileSync(path.join(at('ws/api'), '.alfred', 'variables.json'), '{ "Memory": ');
+        const r = ws.applyRole(at('ws/api'), answer, { env: ON });
+        assert.deepStrictEqual([r.ok, r.code], [false, 1], `${answer}: ${r.lines.join('\n')}`);
+        assert.strictEqual(r.lines.at(-1), '!! workspace: this project could not keep its values (malformed) - it stays a child of .. (ws)', answer);
+        assert.strictEqual(valuesOf(at('ws/api')).parent, '..', `${answer}: the project still names its parent`);
+        assert.deepStrictEqual(valuesOf(at('ws')).children, ['api'], `${answer}: the parent still lists it`);
+    }
+});
+
+test('a move to a nearer parent that cannot be joined leaves the project with the parent it had', () =>
+{
+    const at = roleTree({
+        ws: { stamp: true, record: { children: ['mid/deep'] } }, 'ws/mid': { stamp: true },
+        'ws/mid/deep': { stamp: true, git: true, record: { parent: '../..', above: '../..' } },
+    });
+    putJson(at('ws/mid'), '{"children": [');
+    const r = ws.applyRole(at('ws/mid/deep'), 'join:..', { env: ON });
+    assert.deepStrictEqual([r.ok, r.code], [false, 1], r.lines.join('\n'));
+    assert.ok(r.lines.some((l) => /nothing was joined/.test(l)), r.lines.join('\n'));
+    assert.strictEqual(valuesOf(at('ws/mid/deep')).parent, '../..', 'the project still names its parent');
+    assert.deepStrictEqual(valuesOf(at('ws')).children, ['mid/deep'], 'the parent still lists it');
+
+    putJson(at('ws/mid'), '{}');
+    const joined = ws.applyRole(at('ws/mid/deep'), 'join:..', { env: ON });
+    assert.strictEqual(joined.ok, true, joined.lines.join('\n'));
+    assert.strictEqual(valuesOf(at('ws/mid/deep')).parent, '..');
+    assert.deepStrictEqual(valuesOf(at('ws')).children ?? [], [], 'the old parent lists it no more');
+    assert.ok(joined.lines.includes('workspace: parent ../.. removed'), joined.lines.join('\n'));
+});
+
+// The loader's launch layer is process.env: a module that laid the project's variables over it when it loaded would make each
+// inherited value a launch value, and a leave would keep none.
+test('loading workspace.mts leaves process.env as the launch gave it', () =>
+{
+    const at = roleTree({ p: { stamp: true, git: true, vars: 'ALFRED_CODE_HISTORY=9\n' } });
+    const script = path.join(TMP, 'env-kept.mjs');
+    fs.writeFileSync(script, 'await import(process.argv[2]);\nconsole.log(String(process.env.ALFRED_CODE_HISTORY));\n');
+    const env: Env = { ...process.env, CLAUDE_PROJECT_DIR: at('p') };
+    delete env.ALFRED_CODE_HISTORY;
+    const said = execFileSync(process.execPath, [script, pathToFileURL(path.join(import.meta.dirname, '..', 'scripts', 'install', 'workspace.mts')).href], { cwd: at('p'), env, encoding: 'utf8' });
+    assert.strictEqual(said.trim(), 'undefined');
 });
 
 // ------------------------------------------------------------------ stage 1: the plural ignore keys (Section 7)

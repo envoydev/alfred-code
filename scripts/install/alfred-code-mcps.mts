@@ -12,17 +12,17 @@ import * as variables from './variables.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import { readJson, formatOf, stringifyLike } from './json-file.mts';
 import { BRAND } from './brand.mts';
+import { MCP_ABSENT, MEMORY_SERVER } from './alfred-code-lists.mts';
 import type { Ctx, StoodDownRow, McpEntryArg, LiftOptions } from './alfred-code-types.mts';
 
-// M4 (R132): the one line for a listing the run could not read on the full copy route - the core row that would have been
-// switched off, with its command, so its hooks never run beside the copies unsaid.
+// The line for a listing the run could not read on the full copy route: the core row it could not switch off, with its command.
 export function blindStandDown(ctx: Ctx): string
 {
     const at = plugins.standDownScope(ctx.cliScope);
     return `the plugin listing could not be read, so the core was not switched off before the copies land - if it is still enabled its hooks run beside them; check /plugin, or: claude plugin disable ${BRAND.core}@${ctx.market} --scope ${at}`;
 }
 
-// M9 (R132): the stamp's `stood-down` record after this run. On the full copy route: the earlier record,
+// The stamp's `stood-down` record after this run. On the full copy route: the earlier record,
 // less an entry the settings file there names on again (the user turned it back on), plus what this run
 // switched off. On a plugin route: what the switch back still owes - or the whole record when it never
 // ran (no claude CLI).
@@ -37,7 +37,7 @@ export function stoodDownRecord(ctx: Ctx): StoodDownRow[]
 }
 
 // The settings file's word on a plugin at one scope - true, false, or undefined when it says nothing.
-// It is the file the CLI writes an enable or disable to, and the listing's own flag can be stale (S22).
+// It is the file the CLI writes an enable or disable to, and the listing's own flag can be stale (docs/plugin-cli-evidence.md).
 export const engineOn = ({ configDir, claudeDir }: Pick<Ctx, 'configDir' | 'claudeDir'>) => (spec: string, scope: string | undefined): boolean | undefined =>
 {
     const file = scope === 'user' ? path.join(configDir, 'settings.json')
@@ -55,10 +55,6 @@ export function listingRead(raw: string): boolean
     catch { return false; }
 }
 
-// `claude mcp remove` of a server the scope does not hold exits 1 with this line - nothing to remove
-// is nothing to report (measured on 2.1.282: '... in .mcp.json', '... in local scope', '... in user scope').
-const MCP_ABSENT = /No MCP server named/;
-
 // The registrations one scope holds, read once per run (mcp.registrationsAt).
 export function registrationsAt(ctx: Ctx, scope: string)
 {
@@ -66,8 +62,7 @@ export function registrationsAt(ctx: Ctx, scope: string)
     return ctx.mcpRegs[scope];
 }
 
-// Whether `entry` registered under `name` launches the package a retired stack server ran or calls its url (mcp.identityOf,
-// against meta/retired-plugins.json's `registration` rows) - read without a word; registrationOf below names a mismatch.
+// The package or url each retired stack server registered with (meta/retired-plugins.json's `registration` rows), read once per run.
 function stackIdentitiesOf(ctx: Ctx)
 {
     ctx.mcpIdentities ||= mcp.stackIdentities({ retiredRows: readRetiredPlugins(ctx.source.dir), renamed: ctx.manifest.renamed.mcps });
@@ -76,7 +71,7 @@ function stackIdentitiesOf(ctx: Ctx)
 // Whether `entry` under `name` is the stack's own shape: the release template's exact words for a name the record holds a
 // template for (mcp.exactStack, an old name read as its successor's), else - the five 2.0.0 cut, whose registration rows are
 // the only shape the stack wrote them in - the package it launches or the url it calls. The package alone is never proof for
-// a templated server: the add-back line launches the same one (2026-10-24 - an update took a user's serena out).
+// a templated server: the add-back line launches the same one.
 export function stackShape(ctx: Ctx, name: string, entry: McpEntryArg): boolean
 {
     const current = mcp.currentMcp(name, ctx.manifest.renamed.mcps);
@@ -84,7 +79,7 @@ export function stackShape(ctx: Ctx, name: string, entry: McpEntryArg): boolean
     return (stackIdentitiesOf(ctx)[name] || new Set()).has(mcp.identityOf(entry));
 }
 
-// A-M2 / A-M3: 'stack' when `name` at `scope` is the stack's own - at local or user scope the ledger's row there at its
+// 'stack' when `name` at `scope` is the stack's own - at local or user scope the ledger's row there at its
 // hash, else (no row) the stack's own shape (stackShape) - 'absent' when the scope holds none under the name (no call to
 // make), 'foreign' when it is another server the user registered under the same name, or the stack's changed since -
 // kept and named once per run - and 'unreadable' when the file cannot be read, which removes nothing, said once.
@@ -112,12 +107,10 @@ function registrationOf(ctx: Ctx, name: string, scope: string): string
     return 'foreign';
 }
 
-// THE RETIRED SERVERS. The stack ships no MCP server since 2.10.1 and registers none; this step only takes out what an
-// earlier release registered - a copy route's .mcp.json row, or its local- or user-scope one - at the run's own scope, on
-// the first update past each retirement (mcp.dueRetired), and a name the 2.0.0 rename left behind on every run. Only the
-// stack's own: at project scope the row the ledger recorded, unchanged; with no ledger, and at local and user scope, a
-// registration launching the retired server's package or calling its url (A-M2). Anything else under the name is the
-// user's - kept, named once with its remove command. The plugin rows go with the retired plugins (installPlugins).
+// Takes out the servers an earlier release registered - a copy route's .mcp.json row, or its local- or user-scope one - at the
+// run's own scope, on the first update past each retirement (mcp.dueRetired), and a name a rename left behind on every run. Only
+// the stack's own: at project scope the row the ledger recorded, unchanged; else a registration of the stack's own shape
+// (registrationOf). Anything else under the name is the user's - kept, named once with its remove command.
 export function retireMcps(ctx: Ctx): void
 {
     if (!ctx.hasClaude) return;
@@ -125,7 +118,7 @@ export function retireMcps(ctx: Ctx): void
     const rows = readRetiredPlugins(ctx.source.dir);
     const addBack = (name: string) => (rows.find((r) => r.name === name) || rows.find((r) => r.name === mcp.currentMcp(name, ctx.manifest.renamed.mcps)) || {}).addBack;
     const mayRemove = (name: string, scope: string) => registrationOf(ctx, name, scope) === 'stack';
-    // R10: a .mcp.json entry goes only when the ledger recorded it and nobody changed it since - one it does not list, or
+    // A .mcp.json entry goes only when the ledger recorded it and nobody changed it since - one it does not list, or
     // an edited one, is the user's, kept and said once. No ledger (an older stamp) or no entry: the rule above.
     const ledgerMcp = ctx.ledger && ctx.ledger.mcp;
     const mayPrune = (name: string, scope: string) =>
@@ -150,8 +143,8 @@ export function retireMcps(ctx: Ctx): void
     };
     for (const name of retired)
         if (mayPrune(name, ctx.cliScope)) prune(name, ctx.cliScope);
-    // F7 (R22g): a user-scope FULL copy route registered in THIS project's .mcp.json (C10), which the loop above never
-    // reaches from a user-scope run - so the stack's own rows there go too. I-F7-1: never a bare `playwright` - its
+    // A user-scope FULL copy route registered in THIS project's .mcp.json, which the loop above never
+    // reaches from a user-scope run - so the stack's own rows there go too. Never a bare `playwright` - its
     // identity is the package name only, so one in the file is the user's own (often a committed team file), and it keeps
     // its approval.
     if (ctx.cliScope === 'user')
@@ -180,7 +173,7 @@ export function retiredBack(ctx: Ctx, name: string, scope: string, line: string)
 
 // The names whose approval leaves enabledMcpjsonServers / disabledMcpjsonServers: every name the stack ever registered,
 // except one .mcp.json still holds after the retire step - the user's add-back, a row kept as theirs - and one kept as the
-// user's own there (A-M3). A .mcp.json that cannot be read is no proof a name is gone: every approval stays.
+// user's own there. A .mcp.json that cannot be read is no proof a name is gone: every approval stays.
 export function retiredApprovals(ctx: Ctx): string[]
 {
     const held = mcp.registrationsAt({ scope: 'project', mcpFile: ctx.mcpFile, projectRoot: ctx.projectRoot });
@@ -189,9 +182,8 @@ export function retiredApprovals(ctx: Ctx): string[]
         .filter((n) => ctx.mcpForeign.get(n) !== 'project' && !Object.hasOwn(held.servers, n));
 }
 
-// THE RETIRED SERVERS' REST (spec N4): what an earlier release wrote beside its servers, taken back on the first update past
-// the retirement - Claude's own memory switch-off, the deniedMcpServers rows, a .mcp.json the prune left empty - then the one
-// block that says what went, how to add each back and where its data stayed.
+// What an earlier release wrote beside its servers, taken back on the first update past the retirement, then the one block that
+// says what went, how to add each back and where its data stayed.
 export function retiredServersStep(ctx: Ctx, mcpBefore: ReturnType<typeof mcp.snapshotMcp>): void
 {
     ctx.memoryLift = liftMemorySwitchOff({ sourceDir: ctx.source.dir, stampFile: ctx.stampFile, legacyUnstamped: ctx.legacyUnstamped, claudeDir: ctx.claudeDir, scope: ctx.args.scope, ledger: ctx.ledger, memory: ctx.args.memory || null, writerFollows: true, log: ctx.log, note: ctx.note });
@@ -204,12 +196,12 @@ export function retiredServersStep(ctx: Ctx, mcpBefore: ReturnType<typeof mcp.sn
 // run's own settings file (settingsTarget - never the account's). The server is gone, so the switch-off goes: on the first
 // update or uninstall past the memory server's retirement (the stamp's release before its row's `retiredIn`, or a pre-stamp
 // install whose installer wrote it too), from this run's file alone. A switch-off set after that is the user's and stays.
-// E-batch mcp-A6: a file that cannot be read is retried - the answer is the settings file the stamp's `memory-lift: pending`
+// A file that cannot be read or written is retried - the answer is the settings file the stamp's `memory-lift: pending`
 // line names ('' when nothing is left to lift), and a later run at the scope that writes that file lifts it whatever the
 // stamp's release. A run at another scope carries the line as it was.
 export function liftMemorySwitchOff({ sourceDir, stampFile, legacyUnstamped = false, claudeDir, scope, ledger = null, memory = null, writerFollows = false, log, note }: LiftOptions): string
 {
-    const row = readRetiredPlugins(sourceDir).find((r) => r.name === 'alfred-memory');
+    const row = readRetiredPlugins(sourceDir).find((r) => r.name === MEMORY_SERVER);
     const last = stampLayer.readVersion(stampFile);
     const file = settings.settingsTarget(claudeDir, scope);
     const pending = stampLayer.readMemoryLift(stampFile);
@@ -226,16 +218,16 @@ export function liftMemorySwitchOff({ sourceDir, stampFile, legacyUnstamped = fa
     // An unread variables file may hold the custom memory this switch serves: a writing run leaves it and checks again next time.
     if (writerFollows && !memory && layout.heldUnread(path.dirname(claudeDir), { env: {} })) return path.basename(file);
     delete data.autoMemoryEnabled;
-    fs.writeFileSync(file, stringifyLike(data, formatOf(fileText)));
-    // Custom memory chosen for this file: the writer pass after this puts the switch-off straight back, ledgered, with its own
-    // 'written' line - a 'removed' line before it would contradict it (fix-pass review m4). The choice sits where the writer
-    // reads it: settings.local.json over settings.json, a --memory answer over both.
+    try { fs.writeFileSync(file, stringifyLike(data, formatOf(fileText))); }
+    catch (err) { note(`${path.basename(file)}: autoMemoryEnabled: false could not be removed (${(err as Error).message}) - make the file writable; the next run tries again`); return path.basename(file); }
+    // Custom memory chosen for this file: the writer pass after this puts the switch-off straight back with its own 'written'
+    // line, which a 'removed' line before it would contradict.
     const envOf = (obj: { env?: unknown } | null | undefined) => (obj && obj.env && typeof obj.env === 'object' && !Array.isArray(obj.env) ? obj.env as Record<string, string | undefined> : {});
     let beside: Record<string, string | undefined> = {};
     try { beside = envOf(settings.readSettings(path.join(claudeDir, scope === 'local' ? 'settings.json' : 'settings.local.json')).data); }
     catch { /* an unreadable sibling holds no choice the writer reads */ }
     const elsewhere = scope !== 'local' && Object.hasOwn(beside, 'ALFRED_CODE_MEMORY');
-    // The merged view (D4): settings.local.json over variables.json over settings.json.
+    // The merged view: settings.local.json over variables.json over settings.json.
     const own = variables.read(variables.fileOf(path.dirname(claudeDir), { env: {} })).values;
     const chosen = memory || (scope === 'local' ? { ...beside, ...own, ...envOf(data) } : { ...envOf(data), ...own, ...beside }).ALFRED_CODE_MEMORY;
     if (writerFollows && chosen === 'custom' && !elsewhere) return '';
@@ -243,10 +235,8 @@ export function liftMemorySwitchOff({ sourceDir, stampFile, legacyUnstamped = fa
     return '';
 }
 
-// The deniedMcpServers rows an earlier release wrote (the stamp's mcp-denied line) switched a broader-scope stack server off
-// here. The stack ships none now, so each goes - unless a broader registration under the name is still there (a user-scope
-// row the update at that scope has not taken yet), which the row keeps off in this project until it is gone. A file that
-// cannot be read keeps its rows, as recorded.
+// The deniedMcpServers rows an earlier release wrote (the stamp's mcp-denied line) go, unless a broader registration under the
+// name is still there, which the row keeps off in this project until it is gone. A file that cannot be read keeps its rows.
 function liftMcpDenied(ctx: Ctx): void
 {
     const prior = ctx.mcpDenied.prior;
@@ -280,8 +270,8 @@ function retiredSince(ctx: Ctx): string
     return (readRetiredPlugins(ctx.source.dir).find((r) => r.name === 'alfred-navigation') || {}).retiredIn || 'this release';
 }
 
-// Whether this run is the first past the servers' retirement: the stamp's release before it, or a pre-stamp install whose
-// installer wrote the same. What an earlier release left beside its servers is the stack's only then.
+// Whether this run is the first past the servers' retirement. What an earlier release left beside its servers is the stack's
+// only then.
 export function serversRetireDue(ctx: Ctx): boolean
 {
     const since = retiredSince(ctx);
@@ -289,9 +279,8 @@ export function serversRetireDue(ctx: Ctx): boolean
     return Boolean(ctx.legacyUnstamped) || Boolean(/^\d/.test(since) && last && compareVersions(last, since) < 0);
 }
 
-// A .mcp.json the prune just emptied held nothing but the stack's registrations - an earlier release made it: it goes, the
-// way uninstall takes it. Another top-level key, or a server left in it, keeps the file - judged by the file as the run found
-// it, since `claude mcp remove` writes back mcpServers alone and keepMcpOrder puts the rest back last (final review A1).
+// Removes a .mcp.json the prune just emptied. Another top-level key, or a server left in it, keeps the file - judged by the file
+// as the run found it, since `claude mcp remove` writes back mcpServers alone and keepMcpOrder puts the rest back last.
 function dropEmptiedMcpJson(ctx: Ctx, before: ReturnType<typeof mcp.snapshotMcp>): void
 {
     if (!ctx.retiredServers.projectPruned) return;
@@ -302,9 +291,8 @@ function dropEmptiedMcpJson(ctx: Ctx, before: ReturnType<typeof mcp.snapshotMcp>
     ctx.log('  .mcp.json removed - it held nothing but the stack\'s registrations');
 }
 
-// What a retired server left in place, named in the block - never moved or deleted: the navigation index, the browser
-// profiles and the mobile captures under the data root (or their 2.0.0 homes), and the memory database the install pointed
-// at (ALFRED_CODE_MEMORY_DB, read before the env pass takes the key), else its folder.
+// What a retired server left in place, named in the block and never moved or deleted. ALFRED_CODE_MEMORY_DB is read here before
+// the env pass takes the key.
 function serverDataLeft(ctx: Ctx): string[]
 {
     const root = ctx.dataInfo.root || '.alfred';
@@ -324,9 +312,9 @@ function serverDataLeft(ctx: Ctx): string[]
     return out;
 }
 
-// THE ONE BLOCK: printed by the run that took a server out, never by a run with nothing to take - the names that went, the
-// record that keeps each as it shipped, one add-back line per server (none for a name this scope already registers), and
-// the data left in place. Its lines start with the markers update's log read carries (`mcp <word>: the|kept`, `add it back:`).
+// Printed only by a run that took a server out: the names, the record of each as it shipped, one add-back line per server (none
+// for a name this scope already registers) and the data left in place. The line starts are the markers update's log read
+// carries (`mcp <word>: the|kept`, `add it back:`).
 function sayRetiredServers(ctx: Ctx): void
 {
     const block = ctx.retiredServers;

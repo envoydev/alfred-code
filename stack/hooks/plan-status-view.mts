@@ -1,25 +1,25 @@
-import fs from 'node:fs';
+// The verbs that only read: show and resume, page, check and list. No lock and no write; plan-status-store.mts reads the disk.
 import path from 'node:path';
+import { Refusal, fold, needPlan } from './plan-status-call.mts';
+import {
+    CARD_RE, DOCUMENT_EXTENSION_RE, EXIT_NOT_STATUS_FILE, EXIT_OK, EXIT_REFUSED, HEADER_NOTE_ROOM, RESUME_MAX_CHARS, SECTION_RE, TASKS_HEADING,
+} from './plan-status-constants.mts';
 import * as layout from './layout.mts';
-import { RESUME_MAX_CHARS } from './plan-status-model.mts';
-import type { Ctx, Done, PlanRef, Status, Task } from './plan-status-model.mts';
-import { CARD_RE, Refusal, VERBS, counts, fileRel, fold, outsideFences, relOf, resumeText, tasksLine } from './plan-status-plan.mts';
-import { readStatus, validate } from './plan-status-store.mts';
-import { NOT_SCHEMA } from './plan-status-mutate.mts';
-import { approvedLine, minutesBetween } from './plan-status-verbs.mts';
-
-
-// ---- the reading verbs (no lock, no write) ----
+import type { Ctx, Done, FolderPlan, PlanRef, Read, Status, Task } from './plan-status-model.mts';
+import { counts, fileRel, outsideFences, relOf, resumeText, tasksLine } from './plan-status-plan.mts';
+import { notSchema, validate } from './plan-status-shape.mts';
+import { exists, isFile, modifiedAt, readStatus, statusFileOf, textOf } from './plan-status-store.mts';
+import { takenMinutes } from './plan-status-time.mts';
+import { approvedLine } from './plan-status-verbs.mts';
 
 // The plan's status for a reading verb: { status } or a finished answer (no folder, no status yet, garbage).
-type Read = { status: Status; answer?: undefined } | { answer: Done; status?: undefined };
 function readFor(plan: PlanRef, verb: string): Read
 {
-    if (!fs.existsSync(plan.dir)) throw new Refusal(2, `no plan folder at ${plan.rel}`);
+    if (!exists(plan.dir)) throw new Refusal(EXIT_REFUSED, `no plan folder at ${plan.rel}`);
     const read = readStatus(plan.dir);
     if (read.ok) return { status: read.status };
-    if (read.why === 'absent') return { answer: { code: 0, out: [`plan-status: ${verb} - no status yet - run sync - plan ${plan.id} (${plan.rel})`] } };
-    throw new Refusal(3, NOT_SCHEMA(read.detail));
+    if (read.why === 'absent') return { answer: { code: EXIT_OK, out: [`plan-status: ${verb} - no status yet - run sync - plan ${plan.id} (${plan.rel})`] } };
+    throw new Refusal(EXIT_NOT_STATUS_FILE, notSchema(read.detail));
 }
 
 function statusLines(st: Status): string[]
@@ -45,7 +45,7 @@ function fullLines(st: Status): string[]
     {
         const parts: string[] = [];
         if (t.estimateMin !== null) parts.push(`${t.estimateMin}m estimated`);
-        if (t.status === 'done' && t.startedAt && t.doneAt) parts.push(`${minutesBetween(t.startedAt, t.doneAt)}m taken`);
+        if (t.status === 'done' && t.startedAt && t.doneAt) parts.push(`${takenMinutes(t.startedAt, t.doneAt)}m taken`);
         const head = `${t.id} ${t.status} - ${t.title}${parts.length ? ` - ${parts.join(', ')}` : ''}`;
         const extra = t.status === 'done' && t.result !== null ? field('result', t.result)
             : t.status === 'blocked' && t.needs !== null ? field('needs', t.needs)
@@ -69,30 +69,29 @@ export function verbShow(plan: PlanRef, ctx: Ctx): Done
     if (r.answer) return r.answer;
     const out = [`plan-status: show ok - plan ${plan.id} (${plan.rel})`, ...statusLines(r.status)];
     if (ctx.flags.full) out.push('', ...fullLines(r.status));
-    return { code: 0, out };
+    return { code: EXIT_OK, out };
 }
 
 // Which lines are `##` or `###` headings outside a fenced block, so a quoted heading is never read as one.
 function headingAt(lines: string[]): boolean[]
 {
     const outside = outsideFences(lines);
-    return lines.map((line, i) => outside[i] === true && /^#{2,3} /.test(line));
+    return lines.map((line, i) => outside[i] === true && SECTION_RE.test(line));
 }
 
-export function verbResume(plan: PlanRef, ctx: Ctx): Done
+export function verbResume(plan: PlanRef): Done
 {
     const r = readFor(plan, 'resume');
     if (r.answer) return r.answer;
     const st = r.status;
     const out = [`plan-status: resume ok - plan ${plan.id} (${plan.rel})`, ...statusLines(st), ''];
-    let lines: string[] | null = null;
-    try { lines = fs.readFileSync(plan.md, 'utf8').replace(/\r\n?/g, '\n').split('\n'); }
-    catch { out.push(`!! ${plan.id}.md is missing`); }
+    const lines = textOf(plan.md)?.replace(/\r\n?/g, '\n').split('\n') ?? null;
+    if (lines === null) out.push(`!! ${plan.id}.md is missing`);
     const heading = lines ? headingAt(lines) : [];
     let header: string[] = [];
     if (lines)
     {
-        let end = lines.findIndex((l, i) => heading[i] && /^## Tasks\s*$/.test(l));
+        let end = lines.findIndex((l, i) => heading[i] && l.trimEnd() === TASKS_HEADING);
         if (end < 0) end = lines.findIndex((l, i) => heading[i] && CARD_RE.test(l));
         header = lines.slice(0, end < 0 ? lines.length : end);
     }
@@ -103,7 +102,7 @@ export function verbResume(plan: PlanRef, ctx: Ctx): Done
         const at = lines ? lines.findIndex((l, i) => heading[i] && l.startsWith(`### Task ${t.id} - `)) : -1;
         if (lines && at >= 0)
         {
-            let end = lines.findIndex((l, i) => i > at && heading[i]);
+            let end = lines.findIndex((_, i) => i > at && heading[i]);
             if (end < 0) end = lines.length;
             cards.push({ fromMd: true, lines: lines.slice(at, end) });
         }
@@ -120,7 +119,7 @@ export function verbResume(plan: PlanRef, ctx: Ctx): Done
     if (over())
     {
         // name the part that does not fit: the header when the cards fit without it, else the cards (then the header too, if still over)
-        const cardsFit = chars(out) + chars(cardLines()) + 200 <= RESUME_MAX_CHARS;
+        const cardsFit = chars(out) + chars(cardLines()) + HEADER_NOTE_ROOM <= RESUME_MAX_CHARS;
         if (cardsFit) nameHeader();
         else
         {
@@ -131,13 +130,12 @@ export function verbResume(plan: PlanRef, ctx: Ctx): Done
         }
     }
     out.push(...header, ...cardLines(), ...cardNote);
-    return { code: 0, out };
+    return { code: EXIT_OK, out };
 }
 
 // ---- page: is the plan's explanation page due (the switch, then two mtimes; no lock, no write) ----
 
-const isFile = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
-const notPlan = (ref: string): Refusal => new Refusal(2, `page - not a plan: '${ref}' - a plan is <plans>/<id>/<id>.md or <plans>/<id>.md`);
+const notPlan = (ref: string): Refusal => new Refusal(EXIT_REFUSED, `page - not a plan: '${ref}' - a plan is <plans>/<id>/<id>.md or <plans>/<id>.md`);
 
 // The plan Markdown and the page beside it, from a ref: a bare id, a path to the folder or to either Markdown file.
 function pageFiles(ctx: Ctx, ref: string): { md: string; page: string }
@@ -146,7 +144,7 @@ function pageFiles(ctx: Ctx, ref: string): { md: string; page: string }
     const plansDir = layout.planDirs(ctx.root, ctx.env)[0] ?? '';
     if (!text.includes('/'))
     {
-        if (/\.md$/i.test(text)) throw new Refusal(2, 'page - a plan id carries no .md');
+        if (DOCUMENT_EXTENSION_RE.test(text)) throw new Refusal(EXIT_REFUSED, 'page - a plan id carries no .md');
         if (!layout.planFolderId(text)) throw notPlan(ref);
         const folderMd = path.join(plansDir, text, `${text}.md`);
         if (isFile(folderMd)) return { md: folderMd, page: path.join(plansDir, text, `${text}.page.html`) };
@@ -157,70 +155,24 @@ function pageFiles(ctx: Ctx, ref: string): { md: string; page: string }
     }
     const found = layout.planOf(path.resolve(ctx.cwd, text));
     if (!found) throw notPlan(ref);
-    if (!isFile(found.md)) throw new Refusal(2, `page - no plan file at ${fileRel(ctx.root, found.md)}`);
+    if (!isFile(found.md)) throw new Refusal(EXIT_REFUSED, `page - no plan file at ${fileRel(ctx.root, found.md)}`);
     const base = found.shape === 'folder' ? found.dir : path.dirname(found.md);
     return { md: found.md, page: path.join(base, `${found.id}.page.html`) };
 }
 
 export function verbPage(ctx: Ctx): Done
 {
-    if (!layout.planPageOn(ctx.env)) return { code: 0, out: ['Plan page: off (ALFRED_CODE_PLAN_PAGE=0)'] };
+    if (!layout.planPageOn(ctx.env)) return { code: EXIT_OK, out: ['Plan page: off (ALFRED_CODE_PLAN_PAGE=0)'] };
     const { md, page } = pageFiles(ctx, String(ctx.flags.plan));
     const where = fileRel(ctx.root, page);
     let pageAt: number | null = null;
-    try { if (isFile(page)) pageAt = fs.statSync(page).mtimeMs; } catch { /* no page yet: due */ }
-    if (pageAt !== null && pageAt >= fs.statSync(md).mtimeMs) return { code: 0, out: [`Plan page: current - ${where}`] };
-    return { code: 0, out: [`Plan page: due - write ${where} with habits-explain-topic's plan track, then put the approval ask`] };
+    try { if (isFile(page)) pageAt = modifiedAt(page); } catch { /* no page yet: due */ }
+    if (pageAt !== null && pageAt >= modifiedAt(md)) return { code: EXIT_OK, out: [`Plan page: current - ${where}`] };
+    return { code: EXIT_OK, out: [`Plan page: due - write ${where} with habits-explain-topic's plan track, then put the approval ask`] };
 }
 
-// ---- parseCall: a plan-status call in a shell command's text (the hooks' one reader of the call) ----
+// ---- check and list ----
 
-const CALL_RE = /(?:^|[\s;&|(])node\s+(?:"([^"\n]*plan-status\.js)"|'([^'\n]*plan-status\.js)'|([^\s'";&|()<>]*plan-status\.js))(?=\s|$)/;
-// The words of a command line up to its first |, ;, &, < or > outside quotes, each with its quotes removed.
-function wordsOf(text: string): string[]
-{
-    const words: string[] = [];
-    let word: string | null = null;
-    let quote: string | null = null;
-    for (const ch of text)
-    {
-        if (quote) { if (ch === quote) quote = null; else word = (word === null ? '' : word) + ch; continue; }
-        if (ch === '"' || ch === "'") { quote = ch; word = word === null ? '' : word; continue; }
-        if (ch === '\n' || '|;&<>'.includes(ch)) break;
-        if (/\s/.test(ch)) { if (word !== null) words.push(word); word = null; continue; }
-        word = (word === null ? '' : word) + ch;
-    }
-    if (word !== null) words.push(word);
-    return words;
-}
-
-// A line carried on to the next: Bash's backslash, PowerShell's backtick after a blank.
-const LINE_JOIN_RE = /(?:\\|(?<=[ \t])`)\r?\n/g;
-
-export function parseCall(command: unknown): { verb: string; plan: string | null; task: string | null } | null
-{
-    if (typeof command !== 'string' || !command) return null;
-    const text = command.replace(LINE_JOIN_RE, '');
-    const m = CALL_RE.exec(text);
-    if (!m) return null;
-    const words = wordsOf(text.slice(m.index + m[0].length));
-    const verb = words[0];
-    if (verb === undefined || ![...VERBS.write, ...VERBS.read].includes(verb)) return null;
-    const valueOf = (flag: string): string | null =>
-    {
-        const i = words.findIndex((w) => w === flag || w.startsWith(`${flag}=`));
-        if (i < 0) return null;
-        return (words[i] === flag ? words[i + 1] : words[i]?.slice(flag.length + 1)) ?? null;
-    };
-    const plan = valueOf('--plan');
-    if (plan !== null && /[$`]/.test(plan)) return null;
-    const namesNone = verb === 'list' || (verb === 'check' && words.includes('--all'));
-    if (!namesNone && plan === null) return null;
-    return { verb, plan, task: valueOf('--task') };
-}
-
-// A plan folder as layout.planFiles lists it; a flat plan has no dir.
-interface FolderPlan { id: string; shape: 'folder'; md: string; dir: string; mtimeMs: number }
 const isFolder = (p: { shape: string }): p is FolderPlan => p.shape === 'folder';
 
 // Every problem of one plan's status.json: [] when it has none, null when it is absent.
@@ -230,7 +182,7 @@ function problemsOf(dir: string): string[] | null
     if (read.ok) return [];
     if (read.why === 'absent') return null;
     if (read.why === 'unreadable') return [`status.json unreadable - ${read.detail}`];
-    try { return validate(JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8'))); }
+    try { return validate(JSON.parse(textOf(statusFileOf(dir)) ?? '')); }
     catch { return [read.detail]; }
 }
 
@@ -254,12 +206,12 @@ export function verbCheck(ctx: Ctx): Done
     {
         const plan = needPlan(ctx);
         const problems = problemsOf(plan.dir);
-        if (problems === null) return { code: 0, out: [`plan-status: check - no status yet - run sync - plan ${plan.id} (${plan.rel})`] };
+        if (problems === null) return { code: EXIT_OK, out: [`plan-status: check - no status yet - run sync - plan ${plan.id} (${plan.rel})`] };
         for (const pr of problems) found.push(`!! ${plan.id}: ${pr}`);
         head = `plan-status: check ok - plan ${plan.id} (${plan.rel})`;
     }
-    if (!found.length) return { code: 0, out: [head] };
-    return { code: 3, out: found, err: `plan-status: check found ${found.length} problem${found.length === 1 ? '' : 's'}` };
+    if (!found.length) return { code: EXIT_OK, out: [head] };
+    return { code: EXIT_NOT_STATUS_FILE, out: found, err: `plan-status: check found ${found.length} problem${found.length === 1 ? '' : 's'}` };
 }
 
 function stampOf(status: Status): string
@@ -286,12 +238,5 @@ export function verbList(ctx: Ctx): Done
     }
     if (flat) out.push(`flat: ${flat}`);
     if (!folders.length && !flat) out.push('no plan');
-    return { code: 0, out };
-}
-
-// The plan a verb that takes --plan works on: run() resolves it for each of them (TAKES lists the flag as needed).
-export function needPlan(ctx: Ctx): PlanRef
-{
-    if (ctx.plan === undefined) throw new Refusal(2, `${ctx.verb} needs --plan <ref>`);
-    return ctx.plan;
+    return { code: EXIT_OK, out };
 }

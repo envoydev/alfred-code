@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { SHELL, FILES, TMP, WINDOW_ACCOUNT, project, usageRow, boundary, startText, ago, engine, settle, pointsOf, point, type Row, type Project } from './compact-state-fixture.mts';
+import { SHELL, FILES, TMP, WINDOW_ACCOUNT, project, usageRow, boundary, startText, ago, engine, pointsOf, point, type Row, type Project } from './compact-state-fixture.mts';
 
 test('compact-state: an automatic compaction records its context, and the trigger is held under it (C08)', async () =>
 {

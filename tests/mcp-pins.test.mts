@@ -27,7 +27,7 @@ test('no shipped MCP launch line runs a package on @latest - manifest or the gen
     assert.deepStrictEqual(floatingEntries, [], 'a generated plugin entry still launches a floating package');
 });
 
-// A PyPI refresh takes the newest release the Python each server ran on can install (refresh-mcp-pins.mts pythonFor - the
+// A PyPI refresh takes the newest release the Python each server ran on can install (refresh-mcp-pins/versions.mts pythonFor - the
 // stack's launchers started every uvx server on it until 2.10.1, so a pin past its floor failed at launch): windows-mcp
 // 0.8.6 (2026-09-26) needs Python 3.14 while 0.8.5 runs on 3.12 and up.
 test('refresh-mcp-pins: a PyPI pin never moves past what the pinned Python can install', () =>

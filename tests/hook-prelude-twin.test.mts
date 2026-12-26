@@ -20,11 +20,13 @@ const { hookCommand, timeoutFor } = await import('../scripts/install/settings.mt
 const copied = (file: string, args = '') => ({ type: 'command', command: `"$CLAUDE_PROJECT_DIR/.claude/hooks/${file}"${args ? ` ${args}` : ''}`, timeout: 10 });
 const onEvent = (event: string, matcher: string | undefined, ...hooks: unknown[]) => ({ hooks: { [event]: [{ ...(matcher === undefined ? {} : { matcher }), hooks }] } });
 // the prelude and its parts: a copied dispatcher loads the prelude beside it, and a missing part throws ERR_MODULE_NOT_FOUND
-const preludeFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^(?:hook-prelude(-[a-z]+)?|quality-args)\.mts$/.test(name));
+const preludeFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^(?:hook-prelude(?:-[a-z]+)*|quality-args)\.mts$/.test(name));
 // the secret guard's command file and every part split out of it: a copy missing one fails to load
 const secretValueFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^guard-secret-value-[a-z0-9-]+\.mts$/.test(name));
 // the shell dispatcher's command file and every part split out of it (names may carry a hyphen: shell-guards-runner-line.mts)
 const shellGuardsFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^shell-guards-[a-z-]+\.mts$/.test(name));
+// the shell reader every shell guard loads, and every part of it
+const shellWritesFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^shell-writes(?:-[a-z0-9-]+)?\.mts$/.test(name));
 // A guard's entry and every part split out of it, as the copy route copies them: a copy missing one fails to load, and the dispatcher answers 'could not finish its check'.
 const guardFiles = (name: string) => fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((file) => file === `${name}.js` || new RegExp(`^${name}-[a-z0-9-]+\\.mts$`).test(file));
 const bash = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
@@ -103,7 +105,7 @@ function copyRouteSettings(specs: string[])
 test('HK-02 legitimate twin: the copy route\'s own wiring and files still stand the plugin copy down (no double run)', () => {
     const wired = copyRouteSettings(['shell-guards.js::Bash|PowerShell|Monitor', 'file-guards.js::Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob', ...ownRows('guard-secret-value.js')]);
     const p = twinProject({ settings: wired, files: ['shell-guards.js', ...shellGuardsFiles, 'file-guards.js', 'guard-secret-value.js', ...secretValueFiles, ...guardFiles('guard-catastrophic-rm'), ...guardFiles('guard-protected-force-push'), ...guardFiles('guard-web-command'), 
-        ...preludeFiles, 'shell-writes.mts', 'shell-writes-state.mts', 'shell-writes-constants.mts', 'shell-writes-lex.mts', 'shell-writes-quote.mts', 'shell-writes-walk.mts', 'shell-writes-words.mts', 'shell-writes-rules.mts', 'shell-writes-find.mts', 'shell-writes-verbs.mts', 'shell-writes-interp.mts', 'shell-writes-carried.mts', 'shell-writes-scripts.mts', 'shell-writes-make.mts', 'shell-writes-vars.mts', 'shell-writes-alias.mts', 'shell-writes-git.mts', 'shell-writes-carried-context.mts', 'shell-writes-carried-steps.mts', 'shell-writes-carried-steps-2.mts', 'shell-writes-carried-of.mts'] });
+        ...preludeFiles, ...shellWritesFiles] });
     try
     {
         assert.strictEqual(yieldToCopiedTwin('shell-guards', p.env), true, 'the shell dispatcher yields to its copy');

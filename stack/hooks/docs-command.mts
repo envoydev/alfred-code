@@ -31,33 +31,35 @@
 //                                   one `watch-merge <domain>: kept <k>, replaced <r> with <n>` line
 //   adr new '<title>' | adr index   allocate the next decision record under decisions/ and rewrite the DECISIONS.md
 //                                   index table from the records (index alone: the table only)
-// Two modes, DECLARED at install time by the docs-versioning env key (VERSIONING_KEYS in docs-base.mts): 'git' means the docs
+// Two modes, DECLARED at install time by the docs-versioning env key (VERSIONING_KEYS in docs-constants.mts): 'git' means the docs
 // are committed and git versions them per branch, so writes land in place, nothing is ever written under .branches/
 // and the promote / prune machinery stands down; 'local' means each feature branch's sections live under
 // <docs root>/.branches/<branch>/ until it merges. Absent, the mode is 'local' only when the docs are kept OUT of
 // git - no domain is tracked and either a domain exists or git ignores the docs root - and 'git' otherwise, a fresh
-// project included (keptOutOfGit in docs-repo.mts; the installers and stamp-docs-root.js seed by the same rule).
+// project included (keptOutOfGit in docs-versioning.mts; the installers and stamp-docs-root.js seed by the same rule).
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BLOCK_BYTES, CAPTURE_STAMP, CEILING_ROW_CHARS, COVERLESS_DOMAINS, HEAD_SNIFF_CHARS, HOOK_FOOTER, KNOWN_CEILINGS, MAP_DOMAINS, MAP_KEYS, MAX_SECTION_CHARS, WRITE_PASS_MS, declaredVersioning, key, mapNames, messageOf, overlayClash, overlayOwner, overrideFiles, safe, slug } from './docs-base.mts';
-import type { AdrIndexResult } from './docs-base.mts';
+import { CEILING_ROW_CHARS, KNOWN_CEILINGS, MAP_DOMAINS, MAX_SECTION_CHARS } from './docs-constants.mts';
+import { declaredVersioning, key, mapNames, messageOf, overlayClash, overlayOwner, overrideFiles, safe } from './docs-base.mts';
+import type { AdrIndexResult } from './docs-types.mts';
 import { bindDocs } from './docs-bind.mts';
 import { memberRoots } from './docs-files.mts';
 import type { DocsCtx } from './docs-ctx.mts';
-// The code sits in the sibling parts docs-repo, docs-files, docs-versioning, docs-read, docs-write, docs-refs, docs-promote, docs-watch and docs-scan
-// beside docs-base and docs-sections (copied with this file as engines; the 350-line cap). Each load of this file builds its OWN state object (ctx,
+// The code sits in the sibling parts docs-repo, docs-files, docs-versioning, docs-read, docs-write, docs-refs, docs-promote, docs-watch, docs-lint and docs-scan
+// beside docs-types, docs-constants, docs-base and docs-sections (copied with this file as engines; the 350-line cap). Each load of this file builds its OWN state object (ctx,
 // typed in docs-ctx.mts) - docs-session.js loads the engine once per workspace root (a ?root= query) and once plain - and the parts take it as their first
-// parameter, bound once by docs-bind.mts. A part holds no state of its own. This file keeps the load-time wiring, status, lint and the command block,
+// parameter, bound once by docs-bind.mts. A part holds no state of its own. This file keeps the load-time wiring, status and the command block,
 // and exports the names its callers read.
 
-export { mapNames, RESERVED_DOMAIN_NAMES, HOOK_FOOTER, matches, VERSIONING_KEYS, key, shownFrom } from './docs-base.mts';
+export { RESERVED_DOMAIN_NAMES, HOOK_FOOTER, VERSIONING_KEYS } from './docs-constants.mts';
+export { mapNames, matches, shownFrom } from './docs-base.mts';
 
 const ctx = {} as DocsCtx;
 const bound = bindDocs(ctx);
-export const { askRef, autoPromote, blobOf, blobsOf, branch, changedSince, deletedUnmerged, docFiles, docsMode, domainDir, domains, durableDomains, findFile, git, integrity, isMainline, isMapFile, loadWatch, mapDomain, namingSections, notOwnedOf, orientationState, outOfTime, parse, parseRef, protectedRef, recomputed, refRecomputed, refreshBaseMeta, resetDomains, sections, set, setDeadline, show, snapshot, unowned, versioningMismatch, watchHits, watchMerge, watchOf, watchesSourceRoot, where } = bound;
-const { STALE, adrIndex, adrNew, ceilings, conflictView, domainFiles, fileDomain, gitVersioned, hasGit, isHistory, isShallow, notOwnedOverride, overlayDir, overlayNames, promote, prune, relKey, seedIds, shown, stale, toc, tracked, unpromotable, verifyBlock } = bound;
+export const { askRef, autoPromote, blobOf, blobsOf, branch, changedSince, docFiles, docsMode, domainDir, domains, durableDomains, findFile, git, integrity, isMainline, isMapFile, lint, loadWatch, mapDomain, namingSections, notOwnedOf, orientationState, outOfTime, parse, parseRef, protectedRef, recomputed, refRecomputed, refreshBaseMeta, resetDomains, sections, set, setDeadline, show, snapshot, unowned, versioningMismatch, watchHits, watchMerge, watchOf, watchesSourceRoot, where } = bound;
+const { STALE, adrIndex, adrNew, ceilings, conflictView, gitVersioned, hasGit, isHistory, isShallow, overlayDir, overlayNames, promote, prune, seedIds, shown, stale, toc, tracked, unpromotable } = bound;
 
 const ENTRY_FILE = fileURLToPath(new URL('./docs.js', import.meta.url));
 // A query-suffixed load (a session's member load, `files --members`) is never the entry, so it runs no command.
@@ -93,7 +95,8 @@ const CEILINGS_REF = `${mapDomain()}/${mapNames(mapDomain()).map}#${KNOWN_CEILIN
 Object.assign(ctx, { ROOT, DOCS, BLOCK_FILE, BRANCHES, CEILINGS_REF, DEADLINE: null, OUT_OF_TIME: false, FILES: null,
     WIDTH: new Map(), DIFFS: new Map(), ADDED: new Map(), MAINLINE_CACHE: new Map(), ANCESTRY: new Map(), COMMITS: new Map(), FIRST_PARENT: new Map() });
 
-const CUT = 'a git call ran out of time, so some sections were left as they were - run it again';
+// What promote prints when a git call was cut short.
+const CUT_SHORT = 'a git call ran out of time, so some sections were left as they were - run it again';
 
 // The sections of one branch's overlay that a promote could not fold in, by the markers it left.
 const conflictsOf = (dir: string): string[] => overrideFiles(path.join(dir, '.conflict')).map((f) => `${path.basename(path.dirname(f))}#${path.basename(f, '.md')}`);
@@ -146,111 +149,6 @@ export function status() {
     stranded,
     clash,
   };
-}
-
-// A domain (a top-level folder under the docs root) limits every row to that domain: a capture told to fix its PROBLEM
-// lines before its report could never meet that while another domain's row printed on every run. No domain keeps the
-// whole-root answer. `part` splits the domain the map shares with the run book for the same reason: 'map' keeps the map's
-// files (isMapFile), the ORIENTATION rows and the watch rows of 'architecture: ' entries - and the map's domain's newModule,
-// which only the architecture part writes - 'no-map' every other row; a watch row naming no entry (a file that is not
-// JSON, a top-level key) prints under both.
-export function lint(domain?: string | undefined, { part = null }: { part?: string | null } = {}): { problems: string[], notes: string[] } {
-  const problems: string[] = [];
-  const notes: string[] = [];
-  if (domain && !domains().includes(domain)) return { problems: [`no domain '${domain}' under the docs root (domains: ${domains().join(', ') || 'none'})`], notes };
-  const inScope = (d: string) => !domain || d === domain;
-  const side = (isMap: boolean) => !part || (part === 'map') === isMap;
-  const mtime = (p: string) => { try { return fs.statSync(p).mtimeMs; } catch { return NaN; } };
-  const mapAt = mtime(path.join(DOCS, mapNames(mapDomain()).map));
-  const sameWritePass = (f: string) => Math.abs(mtime(f) - mapAt) <= WRITE_PASS_MS;
-  for (const f of docFiles()) {
-    if (!inScope(fileDomain(f)) || !side(isMapFile(f))) continue;
-    const raw = fs.readFileSync(f, 'utf8');
-    if (/^(<{7}|>{7})( |$)/m.test(raw)) problems.push(`merge conflict markers in ${relKey(f)} - resolve them before any reader trusts this file`);
-    const hist = isHistory(f);
-    const seen = new Map();
-    const secs = parse(f, raw);
-    for (const s of secs) {
-      if (!s.declaredId) problems.push(`section without an id: ${relKey(f)} '${s.heading}' - run docs.js seed-ids`);
-      else if (seen.has(s.declaredId)) problems.push(`duplicate id ${key(f)}#${s.declaredId} (lines ${seen.get(s.declaredId) + 1} and ${s.start + 1})`);
-      else seen.set(s.declaredId, s.start);
-      if (!hist && s.ownChars > MAX_SECTION_CHARS) {
-        // The map's Known ceilings is a register the build closes append rows to and the capture carries row for row
-        // (capture-awareness references/architecture-doc-shapes.md): no run may split it, so the cap would be a PROBLEM row nothing can close (audit 2026-10-20
-        // C27, 5e550027 / 5e550093: 7,858 then 10,171 chars, red on every capture). Its size stays visible as a note.
-        if (s.declaredId === KNOWN_CEILINGS && isMapFile(f) && MAP_KEYS.includes(relKey(f))) notes.push(`${key(f)}#${KNOWN_CEILINGS} is ${s.ownChars} chars (a row register: carried row for row, exempt from the ${MAX_SECTION_CHARS} cap; 'docs.js ceilings --prune' moves its closed rows to history)`);
-        else problems.push(`oversized section (${s.ownChars} chars, cap ${MAX_SECTION_CHARS}): ${key(f)}#${s.declaredId || slug(s.heading)} - split it`);
-      }
-    }
-    // A file the architecture capture wrote in its latest pass (its `Captured:` stamp, written within WRITE_PASS_MS of the
-    // map) owes `covers` lines by its shape, so a rewrite that dropped them is a PROBLEM that run can fix; a file it did
-    // not touch, a human-authored one or another domain's keeps the note, since the capture may not rewrite it (audit
-    // 2026-10-20 C27, 5e550091: five rewritten reference files closed on the note alone).
-    if (!hist && secs.length && !COVERLESS_DOMAINS.has(fileDomain(f)) && !secs.some((s) => s.covers.length)) {
-      if (isMapFile(f) && CAPTURE_STAMP.test(raw.slice(0, HEAD_SNIFF_CHARS)) && sameWritePass(f)) problems.push(`no section declares covers: ${relKey(f)} - the capture's shape gives every section a <!-- covers: --> line`);
-      else notes.push(`no section declares covers: ${relKey(f)}`);
-    }
-  }
-  // The ORIENTATION block is the map's own file (BLOCK_FILE, at the map's home), so another domain's scope never reads it.
-  if (inScope(mapDomain()) && side(true)) {
-    const name = path.basename(BLOCK_FILE);
-    if (fs.existsSync(BLOCK_FILE)) {
-      const bytes = fs.statSync(BLOCK_FILE).size;
-      if (bytes > BLOCK_BYTES) problems.push(`${name} is ${bytes} bytes, cap ${BLOCK_BYTES} - every session pays for it`);
-      for (const p of verifyBlock()) problems.push(`${name} ${p}`);
-      const footer = fs.readFileSync(BLOCK_FILE, 'utf8').split('\n').filter((l) => HOOK_FOOTER.test(l)).length;
-      if (footer) notes.push(`${name} repeats ${footer} line(s) of the session hook's own footer - delete them, the hook adds them`);
-      if (orientationState() === 'provisional') notes.push(`${name} is provisional - a first-look scan the architecture capture replaces`);
-    } else notes.push(`no ${name}: sessions start with no map`);
-  }
-  const w = loadWatch();
-  // a bad entry is named by its index (watch[i]); its own kind says whose it is
-  const rawEntries = (() => {
-    if (domain === undefined) return [];
-    try { const j = JSON.parse(fs.readFileSync(path.join(domainDir(domain), 'watch.json'), 'utf8')); return Array.isArray(j && j.watch) ? j.watch : []; }
-    catch { return []; }
-  })();
-  const archKind = (k: unknown) => typeof k === 'string' && k.startsWith('architecture: ');
-  const entryRow = (p: string) => { const m = /watch\[(\d+)\]/.exec(p); return !m || !part || side(archKind((rawEntries[Number(m[1])] || {}).kind)); };
-  problems.push(...(domain ? watchOf(domain).problems.filter(entryRow) : w.problems));
-  // Resolved through ALL THREE attempts the session hook makes (docs-session-ledger.mts resolveHit), in its order,
-  // because lint is the arbiter three shipped skills tell an agent to obey: a PROBLEM line here gets a
-  // watch entry edited or deleted, so an entry the hook resolves and lint calls missing instructs the repair
-  // of correct configuration and silently ends the finish ask for that section.
-  //   protectedRef(e.domain, id) - askRef can never see a section of a file the entry's OWN domain declares
-  //     notOwned (that file is excluded from domainFiles, which is what makes the write refusal hold), so a
-  //     watch entry naming one - the intended shape for a decisions domain - resolves only here.
-  //   askRef(id) - the bare spelling, resolved the same way every reader does, through parseRef, rather
-  //     than a bare-id Set membership check that would false-flag a qualified entry as missing.
-  //   askRef(`${e.domain}/${id}`) - the domain-qualified fallback. A bare 'patterns#orders' is what every
-  //     watch.json written before domains existed holds, and it turns AMBIGUOUS (parseRef throws, askRef
-  //     catches and returns null) the moment a second domain owns a references/patterns.md of its own -
-  //     which is ordinary, since every domain owns a references/ folder. The entry's own domain is what
-  //     disambiguates it, exactly as it does at the hook.
-  for (const e of [...w.watch, ...w.newModule.map((nm) => ({ kind: 'newModule', sections: nm.sections, domain: nm.domain }))]) {
-    if (!inScope(e.domain) || !side(e.kind === 'newModule' ? e.domain === mapDomain() : archKind(e.kind))) continue;
-    for (const id of e.sections) {
-      if (protectedRef(e.domain, id) || askRef(id) || askRef(`${e.domain}/${id}`)) continue;
-      problems.push(`${e.domain}/watch.json '${e.kind}' names a section that does not exist: ${id}`);
-    }
-  }
-  const dir = overlayDir();
-  if (dir) {
-    // Declaring a file notOwned while this branch already overrides a section of it orphans that override
-    // silently otherwise: the file drops out of domainFiles, so show/status/lint all go quiet about it and
-    // nothing on this branch says the text left the corpus. A note, not a problem - nothing is broken or
-    // lost, promote's own refusal (with working advice) is what actually stops the fold.
-    for (const over of overrideFiles(dir)) {
-      const orphan = notOwnedOverride(dir, over);
-      if (orphan && inScope(orphan.domain)) notes.push(`this branch overrides a section of ${orphan.target}, which ${orphan.domain}/watch.json now declares notOwned - it will never fold; recover it by hand from ${shown(over)}`);
-    }
-    // Scoped, the overlay view is read from that domain's files only - the view status() builds over all of them.
-    const view = domain ? domainFiles(domain).filter((f) => side(isMapFile(f))).flatMap((f) => sections(f).filter((s) => s.overrideOf)) : null;
-    const st = view ? { conflicts: view.filter((s) => s.conflict).map((s) => s.id), orphans: view.filter((s) => s.orphan).map((s) => s.id) } : status();
-    for (const id of st.conflicts) problems.push(`this branch's version of ${id} conflicts with mainline's newer text - docs.js show ${id} --conflict`);
-    for (const id of st.orphans) problems.push(`this branch overrides ${id}, which mainline removed`);
-  }
-  return { problems, notes };
 }
 
 // stdout and stderr block, so a pipe gets every byte before process.exit (macOS writes a pipe async) - the
@@ -365,7 +263,7 @@ function main(): void {
           if (p.changed) docsLog({ event: 'promote', branch: p.branch, how: p.how, results: p.results });
           for (const x of p.results) console.log(`${p.branch} (${p.how}) ${x.id}: ${x.result}${x.why ? ` (${x.why})` : ''}`);
         }
-        if (outOfTime()) { console.log(CUT); process.exit(1); }
+        if (outOfTime()) { console.log(CUT_SHORT); process.exit(1); }
         return;
       }
       const p = promote(String(args[0]));
@@ -373,7 +271,7 @@ function main(): void {
       if (p.locked) { console.log('another promote is running: nothing promoted'); return; }
       if (p.changed) docsLog({ event: 'promote', branch: args[0], how: 'manual', results: p.results });
       for (const x of p.results) console.log(`${x.id}: ${x.result}${x.why ? ` (${x.why})` : ''}`);
-      if (outOfTime() && !p.removed) { console.log(CUT); process.exit(1); }
+      if (outOfTime() && !p.removed) { console.log(CUT_SHORT); process.exit(1); }
       process.exit(p.results.some((x) => x.result === 'conflict') ? 1 : 0);
     },
     prune: () => {

@@ -1,10 +1,13 @@
 // Check 71: the realpath pins - the counter, the table builder and the check that holds each file to its pin.
-import { type TextFile, REALPATH_TEST_FILE, REALPATH_PINS } from './constants.mts';
+import { REALPATH_PINS } from './constants.mts';
+import { REALPATH_TEST_FILE } from './constants-patterns.mts';
+import type { TextFile } from './types.mts';
 
 export function nonNativeRealpathCalls(text: unknown): number
 {
     return (String(text).match(/(?<![\w$])realpathSync\s*\(/g) || []).length;
 }
+
 export function realpathPinsFor(files: TextFile[]): Record<string, number>
 {
     const pins: Record<string, number> = {};
@@ -16,6 +19,7 @@ export function realpathPinsFor(files: TextFile[]): Record<string, number>
     }
     return pins;
 }
+
 export function lintRealpathPins(files: TextFile[], pins: Record<string, number> = REALPATH_PINS): string[]
 {
     const out: string[] = [];

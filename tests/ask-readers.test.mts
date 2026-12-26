@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { autoStamp } from './auto-run-fixture.mts';
 import { decision, project, q, reason, send, typedAgo } from './auto-run-asks-fixture.mts';
-import { autoBilled } from '../stack/hooks/guard-stop-contract-patterns.mts';
+import { autoBilled } from '../stack/hooks/guard-stop-contract-ask.mts';
 import { commitConsentPick } from '../stack/hooks/guard-stop-contract-steps-4.mts';
 import { approvalSubject } from '../stack/hooks/guard-stop-contract-closes.mts';
 

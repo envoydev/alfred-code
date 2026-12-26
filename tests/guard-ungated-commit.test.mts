@@ -15,9 +15,11 @@ import * as P from '../stack/hooks/plan-status-command.mts';
 import * as layout from '../stack/hooks/layout.mts';
 import { commitArgvClean, headTarget, movesHead, moverNamesWip, previousBranchRef, pushTargets, readShortCluster, repoFlagValue, wipOntoNonWip, wipPass, wipSubject } from '../stack/hooks/guard-ungated-commit-wip.mts';
 import type { WipFacts } from '../stack/hooks/guard-ungated-commit-wip-types.mts';
-import { budgetSpent, budgetSpentBlock, sentSources, stagedIndex } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
+import { sentSources } from '../stack/hooks/guard-ungated-commit-push.mts';
+import { budgetSpent, budgetSpentBlock, stagedIndex } from '../stack/hooks/guard-ungated-commit-staged.mts';
 import type { UngatedCommitContext } from '../stack/hooks/guard-ungated-commit-context.mts';
-import { briefTargets, gitSafe, resolveTarget, reviewTargets } from '../stack/hooks/hook-prelude-review.mts';
+import { briefTargets, resolveTarget, reviewTargets } from '../stack/hooks/hook-prelude-review.mts';
+import { gitSafe } from '../stack/hooks/hook-prelude-git.mts';
 import { autoStamp, forty, runIn, scratchRepo, transcript } from './auto-run-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });

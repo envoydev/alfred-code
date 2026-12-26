@@ -1,6 +1,6 @@
 // quality-args.mts - the one reader of the arguments of /capture-quality and /loop-quality: types, projects, a target and a commit
 // instruction. Pure: the workspace and the paths come in as a `Place`. quality-run-command.mts asks it for a run, and the hooks ask
-// it for the types alone (hook-prelude-review.mts), so the words are read in one place. An engine (HOOK_ENGINES): it imports nothing.
+// it for the types alone (hook-prelude-words.mts), so the words are read in one place. An engine (HOOK_ENGINES): it imports nothing.
 export type Skill = 'capture' | 'loop';
 export interface Joined { path: string; included: boolean; ok: boolean }
 // Where the command was typed. `projects` are the root's joined projects in the record's order (a child gets its root's);

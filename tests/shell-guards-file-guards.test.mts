@@ -8,7 +8,7 @@ import { blockText, verdictOf } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { readClaudeDocs } from '../scripts/claude-docs.mts';
 import { loadManifest } from '../scripts/install/manifest.mts';
-import { HOOKS, shell, TMP, BIG, prelude, build, settings, fg, project, run, bashPayload, ledgerRows, hooksOf, r, deny, own, type WiredGroup, type RunResult } from './shell-guards-fixture.mts';
+import { HOOKS, shell, TMP, BIG, prelude, build, settings, fg, project, run, bashPayload, ledgerRows, hooksOf, r, own, type WiredGroup, type RunResult } from './shell-guards-fixture.mts';
 
 // ---- the file-guard dispatcher (2.1.5 M3) -------------------------------------------------------
 // The file tools paid one process per guard - a Read three, an Edit or a Write three - through a shell. The

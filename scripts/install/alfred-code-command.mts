@@ -1,26 +1,16 @@
-#!/usr/bin/env node
-// THE NODE SEED - one installer instead of the sh / ps1 twins (Phase 7).
+// The installer's command: main reads the arguments, settles the account, the data root and the source, then calls the run's steps.
 //
-// Node is already a hard prerequisite (every hook runs on it), so this adds no runtime dependency
-// and removes the twin-parity tax: a bug gets fixed once, a flag gets added once, and a Windows
-// path is the same code path as a macOS one rather than a second implementation of it.
+// main holds the ORDER, the one property a rewrite must not change: each step depends on what the one before it left on
+// disk (the plugins are enabled before the copied files they replace are pruned; the stamp is written after every copy
+// step, so it only ever names a revision that fully landed).
 //
-// This file holds the ORDER: the sequence below is the shell's own - the one
-// property a rewrite must not quietly change, because each step depends on what the previous one
-// left on disk (the plugins are enabled before the copied files they replace are pruned; the stamp
-// is written after every copy step, so it only ever names a revision that fully landed).
-//
-// The frozen sh/ps1 twins were removed in 2.0.0 (Phase 7b, R33): `ALFRED_CODE_SEED=shell` no longer
-// routes anywhere - it refuses with one line and exit 1, before this file does anything else (the D1
-// check, below).
-// The Node floor comes first: the modules below are TypeScript, which a Node without type stripping cannot load, so the
-// entry checks the version before it requires any of them - for every action, uninstall included.
+// The shell installers were removed in 2.0.0: `ALFRED_CODE_SEED=shell` refuses with one line and exit 1, before the arguments are read (D1, below).
 import nodeFloor from './node-floor.js';
-import fs from 'node:fs';
-import { existsSync, realpathSync } from 'node:fs';
+import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, FLAG_LIST, ENUMS } from './args.mts';
+import { parseArgs } from './args.mts';
+import { ENUMS, FLAG_LIST } from './args-constants.mts';
 import { createSource, compareVersions } from './source.mts';
 import { loadManifest } from './manifest.mts';
 import * as selection from './selection.mts';
@@ -30,10 +20,9 @@ import * as mcp from './mcp.mts';
 import * as settings from './settings.mts';
 import { stackSeat } from '../derive-state-command.mts';
 import * as stampLayer from './stamp-command.mts';
-import { HOOKS_OFF_KEY } from './hooks-off-constants.mts';
 import { withoutProtective } from './hooks-off-merge.mts';
 import * as workspace from './workspace.mts';
-import { hasMarker } from './native-rules.mts';
+import { rootRules } from './alfred-code-root-rules.mts';
 import * as fixedRoot from './fixed-root.mts';
 import * as runtime from './runtime.mts';
 import { snapshotSessionError } from './run-session.mts';
@@ -46,17 +35,20 @@ import { NOTHING_INSTALLED_LINE, SURFACE_LINE } from '../default-selection/const
 import type { Env, MainIo, UninstallStamp, Cli, PickLists, LinkRow, ReadBackListing } from './alfred-code-types.mts';
 import { unpickedKeep, copyRender } from './alfred-code-copy.mts';
 import { engineOn } from './alfred-code-mcps.mts';
-import { runUninstall, readStampHooks } from './alfred-code-ledger.mts';
+import { readStampHooks } from './alfred-code-ledger.mts';
+import { runUninstall } from './alfred-code-uninstall.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
-import { denyOf, effective, lineOfLink, log, note, plain, readMarkets, readRaw, takeDefault } from './alfred-code-steps.mts';
-import { leavingLocalReseed } from './alfred-code-steps.mts';
-import { dropAndClosure, layersAndStamp, listsStep } from './alfred-code-steps-2.mts';
+import { denyOf, effective, leavingLocalReseed, lineOfLink, log, note, plain, readMarkets, readRaw, takeDefault } from './alfred-code-steps.mts';
+import { listsStep } from './alfred-code-lists-step.mts';
+import { dropAndClosure } from './alfred-code-closure-step.mts';
+import { layersAndStamp } from './alfred-code-layers-step.mts';
 import { ownCopies } from './move-aside.mts';
 import { agentsStep, malformedRefusal } from './agents-step.mts';
 import { heldUnread } from '../../stack/hooks/layout-variables.mts';
+import { HOOKS_OFF_KEY } from '../../stack/hooks/layout-variables-constants.mts';
 export { SECRET_DENY, SHIPPED_DENY, HOOK_ENGINES, HOOK_MODULES } from './alfred-code-lists.mts';
 export { forgeCliStep } from './alfred-code-hooks.mts';
-export { releaseVersion, runSelectionPlugins } from './alfred-code-ledger.mts';
+export { releaseVersion } from './release-version.mts';
 
 const { nodeFloorLine } = nodeFloor;
 const ENTRY_FILE = fileURLToPath(new URL('./alfred-code.js', import.meta.url));
@@ -87,39 +79,6 @@ function runScope(args: { scope: string; action: string }, stampScope: string, f
     if (args.scope) return args.scope;
     const stamped = stampedScope(stampScope);
     return stamped && ENUMS.scope.values.includes(stamped) ? stamped : args.action === 'install' && firstInstall ? 'local' : 'project';
-}
-/**
- * What a workspace's top root holds as its own, and the line to say where it held none of the always-on rules; null where this
- * project is no such root. A root is one with a joined child, the answered role, or a rule held for members, and no parent -
- * a root whose last child left, or with the workspace switched off, is one still.
- *
- * Its own: the locked always-on rules, a rule its store records that is not held for members (the test `addToStore` uses), and
- * one with a marked native copy that no child's keep asks for - a root writes none for a rule a member alone picked. A release
- * that marked the root's own rules as held for a member pruned them.
- */
-function rootRules(ctx: InstallerContext): { own: Set<string>; notice: string | null } | null
-{
-    if (ctx.wsPrep.parent) return null;
-    const { view, record } = workspace.readWorkspace(ctx.projectRoot, { dataRoot: ctx.dataInfo.root });
-    const held = ((ctx.stampFile && stampLayer.readMemberPicks(ctx.stampFile)) || []).filter((line) => line.startsWith('rule ')).map((line) => line.slice(5));
-    if (view.parent || !(view.children.length || record.role === 'root' || held.length)) return null;
-    const marked = (name: string): boolean =>
-    {
-        const file = path.join(ctx.claudeDir, 'rules', `${name}.md`);
-        try { return fs.lstatSync(file).isFile() && hasMarker(fs.readFileSync(file, 'utf8')); }
-        catch { return false; }
-    };
-    const always = (ctx.always.rules || []) as string[];
-    const recorded = Object.keys(((ctx.stampFile && stampLayer.readLibrary(ctx.stampFile)) || {}).rules || {});
-    const strayed = held.filter((name) => !marked(name));
-    // A rule kept for a set-aside child has a marked copy too, and is not the root's for that.
-    const kept = new Set([...((ctx.stampFile && stampLayer.readKeptOnly(ctx.stampFile)) || []), ...Object.values(view.keptFor || {}).flat()]);
-    const own = new Set([...always, ...recorded.filter((name) => !held.includes(name)), ...held.filter((name) => marked(name) && !kept.has(`rule ${name}`))].map((name) => `rule ${name}`));
-    // Read from the stamp, not from the run's lines: a selection that names no rule says nothing about what the root holds.
-    if (!ctx.stampFile || !always.length || !always.every((name) => !recorded.includes(name) || strayed.includes(name))) return { own, notice: null };
-    const named = strayed.filter((name) => !always.includes(name)).join(', ');
-    const beyond = named ? `${named} stands for members only, and the root may have picked ${named}` : 'A stack rule the root picked beyond these may be recorded nowhere';
-    return { own, notice: `  !! workspace: this root did not hold the always-on rules as its own - they are added now. ${beyond}: add it with /alfred-code:configure` };
 }
 // D1: the frozen twins are gone; the setting that chose them refuses.
 const SHELL_SEED_RETIRED = 'the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer';
@@ -167,7 +126,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
     // The account file the CLI keeps its user- and local-scope MCP registrations in (mcp.registrationsAt).
     ctx.accountFile = path.join(ctx.cliEnv.CLAUDE_CONFIG_DIR || ctx.home, '.claude.json');
     ctx.projectRoot = ctx.rt.gitRoot(cwd, ctx.home) || cwd; // a repo at the home directory is no project's top (seam m3)
-    // T16, R29: args.js already normalised 'global' to 'user', so the flag (once resolved, below) IS
+    // T16, R29: args.mts already normalised 'global' to 'user', so the flag (once resolved, below) IS
     // the CLI scope - project|user|local pass straight through to every `claude plugin` / `claude
     // mcp` call. Only the plugins follow the scope now (an optional item - claude-hud, the LSP pair, an engine - at
     // the scope its `--scope-of` names, 2.2.0):
@@ -299,13 +258,14 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
         if (ctx.market !== BRAND.marketplace) log(ctx, `marketplace: ${ctx.market} (the key this install was registered under)`);
         const moved = ctx.hasClaude ? movedCatalog(readMarkets(ctx), ctx.market) : null;
         if (moved) log(ctx, moved);
-        ctx.resolved = source.resolve()!;
-        if (!ctx.resolved) return 1;
+        const resolved = source.resolve();
+        if (!resolved) return 1;
+        ctx.resolved = resolved;
         // What this run READS of the last install: the project's stamp.
         ctx.stampFile = stampLayer.stampFiles({ scope: ctx.args.scope, configDir: ctx.configDir, projectRoot: ctx.projectRoot }).read;
         ctx.manifest = loadManifest(ctx.resolved.dir);
         // Task 3 (2.1.0): a legacy copy-route install that never wrote a stamp - the router's own test
-        // (stamp.js legacyUnstamped), read BEFORE any layer prunes the old copies it is recognised by. Its
+        // (stamp-install.mts legacyUnstamped), read BEFORE any layer prunes the old copies it is recognised by. Its
         // picks come off disk, and it is an install from before the ledger, like an older stamp's (below).
         ctx.legacyUnstamped = !ctx.stampFile && stampLayer.legacyUnstamped(ctx.projectRoot, { manifest: ctx.manifest });
         // R10: the last run's ledger - what it wrote and manages here. Null for a stamp from before it
@@ -313,7 +273,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
         // evidence. No stamp at all is otherwise a project the stack has managed nothing in yet, so whatever
         // is already there is the user's.
         ctx.priorLedger = ctx.stampFile ? stampLayer.readLedger(ctx.stampFile) : ctx.legacyUnstamped ? null : stampLayer.emptyLedger();
-        // I3 (R47): args.js left '' when --scope was not given. `update` takes the
+        // I3 (R47): args.mts left '' when --scope was not given. `update` takes the
         // scope the LAST install actually used, from the stamp's own `scope:` line (a 1.x `global`
         // line maps to `user`, same as the CLI flag does), and so does an `install` over a stamp; with
         // no stamp an `install` is `local` (the default scope), an `update` `project` as it always was.
@@ -356,7 +316,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
         if (ctx.args.seatsRoute && inWorkspace)
         { log(ctx, "!! seats route: a workspace's seats route is its top's and members' together - not switched here"); ctx.args.seatsRoute = ''; }
         // C5: at project and user scope a route switch only settings.local.json holds is personal, and
-        // never decides what this run commits (plugins.js committedRoutes). The skills key reads the flag, settings.json's
+        // never decides what this run commits (plugins-routes.mts committedRoutes). The skills key reads the flag, settings.json's
         // value, the stack's own ledgered local value, then the env, in that order; the settings pass re-records the key's
         // ledger row when the flag or the ledgered value decided.
         ctx.routes = plugins.committedRoutesAt({
@@ -368,7 +328,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
         // variable seed the stack wrote there goes, or it would read as this machine's override. `seeds` is what THIS run
         // would seed (the catalog default, the docs-versioning rule's answer), every seed the stack SHIPPED included (N2).
         ctx.leavingLocal = Boolean(ctx.stampFile) && stampLayer.readStampScope(ctx.stampFile) === 'local' && ctx.args.scope !== 'local';
-        // Stage 1 I2 (3.12): the stack's own `local` docs seed takes the new scope's default (docs.js
+        // Stage 1 I2 (3.12): the stack's own `local` docs seed takes the new scope's default (docs-domains.mts
         // docsVersioningOnLeavingLocal) - read before leaveLocalScope moves anything; an answered --docs-versioning wins.
         leavingLocalReseed(ctx);
 
@@ -402,7 +362,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 keptUnpicked: unpickedKeep({ picked: lastPicked, records: ctx.records, skillsDir: ctx.skillsDir, agentsDir: ctx.agentsDir, renamed: ctx.manifest.renamed, seat: { records: ctx.records, agentsDir: ctx.agentsDir, sourceDir: ctx.resolved.dir, render: copyRender({ routes: ctx.routes }, 'agent'), coreSeats: stampLayer.readSeatsRoute(ctx.stampFile) === 'plugin' } }),
                 listing: ctx.listing as unknown as ReadBackListing, stackListing: stackListing as unknown as ReadBackListing,
                 // I2 / N5: the file this run writes, or at local scope settings.local.json laid over
-                // settings.json for `env` and `permissions.deny` (settings.mts readBackSettings).
+                // settings.json for `env` and `permissions.deny` (settings-targets.mts readBackSettings).
                 settings: { ...backView, permissions: { ...readView.permissions, deny: [...([] as unknown[]).concat((readView.permissions || {}).deny || []), ...ghost] } },
                 routes: ctx.routes, manifest: ctx.manifest, sourceDir: ctx.resolved.dir,
                 stampHooks: readStampHooks(ctx.stampFile),
@@ -459,11 +419,12 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             const chosen = selection.parseSelection(closedSel.join('\n'));
             ctx.picked = chosen;
             // A joined child installs its parent's set minus its ignores whatever rows the walk's selection kept.
-            if (ctx.wsPrep.parentLines)
+            const { parent, parentLines } = ctx.wsPrep;
+            if (parent && parentLines)
             {
-                const inherited = workspace.effectiveLists({ parentLines: ctx.wsPrep.parentLines, ignores: ctx.wsPrep.ignores }).filter((l) => !chosen.has(l));
+                const inherited = workspace.effectiveLists({ parentLines, ignores: ctx.wsPrep.ignores }).filter((l) => !chosen.has(l));
                 for (const l of inherited) chosen.add(l);
-                if (inherited.length) log(ctx, `  workspace: from ${ctx.wsPrep.parent!.rel} - ${inherited.length} row(s) the selection left out taken from the parent`);
+                if (inherited.length) log(ctx, `  workspace: from ${parent.rel} - ${inherited.length} row(s) the selection left out taken from the parent`);
             }
             ctx.answered = { hooks: [...ctx.picked].some((l) => l.startsWith('hook ')), agents: true };
         }
@@ -495,9 +456,9 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 const inv = selection.planInventory({
                     lists: ctx.lists, listing: ctx.listing as unknown as ReadBackListing, answered: ctx.answered, leftOut: ctx.leftOut, pluginCatalog: ctx.manifest.catalogs.plugins.map((id) => id.split('@')[0] ?? ''),
                 });
-                // What a child's read-back checks before it trusts this set (workspace.js readPlan): which folder it is
+                // What a child's read-back checks before it trusts this set (workspace-steps.mts readPlan): which folder it is
                 // from, whether its listing was seen, the failures so far, and a settings file read as {} without a word.
-                // `before`, the set this run read back, is what workspace.js plan diffs the projection against.
+                // `before`, the set this run read back, is what the `workspace.js plan` command diffs the projection against.
                 Object.assign(inv, { root: workspace.realKey(ctx.projectRoot), blind: !ctx.hasClaude || ctx.readBlind, failures: ctx.failures, unreadable: settings.unreadableSettings(ctx.claudeDir), before: ctx.installedBefore, own_copies: ownCopies(ctx) });
                 fs.writeFileSync(ctx.args.planOut, JSON.stringify(inv, null, 2) + '\n');
             }

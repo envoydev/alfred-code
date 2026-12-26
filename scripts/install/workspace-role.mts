@@ -1,12 +1,18 @@
 // The role, first half: the answer, the ask and applying it.
 import path from 'node:path';
 import * as runtime from './runtime.mts';
+import { ROLE_CODE, WHY } from './workspace-constants.mts';
 import { carryModes } from './workspace-modes.mts';
 import type { Log, Env, Exec, Mutate, RoleAnswer, RoleQuestion } from './workspace-types.mts';
-import { setParent, setRole, setAbove, addChild, removeChild, workspaceOn, readWorkspace, sayGarbage, printLine, writeWorkspace, realOf, relPosix } from './workspace-record.mts';
-import { findParent, isCheckout, joinVerdict, chain } from './workspace-tree.mts';
+import { relPosix } from '../core/paths.mts';
+import { setParent, setRole, setAbove, addChild, removeChild, workspaceOn, readWorkspace, sayGarbage, printLine, writeWorkspace, realOf } from './workspace-record.mts';
+import { chain } from './workspace-chain.mts';
+import { findParent, isCheckout, joinVerdict } from './workspace-tree.mts';
 import { pruneChained, keepOnLeave, copyIn } from './workspace-role-leave.mts';
-import { leaveParent } from './workspace-account.mts';
+import { leaveParent, relistChild, unlistChild } from './workspace-account.mts';
+
+
+const codeFor = (why: string | undefined): number => (why === 'locked' ? ROLE_CODE.locked : ROLE_CODE.failed);
 
 // ------------------------------------------------------------------ the role (roles spec D1, D2)
 
@@ -61,12 +67,6 @@ export function roleText(role: RoleAnswer | null): string
     if (role.kind === 'root') return role.children ? `root of ${childCount(role.children)}` : 'root, no child yet';
     return role.asked ? 'standalone' : 'standalone (no role recorded)';
 }
-
-export const WHY: Record<'same-repo' | 'not-a-checkout' | 'ignored', (rel: string) => string> = {
-    'same-repo': (rel) => `${rel} is the same git repository - this folder is part of it, not a project of its own`,
-    'not-a-checkout': (rel) => `this folder is no git checkout of its own, so it keeps no install record apart from ${rel}`,
-    ignored: (rel) => `${rel} ignores this folder - nothing of that workspace reaches it; taking this folder out of ignoredChildren in its workspace.json lifts it`,
-};
 
 // The role question for `when` (init, configure or update), its options Recommended first, each with the `--answer` word
 // it runs: { case, rel, options, answers, why? }, or null when nothing is asked - always at ALFRED_CODE_WORKSPACE=0.
@@ -134,15 +134,15 @@ export function register(projectRoot: string, { env = process.env, exec = runtim
 {
     const root = realOf(projectRoot);
     const v = joinVerdict(root, { env, exec });
-    if (!v.parent) return { ok: false, code: 2, lines: [`!! workspace: no installed folder above ${root} - nothing to join`] };
-    if (!v.ok) return { ok: false, code: 2, lines: [`!! workspace: ${v.parent.rel} cannot take this folder as a child (${v.why})`] };
+    if (!v.parent) return { ok: false, code: ROLE_CODE.usage, lines: [`!! workspace: no installed folder above ${root} - nothing to join`] };
+    if (!v.ok) return { ok: false, code: ROLE_CODE.usage, lines: [`!! workspace: ${v.parent.rel} cannot take this folder as a child (${v.why})`] };
     const childRel = relPosix(v.parent.root, root);
     const said: string[] = [];
     const log = (l: string) => said.push(l);
     const up = writeWorkspace(v.parent.root, (m) => addChild(m, childRel), { runRoot: root, log });
-    if (!up.ok && up.why === 'locked') return { ok: false, code: 3, lines: [...said, `!! workspace: the workspace file in ${v.parent.rel} is locked by another run - nothing was written; the join is offered again at the next update`] };
-    if (!up.ok && up.why === 'garbage') return { ok: false, code: 1, lines: [...said, `!! workspace: the workspace record in ${v.parent.rel} is garbage (not valid JSON) - nothing was joined; fix it by hand, then join again`] };
-    if (!up.ok) return { ok: false, code: 1, lines: [...said, `!! workspace: the workspace file in ${v.parent.rel} could not be written (${up.why}) - nothing was joined`] };
+    if (!up.ok && up.why === 'locked') return { ok: false, code: ROLE_CODE.locked, lines: [...said, `!! workspace: the workspace file in ${v.parent.rel} is locked by another run - nothing was written; the join is offered again at the next update`] };
+    if (!up.ok && up.why === 'garbage') return { ok: false, code: ROLE_CODE.failed, lines: [...said, `!! workspace: the workspace record in ${v.parent.rel} is garbage (not valid JSON) - nothing was joined; fix it by hand, then join again`] };
+    if (!up.ok) return { ok: false, code: ROLE_CODE.failed, lines: [...said, `!! workspace: the workspace file in ${v.parent.rel} could not be written (${up.why}) - nothing was joined`] };
     const here = writeWorkspace(root, (m) => setAbove(setRole(setParent(m, v.parent.rel), null), above ? v.parent.rel : null), { dataRoot, log });
     if (!here.ok)
     {
@@ -150,7 +150,7 @@ export function register(projectRoot: string, { env = process.env, exec = runtim
         // conversion alone writes the parent's file without adding the line).
         if (up.changed) writeWorkspace(v.parent.root, (m) => removeChild(m, childRel), { runRoot: root });
         const state = here.why === 'locked' ? 'locked by another run' : here.why === 'garbage' ? 'garbage (not valid JSON)' : 'not writable';
-        return { ok: false, code: here.why === 'locked' ? 3 : 1, lines: [...said, `!! workspace: this project's workspace file is ${state} - nothing was joined; the join is offered again at the next update`] };
+        return { ok: false, code: codeFor(here.why), lines: [...said, `!! workspace: this project's workspace file is ${state} - nothing was joined; the join is offered again at the next update`] };
     }
     return { ok: true, code: 0, rel: v.parent.rel, lines: [...said, `workspace: parent ${v.parent.rel} ${here.changed ? 'written' : 'kept'}`, `workspace: child ${childRel} ${up.changed ? 'written' : 'kept'} in ${v.parent.rel}`] };
 }
@@ -166,17 +166,19 @@ export function applyRole(projectRoot: string, answer: string, { env = process.e
     const write = (mutate: Mutate) =>
     {
         const r = writeWorkspace(root, mutate, { dataRoot, log });
-        return r.ok ? null : fail(r.why === 'locked' ? 3 : 1, `!! workspace: this project's workspace file could not be written (${r.why})`);
+        return r.ok ? null : fail(codeFor(r.why), `!! workspace: this project's workspace file could not be written (${r.why})`);
     };
     const view = readWorkspace(root, { env, dataRoot }).view;
     const role = roleOf(root, { env, log });
     // A garbage record here or in the parent: roleOf named it; an answer would rewrite links it cannot read.
-    if (role.kind === 'unknown') return fail(1, '!! workspace: a workspace record this project reads is not valid JSON - nothing was changed; fix it by hand, then answer again');
+    if (role.kind === 'unknown') return fail(ROLE_CODE.failed, '!! workspace: a workspace record this project reads is not valid JSON - nothing was changed; fix it by hand, then answer again');
     const leave = (to: string) =>
     {
         const kept = keepOnLeave(root, { env, log });
+        // The values it reads from the workspace are in no file of its own: leaving now would change them.
+        if (kept.why) return fail(codeFor(kept.why), `!! workspace: this project could not keep its values (${kept.why}) - it stays a child of ${parentLabel(root, view.parent)}`);
         const r = leaveParent({ projectRoot: root, env, dataRoot, log });
-        if (r.why) return fail(r.why === 'locked' ? 3 : 1, `!! ${r.line}`);
+        if (r.why) return fail(codeFor(r.why), `!! ${r.line}`);
         carryModes(root, kept.carry, { log });
         copyIn(root, log);   // only once the leave holds: a failed one keeps the child linked to its root
         return write((m) => setAbove(setRole(m, to), nearRel())) || { ok: true, code: 0, lines: [...lines, `role: ${to}`] };
@@ -184,37 +186,41 @@ export function applyRole(projectRoot: string, answer: string, { env = process.e
     const joinHere = (rel: string | null) =>
     {
         const v = joinVerdict(root, { env, exec });
-        if (!v.parent || !v.ok || (rel !== null && v.parent.rel !== rel)) return fail(2, `!! workspace: ${rel === null ? 'the folder above' : parentLabel(root, rel)} is not a folder this project can join${v.parent && !v.ok ? ` (${v.why})` : ''}`);
-        if (view.parent && view.parent !== v.parent.rel)
-        {
-            const r = leaveParent({ projectRoot: root, env, dataRoot, log });
-            if (r.why) return fail(r.why === 'locked' ? 3 : 1, `!! ${r.line}`);
-        }
+        if (!v.parent || !v.ok || (rel !== null && v.parent.rel !== rel)) return fail(ROLE_CODE.usage, `!! workspace: ${rel === null ? 'the folder above' : parentLabel(root, rel)} is not a folder this project can join${v.parent && !v.ok ? ` (${v.why})` : ''}`);
+        // A move takes the old parent's line out first, and a join that then fails puts it back: the project keeps the parent it had.
+        const old = view.parent && view.parent !== v.parent.rel ? view.parent : null;
+        const off = old ? unlistChild(root, old, { log }) : { removed: false };
+        if (off.why) return fail(codeFor(off.why), `!! ${off.line}`);
         const r = register(root, { env, exec, dataRoot, above: true });
+        if (r.ok && old) log(`workspace: parent ${old} removed`);
         lines.push(...r.lines);
-        if (!r.ok) return { ok: false, code: r.code, lines };
+        if (!r.ok)
+        {
+            if (old && off.removed) relistChild(root, old, { log });
+            return { ok: false, code: r.code, lines };
+        }
         pruneChained(root, { env, log, seeds: true });
         return { ok: true, code: 0, lines: [...lines, `role: child of ${relName(root, r.rel)}`] };
     };
     if (answer === 'stay') return write((m) => setAbove(m, nearRel())) || { ok: true, code: 0, lines: [...lines, `role: ${roleText(roleOf(root, { env, log }))}`] };
     if (answer === 'leave:standalone' || answer === 'leave:root')
     {
-        if (!view.parent) return fail(2, '!! workspace: this project has no parent to leave');
+        if (!view.parent) return fail(ROLE_CODE.usage, '!! workspace: this project has no parent to leave');
         return leave(answer.slice('leave:'.length));
     }
     if (answer === 'standalone' || answer === 'root')
     {
         if (role.kind === 'child') return leave(answer);
         if (answer === 'standalone' && view.children.length)
-            return fail(2, `!! workspace: this project is the root of ${view.children.join(', ')} - each child leaves first (its configure), or /alfred-code:uninstall here releases them`);
+            return fail(ROLE_CODE.usage, `!! workspace: this project is the root of ${view.children.join(', ')} - each child leaves first (its configure), or /alfred-code:uninstall here releases them`);
         return write((m) => setAbove(setRole(m, answer), nearRel())) || { ok: true, code: 0, lines: [...lines, `role: ${answer}`] };
     }
     if (answer === 'child') return joinHere(null);
     if (answer === 'rejoin')
     {
-        if (!view.parent) return fail(2, '!! workspace: this project names no parent to rejoin');
+        if (!view.parent) return fail(ROLE_CODE.usage, '!! workspace: this project names no parent to rejoin');
         return joinHere(view.parent);
     }
     if (answer.startsWith('join:')) return joinHere(answer.slice('join:'.length));
-    return fail(2, '!! workspace: --answer takes standalone, root, child, join:<rel>, leave:standalone, leave:root, stay or rejoin');
+    return fail(ROLE_CODE.usage, '!! workspace: --answer takes standalone, root, child, join:<rel>, leave:standalone, leave:root, stay or rejoin');
 }

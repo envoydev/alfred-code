@@ -13,7 +13,7 @@ import * as lintSkills from '../scripts/lint-skills.mts';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
 import * as stackSelect from '../scripts/stack-select-command.mts';
 import { invalidReason, type EnvRow } from '../scripts/variables-env.mts';
-import { configureView, validateView } from '../scripts/variables-env-view.mts';
+import { configureView, validateView } from '../scripts/variables-env/view.mts';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -113,9 +113,9 @@ const walkBody = () => fs.readFileSync(path.join(PLUGIN_DIR, 'references', 'walk
 // The one call status.md's step 4 holds: the area numbers are the chosen ones.
 const STATUS_CALL = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/status-tables.js" --root . --areas <the chosen area numbers, comma-separated, e.g. 1,2,3,4,5,6,7,8>';
 const STATE_READ = /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/install\/stamp\.js" state \./;
-// The layer-table gate's code: its thin entry and the -command.mts the entry loads.
-const layerTableGate = (): string => ['guard-layer-table.js', 'guard-layer-table-command.mts']
-    .map((name) => fs.readFileSync(path.join(PLUGIN_DIR, 'hooks', name), 'utf8')).join('\n');
+// The layer-table gate's code: its thin entry, the -command.mts the entry loads, and the paste check it judges by.
+const layerTableGate = (): string => ['hooks/guard-layer-table.js', 'hooks/guard-layer-table-command.mts', '../scripts/layer-table/paste.mts']
+    .map((rel) => fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8')).join('\n');
 
 // The user's report of 2026-11-10: 'Stop suggesting gh during install or configure, user will select what to use on
 // its own'. The installer still accepts --forge-cli for a hand-run install; the walk never asks it.
@@ -631,15 +631,15 @@ test('every command that runs the installer runs the SEED, and names the shell s
 // capture skill's script, at a path this tree ships.
 test('PF1: status shows a plans row from the engine\'s list and check --all', () =>
 {
-    // Step 2 is one call (D3 lift): the row rules are status-tables-general-rows.mts', pinned by status-tables-general.test.mts; the calls are the effects file's.
+    // Step 2 is one call (D3 lift): the row rules are status-tables/general-rows.mts's, pinned by status-tables-general.test.mts; the calls are the effects file's.
     const status = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'status.md'), 'utf8');
     assert.ok(status.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/status-tables.js" --root . --areas general'), 'status runs the general area');
     const scripts = path.join(import.meta.dirname, '..', 'scripts');
-    const effects = fs.readFileSync(path.join(scripts, 'status-tables-general.mts'), 'utf8');
+    const effects = fs.readFileSync(path.join(scripts, 'status-tables', 'general.mts'), 'utf8');
     assert.match(effects, /'\.claude', 'hooks', 'plan-status\.js'/);
     assert.match(effects, /\[engine, 'list'\]/);
     assert.match(effects, /\[engine, 'check', '--all'\]/);
-    assert.match(fs.readFileSync(path.join(scripts, 'status-tables-general-constants.mts'), 'utf8'), /engine not installed - \/alfred-code:update copies it/);
+    assert.match(fs.readFileSync(path.join(scripts, 'status-tables', 'constants.mts'), 'utf8'), /engine not installed - \/alfred-code:update copies it/);
     assert.doesNotMatch(status, /CLAUDE_PLUGIN_ROOT[^`]*plan-status/, 'the project\'s copy, as the skills call it');
 });
 
@@ -648,7 +648,7 @@ test('status and validate run tools.js from a path this tree has', () => {
     const validate = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'validate.md'), 'utf8');
     // Step 4 is one call; status-tables (area 8) runs the tools.js order and modes calls.
     assert.ok(status.includes(STATUS_CALL), 'status runs status-tables');
-    assert.ok(fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables-report.mts'), 'utf8').includes("'stack/skills/capture-preferences/scripts/tools.js'"), 'status-tables runs tools.js order and modes');
+    assert.ok(fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables', 'report.mts'), 'utf8').includes("'stack/skills/capture-preferences/scripts/tools.js'"), 'status-tables runs tools.js order and modes');
     assert.ok(validate.includes('node "$TMP/repo/stack/skills/capture-preferences/scripts/tools.js" validate --project .'), 'validate runs tools.js validate');
     assert.ok(fs.existsSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js')));
 });
@@ -792,7 +792,7 @@ test('router, status and configure read the local stack keys at every scope, and
     const status = flat(cmdBody('status'));
     assert.match(status, /The stack's keys live in `\.claude\/settings\.local\.json` at every scope \(it wins over `settings\.json` key by key\)/);
     // Step 4 is one call; the stack view reads are the script's (the environment golden shows ALFRED_CODE_HOOKS_OFF from settings.local.json,
-    // the plugin-route hooks golden its `off (env)` row, status-tables-areas.mts `stackView`).
+    // the plugin-route hooks golden its `off (env)` row, status-tables/effects.mts `stackView`).
     assert.ok(status.includes(STATUS_CALL), 'status runs status-tables');
     const goldens = path.join(import.meta.dirname, '..', 'scripts', 'fixtures', 'command-scripts', 'goldens');
     assert.match(fs.readFileSync(path.join(goldens, 'plugin-route-status-environment.txt'), 'utf8'), /\| ALFRED_CODE_HOOKS_OFF \| instrument-tool-usage \(settings\.local\.json\)/);
@@ -818,21 +818,21 @@ test('status: read-only from the running plugin - stamp state, health columns, u
     // column and the plugin goldens, and the area calls into library-check.js, analyze-usage.js (--scope, --inventory, --turn-check-advice).
     assert.ok(status.includes(STATUS_CALL), 'status runs status-tables');
     assert.doesNotMatch(status, /claude mcp list/, 'status lists no MCP server since 2.10.1');
-    const areas = ['status-tables-areas.mts', 'status-tables-report.mts'].map((n) => fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', n), 'utf8')).join('\n');
+    const areas = ['areas.mts', 'report.mts'].map((n) => fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables', n), 'utf8')).join('\n');
     for (const call of ["'scripts/library-check.js'", "'scripts/analyze-usage.js', '--scope'", "'scripts/analyze-usage.js', '--inventory', '.claude'", "'scripts/analyze-usage.js', '--turn-check-advice', '.'"])
         assert.ok(areas.includes(call), `status-tables makes the call ${call}`);
     assert.match(flat(cmdBody('validate')), /At a workspace root the advisory covers the root and each child, each row carrying its `<rel>: `/);
     assert.match(f, /Presence, never the value: the script reads a secret key only through `stack\/hooks\/guard-secret-value\.js --presence`/);
-    // Step 2 is one call (D3 lift): the general table's rows are the script's, in status-tables-general-rows.mts.
+    // Step 2 is one call (D3 lift): the general table's rows are the script's, in status-tables/general-rows.mts.
     assert.ok(status.includes('--root . --areas general'), 'status runs the general area');
-    const rowsFile = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables-general-rows.mts'), 'utf8');
+    const rowsFile = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables', 'general-rows.mts'), 'utf8');
     for (const row of ['stack version (stamp)', 'running plugin', 'scope', 'docs root', 'initialised'])
         assert.ok(rowsFile.includes(`'${row}'`), `the general table has its ${row} row`);
     // Review finding 10: the transcript folder is derived by the analyzer from its own cwd, by Claude Code's rule - every
     // non-alphanumeric character a dash - and no body builds it with `pwd | sed` (Git Bash's `pwd` is not the native path
     // Claude Code names the folder from).
-    // Loaded here, after isolateHookSuite: the analyzer loads hook-prelude, which applies a project's variables on load.
-    const { sessionsDirOf } = await import('../scripts/analyze-usage-command.mts');
+    // Loaded here, after isolateHookSuite, as every module that reads a project is.
+    const { sessionsDirOf } = await import('../scripts/usage-scope.mts');
     for (const [sample, slug] of [['/Users/x/My Repo', '-Users-x-My-Repo'], ['C:\\work\\app.v2', 'C--work-app-v2'], ['/tmp/a_b-c', '-tmp-a-b-c']])
         assert.strictEqual(path.basename(sessionsDirOf(sample, '/acct')), slug, `the analyzer names ${sample}'s transcript folder by the rule`);
     for (const body of [status, cmdBody('validate')]) assert.ok(!/pwd \| sed/.test(body), 'no body derives the transcript folder in the shell');
@@ -1030,9 +1030,9 @@ test('the walk and status REPORT the derivation - they never restate what the in
     // stack's share of the floor, seats included, from the same script.
     const read = (name: string) => fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
     assert.match(installBody(), /scripts\/derive-state\.js" --selection "\$TMP\/selection\.txt" --source "\$TMP\/repo"/);
-    // Step 4 is one call; the floor line's own call to derive-state.js is status-tables-floor.mts's.
+    // Step 4 is one call; the floor line's own call to derive-state.js is status-tables/floor.mts's.
     assert.ok(read('status').includes(STATUS_CALL), 'status runs status-tables');
-    assert.ok(fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables-floor.mts'), 'utf8').includes("'scripts/derive-state.js', '--floor', '--plugins'"), 'status-tables takes the stack share from derive-state --floor');
+    assert.ok(fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables', 'floor.mts'), 'utf8').includes("'scripts/derive-state.js', '--floor', '--plugins'"), 'status-tables takes the stack share from derive-state --floor');
     assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'derive-state.js')), 'the script both cite ships in the snapshot');
 });
 

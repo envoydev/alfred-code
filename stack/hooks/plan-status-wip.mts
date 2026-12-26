@@ -1,12 +1,9 @@
-// The wip route's pure half (stack-auto-run plan, task 4): which paths a failed step's work moves to its wip branch, and
-// which files a plan card names. The effects - git, the start records, the branch record - are plan-status-wip-store.mts.
-// The permission-park shell rules and the commit gate import WIP_BRANCH_RE from here, never the reverse, since the plugin
-// route copies only the engines.
-import { PATH_ESCAPES, PATH_QUOTE_RE } from './plan-status-model.mts';
-import type { MovePlan, PathHashes, Task, TaskSnap } from './plan-status-model.mts';
-
-// A branch the stack makes for a failed step's work: `wip/` and one or more name parts of letters, digits, dot, dash.
-export const WIP_BRANCH_RE = /^wip\/[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
+// The wip route's pure half (stack-auto-run plan, task 4): which paths a failed step's work moves to its wip branch, what the plan's
+// other tasks hold of them, and which files a plan card names. The effects - git, the start records, the branch record - are
+// plan-status-wip-store.mts, and plan-status-wip-route.mts puts the two together.
+import { CARD_PATH_RE, FILES_LINE_RE, NESTED_ITEM_RE, PATH_ESCAPES, PATH_QUOTE_RE, SECRET_NAME_RE } from './plan-status-constants.mts';
+import type { Held, MovePlan, PathHashes, Peer, StartRecord, Status, Task, TaskSnap } from './plan-status-model.mts';
+import { cardOf } from './plan-status-plan.mts';
 
 // What a start record keeps of each task, and whether a task still reads as it was.
 export function snapOf(tasks: Task[]): Record<string, TaskSnap>
@@ -15,19 +12,9 @@ export function snapOf(tasks: Task[]): Record<string, TaskSnap>
     for (const t of tasks) out[t.id] = { status: t.status, startedAt: t.startedAt, doneAt: t.doneAt };
     return out;
 }
-export const sameSnap = (a: TaskSnap, b: TaskSnap): boolean => a.status === b.status && a.startedAt === b.startedAt && a.doneAt === b.doneAt;
+const sameSnap = (a: TaskSnap, b: TaskSnap): boolean => a.status === b.status && a.startedAt === b.startedAt && a.doneAt === b.doneAt;
 
-// A file that holds credentials, by its name alone (a short copy of the secret guard's by-name list: the engine is copied to a
-// project by itself and cannot import the guard). `start` never hashes one - `git hash-object -w` would leave its text as a loose
-// object in .git/objects - and `fail` never lists one to move, so no credential is committed to a wip branch. A dotenv template is no credential.
-const SECRET_NAME_RE = /(?:^|\/)(?:\.envrc|\.env(?:\.(?!(?:example|sample|template|dist)$)[^/]*)?|\.secrets|\.mcps-secrets|\.sensitive-data|\.netrc|_netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|\.vault-token|\.htpasswd|id_(?:rsa|dsa|ecdsa|ed25519)(?:_[\w-]+)?|credentials\.json|client_secrets?\.json|service[-_]?account[\w.-]*\.json|[^/]+\.(?:pem|key|ppk|p12|pfx|jks|keystore|kdbx))$/i;
 export const isSecretName = (rel: string): boolean => SECRET_NAME_RE.test(rel);
-
-const FILES_LINE_RE = /^\s*[-*]\s*files:[ \t]*(.*)$/i;
-const NESTED_ITEM_RE = /^\s{2,}[-*]\s+(.+)$/;
-// One path of a card's line, with the mark after it and the comma that leads to the next: a backticked one whole, else the words
-// up to the card's own mark, else one word.
-const CARD_PATH_RE = /^\s*(?:`([^`]+)`|`?([^`,\s]+(?: (?!- )[^`,\s]+)*?)(?=\s*\((?:create|modify)\b)|`?([^`,\s]+)`?)\s*(?:\([^)]*\))?\s*(,)?/;
 
 // A path in `now` and not in `start` moves. In both with another hash it moves and is mixed: the task changed text that was
 // dirty before it began. In `start` and not in `now` the task cleaned it, which is mixed too and moves nothing. An equal
@@ -92,7 +79,7 @@ export function cardPaths(card: string | null): string[]
 }
 
 // A moving path held by another task: the path is that task's own card path, or a path under a folder it names.
-export function heldBy(paths: string[], owners: Array<{ id: string; paths: string[] }>): Map<string, string>
+function heldBy(paths: string[], owners: Array<{ id: string; paths: string[] }>): Map<string, string>
 {
     const held = new Map<string, string>();
     for (const path of paths)
@@ -110,4 +97,44 @@ export function quotePath(path: string): string
     if (!PATH_QUOTE_RE.test(path)) return path;
     const body = [...path].map((ch) => PATH_ESCAPES[ch] ?? (PATH_QUOTE_RE.test(ch) ? escapeOf(ch) : ch)).join('');
     return `"${body}"`;
+}
+
+// What another task X of the plan holds, when this task T fails; `recordOf` gives X's own start record, `md` the plan's text for
+// the cards. T's start record snapshots every task. An X that still reads as
+// the snapshot says, and whose own record is no newer than T's (a restart writes a new one, a resume stamps `resumedAt`), did nothing since T began. If it was
+// done, failed or blocked then, it holds only a path its work left dirty at T's start, and its card holds nothing: the rest of the
+// tree is T's own work. A todo one holds the paths its card names. Every other X that ran - the snapshot differs, it is not in the
+// snapshot, or it was dropped since - holds each path it changed since its own start record. An overlapping X with no readable
+// record here cannot be told from T, so it is named in `unresolved` and no path is listed. An X that never started is skipped:
+// it holds the paths its card names, as a todo task does.
+// The times are minute-granular: a restart, a reopen or a resume in T's own start minute reads as quiet.
+export function heldPaths(status: Status, md: string, t: Task, now: PathHashes, start: StartRecord, recordOf: (id: string) => StartRecord | null): Held
+{
+    const owners = new Map<string, string[]>();
+    const unresolved: string[] = [];
+    const early = new Set<string>();
+    const others = status.tasks.filter((x) => x.id !== t.id);
+    const peers: Peer[] = others.map((x) => ({ id: x.id, now: { status: x.status, startedAt: x.startedAt, doneAt: x.doneAt }, droppedAt: null }));
+    for (const d of status.dropped) if (d.id !== t.id && !others.some((x) => x.id === d.id)) peers.push({ id: d.id, now: null, droppedAt: d.at });
+    for (const x of peers)
+    {
+        const was = start.tasks[x.id];
+        const rec = recordOf(x.id);
+        // a restart writes a new record, so a task whose record is newer than T's began again since
+        const restarted = rec !== null && (rec.at > start.at || (rec.resumedAt !== undefined && rec.resumedAt > start.at));
+        // a task dropped before T began is quiet; one dropped since is quiet where it was failed when T began
+        const quiet = !restarted && (x.now ? was !== undefined && sameSnap(was, x.now) : x.droppedAt !== null && (x.droppedAt <= start.at || was?.status === 'failed'));
+        if (quiet && was?.status === 'todo') continue;
+        if (quiet) early.add(x.id);
+        else if (!(x.now ? x.now.startedAt !== null : rec !== null || (was !== undefined && was.status !== 'todo'))) continue;
+        else if (!rec) { unresolved.push(x.id); continue; }
+        if (!rec) continue;
+        const paths = quiet ? Object.keys(start.dirty).filter((p) => p in now && rec.dirty[p] !== start.dirty[p]) : Object.keys(now).filter((p) => rec.dirty[p] !== now[p]);
+        for (const p of paths) owners.set(p, [...(owners.get(p) ?? []), x.id]);
+    }
+    const held = new Map<string, string>();
+    for (const [p, ids] of owners) held.set(p, ids.join(', '));
+    const cards = others.filter((x) => !early.has(x.id)).map((x) => ({ id: x.id, paths: cardPaths(x.card ?? cardOf(md, x.id)) }));
+    for (const [p, id] of heldBy(Object.keys(now), cards)) if (!held.has(p)) held.set(p, id);
+    return { held, unresolved };
 }

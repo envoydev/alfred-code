@@ -31,12 +31,19 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/guard-fresh-session-start-flow.mts': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/guard-fresh-session-start-hold.mts': { route: 4, critical: 0, routine: 0 },
   'stack/hooks/guard-protected-force-push-command.mts': { route: 0, critical: 1, routine: 0 },
-  'stack/hooks/guard-read-whole-file-command.mts': { route: 10, critical: 0, routine: 0 },
+  // The read guard's block sites follow its halves: the shell's seven and the Read tool's three.
+  'stack/hooks/guard-read-whole-file-shell.mts': { route: 7, critical: 0, routine: 0 },
+  'stack/hooks/guard-read-whole-file-read.mts': { route: 3, critical: 0, routine: 0 },
   'stack/hooks/guard-read-whole-file-rules.mts': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/guard-secret-value-command.mts': { route: 11, critical: 1, routine: 0 },
   'stack/hooks/guard-stop-contract-command.mts': { route: 4, critical: 0, routine: 0 },   // the fourth: the re-sent approval over an unshown diff, a second blind-ask deny that names its route (kg-findings D5.6, 4d0dc9407)
-  'stack/hooks/guard-unapproved-dispatch-command.mts': { route: 8, critical: 0, routine: 0 },   // the eighth: the seat of a plan whose approval a later message took back (branch review G3)
-  'stack/hooks/guard-ungated-commit-command.mts': { route: 19, critical: 2, routine: 0 },   // the nineteenth: a release the user's latest word refuses (rule J8); the seventeenth and eighteenth: a pull request the message refused, and a push the user's latest word refuses (branch review O1, R1);the fourteenth: the budget-spent refusal of a timed-out staged read (field-fixes W1.2); the fifteenth: refuseNoLayout, a copy of the gate with no layout.mts; the sixteenth: refuseBarred, the newest message against a commit a receipt would pass
+  // One route site hands on every refusal of its rules (refuseIf), the cap's and the approval's included: each is a Refusal that names its route.
+  'stack/hooks/guard-unapproved-dispatch-command.mts': { route: 1, critical: 0, routine: 0 },
+  // The commit gate's sites follow its parts: the timed-out git calls in block, the commit in command, what is published in publish, a wip branch in wip-push.
+  'stack/hooks/guard-ungated-commit-block.mts': { route: 3, critical: 0, routine: 0 },
+  'stack/hooks/guard-ungated-commit-command.mts': { route: 7, critical: 0, routine: 0 },
+  'stack/hooks/guard-ungated-commit-publish.mts': { route: 6, critical: 2, routine: 0 },
+  'stack/hooks/guard-ungated-commit-wip-push.mts': { route: 3, critical: 0, routine: 0 },
   // The one route site is the screen row's deny of typed text that is a critical command or a stored line.
   'stack/hooks/guard-web-command-command.mts': { route: 1, critical: 1, routine: 0 },
   'stack/hooks/guard-web-command.js': { route: 0, critical: 1, routine: 0 },
@@ -52,8 +59,8 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/shell-guards.js': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/file-guards.js': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/file-guards-command.mts': { route: 0, critical: 1, routine: 0 },
-  'stack/hooks/docs-session-seats.mts': { route: 1, critical: 0, routine: 0 },
-  'stack/hooks/preferences-session-command.mts': { route: 1, critical: 0, routine: 0 },
+  'stack/hooks/docs-session-block.mts': { route: 1, critical: 0, routine: 0 },
+  'stack/hooks/preferences-session-reply.mts': { route: 1, critical: 0, routine: 0 },
   'setup-plugin/hooks/guard-layer-table-command.mts': { route: 5, critical: 0, routine: 0 },
   'scripts/run-dir-gate/effects.mts': { route: 1, critical: 0, routine: 0 },
 };

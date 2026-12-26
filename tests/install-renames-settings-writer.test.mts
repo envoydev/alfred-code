@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { writeSettings } from '../scripts/install/settings.mts';
-import { RENAMED, skill, LOCAL_DENY } from './install-renames-fixture.mts';
+import { RENAMED, LOCAL_DENY } from './install-renames-fixture.mts';
 
 // ---------- the writer ----------
 

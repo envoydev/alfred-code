@@ -1,14 +1,12 @@
 // INVENTORY vs USE: what a session touched of the installed set.
 
-import fs from 'node:fs';
-import path from 'node:path';
-import { loadManifest } from '../install/manifest.mts';
-import { BRAND } from '../install/brand.mts';
+import { LAYER_LABEL } from './constants.mts';
 import { projectRelPath } from './doc-touch.mts';
-import { applySessionRoster, applySessionRules, byName, readHead, resolveInventory } from './inventory-disk.mts';
+import { applySessionRoster, applySessionRules, byName, hasStampCopy, houseBare, resolveInventory } from './inventory-disk.mts';
 import { loadMcpInventory, pluginReaches } from './plugins.mts';
 import { globToRe, headingFingerprint, paraDelta, paraFingerprint, skillBodyOf } from './text.mts';
 import type { AgentStats, Inventory, InventoryAcc, McpInv, NTs, PluginReg, SkillItem, Stats, UseRow, UseShape, Vintage, VintageRow } from './types.mts';
+import { readTextOrEmpty } from '../core/disk-reads.mts';
 
 export type InventoryUse = ReturnType<typeof finishInventoryUse>;
 
@@ -52,7 +50,7 @@ function buildVintage(inv: Inventory, main: Stats): Vintage {
     if (l.via === 'command' && !sourceOf(name) && !name.includes(':')) continue;
     const entry = sourceOf(name);
     const file = entry && entry.file ? entry.file : null;
-    const body = file ? skillBodyOf(readHead(file)) : '';
+    const body = file ? skillBodyOf(readTextOrEmpty(file)) : '';
     const cur = body ? { chars: body.length, headings: headingFingerprint(body), paras: paraFingerprint(body) } : null;
     const delta = cur ? cur.chars - l.chars : 0;
     // Paragraphs decide when both sides carry them; a body recorded without them falls back to the char tolerance.
@@ -86,7 +84,7 @@ function buildVintage(inv: Inventory, main: Stats): Vintage {
 function inventoryFor(acc: InventoryAcc, inventoryDir: string | null | undefined, main: Stats, bundleDir: string | null | undefined): { inv: Inventory; mcp: McpInv } {
   const cwd = main.cwd;
   // A folder only joins the key when it carries a stamp copy, so a native projects folder still resolves once per cwd.
-  const stampDir = bundleDir && fs.existsSync(path.join(bundleDir, 'context', BRAND.stamp)) ? bundleDir : '';
+  const stampDir = bundleDir && hasStampCopy(bundleDir) ? bundleDir : '';
   const key = `${inventoryDir || ''}|${cwd || ''}|${main.firstTs || ''}|${main.lastTs || ''}|${stampDir}`;
   let hit = acc.invCache.get(key);
   if (!hit) {
@@ -95,15 +93,6 @@ function inventoryFor(acc: InventoryAcc, inventoryDir: string | null | undefined
     acc.invCache.set(key, hit);
   }
   return { inv: applySessionRules(applySessionRoster(hit.inv, main, new Set((acc.plugins.list || []).map((p) => p.name))), main), mcp: hit.mcp };
-}
-
-// A stack item's name as the inventory keys it: the house plugin scope stripped (`alfred-code:task-solve`), and an
-// old name a release renamed read as its new one (manifest `renamed`).
-let houseRenamed: Record<string, string> | null = null;
-export function houseBare(name: unknown): string {
-  if (!houseRenamed) { const { renamed } = loadManifest(path.join(import.meta.dirname, '..', '..')); houseRenamed = { ...renamed.skills, ...renamed.agents }; }
-  const bare = String(name || '').replace(new RegExp(`^${BRAND.core}(?:-[a-z0-9-]+)?:`), '');
-  return Object.hasOwn(houseRenamed, bare) ? houseRenamed[bare] ?? bare : bare;
 }
 
 // 3.12 #5: a member of the scope no session was started in still has an install - read from its own `.claude` (the
@@ -341,8 +330,7 @@ function sessionUseRows(acc: InventoryAcc, inv: Inventory, main: Stats, agents: 
   for (const row of seen) row.sessionsUsed += 1;
 }
 
-const LAYER_LABEL = { skills: 'skills', agents: 'agents', rules: 'rules', plugins: 'plugins', mcps: 'MCP servers' };
-
+// The accumulator as the report's rows, one layer each, and the sources they were read from.
 export function finishInventoryUse(acc: InventoryAcc) {
   const shape = (row: UseRow): UseShape => ({
     name: row.name,

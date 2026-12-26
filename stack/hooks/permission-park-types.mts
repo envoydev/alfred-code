@@ -1,5 +1,9 @@
 // The permission-park hook's shapes. Nothing here runs.
 
+// A PermissionRequest payload as it arrives, no member checked, and the environment it is read with.
+export type Payload = Record<string, unknown>;
+export type Env = NodeJS.ProcessEnv;
+
 // What the decision says: nothing (the prompt shows as today), answer the prompt with an allow, or park the call.
 export type ParkVerdict = 'none' | 'allow' | 'park';
 
@@ -43,4 +47,13 @@ export interface FlagSpec
     long: readonly string[];
     cluster: RegExp;
     values: Readonly<Record<string, RegExp>>;
+}
+
+// One command of a shell call: its name as the reader gives it (no folder, lower case), its name as written, and its words.
+export interface Call
+{
+    name: string;
+    rawName: string;
+    argv: string[];
+    raw: string[];
 }

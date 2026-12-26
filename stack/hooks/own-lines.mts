@@ -2,10 +2,10 @@
 // session's Edit, MultiEdit and creating Write added and took out, and whether a diff changes nothing else.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import path from 'path';
-import type { TranscriptRow } from './discard-consent.mts';
+import type { TranscriptRow } from './discard-consent-types.mts';
 
 interface LineLists { added: string[]; removed: string[] }
-export interface ToolResult { isError: boolean; result: TranscriptRow['toolUseResult']; at: number }
+interface ToolResult { isError: boolean; result: TranscriptRow['toolUseResult']; at: number }
 interface LineCountMaps { added: Map<string, number>; removed: Map<string, number> }
 export interface OwnNet { added: Map<string, number>; removed: Map<string, number>; rawAdded?: Map<string, number>; rawRemoved?: Map<string, number> }
 

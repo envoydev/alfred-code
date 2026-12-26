@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as stamp from '../scripts/install/stamp-command.mts';
 import { seedRun, POSIX_ONLY, outAt, present, stepAt } from '../scripts/seed-sandbox.mts';
-import { COPY, stampOf, store, claude, lstat, statOf, tree, bare, type EnvVars } from './install-store-fixture.mts';
+import { COPY, stampOf, store, claude, lstat, statOf, tree, type EnvVars } from './install-store-fixture.mts';
 
 const UPDATE_ROUTES: [string, EnvVars, string][] = [['plugin', {}, 'library'], ['copy', COPY, 'copy']];
 // A settings file the run wrote: the keys this file reads.

@@ -5,54 +5,13 @@
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { TREE_ROW_RE } from './discard-consent.mts';
 import { isSecretName } from './plan-status-wip.mts';
-import { CD_LEAD_RE, isLink, madeBy, realOf, replayed, within } from './run-made-rows.mts';
-import type { Made, Op, Span } from './run-made-rows.mts';
+import { ALWAYS_ASK_RE, CD_LEAD_RE, CLEAN_ROW, CLOCK_SLACK_MS, CREDENTIAL_NAME_RE, DEADLINE_MS, DOUBLE_FORCE_RE, HOME_STARTS_RE, LOST_MAX, MORE_THAN_ONE_RE, MOVED_TREE_RE, PATH_KEYS, PLAIN_DISCARD_RE, RUN_MADE_OFF, SUBMODULES_RE, TRACKED_XY, TREE_ALWAYS_ASK_RE, UNTRACKED_XY, WRITER_TOOL_RE } from './run-made-constants.mts';
+import { asCheckedOut, attributesAsHead, committed, gitUntil, isAttributes, linkedTreeNow, modesKept, treePath } from './run-made-git.mts';
+import { isLink, madeBy, realOf, replayed, within } from './run-made-rows.mts';
+import type { GitIn, GuardPayload, Lost, Made, Run, Span, TreeLoss } from './run-made-types.mts';
 import { runOf } from './run-messages.mts';
-import type { GuardPayload, Run } from './run-messages.mts';
-
-const require = createRequire(import.meta.url);
-type Prelude = typeof import('./hook-prelude.mts');
-
-interface TreeLoss { kind: string; rows: string[]; cwd?: string | undefined }
-interface Lost { file: string; tracked: boolean }
-type GitIn = (cwd: string) => (argv: string[]) => string;
-
-// The result row follows what the call wrote; this covers a coarse file system clock.
-const CLOCK_SLACK_MS = 1000;
-// One deadline for every git call of one judged act, and the most one call takes of it.
-const DEADLINE_MS = 10000;
-const GIT_TIMEOUT_MS = 5000;
-// A discard that would lose more files than this is not read file by file: it asks.
-const LOST_MAX = 200;
-const DIFF_MAX_BYTES = 2 * 1024 * 1024;
-// What makes a command more than one plain call: a second command, a pipe, a redirect, a substitution or a group.
-const MORE_THAN_ONE_RE = /[;&|<>\n\r`$()]/;
-// A submodule may be told to show no change (`ignore=all`), so a discard that goes into submodules is not judged.
-const SUBMODULES_RE = /(?:^|[ \t])--rec[\w-]*|submodule\.recurse/;
-// A discard the run goes on with is a plain git or rm call: nothing may move the work tree it names, no doubled force.
-const PLAIN_DISCARD_RE = /^(?:git|rm)[ \t]/;
-const MOVED_TREE_RE = /--(?:git-dir|work-tree)|core\.worktree|GIT_[A-Z_]+=/;
-const DOUBLE_FORCE_RE = /(?:^|[ \t])-[a-zA-Z]*f[a-zA-Z]*f|(?:^|[ \t])(?:-[a-zA-Z]*f[a-zA-Z]*|--force)[ \t].*(?:^|[ \t])(?:-[a-zA-Z]*f|--force)/;
-const CLEAN_ROW = 'clean removes ';
-// A tracked file changed in the tree alone, or an untracked one: a staged version is a copy of its own.
-const TRACKED_XY = ' M';
-const UNTRACKED_XY = '??';
-// The tools whose whole content stands in the call: the only ones whose write goes on.
-const FILE_WRITE_TOOL_RE = /^(?:Write|Edit|MultiEdit|NotebookEdit)$/;
-const PATH_KEYS = ['file_path', 'notebook_path'];
-// A secret, a file that switches a guard or one that steers an agent: always an ask, whoever made the folder.
-const ALWAYS_ASK_RE = /(?:^|\/)(?:\.git(?:\/|$)|\.husky(?:\/|$)|\.mcp\.json$|\.claude\/(?:settings[^/]*\.json$|(?:hooks|plugins)(?:\/|$))|\.claude\.json$|(?:CLAUDE|CLAUDE\.local|AGENTS)\.md$|\.cursorrules$|\.alfred(?:\/|$)|\.(?:ssh|aws|gnupg|azure|kube|docker)(?:\/|$)|\.env(?:\.[^/]*)?$|[^/]*(?:secret|credential)[^/]*)/iu;
-// A file name that carries a key, a token, a password or a history.
-const CREDENTIAL_NAME_RE = /(?:(?:^|[._-])(?:tokens?|passwords?|passwd)(?:[._-]|$)|^auth\.json$|^hosts\.ya?ml$|\.tfstate(?:\.backup)?$|kubeconfig|keychain|history$|\.(?:pem|key|p12|pfx|jks|keystore|ppk)$|^id_(?:rsa|dsa|ecdsa|ed25519))/iu;
-// What runs by itself or steers an agent, in a run worktree and outside one.
-const TREE_ALWAYS_ASK_RE = /(?:^|\/)(?:\.git|\.cursor|\.claude|\.vscode|\.codex|\.gemini|\.githooks|\.circleci|\.github\/(?:workflows|actions|copilot-instructions\.md)|\.?lefthook(?:-local)?\.ya?ml|\.pre-commit-config\.yaml|\.gitlab-ci\.yml|Jenkinsfile|GEMINI\.md|\.windsurfrules)(?:\/|$)/iu;
-// Outside a worktree also: a shell or login file, and a folder the machine starts things from.
-const HOME_STARTS_RE = /(?:^|\/)(?:\.(?:zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile|gitconfig)$|[^/]*profile\.ps1$|(?:\.config\/(?:git|systemd|fish)|Library\/Launch(?:Agents|Daemons)|\.local\/bin|Start Menu\/Programs\/Startup|crontabs?|cron(?:\.[a-z]+)?)(?:\/|$))/iu;
-export const RUN_MADE_OFF = 'guard-run-made';
 
 function alwaysAsks(file: string): boolean
 {
@@ -80,22 +39,6 @@ function inSpan(real: string, span: Span | undefined): boolean
     catch { return false; }
 }
 
-// Whether git says the folder is the top of a linked worktree now, the one the call added: its `.git` file is no older and
-// no newer than that call.
-function linkedTreeNow(dir: string, span: Span, gitAt: GitIn): boolean
-{
-    try
-    {
-        if (isLink(dir)) return false;
-        const gitFile = fs.lstatSync(path.join(dir, '.git'));
-        if (!gitFile.isFile() || !(gitFile.mtimeMs >= span.from && gitFile.mtimeMs <= span.to + CLOCK_SLACK_MS)) return false;
-        const [top = '', gitDir = '', common = ''] = gitAt(dir)(['rev-parse', '--show-toplevel', '--git-dir', '--git-common-dir']).split(/\r?\n/);
-        const real = realOf(dir);
-        return real !== null && top !== '' && common !== '' && realOf(top) === real && realOf(path.resolve(dir, gitDir)) !== realOf(path.resolve(dir, common));
-    }
-    catch { return false; }
-}
-
 // The run's worktrees git has been asked about, by their recorded path.
 const linked = new WeakMap<Made, Map<string, boolean>>();
 // The worktree the run added that holds the path - in the worktree itself, never in a repository inside it or in one of
@@ -107,7 +50,7 @@ function inRunTree(real: string, made: Made, gitAt: GitIn): { tree: string; span
     for (const [dir, span] of made.trees)
     {
         const tree = realOf(dir);
-        if (tree === null || !within(real, tree) || TREE_ALWAYS_ASK_RE.test(path.relative(tree, real).replace(/\\/g, '/'))) continue;
+        if (tree === null || !within(real, tree) || TREE_ALWAYS_ASK_RE.test(treePath(tree, real))) continue;
         const isLinked = known.get(dir) ?? linkedTreeNow(dir, span, gitAt);
         known.set(dir, isLinked);
         let at = real;
@@ -117,60 +60,8 @@ function inRunTree(real: string, made: Made, gitAt: GitIn): { tree: string; span
     return null;
 }
 
-// git's own copy of a file of the worktree, else null: as git holds it, or (`--filters`) as git checks it out.
-function committed(tree: string, real: string, gitAt: GitIn, as: 'blob' | '--filters' = 'blob'): string | null
-{
-    try { return gitAt(tree)([...NO_DRIVER, 'cat-file', as, `HEAD:${path.relative(tree, real).replace(/\\/g, '/')}`]); }
-    catch { return null; }
-}
-
 // Whether a call came after a message: by the clock and by place in the file, both.
 const newer = (call: { from: number; place: number }, at: number, place: number): boolean => call.from > at && call.place > place;
-
-const withCrlf = (text: string): string => text.replace(/\n/g, '\r\n');
-
-// git prints `unspecified` and `unset` both for no filter and for a driver a project gave that name, so no program is
-// left to a driver of either name. An empty command is no filter.
-const NO_DRIVER = ['unspecified', 'unset'].flatMap((name) => ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.${name}.${key}=`]));
-
-// Whether git names no filter for any of the paths. `cat-file --filters` and a status run a filter's program, and a
-// guard starts no command a project chooses.
-function unfiltered(tree: string, files: string[], gitAt: GitIn): boolean
-{
-    const rels = files.map((file) => path.relative(tree, file).replace(/\\/g, '/'));
-    const row = gitAt(tree)(['check-attr', '-z', 'filter', '--', ...rels]).split('\0');
-    return row.length === rels.length * 3 + 1 &&
-        rels.every((rel, i) => row[i * 3] === rel && row[i * 3 + 1] === 'filter' && (row[i * 3 + 2] === 'unspecified' || row[i * 3 + 2] === 'unset'));
-}
-
-// An attributes file, by any case: a case-blind disk opens `.GITATTRIBUTES` as this one.
-const isAttributes = (file: string): boolean => file.toLowerCase().endsWith('.gitattributes');
-// Whether git's status names no attributes file, in any folder: untracked and ignored ones count. An ignored folder is
-// listed by its own name and holds none of the project's.
-function attributesAsHead(tree: string, gitAt: GitIn): boolean
-{
-    // The status reads a rewritten attributes file through its clean filter: with one named on the root's file, or on a
-    // tracked one in any folder, none runs. `ls-files` starts no filter.
-    const spec = ':(top,glob,icase)**/.gitattributes';
-    const tracked = gitAt(tree)(['ls-files', '-z', '--', spec]).split('\0').filter(Boolean);
-    const named = [...new Set(['.gitattributes', ...tracked])].map((rel) => path.join(tree, rel));
-    if (!unfiltered(tree, named, gitAt)) return false;
-    const rows = gitAt(tree)([...NO_DRIVER, 'status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching', '--', spec]);
-    return !rows.split('\0').some(isAttributes);
-}
-
-// Git for Windows ships core.autocrlf=true: git checks a tracked file out with CRLF, while the run's calls carry LF. The
-// file is read against the replay in CRLF only where git itself turns this path's LF copy into CRLF on checkout - else
-// the CRLF is a change somebody made. What a Write over a file leaves on disk is not known here, so such a file asks.
-// `steady` says the attributes that answer for git are not among what the act may lose: a discard reads other ones then.
-function asCheckedOut(held: Buffer, text: string, ops: Op[], tree: string, real: string, gitAt: GitIn, steady: () => boolean): boolean
-{
-    if (text.includes('\r') || ops.some((op) => op.tool === 'Write')) return false;
-    const blob = committed(tree, real, gitAt);
-    // A copy with no line end shows no conversion.
-    if (blob === null || blob.includes('\r') || !blob.includes('\n')) return false;
-    return unfiltered(tree, [real], gitAt) && steady() && committed(tree, real, gitAt, '--filters') === withCrlf(blob) && held.equals(Buffer.from(withCrlf(text), 'utf8'));
-}
 
 // Whether the file holds, to the character, what the run's calls since `since` leave: replayed over git's copy in a run
 // worktree, or over the Write that created it. In a worktree, a file git checked out with CRLF counts in CRLF.
@@ -182,19 +73,6 @@ function onlyTheRuns(real: string, made: Made, tree: string | null, gitAt: GitIn
     const held = fs.readFileSync(real);
     return held.equals(Buffer.from(text, 'utf8')) || (tree !== null && asCheckedOut(held, text, ops, tree, real, gitAt, steady));
 }
-
-// These change what a pathspec matches: with one set, the status and diff reads here would list nothing or another set.
-const PATHSPEC_ENV_RE = /^GIT_(?:LITERAL|GLOB|NOGLOB|ICASE)_PATHSPECS$/i;
-
-// git until `until`: past it a call throws, so the act asks.
-const gitUntil = (until: number): GitIn => (cwd) => (argv) =>
-{
-    const left = until - Date.now();
-    if (left <= 0) throw new Error('past the deadline');
-    const prelude = require('./hook-prelude.mts') as Prelude;
-    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !PATHSPEC_ENV_RE.test(key)));
-    return execFileSync(...prelude.gitSafe(argv, { cwd, env, timeout: Math.min(left, GIT_TIMEOUT_MS), killSignal: 'SIGKILL', maxBuffer: DIFF_MAX_BYTES, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })).toString();
-};
 
 // Whether a create or an edit of this path is the run's. In a worktree it added after the user's newest message: a new
 // file, or one that holds only what git and the run's own calls put there. Outside: a file it created, alone changed and
@@ -239,13 +117,6 @@ function lostFiles(losses: TreeLoss[], topOf: (cwd: string) => string): Lost[] |
     return files.length ? files : null;
 }
 
-// Whether the tracked files of one worktree kept their mode: a `chmod` is the user's as much as a line is.
-function modesKept(tree: string, names: string[], gitIn: GitIn): boolean
-{
-    const rows = gitIn(tree)(['diff', '--raw', '--no-renames', '--no-ext-diff', 'HEAD', '--', ...names.map((name) => `:(top)${name}`)]).split('\n').filter(Boolean);
-    return rows.length === names.length && rows.every((row) => { const [was, is] = row.slice(1).split(' '); return was === is; });
-}
-
 // Whether a plain call discards only the run's own work in worktrees it added: every call that made a lost file's content
 // newer than the user's newest message, a go-ahead included, what git already holds aside, and nothing else in it. A
 // stash never does. `until` bounds its git calls, with a removal check's own deadline where there is one. Never throws.
@@ -270,7 +141,7 @@ export function runMadeDiscard(payload: GuardPayload, losses: TreeLoss[], single
             const wrote = real === null ? undefined : made.wrote.get(real);
             if (real === null || !found || !wrote || !newer(wrote, run.seenAt, run.seenPlace) || !inSpan(real, wrote)) return false;
             if (!onlyTheRuns(real, made, lost.tracked ? found.tree : null, gitAt, attributesStay, run.seenAt, run.seenPlace)) return false;
-            if (lost.tracked) tracked.set(found.tree, [...tracked.get(found.tree) ?? [], path.relative(found.tree, real).replace(/\\/g, '/')]);
+            if (lost.tracked) tracked.set(found.tree, [...tracked.get(found.tree) ?? [], treePath(found.tree, real)]);
         }
         return [...tracked].every(([tree, names]) => modesKept(tree, names, gitAt));
     }
@@ -282,7 +153,7 @@ function fileToolCall(payload: GuardPayload): boolean
 {
     const input = (payload.tool_input ?? {}) as Record<string, unknown>;
     if (PATH_KEYS.every((key) => input[key] !== undefined)) return false;
-    return FILE_WRITE_TOOL_RE.test(String(payload.tool_name ?? '')) && !PATH_KEYS.some((key) => String(input[key] ?? '').split(/[\\/]/).includes('..'));
+    return WRITER_TOOL_RE.test(String(payload.tool_name ?? '')) && !PATH_KEYS.some((key) => String(input[key] ?? '').split(/[\\/]/).includes('..'));
 }
 
 // Whether a create or an edit of this target may run unasked. The caller says what the act is; a delete never comes here.

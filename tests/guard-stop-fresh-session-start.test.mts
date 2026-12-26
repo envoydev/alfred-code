@@ -161,15 +161,16 @@ test(`the permission line fails soft: with its ${label} absent the guard still a
   assert.doesNotMatch(ctxOf(start), /Permissions/, 'the line is left out');
 });
 
-// Both flat siblings are carried to a copy-route install and to lint's engine list: a sibling left out of either list is a file the
+// Both flat siblings are carried to a copy-route install and to lint's list of copied files, which reads the installer's: a sibling left out is a file the
 // copy route never writes, which the soft load above would hide.
 test('HOOK_MODULES and lint carry both permission-line siblings', async () => {
   const { HOOK_MODULES } = await import('../scripts/install/alfred-code-command.mts');
-  const lint = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'lint-skills.mts'), 'utf8');
+  const { copiedHookFiles } = await import('../scripts/lint-hooks-entry/effects.mts');
+  const listed = copiedHookFiles();
   const siblings = fs.readdirSync(HOOKS).filter((name) => name.startsWith('guard-fresh-session-start-') && name.endsWith('.mts'));
   assert.deepStrictEqual(siblings.filter((n) => n.includes('permissions')).sort(), [...NO_CONSTANTS, ...NO_MODULE].sort());
   for (const name of siblings) {
     assert.ok(HOOK_MODULES.includes(name), `HOOK_MODULES lacks ${name}`);
-    assert.ok(lint.includes(`'${name}'`), `lint's engine list lacks ${name}`);
+    assert.ok(listed.has(name), `lint's list of copied hook files lacks ${name}`);
   }
 });

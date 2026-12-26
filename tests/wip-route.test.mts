@@ -370,3 +370,18 @@ test("another plan's document is no work of a failing task: it is not listed and
     assert.ok(!git(w, 'show', '--name-only', '--format=', 'wip/demo-t1').includes('other.md'), 'and not on the wip branch');
     assert.ok(fs.existsSync(path.join(w.dir, tmpFile)), 'the temp file stays in the tree');
 });
+
+// GIT_TRACE writes a line for each git the engine starts: the listing of a repository of many files is the slow one.
+test('a fail with a wip branch lists the changed paths of the tree once', () =>
+{
+    const w = repo();
+    startTask(w, '1');
+    put(w, 'a.txt', body('task one'));
+    const trace = path.join(TMP, 'git-trace.txt');
+    const r = spawnSync(process.execPath, [ENGINE, 'fail', '--plan', 'demo', '--task', '1', '--wip-branch', 'wip/demo-t1'], { cwd: w.dir, input: `why: ${NOTE}\n`, encoding: 'utf8',
+        env: { ...testGitEnv(), CLAUDE_PROJECT_DIR: w.dir, CLAUDE_CODE_SESSION_ID: AWAY, GIT_TRACE: trace } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^move: a\.txt$/m);
+    const listings = fs.readFileSync(trace, 'utf8').split('\n').filter((line) => /built-in: git status --porcelain/.test(line));
+    assert.strictEqual(listings.length, 1, listings.join('\n'));
+});

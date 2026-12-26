@@ -4,24 +4,13 @@
 import path from 'node:path';
 import { blankHeredocs, commandWords, heredocsOf, type CommandWord } from './shell-writes.mts';
 import {
-    COMMAND_MAX, FIND_BAD_FLAGS, GIT_READS, GLOB_CHARS, HELPERS, LINE_JOIN, NAME_PREFIX_OK, NODE_TEST_FLAG, NODE_TEST_NAME_FLAG,
-    NODE_TEST_REPORTER_FLAG, OUTWARD_RE, PATHS_FLAG, PLAN_FLAG, PREFIX_ASSIGN, QUOTED_SPAN, READ_VERBS, RECEIPT_TAIL, DIFF_FLAGS, GREP_FLAGS, RG_FLAGS, SCRIPT_NAMES, SCRIPT_PREFIXES,
-    SHELL_BAD_CHARS, SKILLS_UNDER_ROOT, TEE_WORD, EXIT_STATUS, NULL_REDIRECT, COMMAND_SPLIT, DELETE_PART, OPERAND, UNREADABLE_PATH,
+    COMMAND_MAX, COMMAND_SPLIT, DELETE_PART, DIFF_FLAGS, ENDS_AS_FOLDER, EXIT_STATUS, FIND_BAD_FLAGS, FOLD_DEFAULT, GIT_READS, GLOB_CHARS, GREP_FLAGS, HELPERS, LINE_JOIN,
+    NAME_PREFIX_OK, NODE_TEST_FLAG, NODE_TEST_NAME_FLAG, NODE_TEST_REPORTER_FLAG, NULL_REDIRECT, OPERAND, OUTWARD_RE, PATHS_FLAG, PATH_MARK, PLAN_FLAG, PREFIX_ASSIGN, QUOTED_SPAN,
+    QUOTE_MARK, READ_VERBS, RECEIPT_TAIL, RG_FLAGS, SCRIPT_NAMES, SCRIPT_PREFIXES, SHELL_BAD_CHARS, SKILLS_UNDER_ROOT, TEE_WORD, TEST_GLOB_BAD_CHARS, UNREADABLE_PATH,
 } from './permission-park-constants.mts';
 import { badGitFlag, wipName } from './permission-park-git.mts';
-import { below, FOLD_DEFAULT, partsOf, readTargetOk, within } from './permission-park-paths.mts';
-import type { FlagSpec, ParkFacts } from './permission-park-types.mts';
-
-// One command of the call: its name as the reader gives it (no folder, lower case), its name as written, and its words.
-interface Call
-{
-    name: string;
-    rawName: string;
-    argv: string[];
-    raw: string[];
-}
-
-const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+import { below, partsOf, readTargetOk, within } from './permission-park-paths.mts';
+import type { Call, FlagSpec, ParkFacts } from './permission-park-types.mts';
 
 // Whether a package script may run unattended: a build, test or lint name, present, and no body of it, its `pre` or its
 // `post` names an outward word.
@@ -32,10 +21,10 @@ export function scriptAllowed(name: string, scripts: Record<string, string> | nu
         if (!scripts || typeof name !== 'string' || !name) return false;
         const prefixed = SCRIPT_PREFIXES.some((p) => name.startsWith(p) && name.length > p.length);
         if (!SCRIPT_NAMES.includes(name) && !prefixed) return false;
-        if (!hasOwn(scripts, name) || typeof scripts[name] !== 'string') return false;
+        if (!Object.hasOwn(scripts, name) || typeof scripts[name] !== 'string') return false;
         for (const key of [name, `pre${name}`, `post${name}`])
         {
-            if (!hasOwn(scripts, key)) continue;
+            if (!Object.hasOwn(scripts, key)) continue;
             const body = scripts[key];
             if (typeof body !== 'string' || OUTWARD_RE.test(body)) return false;
         }
@@ -67,7 +56,7 @@ function operandsOk(argv: string[], raw: string[], f: ParkFacts, fold: boolean, 
         if (!ended && value === '--') { ended = true; continue; }
         if (!ended && value.length > 1 && value.startsWith('-'))
         {
-            if (/[\\/~]/.test(value)) return false;
+            if (PATH_MARK.test(value)) return false;
             const eq = value.indexOf('=');
             if (eq < 0 && !value.startsWith('--') && value.includes('.')) return false;
             if (eq >= 0 && value.slice(eq + 1) && !pathWordOk(value.slice(eq + 1), f, fold)) return false;
@@ -91,46 +80,31 @@ function flagsOk(argv: string[], spec: FlagSpec): boolean
         if (a === '--') return true;
         if (a.length < 2 || !a.startsWith('-')) continue;
         if (spec.long.includes(a) || spec.cluster.test(a)) continue;
-        const value = hasOwn(spec.values, a) ? spec.values[a] : undefined;
+        const value = Object.hasOwn(spec.values, a) ? spec.values[a] : undefined;
         if (value) { if (!value.test(argv[++i] ?? '')) return false; continue; }
         return false;
     }
     return true;
 }
 
-// Whether no word that is no flag names a folder (the facts say which): a search or a compare of a folder walks it.
-function noFolder(argv: string[], f: ParkFacts): boolean
+// The words of a call that are no flag, an empty one left out.
+function operandWords(argv: string[]): string[]
 {
-    let ended = false;
-    for (const a of argv)
-    {
-        if (!ended && a === '--') { ended = true; continue; }
-        if (!ended && a.length > 1 && a.startsWith('-')) continue;
-        if (a === '') continue;
-        if (typeof f.isDir !== 'function' || f.isDir(path.resolve(f.cwd, a)) !== false) return false;
-    }
-    return true;
+    const end = argv.indexOf('--');
+    return argv.filter((a, i) => a !== '' && i !== end && ((end >= 0 && i > end) || a.length < 2 || !a.startsWith('-')));
 }
 
-// Whether no word that is no flag names a folder with a dot part (`.claude`, `.alfred`): rg skips hidden names it finds in a
-// walk, but searches in full a folder it is handed, settings and secrets files included.
-function noHiddenFolder(argv: string[], f: ParkFacts, fold: boolean): boolean
+// Whether no such word names a folder (the facts say which): a search or a compare of a folder walks it.
+const noFolder = (argv: string[], f: ParkFacts): boolean => operandWords(argv).every((a) => typeof f.isDir === 'function' && f.isDir(path.resolve(f.cwd, a)) === false);
+
+// Whether no such word names a folder with a dot part (`.claude`, `.alfred`): rg skips hidden names it finds in a walk, but searches
+// in full a folder it is handed, settings and secrets files included.
+const noHiddenFolder = (argv: string[], f: ParkFacts, fold: boolean): boolean => operandWords(argv).every((a) =>
 {
-    let ended = false;
-    for (const a of argv)
-    {
-        if (!ended && a === '--') { ended = true; continue; }
-        if (!ended && a.length > 1 && a.startsWith('-')) continue;
-        if (a === '') continue;
-        const abs = path.resolve(f.cwd, a);
-        if (typeof f.isDir !== 'function' || f.isDir(abs) !== false)
-        {
-            const hidden = [abs, f.real(abs)].some((p) => (below(f.root, p, fold) ?? []).some((part) => part.startsWith('.')));
-            if (typeof f.isDir !== 'function' || hidden) return false;
-        }
-    }
-    return true;
-}
+    if (typeof f.isDir !== 'function') return false;
+    const abs = path.resolve(f.cwd, a);
+    return f.isDir(abs) === false || ![abs, f.real(abs)].some((p) => (below(f.root, p, fold) ?? []).some((part) => part.startsWith('.')));
+});
 
 // ls, cat, head, tail, wc, find: names or a file's own text, with the flags that run a command refused. grep and diff
 // read files only: their flags are an allow list and no operand is a folder. rg walks a folder by its allow list's rules.
@@ -147,7 +121,7 @@ function readVerbOk(c: Call, f: ParkFacts, fold: boolean): boolean
 // What `git add` and `git restore --staged` take: a file path, never a folder, a dot, a flag or a pathspec the shell or git widens.
 function addPathOk(value: string, f: ParkFacts, fold: boolean): boolean
 {
-    if (!value || value.startsWith('-') || /[\\/]$/.test(value) || partsOf(value).every((p) => p === '.' || p === '..')) return false;
+    if (!value || value.startsWith('-') || ENDS_AS_FOLDER.test(value) || partsOf(value).every((p) => p === '.' || p === '..')) return false;
     const abs = path.resolve(f.cwd, value);
     if (!readTargetOk(abs, f, fold)) return false;
     return typeof f.isDir === 'function' && f.isDir(abs) === false;
@@ -222,7 +196,7 @@ function scriptRunOk(c: Call, f: ParkFacts, fold: boolean): boolean
 // pattern (`@(.alfred)/@(.secrets)`) that names a folder the check never read.
 function testGlobOk(value: string): boolean
 {
-    if (/[{()]/.test(value)) return false;
+    if (TEST_GLOB_BAD_CHARS.test(value)) return false;
     if (!GLOB_CHARS.test(value)) return true;
     return partsOf(value).every((seg) => !seg.startsWith('.') && !GLOB_CHARS.test(seg.charAt(0)));
 }
@@ -311,7 +285,7 @@ function callOf(w: CommandWord, text: string): Call | null
 // its tokens. `$?` is blanked inside a double quote only: there it is part of one word, and the word's shape does not decide the verdict.
 export function blankNullRedirects(text: string): string
 {
-    if (/['"\\]/.test(text.replace(QUOTED_SPAN, ''))) return text;
+    if (QUOTE_MARK.test(text.replace(QUOTED_SPAN, ''))) return text;
     const spaces = (match: string, lead: string): string => lead + ' '.repeat(match.length - lead.length);
     // `$?` is blanked only inside a double quote, where it stays part of one word. An unquoted one is a word of its own (`0`, `1`): it keeps its `$` and parks.
     const status = text.replace(QUOTED_SPAN, (span) => (span.startsWith('"') ? span.replace(EXIT_STATUS, spaces) : span));

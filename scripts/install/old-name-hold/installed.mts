@@ -2,9 +2,7 @@
 // manifest's picks and the hook engines and modules). Pure - names in, paths out: { files } match exactly, { prefixes }
 // match the start of a path.
 import { SETTINGS_DIR, STACK_RULE_PREFIX, STACK_OWN_FILES } from './constants.mts';
-
-interface InstalledLists { hooks?: string[]; engines?: string[]; modules?: string[]; skills?: string[]; agents?: string[]; rules?: string[] }
-export interface InstalledPaths { files: string[]; prefixes: string[] }
+import type { InstalledLists, InstalledPaths } from './types.mts';
 
 export function installedPaths({ hooks = [], engines = [], modules = [], skills = [], agents = [], rules = [] }: InstalledLists): InstalledPaths
 {

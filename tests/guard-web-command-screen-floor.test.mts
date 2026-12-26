@@ -135,6 +135,14 @@ test('the spelled-out MCP shell name pattern equals the constants', () =>
     assert.strictEqual(inline, String(constants.MCP_SHELL_TOOL));
 });
 
+test('the spelled-out payload field patterns equal the constants', () =>
+{
+    const source = fs.readFileSync(path.join(HOOKS, 'guard-web-command-command.mts'), 'utf8');
+    const fields = { RAW_EVENT: constants.EVENT_FIELD, RAW_TOOL: constants.TOOL_FIELD, RAW_SESSION: constants.SESSION_FIELD, RAW_AGENT: constants.AGENT_FIELD };
+    for (const [name, field] of Object.entries(fields))
+        assert.strictEqual(new RegExp(`const ${name} = (/.+/);`).exec(source)?.[1], String(field), name);
+});
+
 test('the desktop tools fail closed when the constants do not load', () =>
 {
     const dir = project();

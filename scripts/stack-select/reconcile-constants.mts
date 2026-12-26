@@ -7,12 +7,6 @@ export const RECONCILE_FILE_FLAGS = {
     installed: '--reconcile-installed',
 } as const;
 
-export const RECONCILE_LAYERS = ['rules', 'agents', 'skills', 'hooks', 'mcps', 'plugins'] as const;
-
-/** The audit lines' category word to the layer it belongs to. */
-export const CATEGORY_LAYER = { rule: 'rules', agent: 'agents', skill: 'skills', hook: 'hooks', mcp: 'mcps', plugin: 'plugins' } as const;
-export const LAYER_CATEGORY = { rules: 'rule', agents: 'agent', skills: 'skill', hooks: 'hook', mcps: 'mcp', plugins: 'plugin' } as const;
-
 export const STATE = { redundant: 'REDUNDANT', missing: 'MISSING', disabled: 'DISABLED', yours: 'MISSING (yours)' } as const;
 
 /** The layers whose MISSING rows can be a user's own copy of the same name, and the `own_copies` kind each reads. */
@@ -31,5 +25,4 @@ export const UNWIRE_MATCHER_SUFFIX = /::.*$/;
 export const DISABLED_REASON = 'installed but disabled for this project';
 export const CLAUDE_HUD = 'claude-hud';
 export const CLAUDE_HUD_ADVISORY = 'advisory: claude-hud is not active - an optional pick, kept off; /alfred-code:configure adds it';
-export const TRUNCATION_NOTE = 'if fewer rows are visible above, the render was truncated: re-paste it verbatim';
 export const HEADER_CELLS = { number: '#', state: 'state', reason: 'reason' } as const;

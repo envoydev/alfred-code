@@ -11,6 +11,7 @@ import * as rt from '../scripts/install/runtime.mts';
 import { seedRun, POSIX_ONLY, updateInstalled, plantSharedInstall } from '../scripts/seed-sandbox.mts';
 import { OFF_KEY, BY_KEY, SELECTION, PLUGINS, COPY_ROUTE, TYPED, STACK_OFF, PART, readJson, localFile, sharedFile, hookFile, wiresHook, writeKey, keyAt, hasKey, selectionWiring, bareInstall } from '../scripts/hooks-off-sandbox.mts';
 import { KEPT_NO_STAMP_LINE, guardBackLine, sharedOffLine } from '../scripts/install/hooks-off-constants.mts';
+import { dropStaleRetired } from '../scripts/install/plugins-command.mts';
 import type { SettingsFile } from '../scripts/hooks-off-sandbox.mts';
 
 const require = createRequire(import.meta.url);
@@ -20,8 +21,8 @@ interface HookRun extends HookState { wholeCopy: boolean; partCopy: boolean; who
 // install/settings.mts has inferred types that do not hold here (a default of `[]` reads as `never[]`): the members this file uses.
 interface SettingsApi
 {
-    dropEmptySharedSettings(input: { file: string; tracked: () => boolean; log?: () => void; note?: (message: string) => void }): boolean;
-    applyMcpDeny(input: { file: string; lift: string[] }): void;
+    dropEmptySharedSettings(input: { file: string; tracked: () => boolean; log?: (message: string) => void; note?: (message: string) => void }): boolean;
+    applyMcpDeny(input: { file: string; lift: string[]; log?: (message: string) => void; note?: (message: string) => void }): { added: string[]; lifted: string[] } | null;
     beginRun(): void;
 }
 type EnvMap = Record<string, string>;
@@ -371,6 +372,22 @@ test('update over a settings.json install: a key of the user\'s own keeps settin
     assert.ok(!r.out.includes('settings.json removed'), r.out);
 });
 
+// A dotfiles folder can hold the file: the link is the person's, whatever the file behind it holds.
+test('update over a settings.json install behind a link: the emptied file stays, the link too, and one line says so', POSIX_ONLY, () =>
+{
+    let target = '';
+    const r = updateOverSharedInstall({ prepareAfterInstall: (repo) =>
+    {
+        target = path.join(repo, 'dotfiles-settings.json');
+        fs.renameSync(sharedFile(repo), target);
+        fs.symlinkSync(target, sharedFile(repo));
+    } });
+    assert.strictEqual(r.exists, true, 'the link is there and leads to its file');
+    assert.deepStrictEqual(r.shared, {}, 'the stack\'s rows left the file behind it');
+    assert.strictEqual(r.out.split('\n').filter((line) => line.includes('settings.json: kept - it holds nothing, but it is a link')).length, 1, r.out);
+    assert.ok(!r.out.includes('settings.json removed'), r.out);
+});
+
 test('update with a git-tracked settings.json of {} the run did not change: it stays, and one line names it', POSIX_ONLY, () =>
 {
     const { result } = seedRun(['install'], SELECTION, { plugins: PLUGINS, inspect: (repo) =>
@@ -445,4 +462,102 @@ test('dropEmptySharedSettings: a write of an earlier run in the same process is 
         assert.ok(fs.existsSync(file));
     }
     finally { fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+// A teammate committed a settings.json that held only the key of a plugin the stack has retired since.
+test('dropStaleRetired: a tracked settings.json it empties is this run\'s change, so the end-of-run check removes it', () =>
+{
+    const settings = require('../scripts/install/settings.mts') as SettingsApi;
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-shared-'));
+    const file = path.join(folder, 'settings.json');
+    try
+    {
+        settings.beginRun();
+        fs.writeFileSync(file, JSON.stringify({ enabledPlugins: { 'alfred-navigation@envoydev': true } }));
+        const retiredRows = [{ name: 'alfred-navigation', retiredIn: '2.10.1', addBack: 'claude mcp add-json --scope project alfred-navigation {}' }];
+        assert.deepStrictEqual(dropStaleRetired({ rows: [], retiredRows, market: 'envoydev', claudeDir: folder }), ['alfred-navigation@envoydev']);
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {}, 'the run itself left the {}');
+        assert.strictEqual(settings.dropEmptySharedSettings({ file, tracked: () => true }), true, 'a tracked {} this run wrote goes');
+        assert.ok(!fs.existsSync(file));
+    }
+    finally { fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+const RETIRED_KEY = 'alfred-navigation@envoydev';
+const RETIRED_ROWS = [{ name: 'alfred-navigation', retiredIn: '2.10.1', addBack: 'claude mcp add-json --scope project alfred-navigation {}' }];
+const READ_ONLY = { skip: process.platform === 'win32' || process.getuid?.() === 0 };
+
+// The settings folder of one case: settings.json holding `data`, and what the calls said.
+function settingsCase(data: unknown, run: (at: { folder: string; file: string; logs: string[]; notes: string[]; said: { log: (m: string) => void; note: (m: string) => void } }) => void): void
+{
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-write-'));
+    const file = path.join(folder, 'settings.json');
+    const logs: string[] = [];
+    const notes: string[] = [];
+    try
+    {
+        fs.writeFileSync(file, JSON.stringify(data));
+        run({ folder, file, logs, notes, said: { log: (m) => { logs.push(m); }, note: (m) => { notes.push(m); } } });
+    }
+    finally { fs.rmSync(folder, { recursive: true, force: true }); }
+}
+
+test('dropStaleRetired: a key of the user\'s own beside the retired one stays, and the file with it', () => settingsCase({ enabledPlugins: { [RETIRED_KEY]: true, 'mine@elsewhere': true } }, ({ folder, file, said }) =>
+{
+    const settings = require('../scripts/install/settings.mts') as SettingsApi;
+    assert.deepStrictEqual(dropStaleRetired({ rows: [], retiredRows: RETIRED_ROWS, market: 'envoydev', claudeDir: folder, ...said }), [RETIRED_KEY]);
+    assert.strictEqual(settings.dropEmptySharedSettings({ file, tracked: () => false }), false);
+    assert.deepStrictEqual(readJson(file), { enabledPlugins: { 'mine@elsewhere': true } });
+}));
+
+test('dropStaleRetired: a read-only settings.json keeps the key, one line says so, and the next run removes it', READ_ONLY, () => settingsCase({ enabledPlugins: { [RETIRED_KEY]: true } }, ({ folder, file, logs, notes, said }) =>
+{
+    const drop = () => dropStaleRetired({ rows: [], retiredRows: RETIRED_ROWS, market: 'envoydev', claudeDir: folder, ...said });
+    fs.chmodSync(file, 0o444);
+    assert.deepStrictEqual(drop(), []);
+    assert.deepStrictEqual(readJson(file), { enabledPlugins: { [RETIRED_KEY]: true } });
+    assert.deepStrictEqual(logs, [], 'nothing is said to be removed');
+    assert.strictEqual(notes.length, 1);
+    assert.match(notes[0] ?? '', /^settings\.json: enabledPlugins entry alfred-navigation@envoydev could not be removed \(.+\) - make the file writable; the next run tries again$/);
+    fs.chmodSync(file, 0o644);
+    assert.deepStrictEqual(drop(), [RETIRED_KEY]);
+    assert.deepStrictEqual(readJson(file), {});
+}));
+
+test('applyMcpDeny: a read-only settings.json keeps its row, one line says so, and the answer is null', READ_ONLY, () => settingsCase({ deniedMcpServers: [{ serverName: 'x' }] }, ({ file, logs, notes, said }) =>
+{
+    const settings = require('../scripts/install/settings.mts') as SettingsApi;
+    fs.chmodSync(file, 0o444);
+    assert.strictEqual(settings.applyMcpDeny({ file, lift: ['x'], ...said }), null);
+    assert.deepStrictEqual([logs, notes.length], [[], 1]);
+    assert.match(notes[0] ?? '', /deniedMcpServers could not be changed .+ the next run tries again$/);
+    fs.chmodSync(file, 0o644);
+    assert.deepStrictEqual(settings.applyMcpDeny({ file, lift: ['x'], ...said }), { added: [], lifted: ['x'] });
+}));
+
+// Every step of the update that takes the stack's rows out of the shared file meets the closed file in one run.
+test('update over a read-only settings.json: the run ends, each step names the file once, and the next update moves the rows', READ_ONLY, () =>
+{
+    const { result } = seedRun(['install'], SELECTION, { plugins: PLUGINS, inspect: (repo) =>
+    {
+        plantSharedInstall(repo);
+        const held = { ...readJson(sharedFile(repo)), enabledPlugins: { [RETIRED_KEY]: true }, enabledMcpjsonServers: ['alfred-navigation'] };
+        fs.writeFileSync(sharedFile(repo), JSON.stringify(held, null, 2), { mode: 0o444 });
+        fs.chmodSync(sharedFile(repo), 0o444);
+        const first = updateInstalled(repo);
+        const kept = readJson(sharedFile(repo));
+        const stamp = fs.readFileSync(stampOf(repo), 'utf8');
+        fs.chmodSync(sharedFile(repo), 0o644);
+        const second = updateInstalled(repo);
+        return { first, second, held, kept, stamp, exists: fs.existsSync(sharedFile(repo)), local: readJson(localFile(repo)) };
+    } });
+    const { first, second } = result;
+    assert.deepStrictEqual(result.kept, result.held, 'the closed file is as it was');
+    for (const words of ['enabledPlugins entry', 'the stack\'s rows could not be moved', 'the stack\'s stale rows could not be removed'])
+        assert.strictEqual(first.split('\n').filter((line) => line.includes('!! settings.json: ') && line.includes(words)).length, 1, `${words}\n${first}`);
+    assert.ok(!/settings\.json: (?:hook wiring|dropped|the stack's stale rows removed)/.test(first), first);
+    assert.match(result.stamp, /^managed-env:.*settings\.json:/m, 'the ledger keeps the rows the file still holds');
+    assert.ok(second.includes('settings.json removed - it held nothing'), second);
+    assert.strictEqual(result.exists, false);
+    assert.ok(result.local?.env, 'the rows stand in settings.local.json');
 });

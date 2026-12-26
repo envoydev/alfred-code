@@ -1,9 +1,9 @@
 // guard-read-whole-file-spans.mts - the literal line spans of guard-read-whole-file-command.mts: head, tail, sed -n and awk ranges, each read as the rows of the range cap.
-// A part of that command: it keeps no per-run state, reads the cell where it needs the run, and does no work at load.
+// A part of that command: it reads the run's cell and touches nothing outside.
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
-import type { Span, SpanFile } from './guard-read-whole-file-types.mts';
+import type { PipeSpan, Span, SpanFile } from './guard-read-whole-file-types.mts';
 import { wordOf, wordsIn } from './guard-read-whole-file-base.mts';
-import { BIG_BYTES } from './guard-read-whole-file-constants.mts';
+import { BIG_BYTES, FILTER_PIPE, FILTER_STAGE, SELECT_COUNT } from './guard-read-whole-file-constants.mts';
 import { wholeFiles } from './guard-read-whole-file-verbs.mts';
 
 // ---- how many of a file's lines a pipeline segment prints (audit 2026-10-08) --------------------------------------------
@@ -17,7 +17,6 @@ function pipeStagesOf(seg: string, fseg: string): Array<[string, string]> {
   out.push([seg.slice(from), fseg.slice(from)]);
   return out;
 }
-const FILTER_STAGE = /^\s*(head|tail|sed|grep|rg|wc|awk|cut|select-object|select|select-string|sls|measure-object|measure|findstr)\b/i;
 // The lines a head / tail stage lets through as a function of what it is fed, or null when the stage is not one: a count
 // (`-n N`, `-N`, `--lines=N`), all but the last K (`head -n -K`), from line K on (`tail -n +K`), ten with no count, a byte
 // count past BIG_BYTES as the whole input.
@@ -42,11 +41,6 @@ export function headTailSpan(words: string[]): Span | null {
   return verb === 'head' ? ranged((lc) => Math.min(v, lc), (lc) => [1, Math.min(v, lc)])
     : ranged((lc) => Math.min(v, lc), (lc) => [Math.max(1, lc - v + 1), lc]);
 }
-// PowerShell's bounded reads, the head / tail twins of the shell route: Get-Content's -TotalCount (alias -Head, -First) and
-// -Tail (alias -Last), and a piped Select-Object -First N, -Last N or -Skip K (hooks audit 2026-11-29 B7-RG1: with a count
-// past the file each printed a 1,000-line file whole and passed, while `head -n 99999` and `| head -n 99999` asked).
-export const GC_BOUND = /^-(?:totalcount|head|first|tail|last)$/i;
-const SELECT_COUNT = /^-(first|last|skip)$/i;
 // The lines a Select-Object stage lets through, or null when it counts no lines: -First N, -Last N, -Skip K and -Skip K
 // -First N; a bare Select-Object passes every line on. Any other parameter (-Property, -Index, -Unique), a count that is no
 // whole number, or -Last beside another count keeps the stage a bound, as before.
@@ -69,9 +63,9 @@ function selectSpan(words: string[]): ((lc: number) => number) | null {
 // always had), else the lines printed as a function of a file's line count - every later filter an identity (wholeFiles'
 // own rules, fed a marker on stdin) or a head / tail span, composed in order. `consumer` is set when a later stage is a
 // program reading the output (`jq`, `python3`, `sort`): the size-only half below then judges nothing.
-export function segmentSpan(seg: string, fseg: string): { printed: (lc: number) => number, consumer: boolean } | null {
+export function segmentSpan(seg: string, fseg: string): PipeSpan | null {
   const stages = pipeStagesOf(seg, fseg).slice(1);
-  if (!/\|\s*(head|tail|sed|grep|rg|wc|awk|cut|select-object|select|select-string|sls|measure-object|measure|findstr)\b/i.test(seg)) {
+  if (!FILTER_PIPE.test(seg)) {
     return { printed: (lc) => lc, consumer: stages.length > 0 };
   }
   const MARK = '\u0002stdin';

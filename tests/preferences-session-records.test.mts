@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { toolsLib } from '../stack/hooks/preferences-session-base.mts';
-import { scopeOf } from '../stack/hooks/preferences-session-docs.mts';
+import { scopeOf } from '../stack/hooks/preferences-session-files.mts';
 import { deadScopeRows } from '../stack/hooks/docs-session-finish.mts';
 import { docsSessionState } from '../stack/hooks/docs-session-state.mts';
 import { GIT, HOOKS, PERSONAL, PERSONAL_PREFS, PREFS, PROJECT, bash, denied, edit, hookAsync, out, pre, project, pushed, reason, sid, start2, type HookRun, type Payload, partsOf } from './preferences-session-fixture.mts';

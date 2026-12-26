@@ -3,24 +3,34 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { dirKey, gitTopOf, realpathOrSelf, worktreeMain } from './layout-plans.mts';
-import type { Env } from './layout-plans.mts';
+import { MEMORY_NAME_MAX, PROJECT_DIR_NAME, WIN_DEVICE_RE } from './layout-constants.mts';
+import { dirKey, gitTopOf, realpathOrSelf, worktreeMain } from './layout-roots.mts';
 import { dataRootOf, isPlainObject } from './layout-chain.mts';
+import { unsafeLinkPath, unsafeLinkWalk } from './layout-links.mts';
+import type { Env, MemoryOpts } from './layout-types.mts';
 
-export interface MemoryOpts { env?: Env | undefined; home?: string | undefined; managed?: string | undefined; platform?: string | undefined }
 // ---- release 3: an ancestor's memory folder and docs root, fs/path only ----------------------------------------------
-// The managed settings file per OS (https://code.claude.com/docs/en/managed-settings, 'Deploy a managed settings file') - the one definition; scripts/install/workspace.mts re-exports it.
+// The managed settings file per OS (https://code.claude.com/docs/en/managed-settings, 'Deploy a managed settings file') - the hooks' one definition; scripts/install/workspace-checks.mts re-exports it.
 export function managedSettingsFile(platform: string = process.platform, env: Env = process.env): string
 {
     if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';
     if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\Program Files', 'ClaudeCode', 'managed-settings.json');
     return '/etc/claude-code/managed-settings.json';
 }
+const accountOf = (env: Env, home: string): string => env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
 const readObject = (file: string): Record<string, unknown> | null =>
 {
     try { const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8')); return isPlainObject(data) ? data : null; }
     catch { return null; }
 };
+// The folder an `autoMemoryDirectory` value names, or null: Claude Code takes an absolute path or one starting `~/` alone (memory docs), so
+// any other value is no setting.
+export function memoryDirNamed(value: string, home: string): string | null
+{
+    const named = value.trim();
+    if (/^~[\\/]/.test(named)) return path.join(home, named.slice(2));
+    return path.isAbsolute(named) ? path.resolve(named) : null;
+}
 // R6: `autoMemoryDirectory` where Claude Code reads it first - the managed drop-ins (merged after the file in alphabetical
 // order, so the last wins), the managed file, the member's settings.local.json, its settings.json, the account's.
 // `trusted` reads only the files a cloned repo cannot ship - the managed ones, the account's, and the settings.local.json
@@ -41,9 +51,7 @@ function autoMemorySetting(root: string, { account, home, managed, trusted = fal
     {
         const value = (readObject(file) || {}).autoMemoryDirectory;
         if (typeof value !== 'string' || !value.trim()) continue;
-        const v = value.trim();
-        // Claude Code takes an absolute path or one starting `~/` alone (memory docs): any other value is no setting.
-        const dir = /^~[\\/]/.test(v) ? path.join(home, v.slice(2)) : path.isAbsolute(v) ? path.resolve(v) : null;
+        const dir = memoryDirNamed(value, home);
         if (!dir || (trusted && file === local && !untracked(local))) continue;
         return dir;
     }
@@ -53,7 +61,7 @@ function autoMemorySetting(root: string, { account, home, managed, trusted = fal
 // `<account>/projects/<name>/memory`, `<name>` the git top (a worktree's main checkout) with every character outside
 // [A-Za-z0-9] as `-`. Past 200 characters Claude Code keeps the first 200 and appends `-<hash>` (memoryNameHash).
 // [] when CLAUDE_CODE_PROJECT_DIR_NAME renames the folder and no setting names it.
-export const MEMORY_NAME_MAX = 200;
+
 // The `<hash>` (R068, read from Claude Code 2.1.318's own code): base 36 of the absolute Java string hash of the git top
 // as Claude Code spells it - UTF-16 code units, 32-bit wrap. One folder per project, so a sibling sharing the first 200
 // characters is never taken for it.
@@ -63,117 +71,21 @@ function memoryNameHash(p: string): string
     for (let i = 0; i < p.length; i++) h = ((h << 5) - h + p.charCodeAt(i)) | 0;
     return Math.abs(h).toString(36);
 }
+// The project folder's name before the length cut: every character outside [A-Za-z0-9] as `-`.
+const folderNameOf = (spelled: string): string => spelled.replace(/[^A-Za-z0-9]/g, '-');
 // Claude Code's own rule for that name (code.claude.com/docs/en/sessions, 'Name the project directory yourself', read
 // 2026-11-04): only beside CLAUDE_CONFIG_DIR, and only 1-64 letters, digits, - or _ that spell no Windows device name;
 // any other value keeps the derived folder (R069).
-const WIN_DEVICE_RE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
-const projectDirNamed = (env: Env) => Boolean(env.CLAUDE_CONFIG_DIR) && /^[A-Za-z0-9_-]{1,64}$/.test(String(env.CLAUDE_CODE_PROJECT_DIR_NAME || '')) && !WIN_DEVICE_RE.test(String(env.CLAUDE_CODE_PROJECT_DIR_NAME));
+const projectDirNamed = (env: Env) => Boolean(env.CLAUDE_CONFIG_DIR) && PROJECT_DIR_NAME.test(String(env.CLAUDE_CODE_PROJECT_DIR_NAME || '')) && !WIN_DEVICE_RE.test(String(env.CLAUDE_CODE_PROJECT_DIR_NAME));
 // The `autoMemoryDirectory` Claude Code applies here, or null: the first read memoryDirsOf makes, with no trust filter.
 export function memoryDirSetting(root: string, { env = process.env, home = os.homedir(), managed = managedSettingsFile(process.platform, env), platform = process.platform }: MemoryOpts = {}): string | null
 {
-    return autoMemorySetting(root, { account: env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), home, managed, platform });
+    return autoMemorySetting(root, { account: accountOf(env, home), home, managed, platform });
 }
 export function memoryDirsOf(root: string, { env = process.env, home = os.homedir(), managed = managedSettingsFile(process.platform, env), platform = process.platform }: MemoryOpts = {}): string[]
 {
     const set = memoryDirSetting(root, { env, home, managed, platform });
     return set ? [set] : defaultMemoryDirs(root, { env, home, platform });
-}
-// The link checks Claude Code 2.1.318 runs before it keys a worktree by its main checkout (G2, read from its own code):
-// `ra` refuses a path by its class, `p_` walks it from the root. Not mirrored: its darwin automount check, which reads
-// the machine's automount map. Its folding: '' and '.' skipped, '..' pops; its names compared with invisible format
-// characters dropped and in lower case.
-const LINK_INVISIBLE = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
-const LINK_LINKS_MAX = 40;
-const linkBare = (s: string) => s.replace(LINK_INVISIBLE, '').toLowerCase();
-function linkFolded(p: string, each: (parts: string[], entry: string) => boolean = () => false): string[] | null
-{
-    const n: string[] = [];
-    for (const e of p.split('/'))
-    {
-        if (e === '' || e === '.') continue;
-        if (e === '..') { n.pop(); continue; }
-        n.push(e);
-        if (each(n, e)) return null;
-    }
-    return n;
-}
-// `/net/<host>` or `/network/servers/<host>`: the host in lower case, else null.
-function linkNetHost(p: string): string | null
-{
-    if (!p.startsWith('/')) return null;
-    let host: string | null = null;
-    linkFolded(p, (n, e) => ((n.length === 2 && linkBare((n[0] as string)) === 'net') || (n.length === 3 && linkBare((n[0] as string)) === 'network' && linkBare((n[1] as string)) === 'servers')) && (host = e.toLowerCase()) !== null);
-    return host;
-}
-// A first component that is ever `test`'s while the path folds, so `/network/../x` counts as Claude Code counts it.
-const linkEverFirst = (p: string, test: (entry: string) => boolean): boolean => p.startsWith('/') && linkFolded(p, (n, e) => n.length === 1 && test(e)) === null;
-const linkUncServer = (p: string): string | null => (/^[\\/]{2}[?.][\\/](?!unc[\\/])/i.test(p) ? null : p.match(/^[\\/]{2}(?:[?.][\\/]unc[\\/])?([^\\/]+)/i)?.[1]?.toLowerCase() ?? null);
-// A UNC path: refused as a device form, with a '.' or '..' part, or on a server other than the base's.
-function linkUncRefused(p: string, base: string): boolean
-{
-    if (!/^[\\/]{2}/.test(p) && !/^[\\/]\?\?[\\/]/.test(p)) return false;
-    if (/^[\\/]{2}[?.][\\/]/.test(p) || /^[\\/]\?\?[\\/]/.test(p) || /(^|[\\/])\.{1,2}[. ]*([\\/]|$)/.test(p)) return true;
-    const server = linkUncServer(p);
-    return server === null || server !== linkUncServer(base);
-}
-// What the walk checks at each step: a refused first component, or a `/net` host other than the root's.
-function linkClassRefused(o: string, root: string): boolean
-{
-    if (linkEverFirst(o, (e) => /^\.(?:vol|file|nofollow|resolve)$/i.test(e)) || linkEverFirst(o, (e) => e.toLowerCase() === 'network')) return true;
-    const host = linkNetHost(o);
-    return host !== null && host !== linkNetHost(root);
-}
-// Claude Code's `ra`: `p` and `p` resolved against `base`, each by its class.
-export function unsafeLinkPath(p: string, base: string): boolean
-{
-    const e = path.resolve(base, p);
-    if (linkUncRefused(p, base) || linkUncRefused(e, base)) return true;
-    for (const o of [p, e])
-    {
-        if (linkClassRefused(o, base) || /^[\\/](GLOBAL\?\?|GLOBALROOT|DosDevices|Device)[\\/]/i.test(o)) return true;
-        const folded = o.startsWith('/') ? linkFolded(o) : null;
-        if (folded && folded.length === 1 && (folded[0] as string).toLowerCase() === 'net') return true;
-    }
-    return false;
-}
-// Claude Code's `p_`: `p` resolved against `base`, walked from the root a part at a time, each partial path lstat'ed.
-// Refused: a partial `linkClassRefused` refuses (host against `root`), an entry neither file, folder nor link, an lstat
-// error other than ENOENT / ENOTDIR (absent goes on), a link whose text `unsafeLinkPath` refuses, past 40 links.
-export function unsafeLinkWalk(p: string, base: string, root: string = base): boolean
-{
-    let links = 0;
-    let target = path.resolve(base, p);
-    let at = path.parse(target).root;
-    let rest = target.slice(at.length).split(/[\\/]+/).filter(Boolean);
-    while (rest.length)
-    {
-        const partial = path.join(at, ((rest.shift()) as string));
-        if (linkClassRefused(partial, root)) return true;
-        let st;
-        try { st = fs.lstatSync(partial); }
-        catch (err)
-        {
-            const code = err instanceof Error && 'code' in err ? err.code : undefined;
-            if (code === 'ENOENT' || code === 'ENOTDIR') { at = partial; continue; }
-            return true;
-        }
-        if (st.isSymbolicLink())
-        {
-            if (++links > LINK_LINKS_MAX) return true;
-            let text;
-            try { text = fs.readlinkSync(partial); }
-            catch { return true; }
-            if (unsafeLinkPath(text, path.dirname(partial))) return true;
-            target = path.resolve(path.dirname(partial), text);
-            const top = path.parse(target).root;
-            rest = [...target.slice(top.length).split(/[\\/]+/).filter(Boolean), ...rest];
-            at = top;
-            continue;
-        }
-        if (!st.isFile() && !st.isDirectory()) return true;
-        at = partial;
-    }
-    return false;
 }
 // The folder Claude Code keys a git top's memory by (2.1.318's own rule, R068's review): a linked worktree's main
 // checkout only when the worktree's admin folder links back to this `.git` (a worktree moved without `git worktree
@@ -209,11 +121,11 @@ function memoryKeyOf(top: string): string
 // The default place alone, whatever a setting names: what docs mode's switch back to default would use (memory P3).
 export function defaultMemoryDirs(root: string, { env = process.env, home = os.homedir(), platform = process.platform }: MemoryOpts = {}): string[]
 {
-    const account = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+    const account = accountOf(env, home);
     if (projectDirNamed(env)) return [];
     const top = gitTopOf(root, { home });
     const spelled = realpathOrSelf(top ? memoryKeyOf(top) : root).normalize('NFC');
-    const name = spelled.replace(/[^A-Za-z0-9]/g, '-');
+    const name = folderNameOf(spelled);
     const projects = path.join(account, 'projects');
     if (name.length <= MEMORY_NAME_MAX) return [path.join(projects, name, 'memory')];
     const head = `${name.slice(0, MEMORY_NAME_MAX)}-`;
@@ -225,7 +137,7 @@ export function defaultMemoryDirs(root: string, { env = process.env, home = os.h
     const ancestors = new Set();
     for (let up = path.dirname(spelled); up !== path.dirname(up); up = path.dirname(up))
     {
-        if (up.replace(/[^A-Za-z0-9]/g, '-').length <= MEMORY_NAME_MAX) break;
+        if (folderNameOf(up).length <= MEMORY_NAME_MAX) break;
         ancestors.add(`${head}${memoryNameHash(up)}`.toLowerCase());
     }
     let names: string[] = [];
@@ -250,8 +162,8 @@ export const modeFile = (root: string, opts?: { home?: string | undefined, platf
 // R171: a start folder's settings.local.json that Claude Code 2.1.211+ no longer keeps there (it keeps the file at the
 // repository root, localSettingsFile) and that sets autoMemoryDirectory: { file, dir, rootFile }, else null. Claude Code
 // still reads the older file while the root one sets no key, but the write guard trusts only the root file, so the
-// install, the audit and the guard name the move. Windows keeps the start folder's file: never one there. `dir` is taken
-// as autoMemorySetting takes it - absolute or `~/`, a relative value is no setting.
+// install, the audit and the guard name the move. Windows keeps the start folder's file: never one there. `dir` is read
+// by memoryDirNamed.
 // R171's review: a file the repository supplies - under a symlinked .claude, or one `tracked(file)` (the caller's git check;
 // this file spawns nothing) says git tracks - is never offered as a move into the trusted root file, nor a folder that
 // holds the project or the home folder, which the write guard never opens. `rootSets`: the root file sets its own key,
@@ -269,9 +181,7 @@ export function staleLocalMemory(root: string, { platform = process.platform, ho
         {
             const data: unknown = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
             const value = isPlainObject(data) ? data.autoMemoryDirectory : null;
-            if (typeof value !== 'string' || !value.trim()) return null;
-            const v = value.trim();
-            return /^~[\\/]/.test(v) ? path.join(home, v.slice(2)) : path.isAbsolute(v) ? path.resolve(v) : null;
+            return typeof value === 'string' && value.trim() ? memoryDirNamed(value, home) : null;
         };
         const dir = valueOf(file);
         if (!dir) return null;
@@ -317,7 +227,7 @@ export function staleLocalMemoryFiles(top: string, { maxEntries = 20000, maxDept
 // repo), so neither is trusted to widen a gate. `untracked` is the caller's: this file spawns nothing.
 export function trustedMemoryDir(root: string, { env = process.env, home = os.homedir(), managed = managedSettingsFile(process.platform, env), untracked, platform = process.platform }: MemoryOpts & { untracked?: ((file: string) => boolean) | undefined } = {}): string | null
 {
-    return autoMemorySetting(root, { account: env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), home, managed, trusted: true, untracked, platform });
+    return autoMemorySetting(root, { account: accountOf(env, home), home, managed, trusted: true, untracked, platform });
 }
 // The directories the user granted Claude Code (`permissions.additionalDirectories`) in the account's settings.json - the one
 // file no repo can ship and the model cannot write inside a project. A project's settings.json or settings.local.json (the
@@ -325,7 +235,7 @@ export function trustedMemoryDir(root: string, { env = process.env, home = os.ho
 // or relative to the project root, as Claude Code reads it.
 export function trustedAdditionalDirs(root: string, { env = process.env, home = os.homedir() }: { env?: Env | undefined, home?: string | undefined } = {}): string[]
 {
-    const permissions = readObject(path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json'))?.permissions;
+    const permissions = readObject(path.join(accountOf(env, home), 'settings.json'))?.permissions;
     const list = isPlainObject(permissions) ? permissions.additionalDirectories : undefined;
     const entries = Array.isArray(list) ? list.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()) : [];
     return entries.map((v) => (/^~([\\/]|$)/.test(v) ? path.join(home, v.slice(1)) : path.resolve(root, v)));

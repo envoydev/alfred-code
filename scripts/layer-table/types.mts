@@ -1,6 +1,6 @@
 // types.mts - the shapes of the layer-table gate (setup-plugin/hooks/guard-layer-table-command.mts): the payload, a transcript row and its blocks, a walk step, a decision table, a void.
 // Types only: nothing here runs, so the entry loads no code from this file.
-export interface Question
+interface Question
 {
   question?: unknown;
   options?: { label?: unknown }[] | undefined;
@@ -17,7 +17,7 @@ export interface ToolResponse
   answers?: Record<string, unknown>;
   annotations?: unknown;
 }
-// `tool_name` and `transcript_path` are read only after the gate below has left on a payload without them.
+// `tool_name` and `transcript_path` are read only after the gate's command has left on a payload without them.
 export interface Payload
 {
   tool_name: string;
@@ -42,7 +42,7 @@ export interface Block
   is_error?: boolean;
   typed?: false | undefined;
 }
-export type Content = string | Block[] | undefined;
+type Content = string | Block[] | undefined;
 export interface Row
 {
   type?: string;
@@ -54,7 +54,7 @@ export interface Row
   blockingError?: unknown;
 }
 // A walk step: a tool_use block, or a typed reply where the user typed one.
-export interface TypedReply
+interface TypedReply
 {
   typed: true;
   name?: undefined;
@@ -103,7 +103,7 @@ export interface Verdict
   decision: string;
   hookSpecificOutput: { permissionDecisionReason: string } & Record<string, unknown>;
 }
-export interface AskOptions
+interface AskOptions
 {
   guard: string;
   cls: string;

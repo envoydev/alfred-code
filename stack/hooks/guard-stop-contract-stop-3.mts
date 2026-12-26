@@ -1,34 +1,37 @@
-// guard-stop-contract-stop-3.mts - runs of consecutive statements of `main`, lifted to functions; each takes the call's context first.
-// A part of guard-stop-contract-command.mts, whose `main` it was lifted out of (Rule L); it loads once beside it. What the hook is for: see the command file's head.
+// guard-stop-contract-stop-3.mts - what the hook says about an ask: the text fixed in place, the reasons of a denial, the notes beside the user's answer; and the joint text of a grade's hold and an open run's.
+// A part of guard-stop-contract-command.mts, whose head says what the hook is for.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import type { AskOption, AskQ } from './guard-stop-contract-types.mts';
-import { codeOf } from './guard-stop-contract-io.mts';
-import { FRESH_RE } from './guard-stop-contract-runs.mts';
-import { ASK_ABOVE_RE } from './guard-stop-contract-closes.mts';
-import { insideGitWorkTree, isFreshHandoff, namesRemoteState } from './guard-stop-contract-patterns.mts';
+import { FRESH_RE } from './guard-stop-contract-prose-ask-constants.mts';
+import { ASK_ABOVE_RE } from './guard-stop-contract-closes-constants.mts';
+import { isFreshHandoff, namesRemoteState } from './guard-stop-contract-ask.mts';
+import { insideGitWorkTree } from './guard-stop-contract-machine.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { ledgerRow, paysAt, userCommandHandoff, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
-import { lastBlockCtx, pendAskFixed, typedStopSinceStamp } from './guard-stop-contract-steps-4.mts';
+import { GIT_PUSH_RE, GIT_STATE_RE, MEASURED_RE } from './guard-stop-contract-auto-ask-constants.mts';
+import { AUTO_CONTINUE_CAP } from './guard-stop-contract-credentials-constants.mts';
+import { askedExposure, rotateAskAnswered, secretExposure, secretInSession } from './guard-stop-contract-exposure.mts';
+import { isRunStamp, typedStopSinceStamp } from './guard-stop-contract-prompts.mts';
+import { claimMarker, lastBlockCtx, logDir, projectRoot, sessionName } from './guard-stop-contract-state.mts';
+import { liveBackgroundWork } from './guard-stop-contract-background.mts';
+import { ledgerRow, paysAt } from './guard-stop-contract-ledger.mts';
+import { userCommandHandoff } from './guard-stop-contract-prose-ask.mts';
+import { closesRun, countAutoContinue, currentCarry } from './guard-stop-contract-steps-3.mts';
+import { pendAskFixed, sessionClock, turnProseBeforeAsk } from './guard-stop-contract-steps-5.mts';
 import { flowFieldNotes, freshStateReadThisTurn, typedTurnsBeforeThisReply } from './guard-stop-contract-steps-6.mts';
-import { lastAssistantMessage, secretExposure, secretInSession, askedExposure, rotateAskAnswered, closesRun, countAutoContinue } from './guard-stop-contract-steps-3.mts';
-import { sessionClock, turnProseBeforeAsk } from './guard-stop-contract-steps-5.mts';
-import { AUTO_CONTINUE_CAP } from './guard-stop-contract-credentials.mts';
 import { autoCapRow, autoContinueText } from './guard-stop-contract-stop-1.mts';
 
 // W2.6 (H-F13): a Stop that owes a grade under a live auto-run run was held twice - once for the grade, once for the open run -
 // two full-context turns for one close. The scoring exit writes this text: the grade's hold, then the run's own ask, as ONE hold
-// counted once against AUTO_CONTINUE_CAP. Each hold is kept whole: where the run's half would not hold (stopRun6's own passes - a
+// counted once against AUTO_CONTINUE_CAP. Each hold is kept whole: where the run's half would not hold (holdOpenRun's own passes - a
 // command only the user can run, work this session launched, the cap - a close that ends the run, a typed stop) or cannot be
-// computed (a throw), the grade alone goes out, as before. The count and the cap row are stopRun6's.
+// computed (a throw), the grade alone goes out, as before. The count and the cap row are holdOpenRun's.
 export function scoringStopText(ctx: StopContractContext): string {
   const hold = ctx.scoringHold;
   try {
     if (ctx.payload.agent_id) return hold;
     const stamp = ctx.stampOf(ctx.payload);
-    if (!(stamp && stamp.live && stamp.session && /^AUTO\b/.test(stamp.first))) return hold;
+    if (!isRunStamp(stamp)) return hold;
     const marker = ctx.runMarkerOf(ctx.payload);
     if (!marker || !fs.existsSync(marker)) return hold;
     const text = typeof ctx.payload.last_assistant_message === 'string' ? ctx.payload.last_assistant_message : '';
@@ -41,17 +44,12 @@ export function scoringStopText(ctx: StopContractContext): string {
   } catch { return hold; }
 }
 
-export function askRun4(ctx: StopContractContext): void {
+export function fixAsk(ctx: StopContractContext): void {
   const fixProse = (t: unknown) => (ctx.voice.length ? String(t).replace(new RegExp(`[^\\S\\n]*${ctx.DASH}[^\\S\\n]*`, 'g'), ' - ').replace(/["“”]/g, "'") : String(t));
   const fixAbove = (t: unknown) => (ctx.pointsAbove2 ? String(t).replace(ASK_ABOVE_RE, 'the resume block, printed after this answer') : String(t));
   const fix = (t: unknown) => String(t).split(/(```[\s\S]*?```|`[^`\n]*`)/).map((s: string, i: number) => (i % 2 ? s : fixProse(s))).join('');
   ctx.k = (n: number) => `~${Math.round(n / 1000)}k`;
   const numberLine = ctx.numbers ? ` Measured now: ${ctx.fresh.payText(ctx.numbers.ctx, ctx.fresh.freshVerdict(ctx.numbers.ctx))}` : '';
-  // A stale figure the ask already states ('Last measured: ~157k ...') is REPLACED by the fresh one, never left beside
-  // it (usage audit 2026-11-03 U12, 5e550127: two contradicting figures in one ask).
-  // A token figure only - after a colon, or one with its k (final review M3: 'measured 3 suites' is a count) - and up to its
-  // sentence's end, a '.' before a space or the end (a '.' inside '1.5x' cut the question there).
-  const MEASURED_RE = /\b(?:last )?measured(?::\s*~?\d[\d.,]*k?|\s+~?\d[\d.,]*k)\b[^\n]*?\.(?=\s|$)/i;
   const restated = (q: AskQ) => !!ctx.numbers && typeof q.question === 'string' && MEASURED_RE.test(q.question);
   const MARK = /\s*\(Recommended\)/i;
   const dropBy = (test: (o: AskOption | null) => boolean) => (opts: Array<AskOption | null>) => {
@@ -79,43 +77,27 @@ export function askRun4(ctx: StopContractContext): void {
   ctx.notPay = ctx.dropHandoff && ctx.handoff ? ctx.fresh.notPayText(ctx.handoff.ctx, ctx.handoff.v) : '';
   if (ctx.dropHandoff && ctx.handoff) ledgerRow(ctx, ctx.fresh.verdictRow('fresh-ask', ctx.handoff.ctx, ctx.handoff.v));
   const key = crypto.createHash('sha1').update(ctx.askText).digest('hex').slice(0, 16);
-  const marker = `${ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-askvoice-${String(ctx.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}-${key}.denied`;
+  const marker = (kind: string, of: unknown) => `${logDir(ctx)}/guard-stop-${kind}-${sessionName(ctx.payload)}-${of}.denied`;
   // Once per ask text: a marker that cannot be written where HOOK_LOG_DIR points is written under the temp dir, and
   // one that cannot be written at all denies nothing - a missing log dir denied the same ask on every re-send.
   // The new-cycle reason also holds once per Completed stamp, so a re-worded ask is not denied for it again.
   // Spent only where this hook DENIES (audit 2026-10-20, the hooks track's minor list): an ask fixed in place denies
   // nothing, and a sibling gate that denied the same call (guard-layer-table.js) must not cost the re-sent ask its deny.
   ctx.first = true;
-  const spend = () => {
-    try { fs.writeFileSync(marker, '', { flag: 'wx' }); } catch (e) {
-      if (codeOf(e) === 'EEXIST') ctx.first = false;
-      else {
-        try { fs.writeFileSync(path.join(os.tmpdir(), path.basename(marker)), '', { flag: 'wx' }); } catch { ctx.first = false; }
-      }
-    }
-    return ctx.first;
-  };
   if (ctx.newCycle) {
-    try { fs.writeFileSync(`${ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-newcycle-${String(ctx.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}-${ctx.newCycle.at}.denied`, '', { flag: 'wx' }); }
+    try { fs.writeFileSync(marker('newcycle', ctx.newCycle.at), '', { flag: 'wx' }); }
     catch { ctx.newCycle = null; }
   }
   ctx.mechanical = ctx.voice.length || ctx.numbers || ctx.compactFresh || ctx.pointsAbove2 || ctx.dropHandoff;
   ctx.fixesInPlace = ctx.mechanical && !ctx.tooFew && !(ctx.typeIntoOther || ctx.unmarked || ctx.misMarked || ctx.newCycle || ctx.blind || ctx.noReview);
-  if (!ctx.fixesInPlace) spend();
+  if (!ctx.fixesInPlace) ctx.first = claimMarker(marker('askvoice', key)) === 'new';
   // D5.6: the blind verdict counts twice. The re-send of an approval ask over a diff the chat still has not shown is denied once
   // more (an exclusive second marker per ask text), then passes - never a loop. A marker that cannot be written denies nothing.
   ctx.blindAgain = false;
-  if (!ctx.first && ctx.blind) {
-    const again = `${ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-askblind2-${String(ctx.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}-${key}.denied`;
-    try { fs.writeFileSync(again, '', { flag: 'wx' }); ctx.blindAgain = true; } catch (e) {
-      if (codeOf(e) !== 'EEXIST') {
-        try { fs.writeFileSync(path.join(os.tmpdir(), path.basename(again)), '', { flag: 'wx' }); ctx.blindAgain = true; } catch { /* spent or unwritable: the ask goes out */ }
-      }
-    }
-  }
+  if (!ctx.first && ctx.blind) ctx.blindAgain = claimMarker(marker('askblind2', key)) === 'new';
 }
 
-export function askRun5(ctx: StopContractContext, notes: any[]): void {
+export function noteFixedAsk(ctx: StopContractContext, notes: string[]): void {
   ctx.askFixed = ctx.fixed;
   const what = [ctx.voice.length ? 'its dashes and double quotes' : '', ctx.numbers ? 'the fresh option\'s measured numbers' : '', ctx.compactFresh ? 'the fresh-session option dropped (this session compacts instead)' : '', ctx.pointsAbove2 ? 'its pointer at a resume block above (none is on screen) reworded' : '', ctx.dropHandoff ? 'the fresh-session hand-off dropped (a fresh session does not pay back here)' : ''].filter(Boolean);
   pendAskFixed(ctx, { tool: 'AskUserQuestion', mode: 'rewrite', kind: 'ask-fixed', reason: `ask fixed in place: ${what.join(', ')}`, detail: { voice: ctx.voice.map((v) => v.split(' (')[0]), numbers: !!ctx.numbers, compactFresh: ctx.compactFresh, pointsAbove: ctx.pointsAbove2, dropHandoff: ctx.dropHandoff } });
@@ -126,7 +108,7 @@ export function askRun5(ctx: StopContractContext, notes: any[]): void {
     + (ctx.pointsAbove2 ? 'If the user picks the fresh session, this turn ends with the resume block in its own fenced block. ' : ''));
 }
 
-export function askRun6(ctx: StopContractContext): void {
+export function denyAsk(ctx: StopContractContext): void {
   if (ctx.blindAgain && ctx.blind) {
     // D5.6: the re-send is denied for the blind reason alone
     ctx.reasons = [`${ctx.blind.pointer ? 'a pointer at' : 'an approval of'} ${ctx.blind.noun ? `the ${ctx.blind.noun}` : 'something'} ${ctx.blind.pointer ? 'above that ' : ''}the chat has not shown since the user's last message`];
@@ -150,14 +132,13 @@ export function askRun6(ctx: StopContractContext): void {
   ctx.denied = true;
 }
 
-export function askRun7(ctx: StopContractContext, notes: any[]): void {
+export function noteAsk(ctx: StopContractContext, notes: string[]): void {
   // 1. STALE SCOPE: an option that names repository, remote or job state is a MEASUREMENT, and a
   // measurement taken before this turn is not evidence about now. Worded for where it lands - next to the
   // user's answer - so the model re-checks the scope the answer rests on rather than an ask already sent.
   // A bare 'push' is not git state: 'Run the push check on the Android emulator against staging?' named a push
   // NOTIFICATION and got the git re-read note (audit 2026-10-10 C15, 5e550071) - so push counts in a git shape only.
-  const GIT_PUSH_RE = /\bgit push\b|\bunpushed\b|\bpush(?:ed|ing)?\s+(?:it|them|this|that|now|develop|main|master|origin|upstream|the\s+(?:branch|commits?|tags?|diff|changes?|fix))\b|\bpush(?:ed|ing)?\s+(?:\S+\s+){0,2}?to\s+(?:origin|the remote|remote|upstream|develop|main|master|github|gitlab)\b|\borigin\//i;
-  if ((/\b(commit|branch|pull request|\bPRs?\b|merge|rebase|stash|staged|unstaged|uncommitted|untracked|deploy(ed|ment)?|pipeline|\bCI\b|workflow run|job)\b/i.test(ctx.askText) || GIT_PUSH_RE.test(ctx.askText) || namesRemoteState(ctx.askText))
+  if ((GIT_STATE_RE.test(ctx.askText) || GIT_PUSH_RE.test(ctx.askText) || namesRemoteState(ctx.askText))
       && !freshStateReadThisTurn(ctx, namesRemoteState(ctx.askText))) {
     // Merge, pull-request, remote and job state lives past the clone: `git status` cannot see whether a ticket branch
     // merged, so such an ask is backed only by a remote-aware read (audit 2026-10-11 SD10, session 5e550009: 'wait
@@ -165,7 +146,7 @@ export function askRun7(ctx: StopContractContext, notes: any[]): void {
     // 'merged' was no word of the list above, so that ask drew no note at all).
     // Each note is its imperative alone (deep hooks review 2026-10-16, ~67k chars a window): the two stories - a
     // day-old merge read, a fifty-minute-old status overtaken by another agent - are in docs/baseline-rules-evidence.md.
-    if (namesRemoteState(ctx.askText)) { if (insideGitWorkTree(process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || process.cwd())) notes.push('This ask named remote or job state that no remote-aware read in this turn backed. '
+    if (namesRemoteState(ctx.askText)) { if (insideGitWorkTree(projectRoot(ctx))) notes.push('This ask named remote or job state that no remote-aware read in this turn backed. '
       + 'Read it fresh (`git fetch` then `git log origin/<branch>`, or the change request or pipeline through the forge tool this session has) before acting; if it moved, say so and re-ask.'); }
     else notes.push('This ask named git state that no `git status` / `git diff` / forge read in this turn backed. '
       + 'Read it fresh before acting; if it moved, say so and re-ask.');
@@ -188,8 +169,7 @@ export function askRun7(ctx: StopContractContext, notes: any[]): void {
   // back: the verdict is the one the size trigger uses, so a carry that is mostly this install's
   // own cold floor stays quiet however long the session has been open.
   if (!ctx.FRESH_OFF && !ctx.autoRun && !FRESH_RE.test(ctx.askText)) {
-    const u = (() => { const l = lastAssistantMessage(ctx); return (l && l.contextUsage) || null; })();
-    const ctxTokens = u ? (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0) : 0;
+    const ctxTokens = currentCarry(ctx);
     const since = lastBlockCtx(ctx);
     const at = ctx.ctxThreshold();   // null = this window's trigger is switched off
     const clock = sessionClock(ctx);
@@ -233,7 +213,7 @@ export function askRun7(ctx: StopContractContext, notes: any[]): void {
   }
 }
 
-export function askRun8(ctx: StopContractContext, notes: any[]): void {
+export function writeAskNotes(ctx: StopContractContext, notes: string[]): void {
   if (notes.length || ctx.askFixed) {
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: {

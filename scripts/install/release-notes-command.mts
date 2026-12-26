@@ -15,17 +15,12 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readVersion, stampFiles } from './stamp-command.mts';
+import { HEADING } from './release-notes-constants.mts';
+import type { Section } from './release-notes-types.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./release-notes.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
-interface Section {
-    kind: string;
-    version: string | null;
-    text: string;
-}
-
 const DEFAULT_FILE = path.join(import.meta.dirname, '..', '..', 'setup-plugin', 'references', 'update-history.md');
-const HEADING = /^## (in|after|table)\b(?:\s+(\d+\.\d+\.\d+))?/;
 
 // -1, 0 or 1 over the numeric triple; a missing or malformed version reads as the oldest.
 export function compareVersions(a: unknown, b: unknown): number
@@ -67,7 +62,7 @@ export function owed(sections: Section[], since: unknown, { table = false }: { t
     });
 }
 
-export function main(argv: string[]): number
+function main(argv: string[]): number
 {
     const arg = (name: string): string | null | undefined => { const i = argv.indexOf(name); return i === -1 ? null : argv[i + 1]; };
     const file = arg('--file') || DEFAULT_FILE;

@@ -6,7 +6,7 @@
 //
 // Five rules, each one measured:
 //
-//   - THE CLOSURE IS COMPUTED ONCE, by `selection-plugins.js`, and it is fed skill/agent lines only
+//   - THE CLOSURE IS COMPUTED ONCE, by `selection-plugins-command.mts`, and it is fed skill/agent lines only
 //     when the skills route is on. Whatever comes back is exactly what the route needs enabled.
 //   - A FAILURE TO COMPUTE IT DROPS THE ROUTE TO COPY, loudly. Half a closure would leave a project
 //     with neither the plugin's copy of an item nor its own.
@@ -33,9 +33,11 @@ import { accountDir } from './stamp-command.mts';
 import { blockingStdio } from '../../stack/hooks/hook-prelude.mts';
 import { parsePluginList } from './plugins-routes.mts';
 import { floorLines, pluginFloors, unreachedPlugins } from './plugins-update.mts';
-export { USER_OFF_WINS, pluginRoutes, corePluginOn, committedRoutes, committedRoutesAt, sharedSkillsKeyAt, seatsSwitch, ledgerEnvOf, projectKey, SCOPES, isManaged, scopeRank, overrideScope, leftAt, parsePluginList, fieldOf, scopesOf, atRelease, itemScope, scopeFor, moveScoped, effectiveOn } from './plugins-routes.mts';
-export type { Logger, IsOn, RouteFlags } from './plugins-routes.mts';
-export { OFFICIAL_MARKETPLACE, CORE_DEP_PLUGINS, resolveStackPlugins, selectionLines, pluginSet, refreshMarketplaces, stackMarket, refreshStackSource, installPlugins, retirementDue, withEffective, rowsOn, standDownScope, copyRouteStandDown, restoreStoodDown, moveLocalRows, hudStatusLineMissing, prunedRetired } from './plugins-install.mts';
+export { SCOPES, USER_OFF_WINS } from './plugins-constants.mts';
+export { pluginRoutes, corePluginOn, committedRoutes, committedRoutesAt, sharedSkillsKeyAt, seatsSwitch, ledgerEnvOf, projectKey, isManaged, scopeRank, overrideScope, leftAt, parsePluginList, fieldOf, scopesOf, atRelease, itemScope, scopeFor, moveScoped, effectiveOn } from './plugins-routes.mts';
+export type { Logger, IsOn, RouteFlags } from './plugins-types.mts';
+export { CORE_DEP_PLUGINS, OFFICIAL_MARKETPLACE } from './plugins-install-constants.mts';
+export { resolveStackPlugins, selectionLines, pluginSet, refreshMarketplaces, stackMarket, refreshStackSource, installPlugins, retirementDue, withEffective, rowsOn, standDownScope, copyRouteStandDown, restoreStoodDown, moveLocalRows, hudStatusLineMissing, prunedRetired } from './plugins-install.mts';
 export { dropStaleRetired, extraMarketplaces, updatePlugins, parseMarketplaces, foreignEntries, unreachedPlugins, pluginFloors, floorLines } from './plugins-update.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./plugins.js', import.meta.url));
@@ -48,6 +50,13 @@ const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && 
 // that loads nothing here, else `unreached: none`. Without --listing it asks `claude plugin list --json` and
 // `claude plugin marketplace list --json`; a plugin listing it cannot read says so. With --listing, the marketplaces
 // come from --marketplaces alone (none when it is absent), so a test never spawns the CLI.
+// Whether the text is a plugin listing as the CLI prints one: an array, or an object holding it as `installed`.
+function isListing(text: string): boolean
+{
+    try { const data: unknown = JSON.parse(text); return Array.isArray(data) || (typeof data === 'object' && data !== null && 'installed' in data && Array.isArray(data.installed)); }
+    catch { return false; }
+}
+
 function main(): void
 {
     blockingStdio();
@@ -65,10 +74,7 @@ function main(): void
     // tree ships (the plugin root /alfred-code:status runs from), one line each, else `floor: none`.
     if (cmd === 'floor')
     {
-        let ok = false;
-        try { const data = JSON.parse(listing); ok = Array.isArray(data) || Boolean(data && Array.isArray(data.installed)); }
-        catch { ok = false; }
-        if (!ok) { console.log('floor: unknown - the plugin listing could not be read'); process.exit(0); }
+        if (!isListing(listing)) { console.log('floor: unknown - the plugin listing could not be read'); process.exit(0); }
         const lines = floorLines({ rows: parsePluginList(listing, projectRoot, { everyScope: true }), floors: pluginFloors(path.join(import.meta.dirname, '..', '..')) });
         for (const line of lines) console.log(line);
         if (!lines.length) console.log('floor: none');
@@ -77,10 +83,7 @@ function main(): void
     let marketplaces = '[]';
     try { marketplaces = marketplacesFile ? fs.readFileSync(marketplacesFile, 'utf8') : (listingFile ? '[]' : capture('claude', ['plugin', 'marketplace', 'list', '--json'], { cwd: projectRoot })); }
     catch { marketplaces = '[]'; }
-    let readable = false;
-    try { const data = JSON.parse(listing); readable = Array.isArray(data) || Boolean(data && Array.isArray(data.installed)); }
-    catch { readable = false; }
-    if (!readable) { console.log('unreached: unknown - the plugin listing could not be read'); process.exit(0); }
+    if (!isListing(listing)) { console.log('unreached: unknown - the plugin listing could not be read'); process.exit(0); }
     const found = unreachedPlugins({ listing, projectRoot, configDir: accountDir(), marketplaces });
     for (const u of found)
     {

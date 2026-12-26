@@ -28,7 +28,7 @@ test.after(() => {
 const SCRIPT = path.join(import.meta.dirname, '..', 'scripts', 'corpus-replay.mts');
 
 type Row = Record<string, unknown>;
-type ReplayJob = ReturnType<(typeof import('../scripts/corpus-replay.mts'))['extract']>['jobs'][number];
+type ReplayJob = ReturnType<(typeof import('../scripts/corpus-replay/effects.mts'))['extract']>['jobs'][number];
 
 function corpus(rows: Row[]): string {
   const dir = fs.mkdtempSync(path.join(CORPORA, 'corpus-'));
@@ -79,6 +79,31 @@ test('corpus-replay: --corpus with no folder is one error line and exit 1, not a
   const r = spawnSync(process.execPath, [SCRIPT, '--corpus'], { encoding: 'utf8' });
   assert.equal(r.status, 1, r.stdout);
   assert.deepStrictEqual(r.stderr.trim().split('\n'), ['corpus-replay: --corpus needs a folder']);
+});
+
+test('corpus-replay: a flag it does not know is refused, never a silent replay of the whole corpus', () => {
+  const dir = corpus([toolRow('Bash', { command: 'echo hello' })]);
+  const { out, err, status } = run(dir, '--hooks', 'catastrophic-rm', '--extract-only');
+  assert.equal(status, 1, out);
+  assert.equal(err, 'corpus-replay: unknown argument --hooks\n');
+});
+
+test('corpus-replay: a report path that cannot be written leaves no transcript text behind in the temp folder', () => {
+  const dir = corpus([toolRow('Bash', { command: 'rm -rf ~' })]);
+  const temp = fs.mkdtempSync(path.join(CORPORA, 'temp-'));
+  const out = path.join(dir, 'missing', 'report.json');
+  const r = spawnSync(process.execPath, [SCRIPT, '--corpus', dir, '--hook', 'catastrophic-rm', '--out', out], { encoding: 'utf8', env: { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp } });
+  assert.notEqual(r.status, 0, 'the write fails the run');
+  assert.match(r.stderr, /ENOENT/);
+  assert.deepEqual(fs.readdirSync(temp).filter((name) => name.startsWith('corpus-replay-')), []);
+});
+
+test('corpus-replay: one stop per transcript is the last answer, with its own transcript prefix', () => {
+  const { extract } = require('../scripts/corpus-replay/effects.mts') as typeof import('../scripts/corpus-replay/effects.mts');
+  const answer = (t: string): Row => ({ type: 'assistant', cwd: '/tmp/p', message: { content: [{ type: 'text', text: t.repeat(300) }] } });
+  const dir = corpus([answer('a'), { type: 'user', cwd: '/tmp/p', message: { content: 'next please' } }, answer('b')]);
+  const stops = extract([path.join(dir, 'session.jsonl')], { stops: 1 }).jobs.filter((j) => j.route.endsWith('::Stop'));
+  assert.deepEqual(stops.map((j) => j.prefix?.upto), [2]);
 });
 
 test('corpus-replay: an always-on injector is not mislabelled as noisy', () => {
@@ -132,7 +157,7 @@ test('corpus-replay: the ROUTES table matches what the installer actually wires'
     for (const tool of (event === 'PreToolUse' ? spec.split('|') : [null])) wired.add(`${row.file}::${event}${tool ? ':' + tool : ''}`);
   }
   const known = new Set();
-  for (const r of (require('../scripts/corpus-replay.mts') as typeof import('../scripts/corpus-replay.mts')).ROUTES) {
+  for (const r of (require('../scripts/corpus-replay/constants.mts') as typeof import('../scripts/corpus-replay/constants.mts')).ROUTES) {
     if (r.pattern) {
       known.add(`${r.hook}::${r.event}:/${r.pattern}/`);
       for (const tool of r.tools) assert.ok(new RegExp(r.pattern).test(tool), `${r.hook}: ${tool} is a name its pattern matches`);
@@ -168,7 +193,7 @@ test('corpus-replay: a transcript-reading guard is actually given its transcript
 });
 
 test('corpus-replay: no route replays a shell result since the stop contract\'s probe was dropped (deep review 2026-10-16)', () => {
-  const { ROUTES } = require('../scripts/corpus-replay.mts') as typeof import('../scripts/corpus-replay.mts');
+  const { ROUTES } = require('../scripts/corpus-replay/constants.mts') as typeof import('../scripts/corpus-replay/constants.mts');
   assert.deepStrictEqual(ROUTES.filter((r) => /^PostToolUse/.test(r.event) && !r.noShell).map((r) => r.hook), []);
 });
 
@@ -192,7 +217,7 @@ test('corpus-replay: a declared-unexercised route does not read as dead, an unde
   // Silence has two causes and they are not the same finding: the gate is broken, or the thing it
   // guards never happened. Declaring the second costs one line and a reason; leaving it undeclared
   // must stay loud, or the run trains its reader to skim past DEAD.
-  const { UNEXERCISED } = require('../scripts/corpus-replay.mts') as typeof import('../scripts/corpus-replay.mts');
+  const { UNEXERCISED } = require('../scripts/corpus-replay/constants.mts') as typeof import('../scripts/corpus-replay/constants.mts');
   assert.ok(UNEXERCISED['guard-protected-force-push.js::PreToolUse:Bash'], 'force-push is declared');
   const dir = corpus([toolRow('Bash', { command: 'echo hi' })]);
   const declared = run(dir, '--hook', 'protected-force-push');
@@ -232,7 +257,7 @@ test('corpus-replay: a typed orchestration command is replayed on the UserPrompt
   // The slash route moved from UserPromptSubmit to UserPromptExpansion, which fires on a typed command and names it.
   // A replay builds that payload from the harness's `<command-name>` marker - only for a command the wired
   // matcher lets through, as Claude Code would - and hands it the transcript up to that row.
-  const { extract } = require('../scripts/corpus-replay.mts') as typeof import('../scripts/corpus-replay.mts');
+  const { extract } = require('../scripts/corpus-replay/effects.mts') as typeof import('../scripts/corpus-replay/effects.mts');
   const dir = fs.mkdtempSync(path.join(CORPORA, 'upe-'));
   const typedRow = (text: string): Row => ({ type: 'user', cwd: dir, message: { role: 'user', content: text } });
   fs.writeFileSync(path.join(dir, 'session.jsonl'), [
@@ -251,7 +276,7 @@ test('corpus-replay: a typed orchestration command is replayed on the UserPrompt
 test('corpus-replay: a probe route is judged by its own ledger row - an output-scoring seat\'s hand-back logs the seal', () => {
   // A LOG-ONLY route fires when the hook wrote its `mode: probe` row for the job's session. That needs the route's probe
   // kind on the job, and the session and the seat on the payload: the seal acts only on an output-scoring seat's hand-back.
-  const { extract } = require('../scripts/corpus-replay.mts') as typeof import('../scripts/corpus-replay.mts');
+  const { extract } = require('../scripts/corpus-replay/effects.mts') as typeof import('../scripts/corpus-replay/effects.mts');
   const dir = fs.mkdtempSync(path.join(CORPORA, 'probe-'));
   const sub = path.join(dir, 's1', 'subagents');
   fs.mkdirSync(sub, { recursive: true });

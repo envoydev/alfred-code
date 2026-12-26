@@ -1,22 +1,6 @@
 // Which versioning notice a run says - pure: values in, values out (spec D6b, D7).
-import { MARKER_PATTERN, SHARED_SCOPES, TOLD, chainedNotice, pulledNotice, lagNotice } from './constants.mts';
-
-interface NoticeInput {
-    scope: string;
-    tracked: boolean;
-    before: unknown;
-    after: unknown;
-    value: string;
-    source: string;
-    seed: string;
-    ownLine?: string | undefined;
-    ledgerRow?: unknown;
-    answered?: boolean | undefined;
-    chain?: string | undefined;
-    said?: string[];
-    /** The variables file the own line is in, as its notice names it. */
-    file: string;
-}
+import { MARKER_PATTERN, RANK, SHARED_SCOPES, TOLD, chainedNotice, pulledNotice, lagNotice } from './constants.mts';
+import type { NoticeInput } from './types.mts';
 
 // The versioning a data root `.gitignore` text names on its head line, or undefined (no text, no marker).
 export function markerOf(text: unknown): string | undefined
@@ -35,10 +19,10 @@ export function noticeRows({ scope, tracked, before, after, value, source, seed,
     const rows: { key: string; line: string }[] = [];
     const sharedScope = SHARED_SCOPES.includes(scope);
     const chainedKey = `${TOLD.chained}${value}`;
-    if (sharedScope && tracked && source === 'chain' && markerOf(before) !== value && markerOf(after) === value && !said.includes(chainedKey))
+    if (sharedScope && tracked && source === RANK.chain && markerOf(before) !== value && markerOf(after) === value && !said.includes(chainedKey))
         rows.push({ key: chainedKey, line: chainedNotice(value, seed) });
     const pulledKey = `${TOLD.pulled}${ownLine}`;
-    if (ownLine !== undefined && chain !== undefined && ownLine !== chain && source === 'own' && ledgerRow === undefined && !answered && !said.includes(pulledKey))
+    if (ownLine !== undefined && chain !== undefined && ownLine !== chain && source === RANK.own && ledgerRow === undefined && !answered && !said.includes(pulledKey))
         rows.push({ key: pulledKey, line: pulledNotice(ownLine, chain, file) });
     return rows;
 }

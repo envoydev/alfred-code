@@ -73,12 +73,12 @@ test('formerCore is the always closure: the skills and seats the core carried be
 
 test('a project pays exactly its per-item closure', () => {
     for (const stacks of [['web-angular'], ['aspnet', 'data'], ['browser-extension']])
-        assert.strictEqual(costOf(p, stacks).chars, costToday(stacks).chars, stacks.join('+'));
+        assert.strictEqual(costOf(stacks).chars, costToday(stacks).chars, stacks.join('+'));
 });
 
 test('costOf never double-counts and grows with the stacks', () => {
-    const one = costOf(p, ['aspnet']);
-    assert.strictEqual(one.chars, costOf(p, ['aspnet', 'aspnet']).chars, 'a repeated stack is not paid twice');
+    const one = costOf(['aspnet']);
+    assert.strictEqual(one.chars, costOf(['aspnet', 'aspnet']).chars, 'a repeated stack is not paid twice');
     assert.deepStrictEqual(one.plugins, [CORE], 'a project enables the core and nothing else of the stack');
-    assert.ok(costOf(p, ['aspnet', 'web-angular', 'data']).chars > one.chars, 'more stacks cost more');
+    assert.ok(costOf(['aspnet', 'web-angular', 'data']).chars > one.chars, 'more stacks cost more');
 });

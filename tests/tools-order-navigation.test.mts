@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as tools from '../stack/skills/capture-preferences/scripts/tools-command.mts';
-import { DOC_REL, sandbox, server, NAV_ENTRY, SERENA_ONLY, NO_PLUGINS, type Sandbox } from './tools-order-fixture.mts';
+import { DOC_REL, sandbox, NAV_ENTRY, SERENA_ONLY, NO_PLUGINS, type Sandbox } from './tools-order-fixture.mts';
 
 // Task 11 of the no-MCP plan (2026-10-24): the stack ships no server, so a known type absent from the machine is the
 // normal state. A DEFAULT rank the actor cannot reach is left out silently - the line named two or three servers the user

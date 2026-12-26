@@ -1,30 +1,25 @@
-// fresh-session.mts - the fresh-session ARITHMETIC guard-stop-contract.js and
-// guard-fresh-session-start.js share: the trigger per window tier, which window this session runs
-// in, and what a resume would recover. An ENGINE, copied beside the hooks and never wired (the
-// docs.js / history.js pattern): both hooks require it from their own directory (import.meta.dirname), so the plugin cache and a
-// copied install find it the same way, and model-windows.json is read from beside it.
-// The two copies it replaces were identical, block for block, when they were moved here.
-import fs from 'fs';
-import { createRequire } from 'node:module';
-import os from 'os';
-import path from 'path';
+// fresh-session.mts - the fresh-session ARITHMETIC every reader of a session's context shares (the Stop contract, the
+// fresh-session gate, the mode switches, the context gate, the bundle gates): the trigger per window tier, which window this
+// session runs in, and what a resume would recover. An ENGINE, copied beside the hooks and never wired: a hook requires it
+// from its own directory, so the plugin cache and a copied install find it the same way, and model-windows.json is read
+// from beside it.
 // Ships beside hook-prelude.mts on both routes (never among the three engines copied alone), so the
 // import is unconditional, the same assumption every other cross-file require here already makes.
 import * as prelude from './hook-prelude.mts';
+import { harnessText } from './fresh-session-asks.mts';
+import { DEFAULT_SEED, RUN_MARKER_RE, RUN_MIN_CALLS } from './fresh-session-constants.mts';
 import { freshSessionState } from './fresh-session-state.mts';
-import type { Payload, Env, Usage, Block, Row } from './fresh-session-types.mts';
-import { DEFAULT_SEED } from './fresh-session-window.mts';
-import { LOCAL_ONLY_RE, harnessPrompt } from './hook-prelude-transcript.mts';
+import type { Payload, Usage } from './fresh-session-types.mts';
 
 // The parts hold the moved declarations; the names this file exported stay exported from here.
+export { REOFFER_GROWTH, RESUME_READ, CACHE_READ_RATES, WRITE_RATES, AFTER_HOURS_FOLLOW } from './fresh-session-constants.mts';
+export { transcriptSize } from './fresh-session-effects.mts';
+export { isTypedTurn, isFreshAsk, freshAskAnsweredThisTurn, freshAskAnsweredCtx, freshAskAnswered, askAnsweredSince, stopOfferFile, stopOfferCtx } from './fresh-session-asks.mts';
 export { compactWindowIgnored, autoCompactWindow, settleCompactPoints, boundaryFresh, idleCompaction, knownWindow, ctxThreshold, ctxThresholdWhy, triggerReason, triggerText } from './fresh-session-settle.mts';
-export { coldFloor, RESUME_READ, CACHE_READ_RATES, WRITE_RATES, readRateOf, cacheTtl, AFTER_HOURS_FOLLOW, hostOf, cacheLifeOf, idleWait, gapText, freshVerdict, rateX, payText, notPayText, verdictRow, verdictProbe, worthResuming, contextNow } from './fresh-session-verdict.mts';
+export { coldFloor, readRateOf, cacheTtl, hostOf, cacheLifeOf, idleWait, gapText, freshVerdict, rateX, payText, notPayText, verdictRow, verdictProbe, worthResuming, contextNow } from './fresh-session-verdict.mts';
 export { tierKeyOf, compactWindowSeeds, paybackOf, afterHoursOf, sessionModelId, recordSessionModel, modelKey, tableWindow, configuredCompactWindow, compactPointsFile, recordCompactPoint } from './fresh-session-window.mts';
 
-const require = createRequire(import.meta.url);
 const { envOf } = prelude;
-// An ask the idle timeout closed is no answer (ruling S3); a prelude without the test reads none as timed out.
-const askTimedOut = typeof prelude.askTimedOut === 'function' ? prelude.askTimedOut : () => false;
 
 // The hook's parsed payload - the transcript path and cwd the reads below need. A hook calls
 // use(payload) once, before its first call into this file.
@@ -97,7 +92,6 @@ export function usageFromTail(text: string): Usage | null {
 // call read its own start as a prior run and offered a fresh session inside a fresh session.
 // The other harness-written kinds in the corpus: compact summaries, a `!` line's or a local command's rows, task
 // notifications and the frames another session's message arrives in.
-const harnessText = (text: string): boolean => LOCAL_ONLY_RE.test(text) || harnessPrompt(text) || /^\s*Stop hook feedback:/.test(text);
 export function isHumanTurn(line: string): boolean {
   let row;
   try { row = JSON.parse(line); } catch { return false; }
@@ -106,13 +100,6 @@ export function isHumanTurn(line: string): boolean {
   const t = typeof c === 'string' ? c : (Array.isArray(c) ? (c.find((x: { type?: string }) => x && x.type === 'text') || {}).text || '' : '');
   return !harnessText(t);
 }
-// A RUN is what the user typed: the slash route's `<command-name>` marker in a HUMAN turn's own prompt.
-const RUN_MARKER_RE = /<command-name>\s*\/?([A-Za-z0-9:_-]+)\s*<\/command-name>/;
-// ...and an answer is not a RUN until it WORKED: audit 2026-10-20 C13 - the model gate's one-line refusal
-// ('switch to Sonnet and run it again'), after a single probe call, read as a finished run and the re-typed command was
-// told to start a fresh session. A run counts once its answer made RUN_MIN_CALLS tool calls, the whole run's calls
-// counted across the human turns inside it; an ask is a call, so a run that stopped to ask and went on still counts.
-const RUN_MIN_CALLS = 2;
 // One of this stack's own guided commands: `/alfred-code:` and a command name (the plugin namespace, never another plugin's).
 const isGuidedWalk = (name: string): boolean => /^alfred-code:[A-Za-z0-9_-]+$/.test(name);
 // Did an EARLIER typed run finish before the newest human turn? `text` is a transcript tail (the guard reads 8MB of it).
@@ -151,155 +138,4 @@ export function priorWalkFromTail(text: string, { isRun = isGuidedWalk, expandin
     if (m && isRun(m[1] as string)) { seenRun = true; calls = 0; }
   }
   return expanding && seenRun && calls >= RUN_MIN_CALLS;
-}
-// ---- the asks this session answered (moved from guard-stop-contract.js, audit 2026-10-08) ------------------------------
-// The transcript's bytes from `from` on, the newest `max` at most; '' when there is none.
-function transcriptText(from: number = 0, max: number = 512 * 1024): string {
-  try {
-    const p = freshSessionState.payload.transcript_path;
-    if (!p) return '';
-    const size = fs.statSync(p).size;
-    const start = Math.max(from, size - max, 0);
-    if (start >= size) return '';
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    return buf.toString('utf8');
-  } catch { return ''; }
-}
-export function transcriptSize(): number { try { return fs.statSync(String(freshSessionState.payload.transcript_path || '')).size; } catch { return 0; } }
-// A user row is a TYPED turn only when it carries text and no tool_result - a tool result arrives as a user message.
-export function isTypedTurn(o: { message: { content?: unknown }, isMeta?: boolean | undefined }): boolean {
-  const c = o.message.content;
-  if (typeof c === 'string') return !o.isMeta && c.trim().length > 0;
-  if (!Array.isArray(c)) return false;
-  if (c.some((b) => b && b.type === 'tool_result')) return false;
-  return !o.isMeta && c.some((b) => b && b.type === 'text' && String(b.text || '').trim());
-}
-// Did an AskUserQuestion THIS turn (since the last typed prompt) put the fresh-session choice, and get answered?
-// Measured (5e550124): a capture skill's own gate asked 'Fresh session (Recommended) / Continue here', the user
-// answered, and the fresh-session block on the close forced an identical second ask; task-solve's stop asks carry
-// 'Resume in a fresh session', and after 'Implement' the phase Skill call was denied with the same question. The
-// choice is made either way - 'Continue here' included. A row the harness wrote (`harnessText`: a Stop hook's feedback, a
-// background task's notice) is no typed prompt and ends no turn. Fail-open.
-const FRESH_ASK_RE = /(?:fresh session|new session|fresh chat)/i;
-// An AskUserQuestion input that puts the fresh-session choice - the one test every reader of an answered choice makes,
-// the idle ask route's too (review fix pass, run B, M4).
-export const isFreshAsk = (input: unknown): boolean => FRESH_ASK_RE.test(JSON.stringify(input || {}));
-// Both answer wordings: a picked option, and a free-text one ('The user answered:' - 7 of 12 answers in audit
-// 2026-10-10 session 5e550041, whose 4-second acknowledgement the Stop branch then blocked).
-const ANSWERED_RE = /^\s*(?:Your questions have been answered:|The user answered:)/;
-const blockText = (b: Block): string => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x) => (x && x.text) || '').join('') : '');
-// A tool_result block of a user row that ANSWERS an ask: one of the two answer wordings, and no idle timeout - in the
-// text or the row's own `toolUseResult.afkTimeoutMs` (ruling S3: a dialog closed with some picks made still says so).
-const answeredBlock = (o: Row | null | undefined, b: Block | null | undefined, re: RegExp = ANSWERED_RE): boolean => !!b && b.type === 'tool_result' && re.test(blockText(b))
-  && !askTimedOut(blockText(b)) && !askTimedOut(o && o.toolUseResult);
-export function freshAskAnsweredThisTurn(): boolean {
-  try {
-    const lines = transcriptText().split('\n');
-    const answered = new Set();
-    for (let i = lines.length - 1; i >= 0; i--) {
-      if (!(lines[i] as string).trim()) continue;
-      let o;
-      try { o = JSON.parse(lines[i] as string); } catch { continue; }
-      if (!o || !o.message) continue;
-      const c = o.message.content;
-      if (o.type === 'user') {
-        if (Array.isArray(c)) {
-          for (const b of c) {
-            if (answeredBlock(o, b)) answered.add(b.tool_use_id);
-          }
-        }
-        if (isTypedTurn(o) && !harnessText(typeof c === 'string' ? c : (c as Block[]).map((b) => (b && b.type === 'text' && b.text) || '').join('\n'))) return false;
-        continue;
-      }
-      if (o.type !== 'assistant' || !Array.isArray(c)) continue;
-      for (const b of c) {
-        if (b && b.type === 'tool_use' && b.name === 'AskUserQuestion' && answered.has(b.id) && isFreshAsk(b.input)) return true;
-      }
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-// The context, in tokens, at the NEWEST answered AskUserQuestion that put the fresh-session choice - in any turn of the
-// newest 8MB - read from the usage of the model call that made the ask; 0 when there is none. The Stop offer counts it
-// as its own last offer, so a choice answered one typed turn back is not asked again until the carry grows past the
-// re-offer step (audit 2026-10-11 SD11, session 5e550015: 'Continue in fresh session' answered, the next turn's close
-// carrying the asked-for resume prompt was blocked and the re-ask denied by the user, 878.8k cache-read).
-export function freshAskAnsweredCtx(): number { return freshAskAnswered().ctx; }
-// The same newest answered fresh-session ask with `at`, the byte offset of the row that answered it (-1 when there is
-// none): the Stop branch's post-cycle re-offer counts a choice made before the cycle's next typed turn as spent, and one
-// made after it as standing (usage audit 2026-11-03 U13). Lines split on the newline byte, so an offset is a byte offset.
-export function freshAskAnswered(): { ctx: number, at: number } {
-  const none = { ctx: 0, at: -1 };
-  try {
-    const p = freshSessionState.payload.transcript_path;
-    if (!p) return none;
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - 8 * 1024 * 1024);
-    const buf = Buffer.alloc(size - start);
-    const fd = fs.openSync(p, 'r');
-    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    const rows: [number, number][] = [];
-    for (let from = 0; from < buf.length;) {
-      let nl = buf.indexOf(10, from);
-      if (nl < 0) nl = buf.length;
-      rows.push([from, nl]);
-      from = nl + 1;
-    }
-    const answered = new Map();
-    for (let i = rows.length - 1; i >= 0; i--) {
-      const line = buf.toString('utf8', (rows[i] as [number, number])[0], (rows[i] as [number, number])[1]);
-      // only an answer row or an ask row can matter: the idle prompt route reads this at every prompt past the wait
-      // (review fix pass, run B, M4), so no other row is parsed
-      if (!line.includes('tool_result') && !line.includes('AskUserQuestion')) continue;
-      let o;
-      try { o = JSON.parse(line); } catch { continue; }
-      if (!o || !o.message || !Array.isArray(o.message.content)) continue;
-      const c = o.message.content;
-      if (o.type === 'user') {
-        for (const b of c) {
-          if (answeredBlock(o, b) && !answered.has(b.tool_use_id)) answered.set(b.tool_use_id, start + (rows[i] as [number, number])[0]);
-        }
-        continue;
-      }
-      if (o.type !== 'assistant') continue;
-      const hit = c.find((b: Block) => b && b.type === 'tool_use' && b.name === 'AskUserQuestion' && answered.has(b.id) && isFreshAsk(b.input));
-      if (!hit) continue;
-      const u = o.message.usage || {};
-      return { ctx: (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0), at: answered.get(hit.id) };
-    }
-    return none;
-  } catch {
-    return none;
-  }
-}
-// Was any ask answered (or declined) in the transcript past byte `from` - the size an offer recorded? Only an ask's own
-// tool_result counts - the answer wordings opening it - never the same words inside a file a Read or a shell call printed,
-// and never an ask the idle timeout closed (audit 2026-10-20, the hooks track's minor list; ruling S3).
-const ANSWERED_OR_DECLINED_RE = /^\s*(?:Your questions have been answered:|The user answered:|The user (?:declined|chose not) to answer)/i;
-export function askAnsweredSince(from: number): boolean {
-  for (const line of transcriptText(from, 8 * 1024 * 1024).split('\n')) {
-    if (!line.includes('tool_result')) continue;
-    let o;
-    try { o = JSON.parse(line); } catch { continue; }
-    if (!o || o.type !== 'user' || !o.message || !Array.isArray(o.message.content)) continue;
-    if (o.message.content.some((b: Block) => answeredBlock(o, b, ANSWERED_OR_DECLINED_RE))) return true;
-  }
-  return false;
-}
-// ---- the last offer each route made (usage audit 2026-11-03 U13) -------------------------------------------------------
-// How far the carry must grow before an offer is made again - 150k -> 225k -> 337k: an escalation that tracks the cost
-// growing rather than the ask count (guard-stop-contract.js lastBlockCtx).
-export const REOFFER_GROWTH = 1.5;
-// The Stop branch's record of the carry it last blocked at. The tick hold reads it too: an offer made at a close is spent
-// for the tick after it, and a tick hold the Stop has offered over since is released.
-export function stopOfferFile(p: Payload = freshSessionState.payload): string {
-  const key = String((p && p.transcript_path) || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-fresh-${key}.blocked`;
-}
-export function stopOfferCtx(p: Payload = freshSessionState.payload): number {
-  try { return parseInt(fs.readFileSync(stopOfferFile(p), 'utf8'), 10) || 0; } catch { return 0; }
 }

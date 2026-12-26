@@ -1,7 +1,8 @@
 // shell-writes-lex.mts - the lexer core: quotes, comments, heredocs and expansion regions in one pass (lexCore, lexShell).
-// A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
-import type { Heredoc, LexFrame, LexMemo, LexResult, LexSnap, Pending, Span, Sub } from './shell-writes-constants.mts';
-import { ansiCloseFrom, ansiQuoteAt, heredocWord, stringEnd } from './shell-writes-quote.mts';
+// A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
+import type { Heredoc, LexFrame, LexMemo, LexResult, LexSnap, Pending, Span, Sub } from './shell-writes-types.mts';
+import { CMD_BEFORE, CMD_KEYWORD_BEFORE, COMMENT_AFTER, LEX_SPECIAL, WORD_END } from './shell-writes-constants.mts';
+import { ansiCloseFrom, ansiQuoteAt, heredocWord, stringEnd } from './shell-writes-ends.mts';
 
 // ---- the lexer: quotes, comments, heredocs and expansion regions in ONE pass ----------------------------------------
 // Three scanners read quoting their own way until the eighth R015 review (2026-11-05) - heredocsOf, blankComments and
@@ -34,12 +35,6 @@ import { ansiCloseFrom, ansiQuoteAt, heredocWord, stringEnd } from './shell-writ
 // end. `lexShell(body, true)` reads an UNQUOTED heredoc body the way bash expands it before its command reads it (only
 // `\`, `$` and the backtick are special there), and `carriedOf` carries each of its `subs` as a script.
 // A HEREDOC BODY is data, not shell: a plan that DESCRIBES a command is inert text.
-const LEX_SPECIAL = new Uint8Array(128); // the characters the lexer reads; a run of any other is plain word text
-for (const ch of '\\$()"\'`#<{}[]\n;&| \t') LEX_SPECIAL[ch.charCodeAt(0)] = 1;
-const COMMENT_AFTER = new Set([' ', '\t', '\r', '\n', '\f', '\v', ';', '&', '|', '(', '>']);
-const CMD_BEFORE = new Set([';', '&', '|', '(', '\n', '`']);
-const CMD_KEYWORD_BEFORE = /(?:^|[\s;&|(`])(?:then|do|else|elif|if|while|until|\{|!)$/;
-export const WORD_END = /[\s;&|()<>]/;
 // `eof` false reads a text whose heredoc bodies were BLANKED (blankComments, quotedSpans, parseShell): there a missing
 // terminator line was blanked with its body, so an opener with none opens nothing - read as the raw text ran to its end,
 // the joined carried scripts after it went unread (the fuzzer's second pass, 2026-11-05).
@@ -83,7 +78,7 @@ export function lexCore(text: string, doc: boolean, eof = true): LexResult {
   let caseCount = 0; // the `case` words counted so far: an arithmetic frame holds one when the count grew since it opened
   let btDepth = 0; // the backtick frames open
   let subDepth = 0; // the `$( )` and backtick frames open
-  const forced = new Set(); // an arithmetic open read again as a substitution
+  const forced = new Set<number>(); // an arithmetic open read again as a substitution
   let reread = 0; // characters read again; past 4n every later `$((` / `((` reads as a substitution
   // `lim`: where the innermost backtick or string around the frame ends; `sframe`: that frame (a heredoc in it ends there)
   const newFrame = (kind: string, open: number): LexFrame => ({ kind, open, q: null, ansi: false, start: 0, parens: 0, cases: 0, snap: null, lim: n, sframe: null, end: undefined, cased0: 0 });

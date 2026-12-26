@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { neverSetUp, sweepStale, verdictFields } from './hook-prelude.mts';
+import { fileMissing, isPlainObject } from './hook-prelude-constants.mts';
 import { statePath, statsPath } from './layout.mts';
 import { nativePath } from './shell-writes.mts';
 import { foldName } from './guard-web-command-powershell.mts';
@@ -11,14 +12,10 @@ import {
     FILE_EXTENSION, FILE_TAIL, HEX_BYTES, HOOK, HOOK_BLOCKS, LEDGER_REASON_MAX, MARK_INFIX, MARK_REFRESH_MS, MAX_FILES, NAME_RETRIES, NO_SESSION, NOTE_LIST_ENDING, NOTE_LIST_FOLDER, NOTE_REFUSED_PARTS, PREFIX, PRUNE_MS, SESSION_UNSAFE, SESSIONS_KIND,
     STATE_VERSION,
 } from './guard-web-command-constants.mts';
-import type { Env, MarkKind, Payload, WebIo, WebMark, WebRecord, WebState } from './guard-web-command-types.mts';
-
-const MARK_KINDS: ReadonlySet<string> = new Set<MarkKind>(['terminal', 'launcher']);
-
-interface StateFile { name: string; ms: number; mark: boolean }
+import { MARK_KINDS } from './guard-web-command-form-constants.mts';
+import type { Env, MarkKind, Payload, StateFile, WebIo, WebMark, WebRecord, WebState } from './guard-web-command-types.mts';
 
 const cleanSession = (session: string): string => String(session ?? '').replace(SESSION_UNSAFE, '_') || NO_SESSION;
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 // The files of one session, read by one exact pattern past `web-lines-<session>-`, so a session whose id starts with
 // another's never reads its files.
@@ -37,14 +34,14 @@ function filesOf(dir: string, session: string): StateFile[]
 
 function asRecord(value: unknown): WebRecord | null
 {
-    if (!isObject(value) || value.version !== STATE_VERSION || typeof value.at !== 'number' || typeof value.source !== 'string') return null;
+    if (!isPlainObject(value) || value.version !== STATE_VERSION || typeof value.at !== 'number' || typeof value.source !== 'string') return null;
     if (typeof value.lure !== 'boolean' || !Array.isArray(value.lines)) return null;
     return { version: STATE_VERSION, at: value.at, source: value.source, lure: value.lure, lines: (value.lines as unknown[]).filter((line): line is string => typeof line === 'string') };
 }
 
 function asMark(value: unknown): WebMark | null
 {
-    if (!isObject(value) || value.version !== STATE_VERSION || typeof value.at !== 'number') return null;
+    if (!isPlainObject(value) || value.version !== STATE_VERSION || typeof value.at !== 'number') return null;
     return typeof value.mark === 'string' && MARK_KINDS.has(value.mark) ? { version: STATE_VERSION, at: value.at, mark: value.mark as MarkKind } : null;
 }
 
@@ -54,7 +51,7 @@ function lookAt(file: string): fs.Stats | null
     try { return fs.lstatSync(file); }
     catch (error)
     {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        if (fileMissing(error)) return null;
         throw error;
     }
 }

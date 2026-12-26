@@ -203,6 +203,30 @@ test('a broken held file: Claude Code\'s tuning is not rewritten from default wi
     assert.deepStrictEqual(windows(r.after.local), windows(r.before.local), r.outs[1]);
 });
 
+// A settings file closed to a write keeps the switch-off: the run says so, goes on, and the answer names the file for the next one.
+test('a read-only settings file: the old memory switch-off waits, and the run is not stopped', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () =>
+{
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'held-unread-'));
+    const claudeDir = path.join(work, '.claude');
+    const file = path.join(claudeDir, 'settings.local.json');
+    try
+    {
+        fs.mkdirSync(claudeDir, { recursive: true });
+        fs.writeFileSync(file, '{ "autoMemoryEnabled": false }\n', { mode: 0o444 });
+        const notes: string[] = [];
+        const lift = () => liftMemorySwitchOff({ sourceDir: path.join(import.meta.dirname, '..'), stampFile: path.join(claudeDir, 'alfred-code.stamp'), legacyUnstamped: true,
+            claudeDir, scope: 'local', log: () => {}, note: (line) => { notes.push(line); } });
+        assert.strictEqual(lift(), 'settings.local.json');
+        assert.strictEqual(readOr(file), '{ "autoMemoryEnabled": false }\n');
+        assert.strictEqual(notes.length, 1);
+        assert.match(notes[0] ?? '', /^settings\.local\.json: autoMemoryEnabled: false could not be removed \(.+\) - make the file writable; the next run tries again$/);
+        fs.chmodSync(file, 0o644);
+        assert.strictEqual(lift(), '');
+        assert.deepStrictEqual(JSON.parse(readOr(file)), {});
+    }
+    finally { fs.rmSync(work, { recursive: true, force: true }); }
+});
+
 // The retired memory server's switch-off is lifted once, on the run past its release; unread, the mode it serves is unknown.
 test('a broken held file: the old memory switch-off waits for the mended file', POSIX_ONLY, () =>
 {

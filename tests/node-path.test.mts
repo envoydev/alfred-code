@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { nvmPathWarning } from '../scripts/install/node-path.mts';
-import type { NvmPathInput } from '../scripts/install/node-path.mts';
+import type { NvmPathInput } from '../scripts/install/node-path-types.mts';
 import { seedRun, POSIX_ONLY } from '../scripts/seed-sandbox.mts';
 
 const HOME = '/Users/x';

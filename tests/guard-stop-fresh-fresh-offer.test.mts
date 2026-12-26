@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { TMP, asResult, runIn, transcript, assistantRow, ctxRows, logEnv, close, ctxOf, askIn, oneQ, type Row, type Env, type Result } from './guard-stop-fresh-fixture.mts';
+import { TMP, asResult, runIn, transcript, assistantRow, ctxRows, logEnv, ctxOf, askIn, oneQ, type Row, type Env } from './guard-stop-fresh-fixture.mts';
 
 // ---------------------------------------------------------------------------------------------
 // 3. fresh-offer-phrase-exempt - the offer skipped itself on any mention of the phrase

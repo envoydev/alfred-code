@@ -12,10 +12,10 @@ import { SECRET_SHAPE } from '../scripts/credential-shapes.mts';
 import { samePath } from '../scripts/test-paths.mts';
 import { attempt, docsLog, grepBundle, projectRel, row, run, skipped, type ContextJson } from './collect-session-fixture.mts';
 
-test('collect-privacy.mts and collect-fixture.mts start git through runtime.mts, never child_process', () =>
+test('the collector\'s git gate and collect-fixture.mts start git through runtime.mts, never child_process', () =>
 {
-    for (const f of ['collect-privacy.mts', 'collect-fixture.mts'])
-        assert.doesNotMatch(fs.readFileSync(path.join(import.meta.dirname, ...(f === 'collect-fixture.mts' ? [] : ['..', 'scripts']), f), 'utf8'), /require\(['"](?:node:)?child_process['"]\)|from ['"](?:node:)?child_process['"]/, f);
+    for (const f of ['../scripts/collect-session/git-gate.mts', 'collect-fixture.mts'])
+        assert.doesNotMatch(fs.readFileSync(path.join(import.meta.dirname, f), 'utf8'), /require\(['"](?:node:)?child_process['"]\)|from ['"](?:node:)?child_process['"]/, f);
 });
 
 // ---------- the burn-down of 2026-11-04 (O2, O3, R165, R166, R168) ----------

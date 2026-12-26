@@ -2,14 +2,15 @@
 // docs-command.mts calls bindDocs once per load with its own state object (ctx), and exports the ones its callers read: each entry is the part's
 // function with ctx passed as its first parameter, so the callers see the signatures the engine had before the split.
 import type { DocsCtx } from './docs-ctx.mts';
-import { branch, docsMode, domainDir, domains, git, gitVersioned, hasGit, isMainline, isShallow, mapDomain, outOfTime, resetDomains, setDeadline, tracked, versioningMismatch } from './docs-repo.mts';
-import { STALE, namingSections, orientationState, stale, verifyBlock, where } from './docs-files.mts';
-import { docFiles, domainFiles, fileDomain, findFile, isMapFile, overlayDir, parseRef, relKey } from './docs-versioning.mts';
+import { branch, domainDir, domains, git, hasGit, isMainline, isShallow, mapDomain, outOfTime, resetDomains, setDeadline } from './docs-repo.mts';
+import { STALE, namingSections, orientationState, stale, where } from './docs-files.mts';
+import { docFiles, docsMode, durableDomains, findFile, gitVersioned, isMapFile, loadWatch, notOwnedOf, overlayDir, parseRef, recomputed, refRecomputed, tracked, unowned, versioningMismatch, watchOf } from './docs-versioning.mts';
 import { blobOf, blobsOf, conflictView, isHistory, parse, sections } from './docs-read.mts';
 import { overlayNames, refreshBaseMeta, set, shown } from './docs-write.mts';
 import { askRef, ceilings, protectedRef, show, toc } from './docs-refs.mts';
-import { autoPromote, deletedUnmerged, promote, prune, unpromotable } from './docs-promote.mts';
-import { durableDomains, integrity, loadWatch, notOwnedOf, notOwnedOverride, recomputed, refRecomputed, seedIds, unowned, watchHits, watchMerge, watchOf, watchesSourceRoot } from './docs-watch.mts';
+import { lint } from './docs-lint.mts';
+import { autoPromote, promote, prune, unpromotable } from './docs-promote.mts';
+import { integrity, seedIds, watchHits, watchMerge, watchesSourceRoot } from './docs-watch.mts';
 import { adrIndex, adrNew, changedSince, snapshot } from './docs-scan.mts';
 
 type Rest<F> = F extends (ctx: DocsCtx, ...a: infer A) => unknown ? A : never;
@@ -28,14 +29,11 @@ export function bindDocs(ctx: DocsCtx)
         ceilings: (...a: Rest<typeof ceilings>) => ceilings(ctx, ...a),
         changedSince: (...a: Rest<typeof changedSince>) => changedSince(ctx, ...a),
         conflictView: (...a: Rest<typeof conflictView>) => conflictView(ctx, ...a),
-        deletedUnmerged: (...a: Rest<typeof deletedUnmerged>) => deletedUnmerged(ctx, ...a),
         docFiles: (...a: Rest<typeof docFiles>) => docFiles(ctx, ...a),
         docsMode: (...a: Rest<typeof docsMode>) => docsMode(ctx, ...a),
         domainDir: (...a: Rest<typeof domainDir>) => domainDir(ctx, ...a),
-        domainFiles: (...a: Rest<typeof domainFiles>) => domainFiles(ctx, ...a),
         domains: (...a: Rest<typeof domains>) => domains(ctx, ...a),
         durableDomains: (...a: Rest<typeof durableDomains>) => durableDomains(ctx, ...a),
-        fileDomain: (...a: Rest<typeof fileDomain>) => fileDomain(ctx, ...a),
         findFile: (...a: Rest<typeof findFile>) => findFile(ctx, ...a),
         git: (...a: Rest<typeof git>) => git(ctx, ...a),
         gitVersioned: (...a: Rest<typeof gitVersioned>) => gitVersioned(ctx, ...a),
@@ -45,11 +43,11 @@ export function bindDocs(ctx: DocsCtx)
         isMainline: (...a: Rest<typeof isMainline>) => isMainline(ctx, ...a),
         isMapFile: (...a: Rest<typeof isMapFile>) => isMapFile(ctx, ...a),
         isShallow: (...a: Rest<typeof isShallow>) => isShallow(ctx, ...a),
+        lint: (...a: Rest<typeof lint>) => lint(ctx, ...a),
         loadWatch: (...a: Rest<typeof loadWatch>) => loadWatch(ctx, ...a),
         mapDomain: (...a: Rest<typeof mapDomain>) => mapDomain(ctx, ...a),
         namingSections: (...a: Rest<typeof namingSections>) => namingSections(ctx, ...a),
         notOwnedOf: (...a: Rest<typeof notOwnedOf>) => notOwnedOf(ctx, ...a),
-        notOwnedOverride: (...a: Rest<typeof notOwnedOverride>) => notOwnedOverride(ctx, ...a),
         orientationState: (...a: Rest<typeof orientationState>) => orientationState(ctx, ...a),
         outOfTime: (...a: Rest<typeof outOfTime>) => outOfTime(ctx, ...a),
         overlayDir: (...a: Rest<typeof overlayDir>) => overlayDir(ctx, ...a),
@@ -62,7 +60,6 @@ export function bindDocs(ctx: DocsCtx)
         recomputed: (...a: Rest<typeof recomputed>) => recomputed(ctx, ...a),
         refRecomputed: (...a: Rest<typeof refRecomputed>) => refRecomputed(ctx, ...a),
         refreshBaseMeta: (...a: Rest<typeof refreshBaseMeta>) => refreshBaseMeta(ctx, ...a),
-        relKey: (...a: Rest<typeof relKey>) => relKey(ctx, ...a),
         resetDomains: (...a: Rest<typeof resetDomains>) => resetDomains(ctx, ...a),
         sections: (...a: Rest<typeof sections>) => sections(ctx, ...a),
         seedIds: (...a: Rest<typeof seedIds>) => seedIds(ctx, ...a),
@@ -76,7 +73,6 @@ export function bindDocs(ctx: DocsCtx)
         tracked: (...a: Rest<typeof tracked>) => tracked(ctx, ...a),
         unowned: (...a: Rest<typeof unowned>) => unowned(ctx, ...a),
         unpromotable: (...a: Rest<typeof unpromotable>) => unpromotable(ctx, ...a),
-        verifyBlock: (...a: Rest<typeof verifyBlock>) => verifyBlock(ctx, ...a),
         versioningMismatch: (...a: Rest<typeof versioningMismatch>) => versioningMismatch(ctx, ...a),
         watchHits: (...a: Rest<typeof watchHits>) => watchHits(ctx, ...a),
         watchMerge: (...a: Rest<typeof watchMerge>) => watchMerge(ctx, ...a),

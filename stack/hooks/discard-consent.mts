@@ -10,34 +10,10 @@
 // heredoc) or by a seat, a staged version and a stash with untracked files are not seen here, so that discard asks.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES). Its transcript reader serves the
 // auto-run route too (run-made.mts).
-import fs from 'fs';
-import { diffLines, diffOwnLines, editLines, ownEditsOf, resultsOf } from './own-lines.mts';
+import fs from 'node:fs';
+import type { DiffOf, DiscardKind, DiscardRequest, Exchange, IsHarness, LossGroup, TranscriptRow } from './discard-consent-types.mts';
+import { diffOwnLines, ownEditsOf } from './own-lines.mts';
 import type { OwnNet } from './own-lines.mts';
-
-export { diffLines, editLines, ownEditsOf, resultsOf };
-
-type DiscardKind = 'stash' | 'tree';
-interface LossGroup { kind: string; rows: string[] }
-interface EditPart { old_string?: string; new_string?: string }
-interface ToolInput { file_path?: string; old_string?: string; new_string?: string; content?: string; edits?: EditPart[]; command?: string; run_in_background?: boolean }
-interface ContentBlock { type?: string; text?: string; id?: string; name?: string; input?: ToolInput; tool_use_id?: string; is_error?: boolean }
-export interface TranscriptRow
-{
-  type?: string;
-  operation?: string;
-  isMeta?: boolean;
-  isSidechain?: boolean;
-  isCompactSummary?: boolean;
-  attachment?: { type?: string };
-  message?: { content?: string | ContentBlock[] };
-  toolUseResult?: { type?: string };
-  cwd?: string;
-  timestamp?: string;
-}
-interface Exchange { prompt: string | null; said: string }
-interface DiffSource { diff: string; top: string }
-type IsHarness = (text: string) => boolean;
-type DiffOf = (loss: LossGroup, row: string) => DiffSource | null;
 
 const TRANSCRIPT_TAIL_BYTES = 32 * 1024 * 1024;
 const DIFF_MAX_BYTES = 2 * 1024 * 1024;
@@ -103,7 +79,7 @@ export function namesRow(text: unknown, kind: string, row: string): boolean
 
 // The transcript's lines from its newest TRANSCRIPT_TAIL_BYTES, a torn first one dropped, and whether older ones were
 // cut off; null for a file that cannot be read.
-export function transcriptTail(file: string): { lines: string[]; cut: boolean } | null
+function transcriptTail(file: string): { lines: string[]; cut: boolean } | null
 {
     try
     {
@@ -227,17 +203,6 @@ function ownConsent(losses: LossGroup[], own: Map<string, OwnNet>, diffOf: DiffO
 }
 
 // The one call the rm guard makes: true when the discard may run unasked. Never throws - a failure asks as before.
-interface DiscardRequest
-{
-  transcriptPath: string | null | undefined;
-  groups: LossGroup[];
-  losses: LossGroup[];
-  diffOf: DiffOf;
-  isHarness?: IsHarness;
-  single?: boolean;
-  seat?: boolean;
-  callId?: string | null;
-}
 export function discardCleared({ transcriptPath, groups, losses, diffOf, isHarness = () => false, single = false, seat = false, callId = null }: DiscardRequest): 'typed' | 'own' | false
 {
     try
@@ -252,4 +217,3 @@ export function discardCleared({ transcriptPath, groups, losses, diffOf, isHarne
     }
     catch { return false; }
 }
-

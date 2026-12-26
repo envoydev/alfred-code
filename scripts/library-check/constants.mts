@@ -1,4 +1,30 @@
-// The named values of the library check's layout rows (library-check/).
+// The named values of the library check (library-check-command.mts and library-check/).
+import type { CopyKind } from './types.mts';
+
+// The kinds of copy a stamp lists, in the order their rows print.
+export const COPY_KINDS: readonly CopyKind[] = ['skills', 'agents', 'rules'];
+// What a copy's row says of it.
+export const STATE = Object.freeze({ ok: 'ok', missing: 'missing', drift: 'drift', behind: 'behind' });
+export const STATE_WHY: Readonly<Record<string, string>> = Object.freeze({
+    drift: 'edited in the project since update wrote it',
+    missing: 'listed in the stamp, absent from the project',
+    behind: 'the running stack ships a newer version',
+});
+
+// alfred-docs-root.md is never byte-identical between the pristine SOURCE (which ships the
+// `__DOCS_ROOT__` placeholder) and the PROJECT copy (which the installer substitutes the resolved
+// path into, then hashes) - so a raw source-vs-stamp hash compare would read it as permanently
+// 'behind'. Restore the placeholder's CURRENT resolved value into the source content before
+// hashing, so the normalised comparison matches what an up-to-date copy actually holds.
+// alfred-preferences.md names its docs by the same substituted root (2026-10-21).
+export const ROOTED_RULES: ReadonlySet<string> = new Set(['alfred-docs-root', 'alfred-preferences']);
+
+// A `skillOverrides` value: the default, and the two that refuse a model's Skill call ('name-only' only hides the description).
+export const MODE_ON = 'on';
+export const REFUSED_MODES: ReadonlySet<unknown> = new Set(['off', 'user-invocable-only']);
+
+// The release that moved every skill into the project and every seat into a library copy.
+export const MOVED_IN = '2.1.0';
 
 export const ROW = Object.freeze({
     nativeMissing: 'native-rule-missing',

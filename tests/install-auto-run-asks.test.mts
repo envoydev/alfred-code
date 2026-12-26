@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { releaseExport, seedRun, skipWithout, treeHash, outAt } from '../scripts/seed-sandbox.mts';
-import { WAIT_DESIGN_HINT } from '../stack/hooks/guard-stop-contract-patterns.mts';
+import { WAIT_DESIGN_HINT } from '../stack/hooks/guard-stop-contract-ask-constants.mts';
 import { autoStamp } from './auto-run-fixture.mts';
 import { decision, parkText, q, reason, send, typedAgo, type Project } from './auto-run-asks-fixture.mts';
 

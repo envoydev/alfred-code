@@ -1,16 +1,16 @@
-// docs-read.mts - the section reader: the parse of a doc file, the overlay and conflict views and the committed blobs. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
+// docs-read.mts - the section reader: the parse of a doc file, the overlay and conflict views, the three-way merge and the committed blobs. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
-import { COVERS, HEAD_SNIFF_CHARS, HISTORY, ID, PORCELAIN_CAP, STAMP, docLines, globList, key, matches, messageOf, norm, safe, safeRead, slug } from './docs-base.mts';
-import type { Heading, OverrideRange, Section } from './docs-base.mts';
+import { COVERS, HEAD_SNIFF_CHARS, HISTORY, ID, PORCELAIN_CAP, STAMP } from './docs-constants.mts';
+import { docLines, globList, key, matches, messageOf, norm, safe, safeRead, slug } from './docs-base.mts';
+import type { Heading, MergeResult, OverrideRange, Section } from './docs-types.mts';
 import { ensureHeadingAndId, fencer, metaUnder, parseWith, sectionId, stampLineOf, stripStamp, trailingBlanks, withStamp } from './docs-sections.mts';
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import type { DocsCtx } from './docs-ctx.mts';
-import { fileDomain, findFile, overlayDir, relKey } from './docs-versioning.mts';
-import { overlayParts } from './docs-write.mts';
-import { merge3 } from './docs-promote.mts';
-import { branch, git, outOfTime } from './docs-repo.mts';
-import { loadWatch } from './docs-watch.mts';
+import { docFiles, fileDomain, findFile, loadWatch, overlayDir, overlayParts, relKey } from './docs-versioning.mts';
+import { branch, budgetMs, git, noteTimeout, outOfTime } from './docs-repo.mts';
 
 export const isHistory = (ctx: DocsCtx, file: string) => relKey(ctx, file).startsWith('history/') || HISTORY.test(safeRead(file).slice(0, HEAD_SNIFF_CHARS));
 
@@ -52,6 +52,20 @@ export function sectionOverrides(ctx: DocsCtx, file: string, dir: string | null)
   const sdir = path.join(dir, fileDomain(ctx, file), ...relKey(ctx, file).split('/'));
   if (!fs.existsSync(sdir)) return new Map();
   return new Map(fs.readdirSync(sdir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.md')).map((e) => [e.name.slice(0, -3), path.join(sdir, e.name)]));
+}
+// Three-way merge of three texts through git merge-file; conflicts come back as marked text.
+export function merge3(ctx: DocsCtx, ours: string, base: string, theirs: string, name: string): MergeResult {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-merge-'));
+  try {
+    const trim = (t: unknown) => `${String(t).replace(/\n+$/, '')}\n`;
+    const [a, o, b] = (['mainline', 'base', 'branch'].map((n, i) => { const p = path.join(tmp, n); fs.writeFileSync(p, trim([ours, base, theirs][i])); return p; }) as [string, string, string]);
+    const r = spawnSync('git', ['-c', 'core.fsmonitor=false', 'merge-file', '-p', '-L', 'mainline', '-L', 'base', '-L', name, a, o, b], { encoding: 'utf8', timeout: budgetMs(ctx) || 1, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true });
+    noteTimeout(ctx, r.error);
+    if (r.status === null || r.status > 127) return { error: (r.stderr || 'git merge-file failed').trim() };
+    return { text: r.stdout, conflicts: r.status };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 const baseText = (ctx: DocsCtx, dir: string, file: string, id: string) => safeRead(path.join(dir, '.base', ...overlayParts(ctx, file, id)));
 
@@ -161,7 +175,7 @@ export const porcelainPaths = (ctx: DocsCtx): string[] => {
 export const blobOf = (ctx: DocsCtx, f: string) => (fs.existsSync(path.join(ctx.ROOT, f)) ? (git(ctx, ['hash-object', f]) || '').slice(0, 12) : '-');
 // One `git hash-object` per file is one PROCESS per file - 800 dirty files measured 4.5s for the snapshot alone,
 // and Stop pays changedSince at the END of every turn until a watch entry hits, so past roughly a thousand dirty
-// files the wired 10s timeout kills the hook and the end-of-session ask silently never fires. `--stdin-paths`
+// files the time limit of the hook ends it and the end-of-session ask silently never fires. `--stdin-paths`
 // hashes the whole list in one process (the same 800 measured at 24ms). A path that is gone never reaches git:
 // ONE missing path fails the whole batch.
 export function blobsOf(ctx: DocsCtx, files: Iterable<string>): Map<string, string> {
@@ -188,4 +202,7 @@ export function blobsOf(ctx: DocsCtx, files: Iterable<string>): Map<string, stri
   // 2026-11-23). Past the budget each file keeps '' - unknown - and the caller, reading outOfTime(), uses none of it.
   for (const f of live) { if (outOfTime(ctx)) break; out.set(f, blobOf(ctx, f)); }
   return out;
+}
+export function allSections(ctx: DocsCtx): Section[] {
+  return docFiles(ctx).flatMap((f) => sections(ctx, f));
 }

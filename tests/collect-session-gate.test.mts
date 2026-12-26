@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { makeSession } from './collect-fixture.mts';
-import { gate } from '../scripts/collect-privacy.mts';
+import { gate } from '../scripts/collect-session/git-gate.mts';
 import { STORES } from '../scripts/collect-stores.mts';
 import { attempt, git, grepBundle, isEmptyOrGone, link, row, run } from './collect-session-fixture.mts';
 

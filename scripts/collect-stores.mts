@@ -1,26 +1,25 @@
-// THE STORE TABLE of scripts/collect-session.js - one row per store the stack keeps about a session (the
-// usage-collector design of 2026-11-04). Each row's `find(ctx)` is PURE:
-// it reads the sources and returns what to write (`items`), never writing; the collector gates and writes them.
+// THE STORE TABLE of scripts/collect-session.js - one row per store the stack keeps about a session. Each row's
+// `find(ctx)` reads the sources and returns what to write (`items`), never writing; the collector gates and writes them.
 //
 //   Item     = { to: <posix path under the bundle>, from?: <abs file or dir>, body?: <text>, root?, rows?, cls? }
 //
-// `root` is the source root an item's real path must stay in (spec 4.4), else the folder it was listed from. A row
+// `root` is the source root an item's real path must stay in, else the folder it was listed from. A row
 // with `content` has each file checked for a credential, one with `caps` held to the docs caps, and a `ledger` row's
 // <sid>.jsonl is merged into the bundle's copy, never written over it (collect-session.js).
 //
 // `held(ctx)` names the bundle paths that are the store's, so a store gone from the source but kept in the bundle reads
-// `kept` (spec 4.6). tests/collect-stores-drift.test.mts holds the rows to the hooks that write the stores.
+// `kept`. tests/collect-stores-drift.test.mts holds the rows to the hooks that write the stores.
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import * as layout from '../stack/hooks/layout.mts';
-import type { StoreRow, Item } from './collect-stores-types.mts';
-import { sidDir, isDir, listDir, exists, toPosix } from './collect-stores-io.mts';
-import { ledger, redirectOf, rowsOf, dataItem, readJson, rootsFor, otherRoot } from './collect-stores-find.mts';
-import { variables, DAYS_30_MS, TRIM_AT, wholeRow, contextBody } from './collect-stores-context.mts';
-import { HISTORY_DAYS_MS, HISTORY_KEEP, SESSION_PREFIXES, prefixRow, unlistedRow, docsRel, TMP_PREFIXES, TMP_NEVER } from './collect-stores-rows.mts';
-import { APPROVAL_MAX_BYTES, overlapOf } from './collect-stores-edges.mts';
-export { eachLine, toPosix, relUnder, sidDir, isDir, listDir, requireQuiet } from './collect-stores-io.mts';
-export { tailTs } from './collect-stores-edges.mts';
+import { APPROVAL_MAX_BYTES, HISTORY_DAYS_MS, HISTORY_KEEP, SESSION_PREFIXES, TMP_NEVER, TMP_PREFIXES, WINDOW_DAYS_MS, WINDOW_KEEP } from './collect-stores/constants.mts';
+import { variables, wholeRow, contextBody } from './collect-stores/context.mts';
+import { overlapOf } from './collect-stores/edges.mts';
+import { ledger, redirectOf, rowsOf, dataItem, docsLogRows, readJson, rootsFor, otherRoot } from './collect-stores/find.mts';
+import { sidDir, isDir, listDir, exists } from './collect-stores/io.mts';
+import { prefixRow, unlistedRow, docsRel } from './collect-stores/rows.mts';
+import type { StoreRow, Item } from './collect-stores/types.mts';
+import { toPosix } from './core/paths.mts';
 
 export const STORES: StoreRow[] = [
     {
@@ -39,7 +38,7 @@ export const STORES: StoreRow[] = [
     },
     {
         // The rest of the transcript's <sid>/ folder (tool-results/, custom-title.json, and whatever Claude Code adds
-        // there next), entry for entry, so a new entry is collected without a row (spec 4.3, layer 4).
+        // there next), entry for entry, so a new entry is collected without a row.
         id: 'session-folder', cls: 'text', match: 'folder',
         find: (ctx) => ({
             items: listDir(ctx.fs, sidDir(ctx)).filter((name) => name !== 'subagents')
@@ -123,16 +122,15 @@ export const STORES: StoreRow[] = [
         id: 'session-inspector', cls: 'meta', match: 'name',
         find: (ctx) =>
         {
-            const found = [
+            const file = [
                 layout.statePath(ctx.project, 'sessions', path.join('status', `${ctx.sid}.json`), ctx.env),
                 path.join(ctx.project, '.claude', 'session-inspector', 'status', `${ctx.sid}.json`),
             ].find((candidate) => exists(ctx.fs, candidate));
             const to = 'context/session-inspector-status.json';
-            if (!found) return { items: [] };
-            const file = found;
+            if (!file) return { items: [] };
             if ((ctx.opts || {}).text !== 'withhold') return { items: [{ to, from: file }] };
             // A meta store kept under withhold, but its handoffPrompt quotes the open plan's Resume: line - conversation
-            // text, so the withheld copy carries it as null (R168).
+            // text, so the withheld copy carries it as null.
             const { value, error } = readJson(ctx, file);
             if (error || !value || typeof value !== 'object' || Array.isArray(value)) return { items: [], status: 'unreadable', why: error || 'not a JSON object' };
             const kept = Object.hasOwn(value, 'handoffPrompt') ? { ...value, handoffPrompt: null } : value;
@@ -230,10 +228,9 @@ export const STORES: StoreRow[] = [
         id: 'docs-log', cls: 'meta', match: 'row', kind: 'statistics', name: 'docs-log.jsonl', inData: true,
         find: (ctx) =>
         {
-            const file = layout.findStats(ctx.project, ['docs-log.jsonl'], ctx.env);
-            if (!exists(ctx.fs, file)) return { items: [] };
-            const { kept, objs, torn } = rowsOf(ctx, file, (o) => o && o.session === ctx.sid);
-            ctx.cache.docsLog = objs;
+            const rows = docsLogRows(ctx);
+            if (rows === null) return { items: [] };
+            const { kept, torn } = rows;
             if (!kept.length) return { items: [], torn };
             return { items: [{ to: 'data/statistics/docs-log.jsonl', body: kept.join('\n') + '\n', rows: kept.length }], filtered: true, matched: 'row', torn };
         },
@@ -250,8 +247,8 @@ export const STORES: StoreRow[] = [
             if (error || !Array.isArray(value)) return { items: [], status: 'unreadable', why: error || 'not a JSON array' };
             const kept = value.filter((r) => r && r.session === ctx.sid);
             if (kept.length) return { items: [{ to: 'data/state/sessions/compact-points.json', body: JSON.stringify(kept, null, 1) + '\n', rows: kept.length }], filtered: true, matched: 'row' };
-            if (ctx.now - ctx.lastMs > DAYS_30_MS) return { items: [], why: 'aged out' };
-            return { items: [], why: value.length >= TRIM_AT ? 'trimmed' : undefined };
+            if (ctx.now - ctx.lastMs > WINDOW_DAYS_MS) return { items: [], why: 'aged out' };
+            return { items: [], why: value.length >= WINDOW_KEEP ? 'trimmed' : undefined };
         },
         held: () => ['data/state/sessions/compact-points.json'],
     },
@@ -266,13 +263,13 @@ export const STORES: StoreRow[] = [
             if (error || !value || typeof value !== 'object' || Array.isArray(value)) return { items: [], status: 'unreadable', why: error || 'not a JSON object' };
             if (Object.hasOwn(value, ctx.sid))
                 return { items: [{ to: 'data/state/sessions/models.json', body: JSON.stringify({ [ctx.sid]: (value as Record<string, unknown>)[ctx.sid] }, null, 1) + '\n', rows: 1 }], filtered: true, matched: 'row' };
-            return { items: [], why: Object.keys(value).length >= TRIM_AT ? 'trimmed' : undefined };
+            return { items: [], why: Object.keys(value).length >= WINDOW_KEEP ? 'trimmed' : undefined };
         },
         held: () => ['data/state/sessions/models.json'],
     },
     wholeRow('stamp', (ctx) => path.join(ctx.project, '.claude', 'alfred-code.stamp'), 'context/alfred-code.stamp', false),
     {
-        // workspace.json under its own name, else the old line file a release before 3.10 wrote (spec: the workspace.json design)
+        // workspace.json under its own name, else the old line file a release before 3.10 wrote.
         id: 'workspace', cls: 'meta', match: 'whole', inData: true,
         find: (ctx) =>
         {
@@ -308,7 +305,7 @@ export const STORES: StoreRow[] = [
                 found.set(rel, abs);
             };
             for (const w of ctx.written) add(w);
-            for (const o of ctx.cache.docsLog || [])
+            for (const o of docsLogRows(ctx)?.objs ?? [])
             {
                 if (!o || typeof o !== 'object') continue;
                 add(o.target);

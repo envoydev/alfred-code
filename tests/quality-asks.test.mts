@@ -7,10 +7,10 @@ import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 isolateHookSuite();
 const { commitConsentPick, isProjectAsk } = await import('../stack/hooks/guard-stop-contract-steps-4.mts');
-const { picksSay } = await import('../stack/hooks/guard-ungated-commit-receipts.mts');
+const { picksSay } = await import('../stack/hooks/guard-ungated-commit-refusal.mts');
 // is a picked no on this question a no to the gate's act (the one reader of a later no, rule J5)?
 const pickedNoHolds = (question: string, label: string, gate: string): boolean => picksSay([[question, label]], gate === 'COMMIT-GATE' ? 'commit' : 'push', true, () => false) === true;
-const { OWN_FILES_WORDS } = await import('../stack/hooks/quality-run-units.mts');
+const { OWN_FILES_WORDS } = await import('../stack/hooks/quality-run-constants.mts');
 const SKILLS = path.join(import.meta.dirname, '..', 'stack', 'skills');
 const read = (rel: string): string => fs.readFileSync(path.join(SKILLS, rel), 'utf8');
 const FILES = ['capture-quality/SKILL.md', 'loop-quality/SKILL.md', 'loop-quality/references/workspace-run.md', 'loop-quality/references/substantial-tier.md'].filter((f) => fs.existsSync(path.join(SKILLS, f)));

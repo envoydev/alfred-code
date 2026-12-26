@@ -1,20 +1,15 @@
-// The installer's readers of a workspace member's mode file (mode inheritance D3b), beside workspace.mts: `chainModes`,
-// the mode keys a member's MODE FILE wins in the loader, and the carry a leaving child takes into its own mode file.
-// workspace.mts is past the size rule, so the new code sits here; its `chain`, `readWorkspace` and `realOf` are required
-// inside each function, since workspace.mts imports this file (an import cycle).
-import { createRequire } from 'node:module';
+// The installer's readers of a workspace member's mode file (mode inheritance D3b): `chainModes`, the mode keys a member's
+// MODE FILE wins in the loader, and the carry a leaving child takes into its own mode file.
 import path from 'node:path';
 import * as layout from '../../stack/hooks/layout.mts';
 import { autoRunInherited, said, writeModes, WHY } from '../../stack/hooks/mode-settings.mts';
 import { readJson } from './json-file.mts';
 import { ownsModeFile } from './modes.mts';
-
-const require = createRequire(import.meta.url);
-
-type Env = NodeJS.ProcessEnv;
-
-const FOREIGN_FILE = 'the mode file is another checkout\'s';
-const plain = (o: unknown): o is Record<string, unknown> => o !== null && typeof o === 'object' && !Array.isArray(o);
+import { FOREIGN_FILE } from './workspace-constants.mts';
+import { readWorkspace, realOf } from './workspace-record.mts';
+import { chain } from './workspace-chain.mts';
+import type { Env } from './workspace-types.mts';
+import { isPlainObject } from '../core/values.mts';
 
 // chainValues' sibling for the mode keys: the keys a member's MODE FILE wins in the loader, with the loader's own order -
 // nearest member first, a member's mode file ahead of its `variables.json`, `ignore env K` lines stopping K from that member
@@ -23,7 +18,6 @@ const plain = (o: unknown): o is Record<string, unknown> => o !== null && typeof
 // untracked file.
 export function chainModes(projectRoot: string, { env = process.env }: { env?: Env } = {}): Set<string>
 {
-    const { chain, readWorkspace, realOf } = require('./workspace.mts') as typeof import('./workspace.mts');
     const won: Set<string> = new Set();
     if (!layout.workspaceOn({ env, projectRoot })) return won;
     const modeKeys = new Set(layout.MODE_KEYS);
@@ -36,7 +30,7 @@ export function chainModes(projectRoot: string, { env = process.env }: { env?: E
         const modeFile = layout.modeFile(member.root);
         const owned = layout.pathKey(path.dirname(modeFile)) === layout.pathKey(path.join(member.root, '.claude'));
         const data = owned ? readJson(modeFile) : null;
-        const modeEnv = data && plain(data.env) ? data.env : null;
+        const modeEnv = data && isPlainObject(data.env) ? data.env : null;
         for (const key of layout.VARIABLE_KEYS)
         {
             if (layout.MEMBER_NEVER.has(key) || skip.has(key) || decided.has(key)) continue;

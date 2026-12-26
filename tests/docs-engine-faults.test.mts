@@ -292,6 +292,49 @@ test('a byte order mark a Windows tool wrote hides no heading and no watch entry
   } finally { r.rm(); }
 });
 
+test('a byte order mark in a JSON file the orientation block counts leaves it countable', () => {
+  const r = repo({
+    files: { 'src/codes.json': `\uFEFF${JSON.stringify([{ code: 'a' }, { code: 'b' }])}` },
+    docs: { 'references/patterns.md': PATTERNS, 'ORIENTATION.md': 'There are 2 codes in `src/codes.json`.\n' },
+  });
+  try {
+    assert.doesNotMatch(r.cli(['lint', 'architecture']).stdout, /src\/codes\.json/);
+    r.write('.claude/docs/architecture/ORIENTATION.md', 'There are 3 codes in `src/codes.json`.\n');
+    assert.match(r.cli(['lint', 'architecture']).stdout, /claims 3 entries in src\/codes\.json, which holds 2/);
+  } finally { r.rm(); }
+});
+
+test("a byte order mark in watch.json leaves a wrong 'architecture: ' entry on the map's side of lint", () => {
+  const r = repo({ docs: { 'references/patterns.md': PATTERNS, 'watch.json': `\uFEFF${JSON.stringify({ watch: [{ kind: 'architecture: api', globs: 'src/**', sections: ['patterns#orders'] }] })}` } });
+  try {
+    assert.match(r.cli(['lint', 'architecture', '--map']).stdout, /PROBLEM .*watch\[0\]/);
+    assert.doesNotMatch(r.cli(['lint', 'architecture', '--no-map']).stdout, /watch\[0\]/);
+  } finally { r.rm(); }
+});
+
+test('a section written where core.abbrev is short carries a stamp every reader takes, and only the newest one', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' }, docs: { 'references/patterns.md': PATTERNS } });
+  try {
+    r.git('config', 'core.abbrev', '4');
+    for (const body of ['Refunds are capped.', 'Refunds are capped at 30 days.']) assert.strictEqual(r.cli(['set', 'patterns#orders'], ORDERS(body)).status, 0);
+    assert.strictEqual(r.read(MAP).match(/<!-- captured: /g)?.length, 1, r.read(MAP));
+    assert.match(r.read(MAP), /<!-- captured: [0-9a-f]{7,64}\b/);
+    r.write('src/Api/Orders/Refund.cs', 'class Refund { /* moved */ }\n');
+    r.git('commit', '-qam', 'the covered file moves on');
+    assert.match(r.cli(['stale']).stdout, /^patterns#orders /m);
+  } finally { r.rm(); }
+});
+
+test('ceilings reads an escaped pipe as text of its cell, so a row lifted with one is listed', () => {
+  const table = '| Ceiling | Where | Revisit |\n| --- | --- | --- |\n| `one queue` | src/a.ts | lifted - use a \\| b |\n| `two queues` | src/a.ts | when it fills |';
+  const r = repo({ files: { 'src/a.ts': 'x\n' }, docs: { 'ARCHITECTURE.md': section('known-ceilings', 'src/**', table), 'references/patterns.md': PATTERNS } });
+  try {
+    const out = r.cli(['ceilings']).stdout;
+    assert.match(out, /one queue/);
+    assert.doesNotMatch(out, /two queues/);
+  } finally { r.rm(); }
+});
+
 test('where and watch take a path however it is typed', () => {
   const watch = JSON.stringify({ watch: [{ kind: 'orders', globs: ['src/Api/Orders/**'], sections: ['patterns#orders'] }] });
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': watch } });

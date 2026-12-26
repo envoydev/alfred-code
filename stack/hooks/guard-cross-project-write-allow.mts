@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import type { AllowRefusalContext } from './layout-variables-json.mts';
+import type { AllowRefusalContext } from './layout-types.mts';
 import { fold, layout, layoutReader, real } from './guard-cross-project-write-base.mts';
 import { expandTilde, HOME, withoutDataAlias } from './guard-cross-project-write-helpers.mts';
 import { inside, realish } from './guard-cross-project-write-roots.mts';
@@ -64,7 +64,7 @@ export function refusalContext(list: (dir: string) => string[] = (dir) => fs.rea
 }
 // Whole-branch review I3: a listed folder that does not exist yet, or one the session removed, can be made a link to another folder, and the entry then resolves there on
 // every call. An entry whose real path on disk is another spelling than its own opens nothing; a folder that is not there has no real path and is no verdict.
-export const ALLOW_REFUSED_LINK = 'a path that is, or sits behind, a link - list the folder\'s real path';
+const ALLOW_REFUSED_LINK = 'a path that is, or sits behind, a link - list the folder\'s real path';
 // The entry and every folder above it, by lstat: a link to a path that does not exist yet has no real path, and a write to the entry creates its target.
 // 'Not there' is no verdict; any other failure throws, since a name that cannot be judged may be a link.
 function linkAtOrAbove(native: string): boolean
@@ -76,7 +76,7 @@ function linkAtOrAbove(native: string): boolean
         if (path.dirname(dir) === dir) return false;
     }
 }
-export const ALLOW_REFUSED_UNREAD = 'a path that cannot be read, so it cannot be judged';
+const ALLOW_REFUSED_UNREAD = 'a path that cannot be read, so it cannot be judged';
 // Why an entry's spelling opens nothing, or null.
 function spellingRefusal(native: string): string | null
 {

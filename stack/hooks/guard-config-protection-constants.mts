@@ -1,0 +1,58 @@
+// guard-config-protection-constants.mts - the names, the verb sets, the limits and the patterns guard-config-protection-command.mts and its parts key on.
+// A name the layout engine or the prelude supplies is no constant: it is worked out at load in guard-config-protection-switches.mts.
+
+// A filesystem server the user registers (audit 2026-11-03 SYS-02; HK-26 gave the secret guard its read route): the
+// reference server's schemas (@modelcontextprotocol/server-filesystem, src/filesystem/server.ts in
+// github.com/modelcontextprotocol/servers, read 2026-11-03) - `write_file` { path, content } is judged as a Write,
+// `edit_file` { path, edits: [{ oldText, newText }], dryRun } as an edit (each first exact match replaced, lib.ts
+// applyFileEdits; a dry run writes nothing, and an oldText the file does not hold falls back to the fragments, the file
+// tool's rule), `move_file` { source, destination } by what it removes and what it lands, `append_file` { path, content }
+// on the file's current text plus `content` (the whole text it leaves, never `content` alone), and `copy_file` { source,
+// destination } by what it lands (a copy removes nothing, so a source that is a settings file is no removal). Matched by
+// the tool's name under any registration; a relative path is read at the project root and a leading `~` expanded, as the
+// server does (lib.ts validatePath). A field that is no string names no file.
+export const FS_WRITE_TOOL = /^mcp__.+__(?:write_file|edit_file|move_file|append_file|copy_file)$/;
+
+// The names of the files settingsAt watches (judgeSwitch reads them too).
+export const WATCHED_NAMES = { settings: 'settings.json', local: 'settings.local.json', managed: 'managed-settings.json', dropIns: 'managed-settings.d' } as const;
+export const CLAUDE_DIR = '.claude';
+// The key as envOf spells every stack setting: the prefix, then the suffix.
+export const HOOKS_OFF_SUFFIX = 'HOOKS_OFF';
+export const HOOKS_OFF_KEY = `ALFRED_CODE_${HOOKS_OFF_SUFFIX}`;
+
+export const CORE_PLUGIN = 'alfred-code';
+// The verbs of `claude plugin <verb>` that switch a plugin off (pluginCliOff, in -landed.mts, reads them).
+export const PLUGIN_OFF_VERBS = new Set(['disable', 'uninstall', 'remove']);
+export const DISABLE_ALL_KEY = 'disableAllHooks';
+export const ENABLED_PLUGINS_KEY = 'enabledPlugins';
+// The core's key named `false`, by text: `"alfred-code@envoydev": false`, `["alfred-code@envoydev"] = false`, PowerShell's `$false`.
+export const CORE_FALSE_RE = new RegExp(`(?<![\\w-])${CORE_PLUGIN}(?:@[\\w.-]+)?["'\\]\\s]*[:=]\\s*["'$]?false\\b`, 'i');
+export const AUTO_RUN_DENY = 'auto-run is turned on by typing /alfred-code:mode:auto-run on, never by a write';
+
+export const COPY_FAMILY = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
+export const EXTRACTS = new Set(['tar', 'bsdtar', 'gtar', 'unzip']);
+// PowerShell's fetch cmdlets write -OutFile as `curl -o` does, and Expand-Archive lands a zip's entries as `unzip` does
+// (hooks audit 2026-11-29 B14-RG1, replayed by the set planner: each passed while its Bash twin was judged).
+export const DOWNLOADS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm']);
+export const PS_EXPANDS = new Set(['expand-archive']);
+export const EXPAND_ARCHIVE_PARAMS = new Set(['path', 'literalpath', 'pspath', 'lp']);
+export const EXPAND_VALUE_PARAMS = new Set(['destinationpath']);
+
+// What the archive readers and the source readers take at most; past a limit the content counts as unread.
+export const ARCHIVE_MAX = 32 * 1024 * 1024;
+export const ARCHIVE_ENTRIES_MAX = 100000;
+export const GLOB_SOURCES_MAX = 256;
+export const DROP_INS_MAX = 64;
+export const CARRIED_FILES_MAX = 16;
+export const CARRIED_FILE_MAX = 1024 * 1024;
+
+export const CLAUDE_BIN = /^claude(?:\.exe|\.cmd)?$/i;
+export const PLUGIN_ON_VERBS = new Set(['install', 'i', 'enable']);
+// Claude Code's precedence, the highest scope first.
+export const PLUGIN_SCOPE_ORDER: readonly string[] = Object.freeze(['local', 'project', 'user']);
+
+export const SCRIPT_DEPTH = 3; // the depth the reader reads nested scripts to
+// The git subcommands that can lay no other content at a file (laysNothing in the command file).
+export const LAYS_NOTHING = new Set(['status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'add', 'commit', 'push', 'fetch', 'rm']);
+// A path of the rule store: a rule file, the rules or stack folder itself, the workspace file and the data-class guard's list.
+export const STORE_RE = /[\\/]\.alfred[\\/](?:stack(?:[\\/]rules(?:[\\/][^\\/]+)?)?|workspace\.json|\.sensitive-paths)$/i;

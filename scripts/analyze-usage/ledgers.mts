@@ -51,6 +51,8 @@ export function evidenceLines(evidence: Evidence | null | undefined): string[] {
   if (evidence.error) return ['collected.json unreadable - stores beyond the transcript are unknown'];
   return [`collected ${evidence.collectedAt || '?'} - ${evidenceTotals(evidence)}`, ...evidence.rows.map((r) => `${pad(r.id, 26)} ${pad(r.status, 10)} ${rpad(String(r.count), 6)} ${r.why}`)];
 }
+// A session's ledger where the bundle keeps it: the copy beside the transcript (`tool-usage-<sid>.jsonl`,
+// `hook-blocks-<sid>.jsonl`), then the collector's `data/statistics/` copy. Null when neither is there.
 export function defaultLedger(transcript: string, kind: LedgerKind): LedgerRef | null {
   const file = path.resolve(transcript);
   const sid = path.basename(file, '.jsonl');
@@ -60,6 +62,7 @@ export function defaultLedger(transcript: string, kind: LedgerKind): LedgerRef |
   const data = path.join(path.dirname(file), 'data', 'statistics', LEDGER_DATA_DIRS[kind], `${sid}.jsonl`);
   return isFile(data) ? { file: data, from: 'data/' } : null;
 }
+// `tool-usage: <file> (<from>); hook-blocks: ...` - a flag's value as typed, a default relative to the transcript.
 export function ledgersText(ledgers: Dict<LedgerRef | null>, dir: string): string {
   return Object.entries(ledgers).map(([kind, l]) => `${kind}: ${!l ? (kind === 'tool-usage' ? `none found (${INSTRUMENT_NOTE})` : 'none found')
     : `${l.from === 'flag' ? l.file : path.relative(dir, l.file).split(path.sep).join('/')} (${l.from})`}`).join('; ');
@@ -77,11 +80,17 @@ export function runLines(l: BlockLedger | null | undefined): { run: string; text
   return Object.entries(l.byRun).map(([run, t]) => ({ run, text: `${t.ask} prompt(s), ${t.park} parked, ${t.deny} denied${t.unknown ? `, ${t.unknown} unknown` : ''}` }));
 }
 
+// The hook-block ledger: which GUARD fired. The transcript shows a denied tool call, never which hook denied it; the
+// guards append one row per block to <data root>/statistics/hook-blocks/<session>.jsonl. A block costs the denial text
+// plus the retried turn, so the count IS the cost signal. A directory holds every session's file, so it is narrowed to
+// this session's own and, when that is absent, to nothing at all - a neighbour's rows are not this session's. A file
+// passed directly is read as given.
 export function readBlockLedger(target: string | null | undefined, sessionId: string | null | undefined, transcript?: string | null): BlockLedger {
-  // `given` separates 'no ledger passed' from 'a ledger with no row for this session' - the second
-  // is a measured zero, the first is no measurement at all.
+  // `given` is true for a ledger that was read, where no row is a measured zero, and false where none was passed or none
+  // could be read, which is no measurement at all.
   const out: BlockLedger = { rows: 0, byHook: {}, firstTs: null, lastTs: null, rowTs: [], given: !!target };
   if (!target) return out;
+  const unread = (file: string): BlockLedger => { out.given = false; out.missing = `no ledger could be read at ${file}`; return out; };
   let files: string[] = [];
   try {
     if (fs.statSync(target).isDirectory()) {
@@ -96,13 +105,11 @@ export function readBlockLedger(target: string | null | undefined, sessionId: st
     } else {
       files = [target];
     }
-  } catch { return out; }
-  // Read these SYNCHRONOUSLY - readJsonl above is stream-based and resolves a Promise, so a
-  // sync caller would return an empty tally before the first line arrived. These ledgers are one
-  // short row per block, so a plain readFileSync is both correct and cheap.
+  } catch { return unread(target); }
+  // Read whole and synchronously, unlike a transcript: a ledger is one short row per block.
   for (const f of files) {
     let lines: string[] = [];
-    try { lines = fs.readFileSync(f, 'utf8').split('\n'); } catch { continue; }
+    try { lines = fs.readFileSync(f, 'utf8').split('\n'); } catch { return unread(f); }
     for (const line of lines) {
       if (!line.trim()) continue;
       let o: LedgerRow;

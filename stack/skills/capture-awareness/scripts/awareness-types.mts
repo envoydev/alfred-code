@@ -25,8 +25,8 @@ export type Frontmatter = { ok: true; keys: Record<string, string>; bodyFrom: nu
 export interface ManifestEntry
 {
     name?: unknown;
-    skills?: unknown[];
-    agents?: unknown[];
+    skills?: unknown;
+    agents?: unknown;
     commands?: unknown;
 }
 export interface PluginState
@@ -88,6 +88,8 @@ export interface SettingsFile
     env?: Record<string, string>;
     permissions?: { deny?: unknown };
 }
+// A watch.json as parsed: any keys, each read only where its value has the shape asked for.
+export type WatchMap = Record<string, unknown>;
 export interface PrecheckHit
 {
     path: string;
@@ -124,6 +126,15 @@ export interface VerifyResult
 {
     verdict?: string;
 }
+// One line of the verify report.
+export interface VerifyRow
+{
+    label: string;
+    ok: boolean;
+    detail: string;
+}
+// The Plugins line a doc is checked against: from a listing that answered, or why there is none.
+export type FreshPlugins = { ok: true; line: string } | { ok: false; reason: string };
 export interface ComposeInput
 {
     projectRoot: string;

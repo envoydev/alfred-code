@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import * as H from '../stack/hooks/history-command.mts';
+import { GIT_MS } from '../stack/hooks/history-constants.mts';
 import { planFolder, PLANS } from './plan-folder-fixture.mts';
 
 // A record read back from disk, as upsert wrote it: every field there.
@@ -69,7 +70,7 @@ test('the plan is kept project- or home-relative, and every git call runs lock-f
     fs.appendFileSync(tr, planWrite(path.join(home, '.claude', 'plans', 'from-plan-mode.md')));
     assert.strictEqual(H.upsert(root, { session_id: 'p1', transcript_path: tr, cwd: root })?.plan, '~/.claude/plans/from-plan-mode.md');
   }
-  assert.match(((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'history.js')), /const GIT_MS = 1500;/);
+  assert.strictEqual(GIT_MS, 1500);
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(path.dirname(tr), { recursive: true, force: true });
 });
 

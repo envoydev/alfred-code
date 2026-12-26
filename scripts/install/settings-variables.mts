@@ -5,7 +5,7 @@ import { valueHash } from './stamp-command.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import * as variables from './variables.mts';
 import type { Env, CatalogRow, Rows, Log } from './settings-types.mts';
-import { plain } from './settings-shape.mts';
+import { isPlainObject } from '../core/values.mts';
 
 // Two values of one key read the same: a list key by its items (`designer-plan, root-cause` is `designer-plan,root-cause`), any other by its text.
 const sameValue = (key: string, a: unknown, b: unknown): boolean =>
@@ -25,7 +25,7 @@ const heldElsewhereLine = (rel: string): string => `  !! variables: ${rel} was n
 export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false, refuseTracked = false, unread = false, outcome }: { unread?: boolean, vars: typeof variables, file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean, refuseTracked?: boolean, outcome?: { unwritten: boolean } }): string[]
 {
     const want: Record<string, string> = {};
-    for (const [key, value] of Object.entries(plain(env) ? env : {})) if (MOVED.has(key)) want[key] = String(value);
+    for (const [key, value] of Object.entries(isPlainObject(env) ? env : {})) if (MOVED.has(key)) want[key] = String(value);
     const unfit = Object.entries(want).filter(([, text]) => unfitValue(text)).map(([key]) => key);
     const updates: Record<string, string | null> = {};
     for (const key of Object.keys(fileValues)) if (!Object.hasOwn(want, key)) updates[key] = null;
@@ -93,7 +93,7 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     return moved;
 }
 
-// The same for the project's variables file in `<data root>`, where the stack's variables sit since 3.0.0 (workspace roles and
+// The uninstall's removal for the project's variables file in `<data root>`, the twin of settings-leave.mts `removeManagedSettings`, where the stack's variables sit since 3.0.0 (workspace roles and
 // variables, D5): the held file, `variables.json` or an unconverted old variables file. Each ledgered row at its recorded value goes, a
 // changed one is the user's and stays; a file left empty goes (a variables.json once its object holds no key, an old variables file once
 // its text is blank). At local scope a file git tracks is the team's and is never written.

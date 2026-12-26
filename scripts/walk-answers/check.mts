@@ -6,7 +6,7 @@ import type { WalkAnswers } from './types.mts';
 const csv = (set: readonly string[]): string => (set.length ? set.join(', ') : NONE_WORD);
 
 // Two stack sets are one set when they hold the same names, in any order.
-export function sameSet(a: readonly string[], b: readonly string[]): boolean
+function sameSet(a: readonly string[], b: readonly string[]): boolean
 {
     const left = new Set(a);
     const right = new Set(b);

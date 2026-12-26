@@ -1,27 +1,23 @@
 // The pure part of plan-time.js: a superpowers plan's task headings, the kit's plan file, the flags of a call and the Status
 // the `## Time` section is built from (`plan-status-time.mts` builds it - no rule of the section is written twice here).
-// No file system, clock or process: `plan-time-command.mts` reads, writes and stamps.
-import { newTask, outsideFences } from './plan-status-plan.mts';
+// No file system, clock or process: `plan-time-effects.mts` reads and writes, `plan-time-command.mts` stamps.
+import { LINE_BREAK_RE, TIME_HEADING, TIME_RULE, TOTAL_LABEL, WAITED_MARK } from './plan-status-constants.mts';
 import type { Status, Task } from './plan-status-model.mts';
-import { emptyStatus } from './plan-status-store.mts';
-import { TIME_HEADING, TIME_RULE, WAITED_MARK } from './plan-status-time.mts';
+import { newTask, outsideFences } from './plan-status-plan.mts';
+import { emptyStatus } from './plan-status-shape.mts';
 import {
-    ADD_ARG, BAD_STEP_ID, CONTROL_CHARS, CREATED_KIND, CREATED_SOURCE, DATE_PREFIX, DOCUMENT_EXTENSION, ENGINE_COMMAND, ESTIMATE_ARG, MAX_ESTIMATE_MIN,
-    MIN_ESTIMATE_MIN, PLAN_FILE_VERSION, STEP_FLAGS, STEP_ID, STEP_PREFIX, STEP_STATES, SUPERPOWERS_CARD, TITLE_LINE, USAGE, VALUE_FLAGS, WHY_NO_HEADING,
+    ADD_ARG, BAD_STEP_ID, CELL_BAR, CONTROL_CHARS, CREATED_KIND, CREATED_SOURCE, DATE_PREFIX, DOCUMENT_EXTENSION, ENGINE_COMMAND, ESTIMATE_ARG, FLAG_FITS, MAX_ESTIMATE_MIN,
+    MIN_ESTIMATE_MIN, PLAN_FILE_VERSION, RANGE_WORDS, STEP_FLAGS, STEP_ID, STEP_PREFIX, STEP_STATES, SUPERPOWERS_CARD, TITLE_LINE, USAGE, VALUE_FLAGS, WHY_NO_HEADING,
 } from './plan-time-constants.mts';
-import type { Applied, Call, Checked, Created, Flag, Parsed, PlanFile, PlanStep, StepFlag } from './plan-time-types.mts';
+import type { Applied, Call, Checked, Created, Flag, Parsed, PlanFile, StepFlag } from './plan-time-types.mts';
 
-const LINE_BREAK = /\r?\n/;
-const CELL_BAR = /(?<!\\)\|/;
-const TOTAL_LABEL = 'Total';
-const RANGE_WORDS = `minutes must be a whole number from ${MIN_ESTIMATE_MIN} to ${MAX_ESTIMATE_MIN}`;
 const inRange = (min: number): boolean => Number.isInteger(min) && min >= MIN_ESTIMATE_MIN && min <= MAX_ESTIMATE_MIN;
 const isStepFlag = (name: string): name is StepFlag['kind'] => (STEP_FLAGS as readonly string[]).includes(name);
 
 // The task headings outside fences, in order: id `T<n>`, the heading's own text as the title.
 export function stepsFromHeadings(text: string): { id: string; title: string }[]
 {
-    const lines = text.split(LINE_BREAK);
+    const lines = text.split(LINE_BREAK_RE);
     const outside = outsideFences(lines);
     const steps: { id: string; title: string }[] = [];
     lines.forEach((line, i) =>
@@ -35,7 +31,7 @@ export function stepsFromHeadings(text: string): { id: string; title: string }[]
 // The plan's first `# ` title outside fences, else the slug.
 export function titleOf(text: string, slug: string): string
 {
-    const lines = text.split(LINE_BREAK);
+    const lines = text.split(LINE_BREAK_RE);
     const outside = outsideFences(lines);
     const at = lines.findIndex((line, i) => outside[i] === true && TITLE_LINE.test(line));
     return at < 0 ? slug : (TITLE_LINE.exec(lines[at] ?? '')?.[1] ?? slug).trim();
@@ -138,15 +134,6 @@ export function parseCall(argv: string[]): Parsed
     return { call };
 }
 
-const NEEDS: Record<StepFlag['kind'] | 'estimate', string> = { start: 'pending', done: 'in_progress', skip: 'pending or in_progress', waited: 'in_progress or done', estimate: 'pending' };
-const FITS: Record<keyof typeof NEEDS, (step: PlanStep) => boolean> = {
-    start: (s) => s.status === 'pending',
-    done: (s) => s.status === 'in_progress',
-    skip: (s) => s.status === 'pending' || s.status === 'in_progress',
-    waited: (s) => s.status === 'in_progress' || s.status === 'done',
-    estimate: (s) => s.status === 'pending',
-};
-
 // The flags applied in order to a copy of the plan, each refused where it does not fit its step. `at` stamps what the clock stamps.
 export function applyFlags(plan: PlanFile, flags: Flag[], at: string): Applied
 {
@@ -163,7 +150,7 @@ export function applyFlags(plan: PlanFile, flags: Flag[], at: string): Applied
         }
         const step = next.steps.find((s) => s.id === flag.id);
         if (step === undefined) return { refused: `--${flag.kind} ${flag.id}: unknown step ${flag.id}` };
-        if (!FITS[flag.kind](step)) return { refused: `--${flag.kind} ${flag.id}: ${flag.id} is ${step.status}; it must be ${NEEDS[flag.kind]}` };
+        if (!FLAG_FITS[flag.kind].includes(step.status)) return { refused: `--${flag.kind} ${flag.id}: ${flag.id} is ${step.status}; it must be ${FLAG_FITS[flag.kind].join(' or ')}` };
         if (flag.kind === 'waited') continue;
         if (flag.kind === 'start') { step.status = 'in_progress'; step.startedAt = at; }
         else if (flag.kind === 'done') { step.status = 'done'; step.doneAt = at; }
@@ -193,7 +180,7 @@ export function statusOf(plan: PlanFile, waited: Set<string>, at: string): Statu
 // The ids whose row in the document's one Time section carries `(waited)`; a row outside the section or in a fence counts for none.
 export function waitedIds(sectionText: string): Set<string>
 {
-    const lines = sectionText.split(LINE_BREAK);
+    const lines = sectionText.split(LINE_BREAK_RE);
     const outside = outsideFences(lines);
     const from = lines.findIndex((l, i) => outside[i] === true && l.trimEnd() === TIME_HEADING);
     const ids = new Set<string>();

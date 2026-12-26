@@ -32,17 +32,17 @@ export function buildJson(values: Record<string, string>, renames: Readonly<Reco
 // or an env name or JSON name that differs from the table only by case (`alfred_code_agents`). The conversion leaves such a file and names it.
 export const collides = (key: string): boolean => !Object.hasOwn(VARIABLE_JSON_NAMES, key) && rightKeyOf(key) !== undefined;
 
+// Whether two texts of one key say the same: a list key by its items, never by its spacing, any other key by its text.
+const sameValue = (key: string, a: string | undefined, b: string): boolean =>
+    (LIST_KEYS.includes(key) ? JSON.stringify(splitList(a)) === JSON.stringify(splitList(b)) : a === b);
+
 // The first key whose read-back differs from `expected` (buildJson's answer, never the raw dotenv), else null. A scalar's text must
 // equal the expected text; a list key's items must equal the expected items; a key absent from the read-back is a mismatch.
 export function mismatch(expected: Record<string, string>, back: Record<string, string>): string | null
 {
     for (const [key, value] of Object.entries(expected))
     {
-        if (!Object.hasOwn(back, key)) return key;
-        const same = LIST_KEYS.includes(key)
-            ? JSON.stringify(splitList(back[key])) === JSON.stringify(splitList(value))
-            : back[key] === value;
-        if (!same) return key;
+        if (!Object.hasOwn(back, key) || !sameValue(key, back[key], value)) return key;
     }
     return null;
 }
@@ -62,8 +62,7 @@ export function mergePlan(old: Record<string, string>, current: Record<string, s
     {
         if (!Object.hasOwn(current, key)) { moveIn[key] = value; continue; }
         const there = current[key] as string;
-        const same = LIST_KEYS.includes(key) ? JSON.stringify(splitList(there)) === JSON.stringify(splitList(value)) : there === value;
-        if (same) equal.push(key);
+        if (sameValue(key, there, value)) equal.push(key);
         else if (Object.hasOwn(ledgerRows, key) && ledgerRows[key] === valueHash(there)) moveIn[key] = value;
         else kept.push(key);
     }

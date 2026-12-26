@@ -281,6 +281,31 @@ test('carriedScripts: make reads a joined option and a variable of the command l
   for (const c of ['make -n clean', 'make -sn clean', 'make -nk clean', 'make --dry-run clean']) assert.deepStrictEqual(read(c), [], c);
 });
 
+// One call takes about 125,000 arguments. A list past that, handed over as arguments, threw: the Makefile read as none, and a
+// copy took every other write of its line with it.
+const PAST_ONE_CALL = 130_000;
+test('a rule with more prerequisites than one call takes is read, its recipe too', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'make-long-'));
+  fs.writeFileSync(path.join(dir, 'Makefile'), `all: ${'a '.repeat(PAST_ONE_CALL)}\n\tgit push\n`);
+  const run = shell.newRun();
+  assert.deepStrictEqual(shell.carriedScripts('make all', { cwd: dir, files: true, run }).map((s) => s.text), ['( git push )']);
+  assert.deepStrictEqual(run.unread, []);
+});
+
+test('a command with more words than one call takes keeps the other writes of its line', () => {
+  for (const head of ['cp --', 'mv --', 'install --', 'rsync --', 'ln --', 'tee --', 'sed -i --', 'python3 -c 1 --', 'Copy-Item'])
+    assert.ok(shell.scanShell(`${head} ${'p '.repeat(PAST_ONE_CALL)}d; echo x > out.txt`, { cwd: TMP }).targets.some((t) => t.raw === 'out.txt'), head);
+});
+
+test('a Makefile whose parse throws is unread, and the rest of its line is read', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'make-throws-'));
+  fs.writeFileSync(path.join(dir, 'Makefile'), 'include other.mk\nall:\n\tgit push\n');
+  const run = shell.newRun();
+  run.makefiles = new class extends Map { override has(key: string): boolean { if (key.endsWith('other.mk')) throw new RangeError('planted'); return super.has(key); } }();
+  assert.deepStrictEqual(shell.carriedScripts('make all; bash -c "echo x"', { cwd: dir, files: true, run }).map((s) => s.text), ['echo x']);
+  assert.deepStrictEqual(run.unread.map((u) => [u.at, path.basename(String(u.path)).toLowerCase(), u.why]), [[0, 'makefile', 'a Makefile the reader could not parse']]);
+});
+
 // Audit 2026-12-25 B6-6: an option between `run` and the script's name was read as the script, and `build` as a command of pnpm's
 // and yarn's own (it is bun's), so the script behind each ran unread while `npm run build` was read.
 test('carriedScripts: a package script is read whichever way its call is spelled', () => {

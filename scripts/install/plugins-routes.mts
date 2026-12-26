@@ -1,40 +1,22 @@
-// THE PLUGIN LAYER, routes and scopes - the types, the route a run takes (hooks and skills on a plugin or the copy route), the scope
+// THE PLUGIN LAYER, routes and scopes - the route a run takes (hooks and skills on a plugin or the copy route), the scope
 // rules and the rows of `claude plugin list --json`. The lowest part: plugins-install.mts and plugins-update.mts import from it.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { SCOPED_ITEMS } from './args.mts';
+import { SCOPED_ITEMS } from './args-constants.mts';
 import { parseJson } from './json-file.mts';
 import { valueHash, readLedger } from './stamp-command.mts';
 import { envOf } from '../../stack/hooks/hook-prelude.mts';
+import { HOOKS_ROUTE_KEY, HOOKS_ROUTE_SUFFIX, MANAGED, SCOPES, SEATS_SWITCH, SETTINGS_SCOPES, SKILLS_FROM, SKILLS_ROUTE_KEY, SKILLS_ROUTE_SUFFIX, USER_OFF_WINS } from './plugins-constants.mts';
+import type { Cli, EnvMap, IsOn, LedgerEnv, ListedRow, Logger, PluginRow, Release, RouteFlags, ScopedRow } from './plugins-types.mts';
 
-export type EnvMap = Record<string, string | undefined>;
-type LedgerEnv = Record<string, string>;
-export type Logger = (line: string) => void;
-export type Cli = (args: string[], options?: { quiet?: boolean, expect?: string | RegExp } | undefined) => unknown;
-export type IsOn = (spec: string, scope: string | undefined) => boolean | undefined;
-export type Release = { market?: string | undefined, version?: string | undefined };
-export type RouteFlags = { hooks?: boolean | undefined, skills?: boolean | undefined };
-export type PluginRow = { name: string, marketplace?: string | undefined, version?: string | undefined, scope?: string | undefined, enabled?: boolean | undefined };
-/** A row that names its scope. */
-type ScopedRow = PluginRow & { scope: string };
-type ListedRow = { name: string, marketplace: string, version: string, scope: string, enabled: boolean };
-export type RetiredRow = { name?: string | undefined, marketplace?: string | undefined, retiredIn?: string | undefined, addBack?: string | undefined };
-export type MarketplaceRow = { name?: string | undefined, installLocation?: string | undefined, path?: string | undefined };
-export type Floor = { version: string, advisories?: string[] | undefined, severity?: string | undefined, why?: string | undefined };
-export type StoodDown = { scope: string, spec: string };
-
-// claude-hud: the user's OFF wins. A user who disabled it keeps it off. Measured on Claude Code 2.1.282: `plugin update` over a user-disabled
-// claude-hud leaves `enabledPlugins` false, `plugin install --scope user -y` flips it back to true - so
-// a listed, disabled one is only ever updated, never enabled or re-installed. An absent one is installed.
-export const USER_OFF_WINS = ['claude-hud'];
 export const offByUser = (spec: string, listing: PluginRow[] | null | undefined): boolean => USER_OFF_WINS.includes(bareName(spec)) && fieldOf(listing, spec, 'enabled') === false;
 
 // `...=false` restores the copy route - the documented contract; any other value, unset included, keeps the plugin
 // route.
 export const pluginRoutes = (env: EnvMap = {}): { hooks: boolean, skills: boolean } => ({
-    hooks: envOf(env, 'HOOKS_VIA_PLUGIN') !== 'false',
-    skills: envOf(env, 'SKILLS_VIA_PLUGIN') !== 'false',
+    hooks: envOf(env, HOOKS_ROUTE_SUFFIX) !== 'false',
+    skills: envOf(env, SKILLS_ROUTE_SUFFIX) !== 'false',
 });
 
 export const corePluginOn = (routes: RouteFlags): boolean => Boolean(routes.hooks || routes.skills);
@@ -51,31 +33,28 @@ export const corePluginOn = (routes: RouteFlags): boolean => Boolean(routes.hook
 // key settings.json holds, a shell export the local file does not hold excepted; (3) a local value `managed-env`
 // records at its hash - the stack's own switch, which a plain shell or a session's stale env must not undo;
 // (4) the run's env, with the C5 line for an unledgered local value. The hooks key keeps the reading above.
-const SKILLS_KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
-const SKILLS_SUFFIX = 'SKILLS_VIA_PLUGIN';
-const SKILLS_FROM = Object.freeze({ flag: 'flag', shared: 'shared', ledgered: 'ledgered', env: 'env' });
 const onRoute = (value: string | undefined): boolean => value !== 'false';
 
 function skillsRoute({ env, shared, personal, scope, ledgerEnv, flag, log }: { env: EnvMap, shared?: EnvMap | undefined, personal?: EnvMap | undefined, scope?: string | undefined, ledgerEnv?: LedgerEnv | null | undefined, flag?: string | undefined, log: Logger }): { skills: boolean, skillsFrom: string }
 {
-    const committed = scope === 'local' ? undefined : envOf(shared || {}, SKILLS_SUFFIX);
+    const committed = scope === 'local' ? undefined : envOf(shared || {}, SKILLS_ROUTE_SUFFIX);
     if (flag && committed === undefined) return { skills: flag === 'plugin', skillsFrom: SKILLS_FROM.flag };
-    const run = envOf(env, SKILLS_SUFFIX);
-    const local = envOf(personal || {}, SKILLS_SUFFIX);
+    const run = envOf(env, SKILLS_ROUTE_SUFFIX);
+    const local = envOf(personal || {}, SKILLS_ROUTE_SUFFIX);
     if (committed !== undefined)
     {
-        if (flag) log(`!! seats route: settings.json sets ${SKILLS_KEY}=${committed} for everyone - change it there`);
+        if (flag) log(`!! seats route: settings.json sets ${SKILLS_ROUTE_KEY}=${committed} for everyone - change it there`);
         if (run !== undefined && run !== local) return { skills: onRoute(run), skillsFrom: SKILLS_FROM.env };
         if (run !== undefined && run !== committed)
         {
-            log(`routes: ${SKILLS_KEY}=${run} comes from settings.local.json - personal, so this ${scope}-scope run follows settings.json (${committed}${onRoute(committed) ? ' - the plugin route' : ' - the copy route'})`);
+            log(`routes: ${SKILLS_ROUTE_KEY}=${run} comes from settings.local.json - personal, so this ${scope}-scope run follows settings.json (${committed}${onRoute(committed) ? ' - the plugin route' : ' - the copy route'})`);
         }
         return { skills: onRoute(committed), skillsFrom: SKILLS_FROM.shared };
     }
-    if (local !== undefined && ledgerEnv && ledgerEnv[SKILLS_KEY] === valueHash(local)) return { skills: onRoute(local), skillsFrom: SKILLS_FROM.ledgered };
+    if (local !== undefined && ledgerEnv && ledgerEnv[SKILLS_ROUTE_KEY] === valueHash(local)) return { skills: onRoute(local), skillsFrom: SKILLS_FROM.ledgered };
     if (scope !== 'local' && run !== undefined && run === local)
     {
-        log(`routes: ${SKILLS_KEY}=${run} comes from settings.local.json - personal, so this ${scope}-scope run follows settings.json (unset - the plugin route)`);
+        log(`routes: ${SKILLS_ROUTE_KEY}=${run} comes from settings.local.json - personal, so this ${scope}-scope run follows settings.json (unset - the plugin route)`);
         return { skills: true, skillsFrom: SKILLS_FROM.env };
     }
     return { skills: onRoute(run), skillsFrom: SKILLS_FROM.env };
@@ -87,14 +66,14 @@ export function committedRoutes({ env = {}, shared = {}, personal = {}, scope, l
     const routes = { hooks };
     if (scope !== 'local')
     {
-        const run = envOf(env, 'HOOKS_VIA_PLUGIN');
-        if (run !== undefined && run === envOf(personal || {}, 'HOOKS_VIA_PLUGIN'))
+        const run = envOf(env, HOOKS_ROUTE_SUFFIX);
+        if (run !== undefined && run === envOf(personal || {}, HOOKS_ROUTE_SUFFIX))
         {
-            const committed = envOf(shared || {}, 'HOOKS_VIA_PLUGIN');
+            const committed = envOf(shared || {}, HOOKS_ROUTE_SUFFIX);
             if (committed !== run)
             {
                 routes.hooks = onRoute(committed);
-                log(`routes: ALFRED_CODE_HOOKS_VIA_PLUGIN=${run} comes from settings.local.json - personal, so this ${scope}-scope run follows settings.json (${committed === undefined ? 'unset' : committed}${routes.hooks ? ' - the plugin route' : ' - the copy route'})`);
+                log(`routes: ${HOOKS_ROUTE_KEY}=${run} comes from settings.local.json - personal, so this ${scope}-scope run follows settings.json (${committed === undefined ? 'unset' : committed}${routes.hooks ? ' - the plugin route' : ' - the copy route'})`);
             }
         }
     }
@@ -120,13 +99,10 @@ export function committedRoutesAt({ env = {}, claudeDir, scope = 'project', ledg
 // Local scope has no shared file.
 export function sharedSkillsKeyAt({ claudeDir, scope }: { claudeDir: string, scope?: string | undefined }): boolean
 {
-    return scope !== 'local' && envOf(envBlockOf(claudeDir, 'settings.json'), SKILLS_SUFFIX) !== undefined;
+    return scope !== 'local' && envOf(envBlockOf(claudeDir, 'settings.json'), SKILLS_ROUTE_SUFFIX) !== undefined;
 }
 
-// What `--print-plan` tells configure about the seats-route ask: put it (`open`), skip it because settings.json decides
-// (`shared`), because settings.local.json cannot be written (`local` - the key's home), or because a workspace's top and
-// members share one route (`workspace`). A workspace comes first, the same order the flag's refusals take.
-const SEATS_SWITCH = Object.freeze({ open: 'open', shared: 'shared', local: 'local', workspace: 'workspace' });
+// The seats-route ask's state (SEATS_SWITCH). A workspace comes first, the same order the flag's refusals take.
 export function seatsSwitch({ inWorkspace, sharedKey, localUnusable = '' }: { inWorkspace?: unknown, sharedKey?: unknown, localUnusable?: unknown }): string
 {
     if (inWorkspace) return SEATS_SWITCH.workspace;
@@ -155,7 +131,7 @@ export function ledgerEnvOf(stampFile: string | null | undefined): LedgerEnv | n
 // compare dropped this project's rows, and uninstall then left them behind without a word. Any other path keeps its
 // case: Task 5's probe (Claude Code 2.1.322, darwin) saw the CLI miss a project row stored as <dir>/PROJ from <dir>/Proj,
 // so a fold here would read a row the CLI cannot act on as this project's. Never realpathSync.native, which returns the
-// disk's case on macOS. awareness-state.js carries a copy (it ships without the installer); path-key.test.mts holds both.
+// disk's case on macOS. awareness-probes.mts carries a copy (it ships without the installer); path-key.test.mts holds both.
 // listing-key: a drive-letter path case-folded, any other path its real path with its case kept - the plugin listing's own compare (bug 5 of the complexity audit, Task 5's probe).
 export function projectKey(p: unknown, platform: string = process.platform): string
 {
@@ -165,12 +141,8 @@ export function projectKey(p: unknown, platform: string = process.platform): str
     return (real(false) || path.resolve(s)).split(path.sep).join('/');
 }
 
-// The install scopes `claude plugin list --json` reports, narrowest first: a plugin at several loads its
-// narrowest row here (enabledPlugins precedence - local over project over user). `managed` is the admin's:
-// `claude plugin update --scope managed` is the only call it takes. A row naming no scope ranks last.
-export const SCOPES = ['local', 'project', 'user', 'managed'];
-const MANAGED = 'managed';
 export const isManaged = (scope: unknown): boolean => scope === MANAGED;
+// A scope's place in SCOPES, narrowest first; a row naming no scope ranks last.
 export const scopeRank = (scope: string | undefined): number => { const at = scope === undefined ? -1 : SCOPES.indexOf(scope); return at < 0 ? SCOPES.length : at; };
 
 // Where THIS run switches off a row it does not want here: the row's own scope when it is the run's, or the
@@ -322,7 +294,7 @@ export function itemScope(spec: string, installScope: string, scopes: Record<str
     return '';
 }
 
-// The optional items that carry a scope of their own (args.mts SCOPED_ITEMS): the LSP pair and claude-hud. The
+// The optional items that carry a scope of their own (args-constants.mts SCOPED_ITEMS): the LSP pair and claude-hud. The
 // core follows the run.
 export const scopedItem = (spec: string): boolean => SCOPED_ITEMS.includes(bareName(spec));
 
@@ -386,7 +358,7 @@ export function moveScoped({ plugins = [], rows = [], scope, scopes = {}, cli, l
 // are not read here - a managed row says so itself.
 export function effectiveOn(isOn: IsOn, spec: string): boolean | undefined
 {
-    for (const scope of ['local', 'project', 'user'])
+    for (const scope of SETTINGS_SCOPES)
     {
         const said = isOn(spec, scope);
         if (said !== undefined) return said;

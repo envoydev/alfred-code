@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { parseJson } from '../install/json-file.mts';
-import { isJsonObject, mcpRows, memoryRows, secretRow, settingsRows, unreadableRow } from './rows.mts';
+import { mcpRows, memoryRows, secretRow, settingsRows, unreadableRow } from './rows.mts';
 import { MCP_FILE, SECRET_SCAN_FILES, SETTINGS_FILES } from './constants.mts';
 import type { Row } from './types.mts';
+import { isPlainObject } from '../core/values.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -30,7 +31,7 @@ function staleMemoryRows(root: string): Row[]
     try
     {
         const layout = require(path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'layout.mts')) as typeof import('../../stack/hooks/layout.mts');
-        const { staleTracked } = require(path.join(import.meta.dirname, '..', 'install', 'memory-dir.mts')) as typeof import('../install/memory-dir.mts');
+        const { staleTracked } = require(path.join(import.meta.dirname, '..', 'install', 'memory-dir-steps.mts')) as typeof import('../install/memory-dir-steps.mts');
         return memoryRows(layout.staleLocalMemoryFiles(layout.gitTopOf(root) || root, { tracked: staleTracked }).found, root);
     }
     catch { return []; }
@@ -41,11 +42,11 @@ export function audit(root: string): Row[]
 {
     const rows: Row[] = [];
     const mcp = readConfig(root, MCP_FILE, rows);
-    rows.push(...mcpRows(isJsonObject(mcp) ? mcp : null));
+    rows.push(...mcpRows(isPlainObject(mcp) ? mcp : null));
     for (const rel of SETTINGS_FILES)
     {
         const settings = readConfig(root, rel, rows);
-        if (isJsonObject(settings)) rows.push(...settingsRows(rel, settings));
+        if (isPlainObject(settings)) rows.push(...settingsRows(rel, settings));
     }
     rows.push(...staleMemoryRows(root));
     for (const rel of SECRET_SCAN_FILES)

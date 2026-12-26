@@ -181,3 +181,14 @@ test('every server a seat names tool by tool carries a release pin, so the unpin
     const nulled = { ...pins, 'alfred-memory': { ...pins['alfred-memory'], version: null } };
     assert.ok(unpinnedNamedServers(named, nulled).some((r) => r.startsWith('alfred-memory ')), 'red with one pin nulled');
 });
+
+test('--write names the seat file it cannot rewrite and still writes the others', () =>
+{
+    const dir = fs.mkdtempSync(path.join(TMP, 'no-line-'));
+    fs.writeFileSync(path.join(dir, 'a.md'), '---\nname: a\n---\nbody\n');
+    fs.writeFileSync(path.join(dir, 'b.md'), '---\nname: b\ntools: Bash\n---\nbody\n');
+    const { changed, errors } = st.writeAll({ intent: { a: ['Read'], b: ['Read'] }, pins: PINS, dir });
+    assert.deepStrictEqual(errors, ['stack/agents/a.md: no tools: line']);
+    assert.strictEqual(changed, 1);
+    assert.match(fs.readFileSync(path.join(dir, 'b.md'), 'utf8'), /^tools: Read$/m);
+});

@@ -1,9 +1,13 @@
+// guard-fresh-session-start-banner.mts - the mode banner of a typed command, the session's own numbers, and the record of the offers already made.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import nodePath from 'node:path';
-import { AUTO_SKILL_RE, typedLine } from './guard-fresh-session-start-flow.mts';
+import { projectRoot } from './guard-fresh-session-start-base.mts';
+import { AUTO_SKILL_RE, BANNER_HEAD, SAID_FALLBACK_MS, USAGE_TAIL_BYTES, WIDE_TAIL_BYTES } from './guard-fresh-session-start-constants.mts';
+import { markerDir, readTail, sessionFile } from './guard-fresh-session-start-files.mts';
+import { typedLine } from './guard-fresh-session-start-flow.mts';
 import { lasts } from './guard-fresh-session-start-mode.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import type { Prelude } from './guard-fresh-session-start-types.mts';
@@ -15,8 +19,6 @@ const require = createRequire(import.meta.url);
 // a fresh session at its trigger - with the numbers behind it, from the same engine every offer reads. Once per typed
 // command: the expansion fires once, and the lines say they are not repeated. Never on a phase's Skill call, a seat's or
 // a session nobody is at. It rides AFTER whatever else this expansion injects, so each of those keeps its own shape.
-export const BANNER_RE = AUTO_SKILL_RE;   // every family a banner opens can run in auto-run (capture joined 2026-10-17, mode 2026-10-27)
-const BANNER_HEAD = 'Open your reply to this command with these two lines, exactly as written, and never repeat them in a later reply:';
 const tokens = (n: number) => (n >= 1000000 && n % 1000000 === 0 ? `${n / 1000000}M` : `${Math.round(n / 1000)}k`);
 // A configured auto-compact window this project's own compactions show was not honoured (fresh-session.mts
 // compactWindowIgnored - audit 2026-10-20 C10): said ONCE per session, wherever the session first meets it (a compaction
@@ -25,11 +27,10 @@ export function acwIgnoredNote() {
   try {
     const ig = typeof guardFreshSessionStartState.fresh.compactWindowIgnored === 'function' ? guardFreshSessionStartState.fresh.compactWindowIgnored() : null;
     if (!ig || guardFreshSessionStartState.payload.agent_id) return '';
-    const key = String(guardFreshSessionStartState.payload.transcript_path || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-    const marker = nodePath.join(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-acw-${key}.said`);
+    const marker = sessionFile('guard-fresh-acw-', '.said');
     if (fs.existsSync(marker)) return '';
     fs.writeFileSync(marker, String(ig.seen));
-    const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+    const root = projectRoot();
     const rel = nodePath.relative(root, ig.source);
     // in git's spelling on every platform, so a Windows session reads the same path the docs and the user's own commands use
     // A user-scope file outside the project reads `~/`-relative, `/` on every platform too (audit 2026-10-20, the hooks
@@ -91,13 +92,12 @@ export function modeBanner(autoOn: boolean) {
 // (code.claude.com/docs/en/hooks, 'Common input fields'), else the typed line's hash for SAID_FALLBACK_MS - with no id the
 // line typed again cannot be told from one expansion repeated, so the window keeps a retype seconds later said. One file
 // per session in state/sessions, swept with the run marker's prefix; one that cannot be written says every time, as before.
-const SAID_FALLBACK_MS = 10000;
 export function firstExpansion() {
-  if (guardFreshSessionStartState.EVENT !== 'UserPromptExpansion' || guardFreshSessionStartState.payload.agent_id || !BANNER_RE.test(guardFreshSessionStartState.skill)) return true;
+  if (guardFreshSessionStartState.EVENT !== 'UserPromptExpansion' || guardFreshSessionStartState.payload.agent_id || !AUTO_SKILL_RE.test(guardFreshSessionStartState.skill)) return true;
   const sid = String(guardFreshSessionStartState.payload.session_id || '');
   let pre;
   try { pre = (require('./hook-prelude.mts') as Prelude); } catch { return true; }
-  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+  const root = projectRoot();
   const runFile = sid ? pre.runMarkerFile(root, sid) : null;
   if (!runFile) return true;
   const file = nodePath.join(nodePath.dirname(runFile), nodePath.basename(runFile).replace(/^AUTO-RUN-/, 'AUTO-SAID-'));
@@ -113,7 +113,7 @@ export function firstExpansion() {
 // project, the prelude's order - while skillOverrides leaves it on or user-invocable-only; never the plugin cache's own
 // stack/skills source, which is no copy. A copy skillOverrides turns off is said as such (M8), never as not installed.
 export function solveFlowLine() {
-  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+  const root = projectRoot();
   let state = 'absent';
   try { state = (require('./hook-prelude.mts') as Prelude).skillCopyState(root, 'task-solve'); } catch { /* no prelude: none named */ }
   const cfg = process.env.CLAUDE_CONFIG_DIR || nodePath.join(process.env.HOME || process.env.USERPROFILE || '', '.claude');
@@ -125,17 +125,13 @@ export function solveFlowLine() {
 }
 // Context comes from the last assistant message's usage, same source the stop contract uses: a
 // `<synthetic>` row's zero usage is skipped, and a last row bigger than the window retries over 8MB.
-export function lastUsage(tail = 512 * 1024) {
+export function lastUsage(tail = USAGE_TAIL_BYTES) {
   try {
     const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return null;
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - tail);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    const usage = guardFreshSessionStartState.fresh.usageFromTail(buf.toString('utf8'));
-    if (!usage && start > 0 && tail < 8 * 1024 * 1024) return lastUsage(8 * 1024 * 1024);
+    const { text, start } = readTail(p, tail);
+    const usage = guardFreshSessionStartState.fresh.usageFromTail(text);
+    if (!usage && start > 0 && tail < WIDE_TAIL_BYTES) return lastUsage(WIDE_TAIL_BYTES);
     return usage;
   } catch {
     return null;
@@ -153,33 +149,22 @@ export function lastUsage(tail = 512 * 1024) {
 // re-entering its own skill mid-flight is never read as a second run.
 // The parse of a prior run - the typed marker, the human turn after it, the answered-run count - is
 // fresh-session.mts priorWalkFromTail, shared with the context-gate script; this keeps the file read.
-const CHAIN_TAIL = 8 * 1024 * 1024;   // measured over the audited corpus: p90 transcript 0.7MB, largest 10.6MB
 export function priorOrchestrationRun() {
   try {
     const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return false;
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - CHAIN_TAIL);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
     // The command being judged, not on disk yet, is the human turn after an answered run (`expanding`).
-    return guardFreshSessionStartState.fresh.priorWalkFromTail(buf.toString('utf8'), { isRun: guardFreshSessionStartState.isOrchestration, expanding: guardFreshSessionStartState.EVENT === 'UserPromptExpansion' });
+    return guardFreshSessionStartState.fresh.priorWalkFromTail(readTail(p, WIDE_TAIL_BYTES).text, { isRun: guardFreshSessionStartState.isOrchestration, expanding: guardFreshSessionStartState.EVENT === 'UserPromptExpansion' });
   } catch {
     return false;   // unreadable transcript - the size trigger still covers this session
   }
 }
+/** The mark that this session was told it compacts instead of offering. */
+export const compactNoteFile = (): string => sessionFile('guard-fresh-compactnote-', '.said');
 // ONE chained offer per session: once the user has answered it, a retry of the same run goes
 // through. This trigger has no number to grow, so repeating it would only print an answered
 // question again.
-export function compactNoteFile() {
-  const key = String(guardFreshSessionStartState.payload.transcript_path || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return nodePath.join(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-compactnote-${key}.said`);
-}
-export function chainedOfferFile() {
-  const key = String(guardFreshSessionStartState.payload.transcript_path || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return `${guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-fresh-chained-${key}.offered`;
-}
+export const chainedOfferFile = (): string => sessionFile('guard-fresh-chained-', '.offered');
 // The chained offer is SPENT only once an ask was answered after it, like the size offer: the file records the
 // transcript's size when it was injected (`size <n>`). Written at injection alone, an offer injected on a prompt the
 // client double-submitted landed on the abandoned branch and silenced the live one (audit 2026-10-10 C09, 5e550067:
@@ -197,14 +182,10 @@ export function chainedOfferSpent() {
 // exit 2 both times). That is the failure a receipt once answered on the rm and cross-project guards, which now ask
 // through the permission prompt instead. The sibling `guard-stop-contract.js` already solved
 // it for its own fresh-session offer with exactly this shape, so this is the shape used here:
-// record the context the offer was made at, and stay silent until the context has grown REOFFER_GROWTH
-// times past it. An answered question is not re-asked; a run that has since doubled its carry is a
+// record the context the offer was made at, and stay silent until the context has grown the re-offer
+// step (guard-fresh-session-start-base.mts reofferGrowth) past it. An answered question is not re-asked; a run that has since doubled its carry is a
 // new question, because the number the offer is about has changed.
-export const REOFFER_GROWTH = 1.5;
-export function sizeOfferFile() {
-  const key = String(guardFreshSessionStartState.payload.transcript_path || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return `${guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-fresh-size-${key}.offered`;
-}
+export const sizeOfferFile = (): string => sessionFile('guard-fresh-size-', '.offered');
 // The offer file holds the context it was made at and the transcript's size then: the offer counts as ANSWERED only
 // once an ask was answered past that size. Written at the deny alone, the identical retry passed with no ask between
 // (audit 2026-10-08, replayed 2 then 0). A file from before this line carries no size and reads as answered.
@@ -225,6 +206,6 @@ export function recordSizeOffer(ctx: number) {
 export function sweepOffers() {
   try {
     const pre = (require('./hook-prelude.mts') as Prelude);
-    if (typeof pre.sweepStale === 'function') pre.sweepStale(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), 'guard-fresh-');
+    if (typeof pre.sweepStale === 'function') pre.sweepStale(markerDir(), 'guard-fresh-');
   } catch { /* no prelude: nothing swept */ }
 }

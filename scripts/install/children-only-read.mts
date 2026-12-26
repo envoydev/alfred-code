@@ -9,12 +9,13 @@ import * as ws from './workspace.mts';
 import * as childKeep from './child-keep.mts';
 import * as selection from './selection.mts';
 import * as hide from '../workspace-include/hide.mts';
-import * as scanEvidence from '../scan-evidence-command.mts';
+import * as scanEvidence from '../scan-evidence/effects.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import { parseJson } from './json-file.mts';
 import { stackSkillsOf, relOnDisk } from './child-skills.mts';
 import { signalsOf, trimmedSkills } from './children-only.mts';
 import { NAME_ONLY, ROOT_SKILLS, CATALOG_FILES, META_DIR, CAP_LINE, catalogLine, sameRepoLine } from './children-only-constants.mts';
+import { relPosix } from '../core/paths.mts';
 
 type Ctx = { projectRoot: string, env: NodeJS.ProcessEnv, configDir: string, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, source: { dir: string }, linkedSkills?: string[] | undefined };
 type Trim = { want: Record<string, string>, said: string[] };
@@ -40,8 +41,6 @@ function readCatalogs(sourceDir: string): Catalogs | { failed: string }
     return (out as Catalogs);
 }
 
-const toPosix = (root: string, file: string): string => path.relative(root, file).split(path.sep).join('/');
-
 export function trimWant(ctx: Ctx): Trim
 {
     if (ctx.workspace && ctx.workspace.parent) return NOTHING;
@@ -66,7 +65,7 @@ export function trimWant(ctx: Ctx): Trim
         children: children.map((child) => ({ skills: child.skills, sameRepo: child.sameRepo })),
         signals: signalsOf({ names, evidence: catalogs.evidence, graph: catalogs.graph, stacks: catalogs.recommendations.stacks }),
         evidenceHits: new Set(Object.keys(found.skills)),
-        rootFiles: files.map((file) => toPosix(ctx.projectRoot, file)),
+        rootFiles: files.map((file) => relPosix(ctx.projectRoot, file)),
     });
     return { want: Object.fromEntries(trimmed.map((name) => [name, NAME_ONLY])), said: [] };
 }

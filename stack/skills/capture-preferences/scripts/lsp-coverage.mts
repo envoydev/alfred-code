@@ -1,113 +1,42 @@
 // lsp-coverage.mts - whether a language server covers this project (spec N2), so the tool order ranks `LSP` only where it
 // would answer: the enabled plugins' declared servers (a plugin's own plugin.json, its marketplace entry, its .lsp.json -
 // the three ways Claude Code reads one, per code.claude.com/docs/en/plugins-reference), each command on PATH or not,
-// against the file types the project holds. The installer runs it on every run (`tools.js lsp`, install/docs.mts) and the
+// against the file types the project holds. The installer runs it on every run (`tools.js lsp`, scripts/install/docs-preferences.mts) and the
 // hooks only read its file, so no session or seat start pays for the walk.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as prefs from './preferences-command.mts';
+import type { Coverage, CoverageOptions, CoverageServer, DeclaredServer, InstallRecord, LspServerMap, Manifest, PluginServer, ScanOptions, ScanResult } from './lsp-coverage-types.mts';
+import { FILE, GIT_TIMEOUT_MS, SKIP_DIRS, WALK_CAP } from './lsp-coverage-constants.mts';
+import { DEFAULT_PATHEXT } from './mcp-client-constants.mts';
+import { coverageOf, factsOf } from './lsp-coverage-report.mts';
 import { pluginsRoot } from './plugins-root.mts';
-
-interface LspServer
-{
-    command?: unknown;
-    extensionToLanguage?: Record<string, unknown> | null;
-}
-type LspServerMap = Record<string, LspServer | null>;
-interface Manifest
-{
-    name?: unknown;
-    plugins?: (Manifest | null)[];
-    lspServers?: unknown;
-}
-interface InstallRecord
-{
-    installPath?: string;
-    projectPath?: string;
-}
-interface DeclaredServer
-{
-    command: string;
-    exts: string[];
-}
-interface PluginServer extends DeclaredServer
-{
-    plugin: string;
-    root: string;
-}
-interface CoverageServer
-{
-    plugin: string;
-    command: string;
-    onPath: boolean;
-    exts: string[];
-}
-interface MissingServer
-{
-    plugin: string;
-    command: string;
-}
-export interface Coverage
-{
-    version?: number;
-    checked?: string;
-    servers: CoverageServer[];
-    covered: string[];
-    missing?: MissingServer[];
-    settled?: boolean;
-    why?: string | null;
-}
-interface ScanOptions
-{
-    projectRoot: string;
-    spawn?: typeof spawnSync;
-    walkCap?: number;
-}
-interface CoverageOptions extends ScanOptions
-{
-    env?: NodeJS.ProcessEnv;
-    enabled?: Map<string, boolean> | null | undefined;
-    platform?: string;
-}
-interface ScanResult
-{
-    exts: Set<string>;
-    files: number;
-    capped: boolean;
-}
-
-export const FILE = 'lsp-coverage.json';
-export const WALK_CAP = 20000;
-const GIT_TIMEOUT_MS = 20000;
-const SKIP_DIRS = new Set(['.git', 'node_modules', '.claude']);
-
-const readJson = <T extends object = Record<string, unknown>>(file: string): T | null => { try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; } };
-const realOf = (p: string): string => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+import { dataRoot } from './preferences-docs.mts';
+import { readJsonFile, realOf } from './preferences-io.mts';
 
 export function coveragePath(projectRoot: string): string
 {
-    return path.resolve(projectRoot, prefs.dataRoot(projectRoot), 'state', FILE);
+    return path.resolve(projectRoot, dataRoot(projectRoot), 'state', FILE);
 }
 
 export function readCoverage(projectRoot: string): Coverage | null
 {
-    const data = readJson<Coverage>(coveragePath(projectRoot));
+    const data = readJsonFile<Coverage>(coveragePath(projectRoot));
     return data && typeof data === 'object' && Array.isArray(data.covered) && Array.isArray(data.servers) ? data : null;
 }
 
 // A plugin's entry in a marketplace file, or null.
-const entryIn = (file: string, name: string): Manifest | null => (((readJson<Manifest>(file) || {}).plugins) || []).find((p) => p && p.name === name) || null;
+const entryIn = (file: string, name: string): Manifest | null => (((readJsonFile<Manifest>(file) || {}).plugins) || []).find((p) => p && p.name === name) || null;
 
 // One install's declared servers: `lspServers` inline, as a path, or a list of either, a file config wrapping its map or not.
 export function declaredServers(installPath: string, name: string, marketDir?: string | null): DeclaredServer[]
 {
-    const manifests = [readJson<Manifest>(path.join(installPath, '.claude-plugin', 'plugin.json')), entryIn(path.join(installPath, '.claude-plugin', 'marketplace.json'), name)];
+    const manifests = [readJsonFile<Manifest>(path.join(installPath, '.claude-plugin', 'plugin.json')), entryIn(path.join(installPath, '.claude-plugin', 'marketplace.json'), name)];
     if (marketDir) manifests.push(entryIn(path.join(marketDir, '.claude-plugin', 'marketplace.json'), name));
     const configs = (v: unknown): LspServerMap[] =>
     {
         if (Array.isArray(v)) return v.flatMap(configs);
-        const o = (typeof v === 'string' ? readJson<Manifest>(path.join(installPath, v)) : v) as Manifest | null;
+        const o = (typeof v === 'string' ? readJsonFile<Manifest>(path.join(installPath, v)) : v) as Manifest | null;
         if (!o || typeof o !== 'object') return [];
         return [o.lspServers && typeof o.lspServers === 'object' ? o.lspServers as LspServerMap : o as LspServerMap];
     };
@@ -134,8 +63,8 @@ export function declaredServers(installPath: string, name: string, marketDir?: s
 function pluginServers({ projectRoot, env, enabled }: { projectRoot: string; env: NodeJS.ProcessEnv; enabled?: Map<string, boolean> | null | undefined }): PluginServer[]
 {
     const plugins = pluginsRoot(env);
-    const registry = readJson<{ plugins?: Record<string, (InstallRecord | null)[]> }>(path.join(plugins, 'installed_plugins.json'));
-    const markets = readJson<Record<string, { installLocation?: string } | undefined>>(path.join(plugins, 'known_marketplaces.json')) || {};
+    const registry = readJsonFile<{ plugins?: Record<string, (InstallRecord | null)[]> }>(path.join(plugins, 'installed_plugins.json'));
+    const markets = readJsonFile<Record<string, { installLocation?: string } | undefined>>(path.join(plugins, 'known_marketplaces.json')) || {};
     const here = realOf(projectRoot);
     const reach: { name: string; marketDir: string | undefined; root: string }[] = [];
     for (const [key, records] of Object.entries((registry && registry.plugins) || {}))
@@ -172,7 +101,7 @@ export function onPath(command: string, env: NodeJS.ProcessEnv = process.env, pl
     command = String(command).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (all: string, name: string) => (Object.hasOwn(vars, name) && vars[name] ? vars[name] as string : all));
     if (command.includes('${')) return true;
     const win = platform === 'win32';
-    const suffixes = win && !path.extname(command) ? ['', ...String(env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)] : [''];
+    const suffixes = win && !path.extname(command) ? ['', ...String(env.PATHEXT || DEFAULT_PATHEXT).split(';').filter(Boolean)] : [''];
     const isFile = (f: string): boolean => { try { return fs.statSync(f).isFile(); } catch { return false; } };
     if (path.isAbsolute(command)) return suffixes.some((x) => isFile(command + x));
     const dirs = String(env.PATH || env.Path || '').split(win ? ';' : ':').filter(Boolean);
@@ -189,7 +118,7 @@ export function scanProject({ projectRoot, spawn = spawnSync, walkCap = WALK_CAP
 {
     const exts = new Set<string>();
     const add = (name: string): void => { const e = path.extname(name).toLowerCase(); if (e) exts.add(e); };
-    const data = prefs.dataRoot(projectRoot);
+    const data = dataRoot(projectRoot);
     const skipped = (rel: string): boolean => { const parts = rel.split('/'); return parts.some((p) => SKIP_DIRS.has(p)) || rel === data || rel.startsWith(`${data}/`); };
     const git = spawn('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: projectRoot, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: 512 * 1024 * 1024, windowsHide: true });
     if (git && git.status === 0 && typeof git.stdout === 'string')
@@ -236,15 +165,7 @@ export function computeCoverage({ projectRoot, env = process.env, enabled, platf
         if (same) { same.onPath = same.onPath || on; same.exts = [...new Set([...same.exts, ...s.exts])].sort(); }
         else servers.push({ plugin: s.plugin, command: s.command, onPath: on, exts: s.exts });
     }
-    const scan = scanProject({ projectRoot, spawn, walkCap });
-    const held = scan.exts;
-    const covered = new Set<string>();
-    for (const s of servers) if (s.onPath) s.exts.filter((e) => held.has(e)).forEach((e) => covered.add(e));
-    // A server not on PATH is missing where it would serve a file type of the project's that nothing else covers.
-    const missing = servers.filter((s) => !s.onPath && s.exts.some((e) => held.has(e) && !covered.has(e))).map((s) => ({ plugin: s.plugin, command: s.command }));
-    // Final review I3: nothing covered in an empty project or a walk cut short is no finding - LSP stays until a check settles.
-    const why = !scan.files ? 'empty' : scan.capped && !covered.size ? 'capped' : null;
-    return { version: 1, servers, covered: [...covered].sort(), missing, settled: !why, ...(why ? { why } : {}) };
+    return coverageOf(servers, scanProject({ projectRoot, spawn, walkCap }));
 }
 
 // Written by temp file and rename, and only when the result changed - a re-run on another day leaves the file as it was.
@@ -252,24 +173,10 @@ export function writeCoverage(projectRoot: string, result: Coverage, { today = n
 {
     const file = coveragePath(projectRoot);
     const old = readCoverage(projectRoot);
-    const facts = (r: Coverage): string => JSON.stringify({ version: r.version, servers: r.servers, covered: r.covered, missing: r.missing || [], settled: r.settled !== false, why: r.why || null });
-    if (old && facts(old) === facts(result)) return false;
+    if (old && factsOf(old) === factsOf(result)) return false;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, checked: today, servers: result.servers, covered: result.covered, missing: result.missing || [], settled: result.settled !== false, ...(result.why ? { why: result.why } : {}) }, null, 2)}\n`);
     fs.renameSync(tmp, file);
     return true;
-}
-
-export function coverageLine(result: Coverage | null): string
-{
-    if (!result) return 'lsp: not checked yet - the next update or /alfred-code:init checks it';
-    if (result.settled === false)
-        return `lsp: not settled - ${result.why === 'capped' ? `the walk stopped at ${WALK_CAP} files before a covered one` : 'the project holds no files yet'}, so LSP stays in the order; /alfred-code:update checks again`;
-    const missing = (result.missing || []).map((m) => `${m.plugin}'s ${m.command}`);
-    const absent = missing.length ? `; ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} not on PATH` : '';
-    if (!result.covered.length) return `lsp: none covers this project's files - navigation starts at the grep${absent}; /alfred-code:update checks again`;
-    // Final review M7: a server missing beside one that covers is named too - a mixed repo's other language has no LSP.
-    const plugins = [...new Set(result.servers.filter((s) => s.onPath && s.exts.some((e) => result.covered.includes(e))).map((s) => s.plugin))].sort();
-    return `lsp: covers ${result.covered.join(', ')} (${plugins.join(', ')})${absent}`;
 }

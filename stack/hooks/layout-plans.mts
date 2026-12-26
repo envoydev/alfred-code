@@ -1,17 +1,10 @@
-// layout-plans.mts - the top of layout.mts: the shared types, the data and docs roots, the stats and plan paths, the plan files, the
-// move map and the project-root readers. Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports every name.
+// layout-plans.mts - the top of layout.mts: the data and docs roots, the stats and plan paths, the plan files and the move map. Part of the
+// layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports every name.
 import fs, { type Stats } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { APPROVAL_NAME, PLAN_DEVICE, PLAN_ID } from './layout-constants.mts';
+import type { Env, LayoutMove, PlanFile } from './layout-types.mts';
 
-export type Env = NodeJS.ProcessEnv;
-export interface IgnoreEntry { category: string; name: string }
-interface PlanFile { id: string; shape: 'folder' | 'flat'; md: string; dir: string | null; mtimeMs: number }
-// A row of LAYOUT_MOVES: a split of flow/, a move of one folder or file, or a folder removed where it is empty.
-export interface FlowMove { from: string; base: 'data'; split: 'flow'; to?: undefined; file?: undefined; rename?: undefined; lintOnly?: boolean | undefined; removeIfEmpty?: undefined }
-export interface FolderMove { from: string; base: 'data' | 'docs'; to: string; split?: undefined; file?: true | undefined; rename?: Record<string, string> | undefined; lintOnly?: boolean | undefined; removeIfEmpty?: undefined }
-export interface EmptyMove { from: string; removeIfEmpty: true; base?: undefined; to?: undefined; split?: undefined; file?: undefined; rename?: undefined; lintOnly?: boolean | undefined }
-export type LayoutMove = FlowMove | FolderMove | EmptyMove;
 // The stack's setting ALFRED_CODE_<suffix>, '' read as unset (env-reader in meta/shared-rules.json pins the copies).
 export function envOf(env: Record<string, string | undefined>, suffix: string): string | undefined
 {
@@ -22,9 +15,6 @@ export function envOf(env: Record<string, string | undefined>, suffix: string): 
 // harness's scratch and is kept; anything else is .alfred.
 export const dataRoot = (env: Env = process.env): string => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 export const docsRoot = (env: Env = process.env): string => envOf(env, 'DOCS_PATH') || `${dataRoot(env)}/docs`;
-// A receipt the user's yes writes (the approval, the commit and push gates, every *-ALLOW) is an approval; every
-// other file the hooks kept in the old flow/ is session scratch.
-const APPROVAL_NAME = /^(?:APPROVAL|COMMIT-GATE|PUSH-GATE|[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-ALLOW)$/;
 export const flowKind = (name: unknown): 'approvals' | 'sessions' => (APPROVAL_NAME.test(String(name)) ? 'approvals' : 'sessions');
 // B16: whether `target` (a path as written, resolved against `root`) sits inside the data root - the plugin's own state, which is
 // no project file: it draws no docs hold and no path rule.
@@ -48,11 +38,8 @@ export const pick = (fresh: string, legacy: string): string => (exists(fresh) ||
 export const findStats = (root: string, parts: string[], env: Env = process.env): string => pick(statsPath(root, parts, env), legacyStatsPath(root, parts, env));
 // Where a plan file lives: work/plans/, and the pre-2.8.0 plans/ for the 2.x line.
 export const planDirs = (root: string, env: Env = process.env): [string, string] => [path.resolve(root, docsRoot(env), 'work', 'plans'), path.resolve(root, docsRoot(env), 'plans')];
-// PER-PLAN APPROVALS (2026-10-20): an implementer brief names its plan on a `plan: <id>` line, and only that plan's
-// stamp, <data root>/state/approvals/<id>/APPROVAL, passes it - one APPROVAL for the project let a second session's plan
-// dispatch on the first one's yes. The id is the plan file's name without `.md`, or a run's own id; a path or a file
-// name on the line is reduced to it. undefined: no line (a pre-2.8.0 brief); null: a line holding no valid id.
-export const PLAN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+// The id on a brief's `plan:` line, a path or a file name reduced to it. undefined: no line (a pre-2.8.0 brief); null: a line
+// holding no valid id.
 export function planIdOf(text: unknown): string | null | undefined
 {
     const line = /^plan:[ \t]*(.*)$/m.exec(String(text || ''));
@@ -65,7 +52,6 @@ export function planIdOf(text: unknown): string | null | undefined
 // PF1 D1: a plan is a folder `plans/<id>/` holding `<id>.md` (and its status.json / scoring.json), or a flat
 // `plans/<name>.md` of an older release. A folder id is a plan id that is no Windows device name and does not end in a
 // dot, so a folder made on one OS opens on the other.
-export const PLAN_DEVICE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?$/i;
 export const planFolderId = (name: unknown): boolean => typeof name === 'string' && PLAN_ID.test(name) && !PLAN_DEVICE.test(name) && !name.endsWith('.');
 const statOf = (file: string): Stats | null => { try { return fs.statSync(file); } catch { return null; } };
 // Every plan under each plan dir, in planDirs order, ids ascending inside a dir; a link is followed. Never throws.
@@ -159,95 +145,3 @@ export const LAYOUT_MOVES: readonly Readonly<LayoutMove>[] = Object.freeze(([
     { from: 'architecture', base: 'docs', to: 'awareness', rename: ARCH_RENAME, lintOnly: true },
     { from: '.branches', removeIfEmpty: true },
 ] satisfies LayoutMove[]).map((row) => Object.freeze(row)));
-// THE PROJECT A FOLDER BELONGS TO (moved here from the retired memory engine, 2026-10-24). The launch directory of a
-// command or a seat's Bash, bounded the way hook-prelude's set-up gate reads a folder: the checkout is the git top level
-// (gitTopOf), or the nearest folder between the start and that top level holding the install record; with no git it is
-// the start alone. Nothing above the checkout's top level is read - a record planted in a shared ancestor would redirect
-// the state (T1). A home directory is never passed: its .claude/ is the account dir.
-//   checkout  the folder the session works in.
-//   project   the install the checkout belongs to - in a linked worktree the main checkout whenever that one holds a record,
-//             so a seat in a worktree writes the state the main session and the next seat read.
-const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];
-export const holdsRecord = (dir: string): boolean => INSTALL_RECORDS.some((r) => fs.existsSync(path.join(dir, '.claude', ...r)));
-// THE SESSION'S ROOT, the cross-project guard's (the config guard keeps `CLAUDE_PROJECT_DIR || cwd` and also watches this root's files in settingsAt): CLAUDE_PROJECT_DIR, which the harness
-// sets for every hook; else the nearest folder at or above `cwd` holding a `.git` entry, since `cwd` may be a sub-folder the session moved into; else `cwd` itself.
-// The climb stops at the home folder, as gitTopOf's does: a `.git` in the home (a dotfiles repository) makes no project of every folder under it, and a home is never a root.
-export function sessionRoot(cwd: string, env: Env = process.env): string
-{
-    if (env.CLAUDE_PROJECT_DIR) return env.CLAUDE_PROJECT_DIR;
-    const home = dirKey(os.homedir());
-    let dir = path.resolve(cwd);
-    for (let i = 0; i < 64; i++)
-    {
-        if (dirKey(dir) === home) break;
-        if (fs.existsSync(path.join(dir, '.git'))) return dir;
-        const parent = path.dirname(dir);
-        if (parent === dir) break;
-        dir = parent;
-    }
-    return cwd;
-}
-export function realpathOrSelf(p: string): string
-{
-    try { return fs.realpathSync.native(p); } catch { /* not there */ }
-    try { return fs.realpathSync(p); } catch { /* not there */ }
-    // Not created yet: its deepest existing folder resolved natively, the rest re-attached (an 8.3 parent kept short
-    // while its project resolved long - 2.1.7, the windows-2025 job).
-    const abs = path.resolve(p);
-    const rest: string[] = [];
-    for (let dir = abs; ;)
-    {
-        const up = path.dirname(dir);
-        if (up === dir) return abs;
-        rest.unshift(path.basename(dir));
-        dir = up;
-        try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ }
-    }
-}
-// The form two directory spellings are compared in: folded on Windows, where names are case-insensitive.
-export const dirKey = (p: string): string => { const r = realpathOrSelf(p); return path.sep === '\\' ? r.toLowerCase() : r; };
-// The main checkout of a linked worktree (a `.git` FILE naming `<main>/.git/worktrees/<n>`), read from the files alone.
-export function worktreeMain(top: string): string | null
-{
-    try
-    {
-        // A `.git` folder is a main checkout: no read (a hook start pays for the throw).
-        if (!fs.statSync(path.join(top, '.git'), { throwIfNoEntry: false })?.isFile()) return null;
-        const line = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(path.join(top, '.git'), 'utf8'));
-        if (!line) return null;
-        const gitdir = path.resolve(top, (line[1] as string));
-        let common: string | null = null;
-        try { common = path.resolve(gitdir, fs.readFileSync(path.join(gitdir, 'commondir'), 'utf8').trim()); }
-        catch { if (path.basename(path.dirname(gitdir)) === 'worktrees') common = path.dirname(path.dirname(gitdir)); }
-        return common && path.basename(common) === '.git' ? path.dirname(common) : null;
-    }
-    catch { return null; }
-}
-// The checkout's git top level: the first folder at or above `from` holding a `.git`, '' when a home or '/' comes first.
-// A `.git` another user owns is no repository (git(1) SECURITY, safe.directory). `uid` is null where the platform has none.
-const ownUid = () => (typeof process.getuid === 'function' ? process.getuid() : null);
-export function gitTopOf(from: string, { home = os.homedir(), uid = ownUid() }: { home?: string | undefined, uid?: number | null | undefined } = {}): string
-{
-    const homeKey = dirKey(home);
-    for (let at = from; ;)
-    {
-        if (dirKey(at) === homeKey) return '';
-        let git: Stats | null = null;
-        try { git = fs.statSync(path.join(at, '.git'), { throwIfNoEntry: false }) || null; } catch { /* not this level */ }
-        if (git) return uid === null || git.uid === uid ? at : '';
-        const up = path.dirname(at);
-        if (up === at) return '';
-        at = up;
-    }
-}
-export function projectRootOf(start: string | undefined, { home = os.homedir() }: { home?: string | undefined } = {}): { checkout: string, project: string }
-{
-    const from = path.resolve(start || process.cwd());
-    const top = gitTopOf(from, { home });
-    if (!top) return { checkout: from, project: from };
-    let checkout = top;
-    for (let at = from; at !== top; at = path.dirname(at)) if (holdsRecord(at)) { checkout = at; break; }
-    const main = worktreeMain(top);
-    if (main) for (const at of [path.join(main, path.relative(top, checkout)), main]) if (holdsRecord(at)) return { checkout, project: at };
-    return { checkout, project: checkout };
-}

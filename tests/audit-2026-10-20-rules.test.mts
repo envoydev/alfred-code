@@ -1,6 +1,6 @@
 // Stack audit 2026-10-20, the rules track (rows numbered as the rules audit numbers them). One file for the track's
 // prose pins, so the parallel apply branches never collide in a shared test file; the analyzer's budget count is
-// pinned in analyze-usage.test.mts.
+// pinned in analyze-usage-corrections.test.mts.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';

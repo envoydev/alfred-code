@@ -2,19 +2,29 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import * as dataRootMod from '../../stack/mcp/data-root.mts';
 import * as rulesSession from '../../stack/hooks/rules-session-command.mts';
 import * as workspaceFile from '../../stack/hooks/workspace-file.mts';
 import * as brand from './brand.mts';
-import { sleepMs, takeLock } from './file-lock.mts';
+import { hashItem } from './library.mts';
+import * as links from './links.mts';
+import { SHORT_LOCK_RETRY_MS } from './lock-constants.mts';
 import * as runtime from './runtime.mts';
+import * as seeds from './seeds.mts';
 import * as stamp from './stamp-command.mts';
 import type { Log, Env, Exec, Ignore, Member, LocatedOk, RefreshOptions, Ancestors } from './workspace-types.mts';
-import { workspaceOn, locate, readWorkspace, sayGarbage, writeWorkspace, PLURAL_SINCE, realOf, realKey, relPosix, isDir } from './workspace-record.mts';
-import { isStamped, findParent, ignoredBy, chain, uniqSorted } from './workspace-tree.mts';
-import { laggingLine, RESCAN_SKIP } from './workspace-role-leave.mts';
+import { CHAIN_DEPTH, GLOB_META, PLURAL_SINCE, WALK_DEPTH, WIDE } from './workspace-constants.mts';
+import { releaseLock, tryLock } from './workspace-lock.mts';
+import { relPosix } from '../core/paths.mts';
+import { workspaceOn, locate, readWorkspace, sayGarbage, writeWorkspace, realOf, realKey } from './workspace-record.mts';
+import { chain, isStamped } from './workspace-chain.mts';
+import { uniqSorted } from './workspace-lists.mts';
+import { findParent, ignoredBy } from './workspace-tree.mts';
+import { laggingLine } from './workspace-role-leave.mts';
+import { childEnvOf, dataFolderOf, foldersIn } from './workspace-walks.mts';
+import { isDirectory, readTextOrEmpty } from '../core/disk-reads.mts';
 
-// Call-time requires, as in workspace.mts (an import cycle).
+// Call-time requires: selection.mts and settings.mts each load workspace.mts, which loads this file (an import cycle), and a hook
+// module that lays the project's variables over process.env.
 const require = createRequire(import.meta.url);
 
 // W3 [F12]: before a project leaves, each rule the loader sends it from a member is copied into its own store (never over
@@ -25,7 +35,7 @@ export function keepRules(child: string, { env = process.env, log = () => {} }: 
     const real = realOf(child);
     const sent = rulesSession.rulesFor(real, env, { prelude: { checkoutsOf: () => [real], INSTALL_RECORDS: [] } });
     if (!sent.project || realKey(sent.project) !== realKey(real)) return [];
-    const store = (require('./links.mts') as typeof import('./links.mts')).storeOf(real, 'rules');
+    const store = links.storeOf(real, 'rules');
     const copied = [];
     for (const rule of [...sent.always, ...sent.scoped].sort((a, b) => a.name.localeCompare(b.name)))
     {
@@ -44,7 +54,7 @@ export function keepRules(child: string, { env = process.env, log = () => {} }: 
 // AGENTS.md into any project below it, so each one's Alfred files are excluded wherever a project sits under it.
 // W3: two own properties ride the array - `ignored`, the real path of the first folder on the way up (the project, then
 // each stamped one) a workspace ignores, else null, and `cut`, the stamped folders above that one ([] when none).
-export function stampedAncestors(projectRoot: string, { env = process.env, exec = runtime.execCommand, maxDepth = 8 }: { env?: Env, exec?: Exec, maxDepth?: number } = {}): Ancestors
+export function stampedAncestors(projectRoot: string, { env = process.env, exec = runtime.execCommand, maxDepth = CHAIN_DEPTH }: { env?: Env, exec?: Exec, maxDepth?: number } = {}): Ancestors
 {
     const out: Ancestors = [];
     let at = projectRoot;
@@ -67,8 +77,6 @@ export function stampedAncestors(projectRoot: string, { env = process.env, exec 
 export function ancestorExcludes(ancestorRoot: string, { childIgnores = [], nearer = [] }: { childIgnores?: Ignore[], nearer?: string[] } = {}): string[]
 {
     const { GENERATED_FILES } = require('./selection.mts') as typeof import('./selection.mts');
-    const seeds = require('./seeds.mts') as typeof import('./seeds.mts');
-    const { hashItem } = require('./library.mts') as typeof import('./library.mts');
     const claudeDir = path.join(ancestorRoot, '.claude');
     const stampFile = path.join(claudeDir, brand.BRAND.stamp);
     const rulesDir = path.join(claudeDir, 'rules');
@@ -97,13 +105,10 @@ export function ancestorExcludes(ancestorRoot: string, { childIgnores = [], near
         if (i.category !== 'instructions') continue;
         const file = path.join(ancestorRoot, ...i.name.split('/'));
         // A folder is a folder row (its trailing separator), so its glob ends in `/**` and covers every file below (3.12).
-        if (fs.existsSync(file)) out.push(isDir(file) ? `${file.replace(/[\\/]+$/, '')}${path.sep}` : file);
+        if (fs.existsSync(file)) out.push(isDirectory(file) ? `${file.replace(/[\\/]+$/, '')}${path.sep}` : file);
     }
     return [...new Set(out)];
 }
-// D16: an ignored project shuts out the whole instruction surface of each folder of the range - the six names whether
-// the file exists or not, the rules entry a folder (its trailing separator).
-export const WIDE = ['CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md', 'AGENTS.md', '.claude/AGENTS.md', '.claude/rules/'];
 // D16's range, nearest first: from the parent of the ignored folder up to the topmost stamped ancestor, plain folders too.
 export function wideRange(ancestors: Ancestors): string[]
 {
@@ -124,8 +129,6 @@ export function chainExcludes(ancestors: Ancestors, self: string, childIgnores: 
     const wide = wideRange(ancestors).flatMap((dir) => WIDE.map((n) => path.join(dir, ...n.split('/').filter(Boolean)) + (n.endsWith('/') ? path.sep : '')));
     return wide.length ? [...new Set([...kept, ...wide])] : kept;
 }
-
-const GLOB_META = new Set(['*', '?', '[', '{', '}', '(', ')']);
 
 // One `claudeMdExcludes` glob per path, in the form probed on macOS 2.1.310 and Windows 2.1.309
 // (docs/workspace-layering-evidence.md): a metacharacter as a one-character class (`[(]`), never a `\` escape, which
@@ -158,7 +161,7 @@ export function excludeGlobs(paths: string[], platform: NodeJS.Platform = proces
 // Workspace stage 3: the `skill` and `agent` lines each joined member below `root` picked itself (its stamp's `own-picks`),
 // walked `maxDepth` folders deep - an `agent` line only from a member on the root's seats route (ruling 7). A member whose
 // stamp holds no such line adds nothing and is named; a stamped folder whose chain does not end at `root` is passed over.
-export function memberPicks(root: string, { seatsRoute = 'library', maxDepth = 8 }: { seatsRoute?: string | null, maxDepth?: number } = {}): { lines: string[], notes: string[] }
+export function memberPicks(root: string, { seatsRoute = 'library', maxDepth = CHAIN_DEPTH }: { seatsRoute?: string | null, maxDepth?: number } = {}): { lines: string[], notes: string[] }
 {
     // A `plugin` stamp (seats the core carried) reads as the `library` route it moves to on its next update.
     const routeOf = (route: string | null | undefined) => (route === 'plugin' ? 'library' : route);
@@ -176,12 +179,10 @@ export function memberPicks(root: string, { seatsRoute = 'library', maxDepth = 8
     };
     const walk = (dir: string, depth: number): void =>
     {
-        let entries: import('node:fs').Dirent[] = [];
-        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { /* unreadable: nothing below */ }
-        for (const d of entries.filter((e) => e.isDirectory() && !e.isSymbolicLink() && !RESCAN_SKIP.has(e.name)))
+        for (const child of foldersIn(dir))
         {
-            if (isStamped(path.join(dir, d.name))) visit(path.join(dir, d.name));
-            if (depth + 1 < maxDepth) walk(path.join(dir, d.name), depth + 1);
+            if (isStamped(child)) visit(child);
+            if (depth + 1 < maxDepth) walk(child, depth + 1);
         }
     };
     walk(top, 0);
@@ -193,20 +194,16 @@ export function memberPicks(root: string, { seatsRoute = 'library', maxDepth = 8
 // itself, its member-picks entry. 'added' | 'present' | 'locked' | 'not-held' (the top's kind is not linkable).
 export function addToStore({ root, kind, name, copy, route = 'plugin', from = root, mine = false, log = () => {} }: { root: string, kind: string, name: string, copy: (dir: string) => void, route?: string, from?: string, mine?: boolean, log?: Log }): 'added' | 'present' | 'locked' | 'not-held'
 {
-    const links = require('./links.mts') as typeof import('./links.mts');
     const home = kind === 'rules' ? { store: true, dir: links.storeOf(root, 'rules') } : links.homeOf(root, kind);   // a rule is never linked (4c)
     if (!home.store) return 'not-held';
     const [rel, item, at] = [relPosix(from, root) || '.', path.join(home.dir, links.fileOf(kind, name)), (locate(root) as LocatedOk)];
-    let held = false;
-    try { fs.mkdirSync(at.dir, { recursive: true }); held = takeLock(at.lock, { now: Date.now, sleep: sleepMs, retryMs: 500, staleMs: 30000 }); }
-    catch { held = false; }
-    if (!held) { log(`  !! store: ${rel} is locked - ${kind}/${name} is added at the next run`); return 'locked'; }
+    if (!tryLock(at.lock, { dir: at.dir })) { log(`  !! store: ${rel} is locked - ${kind}/${name} is added at the next run`); return 'locked'; }
     try
     {
         const present = fs.existsSync(item);
         if (!present) { fs.mkdirSync(home.dir, { recursive: true }); copy(home.dir); log(`store: ${kind}/${name} added to ${rel}/.alfred/stack`); }
         const file = path.join(root, '.claude', brand.BRAND.stamp);
-        const hash = (require('./library.mts') as typeof import('./library.mts')).hashItem(item);
+        const hash = hashItem(item);
         const line = `${kind.slice(0, -1)} ${name}`;
         // A rule the root recorded before any member asked for it is the root's own: its stamp records no rule pick anywhere
         // else, and marked as a member's it is pruned at the root's next run. Asked before this run records it.
@@ -219,7 +216,7 @@ export function addToStore({ root, kind, name, copy, route = 'plugin', from = ro
         if (!own && !mine && !rooted) stamp.markLine(file, 'member-picks', [...new Set([...(stamp.readMemberPicks(file) || []), line])].map((l) => l.replace(' ', '/')).sort().join(','));
         return present ? 'present' : 'added';
     }
-    finally { try { fs.unlinkSync(at.lock); } catch { /* already gone */ } }
+    finally { releaseLock(at.lock); }
 }
 
 // ------------------------------------------------------------------ refresh below (2026-11-10)
@@ -228,11 +225,10 @@ export function addToStore({ root, kind, name, copy, route = 'plugin', from = ro
 // what it or a member between ignores, under its own lock. A child with no `links:` line is not moved yet: its update does it.
 function relink(child: string, top: string, rel: string, ignores: Ignore[], log: Log, { aside = false }: { aside?: boolean } = {}): void
 {
-    const links = require('./links.mts') as typeof import('./links.mts');
     const file = path.join(child, '.claude', brand.BRAND.stamp);
     const prior = stamp.readLinks(file);
     const { members } = chain(child);
-    if (!/^links:/m.test(readOr(file)) || !members.length || realOf((members[members.length - 1] as Member).root) !== top) return;
+    if (!/^links:/m.test(readTextOrEmpty(file)) || !members.length || realOf((members[members.length - 1] as Member).root) !== top) return;
     const topFile = path.join(top, '.claude', brand.BRAND.stamp);
     const held = new Set(stamp.readMemberPicks(topFile) || []);
     const off = new Set([...ignores, ...members.slice(0, -1).flatMap((m) => m.view.ignores || [])].map((i) => `${i.category} ${i.name}`));
@@ -244,13 +240,10 @@ function relink(child: string, top: string, rel: string, ignores: Ignore[], log:
         for (const name of [...Object.keys(lib[kind] || {}), ...rows.filter((r) => r[0] === kind).map((r) => (r[1] as string).replace(/\.md$/, ''))])
             if (!held.has(`${kind.slice(0, -1)} ${name}`) && !off.has(`${kind.slice(0, -1)} ${name}`)) want.push({ kind, name });
     const at = (locate(child) as LocatedOk);
-    let got = false;
-    try { got = takeLock(at.lock, { now: Date.now, sleep: sleepMs, retryMs: 500, staleMs: 30000 }); }
-    catch { got = false; }
-    if (!got) { log(`  !! workspace: ${rel} is locked - its links refresh on its next run`); return; }
+    if (!tryLock(at.lock)) { log(`  !! workspace: ${rel} is locked - its links refresh on its next run`); return; }
     const once = [...new Map(want.map((w) => [`${w.kind}/${w.name}`, w])).values()];
     try { stamp.markLine(file, 'links', stamp.linksValue(links.syncLinks({ projectRoot: child, members, want: once, prior, log: (l) => log(`  ${rel}: ${l.trim()}`) })) || null); }
-    finally { try { fs.unlinkSync(at.lock); } catch { /* already gone */ } }
+    finally { releaseLock(at.lock); }
 }
 
 // The user's report: a child session loaded the root's rules twice. A project's own run writes `claudeMdExcludes` for
@@ -261,21 +254,17 @@ function relink(child: string, top: string, rel: string, ignores: Ignore[], log:
 // lock. Only that array moves, a member its ledger does not hold is the user's and stays, and every other ledger row is
 // re-rendered byte for byte. A failed stamp write puts the settings file back (or removes it, when this made it), so no
 // row is ever on disk without its ledger row. Returns { refreshed, current, skipped } as relative posix paths.
-export function refreshBelow({ projectRoot, env = process.env, log = () => {}, warnUnignored = () => {}, maxDepth = 5, retryMs = 500, release = '', compare, aside = new Set() }: RefreshOptions = ({} as RefreshOptions)): { refreshed: string[], current: string[], skipped: string[] }
+export function refreshBelow({ projectRoot, env = process.env, log = () => {}, warnUnignored = () => {}, maxDepth = WALK_DEPTH, retryMs = SHORT_LOCK_RETRY_MS, release = '', compare, aside = new Set() }: RefreshOptions = ({} as RefreshOptions)): { refreshed: string[], current: string[], skipped: string[] }
 {
     const { syncMembers, MEMBER_PATH } = require('./settings.mts') as typeof import('./settings.mts');
     const top = realOf(projectRoot);
-    const ownData = dataRootMod.dataRootOf({ projectDir: top }).root.split('/')[0];
+    const ownData = dataFolderOf(top);
     const below: string[] = [];
     const walk = (dir: string, depth: number): void =>
     {
-        let entries;
-        try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
-        catch { return; }
-        for (const d of entries)
+        for (const child of foldersIn(dir))
         {
-            if (!d.isDirectory() || d.isSymbolicLink() || RESCAN_SKIP.has(d.name) || (dir === top && d.name === ownData)) continue;
-            const child = path.join(dir, d.name);
+            if (child === ownData) continue;
             if (isStamped(child)) below.push(child);
             if (depth + 1 < maxDepth) walk(child, depth + 1);
         }
@@ -292,9 +281,7 @@ export function refreshBelow({ projectRoot, env = process.env, log = () => {}, w
     // A set-aside child (the caller's rels) only has its links re-pointed or removed.
     const asideFolded = new Set([...aside].map((rel) => workspaceFile.low(rel)));
     const out: { refreshed: string[], current: string[], skipped: string[] } = { refreshed: [], current: [], skipped: [] };
-    // A child's switch and its ancestors are read with the account alone: this run's launch values are not the child's.
-    // A launch `0` still freezes the child's switch, as it would its own run.
-    const childEnv = { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, ...(env.ALFRED_CODE_WORKSPACE !== undefined ? { ALFRED_CODE_WORKSPACE: env.ALFRED_CODE_WORKSPACE } : {}) };
+    const childEnv = childEnvOf(env);   // a child's switch and its ancestors, never read with this run's launch values
     const isExclude = (row: string): boolean => { const m = MEMBER_PATH.exec(row); return m !== null && m[1] === 'claudeMdExcludes'; };
     for (const child of below.sort())
     {
@@ -325,14 +312,7 @@ export function refreshBelow({ projectRoot, env = process.env, log = () => {}, w
         if (!want.length && !Object.keys(prior).some(isExclude)) { out.current.push(rel); log(`workspace: ${rel} - excludes current`); continue; }
         const at = locate(child);
         if (!at.file) { skip(`- its data root is refused (${at.why}); left as it is`); continue; }
-        let held = false;
-        try
-        {
-            fs.mkdirSync(at.dir, { recursive: true });
-            held = takeLock(at.lock, { now: Date.now, sleep: sleepMs, retryMs, staleMs: 30000 });
-        }
-        catch { held = false; }
-        if (!held) { skip('is locked - its excludes refresh on its next run'); continue; }
+        if (!tryLock(at.lock, { dir: at.dir, retryMs })) { skip('is locked - its excludes refresh on its next run'); continue; }
         try
         {
             let before = null;
@@ -359,7 +339,7 @@ export function refreshBelow({ projectRoot, env = process.env, log = () => {}, w
             out.refreshed.push(rel);
             log(`workspace: ${rel} - excludes refreshed (${Object.keys(r.rows).length} rules)`);
         }
-        finally { try { fs.unlinkSync(at.lock); } catch { /* already gone */ } }
+        finally { releaseLock(at.lock); }
     }
     // D7: read-only, once per child this run did not skip (a skipped child's own run decides its files); a failed read is named, never a stop.
     for (const rel of [...out.refreshed, ...out.current].sort())
@@ -369,4 +349,3 @@ export function refreshBelow({ projectRoot, env = process.env, log = () => {}, w
     }
     return out;
 }
-export const readOr = (file: string): string => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };

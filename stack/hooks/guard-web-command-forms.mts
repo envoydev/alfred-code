@@ -10,6 +10,8 @@ import {
     NO_FLAGS, POWERSHELL, PS_FLAG_VALUES, PYTHON_VALUE_FLAGS, REDIRECT_IN, RUN_FLAG, SHELL_RUN_FLAG, SHELLS, SOURCERS, STDIN_FLAG, STDIN_OPERANDS, STDIN_PATH, STDIN_SOURCERS,
     SUBSTITUTION_FRAMES, SYNTAX_ONLY_FLAG, VALUE_FLAGS,
 } from './guard-web-command-constants.mts';
+import { CMD_KEEP_SWITCH, CMD_RUN_SWITCH, CMD_SWITCH, PS_SCRIPT_FLAGS_FULL, PS_VALUE_FLAGS_FULL, PS_VALUE_FLAGS_SHORT } from './guard-web-command-form-constants.mts';
+import { flagPrefix } from './guard-web-command-powershell.mts';
 
 // The sets below hold lower-case names. The reader keeps a name's case where the disk keeps it (Linux), while a PowerShell cmdlet,
 // alias or program name is case-insensitive everywhere, so a name is folded before each lookup. A POSIX name in another case
@@ -28,7 +30,7 @@ export function mcpShellCall(toolName: string, input: unknown): { tool: string; 
 export const isInterpreter = (name: string): boolean => INTERPRETERS.has(fold(name)) || INTERPRETER_PREFIXES.some((prefix) => fold(name).startsWith(prefix));
 
 // The kind of critical command a word starts when an interpreter runs its output, or null.
-export function sourceKind(word: CommandWord): CriticalKind | null
+function sourceKind(word: CommandWord): CriticalKind | null
 {
     const { argv } = word;
     const name = fold(word.name);
@@ -54,11 +56,7 @@ export function sourceKind(word: CommandWord): CriticalKind | null
 
 // PowerShell's script flags are the prefixes of `-Command`, `-File` and `-EncodedCommand`; `-NoProfile`, `-NonInteractive` and the like
 // end in one of RUN_FLAG's letters and are no script flag there.
-const PS_SCRIPT_FLAGS_FULL: readonly string[] = ['command', 'file', 'encodedcommand'];
-const isPowerShellScriptFlag = (arg: string): boolean => arg.length >= 2 && arg.startsWith('-') && PS_SCRIPT_FLAGS_FULL.some((full) => full.startsWith(arg.slice(1).toLowerCase()));
-// The flags of PowerShell that take a value, by full name; a flag is read as a prefix of one (`-wd` and `-w` are the short forms of two).
-const PS_VALUE_FLAGS_FULL: readonly string[] = ['version', 'workingdirectory', 'configurationname', 'settingsfile', 'executionpolicy', 'windowstyle', 'inputformat', 'outputformat'];
-const PS_VALUE_FLAGS_SHORT: ReadonlySet<string> = new Set(['wd', 'ep', 'w', 'v', 'o', 'in']);
+const isPowerShellScriptFlag = (arg: string): boolean => PS_SCRIPT_FLAGS_FULL.some((full) => flagPrefix(arg, full));
 const isPowerShellValueFlag = (arg: string): boolean =>
 {
     if (!arg.startsWith('-') || arg.length < 2 || isPowerShellScriptFlag(arg))
@@ -68,11 +66,6 @@ const isPowerShellValueFlag = (arg: string): boolean =>
     const folded = arg.slice(1).toLowerCase();
     return PS_VALUE_FLAGS_SHORT.has(folded) || (folded.length >= 2 && PS_VALUE_FLAGS_FULL.some((full) => full.startsWith(folded)));
 };
-// cmd runs a command of its own only after /c or /r with a word following it; its other switches (/q, /d, /e:on) and /k, which
-// keeps reading stdin after its command, leave the pipe as the script.
-const CMD_RUN_SWITCH = /^\/[cr]$/i;
-const CMD_KEEP_SWITCH = /^\/k$/i;
-const CMD_SWITCH = /^\/[a-z?]/i;
 // Is the argument a flag that hands the interpreter its script text?
 const isScriptFlag = (name: string, arg: string): boolean =>
     (POWERSHELL.has(fold(name)) ? isPowerShellScriptFlag(arg) : (SHELLS.has(fold(name)) ? SHELL_RUN_FLAG : RUN_FLAG).test(arg));
@@ -146,7 +139,7 @@ const runsStdinDirect = (word: CommandWord): boolean => (isInterpreter(word.name
 
 // A shell that runs one command of its own which reads the pipe: `sh -c sh`, `bash -c 'bash -s'`, `cmd /c cmd`, `cmd /c powershell -`.
 // One level: the inner command is judged by `runsStdinDirect`, never by this function again.
-export function innerRunsStdin(word: CommandWord): boolean
+function innerRunsStdin(word: CommandWord): boolean
 {
     const name = fold(word.name);
     const isShell = SHELLS.has(name);

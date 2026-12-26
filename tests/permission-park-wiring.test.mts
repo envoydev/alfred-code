@@ -80,7 +80,7 @@ test('the manifest row', () =>
 test('the modules', () =>
 {
     const parkModules = HOOK_MODULES.filter((name: string) => /^permission-park-.*\.mts$/.test(name)).sort();
-    assert.deepStrictEqual(parkModules, ['permission-park-command.mts', 'permission-park-constants.mts', 'permission-park-decide.mts', 'permission-park-effects.mts', 'permission-park-git.mts', 'permission-park-paths.mts', 'permission-park-runbook.mts', 'permission-park-shell.mts', 'permission-park-types.mts']);
+    assert.deepStrictEqual(parkModules, ['permission-park-command.mts', 'permission-park-constants.mts', 'permission-park-decide.mts', 'permission-park-effects.mts', 'permission-park-git.mts', 'permission-park-paths.mts', 'permission-park-runbook.mts', 'permission-park-settings.mts', 'permission-park-shell.mts', 'permission-park-types.mts']);
     for (const name of parkModules) assert.ok(fs.existsSync(path.join(ROOT, 'stack', 'hooks', name)), `${name} is on disk`);
     type Groups = Record<string, { matcher?: string; hooks: { args?: string[]; timeout?: number }[] }[]>;
     const entries = (JSON.parse(read('meta/plugin-entries.json')) as { entries: { name: string; hooks?: Groups }[] }).entries;
@@ -536,7 +536,7 @@ test('a hook object other than the installer\'s shape parks, even with an exact 
 // no reading at all - the call parks.
 test('a settings file with a key twice counts as unreadable', async () =>
 {
-    const { askRuleIn, preToolHookIn } = await import('../stack/hooks/permission-park-decide.mts');
+    const { askRuleIn, preToolHookIn } = await import('../stack/hooks/permission-park-settings.mts');
     const exact = '"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-secret-value.js"';
     const twice = `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"node my-hook.js","command":${JSON.stringify(exact)}}]}]}}`;
     assert.deepStrictEqual(JSON.parse(twice).hooks.PreToolUse[0].hooks[0].command, exact, 'JSON.parse keeps the last, which reads as the stack\'s own');
@@ -550,7 +550,7 @@ test('a settings file with a key twice counts as unreadable', async () =>
 
 test('a parsed tier with a text key is read as a tier, not as a raw file', async () =>
 {
-    const { preToolHookIn } = await import('../stack/hooks/permission-park-decide.mts');
+    const { preToolHookIn } = await import('../stack/hooks/permission-park-settings.mts');
     const hook = { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node my-hook.js' }] }] };
     assert.strictEqual(preToolHookIn([{ text: '{}', hooks: hook }]), true);
     assert.strictEqual(preToolHookIn([{ file: 'f', text: '{}' }]), false, 'a read file with no hook');

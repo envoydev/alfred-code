@@ -1,12 +1,15 @@
-import { CAPS, isApprovalMode } from './plan-status-model.mts';
-import type { Approval, Ctx, Done, PlanRef, Status, Task } from './plan-status-model.mts';
-import { fold, newTask, parseCards, parseStdin, tasksLine } from './plan-status-plan.mts';
-import { cut, labelled, mutate, syncFromMarkdown, usage } from './plan-status-mutate.mts';
-import { failLines, startLines, wipRefusal } from './plan-status-wip-store.mts';
+// The verbs that write: each reads its labelled values, then hands mutate() its own change of the status. The gate, the approval
+// and the plan's rows first, the task verbs after them.
+import { cut, fold, labelled, parseStdin, usage } from './plan-status-call.mts';
+import { ADDED_HEADING_OPENS_RE, ADDED_HEADING_RE, CAPS, GATE_LABELS } from './plan-status-constants.mts';
+import type { Approval, Ctx, Done, Move, PlanRef, Status, Task } from './plan-status-model.mts';
+import { mutate, syncFromMarkdown } from './plan-status-mutate.mts';
+import { newTask, parseCards, tasksLine } from './plan-status-plan.mts';
+import { isApprovalMode } from './plan-status-shape.mts';
+import { takenMinutes } from './plan-status-time.mts';
+import { failLines, startLines, wipRefusal } from './plan-status-wip-route.mts';
 import { snapOf } from './plan-status-wip.mts';
 
-
-const GATE_LABELS = ['Oriented', 'Asked', 'Decisions', 'Scope', 'Existence', 'Passes', 'Findings', 'Gated'];
 export function verbGate(plan: PlanRef, ctx: Ctx): Done
 {
     const text = String(ctx.stdin).replace(/\r/g, '').replace(/\s+$/, '');
@@ -22,7 +25,8 @@ export function verbGate(plan: PlanRef, ctx: Ctx): Done
     }, ctx);
 }
 
-export const approvedLine = (st: Status): string => `Approved: ${st.approvedAt} - ${st.approval && st.approval.mode ? `mode ${st.approval.mode}` : `"${fold(st.approval && st.approval.words || '')}"`}`;
+// The approval as a line: its mode, else the user's words.
+export const approvedLine = (st: Status): string => `Approved: ${st.approvedAt} - ${st.approval?.mode ? `mode ${st.approval.mode}` : `"${fold(st.approval?.words || '')}"`}`;
 export function verbApprove(plan: PlanRef, ctx: Ctx): Done
 {
     const mode = ctx.flags.mode;
@@ -133,9 +137,8 @@ export function verbComplete(plan: PlanRef, ctx: Ctx): Done
     }, ctx);
 }
 
-// ---- the task verbs (spec 3's rows; the plan's Task 5) ----
+// ---- the task verbs (spec 3's rows) ----
 
-export const minutesBetween = (from: string, to: string): number => Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60000));
 // `Tasks: <done> of <total> done - task <id> <word>`, and for done its estimate and the minutes taken.
 function taskLine(st: Status, id: string | undefined, word: string): string
 {
@@ -144,13 +147,12 @@ function taskLine(st: Status, id: string | undefined, word: string): string
     if (t && word === 'done')
     {
         if (t.estimateMin !== null) suffix += `, ${t.estimateMin}m estimated`;
-        if (t.startedAt && t.doneAt) suffix += `, ${minutesBetween(t.startedAt, t.doneAt)}m taken`;
+        if (t.startedAt && t.doneAt) suffix += `, ${takenMinutes(t.startedAt, t.doneAt)}m taken`;
     }
     return tasksLine(st, suffix);
 }
 
 // A task verb: the approval rule, then the verb's own move on the task --task names.
-interface Move { refused?: string; warn?: string[] }
 function taskVerb(plan: PlanRef, ctx: Ctx, verb: string, move: (t: Task, c: Ctx, status: Status) => Move | null): Done
 {
     const id = ctx.flags.task;
@@ -253,7 +255,6 @@ export function verbDrop(plan: PlanRef, ctx: Ctx): Done
     }, ctx);
 }
 
-const ADDED_HEADING_RE = /^### Task - (.+)$/;
 export function verbAddTask(plan: PlanRef, ctx: Ctx): Done
 {
     const text = String(ctx.stdin).replace(/\r/g, '').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
@@ -262,7 +263,7 @@ export function verbAddTask(plan: PlanRef, ctx: Ctx): Done
     {
         if (status.approvedAt === null) return { refused: 'the plan is not approved' };
         if (!heading) return { refused: "the heading is '### Task - <title>' - the script gives the id" };
-        const parsed = parseCards(text.replace(/^### Task - /, '### Task 1 - '));
+        const parsed = parseCards(text.replace(ADDED_HEADING_OPENS_RE, '### Task 1 - '));
         const first = parsed.cards[0];
         const estimateMin = first ? first.estimateMin : null;
         if (estimateMin === null && status.tasks.some((t) => t.estimateMin !== null)) return { refused: 'the other tasks carry an estimate and this card has none' };

@@ -78,13 +78,19 @@ test('a run leaves this process as it found it: env, cwd, argv, exit hooks and n
   assert.deepStrictEqual(Object.keys(createRequire(import.meta.url).cache).filter((k) => k.startsWith(HOOKS + path.sep)), []);
 });
 
-test('HOOK_TEST_SPAWN=1 spawns instead, the answer unchanged', async () => {
+test('runHook answers from a node of its own what the in-process run answers', async () => {
   const payload = CASES[1]?.[1];
   const env = () => ({ ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'sw-')) });
   const inproc = await inProcess('guard-stop-contract.js', payload, { env: env() });
-  process.env.HOOK_TEST_SPAWN = '1';
-  try { assert.deepStrictEqual(runHook('guard-stop-contract.js', payload, { env: env() }), inproc); }
-  finally { delete process.env.HOOK_TEST_SPAWN; }
+  assert.deepStrictEqual(runHook('guard-stop-contract.js', payload, { env: env() }), inproc);
+});
+
+test('a folder that is not there fails the call and leaves this process its env and its cwd', async () => {
+  const env = { ...process.env };
+  const cwd = process.cwd();
+  await assert.rejects(inProcess('guard-stop-contract.js', CASES[1]?.[1], { env: { EXTRA_ONLY_IN_RUN: '1' }, cwd: path.join(TMP, 'not-there') }), { code: 'ENOENT' });
+  assert.deepStrictEqual({ ...process.env }, env);
+  assert.strictEqual(process.cwd(), cwd);
 });
 
 test('a hook that throws fails the call loudly - a process would print the stack and exit 1, never pass', async () => {

@@ -7,7 +7,8 @@ import path from 'node:path';
 import { AGENTS_KEY, OLD_VARIABLES_FILE, VARIABLES_FILE, agentsBothLines, agentsLine, parseAgents, valueIn, variablesName } from '../../stack/hooks/layout-variables.mts';
 import type { AgentsRead, UnreadVariables } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
-import { TRACKED_LOCAL, localUnusable } from './settings-targets.mts';
+import { localUnusable } from './settings-targets.mts';
+import { TRACKED_LOCAL } from './settings-targets-constants.mts';
 import { SettingsError, readSettings } from './settings-files.mts';
 import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
 import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE } from './cursor-rules/constants.mts';
@@ -42,16 +43,20 @@ export function teamState(projectRoot: string, dataRoot: string, state: (file: s
 export const teamTracked = (projectRoot: string, dataRoot: string, state: (file: string) => variables.TrackedState = variables.trackedState): boolean =>
     teamState(projectRoot, dataRoot, state) === 'tracked';
 
-/** `git check-ignore`'s exit for the developer's settings file; null when git did not start or did not answer in time. */
-export function ignoreExit(projectRoot: string, run: typeof spawnCommand = spawnCommand): number | null
+/** The exit of one git question that only its status answers; null when git did not start or did not answer in time. */
+function gitExit(projectRoot: string, args: readonly string[], env: NodeJS.ProcessEnv, run: typeof spawnCommand): number | null
 {
     try
     {
-        return run('git', ['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', '.claude/settings.local.json'],
-            { cwd: projectRoot, stdio: 'ignore', windowsHide: true, timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).status;
+        return run('git', ['-c', 'core.fsmonitor=false', ...args],
+            { cwd: projectRoot, stdio: 'ignore', windowsHide: true, timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', ...env } }).status;
     }
     catch { return null; }
 }
+
+/** `git check-ignore`'s exit for the developer's settings file; null when git did not start or did not answer in time. */
+export const ignoreExit = (projectRoot: string, run: typeof spawnCommand = spawnCommand): number | null =>
+    gitExit(projectRoot, ['check-ignore', '-q', '--', '.claude/settings.local.json'], {}, run);
 
 /** Whether the developer's settings file is a link, dangling or not: a write would follow it to a file the checks never saw. */
 export function localIsLink(file: string): boolean
@@ -66,13 +71,7 @@ export function localIsLink(file: string): boolean
  */
 export function localTracked(projectRoot: string, run: typeof spawnCommand = spawnCommand): variables.TrackedState
 {
-    let status: number | null = null;
-    try
-    {
-        status = run('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--error-unmatch', '--', ':(icase).claude/settings.local.json'],
-            { cwd: projectRoot, stdio: 'ignore', windowsHide: true, timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '0' } }).status;
-    }
-    catch { status = null; }
+    const status = gitExit(projectRoot, ['ls-files', '--error-unmatch', '--', ':(icase).claude/settings.local.json'], { GIT_LITERAL_PATHSPECS: '0' }, run);
     if (status === 0) return 'tracked';
     return status === 1 ? 'untracked' : 'unknown';
 }
@@ -131,7 +130,7 @@ export function bitsDiffer(team: AgentsChoice, served: AgentsChoice): { claude: 
  * `answered` where a name answer was taken out for it.
  */
 export type NameHold = { answered: boolean; line: string } | null;
-export const NAME_HELD_LINE = '  !! instructions-file: Claude Code is left out for you alone, so no instruction file is renamed - the name is the team\'s choice: run this with --agents-mine team, or by a developer whom Claude Code serves';
+const NAME_HELD_LINE = '  !! instructions-file: Claude Code is left out for you alone, so no instruction file is renamed - the name is the team\'s choice: run this with --agents-mine team, or by a developer whom Claude Code serves';
 /**
  * Held over anything that leaves what serves this developer unknown (`unknown` names it, '' for none), and where Claude Code is
  * left out by what serves them alone, or by an answer the run dropped, while the team's value serves it. The second takes out an
@@ -197,8 +196,8 @@ export function servedAgents(o: { mine: string | null; full: AgentsRead; choice:
     if (o.mine === AGENTS_MINE_REMOVE) return o.choice;
     if (o.mine !== null) return of(parseAgents(o.mine), 'yours');
     if (o.full.from === 'settings.local.json' && o.full.error === '') return of(o.full, 'yours');
-    if (o.choice.source === '--agents') return o.choice;
-    return of(o.full, o.full.saved ? 'saved' : 'default - both');
+    if (o.choice.source === AGENTS_FLAG_SOURCE) return o.choice;
+    return of(o.full, o.full.saved ? 'saved' : AGENTS_DEFAULT_SOURCE);
 }
 
 // ---- what the walks show ------------------------------------------------------------------------------------------------
@@ -251,7 +250,7 @@ export function unreadChoice(projectRoot: string, o: { dataRoot: string; configD
 }
 
 /** What a walk may say of the agents choice: a value it cannot know is 'unknown - ...', never absent and never the default. */
-export interface AgentsShown
+interface AgentsShown
 {
     /** The read of every layer. */
     full: AgentsRead;
@@ -310,7 +309,7 @@ export function agentsView(projectRoot: string, o: { dataRoot: string; configDir
     if (shown.team && (shown.mine || shown.mineUnread))
     {
         const ownFile = `${o.dataRoot}/${variablesName(path.resolve(projectRoot, o.dataRoot))}`;
-        const [mine, team] = agentsBothLines(shown.mine ?? shown.team, shown.team, { ownFile }) as [string, string];
+        const [mine = '', team = ''] = agentsBothLines(shown.mine ?? shown.team, shown.team, { ownFile });
         return { shown, lines: [shown.mineUnread ? `agents: ${shown.mineUnread}` : mine, shown.unread ? `team: ${shown.unread}` : team], asBefore: false };
     }
     if (shown.unread) return { shown, lines: [`agents: ${shown.unread}`], asBefore: false };

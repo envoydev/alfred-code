@@ -19,34 +19,16 @@
 // a usage error exits 1 so it can never read as the no-stamp signal.
 // GITHUB_TOKEN (optional) authenticates the compare: a private fork's repo
 // 404s without it, and the anonymous limit is 60 requests an hour.
-import fs, { existsSync, realpathSync } from 'node:fs';
-import path from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { BRAND, stampFile as stampIn } from './install/brand.mts';
-import { versionTag } from './install/source.mts';
+import { DEFAULT_REPO, EXIT, FILE_CAP, NO_STAMP, STACK_PATHS, UNREACHABLE, USAGE } from './stamp-compare/constants.mts';
+import { compareFiles, readStampFile, snapshotHead, stampPath } from './stamp-compare/effects.mts';
 import { SUMMARY_FLAG } from './stamp-compare/summary-constants.mts';
 import { summaryLines } from './stamp-compare/summary.mts';
+import type { CompareFile } from './stamp-compare/types.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./stamp-compare.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
-
-interface Stamp
-{
-    sha: string | undefined;
-    version: string | undefined;
-}
-interface CompareFile
-{
-    status: string;
-    filename: string;
-    previous_filename?: string;
-}
-interface Compare
-{
-    files?: CompareFile[];
-}
-
-const STACK_PATHS = /^(stack|skills|agents|rules|hooks|templates)\//;
 
 const messageOf = (e: unknown): unknown => (e instanceof Error ? e.message : undefined);
 
@@ -56,74 +38,34 @@ function arg(name: string): string | undefined
     return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
-function readStampFile(file: string): Stamp
+// The refresh-only signal of a compare that cannot be made.
+function unreachable(why: unknown): never
 {
-    try
-    {
-        const text = fs.readFileSync(file, 'utf8');
-        const pick = (key: string): string | undefined => (text.match(new RegExp(`^${key}: (.+)$`, 'm')) || [])[1];
-        return { sha: pick('sha'), version: pick('version') };
-    }
-    catch { return { sha: undefined, version: undefined }; }
-}
-
-async function snapshotHead(dir: string): Promise<Stamp>
-{
-    const rs = readStampFile(path.join(dir, 'RELEASE-SOURCE'));
-    if (rs.sha) return rs;
-    // A clone fallback has no RELEASE-SOURCE - its git HEAD is the same truth.
-    // The one Windows-safe spawn (R105), loaded only on this fallback: a snapshot that lacks it falls through to the
-    // version tag. Its stderr is dropped: a plugin-cache snapshot is no repository, and git's 'fatal: not a git
-    // repository' reached the update's preflight output.
-    try
-    {
-        const { execCommand } = await import('./install/runtime.mts');
-        return { sha: execCommand('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(), version: undefined };
-    }
-    catch
-    {
-        // A plugin-cache snapshot has neither: its version tag, the revision the installer stamps from it.
-        const tag = versionTag(dir);
-        return { sha: tag || undefined, version: tag ? tag.slice(1) : undefined };
-    }
-}
-
-async function compareFiles(repo: string, base: string, head: string): Promise<Compare>
-{
-    const fixture = arg('--fixture');   // test injection - the saved compare API JSON
-    if (fixture) return JSON.parse(fs.readFileSync(fixture, 'utf8'));
-    const res = await fetch(`https://api.github.com/repos/${repo}/compare/${base}...${head}`,
-        { headers: { accept: 'application/vnd.github+json', ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) }, signal: AbortSignal.timeout(20000) });
-    if (!res.ok) throw new Error(`compare API ${res.status}`);
-    return res.json();
+    console.log(UNREACHABLE);
+    console.error(`stamp-compare: ${why}`);
+    process.exit(EXIT.unreachable);
 }
 
 async function main(): Promise<void>
 {
-    // A 1.x project's stamp keeps its old name until the next update rewrites it: a missing
-    // alfred-code.stamp - named, or the default - is read as the 1.x one beside it.
-    const named = arg('--stamp');
-    const stampFile = named && (path.basename(named) !== BRAND.stamp || fs.existsSync(named))
-        ? named
-        : stampIn(named ? path.dirname(named) : '.claude').read || named || path.join('.claude', BRAND.stamp);
     const snapshot = arg('--snapshot');
-    if (!snapshot) { console.error('usage: stamp-compare.js --snapshot <extracted-repo-dir> [--stamp <stamp-file>] [--repo <owner/name>] [--fixture <compare.json>] [--summary]'); process.exit(1); }
-    const repo = arg('--repo') || 'envoydev/alfred-code';
+    if (!snapshot) { console.error(USAGE); process.exit(EXIT.usage); }
+    const repo = arg('--repo') || DEFAULT_REPO;
 
-    const stamp = readStampFile(stampFile);
+    const stamp = readStampFile(stampPath(arg('--stamp')));
     const head = await snapshotHead(snapshot);
     console.log(`version: ${stamp.version && head.version ? `${stamp.version} -> ${head.version}` : 'unknown'}`);
     console.log(`base: ${stamp.sha || 'unknown'} head: ${head.sha || 'unknown'}`);
-    if (!stamp.sha) { console.log('no-stamp'); process.exit(2); }
+    if (!stamp.sha) { console.log(NO_STAMP); process.exit(EXIT.noStamp); }
     if (stamp.sha === head.sha) return;   // same revision - an empty diff, not a failure
     // No RELEASE-SOURCE, git HEAD or version tag: there is no head to compare, so the refresh-only signal.
-    if (!head.sha) { console.log('compare-unreachable'); console.error('stamp-compare: the snapshot has no RELEASE-SOURCE, git HEAD or version tag'); process.exit(3); }
+    if (!head.sha) unreachable('the snapshot has no RELEASE-SOURCE, git HEAD or version tag');
 
     let files: CompareFile[];
-    try { files = (await compareFiles(repo, stamp.sha, head.sha)).files || []; }
-    catch (e) { console.log('compare-unreachable'); console.error(`stamp-compare: ${messageOf(e)}`); process.exit(3); }
+    try { files = (await compareFiles(repo, stamp.sha, head.sha, arg('--fixture'))).files || []; }
+    catch (e) { unreachable(messageOf(e)); }
 
-    if (files.length >= 300) console.log('TRUNCATED - the compare API caps at 300 files; this list may be incomplete');
+    if (files.length >= FILE_CAP) console.log(`TRUNCATED - the compare API caps at ${FILE_CAP} files; this list may be incomplete`);
     const listed = files.filter((f) => STACK_PATHS.test(f.filename) || (f.previous_filename && STACK_PATHS.test(f.previous_filename)));
     for (const f of listed)
         console.log(f.status + '\t' + f.filename + (f.previous_filename ? '\t<- ' + f.previous_filename : ''));
@@ -136,4 +78,4 @@ if (IS_MAIN) Promise.resolve().then(async () =>
 {
     (await import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     await main();
-}).catch((e: unknown) => { console.log('compare-unreachable'); console.error(`stamp-compare: ${messageOf(e)}`); process.exit(3); });
+}).catch((e: unknown) => unreachable(messageOf(e)));

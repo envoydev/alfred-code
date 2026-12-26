@@ -9,8 +9,8 @@ import type { HookInput, Docs, Layout, RunSpan, ShellReader, ToolInput } from '.
 import { layout } from './docs-session-base.mts';
 import { BACKGROUND_COMMAND, READ, RUN_SLACK_MS, RUN_TIMEOUT_DEFAULT_MS, RUN_TIMEOUT_ENV, RUN_TIMEOUT_MAX_MS, RUNS_KEPT, SYSTEM_BIN } from './docs-session-constants.mts';
 import { actorKey, claimKey, docsOff, docsRootEnv, gitSafe, loadAgent, rootKey, saveState, statePath, tmpEntries, toPosix } from './docs-session-store.mts';
-import { durableOf } from './docs-session-ledger.mts';
-import { isUnknown } from './docs-session-seats.mts';
+import { durableOf } from './docs-session-domains.mts';
+import { isUnknown } from './docs-session-targets.mts';
 export function entryOf(input: HookInput, root: string, docs: Docs): { claim: string, text: string } | null {
   const claim = statePath(input.session_id).replace(/\.json$/, `-e-${claimKey(input)}.json`);
   if (fs.existsSync(claim)) return null;
@@ -95,7 +95,7 @@ export function claimedBySpan(runs: RunSpan[] | undefined, ran: number | undefin
 }
 // The run list after a new span: one open span stands for every later one (it reaches to the Stop), and past the cap the
 // oldest CLOSED spans go first - an open span is never dropped.
-export function addSpan(kept: RunSpan[], span: RunSpan): RunSpan[] {
+function addSpan(kept: RunSpan[], span: RunSpan): RunSpan[] {
   const all = [...kept, span];
   const firstOpen = all.findIndex((s) => s.until === null);
   const list = all.filter((s, i) => s.until !== null || i === firstOpen);
@@ -244,7 +244,7 @@ export const emit = (event: string, text: string) => {
 };
 // A filesystem server's five write tools, the names guard-config-protection.js and guard-cross-project-write.js take
 // (audit 2026-11-03 SYS-02; append_file and copy_file, batch 74): each writes a file in `tool_input.path` (a move or a copy:
-// `source` to `destination`), so it is read as the Write, MultiEdit or shell move or copy it stands for, and every gate below
+// `source` to `destination`), so it is read as the Write, MultiEdit or shell move or copy it stands for, and every gate of this hook
 // judges it as it judges those (B2-S1). An append is the MultiEdit that adds `content` to the text the file holds now, a
 // Write where the file is absent or cannot be read; a copy is a `cp`, so the gate counts no removal.
 const FS_WRITE = /^mcp__.+__(?:write_file|edit_file|move_file|append_file|copy_file)$/;
@@ -316,7 +316,7 @@ export function workspaceDocsLines(input: HookInput, root: string, docs: Docs): 
 export function orientation(root: string, docs: Docs, cap: number = 4096): string[] {
   let block = '';
   try { block = fs.readFileSync(docs.BLOCK_FILE, 'utf8').trim(); } catch {}
-  // A copy of the footer below pasted into the file is dropped, not pushed twice (docs.js HOOK_FOOTER; an older engine
+  // A copy of the footer below pasted into the file is dropped, not pushed twice (docs-constants.mts HOOK_FOOTER; an older engine
   // beside this hook has none, and the block goes out as written).
   if (docs.HOOK_FOOTER) block = block.split('\n').filter((l) => !docs.HOOK_FOOTER.test(l)).join('\n').trim();
   // The 4KB cap is enforced here, not only reported by lint: an 11,901-byte file pushed the block past the harness's

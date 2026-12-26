@@ -55,24 +55,19 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
-import { sessionsDirOf } from './usage-scope.mts';
 import { errMessage } from './analyze-usage/format.mts';
 import { main } from './analyze-usage/run.mts';
 
 export { classifyChecks } from './analyze-usage/classify-checks.mts';
 export { globToRe, parseFrontmatter } from './analyze-usage/text.mts';
-export { findSessionFiles, startFolderOf, sessionsOf, loadPluginLayers } from './analyze-usage/inventory-disk.mts';
+export { findSessionFiles, startFolderOf, sessionsOf, loadPluginLayers, houseBare } from './analyze-usage/inventory-disk.mts';
 export { hookCommandKey, samePath } from './analyze-usage/plugins.mts';
-export { houseBare } from './analyze-usage/inventory-use.mts';
 export { maskQuotedShell } from './analyze-usage/doc-touch.mts';
 export { hookJoinStats } from './analyze-usage/hook-join.mts';
 export { JUDGMENT_HEAD_RE } from './analyze-usage/constants.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./analyze-usage.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
-
-// usage-scope's sessionsDirOf, re-exported for the tests that reach it through this module.
-export { sessionsDirOf };
 
 // Run only as a COMMAND. Required as a module (the tests, which need to reach hookJoinStats),
 // it must define its functions and do nothing else - otherwise the require prints the usage

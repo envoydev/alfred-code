@@ -4,11 +4,10 @@ import {
     STACK, TS_CONFIGS, WORKFLOWS_PREFIX,
     FOLDER_NEEDS_QUOTES, FOLDER_SEPARATOR,
 } from './constants.mts';
+import { dirOf, isUnder } from './folders.mts';
 import type { DotnetProject, StackFacts, StackReport } from './types.mts';
 
 const baseName = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1);
-const dirOf = (rel: string): string => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ROOT_DIR);
-const isUnder = (dir: string, base: string): boolean => base === ROOT_DIR || dir === base || dir.startsWith(`${base}/`);
 const unique = (values: readonly string[]): string[] => [...new Set(values)];
 
 // One .NET project's stack, by the kind `dotnetProjects` gives it: a web, WPF, WinForms or service project, else an

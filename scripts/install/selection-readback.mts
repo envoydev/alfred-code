@@ -5,12 +5,14 @@ import { readInstalled, stampCarried, splitPick, stackSeat } from '../derive-sta
 import { hookDisabled, envOf } from '../../stack/hooks/hook-prelude.mts';
 import { BRAND, rowOn } from './brand.mts';
 import { corePluginOn, rowsOn } from './plugins-command.mts';
-import type { RouteFlags as Routes, IsOn, Logger } from './plugins-command.mts';
+import type { Logger } from './plugins-command.mts';
+import { HOOKS_ROUTE_SUFFIX } from './plugins-constants.mts';
 import { stackNames } from './manifest.mts';
-import type { Dirent, StackNames, PluginRow, Settings, Manifest, Picked, ReadBack } from './selection-types.mts';
-import { RULE_EXCLUDE, HOOK_EXCLUDE } from './selection-constants.mts';
-import { nameOfPlugin, nameOfFile, LOCKED_HOOKS } from './selection-lines.mts';
+import type { Dirent, StackNames, ReadBack, ReadBackOptions } from './selection-types.mts';
+import { RULE_EXCLUDE, HOOK_EXCLUDE, LOCKED_HOOKS } from './selection-constants.mts';
+import { nameOfPlugin, nameOfFile } from './selection-lines.mts';
 import { renameLines, renameDeny } from './selection-renames.mts';
+import { HOOKS_OFF_KEY } from '../../stack/hooks/layout-variables-constants.mts';
 
 const listDir = (dir: string, test: (entry: Dirent) => boolean): string[] =>
 {
@@ -114,6 +116,9 @@ export function adoptAlways({ lines, always = {}, log = () => {}, deny = [], cor
     return out;
 }
 
+// A settings block read from a person's file: any object, an array included, as the read-back took it before.
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
 // THE --installed-only READ-BACK, whole. The disk first (the copy routes, the extras, the rules),
 // then the state each PLUGIN route writes - on those routes `.claude/` holds only the extras, and a
 // disk-only read derived every seat and hook as dropped. The plugin state is read from the ENABLED
@@ -125,40 +130,6 @@ export function adoptAlways({ lines, always = {}, log = () => {}, deny = [], cor
 // carried when the last install ran (derive-state readInstalled's `core`); `library` and `copy` stamps
 // carried no seat, so their seats are the ones on disk. `ledgerSeats`: the seats
 // whose deny the last run's ledger records as the stack's own (`managed-deny`).
-export type ReadBackOptions = {
-    claudeDir: string;
-    skillsDir?: string | undefined;
-    agentsDir?: string | undefined;
-    foreignSkill?: ((name: string) => boolean) | undefined;
-    ownSkill?: ((name: string) => boolean) | undefined;
-    keptUnpicked?: ((kind: string, name: string) => boolean) | undefined;
-    listing?: PluginRow[] | undefined;
-    stackListing?: PluginRow[] | undefined;
-    settings?: Settings | null | undefined;
-    routes?: Routes | undefined;
-    manifest: Manifest;
-    sourceDir?: string | undefined;
-    stampHooks?: string[] | null | undefined;
-    lastHooksRoute?: string | null | undefined;
-    stampPicked?: Picked | null | undefined;
-    always?: Record<string, string[] | undefined> | undefined;
-    marketplace?: string | undefined;
-    said?: Set<string> | undefined;
-    owed?: Map<string, string> | undefined;
-    sharedOnlyDeny?: string[] | undefined;
-    inertSeats?: readonly (string | null)[] | undefined;
-    scope?: string | undefined;
-    isOn?: IsOn | undefined;
-    seatsRoute?: string | null | undefined;
-    ledgerSeats?: string[] | undefined;
-    held?: string[] | undefined;
-    workspaceRoot?: boolean | undefined;
-    linked?: string[] | undefined;
-    log?: Logger | undefined;
-};
-// A settings block read from a person's file: any object, an array included, as the read-back took it before.
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-
 export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false, ownSkill = foreignSkill, keptUnpicked = () => false, listing = [], stackListing, settings, routes = {}, manifest, sourceDir,
     stampHooks = [], lastHooksRoute = null, stampPicked, always = {}, marketplace = BRAND.marketplace, said = new Set(), owed, sharedOnlyDeny = [], inertSeats = [],
     scope, isOn = () => undefined, seatsRoute = null, ledgerSeats = [], held = [], linked = [], log = () => {}, workspaceRoot = false }: ReadBackOptions): ReadBack
@@ -174,7 +145,7 @@ export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () =>
     const hookRenames = Object.fromEntries(Object.entries((manifest.renamed && manifest.renamed.hooks) || {}).filter(([, to]) => !String(to).includes(':')));
     const hookNow = (h: string): string => { const bare = String(h).trim().replace(/\.js$/, ''); return Object.hasOwn(hookRenames, bare) ? (hookRenames[bare] as string) : h; };
     const offNow = (e: Record<string, unknown>) => (e && typeof e === 'object' && envOf(e, 'HOOKS_OFF') != null
-        ? { ...e, ALFRED_CODE_HOOKS_OFF: String(envOf(e, 'HOOKS_OFF')).split(',').map((h) => (h.trim() ? hookNow(h) : h)).join(',') } : e);
+        ? { ...e, [HOOKS_OFF_KEY]: String(envOf(e, 'HOOKS_OFF')).split(',').map((h) => (h.trim() ? hookNow(h) : h)).join(',') } : e);
     stampHooks = [...new Set((stampHooks || []).map(hookNow))];
     let lines = renameLines(deriveFromDisk({ claudeDir, skillsDir, agentsDir, plugins: listing.map((r) => r.name), knownPlugins: manifest.plugins, shippedHooks: shipped.concat(Object.keys(hookRenames)), known: stackNames(manifest), foreignSkill, keptUnpicked }), renaming);
     const none = { lines, closeFrom: [], parked: [], deny: [], offCopies: [], installed: false, answered: { hooks: false, agents: false } };
@@ -189,7 +160,7 @@ export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () =>
 
     // What the user PICKED - the disk and the stamp - is what the closure runs over; an item an
     // enabled entry merely carries is not a pick.
-    const closeFrom = [...lines];
+    let closeFrom = [...lines];
     const names = ours.filter(rowOn).map((r) => r.name);
     const stored = renameDeny(settings && typeof settings === 'object' ? settings : {}, { ...renaming, sharedOnly: sharedOnlyDeny });
     const env = offNow(isRecord(stored.env) ? stored.env : {});
@@ -198,14 +169,15 @@ export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () =>
     // returned as `offCopies`: the caller applies those as `--drop 'hook <name>'` (copy and wiring go; every copy route keeps the
     // whole name in the off-list, W5). The plugin route keeps no copies, so it
     // returns none. A locked hook is no pick either way and is left as it was.
-    const storedOff = { ALFRED_CODE_HOOKS_OFF: String(envOf(env, 'HOOKS_OFF') || '') };
+    const offList = String(envOf(env, 'HOOKS_OFF') || '');
+    const storedOff = { [HOOKS_OFF_KEY]: offList };
     const namedOff = (l: string): boolean => l.startsWith('hook ') && shipped.includes(l.slice(5)) && !LOCKED_HOOKS.includes(l.slice(5)) && hookDisabled(l.slice(5), storedOff);
     const offHooks = lines.filter(namedOff).map((l) => l.slice(5));
     for (const name of offHooks)
         log(`installed-only: hook ${name} is copied here but ALFRED_CODE_HOOKS_OFF names it - read as switched off`);
     const offCopies = routes.hooks ? [] : offHooks;
     lines = lines.filter((l) => !namedOff(l));
-    for (let i = closeFrom.length - 1; i >= 0; i--) if (namedOff(closeFrom[i] as string)) closeFrom.splice(i, 1);
+    closeFrom = closeFrom.filter((l) => !namedOff(l));
     // On a library stamp a seat is a project copy: an `Agent(alfred-code:<shipped or retired seat>)` row switches nothing off, so it
     // is no deny here - the picks come from the stamp. A local-scope run never writes settings.json, so the rows only it holds
     // stay, and the run says so once.
@@ -239,7 +211,7 @@ export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () =>
     // The walk's None held across a release: every hook the LAST release shipped is switched off, so
     // a hook this one added stays off too rather than arriving on alone.
     const noneBefore = routes.hooks && names.includes(BRAND.core) && stampHooks.length > 0
-        && stampHooks.filter((h) => !LOCKED_HOOKS.includes(h)).every((h) => hookDisabled(h, { ALFRED_CODE_HOOKS_OFF: String(envOf(env, 'HOOKS_OFF') || '') }));
+        && stampHooks.filter((h) => !LOCKED_HOOKS.includes(h)).every((h) => hookDisabled(h, storedOff));
     for (const line of noneBefore ? installed.filter((l) => !l.startsWith('hook ')).concat('hook none') : installed)
         if (!lines.includes(line)) lines.push(line);
     // A seat the stamp homes in the core ran on the core, whatever that release's placement: on a real
@@ -316,22 +288,21 @@ export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () =>
     // A folder holding only the user's own files, or a leftover prelude, carries no hook line at all
     // (R56), so under any route it is never read as the picks. `keptNone` below stays on the literal
     // stamp line (R55): an inferred route never makes an empty folder a None.
-    const viaOff = String(envOf(env, 'HOOKS_VIA_PLUGIN') || '').trim().toLowerCase() === 'false';
+    const viaOff = String(envOf(env, HOOKS_ROUTE_SUFFIX) || '').trim().toLowerCase() === 'false';
     const wiring = JSON.stringify(stored.hooks && typeof stored.hooks === 'object' ? stored.hooks : {});
     const wiredCopy = lines.some((l) => stackHook(l) && wiring.includes(`/.claude/hooks/${l.slice(5)}.js`));
     const lastRoute = lastHooksRoute || (viaOff || wiredCopy ? 'copy' : 'plugin');
     if (!routes.hooks && lastRoute === 'plugin' && lines.some(stackHook))
     {
         lines = lines.filter((l) => !stackHook(l));
-        for (let i = closeFrom.length - 1; i >= 0; i--) if (stackHook(closeFrom[i] as string)) closeFrom.splice(i, 1);
+        closeFrom = closeFrom.filter((l) => !stackHook(l));
         log(lastHooksRoute ? 'installed-only: the hooks copied here are an unfinished switch to the copy route, not a pick - reading ALFRED_CODE_HOOKS_OFF instead'
             : 'installed-only: the stamp names no hooks route, and nothing stored or wired says the copy route made the hooks copied here - read as the plugin route\'s leftovers, not a pick; reading ALFRED_CODE_HOOKS_OFF instead');
     }
     if (!routes.hooks && !lines.some(stackHook))
     {
         const keptNone = lastHooksRoute === 'copy';
-        const off = String(envOf(env, 'HOOKS_OFF') || '');
-        const on = keptNone ? [] : off.trim() ? shipped.filter((h) => !hookDisabled(h, { ALFRED_CODE_HOOKS_OFF: off })) : null;
+        const on = keptNone ? [] : offList.trim() ? shipped.filter((h) => !hookDisabled(h, storedOff)) : null;
         if (on)
         {
             lines.push(...(on.some((h) => !LOCKED_HOOKS.includes(h)) ? on.map((h) => `hook ${h}`) : ['hook none']));   // locked: no pick

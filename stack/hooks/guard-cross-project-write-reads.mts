@@ -111,7 +111,7 @@ function grantedDirs(): string[] {
 // ITEM 9 - the folders an `Edit(...)` deny rule names, read from the three files Claude Code reads for them: the project's
 // settings.local.json and settings.json, and the account's settings.json. The rule stops only Claude's edit tools, so a shell
 // copy or move there needs its own ask (the command module's `denyAsk`). The rule's one shape is the installer's
-// (`workspace-steps.mts editDenyRule`): `Edit(/<posix path>/**)`, written `Edit(//<path>/**)` for an absolute one, and on
+// (`workspace-access.mts editDenyRule`): `Edit(/<posix path>/**)`, written `Edit(//<path>/**)` for an absolute one, and on
 // Windows `/c/...` for `C:/...`. Each file is parsed with `parseJson` (a BOM stripped, garbage thrown) and never `readJson`, whose
 // `{}` on garbage would read a broken file as 'no rule' and fail open. A file that is missing, empty or only whitespace holds no
 // rule and is no failure; any other read or parse failure names the file in `unreadable` (the first one).

@@ -1,24 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { detectedStacks, scan, walk } from '../scan-evidence-command.mts';
+import { relPosix } from '../core/paths.mts';
+import { detectedStacks, scan, walk } from '../scan-evidence/effects.mts';
 import { computeClosure } from '../stack-select-command.mts';
-import type { Graph } from '../stack-select-command.mts';
+import type { Graph, Picks } from '../stack-select-command.mts';
 import { enabledKeysFor } from '../recs-conditions/effects.mts';
 import { stampedUnder } from '../install/workspace.mts';
 import { underAny } from '../scan-evidence-children/merge.mts';
 import { defaultPicks, selectionText } from './apply.mts';
 import { EVIDENCE_FILE, GRAPH_FILE, RECS_FILE } from './constants.mts';
-import type { DefaultSelection, EvidenceFound, Picks, Recs } from './types.mts';
-
-function readText(file: string): string | null
-{
-    try { return fs.readFileSync(file, 'utf8'); }
-    catch { return null; }
-}
+import type { DefaultSelection, EvidenceFound, Recs } from './types.mts';
+import { readTextOrNull } from '../core/disk-reads.mts';
 
 function readMeta(sourceDir: string, file: string): Record<string, unknown> | null
 {
-    const text = readText(path.join(sourceDir, 'meta', file));
+    const text = readTextOrNull(path.join(sourceDir, 'meta', file));
     if (text === null) return null;
     try
     {
@@ -35,8 +31,6 @@ function closedPicks(graph: Graph | null, picks: Picks): Picks
     const closure = computeClosure(graph, picks);
     return { ...picks, skills: closure.skills, agents: closure.agents, rules: closure.rules, plugins: closure.plugins, mcps: closure.mcps, hooks: closure.hooks };
 }
-
-const relPosix = (root: string, file: string): string => path.relative(root, file).split(path.sep).join('/');
 
 // The projects installed below the root: each is its own project, so its files are no evidence for the root (review-h4 M5).
 function installedBelow(projectRoot: string): string[]

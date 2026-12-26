@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stampFile } from './brand.mts';
 import type { StampFields, WriteStampOptions } from './stamp-types.mts';
-import { MEMORY_LIFT_FILES, linksValue } from './stamp-read.mts';
+import { MEMORY_LIFT_FILES, SHA256_HEX } from './stamp-constants.mts';
+import { linksValue } from './stamp-read.mts';
 import { renderLedger } from './stamp-ledger.mts';
 import { initialisedValue, isoSeconds } from './stamp-install.mts';
 import { installedAlways, shippedHooks, validItemName } from './stamp-items.mts';
@@ -21,7 +22,7 @@ const recordLine = (key: string, values: unknown) =>
 // other record keys are: the hook loads the stamp files standalone, so they import nothing from cursor-rules/ (RECORD_KEY there is the same text).
 const cursorRulesLine = (rules: Record<string, string> | undefined) =>
 {
-    const kept = Object.entries(rules ?? {}).filter(([n, h]) => validItemName(n) && /^[0-9a-f]{64}$/.test(h)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const kept = Object.entries(rules ?? {}).filter(([n, h]) => validItemName(n) && SHA256_HEX.test(h)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return kept.length ? [`cursor-rules: ${kept.map(([n, h]) => `${n}=${h}`).join(',')}`] : [];
 };
 export function renderStamp(fields: StampFields)

@@ -1,5 +1,5 @@
 // scorecard-constants.mts - the named values of scorecard-command.mts: the caps, the output table and the patterns the finding reader uses.
-import type { OutputSpec } from './scorecard-types.mts';
+import type { Decision, OutputSpec } from './scorecard-types.mts';
 
 export const BLOCKER_CAP = 60;
 export const SELF_HELD = "a SELF grade cannot pass: the draft waits for the user's approval or an independent grade";
@@ -9,16 +9,32 @@ export const MIN_RISE = 5;
 // In `level` mode a round is progress when it beats the best value before it by this much (the user's 1 point), while the best is under the level.
 export const MIN_BEST = 1;
 export const SLUG_RE = /^[a-z0-9-]{1,64}$/;
-export const ID_RE = '[0-9a-f]{8}';
+const ID_RE = '[0-9a-f]{8}';
+// The lines of rounds.log this script writes and reads back.
+export const LOG_LINE = {
+    output: /^output: (\S+)$/,
+    target: /^target: (.+)$/,
+    grade: new RegExp(`^(\\d+) (\\d+) (${ID_RE})(?: (regrade-of|retry-of) (${ID_RE}))?$`),
+    released: new RegExp(`^released (${ID_RE})( accepted below the level)?$`),
+    final: new RegExp(`^final (${ID_RE})$`),
+    bought: new RegExp(`^bought (${ID_RE})$`),
+    offered: new RegExp(`^asked (${ID_RE}) offer-fix$`),
+    fixing: new RegExp(`^fixing (${ID_RE})$`),
+    stopAsked: new RegExp(`^asked (${ID_RE}) (ask-continue|withhold-final)$`),
+    asked: new RegExp(`^asked (${ID_RE}) (ask-continue|withhold-final|offer-fix)$`),
+} as const;
+export const DECISIONS: readonly Decision[] = ['accept', 'revise', 'answer', 'keep'];
+// The files of a slug folder beside rounds.log.
+export const FOLDER_FILE = { answers: 'answers.md', task: 'task.md', inputs: 'inputs.md' } as const;
 
 // The docs each output's grader is handed (spec 5.13), as paths under the docs root: a folder ends with `/`, `target` is
 // the --target file, `skill:<name>/<path>` sits beside this skill's folder. references/outputs.md is the same map for
-// people, held equal by scripts/habits-scoring-card.test.mts.
-export const PREFERENCE_DOCS: string[] = ['preferences/PERSONAL-CODE-PREFERENCES.md', 'preferences/ARCHITECTURE-PREFERENCES.md', 'preferences/PROJECT-CODE-PREFERENCES.md'];
-export const ASSESSMENTS: string[] = ['quality/CODE-ASSESSMENT.md', 'quality/ARCHITECTURE-ASSESSMENT.md'];
+// people, held equal by tests/habits-scoring-card-rubrics.test.mts.
+const PREFERENCE_DOCS: string[] = ['preferences/PERSONAL-CODE-PREFERENCES.md', 'preferences/ARCHITECTURE-PREFERENCES.md', 'preferences/PROJECT-CODE-PREFERENCES.md'];
+const ASSESSMENTS: string[] = ['quality/CODE-ASSESSMENT.md', 'quality/ARCHITECTURE-ASSESSMENT.md'];
 // The map under awareness/ since 2026-10-29, at its legacy home in an install not yet updated; the run book under its new
 // name, or its legacy one - inputsOf hands the one layout.mts runBookKey picks, so a hand copy left at the old name is not.
-export const DESIGN_DOCS: string[] = ['awareness/ARCHITECTURE-AWARENESS.md', 'awareness/references/', 'architecture/ARCHITECTURE.md', 'architecture/references/',
+const DESIGN_DOCS: string[] = ['awareness/ARCHITECTURE-AWARENESS.md', 'awareness/references/', 'architecture/ARCHITECTURE.md', 'architecture/references/',
   ...PREFERENCE_DOCS, 'decisions/', ...ASSESSMENTS];
 export const RUN_BOOK_DOCS: string[] = ['awareness/RUN-AND-DEBUG-AWARENESS.md', 'awareness/PROJECT-AWARENESS.md'];
 // Each output: its rubric in ../references/ (R1, R10), its runs per attempt ('rounds' = the run cap, inline-plan one),

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// scorecard.js - the mode-output-scoring's arithmetic and its loop, so no total, verdict or next move is left to the
+// scorecard-command.mts - the mode-output-scoring's arithmetic and its loop, run through scorecard.js, so no total, verdict or next move is left to the
 // model. `grade` recomputes a sealed scorecard against its rubric's json block and never reads the seat's own sum: a yes
 // with no quote is a no, an n/a counts only where the check allows one, a finding missing a field is discarded and named,
 // a kept BLOCKER caps the total at 60 and a self grade one under the level, and the ceiling says how far the draft can still climb.
@@ -30,91 +30,148 @@
 // Exit 0 = pass (grade) or done, 1 = fail (grade), 2 = malformed or refused (a missing, doubled or unknown row, no
 // Findings section, an unknown output or slug, a closed slug, nothing asked), 3 = a missing or broken seal, a self grade
 // read without --self, or --self with no self: line, 4 = no session id.
-import fs from 'node:fs';
 import path from 'node:path';
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Args, Rubric } from './scorecard-types.mts';
-import { ID_RE } from './scorecard-constants.mts';
-import { Stop, fail, hasOwnKey, parseArgs } from './scorecard-values.mts';
-import { gradeLines, failed, grade } from './scorecard-grade.mts';
-import { isFile, levelOf, projectRoot, readLog, rubricFrom, slugContext } from './scorecard-effects.mts';
-import { newestAttempt, rubricNameOf, writeScoring } from './scorecard-rounds.mts';
-import { runStart } from './scorecard-start.mts';
-import { runNext } from './scorecard-next.mts';
+import { FOLDER_FILE, OUTPUTS } from './scorecard-constants.mts';
+import { fail, hasOwnKey, parseArgs, spendOf, Stop } from './scorecard-values.mts';
+import { failed, grade, gradeLines } from './scorecard-grade.mts';
+import { decisionOf } from './scorecard-decide.mts';
+import { nextMove } from './scorecard-next.mts';
+import { rubricNameOf } from './scorecard-scoring.mts';
+import { refuseTakenSlug, startedGrade } from './scorecard-start.mts';
+import {
+    appendLog, endOf, floorOf, freeId, gradingOf, hasAnswers, isFile, joinAnswers, levelOf, openSlug, print, printError, projectRoot, readLog, readText,
+    roundsOf, rubricFrom, rubricPath, slugContext, stallOf, writeScoring,
+} from './scorecard-effects.mts';
 
 // The exports other files read, kept here so no importer changes.
 export { OUTPUTS } from './scorecard-constants.mts';
 export { levelOf } from './scorecard-effects.mts';
 export { grade, parseRubric, sealOf } from './scorecard-grade.mts';
-export { scoringDoc } from './scorecard-rounds.mts';
+export { scoringDoc } from './scorecard-scoring.mts';
 export type { Rubric, ScoringDoc } from './scorecard-types.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./scorecard.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
-
-function runGrade(args: Args): number {
-  const file = args._[1];
-  if (!file) fail(2, 'grade needs a score file');
-  const rubric = rubricFrom(args);
-  let text: string;
-  try { text = fs.readFileSync(file, 'utf8'); } catch { fail(2, `cannot read ${file}`); }
-  const r = grade({ scoreText: text, rubric, level: levelOf(args.level, process.env, projectRoot(args.root)), self: !!args.self });
-  if (failed(r)) fail(r.exit, r.why);
-  process.stdout.write(`${gradeLines(r).join('\n')}\n`);
-  return r.exit;
+function runStart(args: Args): number
+{
+    const ctx = slugContext(args, process.env, true);
+    const output = args.output || '';
+    if (!hasOwnKey(OUTPUTS, output)) fail(2, `unknown output '${output}' - one of ${Object.keys(OUTPUTS).join(', ')}`);
+    if (args['regrade-of'] && args['retry-of']) fail(2, 'one of --regrade-of and --retry-of, never both');
+    const log = existsSync(ctx.logFile) ? readLog(ctx) : null;
+    if (log) refuseTakenSlug(ctx.slug, output, log);
+    const of = args['regrade-of'] || args['retry-of'] || null;
+    const runsOnce = OUTPUTS[output].runs === 1;
+    // `level` mode (R2) has no run cap; an output that runs once is always `rounds` mode
+    const hasNoCap = !runsOnce && endOf(args.end, process.env, ctx.root) === 'level';
+    const cap = runsOnce ? 1 : roundsOf(args.rounds, process.env, ctx.root);
+    const { attempt, round, draftId } = startedGrade({ slug: ctx.slug, log, of, retry: Boolean(args['retry-of']), hasAnswers: hasAnswers(ctx), runCap: hasNoCap ? null : cap });
+    const id = freeId(log);
+    if (!log) openSlug(ctx, output, args.target);
+    if (attempt === 2) joinAnswers(ctx);
+    appendLog(ctx, `${attempt} ${round} ${id}${of ? ` ${args['regrade-of'] ? 'regrade-of' : 'retry-of'} ${of}` : ''}`);
+    print([
+        ...(ctx.self ? [`session: ${ctx.session}`] : []),
+        `id: ${id}`,
+        `draft: ${path.join(ctx.folder, `${draftId ?? id}.draft.md`)}`,
+        `score-file: ${path.join(ctx.folder, `${id}.score.md`)}`,
+        `task: ${path.join(ctx.folder, FOLDER_FILE.task)}`,
+        `inputs: ${path.join(ctx.folder, FOLDER_FILE.inputs)}`,
+        `rubric: ${rubricPath(output)}`,
+        `attempt: ${attempt}`,
+        `round: ${round}`,
+        // a plan the user asked to have written is designer-plan; three of 18 A/B runs graded it as an inline plan and wrote no file
+        ...(output === 'inline-plan' ? ["kind: inline-plan is the execution strategy's plan for work this session builds now - a request to write a plan is designer-plan, its plan file under <docs-path>/work/plans/"] : []),
+    ]);
+    return 0;
 }
 
-// The user's answer to the newest `asked` line (R28): accept releases below the level, marked; revise buys one run;
-// keep is final; answer writes nothing and leaves attempt 2 to `start` once answers.md exists. `next` puts no fix-on-pass
-// offer any more; a rounds.log that still ends on one takes fix (the revision is owed, past the cap too) or release.
-function runDecide(args: Args): number {
-  const ctx = slugContext(args);
-  if (!isFile(ctx.logFile)) fail(2, `no rounds.log for slug ${ctx.slug} - run start first`);
-  const log = readLog(ctx.logFile);
-  const m = new RegExp(`^asked (${ID_RE}) (ask-continue|withhold-final|offer-fix)$`).exec(log.newest);
-  if (!m) fail(2, 'nothing is asked - run next first');
-  const [, id = '', action = ''] = m;
-  const choice = args.choice || '';
-  // decide takes --rubric and --level as next does (PF1 R13), for the scoring.json it writes last
-  const said = (line: string): number => {
-    let rubric: Rubric | null = null;
-    let rubricError: string | null = null;
-    try { rubric = rubricFrom({ rubric: args.rubric, output: log.output }); } catch (e) { if (!(e instanceof Stop)) throw e; rubricError = e.message; }
-    const scoringLine = writeScoring(ctx, log, readLog(ctx.logFile), { rubric, rubricError, level: levelOf(args.level, process.env, ctx.root), rubricName: rubricNameOf(args, log.output) });
-    process.stdout.write(`${line}\n${scoringLine ? `${scoringLine}\n` : ''}`);
+function runGrade(args: Args): number
+{
+    const file = args._[1];
+    if (!file) fail(2, 'grade needs a score file');
+    const rubric = rubricFrom(args);
+    const scoreText = readText(file);
+    if (scoreText === null) fail(2, `cannot read ${file}`);
+    const result = grade({ scoreText, rubric, level: levelOf(args.level, process.env, projectRoot(args.root)), self: !!args.self });
+    if (failed(result)) fail(result.exit, result.why);
+    print(gradeLines(result));
+    return result.exit;
+}
+
+function runNext(args: Args): number
+{
+    const ctx = slugContext(args);
+    if (!isFile(ctx.logFile)) fail(2, `no rounds.log for slug ${ctx.slug} - run start first`);
+    const log = readLog(ctx);
+    const output = log.output || '';
+    if (!hasOwnKey(OUTPUTS, output)) fail(2, `rounds.log names no known output (${log.output || 'none'})`);
+    if (!log.grades.length) fail(2, `slug ${ctx.slug} has no grade line yet - run start first`);
+    const rubric = rubricFrom({ rubric: args.rubric, output });
+    const level = levelOf(args.level, process.env, ctx.root);
+    const runsOnce = OUTPUTS[output].runs === 1;
+    const { lines, named, mark } = nextMove({
+        log,
+        grading: gradingOf(ctx, rubric, level),
+        runCap: runsOnce ? 1 : roundsOf(args.rounds, process.env, ctx.root),
+        // `level` mode (R2): no run cap, it stops on a pass or a stall; an output that runs once (inline-plan) is always `rounds` mode.
+        levelMode: !runsOnce && endOf(args.end, process.env, ctx.root) === 'level',
+        stallAt: stallOf(args.stall, process.env, ctx.root),
+        floor: floorOf(args.floor, process.env, ctx.root),
+        auto: !!args.auto,
+        spend: spendOf(args.spend),
+    });
+    if (mark !== null) appendLog(ctx, mark);
+    const scoringLine = writeScoring(ctx, log, readLog(ctx), { rubric, level, rubricName: rubricNameOf(args, output) });
+    print([...lines, ...(named?.discarded.length ? [`Discarded: ${named.discarded.join('; ')}`] : []), ...(scoringLine ? [scoringLine] : [])]);
     return 0;
-  };
-  if (action === 'offer-fix') {
-    if (choice !== 'fix' && choice !== 'release') fail(2, `offer-fix takes fix or release, not '${choice}'`);
-    const line = choice === 'fix' ? `fixing ${id}` : `released ${id}`;
-    fs.appendFileSync(ctx.logFile, `${line}\n`);
-    return said(line);
-  }
-  if (!['accept', 'revise', 'answer', 'keep'].includes(choice)) fail(2, `--choice '${choice}' is not accept, revise, answer or keep`);
-  if (action === 'withhold-final' && (choice === 'revise' || choice === 'answer')) fail(2, `withhold-final takes accept or keep, not ${choice}`);
-  const attempt = (log.grades.find((g) => g.id === id) || { attempt: newestAttempt(log) }).attempt;
-  if (choice === 'answer' && attempt !== 1) fail(2, 'answer opens attempt 2 and there is no third attempt');
-  if (choice === 'answer') return said(`answer ${id} - write ${path.join(ctx.folder, 'answers.md')}, then start`);
-  const line = choice === 'accept' ? `released ${id} accepted below the level` : choice === 'revise' ? `bought ${id}` : `final ${id}`;
-  fs.appendFileSync(ctx.logFile, `${line}\n`);
-  return said(line);
+}
+
+// The rubric of a decide call, or why there is none: it only names the scoring.json written last, so a bad one stops nothing.
+function rubricOrError(args: Args, output: string | null): { rubric: Rubric | null; rubricError: string | null }
+{
+    try { return { rubric: rubricFrom({ rubric: args.rubric, output }), rubricError: null }; }
+    catch (e)
+    {
+        if (!(e instanceof Stop)) throw e;
+        return { rubric: null, rubricError: e.message };
+    }
+}
+
+// decide takes --rubric and --level as next does (PF1 R13), for the scoring.json it writes last.
+function runDecide(args: Args): number
+{
+    const ctx = slugContext(args);
+    if (!isFile(ctx.logFile)) fail(2, `no rounds.log for slug ${ctx.slug} - run start first`);
+    const log = readLog(ctx);
+    const { line, logged } = decisionOf(log, args.choice || '', ctx.folder);
+    if (logged) appendLog(ctx, line);
+    const scoringLine = writeScoring(ctx, log, readLog(ctx), { ...rubricOrError(args, log.output), level: levelOf(args.level, process.env, ctx.root), rubricName: rubricNameOf(args, log.output) });
+    print([line, ...(scoringLine ? [scoringLine] : [])]);
+    return 0;
 }
 
 const MODES = { start: runStart, grade: runGrade, next: runNext, decide: runDecide };
 
-function main(argv: string[]): number {
-  const args = parseArgs(argv);
-  try {
-    const mode = args._[0] || '';
-    if (!hasOwnKey(MODES, mode)) fail(2, `unknown mode: ${args._[0] || '(none)'} - start, grade, next or decide`);
-    return MODES[mode](args);
-  } catch (e) {
-    if (!(e instanceof Stop)) throw e;
-    process.stderr.write(`scorecard: ${e.message}\n`);
-    return e.code;
-  }
+function main(argv: string[]): number
+{
+    const args = parseArgs(argv);
+    try
+    {
+        const mode = args._[0] || '';
+        if (!hasOwnKey(MODES, mode)) fail(2, `unknown mode: ${args._[0] || '(none)'} - start, grade, next or decide`);
+        return MODES[mode](args);
+    }
+    catch (e)
+    {
+        if (!(e instanceof Stop)) throw e;
+        printError(`scorecard: ${e.message}`);
+        return e.code;
+    }
 }
 
 if (IS_MAIN) process.exitCode = main(process.argv.slice(2));

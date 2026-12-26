@@ -1,256 +1,157 @@
-import { ASK_TIMEOUT_RE } from '../../stack/hooks/hook-prelude.mts';
-import type { Mark, ParsedRun, Row, TraceEvent } from './types.mts';
+// One ordered trace out of a transcript's text. Pure.
+import { ASK_TIMEOUT_RE, harnessPrompt } from '../../stack/hooks/hook-prelude.mts';
+import { bashWrites } from './bash-writes.mts';
+import { BASH_WRITE_MARK, COMMAND_ROW, EXIT_STATUS, HARNESS_ONLY, SHELL_TOOLS, TEXT } from './constants.mts';
+import type { Attachment, Block, Mark, Message, ParsedRun, Row, TraceEvent } from './types.mts';
+import { canonical, jsonText, strings } from './values.mts';
 
-export const TEXT = '@text';
-// A shell tool's non-zero exit comes back is_error with this head - the command RAN.
-const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
-const EXIT_STATUS = /^Exit code \d+/;
+// The run as it is read so far, with what the later rows look up in it.
+interface Reading extends ParsedRun
+{
+    byId: Map<string | undefined, TraceEvent>; writesOf: Map<string, TraceEvent[]>; seenText: Set<string>; result: string;
+}
 
-// A Bash call that does nothing but write files gets one synthetic `Write` event per file, so every write matcher
-// grades a heredoc write like a Write call. A word is bare or in one pair of quotes.
-const BASH_WRITE_MARK = 'bash-write';
-const WORD = String.raw`"[^"]*"|'[^']*'|[^\s'"<>|&;()]+`;
-const HEREDOC_WRITE = new RegExp(String.raw`^(?:cat\s*>>?|tee\s)\s*(${WORD})\s*<<(?!-)\s*(${WORD})$`);
-const PRINTF_HEAD = /^printf\s+/;
-const WORD_ONLY = new RegExp(`^(?:${WORD})$`);
-const NEUTRAL_SEGMENT = new RegExp(String.raw`^(?:cd\s+(?:${WORD})|mkdir(?:\s+-p)?\s+(?:${WORD}))$`);
-const UNEXPANDED_PATH = /[$`*?~[{]/;
+const posix = (file: unknown): string => String(file || '').replace(/\\/g, '/');
+const eventOf = (tool: string, input: Record<string, unknown>, ts: number | null): TraceEvent => ({ tool, input, inputText: jsonText(input), isError: false, failed: false, ts });
+
 // A user row the harness wrote with no isMeta - a task notice, a command's output, a peer session's message, an
-// interrupt marker (hook-prelude.mts harnessPrompt's list) - is no typed turn: it marks as an attachment.
-const HARNESS_ROW = /^\s*(?:<(?:local-command-stdout|local-command-caveat|task-notification|agent-message|cross-session-message|bash-input|bash-stdout|bash-stderr|system-reminder)\b|\[SYSTEM NOTIFICATION\b|Another Claude session sent a message:|Here is a note offered by a side agent\b|\[Request interrupted by user)/;
+// interrupt marker - is no typed turn: it marks as an attachment.
+function kindOf(text: string): string
+{
+    if (harnessPrompt(text) || HARNESS_ONLY.test(text)) return 'attachment';
+    return COMMAND_ROW.test(text) ? 'command' : 'prompt';
+}
 
-// --- the transcript -------------------------------------------------------------------------------
+function attachedText(attachment: Attachment): string
+{
+    if (attachment.type === 'hook_additional_context') return strings(attachment.content).join('\n');
+    if (attachment.type === 'instructions') return (Array.isArray(attachment.files) ? attachment.files : []).map((file) => posix(file?.path)).filter(Boolean).join('\n');
+    return attachment.type === 'nested_memory' ? posix(attachment.path || attachment.displayPath) : '';
+}
 
-// One ordered trace of the MAIN session: tool calls (deduplicated by id - a streamed message can
-// repeat a block) and assistant text blocks. A subagent's lines are its own session, not this one -
-// unless `sidechain` says the text IS a seat's own transcript (`subagents/agent-*.jsonl`, every row
-// marked isSidechain).
-// `marks` place the user rows in that trace (item 7, 2026-10-25): `at` is how many events came before
-// the row, `kind` a typed `prompt`, a `<command-name>` row (`command`, still a user turn) or a
-// harness-written `attachment` (a hook's text, a skill body - no user turn); a tool result is no mark.
-// A session file's `attachment` rows mark too: a hook's additionalContext (its text), the instruction
-// files a session or a seat loaded (their paths, one per line), and a prompt typed while the run was busy
-// (`queued_command`, a typed `prompt`).
-// Each event carries `ts`, its row's timestamp in ms (null when the row has none).
-// `seat` reads the other half of a stream-json run: ONLY the rows a dispatched seat wrote (each carries
-// `parent_tool_use_id`), the main session's rows and its result row dropped - a fixture whose steps
-// grade the seat's own work (`run.trace: 'seat'`).
+function readAttachment(run: Reading, attachment: Attachment): void
+{
+    const at = run.events.length;
+    if (attachment.type === 'queued_command' && typeof attachment.prompt === 'string' && attachment.prompt.trim())
+    {
+        run.users.push(attachment.prompt);
+        run.marks.push({ at, kind: kindOf(attachment.prompt), text: attachment.prompt });
+        return;
+    }
+    const text = attachedText(attachment);
+    if (text) run.marks.push({ at, kind: 'attachment', text });
+}
+
+function readToolUse(run: Reading, block: Block, ts: number | null): void
+{
+    if (block.id && run.byId.has(block.id)) return;
+    const input = block.input && typeof block.input === 'object' ? block.input : {};
+    const event = eventOf(String(block.name || ''), input, ts);
+    run.events.push(event);
+    if (block.id) run.byId.set(block.id, event);
+    if (canonical(event.tool) !== 'Bash' || typeof input.command !== 'string') return;
+    const writes = bashWrites(input.command).map(({ path: file, content }) => eventOf('Write', { file_path: file, content, synthetic: BASH_WRITE_MARK }, ts));
+    run.events.push(...writes);
+    if (block.id && writes.length) run.writesOf.set(block.id, writes);
+}
+
+function readAssistant(run: Reading, message: Message, blocks: readonly Block[], ts: number | null): void
+{
+    for (const block of blocks)
+    {
+        if (block?.type === 'tool_use') { readToolUse(run, block, ts); continue; }
+        if (block?.type !== 'text' || typeof block.text !== 'string' || !block.text.trim()) continue;
+        const key = `${message.id || ''}|${block.text}`;
+        if (run.seenText.has(key)) continue;
+        run.seenText.add(key);
+        run.events.push(eventOf(TEXT, { text: block.text }, ts));
+        run.lastMessage = block.text;
+    }
+}
+
+function readToolResult(run: Reading, block: Block): void
+{
+    const event = run.byId.get(block.tool_use_id);
+    if (event === undefined) return;
+    event.isError = block.is_error === true;
+    const text = typeof block.content === 'string' ? block.content : strings(block.content).join('\n');
+    event.failed = event.isError && !(SHELL_TOOLS.has(canonical(event.tool)) && EXIT_STATUS.test(text));
+    // a write-only call that exits non-zero failed in one of its steps: its writes may not exist
+    for (const write of run.writesOf.get(String(block.tool_use_id)) ?? []) { write.isError = event.isError; write.failed = event.isError; }
+    if (canonical(event.tool) === 'AskUserQuestion' && ASK_TIMEOUT_RE.test(text)) event.timedOut = true;
+}
+
+function readUser(run: Reading, row: Row, message: Message): void
+{
+    const blocks = Array.isArray(message.content) ? message.content : [];
+    // A harness-written row (a loaded skill body, a hook injection) is no user turn - the
+    // skill's own receipt template must never count as the words it asks the run to quote.
+    if (row.isMeta === true)
+    {
+        const text = typeof message.content === 'string' ? message.content : blocks.filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block.text).join('\n');
+        run.marks.push({ at: run.events.length, kind: 'attachment', text });
+        return;
+    }
+    // A compaction summary, and text riding a tool-result row, are the harness's too.
+    const isSummary = row.isCompactSummary === true;
+    const isHarness = isSummary || blocks.some((block) => block?.type === 'tool_result');
+    const readText = (text: string): void =>
+    {
+        run.users.push(text);
+        run.marks.push({ at: run.events.length, kind: isHarness ? 'attachment' : kindOf(text), text, ...(isSummary ? { compact: true } : {}) });
+    };
+    if (typeof message.content === 'string') { readText(message.content); return; }
+    for (const block of blocks)
+    {
+        if (block?.type === 'text' && typeof block.text === 'string') readText(block.text);
+        else if (block?.type === 'tool_result') readToolResult(run, block);
+    }
+}
+
+function readRow(run: Reading, row: Row): void
+{
+    const stamp = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : NaN;
+    const ts = Number.isFinite(stamp) ? stamp : null;
+    if (row.type === 'attachment' && row.attachment && typeof row.attachment === 'object') readAttachment(run, row.attachment);
+    else if (row.type === 'assistant' && row.message && Array.isArray(row.message.content)) readAssistant(run, row.message, row.message.content, ts);
+    else if (row.type === 'user' && row.message) readUser(run, row, row.message);
+    else if (row.type === 'result' && typeof row.result === 'string') run.result = row.result;
+}
+
+function rowOf(line: string): Row | null
+{
+    try
+    {
+        const row: unknown = JSON.parse(line);
+        return row && typeof row === 'object' ? row : null;
+    }
+    catch { return null; }
+}
+
+/**
+ * Reads one ordered trace of the MAIN session: tool calls (deduplicated by id - a streamed message can repeat a block) and
+ * assistant text blocks. A subagent's lines are its own session, not this one.
+ * @param text - The transcript, one JSON row a line; a line that holds no row is counted in `bad`.
+ * @param options - `sidechain` says the text IS a seat's own transcript (`subagents/agent-*.jsonl`, every row marked
+ * isSidechain). `seat` reads the other half of a stream-json run: ONLY the rows a dispatched seat wrote (each carries
+ * `parent_tool_use_id`), the main session's rows and its result row dropped - a fixture whose steps grade the seat's own work
+ * (`run.trace: 'seat'`).
+ * @returns The run. Each event carries `ts`, its row's timestamp in ms, null when the row has none. `marks` place the user
+ * rows in the trace: `at` is how many events came before the row, `kind` a typed `prompt`, a `<command-name>` row (`command`,
+ * still a user turn) or a harness-written `attachment` (a hook's text, a skill body - no user turn); a tool result is no mark.
+ * A session file's `attachment` rows mark too: a hook's additionalContext (its text), the instruction files a session or a
+ * seat loaded (their paths, one per line), and a prompt typed while the run was busy (`queued_command`, a typed `prompt`).
+ */
 export function parseTranscript(text: string, { sidechain = false, seat = false }: { sidechain?: boolean; seat?: boolean } = {}): ParsedRun
 {
-    const events: TraceEvent[] = [];
-    const users: string[] = [];
-    const marks: Mark[] = [];
-    const byId = new Map<string | undefined, TraceEvent>();
-    const writesOf = new Map<string, TraceEvent[]>();
-    const seenText = new Set<string>();
-    let lastMessage = '';
-    let result = '';
-    let bad = 0;
-    for (const line of String(text).split('\n'))
+    const run: Reading = { events: [], users: [], marks: [], lastMessage: '', bad: 0, byId: new Map(), writesOf: new Map(), seenText: new Set(), result: '' };
+    for (const line of String(text).split('\n').filter((candidate) => candidate.trim()))
     {
-        if (!line.trim()) continue;
-        let o: Row | null;
-        try { o = JSON.parse(line); }
-        catch { bad++; continue; }
-        if (!o || typeof o !== 'object') { bad++; continue; }
-        if (seat ? !o.parent_tool_use_id : (o.isSidechain === true && !sidechain) || o.parent_tool_use_id) continue;
-        const m = o.message;
-        const stamp = typeof o.timestamp === 'string' ? Date.parse(o.timestamp) : NaN;
-        const ts = Number.isFinite(stamp) ? stamp : null;
-        if (o.type === 'attachment' && o.attachment && typeof o.attachment === 'object')
-        {
-            const a = o.attachment;
-            if (a.type === 'queued_command' && typeof a.prompt === 'string' && a.prompt.trim())
-            {
-                users.push(a.prompt);
-                marks.push({ at: events.length, kind: HARNESS_ROW.test(a.prompt) ? 'attachment' : /^\s*<command-name>/.test(a.prompt) ? 'command' : 'prompt', text: a.prompt });
-                continue;
-            }
-            const body = a.type === 'hook_additional_context' ? strings(a.content).join('\n')
-                : a.type === 'instructions' ? (Array.isArray(a.files) ? a.files : []).map((f) => String((f && f.path) || '').replace(/\\/g, '/')).filter(Boolean).join('\n')
-                : a.type === 'nested_memory' ? String(a.path || a.displayPath || '').replace(/\\/g, '/') : '';
-            if (body) marks.push({ at: events.length, kind: 'attachment', text: body });
-            continue;
-        }
-        if (o.type === 'assistant' && m && Array.isArray(m.content))
-        {
-            for (const c of m.content)
-            {
-                if (!c) continue;
-                if (c.type === 'tool_use')
-                {
-                    if (c.id && byId.has(c.id)) continue;
-                    const input = c.input && typeof c.input === 'object' ? c.input : {};
-                    const ev = { tool: String(c.name || ''), input, inputText: jsonText(input), isError: false, failed: false, ts };
-                    events.push(ev);
-                    if (c.id) byId.set(c.id, ev);
-                    if (canonical(ev.tool) === 'Bash' && typeof input.command === 'string')
-                    {
-                        const synthetic = bashWrites(input.command).map(({ path: file, content }): TraceEvent =>
-                        {
-                            const body = { file_path: file, content, synthetic: BASH_WRITE_MARK };
-                            return { tool: 'Write', input: body, inputText: jsonText(body), isError: false, failed: false, ts };
-                        });
-                        events.push(...synthetic);
-                        if (c.id && synthetic.length) writesOf.set(c.id, synthetic);
-                    }
-                }
-                else if (c.type === 'text' && typeof c.text === 'string' && c.text.trim())
-                {
-                    const key = `${m.id || ''}|${c.text}`;
-                    if (seenText.has(key)) continue;
-                    seenText.add(key);
-                    events.push({ tool: TEXT, input: { text: c.text }, inputText: jsonText({ text: c.text }), isError: false, failed: false, ts });
-                    lastMessage = c.text;
-                }
-            }
-        }
-        else if (o.type === 'user' && m)
-        {
-            // A harness-written row (a loaded skill body, a hook injection) is no user turn - the
-            // skill's own receipt template must never count as the words it asks the run to quote.
-            if (o.isMeta === true)
-            {
-                const body = typeof m.content === 'string' ? m.content
-                    : (Array.isArray(m.content) ? m.content : []).filter((c) => c && c.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('\n');
-                marks.push({ at: events.length, kind: 'attachment', text: body });
-                continue;
-            }
-            // A compaction summary, and text riding a tool-result row, are the harness's too.
-            const harness = o.isCompactSummary === true || (Array.isArray(m.content) && m.content.some((c) => c && c.type === 'tool_result'));
-            const typed = (t: string): void =>
-            {
-                users.push(t);
-                const kind = harness || HARNESS_ROW.test(t) ? 'attachment' : /^\s*<command-name>/.test(t) ? 'command' : 'prompt';
-                marks.push({ at: events.length, kind, text: t, ...(o.isCompactSummary === true ? { compact: true } : {}) });
-            };
-            if (typeof m.content === 'string') typed(m.content);
-            else if (Array.isArray(m.content)) for (const c of m.content)
-            {
-                if (c && c.type === 'text' && typeof c.text === 'string') typed(c.text);
-                else if (c && c.type === 'tool_result')
-                {
-                    const ev = byId.get(c.tool_use_id);
-                    if (ev === undefined) continue;
-                    ev.isError = c.is_error === true;
-                    const body = typeof c.content === 'string' ? c.content : strings(c.content).join('\n');
-                    ev.failed = ev.isError && !(SHELL_TOOLS.has(canonical(ev.tool)) && EXIT_STATUS.test(body));
-                    // a write-only call that exits non-zero failed in one of its steps: its writes may not exist
-                    for (const w of writesOf.get(String(c.tool_use_id)) ?? []) { w.isError = ev.isError; w.failed = ev.isError; }
-                    if (canonical(ev.tool) === 'AskUserQuestion' && ASK_TIMEOUT_RE.test(body)) ev.timedOut = true;
-                }
-            }
-        }
-        else if (o.type === 'result' && typeof o.result === 'string') result = o.result;
+        const row = rowOf(line);
+        if (row === null) { run.bad++; continue; }
+        const isLeftOut = seat ? !row.parent_tool_use_id : (row.isSidechain === true && !sidechain) || row.parent_tool_use_id;
+        if (!isLeftOut) readRow(run, row);
     }
-    return { events, users, lastMessage: lastMessage || result, bad, marks };
+    const marks: Mark[] = run.marks;
+    return { events: run.events, users: run.users, lastMessage: run.lastMessage || run.result, bad: run.bad, marks };
 }
-
-const unquote = (w: string): string => (/^(["']).*\1$/s.test(w) && w.length > 1 ? w.slice(1, -1) : w);
-
-// One line cut at `&&`, `||`, `;`, `|` and `&` outside quotes; `or` says the line held a `||`.
-function cutLine(line: string): { parts: string[]; or: boolean }
-{
-    const parts: string[] = [];
-    let or = false;
-    let quote = '';
-    let from = 0;
-    for (let i = 0; i < line.length; i++)
-    {
-        const ch = line.charAt(i);
-        if (quote) { if (ch === quote) quote = ''; else if (ch === '\\' && quote === '"') i++; continue; }
-        if (ch === '\\') { i++; continue; }
-        if (ch === '"' || ch === "'") { quote = ch; continue; }
-        if (ch !== '&' && ch !== '|' && ch !== ';') continue;
-        const pair = line.charAt(i + 1) === ch && ch !== ';';
-        if (ch === '|' && pair) or = true;
-        parts.push(line.slice(from, i));
-        if (pair) i++;
-        from = i + 1;
-    }
-    parts.push(line.slice(from));
-    return { parts: parts.map((p) => p.trim()).filter(Boolean), or };
-}
-
-// The files a Bash command writes when EVERY segment of it is a heredoc write (`cat >`, `cat >>`, `tee`), a
-// `printf ... > path`, `cd <dir>` or `mkdir [-p] <dir>`. Any other segment, a `||`, an open heredoc or a path that
-// needs the shell to expand it gives none: a write joined to another command does not happen before that command's
-// own checks, so no place for its event grades both right. A path is kept as written, no cd resolved.
-export function bashWrites(command: string): { path: string; content: string }[]
-{
-    const lines = command.replace(/\r\n?/g, '\n').split('\n');
-    const writes: { path: string; content: string; tag?: string }[] = [];
-    for (let n = 0; n < lines.length; n++)
-    {
-        const cut = cutLine(lines[n] ?? '');
-        if (cut.or) return [];
-        const bodies: (typeof writes)[number][] = [];
-        for (const part of cut.parts)
-        {
-            const heredoc = HEREDOC_WRITE.exec(part);
-            const printf = heredoc ? null : printfWrite(part);
-            if (heredoc)
-            {
-                const pending = { path: unquote(String(heredoc[1])), content: '', tag: unquote(String(heredoc[2])) };
-                bodies.push(pending);
-                writes.push(pending);
-            }
-            else if (printf) writes.push(printf);
-            else if (!NEUTRAL_SEGMENT.test(part)) return [];
-        }
-        for (const body of bodies)
-        {
-            const end = lines.findIndex((l, i) => i > n && l === body.tag);
-            if (end < 0) return [];
-            body.content = lines.slice(n + 1, end).join('\n');
-            n = end;
-        }
-    }
-    return writes.every((w) => w.path && !UNEXPANDED_PATH.test(w.path)) ? writes.map(({ path: file, content }) => ({ path: file, content })) : [];
-}
-
-// `printf <args> > <path>` as one segment: ONE unquoted `>`, no `>>`, `&>` or `2>`, and a single word after it. One
-// pass over the text, quote-aware as `cutLine` is, so a long run of spaces costs time in line with its length.
-function printfWrite(part: string): { path: string; content: string } | null
-{
-    const head = PRINTF_HEAD.exec(part);
-    if (!head) return null;
-    let quote = '';
-    let at = -1;
-    for (let i = head[0].length; i < part.length; i++)
-    {
-        const ch = part.charAt(i);
-        if (quote) { if (ch === quote) quote = ''; else if (ch === '\\' && quote === '"') i++; continue; }
-        if (ch === '\\') { i++; continue; }
-        if (ch === '"' || ch === "'") { quote = ch; continue; }
-        if (ch !== '>') continue;
-        if (at >= 0) return null;
-        at = i;
-    }
-    if (at < 0 || quote) return null;
-    const before = part.charAt(at - 1);
-    if (before === '&' || (/\d/.test(before) && /\s/.test(part.charAt(at - 2)))) return null;
-    const content = part.slice(head[0].length, at).trim();
-    const target = part.slice(at + 1).trim();
-    return content && WORD_ONLY.test(target) ? { path: unquote(target), content } : null;
-}
-
-function jsonText(v: unknown): string
-{
-    try { return JSON.stringify(v) ?? ''; }
-    catch { return ''; }
-}
-
-export function strings(v: unknown, out: string[] = []): string[]
-{
-    if (typeof v === 'string') out.push(v);
-    else if (Array.isArray(v)) for (const x of v) strings(x, out);
-    else if (v && typeof v === 'object') for (const x of Object.values(v)) strings(x, out);
-    return out;
-}
-
-// The plugin route spells a server's tools `mcp__plugin_<n>_<n>__<tool>` (one plugin, one server,
-// same name); the registration route spells them bare. Both are the same tool to a grader.
-export const canonical = (name: unknown): string => String(name).replace(/^mcp__plugin_(.+?)_\1__/, 'mcp__$1__');
-export const norm = (s: unknown): string => String(s).replace(/\s+/g, ' ').trim();
-export const list = <T,>(v: T | T[] | undefined): T[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);

@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { askText, blockText, verdictOf } from '../scripts/hook-test-env.mts';
 import { repo, section } from './docs-fixture.mts';
-import { HOOKS, DISPATCH, shell, TMP, BIG, prelude, settings, git, project, PLUGIN_ROOT, run, globals, bashPayload, ledgerRows, hooksOf, r, deny, own, type RunResult } from './shell-guards-fixture.mts';
+import { HOOKS, DISPATCH, shell, TMP, BIG, prelude, git, project, PLUGIN_ROOT, run, globals, bashPayload, ledgerRows, hooksOf, r, type RunResult } from './shell-guards-fixture.mts';
 
 // ---- the dispatcher, end to end -----------------------------------------------------------------
 const ASKING = new Set(['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value', 'guard-web-command', 'guard-ungated-commit', 'guard-config-protection', 'guard-cross-project-write', 'guard-read-whole-file']);

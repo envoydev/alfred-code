@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// tools.js - the scripted half of /capture-preferences tools: the tools doc (TOOLS-PREFERENCES.md - which tools each job
+// tools-command.mts - the scripted half of /capture-preferences tools: the tools doc (TOOLS-PREFERENCES.md - which tools each job
 // uses first, what each is for, which servers stay with the main session), this machine's inventory of every tool it
 // reaches, the order each session and seat is told at its start, and the inventory's refresh on update. The doc is the
 // user's decisions and may be committed; the inventory is this machine's facts and never is. The hooks
-// (preferences-session.js) and the installer (install/docs.mts) require this file from the snapshot.
+// (preferences-session-push.mts) and the installer (scripts/install/docs-preferences.mts) load this file from the snapshot.
 //
 // Usage, from the project root:
 //   node .claude/skills/capture-preferences/scripts/tools.js lint      the doc against the adapter table and the inventory
@@ -13,31 +13,43 @@
 //   node .../tools.js order [--seat <agent file>]                      the start line the main session, or that seat, is sent
 //   node .../tools.js validate                                         the `!! tools:` rows validate prints
 //   node .../tools.js refresh                                          the inventory re-read where its registrations changed (update)
+//   node .../tools.js lsp [--changed-only]                             whether a language server covers this project, checked again (update)
+//   node .../tools.js modes [--lsp] [--memory default|docs|custom]     the memory and tool-order lines of init, configure and status
 //   --project <dir>   the project root (default: the current directory)
-import path from 'node:path';
-import * as client from './mcp-client.mts';
-import * as lsp from './lsp-coverage.mts';
-import { TOOLS_DOC } from './tools-constants.mts';
-import { readText, shown } from './tools-base.mts';
-import { findToolsDoc, lintToolsDoc, nextToolsId, readToolsDoc } from './tools-prefs-doc.mts';
-import { inventoryPath, readInventory, usableInventory, writeInventory } from './tools-registrations.mts';
-import { refreshInventory, takeInventory } from './tools-inventory.mts';
-import { toolsLine } from './tools-order.mts';
-import { checkLsp, modeLines, validateRows } from './tools-validate.mts';
 import { existsSync, realpathSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stopAll } from './mcp-client.mts';
+import { coverageLine } from './lsp-coverage-report.mts';
+import { TOOLS_DOC } from './tools-constants.mts';
+import { readText, shown } from './preferences-io.mts';
+import { nextToolsId } from './tools-doc-rules.mts';
+import { findToolsDoc, lintToolsDoc, readToolsDoc } from './tools-prefs-doc.mts';
+import { inventoryPath, readInventory, usableInventory, writeInventory } from './tools-registrations.mts';
+import { takeInventory } from './tools-inventory.mts';
+import { refreshInventory } from './tools-refresh.mts';
+import { toolsLine } from './tools-order.mts';
+import { validateRows } from './tools-validate.mts';
+import { checkLsp } from './tools-lsp-check.mts';
+import { modeLines } from './tools-mode-lines.mts';
 
 // The exports other files read, kept here so no importer changes.
-export { TOOLS_DOC, TOOLS_CAP, TOOLS_LINE_CAP, ACCOUNT_FILE_MAX_BYTES, TOOLS_FIELD, PREFS_DIR } from './tools-constants.mts';
+export { SUGGEST_LINE, TOOLS_CAP, TOOLS_FIELD, TOOLS_LINE_CAP } from './tools-constants.mts';
 export { hookEngine, readAdapters } from './tools-base.mts';
-export { readToolsDoc, parseToolsDoc, lintToolsDoc, nextToolsId } from './tools-prefs-doc.mts';
-export { inventoryPath, readInventory, writeInventory, accountFileOf, registrations, managedSettingsFile, enabledPlugins, disabledMcpjsonServers, pluginRows } from './tools-registrations.mts';
-export { classify, registrationHash, prefixOf, takeInventory, refreshInventory, secretsLines } from './tools-inventory.mts';
-export { mainReach, seatReach, startLine, orderFor, toolsLine, jobOrder } from './tools-order.mts';
+export { readToolsDoc, parseToolsDoc, lintToolsDoc } from './tools-prefs-doc.mts';
+export { nextToolsId } from './tools-doc-rules.mts';
+export { inventoryPath, readInventory, writeInventory, accountFileOf, registrations, managedSettingsFile, enabledPlugins, disabledMcpjsonServers } from './tools-registrations.mts';
+export { classify, registrationHash, prefixOf } from './tools-classify.mts';
+export { takeInventory, secretsLines } from './tools-inventory.mts';
+export { refreshInventory } from './tools-refresh.mts';
+export { seatReach } from './tools-ranks.mts';
+export { mainReach, startLine, orderFor, toolsLine, jobOrder } from './tools-order.mts';
 export { memoryMode, memoryOffIn } from './tools-memory.mts';
 export { memoryPlanLines, memoryStartLine } from './tools-docs-memory.mts';
-export { SUGGEST_LINE, wantsSuggest, markSuggested, suggestOnce } from './tools-suggest.mts';
-export { modeLines, pluginAgentFile, validateRows } from './tools-validate.mts';
+export { wantsSuggest, markSuggested, suggestOnce } from './tools-suggest.mts';
+export { pluginAgentFile } from './tools-agent-file.mts';
+export { modeLines } from './tools-mode-lines.mts';
+export { validateRows } from './tools-validate.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./tools.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -48,10 +60,9 @@ function lintCommand(projectRoot: string): number
 {
     const found = findToolsDoc(projectRoot);
     if (found && found.skipped) { console.log(`tools: ${found.rel} is ${found.why} - not read; the stack's defaults apply`); return 1; }
-    const doc = found;
-    if (!doc) { console.log(`tools: no ${TOOLS_DOC} - the stack's defaults apply`); return 0; }
-    const { problems, notes } = lintToolsDoc(doc.text, { inventory: usableInventory(readInventory(projectRoot)) });
-    for (const p of problems) console.log(`${doc.rel}: ${p}`);
+    if (!found) { console.log(`tools: no ${TOOLS_DOC} - the stack's defaults apply`); return 0; }
+    const { problems, notes } = lintToolsDoc(found.text, { inventory: usableInventory(readInventory(projectRoot)) });
+    for (const p of problems) console.log(`${found.rel}: ${p}`);
     for (const n of notes) console.log(`note: ${n}`);
     console.log(problems.length ? `tools: ${problems.length} problem(s)` : 'tools: ok');
     return problems.length ? 1 : 0;
@@ -109,7 +120,7 @@ function main(argv: string[]): number | Promise<number>
     {
         // --changed-only: the installer's call, quiet on a re-run that found what the last one did.
         const { result, changed } = checkLsp(projectRoot);
-        if (result && (changed || !rest.includes('--changed-only'))) console.log(lsp.coverageLine(result));
+        if (result && (changed || !rest.includes('--changed-only'))) console.log(coverageLine(result));
         return 0;
     }
     if (cmd === 'validate')
@@ -131,7 +142,7 @@ if (IS_MAIN)
 {
     // A refresh the update stops at its cap, or a capture the user interrupts, takes the servers it is listing with it -
     // each leads a process group of its own - then dies of the signal as it would have.
-    for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { client.stopAll(); process.kill(process.pid, signal); });
+    for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { stopAll(); process.kill(process.pid, signal); });
     // A rejection here is a bug, not an outcome: Node's own report of it, with its stack, is the message and the exit 1.
     void Promise.resolve(main(process.argv.slice(2))).then((code) => { process.exitCode = code; });
 }

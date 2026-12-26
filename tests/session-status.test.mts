@@ -9,6 +9,7 @@ import { spawnSync, execFileSync, type ExecFileSyncOptions } from 'node:child_pr
 import * as LAYOUT from '../stack/hooks/layout.mts';
 import * as planStatus from '../stack/hooks/plan-status-command.mts';
 import * as sessionStatus from '../stack/hooks/session-status.mts';
+import { ensureExcluded } from './status-exclude-fixture.mts';
 import { isolateHookSuite, scrubbed, strayRoots, statusAccount } from '../scripts/hook-test-env.mts';
 const SUITE = isolateHookSuite();
 
@@ -632,7 +633,7 @@ test('a control character in the base\'s path writes no exclude line', { skip: p
     const exclude = path.join(root, '.git', 'info', 'exclude');
     const before = fs.readFileSync(exclude, 'utf8');
     // the deadline pinned, as every other call here: a loaded runner past 8 s of uptime would read 'late' (2026-11-19)
-    assert.deepStrictEqual(S().ensureExcluded([odd], { env: {}, uptime: () => 0 }), ['skipped']);
+    assert.deepStrictEqual(ensureExcluded([odd], { env: {}, uptime: () => 0 }), ['skipped']);
     assert.strictEqual(fs.readFileSync(exclude, 'utf8'), before, 'no line, so no `*` pattern');
     const env = { CLAUDE_PROJECT_DIR: odd, CLAUDE_CONFIG_DIR: ACCOUNT };
     assert.strictEqual(S().writeStatus({ session_id: 's1', cwd: odd }, {}, { when: 'always', deps: { env } }), 'skipped', 'and no file the exclude cannot cover');
@@ -733,11 +734,11 @@ test('one spawn per common dir, none past the deadline', () =>
         const exclude = path.join(root, '.git', 'info', 'exclude');
         const before = fs.readFileSync(exclude, 'utf8');
         let spawns = 0;
-        const late = S().ensureExcluded([root, ...wts], { env: {}, uptime: () => 9000, exec: (cmd: string, argv: string[], opts: ExecFileSyncOptions) => { spawns++; return execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS }); } });
+        const late = ensureExcluded([root, ...wts], { env: {}, uptime: () => 9000, exec: (cmd: string, argv: string[], opts: ExecFileSyncOptions) => { spawns++; return execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS }); } });
         assert.deepStrictEqual(late, ['late', 'late', 'late']);
         assert.strictEqual(spawns, 0, 'no spawn past the deadline');
         assert.strictEqual(fs.readFileSync(exclude, 'utf8'), before, 'the exclude file untouched');
-        const got = S().ensureExcluded([root, ...wts], { env: {}, uptime: () => 0, exec: (cmd: string, argv: string[], opts: ExecFileSyncOptions) => { spawns++; return execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS }); } });
+        const got = ensureExcluded([root, ...wts], { env: {}, uptime: () => 0, exec: (cmd: string, argv: string[], opts: ExecFileSyncOptions) => { spawns++; return execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS }); } });
         assert.deepStrictEqual(got, ['added', 'present', 'present']);
         assert.strictEqual(spawns, 1, 'one spawn for the main checkout and its two worktrees');
         const text = fs.readFileSync(exclude, 'utf8');
@@ -780,7 +781,7 @@ test('removeStatus takes back the status files and the exclude lines this projec
     legacyStray(root, root, 's1');
     legacyStray(root, sub, 's1');
     // the check adds the stray sub's pair and the other project's (root's line is the user's own)
-    assert.deepStrictEqual(S().ensureExcluded([root, sub, other], { env: {}, uptime: fast }), ['present', 'added', 'added']);
+    assert.deepStrictEqual(ensureExcluded([root, sub, other], { env: {}, uptime: fast }), ['present', 'added', 'added']);
     // another project's pair is one in use: its status folder is there (E-batch SYS-03 sweeps a pair whose folder is gone)
     fs.mkdirSync(path.join(other, '.claude', 'session-inspector', 'status'), { recursive: true });
     fs.writeFileSync(path.join(root, '.claude', 'session-inspector', 'HANDOFF.md'), '# handoff\n');
@@ -1397,7 +1398,7 @@ test('the sweep: the root\'s age bound is 25 hours, kept below it, removed at it
     }
 });
 
-test('the sweep: the exclude deadline is the strict > of ensureExcluded, and a group not reached stays listed', () =>
+test('the sweep: the exclude deadline is a strict >, and a group not reached stays listed', () =>
 {
     for (const [uptime, spawns] of [[7999, true], [8000, true], [8001, false]] as const)
     {

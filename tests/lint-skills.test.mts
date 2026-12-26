@@ -97,8 +97,9 @@ test('lint-skills.mts: the environment-catalog check and the suggests-edge check
     assert.ok(envCatalogHeader, 'the environment-catalog check header must still be findable by its own text');
     assert.strictEqual(envCatalogHeader[1], '58', 'the environment-catalog check must keep its own id, 58, not 27');
 
-    const suggestsRationale = /\/\/ (\d+)\. No artifact may put a skill into a project's install by NAMING it\./.exec(src);
-    const suggestsCallSite = /\/\/ (\d+)\. No install edge from a name: the removed `suggests:` frontmatter must not return\./.exec(src);
+    const sweep = (file: string): string => fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'lint-cite-sweep', file), 'utf8');
+    const suggestsRationale = /\/\/ (\d+)\. No artifact may put a skill into a project's install by NAMING it\./.exec(sweep('suggestion-edges.mts'));
+    const suggestsCallSite = /\/\/ (\d+)\. No install edge from a name: the removed `suggests:` frontmatter must not return\./.exec(sweep('effects.mts'));
     assert.ok(suggestsRationale && suggestsCallSite, 'the suggests-edge check must keep both its rationale and call-site headers');
     assert.strictEqual(suggestsRationale[1], '27');
     assert.strictEqual(suggestsCallSite[1], '27');
@@ -405,7 +406,9 @@ test('check 29: the capabilities usage policy carries a stamp that matches its o
         .update(lines.slice(start + 2, end).join('\n').trim()).digest('hex').slice(0, 8);
     assert.strictEqual(declared, actual, 'the shipped rev is the block\'s own hash - bump it when the policy moves');
     // and the preflight both validate and update read must look for the same token, or the comparison finds nothing
-    const pre = ((p) => [p, p.replace(/\.js$/, '-command.mts'), p.replace(/\.js$/, '-new.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(paths.ROOT, 'scripts', 'update-preflight.js'));
+    const preflight = path.join(paths.ROOT, 'scripts', 'update-preflight');
+    const parts = fs.readdirSync(preflight).sort().map((name) => path.join(preflight, name));
+    const pre = [`${preflight}.js`, `${preflight}-command.mts`, ...parts].map((p) => fs.readFileSync(p, 'utf8')).join('\n');
     assert.ok(pre.includes('/policy-rev: ([0-9a-f]+)/'), 'the preflight reads the token this lint maintains');
     const val = fs.readFileSync(path.join(paths.ROOT, 'setup-plugin', 'commands', 'validate.md'), 'utf8');
     assert.match(val, /The preflight's `policy-rev:` row is the one comparison/, 'validate reads that row');
@@ -1589,7 +1592,7 @@ test('check 74: a stray .variables string fails; ctx.cache.variables and the con
     assert.strictEqual(of('scripts/install/x.mts', "const f = '.variables';\n").length, 1);
     assert.strictEqual(of('scripts/install/x.mts', '// reads the .variables file\n').length, 1);
     assert.strictEqual(of('scripts/install/x.mts', 'const re = /^!\\/\\.variables$/m;\n').length, 1);
-    assert.deepStrictEqual(of('scripts/collect-stores-context.mts', 'if (ctx.cache.variables) return;\n'), []);
+    assert.deepStrictEqual(of('scripts/collect-stores/context.mts', 'if (ctx.cache.variables) return;\n'), []);
     assert.deepStrictEqual(of('stack/hooks/layout-variables-json.mts', "export const OLD_VARIABLES_FILE = '.variables';\n"), []);
     assert.deepStrictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_LEDGER = '.variables';\n"), [], 'the standalone ledger label is exempt');
     assert.strictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n").length, 1, 'a backup literal outside its homes is judged');
@@ -1618,7 +1621,7 @@ test('check 74: each exemption holds only in its home file and full line shape',
     assert.strictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_FILE = '.variables';\n").length, 1, 'stamp-ledger holds the ledger label only');
     assert.strictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_LEDGER = '.variables'; x('.variables');\n").length, 1, 'the full line shape');
     assert.strictEqual(of(home, "export const OLD_VARIABLES_FILE == '.variables';\n").length, 1, 'a comparison is no definition');
-    assert.strictEqual(of('scripts/install/x.mts', "const OLD_VARIABLES_NAME = /(^|[^\\w.])\\.variables\\b/;\n").length, 1, 'the own-pattern lines belong to checks-4.mts');
+    assert.strictEqual(of('scripts/install/x.mts', "const OLD_VARIABLES_NAME = /(^|[^\\w.])\\.variables\\b/;\n").length, 1, 'the own-pattern lines belong to constants-patterns.mts');
     assert.strictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n").length, 1, 'the backup literal is judged away from its homes');
     const entries = "export const ROOT_ENTRIES = Object.freeze(['docs', VARIABLES_FILE, OLD_VARIABLES_FILE, '.variables.bak', 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);\n";
     assert.strictEqual(of('stack/mcp/data-root.mts', entries).length, 1, 'data-root.mts has no home exemption: it reads BACKUP_NAME');
@@ -1648,10 +1651,13 @@ test('check 74: a backup name hides nothing on a code line, and a comment line m
     assert.strictEqual(of('  /** the .variables.bak name */\n'), 0, 'a doc comment opener is a comment');
 });
 
-test('check 74: checks-4.mts holds no exemption - its own source lints clean and any stray name there is judged', () => {
-    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts/lint-skills/checks-4.mts'), 'utf8');
-    assert.deepStrictEqual(lintOldVariablesName([{ file: 'scripts/lint-skills/checks-4.mts', text: src }]), [], 'no line of the check spells the old name');
-    const of = (text: string) => lintOldVariablesName([{ file: 'scripts/lint-skills/checks-4.mts', text }]).length;
+test('check 74: its own two files hold no exemption - their source lints clean and any stray name there is judged', () => {
+    for (const file of ['scripts/lint-skills/constants-patterns.mts', 'scripts/lint-skills/retired-variables.mts'])
+    {
+        const src = fs.readFileSync(path.join(import.meta.dirname, '..', file), 'utf8');
+        assert.deepStrictEqual(lintOldVariablesName([{ file, text: src }]), [], `no line of ${file} spells the old name`);
+    }
+    const of = (text: string) => lintOldVariablesName([{ file: 'scripts/lint-skills/constants-patterns.mts', text }]).length;
     assert.strictEqual(of("const f = '.variables';\n"), 1, 'any line there is judged');
     assert.strictEqual(of("const OLD_VARIABLES_NAME = /x/; const f = '.variables';\n"), 1, 'a line that starts like an own line is judged');
     assert.strictEqual(of("const OLD_VARIABLES_BACKUP = /x/; const f = '.variables';\n"), 1);

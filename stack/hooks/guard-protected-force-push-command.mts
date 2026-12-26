@@ -31,10 +31,10 @@ import fs, { existsSync, realpathSync } from 'fs';
 import path from 'path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { PROTECTED } from './guard-protected-force-push-refs.mts';
+import { PROTECTED } from './guard-protected-force-push-constants.mts';
+import { repoReads, resetAsked, shellWrites } from './guard-protected-force-push-git.mts';
+import { protectedPushRoute } from './guard-protected-force-push-judge.mts';
 import type { Payload } from './guard-protected-force-push-types.mts';
-import { resetAsked, shellWrites } from './guard-protected-force-push-git.mts';
-import { isProtectedForcePush } from './guard-protected-force-push-judge.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-protected-force-push.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -179,7 +179,7 @@ function main()
     const command = String(payload?.tool_input?.command ?? '');
     if (!shellWrites) askUnread(command, PUSH_HARM);
     const cwd = payload?.cwd ?? process.cwd();
-    const route = isProtectedForcePush(command, cwd);
+    const route = protectedPushRoute(command, cwd, shellWrites, repoReads);
     if (!route)
     {
         process.exit(0);

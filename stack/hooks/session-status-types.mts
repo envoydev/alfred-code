@@ -1,4 +1,4 @@
-import { type ExecFileSyncOptionsWithStringEncoding } from 'child_process';
+import { type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
 
 export type Env = NodeJS.ProcessEnv;
 export type Payload = Record<string, unknown>;
@@ -99,11 +99,37 @@ export interface StatusFile
 }
 export interface Fields { autoRun?: unknown; scorer?: unknown; handoffPrompt?: unknown; entry?: HistoryEntry | null | undefined; plan?: unknown }
 export interface WriteOptions { when?: string; deps?: DepsInput | null; gate?: Gate | undefined; on?: unknown }
+// One write: the payload, the file and what it holds, the fields so far and the gate. `upgrade`: the file is from before the
+// `plan` key.
+export interface Writing
+{
+  p: Payload;
+  d: Deps;
+  root: string | null;
+  id: string;
+  file: string;
+  current: StatusFile | null;
+  upgrade: boolean;
+  fields: Fields;
+  gate: Gate | undefined;
+}
 export interface RemoveOptions { except?: string; rootMinAgeMs?: number }
 export interface RemoveResult { files: number; folders: string[]; lines: number; bases?: number; late?: number }
 export interface ModesSource { autoRun?: unknown; scorer?: unknown; autoCompact?: unknown; guardLevel?: unknown }
-export interface StatusItem { i: number; base: string; top: string }
+// The bases of one git common dir, by their keys: the lines to drop from its exclude file and the ones a base still needs.
 export interface ExcludeGroup { top: string; drop: Set<string>; keep: Set<string>; bases: string[] }
+// One run of removeStatus: what it was asked, the clock it reads and what it took so far.
+export interface Removal
+{
+  d: Deps;
+  L: Layout;
+  root: string;
+  sweeping: boolean;
+  except: string | null;
+  minAge: number;
+  uptime: () => number;
+  out: RemoveResult;
+}
 // `managedFile` replaces the whole managed tier with that file and its drop-ins (a test's seam). `policy` also reads the
 // MDM domain and the registry, which start a process: the installer asks for it, while a hook's gate keeps to files.
 export type ManagedOptions = { managedFile?: string | undefined; policy?: boolean | undefined };

@@ -2,14 +2,14 @@
 import type { Env, Migrations, Log, CatalogRow, Decision, DocsPathStep, Chain, Landing, HooksOffMergeInputs } from './settings-types.mts';
 import { mergeHooksOff } from './hooks-off-merge.mts';
 import { csvEntryKey, addCsvEntry } from './settings-csv.mts';
-export { csvEntryKey, addCsvEntry } from './settings-csv.mts';
-import { BY_STACK_KEY, HOOKS_OFF_KEY, REMOVED_LINE } from './hooks-off-constants.mts';
+import { RENAME_CHAIN_MAX, STACK_KEY_PREFIX } from './settings-env-constants.mts';
+import { BY_STACK_KEY, REMOVED_LINE } from './hooks-off-constants.mts';
 import type { FileState } from './hooks-off-types.mts';
 import { AGENTS_KEY, AGENTS_VALUES, shownAgents } from '../../stack/hooks/layout-variables.mts';
 import { AGENTS_MINE_REMOVE } from './agents-mine.mts';
 import { keptMineLine } from './variables.mts';
+import { HOOKS_OFF_KEY } from '../../stack/hooks/layout-variables-constants.mts';
 
-const RENAME_CHAIN_MAX = 8;
 // The name a key ends on after every rename in `renameTo`.
 export function finalName(renameTo: Map<string, string>, key: string): string
 {
@@ -40,9 +40,7 @@ export function renameEnv(env: Env, migrations: Migrations, log: Log, label: str
 }
 
 // The env keys the stack owns - what R99 reads from and writes to settings.local.json.
-export const isStackKey = (key: string): boolean => key.startsWith('ALFRED_CODE_');
-// The key `--seats-route` writes (alfred-code-command.mts, plugins-command.mts pluginRoutes reads it).
-export const ROUTE_KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
+export const isStackKey = (key: string): boolean => key.startsWith(STACK_KEY_PREFIX);
 
 // Steps 2 and 3 of the env pass, in place, over the keys `only` admits. `stackWrote(label, key, value)` answers from the
 // install ledger whether the stack wrote that value there; with none given (no ledger) the value match alone decides.
@@ -120,12 +118,12 @@ function foldEnv(env: Env, migrations: Migrations, log: Log, label: string, { ba
 // hook or part is re-spelled in place. True when the list changed.
 export function respellHooksOff(env: Env, renamedHooks: Record<string, string>, log: Log, label: string): boolean
 {
-    const was = env.ALFRED_CODE_HOOKS_OFF;
+    const was = env[HOOKS_OFF_KEY];
     if (typeof was !== 'string' || !was.trim()) return false;
     const now = was.split(',').map((h) => { const bare = csvEntryKey(h); return Object.hasOwn(renamedHooks, bare) ? renamedHooks[bare] : h; }).join(',');
     if (now === was) return false;
-    env.ALFRED_CODE_HOOKS_OFF = now;
-    log(`  ${label} env: ALFRED_CODE_HOOKS_OFF = ${now} (a renamed hook re-spelled)`);
+    env[HOOKS_OFF_KEY] = now;
+    log(`  ${label} env: ${HOOKS_OFF_KEY} = ${now} (a renamed hook re-spelled)`);
     return true;
 }
 
@@ -192,7 +190,7 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
     if (held)
     {
         renameEnv(held, migrations, log, overlayLabel);
-        foldEnv(held, migrations, log, overlayLabel, { baseCsv: env.ALFRED_CODE_HOOKS_OFF ?? beneath.ALFRED_CODE_HOOKS_OFF ?? '' });
+        foldEnv(held, migrations, log, overlayLabel, { baseCsv: env[HOOKS_OFF_KEY] ?? beneath[HOOKS_OFF_KEY] ?? '' });
         offWithTiers(held, migrations, log, overlayLabel, { only: isStackKey, stackWrote });
         retireAndReseed(held, migrations, log, overlayLabel, isStackKey, stackWrote);
     }
@@ -236,6 +234,15 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
         return true;
     };
 
+    // A flag's answer, written over a value already there, in the file `at` names for its key; the line names the old value.
+    const decide = (key: string, value: string, why: string): void =>
+    {
+        const { into, lab, mine } = at(key);
+        const old = into[key];
+        if (old !== value) { into[key] = value; if (mine) changed = true; }
+        log(`  ${lab} env: ${key} ${old === undefined ? 'absent' : `'${old}'`} -> '${value}' (${why}${old === value ? ', unchanged' : ''})`);
+    };
+
     // 3d. COMPACT INSTEAD OF A FRESH SESSION (`--auto-compact on|off`, setup's screen-B answer): `on` writes `1` over a
     // value already there, `off` takes the key out (a `1` included) - nothing seeds it since mode commands v2, and the mode
     // file's own key is writeModes's (modes.mts refresh).
@@ -247,35 +254,17 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
         log(`  ${lab} env: ALFRED_CODE_AUTO_COMPACT ${old === undefined ? 'absent, unchanged' : `'${old}' removed`} (--auto-compact off)`);
     }
     else if (autoCompact && autoCompact.value && !fromChain('ALFRED_CODE_AUTO_COMPACT', 'auto-compact', autoCompact.value))
-    {
-        const { into, lab, mine } = at('ALFRED_CODE_AUTO_COMPACT');
-        const old = into.ALFRED_CODE_AUTO_COMPACT;
-        if (old !== autoCompact.value) { into.ALFRED_CODE_AUTO_COMPACT = autoCompact.value; if (mine) changed = true; }
-        log(`  ${lab} env: ALFRED_CODE_AUTO_COMPACT ${old === undefined ? 'absent' : `'${old}'`} -> '${autoCompact.value}'`
-            + ` (--auto-compact${old === autoCompact.value ? ', unchanged' : ''})`);
-    }
+        decide('ALFRED_CODE_AUTO_COMPACT', autoCompact.value, '--auto-compact');
 
     // 3e. WHICH MEMORY (`--memory default|docs|custom`, init's and configure's answer), written over a value already there like
     // 3d; without the flag the absent-only seed below writes `default`. writeSettings' memory pass reads the value this leaves.
     if (memory && memory.value && !fromChain('ALFRED_CODE_MEMORY', 'memory', memory.value))
-    {
-        const { into, lab, mine } = at('ALFRED_CODE_MEMORY');
-        const old = into.ALFRED_CODE_MEMORY;
-        if (old !== memory.value) { into.ALFRED_CODE_MEMORY = memory.value; if (mine) changed = true; }
-        log(`  ${lab} env: ALFRED_CODE_MEMORY ${old === undefined ? 'absent' : `'${old}'`} -> '${memory.value}'`
-            + ` (--memory${old === memory.value ? ', unchanged' : ''})`);
-    }
+        decide('ALFRED_CODE_MEMORY', memory.value, '--memory');
 
     // 3f. WHICH AGENTS (`--agents claude|cursor|claude,cursor`, the guided commands' answer), written over a value already there like
     // 3e; the catalog row seeds nothing, so without the flag an absent key stays absent and reads both.
     if (agents && agents.value && !fromChain('ALFRED_CODE_AGENTS', 'agents', agents.value))
-    {
-        const { into, lab, mine } = at('ALFRED_CODE_AGENTS');
-        const old = into.ALFRED_CODE_AGENTS;
-        if (old !== agents.value) { into.ALFRED_CODE_AGENTS = agents.value; if (mine) changed = true; }
-        log(`  ${lab} env: ALFRED_CODE_AGENTS ${old === undefined ? 'absent' : `'${old}'`} -> '${agents.value}'`
-            + ` (--agents${old === agents.value ? ', unchanged' : ''})`);
-    }
+        decide('ALFRED_CODE_AGENTS', agents.value, '--agents');
 
     // 3g. ONE DEVELOPER'S OWN CHOICE (`--agents-mine`, a team project): into the overlay where the run set one aside (project and
     // user scope), else this file - settings.local.json at local scope. `team` takes out one of the three literals alone.
@@ -312,7 +301,7 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
         if (seeds && !seeds(row.key)) continue;
         if (row.key === 'ALFRED_CODE_MEMORY' && memory && memory.value && !heldHere(row.key)) continue;                  // decided above
         if (row.key === 'ALFRED_CODE_DOCS_VERSIONING') continue;   // a decision, below
-        if (row.key === 'ALFRED_CODE_HOOKS_OFF') continue;         // answered-wins, below
+        if (row.key === HOOKS_OFF_KEY) continue;         // answered-wins, below
         if (present(row.key)) continue;
         env[row.key] = row.default;
         changed = true;
@@ -322,13 +311,7 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
     // The docs versioning DECISION. `--docs-versioning` writes over a value already there; without
     // it the caller's seed rule answers, and only when the key is absent.
     if (docsVersioning && docsVersioning.value)
-    {
-        const { into, lab, mine } = at('ALFRED_CODE_DOCS_VERSIONING');
-        const old = into.ALFRED_CODE_DOCS_VERSIONING;
-        if (old !== docsVersioning.value) { into.ALFRED_CODE_DOCS_VERSIONING = docsVersioning.value; if (mine) changed = true; }
-        log(`  ${lab} env: ALFRED_CODE_DOCS_VERSIONING ${old === undefined ? 'absent' : `'${old}'`} -> '${docsVersioning.value}'`
-            + ` (${docsVersioning.why || '--docs-versioning'}${old === docsVersioning.value ? ', unchanged' : ''})`);
-    }
+        decide('ALFRED_CODE_DOCS_VERSIONING', docsVersioning.value, docsVersioning.why || '--docs-versioning');
     // A project outside any git repository seeds none (`noRepo`): the installer reads its docs versioning as `local` from the layout, and only a chosen value chains to a child.
     // D3: a linked child seeds the key only for a firm answer the workspace's value does not give (`chain` is that value);
     // otherwise the chain answers it, and the stack's seed would only shadow a later change at the workspace.
@@ -349,16 +332,16 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
     }
     else if (hooksAnswered)
     {
-        const { into, lab, mine } = at('ALFRED_CODE_HOOKS_OFF');
+        const { into, lab, mine } = at(HOOKS_OFF_KEY);
         // The stored list is the one that applies: this file's, else the one beneath (a user's off-list an older release
         // left in settings.json stays there, changed since) - an answer equal to it writes no shadowing copy.
-        const own = Object.hasOwn(into, 'ALFRED_CODE_HOOKS_OFF');
-        const stored = own ? into.ALFRED_CODE_HOOKS_OFF : beneath.ALFRED_CODE_HOOKS_OFF;
+        const own = Object.hasOwn(into, HOOKS_OFF_KEY);
+        const stored = own ? into[HOOKS_OFF_KEY] : beneath[HOOKS_OFF_KEY];
         const parts = String(stored || '').split(',').map((x) => x.trim()).filter((x) => x.indexOf(':') > 0).map((x) => renamedHooks[csvEntryKey(x)] || x);
         const off = parts.reduce(addCsvEntry, (hooksOff || []).join(','));
         if (!own && typeof stored === 'string' && stored === off) { /* applies already from the file beneath */ }
-        else if (into.ALFRED_CODE_HOOKS_OFF !== off)
-        { into.ALFRED_CODE_HOOKS_OFF = off; if (mine) changed = true; log(`  ${lab} env: ALFRED_CODE_HOOKS_OFF = ${off || '(empty - every hook runs)'}`); }
+        else if (into[HOOKS_OFF_KEY] !== off)
+        { into[HOOKS_OFF_KEY] = off; if (mine) changed = true; log(`  ${lab} env: ${HOOKS_OFF_KEY} = ${off || '(empty - every hook runs)'}`); }
     }
     else
     {
@@ -366,11 +349,11 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
         // in each file that holds it, or the prelude no longer matches it and the hook the user switched off runs again.
         for (const [into, lab, mine] of files)
             if (respellHooksOff(into, renamedHooks, log, lab) && mine) changed = true;
-        if (!present('ALFRED_CODE_HOOKS_OFF'))
+        if (!present(HOOKS_OFF_KEY))
         {
-            env.ALFRED_CODE_HOOKS_OFF = '';
+            env[HOOKS_OFF_KEY] = '';
             changed = true;
-            log(`  ${label} env: ALFRED_CODE_HOOKS_OFF seeded (empty - every hook runs)`);
+            log(`  ${label} env: ${HOOKS_OFF_KEY} seeded (empty - every hook runs)`);
         }
     }
 

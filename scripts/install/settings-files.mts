@@ -3,15 +3,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { formatOf, parseJson, stringifyLike } from './json-file.mts';
 import { valueHash } from './stamp-command.mts';
-import * as settingsKeys from './settings-keys.mts';
+import { stateOfRow } from './settings-key-rows.mts';
+import { KEY_PATH, MEMBER_PATH } from './settings-keys-constants.mts';
 import type { Rows, Log, Report, Settings, SettingsRead } from './settings-types.mts';
-import { MEMBER_PATH, arrayAt, dropEmptyArray, plain } from './settings-shape.mts';
+import { arrayAt, dropEmptyArray } from './settings-shape.mts';
+import { isPlainObject } from '../core/values.mts';
 
 // The settings files this process wrote, by resolved path: the end-of-run check of an emptied .claude/settings.json asks
 // whether this run changed the file (`dropEmptySharedSettings`).
-export const WRITTEN = new Set();
+export const WRITTEN = new Set<string>();
 // Each installer run starts with an empty record: a second run in the same process is not the first one's writes.
-export const beginRun = () => WRITTEN.clear();
+export const beginRun = (): void => WRITTEN.clear();
+// Every write of a settings file goes through here, so the record above holds it.
 export function putFile(file: string, text: string): void
 {
     fs.writeFileSync(file, text);
@@ -72,14 +75,14 @@ export function carryMemberRows({ claudeDir, priorSettings = {}, workspaceRows }
     for (const [name, keys] of Object.entries(priorSettings || {}))
     {
         if (name === 'settings.local.json' && workspaceRows) continue;
-        const members = Object.entries(keys || {}).filter(([row]) => MEMBER_PATH.test(row) || settingsKeys.KEY_PATH.test(row));
+        const members = Object.entries(keys || {}).filter(([row]) => MEMBER_PATH.test(row) || KEY_PATH.test(row));
         if (!members.length) continue;
         let data: Settings;
         try { ({ data } = readSettings(path.join(claudeDir, name))); }
         catch { out[name] = Object.fromEntries(members); continue; }
         const kept = members.filter(([row, hash]) =>
         {
-            if (settingsKeys.KEY_PATH.test(row)) return settingsKeys.stateOfRow(data, row, hash) === 'ours';
+            if (KEY_PATH.test(row)) return stateOfRow(data, row, hash) === 'ours';
             const arrayPath = MEMBER_PATH.exec(row)?.[1];
             if (arrayPath === undefined) return false;
             const { list } = arrayAt(data, arrayPath);
@@ -107,6 +110,7 @@ export class SettingsError extends Error
     }
 }
 
+// One settings file, parsed: `{}` where there is none or it is empty, else a SettingsError the caller names.
 export function readSettings(file: string): SettingsRead
 {
     if (!fs.existsSync(file)) return { data: {}, existed: false, text: null };
@@ -134,16 +138,16 @@ export function readSettings(file: string): SettingsRead
 function hooksShapeError(hooks: unknown): string
 {
     if (hooks === undefined || hooks === null) return '';
-    if (!plain(hooks)) return 'hooks is not an object';
+    if (!isPlainObject(hooks)) return 'hooks is not an object';
     for (const [event, groups] of Object.entries(hooks))
     {
         if (!Array.isArray(groups)) return `hooks.${event} is not a list`;
         for (const [i, group] of groups.entries())
         {
-            if (!plain(group)) return `hooks.${event}[${i}] is not an object`;
+            if (!isPlainObject(group)) return `hooks.${event}[${i}] is not an object`;
             if (group.hooks === undefined) continue;
             if (!Array.isArray(group.hooks)) return `hooks.${event}[${i}].hooks is not a list`;
-            const j = group.hooks.findIndex((h: unknown) => !plain(h));
+            const j = group.hooks.findIndex((h: unknown) => !isPlainObject(h));
             if (j >= 0) return `hooks.${event}[${i}].hooks[${j}] is not an object`;
         }
     }

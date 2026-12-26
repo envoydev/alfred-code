@@ -9,25 +9,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-
-export const FILE = path.join('meta', 'skill-headings.json');
+import { frontmatterOf } from '../core/frontmatter.mts';
+import { FILE, GONE } from './skill-headings-constants.mts';
 
 // `name\ndescription` from a SKILL.md's frontmatter, each value as written (quotes kept, trailing blanks dropped);
 // null when the file has no frontmatter or no name.
 export function headingOf(text: unknown): string | null
 {
-    const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text));
-    if (!front) return null;
-    const key = (k: string): string => (((new RegExp(`^${k}:[ \\t]*(.*)$`, 'm').exec(front[1] ?? '')) || [])[1] || '').trimEnd();
+    const front = frontmatterOf(text);
+    const key = (k: string): string => (new RegExp(`^${k}:[ \\t]*(.*)$`, 'm').exec(front)?.[1] ?? '').trimEnd();
     const name = key('name');
     return name ? `${name}\n${key('description')}` : null;
 }
 
 export const headingHash = (heading: string): string => crypto.createHash('sha256').update(heading).digest('hex').slice(0, 16);
-
-// The key the headings of the names no longer shipped sit under - skills and seats in one list, since a heading carries
-// its own name. No folder or seat can be named ''.
-export const GONE = '';
 
 // name -> Set of past heading hashes, from the source's shipped file; an empty map when it is absent or unreadable
 // (an older source: the current-heading test still runs).

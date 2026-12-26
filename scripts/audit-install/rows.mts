@@ -4,8 +4,9 @@ import { SECRET_SHAPE, PEM_PRIVATE } from '../credential-shapes.mts';
 import { launchedPackage, isPinned } from './launch.mts';
 import { CELL_PIPE, COMMAND_HOOK, DEFAULT_ROOT, ESCAPED_PIPE, FLAG, JSON_INDENT, MCP_FILE, NOTHING_TO_REPORT, SEVERITY, SPLICES_INPUT, TABLE_HEAD, UNPINNED_OK, WIDE_SHELL } from './constants.mts';
 import type { AuditArgs, JsonObject, Row, StaleMemoryFile } from './types.mts';
+import { isPlainObject } from '../core/values.mts';
+import { relPosix } from '../core/paths.mts';
 
-export const isJsonObject = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
 // Object.entries and Object.values of anything else give no entry a row is built from.
 const entriesOf = (value: unknown): object => (typeof value === 'object' && value !== null ? value : {});
 
@@ -17,7 +18,7 @@ export function mcpRows(mcp: JsonObject | null): Row[]
     for (const [name, entry] of Object.entries(entriesOf(mcp && mcp.mcpServers)))
     {
         if (UNPINNED_OK.has(name)) continue;
-        const server = isJsonObject(entry) ? entry : {};
+        const server = isPlainObject(entry) ? entry : {};
         if (server.args !== undefined && !Array.isArray(server.args))
         {
             rows.push({ severity: SEVERITY.medium, where: MCP_FILE, finding: `${MCP_FILE}: mcp server ${name} has an unreadable shape (args is not a list)`, fix: 'repair the entry by hand' });
@@ -34,7 +35,7 @@ export function mcpRows(mcp: JsonObject | null): Row[]
 export function settingsRows(rel: string, settings: JsonObject): Row[]
 {
     const rows: Row[] = [];
-    const allow = isJsonObject(settings.permissions) ? settings.permissions.allow : undefined;
+    const allow = isPlainObject(settings.permissions) ? settings.permissions.allow : undefined;
     if (allow && !Array.isArray(allow))
         rows.push({ severity: SEVERITY.medium, where: rel, finding: `${rel}: permissions.allow has an unreadable shape (not a list)`, fix: 'repair the entry by hand' });
     for (const grant of Array.isArray(allow) ? allow : [])
@@ -46,7 +47,7 @@ export function settingsRows(rel: string, settings: JsonObject): Row[]
     {
         for (const group of Array.isArray(groups) ? groups : [])
         {
-            const hooks: unknown = isJsonObject(group) ? group.hooks : undefined;
+            const hooks: unknown = isPlainObject(group) ? group.hooks : undefined;
             if (hooks !== undefined && !Array.isArray(hooks))
             {
                 rows.push({ severity: SEVERITY.medium, where: rel, finding: `${rel}: a hook group has an unreadable shape (hooks is not a list)`, fix: 'repair the wiring by hand' });
@@ -59,7 +60,7 @@ export function settingsRows(rel: string, settings: JsonObject): Row[]
                     rows.push({ severity: SEVERITY.medium, where: rel, finding: `${rel}: a hook entry has an unreadable shape (not an object)`, fix: 'repair the wiring by hand' });
                     continue;
                 }
-                if (!isJsonObject(entry) || entry.type !== COMMAND_HOOK) continue;
+                if (!isPlainObject(entry) || entry.type !== COMMAND_HOOK) continue;
                 if (!entry.timeout)
                     rows.push({ severity: SEVERITY.medium, where: rel, finding: `a hook wiring has no timeout (600s default): ${String(entry.command)}`, fix: 'add "timeout": 10' });
                 if (SPLICES_INPUT.test(String(entry.command)))
@@ -70,16 +71,14 @@ export function settingsRows(rel: string, settings: JsonObject): Row[]
     return rows;
 }
 
-const relativeTo = (root: string, file: string): string => path.relative(root, file).split(path.sep).join('/');
-
-// R171: an old start-folder settings.local.json that sets autoMemoryDirectory (Claude Code 2.1.211+ keeps the file at
+// An old start-folder settings.local.json that sets autoMemoryDirectory (Claude Code 2.1.211+ keeps the file at
 // the repository root).
 export function memoryRows(found: readonly StaleMemoryFile[], root: string): Row[]
 {
     return found.map((stale) =>
     {
-        const file = relativeTo(root, stale.file);
-        const rootFile = relativeTo(root, stale.rootFile);
+        const file = relPosix(root, stale.file);
+        const rootFile = relPosix(root, stale.rootFile);
         return stale.rootSets
             ? { severity: SEVERITY.medium, where: file, finding: `${file} sets autoMemoryDirectory, which Claude Code 2.1.211+ ignores while ${rootFile} sets its own`, fix: `remove the key from ${file}` }
             : { severity: SEVERITY.medium, where: file, finding: `${file} sets autoMemoryDirectory, which Claude Code 2.1.211+ reads only while ${rootFile} sets none and the write guard never trusts`, fix: `move the key into ${rootFile}` };

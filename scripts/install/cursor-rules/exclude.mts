@@ -5,7 +5,9 @@ import path from 'node:path';
 import { readIgnoreFile, writeAtomically, writeBlocked, reasonOf } from '../../core/ignore-file.mts';
 import { joinLines } from '../../core/ignore-lines.mts';
 import type { Line } from '../../core/ignore-file-types.mts';
-import { ABSENT_CODE, CONTROL_CHARACTER, EXCLUDE_COMMENT, GIT_ARGS, GIT_TIMEOUT_MS, GLOB_CHARACTERS, LOG } from './constants.mts';
+import { CURSOR_RULE_EXT } from '../../../stack/hooks/rules-session-constants.mts';
+import { ABSENT_CODE } from '../../core/ignore-file-constants.mts';
+import { CONTROL_CHARACTER, EXCLUDE_COMMENT, FOLDER_RULES, GIT_ARGS, GIT_TIMEOUT_MS, GLOB_CHARACTERS, LOG } from './constants.mts';
 import { isPlainName } from './plan.mts';
 import type { Runtime } from './types.mts';
 
@@ -14,7 +16,7 @@ interface Where { file: string; start: string; linked: boolean }
 type Located = { where: Where } | { skip: true } | { fail: string };
 // A git call's answer: its output, or why it failed. `answered`: git ran and said no (an exit status, or no git at all); false for a
 // timeout, a kill or a throw. `status` and `stderr` are set only on a failure; `stderr` is read only when the caller asks for it.
-export type GitAnswer = { ok: true; out: string } | { ok: false; why: string; answered: boolean; status: number | null; stderr: string };
+type GitAnswer = { ok: true; out: string } | { ok: false; why: string; answered: boolean; status: number | null; stderr: string };
 interface GitOptions { timeout?: number; stderr?: boolean; env?: NodeJS.ProcessEnv }
 
 export function ask(rt: Runtime, cwd: string, args: readonly string[], options: GitOptions = {}): GitAnswer
@@ -31,7 +33,7 @@ export function ask(rt: Runtime, cwd: string, args: readonly string[], options: 
 }
 
 // The project's folder gets a backslash before a character a pattern reads as a glob.
-const startOf = (prefix: string): string => `/${prefix.replace(GLOB_CHARACTERS, '\\$&')}.cursor/rules/`;
+const startOf = (prefix: string): string => `/${prefix.replace(GLOB_CHARACTERS, '\\$&')}${FOLDER_RULES}/`;
 
 // The exclude file and the line start of this project, built from its real root. Not a repository: skip.
 function locate(projectRoot: string, rt: Runtime): Located
@@ -69,8 +71,8 @@ function ownPairs(lines: readonly Line[], start: string): { at: number; name: st
     for (let at = 0; at + 1 < lines.length; at++)
     {
         const line = (lines[at + 1] as Line).text;
-        if ((lines[at] as Line).text !== EXCLUDE_COMMENT || !line.startsWith(start) || !line.endsWith('.mdc')) continue;
-        const name = line.slice(start.length, -'.mdc'.length);
+        if ((lines[at] as Line).text !== EXCLUDE_COMMENT || !line.startsWith(start) || !line.endsWith(CURSOR_RULE_EXT)) continue;
+        const name = line.slice(start.length, -CURSOR_RULE_EXT.length);
         if (isPlainName(name)) pairs.push({ at, name });
     }
     return pairs;
@@ -95,7 +97,7 @@ export function ownExcludes(o: { projectRoot: string; rt: Runtime }): string[] |
 export function ownExcludeLines(o: { projectRoot: string; rt: Runtime }): { name: string; line: string }[] | null
 {
     const own = ownNames(o);
-    return own === null ? null : own.names.map((name) => ({ name, line: `${own.start}${name}.mdc` }));
+    return own === null ? null : own.names.map((name) => ({ name, line: `${own.start}${name}${CURSOR_RULE_EXT}` }));
 }
 
 // Brings this project's own pairs to `want`: a pair whose name left goes, a name with no pair gets one.
@@ -118,7 +120,7 @@ export function syncExcludes(o: { projectRoot: string; rt: Runtime; want: string
     // In a linked worktree the pairs are the main checkout's too, so none is taken out here.
     const gone = new Set(linked ? [] : own.filter((pair) => !want.has(pair.name)).flatMap((pair) => [pair.at, pair.at + 1]));
     const left = linked && o.nameLeft === true ? own.filter((pair) => !want.has(pair.name)) : [];
-    if (left.length) o.log(LOG.excludeShared(left.map((pair) => `${start}${pair.name}.mdc`)));
+    if (left.length) o.log(LOG.excludeShared(left.map((pair) => `${start}${pair.name}${CURSOR_RULE_EXT}`)));
     const have = new Set(own.map((pair) => pair.name));
     const added = [...want].filter((name) => !have.has(name));
     if (!gone.size && !added.length) return;
@@ -127,7 +129,7 @@ export function syncExcludes(o: { projectRoot: string; rt: Runtime; want: string
     const kept = read.lines.filter((_line, at) => !gone.has(at));
     const last = kept[kept.length - 1];
     if (added.length && last !== undefined && last.end === '') kept[kept.length - 1] = { text: last.text, end: read.eol };
-    for (const name of added) kept.push({ text: EXCLUDE_COMMENT, end: read.eol }, { text: `${start}${name}.mdc`, end: read.eol });
+    for (const name of added) kept.push({ text: EXCLUDE_COMMENT, end: read.eol }, { text: `${start}${name}${CURSOR_RULE_EXT}`, end: read.eol });
     const text = joinLines(kept);
     try
     {

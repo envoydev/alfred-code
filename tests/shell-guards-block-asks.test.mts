@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { askText, blockText, verdictOf } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
-import { HOOKS, DISPATCH, shell, TMP, ROUTE_LEAD, prelude, git, project, run, globals, bashPayload, r, deny, ctx, own, DECLINED } from './shell-guards-fixture.mts';
+import { HOOKS, DISPATCH, shell, TMP, ROUTE_LEAD, prelude, git, project, run, globals, bashPayload, r, deny, ctx, DECLINED } from './shell-guards-fixture.mts';
 
 const { blockVerdict } = prelude;
 // ---- guards ask instead of block (2026-11-25): the dispatcher's combine step, its protective stop and its own blocks ----

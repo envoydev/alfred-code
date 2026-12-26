@@ -24,9 +24,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { computeClosure } from './stack-select-command.mts';
 import type { Graph } from './stack-select-command.mts';
+import { CORE_PLUGIN } from '../stack/hooks/hook-prelude-constants.mts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-export const CORE = 'alfred-code';
+export const CORE = CORE_PLUGIN;
 export const LIBRARY = 'library';
 
 type Selection = { skills: string[]; agents: string[]; rules: string[]; mcps: string[]; plugins: string[]; hooks: string[] };
@@ -89,13 +90,13 @@ export function formerCore(options: PlacementOptions = {}): { skills: string[]; 
 
 // What a project pays: the core plus its stacks' library closure, each item counted once - which
 // is per-item selection by construction, so `costOf` and `costToday` agree for every combination.
-export function costOf(place: unknown, stacks: string[], options: PlacementOptions = {}): { plugins: string[]; chars: number; skills: number; agents: number }
+export function costOf(stacks: string[], options: PlacementOptions = {}): { plugins: string[]; chars: number; skills: number; agents: number }
 {
     const today = costToday(stacks, options);
     return { ...today, plugins: [CORE] };
 }
 
-// What the same project pays TODAY: per-item selection, no plugin anywhere.
+// The characters and the counts of that closure, with no plugin named.
 export function costToday(stacks: string[], options: PlacementOptions = {}): { chars: number; skills: number; agents: number }
 {
     const graph = options.graph || (readJson('meta/stack-graph.json') as Graph);

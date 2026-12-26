@@ -1,33 +1,31 @@
-// layout-variables.mts - the stack's variables (workspace roles and variables, D3 / D4): the key tables, the variables.json, dotenv and
-// settings readers, the loader and applyVariables (the file names, key table and both readers sit in layout-variables-json.mts). Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports every name.
+// layout-variables.mts - the stack's variables (workspace roles and variables, D3 / D4): the settings reader, the loader and applyVariables.
+// The keys sit in layout-variables-constants.mts, the file readers in layout-variables-json.mts, the agents' text in layout-agents.mts and the
+// AllowWriteOutside rules in layout-allow-outside.mts. Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports every name.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { dirKey, gitTopOf, holdsRecord, projectRootOf, worktreeMain } from './layout-plans.mts';
-import type { Env } from './layout-plans.mts';
+import { dirKey, gitTopOf, holdsRecord, projectRootOf, worktreeMain } from './layout-roots.mts';
 import { dataRootOf, isPlainObject, pathKey, workspaceChain } from './layout-chain.mts';
 import { modeFile } from './layout-memory.mts';
+import { agentsLine, parseAgents } from './layout-agents.mts';
+import { allowOutsideOfParsed } from './layout-allow-outside.mts';
 import {
-    ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_NOREPO_NOTE, ALLOW_OUTSIDE_TRACKED_NOTE, allowOutsideOfParsed, allowOutsideRefusal,
-    ALLOW_REFUSED_ACCOUNT, ALLOW_REFUSED_HOME, ALLOW_REFUSED_PLUGINS, ALLOW_REFUSED_PROJECT, ALLOW_REFUSED_ROOT, ALLOW_REFUSED_FORM,
-    COMMENT_LINE, DOTENV_LINE, LIST_KEYS, OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, VARIABLE_JSON_NAMES,
-    envNameOf, jsonNameOf, jsonPosition, leftoverIn, listOf, parseVariablesJson, readDotenv, readText, readVariables, splitList, unquote,
-    variablesFileOf, variablesName,
-} from './layout-variables-json.mts';
-import type { AllowOutsideRead, AllowRefusalContext, VariablesPos, VariablesRead } from './layout-variables-json.mts';
-// The file names, the key table, the list keys and both readers live in layout-variables-json.mts; every name stays importable from here.
-export { ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_NOREPO_NOTE, ALLOW_OUTSIDE_TRACKED_NOTE, allowOutsideOfParsed, allowOutsideRefusal,
-    ALLOW_REFUSED_ACCOUNT, ALLOW_REFUSED_HOME, ALLOW_REFUSED_PLUGINS, ALLOW_REFUSED_PROJECT, ALLOW_REFUSED_ROOT, ALLOW_REFUSED_FORM,
-    COMMENT_LINE, DOTENV_LINE, LIST_KEYS, OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, VARIABLE_JSON_NAMES,
-    envNameOf, jsonNameOf, jsonPosition, listOf, parseVariablesJson, readDotenv, readText, readVariables, splitList, unquote,
-    variablesFileOf, variablesName };
-export type { AllowOutsideRead, AllowRefusalContext, VariablesPos, VariablesRead };
+    AGENTS_KEY, AGENTS_LINE, ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_KEY, AUTO_RUN_KEY, HOOKS_OFF_JSON_KEY, HOOKS_OFF_KEY, MEMBER_NEVER, MODE_KEYS, OLD_KEYS,
+    SWITCH_KEY, VARIABLE_JSON_NAMES, VARIABLE_KEYS,
+} from './layout-variables-constants.mts';
+import { OLD_VARIABLES_FILE, VARIABLES_FILE, envNameOf, leftoverIn, parseVariablesJson, readText, readVariables, splitList, variablesFileOf } from './layout-variables-json.mts';
+import type { AgentsRead, AllowOutsideRead, Env, InheritedMode, UnreadVariables, VariablesRead } from './layout-types.mts';
 
-interface InheritedMode { value: string; from: string; file: string }
+// The names the installer and the scripts import from this file, each from the part that holds it.
+export { agentsBothLines, agentsLine, parseAgents, shownAgents } from './layout-agents.mts';
+export { AGENTS_DEFAULT, AGENTS_KEY, AGENTS_VALUES, CLAUDE_NOT_SERVED, CURSOR_NOT_SERVED, LIST_KEYS, OLD_KEYS, VARIABLE_JSON_NAMES } from './layout-variables-constants.mts';
+export { OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, jsonNameOf, jsonPosition, splitList, variablesName } from './layout-variables-json.mts';
+export type { AgentsRead, UnreadVariables } from './layout-types.mts';
+
 // The switch, ALFRED_CODE_WORKSPACE: on by default since 3.0.0, off only at `0` - a launch `0` freezes it, else the
 // loader's steps 2 to 4 (settings.local.json, the project's variables file, the settings env over the launch env), so a file
 // `0` beats a launch `1`; never a member's file.
-// install/workspace.mts workspaceOn calls this one.
+// scripts/install/workspace-record.mts workspaceOn calls this one.
 export function workspaceOn({ env = {}, projectRoot }: { env?: Env | undefined, projectRoot: string }): boolean
 {
     if (String(env.ALFRED_CODE_WORKSPACE) === '0') return false;
@@ -40,43 +38,7 @@ export function workspaceOn({ env = {}, projectRoot }: { env?: Env | undefined, 
 // file, the process env, then each linked member's file while the switch is on. applyVariables sets each winner on the
 // process env once, so every envOf copy reads it unchanged.
 
-// The catalog keys the variables file may set: meta/environment.json's rows but the hook switch-offs (D7: they stay in
-// the settings Claude Code protects). Inline because meta/ never ships into a project; layout-variables.test.mts holds
-// it to the catalog, in the catalog's order (the writer's default order, so a converted file reads like a fresh one).
-export const VARIABLE_KEYS = Object.freeze([
-    'ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_INSTRUMENT', 'ALFRED_CODE_CORRECTION_NUDGE', 'ALFRED_CODE_TURN_CHECK',
-    'ALFRED_CODE_SCORING', 'ALFRED_CODE_GUARD_LEVEL', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_OUTPUTS', 'ALFRED_CODE_SCORING_ROUNDS',
-    'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL', 'ALFRED_CODE_SCORING_FLOOR',
-    'ALFRED_CODE_HISTORY', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K',
-    'ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', 'ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', 'ALFRED_CODE_AUTO_COMPACT',
-    'ALFRED_CODE_MAXIMUM_RUN_AGENTS', 'ALFRED_CODE_MEMORY', 'ALFRED_CODE_AGENTS', 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS',
-    'ALFRED_CODE_FRESH_SESSION_PAYBACK', 'ALFRED_CODE_WORKSPACE', 'ALFRED_CODE_ROOT_SKILLS', 'ALFRED_CODE_GUARD_ASK',
-    'ALFRED_CODE_PLAN_PAGE',
-]);
 const VARIABLE_SET = new Set(VARIABLE_KEYS);
-// ---- the agents the stack serves (agent targets) ---------------------------------------------------------------------
-// ALFRED_CODE_AGENTS: `claude`, `cursor` or `claude,cursor` - canonical spellings only, so the catalog enum, this reader, the
-// installer's flag and validate agree. Absent or empty reads both. The one reader for the installer, the mode hook and the scripts.
-export const AGENTS_KEY = 'ALFRED_CODE_AGENTS';
-export const AGENTS_DEFAULT = 'claude,cursor';
-export const CLAUDE_NOT_SERVED = 'Claude Code is not served here (ALFRED_CODE_AGENTS)';
-export const CURSOR_NOT_SERVED = 'Cursor is not served here (ALFRED_CODE_AGENTS)';
-export const AGENTS_VALUES = Object.freeze(['claude', 'cursor', AGENTS_DEFAULT]);
-const AGENTS_SHOWN = /^[A-Za-z, ]{0,40}$/;
-// A value is named in an error only when it is letters, commas and spaces up to 40 characters; any other shows by its length, so no
-// free text, newline or secret is echoed. The one form for the reader, the installer's flag, the plan command and `variables.js set`.
-export const shownAgents = (raw: string): string => (AGENTS_SHOWN.test(raw) ? `'${raw}'` : `(${raw.length} chars)`);
-// `error` is '' when the value reads; on an error the read is the default both, `saved` true (a value is there, it is wrong).
-export interface AgentsRead { value: string; claude: boolean; cursor: boolean; saved: boolean; error: string; from: string }
-const agentsRead = (value: string, saved: boolean, error: string, from: string): AgentsRead =>
-    ({ value, claude: value.includes('claude'), cursor: value.includes('cursor'), saved, error, from });
-export function parseAgents(raw: string | undefined): AgentsRead
-{
-    if (raw === undefined || raw.trim() === '') return agentsRead(AGENTS_DEFAULT, false, '', '');
-    if (AGENTS_VALUES.includes(raw)) return agentsRead(raw, true, '', '');
-    // The model reads the error, so a value that is long or holds other characters shows by its length, never quoted.
-    return agentsRead(AGENTS_DEFAULT, true, `${AGENTS_KEY} is ${shownAgents(raw)} - it takes claude, cursor or claude,cursor`, '');
-}
 export function agentsOf(projectRoot: string, { env = process.env, dataRoot, layers }: { env?: Env | undefined, dataRoot?: string | undefined, layers?: string | undefined } = {}): AgentsRead
 {
     const { values, from } = variablesOf(projectRoot, { env, layers, dataRoot });
@@ -89,44 +51,7 @@ export function claudeServed(projectRoot: string, { configDir, dataRoot }: { con
 {
     try { return agentsOf(projectRoot, { env: configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}, dataRoot }).claude; } catch { return true; }
 }
-export function agentsLine(read: AgentsRead): string
-{
-    if (read.error !== '') return `agents: invalid - ${read.error}; read as ${AGENTS_DEFAULT} until fixed`;
-    return read.saved ? `agents: ${read.value} (saved)` : `agents: ${AGENTS_DEFAULT} (default - both)`;
-}
-/**
- * The two lines of a team project where the developer holds a value of their own: theirs, then the team's. `ownFile` names the
- * checkout's variables file; settings.json reads as 'env', and any other place is a workspace member.
- */
-export function agentsBothLines(mine: AgentsRead, team: AgentsRead, o: { ownFile?: string } = {}): string[]
-{
-    const first = mine.error !== '' ? agentsLine(mine) : `agents: ${mine.value} (yours, .claude/settings.local.json)`;
-    if (team.error !== '') return [first, agentsLine(team).replace(/^agents:/, 'team:')];
-    if (!team.saved) return [first, `team: absent - read as ${AGENTS_DEFAULT}`];
-    const place = team.from === 'own' ? o.ownFile ?? `.alfred/${VARIABLES_FILE}` : team.from === 'env' ? '.claude/settings.json' : team.from;
-    return [first, `team: ${team.value} (${place})`];
-}
-// The auto-run mode key, no variable (the loader never reads it) - the one home of its name in this file and in mode-settings.mts.
-export const AUTO_RUN_KEY = 'ALFRED_CODE_AUTO_RUN';
-// The nine keys the mode commands switch, kept in the mode file (modeFile).
-export const MODE_KEYS = Object.freeze([AUTO_RUN_KEY, 'ALFRED_CODE_AUTO_COMPACT', 'ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_ROUNDS',
-    'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL', 'ALFRED_CODE_SCORING_FLOOR', 'ALFRED_CODE_GUARD_LEVEL']);
 const MODE_SET = new Set(MODE_KEYS);
-// until 4.0.0: the four keys 3.11.0 renamed are read as their new key wherever that key has no value in the same file
-// (a tracked file a teammate has not updated yet); new key -> old key.
-export const OLD_KEYS: Readonly<Record<string, string>> = Object.freeze({
-    ALFRED_CODE_SCORING: 'ALFRED_CODE_SCORER', ALFRED_CODE_SCORING_LEVEL: 'ALFRED_CODE_SCORER_LEVEL',
-    ALFRED_CODE_SCORING_OUTPUTS: 'ALFRED_CODE_SCORER_OUTPUTS', ALFRED_CODE_SCORING_ROUNDS: 'ALFRED_CODE_SCORER_ROUNDS',
-});
-// Never taken from a member: the chain cannot decide the switch that gates it. The docs mode left this set when a child
-// began to inherit it from its workspace root (workspace versioning, D1).
-export const MEMBER_NEVER = new Set(['ALFRED_CODE_WORKSPACE']);
-// Read through the chain like any key, yet no join or W1 prune removes a child's own value of it (D3): the value decides
-// whether the child's docs files are tracked, so only an `ignore env` line may take the inheritance away.
-export const CHAIN_PRUNE_NEVER = new Set(['ALFRED_CODE_DOCS_VERSIONING']);
-const HOOKS_OFF_KEY = 'ALFRED_CODE_HOOKS_OFF';
-const HOOKS_OFF_JSON_KEY = 'hooksoff';
-export const SWITCH_KEY = 'ALFRED_CODE_WORKSPACE';
 // The switch's value as read: off only at `0`, unset included as on (D9).
 const switchValueOn = (value: unknown) => String(value) !== '0';
 // The plan page switch: off only at `0` after a trim (spec D1).
@@ -157,8 +82,6 @@ export const csvOf = splitList;
 // the copies equal): a file holding one is a credential file to the secret guard, so its note points to the store.
 const SECRET_KEY_SOURCE = '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$';
 const SECRET_KEY_RE = new RegExp(SECRET_KEY_SOURCE, 'i');
-/** A variables file that is there and gives no values: its name, and the reason with no value of the file in it. */
-export interface UnreadVariables { name: string; why: string; member?: boolean }
 // The reason the held file of one data folder cannot be read, or null: no file, or one that reads. variables.json is asked first and
 // settles it where it is there at all, so a folder in its place counts even beside an old dotenv file. `whole` asks for a file that
 // gives no values at all, never one whose agents key alone is hidden.
@@ -186,8 +109,6 @@ function unreadAt(dataDir: string, whole: boolean = false): UnreadVariables | nu
     }
     return null;
 }
-// An old dotenv line that sets the agents key and is no KEY=value line.
-const AGENTS_LINE = new RegExp(`^\\s*(?:export\\s+)?${AGENTS_KEY}(?![A-Za-z0-9_])`);
 // Why a file that reads still hides its agents value, in fileNotes' own words, or '': the key holds a value of the wrong type
 // (`bad` names it), or the old file's line for it is no KEY=value line (`bad` numbers it).
 function badAgents(file: string, bad: VariablesRead['bad']): string

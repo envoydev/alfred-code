@@ -173,6 +173,24 @@ test('replay fails with exit 1 and names no path when the root cannot be read', 
   assert.ok(!result.stderr.includes(gone), 'no path is printed');
 });
 
+test('replay fails with exit 1 on a command line it cannot read, and writes no samples file', () => {
+  const samples = path.join(tempDir('replay-out-'), 'samples.txt');
+  for (const [extra, said] of [
+    [['--samples'], '--samples needs a value'],
+    [['--samples', '--sample-limit', '2'], '--samples needs a value'],
+    [['--samples', samples, '--sample-limit', 'many'], '--sample-limit needs a whole number'],
+    [['--samples', samples, '--limit', '2'], 'unknown argument'],
+    [['--root', samples], '--root is given twice'],
+  ] satisfies [string[], string][]) {
+    const { status, out, err } = replay(fixtureRows(), ...extra);
+    assert.equal(status, 1, extra[0]);
+    assert.equal(out, '');
+    assert.ok(err.includes(`replay failed: ${said}`), err);
+    assert.ok(!err.includes(samples), 'no path is printed');
+  }
+  assert.equal(fs.existsSync(samples), false);
+});
+
 test('replay keeps --sample-limit evenly spaced samples of each kind, each line naming its kind, tool and finding', () => {
   const data = tempDir('replay-data-');
   const csv = path.join(data, 'sales.csv');

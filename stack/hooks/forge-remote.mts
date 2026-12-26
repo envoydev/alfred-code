@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import type { LsRemote, LsRemoteOptions, UnseenHeadInput } from './forge-types.mts';
+import type { LsRemote, UnseenHeadInput } from './forge-types.mts';
 
 
 // ---- the remote, read with plain git -------------------------------------------------------------------------------
@@ -38,31 +38,27 @@ const tailOf = (line: string): string => {
   const after = line.slice(line.lastIndexOf(': ') + 2);
   return line.includes(': ') && after.length <= 160 ? after : `...${line.slice(-157)}`;
 };
-// { ok, refs: Map<ref, sha>, reason } - `patterns` narrows the listing (`--heads --tags` by default; a symref answer for HEAD
-// when `symref` is set).
-function lsRemote(cwd: string, remote: string | null | undefined, patterns: string[] | null = null, opts: LsRemoteOptions = {}): LsRemote {
+// { ok, refs: Map<ref, sha>, reason } of the refs `patterns` names.
+function lsRemote(cwd: string, remote: string | null | undefined, patterns: string[]): LsRemote {
   if (!remote) return { ok: false, refs: new Map(), reason: 'no remote' };
   // A remote from config that reads as an option (`--upload-pack=...`) is never handed to git.
-  if (String(remote || '').startsWith('-')) return { ok: false, refs: new Map(), head: null, reason: 'a remote that reads as an option' };
-  const args = ['-c', 'credential.interactive=false', 'ls-remote', ...(opts.symref ? ['--symref'] : []), ...(patterns ? [] : ['--heads', '--tags']), remote, ...(patterns || [])];
-  const r = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, timeout: opts.timeout || LS_REMOTE_MS, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: networkEnv(cwd), windowsHide: true });
+  if (remote.startsWith('-')) return { ok: false, refs: new Map(), reason: 'a remote that reads as an option' };
+  const args = ['-c', 'credential.interactive=false', 'ls-remote', remote, ...patterns];
+  const r = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, timeout: LS_REMOTE_MS, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: networkEnv(cwd), windowsHide: true });
   if (r.error || r.status !== 0) {
     // git's first `fatal:` / `ssh:` line names the cause; the lines after it are advice ('and the repository exists').
     const lines = String(r.stderr || (r.error && r.error.message) || `git exited ${r.status}`).split('\n').map((l) => l.trim()).filter(Boolean);
     const cause = lines.find((l) => /^(?:fatal|error|ssh):/i.test(l)) || lines[0] || `git exited ${r.status}`;
-    const why = r.error && (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? `no answer within ${(opts.timeout || LS_REMOTE_MS) / 1000}s`
+    const why = r.error && (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? `no answer within ${LS_REMOTE_MS / 1000}s`
       : tailOf(cause.replace(/^fatal:\s*/i, ''));
     return { ok: false, refs: new Map(), reason: why };
   }
   const refs = new Map<string, string>();
-  let head: string | null = null;
   for (const line of String(r.stdout || '').split('\n')) {
-    const sym = /^ref: (\S+)\s+HEAD$/.exec(line);
-    if (sym) { head = sym[1] as string; continue; }
     const m = /^([0-9a-f]{40,64})\s+(\S+)$/.exec(line);
     if (m && !(m[2] as string).endsWith('^{}')) refs.set(m[2] as string, m[1] as string);
   }
-  return { ok: true, refs, head, reason: null };
+  return { ok: true, refs, reason: null };
 }
 // The head of change request `change` on the remote, by the ref each forge publishes it under - GitHub and Gitea
 // refs/pull/<n>/head, GitLab refs/merge-requests/<n>/head. Azure publishes only refs/pull/<n>/merge, a merge commit and

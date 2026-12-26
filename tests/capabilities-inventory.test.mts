@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as CI from '../stack/skills/capture-awareness/scripts/awareness-state-command.mts';
+import { pluginCoveredLayers } from '../stack/skills/capture-awareness/scripts/awareness-layers.mts';
 import { policyLines, routingRows } from './awareness-fixture.mts';
 
 const SKILL_DIR = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-awareness');
@@ -389,6 +390,28 @@ test('inventory: an older core cache lists its seats bare, another plugin\'s sea
     assert.doesNotMatch(out, /alfred-code:aspnet-verifier/, out);
 });
 
+// https://code.claude.com/docs/en/plugins-reference: `skills` and `agents` take one path or an array of them; a skills path
+// is one skill's folder or a folder of them and adds to skills/, and `agents` replaces agents/.
+test('inventory: a plugin manifest names its skills and seats by one path or a list, beside the default folders', () =>
+{
+    const plugin = path.join(TMP, 'manifest-forms');
+    const write = (rel: string, text: string) => { const file = path.join(plugin, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+    for (const rel of ['skills/own', 'extra/one', 'extra/two']) write(`${rel}/SKILL.md`, `---\nname: ${path.basename(rel)}\ndescription: A skill.\n---\n`);
+    for (const rel of ['agents/house.md', 'more/guest.md']) write(rel, '---\nname: x\n---\n');
+    const layersOf = (manifest: Record<string, unknown>) =>
+    {
+        write('.claude-plugin/plugin.json', JSON.stringify({ name: 'forms', ...manifest }));
+        const { skills, seats } = pluginCoveredLayers([{ name: 'forms', state: 'enabled', installPath: plugin }]);
+        return { skills: skills.map((s) => s.name), seats };
+    };
+    assert.deepEqual(layersOf({ agents: './more/guest.md' }), { skills: ['own'], seats: ['forms:guest'] }, 'one seat by its path');
+    assert.deepEqual(layersOf({ agents: ['./more/guest.md'] }), { skills: ['own'], seats: ['forms:guest'] }, 'a list of seats');
+    assert.deepEqual(layersOf({ skills: './extra/' }), { skills: ['one', 'own', 'two'], seats: ['forms:house'] }, 'a folder of skills');
+    assert.deepEqual(layersOf({ skills: ['./extra/one', './skills/own'] }), { skills: ['one', 'own'], seats: ['forms:house'] }, 'each skill by its folder, one named twice');
+    assert.deepEqual(layersOf({ commands: ['./commands/x.md'] }), { skills: ['own'], seats: ['forms:house'] }, 'commands alone leave the default folders');
+    assert.deepEqual(layersOf({}), { skills: ['own'], seats: ['forms:house'] }, 'no path key');
+});
+
 test('inventory: no local dirs and no plugin carrying them is a STOP, not an empty rule', { skip: posixOnly }, () =>
 {
     const root = project('nothing-at-all', { rule: false });
@@ -764,6 +787,28 @@ test('--rule: the legacy 1.x rule goes once the doc is imported; --write with no
     assert.strictEqual(fs.readFileSync(RULE(empty), 'utf8'), stub, 'a good rule is never replaced by an empty one');
 });
 
+test('--write: a doc that cannot be written is a FAIL with its report lines, never a stack trace', () =>
+{
+    const root = project('write-blocked', { rule: false });
+    // A file stands where the awareness folder goes, on every OS a write that cannot land.
+    write(path.join(root, '.alfred', 'docs', 'awareness'), 'in the way\n');
+    const r = run(['--write'], { cwd: root });
+    assert.strictEqual(r.status, 1, r.out);
+    assert.match(r.out, /WRITE:\s+FAIL - \S+ could not be written \(\w+\)/);
+    const rep = reportLines(r.out);
+    assert.strictEqual(rep.Doc, 'not written - the write failed');
+    assert.strictEqual(rep.Verify, 'not run - nothing written');
+    assert.doesNotMatch(r.out, /\n\s+at .*:\d+:\d+/, 'no stack trace');
+});
+
+test('--help prints the opening comment alone, none of the notes further down the file', () =>
+{
+    const r = run(['--help']);
+    assert.strictEqual(r.status, 0, r.out);
+    assert.match(r.out, /^awareness-state-command\.mts - the scripted half/);
+    assert.match(r.out, /--project <dir> {3}the project root \(default: the current directory\)\s*$/, 'the usage is the last thing said');
+});
+
 test('--write: a copy target with a slot the script does not fill writes nothing', { skip: posixOnly }, () =>
 {
     // The script reads the agents reference beside it, so a copied skill dir with an extra slot stands in for a broken release.
@@ -878,7 +923,7 @@ const AWARE = (root: string, docs = '.alfred/docs') => path.join(root, docs, 'aw
 const AWARE_RULE = (root: string) => path.join(root, '.claude', 'rules', 'alfred-awareness.md');
 const importsOf = (text: string) => text.split('\n').filter((l) => l.startsWith('@'));
 // An old generated rule's description named the capture that wrote it; the name is assembled so the rename sweep
-// (install-renames.test.mts) reads it as the shipped text it is, not a cite.
+// (install-renames-renamed-map.test.mts) reads it as the shipped text it is, not a cite.
 const generatedBy = (part: string, body = 'body') => `---\ndescription: Project ${part} - generated by /${['capture', part, 'awareness'].join('-')}; edit via a re-run, not by hand.\n---\n\n${body}\n`;
 // The run-book pointer as each release wrote it: the 2.3.0 - 2.5.0 line, and the 2026-10-15 line with its import.
 const POINTERS = [

@@ -1,6 +1,6 @@
 // The git flags and branch names the permission-park lists judge, apart from the shell reader so the run book filter can use them.
-import { WIP_BRANCH_RE } from './plan-status-wip.mts';
 import { GIT_ABBREV_MIN, GIT_BAD_FLAGS } from './permission-park-constants.mts';
+import { WIP_BRANCH_RE } from './plan-status-constants.mts';
 
 // Git takes an unambiguous prefix of a long flag, so `--out` and `--ext` count as the flags they abbreviate.
 export const badGitFlag = (flag: string): boolean => GIT_BAD_FLAGS.some((bad) =>

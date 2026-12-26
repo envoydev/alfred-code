@@ -1,53 +1,8 @@
-// guard-data-class-pii.mts - the pure judges of a Read - the limits and name lists, the personal-data counters and the verdicts on a dump and on a document.
-// Moved out of guard-data-class-command.mts unchanged (file-splits plan, task A8); its functions include piiCounts, globMatch, emailsIn and parseSensitivePaths.
+// guard-data-class-pii.mts - the pure judges of a Read: the personal-data counters, the lines of the clear list and the verdicts on a dump and on a document.
 import path from 'path';
 import { insideRel } from './guard-data-class-brief.mts';
+import { CARD_GROUPINGS, CARD_RUN, CARD_SEPARATOR, DATA_EXTS, DOC_EXTS, DUMP_MIN_BYTES, DUMP_WORD, LIST_FILE, PII_MIN, RESERVED_DOMAINS, RESERVED_TLDS, SESSION_STORES, TEXT_DATA_EXTS } from './guard-data-class-constants.mts';
 import type { DocumentVerdict, DumpFacts, DumpVerdict, PiiCounts, SensitiveLists, SessionStores } from './guard-data-class-types.mts';
-export const DUMP_MIN_BYTES = 102400;
-export const PII_MIN = 20;
-export const HEAD_BYTES = 512 * 1024;
-export const EGRESS_DEADLINE_MS = 4000;
-export const DATA_EXTS = ['.sql', '.dump', '.bak', '.csv', '.tsv', '.jsonl', '.ndjson', '.parquet', '.avro', '.db', '.sqlite', '.sqlite3', '.xlsx', '.xls'];
-export const TEXT_DATA_EXTS = ['.csv', '.tsv', '.json', '.jsonl', '.ndjson', '.txt', '.log', '.sql', '.xml', '.yaml', '.yml', ''];
-export const DOC_EXTS = ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.odt', '.ods', '.odp', '.rtf', '.pages', '.numbers'];
-export const PUBLIC_NAMES = ['getServerSideProps', 'getStaticProps', 'getStaticPaths', 'generateMetadata', 'generateStaticParams',
-  'mapStateToProps', 'mapDispatchToProps', 'componentDidMount', 'componentDidUpdate', 'componentWillUnmount', 'ngOnInit', 'ngOnDestroy',
-  'ngOnChanges', 'ngAfterViewInit', 'ConfigureServices', 'OnModelCreating', 'setUp', 'tearDown', 'setUpClass', 'tearDownClass', 'beforeEach',
-  'afterEach'];
-export const DOC_SERVERS = ['context7'];
-
-export const PUBLIC_SET = new Set(PUBLIC_NAMES);
-export const QUERY_FIELDS = ['query', 'question', 'q', 'search', 'searchQuery', 'topic', 'text'];
-const RESERVED_TLDS = new Set(['example', 'test', 'invalid', 'localhost']);
-const RESERVED_DOMAINS = ['example.com', 'example.net', 'example.org'];
-const DUMP_WORD = /(?:^|[^A-Za-z0-9])(prod|production|backup|export|dump|snapshot)(?=[^A-Za-z0-9]|$)/i;
-export const CODE_MARKER = /=>|===|!==|[{};]/;
-export const MARKER = new RegExp(CODE_MARKER.source, 'g');
-const CARD_RUN = /(?<![\w+])(?:[2-6]|8[12])(?:[ -]?\d){12,18}(?!\w)/g;
-// A separated run is a card only in a real card grouping: 4-4-4-1 (13), 4-4-4-4 (a fifth group of 1-3 digits for 19), Amex 4-6-5, Diners 4-6-4.
-const CARD_GROUPINGS = ['4,4,4,1', '4,4,4,4', '4,4,4,4,1', '4,4,4,4,2', '4,4,4,4,3', '4,6,5', '4,6,4'];
-const CARD_SEPARATOR = /[ -]/;
-export const SESSION_STORES = Object.freeze({ accountDir: '.claude', transcripts: 'projects', statsDir: 'statistics', stateDir: 'state' });
-export const WINDOWS_ABSOLUTE = /^[A-Za-z]:[\\/]/;
-export const NAMES_EXCLUDE_MAGIC = ':(top,exclude,glob)';
-export const NAMES_EXCLUDE_GLOBS = ['**/*.md', '**/*.txt', '**/*.min.*', '**/vendor/**', '**/dist/**', '**/public/build/**', '**/public/js/**', '**/third_party/**', '**/node_modules/**'];
-export const SPLIT = /[\s"'`()[\]{},;<>]+/;
-export const DEFAULT_DATA_ROOT = '.alfred';
-export const LIST_NAME = '.sensitive-paths';
-export const LIST_FILE = `${DEFAULT_DATA_ROOT}/${LIST_NAME}`;
-export const HOOK_BLOCKS_DIR = 'hook-blocks';
-export const TOKENS_MAX = 400;
-export const CODE_TEXT_MIN_LENGTH = 40;
-export const NAME_CANDIDATES_MAX = 12;
-export const NAME_MIN_LENGTH = 5;
-export const HOOK_NAME = 'guard-data-class';
-export const PART = Object.freeze({ dumps: 'dumps', documents: 'documents', egress: 'egress' });
-export const GIT_READ_TIMEOUT_MS = 2000;
-export const GIT_MAX_BUFFER = 4 * 1024 * 1024;
-export const GIT_FATAL_STATUS = 128;
-// A test and tuning knob: a positive whole number of ms replaces EGRESS_DEADLINE_MS for route 3.
-export const DEADLINE_ENV = 'ALFRED_CODE_EGRESS_DEADLINE_MS';
-export const SERVERS_ENV = 'ALFRED_CODE_EGRESS_SERVERS';
 
 const isLocal = (c: string) => /[A-Za-z0-9._%+-]/.test(c);
 const isDomain = (c: string) => /[A-Za-z0-9.-]/.test(c);
@@ -105,7 +60,7 @@ function mod97(iban: string): boolean {
 // The card number in a run, or null: the longest span of whole groups that is unseparated or in a card grouping and
 // passes Luhn, so a number before or after a card ('qty 2 4111 ...', '... 1111 123') neither makes a card nor hides one.
 // A run holds at most 19 groups, so the spans tried stay under 200.
-export function cardDigits(run: string): string | null {
+function cardDigits(run: string): string | null {
   const groups = run.split(CARD_SEPARATOR);
   const isCard = (span: string[]) => {
     const digits = span.join('');

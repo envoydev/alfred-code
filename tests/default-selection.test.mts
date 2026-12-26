@@ -8,7 +8,7 @@ import { parseArgs } from '../scripts/install/args.mts';
 import { loadManifest } from '../scripts/install/manifest.mts';
 import { skipWithout, releaseExport, updateInstalled } from '../scripts/seed-sandbox.mts';
 import path from 'node:path';
-import { OLD_TAGS, TS_PROJECT, agentsOf, cleanup, expected, graph, manifest, recs, run, sandbox, skillsOf, snapshot } from '../scripts/default-selection-sandbox.mts';
+import { OLD_TAGS, TS_PROJECT, agentsOf, cleanup, expected, manifest, recs, run, sandbox, skillsOf, snapshot } from '../scripts/default-selection-sandbox.mts';
 
 test('claude-hud follows the alfred-mods condition of recs-conditions', () =>
 {

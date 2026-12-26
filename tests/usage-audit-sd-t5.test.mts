@@ -59,7 +59,7 @@ test('SD09 5e550057#5: a docs cleanup keeps the hook ledgers and state/, or its 
 
 // ---- SD16: a run of unknown length is watched on its failure lines, not only for its exit ---------------------------
 test('SD16 5e550015#5: a suite of unknown length arms Monitor on its failure lines plus a quiet alert; exit-only is for a run whose end is all that matters', () => {
-    // audit 2026-10-14 RU04: the text rides the first background call's note (shell-guards.js BACKGROUND_NOTE), not the always-on rule
+    // audit 2026-10-14 RU04: the text rides the first background call's note (shell-guards-constants.mts BACKGROUND_NOTE), not the always-on rule
     const t = flat((require('../stack/hooks/shell-guards-command.mts') as typeof import('../stack/hooks/shell-guards-command.mts')).BACKGROUND_NOTE);
     assert.match(t, /one command whose end is all that matters needs nothing more - its exit re-invokes you\. A suite of unknown length \(failures show long before its end\), a condition inside a run or across several arms takes the `Monitor` tool when you start it - on the failure lines plus an alert when the output goes quiet/);
     assert.match(flat(read('stack/rules/alfred-quality-gates.md')), /the first background call's note says how to watch it\./);
@@ -77,7 +77,7 @@ test('SD13 5e550073#3 5e550029#2 5e550020#7 5e550015#9: JSON through node -e, re
     const nav = flat(read('stack/rules/alfred-navigation.md'));
     assert.match(nav, /queried \(a `node -e` projection - Git for Windows ships no `jq` - or `grep -n`, then a ranged Read\)/);
     // audit 2026-10-14 RU13: the Windows line rides preferences-session.js on win32 only, never the always-on rule
-    const win = (require('../stack/hooks/preferences-session-command.mts') as typeof import('../stack/hooks/preferences-session-command.mts')).hostLines('win32', '/usr/bin/bash').join('\n');
+    const win = (require('../stack/hooks/preferences-session-push.mts') as typeof import('../stack/hooks/preferences-session-push.mts')).hostLines('win32', '/usr/bin/bash').join('\n');
     assert.match(win, /prefix a `git show <rev>:<path>` with `MSYS2_ARG_CONV_EXCL='\*'`, or path conversion rewrites it/);
     assert.match(win, /run PowerShell as a quoted-heredoc \(`<<'EOF'`\) `\.ps1` via `-File "\$\(cygpath -w <file>\)"`, never a double-quoted `-Command` \(Bash expands its `\$_`\)/);
     for (const rel of ['stack/rules', 'stack/skills/capture-usage-report', 'stack/skills/capture-awareness', 'stack/skills/habits-adjust-agents-md'])

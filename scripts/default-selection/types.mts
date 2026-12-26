@@ -1,8 +1,6 @@
 import type { Picks, Recs as StackRecs } from '../stack-select-command.mts';
 import type { RecsWithConditions } from '../recs-conditions/types.mts';
 
-export type { Picks };
-
 /** `meta/recommendations.json`, the members the default selection reads: the stack seeds and the left-out conditions. */
 export type Recs = StackRecs & RecsWithConditions;
 

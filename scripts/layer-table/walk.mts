@@ -1,12 +1,14 @@
 // walk.mts - the walk of the layer-table gate: the span back to the newest typed init / configure command, the calls and asks in it, and the printed table a void shows.
 // Imports only its siblings, reads no process.env or stdin at load, and keeps no state: the payload and the prelude's readers come from the cell (state.mts).
+import { AREA_ASK, CHANGE_VERB_RE, DOCS_FLAG_RE, LAYERS, MARKER, MAX_DENIALS, SELECT_RE, SHELL_ROW_RE, SLASH_RE, TABLE_RE, WALKS } from './constants.mts';
 import { layerTableState } from './state.mts';
-import { LAYERS, MARKER, MAX_DENIALS, TABLE_RE, blockingRecords, recorded, resultText } from './rows.mts';
+import { blockingRecords, recorded, resultText } from './transcript.mts';
 import type { Block, Row, ToolResponse, Use, Walk } from './types.mts';
 
+// The first asked layer whose table never ran in this walk and whose valve still holds; null where none.
 export const unrunLayer = (rs: string[], asked: string[]) => {
   const w = walkSpan(rs);
-  if (!w || !w.uses.some((b) => /stack-select\.js\b/.test(String((b.input && b.input.command) || '')))) return null;
+  if (!w || !w.uses.some((b) => SELECT_RE.test(String((b.input && b.input.command) || '')))) return null;
   const ran = new Set();
   let denials: Record<string, number> = {};
   for (const b of w.uses) {
@@ -19,26 +21,12 @@ export const unrunLayer = (rs: string[], asked: string[]) => {
   return asked.find((l) => !ran.has(l) && (denials[l] || 0) < MAX_DENIALS) || null;
 };
 
-// THE NEXT STEP (2026-10-21): a Bash walk step is judged against the walk so far - the latest layer table needs an
-// answered ask after it, and init's walk (all five layers, in order) needs every earlier layer's table to have run before
-// a later table, the prerequisite check (`--emit`) or the installer. Configure walks only the areas its user picked, so
-// it gets the first check alone. Both are judged only since a typed init / configure prompt.
-export const ORDER = ['rules', 'agents', 'skills', 'hooks', 'plugins'];
-export const WALKS = /\balfred-code:(init|configure)\b/;
-export const EMIT_RE = /stack-select\.js\b(?:[^\n]|\\\r?\n)*?--emit\b/;
-export const INSTALL_RE = /install[\\/]alfred-code\.js["']?\s+install\b/;
-// The walk's span (step 6.5): rows back to the newest typed init / configure command, its tool calls in order with each
-// typed reply as a `{ typed: true }` entry where it stands, and the results by tool_use_id; null outside a walk.
-export const SLASH_RE = /^\s*(?:<command-(?:message|name)>|\/[A-Za-z][\w:-]*(?:\s|$))/;
-export const SHELL_ROW_RE = /^\s*<bash-(?:input|stdout|stderr)>/;
-export const rowText = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && x.type === 'text' && x.text) || '').join('\n') : '');
+// The text of a compaction summary, which names the walk it cut.
+const rowText = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && x.type === 'text' && x.text) || '').join('\n') : '');
 // A configure command typed with a change after its name - '/alfred-code:configure add angular-material skill only' - is
 // the layer's answer: configure.md's 'A typed change' puts no layer ask, so the next step is not held for one (2026-12-08).
 // The words after the name, less the docs-versioning flag and its value, must hold an add, drop or remove verb.
-export const DOCS_FLAG_RE = /--docs-versioning(?:=\S*|\s+(?!--)\S+)?/gi;   // the word after it is its value, a bad one too: that run stops on the usage line
-export const AREA_ASK = /^Which areas to adjust this run\?/;   // configure step 2's ask
-export const CHANGE_VERB_RE = /(?:^|\s)(?:add|drop|remove)(?=\s|$)/i;
-export function typedChange(text: string): boolean {
+function typedChange(text: string): boolean {
   const tagged = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
   const args = tagged ? tagged[1] ?? '' : text.replace(/^[\s\S]*?alfred-code:configure\b/, '');
   return CHANGE_VERB_RE.test(args.replace(DOCS_FLAG_RE, ' '));
@@ -46,7 +34,7 @@ export function typedChange(text: string): boolean {
 // After a compaction the typed command row is still in the transcript before the summary: a configure typed with a change
 // keeps it across the summary, unless the run fell back to the area ask before it (deferred minor, 2026-12-08). A row the
 // tail does not hold, or another typed slash command first, reads as no change - the walk is judged, the strict side.
-export function changeBefore(rs: string[], summaryAt: number): boolean {
+function changeBefore(rs: string[], summaryAt: number): boolean {
   let fellBack = false;
   for (let i = summaryAt - 1; i >= 0; i--) {
     let o: Row;
@@ -62,6 +50,8 @@ export function changeBefore(rs: string[], summaryAt: number): boolean {
   }
   return false;
 }
+// The walk's span (step 6.5): rows back to the newest typed init / configure command, its tool calls in order with each
+// typed reply as a `{ typed: true }` entry where it stands, and the results by tool_use_id; null outside a walk.
 export function walkSpan(rs: string[]): Walk | null {
   const rows: ({ typed: true } | { type: string | undefined; content: Block[] })[] = [];
   let walk: RegExpExecArray | null = null;

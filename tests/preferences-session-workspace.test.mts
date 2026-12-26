@@ -9,7 +9,8 @@ import path from 'node:path';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 import * as layoutLib from '../stack/hooks/layout.mts';
-import * as preferencesHook from '../stack/hooks/preferences-session-command.mts';
+import { MEMORY_ROOM } from '../stack/hooks/preferences-session-consts.mts';
+import { memoryLine as indexLine } from '../stack/hooks/preferences-session-push.mts';
 import { ARCHITECTURE, HOOK, PERSONAL, PERSONAL_PREFS, PREFS, PROJECT, codeDoc, denied, edit, entry, handed, heldRead, heldText, memoryLine, pre, project, pushed, reason, record, sid, start, type Env, type Payload } from './preferences-session-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -175,15 +176,14 @@ test('a personal doc at its cap, the tools line and a 6 KB index stay under 10,0
 
 test('the path-only floor - 299 characters left gives the path alone, 300 and 301 give the cut index', () =>
 {
-    const { memoryLine, MEMORY_ROOM } = preferencesHook;
     const file = path.join(os.tmpdir(), 'mem', 'MEMORY.md');
     const head = `Workspace root memory (read-only): ${file}`;
     const index = indexOf(60);
     const usedFor = (left: number) => MEMORY_ROOM - head.length - 1 - left;
-    assert.strictEqual(memoryLine(file, index, usedFor(299)), head);
+    assert.strictEqual(indexLine(file, index, usedFor(299)), head);
     for (const left of [300, 301])
     {
-        const got = memoryLine(file, index, usedFor(left));
+        const got = indexLine(file, index, usedFor(left));
         assert.ok(got.startsWith(`${head}\n- line 1\n`), got);
         assert.ok(got.length - head.length - 1 <= left, `${left}: within the room`);
         assert.ok(!got.endsWith('\n') && /- line \d+$/.test(got), `${left}: cut at a line`);

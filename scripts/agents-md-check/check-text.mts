@@ -1,418 +1,200 @@
+// The check of one instruction file against the project it describes (scripts/agents-md-check/). Pure: every question about
+// the disk, git and the machine goes to the ProjectTree the caller hands in.
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import * as rt from '../install/runtime.mts';
-import { baseOf, dependencyNames, exists, isFile, localPrograms, normalize, posix, projectIndex, readFileOrNull, readTemplate, stripComments, unfilledSeed } from './files.mts';
-import type { CheckInput, Finding, PathRead, ReportedFinding, Span, TreeIndex } from './files.mts';
+import { CLAUDE_DIR, COMMAND_HEADING, HEADING, HEREDOC, KEEP_MARKER, LINE_CONTINUED, LINK, NEVER_FILLED, PARENT_DIR, PLACEHOLDER, PROGRAM_PATH, PROMPT,
+    PROMPT_ONLY_LANGS, RELATIVE_PATH, RULES_HEADING, SHELL_COMMENT_LINE, SHELL_LANGS, STACK_RULE_REF, TODO_MARK, URL_SCHEME, WHY } from './constants.mts';
+import { decodedTarget, isDenied, pathIn, patternSpans, posixPath, programsOf, trimSlashes } from './claims.mts';
+import { fenceAfter, importsIn, normalize, proseOf, spanEnd, spansOf, stripComments } from './markdown.mts';
+import { templateRuns, unfilledSeed } from './template.mts';
+import type { Fence, FileToCheck, Finding, FindingKind, PathRead, ProjectTree, ProseLine, ReportedFinding, RulesSection, ShellLine } from './types.mts';
 
-const require = createRequire(import.meta.url);
-
-// A value an earlier bound already proved there; a miss is a broken invariant, not an input.
-function present<T>(value: T | undefined): T
+// The folder a file's relative paths are read from: its own, except `.claude/AGENTS.md` and
+// `.claude/CLAUDE.md`, which are the project's own file and names paths from the project root.
+function baseOf(root: string, file: string): string
 {
-    if (value === undefined) throw new Error('agents-md-check: a value an earlier check proved is missing');
-    return value;
+    const dir = path.dirname(path.join(root, file));
+    return path.basename(dir) === CLAUDE_DIR ? path.dirname(dir) : dir;
 }
 
-// The extensions a code span must end in to count as a FILE name without a '/' in it. Lowercase only:
-// `System.Text.Json` is a namespace, `appsettings.json` is a file.
-const FILE_EXT = /\.(md|mdc|json|jsonc|ya?ml|toml|xml|ini|cfg|conf|config|lock|txt|csv|cs|csx|csproj|fsproj|vbproj|sln|slnx|props|targets|ruleset|ts|tsx|js|jsx|mjs|cjs|mts|cts|html?|css|scss|sass|less|vue|svelte|py|rb|go|rs|java|kt|kts|gradle|swift|sh|bash|zsh|ps1|psm1|bat|cmd|sql|proto|graphql|dockerfile|tf|bicep|http|resx|xaml|axaml|razor|cshtml|plist|pem)$/;
-// A member access that looks like a file name: `this.props`, `console.log`, `process.env`.
-const RECEIVER = /^(this|self|window|document|process|console|module|exports|globalThis|req|res|ctx|app|props|state)\./;
-const SHELL_LANGS = new Set(['bash', 'sh', 'shell', 'zsh', 'fish', 'console', 'terminal', 'powershell', 'pwsh', 'ps1', 'ps', 'cmd', 'bat', 'batch']);
-const PROMPT_ONLY_LANGS = new Set(['console', 'terminal']);
-// A heading whose section holds commands; its inline code spans of two words or more are read as ones.
-const COMMAND_HEADING = /\b(commands?|setup|build(ing)?|run(ning)?|scripts?)\b/i;
-// Shell and cmd.exe builtins and keywords - part of the shell, never a program on PATH.
-const BUILTINS = new Set(['cd', 'export', 'set', 'unset', 'source', '.', 'echo', 'printf', 'exit', 'return', 'if', 'then', 'else',
-    'elif', 'fi', 'for', 'while', 'until', 'do', 'done', 'case', 'esac', 'function', 'alias', 'unalias', 'eval', 'exec', 'read',
-    'pushd', 'popd', 'true', 'false', 'test', '[', '[[', 'local', 'shift', 'trap', 'wait', 'time', 'type', 'command', 'builtin',
-    'ulimit', 'umask', 'cls', 'rem', 'call', 'start', 'setlocal', 'endlocal', 'copy', 'del', 'dir', 'md', 'rd', 'ren', 'move']);
-const PROGRAM = /^(?:\.{1,2}\/|\/)?[A-Za-z0-9_][A-Za-z0-9._+/-]*$/;
-// Where a shell starts a new command: `&&`, `||`, `;` and a whitespace-delimited `|` - never the `&` of a
-// redirect (`2>&1`) or a `|` inside an argument (`gulp build:local|develop`).
-const COMMAND_SPLIT = /&&|\|\||;|(?<=\s)\|(?=\s|$)/;
-// A clause that denies what it names - 'No `x`', 'there is no `x`', 'NOT used here: `x`' - claims nothing exists. A clause
-// ends at a sentence stop, a ` - ` aside or a table cell.
-const NEGATION = /\b(no|not|never|none|nor|without)\b|n't\b/i;
-// An absence word denies only the path that is its SUBJECT - '`x` is absent', '`x` and `y` are missing from this
-// checkout', 'the `x` folder is absent' (AC-8) - read from the text right after the path's span. Never a path it governs
-// as an object ('the tests missing from `x`', 'Absent a config, ... `x`', '`x` when the var is absent'), nor 'is missing
-// nothing' (the final review's M6, 2026-11-10: a clause-wide absence word hid seven real claims).
-// The prose read here has its code spans blanked to spaces, so a list's other paths are whitespace between its `and`s.
-const SUBJECT_ABSENT = /^(?:\s*(?:,|\band\b|\bor\b)\s*)*\s*(?:(?:folder|directory|dir|file|path)s?\s+|(?:folders|directories)\s+)?(?:is|are)\s+(?:absent|missing)\b(?!\s+nothing\b)/i;
-const CLAUSE_END = /[.;!?](?=\s|$)|\s-\s|\|/g;
-// A one-dot word that names a kind of copy or a reserved domain (`.template`, `.example`, `.invalid`),
-// never a dotfile of its own.
-const SUFFIX_WORDS = new Set(['template', 'tmpl', 'example', 'sample', 'dist', 'default', 'local', 'orig', 'bak', 'invalid', 'test', 'localhost']);
-const CMDLET = /^[A-Z][a-z]+-[A-Z][A-Za-z]+$/;
-const PLACEHOLDER = /__[A-Z][A-Z0-9_]*__/g;
-const SHINGLE = 8;
-
-const WHY = {
-    path: 'does not exist',
-    command: 'not on PATH',
-    placeholder: "the template's placeholder was never filled",
-    todo: 'a TODO left in the live text',
-    template: "still the template's own authoring text - replace it with this project's",
-    'stack-rules': "the stack's rules list - every rule loads itself, so this section only repeats them; remove it",
-};
-type WhyKind = keyof typeof WHY;
-const endsWithPath = (list: string[], p: string): boolean => list.some((x) => x === p || x.endsWith(`/${p}`));
+const endsWithPath = (list: readonly string[], wanted: string): boolean => list.some((known) => known === wanted || known.endsWith(`/${wanted}`));
 // A .NET part folder carries the solution's prefix - `src/Acme.Bot/` - and an instruction file names it by the part
 // alone (`Bot/Program.cs`). Only a path with a folder in it: a bare `Settings.json` is never `Acme.Settings.json`.
-const endsWithPart = (list: string[], p: string): boolean => p.includes('/') && list.some((x) =>
+const endsWithPart = (list: readonly string[], wanted: string): boolean => wanted.includes('/') && list.some((known) =>
 {
-    const at = x.length - p.length - 1;
-    return at > 0 && x.endsWith(`.${p}`) && x[at - 1] !== '/';
+    const at = known.length - wanted.length - 1;
+    return at > 0 && known.endsWith(`.${wanted}`) && known[at - 1] !== '/';
 });
 
-// A line the user kept on purpose carries this marker in a comment, and no row is raised on it again -
-// validate re-asked the same kept rows every run (audit 2026-10-10 C24).
-const KEEP_MARKER = /<!--\s*agents-md-check:\s*keep\s*-->/;
-
-// Code spans joined only by list separators - `a`, `b` or `c` - are one list; a list holding a glob is a list of attach
-// patterns, and a bare name in it (`nuget.config` beside `**/*.csproj`) is a pattern, never a claimed path. Audit
-// 2026-10-11 SD04: two such rows on every run in six sessions, all correct text.
-const LIST_SEP = /^\s*(?:[,/]\s*)?(?:(?:or|and)\s+)?$/i;
-function patternSpans(line: string, spans: Span[]): Set<number>
+// Is a named path missing, and why. It exists from a base the file reads from; unanchored, also where some path in the
+// project ends with it or a package bears its name; and it is no finding where git ignores it (a local file the setup creates
+// - `.env`, a build output) - except a STALE docs pointer, ignored or not: one under the legacy docs root whose twin sits
+// under the configured root (a docs move), or one under the configured root whose folder exists (a capture ran, the file is
+// not there). A domain no capture has written yet stays quiet.
+function pathJudge({ root, docsRoot, legacyDocsRoot }: FileToCheck, tree: ProjectTree)
 {
-    const out = new Set<number>();
-    let group: number[] = [];
-    const close = (): void => { if (group.some((k) => spans[k]?.text.includes('*'))) for (const k of group) out.add(k); group = []; };
-    spans.forEach((s, k) =>
+    const docs = trimSlashes(docsRoot.replace(/^\.\//, ''));
+    const legacy = `${legacyDocsRoot}/`;
+    const isSomewhere = (named: string): boolean =>
     {
-        const prev = spans[k - 1];
-        if (group.length && prev && !LIST_SEP.test(line.slice(prev.col + prev.text.length + 2, s.col))) close();
-        group.push(k);
-    });
-    close();
-    return out;
-}
-// A line that places what it names in the parent directory ('exists at the parent directory', 'one level up') is read
-// from there as well (audit 2026-10-11 SD04: a run script beside the repo raised a row on every run of four sessions).
-const PARENT_DIR = /\bparent\s+(?:directory|folder|dir)\b|\b(?:one|a)\s+(?:level|folder|directory)\s+(?:up|above)\b/i;
-// A line naming a generated rule points at it, as the outline asks - its words are no copied authoring text (audit
-// 2026-10-11 SD04, session 5e550050: a correct pointer reworded to silence the row). The generated rules by name
-// (scripts/install/selection.mts GENERATED_FILES: the architecture marker an install not yet past the 2026-10-29 merge
-// still holds, the one awareness rule of 2026-10-16, the 2.8.0 preferences rule, and the awareness names before the merge) plus the `alfred-project-*` / `project-*` spellings
-// before them - every other `alfred-*` stem is the shipped baseline's, never generated. agents-md-check.test.mts holds
-// this list to the rules the capture skills write.
-// alfred-preferences.md ships since 2026-10-21 (it was the preferences capture's), and project-code-style.md is an older install's.
-export const GENERATED_STEM = '(?:alfred-(?:architecture|awareness|related-context|agent-awareness)|(?:alfred-)?project-[a-z0-9-]+)';
-const GENERATED_RULE_REF = new RegExp(`(?:^|[\\s\`/])${GENERATED_STEM}\\.md\\b`);
-
-// True when the clause holding columns [from, to) of `prose` denies what it names.
-function denied(prose: string, from: number, to: number): boolean
-{
-    let start = 0;
-    let end = prose.length;
-    for (const m of prose.matchAll(CLAUSE_END))
-    {
-        if (m.index + m[0].length <= from) start = m.index + m[0].length;
-        else if (m.index >= to) { end = m.index; break; }
-    }
-    return NEGATION.test(prose.slice(start, end)) || SUBJECT_ABSENT.test(prose.slice(to, end));
-}
-
-export function docsRootOf(root: string): string
-{
-    try { return (require('../install/copy.mts') as typeof import('../install/copy.mts')).resolveDocsRoot(root); }
-    catch { return '.alfred/docs'; }
-}
-
-// A code span that names a path, normalized - `{ path, anchored }` - or null when it names something
-// else. An absolute or home path is the machine's, a leading-slash word a slash command (`/config`), a
-// bare extension (`.md`) a kind of file: none of them is judged.
-function pathOf(span: string, docsRoot: string): PathRead | null
-{
-    let s = span.trim().replace(/\\/g, '/').replace(/:\d+(:\d+)?$/, '');
-    let anchored = false;
-    if (s.startsWith('<docs-path>/')) { s = `${docsRoot.replace(/\/+$/, '')}/${s.slice('<docs-path>/'.length)}`; anchored = true; }
-    if (!s || /\s/.test(s) || s.includes('...') || s.includes(':')) return null;
-    if (/[*?{}<>$%()[\]=|,;"'`!&^~#]/.test(s) || /^[@/-]/.test(s) || /^\.{1,2}$/.test(s)) return null;
-    if (RECEIVER.test(s)) return null;
-    const last = s.replace(/\/+$/, '').split('/').pop() ?? '';
-    if (/^\.[a-z0-9]+$/.test(last) && FILE_EXT.test(`x${last}`)) return null;
-    // A bare dot-token of two dots or more is a suffix (`.api.ts`, `.hbm.xml`), and one naming a kind of
-    // copy or a reserved domain is a word - neither is a dotfile.
-    if (!s.includes('/') && s.startsWith('.') && (s.slice(1).includes('.') || SUFFIX_WORDS.has(s.slice(1).toLowerCase()))) return null;
-    if (/^\.{1,2}\//.test(s)) return { path: s, anchored: true };
-    if (s.endsWith('/') || /^\.[a-z0-9][a-z0-9._-]*$/.test(last) || FILE_EXT.test(last)) return { path: s, anchored };
-    return s.includes('/') ? { path: `?${s}`, anchored } : null;   // a slash alone proves nothing - `?` asks for a first segment that exists
-}
-
-function spansOf(line: string): Span[]
-{
-    const spans: Span[] = [];
-    for (const m of line.matchAll(/`([^`\n]+)`/g)) spans.push({ text: m[1] ?? '', col: m.index });
-    return spans;
-}
-
-// The programs a shell line runs, each with the word as written: a trailing comment dropped, chains
-// split, prompts, env assignments, variables and cmdlets passed over.
-function programsOf(line: string): string[]
-{
-    const out: string[] = [];
-    for (const segment of line.replace(/(^|\s)#.*$/, '').split(COMMAND_SPLIT))
-    {
-        const words = segment.trim().replace(/^\(+/, '').split(/\s+/).filter(Boolean);
-        let i = 0;
-        while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i] ?? '') || words[i] === 'sudo' || words[i] === 'env')) i++;
-        const word = words[i];
-        if (!word || word.startsWith('$') || CMDLET.test(word) || BUILTINS.has(word) || !PROGRAM.test(word)) continue;
-        out.push(word);
-    }
-    return out;
-}
-
-export function checkText({ root, file, text, template = null, locate = (cmd: string) => rt.locate(cmd), isIgnored, index, docsRoot }: CheckInput): ReportedFinding[]
-{
-    const findings: Finding[] = [];
-    const add = (line: number, col: number, kind: WhyKind, what: string, why: string = WHY[kind]): number => findings.push({ file, line, col, kind, what, why });
-    const { live } = stripComments(normalize(text));
-    const lines = live.split('\n');
-    const base = baseOf(root, file);
-    const fileDir = path.dirname(path.join(root, file));
-    const docs = docsRoot || docsRootOf(root);
-    const ignored = isIgnored || ((rel: string) => rt.spawnCommand('git', ['-C', root, 'check-ignore', '-q', '--no-index', '--', rel], { stdio: 'ignore' }).status === 0);
-    let tree: TreeIndex | undefined = index;
-    const somewhere = (p: string): boolean =>
-    {
-        tree = tree || projectIndex(root);
-        const bare = p.replace(/\/+$/, '');
-        const lists = p.endsWith('/') ? [tree.dirs] : [tree.files, tree.dirs];
-        return lists.some((list) => endsWithPath(list, bare) || endsWithPart(list, bare));
+        const { files, dirs } = tree.index();
+        const bare = trimSlashes(named);
+        return (named.endsWith('/') ? [dirs] : [files, dirs]).some((list) => endsWithPath(list, bare) || endsWithPart(list, bare));
     };
-    let bins: Set<string> | null = null;
-    const localBin = (program: string): boolean =>
-    {
-        tree = tree || projectIndex(root);
-        bins = bins || localPrograms(root, tree);
-        return bins.has(program);
+    const hasMovedTwin = (rel: string): boolean => rel.startsWith(legacy) && `${docs}/` !== legacy && tree.exists(path.join(root, docs, rel.slice(legacy.length)));
+    const isStaleDoc = (rel: string): boolean => hasMovedTwin(rel) || (rel.startsWith(`${docs}/`) && tree.exists(path.dirname(path.join(root, rel))));
+    return {
+        isMissing({ path: named, anchored, needsFirstSegment }: PathRead, bases: readonly string[]): boolean
+        {
+            const candidates = bases.map((base) => path.join(base, named));
+            if (candidates.some(tree.exists)) return false;
+            if (!anchored && !RELATIVE_PATH.test(named) && isSomewhere(named)) return false;
+            // `origin/main`, `application/json`
+            if (needsFirstSegment && !bases.some((base) => tree.exists(path.join(base, named.split('/')[0] ?? '')))) return false;
+            if (!anchored && !named.includes('/') && tree.packages().has(named)) return false;
+            const inProject = candidates.map((file) => posixPath(path.relative(root, file))).filter((rel) => rel && !rel.startsWith('..'));
+            return !inProject.some((rel) => tree.isIgnored(rel) && !isStaleDoc(rel));
+        },
+        // A path under the legacy docs root whose twin under the configured one exists: name the move.
+        why: (named: string): string => (hasMovedTwin(named)
+            ? `${WHY.path} - the docs root is \`${docs}\` now, where \`${docs}/${named.slice(legacy.length)}\` does`
+            : WHY.path),
     };
+}
 
-    // A path counts when it exists from a base the file reads from, when it is unanchored and some path
-    // in the project ends with it, when it is a package the project depends on (`driver.js`), or when git
-    // ignores it (a local file the setup creates - `.env`, `appsettings.Development.json`, a build output) -
-    // except a STALE docs pointer, ignored or not: one under the legacy docs root whose twin sits under
-    // the configured root (a docs move), or one under the configured root whose folder exists (a capture
-    // ran, the file is not there). Audit 2026-10-10 C24: 13 dead `.claude/docs/...` pointers drew 0 rows. A
-    // domain no capture has written yet stays quiet. `anchored` - `./x`, `../x`, a resolved `<docs-path>/x`,
-    // an @import - is read from its bases only.
-    const pathMissing = (p: string, bases: string[], { anchored = false } = {}): boolean =>
-    {
-        const target = p.replace(/^\?/, '');
-        const candidates = bases.map((b) => path.join(b, target));
-        if (candidates.some(exists)) return false;
-        if (!anchored && !/^\.{1,2}\//.test(target) && somewhere(target)) return false;
-        if (p.startsWith('?') && !bases.some((b) => exists(path.join(b, target.split('/')[0] ?? '')))) return false;   // `origin/main`, `application/json`
-        if (!anchored && !target.includes('/') && dependency(target)) return false;
-        const rels = candidates.map((c) => posix(path.relative(root, c))).filter((r) => r && !r.startsWith('..'));
-        return !rels.some((r) => ignored(r) && !staleDoc(r));
-    };
-    const LEGACY_DOCS = `${(require('../install/docs.mts') as typeof import('../install/docs.mts')).LEGACY_DOCS_ROOT}/`;
-    const docsNow = docs.replace(/^\.\//, '').replace(/\/+$/, '');
-    const movedTwin = (rel: string): boolean => rel.startsWith(LEGACY_DOCS) && `${docsNow}/` !== LEGACY_DOCS && exists(path.join(root, docsNow, rel.slice(LEGACY_DOCS.length)));
-    const staleDoc = (rel: string): boolean => movedTwin(rel) || (rel.startsWith(`${docsNow}/`) && exists(path.dirname(path.join(root, rel))));
-    let deps: Set<string> | null = null;
-    const dependency = (name: string): boolean =>
-    {
-        tree = tree || projectIndex(root);
-        deps = deps || dependencyNames(root, tree);
-        return deps.has(name);
-    };
-    // A path under the legacy docs root whose twin under the configured one exists: name the move.
-    const movedWhy = (target: string): string => (movedTwin(target)
-        ? `does not exist - the docs root is \`${docsNow}\` now, where \`${docsNow}/${target.slice(LEGACY_DOCS.length)}\` does`
-        : WHY.path);
+// Why a program does not resolve, or null when it does. A script in the folder the file reads from (cmd.exe runs `setup.bat`
+// from there) and a binary the project installs are the project's own - never a PATH question.
+function programProblem(program: string, bases: readonly string[], tree: ProjectTree): string | null
+{
+    if (PROGRAM_PATH.test(program) || (program.includes('/') && !path.isAbsolute(program)))
+        return bases.some((base) => tree.exists(path.resolve(base, program))) ? null : WHY.path;
+    if (bases.some((base) => tree.isFile(path.join(base, program))) || tree.programs().has(program)) return null;
+    return tree.locate(program) ? null : WHY.command;
+}
 
-    // A `## Rules` section naming the stack's own rules is the list an older template seeded (the user's ruling of
-    // 2026-10-21: the rules load themselves, so it only repeats them) - one row at its heading, offered for removal.
-    const STACK_RULE_REF = /(?:\.claude|\.alfred\/stack)\/rules\/(?:alfred|baseline)-|`(?:\.claude\/rules\/)?alfred-\*/;
-    let rules: { line: number; end: number; stack: boolean; open: boolean } | null = null;
-
-    let fence: { mark: string; lang: string } | null = null;
+// The live lines sorted by how they are read: the commands of the shell blocks, their continuations joined and their heredoc
+// bodies left out, and the prose outside every fence with the heading it stands under.
+function readLines(lines: readonly string[]): { commands: ShellLine[]; prose: ProseLine[] }
+{
+    const commands: ShellLine[] = [];
+    const prose: ProseLine[] = [];
+    let fence: Fence | null = null;
     let heading = '';
     let heredoc: string | null = null;
-    for (let i = 0; i < lines.length; i++)
+    for (let at = 0; at < lines.length; at++)
     {
-        const n = i + 1;
-        const line = lines[i] ?? '';
-        const opener = /^\s*(`{3,}|~{3,})\s*([\w+-]*)/.exec(line);
-        const openerMark = opener?.[1] ?? '';
-        const openerLang = opener?.[2] ?? '';
-        if (fence)
+        const text = lines[at] ?? '';
+        const number = at + 1;
+        const before = fence;
+        fence = fenceAfter(text, before);
+        if (before === null)
         {
-            if (opener && openerMark[0] === fence.mark[0] && openerMark.length >= fence.mark.length && !openerLang) { fence = null; continue; }
-            if (!SHELL_LANGS.has(fence.lang)) continue;
-            if (heredoc) { if (line.trim() === heredoc) heredoc = null; continue; }
-            let cmd = line;
-            let start = n;
-            while (/\\\s*$/.test(cmd) && i + 1 < lines.length) { cmd = cmd.replace(/\\\s*$/, ' ') + lines[++i]; }
-            const prompt = /^\s*(\$|>|PS [^>]*>)\s+/.exec(cmd);
-            if (PROMPT_ONLY_LANGS.has(fence.lang) && !prompt) continue;
-            cmd = cmd.replace(/^\s*(\$|>|PS [^>]*>)\s+/, '');
-            if (!cmd.trim() || /^\s*(#|::|REM\b)/i.test(cmd)) continue;
-            const doc = /<<-?\s*['"]?(\w+)['"]?/.exec(cmd);
-            if (doc) heredoc = doc[1] ?? null;
-            for (const program of programsOf(cmd)) checkProgram(program, start, cmd.indexOf(program));
+            if (fence !== null) continue;
+            heading = HEADING.exec(text)?.[2] ?? heading;
+            prose.push({ number, text, heading });
             continue;
         }
-        if (opener) { fence = { mark: openerMark, lang: openerLang.toLowerCase() }; continue; }
-        const h = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line);
-        if (h)
+        if (fence === null) heredoc = null;
+        if (fence === null || !SHELL_LANGS.has(fence.lang)) continue;
+        if (heredoc !== null)
         {
-            heading = h[2] ?? '';
-            const level = (h[1] ?? '').length;
-            if (level === 2 && /^Rules\b/i.test(heading)) rules = { line: n, end: lines.length, stack: false, open: true };
-            else if (level <= 2 && rules && rules.open) { rules.open = false; rules.end = n - 1; }
+            if (text.trim() === heredoc) heredoc = null;
+            continue;
         }
-        if (rules && rules.open && STACK_RULE_REF.test(line)) rules.stack = true;
+        let command = text;
+        while (LINE_CONTINUED.test(command) && at + 1 < lines.length) command = command.replace(LINE_CONTINUED, ' ') + (lines[++at] ?? '');
+        if (PROMPT_ONLY_LANGS.has(fence.lang) && !PROMPT.test(command)) continue;
+        command = command.replace(PROMPT, '');
+        if (!command.trim() || SHELL_COMMENT_LINE.test(command)) continue;
+        heredoc = HEREDOC.exec(command)?.[1] ?? null;
+        commands.push({ number, command });
+    }
+    return { commands, prose };
+}
 
+// The `## Rules` section that names the stack's own rules: the list an older template seeded, which only repeats rules that
+// load themselves - one row at its heading, offered for removal.
+function stackRulesSection(prose: readonly ProseLine[], lineCount: number): RulesSection | null
+{
+    let section: RulesSection | null = null;
+    let isOpen = false;
+    let namesStack = false;
+    for (const { number, text } of prose)
+    {
+        const heading = HEADING.exec(text);
+        const level = heading?.[1]?.length ?? 0;
+        if (level === 2 && RULES_HEADING.test(heading?.[2] ?? ''))
+        {
+            section = { line: number, end: lineCount };
+            isOpen = true;
+            namesStack = false;
+        }
+        else if (section && isOpen && level > 0 && level <= 2)
+        {
+            section.end = number - 1;
+            isOpen = false;
+        }
+        if (isOpen && STACK_RULE_REF.test(text)) namesStack = true;
+    }
+    return namesStack ? section : null;
+}
+
+export function checkFile(input: FileToCheck, tree: ProjectTree): ReportedFinding[]
+{
+    const { root, file, text, template, seedTemplate, docsRoot } = input;
+    const findings: Finding[] = [];
+    const add = (line: number, col: number, kind: FindingKind, what: string, why: string = WHY[kind]): void => { findings.push({ file, line, col, kind, what, why }); };
+    const lines = stripComments(normalize(text)).live.split('\n');
+    const fileDir = path.dirname(path.join(root, file));
+    const base = baseOf(root, file);
+    const paths = pathJudge(input, tree);
+    const addPrograms = (command: string, line: number, colOf: (program: string) => number): void =>
+    {
+        for (const program of programsOf(command))
+        {
+            const problem = programProblem(program, [base, root], tree);
+            if (problem !== null) add(line, colOf(program), 'command', program, problem);
+        }
+    };
+    const { commands, prose } = readLines(lines);
+
+    for (const { number, command } of commands) addPrograms(command, number, (program) => command.indexOf(program));
+    for (const { number, text: line, heading } of prose)
+    {
         const spans = spansOf(line);
         const patterns = patternSpans(line, spans);
         // A code span MENTIONS a placeholder or a TODO (`__DOCS_ROOT__` is stamped by the installer);
         // only the prose around it is left unfilled.
-        const prose = line.replace(/`[^`\n]+`/g, (m) => ' '.repeat(m.length));
-        for (const m of prose.matchAll(PLACEHOLDER)) add(n, m.index, 'placeholder', m[0]);
-        for (const m of prose.matchAll(/\bTODO\b/g)) add(n, m.index, 'todo', 'TODO');
-        const bases = PARENT_DIR.test(prose) ? [...new Set([base, root, path.dirname(base), path.dirname(root)])] : [base, root];
-
-        for (const [k, span] of spans.entries())
+        const words = proseOf(line);
+        for (const match of words.matchAll(PLACEHOLDER)) add(number, match.index, 'placeholder', match[0]);
+        for (const match of words.matchAll(TODO_MARK)) add(number, match.index, 'todo', match[0]);
+        const bases = PARENT_DIR.test(words) ? [...new Set([base, root, path.dirname(base), path.dirname(root)])] : [base, root];
+        for (const [at, span] of spans.entries())
         {
             // A dot-token written onto a word (appsettings`.local`) is that word's suffix.
-            const suffix = span.text.trim().startsWith('.') && /[\w*]/.test(line[span.col - 1] || '');
-            const p = suffix || patterns.has(k) ? null : pathOf(span.text, docs);
-            if (p && !denied(prose, span.col, span.col + span.text.length + 2) && pathMissing(p.path, bases, { anchored: p.anchored }))
-                add(n, span.col, 'path', p.path.replace(/^\?/, ''), movedWhy(p.path.replace(/^\?/, '')));
-            if (COMMAND_HEADING.test(heading) && /\s/.test(span.text.trim()))
-                for (const program of programsOf(span.text)) checkProgram(program, n, span.col);
+            const isSuffix = span.text.trim().startsWith('.') && /[\w*]/.test(line[span.col - 1] ?? '');
+            const named = isSuffix || patterns.has(at) ? null : pathIn(span.text, docsRoot);
+            if (named && !isDenied(words, span.col, spanEnd(span)) && paths.isMissing(named, bases)) add(number, span.col, 'path', named.path, paths.why(named.path));
+            if (COMMAND_HEADING.test(heading) && /\s/.test(span.text.trim())) addPrograms(span.text, number, () => span.col);
         }
-        for (const m of prose.matchAll(/(^|\s)@([^\s`]+)/g))
+        for (const { target, col } of importsIn(words))
+            if (!URL_SCHEME.test(target) && !tree.exists(path.resolve(fileDir, target))) add(number, col, 'path', target);
+        for (const match of words.matchAll(LINK))
         {
-            const target = (m[2] ?? '').replace(/[.,;:)]+$/, '');
-            if (!target || target.startsWith('~') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(target)) continue;
-            if (!exists(path.resolve(fileDir, target))) add(n, m.index, 'path', target);
-        }
-        for (const m of prose.matchAll(/\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g))
-        {
-            const target = (m[1] ?? '').replace(/[#?].*$/, '');
-            if (!target || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(m[1] ?? '') || m[1]?.startsWith('#')) continue;
-            if (pathMissing(target, [fileDir, base, root], { anchored: true })) add(n, m.index, 'path', target);
+            const written = match[1] ?? '';
+            const target = written.replace(/[#?].*$/, '');
+            if (!target || URL_SCHEME.test(written)) continue;
+            const isMissing = (name: string): boolean => paths.isMissing({ path: name, anchored: true, needsFirstSegment: false }, [fileDir, base, root]);
+            if (isMissing(target) && isMissing(decodedTarget(target))) add(number, match.index, 'path', target);
         }
     }
-    if (template) checkTemplateText();
-    if (rules && rules.stack) add(rules.line, 0, 'stack-rules', '## Rules');
-    if (unfilledSeed(text, template === null ? readTemplate() : template)) add(1, -1, 'template', 'the template', 'never filled: no section of the project\'s own');
-    const kept = new Set(normalize(text).split('\n').map((l, k) => (KEEP_MARKER.test(l) ? k + 1 : 0)).filter(Boolean));
-    // The flagged section goes whole, so a path it names is no row of its own (the 2026-10-21 matrix: one fix, four rows);
-    // a kept heading has the section checked line by line.
-    const listed = (f: Finding): boolean | null => rules && rules.stack && !kept.has(rules.line) && f.kind === 'path' && f.line > rules.line && f.line <= rules.end;
-    return findings.filter((f) => !kept.has(f.line) && !listed(f)).sort((a, b) => a.line - b.line || a.col - b.col).map(({ col, ...f }) => f);
+    if (template) for (const run of templateRuns(lines, template)) add(run.line, 0, 'template', run.text);
+    const rules = stackRulesSection(prose, lines.length);
+    if (rules) add(rules.line, 0, 'stack-rules', '## Rules');
+    if (unfilledSeed(text, seedTemplate)) add(1, -1, 'template', 'the template', NEVER_FILLED);
 
-    function checkProgram(program: string, line: number, col: number): void
-    {
-        if (/^(\.{1,2}\/|\/)/.test(program) || (program.includes('/') && !path.isAbsolute(program)))
-        {
-            if (![base, root].some((b) => exists(path.resolve(b, program)))) add(line, col, 'command', program, WHY.path);
-            return;
-        }
-        // A script in the folder the file reads from (cmd.exe runs `setup.bat` from there), or a binary the
-        // project installs, is the project's own - never a PATH question.
-        if ([base, root].some((b) => isFile(path.join(b, program))) || localBin(program)) return;
-        if (!locate(program)) add(line, col, 'command', program);
-    }
-
-    // The template's comment blocks as runs of words; a live paragraph sharing a run of SHINGLE words or
-    // more with them was written from the outline, not from the project - a whole outline sentence or
-    // one cut short alike. Eight words in a row are no accident.
-    function checkTemplateText()
-    {
-        const words = (text: string): string[] => text.replace(/^\s*(\d+\.|[-*]|#{1,6})\s+/gm, '').split(/\s+/).filter(Boolean);
-        // Compared without trailing punctuation: 'versions,' in the live text is the outline's 'versions'.
-        const key = (w: string): string => w.replace(/[.,;:!?]+$/, '');
-        const tw = words(stripComments(normalize(template)).comments.join('\n')).map(key);
-        const shingles = new Set<string>();
-        for (let k = 0; k + SHINGLE <= tw.length; k++) shingles.add(tw.slice(k, k + SHINGLE).join(' '));
-        if (!shingles.size) return;
-        let para: { n: number; text: string }[] = [];
-        const flush = (): void =>
-        {
-            const pw: { w: string; k: string; n: number }[] = [];
-            for (const p of para) for (const w of words(p.text)) pw.push({ w, k: key(w), n: p.n });
-            para = [];
-            for (let k = 0; k + SHINGLE <= pw.length; k++)
-            {
-                if (!shingles.has(pw.slice(k, k + SHINGLE).map((x) => x.k).join(' '))) continue;
-                let end = k + SHINGLE;
-                while (end < pw.length && shingles.has(pw.slice(end - SHINGLE + 1, end + 1).map((x) => x.k).join(' '))) end++;
-                if (pw.slice(k, end).some((x) => GENERATED_RULE_REF.test(lines[x.n - 1] ?? ''))) { k = end - 1; continue; }
-                const run = pw.slice(k, end).map((x) => x.w).join(' ');
-                add(present(pw[k]).n, 0, 'template', run.length > 80 ? `${run.slice(0, 77)}...` : run);
-                k = end - 1;
-            }
-        };
-        let inFence = false;
-        lines.forEach((text, i) =>
-        {
-            if (/^\s*(`{3,}|~{3,})/.test(text)) { inFence = !inFence; flush(); return; }
-            if (inFence || !text.trim()) { flush(); return; }
-            para.push({ n: i + 1, text });
-        });
-        flush();
-    }
-}
-
-// The files that make Claude Code read the CLAUDE.md files instead of an AGENTS.md on their path
-// (code.claude.com/docs/en/memory, 'When Claude Code reads AGENTS.md', read 2026-10-16): ~/.claude/CLAUDE.md, a
-// managed CLAUDE.md and .claude/rules/ do not count. The seed lives at .claude/AGENTS.md, so the CLAUDE.md the
-// harness's own `init` writes, or one a user adds, turns the project's file off with no message (system audit
-// 2026-10-16).
-const SHADOWING = ['CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'CLAUDE.local.md'];
-
-// The files a memory file imports: `@path` on a live line, read from the importing file's folder - never in an
-// HTML comment, a fenced block or a code span, which the harness does not import from either.
-function importsOf(file: string): Set<string>
-{
-    const text = readFileOrNull(file);
-    if (text === null) return new Set();
-    const out = new Set<string>();
-    let inFence = false;
-    for (const line of stripComments(normalize(text)).live.split('\n'))
-    {
-        if (/^\s*(`{3,}|~{3,})/.test(line)) { inFence = !inFence; continue; }
-        if (inFence) continue;
-        for (const m of line.replace(/`[^`\n]+`/g, (s) => ' '.repeat(s.length)).matchAll(/(^|\s)@([^\s`]+)/g))
-        {
-            const target = (m[2] ?? '').replace(/[.,;:)]+$/, '');
-            if (target && !target.startsWith('~')) out.add(path.resolve(path.dirname(file), target));
-        }
-    }
-    return out;
-}
-
-// An AGENTS.md a CLAUDE.md keeps from loading. The root file (and .claude/'s) is read only while none of the three sits
-// in the project or any folder above it; a part's only while its own folder holds none. A CLAUDE.md that imports the
-// AGENTS.md loads it, and one carrying the keep marker is a choice the user made.
-export function shadowedRows(root: string, targets: string[]): ReportedFinding[]
-{
-    const rows: ReportedFinding[] = [];
-    const top = path.resolve(root);
-    for (const target of targets.filter((t) => path.basename(t) === 'AGENTS.md'))
-    {
-        const agents = path.join(top, target);
-        const own = path.dirname(target) === '.' || target === posix(path.join('.claude', 'AGENTS.md'));
-        const dirs: string[] = [];
-        if (own) for (let d = top; ; d = path.dirname(d)) { dirs.push(d); if (path.dirname(d) === d) break; }
-        else dirs.push(path.join(top, path.dirname(target)));
-        for (const dir of dirs)
-            for (const name of SHADOWING)
-            {
-                const file = path.join(dir, name);
-                if (!isFile(file) || importsOf(file).has(agents) || KEEP_MARKER.test(readFileOrNull(file) || '')) continue;
-                rows.push({ file: posix(path.relative(top, file)), line: 1, kind: 'shadowed', what: target,
-                    why: `is not loaded while this file sits on its path - import it (\`@${posix(path.relative(path.dirname(file), agents))}\`) or set Project instructions to claude-md-and-agents-md in /config` });
-            }
-    }
-    return rows;
+    const kept = new Set(normalize(text).split('\n').flatMap((line, at) => (KEEP_MARKER.test(line) ? [at + 1] : [])));
+    // The flagged section goes whole, so a path it names is no row of its own; a kept heading has the section checked line by line.
+    const isCovered = ({ kind, line }: Finding): boolean => rules !== null && !kept.has(rules.line) && kind === 'path' && line > rules.line && line <= rules.end;
+    return findings.filter((finding) => !kept.has(finding.line) && !isCovered(finding))
+        .sort((one, other) => one.line - other.line || one.col - other.col).map(({ col, ...reported }) => reported);
 }

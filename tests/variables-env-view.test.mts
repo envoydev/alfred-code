@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { ASKED_BY_AGENTS_ROW, spawnRunner, type EnvRow } from '../scripts/variables-env.mts';
 import { CLAUDE_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
-import { configureView, validateView } from '../scripts/variables-env-view.mts';
+import { configureView, validateView } from '../scripts/variables-env/view.mts';
 
 const row = (key: string, state: EnvRow['state'], o: Partial<EnvRow> = {}): EnvRow =>
     ({ key, state, detail: '', value: '', source: 'own', ridesWith: '-', what: `what ${key}`, ...o });

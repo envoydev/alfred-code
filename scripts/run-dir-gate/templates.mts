@@ -3,22 +3,22 @@
 import { SCRIPT_RE, CALL, ARG, QUOTE, VALUE, TEMPLATE, WORD, PATH_VALUE_FLAGS, ACCOUNT } from './constants.mts';
 import { readCallWords, type CallWord } from './call-words.mts';
 
-export interface Template
+interface Template
 {
     kind: string;
     value?: string;
     suffix?: string;
     repeat?: true;
 }
-export type FlagEntry = Template | true;
-export interface CallShape
+type FlagEntry = Template | true;
+interface CallShape
 {
     mode: string;
     sequences: Template[][];
     flags: Map<string, FlagEntry[]>;
     required: Set<string>;
 }
-export interface Call
+interface Call
 {
     script: string;
     shape: CallShape;
@@ -30,7 +30,7 @@ interface MergedMode
     required: Set<string> | null;
 }
 export type MergedScripts = Map<string, Map<string, MergedMode>>;
-export interface TableMode
+interface TableMode
 {
     positionals: Template[][];
     flags: Record<string, FlagEntry[]>;
@@ -45,7 +45,7 @@ const literal = (value: string): Template => ({ kind: VALUE.literal, value });
 const plain = (kind: string): Template => ({ kind });
 
 // The templates one word of a call stands for: a bare `a|b` is a choice of literals, so it stands for several.
-export function classify(word: CallWord): Template[]
+function classify(word: CallWord): Template[]
 {
     const { value, quote, placeholder } = word;
     if (quote === QUOTE.double && value.startsWith(TEMPLATE.tmpPrefix)) return [{ kind: VALUE.runDir, suffix: value.slice(TEMPLATE.tmpPrefix.length) }];

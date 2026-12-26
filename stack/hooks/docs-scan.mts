@@ -1,14 +1,16 @@
 // docs-scan.mts - the code scans (the snapshot and the changes since a commit) and the decision records. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
-import { ADR_FILE, ADR_INDEX, INDEX_HEAD, INDEX_RULE, SHOWN_COMMITS_MAX, SNAPSHOT_DIRS_MAX, messageOf, norm, safeRead, slug } from './docs-base.mts';
-import type { AdrIndexResult, AdrNewResult, AdrRecord, Snapshot } from './docs-base.mts';
+import { ADR_FILE, ADR_INDEX, INDEX_HEAD, INDEX_RULE, SHOWN_COMMITS_MAX, SNAPSHOT_DIRS_MAX } from './docs-constants.mts';
+import { messageOf, norm, safeRead, slug } from './docs-base.mts';
+import type { AdrIndexResult, AdrNewResult, AdrRecord, Snapshot } from './docs-types.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cells, fencer, indexTable } from './docs-sections.mts';
 import type { DocsCtx } from './docs-ctx.mts';
 import { blobsOf, porcelainPaths, repoPrefix } from './docs-read.mts';
 import { git, outOfTime } from './docs-repo.mts';
-import { docsRel, shown } from './docs-write.mts';
+import { docsRel } from './docs-versioning.mts';
+import { shown } from './docs-write.mts';
 
 // The tree as a session found it: HEAD, the blob of every file already dirty or untracked, and every folder that held
 // a file. changedSince() compares against it, so a change a script made counts as much as a tool write.
@@ -104,9 +106,9 @@ export function changedSince(ctx: DocsCtx, snap: Snapshot | null | undefined) {
 // number is one past the highest record (a gap is never refilled - a record is never deleted, so a gap is someone's
 // own numbering), and the table is regenerated from the record files, which are the source. This path CREATES a
 // record and rewrites the index; it never rewrites a record - `set` still refuses the whole domain (notOwned **.md).
-const ADR_DIR = (ctx: DocsCtx) => path.join(ctx.DOCS_ROOT, 'decisions');
+const adrDir = (ctx: DocsCtx) => path.join(ctx.DOCS_ROOT, 'decisions');
 
-function adrRecords(ctx: DocsCtx, dir: string = ADR_DIR(ctx)): AdrRecord[] {
+function adrRecords(ctx: DocsCtx, dir: string): AdrRecord[] {
   let names = [];
   try { names = fs.readdirSync(dir).filter((n) => ADR_FILE.test(n)); } catch { return []; }
   return names.map((file) => {
@@ -127,7 +129,7 @@ function adrRecords(ctx: DocsCtx, dir: string = ADR_DIR(ctx)): AdrRecord[] {
 // record files is left untouched and reported - a rewrite that silently dropped a row it did not write would lose
 // what a person put there.
 export function adrIndex(ctx: DocsCtx): AdrIndexResult {
-  const dir = ADR_DIR(ctx);
+  const dir = adrDir(ctx);
   const file = path.join(dir, ADR_INDEX);
   const recs = adrRecords(ctx, dir);
   const table = indexTable(recs);
@@ -175,7 +177,7 @@ export function adrIndex(ctx: DocsCtx): AdrIndexResult {
 export function adrNew(ctx: DocsCtx, title: unknown): AdrNewResult {
   const t = String(title || '').replace(/\s+/g, ' ').trim();
   if (!t) return { error: "adr new needs a title: docs.js adr new '<title>'" };
-  const dir = ADR_DIR(ctx);
+  const dir = adrDir(ctx);
   fs.mkdirSync(dir, { recursive: true });
   // Without a watch.json the folder is no domain, and without the catch-all a record's sections would be linted and
   // writable through `set` - the shape the decisions domain is documented to carry.

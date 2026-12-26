@@ -11,3 +11,9 @@ export interface Span
 }
 export type SpanFile = { f: string, printed: (lc: number) => number, range?: ((lc: number) => [number, number]) | undefined };
 export type CdMatch = import('./shell-writes.mts').Cd;
+/** a literal span of one file, as the range cap logs it */
+export type CapSpan = { f: string, range: (lc: number) => [number, number] };
+/** what a segment's filter stages let through; `consumer` where a program reads the output */
+export type PipeSpan = { printed: (lc: number) => number, consumer: boolean };
+/** one shell command as its judging steps read it: as sent, its heredoc bodies and comments blanked, its quoted text filled, its same-command assignments, and the groups redirected into a file */
+export type ShellView = { raw: string, command: string, filled: string, assigns: Map<string, string>, intoFile: Array<[number, number, string]> };

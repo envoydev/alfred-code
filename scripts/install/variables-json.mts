@@ -3,7 +3,7 @@
 // An env-named update maps through the frozen key table; a list key stores `splitList(value)`, any other value its text.
 import { VARIABLE_JSON_NAMES, VARIABLE_KEYS, LIST_KEYS, splitList } from '../../stack/hooks/layout.mts';
 import { rightKeyOf } from '../../stack/hooks/layout-variables-json.mts';
-import type { Updates } from './variables.mts';
+import type { Updates } from './variables-types.mts';
 
 // Entries, never a keyed assignment: a hand-written `__proto__` key would set a prototype instead of a property.
 const jsonKeyOf = (envName: string): string => (Object.hasOwn(VARIABLE_JSON_NAMES, envName) ? (VARIABLE_JSON_NAMES[envName] as string) : envName);

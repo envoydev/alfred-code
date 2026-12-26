@@ -1,9 +1,8 @@
 // A leg's verdict, the node skew note and the pass stamp rules.
-import fs from 'node:fs';
-import { RESULT, runnerEnv } from '../gate-leg.mts';
+import { runnerEnv } from '../gate-leg.mts';
 import { compareVersions } from './versions.mts';
-import type { Env, LegRun, Verdict } from './run-types.mts';
-import { fmtMs } from './util.mts';
+import type { Env, LegRun, Verdict } from './types.mts';
+import { fmtMs } from './clock-text.mts';
 
 // The env a leg's PROCESS starts with: none of the caller's git plumbing (a hook runs with GIT_DIR set),
 // npm's run-script variables or a Claude Code session's. gate-leg.mts scrubs again inside the leg.
@@ -41,16 +40,6 @@ export function summaryLine(v: Verdict): string
     const counts = t ? `${t.tests} tests, ${t.fail} failed, ${t.skipped} skipped` : 'no test counts';
     const tail = v.result ? `  node ${v.result.node}  ${fmtMs(v.result.ms || 0)}` : '';
     return `  ${v.leg.padEnd(6)} ${v.ok ? 'PASS' : 'FAIL'}  ${v.result ? counts : v.reasons.join('; ')}${tail}`;
-}
-
-export function tail(file: string, n = 25): string
-{
-    try
-    {
-        const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(l => !l.startsWith(RESULT));
-        return lines.slice(-n - 1).join('\n');
-    }
-    catch { return ''; }
 }
 
 // A pass stamp says the whole suite passed on the commit: a partial run neither reads nor writes one.

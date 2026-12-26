@@ -65,7 +65,7 @@ test('SD12 5e550054#3: the 12-bundle bound still closes on its own; a switched-o
     assert.match(gate(['--done', '6', '--transcript', compacted]).out, /^BUNDLE-GATE: next - context unknown \(no usage row since the last compaction\), so only the 12-bundle bound applies; 6 of 12 bundles done$/);
     const alone = path.join(TMP, 'alone');
     fs.mkdirSync(alone);
-    ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(GATE, path.join(alone, 'bundle-gate.js'));
+    for (const name of fs.readdirSync(path.dirname(GATE)).filter((file) => file.startsWith('bundle-gate'))) fs.copyFileSync(path.join(path.dirname(GATE), name), path.join(alone, name));
     const r = spawnSync(process.execPath, [path.join(alone, 'bundle-gate.js'), '--done', '2', '--transcript', transcript('alone', 450000)], { encoding: 'utf8' });
     assert.match(r.stdout, /^BUNDLE-GATE: next - the fresh-session engine was not found \(run this script from the snapshot\), so only the 12-bundle bound applies; 2 of 12 bundles done/, 'a copy outside the snapshot says why it cannot read the trigger');
     assert.equal(gate(['--done']).code, 2);
@@ -112,6 +112,16 @@ test('SD12 5e550054#6: --summary rewrites the bundle list in SUMMARY.md from the
     fs.copyFileSync(path.join(root, 'aaaa1111', 'report-usage.md'), path.join(fresh, 'dddd4444', 'report-usage.md'));
     gate(['--done', '1', '--summary', fresh]);
     assert.match(fs.readFileSync(path.join(fresh, 'SUMMARY.md'), 'utf8'), /^\| `dddd4444` \| 2026-10-05 \|/m, 'no SUMMARY yet: the file is created with the block');
+});
+
+test('--summary leaves a SUMMARY.md it cannot read as it is, says so and still gates', () =>
+{
+    const root = path.join(TMP, 'usage-report-unread');
+    fs.mkdirSync(path.join(root, 'SUMMARY.md'), { recursive: true });
+    const r = gate(['--done', '3', '--summary', root]);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^BUNDLE-GATE: next .*\nSUMMARY: not written - .*SUMMARY\.md cannot be read \(E[A-Z]+\)/s);
+    assert.deepEqual(fs.readdirSync(root), ['SUMMARY.md'], 'no half-written file is left beside it');
 });
 
 // Audit 2026-10-20 C40, 5e550138: the gate said `next` 1,688 under the trigger after bundles that had grown the context

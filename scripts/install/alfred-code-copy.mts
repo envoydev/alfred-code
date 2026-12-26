@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stackNames, stackOwnName } from './manifest.mts';
 import * as selection from './selection.mts';
-import * as mcp from './mcp.mts';
+import { corePluginOn } from './plugins-routes.mts';
 import * as copy from './copy.mts';
 import { splitPick } from '../derive-state-command.mts';
 import { CORE } from '../plugin-placement.mts';
@@ -11,6 +11,7 @@ import * as stampLayer from './stamp-command.mts';
 import * as library from './library.mts';
 import { recordView, recordOf, editedSince } from './records.mts';
 import * as skillHeadings from './skill-headings.mts';
+import { GONE } from './skill-headings-constants.mts';
 import * as ruleOpenings from './rule-openings.mts';
 import * as nativeRules from './native-rules.mts';
 import { shippedText } from './retired-rules.mts';
@@ -18,6 +19,7 @@ import { removePath } from './remove-path.mts';
 import * as links from './links.mts';
 import { asRel, toBackup, LeftBehind } from './backup-item.mts';
 import type { Records, Manifest, Ctx, Kept, Ledger, LibRead, SkillTest } from './alfred-code-types.mts';
+import { readTextOrNull } from '../core/disk-reads.mts';
 
 type UnpickedKeepOptions = { picked: ReturnType<typeof stampLayer.readPicked>, records: Records, skillsDir: string, agentsDir: string, renamed: Manifest['renamed'], seat: Parameters<typeof ownSeatFile>[0] };
 
@@ -87,8 +89,8 @@ export function pruneCopies(ctx: Ctx, dir: string, names: string[], label: strin
         const key = renameKey(label, name);
         const to = said ? renamedAs(ctx, label, key, name) : null;
         // The rename's one line is this file's, whether it goes or stays: a kept file says its own line, a removed one says the rename.
-        const alreadySaid = to !== null && said!.has(key);
-        if (to !== null) said!.add(key);
+        const alreadySaid = to !== null && said?.has(key) === true;
+        if (to !== null) said?.add(key);
         if (keepTracked && gitTracks(ctx, target))
         {
             ctx.report.keep(label, name);
@@ -202,7 +204,7 @@ export function flatSeatRecords({ stampFile, priorLedger, sourceDir }: { stampFi
 // The file holds the stack's own text for the seat, raw or with the copy route's respelled preloads.
 function isStackSeatText(sourceDir: string, name: string, file: string): boolean
 {
-    const [mine, stack] = [readOrNull(file), readOrNull(path.join(sourceDir, 'stack', 'agents', `${name}.md`))];
+    const [mine, stack] = [readTextOrNull(file), readTextOrNull(path.join(sourceDir, 'stack', 'agents', `${name}.md`))];
     return mine !== null && stack !== null && (mine === stack || mine === copy.respellPreloads(stack, CORE));
 }
 
@@ -287,9 +289,9 @@ export function ownSeatFile({ records, agentsDir, sourceDir, render, coreSeats =
 {
     const name = file.replace(/\.md$/, '');
     if (!(records.ledgerHeld || coreSeats) || recordOf(records, 'agent', name) !== null) return false;
-    const mine = readOrNull(links.agentFile(agentsDir, file));
+    const mine = readTextOrNull(links.agentFile(agentsDir, file));
     if (mine === null) return false;
-    const stack = readOrNull(path.join(sourceDir, 'stack', 'agents', file));
+    const stack = readTextOrNull(path.join(sourceDir, 'stack', 'agents', file));
     return stack !== null && mine !== (render ? render(stack) : stack);
 }
 
@@ -309,7 +311,7 @@ export function retiredKeep(ctx: Ctx, kind: 'skill' | 'agent' | 'rule' | 'hook',
     const bare = (n: string) => n.replace(/\.md$/, '');
     return (name: string) =>
     {
-        if (kind === 'rule' && nativeRules.hasMarker(readText(path.join(dir, name)))) return false;   // the stack's own native file
+        if (kind === 'rule' && nativeRules.hasMarker(readTextOrNull(path.join(dir, name)))) return false;   // the stack's own native file
         const held = kind === 'hook' ? ctx.ledger && ctx.ledger.files && ctx.ledger.files[`hooks/${name}`]
             : kind === 'skill' || kind === 'agent' ? recordOf(ctx.records, kind, bare(name)) : (libByKind[`${kind}s`] || {})[bare(name)];
         if (held) return library.hashItem(kind === 'agent' ? links.agentAt(dir, name) : path.join(dir, name)) === held ? false : 'edited since the stack wrote it, so it is yours - merge what you need, then remove it by hand';
@@ -331,8 +333,8 @@ const droppedNames = ({ renamed, retired }: Manifest, kind: 'skills' | 'agents')
     new Set([...Object.keys(renamed[kind]), ...retired[kind].map((n) => n.replace(/\.md$/, ''))]);
 // The file's heading is one the stack shipped under a name it has dropped since.
 const droppedHeading = (past: Map<string, Set<string>>, heading: string | null): boolean =>
-    heading !== null && Boolean(past.get(skillHeadings.GONE)?.has(skillHeadings.headingHash(heading)));
-const headingAt = (file: string): string | null => skillHeadings.headingOf(readOrNull(file) ?? '');
+    heading !== null && Boolean(past.get(GONE)?.has(skillHeadings.headingHash(heading)));
+const headingAt = (file: string): string | null => skillHeadings.headingOf(readTextOrNull(file) ?? '');
 
 // The seat twin of the skill claim, for a seat no record holds.
 function seatClaim(ctx: Ctx, names: ReturnType<typeof stackNames>, dir: string, name: string): boolean
@@ -396,26 +398,26 @@ export const ruleHome = (ctx: Pick<Ctx, 'claudeDir' | 'rulesDir'>, name: string)
 {
     const native = path.join(ctx.claudeDir, 'rules', `${name}.md`);
     const inStore = path.join(ctx.rulesDir, `${name}.md`);
-    return fs.existsSync(inStore) || !fs.existsSync(native) || nativeRules.hasMarker(readText(native)) ? inStore : native;
+    return fs.existsSync(inStore) || !fs.existsSync(native) || nativeRules.hasMarker(readTextOrNull(native)) ? inStore : native;
 };
 // Only a copy made before any stamp recorded rules can be claimed without a record: a legacy install with no stamp, or a stamp
 // with no `library-rules:` line at all (an empty line is a record - no rule was picked then). Under a stamp that records rules, or
 // on a fresh install, an unmarked file the stamp does not list is the user's - whatever its name or its first line.
 const noRuleRecord = (ctx: Pick<Ctx, 'legacyUnstamped' | 'stampFile'>): boolean => Boolean(ctx.legacyUnstamped)
-    || (ctx.stampFile ? !/^library-rules:/m.test(readText(ctx.stampFile) || '') : false);
+    || (ctx.stampFile ? !/^library-rules:/m.test(readTextOrNull(ctx.stampFile) || '') : false);
 export const ruleClaim = (ctx: Pick<Ctx, 'manifest' | 'source' | 'claudeDir' | 'rulesDir' | 'legacyUnstamped' | 'stampFile'> & { ruleOpenings?: ReturnType<typeof ruleOpenings.pastOpenings> | undefined }) => (name: string): boolean =>
 {
-    if (nativeRules.hasMarker(readText(path.join(ctx.claudeDir, 'rules', `${name}.md`)))) return true;
+    if (nativeRules.hasMarker(readTextOrNull(path.join(ctx.claudeDir, 'rules', `${name}.md`)))) return true;
     if (!noRuleRecord(ctx)) return false;
     if (stackOwnName(stackNames(ctx.manifest), 'rules', name)) return true;
     const past = (ctx.ruleOpenings ||= ruleOpenings.pastOpenings(ctx.source.dir));
-    return ruleOpenings.stackOpening(name, readText(ruleHome(ctx, name)),
-        readText(path.join(ctx.source.dir, 'stack', 'rules', `${name}.md`)), past);
+    return ruleOpenings.stackOpening(name, readTextOrNull(ruleHome(ctx, name)),
+        readTextOrNull(path.join(ctx.source.dir, 'stack', 'rules', `${name}.md`)), past);
 };
 // A RENAMED rule's old copy the stamp holds no hash for. Under a stamp that records no rule (a 0.2.x or 1.x stamp predates
 // library-rules, or a garbled line) it is the stack's when it is byte for byte a text the stack shipped under the old name, or opens with its successor's
 // first line: the baseline-* copies each open with their alfred-* heading. Under one that records rules it is the stack's only when the stamp records its
-// SUCCESSOR and the copy is, byte for byte, a text the stack shipped under the old name (retired-rules.js): a 2.2.0 or
+// SUCCESSOR and the copy is, byte for byte, a text the stack shipped under the old name (retired-rules.mts): a 2.2.0 or
 // 2.2.1 run kept all seven unjudged and recorded the alfred-* names (audit 2026-10-10 C10, 34,059 chars on every
 // message), while a copy an earlier run kept as edited differs from every shipped text and stays. A retired name with no
 // successor stays the user's - nothing shipped is left to compare it with.
@@ -431,16 +433,11 @@ function renamedRuleClaim(ctx: Ctx, dir: string, name: string, recorded: Record<
     // A successor retired since leaves no heir a stamp will record again (`baseline-memory` -> the retired `alfred-memory`,
     // 2026-10-24): the shipped text alone decides.
     const retired = new Set(((ctx.manifest.retired || {}).rules || []).map((f) => f.replace(/\.md$/, '')));
-    if (heirs.every((heir) => retired.has(heir))) return shippedText(name, readText(file));
-    if (Object.keys(recorded).length) return heirs.some((heir) => Object.hasOwn(recorded, heir)) && shippedText(name, readText(file));
-    if (shippedText(name, readText(file))) return true;
+    if (heirs.every((heir) => retired.has(heir))) return shippedText(name, readTextOrNull(file));
+    if (Object.keys(recorded).length) return heirs.some((heir) => Object.hasOwn(recorded, heir)) && shippedText(name, readTextOrNull(file));
+    if (shippedText(name, readTextOrNull(file))) return true;
     const ours = ruleOpening(path.join(ctx.source.dir, 'stack', 'rules', `${next}.md`));
     return Boolean(ours) && ruleOpening(file) === ours;
-}
-export function readText(file: string): string | null
-{
-    try { return fs.readFileSync(file, 'utf8'); }
-    catch { return null; }
 }
 
 // C17 / B seam: what a copy-route copy holds - the shipped text, with a seat's `alfred-code:<skill>` preloads bare on the
@@ -451,11 +448,6 @@ export function copyRender(ctx: Pick<Ctx, 'routes'>, kind: string): ((text: stri
 export function copyRender(ctx: Pick<Ctx, 'routes'>, kind: string): ((text: string, rel?: string | undefined) => string) | ((text: string) => string) | null
 {
     if (kind === 'skill') return (text: string, rel?: string | undefined) => library.renderSkillFile(rel ?? '', text);
-    if (kind !== 'agent' || mcp.corePluginOn(ctx.routes)) return null;
+    if (kind !== 'agent' || corePluginOn(ctx.routes)) return null;
     return (text: string) => copy.respellPreloads(text, CORE);
-}
-export function readOrNull(file: string): string | null
-{
-    try { return fs.readFileSync(file, 'utf8'); }
-    catch { return null; }
 }

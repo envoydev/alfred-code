@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { loadManifest } from '../scripts/install/manifest.mts';
-import { HOOKS, shell, TMP, build, settings, fg, run, r, deny, ctx, own, type WiredGroup } from './shell-guards-fixture.mts';
+import { HOOKS, shell, TMP, build, settings, fg, r, deny, ctx, type WiredGroup } from './shell-guards-fixture.mts';
 
 const rewrite = (command: string) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { command, description: 'd' } } });
 test('combine: nothing to say is exit 0 and no output', () => {

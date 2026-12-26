@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { capabilityClaimFiles, lintAgentTools, lintAskTemplates, lintCapabilityClaims, lintOrchestrationRoster, lintRetiredLive, lintRetiredNames, stackTextFiles, voiceSweep } from '../scripts/lint-skills.mts';
+import { capabilityClaimFiles, lintAgentTools, lintAskTemplates, lintCapabilityClaims, lintHtmlSeatPins, lintOrchestrationRoster, lintRetiredLive, lintRetiredNames, stackTextFiles, voiceSweep } from '../scripts/lint-skills.mts';
 
 /** A throwaway tree holding `files` (a path relative to its root -> the text), removed when the test ends. */
 function tree(t: TestContext, files: Record<string, string>): string
@@ -59,9 +59,9 @@ test('check 56 reads the shipped .mts code under stack/', (t) =>
     assert.match(found[0] ?? '', /^stack\/hooks\/a-command\.mts:1 names the retired 'ponytail' plugin/);
 });
 
-test('check 40 takes every tool name the tools reference lists (read 2026-12-07)', () =>
+test('check 40 takes every tool name the tools reference lists (read 2026-12-26)', () =>
 {
-    const listed = ['ListPlugins', 'ListSkills', 'REPL', 'SearchPlugins', 'SearchSkills', 'SubagentHandback', 'SuggestPluginInstall', 'SuggestSkills'];
+    const listed = ['CodeHost', 'ListConnectors', 'ListPlugins', 'ListSkills', 'McpEvents', 'ReadNotifications', 'REPL', 'SearchMcpRegistry', 'SearchPlugins', 'SearchSkills', 'SubagentHandback', 'SuggestConnectors', 'SuggestPluginInstall', 'SuggestSkills'];
     assert.deepEqual(lintAgentTools('agents/x.md', `tools: Read, ${listed.join(', ')}\n`), []);
 });
 
@@ -75,7 +75,7 @@ test('check 29 names the hook module that holds ORCHESTRATION', () =>
     assert.match(lintOrchestrationRoster([], 'no roster line\n')[0] ?? '', /^guard-fresh-session-start-command\.mts: no /);
 });
 
-// V51-1 (audit 2026-12-04): check 61's message names the hook module that holds OTHER_RE. Check 73's message is inline in main().
+// V51-1 (audit 2026-12-04): check 61's message names the hook module that holds OTHER_RE.
 test('check 61 names the hook module that holds OTHER_RE', () =>
 {
     const block = ['```ask', 'Go on?', "- 'Go (Recommended)' - build it", "- 'Stop' - say why in Other", '```'].join('\n');
@@ -86,4 +86,15 @@ test('check 76: a catalog skill on the retired list is flagged', () =>
 {
     assert.deepStrictEqual(lintRetiredLive(['a', 'b'], ['c', 'b']), ['b is a catalog skill and on retired.skills: the update would remove the live copy (check 76)']);
     assert.deepStrictEqual(lintRetiredLive(['a'], ['c']), []);
+});
+
+test('check 60b: a seat whose frontmatter is no YAML ends in findings, never in a crash that hides check 18', (t) =>
+{
+    const read = fs.readFileSync;
+    const broken = path.join('stack', 'agents', 'evidence-gatherer.md');
+    t.mock.method(fs, 'readFileSync', ((file: fs.PathOrFileDescriptor, options: BufferEncoding) =>
+        (String(file).endsWith(broken) ? '---\nname: evidence-gatherer\ndescription: Use when a: b: c\n---\nbody\n' : read(file, options))) as typeof fs.readFileSync);
+    const found = lintHtmlSeatPins();
+    assert.ok(found.length > 0, 'the seat has no pin to show');
+    assert.ok(found.every((line) => line.includes("'evidence-gatherer'")), found.join('\n'));
 });

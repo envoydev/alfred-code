@@ -1,7 +1,7 @@
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
-import { execFileSync } from 'child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import type { Deps, DepsInput, Env, ManagedOptions } from './session-status-types.mts';
 import { MANAGED_CONTROL_KEYS, MANAGED_DROPIN_DIR, MANAGED_MERGE, MDM_DIR, MDM_DOMAIN, POLICY_KEYS, POLICY_OFF_KEY, POLICY_OFF_VALUE, POLICY_TIMEOUT_MS, POLICY_VALUE, READER_PLUGIN_RE, REG_VALUE_RE, REMOTE_CACHE_MAX_MS, REMOTE_SETTINGS_FILE, SETTINGS_FILE } from './session-status-constants.mts';
 import { depsOf, layoutOf } from './session-status-base.mts';

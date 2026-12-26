@@ -1,8 +1,10 @@
+// What the replay is given and what it counts: the command line, the transcript marks, git's answers and the guard's branches.
 export const FLAG = Object.freeze({ root: '--root', samples: '--samples', sampleLimit: '--sample-limit' });
+export const FLAG_MARK = '--';
+export const WHOLE_NUMBER = /^\d+$/;
 export const DEFAULT_ROOT_PARTS = Object.freeze(['.claude', 'projects']);
 export const DEFAULT_SAMPLE_LIMIT = 20;
 export const SAMPLE_CHARS = 140;
-export const TRANSCRIPT_EXT = '.jsonl';
 export const TOOL_USE = 'tool_use';
 export const TOOL_USE_MARK = `"${TOOL_USE}"`;
 export const GIT_TIMEOUT_MS = 4000;

@@ -47,7 +47,7 @@ test('--respell: the project\'s own instruction file gets a per-line plan, and -
 
 // 2026-10-29 (spec 5.3): the plan the user approves is the edit written, so a merged name's command form shows its topic
 // word - read from the snapshot's top-level renamedTopics, which the raw `renamed` block does not carry. Invented names:
-// the real old ones live in install-renames.test.mts.
+// the real old ones live in install-renames-quality-respell.test.mts.
 test('--respell shows the topic form of a merged name', () => {
     const dir = tempDir('preflight-respell-topic-');
     try {

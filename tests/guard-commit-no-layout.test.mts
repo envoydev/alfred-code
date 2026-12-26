@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, legacyBlock } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
-import { LAYOUT_MISSING_BRANCH } from '../stack/hooks/guard-ungated-commit-receipts.mts';
+import { LAYOUT_MISSING_BRANCH } from '../stack/hooks/guard-ungated-commit-constants.mts';
 isolateHookSuite();
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
@@ -71,7 +71,7 @@ test('item 6: the refusal writes a block row under <docs root>/hook-blocks/', ()
   const dir = repoWith('trivial');
   assert.equal(runCopy(dir, 'git commit -m x').status, 2);
   const rows = fs.readdirSync(path.join(dir, '.alfred', 'docs', 'hook-blocks')).flatMap((f) => fs.readFileSync(path.join(dir, '.alfred', 'docs', 'hook-blocks', f), 'utf8').split('\n').filter(Boolean));
-  // A 'route' block's reason is its route (hook-prelude-host.mts ROUTE_LEAD); the branch names the cause.
+  // A 'route' block's reason is its route (hook-prelude-constants.mts ROUTE_LEAD); the branch names the cause.
   assert.ok(rows.some((row) => { const r = JSON.parse(row); return r.detail?.branch === LAYOUT_MISSING_BRANCH && /run \/alfred-code:update/.test(String(r.reason)); }), rows.join('\n'));
 });
 
@@ -130,8 +130,8 @@ test('with layout.mts missing, an MCP git_commit and gh pr merge are refused wit
 });
 
 // Task 13 (T7-m2): a commit in a scratch place - a checkout other than the project's own, on a detached HEAD, under the temp dir -
-// needs no receipt while the install is whole (entryRun7 exits 0 there; the staged scan has already run). With no layout.mts the gate
-// refuses every commit it judges before that exit (refuseNoLayout, ahead of entryRun6/7/8), so a scratch commit is refused too: the
+// needs no receipt while the install is whole (passUnjudgedCommit exits 0 there; the staged scan has already run). With no layout.mts the gate
+// refuses every commit it judges before that exit (refuseNoLayout, ahead of loadHiddenChars, passUnjudgedCommit and measureBar), so a scratch commit is refused too: the
 // gate cannot read its receipts or ledgers, and a broken install is not told apart from a scratch run.
 test('with layout.mts missing, a scratch commit (temp dir, detached HEAD) is refused too', () => {
   const project = repoWith('trivial');

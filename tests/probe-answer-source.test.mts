@@ -69,6 +69,39 @@ test('a row with no field reads none and passes', () =>
     assert.match(r.stdout, /source=none at=-/);
 });
 test('no answer row is inconclusive', () => assert.strictEqual(run({ type: 'user', message: { role: 'user', content: 'hi' } }).status, 3));
+test('the stand-in answers the first main request that holds the prompt with one ask, every other request with done', () =>
+{
+    const talker = path.join(TMP, 'talker.js');
+    const heard = path.join(TMP, 'heard.json');
+    const body = (tools: unknown[]) => JSON.stringify({ model: 'm', stream: true, tools, messages: [{ role: 'user', content: 'hi' }] });
+    fs.writeFileSync(talker, [
+        'const answers = [];',
+        '(async () =>',
+        '{',
+        `    for (const body of ${JSON.stringify([body([]), body([{ name: 'Read' }]), body([{ name: 'Read' }])])})`,
+        "        answers.push(await (await fetch(`${process.env.ANTHROPIC_BASE_URL}/v1/messages`, { method: 'POST', body })).text());",
+        `    require('node:fs').writeFileSync(${JSON.stringify(heard)}, JSON.stringify(answers));`,
+        '})();',
+    ].join('\n'));
+    const r = spawnSync(process.execPath, [PROBE, '--leg', 'hook', '--claude', talker, '--runs', dir()], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 3, 'the talker writes no transcript');
+    const answers: string[] = JSON.parse(fs.readFileSync(heard, 'utf8'));
+    assert.deepStrictEqual(answers.map((text) => text.includes('"name":"AskUserQuestion"')), [false, true, false]);
+    assert.deepStrictEqual([...(answers[1] ?? '').matchAll(/^event: (.+)$/gm)].map((match) => match[1]),
+        ['message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
+    assert.match(answers[2] ?? '', /"text":"done"/);
+});
+test('nothing measured has a code of its own: a flag it does not know, a value it cannot use, a run folder it cannot make', () =>
+{
+    const probe = (...args: string[]) => spawnSync(process.execPath, [PROBE, '--claude', FAKE, ...args], { encoding: 'utf8' });
+    for (const args of [['--leg', 'hok'], ['--lge', 'hook'], ['--leg', 'hook', '--runs'], ['--leg', 'hook', '--runs', FAKE]])
+    {
+        const r = probe(...args);
+        assert.strictEqual(r.status, 4, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
+        assert.match(r.stderr, /^answer-source: nothing measured - /m);
+        assert.strictEqual(r.stdout, '', 'no verdict line');
+    }
+});
 test('the child is isolated and unbilled', () =>
 {
     run(answer({ source: 'hook' }));

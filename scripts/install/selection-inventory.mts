@@ -1,12 +1,13 @@
 // The inventory configure and validate read, the item scopes and the left-out items.
 import { stackSeat } from '../derive-state-command.mts';
 import { placement } from '../plugin-placement.mts';
-import { SCOPED_ITEMS } from './args.mts';
-import { BRAND, rowOn } from './brand.mts';
+import { SCOPED_ITEMS } from './args-constants.mts';
+import { rowOn } from './brand.mts';
 import { USER_OFF_WINS, scopeRank } from './plugins-command.mts';
 import type { Picks as Lists } from '../stack-select-command.mts';
 import type { PluginRow } from './selection-types.mts';
-import { nameOfPlugin, nameOfSkill, nameOfFile, nameOfMcp, LOCKED_HOOKS } from './selection-lines.mts';
+import { nameOfPlugin, nameOfSkill, nameOfFile, nameOfMcp } from './selection-lines.mts';
+import { LOCKED_HOOKS, NEVER_DISABLED } from './selection-constants.mts';
 
 // configure and validate read the install through this, never by hand: the read-back the update
 // itself would write back, as the inventory JSON their walk takes (`stack-select --installed`). A
@@ -20,7 +21,7 @@ import { nameOfPlugin, nameOfSkill, nameOfFile, nameOfMcp, LOCKED_HOOKS } from '
 // unchanged walk would add it back on every run. `leftOut` is what the user switched off - the
 // seats denied, the items of a parked entry - so the walk's closure cannot quietly turn it back on.
 // A disabled claude-hud is parked but gets no DISABLED row: that row's accept action is an enable,
-// and the user's off wins for it (plugins-command.mts USER_OFF_WINS).
+// and the user's off wins for it (plugins-constants.mts USER_OFF_WINS).
 export function planInventory({ lists, listing = [], answered, pluginCatalog = [], leftOut = [] }: { lists: Lists; listing?: PluginRow[] | undefined; answered: { hooks: boolean; agents: boolean }; pluginCatalog?: string[] | undefined; leftOut?: string[] | undefined })
 {
     const uniq = (xs: string[]): string[] => [...new Set(xs)];
@@ -41,7 +42,7 @@ export function planInventory({ lists, listing = [], answered, pluginCatalog = [
     };
 }
 
-// 2.2.0: where each installed OPTIONAL item lives now (args.mts SCOPED_ITEMS) - `global` for a user-scope row, every
+// 2.2.0: where each installed OPTIONAL item lives now (args-constants.mts SCOPED_ITEMS) - `global` for a user-scope row, every
 // project on the account, `project` and `local` for this project's own, `managed` for the admin's (shown, never
 // moved) - so the walk shows it and offers the move as `--scope-of <item>=<global|project|local>`. An item at
 // several reads its narrowest: that row is the one this project loads.
@@ -80,9 +81,6 @@ export function leftOut({ parked = [], deny = [], seats = null }: { parked?: str
 // The stack entries a --drop took out of the plugin set (`before` / `after` are selection-plugins
 // sets), matched to the ENABLED listing rows, in the order the CLI accepts a disable: an entry goes only
 // once nothing still queued depends on it.
-//
-// The core (the hooks ride it) is never queued: a drop of it is refused before it gets here anyway.
-const NEVER_DISABLED = new Set([BRAND.core]);
 export function droppedEntries({ before, after, listing = [], deps = {}, marketplace }: { before: string[]; after: string[]; listing?: PluginRow[] | undefined; deps?: Record<string, string[] | undefined> | undefined; marketplace?: string | undefined }): PluginRow[]
 {
     const gone = new Set(before.filter((n) => !after.includes(n)));

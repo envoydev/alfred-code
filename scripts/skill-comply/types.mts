@@ -1,10 +1,12 @@
-// A matcher: a tool name, or an object over the tool call (see the header). The index signature holds the fields a file may add.
+// The shapes of the skill-comply grader and its replay.
+
+/** A matcher: a tool name, or an object over the tool call (see the header). The index signature holds the fields a file may add. */
 export interface Matcher
 {
     tool?: string; input_match?: string; field?: string; text_match?: string | string[]; text_not_match?: string | string[];
     any?: unknown[]; all?: unknown[]; ref?: string; succeeded?: boolean; answered?: boolean; [key: string]: unknown;
 }
-// A matcher spec reaches this file as JSON from an expectation file, so it is `unknown` until `resolve` reads it.
+/** A matcher spec reaches this file as JSON from an expectation file, so it is `unknown` until `resolve` reads it. */
 export type Refs = Record<string, unknown>;
 export interface Grader
 {
@@ -17,21 +19,25 @@ export interface RunSpec
 {
     max_turns: number; allowed_tools: string[]; stacks: string[]; selection: Record<string, string[]>; trace?: string; model?: string; env?: Record<string, string>;
 }
-// An expectation file's data: the shape `checkExpectation` holds a file to.
+/** An expectation file's data: the shape `checkExpectation` holds a file to. */
 export type Expectation = {
     schema_version?: unknown; skill: string; sources?: string[]; prompts: Record<string, string>; run: RunSpec; matchers?: Refs; window?: string; steps: Step[];
 };
-// What `grade` and `gradeRun` take from outside this file: conformance.mts hands a claim's own steps and a window cut from a session.
+/** What `grade` and `gradeRun` take from outside this file: conformance.mts hands a claim's own steps and a window cut from a session. */
 export interface GradeInput { skill?: unknown; matchers?: Record<string, unknown> | undefined; prompts?: Record<string, string> | undefined; run?: { trace?: string | undefined } | undefined; steps: { id: string; graders?: Grader[] | undefined }[] }
 export interface EventInput { tool: string; input: Record<string, unknown>; inputText?: string | undefined; failed?: boolean | undefined; timedOut?: boolean | undefined; ts?: number | null | undefined }
 export interface RunInput { events: EventInput[]; marks: Mark[]; bad: number; users?: string[]; lastMessage?: string | undefined }
-// A run as the graders read it: the users and the last message are always there (`gradeRun` fills a window's missing ones).
+/** A run as the graders read it: the users and the last message are always there (`gradeRun` fills a window's missing ones). */
 export interface GradedRun extends RunInput { users: string[]; lastMessage: string }
 export interface LoadedExpectation { file: string; dir: string; data: Expectation }
+/** The release's items by kind (meta/stack-graph.json). */
+export type ReleaseGraph = Record<string, Record<string, unknown> | undefined>;
+/** What an expectation file is held against: a source's text (null: no such file), the stacks and items of the release (null: unreadable). */
+export interface ExpectationFacts { sources: ReadonlyMap<string, string | null>; stacks: Record<string, unknown> | null; graph: ReleaseGraph | null; hasScaffold: boolean }
 export interface TraceEvent { tool: string; input: Record<string, unknown>; inputText: string; isError: boolean; failed: boolean; ts: number | null; timedOut?: boolean }
 export interface Mark { at: number; kind: string; text: string; compact?: boolean }
 export interface ParsedRun { events: TraceEvent[]; users: string[]; lastMessage: string; bad: number; marks: Mark[] }
-// A row of a session file or a stream-json run: the fields this script reads.
+/** A row of a session file or a stream-json run: the fields this script reads. */
 export interface Block { type?: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: unknown }
 export interface Message { id?: string; content?: string | Block[] }
 export interface Attachment { type?: string; prompt?: unknown; content?: unknown; files?: { path?: unknown }[]; path?: unknown; displayPath?: unknown }

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { LIST_CAP } from '../stack/hooks/handoff-command.mts';
+import { LIST_CAP } from '../stack/hooks/handoff-constants.mts';
 
 const ENGINE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'handoff.js');
 

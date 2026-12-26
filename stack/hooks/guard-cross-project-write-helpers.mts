@@ -1,3 +1,4 @@
+// guard-cross-project-write-helpers.mts - what the parts of guard-cross-project-write-command.mts share and that reads no state cell: the project root's search, the plain spellings of a path, the untracked-file test, the kinds of a write, and the words of a sqlite3 or interpreter call.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -36,7 +37,7 @@ export function nearestRepoRoot(dir: string): string | null {
 }
 export const HOME = os.homedir() || '';
 // macOS gives every path a second spelling through the data volume's firmlink: `/System/Volumes/Data/Users/x` is `/Users/x`, and realpath keeps the one it is given.
-// One fixed prefix, no resolver (whole-branch review I2): the compare of a target with an allowed folder, and the refusal rule for a key entry (layout-variables-json.mts
+// One fixed prefix, no resolver (whole-branch review I2): the compare of a target with an allowed folder, and the refusal rule for a key entry (layout-allow-outside.mts
 // has the same three lines for its own pure rule), both read the plain spelling.
 const DATA_ALIAS = '/System/Volumes/Data';
 export const withoutDataAlias = (p: string): string => (process.platform === 'darwin' && (p === DATA_ALIAS || p.startsWith(`${DATA_ALIAS}/`)) ? p.slice(DATA_ALIAS.length) || '/' : p);

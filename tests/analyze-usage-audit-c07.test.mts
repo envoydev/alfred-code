@@ -85,6 +85,23 @@ test('C07: --hook-blocks on a bundle folder reads hook-blocks-<sid>.jsonl, and a
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// The same false zero by a mistyped path: a ledger that cannot be read is no measurement either.
+test('C07: --hook-blocks on a path that is not there is no measurement, in the scorecard and in both reports', () => {
+  const dir = tmp();
+  try {
+    const file = write(dir, [asst('m1', T(0), [tool('r1', 'Read', { file_path: '/p/Big.cs' })]), res(T(1), 'r1', 'Blocked: whole-file Read', true)]);
+    const absent = path.join(dir, 'no-such.jsonl');
+    const k = run([file, '--hook-blocks', absent]).hookBlocks;
+    assert.deepStrictEqual([k.rows, k.given], [0, false]);
+    assert.strictEqual(k.missing, `no ledger could be read at ${absent}`);
+    const out = text([file, '--hook-blocks', absent]);
+    assert.doesNotMatch(out, /\(hook-block ledger\)/, 'no count is credited to a ledger nothing read');
+    assert.match(out, /whole-file denial\(s\) \(transcript bracket - no ledger could be read at /);
+    assert.match(out, /HOOK BLOCKS: no ledger could be read at /);
+    assert.match(text([file, '--hook-blocks', absent, '--report-md']), /_no ledger could be read at /);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // C07 (5e550061, 5e550035): `--check-report` printed clean over a TOKEN VERDICT whose avoidable share was a word.
 test('C07: --check-report fails a TOKEN VERDICT that states no avoidable <N> of <M> with a percent', () => {
   const dir = tmp();

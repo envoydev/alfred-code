@@ -1,4 +1,4 @@
-// guard-cross-project-write-state.mts - the per-run state of guard-cross-project-write-command.mts, as one cell (Rule S of the file-splits plan).
+// guard-cross-project-write-state.mts - the per-run state of guard-cross-project-write-command.mts, as one cell.
 // The command file is imported afresh on every run and assigns each field at the place its `let` or `const` stood, so a run starts from the
 // values it started from before; the parts of the hook read and write the fields here and keep no state of their own.
 import type { DenyRoot, MemoryDirs, Payload, ReadHit } from './guard-cross-project-write-types.mts';
