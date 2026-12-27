@@ -52,12 +52,12 @@ The stores and what each holds, where the docs root and the data root live, and 
       code hold it.
     - **Everything else** (rulings, `Resume:` lines, plans, labels, commit subjects, docs): the shapes alone - key blocks,
       known token prefixes, bearer values, a URL's user info, Slack, Discord and Teams webhook paths, secret-named query
-      values, long random runs - and a ruled answer that is one value of 8 or more with letters and digits and a sign, or
+      values, long random runs - and a ruled answer that is one value of 8 or more with letters and digits and a sign (`!@#$%^&*`), or
       both cases and two runs of digits, one between letters; a name at a version (`react@19.1.0`) is none. A password
       answered as 'Summer2024' or 'name@2024' stays.
     - What stays raw in a chat turn: 'the key:', an `X-Auth` header, `redis-cli -a`, `net use`, bare hex, one-time
-      codes, German, Spanish and Polish words, a value on another line than its word, 'the pass for it, x', 'the pin
-      for it, x' ('pin code' with a space too), `SshPass x`. Also a value with no word and no shape under 24 characters,
+      codes, German, Spanish and Polish words, a value on another line than its word, 'pass'
+      or 'pin' with no `:` or `=` after it - a CSV or table column of that name and 'pin code' with a space too. Also a value with no word and no shape under 24 characters,
       a broken word or token, look-alike letters, other command flags (`openssl -k`), a URL password holding '/', a key
       block with its first line cut off, a card or phone number over two lines, 'name (at) host', passport and social
       security numbers.
