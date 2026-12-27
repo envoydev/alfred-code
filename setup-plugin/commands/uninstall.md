@@ -1,5 +1,6 @@
 ---
-description: "Remove Alfred Code from THIS project and keep everything that is yours. Only what the install recorded goes: an item changed since is kept and named, and anything the install did not record is never touched. One confirmation comes first, and it asks separately before an unedited AGENTS.md or CLAUDE.md the stack seeded is deleted. What serves other projects too - a user-scope row, a third-party pick, the marketplace - is never removed: its command is printed for you to run. An install from before the ledger needs one /alfred-code:update first. NOT for dropping some items - that is /alfred-code:configure."
+description: "Remove Alfred Code from THIS project and keep everything that is yours. Only what the install recorded goes: an item changed since is kept and named, and anything the install did not record is never touched. One confirmation comes first, and it asks separately before an unedited AGENTS.md or CLAUDE.md the stack seeded is deleted. What serves other projects too - a user-scope row, a third-party pick, the marketplace - is never removed: its command is printed for you to run. An install from before the ledger needs one /alfred-code:update first. With item names after the command, those items alone go, with what needs them, after one confirmation, and the stack stays."
+argument-hint: "[[drop] <names> [<layer>] ...]"
 disable-model-invocation: true
 ---
 
@@ -9,6 +10,13 @@ The seed does the whole job from the stamp's ledger; you gate it, confirm it onc
 its own lines. Nothing here is reasoning: keep to the calls below and never inspect or edit a
 settings file, `.mcp.json` or a copy by hand - the ledger is what tells the stack's from the user's,
 and a hand edit guesses.
+
+**The words after the name, checked before any call.** With nothing after the name the whole stack goes, as below. With
+item names - `/alfred-code:uninstall dotnet-wpf skill`, a `drop` or `remove` before them or not - only those go: 'A line
+with items' is the run. **A line with words never becomes a whole uninstall.** A flag, an `add`, or a character outside
+letters, digits, spaces and `. _ : @ , = + -` stop the run before the first tool call. Print this line:
+`usage: /alfred-code:uninstall [[drop] <names> [<layer>] ...]`
+then one line naming what was typed, and end the turn. An `add` is `/alfred-code:configure`'s.
 
 **House voice in every line this run emits** - single dashes, never em-dashes, and single quotes
 in prose.
@@ -23,6 +31,72 @@ worktree), before anything is downloaded:
 - `legacy-unstamped` -> a legacy copy-route install that never wrote a stamp: route to `/alfred-code:update` first (it writes the
   stamp and the ledger this command removes by - with neither it refuses), and stop.
 - `installed` / `initialised` -> go on.
+
+## A line with items - those go, the stack stays
+
+Only where item names were typed: steps 2 to 4 below are not run. Every exit cleans up as step 5 says. Nothing is written
+before the question of point 4 is answered.
+
+1. **Resolve the snapshot** as step 3's first paragraph says, a `seed=shell` line included.
+2. **Read the install back.** The first call prints the scope word, `<scope>` below. The second writes nothing outside `$TMP`:
+
+   ```bash
+   node "$TMP/repo/scripts/install/stamp.js" scope .
+   ```
+
+   ```bash
+   node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only --print-plan --plan-out "$TMP/installed.json" > "$TMP/plan.out" 2>&1 ; node "$TMP/repo/scripts/workspace.js" status --root . | grep '^workspace: parent '
+   ```
+
+   On `workspace: parent <rel>` this project is a joined child: read the parent's set too, `<scope>` being the word the first
+   of these two calls prints:
+
+   ```bash
+   (cd "<rel>" && node "$TMP/repo/scripts/install/stamp.js" scope .)
+   ```
+
+   ```bash
+   (cd "<rel>" && node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only --print-plan --plan-out "$TMP/parent.json" > "$TMP/parent.out" 2>&1)
+   ```
+
+3. **The line.** Read `"$TMP/repo/setup-plugin/references/typed-change.md"` with one `cat`, and run its call as `--for uninstall`,
+   in a child with `--inherited "$TMP/parent.json"`. Its `takes:` rows go with the drop and open no question. With `asks: 0` and
+   no `drop:` line there is nothing to remove: say why, from the `already:` and `locked:` lines, and end. An answer that
+   leaves no name ends the run too. Nothing was removed.
+4. **One question.** First the copies that hold the user's own edits:
+
+   ```bash
+   node "$TMP/repo/scripts/library-check.js" --project . --source "$TMP/repo"
+   ```
+
+   Its `drift` rows, less the items that go, are `<items>` below; with none, the part between `<;` and `>` is left out. A
+   check that fails is said in that place. `<n>` counts the `drop:` and `takes:` rows. The version now is the `version:` line
+   of `.claude/alfred-code.stamp`, the snapshot's stands on the `RESOLVED` line; where the two are one, write 'the same version'.
+   A plugin carries its scope from the read-back beside its name: '(uninstalled)' at project or local scope, '(switched
+   off here, it stays for your other projects)' at user scope.
+
+   ```ask
+   Remove <n> items from this project? Goes: <the named items>, and with them <what requires them, or nothing more>. The rest of the stack stays and is refreshed: <version now> to <version of the snapshot><; your edits in <items> are overwritten>.
+   - 'Keep them (Recommended)' - nothing changes
+   - 'Remove these <n>' - these go, and the installer writes every other installed item anew
+   ```
+
+   'Keep them' ends the run. Any answer but the label of an option is no yes: say so and put the question again. The plugin's
+   `guard-layer-table.js` holds every writing step until 'Remove these' is picked.
+5. **Remove.** Read the two steps of the snapshot's `configure.md` that apply a selection, and no other part of it:
+
+   ```bash
+   awk '/^## 10\. /{on=1} /^## 12\. /{on=0} on' "$TMP/repo/setup-plugin/commands/configure.md"
+   ```
+
+   Run its step 10 over `$TMP/raw.json`, with `--hooks-answered` where the line drops a hook; its pins ask takes 'Keep them', so
+   `--keep-pins` goes on the plan call. A blocker ends the run. Then its step 11 from 'First, is there anything to do?' to
+   the `report` call: the plan, a child's ignores, the installer call. No name, place or placement ask. The script of point 3
+   is not called again.
+   A `- from root` row and a dropped plugin go by 'What the installer call does not do' of `typed-change.md`, in place of that
+   step's ignore call and its `claude plugin uninstall`.
+6. **Report** what went, each `--drop <line> not applied` row with its reason, each `orphan:` row that stays, and the refresh in
+   one line. Close with the restart line where a plugin went.
 
 ## 2. Confirm once
 
@@ -109,7 +183,7 @@ after an exit 1, and after a `seed=shell` stop.
 
 ## Do not
 
-- Never run a printed command, never edit a settings file, `.mcp.json` or a copy by hand, and never
+- Never run a command the installer printed, never edit a settings file, `.mcp.json` or a copy by hand, and never
   delete anything the log does not name as removed.
 - Never re-run the seed to feel sure - a second run over a finished uninstall only says there is
   nothing to uninstall.
