@@ -578,6 +578,10 @@
           "reason": "a user's Node starts it by path - the habits-commit-checkpoint skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
+          "path": "stack/skills/habits-dev-time/scripts/profile.js",
+          "reason": "a user's Node starts it by path - the habits-dev-time skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
           "path": "stack/skills/habits-explain-topic/scripts/check-plan-page.js",
           "reason": "a user's Node starts it by path - the habits-explain-topic skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
