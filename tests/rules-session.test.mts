@@ -1583,3 +1583,51 @@ test('parts: a rule of which only a part arrives is named as cut, never as unsen
     assert.ok(!all.includes('Not sent'));
     for (const p of out) assert.ok(p.length <= 9900, String(p.length));
 });
+
+// 2026-12-27: a fence line is read as Markdown reads it, and a cut inside one always moves on.
+const openAfter = (text: string): boolean =>
+{
+    let open = '';
+    for (const line of text.split('\n'))
+    {
+        const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        const mark = m?.[1] ?? '';
+        if (!mark) continue;
+        if (!open) { if (mark[0] === '~' || !(m?.[2] ?? '').includes('`')) open = mark; }
+        else if (mark[0] === open[0] && mark.length >= open.length && !(m?.[2] ?? '').trim()) open = '';
+    }
+    return open !== '';
+};
+const ruleOf = (name: string, text: string): RuleText => ({ name, rel: `.alfred/stack/rules/${name}.md`, text });
+
+test('parts: a long fence line, a line with no break and a rule of fences alone all end', () =>
+{
+    for (const text of [`\`\`\`${'x'.repeat(9800)}\n${'y\n'.repeat(9000)}`, `\`\`\` ${'a b '.repeat(3000)}\nz`, 'q'.repeat(60000), '```\n'.repeat(15000), `~~~${'~'.repeat(9800)}`, `\`\`\`js\n${'w'.repeat(30000)}`])
+    {
+        const { parts: out } = loader().parts([ruleOf('odd', text)]);
+        assert.ok(out.length >= 1 && out.length <= 5);
+        for (const p of out) assert.ok(p.length <= 9900, String(p.length));
+    }
+    const long = loader().parts([ruleOf('odd', `\`\`\`bash ${'-x '.repeat(400)}\n${`${'y'.repeat(79)}\n`.repeat(200)}\`\`\``)]).parts;
+    assert.match(nth(long, 1), /- continued\n```bash\n/);
+});
+
+test('parts: a fence closes on its own character, at least as long, with no words after it', () =>
+{
+    const body = `${'y'.repeat(79)}\n`.repeat(200);
+    for (const text of [`\`\`\`\`\n\`\`\`\n${body}\`\`\`\``, `~~~\n\`\`\`\n${body}~~~`, `\`\`\`\n\`\`\`js\n${body}\`\`\``])
+    {
+        const { parts: out } = loader().parts([ruleOf('nested', text)]);
+        assert.ok(out.length > 1);
+        for (const p of out) assert.ok(!openAfter(p), p.slice(0, 300));
+    }
+});
+
+test('parts: a rule longer than all parts together is sent cut beside a small one', () =>
+{
+    const { parts: out, unsent } = loader().parts([ruleOf('huge', `${'h'.repeat(79)}\n`.repeat(800)), rule('small', 300)]);
+    const all = out.join('\n');
+    assert.strictEqual(out.length, 5);
+    assert.deepStrictEqual(unsent, []);
+    assert.ok(all.includes('## small (') && all.includes('## huge (') && all.includes('Cut off at part 5: .alfred/stack/rules/huge.md'));
+});

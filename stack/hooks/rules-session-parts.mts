@@ -13,50 +13,53 @@ const headingOf = (r: Rule, more?: boolean) => [`## ${r.name} (${r.rel})${more ?
     ...(r.globs && r.globs.length ? [`- applies to: ${r.globs.join(', ')}`] : [])].join('\n');
 const byName = (a: { name: string; rel: string }, b: { name: string; rel: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0);
 
-// The code fence a text leaves open: its opening line, or ''.
-function openFence(text: string): string
+// The code fence a text leaves open, as the line that opens it again: its mark and a short info word, or ''. `open` is the
+// fence the text starts inside. A fence closes on the same character, at least as long, with nothing after it.
+const markOf = (fence: string) => /^(?:`+|~+)/.exec(fence)?.[0] ?? '';
+function openFence(text: string, from = ''): string
 {
-    let open = '';
+    let open = from;
     for (const line of text.split('\n'))
     {
-        const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? '';
-        if (!mark) continue;
-        if (!open) open = line;
-        else if (line.trim() === mark && open.trimStart().startsWith(mark)) open = '';
+        const found = /^ {0,3}(`{3,20}|~{3,20})(.*)$/.exec(line);
+        if (!found) continue;
+        const mark = found[1] as string;
+        const info = found[2] as string;
+        if (!open)
+        {
+            if (mark[0] === '~' || !info.includes('`')) open = `${mark}${/^[ \t]*([\w+#.-]{1,20})/.exec(info)?.[1] ?? ''}`;
+        }
+        else if (mark[0] === open[0] && mark.length >= markOf(open).length && !info.trim()) open = '';
     }
     return open;
 }
-const closeOf = (open: string) => `\n${/(`{3,}|~{3,})/.exec(open)?.[1] ?? ''}`;
-const FENCE_ROOM = 8;   // the closing line a cut adds
+const FENCE_ROOM = 22;   // the closing line a cut adds, at its longest
+const fenced = (text: string) => text.includes('```') || text.includes('~~~');
 
-// `rest` cut at `end`: the chunk's text, and what is left. A cut inside a code fence closes it, and opens it again in the rest.
-function sliced(rest: string, end: number): { body: string; after: string }
+// `rest` cut at `end`: the chunk's text, what is left and the fence it starts inside. A cut inside a code fence closes it, and
+// the next chunk opens it again. `rest` only ever gets shorter.
+function sliced(rest: string, end: number, from: string): { body: string; after: string; open: string }
 {
-    const body = rest.slice(0, end);
+    const taken = rest.slice(0, end);
     const after = rest.slice(rest[end] === '\n' ? end + 1 : end);
-    const open = after ? openFence(body) : '';
-    return open ? { body: `${body}${closeOf(open)}`, after: `${open}\n${after}` } : { body, after };
-}
-// The room a text takes before a cut, and where the last line end in it is; a line end inside the reopened fence line is none.
-function breakAt(rest: string, room: number): number
-{
-    const at = rest.lastIndexOf('\n', room);
-    return at > openFence(rest.slice(0, rest.indexOf('\n'))).length ? at : -1;
+    const open = after ? openFence(taken, from) : '';
+    return { body: `${from ? `${from}\n` : ''}${taken}${open ? `\n${markOf(open)}` : ''}`, after, open };
 }
 
 // A rule too long for one part, cut at line ends (a single longer line at the room) into chunks of a part each.
 function cut(r: Rule, lead: number): { rel: string; text: string }[]
 {
     const chunks: { rel: string; text: string }[] = [];
-    for (let rest = r.text; rest;)
+    for (let rest = r.text, open = ''; rest;)
     {
         const head = headingOf(r, chunks.length > 0);
-        const whole = PART_ROOM - BASE - (chunks.length ? 0 : lead) - head.length - 3;   // the lead (natives line, index) sits in part 1, with the first chunk
-        const room = rest.length <= whole || !rest.includes('```') && !rest.includes('~~~') ? whole : whole - FENCE_ROOM;
-        const at = rest.length <= room ? rest.length : breakAt(rest, room);
-        const { body, after } = sliced(rest, at > 0 ? at : room);
-        chunks.push({ rel: r.rel, text: `${head}\n${body}` });
-        rest = after;
+        const whole = PART_ROOM - BASE - (chunks.length ? 0 : lead) - head.length - 3 - (open ? open.length + 1 : 0);   // the lead (natives line, index) sits in part 1, with the first chunk
+        const room = rest.length <= whole || !fenced(r.text) ? whole : whole - FENCE_ROOM;
+        const at = rest.length <= room ? rest.length : rest.lastIndexOf('\n', room);
+        const piece = sliced(rest, at > 0 ? at : Math.max(1, room), open);
+        chunks.push({ rel: r.rel, text: `${head}\n${piece.body}` });
+        rest = piece.after;
+        open = piece.open;
     }
     return chunks;
 }
@@ -87,7 +90,7 @@ function within(packed: Packed[], left: string[], limit: number): { kept: Packed
             if (at > block.text.indexOf('\n'))
             {
                 const open = openFence(block.text.slice(0, at));
-                const text = `${block.text.slice(0, at)}${open ? closeOf(open) : ''}`;
+                const text = `${block.text.slice(0, at)}${open ? `\n${markOf(open)}` : ''}`;
                 last.used -= block.text.length - text.length;
                 last.blocks[last.blocks.length - 1] = { rel, text };
                 continue;
@@ -138,23 +141,25 @@ function spill(packed: Packed[], r: Rule, limit: number): Packed[] | null
 {
     const trial = packed.map((p) => ({ ...p, blocks: [...p.blocks] }));
     let rest = r.text;
+    let open = '';
     for (let i = 0, more = false; i < limit; i++)
     {
         const part = trial[i] || (trial[i] = { blocks: [], own: false, used: BASE });
         const head = headingOf(r, more);
-        const whole = PART_ROOM - part.used - head.length - 3;
+        const whole = PART_ROOM - part.used - head.length - 3 - (open ? open.length + 1 : 0);
         const fits = rest.length <= whole;
-        const room = fits || !rest.includes('```') && !rest.includes('~~~') ? whole : whole - FENCE_ROOM;
-        const at = fits || room <= 0 ? rest.length : breakAt(rest, room);
+        const room = fits || !fenced(r.text) ? whole : whole - FENCE_ROOM;
+        const at = fits || room <= 0 ? rest.length : rest.lastIndexOf('\n', room);
         // A part with no line end in its room is passed over; an empty one cuts a longer line at the room.
         const end = fits ? rest.length : room <= 0 ? 0 : at > 0 ? at : part.blocks.length ? 0 : room;
         if (!end) continue;
-        const { body, after } = fits ? { body: rest, after: '' } : sliced(rest, end);
-        const text = `${head}\n${body}`;
+        const piece = sliced(rest, end, open);
+        const text = `${head}\n${piece.body}`;
         part.blocks.push({ rel: r.rel, text });
         part.used += text.length + 2;
         if (fits) return trial;
-        rest = after;
+        rest = piece.after;
+        open = piece.open;
         more = true;
     }
     return null;
@@ -167,13 +172,15 @@ function filled(always: Rule[], lead: number, limit: number): { packed: Packed[]
     let packed: Packed[] = [{ blocks: [], own: false, used: BASE + lead }];
     const left: string[] = [];
     const whole = (r: Rule) => `${headingOf(r)}\n${r.text}`;
-    for (const r of [...always].sort((a, b) => whole(b).length - whole(a).length || byName(a, b)))
+    // A rule longer than all parts together can only be cut: it goes last, over the room the others leave.
+    const over = (r: Rule) => whole(r).length > limit * PART_ROOM;
+    for (const r of [...always].sort((a, b) => Number(over(a)) - Number(over(b)) || whole(b).length - whole(a).length || byName(a, b)))
     {
         const text = whole(r);
         const need = text.length + 2;
         const part = packed.find((p) => p.used + need <= PART_ROOM);
         if (part) { part.blocks.push({ rel: r.rel, text }); part.used += need; continue; }
-        const cutOver = spill(packed, r, limit);
+        const cutOver = spill(packed, r, over(r) ? r.text.length + limit : limit);
         if (cutOver) packed = cutOver;
         else left.push(r.rel);
     }
@@ -194,7 +201,8 @@ export function parts(always: Rule[], { natives = [], index = '', limit = RULE_P
     {
         const second = filled(always, lead, limit);
         const packed = within(second.packed, second.left, limit);
-        if (missing(packed) < missing(best)) best = packed;
+        // Fewer rules left out whole comes first: a cut rule is at least in part.
+        if (packed.unsent.size < best.unsent.size || (packed.unsent.size === best.unsent.size && missing(packed) < missing(best))) best = packed;
     }
     const { kept, unsent, cut: cutOff } = best;
     const n = kept.length;
