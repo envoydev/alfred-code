@@ -2,9 +2,9 @@
 // substitutions the shared reader never opened. What the hook is for: see guard-ungated-commit-command.mts.
 import type { Call, Cmd, Heredoc, Word } from './guard-ungated-commit-types.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { GIT_READS, LOOP_WORDS, MERGE_PIPE_TOOLS, MERGE_TEXT_TOOLS } from './guard-ungated-commit-constants.mts';
+import { DRY_RUN_READERS, GIT_READS, LOOP_WORDS, MERGE_PIPE_TOOLS, MERGE_TEXT_TOOLS } from './guard-ungated-commit-constants.mts';
 import { DEV_NULL } from './guard-ungated-commit-gate-constants.mts';
-import { gitReadSubstitution, plainCall, pushPlain, targetText, writesNothing } from './guard-ungated-commit-git-words.mts';
+import { gitReadList, gitReadSubstitution, plainCall, pushPlain, targetText, writesNothing } from './guard-ungated-commit-git-words.mts';
 
 // The text of the simple command a call stands in, one line - what a denial names.
 export const actText = (ctx: UngatedCommitContext, c: Call): string => ctx.command.slice(c.at, c.stop).trim().replace(/\s+/g, ' ');
@@ -68,7 +68,8 @@ export function unopenedAt(ctx: UngatedCommitContext, gitNamed: boolean = false)
     const end = closeOf(open, c === '`');
     const closed = c === '`' || ctx.command[end - 1] === ')';
     const body = ctx.command.slice(open, closed && c !== '`' ? end - 1 : end);
-    if (/\bgit\b/.test(body) && !(closed && gitReadSubstitution(body))) return i;
+    // the reader opens no substitution inside `NAME=( ... )`: one that lists git reads alone is read here
+    if (/\bgit\b/.test(body) && !(closed && (gitReadSubstitution(body) || gitReadList(body)))) return i;
   }
   return -1;
 }
@@ -95,16 +96,45 @@ const plainRead = (ctx: UngatedCommitContext, k: Cmd) => {
 // before it only plain git reads; nothing inside its words or beside it, no loop, no background part, no carried script
 // and nothing the reader could not read. The sixth review (2026-11-05): `git push -n origin x; git push -f origin wip:x`,
 // a level push before another, `GIT_SSH_COMMAND=... git push -n` and `git config remote.origin.push ... && git push` each
-// went out with no receipt.
-export const pushAlone = (ctx: UngatedCommitContext, c: Call | undefined | null): boolean => {
+// went out with no receipt. A dry run (`piped`) may also feed a `tail` or `head` that writes nothing: its output cut.
+export const pushAlone = (ctx: UngatedCommitContext, c: Call | undefined | null, piped = false): boolean => {
   if (!c || c.sub !== 'push' || !plainCall(c) || !pushPlain(c.argv) || !ctx.parsed || ctx.parsed.tooDeep || ctx.gitRead.unreadAt >= 0 || ctx.gitRead.regions.length !== 1) return false;
   if (unopenedAt(ctx) >= 0) return false;
   if (ctx.calls.some((x) => x !== c && (x.sub === 'push' || x.opaque || (x.xargs && (!x.sub || xargsReplaces(ctx, x)))))) return false;
   const cmds = ctx.parsed.cmds.filter((k) => k.words.length);
   const own = cmds.find((k) => k.words[0].s === c.at);
   if (!own || loops(ctx, cmds) || backgrounds(ctx)) return false;
-  return cmds.every((k) => k === own || (k.elem.to <= own.elem.from && plainRead(ctx, k)) || k.elem.from >= own.elem.to);
+  const reader = (k: Cmd) => piped && k.elem.from === own.elem.from && k.elem.to === own.elem.to && (k.words[0] as Word).s > (own.words[own.words.length - 1] as Word).e
+    && DRY_RUN_READERS.has(wordAt(ctx, k)) && writesNothing(k);
+  return cmds.every((k) => k === own || reader(k) || (k.elem.to <= own.elem.from && plainRead(ctx, k)) || k.elem.from >= own.elem.to);
 };
+
+// Is the command the push `c` and at most a `tail` or `head` cutting its output, with nothing before or behind it?
+export const deletionAlone = (ctx: UngatedCommitContext, c: Call | undefined | null): boolean => {
+  if (!pushAlone(ctx, c, true)) return false;
+  const cmds = (ctx.parsed?.cmds || []).filter((k) => k.words.length);
+  const own = cmds.find((k) => (k.words[0] as Word).s === (c as Call).at) as Cmd;
+  return cmds.every((k) => k.elem.from === own.elem.from && k.elem.to === own.elem.to);
+};
+
+// a `cd` whose one folder is written out: a built one could move the commit to a repository the gate did not read
+const literalCd = (ctx: UngatedCommitContext, k: Cmd) => wordAt(ctx, k) === 'cd' && k.words.length === 2 && !/^-|[$`*?[{(]/.test(wordAt(ctx, k, 1)) && writesNothing(k);
+
+// Does nothing run before the commit `call` that could move the index, and nothing run it again? Only `cd` and plain git
+// reads may stand before it, and inside its own words only `cat`, `echo`, `printf` or a plain git read building its message.
+export function commitStandsAlone(ctx: UngatedCommitContext, call: Call): boolean {
+  if (!plainCall(call) || !ctx.parsed || ctx.parsed.tooDeep || ctx.gitRead.unreadAt >= 0 || unopenedAt(ctx) >= 0) return false;
+  const cmds = ctx.parsed.cmds.filter((k) => k.words.length);
+  // the call opens its command: an assignment or a wrapper in front of `git` may name another index
+  const own = cmds.find((k) => (k.words[0] as Word).s === call.at);
+  if (!own || loops(ctx, cmds) || backgrounds(ctx)) return false;
+  return cmds.every((k) => {
+    if (k === own || k.elem.from >= own.elem.to) return true;
+    const s = (k.words[0] as Word).s;
+    if (s > (own.words[0] as Word).s && s < own.elem.to) return (MERGE_TEXT_TOOLS.has(wordAt(ctx, k)) && writesNothing(k)) || plainRead(ctx, k);
+    return k.elem.to <= own.elem.from && (plainRead(ctx, k) || literalCd(ctx, k));
+  });
+}
 
 // What runs before the merge at `at` or beside it in this command - its text and how - or null when nothing does (R015's
 // sixth review). Before it: any command the shell runs first but a plain git read (a carried script runs where its carrier
