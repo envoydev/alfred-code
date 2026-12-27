@@ -365,9 +365,11 @@ test('every other word beside a match, or a match that may be the root, still as
     `find ${ROOT} -name '*.JPG' -exec mv -t {}.bak {} \\;`,
     `find ${ROOT} -name '*.JPG' -execdir mv {} ../../x \\;`,
     `find ${ROOT} -mindepth 1 -exec mv {} {}.bak \\;`,
-    `find ${ROOT} -type f -exec cp {} {}.bak \\;`,
+    `find ${ROOT} -type d -exec cp -r {} {}.bak \\;`,
+    `find ${ROOT} -type f -o -name a.JPG -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -type f -name "$N" -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -exec mv {} {}.bak \\; -type f`,
     `find ${ROOT} -name settings.json -exec mv {} {}.bak \\;`,
-    `find ${ROOT} -name '*.json' -exec mv {} {}.bak \\;`,
     `find ${ROOT} -name '*.JPG' -exec sudo mv {} {}.bak \\;`,
     // an ending that is a whole folder or file of its own (`*.git` matches `.git`) moves the repository or the settings away
     ...['git', 'claude', 'alfred', 'cursor', 'githooks', 'github', 'husky', 'stamp', 'GIT'].map((end) => `find ${ROOT} -name '*.${end}' -exec mv {} {}.bak \\;`),
@@ -375,15 +377,36 @@ test('every other word beside a match, or a match that may be the root, still as
   assert.deepStrictEqual(verdicts(commands).filter((line) => line.startsWith('0 ')), []);
 });
 
-// `*.gitignore` matches `.gitignore`, so no ending of a protected name is moved away in bulk. The park hook's own lists are
-// read by the find reading; the names below stand only inside the run-worktree hook's patterns, so this row compares the two.
-test('a rename by the ending of a protected name asks', () => {
-  const listed = [...PROTECTED_DIRS, ...PROTECTED_FILES].map((name) => name.slice(name.lastIndexOf('.') + 1));
-  const patternOnly = ['cursorrules', 'windsurfrules', 'codex', 'gemini', 'circleci', 'githooks', 'cursor'];
-  assert.deepStrictEqual(patternOnly.filter((name) => !TREE_ALWAYS_ASK_RE.test(`.${name}`) && !ALWAYS_ASK_RE.test(`.${name}`)), []);
-  const ends = [...new Set([...listed, ...patternOnly])].filter((end) => /^\w+$/.test(end));
-  assert.ok(['gitignore', 'gitmodules', 'vscode', 'idea', 'npmrc', 'ignore', 'properties'].every((end) => ends.includes(end)), ends.join(' '));
-  const commands = ends.map((end) => `find ${ROOT} -name '*.${end}' -exec mv {} {}.bak \\;`);
-  assert.deepStrictEqual(verdicts(commands).filter((line) => line.startsWith('0 ')), []);
+// A move whose name test picks files by a plain extension, or `-type f`, can never take the root: it passes from every start.
+test('a backup of everyday files passes from the root written out, from . and from a folder in it', () => {
+  const tests = ["-name '*.md'", "-name '*.ts'", "-name '*.json'", "-name '*.js'", "-name '*.yml'", "-name '*.txt'", '-type f', '-name notes.md',
+    "-name '*.yaml'", "-name '*.toml'", "-name '*.cjs'", "-name '*.properties'"];
+  const commands = [ROOT, '.', `${ROOT}/docs`].flatMap((start) => ['mv', 'cp'].flatMap((verb) => tests.map((filter) => `find ${start} ${filter} -exec ${verb} {} {}.bak \\;`)));
+  assert.deepStrictEqual(verdicts(commands).filter((line) => !line.startsWith('0 ')), []);
+});
+
+// What still asks: a name test that names a protected thing itself. `*.gitignore` matches `.gitignore`. The park hook's own
+// lists are read by the find reading; the names below stand only inside the run-worktree hook's patterns, so this row
+// compares the two.
+test('a move that names a protected thing asks, and says so', () => {
+  const dotted = [...PROTECTED_DIRS, ...PROTECTED_FILES].filter((name) => name.startsWith('.') && !name.includes('/'));
+  const patternOnly = ['.cursorrules', '.windsurfrules', '.codex', '.gemini', '.circleci', '.githooks', '.cursor'];
+  assert.deepStrictEqual(patternOnly.filter((name) => !TREE_ALWAYS_ASK_RE.test(name) && !ALWAYS_ASK_RE.test(name)), []);
+  const names = ['.git', '.mcp.json', 'settings.json', 'settings.local.json', 'variables.json', '.gitignore', '.env', '.env.local', 'AGENTS.md', 'CLAUDE.md', 'alfred-code.stamp'];
+  const ends = [...new Set([...dotted, ...patternOnly, '.alfred', '.github', '.env'])].map((name) => `*${name}`);
+  assert.ok(['*.git', '*.gitignore', '*.vscode', '*.npmrc', '*.claude'].every((glob) => ends.includes(glob)), ends.join(' '));
+  const commands = [...names, ...ends, '*.GIT', '*.stamp'].map((name) => `find ${ROOT} -name '${name}' -exec mv {} {}.bak \\;`);
+  commands.push(`find ${ROOT} -type f -name .gitignore -exec mv {} {}.bak \\;`, `find ${ROOT} -iname SETTINGS.JSON -exec mv {} {}.bak \\;`);
+  // an ask, as a move out of the project is: never the deny of a command the guard could not read
+  const asked = verdictIn(`find ${OUT} -name '*.JPG' -exec mv {} {}.bak \\;`, DISPATCHER);
+  assert.deepStrictEqual(verdicts(commands).filter((line) => !line.startsWith(`${asked} `)), []);
+  const said = (command: string): string => spawnSync(process.execPath, [DISPATCHER], {
+    cwd: at('solo'), encoding: 'utf8', input: JSON.stringify({ cwd: at('solo'), session_id: 'solo', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }),
+    env: { ...process.env, HOME: at('home'), USERPROFILE: at('home'), CLAUDE_PROJECT_DIR: at('solo'), CLAUDE_CONFIG_DIR: acct, TMPDIR: at('tmp-area'), TEMP: at('tmp-area'), TMP: at('tmp-area') },
+  }).stdout;
+  const protectedAsk = said(`find ${ROOT} -name .gitignore -exec mv {} {}.bak \\;`);
+  assert.match(protectedAsk, /"permissionDecision":"ask"/);
+  assert.match(protectedAsk, /a rename of the protected name '\.gitignore'/);
+  assert.doesNotMatch(said(`find ${ROOT} -exec mv {} {}.bak \\;`), /protected name/);
 });
 
