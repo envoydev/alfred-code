@@ -138,7 +138,7 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   option with a reason. Lint check 32 sweeps `stack/`, `setup-plugin/`, `meta/` for em-dashes, and
   those plus `scripts/` for characters nobody can see (zero-width, bidi, a BOM past byte 0 outside a
   `.ps1`, the tag block) - write one as an escape. A joiner or direction mark a script needs is text:
-  a ZWJ between two emoji parts or two non-ASCII letters, a ZWNJ between two non-ASCII letters, an
+  a ZWJ between two emoji parts or two non-ASCII letters, a ZWNJ between two non-ASCII letters, either right after an Indic virama, an
   LRM / RLM / Arabic letter mark (U+061C) beside one.
 - **The always-on surface has a BUDGET.** Lint check 33 (`scripts/always-on-surface.mts`) sums what the model is sent - the pathless
   `alfred-*.md` rules as injected (frontmatter and HTML comments stripped), every agent DESCRIPTION and its

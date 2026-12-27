@@ -10,7 +10,8 @@ const HIDDEN_CHAR_RE = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2
 
 // The joiners and the bidi marks are TEXT where a script needs them, and hidden anywhere else: a zero-width joiner
 // between two emoji parts (the sequence that builds one emoji) or two non-ASCII letters, a zero-width
-// non-joiner between two non-ASCII letters (Persian, Indic), and a left-to-right, right-to-left or Arabic
+// non-joiner between two non-ASCII letters (Persian), either joiner right after an Indic virama (it picks the shape of the
+// conjunct: RFC 5892, appendix A.1 and A.2), and a left-to-right, right-to-left or Arabic
 // letter mark beside a non-ASCII letter. Flagging them told a README emoji and a Persian word to be written as an
 // escape, which Markdown and JSON prose cannot do (the 2026-09-26 hooks review). Everything else in
 // the class - the bidi embeddings, overrides and isolates, the zero-width space, the word joiners,
@@ -19,10 +20,13 @@ const HIDDEN_CHAR_RE = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2
 const ONE_HIDDEN = new RegExp(`^(?:${HIDDEN_CHAR_RE.source})$`);
 const EMOJI_PART = /^[\p{Extended_Pictographic}\p{Emoji_Component}\uFE00-\uFE0F]$/u;
 const LETTER = /^\p{L}$/u;
+// Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam, Sinhala.
+const VIRAMA = /^[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0BCD\u0C4D\u0CCD\u0D4D\u0DCA]$/u;
 const qualifies = (ch: string | undefined, re: RegExp): boolean => Boolean(ch) && (ch?.codePointAt(0) ?? 0) > 0x7F && !ONE_HIDDEN.test(ch ?? '') && re.test(ch ?? '');
 function isScriptText(ch: string, before: string | undefined, after: string | undefined): boolean
 {
     const letter = (c: string | undefined): boolean => qualifies(c, LETTER);
+    if ((ch === '\u200D' || ch === '\u200C') && qualifies(before, VIRAMA)) return true;
     if (ch === '\u200D') return (qualifies(before, EMOJI_PART) && qualifies(after, EMOJI_PART)) || (letter(before) && letter(after));
     if (ch === '\u200C') return letter(before) && letter(after);
     if (ch === '\u200E' || ch === '\u200F' || ch === '\u061C') return letter(before) || letter(after);

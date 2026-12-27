@@ -14,7 +14,7 @@ import type { Kind } from './auto-approval-words.mts';
 import { approvalPath, planFiles, statePath } from './layout.mts';
 import { safeSession } from './hook-prelude-constants.mts';
 import type { Row } from './hook-prelude-types.mts';
-import { answerSource, byUser, queuedText } from './hook-prelude-answers.mts';
+import { answerSource, byUser, fromUser, queuedText } from './hook-prelude-answers.mts';
 import { stampStale } from './hook-prelude-approval.mts';
 import { ASK_NEEDLE } from './hook-prelude-transcript-constants.mts';
 import { isTypedCandidate, rejectedWords, tsOfRow, typedRowText } from './hook-prelude-transcript.mts';
@@ -60,6 +60,7 @@ function asksNaming(lines: string[], planId: string): { at: number, id: string, 
 // not found); elsewhere only where the words name them: a 'No' to 'Delete the old branch?' is about the branch.
 function personSaid(row: Row, planId: string, calls: Map<string, string>): string[] {
   const about = (text: string) => BUILD_RE.test(text) || text.search(wordOf(planId)) >= 0;
+  if (!fromUser(row)) return [];
   const said = typedRowText(row) || queuedText(row);
   if (said) return [said];
   if (row.type !== 'user' || row.isSidechain || answerSource(row) === 'hook') return [];

@@ -25,6 +25,9 @@ export const CURRENT_SUB = new RegExp(`\\$\\(${CURRENT_CMD}\\)|\`${CURRENT_CMD}\
 // The words of `git switch` and `git checkout` that name a new branch next, and the options of `git rebase` with a value.
 export const SWITCH_NEW = /^(?:-[cCbB]|--create|--force-create|--orphan)$/;
 export const REBASE_VALUE = new Set(['--onto', '-s', '--strategy', '-X', '--strategy-option', '-x', '--exec', '-C', '--whitespace', '--empty', '--trailer']);
+// The text between two commands where the second runs only once each before it passed, and what may skip a command: an `||` or a `!` before it.
+export const ALL_PASSED = /^[^;&|\n]*(?:&&[^;&|\n]*)+$/;
+export const MAY_SKIP = /\|\||(?:^|[\s(])!\s/;
 
 export const GIT_TIMEOUT_MS = 5000;
 // The most spellings one pushed word is read as, and the most folders walked up to a checkout's top.

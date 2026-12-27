@@ -95,6 +95,17 @@ test('a cleared line, a part off and the whole hook off keep a read silent', () 
   for (const off of ['guard-data-class:dumps', 'guard-data-class']) silent(run(other, payload, { ALFRED_CODE_HOOKS_OFF: off }));
 });
 
+// git cannot take a file back out of a folder the list excludes, and neither does this list: a `!` folder line clears the
+// listed line that names the same folder, never a part of a wider one.
+test('a ! folder line undoes its own listed line alone', () => {
+  const dir = project({ 'hr/docs/x.txt': 'x\n' });
+  const verdict = (list: string) => { put(dir, '.alfred/.sensitive-paths', list); return verdictOf(read(dir, 'hr/docs/x.txt')); };
+  const listed = verdict('hr/**\n');
+  assert.notEqual(listed, 0, 'the list stops the read');
+  for (const list of ['hr/**\n!docs\n', 'hr/**\n!hr/\n', 'hr/\n!hr/docs/\n']) assert.equal(verdict(list), listed, list);
+  for (const list of ['hr/\n!hr/\n', 'hr/**\n!hr/**\n']) assert.equal(verdict(list), 0, list);
+});
+
 test('an untracked xlsx gets one ask from route 2, the documents part off leaves the dump ask', () => {
   const dir = csvProject();
   const both = decision(read(dir, 'data/prices.xlsx')).permissionDecisionReason;

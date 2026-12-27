@@ -1044,6 +1044,17 @@ test('hiddenChars keeps a joiner or direction mark a script needs, and flags the
     assert.deepStrictEqual(at(`\u{1F3F4}${ZWJ}\u{E0067}\n`), ['1:200D', '1:E0067'], 'nor does a tag character');
 });
 
+test('hiddenChars keeps a joiner right after an Indic virama, and no other mark vouches for one', () => {
+    const at = (text: string): string[] => hiddenChars(text, 'hi.json').map((h) => `${h.line}:${h.hex}`);
+    assert.deepStrictEqual(at('\u0915\u094D\u200D\u0937\n'), [], 'Hindi: a ZWJ keeps the half form');
+    assert.deepStrictEqual(at('\u0995\u09CD\u200C\u09B7\n'), [], 'Bengali: a ZWNJ keeps the virama in sight');
+    assert.deepStrictEqual(at('\u0DC1\u0DCA\u200D\u0DBB\u0DD3\n'), [], 'Sinhala: a ZWJ builds the conjunct');
+    assert.deepStrictEqual(at('\u0D28\u0D4D\u200D \n'), [], 'Malayalam: at the end of a word');
+    assert.deepStrictEqual(at('\u0915\u094D\u200D\u200D\u0937\n'), ['1:200D'], 'a second joiner is hidden');
+    assert.deepStrictEqual(at('e\u0301\u200Db\n'), ['1:200D'], 'an accent is no virama');
+    assert.deepStrictEqual(at('\u0915\u094D\u200B\u0937\n'), ['1:200B'], 'a zero-width space stays hidden');
+});
+
 test('lintWorkflows flags script injection, floating third-party actions and a pull_request_target head checkout', () => {
     const dir = path.join(import.meta.dirname, '..', 'scripts', 'fixtures', 'workflows');
     const of = (f: string): string[] => lintWorkflows([{ file: f, text: fs.readFileSync(path.join(dir, f), 'utf8') }]);

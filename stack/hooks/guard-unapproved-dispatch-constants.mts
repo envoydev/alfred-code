@@ -54,7 +54,7 @@ export const SYMBOL_LEAD = new RegExp(
   'gi',
 );
 export const NAMED_AFTER = new RegExp(`^\\s+(?:[Tt]he\\s+)?${NAMED}`);
-export const TYPE_NAME_AFTER = /^\s+(?:[Tt]he\s+)?(?:named\s+|called\s+)?(?:`[A-Za-z_$][^`\n]*`|[A-Z][\w$]*)/;
+export const TYPE_NAME_AFTER = /^[^\S\n]+(?:[Tt]he\s+)?(?:named\s+|called\s+)?(?:`[A-Za-z_$][^`\n]*`|[A-Z][\w$]*)/;
 
 export const WHERE_QUESTION = new RegExp(`\\b[Ww]here\\s+(?:is|are|Is|Are)\\s+(?:[Tt]he\\s+)?${NAMED}.{0,60}?\\b(?:defined|declared|implemented|instantiated|registered)\\b`);
 export const TYPE_QUESTION = new RegExp(`\\b[Ww]hat\\s+type\\s+(?:(?:is|does|of|are|the|returns?|has|for)\\s+){1,2}${NAMED}`);
@@ -69,6 +69,9 @@ export const MARKER_HEAD = 2048;
 export const STAMP_HEAD = 4096;
 export const QUOTE_CAP = 80;
 export const TIMEOUT_SLACK_MS = 1000;
+// The built-in agent that reads one web page a call, in the foreground. Claude Code runs SubagentStart and SubagentStop hooks for it
+// from managed settings only (code.claude.com/docs/en/hooks, 'SubagentStart', read 2026-12-25), so the agent cap never sees it start or stop.
+export const FETCH_SEAT = 'web-fetch';
 // A dispatch never walks a large tree for a spent waiver: the newest plans, none past the size.
 export const SPENT_SCAN_FILES = 50;
 export const SPENT_SCAN_BYTES = 1024 * 1024;

@@ -86,6 +86,12 @@ export const GIT_MAX_BUFFER = 256 * 1024 * 1024; // the scan's own listing buffe
 export const GIT_OVERFLOW = 'ENOBUFS';
 export const GIT_TIMEOUT_BLOCK = `Blocked: git did not answer within ${GIT_TIMEOUT_MS / 1000}s, so the guard could not read what this command discards. A busy machine does this; nothing is wrong with the command itself. Run the same command again.`;
 export const GIT_TIMEOUT_ROUTE = 'run the same command again';
+// The only text before a git call that surely moves it: `cd <plain folder> &&`, once or more, from the start of the
+// command; and any word that may move the shell at all.
+export const CD_CHAIN = /^\s*(?:cd[ \t]+(?:"[^"$`\\\n]*"|'[^'\n]*'|(?!-)[^\s;&|()<>"'$`\\{}]+)[ \t]*&&\s*)+$/;
+// The last `cd` of the text joined to what follows by `&&`.
+export const CD_JOINED = /(?<![\w-])cd[ \t]+(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]+)[ \t]*&&(?![\s\S]*(?<![\w-])cd[ \t])/;
+export const MOVES_RE =/(?:^|[\s;&|({`"'])(?:cd|pushd|popd)(?![\w-])/;
 // The verbs `gitPlan` can find a loss in - any other git call has nothing to lose and spawns nothing.
 export const LOSS_VERBS = new Set(['checkout', 'restore', 'reset', 'switch', 'clean', 'stash']);
 // A `git stash list` or `show` beside the drop reads and moves nothing, so it is no second call: Claude checks the list
@@ -111,6 +117,8 @@ export const ABORTS: Record<string, string[]> = { merge: ['MERGE_HEAD'], 'cherry
 export const ROWS_SHOWN = 10;
 // How many distinct calls past the scan budget are still read.
 export const OVER_CAP_READS = 16;
+// The settings that keep a diff's file names as own-lines.mts reads them, whatever the user's git config says.
+export const DIFF_AS_READ = ['-c', 'core.quotePath=false', '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false'];
 export const OVERFLOW_ROW = 'git printed more than the guard reads - not judged';
 // A git call with more words than the system starts a program with: E2BIG, and ENAMETOOLONG on Windows. Past about 125,000
 // words Node throws a RangeError of its own before it asks the system.

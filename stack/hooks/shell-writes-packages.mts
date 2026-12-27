@@ -5,7 +5,7 @@ import type { PackageInfo, Run, ScriptCwd, UnreadFile } from './shell-writes-typ
 import { isVar, singleQuote } from './shell-writes-quote.mts';
 import { normPath } from './shell-writes-effects.mts';
 import { packageAt, workspaceDirs } from './shell-writes-scripts-effects.mts';
-import { BUN_BUILTIN, MAX_WORKSPACE_DIRS, NPM_NO_WORKSPACES, NPM_STRANGE, PKG_BUILTIN, PKG_LIFECYCLE, PKG_RUN, PKG_VALUE_OPTION } from './shell-writes-scripts-constants.mts';
+import { BUN_BUILTIN, MAX_WORKSPACE_DIRS, NPM_NO_WORKSPACES, NPM_STRANGE, PKG_BUILTIN, PKG_LIFECYCLE, PKG_RUN, PKG_VALUE_OPTION, WS_PATTERN } from './shell-writes-scripts-constants.mts';
 
 // The shell text a package-manager call runs, as [{ text, cwd }] - or { unread, path, why } when the call names
 // scripts the reader cannot place (a workspace it cannot resolve).
@@ -81,12 +81,27 @@ export function packageRun(run: Run, name: string, argv: string[], cwd: string):
   const root = packageAt(run, dir);
   if (!root) return stood;
   if (root.unread) return { unread: true, path: root.file, why: root.why };
+  // A pattern filter in a spelling scripts were read from before stayed unread and asked: it stays so unless the whole
+  // list is read. Every other call keeps the released reading, so it is never denied for a list read in part.
+  const whole = !allWs && !led && !late && WS_PATTERN.test(ws[ws.length - 1] ?? '');
+  // pnpm reads a script name that opens with `/` as a pattern of names
+  if (whole && name === 'pnpm' && script.startsWith('/')) return { unread: true, path: root.file, why: `the script pattern '${script}'` };
   let pkgs: PackageInfo[] = [root];
   if (ws.length || allWs) {
-    const dirs = workspaceDirs(run, root);
-    if (dirs === null) return { unread: true, path: root.file, why: `a workspace list past ${MAX_WORKSPACE_DIRS} packages` };
-    const all = dirs.map((d) => packageAt(run, d)).filter((p): p is PackageInfo => Boolean(p));
-    if (allWs) pkgs = all;
+    const how = { pnpm: whole && name === 'pnpm', whole };
+    let dirs = workspaceDirs(run, root, how);
+    // a call from inside a package names the workspaces of the root above it
+    for (let top: PackageInfo = root; dirs !== null && !dirs.length;) {
+      const up = packageAt(run, path.dirname(top.dir));
+      if (!up || up.unread || up.dir === top.dir) break;
+      top = up;
+      dirs = workspaceDirs(run, up, how);
+    }
+    if (dirs === null) return { unread: true, path: root.file, why: `a workspace list read only in part, or past ${MAX_WORKSPACE_DIRS} packages` };
+    const members = dirs.map((d) => packageAt(run, d)).filter((p): p is PackageInfo => Boolean(p));
+    // the root is a package a call can name; a pattern (`web...`, `./packages/*`) picks among them all, so each one's script is read
+    const all = allWs ? members : [root, ...members];
+    if (allWs || (members.length && ws.some((w) => WS_PATTERN.test(w)))) pkgs = all;
     else {
       const named = (w: string): PackageInfo[] => all.filter((p) => p.dir === path.resolve(dir, normPath(w)) || p.name === w);
       const lost = ws.find((w) => !named(w).length);

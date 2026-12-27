@@ -34,7 +34,7 @@ export function settingFrom({ env, projectDir, suffix }: { env: NodeJS.ProcessEn
     {
         try
         {
-            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();
+            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) || {}).env || {}) || '').trim();
             if (value) return value;
         }
         catch { /* absent, unreadable or malformed: the next file answers */ }

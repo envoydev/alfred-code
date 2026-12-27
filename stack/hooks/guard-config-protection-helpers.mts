@@ -34,17 +34,20 @@ export function stripJsonc(text: string): string {
 // The text the call leaves. An edit is judged on the WHOLE file it leaves: a fragment can cut a setting in half
 // (`<TreatWarningsAsErrors>` -> `<TreatWarningsAsErrors Condition="false">` names no closing tag, so neither side read a
 // pair - audit 2026-10-08). An old_string the file does not hold falls back to the fragments (`applied: false`), the edit
-// Claude Code will refuse anyway. null when the file cannot be read.
+// Claude Code will refuse anyway. A file with CRLF line ends is matched as the tools match it, each line end read as LF: an
+// edit over two lines of one fell back to its fragments, so a dropped core key and a new allow-list entry went unread
+// (audit 2026-12-25). null when the file cannot be read.
+const asLf = (text: string): string => text.replace(/\r\n/g, '\n');
 export function appliedChange(ti: ToolInput, abs: string): { before: string, after: string, applied: boolean } | null {
   const edits: Edit[] = Array.isArray(ti.edits) ? ti.edits : [{ old_string: ti.old_string, new_string: ti.new_string, replace_all: ti.replace_all }];
   const whole = typeof ti.content === 'string';
   let text;
-  try { text = fs.readFileSync(abs, 'utf8'); } catch { return null; }
+  try { text = asLf(fs.readFileSync(abs, 'utf8')); } catch { return null; }
   let applied: string | null = whole ? (ti.content as string) : text;
   for (const e of whole ? [] : edits) {
-    const o = e && typeof e.old_string === 'string' ? e.old_string : '';
+    const o = e && typeof e.old_string === 'string' ? asLf(e.old_string) : '';
     if (!o || !applied.includes(o)) { applied = null; break; }
-    const n = e && typeof e.new_string === 'string' ? e.new_string : '';
+    const n = e && typeof e.new_string === 'string' ? asLf(e.new_string) : '';
     applied = e.replace_all ? applied.split(o).join(n) : applied.replace(o, () => n);
   }
   if (applied !== null) return { before: text, after: applied, applied: true };
