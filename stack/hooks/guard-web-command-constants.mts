@@ -115,7 +115,7 @@ export const RUNNER_COMMANDS: ReadonlySet<string> = new Set(['powershell', 'pwsh
 
 // A command that only writes a note (`withoutUnreadNotes`), an allowlist. One token of it: blanks, a line break, `;`, `&&`,
 // a heredoc or output operator, a word quoted whole, or a bare word of literal characters. Anything else is a doubt.
-export const NOTE_TOKEN = /([ \t]+)|(\n|;|&&)|(<<-|<<|>>|>)|('[^'\\\n\r]*'|"[^"$`\\!\n\r]*"|[\p{L}\p{N}_./+@:,=%~-]+)/uy;
+export const NOTE_TOKEN = /([ \t]+)|(\n|;|&&)|(<<-|<<|>>|>)|('[^'\\\n\r]*'|"[^"$`\\!\n\r]*"|[\p{L}\p{M}\p{N}_./+@:,=%~-]+)/uy;
 export const NOTE_WRITE_OPS: ReadonlySet<string> = new Set(['>', '>>']);
 export const NOTE_STRIP_OP = '<<-';
 export const NOTE_HEREDOC_OPS: ReadonlySet<string> = new Set(['<<', NOTE_STRIP_OP]);

@@ -13,6 +13,66 @@ const r11Subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): st
 const r11Carried = (c: string) => shell.carriedScripts(c).map((s) => s.text);
 const r11Read = (c: string) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
 
+// A workspace list read in part is unread: the call stays unread, and asks, as it did before a pattern read the list.
+test('carriedScripts: a workspace list that is read only in part leaves the filter unread', () => {
+  const member = (name: string) => JSON.stringify({ name, scripts: { build: `echo ${name}`, clean: `echo clean ${name}` } });
+  const read = (command: string, extra: Record<string, string>) => {
+    const dir = fs.mkdtempSync(path.join(TMP, 'pkg-list-'));
+    const files = { 'package.json': JSON.stringify({ workspaces: ['other/*'] }), 'packages/a/package.json': member('a'), 'other/o/package.json': member('o'), ...extra };
+    for (const [rel, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); }
+    const run = shell.newRun();
+    const texts = shell.carriedScripts(command, { cwd: dir, files: true, run }).map((s) => s.text);
+    return { texts, unread: run.unread.length };
+  };
+  const yaml = (text: string) => ({ 'pnpm-workspace.yaml': text });
+  // comments and blank lines are skipped, and pnpm's own file comes before a `workspaces` key
+  assert.deepStrictEqual(read("pnpm --filter 'a...' run clean", yaml("# top\npackages: # the list\n  # one\n\n  - 'packages/*' # all\n  - \"!**/test\"\ncatalog:\n  x: 1\n")), { texts: ['echo clean a'], unread: 0 });
+  for (const text of ['packages: [packages/*]\n', 'packages:\n  - packages/*\n  more\n', 'packages:\n  - *shared\n', "packages:\n  - 'packages/*'\n  - 'apps/*'\n"])
+    assert.strictEqual(read("pnpm --filter 'a...' run clean", yaml(text)).unread, 1, JSON.stringify(text));
+  const deep = { ...yaml("packages:\n  - 'packages/**'\n"), 'packages/group/b/package.json': member('b') };
+  assert.strictEqual(read("pnpm --filter 'a...' run clean", deep).unread, 1, 'a package below the walk');
+  // pnpm's pattern of script names, behind a pattern filter
+  assert.strictEqual(read("pnpm --filter 'a...' run '/^build/'", {}).unread, 1);
+});
+
+// A call the released reader passed stays passed, however little of its list is read: a plain name that is found, `-r`, an
+// unfiltered `/regex/` and a spelling no script was read from. The old hole with it: `pnpm -r run clean` on such a list.
+test('carriedScripts: an everyday call on a list read in part is not left unread', () => {
+  const pkg = JSON.stringify({ name: 'web', scripts: { build: 'echo build', test: 'echo test' } });
+  const lists: Record<string, string> = { deep: "packages:\n  - 'packages/**'\n", 'an empty apps/*': "packages:\n  - 'packages/*'\n  - 'apps/*'\n", flow: "packages: ['packages/*']\n" };
+  for (const [name, text] of Object.entries(lists)) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'pkg-everyday-'));
+    const files = { 'package.json': JSON.stringify({ name: 'root', scripts: { build: 'echo root' } }), 'pnpm-workspace.yaml': text, 'packages/web/package.json': pkg, 'packages/web/src/lib/x.js': 'x' };
+    for (const [rel, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), body); }
+    fs.mkdirSync(path.join(dir, 'apps'));
+    const unread = (command: string) => { const run = shell.newRun(); shell.carriedScripts(command, { cwd: dir, files: true, run }); return run.unread.length; };
+    for (const command of ['pnpm --filter web build', 'pnpm -r build', 'pnpm -r test', 'pnpm -r run clean', "pnpm --filter 'web...' build", "bun run --filter 'web*' build", "pnpm run '/regex/'"])
+      assert.strictEqual(unread(command), 0, `${name}: ${command}`);
+    // the released reader did not find `web` in a flow list, and neither does this one
+    assert.strictEqual(unread('pnpm --filter web test'), name === 'flow' ? 1 : 0, `${name}: pnpm --filter web test`);
+  }
+});
+
+// Audit 2026-12-25 B6-6: the packages a pnpm pattern can name are read, and so is a call from inside one of them.
+test('carriedScripts: a workspace pattern reads the script of each package there is', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'pkg-pattern-'));
+  fs.mkdirSync(path.join(dir, 'packages', 'a'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ workspaces: ['packages/*'], scripts: { build: 'echo root' } }));
+  fs.writeFileSync(path.join(dir, 'packages', 'a', 'package.json'), JSON.stringify({ name: 'a', scripts: { build: 'echo a' } }));
+  // a pnpm pattern picks among the packages there are: each one's script is read, and the call is not left unread as a workspace
+  // the reader could not resolve - the commit guard refused `pnpm --filter 'a...' run lint` as a push
+  const run = shell.newRun();
+  for (const c of ["pnpm --filter 'a...' build", "pnpm --filter './packages/*' run build", "pnpm --filter '[origin/main]' run build"])
+    assert.deepStrictEqual(shell.carriedScripts(c, { cwd: dir, files: true, run }).map((s) => s.text), ['echo root', 'echo a'], c);
+  assert.deepStrictEqual(shell.carriedScripts('pnpm --filter a run build', { cwd: path.join(dir, 'packages', 'a'), files: true, run }).map((s) => s.text), ['echo a'], 'from inside a package');
+  assert.deepStrictEqual(shell.carriedScripts('npm run -w a -w . build', { cwd: dir, files: true, run }).map((s) => s.text), ['echo a', 'echo root'], 'each workspace named');
+  assert.deepStrictEqual(run.unread, []);
+  const alone = fs.mkdtempSync(path.join(TMP, 'pkg-alone-'));
+  fs.writeFileSync(path.join(alone, 'package.json'), JSON.stringify({ scripts: { build: 'echo root' } }));
+  const lost = shell.carriedScripts("pnpm --filter 'a...' run lint", { cwd: alone, files: true, run: shell.newRun() });
+  assert.strictEqual(lost.unread?.length, 1, 'a pattern where no workspace was found stays unread');
+});
+
 test('carriedScripts: a print counts at its own substitution\'s level only - a nested one is already in place (review 11, 1)', () => {
   // the inner echo's `"` was read as a quote opening over the push; nesting doubled the text at each level
   assert.deepStrictEqual(r11Subs(`eval "$(echo "x=1 # $(echo '"') " ; echo "git push")"`), ['push']);

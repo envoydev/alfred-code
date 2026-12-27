@@ -6412,6 +6412,11 @@
         }
       ]
     },
+    "parked-act-mask-query": {
+      "_note": "The secret query value shape a parked act is masked by (hook-prelude-host.mts) and the history record too. The engine stands alone in a project, so it holds a copy.",
+      "owner": { "file": "stack/hooks/hook-prelude-host.mts", "marker": "const SECRET_QUERY_RE = /([?&](?:[\\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|signature|auth)[\\w.-]*|key|sig|pwd)=)[^&\\s'\"]+/gi;" },
+      "sites": [{ "file": "stack/hooks/history-mask-constants.mts", "marker": "const SECRET_QUERY_RE = /([?&](?:[\\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|signature|auth)[\\w.-]*|key|sig|pwd)=)[^&\\s'\"]+/gi;" }]
+    },
     "credential-literal-shapes": {
       "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses. The stop contract copies it to redact what it logs, hook-prelude.js to mask a parked act (redactShapes), history.js to redact the text it stores and prints, and instrument-tool-usage.js to mask its detail hints.",
       "owner": {
@@ -6428,7 +6433,7 @@
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
-          "file": "stack/hooks/history-base.mts",
+          "file": "stack/hooks/history-mask-constants.mts",
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
@@ -8395,12 +8400,12 @@
       "_note": "How a script outside a session reads an ALFRED_CODE_ setting (env, then the project's settings.local.json, settings.json, the account) - data-root.mts's settingFrom, copied but for the type of env into the hooks' layout.mts for the workspace chain (release 2), which cannot require stack/mcp/.",
       "owner": {
         "file": "stack/mcp/data-root/effects.mts",
-        "marker": "export function settingFrom({ env, projectDir, suffix }: { env: NodeJS.ProcessEnv, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: NodeJS.ProcessEnv) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
+        "marker": "export function settingFrom({ env, projectDir, suffix }: { env: NodeJS.ProcessEnv, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: NodeJS.ProcessEnv) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\\uFEFF/, '')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
       },
       "sites": [
         {
           "file": "stack/hooks/layout.mts",
-          "marker": "function settingFrom({ env, projectDir, suffix }: { env: Record<string, string | undefined>, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: Record<string, string | undefined>) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
+          "marker": "function settingFrom({ env, projectDir, suffix }: { env: Record<string, string | undefined>, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: Record<string, string | undefined>) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\\uFEFF/, '')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
         }
       ]
     },

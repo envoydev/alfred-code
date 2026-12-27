@@ -1,5 +1,6 @@
 // guard-protected-force-push-judge.mts - whether a command would force-update, delete or mirror a protected branch, and by which route.
 // Logic alone: the shared reader and the reads of the checkouts come in.
+import { pushDryRun } from './forge-remote.mts';
 import { FORCE_FLAG, PROTECTED } from './guard-protected-force-push-constants.mts';
 import { headAt, heldRefs } from './guard-protected-force-push-head.mts';
 import { configuredFor, ghApiForce, ghRepoSyncForce, isBarePush, normalizeBranch, pushWords, refDestination, refSource, unquote } from './guard-protected-force-push-refs.mts';
@@ -56,6 +57,11 @@ export function protectedPushRoute(command: string, cwd: string, shell: ShellWri
             continue;
         }
         const gitCwd = read.callDir(call);
+        // a push `xargs` or `parallel` carries gets words nobody read, `--no-dry-run` among them
+        if (!sendPack && !call.xargs && call.via !== 'runner' && pushDryRun(call.argv))
+        {
+            continue;
+        }
         // a variable is read past the remote only: a loop over remotes keeps a bare force bare (review 17, 1)
         const words = pushWords(call.argv);
         const ri = words.findIndex(t => !t.startsWith('-'));

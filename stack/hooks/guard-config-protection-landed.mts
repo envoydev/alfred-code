@@ -75,10 +75,21 @@ export function landedAt(base: string, src: string | null, { any = false, recurs
   }
   return out;
 }
+// Whether nothing stands at `from` in the folder `src`. A link that points nowhere still lands, and what cannot be read may be there.
+function noneAt(from: string, src: string): boolean {
+  const top = path.resolve(src).length;
+  for (let at = path.resolve(from); at.length > top; at = path.dirname(at)) {
+    try { fs.lstatSync(at); return at !== path.resolve(from) && isDirAt(at); }
+    catch (e) { if (!/^(?:ENOENT|ENOTDIR)$/.test(String((e as NodeJS.ErrnoException).code))) return false; }
+  }
+  return true;
+}
 // The hit a landing makes, or null. `ctx.carried(src)` says whether the command writes `src` itself (then it is judged
 // on what the command carries), `ctx.how` names the route for an unread ask.
 export function judgeLanded(l: Landing, ctx: LandingContext = {}): Hit | null {
-  if (l.kind === 'twin') return twinAt(l.at);
+  // a source folder that is there, that this command does not write into and that holds no such file lands no twin (`cp -r dist/. .`)
+  // - unless the copy may also remove (a sync that deletes takes the file the source lacks) or has a word nobody read
+  if (l.kind === 'twin') return !ctx.unsure && l.deep && l.src && l.from && isDirAt(l.src) && noneAt(l.from, l.src) && !ctx.carried?.(l.src) ? null : twinAt(l.at);
   const unread = (why: string) => ({ abs: l.at, shown: l.kind === 'dropins' ? l.at : shownAs(l.at), added: [], twins: [], all: false, unread: why });
   if (l.kind === 'dropins') return unread(`${ctx.how || 'a write'} whose files this hook cannot read`);
   const file = settingsAt(l.at);
@@ -92,7 +103,9 @@ export function judgeLanded(l: Landing, ctx: LandingContext = {}): Hit | null {
     let st = null;
     try { st = fs.statSync(l.from); } catch { st = null; }
     // the command rewrites the source first, so what the core's enable keys will be there is unknown: no dropped-key read
-    if (carried) return switchedOff(file, before, { ...merged([carried, st && st.isFile() ? stateOf(readOr(l.from)) : NOTHING_OFF]), coreOn: undefined });
+    if (carried) return switchedOff(file, before, { ...merged([carried, st && st.isFile() ? stateOf(readOr(l.from)) : NOTHING_OFF]), coreOn: undefined })
+      // no settings text and no key in the command: what it makes of a saved presence word is unknown
+      || (before.presence && carried.presence === undefined ? unread(`${ctx.how || 'a write'} of a file this command makes`) : null);
     if (st && st.isDirectory()) return null; // a folder lands where the file was: nothing to read as settings
     if (!st) {
       // under a source folder that exists, a name it does not hold lands nothing

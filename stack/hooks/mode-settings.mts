@@ -13,7 +13,8 @@ const require = createRequire(import.meta.url);
 type Env = NodeJS.ProcessEnv;
 interface Settings { env?: Record<string, unknown> | undefined; modelSettings?: Record<string, Record<string, unknown>> | undefined; autoCompactEnabled?: unknown; autoCompactWindow?: unknown; [key: string]: unknown }
 export interface WriteResult { changed: boolean; why: string; windows: Record<string, number>; replaced: string[]; left: string[]; unignored: boolean }
-interface InheritedVerdict { held: string; from: string }
+interface InheritedVerdict { held: string; from: string; file: string }
+type Presence = '' | 'present' | 'away';
 type Updates = Record<string, string | null>;
 // A settings file as read, and the name a line gives it.
 type NamedSettings = [data: unknown, name: string];
@@ -168,10 +169,25 @@ export function autoRunInherited(root: string, env: Env = process.env): Inherite
     {
         // The record holds the value as text (the number 1 reads '1'); the own file's bar is the string '1' in the raw file.
         const trust = autoRunHeld(null, entry.file) || HELD.off;
-        verdict = { held: trust === 'unknown' ? HELD.unknown : trust, from: entry.from };
+        verdict = { held: trust === 'unknown' ? HELD.unknown : trust, from: entry.from, file: entry.file };
     }
     inheritedAt.set(key, verdict);
     return verdict;
+}
+const PRESENCE_WORDS: readonly string[] = ['present', 'away'];
+const presenceIn = (data: unknown): Presence => {
+  const word = isPlainObject(data) && isPlainObject(data.env) ? data.env[layout.AUTO_RUN_PRESENCE_KEY] : '';
+  return typeof word === 'string' && PRESENCE_WORDS.includes(word) ? (word as Presence) : '';
+};
+// The typed present or away. It counts only from the file whose own auto-run 1 counts: never the environment, a tracked file or
+// variables.json. A checkout whose own file decides the switch inherits no word (autoRunInherited gives null there).
+export function presenceHeld(root: string, env: Env = process.env): Presence {
+  const file = layout.modeFile(root);
+  const data = readObj(file);
+  const held = autoRunHeld(root, file, data);
+  if (held) return held === 'own' ? presenceIn(data) : '';
+  const from = autoRunInherited(root, env);
+  return from && from.held === 'own' ? presenceIn(readObj(from.file)) : '';
 }
 // D3: the mode `key` a joined child took from a workspace member's mode file - { value, from, file }, else null. The record
 // of the env a hook start applied, else the one resolve the same start would make. The record's root is the project that owns

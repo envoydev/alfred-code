@@ -116,6 +116,14 @@ test('an ordinary prompt holds nothing', () =>
     assert.deepStrictEqual(NOTHING.filter((text) => { const got = heard(text); return got.standing || got.stop; }), []);
 });
 
+test('one Greek letter as a sign holds nothing, a Greek word still holds', () =>
+{
+    const signs = ['the parse takes 40\u00b5s, speed it up', 'the parse takes 40\u03bcs', 'rename the \u03bb to lambda', 'the \u0394t calculation is off by one'];
+    assert.deepStrictEqual(signs.filter((text) => heard(text).standing), []);
+    const words = ['\u03bc\u03b7\u03bd \u03c3\u03b2\u03ae\u03bd\u03b5\u03b9\u03c2', '\u03cc\u03c7\u03b9', '\u03bc\u03b7', '\u03bc\u03b7'.normalize('NFD'), '\u03bc\u03ae'.normalize('NFD'), '\u043d\u0435 \u0443\u0434\u0430\u043b\u044f\u0439', 'do not delete the \u03bb file'];
+    assert.deepStrictEqual(words.filter((text) => !heard(text).standing), []);
+});
+
 test('a go-ahead or a new request ends a stop; a question does not', () =>
 {
     for (const text of ['go on', 'ok', 'yes', 'continue', 'you can carry on now', 'fix the other test instead', 'can you finish the header?'])

@@ -3,7 +3,9 @@
 import fs, { type Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { READ_ONLY_SEAT, SEAT_GIT_WRITES } from './shell-guards-constants.mts';
+import { pushDryRun } from './forge-remote.mts';
+import { cleanDryRun } from './guard-catastrophic-rm-loss.mts';
+import { DRY_RUN_OFF, DRY_RUN_VERBS, FLAG_WITHOUT_VALUE, READ_ONLY_SEAT, SEAT_GIT_WRITES, SHELL_BUILT, SHORT_DRY_RUN, SYMBOLIC_REF_READ_FLAG } from './shell-guards-constants.mts';
 import type { GitRead, Payload, SeatWrite, ShellWrites } from './shell-guards-types.mts';
 
 // THE READ-ONLY SEATS (audit 2026-10-20 A-T1): a seat whose brief says it only observes - a verifier, a solution designer,
@@ -53,12 +55,43 @@ function fileWrite(command: string, cwd: string, sw: ShellWrites, isScratch: (p:
     return null;
 }
 
+// Whether the call is a read form of a git verb that writes: a listing, a dry run, the help page. A word that may be the value of the
+// option before it (`commit -m --dry-run`) is no flag, and one the shell builds may be `--no-dry-run`, so both stay a write.
+function gitReads(sub: string, argv: string[]): boolean
+{
+    const first = argv[0] ?? '';
+    if (first === '--help' || (argv.length === 1 && first === '-h')) return true;
+    if (sub === 'clean') return cleanDryRun(argv);
+    if (argv.some((a) => SHELL_BUILT.test(a))) return false;
+    if (sub === 'push') return pushDryRun(argv);
+    if (sub === 'symbolic-ref')
+    {
+        const names = argv.filter((a) => !SYMBOLIC_REF_READ_FLAG.test(a));
+        return names.length === 1 && !names[0]?.startsWith('-');
+    }
+    if (sub === 'notes')
+    {
+        const verb = first === '--ref' ? argv[2] : /^--ref=/.test(first) ? argv[1] : argv[0];
+        return verb === undefined || /^(?:list|show|get-ref)$/.test(verb);
+    }
+    if (sub === 'replace') return argv.length === 0 || /^(?:-l|--list)$/.test(first);
+    if (sub === 'rebase' || sub === 'am') return argv.length === 1 && /^--show-current-patch(?:=(?:raw|diff))?$/.test(first);
+    if (!DRY_RUN_VERBS.has(sub) || (sub === 'worktree' && first !== 'prune')) return false;
+    const end = argv.indexOf('--');
+    const args = end < 0 ? argv : argv.slice(0, end);
+    if (args.some((a) => DRY_RUN_OFF.test(a))) return false;
+    return args.some((a, i) =>
+    {
+        const before = args[i - 1] ?? '';
+        return (a === '--dry-run' || (sub !== 'commit' && SHORT_DRY_RUN.test(a))) && (!before.startsWith('-') || FLAG_WITHOUT_VALUE.test(before));
+    });
+}
 // Whether a git call moves the index, the working tree, a ref or a stash.
 function gitWrites(sub: string, argv: string[], sw: ShellWrites): boolean
 {
+    if (gitReads(sub, argv)) return false;
     // bisect moves HEAD and the tree; its log, visualize / view and terms only read (audit 2026-10-21 agents T1-2)
     if (sub === 'bisect') return !/^(?:log|visualize|view|terms|help)$/.test(argv[0] || '');
-    if (sub === 'clean' && argv.some((a) => a === '--dry-run' || /^-[A-Za-z]*n[A-Za-z]*$/.test(a))) return false;
     if (sub === 'apply' && argv.some((a) => /^--(?:check|stat|numstat|summary)$/.test(a)) && !argv.some((a) => /^--(?:apply|index|cached)$/.test(a))) return false;
     if (sub === 'worktree' && argv[0] === 'list') return false;
     return sw.gitMutates(sub, argv) || SEAT_GIT_WRITES.has(sub) || (sub === 'reflog' && /^(?:expire|delete)$/.test(argv[0] || ''));
@@ -85,7 +118,9 @@ function gitWrite(command: string, cwd: string, sw: ShellWrites, isScratch: (p: 
     {
         const sub = call.sub;
         const argv = (call.argv || []).map(String);
-        if (!sub || !gitWrites(sub, argv, sw) || (read && inScratchRepo(read.callDir ? read.callDir(call) : cwd, isScratch))) continue;
+            // a call `xargs` or `parallel` carries gets words nobody read, so it is no read form and no dry run
+        const carried = Boolean(sub) && (call.xargs || call.via === 'runner') && sub !== 'clean' && gitReads(sub as string, argv);
+        if (!sub || !(carried || gitWrites(sub, argv, sw)) || (read && inScratchRepo(read.callDir ? read.callDir(call) : cwd, isScratch))) continue;
         return { what: `runs \`git ${[sub, ...argv].join(' ').slice(0, 80)}\`, which changes the repository`, matched: `git ${sub}` };
     }
     return null;

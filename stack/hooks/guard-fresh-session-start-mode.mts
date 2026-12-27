@@ -6,6 +6,7 @@ import { layout, docsRootEnv, projectRoot } from './guard-fresh-session-start-ba
 import { addContext, ledgerRow } from './guard-fresh-session-start-block.mts';
 import { AUTO_ON, MODE_TYPO_RE, PLAN_TAIL_BYTES, SCORING_GRAMMAR } from './guard-fresh-session-start-constants.mts';
 import { readTail } from './guard-fresh-session-start-files.mts';
+import { AUTO_EXTRA, AUTO_ON_AWAY, AUTO_ON_HINT, AUTO_ON_PRESENT } from './mode-words-constants.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import { planStatusEngine } from './guard-fresh-session-start-ticks.mts';
 import type { ApprovalStamp, Prelude, ModeFlags, WriteResult } from './guard-fresh-session-start-types.mts';
@@ -52,7 +53,8 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
   if (flags.extra) {
     if (flags.mode === 'scoring' && scoringBadEnd(String(guardFreshSessionStartState.payload.prompt || ''))) return SCORING_GRAMMAR;
     const word = modeTypoWord(String(guardFreshSessionStartState.payload.prompt || ''));
-    return word ? `[mode] '${word}' is not on or off - type \`${flags.commands[0]} on\` or \`off\`` : '[mode] type the command alone on its line, then on or off';
+    if (word) return `[mode] '${word}' is not on or off - type \`${flags.commands[0]} on\` or \`off\``;
+    return flags.mode === 'auto-run' ? AUTO_EXTRA : '[mode] type the command alone on its line, then on or off';
   }
   if (flags.mode !== 'auto-run' && flags.mode !== 'auto-compact') return '';   // scoring: communication-reminder.js saves it and says the line
   // required on use, never imported at the top: an update that runs this hook before mode-settings.mts lands (as with
@@ -63,7 +65,8 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
   const inherited = flags.mode === 'auto-run' && !held ? ms.autoRunInherited(root, process.env) : null;   // D2: read before the write below, which it never sees
   const refusal = flags.autoRun === 'on' ? pre.autoRunRefusal(input, undefined, flags) : '';   // a seat: the prompt never gets here
   const r: { why?: string } | WriteResult | null = refusal ? { why: refusal }
-    : flags.autoRun ? ms.writeModes(root, flags.autoRun === 'on' ? { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_COMPACT: '1' } : { ALFRED_CODE_AUTO_RUN: '0' })
+    : flags.autoRun ? ms.writeModes(root, flags.autoRun === 'on' ? { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: flags.presence, ALFRED_CODE_AUTO_COMPACT: '1' }
+      : { ALFRED_CODE_AUTO_RUN: '0', ALFRED_CODE_AUTO_RUN_PRESENCE: null })
       : flags.compact === 'off' && pre.autoRunFor(input, undefined, flags) ? { why: 'held' }   // D11: auto-run holds it on, nothing written
         : flags.compact ? ms.writeModes(root, { ALFRED_CODE_AUTO_COMPACT: flags.compact === 'on' ? '1' : '0' }) : null;
   const why = r && r.why ? ms.WHY[r.why] || r.why : '';
@@ -84,7 +87,11 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
     return why ? ms.offRefused(inherited.from, (r as { why: string }).why) : ms.offHere(inherited.from) + ms.said((r as WriteResult));
   if (why && ended) return `[mode] ${flags.mode} could not be saved: ${why} - this session's run is ended, the file is unchanged`;
   if (why) return `[mode] ${flags.mode} could not be saved: ${why} - nothing changed`;
-  if (flags.autoRun === 'on') return AUTO_ON + ms.said((r as WriteResult));
+  if (flags.autoRun === 'on') {
+    const said = ms.said((r as WriteResult));
+    if (flags.presence) return (flags.presence === 'present' ? AUTO_ON_PRESENT : AUTO_ON_AWAY) + said;
+    return AUTO_ON + said + AUTO_ON_HINT;
+  }
   if (flags.autoRun === 'off')
     return `[mode] auto-run is OFF${envIs('AUTO_COMPACT') === '1' ? ' - auto-compact stays ON until /alfred-code:mode:auto-compact off' : ''}${ms.said((r as WriteResult))}`;
   if (held && held !== 'own' && flags.mode === 'auto-run')   // a 1 nobody vouches for is said, never taken
@@ -93,7 +100,8 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
     return `[mode] auto-run is OFF: ${inherited.from}'s file holds it, but ${ms.WHY[inherited.held]} - asks stay with you`;
   if (!r) {
     const on = Boolean((flags.mode === 'auto-run' ? pre.autoRunFor : pre.compactCause)(input, undefined, flags));
-    return `[mode] ${flags.mode} is ${on ? 'ON' : 'OFF'}${ms.fromTag(root, flags.mode === 'auto-run' ? 'ALFRED_CODE_AUTO_RUN' : 'ALFRED_CODE_AUTO_COMPACT', on, process.env)}`;
+    const word = on && flags.mode === 'auto-run' ? ms.presenceHeld(root, process.env) : '';
+    return `[mode] ${flags.mode} is ${on ? 'ON' : 'OFF'}${word ? ` (${word})` : ''}${ms.fromTag(root, flags.mode === 'auto-run' ? 'ALFRED_CODE_AUTO_RUN' : 'ALFRED_CODE_AUTO_COMPACT', on, process.env)}`;
   }
   ledgerRow({ mode: 'auto', kind: 'compact-flag', reason: `auto-compact ${flags.compact}` });
   const allOff = ['FOR_1M', 'FOR_300K', 'FOR_200K', 'DEFAULT'].every((k: string) => envIs(`CONTEXT_WINDOW_${k}`) === '0');
@@ -117,7 +125,7 @@ export function modePrompt() {
   const root = projectRoot();
   const markerFile = pre.runMarkerFile(root, sid);
   // Of a parked session only its seen list goes: the parked list is a close's to print, however old.
-  if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-', 'AUTO-APPROVED-', 'PARKED-']) pre.sweepStale(nodePath.dirname(markerFile), prefix, prefix === 'PARKED-' ? { suffix: '.seen' } : {});
+  if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-', 'AUTO-APPROVED-', 'PARKED-', 'AWAY-DONE-', 'AWAY-WAYS-', 'AWAY-ACT-', 'MODE-QUEUED-']) pre.sweepStale(nodePath.dirname(markerFile), prefix, prefix === 'PARKED-' ? { suffix: '.seen' } : {});
   const flags = pre.modeFlags(prompt);
   let stamp = null;
   try { stamp = pre.approvalStamp({ ...guardFreshSessionStartState.payload, cwd: root }); } catch { stamp = null; }

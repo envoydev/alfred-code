@@ -6,8 +6,8 @@
 export const GO_AHEADS = new Set(['ok', 'okay', 'yes', 'y', 'go', 'go on', 'go ahead', 'continue', 'proceed', 'thanks', 'thank you', 'no problem go on', 'keep going', 'do not stop', 'carry on']);
 // A message past this is not judged word by word: it holds, so no pasted blob can run the hook past its time.
 export const JUDGED_MAX = 20000;
-// A letter of a script the words cannot be judged in.
-export const OTHER_SCRIPT_RE = /[^\P{L}\p{Script=Latin}]/u;
+// A letter of a script the words cannot be judged in. One Greek letter alone is a sign, not a word: 40µs, the λ, Δt.
+export const OTHER_SCRIPT_RE = /(?!(?<![\p{Script=Greek}\p{M}])[\u00b5\p{Script=Greek}](?![\p{Script=Greek}\p{M}]))[^\P{L}\p{Script=Latin}]/u;
 // A question is no go-ahead, in any script's mark.
 export const QUESTION_RE = /[?？¿؟]/;
 export const ASKS_RE = /^(?:(?:why|what|how|where|when|who|which|is|are|was|were|does|did|has|have)\b|do you\b)/;

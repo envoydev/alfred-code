@@ -245,6 +245,13 @@ test('an auto-merge is armed: it lands later', () => {
   assert.strictEqual(armed(mcp('gitlab', 'merge_merge_request', { merge_request_iid: 4 })), false);
 });
 
+test('a call that prints its help or takes an armed merge back merges nothing', () => {
+  for (const command of ['gh pr merge --help', 'gh pr merge 3 --help', 'gh pr merge -h', 'glab mr merge --help']) assert.strictEqual(conceptOf(sh(command)), null, command);
+  assert.strictEqual(conceptOf(sh('gh pr merge --disable-auto 3')), 'change.annotate');
+  assert.strictEqual(conceptOf(sh('gh pr merge 3 --disable-auto')), 'change.annotate');
+  for (const command of ['gh pr merge 3 --body --help', 'gh pr merge 3 --squash --disable-auto', 'gh pr merge 3 -h x', 'gh pr merge 3 --help=false']) assert.strictEqual(conceptOf(sh(command)), 'change.merge', command);
+});
+
 test('a release is read by its tag, not the commit it targets', () => {
   assert.strictEqual(forge.classify(sh('gh release create v2 --target main --notes x'))?.ref, 'v2');
   assert.strictEqual(forge.classify(sh('glab release create v1.0 --ref main'))?.ref, 'v1.0');
@@ -418,6 +425,16 @@ test('R015: branchSelector reads the branch a numberless merge names', () => {
   assert.strictEqual(branchSelector('gh', ['https://x.example/o/r/pull/abc']), null);
 });
 
+test('a server on this machine is a forge only by a forge\'s path or a change request', () => {
+  for (const command of ['curl -X POST http://localhost:3000/api/tags', 'curl -X DELETE http://127.0.0.1:5000/api/branches/4', 'curl -d x=1 http://localhost:3000/api/releases', 'curl -X PUT http://[::1]:3000/api/contents',
+    'curl http://localhost:11434/api/pull -d x', 'curl -d @q.json http://localhost:4000/graphql', "node -e \"fetch('http://localhost:3000/api/tags',{method:'POST'})\""])
+    assert.strictEqual(conceptOf(sh(command)), null, command);
+  for (const [command, concept] of [['curl -X POST http://localhost:3000/api/v1/repos/o/r/branches', 'branch.write'], ['curl -X PUT http://localhost:3000/api/v1/repos/o/r/pulls/3/merge', 'change.merge'],
+    ['curl -X PUT http://localhost:3000/api/pulls/3/merge', 'change.merge'], ['curl -X POST http://localhost.example.test/api/tags', 'branch.write'], ['curl -X POST http://localhost:3000@example.test/api/tags', 'branch.write'],
+    ['curl -X POST https://git.example.test/api/tags', 'branch.write']] as const)
+    assert.strictEqual(conceptOf(sh(command)), concept, command);
+});
+
 // Complexity stage 1 (the whole-branch review): the push-target reader's only caller was the act ledger's publish write
 // (B8, B9), so it left with it, and the rule doc no longer cites it as live classifier behaviour.
 test('stage 1 B9: the push-target reader left with the act ledger', () => {
@@ -426,6 +443,19 @@ test('stage 1 B9: the push-target reader left with the act ledger', () => {
   assert.doesNotMatch(text, /function pushTargets|\bPUSH_VALUE\b/);
   const rule = fs.readFileSync(path.join(import.meta.dirname, '..', '.claude', 'rules', 'repo-hooks.md'), 'utf8');
   assert.doesNotMatch(rule, /`pushTargets`/);
+});
+
+test('a bare pull downloads, and one with a verb or a change number does not', () => {
+  for (const command of ['docker pull nginx', 'docker pull merge-bot/app', 'ollama pull llama3', 'git pull origin main', 'git pull upstream develop', 'dvc pull data'])
+    assert.strictEqual(conceptOf(sh(command)), null, command);
+  for (const [server, tool] of [['git', 'git_pull'], ['docker', 'pull_image'], ['docker', 'image_pull'], ['ollama', 'pull_model']] as const)
+    assert.strictEqual(conceptOf(mcp(server, tool, {})), null, tool);
+  assert.strictEqual(conceptOf(sh('tea pull merge 3')), 'change.merge');
+  assert.strictEqual(conceptOf(sh('tea pull m 3')), 'change.merge');
+  assert.strictEqual(conceptOf(sh('tea pull 3')), 'read');
+  assert.strictEqual(forgeCall(sh('gh pr frobnicate 3')).strength, 'unknown');
+  assert.strictEqual(forgeCall(mcp('x', 'pull', { pull_number: 3 })).strength, 'unknown');
+  assert.strictEqual(conceptOf(mcp('x', 'pull', { action: 'merge' })), 'change.merge');
 });
 
 test('a curl config named after a leading cd is read where the cd leaves the shell', () => {

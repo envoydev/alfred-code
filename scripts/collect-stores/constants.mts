@@ -12,7 +12,8 @@ export const WINDOW_DAYS_MS = 2592000000;
 export const SESSION_PREFIXES: [string, StoreClass][] = [
     ['AUTO-RUN-', 'meta'], ['AUTO-APPROVED-', 'meta'], ['AUTO-TAKEN-', 'meta'], ['AUTO-SAID-', 'meta'], ['AUTO-COMPACT-', 'meta'], ['COMPACT-STATE-', 'meta'], ['twins-', 'meta'],
     ['review-snapshot-', 'meta'], ['trivial-', 'meta'], ['untracked-', 'meta'], ['turn-check-', 'text'],
-    ['AGENT-CAP-', 'meta'], ['PARKED-', 'text'], ['SCORING-', 'text'], ['preferences-', 'text'], ['rules-', 'meta'], ['task-start-', 'meta'], ['wip-branches-', 'meta'],
+    ['AGENT-CAP-', 'meta'], ['PARKED-', 'text'], ['AWAY-DONE-', 'text'], ['AWAY-WAYS-', 'text'], ['AWAY-ACT-', 'meta'], ['MODE-QUEUED-', 'meta'],
+    ['SCORING-', 'text'], ['preferences-', 'text'], ['rules-', 'meta'], ['task-start-', 'meta'], ['wip-branches-', 'meta'],
 ];
 /** The prefixes every hook temp file starts with: the one list the tmp row and the drift test's sweep check read. */
 export const TMP_PREFIXES = ['alfred-', 'guard-', 'docs-session-'];

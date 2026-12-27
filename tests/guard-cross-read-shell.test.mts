@@ -112,6 +112,12 @@ test('system paths and missing paths pass', withFixture((fx) => {
   passes(fx, bash(`cat ${path.join(fx.proj, 'x')}`), {}, 'the project');
 }));
 
+test('rg -rf replaces with the letter f and searches the word after the pattern', withFixture((fx) => {
+  fx.put('work/proj/src/a.js');
+  passes(fx, bash(`rg -rf ${fx.other} src`), {}, 'the other project is the pattern');
+  asks(fx, bash(`rg -rf TODO ${path.dirname(fx.other)}`), {}, 'the other project is searched');
+}));
+
 test('an unread script beside a zone read names the read', withFixture((fx) => {
   const huge = fx.put('scratch/huge.sh', `${'#'.repeat(SCAN_LIMITS.bytes + 1024)}\necho done\n`);
   const command = bash(`sqlite3 ${fx.put('other-proj/mem.db')} 'select 1'; bash ${huge}`);

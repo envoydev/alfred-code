@@ -30,6 +30,7 @@ export const ENABLED_PLUGINS_KEY = 'enabledPlugins';
 // The core's key named `false`, by text: `"alfred-code@envoydev": false`, `["alfred-code@envoydev"] = false`, PowerShell's `$false`.
 export const CORE_FALSE_RE = new RegExp(`(?<![\\w-])${CORE_PLUGIN}(?:@[\\w.-]+)?["'\\]\\s]*[:=]\\s*["'$]?false\\b`, 'i');
 export const AUTO_RUN_DENY = 'auto-run is turned on by typing /alfred-code:mode:auto-run on, never by a write';
+export const PRESENCE_DENY = 'it says who answers under auto-run, and only the user sets it, by typing auto-run on present or auto-run on away';
 
 export const COPY_FAMILY = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
 export const EXTRACTS = new Set(['tar', 'bsdtar', 'gtar', 'unzip']);

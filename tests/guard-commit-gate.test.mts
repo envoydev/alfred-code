@@ -3270,7 +3270,7 @@ const runOlderIn = (folder: string) => (hook: string, payload: Payload, opts: Ru
   legacyBlock(spawnSync(process.execPath, [path.join(folder, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
 
 test('item 5: unattendedStrict reads a throw inside the check as nobody present; unattended keeps reading it as present', async () => {
-  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const host = await import('../stack/hooks/hook-prelude.mts');
   const broken = new Proxy({}, { get() { throw new Error('env read failed'); } }) as NodeJS.ProcessEnv;
   assert.equal(host.unattended({}, broken), false);
   assert.equal(host.unattendedStrict({}, broken), true);
@@ -3301,7 +3301,7 @@ test('item 5: a user-picked answered: waiver is refused under a prelude without 
 // A failed read inside the check - not a missing file - reads as nobody present for the picked waiver (item 5, fix round 1).
 const cannotChmod = process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0);
 test('item 5: a stamp that exists but cannot be read refuses the picked waiver; unattended keeps reading it as no stamp', { skip: cannotChmod }, async () => {
-  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const host = await import('../stack/hooks/hook-prelude.mts');
   const { dir } = pushRepo();
   const stamp = path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL');
   fs.mkdirSync(path.dirname(stamp), { recursive: true });
@@ -3325,7 +3325,7 @@ test('item 5: a stamp that exists but cannot be read refuses the picked waiver; 
   } finally { fs.chmodSync(stamp, 0o600); }
 });
 test('item 5: a transcript that exists but cannot be opened is a throw for the strict read and print mode for no one else', { skip: cannotChmod }, async () => {
-  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const host = await import('../stack/hooks/hook-prelude.mts');
   const tp = path.join(fs.mkdtempSync(path.join(TMP, 'i5-tp-')), 't.jsonl');
   fs.writeFileSync(tp, JSON.stringify({ type: 'user', entrypoint: 'sdk-cli' }) + '\n');
   const env = { CLAUDE_PROJECT_DIR: path.dirname(tp) } as NodeJS.ProcessEnv;   // CLAUDE_CODE_ENTRYPOINT unset: the transcript decides
@@ -3344,7 +3344,7 @@ test('item 5: a transcript that exists but cannot be opened is a throw for the s
 // A directory at the stamp path is no stamp file (approvalStamp tests isFile before it opens anything), so it stays absent for the strict read too: a
 // stamp that cannot be opened needs a file the process may not read, which only the chmod case above builds.
 test('item 5: a stamp path that is a directory reads as no stamp, for the plain and the strict read', async () => {
-  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const host = await import('../stack/hooks/hook-prelude.mts');
   const { dir } = pushRepo();
   fs.mkdirSync(path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL'), { recursive: true });
   const payload = { cwd: dir, session_id: 's1' };
@@ -3353,7 +3353,7 @@ test('item 5: a stamp path that is a directory reads as no stamp, for the plain 
   assert.equal(host.unattendedStrict(payload, env), false, 'no stamp: the strict read has nothing to fail on');
 });
 test('item 5: a transcript path that is a directory is a throw for the strict read and print mode for no one else', async () => {
-  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const host = await import('../stack/hooks/hook-prelude.mts');
   const asDir = fs.mkdtempSync(path.join(TMP, 'i5-tp-dir-'));
   const env = { CLAUDE_PROJECT_DIR: asDir } as NodeJS.ProcessEnv;   // CLAUDE_CODE_ENTRYPOINT unset: the transcript decides
   assert.equal(host.printMode({ transcript_path: asDir }, env), false, 'plain printMode keeps its old answer');
@@ -3366,7 +3366,8 @@ test('item 5: a transcript path that is a directory is a throw for the strict re
 // transcript does not reach it - userAway's own reads catch their failures - so the throw is armed on the payload's
 // `transcript_path` getter: it counts every read, and throws from the first read userAway itself makes.
 test('a throw inside userAway reads as present for unattended and absent for unattendedStrict', async () => {
-  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const host = await import('../stack/hooks/hook-prelude.mts');
+  const presence = await import('../stack/hooks/hook-prelude-presence.mts');
   const transcript = await import('../stack/hooks/hook-prelude-transcript.mts');
   const { dir } = pushRepo();
   const stamp = path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL');
@@ -3379,22 +3380,22 @@ test('a throw inside userAway reads as present for unattended and absent for una
     const payload = { cwd: dir, session_id: 's1', get transcript_path() { if (++state.reads >= throwFrom) { const e = new Error('armed throw'); state.thrownIn = String(e.stack); throw e; } return asDir; } };
     return { state, payload };
   };
-  // reads userAway makes alone, and reads the whole presence check makes with nothing armed
+  // reads clockAway makes alone, and reads the whole presence check makes with nothing armed
   const alone = probe(Infinity);
-  assert.equal(transcript.userAway(alone.payload), true, 'a directory reads as no typed row: away');
+  assert.equal(transcript.clockAway(alone.payload), true, 'a directory reads as no typed row: away');
   const whole = probe(Infinity);
-  assert.equal(host.unattendedStrict(whole.payload, env), true, 'nothing armed: a live stamp and nobody typing is away');
-  const armedAt = whole.state.reads - alone.state.reads + 1;   // the first read that belongs to userAway
+  assert.equal(presence.unattendedStrict(whole.payload, env), true, 'nothing armed: a live stamp and nobody typing is away');
+  const armedAt = whole.state.reads - alone.state.reads + 1;   // the first read that belongs to clockAway
   assert.ok(armedAt > 1, 'the stamp read comes first');
-  assert.throws(() => transcript.userAway(probe(1).payload), /armed throw/, 'the branch under test: userAway itself throws');
+  assert.throws(() => transcript.clockAway(probe(1).payload), /armed throw/, 'the branch under test: clockAway itself throws');
   const loose = probe(armedAt);
-  assert.equal(host.unattended(loose.payload, env), false, 'the loose read treats the throw as someone present');
-  assert.ok(loose.state.reads >= armedAt, 'the loose read reached userAway');
+  assert.equal(presence.unattended(loose.payload, env), false, 'the loose read treats the throw as someone present');
+  assert.ok(loose.state.reads >= armedAt, 'the loose read reached clockAway');
   const strict = probe(armedAt);
-  assert.equal(host.unattendedStrict(strict.payload, env), true, 'the strict read treats the throw as nobody present');
-  assert.ok(strict.state.reads >= armedAt, 'the strict read reached userAway');
-  assert.match(strict.state.thrownIn, /at userAway /, 'the throw came from inside userAway, by its stack');
-  assert.match(loose.state.thrownIn, /at userAway /, 'and so did the loose read\'s');
+  assert.equal(presence.unattendedStrict(strict.payload, env), true, 'the strict read treats the throw as nobody present');
+  assert.ok(strict.state.reads >= armedAt, 'the strict read reached clockAway');
+  assert.match(strict.state.thrownIn, /at clockAway /, 'the throw came from inside clockAway, by its stack');
+  assert.match(loose.state.thrownIn, /at clockAway /, 'and so did the loose read\'s');
 });
 
 // Task 13 (T6-m3): the standing auto-run (the mode file's own ALFRED_CODE_AUTO_RUN=1) is read through mode-settings.mts. A copy of

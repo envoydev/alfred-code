@@ -1,7 +1,7 @@
 // The mode commands' one parser. Pure: a typed line in, its flags out.
 // A part of hook-prelude.mts.
 
-import { COMMAND_GROUP_MAX, COMMAND_TOKEN_RE, FLOW_FAMILY_RE, GUARD_LEVEL_WORDS, MODE_COMMAND_RE, MODE_FIELD, MODE_LIKE_RE, WINDOW_WORD_RE } from './hook-prelude-constants.mts';
+import { COMMAND_GROUP_MAX, COMMAND_TOKEN_RE, FLOW_FAMILY_RE, GUARD_LEVEL_WORDS, MODE_COMMAND_RE, MODE_FIELD, MODE_LIKE_RE, PLAIN_SWITCH_RE, PRESENCE_WORDS, WHOLE_COMMAND_RE, WINDOW_WORD_RE } from './hook-prelude-constants.mts';
 import type { ModeFlags, ScoringTail } from './hook-prelude-types.mts';
 import { bareSkill } from './hook-prelude-words.mts';
 
@@ -39,12 +39,24 @@ function scoringLevels(words: string[]): Omit<ScoringTail, 'floor'> | null
     if ((word === 'round' || word === 'rounds') && digits(second)) return { ...tail, end: 'rounds', rounds: second };
     return null;
 }
+// The flags of a plain message that is a switch, else null: the command's own parse, kept only where every word is one it takes.
+function plainFlags(text: string): ModeFlags | null
+{
+    const plain = PLAIN_SWITCH_RE.exec(text);
+    if (!plain || /[\r\n]/.test(text.trim())) return null;
+    const [, name = '', words = ''] = plain;
+    const flags = modeFlags(`/alfred-code:mode:${name.toLowerCase().replace(' ', '-')}${words}`);
+    return flags.extra ? null : flags;
+}
 export function modeFlags(text: unknown): ModeFlags
 {
     const flags: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false,
-        old: [], level: null, rounds: null, end: null, stall: null, floor: null, window: null };
+        old: [], level: null, rounds: null, end: null, stall: null, floor: null, window: null,
+        presence: null };
     if (typeof text !== 'string') return flags;
-    const tagged = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/.exec(text);
+    const plain = plainFlags(text);
+    if (plain) return plain;
+    const tagged = WHOLE_COMMAND_RE.test(text) ? /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/.exec(text) : null;
     const line = tagged ? `/${tagged[1]} ${(/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(text) || [])[1] || ''}` : text;
     const tokens = [...line.matchAll(/\S+/g)];
     const wordAt = (at: number): string => tokens[at]?.[0] ?? '';
@@ -57,11 +69,14 @@ export function modeFlags(text: unknown): ModeFlags
         const tail = /^scoring$/i.test(modeName) && tokens.length >= 3 ? scoringTail(tokens.slice(2).map((t) => t[0])) : null;
         const { level = null, rounds = null, end = null, stall = null, floor = false } = tail ?? {};
         const sized = /^auto-compact$/i.test(modeName) && tokens.length === 3 && WINDOW_WORD_RE.test(wordAt(2));   // D3: `on 400k`
-        const word = tokens.length === 2 || tail || sized ? wordAt(1).toLowerCase() : '';
+        // auto-run alone takes who answers after `on`
+        const who = /^auto-run$/i.test(modeName) && tokens.length === 3 && wordAt(1).toLowerCase() === 'on' ? wordAt(2).toLowerCase() : '';
+        const presence = PRESENCE_WORDS.includes(who) ? (who as 'present' | 'away') : null;
+        const word = tokens.length === 2 || tail || sized || presence ? wordAt(1).toLowerCase() : '';
         const isGuardLevel = /^guard-level$/i.test(modeName);
         const plain = isGuardLevel ? GUARD_LEVEL_WORDS.includes(word) : word === 'on' || word === 'off';
         Object.assign(flags, { commands: [wordAt(0)], family: true, flagOnly: true, mode: modeName.toLowerCase(), extra: tokens.length > 1 && (!plain || (floor && word === 'off')) });
-        if (!flags.extra && word) Object.assign(flags, { [MODE_FIELD[modeName.toLowerCase()] ?? '']: word, level, rounds, end, stall, floor: /^scoring$/i.test(modeName) ? floor : null, window: sized ? wordAt(2) : null });
+        if (!flags.extra && word) Object.assign(flags, { [MODE_FIELD[modeName.toLowerCase()] ?? '']: word, level, rounds, end, stall, floor: /^scoring$/i.test(modeName) ? floor : null, window: sized ? wordAt(2) : null, presence });
         return flags;
     }
     let i = 0;
@@ -74,4 +89,10 @@ export function modeFlags(text: unknown): ModeFlags
     // `/mode-auto-run <request>`: the typed request is its own waiver, so the line reads as an auto-run start (round-3 M3).
     if (flags.request && flags.commands.some((c) => commandSkill(c) === 'mode-auto-run')) flags.autoRun = 'on';
     return flags;
+}
+// Whether a line is a mode switch and nothing else, typed as the command or in plain words.
+export function isSwitchAlone(text: string): boolean
+{
+    const flags = modeFlags(text);
+    return flags.mode !== null && flags.flagOnly;
 }

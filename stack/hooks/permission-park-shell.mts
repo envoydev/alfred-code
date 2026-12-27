@@ -5,7 +5,7 @@ import path from 'node:path';
 import { blankHeredocs, commandWords, heredocsOf, type CommandWord } from './shell-writes.mts';
 import {
     COMMAND_MAX, COMMAND_SPLIT, DELETE_PART, DIFF_FLAGS, ENDS_AS_FOLDER, EXIT_STATUS, FIND_BAD_FLAGS, FOLD_DEFAULT, GIT_READS, GLOB_CHARS, GREP_FLAGS, HELPERS, LINE_JOIN,
-    NAME_PREFIX_OK, NODE_TEST_FLAG, NODE_TEST_NAME_FLAG, NODE_TEST_REPORTER_FLAG, NULL_REDIRECT, OPERAND, OUTWARD_RE, PATHS_FLAG, PATH_MARK, PLAN_FLAG, PREFIX_ASSIGN, QUOTED_SPAN,
+    NAME_PREFIX_OK, NODE_TEST_FLAG, NODE_TEST_NAME_FLAG, NODE_TEST_REPORTER_FLAG, NULL_REDIRECT, OPERAND, namesOutward, PATHS_FLAG, PATH_MARK, PLAN_FLAG, PREFIX_ASSIGN, QUOTED_SPAN,
     QUOTE_MARK, READ_VERBS, RECEIPT_TAIL, RG_FLAGS, SCRIPT_NAMES, SCRIPT_PREFIXES, SHELL_BAD_CHARS, SKILLS_UNDER_ROOT, TEE_WORD, TEST_GLOB_BAD_CHARS, UNREADABLE_PATH,
 } from './permission-park-constants.mts';
 import { badGitFlag, wipName } from './permission-park-git.mts';
@@ -26,7 +26,7 @@ export function scriptAllowed(name: string, scripts: Record<string, string> | nu
         {
             if (!Object.hasOwn(scripts, key)) continue;
             const body = scripts[key];
-            if (typeof body !== 'string' || OUTWARD_RE.test(body)) return false;
+            if (typeof body !== 'string' || namesOutward(body)) return false;
         }
         return true;
     }

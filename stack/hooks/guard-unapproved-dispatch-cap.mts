@@ -1,12 +1,33 @@
 // guard-unapproved-dispatch-cap.mts - the agent cap of the dispatch guard: how many of a session's agents run at once, and what a call past the cap is told.
 // A part of guard-unapproved-dispatch-command.mts. The registry and its texts are agent-cap.mts's; a copy without that module judges nothing here.
 import path from 'path';
-import type { AgentCap, CapCount, CapGate, CapHold, CapProbe, DispatchContext, Refusal } from './guard-unapproved-dispatch-context.mts';
+import { createRequire } from 'node:module';
+import { FETCH_SEAT } from './guard-unapproved-dispatch-constants.mts';
+import type { AgentCap, CapCount, CapGate, CapHold, CapProbe, DispatchContext, Prelude, Refusal } from './guard-unapproved-dispatch-context.mts';
 import { seatOf } from './guard-unapproved-dispatch-steps.mts';
+const require = createRequire(import.meta.url);
 
 const capProbe = (ctx: DispatchContext, g: CapGate): CapProbe => (ctx.agentCap ? ctx.agentCap.probeWriter(g.root, ctx.payload, path.basename(ctx.ENTRY_FILE)) : () => undefined);
 
 const capUnjudged = (ctx: DispatchContext, g: CapGate): void => capProbe(ctx, g)('agent-cap-unjudged', 'probe: the agent cap could not take its lock or write its registry - the call passed unjudged');
+
+// Whether the transcript holds the answer of a pending page fetch - the seat's own transcript where a seat asked for the page.
+function fetchAnswered(cap: AgentCap, g: CapGate, id: string, parent: string): boolean {
+  try {
+    const file = parent ? cap.subagentTranscript(g.reg.transcript, g.reg.sid, parent) : g.reg.transcript;
+    return Boolean(file) && (require('./hook-prelude.mts') as Prelude).toolResultOf(file, id).found;
+  } catch { return false; }
+}
+// How many agents run now. At the cap, a page fetch that has its answer gives its slot back: no stop of it reaches this hook,
+// and its pending file would refuse the next dispatch for the rest of its 60 s. Called under the registry's lock.
+function countNow(ctx: DispatchContext, cap: AgentCap, g: CapGate): CapCount {
+  const count = (): CapCount => cap.count(g.reg, { probe: capProbe(ctx, g) });
+  const now = count();
+  if (now.running < g.n) return now;
+  const answered = now.live.filter((e) => e.kind === 'P' && e.body.type === FETCH_SEAT && fetchAnswered(cap, g, e.id, String(e.body.parent || '')));
+  for (const e of answered) cap.dropPending(g.reg, e.id);
+  return answered.length ? count() : now;
+}
 
 // --- ALFRED_CODE_MAXIMUM_RUN_AGENTS (the maximum-run-agents design of 2026-10-27) --------------------------------
 // How many of a session's agents may run at once, counted in agent-cap.mts's per-session registry. The module is
@@ -66,10 +87,10 @@ export function messageRefusal(ctx: DispatchContext, hold: CapHold): Refusal | n
     const judged = cap.withLock(g.reg, () => {
       const target = cap.readEntry(cap.fileOf(g.reg, 'R', to));
       if (!target && !cap.AGENT_ID.test(to)) {
-        const c = cap.count(g.reg, { probe: capProbe(ctx, g) });
+        const c = countNow(ctx, cap, g);
         return c.running >= g.n ? { ...c, byName: true } : null;
       }
-      const c = cap.count(g.reg, { probe: capProbe(ctx, g) });
+      const c = countNow(ctx, cap, g);
       if (c.counted.has(`R-${to}`)) return null;
       if (c.running >= g.n) return c;
       cap.addPending(g.reg, ctx.payload.tool_use_id, { type: (target && target.type) || 'agent', parent: ctx.payload.agent_id || '' });
@@ -89,7 +110,7 @@ export function dispatchRefusal(ctx: DispatchContext, hold: CapHold): Refusal | 
   if (cap && g) {
     const seatType = seatOf(ctx.payload.tool_input);
     const judged = cap.withLock(g.reg, () => {
-      const c = cap.count(g.reg, { probe: capProbe(ctx, g) });
+      const c = countNow(ctx, cap, g);
       if (c.running >= g.n) return c;
       const id = cap.addPending(g.reg, ctx.payload.tool_use_id, { type: seatType, parent: ctx.payload.agent_id || '' });
       if (id) {
