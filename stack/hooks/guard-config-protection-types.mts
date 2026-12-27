@@ -34,6 +34,7 @@ export interface Shell
   scanShell: (command: string, options: { cwd: string, landing: boolean }) => Scan;
   carriedScripts: (command: string, options: { cwd: string }) => Array<{ text: string, cwd?: string | null }> & { unread?: unknown[] };
   gitCalls: (text: string) => Array<import('./shell-writes.mts').GitCall>;
+  commandWords: (command: string) => Array<{ at: number, name: string, argv: string[] }>;
   shellWords: (text: string) => string[];
   commandIndex: (words: string[]) => number;
   PS_COPY: Set<string>;

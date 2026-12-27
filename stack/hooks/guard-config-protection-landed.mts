@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { reader, zlib } from './guard-config-protection-base.mts';
-import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, DROP_INS_MAX, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, WATCHED_NAMES } from './guard-config-protection-constants.mts';
+import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, COMMAND_SWITCH, DROP_INS_MAX, HERE_WORD, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, ROBOCOPY_LISTS, ROBOCOPY_REMOVES, SCRIPT_DEPTH, WATCHED_NAMES } from './guard-config-protection-constants.mts';
 import { archiveBytes, endsOff, entryKey, foldCase, folderNumbers, real, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import { NOTHING_OFF, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
@@ -117,6 +117,31 @@ export function judgeLanded(l: Landing, ctx: LandingContext = {}): Hit | null {
   }
   if (afterText == null) return unread(`${ctx.how || 'an extract'} whose entry this hook cannot read`);
   return switchedOff(file, before, wholeState(afterText));
+}
+// `robocopy <source> <dest> /MIR` or `/PURGE` deletes what the source lacks and overwrites the rest, so every watched
+// path under the destination is one it can take, whatever the source holds. Read as a command word of the text, or of
+// the text `cmd /c` or `powershell -c` is handed; `/L` only lists. A destination the shell builds stays unread.
+export function robocopyMirror(command: string, cwd: string, depth = 0): Hit | null {
+  if (!/robocopy/i.test(command)) return null;
+  const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
+  const cds = reader().scanShell(command, { cwd, landing: true }).cds;
+  for (const call of reader().commandWords(command)) {
+    const name = call.name.toLowerCase();
+    const at = reader().anchorAt(cds, call.at, cwd, norm);
+    const textAt = call.argv.findIndex((word) => COMMAND_SWITCH[name]?.test(word));
+    if (textAt >= 0 && depth < SCRIPT_DEPTH) {
+      const hit = robocopyMirror(call.argv.slice(textAt + 1).join(' '), at || cwd, depth + 1);
+      if (hit) return hit;
+    }
+    if (name !== 'robocopy' || !call.argv.some((word) => ROBOCOPY_REMOVES.test(word)) || call.argv.some((word) => ROBOCOPY_LISTS.test(word))) continue;
+    const dest = (call.argv[1] || '').replace(HERE_WORD, '.');
+    if (!dest || /[$%`]/.test(dest) || (at === null && !path.isAbsolute(dest))) continue;
+    for (const l of landedAt(path.resolve(at || cwd, norm(dest)), null, { any: true, recursive: true })) {
+      const hit = judgeLanded(l, { how: 'a robocopy mirror' });
+      if (hit) return hit;
+    }
+  }
+  return null;
 }
 // What one copy / move / link / install / rsync / Copy-Item lands.
 export function copyLanded(verb: string, plan: CopyPlan, resolveWord: Resolver): Landing[] {

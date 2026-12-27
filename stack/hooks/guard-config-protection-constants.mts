@@ -40,6 +40,12 @@ export const DOWNLOADS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'i
 export const PS_EXPANDS = new Set(['expand-archive']);
 export const EXPAND_ARCHIVE_PARAMS = new Set(['path', 'literalpath', 'pspath', 'lp']);
 export const EXPAND_VALUE_PARAMS = new Set(['destinationpath']);
+// robocopy: the two switches that delete what the source lacks, the one that only lists, and the shells whose own command
+// text follows a switch. A folder spelled as the shell's own variable is the folder it stands in.
+export const ROBOCOPY_REMOVES = /^\/(?:mir|purge)$/i;
+export const ROBOCOPY_LISTS = /^\/l$/i;
+export const COMMAND_SWITCH: Record<string, RegExp> = { cmd: /^\/[ck]$/i, powershell: /^-(?:c|command)$/i, pwsh: /^-(?:c|command)$/i };
+export const HERE_WORD = /^(?:\$PWD|\$\{PWD\}|%CD%)$/i;
 
 // What the archive readers and the source readers take at most; past a limit the content counts as unread.
 export const ARCHIVE_MAX = 32 * 1024 * 1024;

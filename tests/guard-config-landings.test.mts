@@ -111,3 +111,23 @@ rows('disableAllHooks set to $false is no switch-off', [
     [powershell('$j.disableAllHooks = $true'), 'ask'],
     [powershell('$j.disableAllHooks = $false -eq 1'), 'ask'],
 ], 'PowerShell');
+// `robocopy <dir> . /MIR` deletes what the source lacks and overwrites the rest: the guard files under the destination go.
+const MIRRORS: Array<[string, unknown]> = [
+    ['robocopy tpl . /MIR', 'ask'],
+    ['robocopy.exe dist .claude /mir /NFL', 'ask'],
+    ['robocopy dist . /E /PURGE', 'ask'],
+    ['cmd /c robocopy dist . /MIR', 'ask'],
+    ['cmd /c "robocopy dist . /MIR"', 'ask'],
+    ['powershell -Command "robocopy dist . /MIR"', 'ask'],
+    ['cd dist && robocopy ../tpl .. /MIR', 'ask'],
+    ['robocopy dist out /MIR', PASS],
+    ['robocopy . ../backup /E', PASS],
+    ['robocopy . ../backup /MIR', PASS],
+    ['robocopy dist . /MIR /L', PASS],
+    ['robocopy dist . /E', PASS],
+    ['echo "robocopy dist . /MIR"', PASS],
+];
+rows('a robocopy that mirrors over the guard files asks, in Bash', MIRRORS);
+rows('a robocopy that mirrors over the guard files asks, in PowerShell', [
+    ...MIRRORS, ['robocopy dist\\x .claude\\hooks /MIR', 'ask'],
+], 'PowerShell');
