@@ -69,6 +69,13 @@ test('`.` is the folder alone only where the move into it cannot be skipped', ()
         'git clone u x && cd x && git checkout .', 'git worktree add ../wt2 feature && cd ../wt2 && git checkout -- .'])
         assert.equal(judge(command), PASS, command);
 });
+test('behind a `cd` to a missing folder a discard of a named path is judged where the shell stays', () =>
+{
+    for (const command of ['cd nope; git checkout -- a.txt', 'cd nope\ngit restore a.txt', 'cd nope; git reset --hard', 'cd nope || git checkout -- pkg/b.txt'])
+        assert.equal(judge(command), 'ask', command);
+    for (const command of ['cd nope && git checkout -- a.txt', 'git clone u x && cd x && git reset --hard', 'cd nope; git checkout -- clean.txt', 'cd nope; git status'])
+        assert.equal(judge(command), PASS, command);
+});
 test('the session\'s own line reverts unasked in a file with an accent, whatever the diff settings say', () =>
 {
     const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'rm-own-')));

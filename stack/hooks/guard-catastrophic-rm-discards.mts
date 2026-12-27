@@ -114,12 +114,12 @@ export function readDiscards(read: GitRead, shellDir: string, refuse: Refuse): {
         const judged = argvsOf(read, call, refuse);
         listed ||= judged.listed;
         const alone = folderAlone(read, call);
-        // `cd nope; git checkout -- .` stays where the shell is when the cd fails; behind `cd x &&` git runs in x or not at
-        // all, so a folder an earlier step makes (`git clone u x && cd x && ...`) is not the shell's own
+        // `cd nope; git checkout -- a.txt` stays where the shell is when the cd fails; behind `cd x &&` git runs in x or not
+        // at all, so a folder an earlier step makes (`git clone u x && cd x && ...`) is not the shell's own
         const moved = read.callDir(call);
+        const gitCwd = !alone && !onDisk(moved) && !CD_JOINED.test(read.command.slice(0, call.at)) ? shellDir : moved;
         for (const argv of judged.argvs)
         {
-            const gitCwd = !alone && argv.includes('.') && !onDisk(moved) && !CD_JOINED.test(read.command.slice(0, call.at)) ? shellDir : moved;
             for (const item of lossOfCall(verb, argv, gitCwd, aborted, refuse, alone)) losses.push(item);
         }
     }
