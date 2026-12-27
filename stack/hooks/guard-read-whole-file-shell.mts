@@ -7,7 +7,7 @@ import { announceWrites, blankQuoted, capSpansOf, countedFrom, gcFilesOf, sweepL
 import { JudgeBudget, stripHeredocsOf } from './guard-read-whole-file-heredoc.mts';
 import { navHint } from './guard-read-whole-file-hint.mts';
 import { assignsOf, baseAt, expandWith, globFiles, namedFindOverCap, resolvedPath, resolveLineCount, sizeOf, smallFiles, soleNamedFind, walkNamed } from './guard-read-whole-file-size.mts';
-import { segmentSpan, spanFiles } from './guard-read-whole-file-spans.mts';
+import { pipedIntoCheck, segmentSpan, spanFiles } from './guard-read-whole-file-spans.mts';
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import type { CapSpan, PipeSpan, ShellView, SpanFile, ToolInput } from './guard-read-whole-file-types.mts';
 import { commandMatch, lineHolding, quoteFilled, redirectedGroups, unquotedMatch, wholeFiles } from './guard-read-whole-file-verbs.mts';
@@ -219,7 +219,7 @@ function judgeSegment(view: ShellView, at: number, end: number): void {
   // (`cat a.ts>copy.ts`), spelled `1>` or `&>`, or PowerShell's last stage (`| Set-Content copy.cs`) too.
   // A terminal device is the terminal, as it is for a group.
   const target = STDOUT_TARGET.exec(hseg);
-  if ((target && !TERMINAL_OUT.test(target[1] as string)) || STAGE_TO_FILE.test(fseg)) return;
+  if ((target && !TERMINAL_OUT.test(target[1] as string)) || STAGE_TO_FILE.test(fseg) || pipedIntoCheck(seg, fseg)) return;
   // ...and so is every command inside a group or subshell redirected into a file (U25): the cuts split it at its own `;`
   // (the segment's own text from its first word: one cut after `&&` starts with the space before the group's `{`)
   const own = at + seg.length - seg.trimStart().length;

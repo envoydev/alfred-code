@@ -3,7 +3,7 @@
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import type { PipeSpan, Span, SpanFile } from './guard-read-whole-file-types.mts';
 import { wordOf, wordsIn } from './guard-read-whole-file-base.mts';
-import { BIG_BYTES, FILTER_PIPE, FILTER_STAGE, SELECT_COUNT } from './guard-read-whole-file-constants.mts';
+import { BIG_BYTES, FILTER_PIPE, FILTER_STAGE, PRETTIER_STAGE, SELECT_COUNT } from './guard-read-whole-file-constants.mts';
 import { wholeFiles } from './guard-read-whole-file-verbs.mts';
 
 // ---- how many of a file's lines a pipeline segment prints (audit 2026-10-08) --------------------------------------------
@@ -16,6 +16,20 @@ function pipeStagesOf(seg: string, fseg: string): Array<[string, string]> {
   for (const s of fseg.matchAll(/(?<!\|)\|(?!\|)/g)) { out.push([seg.slice(from, s.index), fseg.slice(from, s.index)]); from = s.index + 1; }
   out.push([seg.slice(from), fseg.slice(from)]);
   return out;
+}
+// A file or git object piped straight into prettier's check prints a verdict, never its input: `git show :a.ts | npx prettier
+// --check --stdin-filepath a.ts`. One stage after the print and none that writes on the way. Without --check, or with --write,
+// prettier prints the file; so it does for a path it ignores, which node_modules is.
+export function pipedIntoCheck(seg: string, fseg: string): boolean {
+  const stages = pipeStagesOf(seg, fseg);
+  if (stages.length !== 2 || /[>(`]/.test((stages[0] as [string, string])[1].replace(/\s2>(?:&1|\/dev\/null)/g, ' '))) return false;
+  const check = PRETTIER_STAGE.exec((stages[1] as [string, string])[0].trim().replace(/\s+2>(?:&1|\/dev\/null)$/, ''));
+  if (!check) return false;
+  const args = wordsIn(check[1] as string).map(wordOf);
+  const at = args.findIndex((a) => /^--stdin-filepath(?:=|$)/.test(a));
+  const file = at < 0 ? '' : (args[at] as string).split('=')[1] ?? args[at + 1] ?? '';
+  return args.some((a) => /^(?:--check|-c|--list-different|-l)$/.test(a)) && !args.some((a) => /^(?:--write|-w)$/.test(a))
+    && file !== '' && !/(?:^|[\\/])node_modules[\\/]/.test(file);
 }
 // The lines a head / tail stage lets through as a function of what it is fed, or null when the stage is not one: a count
 // (`-n N`, `-N`, `--lines=N`), all but the last K (`head -n -K`), from line K on (`tail -n +K`), ten with no count, a byte

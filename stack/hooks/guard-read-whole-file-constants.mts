@@ -159,6 +159,9 @@ export const STDIN_FLAGS = {
     longFlag: /^--(?:interactive|no-chdir|profile-info|help|info|syntax-check|modules|no-php-ini|no-header|hide-args|syntax-highlight(?:ing)?|strip|usage|version|ini)$/ },
 };
 
+// The last stage of a format check (pipedIntoCheck): prettier, bare or by its package runner, and its own words.
+export const PRETTIER_STAGE = /^(?:(?:npx|bunx)(?:\s+(?:--no-install|--yes|-y))*\s+|(?:pnpm|yarn)(?:\s+exec)?\s+)?(?:(?:\.\/)?node_modules\/\.bin\/)?prettier((?:\s+(?:"[^"$`]*"|'[^']*'|[^\s"'$`<>&|;()]+))+)$/;
+
 // ---- git
 export const GIT_GLOBAL_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
 export const DIFF_SUMMARY = /^--(?:stat|numstat|shortstat|dirstat[\w-]*|compact-summary|summary|name-only|name-status|raw|check|quiet|no-patch)(?:=|$)|^-s$/;

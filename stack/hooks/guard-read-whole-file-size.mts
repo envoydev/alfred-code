@@ -240,6 +240,22 @@ export function smallFiles(files: string[]): boolean {
   }
   return true;
 }
+// The files `cat <dir>/$f<ext>` prints over a loop's literal words, or null where the guard cannot name every one (audit of
+// 2026-12-27: a loop over three small preference files that a skill has the run read was denied as a sweep). Null for a list
+// word or an operand with anything the shell expands besides the loop variable, a body that sets the variable or moves the
+// shell, a `cd` past the start of the command, and a name with no file behind it.
+export function builtLoopFiles(command: string, list: string, variable: string, operand: string, body: string): string[] | null {
+  const words = list.replace(/[;\s]+$/, '').trim().split(/\s+/);
+  if (!words.every((w) => /^[\w.\/-]+$/.test(w))) return null;
+  const built = new RegExp(`^(?:-\\w+\\s+)*("?)([\\w./-]*)\\$(?:\\{${variable}\\}|${variable}(?!\\w))([\\w./-]*)\\1$`).exec(operand);
+  // `<dir>/$f<ext>`: a variable that opens the path names a folder, never a file in one that is named
+  if (!built || !(built[2] as string).includes('/')) return null;
+  if (new RegExp(`(?<![\\w$])${variable}\\+?=|\\b(?:read|cd|pushd|popd|eval|source|printf\\s+-v)\\b`).test(body)) return null;
+  if (guardReadWholeFileState.unfollowedCd || /(?!^)(?:^|[;&|\n({])\s*(?:cd|pushd|popd)\b/.test(command.trimStart())) return null;
+  const base = guardReadWholeFileState.here || guardReadWholeFileState.payload.cwd || guardReadWholeFileState.anchorDirs[0] || process.cwd();
+  const files = words.map((w) => pathMod.resolve(base, guardReadWholeFileState.nativePath(`${built[2]}${w}${built[3]}`)));
+  return files.every((file) => { try { return fs.statSync(file).isFile(); } catch { return false; } }) ? files : null;
+}
 // A loop's `in` list the guard can size: literal paths, and globs `globFiles` expands (no `**`; a glob in a folder name
 // too since audit 2026-10-20 C28), with no substitution or variable. True when every file it names together prints no more than one cat the size gate
 // lets through - at most THRESHOLD lines and BIG_BYTES bytes in all - so the loop is no sweep: a loop over four small
