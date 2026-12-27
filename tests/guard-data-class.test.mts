@@ -147,6 +147,24 @@ test('documentVerdict: a listed path asks even when tracked or not a document ty
   assert.deepEqual(documentVerdict({ ext: '.md', tracked: true, listed: true }), { branch: 'document-listed', kind });
 });
 
+// The card schemes' published test numbers: Visa, Mastercard, American Express.
+const CARDS = ['4111111111111111', '5555555555554444', '378282246310005'];
+
+test('the digits after a decimal point are a fraction, never a card', () => {
+  for (const card of CARDS) {
+    for (const text of [`0.${card}`, `ratio 12.${card}00`, `v1.${card}`, `[-0.${card}, 1.${card}]`]) assert.equal(piiCounts(text).cards, 0, text);
+  }
+  const fractions = JSON.stringify(Array.from({ length: 40 }, (_, i) => Number(`0.${CARDS[i % 3]}`)));
+  assert.equal(dumpVerdict({ base: 'study.json', ext: '.json', bytes: fractions.length, tracked: false, head: fractions }), null);
+});
+
+test('a card is still found, after a full stop and a space too', () => {
+  for (const card of CARDS) {
+    for (const text of [card, `card:${card}`, `No. ${card}`, `Paid. ${card}.`, `12,${card}`]) assert.equal(piiCounts(text).cards, 1, text);
+  }
+  assert.equal(piiCounts('4111 1111 1111 1111').cards, 1);
+});
+
 test('parseSensitivePaths ignores comments and blanks and splits cleared lines', () => {
   const lists = parseSensitivePaths('# note\n\nclients/**\n!clients/ok/**\r\n  \n!  \n');
   assert.deepEqual(lists, { listed: ['clients/**'], cleared: ['clients/ok/**'] });

@@ -3,7 +3,8 @@
 // the engine is copied to a project without the guard (HOOK_ENGINES).
 
 // The card and IBAN parsers sit here for the same reason: the data-class guard counts by them, the history record masks by them.
-export const CARD_RUN = /(?<![\w+])(?:[2-6]|8[12])(?:[ -]?\d){12,18}(?!\w)/g;
+// No run starts right after `<digit>.`: those digits are a decimal fraction, and about one long fraction in ten passes the check digit.
+export const CARD_RUN = /(?<![\w+]|\d\.)(?:[2-6]|8[12])(?:[ -]?\d){12,18}(?!\w)/g;
 // A separated run is a card only in a real card grouping: 4-4-4-1 (13), 4-4-4-4 (a fifth group of 1-3 digits for 19), Amex 4-6-5, Diners 4-6-4.
 export const CARD_GROUPINGS = ['4,4,4,1', '4,4,4,4', '4,4,4,4,1', '4,4,4,4,2', '4,4,4,4,3', '4,6,5', '4,6,4'];
 export const CARD_SEPARATOR = /[ -]/;
