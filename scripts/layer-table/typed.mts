@@ -9,9 +9,10 @@ import type { Command, Kind, Layer, NamingAnswer, Typed } from '../typed-selecti
 import { AREA_ASK, EMIT_RE, MARKER, MAX_DENIALS, SHELL_ROW_RE, SLASH_RE, TABLE_RE } from './constants.mts';
 import type { Denial } from './denials.mts';
 import { installerCalls } from './installer-call.mts';
+import { selectionCalls, type SelectionCall } from './selection-call.mts';
 import { layerTableState } from './state.mts';
 import { resultText } from './transcript.mts';
-import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, CONSENT_FLAG_RE, CONSENT_WALKS, NO_VALVE, REMOVE_ASK, REMOVE_PICK, SELECTION_FLAG, TYPED_CALL_RE, WALK_END, WORDS_FLAG, WORDS_RE } from './typed-constants.mts';
+import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, CONSENT_WALKS, FOR_FLAG, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, REMOVE_ASK, REMOVE_PICK, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
 import type { Block, Row } from './types.mts';
 
 type Writer = Exclude<Command, 'status'>;
@@ -19,8 +20,8 @@ interface Question { question: string; options: Option[] }
 /** One call or ask since the typed row. `answers` is the ask's own record; an ask without one frees nothing. */
 interface Step { command: string; result: string | null; failed: boolean; typed: boolean; questions: Question[]; answers: Record<string, string> | null }
 /** The newest typed setup command, the words after its name and the steps since; a compaction between them changes nothing. */
-export interface TypedWalk { command: Writer; words: string; steps: Step[] }
-interface Run { at: number; asks: number | null; settled: string; accepted: boolean; selection: boolean }
+export interface TypedWalk { command: Writer; words: string; steps: Step[]; far?: boolean }
+interface Run { at: number; asks: number | null; settled: string; takes: boolean; accepted: boolean; selection: boolean }
 export interface TypedState
 {
   command: Writer;
@@ -32,10 +33,14 @@ export interface TypedState
   /** The newest call that ran, and the place of the newest one that opened an ask. */
   newest: Run | null;
   openedAt: number;
+  /** The newest printed result has an `ask takes` line. */
+  takesOpen: boolean;
   /** The layers no table and no ask is owed for. */
   settled: Set<Layer>;
   owesNoAsk: boolean;
   steps: Step[];
+  /** The typed row stands further back than the rows that are read: no step of the walk is seen. */
+  far: boolean;
 }
 
 const wordsAfter = (text: string): string => {
@@ -55,6 +60,27 @@ const questionsOf = (input: unknown): Question[] => listOf(fieldsOf(input).quest
   return textOf(q.question) !== '' && options.length > 0 && options.every((o) => o.label !== '') ? [{ question: textOf(q.question), options }] : [];
 });
 
+// A row the user typed, as text; null for any other row.
+const typedText = (o: Row): string | null => {
+  const content = o.message?.content;
+  return o.type === 'user' && typeof content === 'string' && !layerTableState.harnessPrompt(content) && !SHELL_ROW_RE.test(content) ? content : null;
+};
+/** Whether a transcript line opens a typed walk or ends one, null for every other line. */
+export function markOf(line: string): 'walk' | 'end' | null {
+  if (!MARK_NEEDLES.some((needle) => line.includes(needle))) return null;
+  let o: Row;
+  try { o = JSON.parse(line); } catch { return null; }
+  if (!o || o.isCompactSummary || o.isMeta) return null;
+  const content = typedText(o);
+  if (content === null) return null;
+  return CONSENT_WALKS.test(content) ? 'walk' : WALK_END.test(content) ? 'end' : null;
+}
+/** The walk of a typed row that stands past the rows bound: its command and words, and no step. */
+export function farWalk(line: string): TypedWalk | null {
+  const walk = markOf(line) === 'walk' ? typedWalk([line]) : null;
+  return walk && { ...walk, far: true };
+}
+
 export function typedWalk(rs: string[]): TypedWalk | null {
   const rows: Row[] = [];
   let walk: { command: Writer; words: string } | null = null;
@@ -64,11 +90,12 @@ export function typedWalk(rs: string[]): TypedWalk | null {
     if (!o || o.isCompactSummary || o.isMeta) continue;
     const content = o.message?.content;
     if (o.type !== 'user' || typeof content !== 'string') { rows.unshift(o); continue; }
-    if (layerTableState.harnessPrompt(content) || SHELL_ROW_RE.test(content)) continue;
-    const m = CONSENT_WALKS.exec(content);
-    if (m) walk = { command: m[1] as Writer, words: wordsAfter(content) };
-    else if (WALK_END.test(content)) return null;
-    else if (!SLASH_RE.test(content)) rows.unshift(o);
+    const text = typedText(o);
+    if (text === null) continue;
+    const m = CONSENT_WALKS.exec(text);
+    if (m) walk = { command: m[1] as Writer, words: wordsAfter(text) };
+    else if (WALK_END.test(text)) return null;
+    else if (!SLASH_RE.test(text)) rows.unshift(o);
   }
   if (!walk) return null;
   // Fail closed: rows that cannot be read leave the line with no call and no answer, which holds every writing step.
@@ -125,25 +152,39 @@ function namingAnswers(steps: Step[], catalog: Catalog): { answers: NamingAnswer
   return { answers: [...read].flatMap(([asked, picks]) => (typeof picks === 'string' ? [] : [{ asked, picks }])), walked: [...read.values()].includes('walk') };
 }
 
-const runOf = (s: Step, at: number): Run => {
-  const asks = s.failed ? null : /^asks: (\d+)\s*$/m.exec(s.result ?? '')?.[1];
-  return { at, asks: asks === undefined || asks === null ? null : Number(asks), settled: /^settled: (.*)$/m.exec(s.result ?? '')?.[1]?.trim() ?? '',
-    accepted: s.command.includes(ACCEPTED_FLAG), selection: s.command.includes(SELECTION_FLAG) };
+const valuesOf = (call: SelectionCall, flag: string): (string | null)[] => call.given.filter((g) => g.flag === flag).map((g) => g.value);
+const forCommand = (call: SelectionCall, command: Writer): boolean => valuesOf(call, FOR_FLAG).length > 0 && valuesOf(call, FOR_FLAG).every((v) => v === command);
+/** The one call of the line a command holds, where the gate can read all of it and it is for the typed command. */
+function lineCall(cmd: string, command: Writer): SelectionCall | null {
+  const { calls, loose } = selectionCalls(cmd);
+  const [call, ...more] = calls.filter((c) => !c.answer);
+  return call && more.length === 0 && !loose && calls.every((c) => c.readable) && forCommand(call, command) && valuesOf(call, WORDS_FLAG).length > 0 ? call : null;
+}
+
+const runOf = (s: Step, call: SelectionCall, at: number): Run => {
+  const result = s.failed ? '' : s.result ?? '';
+  const asks = /^asks: (\d+)\s*$/m.exec(result)?.[1];
+  return { at, asks: asks === undefined ? null : Number(asks), settled: /^settled: (.*)$/m.exec(s.result ?? '')?.[1]?.trim() ?? '',
+    takes: /^ask takes:/m.test(result), accepted: call.paths.has(ACCEPTED_FLAG), selection: call.paths.has(SELECTION_FLAG) };
 };
 
 /** The state of a typed walk. `catalog` null is one that cannot be read: it settles no layer, and the consent hold stands all the same. */
 export function typedState(walk: TypedWalk, catalog: Catalog | null): TypedState {
   const { command, steps } = walk;
-  const out: TypedState = { command, line: null, loose: new Set(), ended: false, newest: null, openedAt: -1, settled: new Set(), owesNoAsk: false, steps };
+  const out: TypedState = { command, line: null, loose: new Set(), ended: false, newest: null, openedAt: -1, takesOpen: false, settled: new Set(), owesNoAsk: false, steps, far: walk.far === true };
   const parsed = parse(walk.words, command);
   if (parsed.kind !== 'change') return out;
   const { answers, walked } = namingAnswers(steps, catalog ?? new Map());
   out.line = withAnswers(parsed.typed, answers);
   for (const a of answers) for (const p of a.picks) if (p.layer === null) out.loose.add(p.name);
-  const runs = steps.flatMap((s, at) => (TYPED_CALL_RE.test(s.command) && s.command.includes(WORDS_FLAG) && !(s.failed && held(s)) ? [runOf(s, at)] : []));
+  const runs = steps.flatMap((s, at) => {
+    const call = s.failed && held(s) ? null : lineCall(s.command, command);
+    return call ? [runOf(s, call, at)] : [];
+  });
   out.newest = runs.at(-1) ?? null;
+  out.takesOpen = runs.findLast((r) => r.asks !== null)?.takes ?? false;
   out.openedAt = runs.findLast((r) => (r.asks ?? 0) > 0)?.at ?? -1;
-  out.ended = walked || steps.some((s) => s.questions.some((q) => AREA_ASK.test(q.question))) || out.line.length === 0 || (out.newest?.asks === 0 && out.newest.settled === 'none');
+  out.ended = walked || steps.flatMap(picksOf).some((p) => AREA_ASK.test(p.question)) || out.line.length === 0 || (out.newest?.asks === 0 && out.newest.settled === 'none');
   if (out.ended || !catalog) return out;
   const named = new Set(out.line.flatMap((t) => { const at = place(t, catalog); return 'placed' in at ? [at.placed.layer] : t.layer !== null ? [t.layer] : []; }));
   out.owesNoAsk = command === 'configure' && named.size > 0;
@@ -157,9 +198,11 @@ const segments = (cmd: string): string[] => cmd.replace(/\\\r?\n/g, ' ').split(/
 const writes = (cmd: string, command: Writer): boolean => installerCalls(cmd).some((c) => c.verb !== null && !c.printPlan)
   || segments(cmd).some((s) => EMIT_RE.test(s) || APPLY_PLAN_RE.test(s) || (command === 'validate' && APPLY_FINAL_RE.test(s)));
 
-/** The seed's whole uninstall where words were typed after the command's name, whatever they say and whatever was answered. */
+/** The seed's whole uninstall where words were typed after the command's name, whatever they say and whatever was answered. On a typed
+ *  `uninstall` line any command that names the installer and holds the word is one, however its path or its verb is written. */
 export const wholeUninstall = (walk: TypedWalk, cmd: string): Denial | null =>
-  (walk.words !== '' && installerCalls(cmd).some((c) => c.verb === 'uninstall') ? WHOLE_UNINSTALL : null);
+  (walk.words !== '' && (installerCalls(cmd).some((c) => c.verb === 'uninstall') || (walk.command === 'uninstall' && NAMES_INSTALLER.test(cmd) && UNINSTALL_WORD.test(cmd)))
+    ? WHOLE_UNINSTALL : null);
 
 /** The next step of a typed walk, or null where it may run. */
 export function typedStep(state: TypedState, cmd: string): Denial | null {
@@ -169,16 +212,23 @@ export function typedStep(state: TypedState, cmd: string): Denial | null {
   const spent = (kind: string): boolean => steps.slice(lastAnswer + 1).filter((s) => (s.result ?? '').includes(`${MARKER}: ${kind}`)).length >= MAX_DENIALS;
   const freed = (kind: Kind, side: 'agreed' | 'refused'): boolean =>
     state.openedAt >= 0 && ANSWER[kind][side].test(optionPicked(steps.slice(state.openedAt + 1), TYPED_ASK[kind]) ?? '');
-  if (TYPED_CALL_RE.test(cmd)) {
-    for (const m of cmd.matchAll(CONSENT_FLAG_RE)) {
-      const side = m[1] as 'agreed' | 'refused';
-      const kind = KINDS.find((k) => k === m[2]);
-      if (!kind || freed(kind, side)) continue;
-      const lasting = side === 'agreed' && kind === 'takes';
-      if (lasting || !spent(`no answer for --${side} ${kind}`)) return noAnswer(side, kind, lasting);
-    }
-    for (const m of cmd.matchAll(WORDS_RE)) {
-      const read = parse(m[1] ?? m[2] ?? m[3] ?? '', command);
+  const { calls, loose } = selectionCalls(cmd);
+  // A consent the gate cannot read is none, and has no valve: the script would keep it in typed.json.
+  for (const { flag, value } of calls.flatMap((c) => c.given)) {
+    if (flag !== '--agreed' && flag !== '--refused') continue;
+    const side = flag === '--agreed' ? 'agreed' : 'refused';
+    const kind = KINDS.find((k) => k === value);
+    if (!kind) return noAnswer(side, 'unread', true);
+    if (freed(kind, side)) continue;
+    const lasting = side === 'agreed' && kind === 'takes';
+    if (lasting || !spent(`no answer for --${side} ${kind}`)) return noAnswer(side, kind, lasting);
+  }
+  if (loose || calls.some((c) => !c.readable)) return UNREADABLE;
+  for (const call of calls) {
+    if (call.answer) continue;
+    if (!forCommand(call, command)) return OTHER_COMMAND;
+    for (const words of valuesOf(call, WORDS_FLAG)) {
+      const read = parse(words ?? '', command);
       if ((read.kind !== 'change' || !sameLine(line, read.typed, state.loose)) && !spent('the typed words changed')) return WORDS_CHANGED;
     }
   }
@@ -187,32 +237,56 @@ export function typedStep(state: TypedState, cmd: string): Denial | null {
   const need = command === 'validate' || command === 'update' ? ACCEPTED_FLAG : command === 'init' && table >= 0 ? SELECTION_FLAG : null;
   const counts = newest !== null && newest.asks === 0 && (need === null || (need === ACCEPTED_FLAG ? newest.accepted : newest.selection && newest.at > table));
   if (!counts) {
-    if (command === 'uninstall' && spent('the typed line is not settled')) return NOT_CONFIRMED;
-    if (!spent('the typed line is not settled')) return notSettled(need);
+    // An open `ask takes` holds a drop the user has not agreed to: no valve for it.
+    const open = state.takesOpen;
+    if (command === 'uninstall' && !open && spent('the typed line is not settled')) return NOT_CONFIRMED;
+    if (open || !spent('the typed line is not settled')) return notSettled(need, open, state.far);
   }
   if (command === 'uninstall' && !REMOVE_PICK.test(optionPicked(steps.slice((newest?.at ?? steps.length) + 1), REMOVE_ASK) ?? '')) return NOT_CONFIRMED;
   return null;
 }
 
 const CALL = 'the call of typed-change.md (`node "$TMP/repo/scripts/typed-selection.js" --for <command> --words "<the words>" ...`)';
-function notSettled(need: string | null): Denial {
+function notSettled(need: string | null, lasting: boolean, far: boolean): Denial {
+  const past = far ? ` The typed command stands more than ${BACK_ROWS_MB} MB back in the transcript, past what is read, so no later step counts: clear the session and type the command again. ${NO_VALVE}`
+    : lasting ? ` An 'ask takes' line is open. ${NO_VALVE}` : '';
   const which = need === ACCEPTED_FLAG ? ' The result that counts here is the second call\'s, with `--accepted "$TMP/accepted.txt"` - an empty file where nothing was accepted.'
     : need === SELECTION_FLAG ? ' A layer was walked, so the result that counts here is the second call\'s, with `--selection "$TMP/raw.json"`, after the last layer\'s answer.' : '';
   return {
     text: `${MARKER}: the typed line is not settled - this step writes from the items the user typed, and the newest typed-selection.js result of this walk is no readable 'asks: 0'.${which} ` +
-      `Run ${CALL}, its output in the result and never in a file; put the question of each 'ask' line and run it again with the answer. This step comes after 'asks: 0'.\n`,
+      `Run ${CALL}, its output in the result and never in a file; put the question of each 'ask' line and run it again with the answer. This step comes after 'asks: 0'.${past}\n`,
     route: `run ${CALL} until it prints 'asks: 0', then this step`,
     branch: 'typed line',
   };
 }
-function noAnswer(side: 'agreed' | 'refused', kind: Kind, lasting: boolean): Denial {
+function noAnswer(side: 'agreed' | 'refused', kind: Kind | 'unread', lasting: boolean): Denial {
+  const why = kind === 'unread'
+    ? `the value of --${side} is not one of the words ${KINDS.join(', ')} written out, and the gate takes no consent it cannot read`
+    : `since the call that opened it, no '${kind}' question of typed-change.md was answered with its ${side === 'agreed' ? 'agreeing' : 'refusing'} option, so the user has not said it`;
   return {
-    text: `${MARKER}: no answer for --${side} ${kind} - since the call that opened it, no '${kind}' question of typed-change.md was answered with its ${side === 'agreed' ? 'agreeing' : 'refusing'} option, so the user has not said it. ` +
+    text: `${MARKER}: no answer for --${side} ${kind} - ${why}. ` +
       `Put that question in its fixed words and pass only what they pick. A flag of an earlier answer is not sent again: typed.json keeps it.${lasting ? ` ${NO_VALVE}` : ''}\n`,
-    route: `put the '${kind}' question of typed-change.md again, in its fixed words, and pass the flag of the option the user picks`,
+    route: `put the question of typed-change.md again, in its fixed words, and pass the flag of the option the user picks`,
     branch: `typed ${kind}`,
   };
 }
+const UNREADABLE: Denial = {
+  text: `${MARKER}: the typed call cannot be read - every word of a typed-selection.js call is written out, in quotes where it holds a space: no variable, substitution, brace or escape in a flag or in the value of ` +
+    `--for, --words, --asked and --typed, and the script's path never comes from a variable of the command. A file is one double-quoted path. A typed text with \`$\` or a backtick goes in single quotes. ${NO_VALVE}\n`,
+  route: 'run the call of typed-change.md as written there, one call in the command, its words written out',
+  branch: 'typed call',
+};
+const OTHER_COMMAND: Denial = {
+  text: `${MARKER}: the typed call names another command - --for is the command the user typed, written out. ${NO_VALVE}\n`,
+  route: 'run the call of typed-change.md with --for set to the command the user typed',
+  branch: 'typed for',
+};
+/** The uninstall or drop of a walk whose typed row was not found within the bound of the look back. */
+export const UNFOUND: Denial = {
+  text: `${MARKER}: the typed line is not settled - the transcript is past what is read back for the typed command, so nothing shows that the user's line settles this removal. Clear the session and type the command again. ${NO_VALVE}\n`,
+  route: 'clear the session and type the setup command again',
+  branch: 'typed line',
+};
 const WORDS_CHANGED: Denial = {
   text: `${MARKER}: the typed words changed - --words holds another list than the user typed. Send the words after the command's name as typed; only an answered 'No item is named' or 'Two layers hold' question ` +
     `changes them: the asked name goes out of its list, and the picked row is a group of its own at the end, such as 'add csharp skill'.\n`,

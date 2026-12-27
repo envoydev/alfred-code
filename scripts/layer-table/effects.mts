@@ -49,7 +49,45 @@ export const readRows = (tail = TRANSCRIPT_TAIL): string[] => {
   }
 };
 
-export const printedPath = (session: string | undefined, id: string) => path.join(os.tmpdir(), `alfred-layer-printed-${safeName(session || 'nosession')}-${safeName(id)}`);
+/** What stands before the read tail: the rows from the newest marked one (`rows`), that row alone where the rows from it pass `maxRows`,
+ *  nothing where no row is marked, and `unfound` where the look back hit its bound of bytes or time first. */
+export type Back = { rows: string[] } | { far: string } | { none: true } | { unfound: true };
+export function readBack(marked: (line: string) => boolean, tail: number, maxRows: number, maxBytes: number, maxMs: number, chunk: number): Back {
+  const file = layerTableState.payload.transcript_path;
+  const size = fs.statSync(file).size;
+  if (size <= tail) return { none: true };
+  const fd = fs.openSync(file, 'r');
+  try {
+    const until = Date.now() + maxMs;
+    let carry = Buffer.alloc(0);
+    for (let end = size; end > 0;) {
+      if (size - end >= maxBytes || Date.now() > until) return { unfound: true };
+      const start = Math.max(0, end - chunk);
+      const read = Buffer.alloc(end - start);
+      fs.readSync(fd, read, 0, read.length, start);
+      const buf = Buffer.concat([read, carry]);
+      // The first line of a chunk is partial unless the chunk starts the file: it waits for the chunk before.
+      const cut = start === 0 ? -1 : buf.indexOf(10);
+      if (start > 0 && cut < 0) { carry = buf; end = start; continue; }
+      carry = buf.subarray(0, Math.max(cut, 0));
+      const lines = buf.subarray(cut + 1).toString('utf8').split('\n');
+      const at = lines.findLastIndex(marked);
+      if (at >= 0) {
+        const from = start + cut + 1 + Buffer.byteLength(lines.slice(0, at).join('\n')) + (at > 0 ? 1 : 0);
+        if (size - from > maxRows) return { far: lines[at] ?? '' };
+        const rows = Buffer.alloc(size - from);
+        fs.readSync(fd, rows, 0, rows.length, from);
+        return { rows: rows.toString('utf8').split('\n') };
+      }
+      end = start;
+    }
+    return { none: true };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+export const printedPath =(session: string | undefined, id: string) => path.join(os.tmpdir(), `alfred-layer-printed-${safeName(session || 'nosession')}-${safeName(id)}`);
 export const wasPrinted = (session: string | undefined, id: string) => { try { return !!id && fs.existsSync(printedPath(session, id)); } catch { return false; } };
 
 // Whether the ask's own row is on disk, waited for as long as ASK_ROW_WAIT_MS (constants.mts says why).

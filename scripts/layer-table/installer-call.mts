@@ -11,9 +11,10 @@ const TAKES_VALUE: ReadonlySet<string> = new Set([...VALUED.keys(), ...RETIRED_F
 const PRINT_PLAN = '--print-plan';
 // A word of the shell with its quotes, or a redirect with its target; group 1 is the word.
 const WORD = String.raw`(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|[^\s"'\\;|&<>()])+`;
-const TOKEN_RE = new RegExp(String.raw`[^\S\n]*(?:(?:\d*|&)(?:>>?\|?|<{1,3})[^\S\n]*(?:&[\d-]|${WORD})|(${WORD}))`, 'y');
-// Where the arguments end: a separator, the close of a wrapper's quote, or the end. Anything else, `$(...)` first, is a text this reader cannot follow.
-const CLEAN_END = /^[^\S\n]*(?:[;|&)"'\n]|$)/;
+/** One word of the shell from where it stands, or a redirect with its target; group 1 is the word. */
+export const TOKEN_RE = new RegExp(String.raw`[^\S\n]*(?:(?:\d*|&)(?:>>?\|?|<{1,3})[^\S\n]*(?:&[\d-]|${WORD})|(${WORD}))`, 'y');
+/** Where the arguments end: a separator, the close of a wrapper's quote, or the end. Anything else, `$(...)` first, is a text no reader here can follow. */
+export const CLEAN_END = /^[^\S\n]*(?:[;|&)"'\n]|$)/;
 const LOOSE_VERB = new RegExp(String.raw`^[^\n]*?\s(${ACTIONS.join('|')})(?=[\s;|&)"']|$)`);
 const LOOSE_PRINT_PLAN = /^[^\n;|&]*\s--print-plan\b/;
 

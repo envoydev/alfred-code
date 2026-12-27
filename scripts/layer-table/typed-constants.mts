@@ -3,11 +3,21 @@
 export const CONSENT_WALKS = /^\s*(?:<command-message>[^<]*<\/command-message>\s*)?(?:<command-name>)?\/alfred-code:(init|configure|update|validate|uninstall)(?![\w:-])(?:<\/command-name>)?/;
 /** What ends a typed walk: `/clear`, and a setup command of this plugin - the five above open a walk of their own, so `status` is the one left. Any other slash command is passed over. */
 export const WALK_END = /^\s*(?:<command-message>[^<]*<\/command-message>\s*)?(?:<command-name>)?\/(?:clear|alfred-code:status)(?![\w:-])/;
-export const TYPED_CALL_RE = /typed-selection\.js\b/;
-export const CONSENT_FLAG_RE = /--(agreed|refused)(?:=|\s+)["']?([a-z]+)/g;
-export const WORDS_RE = /--words(?:=|\s+)(?:"([^"]*)"|'([^']*)'|(?=[^"'\s])([^\s;|&]+))/g;
+/** The script's name in a command, with its closing quote; what follows it are the call's words. */
+export const SELECTION_SCRIPT = /typed-selection\.js(?:\\?["'])?(?=[\s;|&)<>]|$)/g;
+export const NODE_BEFORE = /\bnode\b[^;|&\n]*$/;
+/** A word the shell hands on as it stands: plain characters, or one quoted string with nothing to expand. */
+export const LITERAL_WORD = /^(?:[A-Za-z0-9_@%+=:,./-]+|"[^"$`\\]*"|'[^']*')$/;
+/** One double-quoted string: it may hold a variable, and stays one word. */
+export const ONE_QUOTED = /^"(?:[^"\\]|\\[\s\S])*"$/;
+/** The flags whose value the gate reads; the first four it also looks for outside a call. */
+export const READ_FLAGS: ReadonlySet<string> = new Set(['--words', '--for', '--agreed', '--refused', '--asked', '--typed']);
+export const CHECKED_FLAGS: ReadonlySet<string> = new Set(['--words', '--for', '--agreed', '--refused']);
+/** The flags that name a file or a list: their value is not read, so one quoted variable stands. */
+export const PATH_FLAGS: ReadonlySet<string> = new Set(['--installed', '--inherited', '--accepted', '--selection', '--out', '--recs', '--stacks', '--found', '--graph']);
 /** What a call of the line carries, and the reader of one answer (`typed-selection.js answer`) does not. */
 export const WORDS_FLAG = '--words';
+export const FOR_FLAG = '--for';
 export const ACCEPTED_FLAG = '--accepted';
 export const SELECTION_FLAG = '--selection';
 export const APPLY_PLAN_RE = /apply-plan\.js["']?\s+plan\b/;
@@ -16,3 +26,17 @@ export const APPLY_FINAL_RE = /apply-plan\.js["']?\s+final\b/;
 export const REMOVE_ASK = /^\s*Remove \d+ items? from this project\? /;
 export const REMOVE_PICK = /^Remove these\b/;
 export const NO_VALVE = 'This hold does not give up. Only the user lifts it: an answer to the question, or `guard-layer-table` in ALFRED_CODE_HOOKS_OFF.';
+/** On a typed `uninstall` line: a command that names the installer and holds the word, however the call is written. */
+export const NAMES_INSTALLER = /alfred-code\.js\b/;
+export const UNINSTALL_WORD = /(?<![\w./:-])uninstall(?![\w./-])/;
+
+/** A removal that is held where the typed row was not found within the bound of the look back. */
+export const DROP_WORD = /--drop\b/;
+/** Past the read tail the typed row is looked for further back: this far at most, for this long at most. */
+export const BACK_SCAN_BYTES = 256 * 1024 * 1024;
+export const BACK_SCAN_MS = 2000;
+export const BACK_CHUNK_BYTES = 4 * 1024 * 1024;
+/** A walk whose rows since the typed one are more than this is not read: its steps count as never run, which holds every writing step. */
+export const BACK_ROWS_MB = 32;
+/** A line with neither of these is no typed row and no end of a walk. */
+export const MARK_NEEDLES = ['alfred-code:', '/clear'] as const;

@@ -202,8 +202,10 @@ test('the uninstall verb is read before, between and after the options; an optio
     const held = 'a line with words never runs the whole uninstall';
     const script = 'node "$TMP/repo/scripts/install/alfred-code.js"';
     for (const more of ['uninstall --source x --scope project', '--source x uninstall --scope project', '--source x --scope project uninstall', '--source x uninstall', '--scope=project uninstall']) is(rows, `${script} ${more}`, held, more);
-    is(rows, `${script} --source uninstall update --installed-only`, UNSETTLED, 'an update, held as one');
-    is(rows, `${script} --source uninstall update --installed-only --print-plan`, 'ok', 'a read-back');
+    const other = [head('configure', 'drop sqlite skill')];
+    is(other, `${script} --source uninstall update --installed-only`, UNSETTLED, 'an update, held as one');
+    is(other, `${script} --source uninstall update --installed-only --print-plan`, 'ok', 'a read-back');
+    is(rows, `${script} --source uninstall update --installed-only`, held, 'on a typed uninstall line the word alone holds');
     is([head('update', 'add sqlite skill')], `${script} --source "$TMP/repo" --installed-only update`, UNSETTLED, 'the verb of an update too');
 });
 

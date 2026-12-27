@@ -30,12 +30,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INVENTORY_RE, MARKER, MAX_DENIALS, PRINTED, WALK_TAIL } from '../../scripts/layer-table/constants.mts';
 import { INVENTORY_NEVER_RAN, nextStep, tableNeverRan, type Denial } from '../../scripts/layer-table/denials.mts';
-import { appendRow, ownAskOnDisk, printedPath, probeRow, probeUnapplied, readRows, wasPrinted } from '../../scripts/layer-table/effects.mts';
+import { appendRow, ownAskOnDisk, printedPath, probeRow, probeUnapplied, readBack, readRows, wasPrinted, type Back } from '../../scripts/layer-table/effects.mts';
+import { installerCalls } from '../../scripts/layer-table/installer-call.mts';
 import { tableSpec, unpasted } from '../../scripts/layer-table/paste.mts';
 import { layerTableState } from '../../scripts/layer-table/state.mts';
 import { bannerGap, guidedRun, layersAsked, span, tableCall, tailHasTable } from '../../scripts/layer-table/transcript.mts';
 import type { Payload, Prelude, ToolInput, Verdict } from '../../scripts/layer-table/types.mts';
-import { typedState, typedStep, typedWalk, wholeUninstall, type TypedState, type TypedWalk } from '../../scripts/layer-table/typed.mts';
+import { BACK_CHUNK_BYTES, BACK_ROWS_MB, BACK_SCAN_BYTES, BACK_SCAN_MS, DROP_WORD } from '../../scripts/layer-table/typed-constants.mts';
+import { farWalk, markOf, typedState, typedStep, typedWalk, UNFOUND, wholeUninstall, type TypedState, type TypedWalk } from '../../scripts/layer-table/typed.mts';
 import { catalogOf, type Catalog } from '../../scripts/typed-selection/catalog.mts';
 import { tableAlone, unrunLayer, voidedResponse, walkSpan } from '../../scripts/layer-table/walk.mts';
 layerTableState.ENTRY_FILE = fileURLToPath(new URL('./guard-layer-table.js', import.meta.url));
@@ -46,7 +48,7 @@ const hostGlobal = global as typeof global & { BLOCK_VERDICT?: Record<string, un
 const PRELUDE = path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.mts');
 const WALK_STEP = /(?:stack-select|plugin-settings|install[\\/]alfred-code)\.js\b/;
 // The steps a typed line holds (typed.mts); an untyped walk is judged on WALK_STEP's alone.
-const TYPED_STEP = /(?:stack-select|apply-plan|typed-selection|install[\\/]alfred-code)\.js\b/;
+const TYPED_STEP = /(?:stack-select|apply-plan|typed-selection|alfred-code)\.js\b/;
 const PRE_STEP = new RegExp(`${WALK_STEP.source}|${TYPED_STEP.source}`);
 // The scripts whose output is a decision table - printed for the user at PostToolUse Bash (2026-11-10, below).
 const TABLE_SCRIPT = /(?:stack-select|workspace|plugin-settings|audit-install|update-preflight)\.js\b/;
@@ -235,14 +237,27 @@ function typedVerdict(line: TypedWalk, cmd: string): { state: TypedState | null;
   try { return judged(line, catalog()); }
   catch { return judged({ ...line, steps: [] }, null); }
 }
+// The rows the walk is read from: the tail, or further back where the tail holds no typed row and no end of a walk.
+function typedRows(tail: string[]): { line: TypedWalk | null; unfound: boolean } {
+  if (tail.some(markOf)) return { line: typedWalk(tail), unfound: false };
+  let back: Back;
+  // A look back that fails is one that found nothing: a removal stays held.
+  try { back = readBack((l) => markOf(l) !== null, WALK_TAIL, BACK_ROWS_MB * 1024 * 1024, BACK_SCAN_BYTES, BACK_SCAN_MS, BACK_CHUNK_BYTES); }
+  catch { return { line: null, unfound: true }; }
+  if ('rows' in back) return { line: typedWalk(back.rows), unfound: false };
+  if ('far' in back) return { line: farWalk(back.far), unfound: false };
+  return { line: null, unfound: 'unfound' in back };
+}
 // PreToolUse (Bash): the walk's next step - a typed line's own holds first, then the layers' table and ask.
 function judgeStep(cmd: string) {
-  const rows = readRows(WALK_TAIL);
-  try { probeUnapplied(rows); } catch { /* a count decides nothing */ }
-  const line = typedWalk(rows);
+  const tail = readRows(WALK_TAIL);
+  try { probeUnapplied(tail); } catch { /* a count decides nothing */ }
+  const { line, unfound } = typedRows(tail);
   const typed = line && typedVerdict(line, cmd);
-  const walk = typed?.denial || !WALK_STEP.test(cmd) ? null : walkSpan(rows);
-  const denial = typed?.denial ?? (walk && nextStep(walk, cmd, typed?.state ?? undefined));
+  const removal = unfound && installerCalls(cmd).some((c) => c.verb === 'uninstall' || (c.verb !== null && DROP_WORD.test(cmd)));
+  // The layers' table and ask are judged on the tail alone: the look back serves the typed line's holds.
+  const walk = typed?.denial || !WALK_STEP.test(cmd) ? null : walkSpan(tail);
+  const denial = typed?.denial ?? (removal ? UNFOUND : walk && nextStep(walk, cmd, typed?.state ?? undefined));
   if (denial) blockCall(layerTableState.payload, 'route', denial.text, denial.route, denial.branch);
 }
 

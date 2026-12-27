@@ -19,7 +19,7 @@ const bash = (command: string, out: string, is_error = false): Row[] =>
     const id = `b${++n}`;
     return [{ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } }, user([{ type: 'tool_result', tool_use_id: id, content: out, is_error }])];
 };
-const sel = (words: string, out: string, extra = ''): Row[] => bash(`node "$TMP/repo/scripts/typed-selection.js" --for x --words "${words}"${extra}`, out);
+const sel = (words: string, out: string, command = 'configure'): Row[] => bash(`node "$TMP/repo/scripts/typed-selection.js" --for ${command} --words "${words}"`, out);
 const ask = (question: string, answer: string, options: [string, string][] = [['One', 'x'], ['Other', 'y']], record = true): Row[] =>
 {
     const id = `a${++n}`;
@@ -80,11 +80,12 @@ test('settled: from the first asks: 0, by the line and never past what the scrip
 {
     const line = head('init', 'add sqlite skill and wpf-verifier agent');
     assert.strictEqual(settled(state(line)), '');
-    assert.strictEqual(settled(state(line, ...sel('x', 'settled: agents, skills\nasks: 0'))), 'agents,skills');
-    assert.strictEqual(settled(state(line, ...sel('x', 'settled: rules, agents, skills\nasks: 0'))), 'agents,skills', 'the script cannot add a layer');
-    assert.strictEqual(settled(state(line, ...sel('x', 'settled: skills\nasks: 0'))), 'skills');
-    assert.strictEqual(settled(state(line, ...sel('x', 'settled: agents, skills\nask takes: x\nasks: 1'))), '');
-    assert.strictEqual(state(line, ...sel('x', 'settled: none\nasks: 0')).ended, true);
+    const read = (out: string): TypedState => state(line, ...sel('x', out, 'init'));
+    assert.strictEqual(settled(read('settled: agents, skills\nasks: 0')), 'agents,skills');
+    assert.strictEqual(settled(read('settled: rules, agents, skills\nasks: 0')), 'agents,skills', 'the script cannot add a layer');
+    assert.strictEqual(settled(read('settled: skills\nasks: 0')), 'skills');
+    assert.strictEqual(settled(read('settled: agents, skills\nask takes: x\nasks: 1')), '');
+    assert.strictEqual(read('settled: none\nasks: 0').ended, true);
 });
 
 const UNKNOWN = 'No item is named csharpp. Which one did you mean?';
@@ -112,7 +113,7 @@ test('a naming ask put twice: a text is no answer, and the newest answer that co
     assert.deepStrictEqual([after('not sure', 'csharp (Recommended)'), after('csharp (Recommended)', 'npm'), after('npm', 'not sure')], [csharp, npm, npm]);
     assert.strictEqual(after('Leave it out', 'csharp (Recommended)'), csharp);
     assert.ok(!state(line, ...ask(UNKNOWN, 'Walk the areas instead', NAMED), ...ask(UNKNOWN, 'npm', NAMED)).ended);
-    const both = state(line, ...sel('x', 'settled: skills\nasks: 0'), ...bash('node "$TMP/repo/scripts/typed-selection.js" answer --asked csharpp --typed "npm"', 'pick: npm skill'));
+    const both = state(line, ...sel('x', 'settled: skills\nasks: 0', 'init'),...bash('node "$TMP/repo/scripts/typed-selection.js" answer --asked csharpp --typed "npm"', 'pick: npm skill'));
     assert.strictEqual(settled(both), 'skills', 'the reader of one answer is no call of the line');
     assert.strictEqual(both.newest?.asks, 0);
 });
@@ -163,8 +164,8 @@ test('a malformed row of any kind frees nothing and stops nothing', () =>
     const TAKES = 'Dropping csharp takes 1 more with it: rule csharp-conventions - requires csharp. Go on?';
     const agreed = 'node "$TMP/repo/scripts/typed-selection.js" --for init --words "drop csharp skill" --agreed takes';
     const cases: [string, () => Row[], () => Row[], string][] = [
-        [PLAN, () => [head('uninstall', 'drop dotnet-wpf skill'), ...sel('drop dotnet-wpf skill', 'settled: skills\nasks: 0')], () => ask(REMOVE, 'Remove these 1', [['Keep them (Recommended)', 'x'], ['Remove these 1', 'y']]), 'typed uninstall'],
-        [agreed, () => [head('init', 'drop csharp skill'), ...sel('drop csharp skill', 'settled: skills\nasks: 1')], () => ask(TAKES, 'Drop them all together', [['Keep csharp (Recommended)', 'x'], ['Drop them all together', 'y']]), 'typed takes'],
+        [PLAN, () => [head('uninstall', 'drop dotnet-wpf skill'), ...sel('drop dotnet-wpf skill', 'settled: skills\nasks: 0', 'uninstall')], () => ask(REMOVE, 'Remove these 1', [['Keep them (Recommended)', 'x'], ['Remove these 1', 'y']]), 'typed uninstall'],
+        [agreed, () => [head('init', 'drop csharp skill'), ...sel('drop csharp skill', 'settled: skills\nasks: 1', 'init')], () => ask(TAKES, 'Drop them all together', [['Keep csharp (Recommended)', 'x'], ['Drop them all together', 'y']]), 'typed takes'],
         [PLAN, () => [head('configure', 'add sqlite skill')], () => sel('add sqlite skill', 'settled: skills\nasks: 0'), 'typed line'],
     ];
     let count = 0;
