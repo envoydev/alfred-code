@@ -13,11 +13,16 @@ const gone = (title: string, text: string, value = V): void => {
   test(`a turn: ${title}`, () => { assert.ok(!maskedTurn(text).includes(value), maskedTurn(text)); });
 };
 
-for (const word of ['password', 'passwd', 'passphrase', 'passcode', 'pass', 'pwd', 'pw', 'pin', 'secret', 'token', 'credential', 'credentials', 'bearer',
-  'authorization', 'cookie', 'api key', 'access key', 'private key', 'secret key', 'signing key', 'encryption key']) {
+for (const word of ['password', 'passwd', 'passphrase', 'passcode', 'pwd', 'pw', 'secret', 'token', 'credential', 'credentials', 'bearer',
+  'authorization', 'cookie', 'api key', 'access key', 'private key', 'secret key', 'signing key', 'encryption key', 'cred', 'creds', 'DSN', 'requirepass',
+  'account key', 'app key', 'connection string', 'connection_strings', 'pin-code', 'pincode']) {
   gone(`the word '${word}'`, `the ${word} for it, ${W} ${V}, ok`);
 }
-for (const name of ['DB_PASSWORD', 'userPwd', 'AccessKeyId', 'APIKEY', 'client-secret', 'auth.token', 'SshPass', 'PIN_CODE', 'PGPASSWORD', 'DBPASSWD', 'mysecret', 'authtoken']) gone(`a part of '${name}'`, `${name} ${V}`);
+for (const name of ['DB_PASSWORD', 'userPwd', 'AccessKeyId', 'APIKEY', 'client-secret', 'auth.token', 'PIN_CODE', 'PGPASSWORD', 'DBPASSWD', 'mysecret', 'authtoken',
+  'AccountKey', 'appKey', 'connectionString']) gone(`a part of '${name}'`, `${name} ${V}`);
+// 'pass' and 'pin' are ordinary words: they drop a line only where a value follows.
+for (const text of [`DBPASS=${V}`, `SSHPASS=${V}`, `MYSQLPASS=${V}`, `pass: ${V}`, `**pass**: ${V}`, `pin = ${V}`, `pins: ${V}`, `the pass ${V}`]) gone(`'${text}'`, text);
+for (const tool of ['docker login -u bob -p ', 'podman login ghcr.invalid -u bob -p=', 'helm registry login x.invalid -u bob -p ', 'oras login -p', 'crane auth login x -u b -p ']) gone(`${tool}`, `${tool}${V}`);
 gone('an env row', `export API_TOKEN="${V}"`);
 gone('a JSON row', `{"user":"a","password":"${V}"}`);
 gone('a YAML row', `  client_secret: '${V}'`);
@@ -59,6 +64,7 @@ test('a turn: ordinary text stays as it is', () => {
   for (const text of [
     'The broker is the queue.', 'The primary key is a UUID v7.', 'the keyboard and the monkey', 'the tokenizer passes', 'Commit 4111111 at 2026-12-27 10:15.',
     'See stack/hooks/history-base.mts:54.', 'sha 2e4f8a9c1b3d5f7a9c1b3d5f7a9c1b3d5f7a9c1b', 'session 01234567-89ab-4cde-8f01-23456789abcd',
+    'All tests pass and lint is clean.', 'tests 3550, pass 3547, fail 2', 'pin the version to 4.2', 'docker run -p 8080:80 login',
   ]) assert.strictEqual(maskedTurn(text), text);
 });
 
@@ -79,6 +85,14 @@ test('a ruled answer that itself looks like a credential is not kept', () => {
   assert.strictEqual(maskedAnswer(V), '[redacted]');
   assert.strictEqual(maskedAnswer('hunter!22secret'), '[redacted]');
   for (const answer of ['UUID v7', '900 characters', 'Yes, in Redis 7', 'PostgreSQL', 'sha256', 'history-base.mts', 'v3.28.0', '2026-12-27', 'Answer10', 'Node22.18', 'Option2b', 'SHA256sum']) assert.strictEqual(maskedAnswer(answer), answer);
+  for (const answer of ['react@19.1.0', 'typescript@6.1', 'node@22.18', '@angular/core@22', 'PostgreSQL16+pgvector', 'feat/T9+fix2', '~/code/app2', 'https://x.io/a?b=2']) assert.strictEqual(maskedAnswer(answer), answer);
+  for (const answer of ['P@ssw0rd1', 'tr0ub4dor&3', 'hunter2!x']) assert.strictEqual(maskedAnswer(answer), '[redacted]', answer);
+});
+test('fifty saves add nothing to a masked webhook', () => {
+  const once = masked(`https://hooks.slack.com/services/T0/B0/${V} and https://acme.webhook.office.com/webhookb2/${V}`);
+  let text = once;
+  for (let i = 0; i < 50; i++) text = maskedTurn(masked(text));
+  assert.strictEqual(text, once);
 });
 
 test('no pattern grows faster than the text', () => {

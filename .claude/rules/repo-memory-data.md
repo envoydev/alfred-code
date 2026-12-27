@@ -41,22 +41,25 @@ The stores and what each holds, where the docs root and the data root live, and 
     `history-mask-constants.mts`). Every save masks the record's kept turns and rulings again, and `show`, `last`,
     `rulings` and `find` mask what they print; `find` ranks on the saved text and masks only its 12 rows.
     - **A chat turn**: a line with a credential word is not saved; '[a line about a credential, not saved]' stands there.
-      The words: password, passwd, passphrase, passcode, pass, pwd, pw, pin, secret, token, credential, bearer,
-      authorization, cookie, and key behind api, access, private, secret, signing or encryption - as a word or a part of
-      an identifier, the long ones at a word's end too (`PGPASSWORD`), and the Ukrainian and Russian ones. The next line
-      goes too after `:`, `=`, 'is', 'are' or a `\`, and the rows under a table or CSV header that held one. Also: the
-      shapes below, a password on a command line (`curl -u`, `sshpass -p`, `mysql -p`), cards, IBANs, mail addresses and
-      phone numbers. A line about a project's token feature is lost from the chat; the docs and the code hold it.
+      The words: password, passwd, passphrase, passcode, pwd, pw, cred, secret, token, credential, DSN, requirepass,
+      bearer, authorization, cookie, pin code, connection string, and key behind api, access, private, secret, signing,
+      encryption, account or app - as a word or a part of an identifier, the long ones at a word's end too
+      (`PGPASSWORD`), and the Ukrainian and Russian ones. 'pass' and 'pin' count only before `:` or `=` (`DBPASS=`,
+      `pin:`), and 'pass' also before a word of 6 or more with letters and digits. The next line goes too after `:`,
+      `=`, 'is', 'are' or a `\`, and the rows under a table or CSV header that held one. Also: the shapes below, a
+      password on a command line (`curl -u`, `sshpass -p`, `mysql -p`, `docker login -p` and its kin), cards, IBANs,
+      mail addresses and phone numbers. A line about a project's token feature is lost from the chat; the docs and the
+      code hold it.
     - **Everything else** (rulings, `Resume:` lines, plans, labels, commit subjects, docs): the shapes alone - key blocks,
       known token prefixes, bearer values, a URL's user info, Slack, Discord and Teams webhook paths, secret-named query
       values, long random runs - and a ruled answer that is one value of 8 or more with letters and digits and a sign, or
-      both cases and two runs of digits, one between letters. A password answered as 'Summer2024' stays.
-    - Limits of a chat turn - these stay as written: a value with no word and no shape (under 24 characters, or a hex run);
-      a value before its word, on a second line under it (a YAML list's second item), or on the next line with no colon; a
-      word or a token broken over two lines; a word not in the list ('the key:', `DBPASS`, `userkey`, `AccountKey`, DSN,
-      connection string, another language, look-alike letters); a password in a command's other flags or headers
-      (`docker login -p`, `openssl -k`, a custom header); a URL password holding '/'; a
-      key block with its first line cut off; a card or phone number over two lines; 'name (at) host'; passport and social
+      both cases and two runs of digits, one between letters; a name at a version (`react@19.1.0`) is none. A password
+      answered as 'Summer2024' or 'name@2024' stays.
+    - What stays raw in a chat turn: 'the key:', an `X-Auth` header, `redis-cli -a`, `net use`, bare hex, one-time
+      codes, German, Spanish and Polish words, a value on another line than its word, 'the pass for it, x', 'the pin
+      for it, x' ('pin code' with a space too), `SshPass x`. Also a value with no word and no shape under 24 characters,
+      a broken word or token, look-alike letters, other command flags (`openssl -k`), a URL password holding '/', a key
+      block with its first line cut off, a card or phone number over two lines, 'name (at) host', passport and social
       security numbers.
     - A record of an earlier version holds its raw text on disk until that session's next save.
   Which repos are related lives in `<docs-path>/awareness/RELATED-PROJECTS-AWARENESS.md` (the `/capture-awareness`

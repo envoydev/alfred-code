@@ -26,7 +26,8 @@ export function lastForBranch(root: string, branch: string | undefined, n: numbe
       if (out.length >= n) break;
     }
     // Rulings and commit subjects are printed by the start block, `last` and `rulings`: an older record holds them raw.
-    if (out.length) return out.map((e) => ({ ...e, ...(e.rulings && { rulings: e.rulings.filter(Boolean).map(scrubRuling) }), ...(e.commits && { commits: e.commits.map(scrub) }) }));
+    // One of another kind is read as none, so it never costs the block.
+    if (out.length) return out.map((e) => ({ ...e, ...(e.rulings && { rulings: Array.isArray(e.rulings) ? e.rulings.filter(Boolean).map(scrubRuling) : [] }), ...(e.commits && { commits: Array.isArray(e.commits) ? e.commits.map(scrub) : [] }) }));
   }
   return [];
 }

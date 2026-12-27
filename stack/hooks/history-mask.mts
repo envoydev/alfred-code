@@ -3,8 +3,8 @@
 // keeps or prints (`masked`) loses the shapes alone, so a ruling about a token stays readable. Text in, text out. Part of the
 // history engine, copied beside history-command.mts (HOOK_ENGINES).
 import {
-  ANSWER_VALUE_RE, BEARER_RE, CAMEL_SPLIT_RE, CARRIED_RES, CARRIES_ON_RE, CREDENTIAL_WORD_RE, CSV_HEADER_RE, CYRILLIC_WORD_RE, DOTTED_CARD_RE,
-  DROPPED_LINE, EMAIL_RE, FENCE_LINE_RE, IBAN_RES, INVISIBLE_RE, KEY_OWNER_RE, KEY_WORD_RE, PEM_RE, PHONE_RES, QUERY_HEAD_RE, QUERY_VALUE_RE,
+  ANSWER_VALUE_RE, BEARER_RE, CAMEL_SPLIT_RE, CARRIED_RES, CARRIES_ON_RE, CREDENTIAL_WORD_RE, CSV_HEADER_RE, DOTTED_CARD_RE,
+  DROPPED_LINE, EMAIL_RE, FENCE_LINE_RE, IBAN_RES, INVISIBLE_RE, KEY_OWNER_RE, KEY_WORD_RE, PEM_RE, PHONE_RES, PHRASE_WORD_RE,QUERY_HEAD_RE, QUERY_VALUE_RE,
   RANDOM_NEEDS, RANDOM_RUN_RE, REDACTED, SECRET_QUERY_RE, SECRET_SHAPE, TABLE_RULE_RE, TOKEN_PREFIX_RE, USERINFO_RE, WEBHOOK_RE, WORD_IN_RUN_RE,
   WORD_SPLIT_RE,
 } from './history-mask-constants.mts';
@@ -41,7 +41,7 @@ export function maskedAnswer(value: unknown): string {
 }
 
 function namesCredential(line: string): boolean {
-  if (CYRILLIC_WORD_RE.test(line)) return true;
+  if (PHRASE_WORD_RE.test(line)) return true;
   let before = '';
   for (const word of line.split(WORD_SPLIT_RE)) {
     for (const part of word.split(CAMEL_SPLIT_RE)) {

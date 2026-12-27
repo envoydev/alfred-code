@@ -246,6 +246,19 @@ test('show, last and rulings print a raw record masked', () => {
   }
 });
 
+test('a record with rulings or commits of another kind does not cost the start block', () => {
+  const root = repo();
+  execFileSync('git', ['branch', '-q', '-m', 'main'], { cwd: root, env: env(root), stdio: 'pipe' });
+  rawRecord(root, 'o3');
+  write(root, path.relative(root, entryFile(root, 'bad')), JSON.stringify({ session: 'bad', branch: 'main', updatedAt: '2026-10-02T00:00:00.000Z', rulings: { a: 1 }, commits: 'abc1234 one' }));
+  const got = run(root, { hook_event_name: 'SessionStart', session_id: 'now', source: 'startup', transcript_path: path.join(root, 'absent.jsonl') });
+  assert.match(got.stdout, /Yes, in Redis 7/);
+  for (const args of [['last', '--branch', 'main'], ['rulings', '--branch', 'main']]) {
+    const printed = spawnSync(process.execPath, [path.join(HOOKS, 'history.js'), ...args], { cwd: root, env: env(root), encoding: 'utf8' });
+    assert.match(printed.stdout, /Yes, in Redis 7/, `${args.join(' ')}: ${printed.stderr}`);
+  }
+});
+
 test('find ranks on the saved text and masks only the rows it prints', async () => {
   const root = repo();
   for (let i = 0; i < 40; i++) {
