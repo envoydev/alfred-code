@@ -91,6 +91,27 @@ test('a `cd` that cannot move holds for its own `&&` chain alone', () =>
         'mkdir -p t; cd t; git init && git reset --hard', 'git clone u x\ncd x\ngit reset --hard', 'git worktree add ../wt3 feature; cd ../wt3; git checkout -- .',
     ]) assert.equal(judge(command), PASS, command);
 });
+// git follows a link before the `..` behind it, so a path folded as text named a clean folder while a dirty one lost its changes.
+test('a `-C` with `..` behind a link is judged where git really runs', { skip: process.platform === 'win32' }, () =>
+{
+    const root = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'rm-link-')));
+    try
+    {
+        const dirty = repo();
+        const clean = repo();
+        spawnSync('git', ['-C', clean, 'checkout', '-q', '--', '.']);
+        const here = path.join(root, 'here');
+        fs.mkdirSync(path.join(here, 'sub'), { recursive: true });
+        spawnSync('git', ['-C', here, 'init', '-q']);
+        fs.symlinkSync(path.join(dirty, 'pkg'), path.join(here, 'link'));
+        fs.symlinkSync(clean, path.join(root, 'other'));
+        for (const command of ['git -C link/.. reset --hard', `git -C ${here}/link/../pkg reset --hard`, 'cd link && git -C .. reset --hard', 'git -C gone/../sub reset --hard'])
+            assert.equal(judge(command, here), 'ask', command);
+        for (const command of ['git -C ../other reset --hard', 'git -C sub/.. checkout -- a.txt'])
+            assert.equal(judge(command, here), PASS, command);
+    }
+    finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 test('the session\'s own line reverts unasked in a file with an accent, whatever the diff settings say', () =>
 {
     const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'rm-own-')));

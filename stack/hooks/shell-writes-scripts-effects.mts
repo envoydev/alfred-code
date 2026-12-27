@@ -6,7 +6,7 @@ import type { PackageInfo, PackageRead, Run, WorkspaceFolder } from './shell-wri
 import { GLOB_CHARS } from './shell-writes-constants.mts';
 import { globMatch } from './shell-writes-carried.mts';
 import { listDir, statOf } from './shell-writes-effects.mts';
-import { MAX_PARENTS, MAX_WORKSPACE_DIRS, WS_FLOW, WS_HEAD, WS_HIDDEN_HEAD, WS_ITEM, WS_NEXT_KEY, WS_SKIPPED, WS_WALK_MAX } from './shell-writes-scripts-constants.mts';
+import { MAX_PARENTS, MAX_WORKSPACE_DIRS, PARENT_STEP, WS_FLOW, WS_HEAD,WS_HIDDEN_HEAD, WS_ITEM, WS_NEXT_KEY, WS_SKIPPED, WS_WALK_MAX } from './shell-writes-scripts-constants.mts';
 
 // The nearest package.json at or above `dir`: { dir, file, scripts, name, workspaces }, { dir, file, unread, why } past the scan
 // budget, or null.
@@ -144,6 +144,13 @@ export function workTreeOf(dir: string | null | undefined): string | null {
     d = up;
   }
   return null;
+}
+// The folder `to` names from `from`, as `git -C` reads it: a link is followed before the `..` behind it, so such a path
+// is resolved on disk and not folded as text. One that cannot be resolved keeps its `..`. Windows folds `..` first itself.
+export function folderThrough(from: string, to: string): string {
+  const joined = path.isAbsolute(to) ? to : `${from}${path.sep}${to}`;
+  if (process.platform === 'win32' || !PARENT_STEP.test(joined)) return path.resolve(from, to);
+  try { return fs.realpathSync.native(joined); } catch { return joined; }
 }
 // The real path of a folder; one that cannot be resolved comes back as given (git reports the missing directory itself).
 export function realFolder(dir: string): string {

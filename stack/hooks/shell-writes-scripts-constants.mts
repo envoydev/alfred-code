@@ -26,6 +26,8 @@ export const WS_ITEM = /^[ \t]*-[ \t]+(?:'([^']+)'|"([^"\\]+)"|([^\s'"#&*!{}[\]|
 // A `packages:` list written in flow form on its own line, read for `pnpm -r`, and the most folders its `**` walks.
 export const WS_FLOW = /^packages:[ \t]*\[([^\]]*)\][ \t]*(?:#.*)?$/;
 export const WS_WALK_MAX = 2000;
+// A `..` step of a path.
+export const PARENT_STEP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
 // How many folders up a package.json or a `.git` is looked for.
 export const MAX_PARENTS = 64;
 export const MAX_WORKSPACE_DIRS = 256;

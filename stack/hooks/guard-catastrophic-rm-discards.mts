@@ -7,6 +7,7 @@ import path from 'node:path';
 import { reader } from './guard-catastrophic-rm-base.mts';
 import { ABORTS, CD_CHAIN, CD_LAST, CHAINED, CHAIN_BREAK, DIFF_AS_READ, ERREXIT, JOINED_LINE, LOSS_VERBS, MADE_FOLDER, MOVES_RE, OPEN_COMPOUND, OPEN_GROUP, OVER_CAP_READS, QUOTED_WORD, WHOLE_COMPOUND, WHOLE_GROUP } from './guard-catastrophic-rm-constants.mts';
 import { gitIn, onDisk } from './guard-catastrophic-rm-effects.mts';
+import { PARENT_STEP } from './shell-writes-scripts-constants.mts';
 import { gitPlan, readLoss, unreadWhy } from './guard-catastrophic-rm-loss.mts';
 import { argvsOf, wordValue } from './guard-catastrophic-rm-path-words.mts';
 import type { Consent, GitCall, GitRead, Group, Loss, Payload, Plan, Refuse } from './guard-catastrophic-rm-types.mts';
@@ -132,6 +133,8 @@ export function readDiscards(read: GitRead, shellDir: string, refuse: Refuse): {
         // `cd nope; git checkout -- a.txt` stays where the shell is when the cd fails; behind `cd x &&` git runs in x or not
         // at all, so a folder an earlier step makes (`git clone u x && cd x && ...`) is not the shell's own
         const moved = read.callDir(call);
+        // a `..` still in it: the folder could not be resolved, so what this discards there was read by nobody
+        if (call.dirs.length && PARENT_STEP.test(moved)) { losses.push(unread(`the folder '${moved}' cannot be resolved`)); continue; }
         const gitCwd = !alone && !onDisk(moved) && !cdHolds(read.command.slice(0, call.at)) ? shellDir : moved;
         for (const argv of judged.argvs)
         {
