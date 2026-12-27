@@ -73,6 +73,7 @@ export interface ReadCtx
 {
     root: string; scratch: string; home: string;
     hits: readonly string[];           // the paths the guard itself found in this call
+    heads: { count: number; ms: number };   // the file heads this call has read, and the time they took
     outside(abs: string): boolean;     // not under the project, nor under the scratchpad, nor `/dev/null`, by the typed path and by the real one
     shared(abs: string): boolean; opened(abs: string): boolean;
 }

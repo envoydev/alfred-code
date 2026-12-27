@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test, { after } from 'node:test';
+import test, { after, mock } from 'node:test';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { spawnCommand } from '../scripts/install/runtime.mts';
 import { realLong } from '../scripts/test-paths.mts';
@@ -215,6 +215,59 @@ test('a data file outside stops for every reader, and so does a walk of a folder
     for (const command of ['cat {D}/note.txt', 'cat {D}/code/a.ts', 'ls -la {D}', "find {D} -name '*.csv'", `cat {O}/a.txt ${P}/own.csv`, 'cat {O}/a.txt {S}/mine.csv'])
         assert.strictEqual(sh(at(command)).answer, 'pass', command);
     assert.strictEqual(tool('Grep', { path: D, pattern: 'x', glob: '*.ts' }).answer, 'pass');
+});
+
+// Made-up addresses on a domain that is not reserved, in each kind a data file can take without its name saying so.
+const PEOPLE = Array.from({ length: 30 }, (_v, i) => `person${i}@madeup-corp.com`).join('\n');
+const TEXT_KINDS = ['a.json', 'a.txt', 'a.log', 'a.xml', 'a.yaml', 'a.yml', 'noext'];
+
+test('git prints no data file', POSIX, () =>
+{
+    const D = path.join(home, 'w', 'git-data');
+    for (const name of ['data/people.csv', 'src/a.ts']) put(path.join(D, name), 'one\n');
+    git(D, 'init', '-q'); git(D, 'add', '-A'); git(D, 'commit', '-qm', 'first');
+    put(path.join(D, 'data', 'people.csv'), 'two\n'); git(D, 'commit', '-qam', 'second');
+    put(path.join(D, 'src', 'a.ts'), 'two\n'); git(D, 'commit', '-qam', 'third');
+    const at = (command: string): string => `git -C ${D} ${command}`;
+    for (const command of ['show HEAD:data/people.csv', 'show HEAD~1', 'log -p', 'log -p -- data/people.csv', 'diff HEAD~2 -- data/people.csv', 'diff HEAD~2'])
+        assert.strictEqual(sh(at(command)).answer, 'stop', command);
+    for (const command of ['log --stat', 'show HEAD:src/a.ts', 'show HEAD', 'log -p -- src/a.ts', 'log --oneline'])
+        assert.strictEqual(sh(at(command)).answer, 'pass', command);
+});
+
+test('a text file outside that the data guard would deny stops, and one it would not passes', POSIX, () =>
+{
+    const D = path.join(home, 'w', 'text-data');
+    for (const name of TEXT_KINDS) { put(path.join(D, 'full', name), PEOPLE); put(path.join(D, 'clean', name), 'one\n'); }
+    put(path.join(D, 'docs', 'a.txt'));
+    for (const name of TEXT_KINDS)
+    {
+        const file = path.join(D, 'full', name);
+        for (const command of [`cat ${file}`, `cp ${file} ${S}/t-${name}`, `cat < ${file}`, `grep x ${file}`]) assert.strictEqual(sh(command).answer, 'stop', command);
+        assert.strictEqual(tool('Grep', { path: file, pattern: 'x' }).answer, 'stop', name);
+        assert.strictEqual(sh(`cat ${path.join(D, 'clean', name)}`).answer, 'pass', name);
+    }
+    assert.strictEqual(sh(`grep -r x ${D}/full`).answer, 'stop');
+    assert.strictEqual(tool('Grep', { path: path.join(D, 'full'), pattern: 'x' }).answer, 'stop');
+    for (const command of [`grep -r x ${D}/docs`, `grep -r x ${D}/clean`, 'cat {O}/a.txt']) assert.strictEqual(sh(command).answer, 'pass', command);
+    // A file whose head cannot be read says nothing of what it holds.
+    put(path.join(D, 'shut', 'a.json'), 'one\n');
+    const spy = mock.method(fs, 'readSync', () => { throw new Error('no read'); });
+    try { assert.strictEqual(sh(`cat ${path.join(D, 'shut', 'a.json')}`).answer, 'stop'); }
+    finally { spy.mock.restore(); }
+});
+
+test('a walk reads the head of 300 text files and no more', POSIX, () =>
+{
+    for (const [count, answer] of [[300, 'pass'], [301, 'stop'], [5000, 'stop']] as const)
+    {
+        const D = path.join(home, 'w', `many-${count}`);
+        for (let i = 0; i < count; i += 1) put(path.join(D, `${i}.txt`));
+        const from = performance.now();
+        assert.strictEqual(sh(`grep -r x ${D}`).answer, answer, String(count));
+        console.log(`walk of ${count} text files: ${Math.round(performance.now() - from)} ms`);
+    }
+    assert.strictEqual(sh(`grep -r x ${home}/w/many-300; grep -r x ${home}/w/many-300`).answer, 'stop', 'the limit is one for the call');
 });
 
 test('a folder one cannot enter is no folder for a `cd`', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'modes' }, () =>

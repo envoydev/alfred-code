@@ -84,6 +84,9 @@ export const SED_FLAGS: readonly string[] = ['-n', '-E', '-r', '-e', '--quiet', 
 const SED_WORD = String.raw`[^\/\\\[\];\n]*`;
 export const SED_STEP = new RegExp(String.raw`^(?:(?:(?:\d+|\$)(?:,(?:\d+|\$))?)?p|\/${SED_WORD}\/p|s\/${SED_WORD}\/${SED_WORD}\/[gip]*)?$`);
 export const COPY_FLAGS = /^-[aprRfnvL]+$/;
+// The text files of one call whose head is read for personal data, and the time those reads get. Past either, the call stops.
+export const HEADS_MAX = 300;
+export const HEADS_MS = 2000;
 export const COPY_RECURSES = /[rRa]/;
 // The system's own program folders: `/usr/bin/grep` is `grep`. Exactly `<folder>/<name>` as typed, so `/usr/bin/../../tmp/x/grep` is not.
 export const SYSTEM_DIRS: readonly string[] = ['/bin', '/usr/bin', '/sbin', '/usr/sbin', '/usr/libexec'];

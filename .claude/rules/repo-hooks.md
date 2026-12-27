@@ -2146,6 +2146,9 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     project that the data guard asks about passes (its count knows four shapes, so it cannot say a file holds no personal
     data), and a file of a `DATA_EXTS` kind outside stops, as does a walk that would open one. LIMIT: the judge reads one
     call. A file copied into the scratchpad in one call and run in the next passes, as it does with the mode off.
+    A git patch that names such a file stops too, and so does an outside text file whose head the data guard's `dumpVerdict`
+    would deny (`HEADS_MAX` 300 files and `HEADS_MS` 2 s a call). LIMIT: personal data inside a `.json` or `.txt` that a git
+    patch shows is not seen.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;

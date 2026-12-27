@@ -41,7 +41,7 @@ export function readCtx(payload: Payload, root: string, home: string, hits: read
         catch { return false; }
     };
     return {
-        root, scratch, home: home || os.homedir(), hits,
+        root, scratch, home: home || os.homedir(), hits, heads: { count: 0, ms: 0 },
         outside: (abs) => abs !== '/dev/null' && !inside(abs),
         shared: (abs) => credentialByName(abs),
         opened: () => false,

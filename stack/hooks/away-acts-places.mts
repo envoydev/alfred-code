@@ -98,7 +98,9 @@ export function lookThrough(dir: string, walk: WalkFilter, tools: AwayTools, dat
         const queue: string[] = [fs.realpathSync.native(dir)];
         const seen = new Set<string>();
         let looked = 0;
-        const late = (): boolean => tools.left() <= 0 || performance.now() - start > LOOK_MS;
+        // The reads `data` makes have a limit of their own, so their time is not the listing's.
+        let reading = 0;
+        const late = (): boolean => tools.left() <= 0 || performance.now() - start - reading > LOOK_MS;
         for (let folder = queue.pop(); folder !== undefined; folder = queue.pop())
         {
             if (seen.has(folder)) continue;
@@ -121,7 +123,9 @@ export function lookThrough(dir: string, walk: WalkFilter, tools: AwayTools, dat
                 if (!taken(entry.name) || (excluded(entry.name) && !named(entry.name))) continue;
                 const source = SOURCE_EXT_RE.test(real) && SOURCE_EXT_RE.test(entry.name);
                 if (placed(entry.path, credential, source) || (entry.link && placed(real, credential, source))) return { found: entry.name };
+                const asked = performance.now();
                 if (data(entry.path, real)) return { data: entry.name };
+                reading += performance.now() - asked;
             }
         }
         return { clean: true };

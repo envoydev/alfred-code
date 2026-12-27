@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { absOf } from './away-acts-lands.mts';
-import { namedPlace } from './away-acts-places.mts';
+import { dataNamed, namedPlace } from './away-acts-places.mts';
 import { saidNo } from './away-acts-tools.mts';
 import {
     GIT_FORMAT_FLAG, GIT_FORMAT_VALUE, GIT_NAMES_ONLY_FLAG, GIT_NAMES_PLUMBING, GIT_OUTSIDE, GIT_PATCH_FLAG, GIT_QUIET, GIT_QUIET_VERB, GIT_SIGNATURE,
@@ -121,7 +121,7 @@ export function gitRead(words: readonly string[], cwd: string, ctx: ReadCtx, too
             continue;
         }
         const after = word.slice(word.lastIndexOf(':') + 1);
-        if ([word, after].some((one) => one && namedPlace(absOf(one, dir), ctx.shared))) return 'other';
+        if ([word, after].some((one) => one && (dataNamed(one) || namedPlace(absOf(one, dir), ctx.shared)))) return 'other';
         if (!paths) operands.push(word);
     }
     // `git diff a.txt`, a file there and no ref of that name, is the diff of that file: judged as `git diff -- a.txt`.
@@ -137,6 +137,8 @@ export function gitRead(words: readonly string[], cwd: string, ctx: ReadCtx, too
     if (!patch) return 'plain';
     const quiet = [...GIT_QUIET, ...noFilters(dir, tools)];
     const listed = verb === 'diff' ? diffNames(argv, dir, quiet, tools) : commitNames(verb, argv, dir, quiet, tools);
-    const found = listed.split('\0').map((name) => name.trim()).filter(Boolean).find((name) => namedPlace(absOf(name, dir), ctx.shared));
+    const names = listed.split('\0').map((name) => name.trim()).filter(Boolean);
+    if (names.some(dataNamed)) return 'other';
+    const found = names.find((name) => namedPlace(absOf(name, dir), ctx.shared));
     return found ? { way: WAY_PATCH(path.basename(found)) } : 'plain';
 }

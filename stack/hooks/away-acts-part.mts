@@ -9,11 +9,14 @@ import { absOf, fillsOf, globbed, isDir, landsIn, under, type Fill } from './awa
 import { credentialPlace, dataNamed, lookThrough } from './away-acts-places.mts';
 import {
     CONTENT_READERS, COPY_FLAGS, COPY_RECURSES,DIFF_WALK_CLUSTER, EXEC_GREP_FLAGS, FIND_BARE,FIND_NAME_FLAG, FIND_PRINTS, FIND_VALUE, FIND_WIDENS,
-    FLAGS_FREE, GREP_GLUED, GREP_WALK_CLUSTER, GREP_WALK_LONG, LIST_READERS, PIPE_OK, READ_FLAGS, SED_FLAGS, SED_STEP, STREAMS, SYSTEM_DIRS, TEST_SIGNS,
+    FLAGS_FREE, GREP_GLUED, HEADS_MAX, HEADS_MS,GREP_WALK_CLUSTER, GREP_WALK_LONG, LIST_READERS, PIPE_OK, READ_FLAGS, SED_FLAGS, SED_STEP, STREAMS, SYSTEM_DIRS, TEST_SIGNS,
     WAY_DASH, WAY_FOLDER, WAY_LOOK, wayEntry,
 } from './away-acts-reads-constants.mts';
 import type { AwayTools, Part, ReadCtx, WalkFilter } from './away-acts-types.mts';
 import { windowsReads, windowsWord } from './away-acts-windows.mts';
+import { TEXT_DATA_EXTS } from './guard-data-class-constants.mts';
+import { readHead } from './guard-data-class-effects.mts';
+import { dumpVerdict } from './guard-data-class-pii.mts';
 import { DIFF_FLAGS, FIND_BAD_FLAGS, GREP_FLAGS, RG_FLAGS } from './permission-park-constants.mts';
 
 export type Judged = 'plain' | 'other' | { way: string };
@@ -30,10 +33,36 @@ const holdsHome = (dir: string, home: string): boolean =>
     catch { return true; }
 };
 
+// The kinds that can hold rows of data without the name saying so.
+const textKind = (file: string): boolean => TEXT_DATA_EXTS.includes(path.extname(file).toLowerCase()) && !dataNamed(file);
+
+// Whether the data guard would deny a Read of this text file, by its own reading of the head. A head that cannot be read, and
+// each file past the limits of one call, counts as one it would.
+function deniedHead(file: string, ctx: ReadCtx): boolean
+{
+    const spent = ctx.heads;
+    if (spent.count >= HEADS_MAX || spent.ms >= HEADS_MS) return true;
+    const from = performance.now();
+    const stat = fs.statSync(file);
+    if (!stat.isFile()) return true;
+    const head = readHead(file, stat.size);
+    const denied = head === undefined
+        || dumpVerdict({ base: path.basename(file), ext: path.extname(file).toLowerCase(), bytes: stat.size, tracked: true, head }) !== null;
+    spent.count += 1;
+    spent.ms += performance.now() - from;
+    return denied || spent.ms >= HEADS_MS;
+}
+
 // A data file outside the project and the scratchpad, by the typed name or the real one.
 export function outsideData(file: string, ctx: ReadCtx, at = file): boolean
 {
-    try { return ctx.outside(at) && (dataNamed(file) || dataNamed(fs.existsSync(at) ? real(at) : at)); }
+    try
+    {
+        if (!ctx.outside(at)) return false;
+        const there = fs.existsSync(at) ? real(at) : at;
+        if (dataNamed(file) || dataNamed(there)) return true;
+        return (textKind(file) || textKind(there)) && deniedHead(there, ctx);
+    }
     catch { return true; }
 }
 
