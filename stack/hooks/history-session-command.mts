@@ -102,7 +102,7 @@ function history(payload: SessionPayload): HistoryResult {
       // G3): it would rewrite the main session's entry and inject the branch history into a seat - neither happens.
       const entry = H.upsert(root, payload);
       H.prune(H.historyDir(root));
-      const block = entry ? H.renderStartBlock(H.lastForBranch(root, entry.branch, count, entry.session), H.historyCap(count), root) : '';
+      const block = entry ? H.withSearchLine(root, H.renderStartBlock(H.lastForBranch(root, entry.branch, count, entry.session), H.historyCap(count), root), entry.session) : '';
       return { entry, block };
     }
   } catch { /* history never costs the turn check */ }

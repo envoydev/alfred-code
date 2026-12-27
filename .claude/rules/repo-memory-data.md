@@ -31,7 +31,7 @@ The stores and what each holds, where the docs root and the data root live, and 
     the run's close, never committed - the EPHEMERAL bus, never a place for what should outlast the run.
   - The session HISTORY (`<data root>/state/history/`, `history-session.js`) - machine-local and never shared: what
     each session did and what the user ruled, script-written, read back at the next start on the same branch - a
-    record, not memory.
+    record, not memory. `history.js find <words>` searches the records beside the docs and the tracked Markdown.
   Which repos are related lives in `<docs-path>/awareness/RELATED-PROJECTS-AWARENESS.md` (the `/capture-awareness`
   skill, imported by the generated `alfred-awareness.md`), not memory.
 - **The docs root lives outside `.claude/`** (2.0.0, the user's decision of 2026-09-26). Claude Code

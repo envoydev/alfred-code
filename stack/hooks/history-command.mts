@@ -2,6 +2,7 @@
 // pattern). One file per session under <data root>/state/history/, upserted at every Stop from the transcript
 // bytes added since the last pass plus three git facts. What was DONE and what the user RULED - docs
 // hold what is true, memory what was learned, git only what was committed. No model call, fail-open.
+// Verbs: last, show, rulings, and find <words> - what the project already holds on those words (history-find.mts).
 // Its parts are copied with it as engines: history-base.mts (the root readers, the layout binding, the record paths, the scrub),
 // history-reads.mts (what a pass reads), history-start.mts and history-block.mts (the start block), history-types.mts, history-constants.mts.
 import fs from 'node:fs';
@@ -107,11 +108,18 @@ export function prune(dir: string, keep = RECORDS_KEPT, maxAgeDays = RECORD_DAYS
 if (IS_MAIN) {
   const [, , cmd, ...args] = process.argv;
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-  const branchArg = args.indexOf('--branch') >= 0 ? args[args.indexOf('--branch') + 1] : git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  // `find` reads no branch, and its one git call is its own.
+  const branchArg = cmd === 'find' ? '' : args.indexOf('--branch') >= 0 ? args[args.indexOf('--branch') + 1] : git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
   if (cmd === 'last') console.log(JSON.stringify(lastForBranch(root, branchArg, Number(args[0]) || 3, ''), null, 1));
   else if (cmd === 'show') { try { console.log(fs.readFileSync(recordFile(root, String(args[0] || '')), 'utf8')); } catch { console.log('no such session'); } }
   else if (cmd === 'rulings') for (const e of lastForBranch(root, branchArg, RULINGS_READ, '').reverse()) for (const r of e.rulings || []) console.log(`${r.ts.slice(0, 16)}  ${r.question} -> ${r.answer}`);
-  else console.log('usage: history.js last [n] | show <session> | rulings [--branch <name>]');
+  else if (cmd === 'find' && args.length) {
+    // Loaded here alone: no hook start pays for the search. Run from a subfolder, it still searches the project.
+    const project = process.env.CLAUDE_PROJECT_DIR || (layout ? layout.projectRootOf(root).checkout : root);
+    import('./history-find.mts').then((F) => F.find(project, args)).then((lines) => console.log(lines.join('\n')))
+      .catch((error: unknown) => { console.log(`find failed: ${scrub(error instanceof Error ? error.message : error)}`); process.exitCode = 1; });
+  }
+  else console.log('usage: history.js last [n] | show <session> | rulings [--branch <name>] | find <words...>');
 }
 export const historyCap = (count: number): number => BLOCK_FRAME + BLOCK_PER_SESSION * count;
 export function historyCount(value: unknown): number {
@@ -123,4 +131,4 @@ export function historyCount(value: unknown): number {
 // Handed on for the hook, the status file and the tests, which read the engine through this file.
 export { historyDir } from './history-base.mts';
 export type { HistoryEntry, Ruling } from './history-types.mts';
-export { entryFor, lastForBranch, openPlan, renderStartBlock } from './history-start.mts';
+export { entryFor, lastForBranch, openPlan, renderStartBlock, withSearchLine } from './history-start.mts';

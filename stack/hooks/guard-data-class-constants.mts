@@ -1,4 +1,7 @@
 // guard-data-class-constants.mts - the limits, the name lists and the patterns of the data-class guard.
+import { LIST_NAME } from './layout-sensitive.mts';
+
+export { LIST_NAME };
 export const DUMP_MIN_BYTES = 102400;
 export const PII_MIN = 20;
 export const HEAD_BYTES = 512 * 1024;
@@ -29,7 +32,6 @@ export const NAMES_EXCLUDE_MAGIC = ':(top,exclude,glob)';
 export const NAMES_EXCLUDE_GLOBS = ['**/*.md', '**/*.txt', '**/*.min.*', '**/vendor/**', '**/dist/**', '**/public/build/**', '**/public/js/**', '**/third_party/**', '**/node_modules/**'];
 export const SPLIT = /[\s"'`()[\]{},;<>]+/;
 export const DEFAULT_DATA_ROOT = '.alfred';
-export const LIST_NAME = '.sensitive-paths';
 export const LIST_FILE = `${DEFAULT_DATA_ROOT}/${LIST_NAME}`;
 export const HOOK_BLOCKS_DIR = 'hook-blocks';
 export const TOKENS_MAX = 400;

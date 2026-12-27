@@ -2443,7 +2443,12 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     one file keeps it out, and an update removes the `*` file earlier releases wrote; no `watch.json`, so no docs domain): at `Stop` it
     reads only the transcript bytes past a stored offset (8MB at most per pass) and keeps the commits since
     the session's start sha, the files left dirty, the plan file written (project-relative, or `~/` under the home
-    directory) and the user's AskUserQuestion answers (credential shapes scrubbed, 300 chars each, 60 kept); its git
+    directory) and the user's AskUserQuestion answers (credential shapes scrubbed, 300 chars each, 60 kept).
+    `history.js find <words>` (`history-find.mts`, ranked by `history-find-match.mts`; loaded by that verb alone) prints at
+    most 12 rows of what the project already holds: the docs root, the data root's plans and the history records of the
+    project and its workspace members, and the project's tracked Markdown. A file `.alfred/.sensitive-paths` lists
+    (`layout-sensitive.mts`, the data-class guard's own reader), a file over 1 MB, a link that leaves the project and a
+    list that cannot be read all leave files out; its one child process is `git ls-files`. Its git
     calls run lock-free (`GIT_OPTIONAL_LOCKS=0`) at 1.5s each, so five stay inside the 10s timeout (audit 2026-10-08);
     at `SessionStart` it injects the last
     `ALFRED_CODE_HISTORY` records of the SAME branch (a count since 2026-10-21, item 10: seeded 3, at most 10, `history-command.mts
@@ -2460,7 +2465,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     shown once, at its newest answer, and past the cap the ruling lines leave round-robin across sessions, each session's
     newest kept longest, then the older sessions' plan states (oldest first), then an older session's own line (audit
     2026-10-11 SD16, 5e550029: the older session's rulings were cut whole and re-asked), and the newest session's plan
-    state last, its Resume: text before its count (a plan folder's count and Resume: text from its `status.json` through
+    state last (one more line follows the block, outside its cap, where a doc or another session's record exists: the
+    `find` command - `withSearchLine`), its Resume: text before its count (a plan folder's count and Resume: text from its `status.json` through
     the writer script, required on first use; an unreadable one gives the path alone - PF1) - and prunes past 200 records or 180 days. No model call, fail-open, `ALFRED_CODE_HISTORY=0` off (nothing recorded or injected); an update moves the stack's
     old on seed `1` to `3` (`history-switch-is-a-count`).
     THE STATUS FILE (session-inspector, the user's contract of 2026-10-29; the sections cited are its spec's):

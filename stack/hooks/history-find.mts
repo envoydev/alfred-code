@@ -1,0 +1,203 @@
+// history-find.mts - `history.js find <words>`: what the project already holds on those words. It reads the docs root and the
+// data root's plans (of the project and of each workspace member), the history records, and the project's tracked Markdown.
+// Never read: a file that .alfred/.sensitive-paths lists, a credential file by name, a file over 1 MB, a link that leaves the
+// project, and anything git ignores outside the docs root and the plans. One child process: `git ls-files`, with the engine's
+// time limit; where it fails, the docs roots and the records alone. Part of the history engine (HOOK_ENGINES).
+import fs from 'node:fs';
+import path from 'node:path';
+import { docsRootEnv, historyDir, layout, legacyHistoryDir, scrub } from './history-base.mts';
+import { FIND_FILE_MAX, FIND_PATH_CAP, FIND_SKIP_DIRS, FIND_TITLE_CAP } from './history-constants.mts';
+import { best, fold, holds, ranked, terms } from './history-find-match.mts';
+import type { Hit } from './history-find-match.mts';
+import { git } from './history-reads.mts';
+import { LIST_NAME, parseSensitivePaths, pathState } from './layout-sensitive.mts';
+import type { SensitiveLists } from './layout-sensitive.mts';
+import { SECRET_NAME_RE } from './plan-status-constants.mts';
+
+interface Owner { root: string, docs: string }
+interface Scope { real: string, lists: { base: string, lists: SensitiveLists }[], unreadable: boolean }
+
+const posix = (file: string): string => file.split(path.sep).join('/');
+const real = (file: string): string | null => { try { return fs.realpathSync.native(file); } catch { return null; } };
+const inside = (file: string, base: string): boolean => {
+  const rel = path.relative(base, file);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+};
+// Text on its way out: masked, on one line, with no control or formatting character and no column sign of its own.
+const shown = (text: unknown, cap: number): string => scrub(text).replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\|/g, '/').slice(0, cap);
+const day = (time: number): string => (time > 0 ? new Date(time).toISOString().slice(0, 10) : '-');
+
+// The project and its workspace members, each with its own docs root.
+async function owners(root: string): Promise<Owner[]> {
+  const out: Owner[] = [{ root, docs: path.resolve(root, docsRootEnv()) }];
+  try {
+    const { memberRoots } = await import('./docs-files.mts');
+    const lay = layout;
+    if (lay) for (const member of await memberRoots(root)) out.push({ root: member.root, docs: lay.docsRootOf(member.root) });
+  } catch { /* no members read: the project alone */ }
+  return out;
+}
+
+// A list that is there and cannot be read leaves every file out: what it names is unknown.
+function scopeOf(root: string, all: Owner[]): Scope {
+  const scope: Scope = { real: real(root) || root, lists: [], unreadable: false };
+  for (const owner of all) {
+    const file = path.join(owner.root, layout ? layout.dataRoot() : '.alfred', LIST_NAME);
+    try {
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || stat.size > FIND_FILE_MAX) throw new Error('not a list');
+      scope.lists.push({ base: real(owner.root) || owner.root, lists: parseSensitivePaths(fs.readFileSync(file, 'utf8')) });
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') scope.unreadable = true;
+    }
+  }
+  return scope;
+}
+
+const listed = (file: string, scope: Scope): boolean => scope.lists.some(({ base, lists }) => inside(file, base) && pathState(posix(path.relative(base, file)), lists) === 'listed');
+
+function walk(dir: string, out: string[]): void {
+  let entries: fs.Dirent[];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  for (const entry of entries) {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) { if (!FIND_SKIP_DIRS.has(entry.name)) walk(file, out); }
+    else if (/\.md$/i.test(entry.name)) out.push(file);
+  }
+}
+
+// The Markdown paths to read, spelled from the project. A docs root that is not inside the project (or is the project itself)
+// is not walked: the walk reads what git ignores, and that is allowed under a docs root alone.
+function markdown(root: string, all: Owner[], scope: Scope): string[] {
+  const found: string[] = [];
+  for (const owner of all) {
+    for (const dir of [owner.docs, path.join(owner.root, layout ? layout.dataRoot() : '.alfred', 'plans')]) {
+      const at = real(dir);
+      if (at && inside(at, scope.real)) walk(dir, found);
+    }
+  }
+  for (const name of git(root, ['ls-files', '-z', '--cached', '--', ':(icase)*.md']).split('\0')) if (name) found.push(path.resolve(root, name));
+  return found;
+}
+
+// A file's text and time, or null where it is not to be read. `dirs` keeps each folder's real path for the run.
+function read(file: string, scope: Scope, dirs: Map<string, string | null>): { at: string, text: string, time: number } | null {
+  try {
+    const parent = path.dirname(file);
+    let dir = dirs.get(parent);
+    if (dir === undefined) { dir = real(parent); dirs.set(parent, dir); }
+    if (!dir) return null;
+    let at: string | null = path.join(dir, path.basename(file));
+    if (fs.lstatSync(at).isSymbolicLink()) at = real(at);
+    if (!at || !inside(at, scope.real) || !/\.md$/i.test(at) || SECRET_NAME_RE.test(posix(at))) return null;
+    if (listed(at, scope) || listed(path.join(dir, path.basename(file)), scope)) return null;
+    const stat = fs.statSync(at);
+    if (!stat.isFile() || stat.size > FIND_FILE_MAX) return null;
+    return { at, text: fs.readFileSync(at, 'utf8'), time: stat.mtimeMs };
+  } catch { return null; }
+}
+
+// The headings of a Markdown text outside its code fences, and the title: the frontmatter's, else the first heading.
+function headingsOf(text: string): { title: string, headings: string[] } {
+  const headings: string[] = [];
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  const named = front ? /^title:[ \t]*(.+)$/m.exec(front[1] ?? '') : null;
+  let fence = false;
+  for (const line of text.slice(front ? front[0].length : 0).split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; continue; }
+    const heading = fence ? null : /^ {0,3}#{1,6}[ \t]+(.*\S)/.exec(line);
+    if (heading) headings.push((heading[1] ?? '').trim());
+  }
+  const title = named ? (named[1] ?? '').trim().replace(/^['"]|['"]$/g, '') : headings[0] ?? '';
+  if (named) headings.unshift(title);
+  return { title, headings };
+}
+
+function fileHit(root: string, file: string, scope: Scope, dirs: Map<string, string | null>, wanted: string[], done: Set<string>): Hit | null {
+  const got = read(file, scope, dirs);
+  if (!got || done.has(got.at)) return null;
+  done.add(got.at);
+  const name = posix(path.relative(root, file));
+  const body = fold(got.text);
+  const named = fold(name);
+  const words = wanted.filter((term) => holds(body, term) || holds(named, term));
+  if (!words.length) return null;
+  const { title, headings } = headingsOf(got.text);
+  const top = best(headings, wanted);
+  return {
+    name: shown(name, FIND_PATH_CAP),
+    shown: shown(top.label || title || path.basename(file), FIND_TITLE_CAP),
+    words: words.length,
+    titled: Math.max(top.count, best([name], wanted).count),
+    time: got.time,
+  };
+}
+
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
+
+// A session record's own texts: its ruled questions, commit subjects, plan and changed files.
+function recordHit(file: string, scope: Scope, root: string, wanted: string[]): Hit | null {
+  let entry: Record<string, unknown>;
+  try {
+    const at = real(file);
+    if (!at || !inside(at, scope.real)) return null;
+    const stat = fs.statSync(at);
+    if (!stat.isFile() || stat.size > FIND_FILE_MAX) return null;
+    entry = JSON.parse(fs.readFileSync(at, 'utf8'));
+    if (!entry || typeof entry !== 'object') return null;
+  } catch { return null; }
+  const rulings = (Array.isArray(entry.rulings) ? entry.rulings : []).filter((r) => r && typeof r === 'object').map((r) => `${r.question} -> ${r.answer}`);
+  const dirty = entry.dirty && typeof entry.dirty === 'object' ? strings((entry.dirty as { files?: unknown }).files) : [];
+  const paths = [...strings([entry.plan]), ...dirty].filter((p) => !SECRET_NAME_RE.test(posix(p)) && !listed(path.resolve(scope.real, p), scope));
+  const texts = [...rulings, ...strings(entry.commits), ...paths];
+  const all = fold(texts.join('\n'));
+  const words = wanted.filter((term) => holds(all, term));
+  if (!words.length) return null;
+  const top = best(texts, wanted);
+  return {
+    name: `session ${shown(path.basename(file, '.json'), FIND_PATH_CAP)}`,
+    shown: shown(top.label, FIND_TITLE_CAP),
+    words: words.length,
+    titled: top.count,
+    time: Date.parse(String(entry.updatedAt || '')) || 0,
+  };
+}
+
+function recordFiles(all: Owner[]): string[] {
+  const out = new Map<string, string>();
+  for (const owner of all) {
+    // A session's record counts once per project: the new home before the legacy one.
+    for (const dir of [historyDir(owner.root), legacyHistoryDir(owner.root)]) {
+      let files: string[] = [];
+      try { files = fs.readdirSync(dir); } catch { continue; }
+      for (const f of files) if (f.endsWith('.json') && !out.has(`${owner.root}\0${f}`)) out.set(`${owner.root}\0${f}`, path.join(dir, f));
+    }
+  }
+  return [...new Set(out.values())];
+}
+
+// The rows to print, the best first; one line when nothing matched.
+export async function find(root: string, words: string[]): Promise<string[]> {
+  const none = `nothing saved on: ${shown(words.join(' '), FIND_PATH_CAP)}`;
+  const wanted = terms(words);
+  if (!wanted.length) return [none];
+  const all = await owners(root);
+  const scope = scopeOf(root, all);
+  const dirs = new Map<string, string | null>();
+  const done = new Set<string>();
+  const hits: Hit[] = [];
+  if (!scope.unreadable) {
+    for (const file of markdown(root, all, scope)) {
+      const hit = fileHit(root, file, scope, dirs, wanted, done);
+      if (hit) hits.push(hit);
+    }
+  }
+  for (const file of recordFiles(all)) {
+    const hit = recordHit(file, scope, root, wanted);
+    if (hit) hits.push(hit);
+  }
+  const rows = ranked(hits).map((hit) => `${hit.name} | ${hit.shown} | ${day(hit.time)}`);
+  const note = scope.unreadable ? [`note: ${LIST_NAME} cannot be read - no file was searched, records only`] : [];
+  return [...(rows.length ? rows : [none]), ...note];
+}
