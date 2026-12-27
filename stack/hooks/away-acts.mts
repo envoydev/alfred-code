@@ -2,25 +2,62 @@
 // can read and a module that is not there all end in the same place: the act stops, as it did before this file.
 // A flat hook module by contract (HOOK_MODULES).
 
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { AWAY_BUDGET_MS, AWAY_HOOK, AWAY_PART } from './away-acts-constants.mts';
 import { keyNoted, noteDone, noteKey } from './away-acts-log.mts';
 import { toolsUntil } from './away-acts-tools.mts';
 import type { AwayCall, AwayTools, AwayVerdict } from './away-acts-types.mts';
-import type { Env, Payload } from './hook-prelude-types.mts';
+import { readSpan } from './hook-prelude-bytes.mts';
+import { isPlainObject } from './hook-prelude-constants.mts';
+import { AWAY_AFTER_MS, TRANSCRIPT_WINDOWS, WIDEST_WINDOW } from './hook-prelude-transcript-constants.mts';
+import { rowOf, tsOfRow, typedRowText } from './hook-prelude-transcript.mts';
+import type { Env, Payload, Row } from './hook-prelude-types.mts';
 
 const require = createRequire(import.meta.url);
 type Prelude = typeof import('./hook-prelude.mts');
 const prelude = (): Prelude => require('./hook-prelude.mts') as Prelude;
 const stop = (why: string): AwayVerdict => ({ answer: 'stop', why });
 
-// Whether the judge has a say: auto-run on, no plugin walk, the user away by the one reader, a level under high, the part switched on.
+// The judge's own proof that the transcript shows the user gone. The readers under it take no reading for 'away', which here would mean
+// pass. A torn row counts as somebody who may just have typed. Under a typed word a readable row is enough; under the clock the newest
+// typed row is old, or the window read, shorter than the file, starts that long ago.
+function shownGone(payload: Payload, byClock: boolean, now = Date.now()): boolean
+{
+    const file = typeof payload.transcript_path === 'string' ? payload.transcript_path : '';
+    const stat = fs.statSync(file);
+    if (!stat.isFile()) return false;
+    const old = (row: Row | null): boolean => { const at = tsOfRow(row); return at > 0 && now - at >= AWAY_AFTER_MS; };
+    for (const span of TRANSCRIPT_WINDOWS)
+    {
+        const start = Math.max(0, stat.size - span);
+        const lines = readSpan(file, start, stat.size - start).toString('utf8').split('\n');
+        if (start) lines.shift();
+        let first: Row | null = null;
+        for (let i = lines.length - 1; i >= 0; i -= 1)
+        {
+            const line = lines[i] ?? '';
+            if (!line.trim()) continue;
+            const row = rowOf(line);
+            if (!isPlainObject(row)) return false;
+            if (byClock && typedRowText(row)) return old(row);
+            first = row;
+        }
+        if (first && !byClock) return true;
+        if (!start) return false;
+        if (span === WIDEST_WINDOW) return old(first);
+    }
+    return false;
+}
+
+// Whether the judge has a say: auto-run on, no plugin walk, the user away by the one reader and shown gone by the transcript, a level
+// under high, the part switched on. A transcript that cannot be read throws, and the walk and the judge's caller then stop.
 export function awayJudges(payload: Payload, env: Env = process.env): boolean
 {
     const p = prelude();
     if (p.partOff(AWAY_HOOK, AWAY_PART, env) || p.guardLevel(env) === 'high') return false;
     if (!p.autoRunFor(payload, env) || p.pluginWalkNow(payload)) return false;
-    return p.userAway(payload) && !p.heardLately(payload);
+    return p.userAway(payload) && !p.heardLately(payload) && shownGone(payload, p.presenceOf(payload, env) === 'clock');
 }
 
 // Each answer is built anew from what was read once, so nothing a judge handed back can change between its check and its use.

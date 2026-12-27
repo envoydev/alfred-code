@@ -16,7 +16,7 @@ export interface AwayTools
 {
     /** Milliseconds left of the budget; 0 or less ends the judging in a stop. */
     left(): number;
-    /** One git answer inside the budget. It throws where git fails, times out or gives nothing it was asked for. */
+    /** One git answer inside the budget. It throws where git fails or times out; an empty output is its answer. */
     git(cwd: string, argv: string[]): string;
 }
 // `act` is `actOf(payload)`, as a parked row holds it, so that a done row and a parked row of one act hold one text.

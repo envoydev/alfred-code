@@ -85,6 +85,93 @@ for (const row of WHO_ROWS)
     });
 }
 
+// A pass needs a transcript that shows the user gone: no reading is no pass, under a typed away as under the clock.
+const written = (body: string): string => { const file = W.NEW(); fs.writeFileSync(file, body); return file; };
+const assistantRow = { type: 'assistant', entrypoint: 'cli', timestamp: new Date(Date.now() - 60 * 60000).toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'x' }] } };
+const torn = (): string => written(`${JSON.stringify(typedRow(11))}\n${JSON.stringify(typedRow(1)).slice(0, -3)}\n`);
+const UNSEEN: [string, () => unknown, string[]?][] = [
+    ['no transcript_path', () => undefined],
+    ['a missing file', () => path.join(W.tmp, 'no-transcript.jsonl')],
+    ['an empty file', () => written('')],
+    ['a folder', () => W.tmp],
+    ...(process.platform === 'win32' || process.getuid?.() === 0 ? [] : [['mode 0000', () => { const file = W.OLD(); fs.chmodSync(file, 0o000); return file; }] as [string, () => string]]),
+    ['a torn row that holds a one-minute-old prompt', torn],
+    ['assistant rows only', () => written(`${JSON.stringify(assistantRow)}\n`), ['the clock']],
+    ['a plugin walk in a transcript that cannot be read', () => { const file = W.transcript([walkRow]); fs.rmSync(file); fs.mkdirSync(file); return file; }],
+];
+for (const [name, file, under_] of UNSEEN)
+{
+    for (const [mode, root] of [['a typed away', away_], ['the clock', () => W.project(saved())]] as [string, () => string][])
+    {
+        if (under_ && !under_.includes(mode)) continue;
+        test(`no reading is no pass under ${mode}: ${name}`, () =>
+        {
+            const input = callInput(root(), W.NEW(), { transcript_path: file() });
+            assert.strictEqual(judged(callOf(input)).answer, 'stop');
+            assert.strictEqual(lines(doneFile(input)).length, 0);
+        });
+    }
+}
+
+test('the clock: a window with no typed row passes only where it starts the idle time ago', () =>
+{
+    // Longer than the widest window, so the prompt may lie further back.
+    const big = (minutes: number): string =>
+    {
+        const one = JSON.stringify({ ...assistantRow, timestamp: new Date(Date.now() - minutes * 60000).toISOString(), pad: 'x'.repeat(100_000) });
+        return written(`${Array.from({ length: 90 }, () => one).join('\n')}\n`);
+    };
+    assert.strictEqual(judged(callOf(callInput(W.project(saved()), big(20)))).answer, 'pass');
+    assert.strictEqual(judged(callOf(callInput(W.project(saved()), big(1)))).answer, 'stop');
+});
+
+test('the clock: a message queued a minute ago says the user is there', () =>
+{
+    const queued = { type: 'attachment', entrypoint: 'cli', timestamp: new Date(Date.now() - 60000).toISOString(), attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt: 'wait' } };
+    const input = callInput(W.project(saved()), W.transcript([typedRow(11), queued]));
+    assert.strictEqual(judged(callOf(input)).answer, 'stop');
+});
+
+test('the preset names that stop an act', () =>
+{
+    for (const name of ['GIT_DIR', 'GIT_CONFIG_GLOBAL', 'DOCKER_HOST', 'COMPOSE_FILE', 'TAR_OPTIONS', 'CURL_HOME', 'WGETRC', 'https_proxy', 'ALL_PROXY'])
+        assert.ok(away.PRESET_STOPS.test(name), name);
+    for (const name of ['GIT_EDITOR', 'GIT_PAGER', 'GIT_TERMINAL_PROMPT', 'GIT_AUTHOR_NAME', 'GIT_COMMITTER_EMAIL', 'PATH', 'HOME'])
+        assert.ok(!away.PRESET_STOPS.test(name), name);
+});
+
+test('the ledger row of a pass holds the class of its kind', () =>
+{
+    const want = { read: 'routine', program: 'critical', 'data-file': 'critical', query: 'critical', discard: 'critical', prompt: 'routine' };
+    for (const [kind, cls] of Object.entries(want))
+    {
+        const input = callInput(away_(), W.NEW());
+        assert.strictEqual(judged(callOf(input, PASS, { kind: kind as AwayCall['kind'] })).answer, 'pass');
+        assert.strictEqual(ledger(input)[0]?.cls, cls, kind);
+    }
+});
+
+test('a row cut short before a pass is closed, so the new row stays whole', () =>
+{
+    const input = callInput(away_(), W.NEW());
+    fs.mkdirSync(path.dirname(doneFile(input)), { recursive: true });
+    fs.writeFileSync(doneFile(input), '{"act":"half');
+    assert.strictEqual(judged(callOf(input)).answer, 'pass');
+    const last = fs.readFileSync(doneFile(input), 'utf8').split('\n').filter(Boolean).pop() as string;
+    assert.strictEqual((JSON.parse(last) as DoneRow).act, P.actOf(input));
+});
+
+test('one git call gets 2 s of the budget and is killed with a signal it cannot ignore', { skip: process.platform === 'win32' ? 'a shell shim is no git on Windows' : false }, () =>
+{
+    const bin = fs.mkdtempSync(path.join(W.tmp, 'shim-'));
+    fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\ntrap \'\' TERM\nsleep 5\n', { mode: 0o755 });
+    const root = away_();
+    const from = performance.now();
+    under({ PATH: `${bin}${path.delimiter}${process.env.PATH}` }, () => judged(callOf(callInput(root, W.NEW()), (tools) => { tools.git(root, ['status']); return { answer: 'pass' }; })));
+    const took = performance.now() - from;
+    assert.ok(took < 2700, `${took} ms`);
+});
+
 test('a pass writes one AWAY-DONE line and one ledger row with no command text', () =>
 {
     const input = callInput(away_(), W.NEW(), { agent_id: undefined });
@@ -370,10 +457,72 @@ test('12 done rows -> 10 lines and a count', () =>
     assert.ok(text.includes('\n- and 2 more'), text);
 });
 
-test('a close that holds the label is not asked', () =>
+test('a close that names every done act is not asked, and clears its rows', () =>
 {
-    const run = runOf('away', [row('cat ../other-app/a.txt')]);
-    assert.strictEqual(run.hold(`${PLAIN}\n\n**Done alone while you were away:**\n- cat ../other-app/a.txt`), '');
+    const run = runOf('away', [row('cat ../other-app/a.txt'), row('ls ../other-app', { tool_use_id: 'b' })]);
+    assert.strictEqual(run.hold(`${PLAIN}\n\n**Done alone while you were away:**\n- cat ../other-app/a.txt\n- ls ../other-app`), '');
+    assert.ok(!fs.existsSync(doneFile(run.input)));
+});
+
+test('a done act the list does not name is asked for again', () =>
+{
+    const run = runOf('away', [row('ls ../one', { tool_use_id: 'a' })]);
+    const first = `${PLAIN}\n\n${away.DONE_LEAD}\n- ls ../one (${GUARD})`;
+    fs.appendFileSync(doneFile(run.input), `${JSON.stringify(row('ls ../two', { tool_use_id: 'b' }))}\n`);
+    const text = run.hold(first);
+    assert.ok(text.includes(`${away.DONE_LEAD}\n- ls ../two (${GUARD})`) && !text.includes('- ls ../one'), text);
+    assert.deepStrictEqual(run.named(), ['ls ../two']);
+    const both = runOf('away', [row('ls ../one', { tool_use_id: 'a' }), row('ls ../two', { tool_use_id: 'b' })]);
+    assert.strictEqual(both.hold(`${first}\n- ls ../two (${GUARD})`), '');
+    assert.ok(!fs.existsSync(doneFile(both.input)));
+});
+
+test('a list that says nothing clears nothing while rows are open', () =>
+{
+    const run = runOf('away', [row('ls ../one')]);
+    assert.ok(run.hold(`${PLAIN}\n${away.DONE_LEAD} nothing`).includes('- ls ../one'));
+    assert.ok(fs.existsSync(doneFile(run.input)));
+});
+
+test('an act that opens another\'s text is named by its own line alone', () =>
+{
+    const run = runOf('away', [row('ls ../a', { tool_use_id: 'a' }), row('ls ../a/b', { tool_use_id: 'b' })]);
+    const text = run.hold(`${PLAIN}\n${away.DONE_LEAD}\n- ls ../a/b (${GUARD})`);
+    assert.ok(text.includes(`- ls ../a (${GUARD})`), text);
+});
+
+test('the done list ends at a label: a parked act right under it is parked, and a label-shaped act stays in it', () =>
+{
+    const act = 'rm -rf ../other-app/build';
+    const listed = `${away.DONE_LEAD}\n- Grep TODO: x (${GUARD})\n- Left for you: ${act}`;
+    const run = runOf('away', [row('Grep TODO: x')], [parkedRow(act)]);
+    assert.strictEqual(run.hold(`${PLAIN}\n${listed}`), '');
+});
+
+test('control characters are taken out of a listed line', () =>
+{
+    const bad = '\u001b\u000b\u0085\u2028\u2029\u0007\u009b';
+    const run = runOf('away', [row(`ls${bad}../x`)], [parkedRow(`rm${bad}../y`)]);
+    const text = run.hold();
+    assert.ok(text.includes('- ls') && text.includes('- rm'), text);
+    assert.ok(!/[^\P{Cc}\n]|[\p{Zl}\p{Zp}]/u.test(text), JSON.stringify(text));
+});
+
+test('two acts that give one line are one line with their count', () =>
+{
+    const run = runOf('away', [row('ls ../one', { tool_use_id: 'a' }), row('ls ../one', { tool_use_id: 'b' }), row('ls\u001b../two', { tool_use_id: 'c' }), row('ls ../two', { tool_use_id: 'd' })]);
+    const text = run.hold();
+    assert.ok(text.includes(`- ls ../one (${GUARD}) - 2 times`) && text.includes(`- ls ../two (${GUARD}) - 2 times`), text);
+    assert.strictEqual(count(text, '- ls ../'), 2, text);
+});
+
+test('a row passed after the hold stays, though the close names its act', () =>
+{
+    const run = runOf('away', [row('ls ../one', { tool_use_id: 'a' })]);
+    fs.writeFileSync(P.parkedHeldFile(run.input, process.env) as string, at(4));
+    fs.appendFileSync(doneFile(run.input), `${JSON.stringify(row('ls ../one', { ts: at(2), tool_use_id: 'b' }))}\n`);
+    close.parkedOnHeldPass(run.ctx, run.input as never, `${away.DONE_LEAD}\n- ls ../one (${GUARD})`);
+    assert.deepStrictEqual(lines(doneFile(run.input)).map((r) => r.tool_use_id), ['b']);
 });
 
 for (const word of ['present', 'away', undefined])
@@ -502,7 +651,7 @@ const stop = (run: Run, text: string, extra: Input = {}) => verdictResult(spawnS
 }));
 const CLOSE = 'The two failing cases are fixed.';
 
-test('Stop: done rows and no list in the close -> held once with the list, the held pass clears them', () =>
+test('Stop: done rows and no list in the close -> held once with the list, the held pass that prints it clears them', () =>
 {
     const run = runOf('away', [row(ACT, { tool_use_id: 'a' })]);
     const held = stop(run, CLOSE);
@@ -510,7 +659,7 @@ test('Stop: done rows and no list in the close -> held once with the list, the h
     assert.strictEqual(count(held.stderr, WHOLE), 1, held.stderr);
     assert.ok(held.stderr.includes(`- ${ACT} (${GUARD})`), held.stderr);
     assert.ok(fs.existsSync(doneFile(run.input)), 'the rows stay until the held pass');
-    const pass = stop(run, CLOSE, { stop_hook_active: true });
+    const pass = stop(run, `${CLOSE}\n\n${away.DONE_LEAD}\n- ${ACT} (${GUARD})`, { stop_hook_active: true });
     assert.strictEqual(pass.status, 0, pass.stderr);
     assert.ok(!fs.existsSync(doneFile(run.input)), 'cleared');
 });
@@ -523,12 +672,14 @@ test('Stop: a close with the label passes and clears the done rows', () =>
     assert.ok(!fs.existsSync(doneFile(run.input)));
 });
 
-test('a held pass with no mark keeps the done rows its text lacks, and clears them on the label', () =>
+test('a held pass with no mark keeps the done rows its text lacks, and clears them once it names them', () =>
 {
     const run = runOf('away', [row(ACT, { tool_use_id: 'a' })]);
     close.parkedOnHeldPass(run.ctx, run.input as never, CLOSE);
     assert.ok(fs.existsSync(doneFile(run.input)));
     close.parkedOnHeldPass(run.ctx, run.input as never, `${CLOSE}\n${away.DONE_LEAD} none left`);
+    assert.ok(fs.existsSync(doneFile(run.input)), 'a label alone names nothing');
+    close.parkedOnHeldPass(run.ctx, run.input as never, `${CLOSE}\n${away.DONE_LEAD}\n- ${ACT} (${GUARD})`);
     assert.ok(!fs.existsSync(doneFile(run.input)));
 });
 

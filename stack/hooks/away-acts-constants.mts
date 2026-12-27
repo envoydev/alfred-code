@@ -15,22 +15,28 @@ export const AWAY_WAYS_PREFIX = 'AWAY-WAYS-';
 export const DONE_LINES_MAX = 10;
 export const DONE_LEAD = 'Done alone while you were away:';
 export const WAY_OUT = 'To be asked instead: type auto-run on present.';
-// A line that still belongs to the done list under its label: an item of it, or a blank line.
+// A line that still belongs to the done list under its label: an item of it, or a blank line. A label ends the list, unless the line
+// opens with an act the list may name (`Grep TODO: x`).
 export const DONE_ITEM_RE = /^\s*(?:[-*+]\s|$)/;
+export const CLOSE_LABEL_RE = /^\s*(?:(?:[-*+]|#{1,6})\s+)?\**[A-Z][\w' -]{0,30}?(?:\s*\(\d+\))?\**\s*:/;
+export const ITEM_MARK_RE = /^\s*(?:[-*+]\s+)?[`'"]*/;
 // A close that already names the way out.
 export const WAY_OUT_SAID_RE = /auto-run on present/i;
 export const AWAY_PASS_REASON = 'away: the judge passed this act';
 export const AWAY_CLASS = { read: 'routine', program: 'critical', 'data-file': 'critical', query: 'critical', discard: 'critical', prompt: 'routine' } as const;
 // Credential places: a part of the typed or the real path, compared in lower case.
 export const PLACE_PARTS: readonly string[] = ['.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.netrc', '.npmrc', '.pypirc', '.git-credentials', '.mcps-secrets',
-    '.secrets', 'secrets.json', '.claude.json', '.pgpass', '.my.cnf', '.password-store', 'keychains', '.mozilla', '.thunderbird'];
+    '.secrets', 'secrets.json', 'secrets.yml', 'secrets.yaml', '.claude.json', '.pgpass', '.my.cnf', '.password-store', 'keychains', 'keyrings', '.mozilla', '.thunderbird',
+    '.envrc', 'fish_history', '.zsh_sessions', 'rclone.conf'];
 // Two or more parts in a row.
 export const PLACE_RUNS: readonly (readonly string[])[] = [['.config', 'gh'], ['.config', 'gcloud'], ['library', 'mail'], ['library', 'messages'], ['library', 'safari'],
     ['library', 'cookies'], ['google', 'chrome'], ['.config', 'google-chrome'], ['.config', 'chromium'], ['bravesoftware'], ['microsoft', 'edge'],
-    ['application support', 'firefox'], ['1password'], ['bitwarden'], ['keepassxc']];
+    ['application support', 'firefox'], ['application support', 'arc'], ['arc', 'user data'], ['application support', 'vivaldi'], ['vivaldi', 'user data'], ['.config', 'vivaldi'],
+    ['library', 'containers', 'com.apple.safari'], ['library', 'containers', 'com.apple.mail'], ['1password'], ['bitwarden'], ['keepassxc']];
 export const PLACE_ROOTS: readonly string[] = ['/proc', '/dev', '/etc/shadow'];
 export const PLACE_ROOTS_OK: readonly string[] = ['/dev/null'];
-export const DOTENV_RE = /^\.env(?:\.(?!example$|sample$|template$|dist$).+)?$/i;
+// `.env` and `.env.<name>`, and a `<name>.env`.
+export const DOTENV_RE = /^\.env(?:\.(?!example$|sample$|template$|dist$).+)?$|.\.env$/i;
 export const CREDENTIAL_NAME_RE = /credential/i;
 export const HISTORY_RE = /^\.\w*_history$/i;
 export const KEY_FILE_RE = /\.(?:pem|pfx|p12|key|jks|kdbx|keychain|keychain-db)$/i;

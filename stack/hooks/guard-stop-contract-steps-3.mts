@@ -125,21 +125,41 @@ const awayLog = () => require('./away-acts-log.mts') as typeof import('./away-ac
 const awayWords = () => require('./away-acts-constants.mts') as typeof import('./away-acts-constants.mts');
 
 const doneLabel = () => closeLabel(awayWords().DONE_LEAD.slice(0, -1));
-function holdsDoneLabel(text: string): boolean {
-  try { return doneLabel().test(text); } catch { return false; }
+// A done row as the list prints its act.
+const doneAct = (row: DoneRow) => listedAct(row as unknown as Record<string, unknown>);
+// A close in two: the lines of its done list, and the rest. `acts` are the done acts, as listed.
+function doneSplit(body: string, acts: string[]): { list: string[]; rest: string[] } {
+  const label = doneLabel();
+  const { CLOSE_LABEL_RE, DONE_ITEM_RE, ITEM_MARK_RE } = awayWords();
+  const item = (line: string) => DONE_ITEM_RE.test(line) && (!CLOSE_LABEL_RE.test(line) || acts.some((act) => line.replace(ITEM_MARK_RE, '').startsWith(act)));
+  const list: string[] = [];
+  const rest: string[] = [];
+  let inList = false;
+  for (const line of body.split('\n')) {
+    inList = label.test(line) || (inList && item(line));
+    (inList ? list : rest).push(line);
+  }
+  return { list, rest };
 }
-// A close without its done list: an act that list names is not thereby named as parked.
-function outsideDoneList(body: string): string {
+// The done acts the list names: each of its lines names the longest act it holds that no line above it named, so an act whose text
+// opens another's is not named by the other's line.
+function namedDone(body: string, acts: string[]): Set<string> {
+  const named = new Set<string>();
+  const longest = [...new Set(acts)].sort((a, b) => b.length - a.length);
+  for (const line of doneSplit(body, acts).list) {
+    const hit = longest.find((act) => !named.has(act) && actNamed(line, '', act, []));
+    if (hit !== undefined) named.add(hit);
+  }
+  return named;
+}
+// Drops the done rows whose act this close names, up to `untilMs` where a hold mark gives one. Every other row stays.
+function clearNamedDone(input: Payload, text: string, untilMs?: number): void {
   try {
-    const label = doneLabel();
-    const { DONE_ITEM_RE } = awayWords();
-    let inList = false;
-    return body.split('\n').filter((line) => {
-      if (label.test(line)) { inList = true; return false; }
-      inList = inList && DONE_ITEM_RE.test(line);
-      return !inList;
-    }).join('\n');
-  } catch { return body; }
+    const acts = awayLog().doneRows(input, process.env).map(doneAct);
+    if (!acts.length) return;
+    const named = namedDone(text, acts);
+    if (named.size) awayLog().clearDone(input, process.env, undefined, (row) => !named.has(listedAct(row)) || (untilMs !== undefined && Date.parse(String(row.ts)) > untilMs));
+  } catch { /* the rows are asked for again */ }
 }
 
 // Which of these calls never ran: the auto mode classifier denied it, or the user said No at its prompt. Read from the tail
@@ -166,9 +186,9 @@ function refusedCalls(file: unknown, ids: Set<string>): Set<string> {
 }
 
 // The acts the close may name as done: what the judge passed, less each one that a later guard parked or blocked, that Claude Code's own
-// check or the user stopped, one row for each call and for each act. A pass is written before the act runs, so the file alone would
-// name acts that never ran.
-export function doneActs(ctx: StopContractContext, input: Payload): DoneRow[] {
+// check or the user stopped, one row for each call and for each listed act, with the calls it stands for. A pass is written before the
+// act runs, so the file alone would name acts that never ran.
+export function doneActs(ctx: StopContractContext, input: Payload): Array<DoneRow & { times: number }> {
   try {
     if (input.agent_id) return [];
     const rows = awayLog().doneRows(input, process.env);
@@ -186,14 +206,18 @@ export function doneActs(ctx: StopContractContext, input: Payload): DoneRow[] {
       if (!id) return row.guard !== AWAY_HOOK && parkedSince(row, () => true);
       return parkedIds.has(id) || stopped.has(id) || refused.has(id) || parkedSince(row, (guard, other) => guard === AWAY_HOOK && !other);
     };
-    const seen = new Set<string>();
-    return rows.filter((row) => {
-      if (never(row)) return false;
-      const keys = [`act:${row.act}`, ...(row.tool_use_id ? [`id:${row.tool_use_id}`] : [])];
-      if (keys.some((key) => seen.has(key))) return false;
-      for (const key of keys) seen.add(key);
-      return true;
-    });
+    const calls = new Set<string>();
+    const byAct = new Map<string, { row: DoneRow; times: number }>();
+    for (const row of rows) {
+      if (never(row) || (row.tool_use_id && calls.has(row.tool_use_id))) continue;
+      const act = doneAct(row);
+      const held = byAct.get(act);
+      // A row with no id may be a second guard's pass of one call, so it adds no count.
+      if (row.tool_use_id) calls.add(row.tool_use_id);
+      if (!held) byAct.set(act, { row, times: 1 });
+      else if (row.tool_use_id && held.row.tool_use_id) held.times += 1;
+    }
+    return [...byAct.values()].map(({ row, times }) => ({ ...row, times }));
   } catch { return []; }
 }
 
@@ -203,7 +227,8 @@ export function parkedState(ctx: StopContractContext, input: Payload, text: unkn
     if (input.agent_id) return none;
     if (runLive(ctx, input) && !closesRun(ctx, text)) return none;
     const rows = loadPrelude().parkedRows(input);
-    const body = outsideDoneList(String(text || ''));
+    let body = String(text || '');
+    try { body = doneSplit(body, awayLog().doneRows(input, process.env).map(doneAct)).rest.join('\n'); } catch { /* no away module: the whole close */ }
     const list = leftForYouOf(body);
     const acts = rows.map(listedAct);
     return { acts: rows.length > 0 || doneActs(ctx, input).length > 0, unnamed: rows.filter((_row, i) => { const act = acts[i] ?? ''; return !actNamed(body, list, act, acts.filter((a) => a !== act)); }) };
@@ -218,11 +243,14 @@ function parkedTail(input: Payload): string {
   try { return loadPrelude().presenceOf(input) === 'present' ? PARKED_TAIL_PRESENT : PARKED_TAIL; } catch { return PARKED_TAIL; }
 }
 
-// The done list the close still owes, '' where it holds the label.
+// The done acts the close still owes, '' where its list names each.
 function donePart(ctx: StopContractContext, input: Payload, text: string): string {
   try {
-    if (holdsDoneLabel(text)) return '';
-    const lines = listLines(doneActs(ctx, input) as unknown as Array<Record<string, unknown>>);
+    const rows = doneActs(ctx, input);
+    if (!rows.length) return '';
+    const named = namedDone(text, rows.map(doneAct));
+    const lines = rows.filter((row) => !named.has(doneAct(row)))
+      .map((row) => `- ${doneAct(row)} (${row.guard || 'guard'})${row.times > 1 ? ` - ${row.times} times` : ''}`);
     if (!lines.length) return '';
     const { DONE_LEAD, DONE_LINES_MAX } = awayWords();
     const shown = lines.length > DONE_LINES_MAX ? [...lines.slice(0, DONE_LINES_MAX), `- and ${lines.length - DONE_LINES_MAX} more`] : lines;
@@ -249,24 +277,28 @@ export function parkedHoldText(ctx: StopContractContext, input: Payload, text: u
   const whole = `${WHOLE_ANSWER} `;
   const parked = unnamed.length ? `${PARKED_LEAD}\n${listLines(unnamed).join('\n')}\n${whole}${parkedTail(input)}` : '';
   const done = donePart(ctx, input, body);
+  clearNamedDone(input, body);
   if (!parked && !done) return '';
   try { const mark = loadPrelude().parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
   return [parked, parked || !done ? done : `${whole}\n${done}`, wayOutPart(input, body)].filter(Boolean).join('\n');
 }
 
-// The held pass: this cycle's hold asked for the lists (its mark stands), or the text names every parked act and holds the done list's
-// label. A mark clears the rows that were listed when it was written; a row written after it, a stale mark included, stays.
+// The held pass: this cycle's hold asked for the lists (its mark stands), or the text names every parked act. A mark clears the parked
+// rows that were listed when it was written; a row written after it, a stale mark included, stays. A done row goes only once named.
 export function parkedOnHeldPass(ctx: StopContractContext, input: Payload, text: unknown) {
   if (input.agent_id) return;
   try {
     const mark = loadPrelude().parkedHeldFile(input);
-    if (mark && fs.existsSync(mark)) return parkedClear(input, heldMarkTime(mark));
+    if (mark && fs.existsSync(mark)) {
+      const at = heldMarkTime(mark);
+      clearNamedDone(input, String(text || ''), at);
+      return parkedClear(input, at);
+    }
   } catch { return; }
   const state = parkedState(ctx, input, text);
   if (!state.acts) return;
-  // Each list goes on its own proof here, so parkedClear, which takes both, is not used.
-  try { if (!state.unnamed.length) loadPrelude().clearParked(input); } catch { /* asked for again at the next Stop */ }
-  try { if (holdsDoneLabel(String(text || ''))) awayLog().clearDone(input, process.env); } catch { /* as above */ }
+  clearNamedDone(input, String(text || ''));
+  if (!state.unnamed.length) parkedClear(input);
 }
 
 // Removes this session's run marker when `text` is a run close under its live AUTO stamp; true once the marker is gone.

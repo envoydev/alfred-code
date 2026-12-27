@@ -72,7 +72,8 @@ export function lookThrough(dir: string, walk: WalkFilter, tools: AwayTools): { 
 {
     try
     {
-        if (walk.include.length && walk.include.every((pattern) => SOURCE_EXT_RE.test(plainGlob(pattern)))) return { clean: true };
+        // A walk that follows links opens what a link named `l.ts` leads to, so it is looked at.
+        if (!walk.follow && walk.include.length &&walk.include.every((pattern) => SOURCE_EXT_RE.test(plainGlob(pattern)))) return { clean: true };
         const start = performance.now();
         const cap = walk.cap ?? LOOK_ENTRIES_MAX;
         const excluded = leftOut(walk.exclude);
@@ -81,13 +82,15 @@ export function lookThrough(dir: string, walk: WalkFilter, tools: AwayTools): { 
         const queue: string[] = [fs.realpathSync.native(dir)];
         const seen = new Set<string>();
         let looked = 0;
+        const late = (): boolean => tools.left() <= 0 || performance.now() - start > LOOK_MS;
         for (let folder = queue.pop(); folder !== undefined; folder = queue.pop())
         {
             if (seen.has(folder)) continue;
             seen.add(folder);
-            if (tools.left() <= 0 || performance.now() - start > LOOK_MS) return { unread: 'the look ran out of time' };
+            if (late()) return { unread: 'the look ran out of time' };
             for (const item of fs.readdirSync(folder, { withFileTypes: true }))
             {
+                if (late()) return { unread: 'the look ran out of time' };
                 if (++looked > cap) return { unread: 'too many entries' };
                 const entry: Entry = { name: item.name, path: path.join(folder, item.name), link: item.isSymbolicLink() };
                 if (entry.link && !walk.follow) continue;

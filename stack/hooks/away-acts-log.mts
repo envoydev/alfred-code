@@ -118,17 +118,18 @@ export function doneRows(payload: Payload, env: Env): DoneRow[]
     catch { return []; }
 }
 
-// Removes the done rows written at or before `beforeMs`, all of them without one.
-export function clearDone(payload: Payload, env: Env, beforeMs?: number): void
+// Removes the done rows written at or before `beforeMs`, all of them without one. A row `keep` takes stays.
+export function clearDone(payload: Payload, env: Env, beforeMs?: number, keep?: (row: Record<string, unknown>) => boolean): void
 {
     try
     {
         const file = sessionFile(payload, AWAY_DONE_PREFIX, env);
         if (!file) return;
-        if (beforeMs !== undefined && Number.isFinite(beforeMs))
+        const until = beforeMs !== undefined && Number.isFinite(beforeMs) ? beforeMs : null;
+        if (until !== null || keep)
         {
-            const later = rowsIn(fs.readFileSync(file, 'utf8')).filter((row) => !(Date.parse(String(row.ts)) <= beforeMs));
-            if (later.length) return fs.writeFileSync(file, later.map((row) => `${JSON.stringify(row)}\n`).join(''));
+            const stays = rowsIn(fs.readFileSync(file, 'utf8')).filter((row) => (until !== null && !(Date.parse(String(row.ts)) <= until)) || !!keep?.(row));
+            if (stays.length) return fs.writeFileSync(file, stays.map((row) => `${JSON.stringify(row)}\n`).join(''));
         }
         fs.unlinkSync(file);
     }

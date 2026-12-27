@@ -32,7 +32,11 @@ const linkTo = (target: string): string =>
 const PLACES = ['.ssh/id_ed25519', '.gnupg/x', '.aws/credentials', '.azure/x', '.kube/config', '.docker/config.json', '.config/gh/hosts.yml', '.config/gcloud/x',
     'p/.env', 'p/.env.local', '.netrc', '.npmrc', '.pypirc', '.git-credentials', '.mcps-secrets', 'p/.secrets', 'p/secrets.json', '.claude/.credentials.json', '.claude.json',
     '.pgpass', '.my.cnf', '.zsh_history', '.python_history', 'k.pem', 'k.pfx', 'k.p12', 'k.key', 'k.jks', 'k.kdbx', 'Library/Keychains/login.keychain-db',
-    'Library/Application Support/Google/Chrome/Default/Cookies', '.mozilla/firefox/x', '.password-store/x', 'Library/Mail/x', 'Library/Messages/chat.db', 'p/src/credentials.ts'];
+    'Library/Application Support/Google/Chrome/Default/Cookies', '.mozilla/firefox/x', '.password-store/x', 'Library/Mail/x', 'Library/Messages/chat.db', 'p/src/credentials.ts',
+    'p/.envrc', 'p/prod.env', '.local/share/fish/fish_history', '.zsh_sessions/a.session', 'p/secrets.yml', 'p/secrets.yaml', '.config/rclone/rclone.conf', '.local/share/keyrings/login',
+    'Library/Application Support/Arc/User Data/Default/x', 'AppData/Local/Arc/User Data/x', 'Library/Application Support/Vivaldi/Default/x', '.config/vivaldi/Default/x',
+    'AppData/Local/Vivaldi/User Data/x', 'Library/Containers/com.apple.Safari/Data/x', 'Library/Containers/com.apple.mail/Data/x',
+    'AppData/Local/BraveSoftware/x', 'AppData/Roaming/Bitwarden/data.json'];
 for (const rel of PLACES)
 {
     test(`credential place: ~/${rel}, as typed and through a link`, (t) =>
@@ -170,6 +174,46 @@ test('a walk that is not finished is unread: the cap, the clock, a folder it can
     fs.chmodSync(path.join(locked, 'in'), 0o000);
     t.after(() => fs.chmodSync(path.join(locked, 'in'), 0o700));
     assert.ok('unread' in look(locked));
+});
+
+test('the walk reads its second at every entry, not once for a folder', (t) =>
+{
+    const many = tree(Array.from({ length: 30 }, (_v, i) => `f${i}`));
+    const real = performance.now.bind(performance);
+    let calls = 0;
+    // 100 ms for each reading of the clock: one folder, so only a reading inside the entry loop can pass the second.
+    t.mock.method(performance, 'now', () => real() + 100 * calls++);
+    assert.ok('unread' in look(many));
+});
+
+test('a walk that follows links looks behind a link with a source name, whatever the include', { skip: !POSIX }, () =>
+{
+    const dir = tree(['a.txt']);
+    fs.symlinkSync(put('p/.env'), path.join(dir, 'l.ts'));
+    assert.deepStrictEqual(look(dir, { follow: true, include: ['*.ts'] }), found('l.ts'));
+    assert.deepStrictEqual(look(dir, { include: ['*.ts'] }), CLEAN, 'a walk that follows none opens none');
+});
+
+test('a walk asks the shared credential test by name', () =>
+{
+    assert.deepStrictEqual(look(tree(['web/htpasswd'])), found('htpasswd'));
+});
+
+test('a real path under /private/etc names the same place as /etc', (t) =>
+{
+    const plain = put('p/plain-etc.txt');
+    assert.strictEqual(places.credentialPlace(plain, NEVER), false);
+    t.mock.method(fs.realpathSync, 'native', () => '/private/etc/shadow');
+    assert.strictEqual(places.credentialPlace(plain, NEVER), true);
+});
+
+test('a call with no project takes no scratchpad', (t) =>
+{
+    const scratch = fs.mkdtempSync(path.join(TMP, 'scratch-'));
+    const before = process.env.CLAUDE_PROJECT_DIR;
+    delete process.env.CLAUDE_PROJECT_DIR;
+    t.after(() => { if (before !== undefined) process.env.CLAUDE_PROJECT_DIR = before; });
+    assert.strictEqual(places.scratchRoot({ scratchpad_dir: scratch }), '');
 });
 
 // ---- the scratchpad ---------------------------------------------------------------------------------------------------------------
