@@ -15,7 +15,11 @@ engine-strict=true
 
 Why each line: lifecycle scripts are the worm execution vector; malicious versions are usually pulled within hours, so a 7-day cooldown filters nearly all of them (needs npm >= 11.10.0); a git dependency can ship its own `.npmrc` that swaps the git binary path - code execution even with scripts ignored - so git sources are shut off; `allow-git=none` covers git references only, so a tarball URL (`allow-remote=none`) and a local tarball (`allow-file=none`) are shut off too (npm 12 defaults git and URLs to `none`, not tarball files). `ignore-scripts` still runs your own `npm start`/`test` scripts.
 
-What breaks: a dependency from a tarball URL or a local `file:` tarball no longer installs, one deep in the tree included; `root` in place of `none` keeps the ones your own package.json names. `allow-file` is about tarball files only - a dependency that points to a folder falls under `allow-directory`, which this baseline leaves at its default, and npm's v11 config page says nothing about workspaces.
+What breaks: a dependency from a tarball URL or a local `file:` tarball no longer installs, one deep in the tree included; `root` in place of `none` keeps the ones your own package.json names.
+
+`allow-remote=none` also stops two installs that name no URL, both with `EALLOWREMOTE`: a registry whose tarballs sit on another host or port than the registry itself, and `npm ci` with a lockfile whose `resolved` names another registry host (npm rewrites the public registry's address to yours, so that one passes). `root` does not help there for a dependency of a dependency. Leave the `allow-remote` line out and say why, or fix the lockfile's host.
+
+`allow-file` is about tarball files only - a dependency that points to a folder falls under `allow-directory`, which this baseline leaves at its default, and npm's v11 config page says nothing about workspaces.
 
 Landing the baseline, in order:
 

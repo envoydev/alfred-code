@@ -399,6 +399,10 @@ test('the npm baselines shut tarball urls and local tarballs off', () =>
     assert.match(text, /`npm config get ignore-scripts min-release-age allow-git allow-remote allow-file engine-strict`/);
     assert.match(text, /`ignore-scripts=true`, `min-release-age=7`, `allow-git=none`, `allow-remote=none`, `allow-file=none`, `engine-strict=true` with no/);
     assert.match(text, /a dependency from a tarball URL or a local `file:` tarball no longer installs/);
+    assert.match(text, /a registry whose tarballs sit on another host or port than the registry itself/);
+    assert.match(text, /`npm ci` with a lockfile whose `resolved` names another registry host/);
+    assert.match(text, /`EALLOWREMOTE`/);
+    assert.match(text, /`root` does not help there[^.]*\. Leave the `allow-remote` line out and say why, or fix the lockfile's host/);
     const hub = squash(skill('npm'));
     assert.match(hub, /min-release-age=7 allow-file=none engine-strict=true/);
     assert.match(hub, /a six-line baseline \(`ignore-scripts=true`, `min-release-age=7`, `allow-git=none`, `allow-remote=none`, `allow-file=none`, `engine-strict=true`\)/);
@@ -409,5 +413,4 @@ test('the cross flow puts its mode ask on a standard or cross task alone', () =>
 {
     const text = squash(skill('task-solve-cross'));
     assert.match(text, /When dispatch is available and the size is standard or cross, the scoping verdict IS the mode ask/);
-    assert.match(text, /Delivering a standard or cross verdict and continuing into design/);
-});
+    assert.match(text, /Delivering a standard or cross verdict and continuing into design/);});
