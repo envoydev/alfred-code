@@ -4,6 +4,7 @@ import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { WAIVER_WORDS } from './guard-ungated-commit-consent-constants.mts';
 import { normQuote } from './guard-ungated-commit-consent.mts';
 import { ANSWERED_WORDS, OPTION_NUMBER, QUOTE_MARKS, SHOWN_ANSWER, SHOWN_QUOTE } from './guard-ungated-commit-gate-constants.mts';
+import { openAnswer } from './guard-ungated-commit-free.mts';
 import { refusedSince } from './guard-ungated-commit-newest-word.mts';
 import { pickConsents } from './guard-ungated-commit-pick-route.mts';
 import { prelude } from './guard-ungated-commit-receipts.mts';
@@ -54,10 +55,11 @@ export function answeredWaiver(ctx: UngatedCommitContext, line: string | null | 
 export const labelKey = (label: unknown): string => normQuote(String(label).replace(OPTION_NUMBER, '').replace(QUOTE_MARKS, ''));
 
 // When the latest answer carrying `label` landed - with `own`, only an answer a person gave - or 0 when none carries it.
-export function answeredAt(ctx: UngatedCommitContext, label: unknown, own?: boolean): number {
+// With `gate`, only an answer that may be the word for its act (openAnswer).
+export function answeredAt(ctx: UngatedCommitContext, label: unknown, own?: boolean, gate?: string): number {
   const want = labelKey(label);
   let at = 0;
-  for (const a of transcriptScan(ctx).answers) if (a.ts > at && a.labels.includes(want) && (!own || a.user)) at = a.ts;
+  for (const a of transcriptScan(ctx).answers) if (a.ts > at && (gate ? openAnswer(ctx, a, gate) : a).labels.includes(want) && (!own || a.user)) at = a.ts;
   return at;
 }
 
@@ -75,10 +77,12 @@ export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string
   let byPerson = 0;
   let back = false;
   for (const a of scan.answers) {
-    for (const [question, one] of a.picks || []) {
+    const open = openAnswer(ctx, a, gate).picks || [];
+    for (const pick of a.picks || []) {
+      const [question, one] = pick;
       if (key(one) !== want) continue;
       asked = true;
-      if (!yes(question, one)) continue;
+      if (!open.includes(pick) || !yes(question, one)) continue;
       if (takenBack(scan.answers, question, yes)) back = true;
       else {
         at = Math.max(at, a.ts);

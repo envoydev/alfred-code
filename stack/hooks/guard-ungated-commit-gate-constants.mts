@@ -23,7 +23,7 @@ export const READ_CHUNK = 4 * MB;
 export const LONG_ROW = MB;
 // Each row takes this many places, so a block has a place inside its row.
 export const PLACES_PER_ROW = 1000;
-export const CALL_ROW = /"name"\s*:\s*"(?:Skill|Agent|Task)"/;
+export const CALL_ROW = /"name"\s*:\s*"(?:Skill|Agent|Task|AskUserQuestion)"/;
 export const ASSISTANT_ROW = /"type"\s*:\s*"assistant"/;
 export const PROOF_WORDS = /Findings|Outcome|receipt\.js/;
 export const USER_ROW = /"type"\s*:\s*"user"/;

@@ -108,7 +108,7 @@ export function turnSays(said: string, act: Act, kind: 'typed' | 'notice' | 'rej
   return lifts || goAhead(clauses) ? 'lift' : null;
 }
 
-function asksFor(question: string, acts: readonly Act[]): boolean {
+export function asksFor(question: string, acts: readonly Act[]): boolean {
   const whole = String(question).replace(/\s+/g, ' ');
   // the stack's own push asks that end on no question mark
   if (acts.includes('push') && /\bnot pushed to\b|^You asked for this push\b/i.test(whole)) return true;

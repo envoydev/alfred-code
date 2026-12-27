@@ -34,7 +34,7 @@ function repo(kind: Kind) {
 const REPOS: Record<Kind, ReturnType<typeof repo>> = { small: repo('small'), large: repo('large'), push: repo('push') };
 
 const typed = (content: string, at = '10:00:00') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content } });
-const picked = (question: string, label: string, at = '10:02:00', source = 'user_temporary') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'answered' }] }, ...userPick(source), toolUseResult: { answers: { [question]: label } } });
+const picked = (question: string, label: string, at = '10:02:00', source = 'user_temporary') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'answered' }] }, ...userPick(source), toolUseResult: { questions: [{ question, header: 'Next', options: [{ label }, { label: 'Hold' }] }], answers: { [question]: label } } });
 
 function run(kind: Kind, rows: string[], consent: string, guard = GUARD) {
   const { dir, head } = REPOS[kind];

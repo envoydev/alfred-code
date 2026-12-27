@@ -63,7 +63,7 @@ function pickedNo(question: string, label: string, gate: string | undefined, pic
 // option label it takes that landed after that turn (the controller's ruling: an old 'commit it' never covers a later change).
 // The raw text is split at sentence ends, since normQuote joins the lines of a message into one. `takesExcluded` says
 // whether the commit takes in a path the turn leaves out; the stop hook knows no file set and passes none.
-export function trivialConsent(scan: Scan, takesExcluded: (excluded: string[]) => boolean = () => false) {
+export function trivialConsent(scan: Scan, takesExcluded: (excluded: string[]) => boolean = () => false, open: (a: Answer) => Answer = (a) => a) {
   // a kept row that is no turn (a harness row, the words of a rejected call) is the latest one only where it refuses the commit
   const last = scan.typedRaw.findLast((t) => !t.notice || refusesCommit(t.said ?? t.text));
   if (last) {
@@ -76,9 +76,13 @@ export function trivialConsent(scan: Scan, takesExcluded: (excluded: string[]) =
   const yes = (label: string) => consentIn(label.replace(CURLY_APOSTROPHE, "'"), 'COMMIT-GATE');
   // only a person's answer is their word: a hook's own answer (auto-run's pick) is nobody's consent, as quoteTyped and answeredWaiver already read it (a.user: byUser)
   const refusedAfter = (ts: number) => scan.answers.some((a) => a.user && a.ts > ts && a.picks?.some(([question, label]) => pickedNo(question, label, 'COMMIT-GATE')));
-  return scan.answers.some((a) => a.user && a.ts > since && !refusedAfter(a.ts) && (a.picks
-    ? a.picks.some(([question, label]) => yes(normQuote(label)) && !takenBack(scan.answers, question, (_q, newer) => yes(normQuote(newer))))
-    : a.labels.some(yes)));
+  return scan.answers.some((a) => {
+    if (!a.user || !(a.ts > since) || refusedAfter(a.ts)) return false;
+    const taken = open(a);
+    return taken.picks
+      ? taken.picks.some(([question, label]) => yes(normQuote(label)) && !takenBack(scan.answers, question, (_q, newer) => yes(normQuote(newer))))
+      : taken.labels.some(yes);
+  });
 }
 // The newest answer to a question is the one that stands: a later pick on the same question that is no yes takes the earlier
 // yes back. The newest answer a person gave counts too: a hook's later pick never lifts a person's no.
@@ -155,7 +159,7 @@ export function receiptMayOpen(scan: Scan, takesExcluded: (excluded: string[]) =
 // not start holding large commits)? A large commit has its review, so 'commit' as a noun is blanked in EVERY sentence and
 // only a refusal of the act holds it. A person's later answer that consents is the newer word and lifts both. A harness
 // row's refusal after the newest turn bars too, and never lifts that turn's own bar.
-export function newestTurnBars(scan: Scan, takesExcluded: (excluded: string[]) => boolean, refusals: boolean): boolean {
+export function newestTurnBars(scan: Scan, takesExcluded: (excluded: string[]) => boolean, refusals: boolean, open: (a: Answer) => Answer = (a) => a): boolean {
   const from = scan.typedRaw.findLastIndex((t) => !t.notice);
   return scan.typedRaw.slice(Math.max(from, 0)).some((turn) => {
     const { rest, excluded } = withoutExclusions(turn.said ?? turn.text);
@@ -164,6 +168,6 @@ export function newestTurnBars(scan: Scan, takesExcluded: (excluded: string[]) =
     if (refusals) for (const part of blankNoun(rest).split(SENTENCE_END)) if (!DIDNT_RE.test(normQuote(part).trim().replace(/[.!]+$/, ''))) consentIn(normQuote(part), 'COMMIT-GATE', refusal);
     if (!refusal.refused && !(excluded.length && takesExcluded(excluded))) return false;
     const since = turn.ts || Infinity;
-    return !scan.answers.some((a) => a.user && a.ts > since && a.labels.some((label) => consentIn(label, 'COMMIT-GATE')));
+    return !scan.answers.some((a) => a.user && a.ts > since && open(a).labels.some((label) => consentIn(label, 'COMMIT-GATE')));
   });
 }

@@ -10,7 +10,7 @@
 // model's call or the user's typed command, counts once its result line followed it (the user's 'Fix ALL left gaps',
 // 2026-10-22: a Skill review counted once it launched) - hook-prelude.mts REVIEW_PROOF, in the model's own text or in the
 // report of a seat dispatched after the call (review-code and review-security hand a large change to one).
-import type { RowBlock, TranscriptReading, TranscriptRow } from './guard-ungated-commit-types.mts';
+import type { AskedQuestion, AskInput, RowBlock, TranscriptReading, TranscriptRow } from './guard-ungated-commit-types.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { normQuote } from './guard-ungated-commit-consent.mts';
 import {
@@ -86,6 +86,23 @@ function receiptCommit(command: unknown): boolean {
   return false;
 }
 
+// Each answered question with its header, its option labels and the parts of its answer that are options picked. The
+// questions are read from the result row, else from the call; where neither holds them, every answer reads as typed words.
+function askedOf(reading: TranscriptReading, row: TranscriptRow, answers: Record<string, unknown>): AskedQuestion[] {
+  const id = blocksOf(row).find((block) => block?.type === 'tool_result')?.tool_use_id;
+  const own = row.toolUseResult?.questions;
+  const questions = (Array.isArray(own) ? own : reading.asks.get(String(id)) || []) as Array<AskInput | null>;
+  return Object.entries(answers).map(([question, given]) => {
+    const q = questions.find((one) => one?.question === question);
+    const options = (Array.isArray(q?.options) ? q.options : []).map((o) => String(o?.label ?? ''));
+    const answer = String(given);
+    const offered = new Set(options.map(normQuote));
+    const parts = answer.split(/,\s*/);
+    const picked = offered.has(normQuote(answer)) ? [answer, ...parts] : q?.multiSelect ? parts.filter((part) => offered.has(normQuote(part))) : [];
+    return { question, header: String(q?.header ?? ''), options, answer, picked };
+  });
+}
+
 // The model's calls and result lines, and the answers of an ask.
 function readCallsAndAnswers(ctx: UngatedCommitContext, reading: TranscriptReading, line: string, at: number): void {
   const row = parsedRow(line);
@@ -95,7 +112,7 @@ function readCallsAndAnswers(ctx: UngatedCommitContext, reading: TranscriptReadi
   const picks: Array<[string, string]> = [];
   for (const [question, answer] of Object.entries(answers)) for (const one of [answer, ...String(answer).split(/,\s*/)]) if (normQuote(one)) picks.push([question, String(one)]);
   if (!picks.length) return;
-  ctx._scan.answers.push({ at, ts: tsOfRow(row), labels: picks.map(([, one]) => normQuote(one)), picks, text: Object.values(answers).map(String).join(', '),
+  ctx._scan.answers.push({ at, ts: tsOfRow(row), labels: picks.map(([, one]) => normQuote(one)), picks, asked: askedOf(reading, row, answers), text: Object.values(answers).map(String).join(', '),
     user: (() => { try { return prelude().byUser(row) === true; } catch { return false; } })(),   // D25: who gave it
     hook: (() => { try { return prelude().answerSource(row).startsWith('hook'); } catch { return false; } })() });
 }
@@ -108,6 +125,7 @@ function readBlock(ctx: UngatedCommitContext, reading: TranscriptReading, row: T
   const isSkill = block.name === 'Skill';
   const isSeat = SEAT_TOOL.test(String(block.name));
   const ts = tsOfRow(row);
+  if (block.name === 'AskUserQuestion' && id && Array.isArray(input.questions)) reading.asks.set(id, input.questions);
   if ((block.name === 'Bash' || block.name === 'PowerShell') && id && receiptCommit(input.command)) reading.receiptPending.set(id, { at, ts, cmd: String(input.command) });
   if (isSeat && id) reading.agentAt.set(id, at);
   const named = isSkill ? String(input.skill || input.command || '') : isSeat ? String(input.subagent_type || '') : '';
