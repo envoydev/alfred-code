@@ -8,7 +8,7 @@ import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { spawnCommand } from '../scripts/install/runtime.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { outsideRead, programOutside, readCtx } from '../stack/hooks/away-acts-reads.mts';
-import { toolsUntil } from '../stack/hooks/away-acts-tools.mts';
+import { saidNo, toolsUntil } from '../stack/hooks/away-acts-tools.mts';
 import type { AwayVerdict } from '../stack/hooks/away-acts-types.mts';
 import { redactedHead } from '../stack/hooks/hook-prelude-host.mts';
 import { actOf, redactShapes } from '../stack/hooks/hook-prelude.mts';
@@ -98,7 +98,7 @@ test('plain readers outside pass', POSIX, () =>
         'cat {O}/a.txt', 'head -5 {O}/a.txt | cut -c1-80 | sort', "grep -rn --include='*.ts' x {O}/src", 'grep -B2 -A10 x {O}/a.ts',
         'cd {O} && git log --oneline -5; date; docker ps',
         'git -C {O} show HEAD:src/a.ts', 'git -C {O} diff --stat', "sed -n '1,20p' {O}/a.ts", "sed 's/a/b/g' {O}/a.ts",
-        'for f in {O}/*.md; do cat "$f"; done', 'cat {O}/a.txt > /dev/null', 'cat {O}/a.txt > {S}/a.txt', 'cp {O}/a.txt {S}/', 'cp -r {O}/src {S}/src',
+        'for f in {O}/*.md; do cat "$f"; done', 'cat {O}/a.txt > /dev/null', 'cat {O}/a.txt > {S}/a.txt', 'cp {O}/a.txt {S}/',
         'ls -la ~/.ssh', 'stat ~/.netrc', "find ~ -maxdepth 1 -name '.a*'", 'cat "{O}/my file.txt"', `cat "{O}/it's.txt"`,
         '/usr/bin/grep -n x {O}/a.ts', 'cat {O}/a.txt | /usr/bin/sort -r', 'cat {O}/a.txt; LC_ALL=C sort {O}/a.txt',
         'cut -c1-9 {O}/a.txt', 'cd {O} && sort a.txt', 'sort - {O}/b.txt','uniq {O}/a.txt', 'nl -ba {O}/a.txt', 'column -t {O}/a.txt', 'cp {O}/a.txt {S}/y && cat {S}/y',
@@ -106,7 +106,7 @@ test('plain readers outside pass', POSIX, () =>
         `ls "$HOME/w/other-app"`, 'cd {O}; ls "$PWD"', 'cat {O}/a.txt; conv -subj /CN=x -out {S}/k',
         'V=$(cat {O}/a.txt); echo "$V"', "L='{O} /etc'; ls $L", 'for f in {O}/a.txt; do head -1 $f; done; for f in {O}/a.ts; do head -1 $f; done',
         'cd {O}; for d in *; do ls "$d"; done', 'cd {O}; [ -f a.txt ] && stat a.txt', 'X=$(cat {O}/list); cd {O}; [ "$X" = a ] && ls',
-        "find {O} -name '*.log' | while read -r f; do tail -1 \"$f\"; done", 'F=$(cat {O}/list); echo "$F"', 'cp -R {K}/src {S}/c1',
+        "find {O} -name '*.log' | while read -r f; do tail -1 \"$f\"; done", 'F=$(cat {O}/list); echo "$F"',
         'cd {O}; grep x *', 'git -C {O} show HEAD', 'git -C {O} log -p -2', 'cd {O}; wc -l a.txt',
     ], 'pass');
 });
@@ -114,8 +114,8 @@ test('plain readers outside pass', POSIX, () =>
 test('a walk over a credential place, a program on outside files and a glob that can be a flag get a way', POSIX, () =>
 {
     table([
-        'grep -rn token ~/.config', 'cp -r ~/.config {S}/c3', 'grep -rn PASSWORD {E}', 'diff -r {E} {S}/o', "grep -r --include='.env*' x {E}",
-        'cp -r {K}/src {S}/c4', 'diff -r {K} {S}/o', 'diff {O} {E}',
+        'grep -rn token ~/.config', 'grep -rn PASSWORD {E}', 'diff -r {E} {S}/o', "grep -r --include='.env*' x {E}",
+        'diff -r {K} {S}/o', 'diff {O} {E}',
         "find {E} -name '.env' | while read -r f; do tail -1 \"$f\"; done", 'find {E} | while read -r f; do tail -1 "$f"; done',
         "python3 -c 'print(open(\"{O}/a.txt\").read())'", 'conv {O}/a.png --out {S}/a.png', 'node x.js {O}/data.json', 'node x.js {O}/a.txt',
         'cd {F}; grep x *', 'cd {F}; cat *', 'cd {F}; for d in *; do head -1 "$d"; done',
@@ -184,6 +184,69 @@ test('past content copied in from outside only readers follow, and nothing reads
         'cat {O}/a.txt > {S}/x && cat {S}/x > ./in.txt', 'X=$(cat {S}/l); printf "$X" \'a[$(id)]\' y',
     ], 'stop');
     table(['cp {O}/a.txt {S}/z1 && cat {S}/z1 | head -1', 'cat {O}/a.txt > {S}/z2; wc -l {S}/z2 {O}/a.txt'], 'pass');
+});
+
+test('a copy of a folder stops, whichever way it is asked, and a copy of one file passes', POSIX, () =>
+{
+    table([
+        'cp -r {O}/src {S}/r1', 'cp -R {O}/src {S}/r2', 'cp -a {O}/src {S}/r3', 'cp -Rp {O}/src {S}/r4', 'cp -rf {O}/src {S}/r5',
+        'cp --recursive {O}/src {S}/r6', 'cp --archive {O}/src {S}/r7', 'cp -R {K}/src {S}/r8', 'cp -r ~/.config {S}/r9', 'cp -a {O}/a.txt {S}/r10',
+    ], 'stop');
+    table(['cp {O}/a.txt {S}/f1', 'cp -p {O}/a.txt {S}/f2'], 'pass');
+});
+
+test('a data file outside stops for every reader, and so does a walk of a folder that holds one', POSIX, () =>
+{
+    const D = path.join(home, 'w', 'data-app');
+    for (const name of ['rows.csv', 'dump.SQL', 'in/rows.jsonl', 'code/a.ts', 'note.txt']) put(path.join(D, name));
+    fs.symlinkSync(path.join(D, 'rows.csv'), path.join(D, 'code', 'b.txt'));
+    put(path.join(P, 'own.csv'));
+    put(path.join(S, 'mine.csv'));
+    const at = (command: string): string => command.replaceAll('{D}', D);
+    for (const command of [
+        'cat {D}/rows.csv', 'head -5 {D}/dump.SQL', 'cp {D}/rows.csv {S}/c.csv', 'cp {D}/rows.csv {S}/c.txt', 'cat < {D}/rows.csv', 'grep x {D}/rows.csv',
+        'tail -1 {D}/code/b.txt', 'cat {D}/*', 'grep -r x {D}', 'grep -r x {D}/in', "grep -r --include='*.sql' x {D}", 'diff -r {D}/in {S}/o',
+        'find {D} | while read -r f; do cat "$f"; done',
+    ]) assert.strictEqual(sh(at(command)).answer, 'stop', command);
+    for (const input of [{ path: D, pattern: 'x' }, { path: path.join(D, 'rows.csv'), pattern: 'x' }, { path: D, pattern: 'x', glob: '*.sql' }])
+        assert.strictEqual(tool('Grep', input).answer, 'stop', JSON.stringify(input));
+    assert.strictEqual(tool('Read', { file_path: path.join(D, 'rows.csv') }).answer, 'stop');
+    // The project's own, the scratchpad's and a file of no data kind are as they were.
+    for (const command of ['cat {D}/note.txt', 'cat {D}/code/a.ts', 'ls -la {D}', "find {D} -name '*.csv'", `cat {O}/a.txt ${P}/own.csv`, 'cat {O}/a.txt {S}/mine.csv'])
+        assert.strictEqual(sh(at(command)).answer, 'pass', command);
+    assert.strictEqual(tool('Grep', { path: D, pattern: 'x', glob: '*.ts' }).answer, 'pass');
+});
+
+test('a folder one cannot enter is no folder for a `cd`', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'modes' }, () =>
+{
+    const shut = path.join(O, 'shut');
+    fs.mkdirSync(shut);
+    assert.strictEqual(sh('cd {O}/shut && ls').answer, 'pass');
+    fs.chmodSync(shut, 0o600);
+    try { table(['cd {O}/shut; cat a.txt', 'cd {O}/shut && ls'], 'stop'); }
+    finally { fs.chmodSync(shut, 0o700); }
+});
+
+test('a value from a glob stands as one word only between quotes, where a name holds a blank', POSIX, () =>
+{
+    const B = path.join(home, 'w', 'blank-app');
+    for (const name of ['a b.txt', 'c.txt']) put(path.join(B, name));
+    put(path.join(B, 'plain', 'c.txt'));
+    const at = (command: string): string => command.replaceAll('{B}', B);
+    for (const command of ['for f in {B}/*; do cat "$f"; done', 'for f in {B}/plain/*; do cat $f; done', 'cd {B}/plain; for f in *; do cat $f; done',
+        'find {O} -name x | while read -r f; do cat "$f"; done'])
+        assert.strictEqual(sh(at(command)).answer, 'pass', command);
+    for (const command of ['for f in {B}/*; do cat $f; done', 'cd {B}; for f in *; do cat $f; done', 'find {O} -name x | while read -r f; do cat $f; done'])
+        assert.strictEqual(sh(at(command)).answer, 'stop', command);
+});
+
+test('git that gives no answer about a word is not git saying it is no revision', POSIX, () =>
+{
+    const failing = (status: number | null) => ({ left: () => 1000, git: (): string => { throw Object.assign(new Error('git'), { status }); } });
+    assert.strictEqual(saidNo(Object.assign(new Error('git'), { status: 1 })), true);
+    for (const status of [128, 129, null]) assert.throws(() => saidNo(Object.assign(new Error('git'), { status })), String(status));
+    for (const status of [128, null]) assert.strictEqual(outsideRead('Bash', { command: fill('git -C {O} diff a.txt') }, P, ctxOf(), failing(status)).answer, 'stop', String(status));
+    assert.throws(() => toolsUntil(performance.now() + 3000).git(O, ['rev-parse', '--verify', '--quiet', 'none^{commit}']), (error: { status?: number }) => error.status === 1);
 });
 
 // Each pair of the second review: two steps, each harmless alone, that do together what neither may.

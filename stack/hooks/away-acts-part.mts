@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gitRead } from './away-acts-git.mts';
 import { absOf, fillsOf, globbed, isDir, landsIn, under, type Fill } from './away-acts-lands.mts';
-import { credentialPlace, lookThrough } from './away-acts-places.mts';
+import { credentialPlace, dataNamed, lookThrough } from './away-acts-places.mts';
 import {
-    CONTENT_READERS, COPY_FLAGS, COPY_FOLLOWS, COPY_RECURSES, DIFF_WALK_CLUSTER, EXEC_GREP_FLAGS, FIND_BARE,FIND_NAME_FLAG, FIND_PRINTS, FIND_VALUE, FIND_WIDENS,
+    CONTENT_READERS, COPY_FLAGS, COPY_RECURSES,DIFF_WALK_CLUSTER, EXEC_GREP_FLAGS, FIND_BARE,FIND_NAME_FLAG, FIND_PRINTS, FIND_VALUE, FIND_WIDENS,
     FLAGS_FREE, GREP_GLUED, GREP_WALK_CLUSTER, GREP_WALK_LONG, LIST_READERS, PIPE_OK, READ_FLAGS, SED_FLAGS, SED_STEP, STREAMS, SYSTEM_DIRS, TEST_SIGNS,
     WAY_DASH, WAY_FOLDER, WAY_LOOK, wayEntry,
 } from './away-acts-reads-constants.mts';
@@ -30,10 +30,18 @@ const holdsHome = (dir: string, home: string): boolean =>
     catch { return true; }
 };
 
+// A data file outside the project and the scratchpad, by the typed name or the real one.
+export function outsideData(file: string, ctx: ReadCtx, at = file): boolean
+{
+    try { return ctx.outside(at) && (dataNamed(file) || dataNamed(fs.existsSync(at) ? real(at) : at)); }
+    catch { return true; }
+}
+
 export function folderWalk(dir: string, walk: WalkFilter, ctx: ReadCtx, tools: AwayTools): Judged
 {
     if (holdsHome(dir, ctx.home)) return { way: WAY_FOLDER };
-    const look = lookThrough(dir, walk, tools);
+    const look = lookThrough(dir, walk, tools, (typed, at) => outsideData(typed, ctx, at));
+    if ('data' in look) return 'other';
     if ('found' in look) return { way: wayEntry(look.found) };
     return 'unread' in look ? { way: WAY_LOOK } : 'plain';
 }
@@ -51,12 +59,11 @@ function content(file: string, walk: WalkFilter | null, judge: Judge): Judged
     {
         if (fill.kind === 'move') return 'other';
         if (fill.kind === 'redirect') return 'plain';
-        const source = `${fill.src}${path.resolve(file).slice(fill.dest.length)}`;
-        // A recursive copy keeps its links, so what the copy holds is what the source holds with each link followed.
-        const seen = isDir(fill.src as string) ? folderWalk(fill.src as string, WHOLE, ctx, tools) : 'plain';
-        return seen !== 'plain' ? seen : content(source, walk, { ...judge, fills: [] });
+        // What a copy put there is what its source holds.
+        return content(`${fill.src}${path.resolve(file).slice(fill.dest.length)}`, walk, { ...judge, fills: [] });
     }
     if (credentialPlace(file, ctx.shared)) return 'other';
+    if (!isDir(file) && outsideData(file, ctx)) return 'other';
     return isDir(file) ? folderWalk(file, walk ?? WHOLE, ctx, tools) : 'plain';
 }
 
@@ -249,19 +256,15 @@ function copy(judge: Judge, before: readonly Part[]): Judged
     const { part, ctx } = judge;
     const words = split(part.argv, (word) => (COPY_FLAGS.test(word) ? 1 : 0));
     if (!words || words.operands.length < 2) return 'other';
-    const letters = words.flags.map(([word]) => word).join('');
-    const recursive = COPY_RECURSES.test(letters);
-    const walk: WalkFilter | null = recursive ? { include: [], exclude: [], excludeDir: [], follow: COPY_FOLLOWS.test(letters) } : null;
+    // A recursive copy brings in every link under its source, and nothing reads them before the next command does.
+    if (words.flags.some(([word]) => COPY_RECURSES.test(word))) return 'other';
     const dest = absOf(words.operands[words.operands.length - 1] as string, part.cwd);
     const into = isDir(dest);
     return worst(words.operands.slice(0, -1).flatMap((word) => globbed(word, part.cwd, judge.tools.left) ?? [UNREAD]).map((source): Judged =>
     {
-        if (source === UNREAD || (isDir(source) && !recursive)) return 'other';
-        const lands = into ? path.join(dest, path.basename(source)) : dest;
-        // Into a folder that is there, a recursive copy writes over whatever each name under it already is.
-        if (isDir(source) && fs.existsSync(lands)) return 'other';
-        if (!landsIn(lands, before, ctx)) return 'other';
-        return content(source, walk, judge);
+        if (source === UNREAD || isDir(source)) return 'other';
+        if (!landsIn(into ? path.join(dest, path.basename(source)) : dest, before, ctx)) return 'other';
+        return content(source, null, judge);
     }));
 }
 

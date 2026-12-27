@@ -2131,6 +2131,10 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     2026-12-28, found control flow, order and globs carrying acts past a judge that read each one). Content copied in holds
     every other command of the call to the readers, whatever their order. A judged discard in a scratch clone still runs that
     clone's own hooks, and a judged `git diff` or `log -p` can start the other repository's filters: named limits.
+    A third review (2026-12-28) took parts out: a copy of a folder stops (it brings links in unread), no data file of the
+    project that the data guard asks about passes (its count knows four shapes, so it cannot say a file holds no personal
+    data), and a file of a `DATA_EXTS` kind outside stops, as does a walk that would open one. LIMIT: the judge reads one
+    call. A file copied into the scratchpad in one call and run in the next passes, as it does with the mode off.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;

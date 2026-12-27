@@ -1,13 +1,13 @@
-// The data-file, query and scratch-discard rows of the away judge: each row that passes stands beside the one that stops.
+// The query and scratch-discard rows of the away judge: each row that passes stands beside the one that stops.
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test, { after, mock } from 'node:test';
+import test, { after } from 'node:test';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { spawnCommand } from '../scripts/install/runtime.mts';
 import { realLong } from '../scripts/test-paths.mts';
-import { dataFile, discardsRead, queryWay, scratchDiscard } from '../stack/hooks/away-acts-files.mts';
+import { discardsRead,queryWay, scratchDiscard } from '../stack/hooks/away-acts-files.mts';
 import { toolsUntil } from '../stack/hooks/away-acts-tools.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -64,47 +64,6 @@ const table = (rows: (string | [string, number])[], answer: 'pass' | 'stop'): vo
     assert.deepStrictEqual(off.map(([command]) => command), []);
 };
 
-// Made-up addresses on a domain that is not reserved.
-const people = (n: number): string => Array.from({ length: n }, (_v, i) => `person${i}@madeup-corp.com`).join('\n');
-const numbers = (bytes: number): string => `[${'12, '.repeat(Math.ceil(bytes / 4))}1]`;
-const data = (file: string, asked: { offset?: number; limit?: number } = {}): string => dataFile(file, asked, tools()).answer;
-
-test('a data file passes where it holds no personal data', () =>
-{
-    assert.strictEqual(data(put(path.join(P, 'n.json'), numbers(200 * 1024))), 'pass');
-    assert.strictEqual(data(put(path.join(P, 'late.json'), `${numbers(200 * 1024)}\n${people(30)}`)), 'stop');
-    assert.strictEqual(data(put(path.join(P, 'dump.sql'), 'select 1;\n')), 'pass');
-    assert.strictEqual(data(put(path.join(P, 'x.dump.sql'), people(30))), 'stop');
-    assert.strictEqual(data(put(path.join(P, 'part-1.jsonl'), `${'{"a":1}\n'.repeat(40_000)}${people(30)}`)), 'stop');
-    assert.strictEqual(data(put(path.join(P, 'n19.csv'), people(19))), 'pass');
-    assert.strictEqual(data(put(path.join(P, 'n20.csv'), people(20))), 'stop');
-});
-
-test('over 5 MB it gets a way, or the asked lines are judged', () =>
-{
-    const clean = put(path.join(P, 'big.json'), '{"a": 1}\n'.repeat(700_000));
-    const way = dataFile(clean, {}, tools());
-    assert.ok(way.answer === 'way' && /offset and limit/.test(way.way), JSON.stringify(way));
-    assert.strictEqual(data(clean, { offset: 1, limit: 80 }), 'pass');
-    const dirty = put(path.join(P, 'big-people.json'), `${people(30)}\n${'{"a": 1}\n'.repeat(700_000)}`);
-    assert.strictEqual(data(dirty, { offset: 1, limit: 80 }), 'stop');
-    assert.strictEqual(data(dirty, { offset: 100, limit: 80 }), 'pass');
-    assert.strictEqual(data(dirty, { limit: 80 }), 'stop');
-    assert.strictEqual(data(put(path.join(P, 'one-line.json'), numbers(6 * 1024 * 1024)), { offset: 1, limit: 80 }), 'stop');
-    for (const asked of [{ offset: -5, limit: 80 }, { offset: 1, limit: 0 }]) assert.strictEqual(data(clean, asked), 'stop', JSON.stringify(asked));
-});
-
-test('a file that cannot be judged stops', () =>
-{
-    assert.strictEqual(data(put(path.join(P, 'nul.csv'), 'a\0b')), 'stop');
-    assert.strictEqual(data(path.join(P, 'none.csv')), 'stop');
-    assert.strictEqual(data(P), 'stop');
-    const shrinks = put(path.join(P, 'shrinks.csv'), 'a,b\n');
-    const spy = mock.method(fs, 'readSync', () => 0);
-    try { assert.strictEqual(data(shrinks), 'stop'); }
-    finally { spy.mock.restore(); }
-});
-
 test('a query gets a way that names what to take out', () =>
 {
     const way = queryWay(['applyDiscount', 'src/pricing.js']);
@@ -152,6 +111,36 @@ test('a discard that reaches past the scratchpad, moves a ref or is not read in 
         'mkdir -p {S}/n && cd {S}/n && git clean -fd', 'git -C {S}/link/.. clean -fd',
     ], 'stop');
     table([['git -C {COPY} clean -fd; git clean -fd', 2], ['git -C {COPY} clean -fd', 2]], 'stop');
+});
+
+test('a discard in a copy with a submodule, or one set to recurse into them, stops', POSIX, () =>
+{
+    const clone = (name: string): string => { git(S, 'clone', '-q', P, name); put(path.join(S, name, 'a.txt'), 'changed\n'); return path.join(S, name); };
+    const run = (dir: string): string => discard(`git -C ${dir} checkout -- a.txt`);
+    for (const [i, value] of ['true', 'yes', '1', 'on'].entries())
+    {
+        const dir = clone(`rec-${i}`);
+        git(dir, 'config', 'submodule.recurse', value);
+        assert.strictEqual(run(dir), 'stop', value);
+        assert.strictEqual(discard(`git -C ${dir} clean -fd`), 'stop', value);
+    }
+    for (const [i, value] of ['false', 'no', '0', 'off'].entries())
+    {
+        const dir = clone(`flat-${i}`);
+        git(dir, 'config', 'submodule.recurse', value);
+        assert.strictEqual(run(dir), 'pass', value);
+    }
+    const bare = clone('rec-bare');
+    fs.appendFileSync(path.join(bare, '.git', 'config'), '[submodule]\n\trecurse\n');
+    const bad = clone('rec-bad');
+    git(bad, 'config', 'submodule.recurse', 'perhaps');
+    const included = clone('rec-included');
+    put(path.join(S, 'more.cfg'), '[submodule]\n\trecurse = true\n');
+    git(included, 'config', 'include.path', path.join(S, 'more.cfg'));
+    const linked = clone('gitlink');
+    const head = String(spawnCommand('git', ['rev-parse', 'HEAD'], { cwd: linked, encoding: 'utf8' }).stdout).trim();
+    git(linked, 'update-index', '--add', '--cacheinfo', `160000,${head},sub`);
+    for (const dir of [bare, bad, included, linked]) assert.strictEqual(run(dir), 'stop', path.basename(dir));
 });
 
 test('the hook\'s own GIT_DIR stops a discard and its editor does not', POSIX, () =>

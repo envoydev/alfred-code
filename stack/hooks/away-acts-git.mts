@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { absOf } from './away-acts-lands.mts';
 import { namedPlace } from './away-acts-places.mts';
+import { saidNo } from './away-acts-tools.mts';
 import {
     GIT_FORMAT_FLAG, GIT_FORMAT_VALUE, GIT_NAMES_ONLY_FLAG, GIT_NAMES_PLUMBING, GIT_OUTSIDE, GIT_PATCH_FLAG, GIT_QUIET, GIT_QUIET_VERB, GIT_SIGNATURE,
     GIT_VERB_FLAGS, WAY_PATCH,
@@ -47,7 +48,7 @@ function fileNotRef(word: string, dir: string, tools: AwayTools): boolean
     try { if (word.includes(':') || !fs.lstatSync(absOf(word, dir)).isFile()) return false; }
     catch { return false; }
     try { tools.git(dir, [...GIT_QUIET, 'rev-parse', '--verify', '--quiet', '--end-of-options', word]); return false; }
-    catch { return true; }
+    catch (error) { return saidNo(error); }
 }
 
 // Each filter the repository's config names, emptied. git compares a file by its content where the file is as new as the index,

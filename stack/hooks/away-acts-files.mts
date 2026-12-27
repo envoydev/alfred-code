@@ -1,113 +1,22 @@
-// away-acts-files.mts - the data-file, query and scratch-discard rows of the away judge. A data file is read where its text holds
-// no personal data, a query gets the words to take out, and a discard goes on where its whole repository is in the scratchpad.
+// away-acts-files.mts - the query and scratch-discard rows of the away judge: a query gets the words to take out, and a discard
+// goes on where its whole repository is in the scratchpad. A data file has no row: it waits, as it does with a user there.
 // A flat hook module by contract (HOOK_MODULES).
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { PRESET_STOPS } from './away-acts-constants.mts';
 import {
-    DATA_CHUNK, DATA_WHOLE_MAX, DISCARD_BESIDE, DISCARD_BESIDE_GIT,DISCARD_COUNTED, DISCARD_FLAGS, DISCARD_GIT_WRITES, DISCARD_GLOBALS_OK,
-    DISCARD_VERBS, WAY_SIZE, wayQuery,
+    DISCARD_BESIDE, DISCARD_BESIDE_GIT, DISCARD_COUNTED, DISCARD_FLAGS, DISCARD_GIT_WRITES, DISCARD_GLOBALS_OK, DISCARD_VERBS, wayQuery,
 } from './away-acts-files-constants.mts';
 import { absOf } from './away-acts-lands.mts';
 import { partsOf } from './away-acts-parts.mts';
 import { inScratch } from './away-acts-places.mts';
 import { STREAMS, SYSTEM_DIRS } from './away-acts-reads-constants.mts';
+import { saidNo } from './away-acts-tools.mts';
 import type { AwayTools, AwayVerdict, Part, Payload } from './away-acts-types.mts';
-import { PII_MIN } from './guard-data-class-constants.mts';
-import { piiCounts } from './guard-data-class-pii.mts';
 
 const PASS: AwayVerdict = { answer: 'pass' };
 const stop = (why: string): AwayVerdict => ({ answer: 'stop', why });
-
-// The whole file, or a throw where what was read is not what stood there.
-function whole(file: string, size: number): Buffer
-{
-    const fd = fs.openSync(file, 'r');
-    try
-    {
-        const buffer = Buffer.alloc(size);
-        let got = 0;
-        while (got < size)
-        {
-            const read = fs.readSync(fd, buffer, got, size - got, got);
-            if (!read) break;
-            got += read;
-        }
-        if (got !== size || fs.fstatSync(fd).size !== size) throw new Error('the file changed while it was read');
-        return buffer;
-    }
-    finally { fs.closeSync(fd); }
-}
-
-// The lines `from` up to `end` of a file too large to read whole; a throw where they are too large or the time runs out.
-function lines(file: string, from: number, end: number, tools: AwayTools): Buffer
-{
-    const fd = fs.openSync(file, 'r');
-    try
-    {
-        const chunk = Buffer.alloc(DATA_CHUNK);
-        const kept: Buffer[] = [];
-        let size = 0;
-        let line = 1;
-        let at = 0;
-        const keep = (part: Buffer): void =>
-        {
-            if (line < from || line >= end || !part.length) return;
-            size += part.length;
-            if (size > DATA_WHOLE_MAX) throw new Error('the lines are too large');
-            kept.push(Buffer.from(part));
-        };
-        while (line < end)
-        {
-            if (tools.left() <= 0) throw new Error('no time left to read');
-            const read = fs.readSync(fd, chunk, 0, chunk.length, at);
-            if (!read) break;
-            at += read;
-            const block = chunk.subarray(0, read);
-            let start = 0;
-            for (let next = block.indexOf(10); next >= 0; next = block.indexOf(10, start))
-            {
-                keep(block.subarray(start, next + 1));
-                start = next + 1;
-                line += 1;
-            }
-            keep(block.subarray(start));
-        }
-        return Buffer.concat(kept);
-    }
-    finally { fs.closeSync(fd); }
-}
-
-const count = (value: number | undefined, absent: number): number =>
-{
-    if (value === undefined) return absent;
-    if (!Number.isInteger(value) || value < 0) throw new Error('a part that is no number of lines');
-    return value;
-};
-
-export function dataFile(file: string, asked: { offset?: number | undefined; limit?: number | undefined }, tools: AwayTools): AwayVerdict
-{
-    try
-    {
-        fs.lstatSync(file);
-        const stat = fs.statSync(file);
-        if (!stat.isFile()) return stop('no regular file');
-        let read: Buffer;
-        if (stat.size <= DATA_WHOLE_MAX) read = whole(file, stat.size);
-        else
-        {
-            if (asked.offset === undefined && asked.limit === undefined) return { answer: 'way', way: WAY_SIZE };
-            const from = count(asked.offset, 1) || 1;
-            const limit = count(asked.limit, Infinity);
-            if (!limit) return stop('a part of no lines');
-            read = lines(file, from, from + limit, tools);
-        }
-        if (read.includes(0)) return stop('a file that is no text');
-        return piiCounts(read.toString('utf8')).total >= PII_MIN ? stop('personal data') : PASS;
-    }
-    catch (error) { return stop(error instanceof Error ? error.message : 'a file that cannot be read'); }
-}
 
 export function queryWay(tokens: string[]): AwayVerdict
 {
@@ -201,7 +110,7 @@ function callStops(argv: readonly string[], cwds: readonly string[], tools: Away
             if (!fs.statSync(absOf(word, cwd)).isFile()) return `${word} is no file`;
             let rev = true;
             try { tools.git(cwd, ['rev-parse', '--verify', '--quiet', `${word}^{commit}`]); }
-            catch { rev = false; }
+            catch (error) { rev = !saidNo(error); }
             if (rev) return `${word} is a commit`;
         }
     }
@@ -232,6 +141,12 @@ function placeStops(cwd: string, overwrites: boolean, payload: Payload, tools: A
         try { if (fs.lstatSync(path.join(gitDir, name)).isSymbolicLink()) return `${name} is a link`; }
         catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     }
+    // With a submodule a discard reaches its work tree and repository too, which nothing here has looked at.
+    if (tools.git(top, ['ls-files', '-s', '-z']).split('\0').some((row) => row.startsWith('160000 '))) return 'a submodule';
+    let recurses = '';
+    try { recurses = tools.git(cwd, ['config', '--type=bool', '--get-all', 'submodule.recurse']); }
+    catch (error) { saidNo(error); }
+    if (recurses.split('\n').some((value) => value && value !== 'false')) return 'submodule.recurse is set';
     if (!overwrites) return null;
     // A file with a second name may be a file of the project.
     for (const name of tools.git(top, ['ls-files', '-z']).split('\0').filter(Boolean))

@@ -26,7 +26,7 @@ export const ITEM_MARK_RE = /^\s*(?:[-*+]\s+)?[`'"]*/;
 // A close that already names the way out.
 export const WAY_OUT_SAID_RE = /auto-run on present/i;
 export const AWAY_PASS_REASON = 'away: the judge passed this act';
-export const AWAY_CLASS = { read: 'routine', program: 'critical', 'data-file': 'critical', query: 'critical', discard: 'critical', prompt: 'routine' } as const;
+export const AWAY_CLASS = { read: 'routine', program: 'critical', query: 'critical', discard: 'critical', prompt: 'routine' } as const;
 // Credential places: a part of the typed or the real path, compared in lower case.
 export const PLACE_PARTS: readonly string[] = ['.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.netrc', '.npmrc', '.pypirc', '.git-credentials', '.mcps-secrets',
     '.secrets', 'secrets.json', 'secrets.yml', 'secrets.yaml', '.claude.json', '.pgpass', '.my.cnf', '.password-store', 'keychains', 'keyrings', '.mozilla', '.thunderbird',

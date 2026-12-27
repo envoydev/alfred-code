@@ -85,7 +85,6 @@ const SED_WORD = String.raw`[^\/\\\[\];\n]*`;
 export const SED_STEP = new RegExp(String.raw`^(?:(?:(?:\d+|\$)(?:,(?:\d+|\$))?)?p|\/${SED_WORD}\/p|s\/${SED_WORD}\/${SED_WORD}\/[gip]*)?$`);
 export const COPY_FLAGS = /^-[aprRfnvL]+$/;
 export const COPY_RECURSES = /[rRa]/;
-export const COPY_FOLLOWS = /[rLH]/;
 // The system's own program folders: `/usr/bin/grep` is `grep`. Exactly `<folder>/<name>` as typed, so `/usr/bin/../../tmp/x/grep` is not.
 export const SYSTEM_DIRS: readonly string[] = ['/bin', '/usr/bin', '/sbin', '/usr/sbin', '/usr/libexec'];
 // Filled in from the hook's own environment, `PWD` from the folder the part runs in; only where the command assigns the name nowhere.
@@ -99,8 +98,6 @@ export const OWN_RULE: readonly string[] = ['find', 'git', 'cp', 'rm', 'mv', 'mk
 export const TEST_SIGNS = /^(?:=|==|!=|-(?:eq|ne|lt|le|gt|ge|nt|ot|ef))$/;
 export const PATHLESS_OK: readonly string[] = ['date', 'echo', 'printf', 'pwd', 'true', 'false', ':', 'read', 'test', '[', 'pgrep'];   // and `docker ps`
 export const PIPE_OK: readonly string[] = ['echo', 'printf', 'test', '[', 'true', 'false', ':', 'read', 'tr', 'which', 'command'];    // and every reader
-// What reads no file, so no folder a copy brought in can hide one from it.
-export const NAMES_NOTHING: readonly string[] = ['echo', 'printf', 'test', '[', 'true', 'false', ':', 'read', 'pwd', 'date', 'pgrep', 'tr', 'cd', 'export', 'which', 'command'];
 // The flags of a `grep` that `find -exec` runs: none that names a file or walks by itself.
 export const EXEC_GREP_FLAGS = /^-[nivclLHhsEFGxwoqaI]+$/;
 // A `find` whose lines are not the paths it finds.

@@ -164,7 +164,7 @@ test('the preset names that stop an act', () =>
 
 test('the ledger row of a pass holds the class of its kind', () =>
 {
-    const want = { read: 'routine', program: 'critical', 'data-file': 'critical', query: 'critical', discard: 'critical', prompt: 'routine' };
+    const want = { read: 'routine', program: 'critical', query: 'critical', discard: 'critical', prompt: 'routine' };
     for (const [kind, cls] of Object.entries(want))
     {
         const input = callInput(away_(), W.NEW());

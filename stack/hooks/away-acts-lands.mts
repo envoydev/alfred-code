@@ -32,7 +32,17 @@ export function globMatches(pattern: string, name: string): boolean
 }
 // A word as the path it names from a folder. It is not normalised: the system follows a `..` after a link, and so does the real path.
 export const absOf = (word: string, cwd: string): string => (path.isAbsolute(word) ? word : `${cwd}/${word}`);
-export const isDir = (file: string): boolean => { try { return fs.statSync(file).isDirectory(); } catch { return false; } };
+// A folder one cannot enter is no folder: a `cd` to it fails, and what stands after it runs where the shell was.
+export const isDir = (file: string): boolean =>
+{
+    try
+    {
+        if (!fs.statSync(file).isDirectory()) return false;
+        fs.accessSync(file, fs.constants.X_OK);
+        return true;
+    }
+    catch { return false; }
+};
 export const under = (file: string, folder: string): boolean => file === folder || file.startsWith(folder.endsWith(path.sep) ? folder : `${folder}${path.sep}`);
 
 // The paths a glob word names now, the word itself where it names none; null where the look cannot say (`**`, too many, no time).

@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readShell } from './away-acts-grammar.mts';
-import { globMatches } from './away-acts-lands.mts';
+import { absOf, globbed, globMatches, isDir } from './away-acts-lands.mts';
 import { COMMAND_MAX } from './away-acts-lex-constants.mts';
 import { bareWord, Unread } from './away-acts-lex.mts';
 import { ENV_NAMES, KNOWN_VARS, LOOP_VALUES_MAX, PARTS_MAX, REMOVES, SYSTEM_DIRS } from './away-acts-reads-constants.mts';
@@ -180,6 +180,16 @@ function lookup(st: State, name: string): Value
     return st.assigned.has(name) ? { kind: 'unread' } : bail(`${name} is not known`);
 }
 
+// Whether a name a glob takes holds a blank or a glob sign, so that the unquoted value becomes words nobody wrote down.
+function splits(pattern: string, cwd: string): boolean
+{
+    const names = globbed(pattern, cwd);
+    const itself = absOf(pattern, cwd);
+    const from = pattern === itself ? 0 : cwd.length + 1;
+    // A glob that takes nothing stays as typed, and reads nothing.
+    return !names || names.some((name) => name !== itself && /[ \t\n*?[]/.test(name.slice(from)));
+}
+
 // One word as the shell hands it over; the commands of each `$(...)` in it go to `inner`. `\0` stands for what nobody knows.
 function expand(word: ShellWord, st: State, inner: Part[]): Expanded
 {
@@ -198,8 +208,10 @@ function expand(word: ShellWord, st: State, inner: Part[]): Expanded
         else
         {
             const value = lookup(st, seg.name);
-            if (whole) out.from = seg.name;
+            // Unquoted, the shell cuts a listed name at its blanks, so those words are no longer the listing's.
+            if (whole && (seg.quoted || value.kind !== 'unread')) out.from = seg.name;
             if (value.kind === 'unread') unread(seg.quoted);
+            else if (value.kind === 'glob' && !seg.quoted && splits(value.text, st.cwd)) unread(false);
             else if (value.kind === 'glob') { out.text += value.text; out.glob = true; }
             // Unquoted, a value with a blank or a glob sign becomes words nobody wrote down.
             else if (!seg.quoted && /[ \t\n*?[]/.test(value.text)) unread(false);
@@ -333,8 +345,6 @@ function askedName(node: Cmd): boolean
     const name = head === 'which' && rest.length === 1 ? rest[0] : head === 'command' && rest.length === 2 && rest[0] === '-v' ? rest[1] : '';
     return !node.assigns.length && /^[A-Za-z0-9_.+][A-Za-z0-9_.+-]*$/.test(name ?? '');
 }
-
-const isDir = (dir: string): boolean => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };
 
 // The folder a `cd` goes to: one that is there now.
 function changeDir(node: Cmd, st: State): string

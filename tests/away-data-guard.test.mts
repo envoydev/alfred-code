@@ -1,5 +1,5 @@
-// The data-class guard as its own process while the user is away: a clean data file is read, a query gets one other way, and
-// everything else is the ask or block it was.
+// The data-class guard as its own process while the user is away: a query gets one other way, and everything else, each data file
+// included, is the ask or block it was.
 import assert from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -52,18 +52,13 @@ function call(tool: string, input: Record<string, unknown>, env: Record<string, 
 }
 const readOf = (name: string, more: Record<string, unknown> = {}) => ({ file_path: path.join(P, name), ...more });
 
-test('a clean data file is read with one done row', POSIX, () =>
+// The count of personal data knows four shapes, so it cannot say that a file holds none: a list of names and phone numbers and
+// a dump with a key in it count 0. So no data file passes.
+test('a data file, a clean one too, and a business document wait as before', POSIX, () =>
 {
-    for (const name of ['data/clean.jsonl', 'data/dump.sql'])
-    {
-        const got = call('Read', readOf(name));
-        assert.deepStrictEqual([got.status, got.out, got.done], [0, '', true], name);
-    }
-});
-
-test('personal data and a business document are refused as before', POSIX, () =>
-{
-    for (const name of ['data/people.jsonl', 'data/x.dump.sql', 'data/contract.docx'])
+    put('data/names.csv', Array.from({ length: 500 }, (_v, i) => `Person Number${i},+1 555 ${String(i).padStart(4, '0')},${'Long Street '.repeat(20)}`).join('\n'));
+    put('data/key.dump.sql', `insert into config values ('api_key', 'sk-ant-${'A1b2'.repeat(8)}');\n`);
+    for (const name of ['data/clean.jsonl', 'data/dump.sql', 'data/names.csv', 'data/key.dump.sql', 'data/people.jsonl', 'data/x.dump.sql', 'data/contract.docx'])
     {
         const got = call('Read', readOf(name));
         assert.ok(got.out && !got.done && !/not done this way/.test(got.out), `${name}: ${got.out}`);

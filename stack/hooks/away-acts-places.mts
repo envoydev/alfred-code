@@ -9,6 +9,7 @@ import { ANY_DEPTH_RE, CREDENTIAL_NAME_RE, DOTENV_RE, HISTORY_RE, KEY_FILE_RE, L
     PLAIN_GLOB_RE, SOURCE_EXT_RE } from './away-acts-constants.mts';
 import { globMatches } from './away-acts-lands.mts';
 import type { AwayTools, Entry, WalkFilter } from './away-acts-types.mts';
+import { DATA_EXTS } from './guard-data-class-constants.mts';
 import { credentialByName } from './guard-secret-value-command.mts';
 import { rootOfCall } from './hook-prelude-host.mts';
 import type { Env, Payload } from './hook-prelude-types.mts';
@@ -76,13 +77,19 @@ function takenIn(patterns: readonly string[]): { named: (name: string) => boolea
 
 const credential: Shared = (p) => { try { return credentialByName(p); } catch { return true; } };
 
-// What a walk of `dir` would open: the first credential place in it, else clean, else why the look is not finished.
-export function lookThrough(dir: string, walk: WalkFilter, tools: AwayTools): { found: string } | { clean: true } | { unread: string }
+// A file that holds rows of data by its extension. The judge has no count that says one holds no personal data.
+export const dataNamed = (file: string): boolean => DATA_EXTS.includes(path.extname(file).toLowerCase());
+
+// What a walk of `dir` would open: the first credential place in it, or the first file `data` names, else clean, else why the
+// look is not finished.
+export function lookThrough(dir: string, walk: WalkFilter, tools: AwayTools, data: (typed: string, real: string) => boolean = () => false):
+    { found: string } | { data: string } | { clean: true } | { unread: string }
 {
     try
     {
-        // A walk that follows links opens what a link named `l.ts` leads to, so it is looked at.
-        if (!walk.follow && walk.include.length &&walk.include.every((pattern) => SOURCE_EXT_RE.test(plainGlob(pattern)))) return { clean: true };
+        // A walk that follows links opens what a link named `l.ts` leads to, so it is looked at. So is one that asks for `*.sql`.
+        const source = (pattern: string): boolean => SOURCE_EXT_RE.test(plainGlob(pattern)) && !dataNamed(plainGlob(pattern));
+        if (!walk.follow && walk.include.length && walk.include.every(source)) return { clean: true };
         const start = performance.now();
         const cap = walk.cap ?? LOOK_ENTRIES_MAX;
         const excluded = leftOut(walk.exclude);
@@ -114,6 +121,7 @@ export function lookThrough(dir: string, walk: WalkFilter, tools: AwayTools): { 
                 if (!taken(entry.name) || (excluded(entry.name) && !named(entry.name))) continue;
                 const source = SOURCE_EXT_RE.test(real) && SOURCE_EXT_RE.test(entry.name);
                 if (placed(entry.path, credential, source) || (entry.link && placed(real, credential, source))) return { found: entry.name };
+                if (data(entry.path, real)) return { data: entry.name };
             }
         }
         return { clean: true };

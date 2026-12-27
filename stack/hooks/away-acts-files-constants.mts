@@ -1,9 +1,6 @@
-// away-acts-files-constants.mts - the tables and way texts of the data-file, query and discard rows (away-acts-files.mts).
+// away-acts-files-constants.mts - the tables and way texts of the query and discard rows (away-acts-files.mts).
 // A flat hook module by contract (HOOK_MODULES).
 
-export const DATA_WHOLE_MAX = 5 * 1024 * 1024;
-export const DATA_CHUNK = 64 * 1024;
-export const WAY_SIZE = 'Read a part with offset and limit, or count what you need with a script: the file is over 5 MB.';
 export const wayQuery = (tokens: readonly string[]): string =>
     `Take out ${tokens.slice(0, 5).map((token) => `'${token}'`).join(', ') || 'the lines of code'} and send it again: the query holds this project's code. The docs page itself is another way.`;
 export const DISCARD_VERBS: readonly string[] = ['checkout', 'restore', 'reset', 'clean'];

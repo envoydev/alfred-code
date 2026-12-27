@@ -66,7 +66,7 @@ function readOutcome(ctx: JudgeCtx): Outcome | null {
   const mode = nobodyAnswers(ctx) ? 'deny' : 'ask';
   const listShown = insideRel(realOf(ctx.root), listFile) || insideRel(ctx.root, listFile) || listFile;
   const text = mode === 'deny' ? denyText(route, shown, detail) : askText(route, shown, detail.split(LIST_FILE).join(listShown), rel === null ? null : listShown);
-  return { mode, text, branch: verdict.branch, base: facts.base, counts, file: !doc && state !== 'listed' ? file : undefined };
+  return { mode, text, branch: verdict.branch, base: facts.base, counts };
 }
 
 function projectRoots(root: string, cwd: string, budgetMs: number): string[] {
@@ -133,19 +133,15 @@ export function judgeCall(ctx: JudgeCtx): Outcome | null {
   return null;
 }
 
-// The judge of a harmless act while the user is away: a data file read by its text, a query answered with the words to take out.
-// A module that is not there, or a throw on the way in, leaves the block as it was.
-function clearedAway(ctx: Ctx, file: string | undefined, tokens: string[] | undefined): boolean {
+// The judge of a harmless act while the user is away: a query answered with the words to take out. A module that is not there, or
+// a throw on the way in, leaves the block as it was.
+function clearedAway(ctx: Ctx, tokens: string[]): boolean {
   let settle: typeof import('./away-acts.mts').settleAway;
   let call: Parameters<typeof settle>[0];
   try {
     settle = (require('./away-acts.mts') as typeof import('./away-acts.mts')).settleAway;
     const judge = require('./away-acts-files.mts') as typeof import('./away-acts-files.mts');
-    const input = (ctx.payload.tool_input ?? {}) as { offset?: number, limit?: number };
-    call = {
-      payload: ctx.payload, guard: HOOK_NAME, kind: file ? 'data-file' : 'query', act: ctx.prelude.actOf(ctx.payload),
-      judge: (tools) => (file ? judge.dataFile(file, { offset: input.offset, limit: input.limit }, tools) : judge.queryWay(tokens ?? [])),
-    };
+    call = { payload: ctx.payload, guard: HOOK_NAME, kind: 'query', act: ctx.prelude.actOf(ctx.payload), judge: () => judge.queryWay(tokens) };
   }
   catch { return false; }
   return settle(call);
@@ -153,7 +149,7 @@ function clearedAway(ctx: Ctx, file: string | undefined, tokens: string[] | unde
 
 // The row follows the verdict, so it carries the decision, the class and the run; a mode with no block writes its row alone.
 function deliver(ctx: Ctx, outcome: Outcome) {
-  if (outcome.mode !== 'unjudged' && (outcome.file || outcome.tokens) && clearedAway(ctx, outcome.file, outcome.tokens)) return;
+  if (outcome.mode !== 'unjudged' && outcome.tokens && clearedAway(ctx, outcome.tokens)) return;
   if (outcome.mode === 'ask') {
     // The helper's own prompt (its label, its recommendation, the model's context on a decline) around this guard's sentence.
     const verdict = ctx.prelude.blockVerdict(ctx.payload, outcome.text, { guard: HOOK_NAME, cls: 'critical' });

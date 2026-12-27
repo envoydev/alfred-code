@@ -5,7 +5,7 @@ import type { Env, Payload } from './hook-prelude-types.mts';
 
 export type { Env, Payload };
 
-export type AwayKind = 'read' | 'program' | 'data-file' | 'query' | 'discard' | 'prompt';
+export type AwayKind = 'read' | 'program' | 'query' | 'discard' | 'prompt';
 // `note` is a key kept for the session; a way whose `unless` key was kept before is a stop, so one act gets one way.
 export type AwayVerdict =
     | { answer: 'pass' }
