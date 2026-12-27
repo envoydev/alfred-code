@@ -529,12 +529,12 @@ test('a stop of the run itself, and a stop with a short please, take the approva
 });
 
 // The same ask sent again through the hook, after the person's message: `ago` is how old that message is.
-function askAgain(a: Asked, later: Row[], ago: number)
+function askAgain(a: Asked, later: Row[], ago: number, env: NodeJS.ProcessEnv = {})
 {
     const at = (ms: number) => (r: Row) => `${JSON.stringify({ ...r, timestamp: new Date(ms).toISOString() })}\n`;
     const base = a.base.trim().split('\n').map((l) => JSON.parse(l) as Row);
     fs.writeFileSync(a.file, base.map(at(Date.now() - ago - 60000)).join('') + [...asked(a), ...later].map(at(Date.now() - ago)).join(''));
-    return spawnSync(process.execPath, [ASK_HOOK], { encoding: 'utf8', env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: a.p.logDir, CLAUDE_PROJECT_DIR: a.p.root },
+    return spawnSync(process.execPath, [ASK_HOOK], { encoding: 'utf8', env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: a.p.logDir, CLAUDE_PROJECT_DIR: a.p.root, ...env },
         input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_use_id: `${a.id}b`, session_id: a.sid, cwd: a.p.root, transcript_path: a.file,
             tool_input: { questions: [q(a.question, [a.label, 'Not yet - changes needed'])] } }) });
 }
@@ -556,6 +556,18 @@ test('a held approval: the seat is refused with the message, the next ask is sho
     opens(dispatch(a, 'csv-export', asked(a), [...no, ...reply(a, SEATS)]));
     refused(dispatch(a, 'csv-export', asked(a), [...no, ...reply(a, 'Not yet - changes needed')]));
     refused(dispatch(a, 'csv-export', asked(a), [...no, ...reply(a, SEATS), said('stop')]));
+});
+
+test('a held approval is not shown where nobody can answer, however lately the person wrote', () =>
+{
+    for (const [name, env] of [['unattended', { ALFRED_CODE_UNATTENDED: '1' }], ['print', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }]] as const)
+    {
+        const parked = askAgain(good(), [said('hold on a second')], 60 * 1000, env);
+        assert.strictEqual(decision(parked), 'deny', `${name}: ${parked.stdout}`);
+        assert.match(reason(parked), /waits for the user/, name);
+    }
+    const there = askAgain(good(), [said('hold on a second')], 60 * 1000);
+    assert.strictEqual(decision(there), undefined, there.stdout);
 });
 
 test('a held approval parks the next ask where the user is away, and a change holds it too', () =>
