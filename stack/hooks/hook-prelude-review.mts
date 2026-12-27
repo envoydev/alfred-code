@@ -72,12 +72,19 @@ export function briefTargets(prompt: unknown, base?: string): string[] | null
 {
     const text = String(prompt || '');
     const out = new Set<string>();
+    const named = new Set<string>();
+    for (const raw of text.split(/[\s,;()[\]{}<>]+/))
+    {
+        const w = raw.replace(/^[`'"@*]+|[`'"*.,:!?]+$/g, '').replace(/:\d+(?:[-:]\d+)*$/, '');
+        if (!w || !(/[\w*.-]\/[\w*.-]/.test(w) || /\/$/.test(w) || /^[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(w))) continue;
+        const found = resolveTarget(w, base || '');
+        if (found) named.add(found);
+    }
     for (const m of text.matchAll(/\bgit(?:\s+-C\s+\S+)?\s+diff\b([^\n;&|)`]*)/g))
     {
-        // the command ends where its sentence does: 'Run git diff. Then report.' - not in a brief that may narrow the diff (a
-        // negation before it, or 'only', 'just' or 'limit' with a path behind it): there the words behind it still count
-        const narrowed = /(?:\b(?:no|not|never|without|avoid|skip)\b|n't\b)[^.!?\n]*$/i.test(text.slice(0, m.index))
-            || /\b(?:only|just|limit(?:ed)?)\b[^\n]*?(?:[\w*.-]\/[\w*.-]|[\w-]+\.[A-Za-z]\w{0,7}\b)/i.test(text.slice(m.index));
+        // the command ends where its sentence does: 'Run git diff. Then report.' - only in a brief that names no path that
+        // exists and no negation before it: else the words behind it may narrow the diff, and still count
+        const narrowed = named.size > 0 || /(?:\b(?:no|not|never|without|avoid|skip)\b|n['’]t\b)[^.!?\n]*$/i.test(text.slice(0, m.index));
         const words = ((narrowed ? m[1] ?? '' : (m[1] ?? '').split(/[.,:!?](?=\s|$)/)[0]) ?? '').trim().split(/\s+/).filter(Boolean);
         if (words.includes('--') || words.includes('--no-index') || words.some((w) => w.includes('..'))) continue;
         const given = words.filter((w) => !w.startsWith('-'));
@@ -89,13 +96,7 @@ export function briefTargets(prompt: unknown, base?: string): string[] | null
         if (!only) return null;
         out.add(only);
     }
-    for (const raw of text.split(/[\s,;()[\]{}<>]+/))
-    {
-        const w = raw.replace(/^[`'"@*]+|[`'"*.,:!?]+$/g, '').replace(/:\d+(?:[-:]\d+)*$/, '');
-        if (!w || !(/[\w*.-]\/[\w*.-]/.test(w) || /\/$/.test(w) || /^[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(w))) continue;
-        const found = resolveTarget(w, base || '');
-        if (found) out.add(found);
-    }
+    for (const found of named) out.add(found);
     return [...out];
 }
 // THE REVIEW SNAPSHOT (2026-10-22, a side agent's note; the user's ruling 'Snapshot at review'). The commit guard asks

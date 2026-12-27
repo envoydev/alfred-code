@@ -89,7 +89,9 @@ export const GIT_TIMEOUT_ROUTE = 'run the same command again';
 // The only text before a git call that surely moves it: `cd <plain folder> &&`, once or more, from the start of the
 // command; and any word that may move the shell at all.
 export const CD_CHAIN = /^\s*(?:cd[ \t]+(?:"[^"$`\\\n]*"|'[^'\n]*'|(?!-)[^\s;&|()<>"'$`\\{}]+)[ \t]*&&\s*)+$/;
-export const MOVES_RE = /(?:^|[\s;&|({`"'])(?:cd|pushd|popd)(?![\w-])/;
+// The last `cd` of the text joined to what follows by `&&`.
+export const CD_JOINED = /(?<![\w-])cd[ \t]+(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]+)[ \t]*&&(?![\s\S]*(?<![\w-])cd[ \t])/;
+export const MOVES_RE =/(?:^|[\s;&|({`"'])(?:cd|pushd|popd)(?![\w-])/;
 // The verbs `gitPlan` can find a loss in - any other git call has nothing to lose and spawns nothing.
 export const LOSS_VERBS = new Set(['checkout', 'restore', 'reset', 'switch', 'clean', 'stash']);
 // A `git stash list` or `show` beside the drop reads and moves nothing, so it is no second call: Claude checks the list

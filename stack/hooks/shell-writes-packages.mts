@@ -81,11 +81,14 @@ export function packageRun(run: Run, name: string, argv: string[], cwd: string):
   const root = packageAt(run, dir);
   if (!root) return stood;
   if (root.unread) return { unread: true, path: root.file, why: root.why };
+  // A pattern filter in a spelling scripts were read from before stayed unread and asked: it stays so unless the whole
+  // list is read. Every other call keeps the released reading, so it is never denied for a list read in part.
+  const whole = !allWs && !led && !late && WS_PATTERN.test(ws[ws.length - 1] ?? '');
   // pnpm reads a script name that opens with `/` as a pattern of names
-  if (name === 'pnpm' && script.startsWith('/')) return { unread: true, path: root.file, why: `the script pattern '${script}'` };
+  if (whole && name === 'pnpm' && script.startsWith('/')) return { unread: true, path: root.file, why: `the script pattern '${script}'` };
   let pkgs: PackageInfo[] = [root];
   if (ws.length || allWs) {
-    const how = { pnpm: name === 'pnpm', strict: name === 'pnpm' || (name !== 'npm' && ws.some((w) => WS_PATTERN.test(w))) };
+    const how = { pnpm: whole && name === 'pnpm', whole };
     let dirs = workspaceDirs(run, root, how);
     // a call from inside a package names the workspaces of the root above it
     for (let top: PackageInfo = root; dirs !== null && !dirs.length;) {

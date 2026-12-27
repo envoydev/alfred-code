@@ -80,8 +80,9 @@ test('briefTargets: a whole-change git diff, else the paths a brief names that e
     assert.strictEqual(t('Read the git diff.'), null, 'the stop of the sentence names no folder');
     assert.deepStrictEqual(t('Review git diff src/a.ts.'), [path.join(dir, 'src', 'a.ts')], 'nor is it part of the path');
     assert.deepStrictEqual(t('check src/a.ts:12 and (src/b.ts).'), [path.join(dir, 'src', 'a.ts'), path.join(dir, 'src', 'b.ts')], 'paths with a line suffix or punctuation');
-    for (const p of ['Run git diff. Then report.', 'run git diff, then read src/a.ts']) assert.strictEqual(t(p), null, `the command ends where its sentence does: ${p}`);
-    for (const p of ['Do not run git diff. Review src/a.ts.', 'Never use git diff, read src/a.ts', "Don't run git diff. Read src/a.ts",
+    for (const p of ['Run git diff. Then report.', 'Run git diff. Then review src/missing.ts']) assert.strictEqual(t(p), null, `the command ends where its sentence does: ${p}`);
+    for (const p of ['run git diff, then read src/a.ts', 'Run git diff, focusing on src/a.ts', 'Run git diff. Restrict the review to src/a.ts.',
+        'Instead of git diff, read src/a.ts.', 'Don’t run git diff. Read src/a.ts.','Do not run git diff. Review src/a.ts.', 'Never use git diff, read src/a.ts', "Don't run git diff. Read src/a.ts",
         'Run git diff. Report only on src/a.ts.', 'git diff, limited to src/a.ts', 'Run git diff. Just the change in src/a.ts matters.'])
         assert.deepStrictEqual(t(p), [path.join(dir, 'src', 'a.ts')], `a brief that narrows the diff keeps its paths: ${p}`);
     assert.deepStrictEqual(t('look at notes.md, e.g. the intro'),[path.join(dir, 'notes.md')], 'a bare file name that exists');

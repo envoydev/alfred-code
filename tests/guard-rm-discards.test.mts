@@ -62,7 +62,9 @@ test('`.` is the folder alone only where the move into it cannot be skipped', ()
         'cd nope; git checkout -- .',
         'false && cd "my folder"; git -C . checkout -- .',
     ]) assert.equal(judge(command), 'ask', command);
-    for (const command of ['cd "my folder" && git checkout -- .', "cd 'my folder' && cd . && git restore .", 'git -C "my folder" checkout -- .'])
+    for (const command of ['cd "my folder" && git checkout -- .', "cd 'my folder' && cd . && git restore .", 'git -C "my folder" checkout -- .',
+        // a folder an earlier step of the chain makes is not the shell's own
+        'git clone u x && cd x && git checkout .', 'git worktree add ../wt2 feature && cd ../wt2 && git checkout -- .'])
         assert.equal(judge(command), PASS, command);
 });
 test('the session\'s own line reverts unasked in a file with an accent, whatever the diff settings say', () =>

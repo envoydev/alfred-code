@@ -26,13 +26,31 @@ test('carriedScripts: a workspace list that is read only in part leaves the filt
   };
   const yaml = (text: string) => ({ 'pnpm-workspace.yaml': text });
   // comments and blank lines are skipped, and pnpm's own file comes before a `workspaces` key
-  assert.deepStrictEqual(read("pnpm --filter 'a...' build", yaml("# top\npackages: # the list\n  # one\n\n  - 'packages/*' # all\n  - \"!**/test\"\ncatalog:\n  x: 1\n")), { texts: ['echo a'], unread: 0 });
+  assert.deepStrictEqual(read("pnpm --filter 'a...' run clean", yaml("# top\npackages: # the list\n  # one\n\n  - 'packages/*' # all\n  - \"!**/test\"\ncatalog:\n  x: 1\n")), { texts: ['echo clean a'], unread: 0 });
   for (const text of ['packages: [packages/*]\n', 'packages:\n  - packages/*\n  more\n', 'packages:\n  - *shared\n', "packages:\n  - 'packages/*'\n  - 'apps/*'\n"])
-    for (const command of ["pnpm --filter 'a...' build", 'pnpm -r run clean']) assert.strictEqual(read(command, yaml(text)).unread, 1, `${command}: ${JSON.stringify(text)}`);
+    assert.strictEqual(read("pnpm --filter 'a...' run clean", yaml(text)).unread, 1, JSON.stringify(text));
   const deep = { ...yaml("packages:\n  - 'packages/**'\n"), 'packages/group/b/package.json': member('b') };
-  assert.strictEqual(read('pnpm -r run clean', deep).unread, 1, 'a package below the walk');
-  // pnpm's pattern of script names
-  assert.strictEqual(read("pnpm run '/^build/'", {}).unread, 1);
+  assert.strictEqual(read("pnpm --filter 'a...' run clean", deep).unread, 1, 'a package below the walk');
+  // pnpm's pattern of script names, behind a pattern filter
+  assert.strictEqual(read("pnpm --filter 'a...' run '/^build/'", {}).unread, 1);
+});
+
+// A call the released reader passed stays passed, however little of its list is read: a plain name that is found, `-r`, an
+// unfiltered `/regex/` and a spelling no script was read from. The old hole with it: `pnpm -r run clean` on such a list.
+test('carriedScripts: an everyday call on a list read in part is not left unread', () => {
+  const pkg = JSON.stringify({ name: 'web', scripts: { build: 'echo build', test: 'echo test' } });
+  const lists: Record<string, string> = { deep: "packages:\n  - 'packages/**'\n", 'an empty apps/*': "packages:\n  - 'packages/*'\n  - 'apps/*'\n", flow: "packages: ['packages/*']\n" };
+  for (const [name, text] of Object.entries(lists)) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'pkg-everyday-'));
+    const files = { 'package.json': JSON.stringify({ name: 'root', scripts: { build: 'echo root' } }), 'pnpm-workspace.yaml': text, 'packages/web/package.json': pkg, 'packages/web/src/lib/x.js': 'x' };
+    for (const [rel, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), body); }
+    fs.mkdirSync(path.join(dir, 'apps'));
+    const unread = (command: string) => { const run = shell.newRun(); shell.carriedScripts(command, { cwd: dir, files: true, run }); return run.unread.length; };
+    for (const command of ['pnpm --filter web build', 'pnpm -r build', 'pnpm -r test', 'pnpm -r run clean', "pnpm --filter 'web...' build", "bun run --filter 'web*' build", "pnpm run '/regex/'"])
+      assert.strictEqual(unread(command), 0, `${name}: ${command}`);
+    // the released reader did not find `web` in a flow list, and neither does this one
+    assert.strictEqual(unread('pnpm --filter web test'), name === 'flow' ? 1 : 0, `${name}: pnpm --filter web test`);
+  }
 });
 
 // Audit 2026-12-25 B6-6: the packages a pnpm pattern can name are read, and so is a call from inside one of them.

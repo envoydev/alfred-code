@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { ABORTS, CD_CHAIN, DIFF_AS_READ, LOSS_VERBS, MOVES_RE, OVER_CAP_READS } from './guard-catastrophic-rm-constants.mts';
+import { ABORTS, CD_CHAIN, CD_JOINED,DIFF_AS_READ, LOSS_VERBS, MOVES_RE, OVER_CAP_READS } from './guard-catastrophic-rm-constants.mts';
 import { gitIn, onDisk } from './guard-catastrophic-rm-effects.mts';
 import { gitPlan, readLoss, unreadWhy } from './guard-catastrophic-rm-loss.mts';
 import type { Consent, GitCall, GitRead, Group, Loss, Payload, Plan } from './guard-catastrophic-rm-types.mts';
@@ -120,9 +120,10 @@ export function readDiscards(read: GitRead, shellDir: string, refuse: Refuse): {
         if (!budget.judge()) { overCap.push(call); continue; }
         const argv = argvOf(read, call);
         const alone = folderAlone(read, call);
-        // `cd nope; git checkout -- .` stays where the shell is when the cd fails
+        // `cd nope; git checkout -- .` stays where the shell is when the cd fails; behind `cd x &&` git runs in x or not at
+        // all, so a folder an earlier step makes (`git clone u x && cd x && ...`) is not the shell's own
         const moved = read.callDir(call);
-        const gitCwd = !alone && argv.includes('.') && !onDisk(moved) ? shellDir : moved;
+        const gitCwd = !alone && argv.includes('.') && !onDisk(moved) && !CD_JOINED.test(read.command.slice(0, call.at)) ? shellDir : moved;
         for (const item of lossOfCall(verb, argv, gitCwd, aborted, refuse, alone)) losses.push(item);
     }
     for (const item of overCapLosses(read, overCap, shellDir, refuse)) losses.push(item);
