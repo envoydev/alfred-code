@@ -2,12 +2,14 @@
 // leaves a folder. Held for the exported readers one by one, and for every other place by the spelling itself.
 import assert from 'node:assert';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { shownPath } from '../scripts/init-plan/captures.mts';
 import { docsVerdict } from '../scripts/git-hygiene/lines.mts';
 import { fileRel, relOf } from '../stack/hooks/plan-status-plan.mts';
 import { inside } from '../stack/hooks/preferences-session-paths.mts';
+import { variablesTrust } from '../stack/hooks/variables-trust.mts';
 import { docLabel } from '../stack/skills/capture-awareness/scripts/awareness-io.mts';
 import { insideOf } from '../stack/skills/capture-quality/scripts/quality-state-lines.mts';
 
@@ -63,7 +65,7 @@ test('no reader takes a path on another Windows drive for one inside its folder'
     const sites: Record<string, number> = {
         'stack/hooks/docs-session-domains.mts': 1, 'stack/hooks/docs-session-pretool.mts': 1, 'stack/hooks/docs-versioning.mts': 1,
         'stack/hooks/docs-files.mts': 1, 'stack/hooks/docs-session-ledger.mts': 1, 'stack/hooks/docs-session-record.mts': 1,
-        'stack/hooks/docs-session-targets.mts': 2, 'stack/hooks/variables-trust.mts': 1, 'stack/hooks/guard-ungated-commit-places.mts': 1,
+        'stack/hooks/docs-session-targets.mts': 2, 'stack/hooks/guard-ungated-commit-places.mts': 1,
         'stack/skills/capture-awareness/scripts/awareness-io.mts': 1,
     };
     const wrong: string[] = [];
@@ -75,4 +77,25 @@ test('no reader takes a path on another Windows drive for one inside its folder'
         if (tests.length !== count || guarded !== count) wrong.push(`${file}: ${guarded} of ${tests.length} tests an absolute path, ${count} expected`);
     }
     assert.deepStrictEqual(wrong, []);
+});
+
+// The one place where another drive is NOT read as outside: an outside file skips the walk over its parent folders for a
+// link, and a file that walk clears can open folders. So a file on another drive takes the walk.
+test('a variables file on another drive still has its parent folders read for a link', (t) =>
+{
+    const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'trust-drive-')));
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const project = path.join(tmp, 'project');
+    const elsewhere = path.join(tmp, 'elsewhere');
+    fs.mkdirSync(project);
+    fs.mkdirSync(path.join(elsewhere, 'data'), { recursive: true });
+    fs.writeFileSync(path.join(elsewhere, 'data', 'variables.json'), '{}\n');
+    fs.symlinkSync(elsewhere, path.join(tmp, 'link'), 'junction');
+    const through = path.join(tmp, 'link', 'data', 'variables.json');
+    // between two drives Windows answers with the target itself
+    const relative = path.relative;
+    t.mock.method(path, 'relative', (from: string, to: string) => (from === project ? to : relative(from, to)));
+    const verdict = (file: string) => variablesTrust(file, { root: project, run: () => 1 });
+    assert.strictEqual(verdict(through), 'unknown');
+    assert.strictEqual(verdict(path.join(elsewhere, 'data', 'variables.json')), 'untracked', 'the control: no link on the way');
 });
