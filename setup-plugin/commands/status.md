@@ -55,8 +55,8 @@ step 3's question is not put. Read them now, with ONE call:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/typed-selection.js" --for status --words "<the words>"
 ```
 
-It prints one line, `areas: 1,2`. Run step 2, then step 4 with those numbers. Exit 2 prints the usage line and what was wrong: paste it and end the turn. Words with a quote, a `$`, a backtick or a backslash
-never go into a command: print `usage: /alfred-code:status [<layer>|environment|usage|docs|<1-8>|all|<name> ...]` and end.
+It prints one line, `areas: 1,2`. Run step 2, then step 4 with those numbers. Exit 2 prints the usage line and what was
+wrong: paste it and end the turn. Words with a quote, a `$`, a backtick or a backslash never go into a command: print `usage: /alfred-code:status [<layer>|environment|usage|docs|<1-8>|all|<name> ...]` and end.
 
 ## 2. General info - always, before the question
 

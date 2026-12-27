@@ -1,12 +1,11 @@
 // uninstall with a typed selection: the head, the one confirmation the gate knows, and the two steps of configure.md it reads.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
 import test from 'node:test';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 import { REMOVE_ASK, REMOVE_PICK } from '../scripts/layer-table/typed-constants.mts';
+import { call, result, runBash, typed } from './layer-table-gate-fixture.mts';
 import { everySend } from './typed-walk-answers-fixture.mts';
-import { body, flat, headOf } from './typed-walk-fixture.mts';
+import { approved, body, flat, headOf } from './typed-walk-fixture.mts';
 
 const file = body('commands/uninstall.md');
 const section = file.slice(file.indexOf('## A line with items'), file.indexOf('## 2. Confirm once'));
@@ -38,10 +37,31 @@ test('the confirmation: only its whole option removes, for the text and for the 
     everySend({ command: 'uninstall', words: 'dotnet-wpf', question: ask.question.replace('<n>', '1'), labels: ask.options.map((o) => o.label.replace('<n>', '1')), does: ['stop', 'step'] });
 });
 
-test('the awk of the section prints steps 10 and 11 of configure.md alone, in one print', { skip: process.platform === 'win32' && 'awk' }, () =>
+test('every call of the section runs with no prompt, the read of configure.md included', () =>
 {
-    const awk = /^ *awk '([^']+)' "\$TMP\/repo\/setup-plugin\/commands\/configure\.md"$/m.exec(section)?.[1] ?? '';
-    const out = execFileSync('awk', [awk, path.join(import.meta.dirname, '..', 'setup-plugin', 'commands', 'configure.md')], { encoding: 'utf8' });
-    assert.deepStrictEqual(out.match(/^## .*$/gm), ['## 10. Prerequisite check', '## 11. Update + removals']);
-    assert.ok(out.length < 30000);
+    const calls = section.split(/^\s*```.*$/m).filter((part, i) => i % 2 === 1 && !part.includes('Remove <n>'))
+        .map((part) => part.trim().replace('<scope>', 'project').replace('<rel>', '..'));
+    assert.deepStrictEqual(calls.filter((c) => !approved(c)), []);
+    assert.ok(calls.includes('cat "$TMP/repo/setup-plugin/commands/configure.md"'), 'the read of the two steps');
+    const headings = body('commands/configure.md').match(/^## 1[01]\. .*$/gm);
+    assert.deepStrictEqual(headings, ['## 10. Prerequisite check', '## 11. Update + removals'], 'the two steps the text names');
+});
+
+test('a typed uninstall line still does its own work: the read-back, then the named drop once confirmed, from the installer\'s folder too', () =>
+{
+    const at = 'cd "$TMP/repo/scripts/install" && node alfred-code.js';
+    const readBack = `${at} update --source "$TMP/repo" --scope project --installed-only --print-plan`;
+    const drop = `${at} update --source "$TMP/repo" --scope project --installed-only --drop 'skill sqlite'`;
+    const rows = [
+        typed('<command-message>alfred-code:uninstall</command-message>\n<command-name>/alfred-code:uninstall</command-name>\n<command-args>sqlite</command-args>'),
+        call('r', 'Bash', { command: 'node "$TMP/repo/scripts/typed-selection.js" --for uninstall --words "sqlite" --installed "$TMP/installed.json" --out "$TMP/typed.json"' }),
+        result('r', 'settled: skills\ndrop: skill sqlite\nasks: 0'),
+    ];
+    const question = 'Remove 1 item from this project? Goes: skill sqlite.';
+    const confirmed = [...rows, call('a', 'AskUserQuestion', { questions: [{ question, options: [{ label: 'Keep them (Recommended)', description: 'x' }, { label: 'Remove these 1', description: 'x' }] }] }),
+        { ...result('a', 'x'), toolUseResult: { answers: { [question]: 'Remove these 1' } } }];
+    assert.strictEqual(runBash(rows, readBack).status, 0, 'the read-back');
+    assert.match(runBash(rows, drop).stderr, /the removal is not confirmed/);
+    assert.strictEqual(runBash(confirmed, drop).status, 0, 'the drop after the confirmation');
+    assert.match(runBash(confirmed, `${at} uninstall --scope project`).stderr, /a line with words never runs the whole uninstall/);
 });

@@ -83,12 +83,14 @@ before the question of point 4 is answered.
 
    'Keep them' ends the run. Any answer but the label of an option is no yes: say so and put the question again. The plugin's
    `guard-layer-table.js` holds every writing step until 'Remove these' is picked.
-5. **Remove.** Read the two steps of the snapshot's `configure.md` that apply a selection, and no other part of it:
+5. **Remove.** Two steps of the snapshot's `configure.md` apply a selection, '## 10.' and '## 11.'. Read the file with this
+   call as written - it runs with no prompt:
 
    ```bash
-   awk '/^## 10\. /{on=1} /^## 12\. /{on=0} on' "$TMP/repo/setup-plugin/commands/configure.md"
+   cat "$TMP/repo/setup-plugin/commands/configure.md"
    ```
 
+   It is long: where the result is saved to a file, read those two steps from that file. Follow no other part of it.
    Run its step 10 over `$TMP/raw.json`, with `--hooks-answered` where the line drops a hook; its pins ask takes 'Keep them', so
    `--keep-pins` goes on the plan call. A blocker ends the run. Then its step 11 from 'First, is there anything to do?' to
    the `report` call: the plan, a child's ignores, the installer call. No name, place or placement ask. The script of point 3
