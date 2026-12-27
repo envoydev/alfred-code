@@ -251,7 +251,7 @@ export function builtLoopFiles(command: string, list: string, variable: string, 
   // `<dir>/$f<ext>`: a variable that opens the path names a folder, never a file in one that is named
   if (!built || !(built[2] as string).includes('/')) return null;
   if (new RegExp(`(?<![\\w$])${variable}\\+?=|\\b(?:read|cd|pushd|popd|eval|source|printf\\s+-v)\\b`).test(body)) return null;
-  if (guardReadWholeFileState.unfollowedCd || /(?!^)(?:^|[;&|\n({])\s*(?:cd|pushd|popd)\b/.test(command.trimStart())) return null;
+  if (guardReadWholeFileState.unfollowedCd || /(?!^)(?:^|[;&|\n({])[ \t]*(?:cd|pushd|popd)\b/.test(command.trimStart())) return null;
   const base = guardReadWholeFileState.here || guardReadWholeFileState.payload.cwd || guardReadWholeFileState.anchorDirs[0] || process.cwd();
   const files = words.map((w) => pathMod.resolve(base, guardReadWholeFileState.nativePath(`${built[2]}${w}${built[3]}`)));
   return files.every((file) => { try { return fs.statSync(file).isFile(); } catch { return false; } }) ? files : null;
@@ -261,7 +261,7 @@ export function builtLoopFiles(command: string, list: string, variable: string, 
 // name with no glob character, no other test but `-type f` and `-maxdepth`. False where the guard cannot find every file
 // itself: a folder it cannot name, list or place, or more than GLOB_SIZE_CAP entries under them.
 export function smallNamedFind(command: string): boolean {
-  if ((command.match(EXEC_OR_XARGS) || []).length !== 1 || guardReadWholeFileState.unfollowedCd || /(?!^)(?:^|[;&|\n({])\s*(?:cd|pushd|popd)\b/.test(command.trimStart())) return false;
+  if ((command.match(EXEC_OR_XARGS) || []).length !== 1 || guardReadWholeFileState.unfollowedCd || /(?!^)(?:^|[;&|\n({])[ \t]*(?:cd|pushd|popd)\b/.test(command.trimStart())) return false;
   const found = CAT_FIND.exec(command);
   if (!found) return false;
   const tests = [...(found[2] as string).matchAll(FIND_NAME)];

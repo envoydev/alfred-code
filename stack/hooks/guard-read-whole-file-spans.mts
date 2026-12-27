@@ -41,7 +41,7 @@ function mayBeIgnored(file: string): boolean {
 export function pipedIntoCheck(seg: string, fseg: string): boolean {
   const stages = pipeStagesOf(seg, fseg);
   if (stages.length !== 2 || /[>(`]/.test((stages[0] as [string, string])[1].replace(/\s2>(?:&1|\/dev\/null)/g, ' '))) return false;
-  const check = PRETTIER_STAGE.exec((stages[1] as [string, string])[0].trim().replace(/\s+2>(?:&1|\/dev\/null)$/, ''));
+  const check = PRETTIER_STAGE.exec((stages[1] as [string, string])[0].trim().replace(/(?<!\s)\s+2>(?:&1|\/dev\/null)$/, ''));
   if (!check) return false;
   const args = wordsIn(check[1] as string).map(wordOf);
   const at = args.findIndex((a) => /^--stdin-filepath(?:=|$)/.test(a));

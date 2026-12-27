@@ -164,7 +164,7 @@ export const PRETTIER_STAGE = /^(?:(?:npx|bunx)(?:\s+(?:--no-install|--yes|-y))*
 
 // The find smallNamedFind sizes: literal folders, then only `-type f`, `-maxdepth` and a `-name` with no glob character, then
 // one `-exec cat {}` and the end of the command or of its stage.
-export const CAT_FIND = /(?:^|[;&|\n]\s*)find\s+((?:(?!-)[^\s;&|<>()$`"'*?\\{}[\]]+\s+)+)((?:(?:-type\s+f|-maxdepth\s+\d+|-i?name\s+(?:"[^"$`\\*?[\]]+"|'[^'*?[\]]+'|[^\s"'$`*?[\]\\;&|<>()]+))\s+)+)(?:2>\/dev\/null\s+)?-exec\s+cat\s+\{\}\s+(?:\\;|';'|\+)(?=[ \t]*(?:2>\/dev\/null[ \t]*)?(?:$|[;|&\n]))/;
+export const CAT_FIND = /(?:^|[;&|\n])[ \t]*find\s+((?:(?!-)[^\s;&|<>()$`"'*?\\{}[\]]+\s+)+)((?:(?:-type\s+f|-maxdepth\s+\d+|-i?name\s+(?:"[^"$`\\*?[\]]+"|'[^'*?[\]]+'|[^\s"'$`*?[\]\\;&|<>()]+))\s+)+)(?:2>\/dev\/null\s+)?-exec\s+cat\s+\{\}\s+(?:\\;|';'|\+)(?=[ \t]*(?:2>\/dev\/null[ \t]*)?(?:$|[;|&\n]))/;
 export const FIND_NAME = /-(i?)name\s+("[^"]*"|'[^']*'|\S+)/g;
 export const EXEC_OR_XARGS = /-(?:exec|execdir|ok|okdir|delete|fprint\w*)\b|\bxargs\b/g;
 

@@ -129,3 +129,16 @@ test('a format check whose path prettier may ignore prints the file, so it keeps
   passes(command);
   stops(check('npx prettier --check --ignore-path my.ignore --stdin-filepath src/big.ts'));
 });
+
+test('50,000 characters of blanks or lines are read in time', () => {
+  const took = (command: string) => { const start = performance.now(); shell(command); return performance.now() - start; };
+  const short = took('ls');
+  for (const [what, command] of [
+    ['lines before a find', `${'\n'.repeat(50_000)}find cards -name CARD.md -exec cat {} \\;`],
+    ['lines before a loop', `${'\n'.repeat(50_000)}${prefs('general csharp')}`],
+    ['blanks before the end of a format check', check(`npx prettier --check --stdin-filepath src/big.ts${' '.repeat(50_000)}x`)],
+  ] as const) {
+    const ms = took(command) - short;
+    assert.ok(ms < 1000, `${what}: ${Math.round(ms)} ms`);
+  }
+});
