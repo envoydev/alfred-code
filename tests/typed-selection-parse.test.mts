@@ -41,7 +41,7 @@ const LINES: [Command, string, string][] = [
     ['configure', 'add sqlite.', 'add sqlite'],
     ['configure', 'add: sqlite, npm skills.', 'add sqlite/skills add npm/skills'],
     // A word that turns the line stops it: read as filler or as a name, it would add or drop what the user holds back.
-    ...['keep', 'not', 'no', 'without', 'except', 'but', 'instead', 'dont', 'never'].map((w): [Command, string, string] => ['configure', `drop sqlite, ${w.toUpperCase()} typescript`, `! '${w}' is not read - a line holds names to add or drop, and nothing that limits or turns them`]),
+    ...['keep', 'not', 'no', 'without', 'except', 'but', 'instead', 'dont', 'never', 'leave', 'retain', 'excluding', 'than'].map((w): [Command, string, string] => ['configure', `drop sqlite, ${w.toUpperCase()} typescript`, `! '${w}' is not read - a line holds names to add or drop, and nothing that limits or turns them`]),
     ['update', 'add npm but not typescript', '! \'but\' is not read - a line holds names to add or drop, and nothing that limits or turns them'],
     ['uninstall', 'sqlite keep.', '! \'keep\' is not read - a line holds names to add or drop, and nothing that limits or turns them'],
     ['configure', 'drop sqlite, don\'t touch npm', '! \'dont\' is not read - a line holds names to add or drop, and nothing that limits or turns them'],

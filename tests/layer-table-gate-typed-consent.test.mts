@@ -1,5 +1,7 @@
 // A drop needs the user's own act: each way a typed walk's consent could be passed without it, through the hook's entry with a real payload.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { call, result, runBash, say, typed, type Row } from './layer-table-gate-fixture.mts';
 
@@ -21,7 +23,7 @@ const verdict = (rows: Row[], command: string): string =>
     const r = runBash(rows, command);
     return r.status === 0 ? 'ok' : HELD.exec(r.stderr)?.[1] ?? r.stderr;
 };
-const is = (rows: Row[], command: string, expected: string, why?: string): void => assert.strictEqual(verdict(rows, command), expected, why);
+const is = (rows: Row[], command: string, expected: string, why?: string): void => assert.strictEqual(verdict(rows, command), expected, why ?? command);
 const UNSETTLED = 'the typed line is not settled';
 const UNREADABLE = 'the typed call cannot be read';
 const OTHER = 'the typed call names another command';
@@ -57,6 +59,7 @@ test('every other word the gate reads of the call: one it cannot read literally 
         `${SCRIPT} --for configure --words "${WORDS}" --installed $I --out "$TMP/typed.json"`, `${SCRIPT} answer --asked "$A" --typed "npm"`, `${SCRIPT} answer --asked csharpp --typed "$T"`,
         `S="$TMP/repo/scripts/typed-selection.js"; node "$S" --for configure --words "${WORDS}" --agreed takes`,
         `${reader('configure', WORDS)}; node "$S" --agreed takes`,
+        `node --import ./hook.js "$S" --agreed takes; cat "$TMP/repo/scripts/typed-selection.js"`, `node "$TMP/repo/scripts/apply-plan.js" report $(node "$S" --agreed takes) # typed-selection.js`,
     ];
     for (const command of calls) is(open, command, UNREADABLE, command);
     const id = `s${++n}`;
@@ -94,15 +97,112 @@ test('past the read tail the walk is still found, and past the rows bound it sta
     is([...removal, PAD(3)], installer('uninstall'), 'a line with words never runs the whole uninstall');
     const far = [head('configure', 'add sqlite skill'), ...read('configure', 'add sqlite skill', 'settled: skills\nasks: 0'), PAD(33)];
     const r = runBash(far, PLAN);
-    assert.match(r.stderr, /the typed line is not settled/);
+    assert.match(r.stderr, /clear the session and type the line again/);
     assert.match(r.stderr, /more than 32 MB back/);
-    is([...removal, PAD(33)], installer('uninstall'), 'a line with words never runs the whole uninstall');
 });
 test('a long transcript with no typed walk, or with one that ended, holds nothing', () =>
 {
     is([typed('hello'), PAD(3)], installer('uninstall'), 'ok');
     is([head('uninstall', 'sqlite'), typed('/clear'), PAD(3)], installer('uninstall'), 'ok');
     is([head('uninstall', ''), PAD(3)], installer('uninstall'), 'ok');
+});
+
+const DROPS = ['cd "$TMP/repo/scripts/install" && node alfred-code.js update --installed-only --drop "skill csharp"',
+    'I="$TMP/repo/scripts/install/alfred-code.js"; node "$I" update --installed-only --drop "skill csharp"',
+    installer('update', ' --installed-only --drop "skill csharp"')];
+test('a --drop is a writing step however the installer is named, with no valve', () =>
+{
+    for (const command of ['configure', 'uninstall'])
+    {
+        const rows = [head(command, 'drop sqlite skill')];
+        for (const drop of DROPS)
+        {
+            is(rows, drop, UNSETTLED, `${command}: ${drop}`);
+            is([...rows, ...thrice(drop, UNSETTLED)], drop, UNSETTLED, `${command}, the fourth try: ${drop}`);
+        }
+    }
+    is([head('configure', 'drop sqlite skill'), ...read('configure', 'drop sqlite skill', 'settled: skills\ndrop: skill sqlite\nasks: 0')], DROPS[0] as string, 'ok', 'settled, it runs');
+});
+
+const AGREE = 'Dropping csharp takes 1 more with it: rule csharp-conventions - requires skill csharp. Go on?';
+const asked = (question: string, answer: string, options: string[]): Row[] =>
+{
+    const id = `k${++n}`;
+    return [call(id, 'AskUserQuestion', { questions: [{ question, header: 'h', options: options.map((label) => ({ label, description: 'x' })) }] }),
+        { ...result(id, 'User has answered'), toolUseResult: { answers: { [question]: answer } } }];
+};
+const TAKES = (answer: string): Row[] => asked(AGREE, answer, ['Keep csharp (Recommended)', 'Drop them all together']);
+test('an area ask ends the walk and never the consent; Walk the areas instead ends both', () =>
+{
+    const agreed = reader('configure', WORDS, ' --agreed takes');
+    const area = [...open, ...asked(AREA, 'Skills', ['Skills', 'Rules'])];
+    is(area, agreed, NO_TAKES);
+    is(area, `${SCRIPT} --for configure --words "${WORDS}" $F takes${TAIL}`, UNREADABLE);
+    is([...area, ...TAKES('Drop them all together')], agreed, 'ok');
+    is(area, PLAN, 'ok', 'the writing steps are the walk\'s again');
+    const walked = [...open, ...asked('No item is named x. Which one did you mean?', 'Walk the areas instead', ['Leave it out', 'Walk the areas instead'])];
+    is(walked, agreed, 'ok');
+});
+
+test('a drop the user was asked about and did not agree to never counts as settled', () =>
+{
+    const told = [...open, ...read('configure', WORDS, 'settled: skills\ndrop: skill csharp\ndrop: rule csharp-conventions\nasks: 0')];
+    is(told, PLAN, UNSETTLED);
+    is([...told, ...thrice(PLAN, UNSETTLED)], PLAN, UNSETTLED);
+    is([...open, ...TAKES('Drop them all together'), ...read('configure', WORDS, 'settled: skills\ndrop: rule csharp-conventions\nasks: 0', ' --agreed takes')], PLAN, 'ok');
+    is([...open, ...TAKES('Keep csharp (Recommended)'), ...read('configure', WORDS, 'settled: none\nasks: 0', ' --refused takes')], PLAN, 'ok');
+});
+
+test('past the rows bound the denial gives one route: clear and type the line again', () =>
+{
+    const far = [...removal, PAD(33)];
+    for (const command of [PLAN, reader('uninstall', 'sqlite'), reader('uninstall', 'sqlite', ' --agreed takes'), installer('uninstall'), DROPS[0] as string])
+    {
+        const r = runBash(far, command);
+        const said = r.stdout + r.stderr;
+        assert.match(said, /: clear the session and type the line again/, command);
+        assert.doesNotMatch(said, /typed-selection\.js|configure\.md/, command);
+    }
+});
+
+test('a typed uninstall that joins the installer and the plugin uninstall is told to split them', () =>
+{
+    const joined = `${installer('update', ' --installed-only --drop "skill sqlite"')} && claude plugin uninstall sqlite --scope project`;
+    const r = runBash([head('uninstall', 'sqlite'), ...read('uninstall', 'sqlite', 'settled: skills\nasks: 0')], joined);
+    assert.match(r.stderr, /run `claude plugin uninstall` as a call of its own/);
+});
+
+// Every call the five commands and typed-change.md document for these scripts, as a settled typed walk runs it: none is held. Read from the
+// texts, so a call added later is in the row.
+const NAMED_SCRIPT = /node "[^"]*(?:apply-plan|alfred-code|variables|stamp|stack-select)\.js"/;
+const ROOT = path.join(import.meta.dirname, '..', 'setup-plugin');
+const TEXTS = [...['init', 'configure', 'update', 'validate', 'uninstall'].map((c) => [c, `commands/${c}.md`]), ['configure', 'references/typed-change.md'], ['update', 'references/typed-change.md']] as [string, string][];
+const filled = (text: string): string => text.replace(/\[([^\]\n]*--[^\]]*)\](?:\.\.\.)?/g, '$1').replace(/<rel>/g, '..').replace(/<scope>/g, 'project').replace(/<[^<>\n]*>/g, 'item').replace(/ \.\.\.(?=\s|$)/g, '');
+function documented(file: string): string[]
+{
+    const parts = fs.readFileSync(path.join(ROOT, file), 'utf8').split(/^\s*```.*$/m);
+    const fenced = parts.filter((_, i) => i % 2 === 1).flatMap((block) => block.replace(/\\\n\s*/g, ' ').split('\n'));
+    const inline = parts.filter((_, i) => i % 2 === 0).flatMap((prose) => [...prose.matchAll(/`([^`]+)`/g)].map((m) => (m[1] ?? '').replace(/\s*\n\s*/g, ' ')));
+    return [...fenced, ...inline].map((c) => c.trim()).filter((c) => NAMED_SCRIPT.test(c)).map(filled);
+}
+test('every documented call of the other scripts runs after a settled typed line', () =>
+{
+    const held: string[] = [];
+    let ran = 0;
+    for (const [command, file] of TEXTS)
+    {
+        const words = command === 'uninstall' ? 'sqlite' : 'add sqlite skill';
+        const rows = [head(command, words), ...read(command, words, 'settled: skills\nasks: 0', ' --accepted "$TMP/accepted.txt"'),
+            ...(command === 'uninstall' ? asked('Remove 1 item from this project? Goes: sqlite.', 'Remove these 1', ['Keep them (Recommended)', 'Remove these 1']) : [])];
+        // The whole uninstall is the bare command's alone.
+        for (const call of documented(file).filter((c) => !/alfred-code\.js" uninstall\b/.test(c)))
+        {
+            ran += 1;
+            if (runBash(rows, call).status !== 0) held.push(`${file}: ${call}`);
+        }
+    }
+    assert.ok(ran > 30, `${ran} calls read from the texts`);
+    assert.deepStrictEqual(held, []);
 });
 
 test('a typed uninstall holds the installer however it is named', () =>

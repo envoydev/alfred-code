@@ -36,8 +36,8 @@ import { tableSpec, unpasted } from '../../scripts/layer-table/paste.mts';
 import { layerTableState } from '../../scripts/layer-table/state.mts';
 import { bannerGap, guidedRun, layersAsked, span, tableCall, tailHasTable } from '../../scripts/layer-table/transcript.mts';
 import type { Payload, Prelude, ToolInput, Verdict } from '../../scripts/layer-table/types.mts';
-import { BACK_CHUNK_BYTES, BACK_ROWS_MB, BACK_SCAN_BYTES, BACK_SCAN_MS, DROP_WORD } from '../../scripts/layer-table/typed-constants.mts';
-import { farWalk, markOf, typedState, typedStep, typedWalk, UNFOUND, wholeUninstall, type TypedState, type TypedWalk } from '../../scripts/layer-table/typed.mts';
+import { BACK_CHUNK_BYTES, BACK_ROWS_MB, BACK_SCAN_BYTES, BACK_SCAN_MS } from '../../scripts/layer-table/typed-constants.mts';
+import { dropsBy, farWalk,markOf, typedState, typedStep, typedWalk, UNFOUND, wholeUninstall, type TypedState, type TypedWalk } from '../../scripts/layer-table/typed.mts';
 import { catalogOf, type Catalog } from '../../scripts/typed-selection/catalog.mts';
 import { tableAlone, unrunLayer, voidedResponse, walkSpan } from '../../scripts/layer-table/walk.mts';
 layerTableState.ENTRY_FILE = fileURLToPath(new URL('./guard-layer-table.js', import.meta.url));
@@ -254,7 +254,7 @@ function judgeStep(cmd: string) {
   try { probeUnapplied(tail); } catch { /* a count decides nothing */ }
   const { line, unfound } = typedRows(tail);
   const typed = line && typedVerdict(line, cmd);
-  const removal = unfound && installerCalls(cmd).some((c) => c.verb === 'uninstall' || (c.verb !== null && DROP_WORD.test(cmd)));
+  const removal = unfound && (dropsBy(cmd) || installerCalls(cmd).some((c) => c.verb === 'uninstall'));
   // The layers' table and ask are judged on the tail alone: the look back serves the typed line's holds.
   const walk = typed?.denial || !WALK_STEP.test(cmd) ? null : walkSpan(tail);
   const denial = typed?.denial ?? (removal ? UNFOUND : walk && nextStep(walk, cmd, typed?.state ?? undefined));

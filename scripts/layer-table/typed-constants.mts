@@ -6,6 +6,12 @@ export const WALK_END = /^\s*(?:<command-message>[^<]*<\/command-message>\s*)?(?
 /** The script's name in a command, with its closing quote; what follows it are the call's words. */
 export const SELECTION_SCRIPT = /typed-selection\.js(?:\\?["'])?(?=[\s;|&)<>]|$)/g;
 export const NODE_BEFORE = /\bnode\b[^;|&\n]*$/;
+/** What starts the next command of a line. */
+export const SEPARATOR = /[;|&()\n`]/;
+export const ASSIGNMENT = /^[A-Za-z_]\w*=/;
+export const NODE_WORD = /(?:^|\/)node$/;
+/** A script named by its own written name: group 1 is the name, which holds no variable. */
+export const OTHER_SCRIPT = /(?:^|\/)([A-Za-z0-9_-]+)\.[cm]?[jt]s$/;
 /** A word the shell hands on as it stands: plain characters, or one quoted string with nothing to expand. */
 export const LITERAL_WORD = /^(?:[A-Za-z0-9_@%+=:,./-]+|"[^"$`\\]*"|'[^']*')$/;
 /** One double-quoted string: it may hold a variable, and stays one word. */
@@ -30,8 +36,10 @@ export const NO_VALVE = 'This hold does not give up. Only the user lifts it: an 
 export const NAMES_INSTALLER = /alfred-code\.js\b/;
 export const UNINSTALL_WORD = /(?<![\w./:-])uninstall(?![\w./-])/;
 
-/** A removal that is held where the typed row was not found within the bound of the look back. */
+/** The installer's removal of named items: on a typed line, a command that names the installer and holds it writes, however the call is written. */
 export const DROP_WORD = /--drop\b/;
+/** The second command a typed uninstall sometimes joins to the installer call. */
+export const PLUGIN_UNINSTALL = /\bclaude\s+plugin\s+uninstall\b/g;
 /** Past the read tail the typed row is looked for further back: this far at most, for this long at most. */
 export const BACK_SCAN_BYTES = 256 * 1024 * 1024;
 export const BACK_SCAN_MS = 2000;

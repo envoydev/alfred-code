@@ -3,7 +3,7 @@
 // and the call that carries it is held and never counted.
 // Pure: a command in, its calls out.
 import { CLEAN_END, TOKEN_RE } from './installer-call.mts';
-import { CHECKED_FLAGS, LITERAL_WORD, NODE_BEFORE, ONE_QUOTED, PATH_FLAGS, READ_FLAGS, SELECTION_SCRIPT } from './typed-constants.mts';
+import { ASSIGNMENT, CHECKED_FLAGS, LITERAL_WORD, NODE_BEFORE, NODE_WORD, ONE_QUOTED, OTHER_SCRIPT, PATH_FLAGS, READ_FLAGS, SELECTION_SCRIPT, SEPARATOR } from './typed-constants.mts';
 
 /** One word: `text` as the script gets it, `literal` where no part of it can become another word. */
 interface Word { raw: string; text: string; literal: boolean }
@@ -57,18 +57,35 @@ function readCall(words: Word[], clean: boolean): SelectionCall {
   return out;
 }
 
-// Every checked flag anywhere in the command, whatever stands between: a flag handed to a script behind a variable is seen here.
-function checkedIn(text: string): number {
-  let count = 0;
+// The words of one command after another: a separator, a bracket or a new line starts the next.
+function commandsIn(text: string): Word[][] {
+  const out: Word[][] = [[]];
   for (let at = 0; at < text.length;) {
     TOKEN_RE.lastIndex = at;
     const m = TOKEN_RE.exec(text);
-    if (!m) { at += 1; continue; }
-    if (m[1] !== undefined && CHECKED_FLAGS.has(nameOf(wordOf(m[1])))) count += 1;
+    if (!m) {
+      if (SEPARATOR.test(text.charAt(at))) out.push([]);
+      at += 1;
+      continue;
+    }
+    if (m[1] !== undefined) out.at(-1)?.push(wordOf(m[1]));
     at = TOKEN_RE.lastIndex;
   }
-  return count;
+  return out;
 }
+
+// Where the words of another script begin: `node` runs a script whose own name is written out, right behind it, and that is not the reader
+// of the line. An option of node may take a script of its own, so with one the script is not told.
+function othersFrom(words: Word[]): number {
+  const node = words.findIndex((w) => !ASSIGNMENT.test(w.raw));
+  if (!NODE_WORD.test(words[node]?.text ?? '')) return words.length;
+  const name = OTHER_SCRIPT.exec(words[node + 1]?.text ?? '')?.[1];
+  return name === undefined || name === 'typed-selection' ? words.length : node + 1;
+}
+
+// Every checked flag of the command that no other named script takes, whatever stands between: one handed to a script behind a variable is seen here.
+const checkedIn = (text: string): number => commandsIn(text)
+  .reduce((count, words) => count + words.slice(0, othersFrom(words)).filter((w) => CHECKED_FLAGS.has(nameOf(w))).length, 0);
 
 export function selectionCalls(cmd: string): SelectionCalls {
   const joined = cmd.replace(/\\\r?\n/g, ' ');

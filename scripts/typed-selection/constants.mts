@@ -10,7 +10,7 @@ export const LAYER_WORDS: Record<string, Layer> = {
 export const LAYER_ORDER: readonly Layer[] = ['rules', 'agents', 'skills', 'hooks', 'plugins'];
 export const FILLER = new Set(['only', 'just', 'the', 'and', 'also', 'please']);
 /** A word that limits or turns a line, which the grammar cannot follow: a line with one stops. `only` is filler: the released docs say it carries no meaning. */
-export const TURNING = new Set(['keep', 'not', 'no', 'without', 'except', 'but', 'instead', 'dont', 'never']);
+export const TURNING = new Set(['keep', 'not', 'no', 'without', 'except', 'but', 'instead', 'dont', 'never', 'leave', 'retain', 'excluding', 'than']);
 export const COMMANDS: readonly Command[] = ['configure', 'init', 'update', 'validate', 'uninstall', 'status'];
 export const KINDS: readonly Kind[] = ['needs', 'takes', 'clash'];
 

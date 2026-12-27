@@ -12,7 +12,7 @@ import { installerCalls } from './installer-call.mts';
 import { selectionCalls, type SelectionCall } from './selection-call.mts';
 import { layerTableState } from './state.mts';
 import { resultText } from './transcript.mts';
-import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, CONSENT_WALKS, FOR_FLAG, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, REMOVE_ASK, REMOVE_PICK, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
+import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, CONSENT_WALKS, DROP_WORD, FOR_FLAG, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, PLUGIN_UNINSTALL, REMOVE_ASK, REMOVE_PICK, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
 import type { Block, Row } from './types.mts';
 
 type Writer = Exclude<Command, 'status'>;
@@ -21,7 +21,8 @@ interface Question { question: string; options: Option[] }
 interface Step { command: string; result: string | null; failed: boolean; typed: boolean; questions: Question[]; answers: Record<string, string> | null }
 /** The newest typed setup command, the words after its name and the steps since; a compaction between them changes nothing. */
 export interface TypedWalk { command: Writer; words: string; steps: Step[]; far?: boolean }
-interface Run { at: number; asks: number | null; settled: string; takes: boolean; accepted: boolean; selection: boolean }
+/** `asked` and `dropped`: the rows the result's `ask takes` and `drop` lines name. */
+interface Run { at: number; asks: number | null; settled: string; asked: string[]; dropped: string[]; accepted: boolean; selection: boolean }
 export interface TypedState
 {
   command: Writer;
@@ -33,8 +34,10 @@ export interface TypedState
   /** The newest call that ran, and the place of the newest one that opened an ask. */
   newest: Run | null;
   openedAt: number;
-  /** The newest printed result has an `ask takes` line. */
+  /** A row the user was asked about and did not agree to is still in play: the newest printed result asks it, or prints it as dropped. */
   takesOpen: boolean;
+  /** 'Walk the areas instead' was picked: the line and its consents are gone. */
+  walked: boolean;
   /** The layers no table and no ask is owed for. */
   settled: Set<Layer>;
   owesNoAsk: boolean;
@@ -161,17 +164,20 @@ function lineCall(cmd: string, command: Writer): SelectionCall | null {
   return call && more.length === 0 && !loose && calls.every((c) => c.readable) && forCommand(call, command) && valuesOf(call, WORDS_FLAG).length > 0 ? call : null;
 }
 
+// The rows a kind of line names: `<category> <name>`, less what follows a dash.
+const rowsOn = (result: string, line: string): string[] => [...result.matchAll(new RegExp(`^${line}: (.+?)(?: - .*)?\\s*$`, 'gm'))].map((m) => m[1] ?? '');
+
 const runOf = (s: Step, call: SelectionCall, at: number): Run => {
   const result = s.failed ? '' : s.result ?? '';
   const asks = /^asks: (\d+)\s*$/m.exec(result)?.[1];
   return { at, asks: asks === undefined ? null : Number(asks), settled: /^settled: (.*)$/m.exec(s.result ?? '')?.[1]?.trim() ?? '',
-    takes: /^ask takes:/m.test(result), accepted: call.paths.has(ACCEPTED_FLAG), selection: call.paths.has(SELECTION_FLAG) };
+    asked: rowsOn(result, 'ask takes'), dropped: rowsOn(result, 'drop'), accepted: call.paths.has(ACCEPTED_FLAG), selection: call.paths.has(SELECTION_FLAG) };
 };
 
 /** The state of a typed walk. `catalog` null is one that cannot be read: it settles no layer, and the consent hold stands all the same. */
 export function typedState(walk: TypedWalk, catalog: Catalog | null): TypedState {
   const { command, steps } = walk;
-  const out: TypedState = { command, line: null, loose: new Set(), ended: false, newest: null, openedAt: -1, takesOpen: false, settled: new Set(), owesNoAsk: false, steps, far: walk.far === true };
+  const out: TypedState = { command, line: null, loose: new Set(), ended: false, newest: null, openedAt: -1, takesOpen: false, walked: false, settled: new Set(), owesNoAsk: false, steps, far: walk.far === true };
   const parsed = parse(walk.words, command);
   if (parsed.kind !== 'change') return out;
   const { answers, walked } = namingAnswers(steps, catalog ?? new Map());
@@ -182,7 +188,11 @@ export function typedState(walk: TypedWalk, catalog: Catalog | null): TypedState
     return call ? [runOf(s, call, at)] : [];
   });
   out.newest = runs.at(-1) ?? null;
-  out.takesOpen = runs.findLast((r) => r.asks !== null)?.takes ?? false;
+  out.walked = walked;
+  const printed = runs.findLast((r) => r.asks !== null);
+  const asked = new Set(runs.flatMap((r) => r.asked));
+  const agreed = ANSWER.takes.agreed.test(optionPicked(steps, TYPED_ASK.takes) ?? '');
+  out.takesOpen = printed !== undefined && (printed.asked.length > 0 || (!agreed && printed.dropped.some((row) => asked.has(row))));
   out.openedAt = runs.findLast((r) => (r.asks ?? 0) > 0)?.at ?? -1;
   out.ended = walked || steps.flatMap(picksOf).some((p) => AREA_ASK.test(p.question)) || out.line.length === 0 || (out.newest?.asks === 0 && out.newest.settled === 'none');
   if (out.ended || !catalog) return out;
@@ -195,24 +205,35 @@ export function typedState(walk: TypedWalk, catalog: Catalog | null): TypedState
 }
 
 const segments = (cmd: string): string[] => cmd.replace(/\\\r?\n/g, ' ').split(/&&|\|\||[;|\n]/);
-const writes = (cmd: string, command: Writer): boolean => installerCalls(cmd).some((c) => c.verb !== null && !c.printPlan)
+/** A command that names the installer and holds `--drop`, however its path or its verb is written. */
+export const dropsBy = (cmd: string): boolean => NAMES_INSTALLER.test(cmd) && DROP_WORD.test(cmd);
+const writes = (cmd: string, command: Writer): boolean => dropsBy(cmd) || installerCalls(cmd).some((c) => c.verb !== null && !c.printPlan)
   || segments(cmd).some((s) => EMIT_RE.test(s) || APPLY_PLAN_RE.test(s) || (command === 'validate' && APPLY_FINAL_RE.test(s)));
 
 /** The seed's whole uninstall where words were typed after the command's name, whatever they say and whatever was answered. On a typed
  *  `uninstall` line any command that names the installer and holds the word is one, however its path or its verb is written. */
-export const wholeUninstall = (walk: TypedWalk, cmd: string): Denial | null =>
-  (walk.words !== '' && (installerCalls(cmd).some((c) => c.verb === 'uninstall') || (walk.command === 'uninstall' && NAMES_INSTALLER.test(cmd) && UNINSTALL_WORD.test(cmd)))
-    ? WHOLE_UNINSTALL : null);
+export function wholeUninstall(walk: TypedWalk, cmd: string): Denial | null {
+  if (walk.words === '') return null;
+  const verb = installerCalls(cmd).some((c) => c.verb === 'uninstall');
+  if (!verb && !(walk.command === 'uninstall' && NAMES_INSTALLER.test(cmd) && UNINSTALL_WORD.test(cmd))) return null;
+  if (walk.far) return PAST_BOUND;
+  // The only `uninstall` of the command is the plugin's own: the two calls are to be run apart.
+  return !verb && !UNINSTALL_WORD.test(cmd.replace(PLUGIN_UNINSTALL, '')) ? JOINED_UNINSTALL : WHOLE_UNINSTALL;
+}
 
 /** The next step of a typed walk, or null where it may run. */
 export function typedStep(state: TypedState, cmd: string): Denial | null {
   const { command, line, steps, newest } = state;
-  if (line === null || (state.ended && command !== 'uninstall')) return null;
+  if (line === null) return null;
+  // A walk that ended holds no writing step; its consents stay held unless 'Walk the areas instead' was picked.
+  const over = state.ended && command !== 'uninstall';
+  if (over && state.walked) return null;
+  const { calls, loose } = selectionCalls(cmd);
+  if (state.far && (calls.length > 0 || loose || (!over && writes(cmd, command)))) return PAST_BOUND;
   const lastAnswer = steps.findLastIndex((s) => s.typed || answered(s));
   const spent = (kind: string): boolean => steps.slice(lastAnswer + 1).filter((s) => (s.result ?? '').includes(`${MARKER}: ${kind}`)).length >= MAX_DENIALS;
   const freed = (kind: Kind, side: 'agreed' | 'refused'): boolean =>
     state.openedAt >= 0 && ANSWER[kind][side].test(optionPicked(steps.slice(state.openedAt + 1), TYPED_ASK[kind]) ?? '');
-  const { calls, loose } = selectionCalls(cmd);
   // A consent the gate cannot read is none, and has no valve: the script would keep it in typed.json.
   for (const { flag, value } of calls.flatMap((c) => c.given)) {
     if (flag !== '--agreed' && flag !== '--refused') continue;
@@ -227,29 +248,29 @@ export function typedStep(state: TypedState, cmd: string): Denial | null {
   for (const call of calls) {
     if (call.answer) continue;
     if (!forCommand(call, command)) return OTHER_COMMAND;
+    if (over) continue;
     for (const words of valuesOf(call, WORDS_FLAG)) {
       const read = parse(words ?? '', command);
       if ((read.kind !== 'change' || !sameLine(line, read.typed, state.loose)) && !spent('the typed words changed')) return WORDS_CHANGED;
     }
   }
-  if (!writes(cmd, command)) return null;
+  if (over || !writes(cmd, command)) return null;
   const table = steps.findLastIndex((s) => TABLE_RE.test(s.command));
   const need = command === 'validate' || command === 'update' ? ACCEPTED_FLAG : command === 'init' && table >= 0 ? SELECTION_FLAG : null;
-  const counts = newest !== null && newest.asks === 0 && (need === null || (need === ACCEPTED_FLAG ? newest.accepted : newest.selection && newest.at > table));
+  const counts = !state.takesOpen && newest !== null && newest.asks === 0 &&(need === null || (need === ACCEPTED_FLAG ? newest.accepted : newest.selection && newest.at > table));
   if (!counts) {
-    // An open `ask takes` holds a drop the user has not agreed to: no valve for it.
-    const open = state.takesOpen;
-    if (command === 'uninstall' && !open && spent('the typed line is not settled')) return NOT_CONFIRMED;
-    if (open || !spent('the typed line is not settled')) return notSettled(need, open, state.far);
+    // A drop the user has not agreed to, and the installer's own `--drop`: no valve for either.
+    const lasting = state.takesOpen ? ' A row of an \'ask takes\' line has no agreeing answer.' : dropsBy(cmd) ? ' The command drops items.' : '';
+    if (command === 'uninstall' && !lasting && spent('the typed line is not settled')) return NOT_CONFIRMED;
+    if (lasting || !spent('the typed line is not settled')) return notSettled(need, lasting);
   }
   if (command === 'uninstall' && !REMOVE_PICK.test(optionPicked(steps.slice((newest?.at ?? steps.length) + 1), REMOVE_ASK) ?? '')) return NOT_CONFIRMED;
   return null;
 }
 
 const CALL = 'the call of typed-change.md (`node "$TMP/repo/scripts/typed-selection.js" --for <command> --words "<the words>" ...`)';
-function notSettled(need: string | null, lasting: boolean, far: boolean): Denial {
-  const past = far ? ` The typed command stands more than ${BACK_ROWS_MB} MB back in the transcript, past what is read, so no later step counts: clear the session and type the command again. ${NO_VALVE}`
-    : lasting ? ` An 'ask takes' line is open. ${NO_VALVE}` : '';
+function notSettled(need: string | null, lasting: string): Denial {
+  const past = lasting ? `${lasting} ${NO_VALVE}` : '';
   const which = need === ACCEPTED_FLAG ? ' The result that counts here is the second call\'s, with `--accepted "$TMP/accepted.txt"` - an empty file where nothing was accepted.'
     : need === SELECTION_FLAG ? ' A layer was walked, so the result that counts here is the second call\'s, with `--selection "$TMP/raw.json"`, after the last layer\'s answer.' : '';
   return {
@@ -280,6 +301,17 @@ const OTHER_COMMAND: Denial = {
   text: `${MARKER}: the typed call names another command - --for is the command the user typed, written out. ${NO_VALVE}\n`,
   route: 'run the call of typed-change.md with --for set to the command the user typed',
   branch: 'typed for',
+};
+/** A walk whose typed row stands past the rows that are read: one route, since no later call or answer is seen. */
+const PAST_BOUND: Denial = {
+  text: `${MARKER}: clear the session and type the line again - the typed command stands more than ${BACK_ROWS_MB} MB back in the transcript, past what is read, so no later step or answer counts. ${NO_VALVE}\n`,
+  route: 'clear the session and type the line again',
+  branch: 'typed line',
+};
+const JOINED_UNINSTALL: Denial = {
+  text: `${MARKER}: one command joins the installer call and a plugin uninstall - on a typed uninstall line the gate takes the word for the whole uninstall there. Run the installer call alone, then run \`claude plugin uninstall\` as a call of its own. ${NO_VALVE}\n`,
+  route: 'run the installer call alone, then `claude plugin uninstall` as a call of its own',
+  branch: 'whole uninstall',
 };
 /** The uninstall or drop of a walk whose typed row was not found within the bound of the look back. */
 export const UNFOUND: Denial = {
