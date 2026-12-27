@@ -9,7 +9,8 @@ disable-model-invocation: true
 The user typed `/mode-auto-run <request>` and walked away. Typing it is the waiver: the hook has turned auto-run on for
 this session (its `AUTO` stamp) and opened this run's marker. Every ask that marks one (Recommended) option is answered
 with it; a question opening 'waits for you:' is parked - left undone and listed under Left for you; a pick with no
-single mark is the run's own, logged as `auto:` - and the run goes on until its close. A project ask
+single mark is the run's own, logged as `auto:` - and the run goes on until its close. A weakness found inside the
+asked scope is fixed, not deferred. Never mark Recommended an option that needs the user to type a command. A project ask
 (which projects) opens 'waits for you:' too, and a present user still gets it. A design or product choice is
 asked without the 'waits for you:' prefix, so the run takes its Recommended option. Keep the prefix when an option
 deletes or overwrites data, shows a secret, spends money or switches a guard off, when it asks a fact only the user knows
@@ -49,6 +50,7 @@ A guard block goes by its class:
   reach it by another command, and list its command under 'Left for you' in the close. The turn's end prints the list.
   When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a
   prompt. Never hand them a command to type.
+- The same holds for an act Claude Code itself refused: never send it again in another spelling, and name the block.
 - The system clears a scratchpad: a parked delete there needs no line under 'Left for you'.
 - At the first parked act of a run, send one push notification (PushNotification, where this session has it):
   'Auto-run parked: <act>'. When a seat's report names a parked act and no push was sent this run, send one.

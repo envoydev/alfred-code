@@ -240,6 +240,8 @@ line names: a POINTER for the user to type, never a call.
    - 'Start it in a fresh session' - the resume block ends this turn; this context stays behind
    ```
 
+   'Start it here' goes back to step 1 of this file - never a Skill call, which refuses a skill only the user types.
+
    An unpushed commit is its own question too (several branches: the merge order):
 
    ```ask
