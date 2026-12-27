@@ -69,6 +69,41 @@ export function underStarts(raw: string, flavour: typeof path.posix = path): str
   return [raw, `${MATCH}/${raw}`];
 }
 
+// A backup name beside a match: `{}.bak`, `{}.orig`, `{}~`. No separator, variable or substitution can stand in it, and
+// none of these endings makes a match's name into a file a guard protects.
+const BACKUP_BESIDE = /^\{\}(?:~|[._-](?:bak|orig|old|backup|save|tmp)(?:\.\d+)?~?)$/i;
+const COPY_FLAGS = /^-[finvpaRr]+$/;
+const MOVABLE_NAME = /^\*\.(?!(?:jsonc?|[cm]?[jt]s|mdc?|toml|ya?ml|sh|ps1|env)$)[A-Za-z0-9]+$/i;
+
+// Whether a command only renames or copies the match to a backup name beside it: `mv {} {}.bak`, `cp -p {} {}.orig`.
+function backsUp(c: Cand): boolean {
+  if (c.name !== 'mv' && c.name !== 'cp') return false;
+  const words = c.argv.filter((a) => a !== ';' && a !== '+' && !COPY_FLAGS.test(a));
+  return words.length === 2 && words[0] === MATCH && BACKUP_BESIDE.test(words[1] as string);
+}
+// Whether a start point is the project root written out. Only there is the neighbour of the start point outside the project.
+function isProjectRoot(start: string): boolean {
+  const root = process.env.CLAUDE_PROJECT_DIR;
+  return !!root && path.isAbsolute(start) && !CLIMBS.test(start) && path.relative(root, start) === '';
+}
+// Whether a name test a `find` puts in front of its first action can never match the start point itself. A move takes the
+// match away, so its test must pick files by an ending no setting, hook or rule of a project has. A test that is not read
+// (`-o`, `!`, a bracket, a variable) proves nothing.
+function skipsStart(owner: Cand, start: string, moves: boolean): boolean {
+  if (expression(owner.argv).some((w) => /^(?:-o|-or|-not|!|\(|\)|,)$/.test(w))) return false;
+  const own = path.basename(start);
+  const argv = owner.argv;
+  for (let i = 0; i < argv.length && !ACTION.test(argv[i] as string); i++) {
+    const test = argv[i] as string;
+    if (!TAKES_WORD.test(test)) continue;
+    const value = argv[++i] ?? '';
+    if ((test !== '-name' && test !== '-iname') || !value || /[[\]\\$`]/.test(value) || (moves && !MOVABLE_NAME.test(value))) continue;
+    const glob = value.replace(/[.+^${}()|]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+    if (!new RegExp(`^${glob}$`, 'is').test(own)) return true;
+  }
+  return false;
+}
+
 const startsOf = new WeakMap<Cand, { starts: string[]; follows: boolean }>();
 const pushed = new WeakMap<Cmd, Set<string>>();
 
@@ -341,9 +376,13 @@ export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number
     if (seenIn(cmd, `template\0${owner.at}\0${keyOf(target)}`)) continue;
     if (follows) pushOnce(cmd, out, unreadMark(index, FOLLOWS_AND_WRITES));
     if (unknown) pushOnce(cmd, out, target);
+    // the plain command alone: behind a wrapper (`sudo mv`) it keeps its ask
+    const beside = !inFolder && run === c && BACKUP_BESIDE.test(target.raw) && backsUp(run);
     for (const start of starts) {
       if (full(out, index)) return;
-      pushOnce(cmd, out, { ...target, raw: target.raw.split(MATCH).join(start) });
+      // the root is never a match here, so the name beside each match is a name under the root
+      const under = beside && isProjectRoot(start) && skipsStart(owner, start, run.name === 'mv');
+      pushOnce(cmd, out, { ...target, raw: under ? `${start}/${NAME}${target.raw.slice(MATCH.length)}` : target.raw.split(MATCH).join(start) });
     }
   }
 }

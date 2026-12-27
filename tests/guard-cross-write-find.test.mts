@@ -309,3 +309,60 @@ test('a word built on {} that holds a .. is judged as written as well as beside 
   assert.deepStrictEqual(underStarts('{}..bak', path.posix), ['{}/matched-name..bak']);
 });
 
+// A rename or a copy of a match to a backup name beside it stays in the project: from the project root written out, the
+// root is the only match whose neighbour is outside, and the find's own tests can rule that match out.
+put('solo/.claude/alfred-code.stamp', 'sha: x\n');
+put('solo/sub/deep/a.JPG');
+spawnSync('git', ['init', '-q'], { cwd: at('solo') });
+const ROOT = shellPath(at('solo'));
+const verdictIn = (command: string, hook: string) => verdictOf(spawnSync(process.execPath, [hook], {
+  cwd: at('solo'), encoding: 'utf8', input: JSON.stringify({ cwd: at('solo'), session_id: 'solo', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }),
+  env: { ...process.env, HOME: at('home'), USERPROFILE: at('home'), CLAUDE_PROJECT_DIR: at('solo'), CLAUDE_CONFIG_DIR: acct, TMPDIR: at('tmp-area'), TEMP: at('tmp-area'), TMP: at('tmp-area') },
+}));
+const verdicts = (commands: string[]): string[] => commands.flatMap((command) => [GUARD, DISPATCHER].map((hook) => `${verdictIn(command, hook)} ${command}`));
+const twice = (verdict: number, commands: string[]) => commands.flatMap((command) => [`${verdict} ${command}`, `${verdict} ${command}`]);
+
+test('a backup rename or copy of each match, from the project root written out, passes', () => {
+  const commands = [
+    `find ${ROOT} -name '*.JPG' -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -name '*.x' -exec cp {} {}.orig \\;`,
+    `find ${ROOT} -name '*.JPG' -exec mv {} {}.bak +`,
+    `find ${ROOT} -name '*.x' -exec cp -p {} {}.orig +`,
+    `find ${ROOT} -iname '*.jpg' -exec cp {} {}~ \\;`,
+    `find ${ROOT} -name '*.old' -type f -exec mv -n {} {}.old \\;`,
+    `find ${ROOT} -maxdepth 3 -name '*.json' -exec cp {} {}.backup.1 \\;`,
+    `find ${ROOT}/sub -name '*.JPG' -exec mv {} {}.bak \\;`,
+    `find ${ROOT}/sub/deep -exec cp {} {}.orig \\;`,
+  ];
+  assert.deepStrictEqual(verdicts(commands), twice(0, commands));
+});
+
+test('every other word beside a match, or a match that may be the root, still asks', () => {
+  const commands = [
+    `find ${OUT} -name '*.JPG' -exec mv {} {}.bak \\;`,
+    `find ${ROOT} ${OUT} -name '*.JPG' -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -name '*' -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -name 'so??' -exec cp {} {}.bak \\;`,
+    `find ${ROOT} -name '[s]olo' -exec cp {} {}.bak \\;`,
+    `find ${ROOT} -name '*.JPG' -o -name solo -exec mv {} {}.bak \\;`,
+    `find ${ROOT} ! -name '*.JPG' -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -exec mv {} {}.bak \\; -name '*.JPG'`,
+    `find ${ROOT} -name '*.JPG' -exec mv {} ${OUT}/ \\;`,
+    `find ${ROOT} -name '*.JPG' -exec mv {} ../../x \\;`,
+    `find ${ROOT} -name '*.JPG' -exec mv {} {}.d/../../x \\;`,
+    `find ${ROOT} -name '*.JPG' -exec mv {} {}$(id) \\;`,
+    `find ${ROOT} -name '*.JPG' -exec mv {} {}.bak$(id) \\;`,
+    `find ${ROOT} -name '*.JPG' -exec mv {} {}.json \\;`,
+    `find ${ROOT} -name '*.JPG' -exec cp ${ROOT}/sub/deep/a.JPG {}.bak \\;`,
+    `find ${ROOT} -name '*.JPG' -exec mv -t {}.bak {} \\;`,
+    `find ${ROOT} -name '*.JPG' -execdir mv {} ../../x \\;`,
+    `find ${ROOT} -mindepth 1 -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -type f -exec cp {} {}.bak \\;`,
+    `find ${ROOT} -name settings.json -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -name '*.json' -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -name '*.JPG' -exec sudo mv {} {}.bak \\;`,
+  ];
+  assert.deepStrictEqual(verdicts(commands).filter((line) => line.startsWith('0 ')), []);
+});
+
