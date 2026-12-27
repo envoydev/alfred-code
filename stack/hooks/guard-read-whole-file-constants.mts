@@ -162,6 +162,12 @@ export const STDIN_FLAGS = {
 // The last stage of a format check (pipedIntoCheck): prettier, bare or by its package runner, and its own words.
 export const PRETTIER_STAGE = /^(?:(?:npx|bunx)(?:\s+(?:--no-install|--yes|-y))*\s+|(?:pnpm|yarn)(?:\s+exec)?\s+)?(?:(?:\.\/)?node_modules\/\.bin\/)?prettier((?:\s+(?:"[^"$`]*"|'[^']*'|[^\s"'$`<>&|;()]+))+)$/;
 
+// The find smallNamedFind sizes: literal folders, then only `-type f`, `-maxdepth` and a `-name` with no glob character, then
+// one `-exec cat {}` and the end of the command or of its stage.
+export const CAT_FIND = /(?:^|[;&|\n]\s*)find\s+((?:(?!-)[^\s;&|<>()$`"'*?\\{}[\]]+\s+)+)((?:(?:-type\s+f|-maxdepth\s+\d+|-i?name\s+(?:"[^"$`\\*?[\]]+"|'[^'*?[\]]+'|[^\s"'$`*?[\]\\;&|<>()]+))\s+)+)(?:2>\/dev\/null\s+)?-exec\s+cat\s+\{\}\s+(?:\\;|';'|\+)(?=[ \t]*(?:2>\/dev\/null[ \t]*)?(?:$|[;|&\n]))/;
+export const FIND_NAME = /-(i?)name\s+("[^"]*"|'[^']*'|\S+)/g;
+export const EXEC_OR_XARGS = /-(?:exec|execdir|ok|okdir|delete|fprint\w*)\b|\bxargs\b/g;
+
 // ---- git
 export const GIT_GLOBAL_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
 export const DIFF_SUMMARY = /^--(?:stat|numstat|shortstat|dirstat[\w-]*|compact-summary|summary|name-only|name-status|raw|check|quiet|no-patch)(?:=|$)|^-s$/;

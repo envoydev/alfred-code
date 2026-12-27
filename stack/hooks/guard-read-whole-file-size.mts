@@ -4,7 +4,7 @@ import fs, { type Dirent } from 'node:fs';
 import os from 'node:os';
 import pathMod from 'node:path';
 import { isVar, wordOf, wordsIn } from './guard-read-whole-file-base.mts';
-import { ARRAY, BARE_CD, BIG_BYTES, BLOCK_CLOSERS, BLOCK_OPENERS, FIND_TESTS, GATED_EXT, GLOB_SIZE_CAP, MOVE_WORD, NAMED_FIND_CAP, PLAIN_PATH, THRESHOLD, UNCOUNTED_BYTES } from './guard-read-whole-file-constants.mts';
+import { ARRAY, BARE_CD, BIG_BYTES, BLOCK_CLOSERS, BLOCK_OPENERS, FIND_TESTS, GATED_EXT, GLOB_SIZE_CAP, MOVE_WORD, NAMED_FIND_CAP, PLAIN_PATH, THRESHOLD, UNCOUNTED_BYTES, CAT_FIND, EXEC_OR_XARGS, FIND_NAME } from './guard-read-whole-file-constants.mts';
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import { shellWordsOf } from './guard-read-whole-file-verbs.mts';
 
@@ -255,6 +255,34 @@ export function builtLoopFiles(command: string, list: string, variable: string, 
   const base = guardReadWholeFileState.here || guardReadWholeFileState.payload.cwd || guardReadWholeFileState.anchorDirs[0] || process.cwd();
   const files = words.map((w) => pathMod.resolve(base, guardReadWholeFileState.nativePath(`${built[2]}${w}${built[3]}`)));
   return files.every((file) => { try { return fs.statSync(file).isFile(); } catch { return false; } }) ? files : null;
+}
+// Whether the one `find <dirs> -name <literal> -exec cat {} \;` (or `+`) of a command prints no more than one cat the size gate
+// lets through (audit of 2026-12-27: a find that prints a skill's reference file was denied as a sweep): literal folders, one
+// name with no glob character, no other test but `-type f` and `-maxdepth`. False where the guard cannot find every file
+// itself: a folder it cannot name, list or place, or more than GLOB_SIZE_CAP entries under them.
+export function smallNamedFind(command: string): boolean {
+  if ((command.match(EXEC_OR_XARGS) || []).length !== 1 || guardReadWholeFileState.unfollowedCd || /(?!^)(?:^|[;&|\n({])\s*(?:cd|pushd|popd)\b/.test(command.trimStart())) return false;
+  const found = CAT_FIND.exec(command);
+  if (!found) return false;
+  const tests = [...(found[2] as string).matchAll(FIND_NAME)];
+  if (tests.length !== 1) return false;
+  const [, folded, quoted] = tests[0] as RegExpExecArray;
+  const name = (quoted as string).replace(/^["']|["']$/g, '');
+  const want = folded ? name.toLowerCase() : name;
+  const base = guardReadWholeFileState.here || guardReadWholeFileState.payload.cwd || guardReadWholeFileState.anchorDirs[0] || process.cwd();
+  const stack = (found[1] as string).trim().split(/\s+/).map((dir) => pathMod.resolve(base, guardReadWholeFileState.nativePath(dir)));
+  const files: string[] = [];
+  for (let seen = 0; stack.length;) {
+    const dir = stack.pop() as string;
+    let entries: Dirent[];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return false; }
+    for (const e of entries) {
+      if (++seen > GLOB_SIZE_CAP) return false;
+      if (e.isDirectory()) stack.push(pathMod.join(dir, e.name));
+      else if ((folded ? e.name.toLowerCase() : e.name) === want) files.push(pathMod.join(dir, e.name));
+    }
+  }
+  return smallFiles(files);
 }
 // A loop's `in` list the guard can size: literal paths, and globs `globFiles` expands (no `**`; a glob in a folder name
 // too since audit 2026-10-20 C28), with no substitution or variable. True when every file it names together prints no more than one cat the size gate

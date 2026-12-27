@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Behavior tests for two shapes guard-read-whole-file.js refused though nothing large reaches the context: a loop that cats
-// named small files through `$f`, and a git object piped into a format check. Each pass stands beside its neighbours that
-// still stop.
+// Behavior tests for three shapes guard-read-whole-file.js refused though nothing large reaches the context: a loop that cats
+// named small files through `$f`, a find that cats the files of one name, and a git object piped into a format check. Each
+// pass stands beside its neighbours that still stop.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -88,4 +88,44 @@ test('a pipe that is no check, or that prints on the way, still stops', () => {
   stops(check('npx prettier --check --stdin-filepath src/big.ts | cat', 'git show :src/big.ts'));
   stops(check('npx -c cat prettier --check --stdin-filepath src/big.ts'));
   stops(check('./prettier-print --check --stdin-filepath src/big.ts'));
+});
+
+for (let i = 0; i < 2; i++) put(`cards/a/c${i}/CARD.md`, 100);
+for (let i = 0; i < 6; i++) put(`many/m${i}/CARD.md`, 100);
+const found = (rest: string, end = '\\;') => `find ${rest} -exec cat {} ${end}`;
+
+test('a find that cats the files of one literal name passes where together they are small', () => {
+  passes(found("cards -name 'CARD.md'"));
+  passes(found('cards -type f -maxdepth 3 -name CARD.md', '+'));
+  passes(found('cards/a/c0 cards/a/c1 -iname "card.md" 2>/dev/null'));
+  passes(`${found('cards -name CARD.md')} && git status`);
+});
+
+test('a find that cats stays a sweep past the size limit, over a glob, or past that closed shape', () => {
+  stops(found("many -name 'CARD.md'"));
+  stops(found("cards many -name CARD.md"));
+  stops(found("skills -name 'SKILL.md'"));
+  stops(found("cards -name '*.md'"));
+  stops(found('cards -name CARD.md -o -name SKILL.md'));
+  stops(found('cards -name CARD.md -newer src/big.ts'));
+  stops(found('$D -name CARD.md'));
+  stops(found('nowhere -name CARD.md'));
+  stops(`cd cards && ${found('.. -name CARD.md')}`);
+  stops(`${found('cards -name CARD.md')}; ${found('many -name CARD.md')}`);
+  stops(`find cards -name CARD.md -exec cat {} \\; -o -name SKILL.md -exec cat {} \\;`);
+});
+
+test('a format check whose path prettier may ignore prints the file, so it keeps the answer it had', () => {
+  const ignore = path.join(ROOT, '.prettierignore');
+  const command = check('npx prettier --check --stdin-filepath src/big.ts');
+  for (const [lines, holds] of [
+    ['# built\ndocs/big.md\n', false], ['src/big.ts\n', true], ['/src/big.ts\n', true], ['big.ts\n', true], ['src\n', true],
+    ['dist/\n', true], ['*.snap\n', true], ['!keep.ts\n', true],
+  ] as const) {
+    fs.writeFileSync(ignore, lines);
+    if (holds) stops(command); else passes(command);
+  }
+  fs.rmSync(ignore);
+  passes(command);
+  stops(check('npx prettier --check --ignore-path my.ignore --stdin-filepath src/big.ts'));
 });

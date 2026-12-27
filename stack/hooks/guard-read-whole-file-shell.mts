@@ -6,7 +6,7 @@ import { BIG_BYTES, CD_ALONE, CD_RE, DUMP_VERBS, GATED_EXT, LOAD_NAV, PIPED_TO_S
 import { announceWrites, blankQuoted, capSpansOf, countedFrom, gcFilesOf, sweepLoopOf } from './guard-read-whole-file-entry.mts';
 import { JudgeBudget, stripHeredocsOf } from './guard-read-whole-file-heredoc.mts';
 import { navHint } from './guard-read-whole-file-hint.mts';
-import { assignsOf, baseAt, expandWith, globFiles, namedFindOverCap, resolvedPath, resolveLineCount, sizeOf, smallFiles, soleNamedFind, walkNamed } from './guard-read-whole-file-size.mts';
+import { assignsOf, baseAt, expandWith, globFiles, namedFindOverCap, resolvedPath, resolveLineCount, sizeOf, smallFiles, smallNamedFind, soleNamedFind, walkNamed } from './guard-read-whole-file-size.mts';
 import { pipedIntoCheck, segmentSpan, spanFiles } from './guard-read-whole-file-spans.mts';
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import type { CapSpan, PipeSpan, ShellView, SpanFile, ToolInput } from './guard-read-whole-file-types.mts';
@@ -86,6 +86,7 @@ function judgeSweep(command: string): void {
   // the dump the Read half blocks.
   const bigNamed = namedOne && !counted ? namedFindOverCap(sweepText, oneName, namedFind[1] === 'i') : null;
   if (bigNamed) blockNamedFind(sweep, bigNamed);
+  if (!loop && !counted && smallNamedFind(command)) return;
   if (!loop && (namedOne || counted || !SWEEP_EXT_ANY.test(sweepText))) return;
   global.BLOCK_DETAIL = loop ? { branch: 'sweep', var: loop.var, operand: loop.operand } : { branch: 'sweep', shape: sweep };
   blockCall(guardReadWholeFileState.payload, 'route',
