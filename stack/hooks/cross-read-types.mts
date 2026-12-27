@@ -24,6 +24,7 @@ export interface ReadEnv {
   exists: (path: string) => boolean;
   isDir?: (path: string) => boolean;
   writable?: (path: string) => boolean;
+  runsText?: (path: string) => boolean;
   key: (path: string) => string;
   inZone: (path: string) => boolean;
   searchZone: (path: string) => boolean;

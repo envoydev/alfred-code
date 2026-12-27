@@ -208,3 +208,68 @@ test('a folder the command may not have set, or a cd that may not have moved, is
     `L="${proj}"; cd "$L/scripts"; cd -; cd ..; ls`,
   ]) asks(fx, bash(command), {}, command);
 }));
+
+// What moves the shell, or reads and writes elsewhere, without a word this reading sees: nothing is followed, and the ask stands.
+const unseen = (fx: Parameters<Parameters<typeof withFixture>[0]>[0]) => {
+  const { proj, other } = named(fx);
+  const script = 'cat ../other-app/notes.md; echo x > ../other-app/n\n';
+  for (const rel of ['scripts/up2.sh', 'run.sh', 'up2.sh', 'scripts/plain']) fx.put(`work/proj/${rel}`, script);
+  fx.put('work/proj/scripts/shebang', `#!/usr/bin/env python3\n`);
+  fx.put('work/proj/scripts/python3', '#!/bin/sh\n');
+  fx.put('work/proj/venv/bin/python', 'x\n');
+  return { proj, other, step: `L="${proj}"; cd "$L/scripts";` };
+};
+
+test('a script run behind the step is followed nowhere', withFixture((fx) => {
+  const { step } = unseen(fx);
+  for (const command of [
+    `${step} cd ..; bash scripts/up2.sh`, `${step} cd ..; ./scripts/up2.sh`, `${step} cd ..; sh run.sh`, `${step} bash up2.sh; cd ..; ls`,
+    `${step} cd ..; zsh scripts/up2.sh`, `${step} cd ..; env bash scripts/up2.sh`, `${step} cd ..; timeout 5 ksh scripts/up2.sh`, `${step} cd ..; dash < run.sh`,
+    `${step} cd ..; find . -name up2.sh -exec sh {} \\;`, `${step} cd ..; $SHELL scripts/up2.sh`, `${step} cd ..; scripts/plain`, `${step} cd ..; scripts/shebang`, `${step} cd ..; scripts/python3 x.py`,
+    `${step} cd ..; bash -c './scripts/up2.sh'`, `${step} cd ..; chmod +x run.sh; ./run.sh`, `${step} cd ..; make up`, `${step} cd ..; npm run up`, `${step} cd ..; pnpm up`,
+  ]) asks(fx, bash(command), {}, command);
+  const read = `${step} cd ..; cat scripts/up2.sh run.sh 2>&1 | head -3`;
+  for (const command of [read, `${step} cd ..; venv/bin/python -B x.py | grep -c ok`]) passes(fx, bash(command), {}, command);
+}));
+
+test('a lone & , a second assignment in any spelling, an alias or CDPATH: nothing is followed', withFixture((fx) => {
+  const { proj, other, step } = unseen(fx);
+  const end = 'cd "$L/scripts"; cd ..; rm -rf x';
+  for (const command of [
+    `${step.replace(';', ' &&')} npm start &\nsleep 3\ncd ..; rm -rf other-app`, `${step} sleep 1 & cd ..; ls`,
+    ...[`export "L=${other}"`, `declare 'L'=${other}`, `typeset "L=${other}"`, `L[0]=${other}`, 'read L', `printf -v L ${other}`, `printf -vL ${other}`, 'unset L',
+      `for L in ${other}; do :; done`, `declare -n R=L; R=${other}`, `N=L; export "$N=${other}"`, `let L=1`, 'getopts x L'].map((again) => `L="${proj}"; ${again}; ${end}`),
+    `shopt -s cdable_vars; L="${proj}"; ${end}`, `alias cd='cd /'; L="${proj}"; ${end}`, `CDPATH=..; L="${proj}"; ${end}`, `export CDPATH=..; L="${proj}"; ${end}`,
+  ]) asks(fx, bash(command), {}, command);
+}));
+
+test('a named folder removed, moved or replaced before the cd is followed nowhere', withFixture((fx) => {
+  const { proj } = unseen(fx);
+  const end = 'cd "$L/scripts"; cd ..; ls';
+  for (const before of [
+    'rm -rf "$L/scripts"; ln -s ../other-app "$L/scripts"', 'rm -rf scripts', 'mv scripts old', 'rmdir "$L/scripts"', 'ln -sfn ../other-app scripts', `rm -rf ${proj}`,
+    'mv . ../old', 'rm -rf scr*', 'git clean -fdx', 'git stash -u', 'find . -name scripts -delete', 'chmod 000 scripts', 'rm -rf $X', 'cd scripts; rm -rf ../scripts; cd ..',
+  ]) asks(fx, bash(`L="${proj}"; ${before}; ${end}`), {}, before);
+  for (const before of ['rm -f x', 'mkdir -p out; rm -rf out']) passes(fx, bash(`L="${proj}"; ${before}; ${end}`), {}, before);
+}));
+
+test('a long command is read in time', withFixture((fx) => {
+  const { proj } = unseen(fx);
+  const took = (command: string) => { const start = performance.now(); passes(fx, bash(command), {}, command.slice(0, 60)); return performance.now() - start; };
+  const short = took(`L="${proj}"; cd "$L/scripts"; cd ..; ls`);
+  const long = took(`L="${proj}"; ${'a=1;'.repeat(12500)} cd "$L/scripts"; cd ..; ls`);
+  assert.ok(long - short < 1000, `${Math.round(long - short)} ms`);
+}));
+
+// Found by attacking the reading (round 2): a move or a place that no word it follows names.
+test('a move or a folder named another way is followed nowhere', withFixture((fx) => {
+  const { proj, other, step } = unseen(fx);
+  for (const after of [
+    'C=cd; $C ..; echo x > other-app/f', 'c=cd; ${c} ..; touch other-app/f', 'noglob cd ..; touch other-app/f', 'nocorrect cd ..; touch other-app/f', 'chdir ..; touch other-app/f',
+    'setopt autocd; ..; touch other-app/f', 'set -P; ls', 'set -o physical; ls', 'emulate sh; ls', 'cdpath=..; ls',
+    `env -C ${other} touch f`, `env --chdir=${other} touch f`, `tar -C ${other} -xf a.tar`, `git -C ${other} status --porcelain -z`, `sudo -D ${other} touch f`,
+    `find ${other} -name a -execdir touch b \\;`, `env -S 'sh run.sh'`, `GIT_DIR=${other}/.git git checkout .`, `export GIT_WORK_TREE=${other}; git checkout .`,
+    'echo ../other-app/f | xargs touch', 'ls | xargs rm', `ln -s ${other} lk; echo x > lk/f`,
+  ]) asks(fx, bash(`${step} cd ..; ${after}`), {}, after);
+  for (const after of ['echo cd', 'grep -C 3 x package.json', 'ls | xargs cat', 'set -e; ls']) passes(fx, bash(`${step} cd ..; ${after}`), {}, after);
+}));

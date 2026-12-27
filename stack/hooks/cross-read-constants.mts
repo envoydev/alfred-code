@@ -43,7 +43,19 @@ export const QUOTED_SPANS = /\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"/g;
 export const PLAIN_DIR = /^(?![-~/])[\w./-]+$/;
 export const BRACED_NAME = /\$\{[A-Za-z_]\w*\}/g;
 // the verbs that set a variable or move the shell where this reading does not see it
-export const UNSEEN_VERBS = new Set(['.', 'source', 'eval', 'unset', 'read', 'mapfile', 'readarray', 'getopts', 'popd', 'pushd']);
+export const UNSEEN_VERBS = new Set(['.', 'source', 'eval', 'unset', 'read', 'mapfile', 'readarray', 'getopts', 'popd', 'pushd', 'alias', 'shopt', 'setopt', 'unsetopt', 'emulate']);
+export const DECLARING_VERBS = new Set(['declare', 'typeset', 'export', 'local', 'readonly']);
+// a word that names a variable where it could set it
+export const NAMES_VAR = /^([A-Za-z_]\w*)(?=$|\+?=|\[)/;
+// a `&` that is no part of `&&`, a redirect or `|&`
+export const LONE_AMP = /(?<![&<>|])&(?![&>])/;
+export const REMOVERS = new Set(['rm', 'mv', 'rmdir', 'ln', 'chmod']);
+// shells, and the task runners whose recipe the write reader does not read from a folder no one knows
+export const SCRIPT_RUNNERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'make', 'gmake', 'npm', 'pnpm', 'yarn', 'bun', 'just', 'task', 'rake']);
+// `set -P` and `set -o physical`, and the words that give a command another folder or repository than the one it stands in
+export const PHYSICAL = /^-\w*P|^physical$/;
+export const FOLDER_WORD = /^(?:-C|--(?:chdir|directory|cwd|work-tree|git-dir|prefix)(?:=|$)|-(?:exec|ok)dir$|GIT_(?:DIR|WORK_TREE)=)/;
+export const SHELL_FILE = /\.sh$/i;
 // in a script with no writes handed in, all that may stand after the named `cd`: verbs that only read, their input redirects, /dev/null and fd copies
 export const READING_VERBS = new Set(['cd', 'ls', 'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'wc', 'stat', 'diff', 'cmp', 'cut', 'tr', 'echo', 'printf', 'pwd', 'true', ':', 'test', '[']);
 // a `..` segment anywhere in a word, and the flag a path may be attached to (`-C..`, `--work-tree=../x`)
