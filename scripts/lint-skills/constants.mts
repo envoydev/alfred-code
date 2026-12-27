@@ -316,7 +316,7 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
 };
 // A reference init reads with ONE `cat` is held at its size: init-install.md passed the Bash output cap (2026-10-27), so
 // a new screen-B call went into a reference of its own, and growing this file again would cut its tail off that read.
-// The walk and the two typed-selection files are held under the 30,000 characters one Bash output shows.
+// The walk and the three typed-selection files are held under the 30,000 characters one Bash output shows.
 export const SETUP_SIZE_PINS = {
     'setup-plugin/references/init-install.md': 30491, 'setup-plugin/references/walk.md': 29999,
     'setup-plugin/references/typed-change.md': 29999, 'setup-plugin/references/typed-init.md': 29999,
