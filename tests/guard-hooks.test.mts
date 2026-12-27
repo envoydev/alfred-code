@@ -1689,8 +1689,12 @@ test('guard-catastrophic-rm: a git clean is a dry run only where git reads one',
   fs.writeFileSync(path.join(dir, 'new.txt'), 'untracked\n');
   const rm = rmAt(dir);
   for (const c of ['git clean -nfd --no-dry-run', 'git clean -f --dry-run --no-dry-run', 'git clean -n --no-dry -f', 'git clean -n --no-d -f',
-    'git clean -fd -en', 'git clean -f -e -n', 'git clean -f --exclude -n', 'git clean -f -n $X', 'git clean -f --dry-run "$FLAG"'])
+    'git clean -fd -en', 'git clean -f -e -n', 'git clean -f --exclude -n', 'git clean -f -n $X', 'git clean -f --dry-run "$FLAG"',
+    'git clean -fn *.txt --no-dry-run', 'git clean -fn new.txt `cat flag`', 'git clean -fn new.txt {--no-dry-run,x}', 'git clean -f -n -e x{,y}'])
     assert.equal(rm(c).status, 'ask', `it deletes: ${c}`);
+  // a glob names paths and patterns: it ends no dry run, quoted or not
+  for (const c of ['git clean -fn *.txt', "git clean -fn '*.txt'", 'git clean -fdn ne?.txt', 'git clean -fn [n]ew.txt', 'git clean -f -n -e *.env'])
+    assert.equal(rm(c).status, 0, `a glob it only lists: ${c}`);
   for (const c of ['git clean -nfd', 'git clean -fdn', 'git clean -f --dry', 'git clean -f --no-dry-run -n', 'git clean -f --no-dry-run --dry-run',
     'git clean -fnex', 'git clean -f -n -e x', "git clean -f -n -e '*.env'", "git clean -f -n --exclude='*.env'", 'git clean -f -n -- "$dir"'])
     assert.equal(rm(c).status, 0, `it only lists: ${c}`);

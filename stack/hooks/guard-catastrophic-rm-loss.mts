@@ -1,6 +1,6 @@
 // What one git call would destroy: its argv read as git reads it, then git's own answer read as rows. Pure: git is handed in.
 // (shell-writes.mts `gitText` reads the words, the `-C` / `-c` options and the alias; a call's verb and argv come from it.)
-import { GIT_OPTS, GIT_OVERFLOW, OVERFLOW_ROW, SPECIAL_RE, STASH_READ_SUBS, TOO_LONG_CODES, TOO_LONG_ROW, UNREADABLE_RE } from './guard-catastrophic-rm-constants.mts';
+import { GIT_OPTS, GIT_OVERFLOW, OVERFLOW_ROW, STASH_READ_SUBS, TOO_LONG_CODES, TOO_LONG_ROW, UNREADABLE_RE } from './guard-catastrophic-rm-constants.mts';
 import type { GitCall, GitEntry, GitRun, GitSpec, Loss, Plan } from './guard-catastrophic-rm-types.mts';
 
 // An output past the buffer is killed with a signal too (ENOBUFS): no timeout, since a retry overflows again.
@@ -66,8 +66,9 @@ function parseGitArgs(args: string[], spec: GitSpec)
 }
 
 // Whether git reads these `clean` words as a dry run: the last of `-n`, `--dry-run` and `--no-dry-run` wins, each cut as
-// short as git takes it, and `-e` eats the rest of its cluster or the next word. A word the shell builds is no dry run,
-// though a pattern's own `*`, `?` or `[` is not one: it cannot turn into a flag. The read-only seat check reads it too.
+// short as git takes it, and `-e` eats the rest of its cluster or the next word. A `$`, a backquote or a brace ends the
+// dry run, in a pattern too: the shell can make any word of it. A glob (`*`, `?`, `[`) does not - it names paths, and
+// listing them is the everyday read, though a file named like the flag would slip through. The read-only seat check reads it too.
 export function cleanDryRun(args: readonly string[]): boolean
 {
     let dry = false;
@@ -75,7 +76,7 @@ export function cleanDryRun(args: readonly string[]): boolean
     {
         const word = args[k] as string;
         if (word === '--' || word === '--end-of-options') break;
-        if (UNREADABLE_RE.test(word) || (SPECIAL_RE.test(word) && !/^(?:-e|--exclude=)/.test(word))) return false;
+        if (UNREADABLE_RE.test(word) || word.includes('{')) return false;
         const long = word.startsWith('--') ? word.split('=')[0] as string : '';
         let takesNext = false;
         if (long.length > 2 && '--dry-run'.startsWith(long)) dry = true;
