@@ -177,6 +177,11 @@ const STALE_COUNT = String.raw`\b\d+\s+commits?\s+(?:behind\s+[\w./~^-]*\w|since
 export const STALE_IN_BRACKETS_RE = new RegExp(String.raw`(\([^()\n]*?)${STALE_COUNT}(?=[^()\n]*\))`, 'gi');
 export const STALE_ANY_RE = new RegExp(STALE_COUNT, 'gi');
 export const COMMIT_ACT_RE = /\b(?:fast-?forward|revert|squash|rebase|amend|cherry-?pick|reset|drop|undo|tag|push|pull|merge|commit|send|sync|update|bring|them|these|those|do (?:it|that|this))\b/i;
+// A count of commits that only dates something ('its findings predate 57 commits', 'after the two billing commits', '57
+// commits behind', 'since the last 57 commits'): the noun is cut from a question whose own act works on no commit. 'after 3
+// commits' with nothing named stays a consent, and a count behind a named ref is STALE_COUNT's to judge.
+const COUNT = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+|one|two|three|four|five|six|seven|eight|nine|ten)`;
+export const COUNTED_COMMITS_RE = new RegExp(String.raw`\b((?:predates?[ \t]+(?:(?:the|these|those)[ \t]+)?${COUNT}|(?:predates?|since|behind)[ \t]+the[ \t]+last[ \t]+${COUNT}|(?:after|before|since)[ \t]+the[ \t]+${COUNT}(?=[ \t]+[\w-]+[ \t]+commits\b))[ \t]+(?:[\w-]+[ \t]+)?)commits\b|\b(${COUNT}[ \t]+)commits(?=[ \t]+behind\b(?![ \t]+[\w~^]))`, 'gi');
 export const DESCRIBED_RE = /(?<![\w-])[\w-]{2,}\.[a-z]\w{0,4}\b/i;
 export const NOT_A_FILE_RE = /\b(?:branch|copy|tree)\b/i;
 export const AUTO_AMOUNT_RE = /(?<![\w`'"$])\$\s?\d|\b\d[\d,.]*\s?(?:USD|dollars?)\b|\bUSD\s?\d/i;
