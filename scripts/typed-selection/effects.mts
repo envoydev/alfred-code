@@ -1,0 +1,191 @@
+// The file work of one `typed-selection.js` call: it reads the catalog, the set the line changes and the memory of the last call, and
+// writes the files the command's next step reads - only when no ask is open.
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseAccepted } from '../apply-plan/final.mts';
+import { isPlainObject } from '../core/values.mts';
+import { planDoubt } from '../install/workspace.mts';
+import { readIgnoresOf } from '../redundant-ignored/effects.mts';
+import { CATEGORY_LAYER, LAYER_CATEGORY } from '../stack-select/constants.mts';
+import { GRAPH_FILE, readText, snapshotRecs, writeText } from '../stack-select/effects.mts';
+import { Inputs, Stop, requiredJson, requiredText } from '../stack-select/inputs.mts';
+import { normalizeRecord } from '../stack-select/selection.mts';
+import { tableRows } from '../stack-select/table.mts';
+import type { Graph, Selection } from '../stack-select/types.mts';
+import { readNaming } from './answer.mts';
+import { catalogOf } from './catalog.mts';
+import { COMMANDS, EXIT, KINDS, LAYER_AREA, LAYER_ORDER, USAGE } from './constants.mts';
+import { parse } from './parse.mts';
+import { emptyMemory, holds, resolve, rowsOf, said, selectionOf, within } from './resolve.mts';
+import type { Command, Kind, Later, Layer, Memory, Parsed, Resolved, Row } from './types.mts';
+
+const FILE = { raw: 'raw.json', dropped: 'dropped.json', accepted: 'accepted.txt', ignores: 'ignores.txt' } as const;
+const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+const stopOnWords = (command: Command, problem: string): Stop => new Stop(`${USAGE[command]}\n${problem}`, EXIT.usage);
+
+function kindsOf(argv: string[], flag: string): Kind[]
+{
+    const given = argv.flatMap((a, i) => (a === flag ? [argv[i + 1] ?? ''] : []));
+    for (const g of given) if (!(KINDS as readonly string[]).includes(g)) throw new Stop(`typed-selection: ${flag} wants ${KINDS.join('|')}, got '${g}'`, EXIT.usage);
+    return given as Kind[];
+}
+
+function memoryOf(file: string, command: Command): Memory
+{
+    if (!fs.existsSync(file)) return emptyMemory(command);
+    const value = requiredJson(`--out ${file}`, file) as Memory;
+    if (!isPlainObject(value) || value.version !== 1 || value.for !== command) throw new Stop(`typed-selection: ${file} is no memory of this command - remove it and run the call without --agreed or --refused`, EXIT.failed);
+    return value;
+}
+
+function objectOf(inputs: Inputs, flag: string): Record<string, unknown>
+{
+    const file = inputs.arg(flag);
+    if (!file) throw new Stop(`typed-selection: this command needs ${flag} <file>`, EXIT.usage);
+    const value: unknown = requiredJson(`${flag} ${file}`, file);
+    if (!isPlainObject(value)) throw new Stop(`typed-selection: cannot read ${flag} ${file}: not a JSON object`, EXIT.failed);
+    return value;
+}
+
+// A parent read-back with a doubt marks nothing, as in the tables (stack-select/selection-modes.mts tableOptions).
+function parentOf(inputs: Inputs): Selection | null
+{
+    if (!inputs.arg('--inherited')) return null;
+    const value = objectOf(inputs, '--inherited');
+    const doubt = planDoubt(value);
+    if (doubt) console.error(`!! inherited: ${doubt} - no row is marked from root`);
+    return doubt ? null : normalizeRecord(value);
+}
+
+// The rows init's walk would mark: its own tables, read with nothing picked. A locked row rides every install and a required one comes with what needs it.
+function marksOf(graph: Graph, inputs: Inputs, inherited: Selection | null, always: Record<string, string[] | undefined>): Selection
+{
+    const recs = inputs.recs();
+    if (!recs) throw new Stop('typed-selection: init needs --recs <file>', EXIT.usage);
+    const options = { recs, stacks: inputs.stacks(recs), evidence: inputs.found(), inherited, always, leftOut: inputs.leftOut(recs) };
+    const marked = (status: string): boolean => status === 'evidence' || status === 'recommended' || status.startsWith('stack:');
+    return Object.fromEntries(LAYER_ORDER.map((layer) => [layer, (tableRows(graph, layer, options) ?? []).filter((r) => marked(r.status)).map((r) => r.name)]));
+}
+
+const rowsIn = (pairs: (string | undefined)[][]): Row[] => pairs
+    .flatMap(([category, name]) => (category && name && Object.hasOwn(CATEGORY_LAYER, category) ? [{ layer: CATEGORY_LAYER[category as keyof typeof CATEGORY_LAYER] as Layer, name }] : []));
+const ignoredRows = (file: string): Row[] => rowsIn((fs.existsSync(file) ? readText(file) : '').split(/\r?\n/).map((l) => l.trim().split(/\s+/)));
+
+// The read-back with the line applied, every other key and every {name, scope} entry as it was: what the DELTA walk keeps in raw.json.
+function changed(installed: Record<string, unknown>, made: Resolved): Record<string, unknown>
+{
+    const out: Record<string, unknown> = { ...installed };
+    const nameOf = (e: unknown): string => String(isPlainObject(e) ? e.name : e).replace(/\.js$/, '');
+    for (const layer of LAYER_ORDER)
+    {
+        const list = Array.isArray(installed[layer]) ? installed[layer] : [];
+        out[layer] = [...list.filter((e) => !within(made.drops, { layer, name: nameOf(e) })), ...made.adds.filter((r) => r.layer === layer).map((r) => r.name)];
+    }
+    return out;
+}
+
+/** The areas `status` shows for its words. */
+export function areasOf(parsed: Extract<Parsed, { kind: 'areas' }>, graph: Graph): number[]
+{
+    const catalog = catalogOf(graph);
+    const layers = [...parsed.layers];
+    for (const t of parsed.typed)
+    {
+        const held = catalog.get(t.name);
+        if (!held) throw stopOnWords('status', `'${t.name}' is no area and no item`);
+        layers.push(...(t.layer !== null && held.includes(t.layer) ? [t.layer] : held));
+    }
+    return [...new Set([...parsed.numbers, ...layers.map((l) => LAYER_AREA[l])])].sort((a, b) => a - b);
+}
+
+// `answer`: whether a text typed beside the options of a naming ask is a pick, and the words it puts in the line.
+function answerLine(inputs: Inputs): string
+{
+    const [asked, typed] = [inputs.arg('--asked'), inputs.arg('--typed')];
+    if (!asked || !typed) throw new Stop('typed-selection: answer needs --asked <name> --typed "<text>"', EXIT.usage);
+    const catalog = catalogOf(requiredJson(`graph ${GRAPH_FILE}`, GRAPH_FILE));
+    const picks = readNaming({ asked: asked.toLowerCase(), layers: [], options: [] }, typed, catalog);
+    const pick = Array.isArray(picks) ? picks[0] : undefined;
+    return pick ? `pick: ${pick.name}${pick.layer === null ? '' : ` ${LAYER_CATEGORY[pick.layer]}`}` : 'no answer';
+}
+
+/** One call: the lines to print. A stop carries its own exit code. */
+export function call(argv: string[]): string[]
+{
+    const inputs = new Inputs(argv);
+    if (argv[0] === 'answer') return [answerLine(inputs)];
+    const command = inputs.arg('--for') as Command;
+    if (!COMMANDS.includes(command)) throw new Stop(`typed-selection: --for wants ${COMMANDS.join('|')}`, EXIT.usage);
+    const parsed = parse(inputs.arg('--words') ?? '', command);
+    if (parsed.kind === 'none') throw stopOnWords(command, 'no item is named');
+    if (parsed.kind === 'wrong') throw stopOnWords(command, parsed.problem);
+    const graphFile = inputs.arg('--graph') || GRAPH_FILE;
+    const graph: Graph = requiredJson(`graph ${graphFile}`, graphFile);
+    if (parsed.kind === 'areas') return [`areas: ${areasOf(parsed, graph).join(',')}`];
+    if (command === 'status') throw stopOnWords(command, 'no area is named');
+
+    const out = inputs.arg('--out');
+    if (!out) throw new Stop('typed-selection: this command needs --out <file>', EXIT.usage);
+    const beside = (name: string): string => path.join(path.dirname(path.resolve(out)), name);
+    const always = snapshotRecs().always ?? {};
+    const inherited = parentOf(inputs);
+    const memory = memoryOf(out, command);
+    const answers = { agreed: kindsOf(argv, '--agreed'), refused: kindsOf(argv, '--refused') };
+    const common = { graph, command, typed: parsed.typed, memory, ...answers, always, inherited };
+
+    if (command === 'init')
+    {
+        const marks = marksOf(graph, inputs, inherited, always);
+        const again = inputs.arg('--selection') ? normalizeRecord(objectOf(inputs, '--selection')) : null;
+        const ignored = again ? ignoredRows(beside(FILE.ignores)) : [];
+        const made = resolve({ ...common, base: again ?? marks, marks, ignored, later: again ? [] : null });
+        if (made.asks > 0 || made.settled.length === 0) clear(out, [FILE.dropped, ...(again ? [] : [FILE.raw, FILE.ignores])].map(beside), made);
+        else
+        {
+            // Settled layers hold their marked rows with the line applied; a walked layer holds what its answers picked.
+            const parentRow = (row: Row): boolean => inherited !== null && holds(inherited, row);
+            const stand = [...rowsOf(again ?? marks).filter((r) => again !== null || made.settled.includes(r.layer)), ...made.adds]
+                .filter((r) => !within(made.drops, r) && !within(made.memory.left, r) && !parentRow(r));
+            const back = [...made.memory.out, ...made.memory.agreed].filter((r) => !within(made.drops, r));
+            const ignores = [...ignored.filter((r) => !within(back, r)), ...[...made.drops, ...made.memory.left].filter(parentRow)];
+            writeText(beside(FILE.raw), json(selectionOf(stand)));
+            writeText(beside(FILE.dropped), json(selectionOf(made.drops)));
+            if (ignores.length > 0) writeText(beside(FILE.ignores), `${[...new Set(ignores.map(said))].join('\n')}\n`);
+            else fs.rmSync(beside(FILE.ignores), { force: true });
+            writeText(out, json(made.memory));
+        }
+        return made.lines;
+    }
+
+    const installed = objectOf(inputs, '--installed');
+    const acceptedFile = inputs.arg('--accepted');
+    const text = acceptedFile ? requiredText(`--accepted ${acceptedFile}`, acceptedFile) : null;
+    const later: Later[] | null = text === null ? null : parseAccepted(text).filter((a) => a.category !== 'mcp')
+        .map((a) => ({ verb: a.sign === '+' ? 'add' : 'drop', layer: CATEGORY_LAYER[a.category] as Layer, name: a.name, text: a.text }));
+    const ignored = inherited ? rowsIn(readIgnoresOf(String(installed.root ?? '.')).map((i) => [i.category, i.name])) : [];
+    const made = resolve({ ...common, base: normalizeRecord(installed), marks: null, ignored, later });
+    const files = command === 'validate' ? (acceptedFile ? [] : [FILE.accepted]) : command === 'update' ? [] : [FILE.raw, FILE.dropped];
+    const nothing = made.settled.length === 0 || (command === 'uninstall' && made.drops.length === 0);
+    if (made.asks > 0 || nothing) { clear(out, files.map(beside), made); return made.lines; }
+    const lines = [...made.adds.map((r) => `+ ${said(r)}`), ...made.drops.map((r) => `- ${said(r)}`), ...made.later.map((r) => r.text ?? '')];
+    if (command === 'validate') writeText(acceptedFile ?? beside(FILE.accepted), lines.length ? `${lines.join('\n')}\n` : '');
+    else if (command === 'update')
+    {
+        const flag = (r: Later): string => `--${r.verb} "${said(r)}"`;
+        made.lines.splice(-1, 0, `flags: ${[...made.adds, ...made.drops, ...made.later].map(flag).join(' ') || 'none'}`);
+    }
+    else
+    {
+        writeText(beside(FILE.raw), json(changed(installed, made)));
+        writeText(beside(FILE.dropped), json(selectionOf(made.drops)));
+    }
+    writeText(out, json(made.memory));
+    return made.lines;
+}
+
+// An ask is open, or nothing of the line is left: an older set must not be read as this line's.
+function clear(out: string, files: string[], made: Resolved): void
+{
+    for (const file of files) fs.rmSync(file, { force: true });
+    writeText(out, json(made.memory));
+}
