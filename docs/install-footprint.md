@@ -17,10 +17,11 @@ Written at every scope:
   - custom memory's `autoMemoryEnabled: false` when the `ALFRED_CODE_MEMORY=custom` choice is made.
 - **`.claude/settings.json`** - nothing the stack writes itself. At project scope `claude plugin install` enables the plugins here. An older install's rows move to `settings.local.json` on the first update; a row you changed since it was written stays here, named in the update's report.
 - **`.claude/alfred-code.stamp`** - the source revision, your picks and a ledger of every write.
+- **`.claude/AGENTS.md`** - the instruction file, seeded from the stack's template only where the project has none (at the root, or named `CLAUDE.md`, where you chose so). An update refreshes it until you edit it. The uninstall asks before it deletes an unedited one, and an edited one stays.
 - **`.cursor/rules/`** - one marked `<rule>.mdc` for each picked rule, only where the project serves Cursor (its saved `Agents` value names `cursor`). A file there without the marker, or one you edited, is yours and stays.
 - **`.claude/.gitignore`** - keeps the folder out of git: on an install at `local` scope, and at any other scope while the docs stay out of git (`DocsVersioning: local`) in a git repository.
 - **`.cursor/.gitignore`** - the same for `.cursor/`, while the docs stay out of git in a git repository, unless the saved `Agents` value leaves Cursor out.
-- **`.alfred/`** (the data root, always this folder) - the picked skills, agents and rules (`stack/`), the docs, the hooks' state (`state/`) and ledgers (`statistics/`), the seats' handoff notes and the secrets file (`.secrets`, `.sensitive-data` before). Its own `.gitignore` keeps everything but the docs out of git.
+- **`.alfred/`** (the data root, always this folder) - the stack's values (`variables.json`), the picked skills, agents and rules (`stack/`), the docs, the hooks' state (`state/`) and ledgers (`statistics/`), the seats' handoff notes and the secrets file (`.secrets`, `.sensitive-data` before). Its own `.gitignore` keeps everything out of git but the docs (with `DocsVersioning: git`) and, at project and user scope, `variables.json`.
 
 Written later, or only on one route:
 

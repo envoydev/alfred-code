@@ -224,7 +224,7 @@ The full inventory is [`docs/alfred-code.html`](docs/alfred-code.html) - open it
 | Place | What goes there |
 | --- | --- |
 | `.claude/` in your project | a link per picked skill and agent, the picked rules as marked files Claude Code loads itself, the install stamp, and the stack's settings in `settings.local.json` |
-| `.alfred/` in your project | the picked skills, agents and rules (`stack/`), docs, the hooks' state, the seats' handoff notes - all but the docs stay out of git |
+| `.alfred/` in your project | the stack's values (`variables.json`), the picked skills, agents and rules (`stack/`), docs, the hooks' state, the seats' handoff notes - only the docs and, at project and user scope, `variables.json` can reach git |
 | `~/.claude/` | the plugin cache, the status line |
 
 `/alfred-code:uninstall` removes only what the install recorded. Every file, process and token, in detail: [`docs/install-footprint.md`](docs/install-footprint.md).
