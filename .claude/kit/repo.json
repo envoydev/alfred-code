@@ -438,6 +438,10 @@
           "reason": "a user's Node starts it by path - the plugin and the copy route launch this dispatcher as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
+          "path": "stack/hooks/guard-layout-edit.js",
+          "reason": "a user's Node starts it by path - the file dispatcher runs this guard: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
           "path": "stack/hooks/docs.js",
           "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of docs-command.mts"
         },
@@ -567,6 +571,10 @@
         },
         {
           "path": "stack/skills/habits-commit-checkpoint/scripts/receipt.js",
+          "reason": "a user's Node starts it by path - the habits-commit-checkpoint skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/skills/habits-commit-checkpoint/scripts/layout.js",
           "reason": "a user's Node starts it by path - the habits-commit-checkpoint skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {

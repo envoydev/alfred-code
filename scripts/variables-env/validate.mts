@@ -1,4 +1,5 @@
 // What a catalog row says of a value: its first sentence, and why a held value does not fit. Pure.
+import { experienceProblem } from '../../stack/hooks/layout.mts';
 import type { Validate } from './types.mts';
 
 // The first sentence of a catalog `what`, whole, on one line. An abbreviation (`e.g.`, `i.e.`) ends no sentence.
@@ -31,6 +32,11 @@ export function invalidReason(validate: Validate | undefined, value: string): st
         case 'hours':
             return /^\d+(\.\d+)?$/.test(value) || (validate.follow !== undefined && value === validate.follow) ? null
                 : `expected a number of hours, 0 or more${validate.follow ? `, or '${validate.follow}'` : ''}`;
+        case 'text':
+        {
+            const why = experienceProblem(value);
+            return why === null ? null : `expected one line of 1 to ${validate.max ?? 200} characters - ${why}`;
+        }
         case 'csv':
         {
             if (!validate.values) return null;

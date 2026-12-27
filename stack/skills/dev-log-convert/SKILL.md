@@ -9,7 +9,7 @@ You will receive text (in any language, or mixed) describing work done during on
 
 ## When to use
 
-Converts a day's raw work notes (in any language, or mixed) into a structured, past-tense English work log - ticket IDs normalized, time totalled, tasks grouped by project or prefix across one or more days. Fires only on the exact keyword 'dev-log'. A request to log work read off the repo still starts from 'dev-log'.
+Converts a day's raw work notes (in any language, or mixed) into a structured, past-tense English work log - ticket IDs normalized, time totalled, tasks grouped by project or prefix across one or more days. Fires only on the exact keyword 'dev-log'. A request to log work read off the repo still starts from 'dev-log'. Not for an estimate: notes that already carry estimated times are taken as they are ('Notes from an estimate').
 
 Do not use it for general note-taking, meeting minutes, commit messages, or status updates, which are not this format.
 
@@ -147,10 +147,22 @@ Total time: <sum across all groups>.
 - Each day's section title carries that day's own resolved date - the today's-date title rule applies to single-day input only.
 - If a day of week is not provided, write `Day not specified`.
 
+## Notes from an estimate
+
+Notes that hold a line `Times are estimates: <variant>, one record per ticket, one day: <date>` carry a time for
+each ticket, so three answers are settled:
+
+- No split is asked for: each line's time is the log's time.
+- The granularity ask is skipped: one line per ticket.
+- Every record stands under that one day.
+
+The rules for wording, order and the total stay. The line itself is not printed in the log.
+
 ## When the raw material is a repo, not notes
 
-Some runs arrive with no notes - 'write the log for what I did this week', or an effort estimate -
-and the work has to be read off the repository. Three rules:
+Some runs arrive with no notes - 'write the log for what I did this week' - and the work has to be
+read off the repository. Asked for estimated times: `habits-dev-time` first, where it is in your
+skill list, then this skill on its notes. Three rules:
 
 - **The opening survey is ONE capped pass, run as a single literal command block before any
   per-file diff** - prose order gets reordered, a command block does not:
@@ -161,8 +173,7 @@ and the work has to be read off the repository. Three rules:
   git diff <base>...HEAD --stat
   ```
   A full diff is read per file off that `--stat`, never as one uncapped dump. `git stash list` is
-  in the survey because an estimate built from the diff and the working tree alone misses stashed
-  scope.
+  in the survey because a log built from the diff and the working tree alone misses stashed work.
 - **The ticket id, when the notes name none, comes from that survey's `git branch --show-current`
   output or a commit trailer (`git log -1 --format=%s`) - never from comment or code text inside
   the diff**, where an id on a REMOVED line can pass for the real one.

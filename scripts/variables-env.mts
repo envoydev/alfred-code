@@ -14,7 +14,7 @@ import { agentsView } from './install/agents-mine.mts';
 import { agentsDataRoot, readAgents } from './install/agents-read.mts';
 import { rootOf } from './install/variables.mts';
 import { allowRow } from './variables-env/allow.mts';
-import { ASKED_BY_AGENTS_ROW, MODES, SECRET_KEY_PATTERN, STALE_CURSOR_NOTE } from './variables-env/constants.mts';
+import { ASKED_BY_AGENTS_ROW, ASKED_BY_EXPERIENCE_ASK, MODES, SECRET_KEY_PATTERN, STALE_CURSOR_NOTE } from './variables-env/constants.mts';
 import { probeVersioning, readJson, spawnRunner } from './variables-env/effects.mts';
 import { catalogRow, extraRows } from './variables-env/rows.mts';
 import type { CatalogRow, Env, EnvReport, EnvRow, Migration, Runner } from './variables-env/types.mts';
@@ -41,6 +41,8 @@ function agentsNotes(rows: EnvRow[], { root, env }: Place): string[]
         if (!agents.claude && MODES[row.key]?.command === 'auto-compact') row.notServed = layout.CLAUDE_NOT_SERVED;
         // The agents choice has its own ask row in the configure walk (the installer writes the answer), so the catalog row asks nothing.
         if (row.key === AGENTS_KEY) row.notServed = ASKED_BY_AGENTS_ROW;
+        // The two experience values too (setup-plugin/references/experience-ask.md).
+        if (layout.EXPERIENCE_KEYS.includes(row.key)) row.notServed = ASKED_BY_EXPERIENCE_ASK;
     }
     // Cursor left out and a `.cursor/.gitignore` that is the stack's text byte for byte: an earlier run made it, and the update takes it away.
     const isStale = !agents.cursor && isStackTextIn(FOLDER.cursor, readTextOrNull(path.join(root, FOLDER.cursor, IGNORE_FILE)));
@@ -71,7 +73,9 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
     const listed = catalog.map((row) => catalogRow(row, catalog, values, () => probeVersioning(root, run)));
     const agents = agentsNotes(listed, { root, env });
     const allow = allowRow(root, env, values.account);
-    const rows = [...listed, ...extraRows(catalog, migrations, values), ...(allow.row ? [allow.row] : [])];
+    // An experience value is text about a person, and these rows are pasted elsewhere: every view gets its length alone. The row's state was read from the text above.
+    const reported = listed.map((row) => (layout.EXPERIENCE_KEYS.includes(row.key) ? { ...row, value: layout.experienceShown(row.value) } : row));
+    const rows = [...reported, ...extraRows(catalog, migrations, values), ...(allow.row ? [allow.row] : [])];
     return { rows, notes: [...notes, ...agents, ...allow.notes, ...choiceNotes(rows, { root, env })] };
 }
 

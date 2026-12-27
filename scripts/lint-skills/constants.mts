@@ -237,6 +237,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // +1: the one over an invalid own line, where Keep is not offered.
     // +1: the one over an invalid team value.
     'setup-plugin/references/agents-ask.md': 5,
+    // The init ask, the configure ask, the two questions and the removal's second question.
+    'setup-plugin/references/experience-ask.md': 5,
     // a child install's scope ask and its local-scope git-hygiene ask, read only on `child=yes` (workspace layering,
     // 2026-10-26 - init-install.md is already past the Bash output cap, so a standalone install carries neither).
     'setup-plugin/references/init-child.md': 2,

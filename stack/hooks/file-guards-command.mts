@@ -57,6 +57,8 @@ export const GUARDS: [string, string[]][] = [
     ['guard-data-class', ['Read']],
     ['guard-fresh-session-start', ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']],
     ['guard-config-protection', ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']],
+    // an edit that changes layout alone
+    ['guard-layout-edit', ['Edit', 'MultiEdit']],
     // the read half (2026-11-26) takes Read, Grep and Glob: a read past the workspace asks first
     ['guard-cross-project-write', ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'Grep', 'Glob']],
     // no Glob on the rest: a Glob is no read of a section and no write, so docs-session did nothing on it but cost a process
