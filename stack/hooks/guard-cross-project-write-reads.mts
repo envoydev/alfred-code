@@ -21,8 +21,33 @@ const SYSTEM_TOOL_ROOTS = Object.freeze(['/usr', '/bin', '/sbin', '/opt', '/etc'
 const WINDOWS_SYSTEM_ROOT_ENV = Object.freeze(['ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'SystemRoot', 'windir']);
 export const SQLITE_WRITE_WHAT = 'a sqlite3 database';
 export const INTERPRETER_PATH_WHAT = 'call on a path';
+// The call as the away judge takes it: a read outside the workspace, or a program that gets an outside path.
+function awayCall(kind: 'read' | 'program', hits: readonly string[]): import('./away-acts-types.mts').AwayCall {
+  const state = guardCrossProjectWriteState;
+  return {
+    payload: state.payload, guard: 'guard-cross-project-write', kind, act: (require('./hook-prelude.mts') as Prelude).actOf(state.payload),
+    judge: (tools) => {
+      const judge = require('./away-acts-reads.mts') as typeof import('./away-acts-reads.mts');
+      const ctx = judge.readCtx(state.payload, state.ROOT, state.HOME_REAL, hits);
+      return kind === 'read' ? judge.outsideRead(String(state.tool), state.input, state.SHELL_CWD, ctx, tools)
+        : judge.programOutside(String(state.input.command ?? ''), state.SHELL_CWD, ctx, tools);
+    },
+  };
+}
+// The judge of a harmless read while the user is away. A module that is not there, or a throw on the way in, leaves the ask as it was.
+function clearedAway(kind: 'read' | 'program', hits: readonly ReadHit[] | null): boolean {
+  let settle: typeof import('./away-acts.mts').settleAway;
+  let call: Parameters<typeof settle>[0];
+  try { settle = (require('./away-acts.mts') as typeof import('./away-acts.mts')).settleAway; call = awayCall(kind, (hits ?? []).map((hit) => hit.path)); }
+  catch { return false; }
+  return settle(call);
+}
+// The block of a program on a path is the one critical block the judge may answer; a plugin walk's blocks are not.
+const aboutProgram = (cls: string, text: string): boolean => cls === 'critical' && !guardCrossProjectWriteState.PLUGIN_ONLY
+  && !String((global.BLOCK_DETAIL as { branch?: string } | undefined)?.branch ?? '').startsWith('plugin') && text.includes(INTERPRETER_PATH_WHAT);
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 export function blockCall(input: Payload, cls: string, text: string, route?: string) {
+  if (aboutProgram(cls, text) && clearedAway('program', guardCrossProjectWriteState.readHits)) process.exit(0);
   if (hasReadHits(guardCrossProjectWriteState.readHits)) { text = crossReader().joinRead(text, readPrompt(guardCrossProjectWriteState.readHits)); guardCrossProjectWriteState.readHits = null; }
   let code = 2;
   try { const p = (require('./hook-prelude.mts') as Prelude); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-cross-project-write', cls, route })); }
@@ -223,6 +248,8 @@ export function readHitsOf(): ReadHit[] {
 const readPrompt = (hits: ReadHitList): string => crossReader().readText(hits, { boundary: readBoundary(), homes: [HOME, guardCrossProjectWriteState.HOME_REAL], seat: guardCrossProjectWriteState.SEAT, platform: process.platform });
 // One ask for the hits: the block row names the branch and the basenames, never a content.
 export function askRead(hits: ReadHitList) {
+  // A pass returns, so the caller's judging of the rest of the call goes on.
+  if (clearedAway('read', hits)) { guardCrossProjectWriteState.readHits = null; return; }
   const { READ_BRANCH, READ_PATHS_SHOWN } = crossReader();
   global.BLOCK_DETAIL = { branch: hits.some((h) => h.search) ? READ_BRANCH.search : READ_BRANCH.read, names: hits.slice(0, READ_PATHS_SHOWN).map((h) => path.basename(h.path)) };
   blockCall(guardCrossProjectWriteState.payload, 'routine', readPrompt(hits));

@@ -47,6 +47,14 @@ export function credentialPlace(abs: string, shared: (p: string) => boolean): bo
     catch { return true; }
 }
 
+// A path by its names alone, for one that need not be on the disk (a file as a commit holds it). One that is there is read as
+// credentialPlace reads it.
+export function namedPlace(abs: string, shared: (p: string) => boolean): boolean
+{
+    try { return fs.existsSync(abs) ? credentialPlace(abs, shared) : placed(path.resolve(abs), shared, false); }
+    catch { return true; }
+}
+
 const globRe = (pattern: string, flags: string): RegExp =>
     new RegExp(`^${pattern.replace(REGEX_SPECIAL_RE, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.')}$`, flags);
 const plainGlob = (pattern: string): string => { const name = pattern.replace(ANY_DEPTH_RE, ''); return PLAIN_GLOB_RE.test(name) ? name : ''; };
@@ -138,7 +146,7 @@ export function scratchRoot(payload: Payload, env: Env = process.env): string
 
 // The real path of `abs`, taken from the nearest part of it that is there. A link with no target throws, as does a part that is a
 // file where a folder is asked for.
-function realAhead(abs: string): string
+export function realAhead(abs: string): string
 {
     try { fs.lstatSync(abs); }
     catch (error)

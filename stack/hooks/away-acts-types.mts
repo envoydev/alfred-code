@@ -33,10 +33,30 @@ export interface WalkFilter
 // One line of AWAY-DONE: an act the judge let pass. It says that the judge passed the act, not that the act ran.
 export interface DoneRow { ts: string; guard: string; kind: AwayKind; agent: string; act: string; tool_use_id: string }   // agent and tool_use_id '' where the call has none
 
+// One piece of a word as away-acts-lex.mts reads it: text, a variable, a `$(...)` or a value the shell alone knows (`$?`, `$1`).
+export type Segment =
+    | { kind: 'lit'; text: string; quoted: boolean }
+    | { kind: 'var'; name: string; quoted: boolean }
+    | { kind: 'sub'; body: ShellNode; quoted: boolean }
+    | { kind: 'special'; quoted: boolean };
+export type ShellWord = Segment[];
+// `body` and `unread` are a heredoc's: its text, and whether the shell fills a value into it.
+export interface ShellRedirect { op: 'read' | 'write' | 'heredoc' | 'herestring'; word: ShellWord | null; body?: string; unread?: boolean }
+export type ShellNode =
+    | { kind: 'cmd'; assigns: { name: string; value: ShellWord }[]; words: ShellWord[]; redirects: ShellRedirect[]; text: string }
+    | { kind: 'list'; items: { node: ShellNode; op: string }[] }
+    | { kind: 'pipe'; stages: ShellNode[] }
+    | { kind: 'sub'; body: ShellNode; redirects: ShellRedirect[] }
+    | { kind: 'group'; body: ShellNode; redirects: ShellRedirect[] }
+    | { kind: 'for'; name: string; words: ShellWord[]; body: ShellNode; redirects: ShellRedirect[]; text: string }
+    | { kind: 'while'; cond: ShellNode; body: ShellNode; redirects: ShellRedirect[] }
+    | { kind: 'if'; lists: ShellNode[]; redirects: ShellRedirect[] };
+
 export interface Redirect { target: string; reads: boolean }
 export interface Part
 {
-    name: string; rawName: string; argv: string[];   // `name` is '' for an assignment alone, whose `inner` is judged
+    name: string; rawName: string; argv: string[];   // `name` is '' for an assignment alone, whose `inner` is judged; `argv` follows the name
+    fed: string;            // the text a heredoc or a `<<<` hands to the command
     cwd: string;            // absolute, after every cd before it
     next: Part[];           // the commands of every later stage of its pipe
     piped: boolean;         // it reads a pipe
@@ -50,6 +70,8 @@ export interface Part
     linked: boolean;        // `&&` alone stands between it and the cd before it
     text: string;           // as typed
 }
+// The flags of one reader that pass: a whole word, or a flag with the next word as its value.
+export interface FlagRow { bare: RegExp; values: Readonly<Record<string, RegExp>> }
 export interface ReadCtx
 {
     root: string; scratch: string; home: string;

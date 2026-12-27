@@ -1,0 +1,103 @@
+// away-acts-lands.mts - the paths of a call and what its earlier commands put there: the names a glob word takes, what a copy, a
+// move or a redirect fills, and whether a write stays in the scratchpad.
+// A flat hook module by contract (HOOK_MODULES).
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { COPY_RECURSES, GLOB_MATCHES_MAX, STREAMS } from './away-acts-reads-constants.mts';
+import type { Part, ReadCtx } from './away-acts-types.mts';
+
+export interface Fill { dest: string; src: string | null; kind: 'copy' | 'redirect' | 'move' }
+
+const GLOB_SIGN = /[*?[]/;
+// A word as the path it names from a folder. It is not normalised: the system follows a `..` after a link, and so does the real path.
+export const absOf = (word: string, cwd: string): string => (path.isAbsolute(word) ? word : `${cwd}/${word}`);
+export const isDir = (file: string): boolean => { try { return fs.statSync(file).isDirectory(); } catch { return false; } };
+export const under = (file: string, folder: string): boolean => file === folder || file.startsWith(folder.endsWith(path.sep) ? folder : `${folder}${path.sep}`);
+
+// The paths a glob word names now, the word itself where it names none; null where the look cannot say (`**`, too many).
+export function globbed(word: string, cwd: string): string[] | null
+{
+    const abs = absOf(word, cwd);
+    if (!GLOB_SIGN.test(word)) return [abs];
+    if (word.includes('**')) return null;
+    let found = [path.parse(abs).root];
+    for (const segment of abs.slice((found[0] as string).length).split('/').filter(Boolean))
+    {
+        if (!GLOB_SIGN.test(segment)) { found = found.map((dir) => `${dir.replace(/\/$/, '')}/${segment}`); continue; }
+        let re: RegExp;
+        try { re = new RegExp(`^${segment.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\[!/g, '[^').replace(/\*+/g, '.*').replace(/\?/g, '.')}$`, 'i'); }
+        catch { return null; }
+        const next: string[] = [];
+        for (const dir of found)
+        {
+            let names: string[];
+            try { names = fs.readdirSync(dir); } catch { continue; }
+            for (const name of names) if (re.test(name) && (segment.startsWith('.') || !name.startsWith('.'))) next.push(`${dir.replace(/\/$/, '')}/${name}`);
+            if (next.length > GLOB_MATCHES_MAX) return null;
+        }
+        found = next;
+    }
+    return found.length ? found : [abs];
+}
+
+const recurses = (part: Part): boolean => part.argv.some((word) => /^-[a-zA-Z]+$/.test(word) && COPY_RECURSES.test(word));
+const tarDir = (part: Part): string => { const at = part.argv.indexOf('-C'); return at >= 0 ? absOf(part.argv[at + 1] ?? '', part.cwd) : part.cwd; };
+
+// Where the earlier commands of the call put something: a path under it is no better known than what they put there.
+export function fillsOf(before: readonly Part[]): Fill[]
+{
+    const fills: Fill[] = [];
+    for (const part of before)
+    {
+        for (const r of part.redirects) if (!r.reads && !STREAMS.includes(r.target)) fills.push({ dest: path.resolve(part.cwd, r.target), src: null, kind: 'redirect' });
+        const words = part.argv.filter((word) => !word.startsWith('-'));
+        const dest = path.resolve(part.cwd, words[words.length - 1] ?? '.');
+        if (part.name === 'mv' || part.name === 'ln') fills.push({ dest, src: null, kind: 'move' });
+        if (part.name === 'tar') fills.push({ dest: path.resolve(tarDir(part)), src: null, kind: 'move' });
+        if (part.name !== 'cp') continue;
+        const into = isDir(dest);
+        for (const word of words.slice(0, -1))
+        {
+            const src = absOf(word, part.cwd);
+            fills.push({ dest: into ? path.join(dest, path.basename(src)) : dest, src, kind: 'copy' });
+        }
+    }
+    return fills;
+}
+
+const madeBy = (before: readonly Part[], folder: string): boolean =>
+    before.some((part) => part.name === 'mkdir' && part.argv.some((word) => !word.startsWith('-') && under(path.resolve(part.cwd, word), folder)));
+// A move, a link, an unpacking or a recursive copy can bring a link to a place at or above the target; this command's own copy is it.
+const broughtThere = (target: string, before: readonly Part[]): boolean =>
+    before.some((part) => ['mv', 'ln', 'tar'].includes(part.name) || (part.name === 'cp' && recurses(part)))
+    && fillsOf(before).some((fill) => (fill.kind === 'move' || (fill.kind === 'copy' && fill.dest !== target)) && under(target, fill.dest));
+
+// Whether a write or a delete at this path stays in the scratchpad: each parent a real folder there, or one an earlier `mkdir`
+// makes, the path itself no link and no file with a second name, and nothing moved, linked or unpacked over it before.
+export function landsIn(abs: string, before: readonly Part[], ctx: ReadCtx): boolean
+{
+    try
+    {
+        if (!ctx.scratch || abs.split(/[\\/]/).includes('..')) return false;
+        const target = path.resolve(abs);
+        if (broughtThere(target, before)) return false;
+        try { const stat = fs.lstatSync(target); if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink > 1)) return false; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false; }
+        let folder = path.dirname(target);
+        const missing: string[] = [path.basename(target)];
+        while (!fs.existsSync(folder))
+        {
+            // A link with no target is there for the write and not for `exists`.
+            try { fs.lstatSync(folder); return false; } catch { /* nothing stands there */ }
+            if (!madeBy(before, folder) || path.dirname(folder) === folder) return false;
+            missing.unshift(path.basename(folder));
+            folder = path.dirname(folder);
+        }
+        if (!isDir(folder)) return false;
+        const lands = path.join(fs.realpathSync.native(folder), ...missing);
+        const root = fs.realpathSync.native(ctx.scratch);
+        return lands !== root && under(lands, root);
+    }
+    catch { return false; }
+}
