@@ -96,7 +96,8 @@ test('a long command, a thousand stars and a long script are judged in under a s
         const took = performance.now() - from;
         t.diagnostic(`${name}: ${Math.round(took)} ms, a plain read ${Math.round(floor)} ms`);
         assert.strictEqual(done, 0, name);
-        assert.ok(took < Math.max(1000, floor * 3), `${name}: ${Math.round(took)} ms (a plain read takes ${Math.round(floor)})`);
+        // A stuck matcher takes minutes; the factor over the floor is room for a machine that other suites keep busy.
+        assert.ok(took < Math.max(1000, floor * 5),`${name}: ${Math.round(took)} ms (a plain read takes ${Math.round(floor)})`);
     }
 })());
 
