@@ -59,6 +59,7 @@ export const ROUTES: Route[] = [
   { hook: 'guard-fresh-session-start.js', event: 'PreToolUse', tools: ['Skill'], deny: true, needsTranscript: true },
   { hook: 'guard-cross-project-write.js', event: 'PreToolUse', tools: ['Read', 'Grep', 'Glob', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell', 'Monitor'], deny: true },
   { hook: 'guard-config-protection.js', event: 'PreToolUse', tools: ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell', 'Monitor'], deny: true },
+  { hook: 'guard-layout-edit.js', event: 'PreToolUse', tools: ['Edit', 'MultiEdit'], deny: true },
   // Wired on a regular-expression matcher (`pattern`, the manifest's own), replayed on tool names it matches under any
   // registration (N6, 2026-10-24 - the stack ships no server, so the name is the user's). A bare server spelling is built
   // here, never written - lint check 54 fails on it as literal text.
@@ -140,6 +141,10 @@ export const UNEXERCISED: Record<string, string> = {
     'the corpus predates the guard switch-off check, its one check since stage 1 B11; the gate fires in audit-2026-11-03-guard-asks-config.test.mts',
   'guard-config-protection.js::PreToolUse:Write':
     'the corpus predates the guard switch-off check, its one check since stage 1 B11; the gate fires in audit-2026-11-03-guard-asks-config.test.mts',
+  'guard-layout-edit.js::PreToolUse:Edit':
+    'the corpus predates the layout-edit guard; the gate fires in guard-layout-edit.test.mts',
+  'guard-layout-edit.js::PreToolUse:MultiEdit':
+    'the corpus predates the layout-edit guard; the gate fires in guard-layout-edit.test.mts',
   'guard-protected-force-push.js::PreToolUse:Bash':
     'no force-push to a protected branch occurred in 21.5k Bash payloads; the gate fires in guard-hooks.test.mts',
   'guard-secret-value.js::PreToolUse:Grep':

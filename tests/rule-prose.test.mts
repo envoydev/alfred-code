@@ -569,9 +569,9 @@ test('canary: the text names where the rules are, the marker and the two command
         assert.ok(text.includes(phrase), `the canary names '${phrase}'`);
 });
 
-test('quality gates: a line keeps its layout unless the task or the formatter changes it', () =>
+test('quality gates: layout is the formatter\'s, never a hand\'s', () =>
 {
-    const bullet = '- Leave a line\'s layout as it is - its wrapping, indentation, quotes and trailing commas - unless the task changes that line or the project\'s formatter rewrote it: a hand re-wrap of an untouched line is noise in the diff.';
+    const bullet = '- Never re-wrap, re-indent or re-quote by hand, a line you add included: run the project\'s formatter, or leave it. A hand-made layout change is noise in the diff.';
     assert.ok(rule('alfred-quality-gates').includes(bullet));
 });
 
