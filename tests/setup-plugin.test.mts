@@ -756,12 +756,12 @@ test('configure takes a typed change after its name, and asks nothing the change
 {
     const body = cmdBody('configure');
     const text = flat(body);
-    assert.match(body, /^argument-hint: "\[--docs-versioning git\|local\] \[add\|drop <row> \.\.\.\]"$/m);
-    assert.match(body, /`usage: \/alfred-code:configure \[--docs-versioning git\|local\] \[add\|drop <row> \.\.\.\]`/);
+    assert.match(body, /^argument-hint: "\[--docs-versioning git\|local\] \[add\|drop <names> \[<layer>\] \.\.\.\]"$/m);
+    assert.match(body, /`usage: \/alfred-code:configure \[--docs-versioning git\|local\] \[add\|drop <names> \[<layer>\] \.\.\.\]`/);
     assert.match(body, /^## A typed change$/m);
     assert.match(text, /Its closing ask is not put: 'Adjust the selection' is the answer/);
-    assert.match(text, /A name with no row, or with rows in two layers and no layer word, takes ONE AskUserQuestion before anything is written/);
-    assert.match(text, /A cascade the user did not name keeps its ask/);
+    // A name with no row and a cascade nobody named ask through typed-change.md's templates (tests/typed-walk-configure.test.mts).
+    assert.match(text, /Its questions are the only ones about items/);
     assert.match(text, /its pins ask takes 'Keep them'/);
     for (const step of ['## 2. Choose the areas', '## 9. Permission mode', '## 12. AGENTS.md - the user\'s call'])
         assert.match(body.slice(body.indexOf(step), body.indexOf(step) + 300), /A typed change/, step);

@@ -1,6 +1,6 @@
 ---
 description: "ADJUST an existing Alfred Code install - see what an update would bring, then add or drop rules, agents, skills, hooks and plugins and change the stack's settings, area by area, each change on your consent (a drop's dependents included); any scope, or a move between scopes. NOT for a first install - that is the sibling init command; a plain refresh is the sibling update command."
-argument-hint: "[--docs-versioning git|local] [add|drop <row> ...]"
+argument-hint: "[--docs-versioning git|local] [add|drop <names> [<layer>] ...]"
 disable-model-invocation: true
 ---
 
@@ -18,9 +18,10 @@ sibling `update` command is the shorter path - this command is for CHOOSING what
 docs versioning flag, spelled `--docs-versioning <value>` or `--docs-versioning=<value>`, its value `git` or `local` in
 any letter case - lower-case it, as the installer does (`scripts/install/args.mts`); step 11 passes it on. A bare
 `--docs-versioning` with no value passes nothing, as before. The other is a typed change: the words that do not start
-with `--`, read as 'A typed change' below says. Any other flag value, another flag, or words that hold no `add`, `drop`
-or `remove` verb stop the run before the first tool call, so nothing is read or written. Print this line:
-`usage: /alfred-code:configure [--docs-versioning git|local] [add|drop <row> ...]`
+with `--`, read as 'A typed change' below says. Any other flag value, another flag, words that hold no `add`, `drop`
+or `remove` verb, or a character outside letters, digits, spaces and `. _ : @ , = + -` stop the run before the first tool
+call, so nothing is read or written. Print this line:
+`usage: /alfred-code:configure [--docs-versioning git|local] [add|drop <names> [<layer>] ...]`
 then one line naming what was typed, and end the turn. Why here: the installer refuses such a value before it writes,
 but it runs only at step 11, after step 8 may have written through `variables.js set`.
 
@@ -30,29 +31,26 @@ but it runs only at step 11, after step 8 may have written through `variables.js
 nothing they did not name. Why: such a request once stopped on the usage line, and the user was told to walk three
 asks by hand to add one skill (2026-12-08).
 
-- **Read it.** A verb - `add`, or `drop` / `remove` - then one or more row names, each with an optional layer word
-  (`rule`, `agent`, `skill`, `hook`, `plugin`, or its plural). A second verb starts a new group: `add sqlite skill and
-  drop devops-conventions`. `only`, `just`, `the`, `and` and `please` carry no meaning.
 - **Step 1 runs as written** - find the install, the include call, the inventory and its table. Its closing ask is
-  not put: 'Adjust the selection' is the answer.
-- **Resolve each name** against the rows of the `stack-select.js --table` call of its layer - or of every layer, where
-  no layer word is given - by exact name in any letter case. Read `references/walk.md` first, as step 3 says, for the
-  `raw.json` and `dropped.json` those calls read. A name with no row, or with rows in two layers and no layer word,
-  takes ONE AskUserQuestion before anything is written - its table pasted first, as every ask's is: the closest rows
-  as options, then 'Walk the areas instead', which goes on at step 2 as a run with no typed change.
-- **A row already in the asked state** - an add of an installed row, a drop of one not installed - gets one line and
-  changes nothing. When every name is such a row, the run says so and goes to 'Clean up'.
-- **Step 2 is not asked:** the areas are the layers the names fall in. Each of those layers prints its banner, its
-  recompute and one line naming the change, `[step 5/12 - skills] add angular-material (your request) · next: hooks`;
-  every other step prints its banner with its one skip line, as a skipped layer does. Its ADD and DROP ask is not put,
-  since the typed change is the answer, so its table is pasted only before an ask that follows it. The plugin's `guard-layer-table.js` reads the typed change the same way and holds no next step for that ask.
-- **A cascade the user did not name keeps its ask:** a row the closure adds as required, a locked drop's dependents and
-  an orphan each take walk.md's consent ask, with its table, as in a walked layer.
+  not put: 'Adjust the selection' is the answer. Nor is the context gate's: go on here. Step 1's offers are not put.
+- **Then the line.** Read `"$TMP/repo/setup-plugin/references/typed-change.md"` with one `cat`, and run its call as
+  `--for configure`, in a joined child with `--inherited "$TMP/parent.json"`. The script finds each name's row, says what
+  it needs and what it takes, and writes `raw.json` and `dropped.json`. Its questions are the only ones about items, and
+  step 2 is not asked. 'Walk the areas instead' goes on at step 2 as a run with no typed change.
+- **Steps 3-7 print their banners alone,** with no recompute and no table: a layer of the `settled:` line names its change,
+  `[step 5/12 - skills] add angular-material (your request) · next: hooks`, and any other prints its one skip line. A
+  plugin the line adds still takes the two follow-up asks of the plugins layer: read `references/walk.md` for them.
+- **Nothing to do** - `settled: none`, or no `add:` and no `drop:` line: say so and go to 'Clean up'.
+- **An added item the project holds as its own copy** - its name in the read-back's `own_copies` - stays the user's file.
+  Say so in one line, and name `/alfred-code:validate` as the place to change that.
+- **A dropped plugin and a `- from root` row** go by 'What the installer call does not do' of `typed-change.md`, in place
+  of step 11's `claude plugin uninstall` and its ignore call.
 - **The asks the change did not name take their keep option:** step 8 is skipped and step 9 keeps the permission mode;
   step 10's check runs - a blocker still stops the run - and its pins ask takes 'Keep them'; step 11's place and name
-  asks keep the `answer=` of step 1's lines; step 12 is skipped. Step 1's offers are not put.
-- **The close** names each ask not put with the option it took, in one line, and that `/alfred-code:configure` with
-  nothing after it walks every area.
+  asks keep the `answer=` of step 1's lines. On `answer=none`, or with no such line, no flag is passed and the file
+  stays where it is. Step 12 is skipped. The git hygiene offer of the post-check is not taken.
+- **The close** names each `add:` and `drop:` row, each ask not put with the option it took, in one line, and that
+  `/alfred-code:configure` with nothing after it walks every area.
 
 **THE PLUGIN CACHE IS THE SNAPSHOT - the common run downloads nothing** - the shared contract lives at
 `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/source-protocol.md`; read it first, in ONE Bash `cat`, and hold the whole run to

@@ -1134,6 +1134,104 @@
         ]
       }
     },
+    "scripts/typed-selection.js": {
+      "": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--accepted": [
+            {
+              "kind": "runDir",
+              "suffix": "accepted.txt"
+            }
+          ],
+          "--agreed": [
+            {
+              "kind": "literal",
+              "value": "clash"
+            },
+            {
+              "kind": "literal",
+              "value": "needs"
+            },
+            {
+              "kind": "literal",
+              "value": "takes"
+            }
+          ],
+          "--for": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--inherited": [
+            {
+              "kind": "runDir",
+              "suffix": "parent.json"
+            }
+          ],
+          "--installed": [
+            {
+              "kind": "runDir",
+              "suffix": "installed.json"
+            }
+          ],
+          "--out": [
+            {
+              "kind": "runDir",
+              "suffix": "typed.json"
+            }
+          ],
+          "--refused": [
+            {
+              "kind": "literal",
+              "value": "clash"
+            },
+            {
+              "kind": "literal",
+              "value": "needs"
+            },
+            {
+              "kind": "literal",
+              "value": "takes"
+            }
+          ],
+          "--words": [
+            {
+              "kind": "phrase"
+            }
+          ]
+        },
+        "required": [
+          "--for",
+          "--installed",
+          "--out",
+          "--words"
+        ]
+      },
+      "answer": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--asked": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--typed": [
+            {
+              "kind": "phrase"
+            }
+          ]
+        },
+        "required": [
+          "--asked",
+          "--typed"
+        ]
+      }
+    },
     "scripts/update-preflight.js": {
       "": {
         "positionals": [
