@@ -45,11 +45,12 @@ export const LEGACY_PART = { block: 'DOCS_BLOCK', gate: 'DOCS_GATE', ask: 'DOCS_
 export const FILES_NAMED = 4;
 export const MAX_DEFERS = 3;
 // At Stop the reply to the ask IS the session's last message - the one a print or SDK host reads, and the one a
-// person scrolls back to - so it asks for the summary after the docs line (pilot 4: all 8 flow cells ended on
-// 'docs ok'). A seat's reply at SubagentStop is its report to the caller and keeps the shape it has.
+// person scrolls back to - so it asks for the docs line and then the whole answer again (pilot 4: all 8 flow cells ended
+// on 'docs ok'; a summary of three lines hid the answer the user had asked for). A seat's reply at SubagentStop is its
+// report to the caller and keeps the shape it has.
 export const SUMMARY_LAST = [
-  'This reply is your last message, so it carries the task summary: the docs line first (docs ok, or',
-  'the section you rewrote), then what you did in at most three lines.',
+  'The user sees only your next message: the docs line first (docs ok, or the section you rewrote), then',
+  'your whole last answer again, as the last text of this turn, with nothing cut from it.',
 ];
 // An idle span of the session: the gap between two transcript rows that opens one, the edge a write inside it keeps, and
 // the newest part of the transcript that is read for them.

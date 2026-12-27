@@ -45,7 +45,7 @@ export function sessionStart(input: HookInput, root: string, docs: Docs, state: 
   const gate = gateOf(state, input);
   const readBefore = input.source === 'compact' ? gate.consults.filter((c) => typeof c === 'string' && c) : [];
   if (input.source === 'clear') {
-    Object.assign(gate, { consults: [], holds: 0, candidates: false });
+    Object.assign(gate, { consults: [], holds: 0, candidates: false, unmatched: [] });
     saveState(input.session_id, state);
   }
   // Repair the branch snapshots BEFORE looking for merged branches, so a snapshot repaired here is promotable in

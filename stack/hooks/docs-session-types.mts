@@ -13,7 +13,7 @@ export type Snapshot = NonNullable<ReturnType<Docs['snapshot']>>;
 // One write-capable shell run of an actor: when its call started, and when it ends (null: it outlives its call, so it lasts to the Stop).
 export type RunSpan = { at: number, until: number | null };
 // One actor's first-change record.
-export type Gate = { consults: string[], holds: number, candidates: boolean };
+export type Gate = { consults: string[], holds: number, candidates: boolean, unmatched?: string[] };
 export type SeatOut = { type: string, desc: string, agent?: string };
 export type SeatScan = { at: number, out: Record<string, SeatOut> };
 export type ScopeCache = { key: string, dead: number, witnesses: string[] };

@@ -8,7 +8,7 @@ import type { HookInput, PreferencesSession, Docs, State, ToolInput, Owner, AskR
 import { createRequire } from 'node:module';
 import { MAIN_ACTOR, READ, UNKNOWN_INTERPRETER_WRITE, UNKNOWN_SOURCE_WRITE } from './docs-session-constants.mts';
 import { docsOff, gateOf, loadAgent, loadState, saveState, toPosix, unWorktree } from './docs-session-store.mts';
-import { claimed, log, planDirsOf, recordMoved, recordRun, recordWrite, stashMoves } from './docs-session-record.mts';
+import { branchMoves, claimed, log, planDirsOf, recordMoved, recordRun, recordWrite, stashMoves } from './docs-session-record.mts';
 import { durableDocFiles, durableOf, isRecomputedRef } from './docs-session-domains.mts';
 import { blockRow, blockWrite, unattendedRow } from './docs-session-block.mts';
 import { anchoredTargets, coveringTargets, interpreterPathWords, isUnknown, pluginStateOnly, relative, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-targets.mts';
@@ -16,6 +16,7 @@ import { consultedBy } from './docs-session-writes.mts';
 const require = createRequire(import.meta.url);
 const MAX_HOLDS = 2;
 const INLINE_CHARS = 3000;
+const UNMATCHED_KEPT = 50;
 // A start the budget cut leaves no snapshot, and with none the Stop docs check never asks (the side review of
 // 2026-11-23: a checkout that starts slow every time would never be asked). The main session's first tool calls take it
 // again while nothing has written yet - each try cut at DEFERRED_SNAPSHOT_MS, at most DEFERRED_SNAPSHOT_TRIES of them.
@@ -131,7 +132,8 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   const command = typeof (input.tool_input || {}).command === 'string' ? ((input.tool_input as ToolInput).command as string) : '';
   if (docsSessionState.isShellTool(name)) {
     recordRun(input, command);
-    recordMoved(home, input, stashMoves(command, typeof input.cwd === 'string' && input.cwd ? input.cwd : home, home));
+    const at = typeof input.cwd === 'string' && input.cwd ? input.cwd : home;
+    recordMoved(home, input, [...stashMoves(command, at, home), ...branchMoves(command, at, home)]);
   }
   // a member call's named writes are the owner's, placed by the command's own cd; the unknown-write markers stay writeTargets'
   const named = (c: string): string[] => (docsSessionState.MEMBER ? [...relative(root, (docsSessionState.OWNER as NonNullable<Owner>).targets), ...writeTargets(c).filter(isUnknown)] : writeTargets(c));
@@ -217,7 +219,9 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
     saveState(input.session_id, state);
     if (state.edits === 1) log(root, input, { event: 'first-edit', target: targets[0], consulted: gate.consults.length > 0 });
   };
-  if (docsOff('gate') || gate.consults.length || gate.candidates) { allow(); return; }
+  // A change already held with no section to hand over passes on its retry, as that hold asked (D9); gateOf sets `unmatched`.
+  const heldBefore = targets.every((p) => gate.unmatched!.includes(p));
+  if (docsOff('gate') || gate.consults.length || gate.candidates || heldBefore) { allow(); return; }
   // The preferences docs are preferences-session.js's to hand over (the user's ruling of 2026-10-21): both holds land in
   // ONE combined denial through file-guards.js, so a section pasted here too would show twice. Their domain is left out
   // of this hold - what it can read, and what it pastes or names.
@@ -245,7 +249,9 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   const shown = (h: { id: string, chars: number }): string => `${h.id} (${h.chars} chars, \`${READ} show ${h.id}\`)`;
   let reason;
   if (!hits.length) {
-    reason = `Docs not read yet in this session. Before changing ${targets[0]}, see what is documented: ${READ} files`;
+    gate.unmatched = [...new Set([...gate.unmatched!, ...targets])].slice(-UNMATCHED_KEPT);
+    saveState(input.session_id, state);
+    reason = `Docs not read yet in this session. Before changing ${targets[0]}, see what is documented: ${READ} files - then make the change as it is, this hold does not repeat for it.`;
   } else if (!first) {
     gate.candidates = true;
     saveState(input.session_id, state);

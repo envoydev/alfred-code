@@ -428,15 +428,33 @@ test('where, toc and status do not unlock; a Read of a doc file does', () => {
   } finally { r.rm(); }
 });
 
-test('no covering section: two holds pointing at the doc list, then the change goes through and a bypass is logged', () => {
+test('no section to hand over: the same change is held once, two other targets hold twice, then a bypass is logged', () => {
   const r = repo({ files: { 'tests/Zeta/Quux.cs': 'x\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try {
     const s = sid();
     const edit = pre('Edit', { file_path: 'tests/Zeta/Quux.cs' }, s);
-    assert.match(r.hook(edit).stdout, /see what is documented: node \.claude\/hooks\/docs\.js files/);
-    assert.ok(denied(r.hook(edit)));
-    assert.ok(!blocked(r.hook(edit)));
+    assert.match(r.hook(edit).stdout, /see what is documented: node \.claude\/hooks\/docs\.js files.*does not repeat/);
+    assert.ok(!blocked(r.hook(edit)), 'the retry the hold asked for goes through');
+    assert.ok(denied(r.hook(pre('Edit', { file_path: 'tests/Zeta/Other.cs' }, s))), 'another target is still held');
+    assert.ok(!blocked(r.hook(pre('Edit', { file_path: 'tests/Zeta/Third.cs' }, s))), 'two holds are the cap');
     assert.match(r.read('.alfred/statistics/docs-log.jsonl'), /"event":"bypass"/);
+    // a change a section covers is still held after a hold that had nothing to hand over
+    const s2 = sid();
+    assert.ok(denied(r.hook(pre('Edit', { file_path: 'tests/Zeta/Quux.cs' }, s2))));
+    const covered = r.hook(pre('Edit', { file_path: 'src/Api/Orders/Refund.cs' }, s2));
+    assert.ok(denied(covered), 'a covered file is held with its section');
+    assert.match(covered.stdout, /patterns#orders covers/);
+  } finally { r.rm(); }
+});
+
+test('a script that only names src/ in its text is held once, and its retry goes through', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n' }, docs: { 'references/patterns.md': section('zeta', 'docs/**', 'Unrelated words here.') } });
+  try {
+    const s = sid();
+    const command = `node -e "require('fs').writeFileSync(process.env.OUT, 'see src/ there')"`;
+    assert.ok(denied(r.hook(pre('Bash', { command }, s))), 'held once, as before');
+    assert.ok(!blocked(r.hook(pre('Bash', { command }, s))), 'the same call again is not refused again');
+    assert.ok(denied(r.hook(pre('Edit', { file_path: 'src/Api/Orders/Refund.cs' }, s))), 'a source file of its own is still held');
   } finally { r.rm(); }
 });
 
@@ -698,10 +716,10 @@ test('a change to a watched file asks once, naming the section; a second stop is
 
 // Pilot 4 (b4-pilot-4-flow): all 8 flow cells ended on the docs reply ('docs ok'), so the last message a host reads
 // carried no task summary. The Stop ask's reply is the session's last message, so it asks for the docs line FOLLOWED
-// by the summary. A seat's SubagentStop reply is its report to the caller, so that ask closes on keeping the report
+// by the whole last answer (a summary of three lines hid the answer the user had asked for). A seat's SubagentStop reply is its report to the caller, so that ask closes on keeping the report
 // whole (audit 2026-10-08 row 25: the 'docs ok' line alone dropped an implementer seat's status: lines; the
 // finished-agent test below pins it).
-test('the Stop ask keeps the task summary last: the docs line, then the summary in at most three lines', () => {
+test('the Stop ask puts the answer last: the docs line, then the whole last answer again', () => {
   const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
   try {
     const s = sid();
@@ -709,7 +727,7 @@ test('the Stop ask keeps the task summary last: the docs line, then the summary 
     r.write('src/Api/Program.cs', 'app.UseAuth();\napp.Run();\n');
     const { reason } = JSON.parse(r.hook(stopEv(s)).stdout);
     assert.match(reason, /  Yes -> reply: docs ok\n/);
-    assert.match(reason, /\n\nThis reply is your last message, so it carries the task summary: the docs line first \(docs ok, or\nthe section you rewrote\), then what you did in at most three lines\.$/);
+    assert.match(reason, /\n\nThe user sees only your next message: the docs line first \(docs ok, or the section you rewrote\), then\nyour whole last answer again, as the last text of this turn, with nothing cut from it\.$/);
   } finally { r.rm(); }
 });
 
@@ -2467,6 +2485,52 @@ test('audit 2026-10-20 C25: a file moved by git stash is not charged to the sess
   } finally { r.rm(); }
 });
 
+test('a file a branch switch or rebase moved is not charged to the session that ran it, nor to a sibling', () => {
+  const r = watched();
+  const ask = (s: string) => { const out = r.hook(stopEv(s), GIT).stdout; return out ? JSON.parse(out).reason : ''; };
+  const bash = (s: string, command: string) => r.hook(pre('Bash', { command }, s), { ...GIT, ...ALLOW });
+  try {
+    const base = r.git('rev-parse', '--abbrev-ref', 'HEAD');
+    const start0 = r.git('rev-parse', 'HEAD');
+    r.git('checkout', '-q', '-b', 'other');
+    r.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
+    r.git('commit', '-qam', 'other');
+    r.git('checkout', '-q', base);
+    const moveCases: Array<[string, string[]]> = [['git checkout other', ['checkout', '-q', 'other']], ['git switch other', ['switch', '-q', 'other']], ['git rebase other', ['rebase', '-q', 'other']],
+      ['git checkout -b mine other', ['checkout', '-q', '-b', 'mine', 'other']]];
+    for (const [command, run] of moveCases) {
+      const mine = sid(); const theirs = sid();
+      start(r, mine, GIT); start(r, theirs, GIT);
+      bash(theirs, command);
+      r.git(...run);
+      assert.strictEqual(ask(mine), '', `${command}: not charged to the sibling`);
+      assert.strictEqual(ask(theirs), '', `${command}: moved, never authored`);
+      r.git('checkout', '-q', base);
+      r.git('reset', '-q', '--hard', start0);
+      try { r.git('branch', '-q', '-D', 'mine'); } catch { /* not made by this case */ }
+    }
+  } finally { r.rm(); }
+});
+
+test('a merge or a checkout of one file is still asked about: the branch move is no cover for a write', () => {
+  for (const [command, run] of [['git merge other', ['merge', '-q', 'other']], ['git checkout other src/Api/Program.cs', ['checkout', '-q', 'other', 'src/Api/Program.cs']],
+    ['git checkout other -- src/Api/Program.cs', ['checkout', '-q', 'other', '--', 'src/Api/Program.cs']]] as Array<[string, string[]]>) {
+    const r = watched();
+    try {
+      const base = r.git('rev-parse', '--abbrev-ref', 'HEAD');
+      r.git('checkout', '-q', '-b', 'other');
+      r.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
+      r.git('commit', '-qam', 'other');
+      r.git('checkout', '-q', base);
+      const s = sid();
+      start(r, s, GIT);
+      r.hook(pre('Bash', { command }, s), { ...GIT, ...ALLOW });
+      r.git(...run);
+      assert.match(JSON.parse(r.hook(stopEv(s), GIT).stdout || '{"reason":""}').reason, /you changed src\/Api\/Program\.cs/, command);
+    } finally { r.rm(); }
+  }
+});
+
 // ---- audit 2026-10-20 C43: an architecture write waits for the analyzer seats this session dispatched ----
 // 5e550027: 'Verification is done', the first Edit, then a sixth architecture-analyzer dispatched and 42 more reference
 // Edits made while it ran. A write under <docs>/architecture/ is held once per dispatch while such a seat is out.
@@ -2965,7 +3029,7 @@ test('recomputed: reading the assessment earns no gate credit; a weakness-only t
     const held = edit(e, 'src/Legacy/Old.cs');
     assert.ok(denied(held));
     assert.doesNotMatch(held.stdout, /ARCHITECTURE-ASSESSMENT|here it is/);
-    assert.ok(denied(edit(e, 'src/Legacy/Old.cs')), 'nothing went onto gate.consults: the next edit is held again');
+    assert.ok(denied(edit(e, 'src/Legacy/Older.cs')), 'nothing went onto gate.consults: the next edit of another file is held again');
   } finally { r.rm(); }
 });
 
@@ -3475,16 +3539,17 @@ test('member: a seat in a worktree of the root\'s repository editing the child\'
   } finally { r.rm(); }
 });
 
-test('member: a hold with no section naming the target is made twice, then the change passes', () => {
+test('member: a hold with no section naming the target is made twice on new targets, its retry passes, then every change passes', () => {
   const r = joined({ apiCovers: null });
   try {
     const s = sid();
-    for (let i = 0; i < 2; i++) {
-      const held = r.run(edit('api/src/b.ts', s));
+    for (const file of ['api/src/b.ts', 'api/src/c.ts']) {
+      const held = r.run(edit(file, s));
       assert.ok(pathAfterHead(blockReason(held)), blockReason(held));
       assert.match(blockReason(held), /docs\.js files/);
+      assert.ok(!blocked(r.run(edit(file, s))), 'its retry passes');
     }
-    assert.ok(!blocked(r.run(edit('api/src/b.ts', s))), 'the third passes');
+    assert.ok(!blocked(r.run(edit('api/src/d.ts', s))), 'two holds are the cap');
     const t = sid();
     assert.ok(denied(r.run(edit('api/src/b.ts', t))));
     r.run(pre('Read', { file_path: path.join(r.root, 'api', '.alfred', 'docs', 'architecture', 'references', 'patterns.md') }, t));
