@@ -35,6 +35,7 @@ const LINES: [Command, string, string][] = [
     ['configure', 'ADD Sqlite, NPM Skills', 'add sqlite/skills add npm/skills'],
     ['configure', 'add  csharp\n skill', 'add csharp/skills'],
     ['configure', 'please add just the sqlite skill only', 'add sqlite/skills'],
+    ['configure', 'drop sqlite skill, then add npm skill', 'drop sqlite/skills add npm/skills'],
     // The example the released configure.md gives.
     ['configure', 'add angular-material skill only', 'add angular-material/skills'],
     // A trailing full stop or colon is no part of a name.

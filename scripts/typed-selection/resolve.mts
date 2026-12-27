@@ -65,7 +65,7 @@ function named(graph: Graph, typed: readonly Typed[]): Named
     for (const t of typed)
     {
         const at = place(t, catalog);
-        if ('unknown' in at) out.asks.push(`ask unknown: ${t.name} - closest: ${closest(t, catalog).map((r) => `${r.name} (${LAYER_CATEGORY[r.layer]})`).join(', ') || 'none'}`);
+        if ('unknown' in at) out.asks.push(`ask unknown: ${t.name} (${t.verb}) - closest: ${closest(t, catalog).map((r) => `${r.name} (${LAYER_CATEGORY[r.layer]})`).join(', ') || 'none'}`);
         else if ('layers' in at) out.asks.push(`ask two-layers: ${t.name} - ${at.layers.join(', ')}`);
         else
         {

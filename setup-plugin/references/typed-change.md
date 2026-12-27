@@ -8,8 +8,8 @@ work out by hand what a word means, what an item needs or what a drop takes with
 ## The line
 
 - A verb - `add`, `drop` or `remove` - opens a group. Exact item names follow it, in any letter case. A comma counts as a
-  space, a full stop or a colon behind a name is dropped, and `only`, `just`, `the`, `and`, `also` and `please` carry no
-  meaning.
+  space, a full stop or a colon behind a name is dropped, and `only`, `just`, `the`, `and`, `also`, `please` and `then`
+  carry no meaning.
 - `keep`, `not`, `no`, `without`, `except`, `but`, `instead`, `dont`, `don't`, `never`, `leave`, `retain`, `excluding` and
   `than` stop the line on the usage line: what limits or turns a line is not followed. A drop under a layer word that does
   not hold the name is asked about.
@@ -117,8 +117,10 @@ guard knows the kind by them. Then run the call again:
 comes first. Add 'Walk the areas instead' as the last option in `configure`, `init` and `validate`, 'Stop here' in `update`
 and `uninstall`.
 
-With a `drop` in the line and no row after `closest:`, 'Stop here (Recommended)' comes first, in every command, and 'Leave it
-out' is not marked: a word nothing is close to may turn the line, and the rest is not carried out unasked.
+The line says which group the name stands in. On `ask unknown: <name> (drop) - closest: ...` the order is another, in every
+command: 'Stop here (Recommended)' comes first, with a close row or with none, and the close rows follow unmarked, then
+'Leave it out'. Where that makes four options, 'Walk the areas instead' is left out. Why: the marked option is taken alone on
+an unattended run, and it must never remove an item nobody named.
 
 ```ask
 No item is named <name>. Which one did you mean?

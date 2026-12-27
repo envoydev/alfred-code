@@ -12,7 +12,7 @@ import { installerCalls } from './installer-call.mts';
 import { selectionCalls, type SelectionCall } from './selection-call.mts';
 import { layerTableState } from './state.mts';
 import { resultText } from './transcript.mts';
-import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, CONSENT_WALKS, DROP_WORD, FOR_FLAG, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, PLUGIN_UNINSTALL, REMOVE_ASK, REMOVE_PICK, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
+import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, BARE_INSTALLER, CONSENT_WALKS,DROP_WORD, FOR_FLAG, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, PLUGIN_UNINSTALL, REMOVE_ASK, REMOVE_PICK, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
 import type { Block, Row } from './types.mts';
 
 type Writer = Exclude<Command, 'status'>;
@@ -214,7 +214,8 @@ const writes = (cmd: string, command: Writer): boolean => dropsBy(cmd) || instal
  *  `uninstall` line any command that names the installer and holds the word is one, however its path or its verb is written. */
 export function wholeUninstall(walk: TypedWalk, cmd: string): Denial | null {
   if (walk.words === '') return null;
-  const verb = installerCalls(cmd).some((c) => c.verb === 'uninstall');
+  // The installer called by its bare name, from its own folder, is read as the plain form is.
+  const verb = installerCalls(cmd.replace(BARE_INSTALLER, '$1install/')).some((c) => c.verb === 'uninstall');
   if (!verb && !(walk.command === 'uninstall' && NAMES_INSTALLER.test(cmd) && UNINSTALL_WORD.test(cmd))) return null;
   if (walk.far) return PAST_BOUND;
   // The only `uninstall` of the command is the plugin's own: the two calls are to be run apart.
@@ -257,7 +258,7 @@ export function typedStep(state: TypedState, cmd: string): Denial | null {
   if (over || !writes(cmd, command)) return null;
   const table = steps.findLastIndex((s) => TABLE_RE.test(s.command));
   const need = command === 'validate' || command === 'update' ? ACCEPTED_FLAG : command === 'init' && table >= 0 ? SELECTION_FLAG : null;
-  const counts = !state.takesOpen && newest !== null && newest.asks === 0 &&(need === null || (need === ACCEPTED_FLAG ? newest.accepted : newest.selection && newest.at > table));
+  const counts = !state.takesOpen && newest !== null && newest.asks === 0 && (need === null || (need === ACCEPTED_FLAG ? newest.accepted : newest.selection && newest.at > table));
   if (!counts) {
     // A drop the user has not agreed to, and the installer's own `--drop`: no valve for either.
     const lasting = state.takesOpen ? ' A row of an \'ask takes\' line has no agreeing answer.' : dropsBy(cmd) ? ' The command drops items.' : '';
