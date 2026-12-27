@@ -12,7 +12,7 @@ import { installerCalls } from './installer-call.mts';
 import { selectionCalls, type SelectionCall } from './selection-call.mts';
 import { layerTableState } from './state.mts';
 import { resultText } from './transcript.mts';
-import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, BARE_INSTALLER, CONSENT_WALKS,DROP_WORD, FOR_FLAG, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, PLUGIN_UNINSTALL, REMOVE_ASK, REMOVE_PICK, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
+import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, BARE_INSTALLER, CONSENT_WALKS, DROP_WORD, FOR_FLAG, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, PLUGIN_UNINSTALL, REMOVE_ASK, REMOVE_PICK, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
 import type { Block, Row } from './types.mts';
 
 type Writer = Exclude<Command, 'status'>;
@@ -333,8 +333,8 @@ const NOT_CONFIRMED: Denial = {
   branch: 'typed uninstall',
 };
 const WHOLE_UNINSTALL: Denial = {
-  text: `${MARKER}: a line with words never runs the whole uninstall - \`alfred-code.js uninstall\` removes the stack, and the user typed items. The named items go through steps 10 and 11 of the snapshot's configure.md ` +
+  text: `${MARKER}: a line with words never runs the whole uninstall - \`alfred-code.js uninstall\` removes the stack, and the user typed items. The named items go through steps 10 and 11 of the snapshot's references/apply-selection.md ` +
     `(\`apply-plan.js check\`, \`apply-plan.js plan\`, the \`run:\` line it prints). For the whole stack the user types /alfred-code:uninstall with nothing after it. ${NO_VALVE}\n`,
-  route: 'remove the named items through steps 10 and 11 of the snapshot\'s configure.md; the whole stack goes only on a bare /alfred-code:uninstall',
+  route: 'remove the named items through steps 10 and 11 of the snapshot\'s references/apply-selection.md; the whole stack goes only on a bare /alfred-code:uninstall',
   branch: 'whole uninstall',
 };

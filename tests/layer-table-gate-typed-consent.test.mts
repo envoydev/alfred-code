@@ -172,11 +172,12 @@ test('a typed uninstall that joins the installer and the plugin uninstall is tol
     assert.match(r.stderr, /run `claude plugin uninstall` as a call of its own/);
 });
 
-// Every call the five commands and typed-change.md document for these scripts, as a settled typed walk runs it: none is held. Read from the
+// Every call the five commands and their typed and apply references document for these scripts, as a settled typed walk runs it: none is held. Read from the
 // texts, so a call added later is in the row.
 const NAMED_SCRIPT = /node "[^"]*(?:apply-plan|alfred-code|variables|stamp|stack-select)\.js"/;
 const ROOT = path.join(import.meta.dirname, '..', 'setup-plugin');
-const TEXTS = [...['init', 'configure', 'update', 'validate', 'uninstall'].map((c) => [c, `commands/${c}.md`]), ['configure', 'references/typed-change.md'], ['update', 'references/typed-change.md']] as [string, string][];
+const TEXTS = [...['init', 'configure', 'update', 'validate', 'uninstall'].map((c) => [c, `commands/${c}.md`]), ['configure', 'references/typed-change.md'], ['update', 'references/typed-change.md'],
+    ['init', 'references/typed-init.md'], ['update', 'references/typed-update.md'], ['configure', 'references/apply-selection.md'], ['uninstall', 'references/apply-selection.md']] as [string, string][];
 const filled = (text: string): string => text.replace(/\[([^\]\n]*--[^\]]*)\](?:\.\.\.)?/g, '$1').replace(/<rel>/g, '..').replace(/<scope>/g, 'project').replace(/<[^<>\n]*>/g, 'item').replace(/ \.\.\.(?=\s|$)/g, '');
 function documented(file: string): string[]
 {
@@ -203,6 +204,13 @@ test('every documented call of the other scripts runs after a settled typed line
     }
     assert.ok(ran > 30, `${ran} calls read from the texts`);
     assert.deepStrictEqual(held, []);
+});
+
+test('the denial of a whole uninstall names the file that holds steps 10 and 11', () =>
+{
+    const r = runBash([...removal, PAD(3)], installer('uninstall'));
+    assert.match(r.stdout + r.stderr, /steps 10 and 11 of the snapshot's references\/apply-selection\.md/);
+    assert.doesNotMatch(r.stdout + r.stderr, /configure\.md/);
 });
 
 test('a typed uninstall holds the installer however it is named', () =>
