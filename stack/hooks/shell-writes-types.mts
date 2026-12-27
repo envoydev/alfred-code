@@ -61,6 +61,7 @@ export interface PrintRead { text: string; odd: boolean }
 export interface PackageRead { dir: string; file: string; scripts: Record<string, unknown>; name?: unknown; workspaces?: string[] | { packages?: string[] }; unread?: undefined; why?: undefined }
 interface PackageUnread { dir: string; file: string; unread: true; why: string; scripts?: undefined; name?: undefined; workspaces?: undefined }
 export type PackageInfo = PackageRead | PackageUnread;
+export interface WorkspaceFolder { dir: string; isLink: boolean }
 export interface MakeRule { prereqs: string[]; recipe: string[] }
 interface MakefileRead { rules: Map<string, MakeRule>; vars: Map<string, string>; first: string | null; includesUnread: boolean; dir: string; path: string; unread?: undefined; why?: undefined }
 interface MakefileUnread { unread: true; path: string; why: string }

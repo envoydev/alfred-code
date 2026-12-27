@@ -2,7 +2,7 @@
 // A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PackageInfo, PackageRead, Run } from './shell-writes-types.mts';
+import type { PackageInfo, PackageRead, Run, WorkspaceFolder } from './shell-writes-types.mts';
 import { GLOB_CHARS } from './shell-writes-constants.mts';
 import { globMatch } from './shell-writes-carried.mts';
 import { listDir, statOf } from './shell-writes-effects.mts';
@@ -65,17 +65,25 @@ function deeper(run: Run, dir: string): boolean {
   const below = (d: string): string[] => [...listDir(run, d) || []].filter((n) => n !== 'node_modules' && !n.startsWith('.')).map((n) => path.join(d, n));
   return below(dir).some((child) => below(child).some((grandchild) => listDir(run, grandchild) !== null));
 }
-// Every folder at or below `dir`, `node_modules` and dot folders aside, as far as WS_WALK_MAX: what is past it is left
-// unwalked, never reported unread.
-function subtree(run: Run, dir: string): string[] {
-  const found = [dir];
+// The folders right below `dir`, `node_modules` and dot folders aside. The listing is kept, so no folder is read twice.
+function foldersIn(run: Run, dir: string, known: Map<string, WorkspaceFolder[]>): WorkspaceFolder[] {
+  let folders = known.get(dir);
+  if (folders) return folders;
+  let entries: fs.Dirent[] = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); run.listing.set(dir, new Set(entries.map((e) => e.name))); } catch { /* holds no folder */ }
+  folders = entries.filter((e) => (e.isDirectory() || e.isSymbolicLink()) && e.name !== 'node_modules' && !e.name.startsWith('.')).map((e) => ({ dir: path.join(dir, e.name), isLink: e.isSymbolicLink() }));
+  known.set(dir, folders);
+  return folders;
+}
+// Every folder at or below `dir`, as far as WS_WALK_MAX: what is past it is left unwalked, never reported unread. A
+// linked folder counts and is not walked into.
+function subtree(run: Run, dir: string, known: Map<string, WorkspaceFolder[]>): string[] {
+  const found: WorkspaceFolder[] = [{ dir, isLink: false }];
   for (let i = 0; i < found.length && found.length < WS_WALK_MAX; i++) {
-    for (const name of listDir(run, found[i] as string) || []) {
-      const child = path.join(found[i] as string, name);
-      if (name !== 'node_modules' && !name.startsWith('.') && listDir(run, child)) found.push(child);
-    }
+    const at = found[i] as WorkspaceFolder;
+    if (!at.isLink) found.push(...foldersIn(run, at.dir, known));
   }
-  return found;
+  return found.map((folder) => folder.dir);
 }
 // The workspace directories of a package: its `workspaces` (an array or { packages }) or a pnpm-workspace.yaml `packages:`
 // list, each pattern a directory, `dir/*` or `dir/**` (one level, then one more). Null (unread): past MAX_WORKSPACE_DIRS
@@ -93,7 +101,8 @@ export function workspaceDirs(run: Run, pkg: PackageRead, { pnpm = false, whole 
     } catch (error) { if (whole && (error as NodeJS.ErrnoException).code !== 'ENOENT') return null; }
   }
   if (!pats) return [];
-  const out = [];
+  const out: string[] = [];
+  const known = new Map<string, WorkspaceFolder[]>();
   for (const pat of pats) {
     if (typeof pat !== 'string') return null;
     if (pat.startsWith('!')) continue;
@@ -111,7 +120,8 @@ export function workspaceDirs(run: Run, pkg: PackageRead, { pnpm = false, whole 
       if (dirs.length > MAX_WORKSPACE_DIRS) return null;
     }
     if (isDeep) {
-      out.push(...dirs.flatMap((d) => subtree(run, d)).filter((d) => listDir(run, d)?.has('package.json')).slice(0, MAX_WORKSPACE_DIRS - out.length));
+      const deep = dirs.flatMap((d) => subtree(run, d, known)).filter((d) => !out.includes(d) && listDir(run, d)?.has('package.json'));
+      out.push(...deep.slice(0, MAX_WORKSPACE_DIRS - out.length));
       continue;
     }
     const found = dirs.filter((d) => listDir(run, d)?.has('package.json'));

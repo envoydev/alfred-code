@@ -68,6 +68,24 @@ test('carriedScripts: pnpm -r reads each member of a flow list and of a deep **'
   }
 });
 
+// The `**` walk listed every file to learn it was no folder: 1,500 folders of 12 files took 5.5 s.
+test('carriedScripts: the ** walk reads each folder once, and no file', (t) => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'pkg-walk-'));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'root' }));
+  fs.writeFileSync(path.join(dir, 'pnpm-workspace.yaml'), "packages:\n  - '**'\n  - 'packages/**'\n");
+  for (let i = 0; i < 20; i++) {
+    const folder = path.join(dir, 'packages', `p${i}`);
+    fs.mkdirSync(folder, { recursive: true });
+    for (let f = 0; f < 10; f++) fs.writeFileSync(path.join(folder, `f${f}.js`), 'x');
+  }
+  fs.writeFileSync(path.join(dir, 'packages', 'p7', 'package.json'), JSON.stringify({ name: 'p7', scripts: { clean: 'echo member' } }));
+  fs.symlinkSync(path.join(dir, 'packages', 'p7'), path.join(dir, 'linked'), 'junction');
+  const read = t.mock.method(fs, 'readdirSync');
+  const texts = shell.carriedScripts('pnpm -r run clean', { cwd: dir, files: true, run: shell.newRun() }).map((s) => s.text);
+  assert.deepStrictEqual(texts, ['echo member', 'echo member'], 'the member and the link to it');
+  assert.ok(read.mock.callCount() <= 30, `${read.mock.callCount()} reads`);
+});
+
 // Audit 2026-12-25 B6-6: the packages a pnpm pattern can name are read, and so is a call from inside one of them.
 test('carriedScripts: a workspace pattern reads the script of each package there is', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'pkg-pattern-'));
