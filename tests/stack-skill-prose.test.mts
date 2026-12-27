@@ -404,3 +404,10 @@ test('the npm baselines shut tarball urls and local tarballs off', () =>
     assert.match(hub, /a six-line baseline \(`ignore-scripts=true`, `min-release-age=7`, `allow-git=none`, `allow-remote=none`, `allow-file=none`, `engine-strict=true`\)/);
     assert.match(read('docs/alfred-code.html'), /allow-git=none, allow-remote=none, allow-file=none/);
 });
+
+test('the cross flow puts its mode ask on a standard or cross task alone', () =>
+{
+    const text = squash(skill('task-solve-cross'));
+    assert.match(text, /When dispatch is available and the size is standard or cross, the scoping verdict IS the mode ask/);
+    assert.match(text, /Delivering a standard or cross verdict and continuing into design/);
+});
