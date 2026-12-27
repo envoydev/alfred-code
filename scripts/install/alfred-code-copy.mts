@@ -55,6 +55,13 @@ export function gitTracks(ctx: Ctx, target: string): boolean
     return r.status === 0 && String(r.stdout || '').length > 0;
 }
 
+// A file `git status` lists as new and untracked; outside a repository, ignored or tracked, it is none.
+export function gitShowsNew(ctx: Ctx, name: string): boolean
+{
+    const r = ctx.rt.spawnCommand('git', ['status', '--porcelain', '--untracked-files=all', '--', name], { cwd: ctx.projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return r.status === 0 && String(r.stdout || '').startsWith('??');
+}
+
 // An untracked path a .gitignore line keeps out of git - `git check-ignore` reads a tracked file as not ignored. Outside a
 // repository it is no ignore at all.
 export function gitIgnores(ctx: Ctx, target: string): boolean

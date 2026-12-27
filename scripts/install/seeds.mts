@@ -1,7 +1,7 @@
 // THE SMALL SEEDS - the per-project files and account values a run lays down once.
 //
-//   - `.claude/AGENTS.md` (the root `AGENTS.md` on `--instructions-at root`; `CLAUDE.md` for either on
-//     `--instructions-file claude`, the name the stamp's `instructions-file:` line keeps), from the stack-neutral template,
+//   - `.claude/AGENTS.md` (the root `AGENTS.md` on `--instructions-at root`, or with no place answer where the project
+//     names Cursor; `CLAUDE.md` for either on `--instructions-file claude`, the name the stamp's `instructions-file:` line keeps), from the stack-neutral template,
 //     ONLY when the project has no `AGENTS.md`, `.claude/AGENTS.md`, `CLAUDE.md` or `.claude/CLAUDE.md` - beside a
 //     CLAUDE.md an AGENTS.md seed would never load, beside another file it would be a second copy of the project's
 //     instructions. A root instruction file is the project's own: checked and improved in place, never overwritten -
@@ -36,7 +36,17 @@ function existingInstructionFile(projectRoot: string): string | null
 }
 
 // The instruction file's name for an answer to the name question (INSTRUCTION_NAMES); AGENTS.md when nothing was answered.
-const instructionName = (kind: string): string => INSTRUCTION_NAMES[kind] || INSTRUCTION_NAMES.agents;
+export const instructionName = (kind: string): string => INSTRUCTION_NAMES[kind] || INSTRUCTION_NAMES.agents;
+
+// What sits at a path itself, a link not followed; null where there is nothing.
+const entryAt = (file: string): fs.Stats | null => { try { return fs.lstatSync(file); } catch { return null; } };
+// The target of a relative link, or null: moved to another folder, such a link points somewhere else or nowhere.
+function relativeTarget(file: string): string | null
+{
+    if (!entryAt(file)?.isSymbolicLink()) return null;
+    const target = fs.readlinkSync(file);
+    return path.isAbsolute(target) ? null : target;
+}
 
 // Where the stack's seed sits: .claude/<name> while it is there, else a root <name> (seeded or moved there on
 // --instructions-at root), else .claude/<name>, where a seed goes. The ledger's `AGENTS.md` row - the seed's row,
@@ -74,6 +84,14 @@ export function locateSeed(projectRoot: string, kind: string = 'agents', held: s
 export function seedAgentsMd({ projectRoot, sourceDir, at = '', kind = 'agents', log = () => {}, note = () => {} }: { projectRoot: string, sourceDir: string, at?: string, kind?: string, log?: Log, note?: Log }): boolean
 {
     const name = instructionName(kind);
+    const dest = at === 'root' ? path.join(projectRoot, name) : path.join(projectRoot, '.claude', name);
+    // A link or a folder where the seed goes takes the place: a write through a dangling link would land anywhere.
+    const there = entryAt(dest);
+    if (there && !there.isFile())
+    {
+        log(`  ${name}: ${relPosix(projectRoot, dest)} is a ${there.isSymbolicLink() ? 'link' : 'folder'} - nothing seeded, nothing written through it`);
+        return false;
+    }
     const have = existingInstructionFile(projectRoot);
     if (have)
     {
@@ -82,7 +100,6 @@ export function seedAgentsMd({ projectRoot, sourceDir, at = '', kind = 'agents',
     }
     const body = agentsMdBody({ projectRoot, sourceDir });
     if (body === null) { note('AGENTS.template.md not found in the stack source'); return false; }
-    const dest = at === 'root' ? path.join(projectRoot, name) : path.join(projectRoot, '.claude', name);
     try
     {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -100,12 +117,50 @@ export function seedAgentsMd({ projectRoot, sourceDir, at = '', kind = 'agents',
 export function seedCanary({ projectRoot, sourceDir, on, priorHash = '', log = () => {} }: { projectRoot: string, sourceDir: string, on: boolean, priorHash?: string, log?: Log }): string | null
 {
     const at = path.join(projectRoot, '.claude', 'rules', 'alfred-rules.md');
-    const [have, text] = [fs.existsSync(at) ? hashItem(at) : null, fs.readFileSync(path.join(sourceDir, 'stack', 'alfred-rules.canary.md'))];
+    // A link or a folder there is the user's: nothing is written through it or removed, whatever hash it reads as.
+    const there = entryAt(at);
+    if (there && !there.isFile())
+    {
+        // A link to a file of the user's own says nothing, as such a file does.
+        const own = fs.existsSync(at) && fs.statSync(at).isFile() && hashItem(at) !== priorHash;
+        if (!own) log(`  alfred-rules.md: .claude/rules/alfred-rules.md is a ${there.isSymbolicLink() ? 'link' : 'folder'} - nothing seeded, nothing written through it`);
+        return null;
+    }
+    const [have, text] = [there ? hashItem(at) : null, fs.readFileSync(path.join(sourceDir, 'stack', 'alfred-rules.canary.md'))];
     if (have && have !== priorHash) return null;
     if (!on && have) { fs.unlinkSync(at); log('  canary removed: .claude/rules/alfred-rules.md - the rules are not sent from this folder\'s store'); }
     if (!on) return null;
     if (!have || !fs.readFileSync(at).equals(text)) { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); }
     return hashItem(at);
+}
+
+// A project that serves Cursor and gives it no instructions: Cursor reads the root AGENTS.md, never one in .claude/ as the
+// project's (a nested file covers its own folder) and no CLAUDE.md at all. The one line that says so, with the act that
+// changes it, or '' where the root AGENTS.md is there or the project holds no instruction file. Nothing is moved: the files
+// are the team's. `teamClaude` false means this installer renames no CLAUDE.md (renameInstructionFiles' keepClaude);
+// `claudeServed` false, with Claude Code left to the team, means the name is not one developer's to change. `teamPlaces`
+// false, where the project's own value does not name Cursor, leaves every act to the team.
+export function cursorInstructionsLine({ projectRoot, teamPlaces, teamClaude, claudeServed, tracked = () => false }: { projectRoot: string, teamPlaces: boolean, teamClaude: boolean, claudeServed: boolean, tracked?: (file: string) => boolean }): string
+{
+    const full = (rel: string) => path.join(projectRoot, ...rel.split('/'));
+    const has = (rel: string) => fs.existsSync(full(rel));
+    let rootIsFile = false;
+    try { rootIsFile = fs.statSync(full('AGENTS.md')).isFile(); } catch { /* nothing there, or a link to nothing */ }
+    if (rootIsFile) return '';
+    const rel = ['.claude/AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md'].find(has);
+    if (!rel) return '';
+    const agents = rel.endsWith('AGENTS.md');
+    const inClaude = rel.startsWith('.claude/');
+    let act;
+    if (!teamPlaces) act = 'the place is the team\'s choice';
+    else if (entryAt(full('AGENTS.md'))) act = 'what is at AGENTS.md is not a file, so nothing is moved or renamed there';
+    else if (inClaude && relativeTarget(full(rel)) !== null) act = 'it is a relative link, which no run moves';
+    else if (agents) act = '/alfred-code:configure (the place row) or --instructions-at root moves it';
+    else if (!teamClaude) act = `${tracked(full(rel)) ? 'git mv' : 'mv'} ${rel} AGENTS.md renames it`;
+    else if (!claudeServed) act = 'the name is the team\'s choice';
+    else if (['CLAUDE.local.md', '.claude/CLAUDE.local.md'].some(has)) act = 'a CLAUDE.local.md here keeps Claude Code from reading an AGENTS.md, so the name stays';
+    else act = `/alfred-code:configure (the name${inClaude ? ' and place rows' : ' row'}) or --instructions-file agents${inClaude ? ' --instructions-at root renames and moves it' : ' renames it'}`;
+    return `  instructions: Cursor ${agents ? 'does not read' : 'reads no CLAUDE.md, so it does not read'} ${rel} - ${act}`;
 }
 
 // UPDATE: a seed the stack still owns - unedited since the run that wrote it (the caller checks the ledger's hash) - is
@@ -165,7 +220,13 @@ export function moveSeededClaudeMd({ projectRoot, sourceDir, ledgerHash = '', ha
         log(`  .claude/CLAUDE.md: left in place - the project's own root AGENTS.md holds its instructions, and moving this one would split them (${AGENTS_MD_NOTE})`);
         return 'kept-root';
     }
-    if (fs.existsSync(to))
+    const taken = entryAt(to);
+    if (taken && !taken.isFile())
+    {
+        log(`  .claude/CLAUDE.md: left in place - .claude/AGENTS.md is a ${taken.isSymbolicLink() ? 'link' : 'folder'}, which nothing replaces`);
+        return 'kept-both';
+    }
+    if (taken)
     {
         log('  .claude/CLAUDE.md: left in place - .claude/AGENTS.md exists beside it, and Claude Code ignores AGENTS.md while a CLAUDE.md is there; merge them and delete one');
         return 'kept-both';
@@ -222,7 +283,11 @@ export function placeInstructionFiles({ projectRoot, at = '', tracked = () => fa
         const from = path.join(projectRoot, ...fromRel.split('/'));
         const to = path.join(projectRoot, ...toRel.split('/'));
         if (!fs.existsSync(from)) continue;
-        if (fs.existsSync(to)) { log(`  ${fromRel}: left in place - ${fromRel} and ${toRel} both exist - merge them by hand and delete one`); continue; }
+        const taken = entryAt(to);
+        if (taken && !taken.isFile()) { log(`  ${fromRel}: left in place - ${toRel} is a ${taken.isSymbolicLink() ? 'link' : 'folder'}, which nothing replaces`); continue; }
+        if (taken) { log(`  ${fromRel}: left in place - ${fromRel} and ${toRel} both exist - merge them by hand and delete one`); continue; }
+        const link = relativeTarget(from);
+        if (link !== null) { log(`  ${fromRel}: left in place - it is a relative link (-> ${link}), which would point somewhere else from ${toRel}`); continue; }
         const git = Boolean(gitMv) && tracked(from);
         try
         {
@@ -245,7 +310,7 @@ export function placeInstructionFiles({ projectRoot, at = '', tracked = () => fa
 // AGENTS.md at all while a CLAUDE.md sits in the working directory or above it (code.claude.com/docs/en/memory, 'When
 // Claude Code reads AGENTS.md'), so a part file left under the old name would stop loading with nothing said.
 // CLAUDE.local.md is Claude Code's personal file and never renamed. Returns the renames made, `<from> -> <to>` each.
-export function renameInstructionFiles({ projectRoot, kind = '', keepClaude = false, seedClaude = false, tracked = () => false, gitMv = null, ignoreFiles = [], parts = [], log = () => {}, note = () => {} }: { projectRoot: string, kind?: string, keepClaude?: boolean, seedClaude?: boolean, tracked?: (file: string) => boolean, gitMv?: GitMove | null, ignoreFiles?: string[], parts?: string[], log?: Log, note?: Log }): string[]
+export function renameInstructionFiles({ projectRoot, kind = '', keepClaude = false, seedClaude = false, cursorSays = false, tracked = () => false, gitMv = null, ignoreFiles = [], parts = [], log = () => {}, note = () => {} }: { projectRoot: string, kind?: string, keepClaude?: boolean, seedClaude?: boolean, cursorSays?: boolean, tracked?: (file: string) => boolean, gitMv?: GitMove | null, ignoreFiles?: string[], parts?: string[], log?: Log, note?: Log }): string[]
 {
     if (!INSTRUCTION_NAMES[kind]) return [];
     const to = INSTRUCTION_NAMES[kind];
@@ -258,7 +323,9 @@ export function renameInstructionFiles({ projectRoot, kind = '', keepClaude = fa
     if (keeping)
     {
         const kept = ['CLAUDE.md', ...(seedClaude ? [] : ['.claude/CLAUDE.md']), ...parts.filter((rel) => rel.endsWith('/CLAUDE.md'))];
-        if (kept.some((rel) => fs.existsSync(path.join(projectRoot, ...rel.split('/')))))
+        // Where Cursor is picked, the run's own `instructions: Cursor` line says this of a root or .claude/ file; a part's stays here.
+        const here = kept.filter((rel) => fs.existsSync(path.join(projectRoot, ...rel.split('/'))));
+        if (here.length && !(cursorSays && here.some((rel) => rel === 'CLAUDE.md' || rel === '.claude/CLAUDE.md')))
             log('instructions-file: CLAUDE.md stays - Cursor reads AGENTS.md, not CLAUDE.md; rename it to AGENTS.md if Cursor should read it');
         if (!seedClaude) return [];
     }
@@ -273,7 +340,9 @@ export function renameInstructionFiles({ projectRoot, kind = '', keepClaude = fa
         const src = path.join(projectRoot, ...fromRel.split('/'));
         const dest = path.join(projectRoot, ...toRel.split('/'));
         if (!fs.existsSync(src)) continue;
-        if (fs.existsSync(dest)) { log(`  ${fromRel}: left as it is - ${toRel} exists beside it; merge them by hand and delete one`); continue; }
+        const taken = entryAt(dest);
+        if (taken && !taken.isFile()) { log(`  ${fromRel}: left in place - ${toRel} is a ${taken.isSymbolicLink() ? 'link' : 'folder'}, which nothing replaces`); continue; }
+        if (taken) { log(`  ${fromRel}: left as it is - ${toRel} exists beside it; merge them by hand and delete one`); continue; }
         const git = Boolean(gitMv) && tracked(src);
         try
         {

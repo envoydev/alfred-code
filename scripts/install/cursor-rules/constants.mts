@@ -26,9 +26,9 @@ export const FILE_KIND = { absent: 'absent', link: 'link', other: 'other', unrea
 // The reason a removal gives in the run's log.
 export const REMOVED_WHY = {
     unpicked: 'this project no longer holds the rule',
-    comma: 'a paths pattern holds a comma or the text is over 64 KiB, so no file can carry it and the session start sends its text',
+    comma: 'a paths pattern holds a comma or the text is over 64 KiB, so no file can carry it; on the copy route the session start sends its text',
     notPicked: 'Cursor is not picked here (Agents)',
-    rewriteFailed: 'its rewrite failed, so the session start sends the rule\'s text',
+    rewriteFailed: 'its rewrite failed; on the copy route the session start sends the rule\'s text',
     uninstall: 'the install is removed',
 } as const;
 
@@ -112,13 +112,13 @@ export const LOG = {
     updated: (name: string): string => `cursor rule updated: ${FILE_PATH(name)}`,
     removed: (name: string, why: string): string => `cursor rule removed: ${FILE_PATH(name)} - ${why}`,
     kept: (name: string, why: string): string => `  !! cursor rule kept, yours: ${FILE_PATH(name)} - ${why}`,
-    link: (at: string): string => `  !! ${at} is a link - no Cursor rule file is written through it; the session start sends the rules' text`,
+    link: (at: string): string => `  !! ${at} is a link - no Cursor rule file is written through it; on the copy route the session start sends the rules' text`,
     linkUnpicked: (at: string): string => `  !! ${at} is a link - the stack's Cursor rule copies behind it stay; nothing is removed through it`,
     badName: (name: string): string => `  !! cursor rule skipped: ${JSON.stringify(name)} is not a plain rule name`,
     unread: (name: string): string => `  !! cursor rule left: ${FILE_PATH(name)} - it could not be read; nothing changed`,
     trackedUnknown: (name: string): string => `  !! cursor rule left: ${FILE_PATH(name)} - git could not say whether it is tracked; nothing changed`,
     storeUnread:(name: string): string => `  !! cursor rule left: ${FILE_PATH(name)} - its store rule could not be read; nothing changed`,
-    writeFailed: (name: string, reason: string): string => `  !! cursor rule not written: ${FILE_PATH(name)} - ${reason}; the session start sends the rule's text`,
+    writeFailed: (name: string, reason: string): string => `  !! cursor rule not written: ${FILE_PATH(name)} - ${reason}; on the copy route the session start sends the rule's text`,
     rewriteFailed: (name: string, reason: string): string => `  !! cursor rule not rewritten: ${FILE_PATH(name)} - ${reason}`,
     removeFailed: (name: string, reason: string): string => `  !! cursor rule not removed: ${FILE_PATH(name)} - ${reason}; the next run tries again`,
     outside: (at: string): string => `  !! ${at} resolves outside the project - no Cursor rule file is written`,

@@ -503,7 +503,7 @@ Keep this install's own model and effort pins? An existing install often carries
 
 **The instruction file's name and place - on step 1's `instructions-file:` and `instructions:` lines unless they read
 `files=none` / `none`, asked before the delta:** read `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/instructions-place.md`
-and ask its templates for the lines in one call (its `local=yes` rule may leave the name unasked). A name answer that
+and ask its templates for the lines in one call, or in two calls where the reference says so (its `local=yes` rule may leave the name unasked). A name answer that
 differs from the line's `answer=` (any, on `answer=none`) adds `--instructions-file agents|claude` and a move
 `--instructions-at root|claude` to the installer call below, each a change on its own, so the installer runs.
 On `update=agents-only`, or where the agents row's team answer left Claude Code out, the name is not asked: pass `--instructions-file agents` and leave a `CLAUDE.md` the project keeps as it is. An answer for this machine only passes no `--instructions-file` and skips no ask. Both go to the `plan` call below as they were answered: it reads those two lines itself, for the project at `--root .`, and

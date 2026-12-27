@@ -55,7 +55,7 @@ const KEPT_BY_BOTH = /installed-only: (dropping|--drop|skill .* stays loaded)|pl
 /** The lines each report keeps; configure's own last two are the installer's refusal of an agents answer the walk took. */
 export const REPORT_PATTERNS = {
     validate: [KEPT_BY_BOTH],
-    configure: [KEPT_BY_BOTH, /plugin moved|plugin move failed|!! agents: |!! variables: ALFRED_CODE_AGENTS/],
+    configure: [KEPT_BY_BOTH, /plugin moved|plugin move failed|!! agents: |!! variables: ALFRED_CODE_AGENTS|instructions: (Cursor|git shows) /],
 } as const;
 export const REFRESHED = /installed\/refreshed this run/;
 export const KEEP_PARKED_PLUGIN = /^keep-parked plugin (\S+)/;

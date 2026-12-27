@@ -3,10 +3,12 @@ import path from 'node:path';
 import * as selection from './selection.mts';
 import { CORE } from '../plugin-placement.mts';
 import * as seeds from './seeds.mts';
+import { cursorPicked, cursorPlaced } from './agents-mine.mts';
+import { LOCAL_SCOPE } from './cursor-rules/constants.mts';
 import * as library from './library.mts';
 import { findFiles } from '../agents-md-check-command.mts';
 import type { Ctx } from './alfred-code-types.mts';
-import { gitTracks, gitIgnores } from './alfred-code-copy.mts';
+import { gitTracks, gitIgnores, gitShowsNew } from './alfred-code-copy.mts';
 import { ledgerPath } from './alfred-code-ledger.mts';
 
 // The clone's own exclude file, when the project is a git checkout - a re-include there follows a rename too.
@@ -51,6 +53,8 @@ export function instructionFilesStep(ctx: Ctx, docsPath: string): void
     // A CLAUDE.md is git-tracked team content: what leaves Claude Code out for one developer, or leaves it unknown, renames none
     // of it (agents-step.mts).
     if (ctx.nameHold && (ctx.nameHold.answered || (moveSeed && isSeededClaudeMd(ctx)))) ctx.log(ctx.nameHold.line);
+    // The files this run lays down, moves or renames, as paths from the project's root.
+    const made: string[] = [];
     if (moveSeed && !ctx.nameHold)
         ctx.stackAgentsMd = seeds.moveSeededClaudeMd({
             projectRoot: ctx.projectRoot, sourceDir: ctx.source.dir, ledgerHash: (ctx.ledger && ctx.ledger.files && ctx.ledger.files['CLAUDE.md']) || '',
@@ -66,11 +70,12 @@ export function instructionFilesStep(ctx: Ctx, docsPath: string): void
         const renamed = seeds.renameInstructionFiles({
             // Over an unread team file, or one git cannot speak for, Claude Code may be left out, so no CLAUDE.md moves.
             projectRoot: ctx.projectRoot, kind: args.instructionsFile, keepClaude: ctx.agentsUnread || ctx.agentsDoubt === 'git' || !ctx.agents.claude,
-            seedClaude: !ctx.agentsUnread && ctx.agentsDoubt !== 'git' && isSeededClaudeMd(ctx),
+            seedClaude: !ctx.agentsUnread && ctx.agentsDoubt !== 'git' && isSeededClaudeMd(ctx), cursorSays: cursorPicked(ctx),
             tracked, ignoreFiles: excludeFileOf(ctx), parts: instructionParts(ctx),
             gitMv,
             log: ctx.log, note: ctx.note,
         });
+        made.push(...renamed.map((pair) => pair.split(' -> ')[1] as string));
         // The renamed seed stays the stack's: its ledger row follows the new name (seeds.seedRowAfterRename says why).
         const files = ctx.ledger && ctx.ledger.files;
         if (renamed.length && files && files['AGENTS.md'])
@@ -87,13 +92,25 @@ export function instructionFilesStep(ctx: Ctx, docsPath: string): void
     // The place question's answer (init's and configure's --instructions-at): each instruction file at the other place
     // moves - after the renames above, so a renamed seed travels too, and before a seed is laid down there.
     if (args.instructionsAt)
-        seeds.placeInstructionFiles({
+        made.push(...seeds.placeInstructionFiles({
             projectRoot: ctx.projectRoot, at: args.instructionsAt,
             tracked, ignored: (at) => gitIgnores(ctx, at),
             gitMv,
             log: ctx.log, note: ctx.note,
-        });
-    if (args.action === 'install') ctx.stackAgentsMd = seeds.seedAgentsMd({ projectRoot: ctx.projectRoot, sourceDir: ctx.source.dir, at: args.instructionsAt, kind: ctx.instructionsKind, log: ctx.log, note: ctx.note });
+        }).map((pair) => pair.split(' -> ')[1] as string));
+    // With no place answer, a project that names Cursor seeds at the root, the one AGENTS.md Cursor reads as the project's.
+    const placed = cursorPlaced(ctx);
+    const at = args.instructionsAt || (placed ? 'root' : '');
+    if (args.action === 'install') ctx.stackAgentsMd = seeds.seedAgentsMd({ projectRoot: ctx.projectRoot, sourceDir: ctx.source.dir, at, kind: ctx.instructionsKind, log: ctx.log, note: ctx.note });
+    if (args.action === 'install' && ctx.stackAgentsMd && at === 'root') made.push(seeds.instructionName(ctx.instructionsKind));
+    // A local install leaves a root file for its user to commit or exclude: an excluded one is hidden from them and a pull
+    // writes over it. '??' is git's word for a file it shows and does not track.
+    if (args.scope === LOCAL_SCOPE)
+        for (const name of new Set(made.filter((rel) => !rel.includes('/'))))
+            if (gitShowsNew(ctx, name)) ctx.log(`  instructions: git shows ${name} - it is yours to commit or to exclude`);
+    // The line is for whoever Cursor serves here; what it says to do is the project's to decide where the team did not pick it.
+    const unread = cursorPicked(ctx) ? seeds.cursorInstructionsLine({ projectRoot: ctx.projectRoot, teamPlaces: placed, teamClaude: ctx.agents.claude, claudeServed: ctx.agentsServed.claude, tracked }) : '';
+    if (unread) ctx.log(unread);
     // Every move above done: where the seed the ledger records sits now, under either name (seeds.locateSeed) - read for its
     // refresh, its re-spelling, its ledger row and nothing else.
     ctx.seedFile = seeds.locateSeed(ctx.projectRoot, ctx.instructionsKind, (ctx.ledger && ctx.ledger.files && ctx.ledger.files['AGENTS.md']) || '');

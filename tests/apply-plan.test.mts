@@ -434,6 +434,18 @@ test('report: validate shows the overwrite of a hand-edited copy', () =>
     assert.deepStrictEqual(reportOf(['==> other line', line], 'configure'), [line]);
 });
 
+test('report: configure keeps the line that git shows a local instruction file', () =>
+{
+    const line = '==>   instructions: git shows AGENTS.md - it is yours to commit or to exclude';
+    assert.deepStrictEqual(reportOf(['==> other line', line], 'configure'), [line]);
+});
+
+test('report: configure keeps the line that Cursor does not read the instruction file', () =>
+{
+    const line = '==>   instructions: Cursor does not read .claude/AGENTS.md - the place is the team\'s choice';
+    assert.deepStrictEqual(reportOf(['==> other line', line], 'configure'), [line]);
+});
+
 test('report: a not-applied drop carries its required: reason', () =>
 {
     for (const body of ['configure', 'validate'] as const)

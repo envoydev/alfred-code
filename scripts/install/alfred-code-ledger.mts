@@ -142,6 +142,10 @@ function managedFiles(ctx: Ctx)
     // the settings rule (an unreadable file keeps its rows); hashing it threw and failed the whole run at its last step.
     for (const [rel, h] of Object.entries((ctx.ledger && ctx.ledger.files) || {}))
     {
+        // The canary's row is its own step's alone (ctx.canary, set on every run that writes the ledger), kept at its old place
+        // so a run that changes nothing writes the same stamp. Carried from the record it was read through a link the user put
+        // there, written back, and the uninstall then removed their link.
+        if (rel === 'rules/alfred-rules.md') { if (ctx.canary) out[rel] = ctx.canary; continue; }
         if (out[rel] || (rel.startsWith('skills/') && ctx.foreignSkills.has(rel.slice('skills/'.length)))) continue;
         let now;
         try { now = library.hashItem(ledgerPath(ctx, rel)); }

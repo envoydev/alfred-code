@@ -110,7 +110,7 @@ BACKGROUNDED: never start it again; wait for its completion notice. Never re-run
 
 Read `$TMP/cascade.txt` (no `cascade: done` line: still running, wait). One row per project from its
 `cascade: <rel><TAB><state>` line - `updated`, `unchanged`, `failed`, `skipped`, `gone`, `held`, `gone-kept` or
-`nested` - each `!!` and `report: <rel>: ...` line under it verbatim, then the `cascade: done ...` line, then the ignores
+`nested` - each `!!`, `report: <rel>: ...` and `instructions: <rel>: ...` line under it verbatim, then the `cascade: done ...` line, then the ignores
 written per child. The suggestion card carries, for each child, '`/alfred-code:validate` in `<rel>` - this run checked
 only what `<rel>` inherits, not its own picks'; a `failed` or `skipped` child puts '`/alfred-code:update` in `<rel>`'
 there too, and any `held` row '`/alfred-code:validate` here again, answering yes, updates the held projects'.

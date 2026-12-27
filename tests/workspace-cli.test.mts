@@ -455,6 +455,39 @@ test('cascade writes each row as it finishes, so a call stopped mid-run leaves t
     assert.strictEqual(r.stdout, 'cascade: api\tupdated\ncascade: api/tool\tupdated\n');
 });
 
+test('cascade passes on a child\'s line that Cursor does not read its instruction file', () =>
+{
+    const at = tree({ ws: { stamp: true, record: { children: ['web'] } }, 'ws/web': { stamp: true, git: true, record: { parent: '..' } } });
+    const { src } = fakeSource('==>   instructions: Cursor does not read .claude/AGENTS.md - x\n');
+    assert.strictEqual(cli('cascade', '--root', at('ws'), '--source', src).out,
+        'cascade: web\tupdated\ninstructions: web: Cursor does not read .claude/AGENTS.md - x\ncascade: done 1 updated, 0 failed, 0 skipped\n');
+});
+
+// The relayed line is read at the parent, so what it says to type there names the child, quoted.
+test('cascade names the child in the act of a relayed Cursor line, a space in its path included', () =>
+{
+    const relay = (act: string): string =>
+    {
+        const at = tree({ ws: { stamp: true, record: { children: ['my api'] } }, 'ws/my api': { stamp: true, git: true, record: { parent: '..' } } });
+        const { src } = fakeSource(`==>   instructions: Cursor reads no CLAUDE.md, so it does not read X - ${act}\n`);
+        return cli('cascade', '--root', at('ws'), '--source', src).out.split('\n').find((l) => l.startsWith('instructions: '))?.split(' X - ')[1] ?? '';
+    };
+    assert.strictEqual(relay('git mv .claude/CLAUDE.md AGENTS.md renames it'), 'git -C \'my api\' mv .claude/CLAUDE.md AGENTS.md renames it');
+    assert.strictEqual(relay('mv CLAUDE.md AGENTS.md renames it'), 'mv \'my api/CLAUDE.md\' \'my api/AGENTS.md\' renames it');
+    assert.strictEqual(relay('--instructions-file agents renames it'), '--instructions-file agents renames it (in \'my api\')');
+    assert.strictEqual(relay('the name is the team\'s choice'), 'the name is the team\'s choice');
+});
+
+test('cascade passes a local child\'s git-shows line on, naming the file under the child, beside its Cursor line', () =>
+{
+    const at = tree({ ws: { stamp: true, record: { children: ['my api'] } }, 'ws/my api': { stamp: true, git: true, record: { parent: '..' } } });
+    const { src } = fakeSource('==>   instructions: git shows AGENTS.md - it is yours to commit or to exclude\n==>   instructions: Cursor reads X - the name is the team\'s choice\n');
+    assert.deepStrictEqual(cli('cascade', '--root', at('ws'), '--source', src).out.split('\n').filter((l) => l.startsWith('instructions: ')), [
+        'instructions: my api: git shows \'my api/AGENTS.md\' - it is yours to commit or to exclude',
+        'instructions: my api: Cursor reads X - the name is the team\'s choice',
+    ]);
+});
+
 test('cascade marks a run failed on its summary line even though it exits 0', () =>
 {
     const at = cascadeTree();

@@ -4,7 +4,7 @@ import { descriptionOf, pathsOf, render } from '../../../stack/hooks/rules-sessi
 import { BOM, DESCRIPTION_FALLBACK, GLOB_JOIN, GLOB_SEPARATOR } from './constants.mts';
 
 // The file text for the store rule `raw` named `name`; null when a `paths` pattern holds a comma or the text passes the size the hook
-// counts (CURSOR_COPY_MAX), so no file is written and the session start sends the rule's text.
+// counts (CURSOR_COPY_MAX), so no file is written; on the copy route the session start sends the rule's text.
 export function mdcText(raw: string, name: string): string | null
 {
     const text = raw.startsWith(BOM) ? raw.slice(BOM.length) : raw;

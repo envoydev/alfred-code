@@ -13,7 +13,7 @@ import type { HooksOffInputs } from './hooks-off-types.mts';
 import * as library from './library.mts';
 import * as nativeRules from './native-rules.mts';
 import { CANARY_RULE, LOG as NATIVE_LOG, ruleRel } from './native-rules-constants.mts';
-import { AGENTS_MINE_REMOVE, passDiffers, unsavedFlag } from './agents-mine.mts';
+import { AGENTS_MINE_REMOVE, cursorPicked, passDiffers, unsavedFlag } from './agents-mine.mts';
 import * as variables from './variables.mts';
 import * as workspace from './workspace.mts';
 import { AGENTS_DEFAULT_SOURCE, DOUBT_LINE, GIT_TIMEOUT_MS, LOCAL_SCOPE, LOG as CURSOR_LOG, MODE as CURSOR_MODE, REPORT_KIND as CURSOR_KIND, TRACKED_STAMP } from './cursor-rules/constants.mts';
@@ -119,7 +119,7 @@ function writeCursorRules(ctx: Ctx, refused: boolean): void
     // The removal of a value the developer held is an un-pick even so: the files that value wrote go with it, and only theirs.
     const unnamed = ctx.agentsServed.source === AGENTS_DEFAULT_SOURCE;
     if (unnamed && !(ctx.agentsMine === AGENTS_MINE_REMOVE && ctx.agentsOwnHeld)) return;
-    const picked = !unnamed && ctx.agentsServed.cursor;
+    const picked = cursorPicked(ctx);
     const differ = unnamed || passDiffers(ctx).cursor;
     // What a developer's own value writes is recorded in the stamp; a stamp git may track takes no such record, so nothing is written.
     if (differ && variables.heldByGit(path.join(ctx.claudeDir, 'alfred-code.stamp'))) return ctx.log(picked ? TRACKED_STAMP.written : TRACKED_STAMP.removed);

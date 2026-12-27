@@ -15,7 +15,8 @@ prints the two lines these asks read (configure's step 1 already printed them; u
   or earlier, never asked), whether a CLAUDE.local.md sits at the root or in `.claude/`, and what an update does;
 - `instructions: none` or `claude` / `root` / `split` followed by each file found.
 
-Ask the template for each case, the name first, both in ONE call - never an improvised one.
+Ask the template for each case, the name first, both in ONE call - never an improvised one. Where the run serves Cursor
+(under 'The place'), ask the name in its own call first: the place's template depends on the name.
 
 ## The name
 
@@ -85,7 +86,16 @@ names a file the new name already blocks, and re-spells a `!.claude/<old>` re-in
 
 ## The place
 
-`instructions: none` - init only; configure skips it:
+**Which ask.** Cursor reads the root `AGENTS.md` as the project's instructions, never one in `.claude/` and no `CLAUDE.md`.
+The place is the team's, so the run serves Cursor here where the team's value names `cursor`: this run's `--agents`
+answer, else the saved value (`node "$TMP/repo/scripts/variables.js" agents --root .` - its `team:` line where it prints
+one, else its `agents:` line; `default - both` is no pick), never `--agents-mine` or a `yours` value. A 'serves Cursor'
+template applies only where the run ends with an AGENTS.md: a seed named AGENTS.md, a listed AGENTS.md, or a CLAUDE.md the
+name answer renames. There ask the name in its own call first, then the place. Everywhere else ask the other template; a
+CLAUDE.md that stays (kept on the answer, forced by `local=yes`, or left because Claude Code is left out) is one Cursor
+does not read, so say that in one line where the run serves Cursor.
+
+`instructions: none` - init only; configure skips it. The run does not serve Cursor:
 
 ```ask
 Where should this project's instruction file live? Claude Code reads it at the root and in .claude/ alike.
@@ -93,7 +103,24 @@ Where should this project's instruction file live? Claude Code reads it at the r
 - 'The project root' - beside the code; no gitignore line needed
 ```
 
-`instructions: claude ...` or `instructions: root ...` - `<files>` is the line's own list, `<other>` the place they are not:
+`instructions: none` - the run serves Cursor:
+
+```ask
+Where should this project's instruction file live? Claude Code reads it at the root and in .claude/ alike; Cursor reads only the root AGENTS.md.
+- 'The project root (Recommended)' - Cursor reads AGENTS.md there; no gitignore line needed
+- '.claude/' - keeps the root tidy, and Cursor does not read it there
+```
+
+`instructions: claude ...` - the run serves Cursor:
+
+```ask
+This project's instruction files are <files>. Cursor does not read them in .claude/. Move them to the root?
+- 'Move them to the root (Recommended)' - Cursor reads AGENTS.md at the root only; git mv where git tracks a file, so history follows
+- 'Keep them where they are' - nothing moves, and Cursor gets no project instructions from them
+```
+
+`instructions: claude ...` or `instructions: root ...` - any other case (`root`, or the run does not serve Cursor). `<files>`
+is the line's own list, `<other>` the place they are not:
 
 ```ask
 This project's instruction files are <files>. Keep them there, or move them to <other>?
@@ -101,7 +128,7 @@ This project's instruction files are <files>. Keep them there, or move them to <
 - 'Move them to <other>' - git mv where git tracks a file, so history follows; a file already at <other> is never overwritten
 ```
 
-`instructions: split ...`:
+`instructions: split ...` - any other case:
 
 ```ask
 This project's instruction files are split: <files>. Keep them as they are, or gather them in one place?
@@ -110,8 +137,20 @@ This project's instruction files are split: <files>. Keep them as they are, or g
 - 'Gather them in .claude/' - each root file moves in; one already in .claude/ is never overwritten
 ```
 
+`instructions: split ...` - the run serves Cursor, and the list holds `.claude/AGENTS.md` and no root `AGENTS.md`:
+
+```ask
+This project's instruction files are split: <files>. Cursor does not read the one in .claude/. Gather them at the root?
+- 'Gather them at the root (Recommended)' - Cursor reads AGENTS.md at the root only; one already at the root is never overwritten
+- 'Keep them as they are' - nothing moves, and Cursor does not read .claude/AGENTS.md
+- 'Gather them in .claude/' - each root file moves in; Cursor reads none of them there
+```
+
 **The answer goes to the installer as one flag.** The root -> `--instructions-at root`, `.claude/` ->
-`--instructions-at claude`; 'Keep' and the fresh `.claude/` answer pass none (a seed goes to `.claude/` by default). The
-installer renames first, then moves each file and logs it, names a file it could not move or that one at the other place
+`--instructions-at claude`; 'Keep' passes none, and the fresh `.claude/` answer passes `--instructions-at claude` (with no
+flag a seed goes to the root where Cursor is picked, else to `.claude/`). While a Cursor pick holds and no root `AGENTS.md`
+is there, the installer says so in one `instructions: Cursor ...` line on each install and update; it moves nothing unasked.
+At `local` scope a run that seeds, moves or renames a file to the root prints `instructions: git shows ...`: relay that line
+too, since the file is the user's to commit or to exclude. The installer renames first, then moves each file and logs it, names a file it could not move or that one at the other place
 blocks, and names the `!.claude/<file>` re-include a moved, untracked file needs under a `.claude/*` line - relay those
 lines, never write the `.gitignore` here. `CLAUDE.local.md` stays at the root, the one place Claude Code reads it.

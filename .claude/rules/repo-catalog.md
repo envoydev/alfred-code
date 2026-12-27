@@ -40,7 +40,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
 
 - `stack/AGENTS.template.md` - the stack-neutral per-project skeleton a consuming project's
   `AGENTS.md` is filled in from (seeded to `.claude/AGENTS.md`, only when the project has no AGENTS.md or CLAUDE.md - the root
-  `AGENTS.md` on init's place answer, `--instructions-at root`, which with `claude` also moves an existing AGENTS.md /
+  `AGENTS.md` on init's place answer, `--instructions-at root`, or with no answer where the project names Cursor; the flag, which with `claude` also moves an existing AGENTS.md /
   CLAUDE.md between the two places on init's or configure's ask; the ledger's `AGENTS.md` row is read where the seed sits,
   `seeds.seededAgentsMdPath`; a root AGENTS.md the project owns is checked and improved in place, never overwritten; an unedited `.claude/CLAUDE.md` an
   earlier release seeded is moved by a flag-less `update`, an edited one named with its `mv` command (a run carrying the name
@@ -129,7 +129,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   uncommitted `git apply`).
 - `stack/rules/` - eighteen single-job rules, each a library copy in `.alfred/stack/rules/` (stage 4c) plus a marked
   native copy in `.claude/rules/` that Claude Code loads itself (`scripts/install/native-rules.mts`); the loader sends an
-  always-on rule only while it has no native copy. A Cursor start gets every rule, path rules included, that has no marked
+  always-on rule only while it has no native copy. On the copy route alone (Cursor runs the plugin's rows as a bare `node`), a Cursor start gets every rule, path rules included, that has no marked
   `.cursor/rules/<name>.mdc` copy in the opened project. The generated rules and the canary seed
   `.claude/rules/alfred-rules.md` (a native rule saying when a stack rule is missing) are in `.claude/rules/` alone. Six always-on `alfred-*.md`
   (no `paths:`): interaction, quality-gates, security, preferences (a pointer to the five preferences docs and

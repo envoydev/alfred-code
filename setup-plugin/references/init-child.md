@@ -18,7 +18,9 @@ this project installs as its child`.
   ```
 
 - **The instruction file** - no name or place question: a child's file is `.claude/AGENTS.md`, so the installer call
-  passes `--instructions-file agents --instructions-at claude`.
+  passes `--instructions-file agents --instructions-at claude`. Cursor does not read that file as the project's
+  instructions: where the run serves Cursor, the installer says so in one `instructions: Cursor ...` line on each install
+  and update, and `--instructions-at root` or configure's place row moves it.
 
 ## The parent's set - read once, right after screen A
 

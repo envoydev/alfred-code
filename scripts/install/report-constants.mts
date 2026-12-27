@@ -18,3 +18,5 @@ export const NEW_SESSION_LINE = 'new session needed: rule files and agents load 
 export const SESSION_KINDS = Object.freeze(['rule', 'agent', REPORT_KIND]);
 // A line a project's own run printed (`==> report: .: ...`), read by the cascade to relabel it with the child's path.
 export const REPORT_LINE_AT_TOP = /^==> report: \.: (.+)$/m;
+/** A run's lines on its instruction file - Cursor does not read it, or git shows a local one: a workspace cascade passes a child's on. */
+export const INSTRUCTIONS_LINES = /^(?:==>)?\s*instructions: ((?:Cursor|git shows) .+)$/gm;

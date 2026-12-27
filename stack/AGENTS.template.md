@@ -2,7 +2,7 @@
 
 <!-- Fill-in block - delete once done. The installer seeds this file as .claude/AGENTS.md when the project has
      no AGENTS.md or CLAUDE.md (Claude Code 2.1.277 or later loads it - 2.1.281 on Bedrock or with telemetry
-     off; keeps the repo root tidy), or as the root AGENTS.md on init's place answer, the place Cursor needs (it
+     off; keeps the repo root tidy), or as the root AGENTS.md on init's place answer or a Cursor pick with none, the place Cursor needs (it
      applies a nested AGENTS.md only to files under its folder) - named CLAUDE.md instead on
      init's name answer - copy it there by hand only when that seed step was skipped. To keep a .claude/ one
      committed, the project's .gitignore must ignore the .claude contents but track this file:

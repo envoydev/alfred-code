@@ -1,6 +1,6 @@
 // `workspace.js cascade`: the update itself, every child top-down from its parent's read-back; with a hold, only the names.
 import path from 'node:path';
-import { REPORT_LINE_AT_TOP } from '../install/report-constants.mts';
+import { INSTRUCTIONS_LINES, REPORT_LINE_AT_TOP } from '../install/report-constants.mts';
 import * as ws from '../install/workspace.mts';
 import { ROW_GONE, STATE } from '../workspace-include/constants.mts';
 import * as includeFx from '../workspace-include/effects.mts';
@@ -32,6 +32,19 @@ function removeGone(row: TreeRow, parentRel: string, parentRoot: string, { top, 
         before: removed.ok ? [] : [`!! cascade: ${row.rel} is gone, but ${parentRel}'s workspace file could not be written (${removed.why}) - its child line stays until the next cascade`] };
 }
 
+const quoted = (value: string): string => (/^[A-Za-z0-9_./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`);
+
+// A child's line says what to type inside the child, or names its file there; here it is read at the parent, so it names the child.
+function fromHere(said: string, rel: string): string
+{
+    const at = rel.startsWith('-') ? `./${rel}` : rel;
+    const shown = /^git shows (\S+)/.exec(said);
+    if (shown) return said.replace(shown[0], () => `git shows ${quoted(`${at}/${shown[1]}`)}`);
+    const moved = said.replace(/\b(git mv|mv) (CLAUDE\.md|\.claude\/CLAUDE\.md) AGENTS\.md/, (_all, verb: string, file: string) => (verb === 'mv'
+        ? `mv ${quoted(`${at}/${file}`)} ${quoted(`${at}/AGENTS.md`)}` : `git -C ${quoted(at)} mv ${file} AGENTS.md`));
+    return moved === said && /--instructions-|alfred-code:configure/.test(said) ? `${said} (in ${quoted(at)})` : moved;
+}
+
 // The child's own update, then its read-back where a project below it needs one.
 function updateChild(row: TreeRow, parentPlan: string, given: string[], planFile: string, { source, parents, plans }: CascadeRun): RowResult
 {
@@ -46,7 +59,9 @@ function updateChild(row: TreeRow, parentPlan: string, given: string[], planFile
     }
     // the child's own run names itself `.`; below this top it is named by its path
     const reported = REPORT_LINE_AT_TOP.exec(run.said);
-    return { state: treeHash(row.root) === before ? 'unchanged' : 'updated', after: reported ? [`report: ${field(row.rel)}: ${reported[1]}`] : [] };
+    const said = [...run.said.matchAll(INSTRUCTIONS_LINES)].map((line) => `instructions: ${field(row.rel)}: ${fromHere(line[1] as string, field(row.rel))}`);
+    const after = [...said, ...(reported ? [`report: ${field(row.rel)}: ${reported[1]}`] : [])];
+    return { state: treeHash(row.root) === before ? 'unchanged' : 'updated', after };
 }
 
 function cascadeRow(row: TreeRow, parentRel: string, planFile: string, run: CascadeRun): RowResult

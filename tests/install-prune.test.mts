@@ -252,7 +252,9 @@ test('name answer: with Claude Code left out an unedited 2.1.6 .claude/CLAUDE.md
         if (edited)
         {
             assert.ok(after.claude && !after.agents, 'an edited copy stays where it is');
-            assert.match(out, /instructions-file: CLAUDE\.md stays - Cursor reads AGENTS\.md/);
+            // Cursor is picked, so the run's one line about it is the `instructions: Cursor` one.
+            assert.match(out, /instructions: Cursor reads no CLAUDE\.md, so it does not read \.claude\/CLAUDE\.md/);
+            assert.doesNotMatch(out, /instructions-file: CLAUDE\.md stays/);
         }
         else
         {

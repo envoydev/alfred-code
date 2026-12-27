@@ -246,7 +246,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // (2026-10-21); +3: the name, one per `instructions-file:` files= case (the user's ask of 2026-10-21, after 2.9.0);
     // +1: update's rename-first name ask for a never-asked .claude/CLAUDE.md install (the user's rulings of 2026-10-22).
     // +1: the CLAUDE.local.md ask over an AGENTS.md answer, never written over unasked (review 2026-10-23, finding 5).
-    'setup-plugin/references/instructions-place.md': 8,
+    // +3: the place where the run serves Cursor - `none`, `claude` and `split`, each with the root marked.
+    'setup-plugin/references/instructions-place.md': 11,
     // the legacy-unstamped ask: update this install or install from scratch (2026-10-17).
     'setup-plugin/commands/init.md': 1,
     // +2: step 1's closing ask, one template per case (audit 2026-10-11, session 5e550055). +1: step 7's memory level,

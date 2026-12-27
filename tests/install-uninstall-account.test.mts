@@ -276,3 +276,17 @@ test('uninstall: the canary goes at its hash and stays when edited; .claude/rule
         assert.deepStrictEqual(result, { canary: edit, mine: true }, nth(outs, 1));
     }
 });
+
+// A canary the user moved and linked back is theirs: its ledger row goes with the run that says so.
+test('uninstall: a canary the user moved and linked back is said once, then the link and its target stay', POSIX_ONLY, () =>
+{
+    const link = (repo: string): string => path.join(repo, '.claude', 'rules', 'alfred-rules.md');
+    const target = (repo: string): string => path.join(repo, 'mine.md');
+    const { result, outs } = seedRun(['install', 'update', 'update', 'uninstall'], 'rule markdown-docs\n', {
+        args: [[], ['--installed-only'], ['--installed-only'], []],
+        each: (repo, i) => { if (i !== 0) return; fs.renameSync(link(repo), target(repo)); fs.symlinkSync('../../mine.md', link(repo)); },
+        inspect: (repo) => ({ link: fs.existsSync(link(repo)) ? fs.readlinkSync(link(repo)) : 'removed', target: fs.existsSync(target(repo)) }),
+    });
+    assert.deepStrictEqual([1, 2].map((i) => nth(outs, i).match(/alfred-rules\.md is a link/g)?.length ?? 0), [1, 0]);
+    assert.deepStrictEqual(result, { link: '../../mine.md', target: true }, nth(outs, 3));
+});

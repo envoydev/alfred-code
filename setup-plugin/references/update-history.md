@@ -1602,20 +1602,23 @@ it). A teammate on 3.28.0 or older reads defaults until they update, because 3.2
 
 - Only a project whose saved `Agents` names `cursor` gets the files. The run reads that pick from its own choice, and
   never from a default. A project with no saved `Agents` keeps today's behaviour: the update writes no file and removes
-  none, and the session hook sends Cursor the text of every rule at each session start, until someone picks Cursor
-  once - in the update's agents ask, or in `/alfred-code:configure`'s agents row.
-- The session hook stops sending Cursor the text of a rule whose marked file is there, in a session opened in the
-  project folder itself. A linked worktree or a subfolder gets the text of every rule, because the files are read only
-  for the folder the session opened. Not verified: whether the editor also loads the `.cursor/rules` of a parent
-  folder when it opens a subfolder; if it does, a subfolder session gets each rule twice. The file must be a real
-  regular file of 65,536 bytes or less. A link, a larger file or a file you made without the marker does not count,
-  and the hook sends that rule's text as before.
+  none, until someone picks Cursor once - in the update's agents ask, or in `/alfred-code:configure`'s agents row.
+- Only the copy route (`ALFRED_CODE_HOOKS_VIA_PLUGIN=false`) has a session hook that sends Cursor a rule's text. On the
+  default route a Cursor session gets the rule files and nothing else. So there a project with no saved `Agents`, a rule
+  with no file and a linked worktree get no rule text. Picking Cursor once fixes the first of the three alone: a rule
+  with no file and a linked worktree get no rule text there.
+- On the copy route the hook sends Cursor the text of every rule with no marked file, at each session start. A session
+  opened in the project folder itself gets no text for a rule whose marked file is there. A linked worktree or a
+  subfolder gets the text of every rule, because the files are read only for the folder the session opened. Not
+  verified: whether the editor also loads the `.cursor/rules` of a parent folder when it opens a subfolder; if it does,
+  a subfolder session gets each rule twice. The file must be a real regular file of 65,536 bytes or less. A link, a
+  larger file or a file you made without the marker does not count, and the hook sends that rule's text as before.
 - The next update writes a copy you deleted again. To drop one rule's copy, put your own file of that name in
   `.cursor/rules`: the stack keeps it and names it once. To drop all of them, set `Agents` to `["claude"]`: the next run
   removes the stack's copies, and so does an uninstall. A copy that git tracks stays where it is at every scope, and its
   record goes.
 - A rule whose `paths:` pattern holds a comma, or whose file would pass 65,536 bytes, gets no file: the stack removes its
-  own copy of it, and the session hook sends the rule's text.
+  own copy of it. The session hook sends the rule's text on the copy route alone.
 - A file you edited is yours: the update keeps it and names it once. A link at `.cursor`, `.cursor/rules` or a rule file
   is left alone, and nothing is written through it.
 - A local install keeps each file out of git through `.git/info/exclude`. A file the project's own tracked install wrote
@@ -1872,3 +1875,26 @@ cannot write one of its files now stops and says which; free the file and run it
 
 Nothing to do in an installed project beyond the update. A link an earlier update replaced with a file does not come back:
 make it again by hand.
+
+## after 3.28.0 - a project that serves Cursor gets its instruction file where Cursor reads it
+
+**Cursor reads the root `AGENTS.md` as the project's instructions.** It reads no `.claude/AGENTS.md` for the whole
+project and no `CLAUDE.md` at all. Claude Code reads an `AGENTS.md` at either place. The place is the project's: its
+agents answer (`--agents`), or its saved `Agents`, names `cursor`. A default is no pick, one developer's own choice
+(`--agents-mine`) moves nothing, and a project that serves Claude Code alone sees no change.
+
+- A new install with no place answer now seeds `AGENTS.md` at the root, not in `.claude/`, in such a project.
+  `--instructions-at claude` keeps `.claude/`. At `local` scope, a run that puts an instruction file at the root says
+  that git shows it: it is yours to commit or to exclude.
+- The place question of `/alfred-code:init` and `/alfred-code:configure` then recommends the root, and recommends moving
+  files that are in `.claude/`, where the file is or will be an `AGENTS.md`.
+- Where Cursor serves you and the project has an instruction file and no root `AGENTS.md`, each install and update
+  prints one `instructions: Cursor ...` line with what changes that. Where the project does not name `cursor`, it says
+  that the place is the team's choice. `/alfred-code:update` passes it on, a workspace child's too. Nothing is moved or
+  renamed unasked.
+- A child in a workspace still gets `.claude/AGENTS.md`, so its run prints the line.
+- A seed is no longer written through a link, a move or a rename no longer replaces one, and a relative link is no longer
+  moved: the run says so.
+
+What you do after the update: nothing, unless the line shows. Then do what the line names. The flags it names are the
+installer's own `update`, not `/alfred-code:update`.

@@ -84,6 +84,7 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
 - **SEATS** - the grep's `seats:` line verbatim: where the agents come from on this route, so an absent
   `.claude/agents` reads as the plugin route, not a loss.
 - **AGENTS** - the grep's every `agents:` line verbatim (`agents: <value> (saved|--agents|default - both)`, then `agents: <value> (yours, .claude/settings.local.json)` where a value of the user's own serves), each `!! agents:` line, and its `!! variables: ALFRED_CODE_AGENTS` line where present: a tracked `variables.json` at local scope held the team's value, so the answer was dropped - tell the user to change it with the team, or, to choose for themselves alone, to run `/alfred-code:configure` ('Choose for this machine only', the installer's `--agents-mine`). An `auto-compact: Claude Code is not served` line goes in too, verbatim.
+- **CURSOR** - the grep's `instructions: Cursor ...` line verbatim: this project serves Cursor and its instruction file is one Cursor does not read. The line names what changes that; move and rename nothing from this run. An `instructions: git shows ...` line goes here verbatim too: a `local` install left that file for its user to commit or exclude. No line: say nothing.
 - **ENVIRONMENT** - the installer prints one line per env change, named by the file the scope writes
   (`settings.local.json env: <old> renamed to <new>`, `<key> removed (retired ...)`,
   `<key> seeded (<value>)`, `<key> <old> -> '<new>'`). Report those lines; when there are none, say 'env: nothing
@@ -127,7 +128,7 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   project from its `cascade: <rel><TAB><state>` line - `<rel>`; its version from step 2's plan row, for a `held` row the
   stamped version alone (the left side of its `version=` field), and `-` for a project step 2's plan printed no row for,
   a `gone` or a newly joined one; and `updated` / `unchanged` / `failed` / `skipped` / `gone` / `held` / `gone-kept` / `nested` -
-  each `!!` line and each `report: <rel>: ...` line under it verbatim, then the `cascade: done ...` line. A `nested` row is a child that is part of this repository now: it is not unfinished and puts nothing on the follow-ups card, and its `cascade: <rel> is part of this repository now` line is pasted as it stands. A `gone-kept` row is a folder that no longer
+  each `!!` line, each `report: <rel>: ...` line and each `instructions: <rel>: ...` line under it verbatim, then the `cascade: done ...` line. A `nested` row is a child that is part of this repository now: it is not unfinished and puts nothing on the follow-ups card, and its `cascade: <rel> is part of this repository now` line is pasted as it stands. A `gone-kept` row is a folder that no longer
   holds an install: its line stays in this project's file until a cascade runs. After the rows, report each project
   joined or re-checked by this update and the ignores applied to it, one line each (`update-workspace.md` names them). Any `held` row puts ONE line on the
   follow-ups card: '`/alfred-code:update` here again, answering yes, updates the held projects' - and, where the core is

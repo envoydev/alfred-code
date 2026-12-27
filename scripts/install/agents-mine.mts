@@ -171,6 +171,20 @@ export function agentsDoubt(o: { state: variables.TrackedState; own: boolean; lo
     return o.state === 'tracked' && o.localBroken ? 'local' : '';
 }
 
+/**
+ * Whether the run serves Cursor by a pick, the value `.cursor/rules` is written on and the instruction file is placed by: the
+ * value served on this machine, a default (nothing saved, nothing passed) no pick, and none where that value cannot be known.
+ */
+export const cursorPicked = (o: { agentsDoubt: AgentsDoubt; agentsServed: AgentsChoice }): boolean =>
+    o.agentsDoubt === '' && o.agentsServed.source !== AGENTS_DEFAULT_SOURCE && o.agentsServed.cursor;
+
+/**
+ * Whether the project's value names Cursor by a pick, which alone decides where the instruction file is placed: the file is the
+ * team's, so a developer's own value moves nothing. Under 'git' the value read may be their own, so it counts as none.
+ */
+export const cursorPlaced = (o: { agentsDoubt: AgentsDoubt; agents: AgentsChoice }): boolean =>
+    o.agentsDoubt !== 'git' && o.agents.source !== AGENTS_DEFAULT_SOURCE && o.agents.cursor;
+
 /** The one question each pass asks before it writes or removes: does it act apart from what the team's read alone does. */
 export function passDiffers(o: { agentsDoubt: AgentsDoubt; agentsTeam: boolean; agents: AgentsChoice; agentsServed: AgentsChoice }): { claude: boolean; cursor: boolean }
 {
