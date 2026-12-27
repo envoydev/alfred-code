@@ -244,13 +244,16 @@ const blockOf = (root: string): string => {
   return r.stdout ? (JSON.parse(r.stdout).hookSpecificOutput?.additionalContext || '') : '';
 };
 
+// The line names the project's copy of the engine, so it needs one that knows `find`.
+const installed = (): string => { const root = repo(); write(root, '.claude/hooks/history-find.mts', '\n'); return root; };
+
 test('the start block ends with the search line where records or docs exist, and only there', () => {
-  const bare = repo();
+  const bare = installed();
   assert.strictEqual(blockOf(bare), '');
-  const docs = repo();
+  const docs = installed();
   write(docs, `${DOC}/d.md`, '# Doc\n');
   assert.strictEqual(`\n${blockOf(docs)}`.match(LINE)?.[0], '\nSearch what is saved: node .claude/hooks/history.js find <words>');
-  const withRecord = repo();
+  const withRecord = installed();
   run(withRecord, { hook_event_name: 'Stop', session_id: 'old', cwd: withRecord, transcript_path: transcript(withRecord, 'old', [['Which?', 'This']]) });
   const block = blockOf(withRecord);
   assert.match(block, /ruled: Which\? -> This/);

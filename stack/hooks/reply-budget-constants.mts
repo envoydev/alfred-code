@@ -26,12 +26,6 @@ export const CONTINUATION_PATTERN = /^[ \t]+\S/;
 // A small letter behind the mark goes on with the sentence ('e.g. the first').
 export const SENTENCE_BREAK = /(?<=[.!?])\s+(?!\p{Ll})/u;
 export const WORD_GAP = /\s+/;
-export const NEWLINE = '\n';
-// A turn nobody typed opens with one of these where its transcript entry records no origin.
-export const NOT_TYPED_OPENINGS = Object.freeze(['<task-notification', '<cross-session-message', 'Another Claude session sent', '[SYSTEM NOTIFICATION', 'This session is being continued']);
-export const TYPED_ORIGIN = 'human';
-export const ENTRY_TYPE = Object.freeze({ user: 'user', assistant: 'assistant', attachment: 'attachment' });
-export const QUEUED_COMMAND = 'queued_command';
-export const TEXT_PART = 'text';
+export { NEWLINE } from './typed-request-constants.mts';
 export const TURN_RUNNING_PARTS = Object.freeze(['tool_use', 'tool_result']);
 export const TRANSCRIPT_TAIL_STEPS = Object.freeze([512 * 1024, 2 * 1024 * 1024, 8 * 1024 * 1024, 32 * 1024 * 1024]);

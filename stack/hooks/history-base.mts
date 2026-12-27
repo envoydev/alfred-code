@@ -51,6 +51,9 @@ export const recordFile = (root: string, session: string): string => (layout ? l
 // pinned copy of guard-secret-value.js SECRET_SHAPE, no g flag (shared-rules: credential-literal-shapes)
 const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
 // A recorded text: its credentials masked, its white space folded, cut at TEXT_CAP.
-export const scrub = (text: unknown): string => String(text == null ? '' : text).replace(new RegExp(SECRET_SHAPE.source, 'g'), '[redacted]').replace(/\s+/g, ' ').trim().slice(0, TEXT_CAP);
+const masked = (text: unknown): string => String(text == null ? '' : text).replace(new RegExp(SECRET_SHAPE.source, 'g'), '[redacted]');
+export const scrub = (text: unknown): string => masked(text).replace(/\s+/g, ' ').trim().slice(0, TEXT_CAP);
+// The same with the lines kept, so that the one that matched can be shown.
+export const scrubLines = (text: unknown, cap: number): string => masked(text).replace(/[^\S\n]+/g, ' ').replace(/ ?\n\s*/g, '\n').trim().slice(0, cap);
 // A plan as the record names it - project-relative, or `~/` under the home directory - as a path on disk.
 export const planFile = (plan: string, root: string): string => (String(plan).startsWith('~/') ? path.join(os.homedir(), String(plan).slice(2)) : path.resolve(root, String(plan)));

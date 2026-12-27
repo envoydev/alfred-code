@@ -4,7 +4,7 @@
 // hold what is true, memory what was learned, git only what was committed. No model call, fail-open.
 // Verbs: last, show, rulings, and find <words> - what the project already holds on those words (history-find.mts).
 // Its parts are copied with it as engines: history-base.mts (the root readers, the layout binding, the record paths, the scrub),
-// history-reads.mts (what a pass reads), history-start.mts and history-block.mts (the start block), history-types.mts, history-constants.mts.
+// history-reads.mts (what a pass reads), history-turns.mts (what the chat said), history-start.mts and history-block.mts (the start block), history-types.mts, history-constants.mts.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -14,6 +14,7 @@ import { BLOCK_FRAME, BLOCK_PER_SESSION, COMMITS_KEPT, DAY_MS, DIRTY_KEPT, EDIT_
 import { blocks, git, readNewRows, stamps } from './history-reads.mts';
 import type { StopPayload, ToolBlock, Tracked, TranscriptRow } from './history-types.mts';
 import { lastForBranch } from './history-start.mts';
+import { fitted, turnsAfter } from './history-turns.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./history.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
@@ -83,6 +84,8 @@ export function upsert(root: string, payload: StopPayload): Tracked | null {
     }
     const { rows, next } = readNewRows(String(payload.transcript_path || ''), Number(entry.offset) || 0);
     digest(rows, entry, root);
+    entry.turns = turnsAfter(entry.turns || [], rows);
+    if (payload.transcript_path) entry.transcript = String(payload.transcript_path);
     entry.offset = next;
     entry.branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']) || entry.branch;
     entry.headSha = git(root, ['rev-parse', 'HEAD']);
@@ -94,6 +97,7 @@ export function upsert(root: string, payload: StopPayload): Tracked | null {
     entry.blocks = blocks(root, session);
     entry.updatedAt = new Date().toISOString();
     const tmp = `${file}.${process.pid}.tmp`;
+    entry = fitted(entry, Buffer.byteLength);
     fs.writeFileSync(tmp, JSON.stringify(entry, null, 1));
     fs.renameSync(tmp, file);
     return entry;
@@ -110,7 +114,8 @@ if (IS_MAIN) {
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   // `find` reads no branch, and its one git call is its own.
   const branchArg = cmd === 'find' ? '' : args.indexOf('--branch') >= 0 ? args[args.indexOf('--branch') + 1] : git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  if (cmd === 'last') console.log(JSON.stringify(lastForBranch(root, branchArg, Number(args[0]) || 3, ''), null, 1));
+  // What was said is for `show` and `find`; `last` prints the work.
+  if (cmd === 'last') console.log(JSON.stringify(lastForBranch(root, branchArg, Number(args[0]) || 3, '').map(({ turns: _turns, transcript: _transcript, ...work }) => work), null, 1));
   else if (cmd === 'show') { try { console.log(fs.readFileSync(recordFile(root, String(args[0] || '')), 'utf8')); } catch { console.log('no such session'); } }
   else if (cmd === 'rulings') for (const e of lastForBranch(root, branchArg, RULINGS_READ, '').reverse()) for (const r of e.rulings || []) console.log(`${r.ts.slice(0, 16)}  ${r.question} -> ${r.answer}`);
   else if (cmd === 'find' && args.length) {

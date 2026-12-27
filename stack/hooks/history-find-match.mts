@@ -33,6 +33,14 @@ export function best(labels: string[], wanted: string[]): { label: string, count
   return top;
 }
 
+// A label longer than `cap`, cut so that its first matching word shows.
+export function around(label: string, wanted: string[], cap: number): string {
+  if (label.length <= cap) return label;
+  const folded = fold(label);
+  const at = Math.min(...wanted.filter((term) => holds(folded, term)).map((term) => folded.indexOf(term)));
+  return Number.isFinite(at) ? label.slice(Math.max(0, at - Math.floor(cap / 2))) : label;
+}
+
 // One thing found: `words` the terms it holds anywhere, `titled` the terms in its best title or heading (or its path).
 export interface Hit { name: string, shown: string, words: number, titled: number, time: number }
 

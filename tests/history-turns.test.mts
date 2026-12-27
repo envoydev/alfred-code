@@ -1,0 +1,177 @@
+// What earlier chats said: the turns a session record keeps, and `history.js find` over them and the memory folders.
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import * as H from '../stack/hooks/history-command.mts';
+import { memoryDirsOf } from '../stack/hooks/layout.mts';
+import { HOOKS, project, env, run, entryFile } from './history-session-fixture.mts';
+
+const made: string[] = [];
+test.after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
+const scratch = (): string => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'turns-')); made.push(dir); return dir; };
+
+function write(root: string, rel: string, text: string): void {
+  const file = path.resolve(root, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+// A project whose data root git ignores, as an install leaves it.
+function repo(): string {
+  const root = project();
+  made.push(root);
+  write(root, '.alfred/.gitignore', '/*\n');
+  return root;
+}
+type Row = Record<string, unknown>;
+let clock = 0;
+const at = (): string => new Date(Date.UTC(2026, 9, 1) + (clock += 1000)).toISOString();
+const typed = (content: unknown, more: Row = {}): Row => ({ type: 'user', timestamp: at(), origin: { kind: 'human' }, message: { content }, ...more });
+const reply = (text: string, more: Row = {}): Row => ({ type: 'assistant', timestamp: at(), message: { content: [{ type: 'text', text }] }, ...more });
+const toolUse = (): Row => ({ type: 'assistant', timestamp: at(), message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }] } });
+const lines = (rows: Row[]): string => rows.map((r) => JSON.stringify(r) + '\n').join('');
+function transcriptOf(rows: Row[]): string {
+  const file = path.join(scratch(), 't.jsonl');
+  fs.writeFileSync(file, lines(rows));
+  return file;
+}
+const stop = (root: string, session: string, transcript: string) => H.upsert(root, { session_id: session, transcript_path: transcript, cwd: root });
+interface Turn { ts: string; asked: string; said: string }
+const turnsOf = (root: string, session: string): Turn[] => (JSON.parse(fs.readFileSync(entryFile(root, session), 'utf8')) as { turns: Turn[] }).turns;
+
+test('a record keeps what the person typed and the turn\'s last reply, and no other row', () => {
+  const root = repo();
+  stop(root, 's1', transcriptOf([
+    typed('Which broker do we use?'),
+    reply('Looking.'), toolUse(),
+    { type: 'user', timestamp: at(), message: { content: [{ type: 'tool_result', content: 'output' }, { type: 'text', text: 'beside a result' }] } },
+    typed('<task-notification>a job ended</task-notification>', { origin: { kind: 'task-notification' } }),
+    typed('another agent writes', { origin: { kind: 'peer' } }),
+    typed('Stop hook feedback: hold', { isMeta: true, origin: undefined }),
+    typed('# a command expansion', { isMeta: true, origin: undefined }),
+    typed('a summary', { isCompactSummary: true, origin: undefined }),
+    typed('a seat\'s prompt', { isSidechain: true, origin: undefined }),
+    typed('<local-command-stdout>set</local-command-stdout>', { origin: undefined }),
+    reply('a seat answers', { isSidechain: true }),
+    reply('The broker is the queue.\nSecond line.'),
+    typed('<command-message>solve-task</command-message>\n<command-name>/solve-task</command-name>\n<command-args>add a retry</command-args>', { origin: undefined }),
+    { type: 'attachment', timestamp: at(), attachment: { type: 'queued_command', prompt: 'and a limit', origin: { kind: 'human' } } },
+    reply('Done.'),
+  ]));
+  assert.deepStrictEqual(turnsOf(root, 's1').map((t) => [t.asked, t.said]), [
+    ['Which broker do we use?', 'The broker is the queue.\nSecond line.'],
+    ['/solve-task add a retry', ''],
+    ['and a limit', 'Done.'],
+  ]);
+});
+
+test('a later pass adds its reply to the turn already kept, and both texts are masked and cut', () => {
+  const root = repo();
+  const token = `ghp_${'a1'.repeat(12)}`;
+  const file = transcriptOf([typed(`use ${token} ${'q'.repeat(400)}`)]);
+  stop(root, 's2', file);
+  fs.appendFileSync(file, lines([reply(`key ${token} ${'r'.repeat(2000)}`)]));
+  stop(root, 's2', file);
+  const [turn, ...rest] = turnsOf(root, 's2');
+  assert.strictEqual(rest.length, 0);
+  assert.ok(turn && !`${turn.asked}${turn.said}`.includes(token));
+  assert.strictEqual(turn?.asked.length, 300);
+  assert.strictEqual(turn?.said.length, 1200);
+});
+
+test('the newest 40 turns are kept, and a record stays under 100 KB by dropping the oldest', () => {
+  const root = repo();
+  const rows = Array.from({ length: 45 }, (_, i) => [typed(`question ${i}`), reply(`answer ${i}`)]).flat();
+  stop(root, 's3', transcriptOf(rows));
+  assert.deepStrictEqual([turnsOf(root, 's3').length, turnsOf(root, 's3')[0]?.asked], [40, 'question 5']);
+  const wide = Array.from({ length: 40 }, (_, i) => [typed(`${i} ${'п'.repeat(300)}`), reply('ї'.repeat(1200))]).flat();
+  stop(root, 's4', transcriptOf(wide));
+  assert.ok(fs.statSync(entryFile(root, 's4')).size < 100 * 1024, String(fs.statSync(entryFile(root, 's4')).size));
+  const kept = turnsOf(root, 's4');
+  assert.ok(kept.length > 10 && kept.length < 40 && (kept.at(-1)?.asked ?? '').startsWith('39 '));
+});
+
+test('`show` prints the turns; `last`, `rulings` and the start block do not', () => {
+  const root = repo();
+  const rows = [typed('zebra question'), reply('zebra answer'), { type: 'user', timestamp: at(), toolUseResult: { answers: { 'Which?': 'This' } }, message: { content: [{ type: 'tool_result', content: 'x' }] } }];
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', 'commit', '-q', '--allow-empty', '-m', 'more'], { cwd: root, env: env(root), stdio: 'pipe' });
+  stop(root, 's6', transcriptOf(rows));
+  const cli = (...a: string[]): string => spawnSync(process.execPath, [path.join(HOOKS, 'history.js'), ...a], { cwd: root, env: env(root), encoding: 'utf8' }).stdout;
+  assert.match(cli('show', 's6'), /zebra answer/);
+  assert.match(cli('last'), /Which\?/);
+  assert.doesNotMatch(cli('last') + cli('rulings'), /zebra|turns|transcript/);
+  const r = run(root, { hook_event_name: 'SessionStart', session_id: 'now', cwd: root });
+  assert.match(r.stdout, /Which\?/);
+  assert.doesNotMatch(r.stdout, /zebra/);
+});
+
+// ---- find
+function find(root: string, words: string[], extra: NodeJS.ProcessEnv = {}): string[] {
+  const r = spawnSync(process.execPath, [path.join(HOOKS, 'history.js'), 'find', ...words], { cwd: root, env: env(root, extra), encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return r.stdout.trim().split('\n').filter(Boolean);
+}
+
+test('find shows the matching line of a reply or a question, with the session\'s date', () => {
+  const root = repo();
+  stop(root, 's7', transcriptOf([typed('what about the flag?'), reply('First line.\nThe zebra flag stays off.')]));
+  assert.match(find(root, ['zebra'])[0] ?? '', /^session s7 \| The zebra flag stays off\. \| \d{4}-\d{2}-\d{2}$/);
+  assert.match(find(root, ['flag', 'what'])[0] ?? '', /^session s7 \| (what about the flag\?|The zebra flag stays off\.) \| /);
+});
+
+test('a long line is shown around the word that matched', () => {
+  const root = repo();
+  stop(root, 's8', transcriptOf([typed('q'), reply(`${'filler '.repeat(60)}the zebra stays off`)]));
+  assert.match(find(root, ['zebra'])[0] ?? '', /zebra stays off \| /);
+});
+
+test('the turn under way never answers: the current session\'s newest turn is left out until a later prompt is typed', () => {
+  const root = repo();
+  const mine = { CLAUDE_CODE_SESSION_ID: 'cur' };
+  const file = transcriptOf([typed('alpha earlier'), reply('ok'), typed('zebra now'), reply('working')]);
+  stop(root, 'cur', file);
+  fs.appendFileSync(file, lines([toolUse()]));
+  // A held Stop or a compaction: the running turn is in the record.
+  assert.deepStrictEqual(find(root, ['zebra'], mine), ['nothing saved on: zebra']);
+  assert.match(find(root, ['alpha'], mine)[0] ?? '', /^session cur \| alpha earlier/);
+  assert.match(find(root, ['zebra'], { CLAUDE_CODE_SESSION_ID: 'other' })[0] ?? '', /^session cur/);
+  fs.appendFileSync(file, lines([typed('the next question')]));
+  assert.match(find(root, ['zebra'], mine)[0] ?? '', /^session cur \| zebra now/);
+  fs.rmSync(file);
+  assert.deepStrictEqual(find(root, ['zebra'], mine), ['nothing saved on: zebra']);
+});
+
+test('the project\'s memory folder is searched, a link out of it is not, and a memory folder set to the home is not', () => {
+  const root = repo();
+  const account = scratch();
+  const extra = { CLAUDE_CONFIG_DIR: account };
+  const [dir = ''] = memoryDirsOf(root, { env: env(root, extra), home: root });
+  assert.ok(dir.startsWith(account), dir);
+  write(dir, 'research.md', '# Zebra notes\n');
+  const outside = scratch();
+  write(outside, 'o.md', '# Zebra outside\n');
+  if (process.platform !== 'win32') fs.symlinkSync(path.join(outside, 'o.md'), path.join(dir, 'link.md'));
+  const rows = find(root, ['zebra'], extra);
+  assert.deepStrictEqual(rows.map((r) => r.split(' | ')[0]), [path.join(fs.realpathSync.native(dir), 'research.md')]);
+  const home = scratch();
+  write(home, 'h.md', '# Zebra home\n');
+  write(account, 'settings.json', JSON.stringify({ autoMemoryDirectory: home }));
+  assert.deepStrictEqual(find(root, ['zebra'], { ...extra, HOME: home }), ['nothing saved on: zebra']);
+});
+
+// ---- the start line
+const blockOf = (root: string): string => {
+  const r = run(root, { hook_event_name: 'SessionStart', session_id: 'now', cwd: root });
+  return r.stdout ? (JSON.parse(r.stdout).hookSpecificOutput?.additionalContext || '') : '';
+};
+
+test('the start line is printed only where the project\'s engine has find', () => {
+  const root = repo();
+  write(root, '.alfred/docs/d.md', '# Doc\n');
+  write(root, '.claude/hooks/history.js', '// an engine from before the update\n');
+  assert.strictEqual(blockOf(root), '');
+  write(root, '.claude/hooks/history-find.mts', '\n');
+  assert.match(blockOf(root), /^Search what is saved: /);
+});

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { docsRootEnv, folderPlanOf, folderStatus, historyDir, legacyHistoryDir, planFile, planStatus, recordFile, scrub } from './history-base.mts';
 import { cutResume, flatPlanForms, planForms, renderBlock } from './history-block.mts';
-import { COMPLETED_FORM, DOCS_SCAN_MAX, PLAN_READ_MAX, RESUME_LINE, SEARCH_LINE } from './history-constants.mts';
+import { COMPLETED_FORM, COPIED_FIND,DOCS_SCAN_MAX, PLAN_READ_MAX, RESUME_LINE, SEARCH_LINE } from './history-constants.mts';
 import type { HistoryEntry } from './history-types.mts';
 
 // An entry with nothing to tell - its transcript never yielded a row, and no commit, ruling or plan - is skipped: a
@@ -141,8 +141,10 @@ function recordsHeld(root: string, session: string): boolean {
   }
   return false;
 }
-// The start block with its search line, where there is something to search: the block itself, a doc or another record.
+// The start block with its search line, where there is something to search - the block itself, a doc or another record - and
+// the project's copy of the engine, which the line runs, knows the verb. An update of the plugin alone leaves the copy old.
 export function withSearchLine(root: string, block: string, session: string): string {
+  if (!fs.existsSync(path.join(root, ...COPIED_FIND))) return block;
   if (!block && !docsHeld(root) && !recordsHeld(root, session)) return '';
   return [block, SEARCH_LINE].filter(Boolean).join('\n');
 }

@@ -2,8 +2,10 @@
 // `replyCheckOf(text)` is pure; `noteFor(path)` reads the file in growing tails and returns the note, or ''.
 // No dependency on hook-prelude: a missing module or a failed read adds no note.
 import fs from 'node:fs';
-import { BARE_FIELD_LINE_PATTERN, BULLET_PATTERN, CLOSE_LINE_PATTERN, CODE_BLOCK_PATTERN, CONTINUATION_PATTERN, ENTRY_TYPE, FIELD_LINE_PATTERN, HEADING_START, INLINE_CODE_PATTERN, INLINE_CODE_STAND_IN, LIFT_PATTERN, MIN_SENTENCE_WORDS, NEWLINE, NOT_TYPED_OPENINGS, QUEUED_COMMAND, REPLY_MAX_LEAD_SENTENCES, REPLY_MAX_PROSE_CHARS, SENTENCE_BREAK, TABLE_ROW_START, TEXT_PART, TRANSCRIPT_TAIL_STEPS, TURN_RUNNING_PARTS, TYPED_ORIGIN, WORD_GAP } from './reply-budget-constants.mts';
-import type { ContentPart, Exchange, ReplyCheck, Tail, TranscriptEntry } from './reply-budget-types.mts';
+import { BARE_FIELD_LINE_PATTERN, BULLET_PATTERN, CLOSE_LINE_PATTERN, CODE_BLOCK_PATTERN, CONTINUATION_PATTERN, FIELD_LINE_PATTERN, HEADING_START, INLINE_CODE_PATTERN, INLINE_CODE_STAND_IN, LIFT_PATTERN, MIN_SENTENCE_WORDS, NEWLINE, REPLY_MAX_LEAD_SENTENCES, REPLY_MAX_PROSE_CHARS, SENTENCE_BREAK, TABLE_ROW_START, TRANSCRIPT_TAIL_STEPS, TURN_RUNNING_PARTS, WORD_GAP } from './reply-budget-constants.mts';
+import type { Exchange, ReplyCheck, Tail, TranscriptEntry } from './reply-budget-types.mts';
+import { ENTRY_TYPE } from './typed-request-constants.mts';
+import { isPart, textOf, typedRequestOf } from './typed-request.mts';
 
 // The lines that are not field lines; a field line's wrapped lines - indented, up to the next blank line - go with it,
 // and so do the bullet lines right after a field label that stands alone on its line.
@@ -47,32 +49,9 @@ function parseEntry(line: string): TranscriptEntry | null {
   } catch { return null; }
 }
 
-const isPart = (value: unknown): value is ContentPart => value !== null && typeof value === 'object';
-
-function textOf(entry: TranscriptEntry): string {
-  const content = entry.message && entry.message.content;
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content.filter(isPart).filter((part): part is ContentPart & { text: string } => part.type === TEXT_PART && typeof part.text === 'string').map((part) => part.text).join(NEWLINE);
-}
-
 function hasPart(entry: TranscriptEntry, types: readonly string[]): boolean {
   const content = entry.message && entry.message.content;
   return Array.isArray(content) && content.some((part) => isPart(part) && typeof part.type === 'string' && types.includes(part.type));
-}
-
-// The text of a request nobody but a person typed, or null: a user turn, or a prompt queued while a turn ran. Where the
-// entry records an origin the origin decides - a queued prompt's sits inside 'attachment' - else its opening does.
-function typedRequestOf(entry: TranscriptEntry): string | null {
-  const { attachment } = entry;
-  const queued = entry.type === ENTRY_TYPE.attachment && attachment && attachment.type === QUEUED_COMMAND;
-  if (entry.type !== ENTRY_TYPE.user && !queued) return null;
-  const said = textOf(queued ? { message: { content: attachment.prompt } } : entry);
-  if (typeof said !== 'string' || said.trim() === '' || entry.isMeta || entry.isCompactSummary) return null;
-  const origin = queued ? attachment.origin : entry.origin;
-  const kind = origin && origin.kind;
-  if (typeof kind === 'string') return kind === TYPED_ORIGIN ? said : null;
-  return NOT_TYPED_OPENINGS.some((opening) => said.trimStart().startsWith(opening)) ? null : said;
 }
 
 // The last reply in the transcript's lines, the typed request it answered (null where the lines hold none) and whether a

@@ -1,15 +1,19 @@
 // history-find.mts - `history.js find <words>`: what the project already holds on those words. It reads the docs root and the
-// data root's plans (of the project and of each workspace member), the history records, and the project's tracked Markdown.
+// data root's plans (of the project and of each workspace member), the history records with what their chats said, the
+// project's memory folders and its tracked Markdown.
 // Never read: a file that .alfred/.sensitive-paths lists, a credential file by name, a file over 1 MB, a link that leaves the
-// project, and anything git ignores outside the docs root and the plans. One child process: `git ls-files`, with the engine's
+// project or a memory folder, the turn under way, and anything git ignores outside the docs root and the plans. One child process: `git ls-files`, with the engine's
 // time limit; where it fails, the docs roots and the records alone. Part of the history engine (HOOK_ENGINES).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { docsRootEnv, historyDir, layout, legacyHistoryDir, scrub } from './history-base.mts';
-import { FIND_FILE_MAX, FIND_PATH_CAP, FIND_SKIP_DIRS, FIND_TITLE_CAP } from './history-constants.mts';
-import { best, fold, holds, ranked, terms } from './history-find-match.mts';
+import { FIND_FILE_MAX, FIND_PATH_CAP, FIND_SKIP_DIRS, FIND_TITLE_CAP, SESSION_ENV } from './history-constants.mts';
+import { around, best, fold, holds, ranked, terms } from './history-find-match.mts';
 import type { Hit } from './history-find-match.mts';
-import { git } from './history-reads.mts';
+import { git, readNewRows } from './history-reads.mts';
+import { turnsAfter } from './history-turns.mts';
+import type { HistoryEntry, Turn } from './history-types.mts';
 import { LIST_NAME, parseSensitivePaths, pathState } from './layout-sensitive.mts';
 import type { SensitiveLists } from './layout-sensitive.mts';
 import { SECRET_NAME_RE } from './plan-status-constants.mts';
@@ -81,8 +85,27 @@ function markdown(root: string, all: Owner[], scope: Scope): string[] {
   return found;
 }
 
-// A file's text and time, or null where it is not to be read. `dirs` keeps each folder's real path for the run.
-function read(file: string, scope: Scope, dirs: Map<string, string | null>): { at: string, text: string, time: number } | null {
+// The memory folders the stack's reader names as this project's, and each member's. A setting that names the home, or a
+// folder that holds it or the project, is no memory folder: nothing outside one is read.
+function memoryFolders(all: Owner[], scope: Scope): string[] {
+  const lay = layout;
+  if (!lay || typeof lay.memoryDirsOf !== 'function') return [];
+  const home = real(os.homedir()) || os.homedir();
+  const out = new Set<string>();
+  for (const owner of all) {
+    let named: string[] = [];
+    try { named = lay.memoryDirsOf(owner.root); } catch { continue; }
+    for (const dir of named) {
+      const at = real(dir);
+      if (at && ![home, scope.real].some((held) => held === at || inside(held, at))) out.add(at);
+    }
+  }
+  return [...out];
+}
+
+// A file's text and time, or null where it is not to be read: its real path stays inside `base`. `dirs` keeps each folder's
+// real path for the run.
+function read(file: string, base: string, scope: Scope, dirs: Map<string, string | null>): { at: string, text: string, time: number } | null {
   try {
     const parent = path.dirname(file);
     let dir = dirs.get(parent);
@@ -90,7 +113,7 @@ function read(file: string, scope: Scope, dirs: Map<string, string | null>): { a
     if (!dir) return null;
     let at: string | null = path.join(dir, path.basename(file));
     if (fs.lstatSync(at).isSymbolicLink()) at = real(at);
-    if (!at || !inside(at, scope.real) || !/\.md$/i.test(at) || SECRET_NAME_RE.test(posix(at))) return null;
+    if (!at || !inside(at, base) || !/\.md$/i.test(at) || SECRET_NAME_RE.test(posix(at))) return null;
     if (listed(at, scope) || listed(path.join(dir, path.basename(file)), scope)) return null;
     const stat = fs.statSync(at);
     if (!stat.isFile() || stat.size > FIND_FILE_MAX) return null;
@@ -114,11 +137,12 @@ function headingsOf(text: string): { title: string, headings: string[] } {
   return { title, headings };
 }
 
-function fileHit(root: string, file: string, scope: Scope, dirs: Map<string, string | null>, wanted: string[], done: Set<string>): Hit | null {
-  const got = read(file, scope, dirs);
+// `outside` marks a file of a memory folder: it is named by its whole path.
+function fileHit(root: string, file: string, scope: Scope, dirs: Map<string, string | null>, wanted: string[], done: Set<string>, outside = ''): Hit | null {
+  const got = read(file, outside || scope.real, scope, dirs);
   if (!got || done.has(got.at)) return null;
   done.add(got.at);
-  const name = posix(path.relative(root, file));
+  const name = posix(outside ? file : path.relative(root, file));
   const body = fold(got.text);
   const named = fold(name);
   const words = wanted.filter((term) => holds(body, term) || holds(named, term));
@@ -136,7 +160,16 @@ function fileHit(root: string, file: string, scope: Scope, dirs: Map<string, str
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
-// A session record's own texts: its ruled questions, commit subjects, plan and changed files.
+// The turns of a record. The running session's newest turn is the one under way, so it is left out: the rows its transcript
+// gained since the last pass tell whether a later prompt was typed, and where none can be read the newest one goes anyway.
+function turnsOf(entry: HistoryEntry, running: boolean): Turn[] {
+  const kept = (Array.isArray(entry.turns) ? entry.turns : []).filter((t): t is Turn => !!t && typeof t === 'object');
+  if (!running) return kept;
+  try { return turnsAfter(kept, readNewRows(String(entry.transcript || ''), Number(entry.offset) || 0).rows).slice(0, -1); }
+  catch { return kept.slice(0, -1); }
+}
+
+// A session record's own texts: its ruled questions, commit subjects, plan, changed files and what its chat said.
 function recordHit(file: string, scope: Scope, root: string, wanted: string[]): Hit | null {
   let entry: Record<string, unknown>;
   try {
@@ -150,14 +183,16 @@ function recordHit(file: string, scope: Scope, root: string, wanted: string[]): 
   const rulings = (Array.isArray(entry.rulings) ? entry.rulings : []).filter((r) => r && typeof r === 'object').map((r) => `${r.question} -> ${r.answer}`);
   const dirty = entry.dirty && typeof entry.dirty === 'object' ? strings((entry.dirty as { files?: unknown }).files) : [];
   const paths = [...strings([entry.plan]), ...dirty].filter((p) => !SECRET_NAME_RE.test(posix(p)) && !listed(path.resolve(scope.real, p), scope));
-  const texts = [...rulings, ...strings(entry.commits), ...paths];
+  const running = path.basename(file, '.json') === String(process.env[SESSION_ENV] || '').replace(/[^\w.-]/g, '_');
+  const said = turnsOf(entry as unknown as HistoryEntry, running).flatMap((t) => `${t.said || ''}\n${t.asked || ''}`.split('\n')).filter(Boolean);
+  const texts = [...rulings, ...strings(entry.commits), ...paths, ...said];
   const all = fold(texts.join('\n'));
   const words = wanted.filter((term) => holds(all, term));
   if (!words.length) return null;
   const top = best(texts, wanted);
   return {
     name: `session ${shown(path.basename(file, '.json'), FIND_PATH_CAP)}`,
-    shown: shown(top.label, FIND_TITLE_CAP),
+    shown: shown(around(top.label, wanted, FIND_TITLE_CAP), FIND_TITLE_CAP),
     words: words.length,
     titled: top.count,
     time: Date.parse(String(entry.updatedAt || '')) || 0,
@@ -191,6 +226,14 @@ export async function find(root: string, words: string[]): Promise<string[]> {
     for (const file of markdown(root, all, scope)) {
       const hit = fileHit(root, file, scope, dirs, wanted, done);
       if (hit) hits.push(hit);
+    }
+    for (const folder of memoryFolders(all, scope)) {
+      const files: string[] = [];
+      walk(folder, files);
+      for (const file of files) {
+        const hit = fileHit(root, file, scope, dirs, wanted, done, folder);
+        if (hit) hits.push(hit);
+      }
     }
   }
   for (const file of recordFiles(all)) {

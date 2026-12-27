@@ -148,7 +148,7 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   policy and the locked-server row) - prints each part, and fails over 80,000 chars (raised from 70,000 on
   2026-10-13 when the seats' tools lists began to count - 76,449 measured, 21,955 of it the lists, 9,109 once the lists
   were generated as one grant per server on 2026-10-14, `scripts/seat-tools.mts`; lowered from
-  160,000 on 2026-09-29, about 40% over the measured total; 63,484 on 2026-12-27 (3.29.0): pathless rules 29,266, agent
+  160,000 on 2026-09-29, about 40% over the measured total; 63,425 on 2026-12-27 (3.29.0): pathless rules 29,207, agent
   descriptions 13,122, their tools lists 6,920, skill descriptions 11,976 with 9 manual-only skipped, capabilities
   fixed text 2,200 - lint prints today's; the pilot-3
   trim cut each rule clause to its imperative plus a one-line reason, the stories

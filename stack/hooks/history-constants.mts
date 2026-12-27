@@ -18,6 +18,24 @@ export const TEXT_CAP = 300;
 export const RULINGS_KEPT = 60;
 export const COMMITS_KEPT = 20;
 export const DIRTY_KEPT = 30;
+// ---- what a chat said (history-turns.mts): each turn's typed words and last reply, the newest TURNS_KEPT of a session. A
+// record is kept under RECORD_BYTES_MAX by dropping its oldest turns, so all RECORDS_KEPT stay under 20 MB.
+export const TURNS_KEPT = 40;
+export const SAID_CAP = 1200;
+export const RECORD_BYTES_MAX = 100 * 1024 - 1;
+// Rows a person did not type that typed-request.mts lets through where the entry records no origin, and the blocks the
+// harness puts inside a person's row.
+export const NOT_ASKED_RE = /^\s*(?:<(?:local-command|bash-|agent-message|teammate-message)|Stop hook feedback:|\[Request interrupted)/;
+export const INJECTED_RE = /<(system-reminder|ide_opened_file|ide_selection)>[\s\S]*?<\/\1>/g;
+export const COMMAND_RE = /^\s*<command-(?:message|name)>/;
+export const COMMAND_NAME_RE = /<command-name>([\s\S]*?)<\/command-name>/;
+export const COMMAND_ARGS_RE = /<command-args>([\s\S]*?)<\/command-args>/;
+export const SYNTHETIC_MODEL = '<synthetic>';
+// The session a Bash call runs in: `find` leaves that session's newest turn out, since it is the one under way.
+export const SESSION_ENV = 'CLAUDE_CODE_SESSION_ID';
+// The engine file a project's own copy holds once it knows `find`, from the project root.
+export const COPIED_FIND = Object.freeze(['.claude', 'hooks', 'history-find.mts']);
+
 // How many records prune keeps, and for how many days.
 export const RECORDS_KEPT = 200;
 export const RECORD_DAYS = 180;
