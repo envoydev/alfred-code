@@ -34,6 +34,10 @@ export const TS_SERVER_BIN = 'typescript-language-server';
 
 /** The states of a row no answer can drop. */
 export const LOCKED_STATUS = ['locked', 'required', 'dependency'];
+/** The statuses of a row no table marks; a FRESH `ignored` row is a parent's that the typed line dropped. */
+export const UNMARKED_STATUS: readonly string[] = ['-', 'ignored'];
+/** The why of a row the user's typed line dropped (scripts/typed-selection/). */
+export const DROPPED_WHY = 'your request';
 /** One AskUserQuestion call: at most four questions of at most four options, so 16 rows fill it. */
 export const CALL_QUESTIONS = 4;
 export const QUESTION_ROWS = 4;

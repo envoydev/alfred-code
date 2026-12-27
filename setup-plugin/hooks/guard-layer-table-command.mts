@@ -29,12 +29,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INVENTORY_RE, MARKER, MAX_DENIALS, PRINTED, WALK_TAIL } from '../../scripts/layer-table/constants.mts';
-import { INVENTORY_NEVER_RAN, nextStep, tableNeverRan } from '../../scripts/layer-table/denials.mts';
-import { appendRow, ownAskOnDisk, printedPath, probeRow, probeUnapplied, readRows, wasPrinted } from '../../scripts/layer-table/effects.mts';
+import { INVENTORY_NEVER_RAN, nextStep, tableNeverRan, type Denial } from '../../scripts/layer-table/denials.mts';
+import { appendRow, ownAskOnDisk, printedPath, probeRow, probeUnapplied, readBack, readRows, wasPrinted, type Back } from '../../scripts/layer-table/effects.mts';
+import { installerCalls } from '../../scripts/layer-table/installer-call.mts';
 import { tableSpec, unpasted } from '../../scripts/layer-table/paste.mts';
 import { layerTableState } from '../../scripts/layer-table/state.mts';
 import { bannerGap, guidedRun, layersAsked, span, tableCall, tailHasTable } from '../../scripts/layer-table/transcript.mts';
 import type { Payload, Prelude, ToolInput, Verdict } from '../../scripts/layer-table/types.mts';
+import { BACK_CHUNK_BYTES, BACK_ROWS_MB, BACK_SCAN_BYTES, BACK_SCAN_MS } from '../../scripts/layer-table/typed-constants.mts';
+import { dropsBy, farWalk, markOf, typedState, typedStep, typedWalk, UNFOUND, wholeUninstall, type TypedState, type TypedWalk } from '../../scripts/layer-table/typed.mts';
+import { catalogOf, type Catalog } from '../../scripts/typed-selection/catalog.mts';
 import { tableAlone, unrunLayer, voidedResponse, walkSpan } from '../../scripts/layer-table/walk.mts';
 layerTableState.ENTRY_FILE = fileURLToPath(new URL('./guard-layer-table.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(layerTableState.ENTRY_FILE);
@@ -43,6 +47,9 @@ const require = createRequire(import.meta.url);
 const hostGlobal = global as typeof global & { BLOCK_VERDICT?: Record<string, unknown> | undefined };
 const PRELUDE = path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.mts');
 const WALK_STEP = /(?:stack-select|plugin-settings|install[\\/]alfred-code)\.js\b/;
+// The steps a typed line holds (typed.mts); an untyped walk is judged on WALK_STEP's alone.
+const TYPED_STEP = /(?:stack-select|apply-plan|typed-selection|alfred-code)\.js\b/;
+const PRE_STEP = new RegExp(`${WALK_STEP.source}|${TYPED_STEP.source}`);
 // The scripts whose output is a decision table - printed for the user at PostToolUse Bash (2026-11-10, below).
 const TABLE_SCRIPT = /(?:stack-select|workspace|plugin-settings|audit-install|update-preflight)\.js\b/;
 // A table past this many characters is not printed: the paste check stays its gate.
@@ -213,12 +220,44 @@ function judgeAsk() {
   blockCall(payload, 'route', text, route, branch);
 }
 
-// PreToolUse (Bash): the walk's next step.
+// The catalog the running plugin ships, null where it cannot be read: the line then settles no layer and its consent hold stands.
+function catalog(): Catalog | null {
+  try { return catalogOf(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'meta', 'stack-graph.json'), 'utf8'))); }
+  catch { return null; }
+}
+// The typed line's own holds. Fail closed: a throw while its steps are judged leaves the command and its words with no call and no answer,
+// which holds every writing step.
+function typedVerdict(line: TypedWalk, cmd: string): { state: TypedState | null; denial: Denial | null } {
+  const judged = (walk: TypedWalk, rows: Catalog | null) => {
+    const whole = wholeUninstall(walk, cmd);
+    if (whole) return { state: null, denial: whole };
+    const state = typedState(walk, rows);
+    return { state, denial: TYPED_STEP.test(cmd) ? typedStep(state, cmd) : null };
+  };
+  try { return judged(line, catalog()); }
+  catch { return judged({ ...line, steps: [] }, null); }
+}
+// The rows the walk is read from: the tail, or further back where the tail holds no typed row and no end of a walk.
+function typedRows(tail: string[]): { line: TypedWalk | null; unfound: boolean } {
+  if (tail.some(markOf)) return { line: typedWalk(tail), unfound: false };
+  let back: Back;
+  // A look back that fails is one that found nothing: a removal stays held.
+  try { back = readBack((l) => markOf(l) !== null, WALK_TAIL, BACK_ROWS_MB * 1024 * 1024, BACK_SCAN_BYTES, BACK_SCAN_MS, BACK_CHUNK_BYTES); }
+  catch { return { line: null, unfound: true }; }
+  if ('rows' in back) return { line: typedWalk(back.rows), unfound: false };
+  if ('far' in back) return { line: farWalk(back.far), unfound: false };
+  return { line: null, unfound: 'unfound' in back };
+}
+// PreToolUse (Bash): the walk's next step - a typed line's own holds first, then the layers' table and ask.
 function judgeStep(cmd: string) {
-  const rows = readRows(WALK_TAIL);
-  probeUnapplied(rows);
-  const walk = walkSpan(rows);
-  const denial = walk && nextStep(walk, cmd);
+  const tail = readRows(WALK_TAIL);
+  try { probeUnapplied(tail); } catch { /* a count decides nothing */ }
+  const { line, unfound } = typedRows(tail);
+  const typed = line && typedVerdict(line, cmd);
+  const removal = unfound && (dropsBy(cmd) || installerCalls(cmd).some((c) => c.verb === 'uninstall'));
+  // The layers' table and ask are judged on the tail alone: the look back serves the typed line's holds.
+  const walk = typed?.denial || !WALK_STEP.test(cmd) ? null : walkSpan(tail);
+  const denial = typed?.denial ?? (removal ? UNFOUND : walk && nextStep(walk, cmd, typed?.state ?? undefined));
   if (denial) blockCall(layerTableState.payload, 'route', denial.text, denial.route, denial.branch);
 }
 
@@ -229,7 +268,7 @@ function main() {
   if (!payload || typeof payload !== 'object') process.exit(0);
   const isBash = payload.tool_name === 'Bash';
   const cmd = isBash ? String((payload.tool_input && payload.tool_input.command) || '') : '';
-  if (isBash && !(payload.hook_event_name === 'PostToolUse' ? TABLE_SCRIPT : WALK_STEP).test(cmd)) process.exit(0);
+  if (isBash && !(payload.hook_event_name === 'PostToolUse' ? TABLE_SCRIPT : PRE_STEP).test(cmd)) process.exit(0);
 
   layerTableState.EVENT = payload.hook_event_name || 'PreToolUse';
   layerTableState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
