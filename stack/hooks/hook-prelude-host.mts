@@ -96,8 +96,10 @@ export const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[
 const SECRET_SHAPE_GLOBAL = new RegExp(SECRET_SHAPE.source, 'g');
 const URL_USERINFO_RE = /(:\/\/[^\s\/:@'"]+:)[^\s\/@'"]+@/g;
 const SECRET_QUERY_RE = /([?&](?:[\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|signature|auth)[\w.-]*|key|sig|pwd)=)[^&\s'"]+/gi;
-const PEM_BLOCK_RE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g;
+// `password=...` and its like, in quotes or bare. A value that is a variable or a mask already holds nothing.
+const SECRET_NAMED_RE = /\b([A-Za-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key)[A-Za-z0-9_.-]*=['"]?)(?![$<])[^\s'"&;|]+/gi;
+const PEM_BLOCK_RE =/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g;
 const REDACTED = '<redacted>';
 export const redactShapes = (text: unknown): string => String(text == null ? '' : text)
     .replace(PEM_BLOCK_RE, REDACTED).replace(SECRET_SHAPE_GLOBAL, REDACTED)
-    .replace(URL_USERINFO_RE, `$1${REDACTED}@`).replace(SECRET_QUERY_RE, `$1${REDACTED}`);
+    .replace(URL_USERINFO_RE, `$1${REDACTED}@`).replace(SECRET_QUERY_RE, `$1${REDACTED}`).replace(SECRET_NAMED_RE, `$1${REDACTED}`);

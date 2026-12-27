@@ -49,4 +49,3 @@ export const SOURCE_EXT_RE = /\.(?:[cm]?[jt]sx?|cs|java|kt|go|rs|py|rb|php|swift
 // name pattern already is. Anything else - a negation, a brace, a bracket, a list, a path - leaves nothing out.
 export const ANY_DEPTH_RE = /^(?:\*\*\/)+/;
 export const PLAIN_GLOB_RE = /^[^!/\\[\]{},\s]+$/;
-export const REGEX_SPECIAL_RE = /[.+^${}()|[\]\\]/g;

@@ -4,7 +4,6 @@
 
 import type { FlagRow } from './away-acts-types.mts';
 
-export const COMMAND_MAX = 64 * 1024;
 export const PARTS_MAX = 300;
 export const LOOP_VALUES_MAX = 20;
 export const GLOB_MATCHES_MAX = 200;
@@ -12,7 +11,7 @@ export const GLOB_MATCHES_MAX = 200;
 // Names alone: any place.
 export const LIST_READERS: readonly string[] = ['ls', 'stat', 'du', 'df', 'lsof'];
 // Each operand by credentialPlace, a folder by lookThrough.
-export const CONTENT_READERS: readonly string[] = ['cat', 'head', 'tail', 'wc', 'cmp', 'grep', 'rg', 'diff', 'sed'];
+export const CONTENT_READERS: readonly string[] = ['cat', 'head', 'tail', 'wc', 'cmp', 'grep', 'rg', 'diff', 'sed', 'cut', 'sort', 'uniq', 'nl', 'column'];
 // No flag of these writes, runs a program or opens a file named in a list (each manual read, macOS and GNU), so any flag passes.
 export const FLAGS_FREE: readonly string[] = ['ls', 'stat', 'df', 'cat', 'cmp'];
 // Every other reader by a list of what passes: a whole word of `bare`, or a flag of `values` with the next word.
@@ -27,6 +26,8 @@ export const READ_FLAGS: Readonly<Record<string, FlagRow>> = {
     uniq: { bare: /^-[cdiu]+$/, values: { '-f': /^\d+$/, '-s': /^\d+$/ } },
     cut: { bare: /^-(?:[bcf][\d,-]+|d.|s|n)$/, values: { '-b': /^[\d,-]+$/, '-c': /^[\d,-]+$/, '-f': /^[\d,-]+$/, '-d': /^.$/ } },
     tr: { bare: /^-[cCdsu]+$/, values: {} },
+    nl: { bare: /^-(?:[bhfn][a-z]{1,2}|[ilvw]\d+|p)$/, values: { '-b': /^[atn]$/, '-n': /^(?:ln|rn|rz)$/, '-w': /^\d+$/, '-s': /^[^\0]{0,8}$/ } },
+    column: { bare: /^-[tx]+$/, values: { '-s': /^[^\0]{1,8}$/, '-c': /^\d+$/ } },
     date: { bare: /^(?:-[uR]+|-I\w*|--(?:utc|iso-8601(?:=\w+)?|rfc-3339=\w+)|\+[^\0]*)$/, values: {} },
     pgrep: { bare: /^-[aflinovx]+$/, values: { '-u': /^\w+$/, '-P': /^\d+$/ } },
     read: { bare: /^-r$/, values: {} },
@@ -36,7 +37,20 @@ export const FIND_VALUE = /^-(?:i?name|i?path|i?regex|x?type|maxdepth|mindepth|s
 // What makes a find's `-name` words say less than the whole of what it lists.
 export const FIND_NAME_FLAG = /^-i?name$/;
 export const FIND_WIDENS = /^(?:-(?:not|or|o|prune|i?path|i?regex)|[!,])$/;
-export const GIT_READ_FLAGS = /^(?:-(?:\d+|n\d*|U\d+|[abcdmopqstuvwzMR]{1,4}|u(?:all|no|normal))|--(?:oneline|stat|shortstat|numstat|name-only|name-status|summary|patch|no-patch|graph|decorate|all|branches|tags|merges|no-merges|first-parent|reverse|follow|cached|staged|porcelain|short|branch|show-toplevel|show-current|abbrev-ref|is-inside-work-tree|others|exclude-standard|modified|deleted|no-color|no-ext-diff|no-textconv|no-renames)|--(?:format|pretty|date|since|until|after|before|author|grep|max-count|abbrev|porcelain|untracked-files|diff-filter|unified)=.*)$/;
+// The options each git verb takes, a closed list per verb. What a format of `log` or `show` may hold is formatSafe's.
+const SHOWN = String.raw`-[psu]|-U\d+|--(?:stat|shortstat|numstat|name-only|name-status|summary|patch|no-patch|no-color|no-ext-diff|no-textconv|no-renames|unified=\d+|diff-filter=\w+)`;
+const gitFlags = (more: string): RegExp => new RegExp(`^(?:${more})$`);
+export const GIT_VERB_FLAGS: Readonly<Record<string, RegExp>> = {
+    log: gitFlags(String.raw`${SHOWN}|-\d+|-n\d+|--(?:graph|decorate|all|branches|tags|merges|no-merges|first-parent|reverse|follow)|--(?:date|since|until|after|before|author|grep|max-count|abbrev)=.*`),
+    show: gitFlags(String.raw`${SHOWN}|--(?:date|abbrev)=.*`),
+    diff: gitFlags(String.raw`${SHOWN}|-w|--cached|--staged`),
+    status: gitFlags(String.raw`-[sbz]+|-u(?:all|no|normal)?|--(?:short|branch|porcelain(?:=v[12])?|untracked-files(?:=(?:all|no|normal))?)`),
+    'ls-files': gitFlags(String.raw`-[omdz]+|--(?:others|exclude-standard|modified|deleted|cached)`),
+    'rev-parse': gitFlags(String.raw`--(?:show-toplevel|abbrev-ref|is-inside-work-tree|verify|quiet|short(?:=\d+)?)`),
+};
+// A format or a `pretty` that is built in or written out, with no `%G`: that one checks a signature with the program the config names,
+// and any other name is an alias the config fills in.
+export const GIT_FORMAT_VALUE = /^(?:oneline|short|medium|full|fuller|reference|raw|t?format:.*|[^%]*%(?!G).*)$/s;
 export const GIT_OUTSIDE: readonly string[] = ['log', 'show', 'status', 'diff', 'ls-files', 'rev-parse'];
 export const GIT_PATCH_FLAG = /^(?:-[a-zA-Z]*[pu][a-zA-Z]*|-U\d*|--patch|--unified(?:=.*)?)$/;
 export const GIT_NAMES_ONLY_FLAG = /^(?:-s|--(?:stat|shortstat|numstat|name-only|name-status|summary|no-patch))$/;
@@ -62,8 +76,9 @@ export const GREP_WALK_LONG = /^--(?:include|exclude|exclude-dir)(?:=.+)?$/;
 export const GREP_GLUED = /^-[ABCm]\d{1,6}$/;
 export const DIFF_WALK_CLUSTER = /^-[uqscbBiwEZtTapr]+$/;
 export const SED_FLAGS: readonly string[] = ['-n', '-E', '-r', '-e', '--quiet', '--silent', '--regexp-extended', '--expression'];
-const SED_AT = String.raw`(?:\d+(?:~\d+)?|\$|\/(?:[^\/\\\n]|\\.)*\/I?)`;
-export const SED_PIECE = new RegExp(String.raw`^\s*(?:${SED_AT}(?:\s*,\s*(?:${SED_AT}|\+\d+))?\s*!?\s*)?(?:[pdqnNDPGHhgx=]|s([\/|#,])(?:(?!\1)[^\\\n]|\\.)*\1(?:(?!\1)[^\\\n]|\\.)*\1[gpIi\d]*)?\s*$`);
+// The whole of a script that passes, one command between two `;`: a print of lines or of a match, and a substitution of plain text.
+const SED_WORD = String.raw`[^\/\\\[\];\n]*`;
+export const SED_STEP = new RegExp(String.raw`^(?:(?:(?:\d+|\$)(?:,(?:\d+|\$))?)?p|\/${SED_WORD}\/p|s\/${SED_WORD}\/${SED_WORD}\/[gip]*)?$`);
 export const COPY_FLAGS = /^-[aprRfnvL]+$/;
 export const COPY_RECURSES = /[rRa]/;
 export const COPY_FOLLOWS = /[rLH]/;
@@ -73,20 +88,17 @@ export const SYSTEM_DIRS: readonly string[] = ['/bin', '/usr/bin', '/sbin', '/us
 export const KNOWN_VARS: readonly string[] = ['HOME', 'USERPROFILE', 'PWD', 'TEMP', 'TMP', 'TMPDIR'];
 // Names the shell, the loader or a reader's program takes by itself. A name of the hook's own environment counts too.
 export const ENV_NAMES = /^(?:PATH|HOME|IFS|ENV|BASH_ENV|CDPATH|SHELLOPTS|BASHOPTS|ZDOTDIR|TMPDIR|PAGER|EDITOR|LESS\w*|LD_\w+|DYLD_\w+|GIT_\w+|GREP_\w+|RIPGREP_\w+|TAR_\w+|TAR|CURL_\w+|WGETRC|SYSTEM_WGETRC|XDG_\w+|DOCKER_\w+|COMPOSE_\w+|NODE_\w+|PYTHON\w*|\w+_proxy|\w+_PROXY|path|cdpath|fpath|mailpath|manpath|module_path)$/;
-// Words that change what a later word means, or skip it: the command is not read past one.
-export const UNREAD_VERBS: ReadonlySet<string> = new Set(['eval', 'source', '.', 'exec', 'enable', 'set', 'shopt', 'setopt', 'emulate', 'trap', 'alias', 'unalias', 'hash', 'pushd', 'popd',
-    'break', 'continue', 'return', 'shift', 'let', 'getopts', 'mapfile', 'readarray', 'declare', 'typeset', 'local', 'readonly', 'export', 'unset', 'builtin', 'noglob', 'nocorrect']);
-// What `command` may not run unread.
-export const COMMAND_UNREAD: ReadonlySet<string> = new Set(['-p', 'cd', 'read', 'printf']);
-// The shell runs these itself, so an assignment before one stays.
-export const BUILTINS: ReadonlySet<string> = new Set([':', 'true', 'false', 'exit', 'cd', 'echo', 'printf', 'pwd', 'test', '[', '[[', 'read', 'wait', 'type', 'help', 'umask', 'ulimit', 'times', 'command']);
 export const REMOVES: ReadonlySet<string> = new Set(['rm', 'mv', 'rmdir']);
 export const SHELL_NAMES: readonly string[] = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'];
 // Names with a rule of their own beside the readers: such a part with a path outside stops where that rule says no, and never goes to the program rule.
-export const OWN_RULE: readonly string[] = ['find', 'git', 'cp', 'rm', 'mv', 'mkdir', 'touch', 'rmdir', 'tar', 'ln', 'curl', 'wget', '[['];
+export const OWN_RULE: readonly string[] = ['find', 'git', 'cp', 'rm', 'mv', 'mkdir', 'touch', 'rmdir', 'tar', 'ln', 'curl', 'wget'];
 export const TEST_SIGNS = /^(?:=|==|!=|-(?:eq|ne|lt|le|gt|ge|nt|ot|ef))$/;
-export const PATHLESS_OK: readonly string[] = ['date', 'echo', 'printf', 'pwd', 'true', 'read', 'test', '[', 'pgrep'];   // and `docker ps`
-export const PIPE_OK: readonly string[] = ['echo', 'printf', 'test', '[', 'read', 'cut', 'tr', 'uniq', 'sort'];            // and every reader
+export const PATHLESS_OK: readonly string[] = ['date', 'echo', 'printf', 'pwd', 'true', 'false', ':', 'read', 'test', '[', 'pgrep'];   // and `docker ps`
+export const PIPE_OK: readonly string[] = ['echo', 'printf', 'test', '[', 'true', 'false', ':', 'read', 'tr'];                        // and every reader
+// What reads no file, so no folder a copy brought in can hide one from it.
+export const NAMES_NOTHING: readonly string[] = ['echo', 'printf', 'test', '[', 'true', 'false', ':', 'read', 'pwd', 'date', 'pgrep', 'tr', 'cd', 'export'];
+// A `find` whose lines are not the paths it finds.
+export const FIND_PRINTS = /^-(?:printf|fprint\w*|fls|ls|print0|exec\w*|ok\w*)$/;
 export const STREAMS: readonly string[] = ['/dev/null', '/dev/stdout', '/dev/stderr'];
 // An interpreter's flags whose next word is code, and a path as code or a heredoc names it.
 export const CODE_FLAGS = /^(?:-[ceEp]|--(?:eval|print))$/;

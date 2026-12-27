@@ -9,14 +9,34 @@ import type { Part, ReadCtx } from './away-acts-types.mts';
 
 export interface Fill { dest: string; src: string | null; kind: 'copy' | 'redirect' | 'move' }
 
-const GLOB_SIGN = /[*?[]/;
+// A bracket is read as itself: no word holds an unquoted one.
+const GLOB_SIGN = /[*?]/;
+
+// Whether a name fits a pattern of `*` and `?`. It goes back to the last star alone, so no pattern makes it take long.
+export function globMatches(pattern: string, name: string): boolean
+{
+    let p = 0;
+    let n = 0;
+    let star = -1;
+    let mark = 0;
+    while (n < name.length)
+    {
+        const c = pattern[p];
+        if (c === '*') { star = p++; mark = n; }
+        else if (c !== undefined && (c === '?' || c === name[n])) { p += 1; n += 1; }
+        else if (star >= 0) { p = star + 1; n = ++mark; }
+        else return false;
+    }
+    while (pattern[p] === '*') p += 1;
+    return p === pattern.length;
+}
 // A word as the path it names from a folder. It is not normalised: the system follows a `..` after a link, and so does the real path.
 export const absOf = (word: string, cwd: string): string => (path.isAbsolute(word) ? word : `${cwd}/${word}`);
 export const isDir = (file: string): boolean => { try { return fs.statSync(file).isDirectory(); } catch { return false; } };
 export const under = (file: string, folder: string): boolean => file === folder || file.startsWith(folder.endsWith(path.sep) ? folder : `${folder}${path.sep}`);
 
-// The paths a glob word names now, the word itself where it names none; null where the look cannot say (`**`, too many).
-export function globbed(word: string, cwd: string): string[] | null
+// The paths a glob word names now, the word itself where it names none; null where the look cannot say (`**`, too many, no time).
+export function globbed(word: string, cwd: string, left?: () => number): string[] | null
 {
     const abs = absOf(word, cwd);
     if (!GLOB_SIGN.test(word)) return [abs];
@@ -25,15 +45,17 @@ export function globbed(word: string, cwd: string): string[] | null
     for (const segment of abs.slice((found[0] as string).length).split('/').filter(Boolean))
     {
         if (!GLOB_SIGN.test(segment)) { found = found.map((dir) => `${dir.replace(/\/$/, '')}/${segment}`); continue; }
-        let re: RegExp;
-        try { re = new RegExp(`^${segment.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\[!/g, '[^').replace(/\*+/g, '.*').replace(/\?/g, '.')}$`, 'i'); }
-        catch { return null; }
+        const pattern = segment.toLowerCase();
         const next: string[] = [];
         for (const dir of found)
         {
             let names: string[];
             try { names = fs.readdirSync(dir); } catch { continue; }
-            for (const name of names) if (re.test(name) && (segment.startsWith('.') || !name.startsWith('.'))) next.push(`${dir.replace(/\/$/, '')}/${name}`);
+            for (const name of names)
+            {
+                if (left && left() <= 0) return null;
+                if ((segment.startsWith('.') || !name.startsWith('.')) && globMatches(pattern, name.toLowerCase())) next.push(`${dir.replace(/\/$/, '')}/${name}`);
+            }
             if (next.length > GLOB_MATCHES_MAX) return null;
         }
         found = next;

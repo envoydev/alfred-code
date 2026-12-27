@@ -96,7 +96,7 @@ test('a value given after `&&` holds where nothing before it can fail', POSIX, (
 test('a loop that reads names from a listing', POSIX, () =>
 {
     table([
-        'cd {P}; /usr/bin/grep -rn -i \'take\' CHANGELOG.md tools/a.py | cut -c1-300; ls tests | grep click; echo \'--- runs\'; ls -dt build/logs/run-* 2>/dev/null | head -12 | while read d; do n=$(ls $d | wc -l); c=$(ls $d | grep -c take); echo "$d files=$n take=$c"; done; find build/logs -name \'*take*\' -newermt 2026-11-27 | while read f; do echo "$f: $(tail -1 "$f" | cut -c1-160)"; done; find .claude ../.claude ~/.claude -maxdepth 1 -name \'settings*.json\' 2>/dev/null; pgrep -fl \'Some Desktop|com.some\' | head -3',
+        'cd {P}; /usr/bin/grep -rn -i \'take\' CHANGELOG.md tools/a.py | cut -c1-300; ls tests | grep click; echo \'--- runs\'; ls -dt build/logs/run-* 2>/dev/null | head -12 | while read -r d; do n=$(ls $d | wc -l); c=$(ls $d | grep -c take); echo "$d files=$n take=$c"; done; find build/logs -name \'*take*\' -newermt 2026-11-27 | while read -r f; do echo "$f: $(tail -1 "$f" | cut -c1-160)"; done; find .claude ../.claude ~/.claude -maxdepth 1 -name \'settings*.json\' 2>/dev/null; pgrep -fl \'Some Desktop|com.some\' | head -3',
         'find {E} -name \'*.log\' | while read -r f; do echo "$(tail -1 "$f" | cut -c1-9)"; done',
     ], 'pass');
     table(['find {E} -name \'.env\' | while read -r f; do echo "$(tail -1 "$f" | cut -c1-9)"; done'], 'way');
@@ -105,16 +105,18 @@ test('a loop that reads names from a listing', POSIX, () =>
         'find {O} -name \'*.ts\' | while read -r f; do if true; then read f < {O}/list; fi; cat "$f"; done',
         'find {O} -name \'*.ts\' | while read -r f; do cat {O}/list | { read f; cat "$f"; }; done',
         'find {O} -name \'*.ts\' | while read -r f; do cat {O}/list | cat "$g"; done',
-        'ls {O} | while read d; do cat "$d"; done',
+        'ls {O} | while read -r d; do cat "$d"; done',
+        // Without `-r` a backslash in a listed name is dropped, so the file read is not the file listed.
+        'find {E} -name \'*.log\' | while read f; do tail -1 "$f"; done',
     ], 'stop');
 });
 
 test('the Windows words of one session pass in their closed forms', POSIX, () =>
 {
     const session = 'cat src/a.ts; sed -n 1,80p src/a.ts; tasklist | grep -iE "app" ; reg query "HKCU\\Software\\Some\\Settings" 2>/dev/null | grep -iE "proxy"; ls -t "$USERPROFILE/App Data" 2>/dev/null | head -20; net session >/dev/null 2>&1 && echo admin || echo not-admin';
-    table([`cd {O}; ${session}`, `cd {P}; ${session}`, 'cd {O}; tasklist /FI "x" /NH; reg query HKLM\\\\Software\\\\Some /v Name'], 'pass');
+    table([`cd {O}; ${session}`, `cd {P}; ${session}`, 'cd {O}; tasklist /FI "x" /NH; reg query "HKLM\\Software\\Some" /v Name'], 'pass');
     table([
-        'cd {O}; tasklist /S host', 'cd {O}; reg add "HKCU\\Software\\Some" /f', 'cd {O}; reg delete "HKCU\\Software\\Some" /f', 'cd {O}; reg export "HKCU\\Software\\Some" x.reg',
+        'cd {O}; reg query HKLM\\\\Software\\\\Some /v Name', 'cd {O}; tasklist /S host','cd {O}; reg add "HKCU\\Software\\Some" /f', 'cd {O}; reg delete "HKCU\\Software\\Some" /f', 'cd {O}; reg export "HKCU\\Software\\Some" x.reg',
         'cd {O}; net use', 'cd {O}; net user', 'cd {O}; net session "\\\\host"', 'cd {O}; reg query "\\\\host\\HKLM\\Software"', 'cd {O}; tasklist > {O}/t',
     ], 'stop');
     table([

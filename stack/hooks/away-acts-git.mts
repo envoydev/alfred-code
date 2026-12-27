@@ -1,23 +1,44 @@
-// away-acts-git.mts - whether a `git` command only reads: its verb and flags, no word that names a credential file, and a patch
-// that shows none. The judge's own calls start nothing the other repository names.
+// away-acts-git.mts - whether a `git` command only reads: its verb, a closed list of options per verb, each revision a commit, no
+// word that names a credential file, and a patch that shows none. The judge's own calls start nothing the other repository names.
 // A flat hook module by contract (HOOK_MODULES).
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { absOf } from './away-acts-lands.mts';
 import { namedPlace } from './away-acts-places.mts';
 import {
-    GIT_FORMAT_FLAG, GIT_NAMES_ONLY_FLAG, GIT_NAMES_PLUMBING, GIT_OUTSIDE, GIT_PATCH_FLAG, GIT_QUIET, GIT_QUIET_VERB, GIT_READ_FLAGS, WAY_PATCH,
+    GIT_FORMAT_FLAG, GIT_FORMAT_VALUE, GIT_NAMES_ONLY_FLAG, GIT_NAMES_PLUMBING, GIT_OUTSIDE, GIT_PATCH_FLAG, GIT_QUIET, GIT_QUIET_VERB, GIT_VERB_FLAGS,
+    WAY_PATCH,
 } from './away-acts-reads-constants.mts';
 import type { AwayTools, ReadCtx } from './away-acts-types.mts';
-import { GIT_ABBREV_MIN, GIT_BAD_FLAGS } from './permission-park-constants.mts';
 
 const GIT_DROPPED = (word: string): boolean => GIT_PATCH_FLAG.test(word) || GIT_NAMES_ONLY_FLAG.test(word) || GIT_FORMAT_FLAG.test(word) || word === '--graph';
-const gitBad = (word: string): boolean =>
+const RANGE = /^(.*?)(\.\.\.?)(.*)$/s;
+// The verbs whose operands are revisions.
+const REVISIONS: readonly string[] = ['diff', 'show', 'log'];
+
+function flagTaken(verb: string, word: string): boolean
 {
-    const name = word.split('=')[0] as string;
-    return name.startsWith('--') && name.length >= GIT_ABBREV_MIN && GIT_BAD_FLAGS.some((bad) => bad.startsWith(name));
-};
+    const format = /^--(?:format|pretty)=(.*)$/s.exec(word);
+    if (format) return (verb === 'log' || verb === 'show') && GIT_FORMAT_VALUE.test(format[1] as string) && !(format[1] as string).includes('%G');
+    if (word === '--oneline' || word === '--pretty') return verb === 'log' || verb === 'show';
+    return Boolean(GIT_VERB_FLAGS[verb]?.test(word));
+}
+
+// Each operand before `--` is a commit, a range of two, or `<commit>:<path>`; anything else throws. A blob named by its hash
+// prints its content and no name, and a path there is read as a path only where no revision has its name.
+function revisions(words: readonly string[], dir: string, tools: AwayTools): void
+{
+    const commit = (rev: string): void => { tools.git(dir, [...GIT_QUIET, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`]); };
+    for (const word of words)
+    {
+        const at = word.indexOf(':');
+        const range = at < 0 ? RANGE.exec(word) : null;
+        if (range) { commit(range[1] || 'HEAD'); commit(range[3] || 'HEAD'); }
+        else if (at < 0) commit(word);
+        else if (at > 0) commit(word.slice(0, at));
+        else throw new Error('a path of the index');
+    }
+}
 
 // Each filter the repository's config names, emptied. git compares a file by its content where the file is as new as the index,
 // and a clean filter is part of that, plumbing included. Reading the config runs nothing.
@@ -35,26 +56,17 @@ function diffNames(argv: readonly string[], dir: string, quiet: readonly string[
     const at = argv.indexOf('--');
     const head = at < 0 ? argv : argv.slice(0, at);
     const paths = at < 0 ? [] : argv.slice(at + 1);
-    const tree = (rev: string): boolean =>
-    {
-        try { tools.git(dir, [...quiet, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{tree}`]); return true; }
-        catch { return false; }
-    };
     const revs: string[] = [];
     let ranged = false;
     for (const word of head.filter((one) => !one.startsWith('-')))
     {
-        const range = /^(.*?)(\.\.\.?)(.*)$/s.exec(word);
-        const [from, to] = [range?.[1] || 'HEAD', range?.[3] || 'HEAD'];
-        if (tree(word)) revs.push(word);
-        else if (range && tree(from) && tree(to))
-        {
-            if (revs.length) throw new Error('a range beside a revision');
-            ranged = true;
-            revs.push(range[2] === '..' ? from : tools.git(dir, [...quiet, 'merge-base', from, to]).trim(), to);
-        }
-        else if (at < 0 && fs.existsSync(absOf(word, dir))) paths.push(word);
-        else throw new Error(`${word} is neither a revision nor a path`);
+        if (word.includes(':')) throw new Error('a diff of blobs');
+        const range = RANGE.exec(word);
+        if (!range) { revs.push(word); continue; }
+        if (revs.length) throw new Error('a range beside a revision');
+        ranged = true;
+        const [from, to] = [range[1] || 'HEAD', range[3] || 'HEAD'];
+        revs.push(range[2] === '..' ? from : tools.git(dir, [...quiet, 'merge-base', from, to]).trim(), to);
     }
     const cached = head.includes('--cached') || head.includes('--staged');
     if (revs.length > 2 || (revs.length === 2 && cached) || (ranged && revs.length !== 2)) throw new Error('a diff of this form');
@@ -84,19 +96,24 @@ export function gitRead(words: readonly string[], cwd: string, ctx: ReadCtx, too
     }
     const verb = argv.shift() ?? '';
     if (!GIT_OUTSIDE.includes(verb)) return 'other';
+    const operands: string[] = [];
     let paths = false;
-    for (const word of argv)
+    for (let i = 0; i < argv.length; i += 1)
     {
-        if (word === '--') { paths = true; continue; }
-        if (!paths && word.startsWith('-') && (!GIT_READ_FLAGS.test(word) || gitBad(word))) return 'other';
-        if (word.startsWith('-') && !paths) continue;
+        const word = argv[i] as string;
+        if (!paths && word === '--') { paths = true; continue; }
+        if (!paths && word.startsWith('-'))
+        {
+            if (verb === 'log' && word === '-n' && /^\d+$/.test(argv[i + 1] ?? '')) argv.splice(i, 2, `-n${argv[i + 1]}`);
+            else if (!flagTaken(verb, word)) return 'other';
+            continue;
+        }
         const after = word.slice(word.lastIndexOf(':') + 1);
         if ([word, after].some((one) => one && namedPlace(absOf(one, dir), ctx.shared))) return 'other';
+        if (!paths) operands.push(word);
     }
-    const own = argv.slice(0, argv.includes('--') ? argv.indexOf('--') : argv.length);
-    // A blob named by its hash prints its content and no name, so `show` takes commits and `<commit>:<path>` alone.
-    if (verb === 'show') for (const rev of own) if (!rev.startsWith('-') && !rev.includes(':')) tools.git(dir, [...GIT_QUIET, 'rev-parse', '--verify', '--quiet', `${rev}^{commit}`]);
-    const flags = own.filter((word) => word.startsWith('-'));
+    if (REVISIONS.includes(verb)) revisions(operands, dir, tools);
+    const flags = argv.slice(0, argv.includes('--') ? argv.indexOf('--') : argv.length).filter((word) => word.startsWith('-'));
     const prints = verb === 'show' || verb === 'diff';
     const patch = (prints || verb === 'log') && (flags.some((word) => GIT_PATCH_FLAG.test(word)) || (prints && !flags.some((word) => GIT_NAMES_ONLY_FLAG.test(word))));
     if (!patch) return 'plain';

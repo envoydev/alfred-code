@@ -1,17 +1,19 @@
-// away-acts-lex.mts - the words, redirects and heredocs of a shell command, for the away judge. It reads a closed part of what bash
-// and zsh read: a text outside it throws Unread, and the judge then stops. The commands the words make are away-acts-grammar.mts.
+// away-acts-lex.mts - the words, redirects and heredocs of a shell command, for the away judge. It knows a small part of what bash
+// and zsh read and takes no other text: everything outside that part throws Unread, and the judge then stops. A form is added here
+// only where both shells read it as this file does. The commands the words make are away-acts-grammar.mts.
 // A flat hook module by contract (HOOK_MODULES).
 
+import {
+    BARE_CHARS,COMMENT_TEXT, DELIMITER, DEPTH_MAX, DOUBLE_ESCAPES, FIND_ESCAPES, LONE_WORD, REDIRECT, WORD_CHARS_MAX, WORDS_MAX,
+} from './away-acts-lex-constants.mts';
 import type { ShellNode, ShellRedirect, ShellWord } from './away-acts-types.mts';
 
 export class Unread extends Error {}
 export const bail = (why: string): never => { throw new Unread(why); };
 
-const DEPTH_MAX = 20;
 export const META = ' \t\n;&|()<>';
 export const NAME = /^[A-Za-z_]\w*/;
-const SPECIAL_VAR = /^[0-9@*#?$!-]/;
-const REDIRECT = /^(\d*)(<<<|<<-|<<|<>|<&|<\(|<|>>|>\||>&|>\(|>)|^()(&>>|&>)/;
+export interface Count { words: number; commands: number }
 
 interface Pending { redirect: ShellRedirect; delim: string; strip: boolean; quoted: boolean }
 type Lit = (text: string, quoted: boolean) => void;
@@ -26,27 +28,35 @@ export abstract class Scanner
     protected pending: Pending[] = [];
     protected readonly text: string;
     protected readonly depth: number;
+    protected readonly count: Count;
 
-    constructor(text: string, depth: number)
+    constructor(text: string, depth: number, count: Count)
     {
         this.text = text;
         this.depth = depth;
+        this.count = count;
         if (depth > DEPTH_MAX) bail('nested too deep');
     }
 
-    // The commands of a `$(...)` from here to past its `)`, and those of a text of its own, as a backtick holds one.
+    // The commands of a `$(...)` from here to past its `)`.
     protected abstract substitution(): ShellNode;
-    protected abstract another(text: string): ShellNode;
 
-    // Blanks, line continuations and a comment; never a newline.
+    private ends(at: number): boolean { const c = this.text[at]; return c === undefined || META.includes(c); }
+
+    // Blanks and a comment after one; never a newline.
     protected blanks(): void
     {
         for (;;)
         {
             const c = this.text[this.at];
             if (c === ' ' || c === '\t') this.at += 1;
-            else if (c === '\\' && this.text[this.at + 1] === '\n') this.at += 2;
-            else if (c === '#') while (this.at < this.text.length && this.text[this.at] !== '\n') this.at += 1;
+            else if (c === '#' && (!this.at || ' \t\n'.includes(this.text[this.at - 1] as string)))
+            {
+                const end = this.text.indexOf('\n', this.at);
+                const comment = this.text.slice(this.at, end < 0 ? this.text.length : end);
+                if (!COMMENT_TEXT.test(comment)) bail('a comment with a character that is not read');
+                this.at += comment.length;
+            }
             else return;
         }
     }
@@ -76,61 +86,52 @@ export abstract class Scanner
             const end = this.text.indexOf('\n', this.at);
             const line = this.text.slice(this.at, end < 0 ? this.text.length : end);
             this.at = end < 0 ? this.text.length : end + 1;
-            const read = doc.strip ? line.replace(/^\t+/, '') : line;
-            if (read === doc.delim) break;
-            body.push(read);
+            if ((doc.strip ? line.replace(/^\t+/, '') : line) === doc.delim) break;
+            body.push(line);
         }
         const text = body.join('\n');
-        // An unquoted body is expanded by the shell: a command in it runs, and a `$` gives it a value nobody typed.
-        if (!doc.quoted && /\$\(|`/.test(text)) bail('a command in a heredoc');
+        // The shell reads an unquoted body: a backslash joins lines, a `$` or a backquote fills something in.
+        if (!doc.quoted && /[\\$`]/.test(text)) bail('a body the shell reads');
         doc.redirect.body = text;
-        doc.redirect.unread = !doc.quoted && text.includes('$');
     }
 
     // The next plain word, not consumed: the reserved words are read this way.
     protected peek(): string
     {
         let end = this.at;
-        while (end < this.text.length && !META.includes(this.text[end] as string)) end += 1;
+        while (end < this.text.length && end - this.at <= 16 && !META.includes(this.text[end] as string)) end += 1;
         const word = this.text.slice(this.at, end);
         return /['"\\$`]/.test(word) ? '' : word;
-    }
-
-    protected redirects(): ShellRedirect[]
-    {
-        const found: ShellRedirect[] = [];
-        for (;;)
-        {
-            this.blanks();
-            const one = this.redirect();
-            if (one === undefined) return found;
-            if (one) found.push(one);
-        }
     }
 
     // undefined: no redirect stands here. null: one that opens no file, a copy of a stream.
     protected redirect(): ShellRedirect | null | undefined
     {
-        const m = REDIRECT.exec(this.text.slice(this.at, this.at + 24));
-        if (!m) return undefined;
-        const op = (m[2] ?? m[4]) as string;
-        if (op === '<>' || op === '<(' || op === '>(') bail('a redirect that is not read');
-        this.at += m[0].length;
-        this.blanks();
-        const c = this.text[this.at];
-        if (c === undefined || META.includes(c)) bail('a redirect with no target');
+        const ahead = this.text.slice(this.at, this.at + 8);
+        // zsh reads `<1-9>` as a glob of numbers.
+        if (/^<\d*-\d*>/.test(this.text.slice(this.at, this.at + 40))) bail('a glob of numbers');
+        const op = REDIRECT.exec(ahead)?.[0];
+        if (op === undefined) return /^(?:\d+[<>]|[<>]|&>)/.test(ahead) ? bail('a redirect that is not read') : undefined;
+        this.at += op.length;
+        if (op === '2>&1' || op === '>&2') return this.ends(this.at) ? null : bail('a redirect that is not read');
+        // What may follow an operator and make it another: `>|`, `>&`, `>!`, `<>`, `<(`, `<<-`, `&>>`.
+        if ('|&(<>!-'.includes(this.text[this.at] ?? '')) bail('a redirect that is not read');
+        while (this.text[this.at] === ' ' || this.text[this.at] === '\t') this.at += 1;
+        if (this.ends(this.at)) bail('a redirect with no target');
         const from = this.at;
         const word = this.word();
-        if (op === '<<' || op === '<<-')
+        if (op === '<<')
         {
             const typed = this.text.slice(from, this.at);
-            const redirect: ShellRedirect = { op: 'heredoc', word: null, body: '', unread: false };
-            this.pending.push({ redirect, delim: typed.replace(/['"\\]/g, ''), strip: op === '<<-', quoted: /['"\\]/.test(typed) });
+            if (!DELIMITER.test(typed)) bail('a heredoc delimiter that is not read');
+            const redirect: ShellRedirect = { op: 'heredoc', word: null, body: '' };
+            this.pending.push({ redirect, delim: typed.replace(/['"]/g, ''), strip: false, quoted: /['"]/.test(typed) });
             return redirect;
         }
         if (op === '<<<') return { op: 'herestring', word };
-        if ((op === '>&' || op === '<&') && /^(?:\d+|-)$/.test(bareWord(word))) return null;
-        if (op === '<&') bail('a redirect that is not read');
+        const first = word[0];
+        if (first && first.kind === 'lit' && !first.quoted && first.text.startsWith('!')) bail('a target that opens with !');
+        if (word.some((seg) => seg.kind === 'lit' && !seg.quoted && /[*?]/.test(seg.text))) bail('a glob as a target');
         return { op: op === '<' ? 'read' : 'write', word };
     }
 
@@ -144,17 +145,15 @@ export abstract class Scanner
             else segs.push({ kind: 'lit', text, quoted });
         };
         const start = this.at;
+        if (++this.count.words > WORDS_MAX) bail('too many words');
+        const lone = LONE_WORD.exec(this.text.slice(start, start + 3))?.[0];
+        if (lone) { this.at += lone.length; return [{ kind: 'lit', text: lone, quoted: false }]; }
         for (;;)
         {
             const c = this.text[this.at];
             if (c === undefined || META.includes(c)) break;
-            if (c === '\\')
-            {
-                const next = this.text[this.at + 1];
-                this.at += 2;
-                if (next !== '\n' && next !== undefined) lit(next, true);
-            }
-            else if (c === "'")
+            if (this.at - start > WORD_CHARS_MAX) bail('a word too long');
+            if (c === "'")
             {
                 const close = this.text.indexOf("'", this.at + 1);
                 if (close < 0) bail('an open quote');
@@ -163,21 +162,37 @@ export abstract class Scanner
             }
             else if (c === '"') this.double(segs, lit);
             else if (c === '$') this.dollar(segs, lit, false);
-            else if (c === '`') this.backtick(segs, false);
-            else if (c === '~' && this.at === start)
+            else if (c === '~') this.tilde(segs, lit, start);
+            else if (c === '\\')
             {
-                const next = this.text[this.at + 1];
-                if (next !== undefined && next !== '/' && !META.includes(next)) bail('a ~name');
-                segs.push({ kind: 'var', name: 'HOME', quoted: true });
-                this.at += 1;
+                // `\(`, `\)`, `\;` and `\!` as whole words are what `find` takes.
+                const next = this.text[this.at + 1] ?? '';
+                if (this.at !== start || !FIND_ESCAPES.includes(next) || !this.ends(this.at + 2)) bail('a backslash');
+                lit(next, true);
+                this.at += 2;
             }
-            else { lit(c, false); this.at += 1; }
+            else if (BARE_CHARS.test(c) || c === '*' || c === '?') { lit(c, false); this.at += 1; }
+            else bail('a character that is not read');
         }
+        if (this.at - start > WORD_CHARS_MAX) bail('a word too long');
         const first = segs[0];
-        if (first && first.kind === 'lit' && !first.quoted && first.text.startsWith('=') && !['=', '==', '=~'].includes(first.text)) bail('a =name');
-        // `{a,b}` and `{1..3}` make several words of one.
-        if (segs.some((seg) => seg.kind === 'lit' && !seg.quoted && /\{[^}]*(?:,|\.\.)[^}]*\}/.test(seg.text))) bail('a brace expansion');
+        // zsh reads `=name` as the path of a command.
+        if (first && first.kind === 'lit' && !first.quoted && first.text.startsWith('=') && !(segs.length === 1 && first.text === '=')) bail('a =name');
         return segs;
+    }
+
+    // `~` or `~/` at the start of a word is the home folder. After a `=` or a `:` one shell may read it so and another not; anywhere
+    // else it is itself.
+    private tilde(segs: ShellWord, lit: Lit, start: number): void
+    {
+        if (this.at === start)
+        {
+            if (!this.ends(this.at + 1) && this.text[this.at + 1] !== '/') bail('a ~name');
+            segs.push({ kind: 'var', name: 'HOME', quoted: true });
+        }
+        else if ('=:'.includes(this.text[this.at - 1] as string)) bail('a ~ a shell may fill in');
+        else lit('~', false);
+        this.at += 1;
     }
 
     private double(segs: ShellWord, lit: Lit): void
@@ -191,17 +206,17 @@ export abstract class Scanner
             if (c === '"') { this.at += 1; return; }
             if (c === '\\')
             {
-                const next = this.text[this.at + 1] ?? '';
-                if (next === '\n') this.at += 2;
-                else if (next && '$`"\\'.includes(next)) { lit(next, true); this.at += 2; }
-                else { lit('\\', true); this.at += 1; }
+                if (DOUBLE_ESCAPES.includes(this.text[this.at + 1] ?? '\n')) bail('a backslash that changes what follows');
+                lit('\\', true);
+                this.at += 1;
             }
             else if (c === '$') this.dollar(segs, lit, true);
-            else if (c === '`') this.backtick(segs, true);
+            else if (c === '`') bail('a backquote');
             else { lit(c as string, true); this.at += 1; }
         }
     }
 
+    // `$name`, `${name}` and `$(...)`; every other form of `$` is another thing in one of the shells.
     private dollar(segs: ShellWord, lit: Lit, quoted: boolean): void
     {
         const next = this.text[this.at + 1] ?? '';
@@ -214,33 +229,15 @@ export abstract class Scanner
         }
         if (next === '{')
         {
-            const m = /^\$\{([A-Za-z_]\w*)(?::\?[^{}$`'"\\]*)?\}/.exec(this.text.slice(this.at)) ?? bail('a ${...} that is not read');
+            const m = /^\$\{([A-Za-z_]\w*)\}/.exec(this.text.slice(this.at, this.at + 300)) ?? bail('a ${...} that is not read');
             segs.push({ kind: 'var', name: m[1] as string, quoted });
             this.at += m[0].length;
             return;
         }
-        if (!quoted && (next === "'" || next === '"')) bail('a $ quote');
-        const name = NAME.exec(this.text.slice(this.at + 1));
-        if (name)
-        {
-            this.at += 1 + name[0].length;
-            // zsh reads `$name:h` as a change of the value and `$name[1]` as a part of it, quotes or none.
-            if (/^(?::[a-zA-Z&]|\[)/.test(this.text.slice(this.at, this.at + 2))) bail('a zsh form of a value');
-            segs.push({ kind: 'var', name: name[0], quoted });
-            return;
-        }
-        if (next && SPECIAL_VAR.test(next)) { segs.push({ kind: 'special', quoted }); this.at += 2; return; }
-        if (next === '[') bail('arithmetic');
-        lit('$', quoted);
-        this.at += 1;
-    }
-
-    private backtick(segs: ShellWord, quoted: boolean): void
-    {
-        let close = this.at + 1;
-        while (close < this.text.length && this.text[close] !== '`') close += this.text[close] === '\\' ? 2 : 1;
-        if (close >= this.text.length) bail('an open backtick');
-        segs.push({ kind: 'sub', body: this.another(this.text.slice(this.at + 1, close).replace(/\\([`\\$])/g, '$1')), quoted });
-        this.at = close + 1;
+        const name = NAME.exec(this.text.slice(this.at + 1, this.at + 300)) ?? bail('a $ that is not read');
+        this.at += 1 + name[0].length;
+        // zsh reads `$name:h` as a change of the value and `$name[1]` as a part of it, quotes or none.
+        if (/^(?::[a-zA-Z&]|\[)/.test(this.text.slice(this.at, this.at + 2))) bail('a zsh form of a value');
+        segs.push({ kind: 'var', name: name[0], quoted });
     }
 }

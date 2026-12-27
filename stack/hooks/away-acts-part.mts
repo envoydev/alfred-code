@@ -8,8 +8,8 @@ import { gitRead } from './away-acts-git.mts';
 import { absOf, fillsOf, globbed, isDir, landsIn, under, type Fill } from './away-acts-lands.mts';
 import { credentialPlace, lookThrough } from './away-acts-places.mts';
 import {
-    CONTENT_READERS, COPY_FLAGS, COPY_FOLLOWS, COPY_RECURSES, DIFF_WALK_CLUSTER, FIND_BARE, FIND_NAME_FLAG, FIND_VALUE, FIND_WIDENS, FLAGS_FREE,
-    GREP_GLUED, GREP_WALK_CLUSTER, GREP_WALK_LONG, LIST_READERS, PIPE_OK, READ_FLAGS, SED_FLAGS, SED_PIECE, STREAMS, SYSTEM_DIRS, TEST_SIGNS,
+    CONTENT_READERS, COPY_FLAGS, COPY_FOLLOWS, COPY_RECURSES, DIFF_WALK_CLUSTER, FIND_BARE, FIND_NAME_FLAG, FIND_PRINTS, FIND_VALUE, FIND_WIDENS,
+    FLAGS_FREE, GREP_GLUED, GREP_WALK_CLUSTER, GREP_WALK_LONG, LIST_READERS, PIPE_OK, READ_FLAGS, SED_FLAGS, SED_STEP, STREAMS, SYSTEM_DIRS, TEST_SIGNS,
     WAY_DASH, WAY_FOLDER, WAY_LOOK, wayEntry,
 } from './away-acts-reads-constants.mts';
 import type { AwayTools, Part, ReadCtx, WalkFilter } from './away-acts-types.mts';
@@ -40,7 +40,9 @@ export function folderWalk(dir: string, walk: WalkFilter, ctx: ReadCtx, tools: A
 
 const worst = (all: readonly Judged[]): Judged => (all.includes('other') ? 'other' : all.find((one) => one !== 'plain') ?? 'plain');
 
-// One path whose content is read. A walk goes through a folder; without one a folder gives nothing to read.
+const WHOLE: WalkFilter = { include: [], exclude: [], excludeDir: [], follow: true };
+
+// One path whose content is read. A folder is walked for every reader: what one of them opens in it is not asked of its flags.
 function content(file: string, walk: WalkFilter | null, judge: Judge): Judged
 {
     const { ctx, tools } = judge;
@@ -51,17 +53,18 @@ function content(file: string, walk: WalkFilter | null, judge: Judge): Judged
         if (fill.kind === 'redirect') return 'plain';
         const source = `${fill.src}${path.resolve(file).slice(fill.dest.length)}`;
         // A recursive copy keeps its links, so what the copy holds is what the source holds with each link followed.
-        const seen = isDir(fill.src as string) ? folderWalk(fill.src as string, { include: [], exclude: [], excludeDir: [], follow: true }, ctx, tools) : 'plain';
+        const seen = isDir(fill.src as string) ? folderWalk(fill.src as string, WHOLE, ctx, tools) : 'plain';
         return seen !== 'plain' ? seen : content(source, walk, { ...judge, fills: [] });
     }
     if (credentialPlace(file, ctx.shared)) return 'other';
-    return walk && isDir(file) ? folderWalk(file, walk, ctx, tools) : 'plain';
+    return isDir(file) ? folderWalk(file, walk ?? WHOLE, ctx, tools) : 'plain';
 }
 
 function operand(word: string, walk: WalkFilter | null, judge: Judge): Judged
 {
     if (word === '-') return 'plain';
-    const paths = globbed(word, judge.part.cwd);
+    if (judge.tools.left() <= 0) return 'other';
+    const paths = globbed(word, judge.part.cwd, judge.tools.left);
     return paths ? worst(paths.map((file) => content(file, walk, judge))) : 'other';
 }
 
@@ -149,25 +152,6 @@ function diff(judge: Judge): Judged
     return worst(words.operands.map((word) => operand(word, walk, judge)));
 }
 
-// A sed script cut at each `;` and line break that stands in no address and no substitution.
-function sedPieces(script: string): string[]
-{
-    const pieces: string[] = [''];
-    let delim = '';
-    let left = 0;
-    for (let i = 0; i < script.length; i += 1)
-    {
-        const c = script[i] as string;
-        if (!left && (c === ';' || c === '\n')) { pieces.push(''); continue; }
-        pieces[pieces.length - 1] += c;
-        if (c === '\\') { pieces[pieces.length - 1] += script[++i] ?? ''; continue; }
-        if (left) { if (c === delim) left -= 1; }
-        else if (c === '/') { delim = c; left = 1; }
-        else if (c === 's' && /[/|#,]/.test(script[i + 1] ?? '')) { delim = script[++i] as string; pieces[pieces.length - 1] += delim; left = 2; }
-    }
-    return pieces;
-}
-
 function sed(judge: Judge): Judged
 {
     const words = split(judge.part.argv, (word) => (!SED_FLAGS.includes(word) ? 0 : word === '-e' || word === '--expression' ? 2 : 1));
@@ -175,7 +159,7 @@ function sed(judge: Judge): Judged
     const scripts = [...flagValue(words.flags, '-e'), ...flagValue(words.flags, '--expression')];
     const operands = scripts.length ? words.operands : words.operands.slice(1);
     if (!scripts.length) scripts.push(words.operands[0] ?? UNREAD);
-    if (!scripts.every((script) => sedPieces(script).every((piece) => !piece.trim() || SED_PIECE.test(piece)))) return 'other';
+    if (!scripts.every((script) => script.split(/[;\n]/).every((step) => SED_STEP.test(step.trim())))) return 'other';
     return worst(operands.map((word) => operand(word, null, judge)));
 }
 
@@ -200,14 +184,14 @@ function listed(judge: Judge): Judged
 {
     const { part } = judge;
     const found = part.names as Part;
-    if (find({ ...judge, part: found }) !== 'plain' || found.argv.some((word) => word.includes(UNREAD))) return 'other';
+    if (find({ ...judge, part: found }) !== 'plain' || found.argv.some((word) => word.includes(UNREAD) || FIND_PRINTS.test(word))) return 'other';
     const roots: string[] = [];
     for (const word of found.argv) { if (word.startsWith('-') || /^[()!,]$/.test(word)) break; roots.push(word); }
     const names = found.argv.some((word) => FIND_WIDENS.test(word)) ? [] : found.argv.filter((_word, i) => FIND_NAME_FLAG.test(found.argv[i - 1] ?? ''));
     const walk: WalkFilter = { include: names, exclude: [], excludeDir: [], follow: true };
     return worst((roots.length ? roots : ['.']).map((root) =>
     {
-        const paths = globbed(root, found.cwd);
+        const paths = globbed(root, found.cwd, judge.tools.left);
         return paths ? worst(paths.map((file) => content(file, walk, judge))) : 'other';
     }));
 }
@@ -223,7 +207,7 @@ function copy(judge: Judge, before: readonly Part[]): Judged
     const walk: WalkFilter | null = recursive ? { include: [], exclude: [], excludeDir: [], follow: COPY_FOLLOWS.test(letters) } : null;
     const dest = absOf(words.operands[words.operands.length - 1] as string, part.cwd);
     const into = isDir(dest);
-    return worst(words.operands.slice(0, -1).flatMap((word) => globbed(word, part.cwd) ?? [UNREAD]).map((source): Judged =>
+    return worst(words.operands.slice(0, -1).flatMap((word) => globbed(word, part.cwd, judge.tools.left) ?? [UNREAD]).map((source): Judged =>
     {
         if (source === UNREAD || (isDir(source) && !recursive)) return 'other';
         const lands = into ? path.join(dest, path.basename(source)) : dest;
@@ -259,7 +243,8 @@ function pathless(judge: Judge): Judged
     if (name === 'test' || name === '[') return test(part);
     if (argv.some((word) => word.includes(UNREAD))) return 'other';
     if (name === 'docker') return argv[0] === 'ps' ? 'plain' : 'other';
-    if (name === 'pwd' || name === 'true') return argv.every((word) => word.startsWith('+')) ? 'plain' : 'other';
+    if (name === 'true' || name === 'false' || name === ':') return 'plain';
+    if (name === 'pwd') return argv.every((word) => /^-[LP]$/.test(word)) ? 'plain' : 'other';
     const words = split(argv, byRow(name), name === 'date');
     if (!words) return 'other';
     const operands = words.operands.filter((word) => word !== '-');
@@ -294,10 +279,11 @@ function reader(judge: Judge, before: readonly Part[]): Judged
     if (CONTENT_READERS.includes(name) || LIST_READERS.includes(name))
     {
         const words = split(argv, FLAGS_FREE.includes(name) ? () => 1 : byRow(name), name === 'tail');
-        if (!words) return 'other';
+        // The second operand of `uniq` is the file it writes.
+        if (!words || (name === 'uniq' && words.operands.length > 1)) return 'other';
         return LIST_READERS.includes(name) ? 'plain' : worst(words.operands.map((word) => operand(word, null, judge)));
     }
-    return PIPE_OK.includes(name) || ['date', 'pwd', 'true', 'pgrep', 'docker'].includes(name) ? pathless(judge) : 'other';
+    return PIPE_OK.includes(name) || ['date', 'pwd', 'pgrep', 'docker'].includes(name) ? pathless(judge) : 'other';
 }
 
 const bareName = (part: Part): boolean => part.rawName === part.name || SYSTEM_DIRS.some((dir) => part.rawName === `${dir}/${part.name}`);
@@ -318,7 +304,6 @@ function streams(judge: Judge, before: readonly Part[]): Judged
 // One command with what it pipes into. `before` holds the commands that stand earlier in the call.
 export function judgePart(part: Part, before: readonly Part[], ctx: ReadCtx, tools: AwayTools): Judged
 {
-    if (part.spoiled) return 'other';
     const fills = fillsOf(before);
     const judge: Judge = { part, ctx, tools, fills };
     // An assignment alone, or a redirect that no command of a loop carries: its `$(...)` is judged apart.
@@ -326,8 +311,8 @@ export function judgePart(part: Part, before: readonly Part[], ctx: ReadCtx, too
     if (!bareName(part)) return 'other';
     const next = part.next.map((one): Judged =>
     {
-        const fits = !one.rawName || (!one.spoiled && bareName(one) && piped(one));
-        return fits ? (one.rawName ? worst([reader({ part: one, ctx, tools, fills }, before), streams({ part: one, ctx, tools, fills }, before)]) : 'plain') : 'other';
+        if (!one.rawName) return 'plain';
+        return bareName(one) && piped(one) ? worst([reader({ part: one, ctx, tools, fills }, before), streams({ part: one, ctx, tools, fills }, before)]) : 'other';
     });
     return worst([reader(judge, before), streams(judge, before), ...next]);
 }

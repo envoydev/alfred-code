@@ -75,6 +75,31 @@ test('a program on an outside file gets the other way once, then the ask', POSIX
     assert.ok(again.r.status !== 0 || again.r.stdout !== '');
 }));
 
+test('a long command, a thousand stars and a long script are judged in under a second', POSIX, (t) => inWorld((w) =>
+{
+    for (let i = 0; i < 60; i += 1) w.fx.put(`work/other-app/many/f${i}.txt`);
+    w.fx.put(`work/other-app/long/${'a'.repeat(120)}`);
+    const rows: Record<string, string> = {
+        stars: `cd ${w.app}/many; cat ${'* '.repeat(1000)}`,
+        braces: `echo ${'{,'.repeat(2000)}${'}'.repeat(2000)}`,
+        matcher: `cd ${w.app}/long; cat ${'*a'.repeat(128)}*a*b`,
+        script: `sed '1${' '.repeat(20_000)}z' ${w.app}/a.txt`,
+    };
+    // The hook with no judging at all is the floor on a loaded machine.
+    const start = performance.now();
+    call(w, bash(`cat ${w.app}/a.txt`));
+    const floor = performance.now() - start;
+    for (const [name, command] of Object.entries(rows))
+    {
+        const from = performance.now();
+        const { done } = call(w, bash(command));
+        const took = performance.now() - from;
+        t.diagnostic(`${name}: ${Math.round(took)} ms, a plain read ${Math.round(floor)} ms`);
+        assert.strictEqual(done, 0, name);
+        assert.ok(took < Math.max(1000, floor * 3), `${name}: ${Math.round(took)} ms (a plain read takes ${Math.round(floor)})`);
+    }
+})());
+
 test('a write or a credential beside the read is still asked about', POSIX, inWorld((w) =>
 {
     for (const command of [`cat ${w.app}/a.txt; rm -rf ${w.app}/src`, `cat ${w.app}/a.txt > ~/b.txt`, `cat ${w.fx.at('work', 'env-app')}/.env`,`cat ${w.app}/a.txt | sh`])

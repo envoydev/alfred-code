@@ -6,8 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
+import { spawnCommand } from '../scripts/install/runtime.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { partsOf } from '../stack/hooks/away-acts-parts.mts';
+import { BASH_BUILTINS, BASH_KEYWORDS, ZSH_BUILTINS, ZSH_PARAMETERS, ZSH_RESERVED } from '../stack/hooks/away-acts-shell-constants.mts';
 import type { Part } from '../stack/hooks/away-acts-types.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -29,14 +31,14 @@ test('literal values are filled in and each command keeps its folder', POSIX, ()
 {
     assert.deepStrictEqual(of('S={D}/a; ls $S/x').map(words), [`ls ${at('a')}/x`]);
     assert.strictEqual(of('cd {D}/a && ls')[1]?.cwd, at('a'));
-    assert.strictEqual(words(of('X={D}/a; ls "${X:?}"')[0]), `ls ${at('a')}`);
+    assert.strictEqual(words(of('X={D}/a; ls "${X}"')[0]), `ls ${at('a')}`);
+    assert.strictEqual(words(of('export X={D}/a Y=$X; ls "$Y"')[0]), `ls ${at('a')}`);
     assert.strictEqual(words(of('ls "$HOME" "$PWD"')[0]), `ls /h ${at('p')}`);
     const moved = of('cd {D}/a; ls "$PWD" ~')[1];
     assert.strictEqual(words(moved), `ls ${at('a')} /h`);
     assert.strictEqual(moved?.cwd, at('a'));
     assert.strictEqual(of('mkdir -p {D}/q && cd {D}/q && ls').at(-1)?.cwd, at('q'));
     assert.strictEqual(of('cd {D}/none && ls').at(-1)?.cwd, at('none'));
-    assert.strictEqual(of('cd {D}/a || exit 1; ls').at(-1)?.cwd, at('a'));
     assert.strictEqual(of('cd {D}/a; ls').at(-1)?.cwd, at('a'));
     assert.strictEqual(of('(cd {D}/a && ls); ls').at(-1)?.cwd, at('p'));
     assert.strictEqual(of('echo a # cat x\n').length, 1);
@@ -62,12 +64,66 @@ test('loops, substitutions, heredocs and unread words', POSIX, () =>
     assert.deepStrictEqual([piped[0]?.next.map(words), piped[1]?.piped, piped[0]?.piped], [['head -1', 'sort'], true, false]);
 });
 
-test('an assignment before a command spoils that command alone', POSIX, () =>
+test('a locale, a time zone and NO_COLOR alone may stand before a command', POSIX, () =>
 {
-    for (const command of ['PATH=/x head O/a', 'LANG=C sort', 'PATH=$X head O/a']) assert.strictEqual(of(command)[0]?.spoiled, true, command);
-    assert.strictEqual(of('PATH=$(x) head O/a')[0]?.inner[0]?.name, 'x');
-    assert.strictEqual(of('FOO=1 head O/a')[0]?.spoiled, false);
-    assert.strictEqual(of('IFS= read -r x')[0]?.spoiled, false);
+    for (const command of ['LANG=C sort', 'LC_ALL=C sort', 'TZ=UTC date', 'NO_COLOR=1 ls']) assert.strictEqual(of(command).length, 1, command);
+    assert.strictEqual(of('LANG=$(x) head O/a')[0]?.inner[0]?.name, 'x');
+    for (const command of ['PATH=/x head O/a', 'FOO=1 head O/a', 'IFS= head O/a', 'POSIXLY_CORRECT=1 grep x a', 'while IFS= read -r f; do ls; done'])
+    {
+        assert.strictEqual(parts(command), null, command);
+    }
+});
+
+test('the reader knows a small part of the shell and stops at the rest', POSIX, () =>
+{
+    const known = ['ls -t "a b" | head -1', "grep -E 'a|b\\.c' f", 'grep "a\\.b" f', 'find . \\( -name a -o -name b \\) ! -name c', 'echo a # note', 'echo {} [ ]',
+        '{ ls; ls; }', '! ls', 'echo HEAD~1 a=b 100% x@y +1,2', 'cat ~/a ~', 'for f in a; do echo "$f"; done', 'printf "%s\\n" a', "printf '%d\\n' 3", '/usr/bin/grep x f',
+        "cat <<'EOF'\n$x \\ `y`\nEOF", 'cat <<EOF\nplain text\nEOF', 'ls > /dev/null 2>&1', 'ls &> log', 'ls >&2', 'cat <<< "$HOME"'];
+    for (const command of known) assert.ok(parts(command), command);
+    const unknown = [
+        // characters
+        'ls\r', 'ls a\u0000', 'ls \u00e9', 'ls a\u00a0b', 'ls \u0007',
+        // a backslash
+        '\\ls', 'ls a\\ b', 'ls "a\\$b"', 'ls "a\\"b"', 'ls "a\\\\b"', 'ls \\\n-l', 'ls a\\(', "find . -name \\*",
+        // words
+        'cat {a,b}', 'cat {x,"$HOME/.n"}', 'cat a}', 'ls a[1]', 'ls [ab]', 'ls a!b', 'ls a#b', 'ls a^b', 'cat $=HOME/a', 'cat $^HOME', 'cat $~HOME', 'echo $?', 'echo $1',
+        'echo $$', 'echo "${HOME:-x}"', 'echo ${#HOME}', 'echo =ls', 'echo ==', 'ls --x=~/a', 'ls a:~', 'echo `date`', 'echo "`date`"',
+        // a command name
+        "'cd' a", '"ls"', 'c""d a', 'C=cd; $C a', './cd', 'bin/tool','/tmp/ls', 'chdir; ls', 'repeat 1 ls', 'exit', 'command ls', 'type ls', 'builtin ls', 'noglob ls',
+        'print x', 'where ls', 'kill 1', 'wait', 'unset x', '[[ -f a ]]', 'case a in a) ;; esac', 'foreach f (a) ls', 'nocorrect ls', '%1', 'local x=1', 'integer x=1', 'float x=1',
+        // the builtins that run what a word holds
+        "printf '%d' 'a[$(id)]'", "printf '%*s' x y", 'printf "$(cat f)" x','printf -v x y', "[ -v 'a[1]' ]", 'test -R x',
+        // names
+        'PATH=1', 'path=1', 'IFS=x', 'status=1', 'options=1', 'BASH_ENV=1', 'FPATH=1', 'PWD=/x', 'export PATH=/x', 'export -f x', 'export x', 'for path in a; do ls; done',
+        'while read -r path; do ls; done', 'read -r x', 'read x', 'while read x; do ls; done', 'while read -r x y; do ls; done', 'while read -r x < f; do ls; done',
+        'while read -r x; do read -r x < f; done', 'x=1; while read -r x; do ls; done',
+        // heredocs
+        'cat <<EOF\na\\\nEOF', 'cat <<EOF\n$HOME\nEOF', 'cat <<EOF\n`x`\nEOF', "cat <<'a\\\\b'\nx\na\\b", "cat <<-EOF\nx\nEOF", 'cat <<E"O"F\nx\nEOF',
+        // redirects
+        'cat a >! b', 'cat a >>! b', 'cat a >| b', 'cat a >& b', 'cat a > b*', 'cat a > !b', 'cat a > &b', 'cat a > (b)', 'cat a 1> b', 'cat a 3< b', 'cat <1-9>', 'cat a &>> b',
+        // globs
+        'ls .*', 'ls a/.?', 'ls .e*',
+    ];
+    for (const command of unknown) assert.strictEqual(parts(command), null, JSON.stringify(command));
+});
+
+// A shell that lists a word these lists lack could run it in a command the reader takes for a program.
+test('the lists hold every builtin, reserved word and special parameter the shells here name', POSIX, (t) =>
+{
+    const asks: [string, string[], readonly string[]][] = [
+        ['bash', ['-c', 'compgen -b'], BASH_BUILTINS],
+        ['bash', ['-c', 'compgen -k'], BASH_KEYWORDS],
+        ['zsh', ['-f', '-c', 'zmodload zsh/parameter; print -rl -- ${(k)builtins}'], ZSH_BUILTINS],
+        ['zsh', ['-f', '-c', 'zmodload zsh/parameter; print -rl -- ${reswords}'], ZSH_RESERVED],
+        ['zsh', ['-f', '-c', 'zmodload zsh/parameter; print -rl -- ${(k)parameters[(R)*special*]}'], ZSH_PARAMETERS.concat(['!', '#', '$', '*', '-', '0', '?', '@'])],
+    ];
+    for (const [shell, args, list] of asks)
+    {
+        const got = spawnCommand(shell, args, { encoding: 'utf8' });
+        if (got.status !== 0) { t.diagnostic(`${shell} is not here`); continue; }
+        const lacking = String(got.stdout).split('\n').filter((word) => word && !list.includes(word));
+        assert.deepStrictEqual(lacking, [], `${shell} ${args.at(-1)}`);
+    }
 });
 
 test('a glob that can hand over a flag is marked', POSIX, () =>
@@ -84,7 +140,7 @@ test('a command the text does not settle is null', POSIX, () =>
         'HOME=/x; ls $HOME/y', 'ls $HOME; HOME=/x', 'read HOME < f; ls $HOME', 'PATH=/x; head O/a', 'PATH=/x :', 'PATH=/x true; head O/a',
         'for f in a; do f=b; cat $f; done', 'for f in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21; do cat $f; done',
         'break', 'continue', 'return', 'shift', 'cd {D}/none; ls',
-        'S=/a; read S; ls $S/x', 'S=/a; printf -v S x; ls $S', 'S=/a; for S in /b; do ls $S; done', 'export S=/b', 'local S=1', 'declare S=1', 'typeset S=1', 'readonly S=1', 'S=/a; unset S',
+        'S=/a; read S; ls $S/x', 'S=/a; printf -v S x; ls $S', 'S=/a; for S in /b; do ls $S; done', 'export S=/b; export S=/c','local S=1', 'declare S=1', 'typeset S=1', 'readonly S=1', 'S=/a; unset S',
         'echo ${S:=/b}', 'S=/a; echo ${S#x}', 'S=/a; echo ${S/a/b}', 'S+=x', 'S=(a b)', 'let x=1', '((x++))', 'getopts a x', 'mapfile x',
         'cat() { echo; }; cat O/a', 'function cat { :; }', 'alias cat=x', 'hash -p /x cat', 'eval ls', 'source x', '. x', 'exec ls', 'enable -n x', 'command -p ls',
         'set -x', 'shopt -s x', 'setopt x', 'emulate sh', 'trap x EXIT',

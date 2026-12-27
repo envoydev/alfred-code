@@ -33,15 +33,14 @@ export interface WalkFilter
 // One line of AWAY-DONE: an act the judge let pass. It says that the judge passed the act, not that the act ran.
 export interface DoneRow { ts: string; guard: string; kind: AwayKind; agent: string; act: string; tool_use_id: string }   // agent and tool_use_id '' where the call has none
 
-// One piece of a word as away-acts-lex.mts reads it: text, a variable, a `$(...)` or a value the shell alone knows (`$?`, `$1`).
+// One piece of a word as away-acts-lex.mts reads it: text, a variable or a `$(...)`.
 export type Segment =
     | { kind: 'lit'; text: string; quoted: boolean }
     | { kind: 'var'; name: string; quoted: boolean }
-    | { kind: 'sub'; body: ShellNode; quoted: boolean }
-    | { kind: 'special'; quoted: boolean };
+    | { kind: 'sub'; body: ShellNode; quoted: boolean };
 export type ShellWord = Segment[];
-// `body` and `unread` are a heredoc's: its text, and whether the shell fills a value into it.
-export interface ShellRedirect { op: 'read' | 'write' | 'heredoc' | 'herestring'; word: ShellWord | null; body?: string; unread?: boolean }
+// `body` is a heredoc's text.
+export interface ShellRedirect { op: 'read' | 'write' | 'heredoc' | 'herestring'; word: ShellWord | null; body?: string }
 export type ShellNode =
     | { kind: 'cmd'; assigns: { name: string; value: ShellWord }[]; words: ShellWord[]; redirects: ShellRedirect[]; text: string }
     | { kind: 'list'; items: { node: ShellNode; op: string }[] }
@@ -61,7 +60,7 @@ export interface Part
     next: Part[];           // the commands of every later stage of its pipe
     piped: boolean;         // it reads a pipe
     looped: boolean;        // it stands in a loop, or in a loop that reads what a pipe prints
-    spoiled: boolean;       // an assignment before it can change which program it is, or what that program reads
+    variable: boolean;      // a variable names it: a program, never a reader
     bare: boolean[];        // for each word of `argv`: an unread value stands in it outside quotes
     dash: boolean;          // a glob sign gives it a name that opens with `-`
     redirects: Redirect[];

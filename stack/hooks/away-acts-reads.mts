@@ -10,11 +10,11 @@ import { folderWalk, includes, judgePart, UNREAD, type Judged } from './away-act
 import { partsOf } from './away-acts-parts.mts';
 import { credentialPlace, realAhead, scratchRoot } from './away-acts-places.mts';
 import {
-    CODE_FLAGS, CODE_PATH, CODE_QUOTED, CONTENT_READERS, INTERPRETER_NAMES, LIST_READERS, OWN_RULE, PATHLESS_OK, PIPE_OK, PROGRAM_KEY, SHELL_NAMES, STREAMS,
-    SYSTEM_DIRS, wayProgram,
+    CODE_FLAGS, CODE_PATH, CODE_QUOTED, CONTENT_READERS, INTERPRETER_NAMES, LIST_READERS, NAMES_NOTHING, OWN_RULE, PATHLESS_OK, PIPE_OK, PROGRAM_KEY,
+    SHELL_NAMES, STREAMS, SYSTEM_DIRS, wayProgram,
 } from './away-acts-reads-constants.mts';
 import type { AwayTools, AwayVerdict, Part, Payload, ReadCtx } from './away-acts-types.mts';
-import { regSecret } from './away-acts-windows.mts';
+import { regSecret, windowsWord } from './away-acts-windows.mts';
 import { credentialByName } from './guard-secret-value-command.mts';
 
 export { landsIn } from './away-acts-lands.mts';
@@ -88,7 +88,44 @@ const systemNamed = (part: Part): boolean => !OWN_RULE.includes(part.name) && SY
 // The program's own file, where it is named by a path that is not its bare name.
 const program = (part: Part): string[] => (part.rawName.includes('/') && !systemNamed(part) ? [absOf(part.rawName, part.cwd)] : []);
 
-interface Call { ctx: ReadCtx; tools: AwayTools; filled: string[]; named: Set<string>; way: string; programs: Set<Part>; key: string }
+interface Call
+{
+    ctx: ReadCtx; tools: AwayTools; filled: string[]; named: Set<string>; way: string; programs: Set<Part>; key: string;
+    outside: boolean;       // a command of the call reached outside
+    brought: boolean;       // and what it read may have been written somewhere: only readers may follow
+    copied: string[];       // where a folder or a link was copied to, so nothing under it is read
+}
+
+const overlaps = (one: string, other: string): boolean => under(one, other) || under(other, one);
+const where = (file: string): string =>
+{
+    const at = file.search(/[*?]/);
+    return fold(realAhead(path.resolve(at < 0 ? file : file.slice(0, file.lastIndexOf('/', at)) || '/')));
+};
+// A folder or a link brought in can name any file, so nothing that reads may reach into it, from under it or from above it.
+function reachesCopied(part: Part, call: Call): boolean
+{
+    const words = NAMES_NOTHING.includes(part.name) ? [] : pathsOf(part, call.ctx);
+    const files = [...words, ...part.redirects.filter((r) => !STREAMS.includes(r.target)).map((r) => absOf(r.target, part.cwd))];
+    if (!NAMES_NOTHING.includes(part.name) && !words.length && !part.piped) files.push(part.cwd);
+    try { return files.some((file) => call.copied.some((dest) => overlaps(where(file), dest))); }
+    catch { return true; }
+}
+
+const follows = (part: Part): boolean => !part.rawName || READERS.includes(part.name) || ['cd', 'find', 'git'].includes(part.name) || windowsWord(part.name);
+
+const folderOrLink = (source: string): boolean =>
+{
+    try { const file = source.replace(/(?<=.)\/+$/, ''); return fs.lstatSync(file).isSymbolicLink() || fs.statSync(source).isDirectory(); }
+    catch { return true; }
+};
+// Where this `cp` put a folder or a link, else null.
+function broughtFolder(part: Part, call: Call): string | null
+{
+    const words = part.argv.filter((word) => !word.startsWith('-'));
+    const sources = words.slice(0, -1).flatMap((word) => globbed(word, part.cwd, call.tools.left) ?? ['']);
+    return sources.some(folderOrLink) ? where(absOf(words[words.length - 1] ?? '.', part.cwd)) : null;
+}
 
 function touches(part: Part, call: Call): boolean
 {
@@ -104,7 +141,7 @@ function programRule(part: Part, call: Call): 'pass' | 'way' | 'stop'
 {
     const { ctx, tools } = call;
     // With no scratchpad there is no copy to run on, so there is no other way to name.
-    if (!ctx.scratch || part.spoiled || !part.rawName || part.rawName.includes(UNREAD) || ctx.outside(part.cwd)) return 'stop';
+    if (!ctx.scratch || !part.rawName|| part.rawName.includes(UNREAD) || ctx.outside(part.cwd)) return 'stop';
     if (part.argv.some((word) => word.includes(UNREAD)) || part.redirects.some((r) => r.target === UNREAD)) return 'stop';
     if (program(part).some((file) => ctx.outside(file))) return 'stop';
     if (INTERPRETER_NAMES.test(part.name) && !part.fed && !part.argv.some((word) => CODE_FLAGS.test(word)))
@@ -134,25 +171,50 @@ function judged(part: Part, before: readonly Part[], call: Call): string | null
 {
     const { ctx, tools } = call;
     const reads = READERS.includes(part.name);
+    // A variable names it: the program rule, whatever it reaches, and never a pass.
+    if (part.variable)
+    {
+        if (call.brought || OWN_RULE.includes(part.name) || programRule(part, call) === 'stop') return 'a program a variable names';
+        call.way ||= wayProgram(ctx.scratch);
+        call.key ||= `${PROGRAM_KEY}${part.text}`;
+        call.outside ||= touches(part, call);
+        return null;
+    }
     // It names no path, so nothing below would look at it.
     if (regSecret(part)) return 'a registry key that holds saved passwords';
-    if (!touches(part, call))
+    if (call.brought && !follows(part)) return `${part.name} after content was copied in`;
+    if (call.copied.length && reachesCopied(part, call)) return 'a read under a copied folder or link';
+    const reaches = touches(part, call);
+    // Past a copy every command is judged, the ones that reach no further than the workspace and the scratchpad included.
+    if (!reaches && !call.brought)
     {
         // A shell's script is not in the text, so nothing says what it opens.
         return !reads && [part.name, ...part.argv].some((word) => SHELL_NAMES.includes(word)) ? 'a shell script nobody can read' : null;
     }
-    for (const file of [...pathsOf(part, ctx), ...program(part), ...part.redirects.map((r) => absOf(r.target, part.cwd))])
+    if (reaches)
     {
-        for (const one of globbed(file, part.cwd) ?? []) call.named.add(fold(realOr(one)));
-        if (/[*?[]/.test(file)) call.named.add(fold(realOr(file.slice(0, file.search(/[*?[]/)).replace(/\/[^/]*$/, ''))));
+        call.outside = true;
+        for (const file of [...pathsOf(part, ctx), ...program(part), ...part.redirects.map((r) => absOf(r.target, part.cwd))])
+        {
+            if (tools.left() <= 0) return 'out of time';
+            for (const one of globbed(file, part.cwd, tools.left) ?? []) call.named.add(fold(realOr(one)));
+            if (/[*?]/.test(file)) call.named.add(fold(realOr(file.slice(0, file.search(/[*?]/)).replace(/\/[^/]*$/, ''))));
+        }
     }
     if ((part.name === 'cd' || !part.rawName) && !part.redirects.length) return null;
     const verdict: Judged = judgePart(part, before, ctx, tools);
+    const writes = part.redirects.filter((r) => !r.reads && !STREAMS.includes(r.target));
     if (part.name === 'cp') call.filled.push(...fillsOf([part]).map((fill) => fill.dest));
-    else for (const r of part.redirects) if (!r.reads && !STREAMS.includes(r.target)) call.filled.push(path.resolve(part.cwd, r.target));
+    else for (const r of writes) call.filled.push(path.resolve(part.cwd, r.target));
+    if (call.outside && (part.name === 'cp' || writes.length))
+    {
+        call.brought = true;
+        const folder = part.name === 'cp' ? broughtFolder(part, call) : null;
+        if (folder) call.copied.push(folder);
+    }
     if (verdict === 'plain') return null;
     if (verdict !== 'other') { call.way ||= verdict.way; return null; }
-    if (NEVER_PROGRAM.has(part.name) || !part.rawName || part.spoiled) return `${part.name || 'a redirect'} is no plain read`;
+    if (NEVER_PROGRAM.has(part.name) || !part.rawName) return `${part.name || 'a redirect'} is no plain read`;
     const run = programRule(part, call);
     if (run === 'stop') return `${part.name} reaches outside`;
     if (run === 'way') { call.way ||= wayProgram(ctx.scratch); call.key ||= `${PROGRAM_KEY}${part.text}`; }
@@ -164,9 +226,10 @@ function shell(command: string, cwd: string, ctx: ReadCtx, tools: AwayTools, str
     const parts = partsOf(command, cwd);
     if (!parts) return stop('a command that cannot be read in full');
     const all = flat(parts);
-    const call: Call = { ctx, tools, filled: [], named: new Set(), way: '', programs: new Set(), key: '' };
+    const call: Call = { ctx, tools, filled: [], named: new Set(), way: '', programs: new Set(), key: '', outside: false, brought: false, copied: [] };
     for (const [i, part] of all.entries())
     {
+        if (tools.left() <= 0) return stop('out of time');
         const why = judged(part, all.slice(0, i), call);
         if (why) return stop(why);
     }

@@ -1,12 +1,13 @@
-// away-acts-grammar.mts - a shell command as a tree of its lists, pipes, loops and branches, for the away judge. A `case`, a function
-// and every other shape it does not read throws Unread.
+// away-acts-grammar.mts - a shell command as a tree of its lists, pipes, subshells, loops and branches, for the away judge. Every
+// other shape - a group, `case`, a function, `[[` - throws Unread.
 // A flat hook module by contract (HOOK_MODULES).
 
-import { bail, bareWord, META, NAME, Scanner } from './away-acts-lex.mts';
-import type { Segment, ShellNode, ShellRedirect, ShellWord } from './away-acts-types.mts';
+import { bail, bareWord, META, NAME, Scanner, type Count } from './away-acts-lex.mts';
+import { SIMPLE_MAX } from './away-acts-lex-constants.mts';
+import { RESERVED_WORDS } from './away-acts-shell-constants.mts';
+import type { ShellNode, ShellRedirect, ShellWord } from './away-acts-types.mts';
 
-const KEYWORD_ENDS = new Set(['then', 'elif', 'else', 'fi', 'do', 'done', '}']);
-const BAILED_WORDS = new Set(['case', 'select', 'function', 'coproc', 'time']);
+const LIST_ENDS = new Set(['then', 'elif', 'else', 'fi', 'do', 'done', '}']);
 const ASSIGNMENT = /^([A-Za-z_]\w*)=/;
 
 class Reader extends Scanner
@@ -18,11 +19,9 @@ class Reader extends Scanner
         return list;
     }
 
-    protected another(text: string): ShellNode { return new Reader(text, this.depth + 1).whole(); }
-
     protected substitution(): ShellNode
     {
-        const inner = new Reader(this.text, this.depth + 1);
+        const inner = new Reader(this.text, this.depth + 1, this.count);
         inner.at = this.at;
         const body = inner.list();
         inner.closed(')');
@@ -46,14 +45,14 @@ class Reader extends Scanner
         {
             this.lines();
             const c = this.text[this.at];
-            if (c === undefined || c === ')' || KEYWORD_ENDS.has(this.peek())) break;
+            if (c === undefined || c === ')' || LIST_ENDS.has(this.peek())) break;
             const node = this.pipeline();
             this.blanks();
             const two = this.text.slice(this.at, this.at + 2);
             let op = '';
             if (two === '&&' || two === '||') { op = two; this.at += 2; }
-            else if (this.text[this.at] === ';') { if (two === ';;') bail('a case'); op = ';'; this.at += 1; }
-            else if (this.text[this.at] === '&') { op = '&'; this.at += 1; }
+            else if (this.text[this.at] === ';') { if (two === ';;' || two === ';&' || two === ';|') bail('a case'); op = ';'; this.at += 1; }
+            else if (this.text[this.at] === '&') { if (two === '&|' || two === '&!') bail('a job'); op = '&'; this.at += 1; }
             else if (this.text[this.at] === '\n') { op = ';'; this.newline(); }
             items.push({ node, op });
             if (!op) break;
@@ -81,7 +80,8 @@ class Reader extends Scanner
         {
             this.blanks();
             if (this.text[this.at] !== '|' || this.text[this.at + 1] === '|') break;
-            this.at += this.text[this.at + 1] === '&' ? 2 : 1;
+            if (this.text[this.at + 1] === '&') bail('a pipe of both streams');
+            this.at += 1;
             this.lines();
             stages.push(this.command());
         }
@@ -104,28 +104,42 @@ class Reader extends Scanner
             this.at += 1;
             const body = this.nested((r) => r.list());
             this.closed(')');
-            return { kind: 'sub', body, redirects: this.redirects() };
+            return { kind: 'sub', body, redirects: this.none() };
         }
         const word = this.peek();
-        if (BAILED_WORDS.has(word) || KEYWORD_ENDS.has(word)) bail(`${word} is not read`);
-        if (word === '{')
+        // `{` before a blank is the group both shells read; `{a,b}` is a brace expansion, which no word takes.
+        if (word === '{' && ' \t\n'.includes(this.text[this.at + 1] ?? '?'))
         {
             this.at += 1;
             const body = this.nested((r) => r.list());
             this.keyword('}');
-            return { kind: 'group', body, redirects: this.redirects() };
+            return { kind: 'group', body, redirects: this.none() };
         }
-        if (word === 'for') return this.nested((r) => r.forLoop());
+        if (word === 'for')return this.nested((r) => r.forLoop());
         if (word === 'while' || word === 'until') return this.nested((r) => r.whileLoop(word));
         if (word === 'if') return this.nested((r) => r.branches());
-        if (word === '[[') return this.test();
+        // `export`, `[` and the like are commands; every other reserved word opens a shape that is not read.
+        if (RESERVED_WORDS.has(word) && word !== 'export') bail(`${word} is not read`);
         return this.simple();
+    }
+
+    // What may follow a subshell or a loop: a copy of a stream or a throw away, which changes nothing.
+    private none(): ShellRedirect[]
+    {
+        const found: ShellRedirect[] = [];
+        for (;;)
+        {
+            this.blanks();
+            const one = this.redirect();
+            if (one === undefined) return found;
+            if (one) found.push(one);
+        }
     }
 
     // One level further in, over the same text.
     private nested<T>(read: (reader: Reader) => T): T
     {
-        const inner = new Reader(this.text, this.depth + 1);
+        const inner = new Reader(this.text, this.depth + 1, this.count);
         inner.at = this.at;
         inner.pending = this.pending;
         const out = read(inner);
@@ -154,7 +168,7 @@ class Reader extends Scanner
         this.keyword('do');
         const body = this.list();
         this.keyword('done');
-        return { kind: 'for', name, words, body, redirects: this.redirects(), text: this.text.slice(from, this.at) };
+        return { kind: 'for', name, words, body, redirects: this.none(), text: this.text.slice(from, this.at) };
     }
 
     private whileLoop(word: string): ShellNode
@@ -164,7 +178,7 @@ class Reader extends Scanner
         this.keyword('do');
         const body = this.list();
         this.keyword('done');
-        return { kind: 'while', cond, body, redirects: this.redirects() };
+        return { kind: 'while', cond, body, redirects: this.none() };
     }
 
     private branches(): ShellNode
@@ -182,29 +196,12 @@ class Reader extends Scanner
             else break;
         }
         this.keyword('fi');
-        return { kind: 'if', lists, redirects: this.redirects() };
-    }
-
-    // `[[ ... ]]`: its operators are words of one command, which the judge never takes for a plain read.
-    private test(): ShellNode
-    {
-        const from = this.at;
-        this.at += 2;
-        const words: ShellWord[] = [[{ kind: 'lit', text: '[[', quoted: false }]];
-        for (;;)
-        {
-            this.lines();
-            const c = this.text[this.at] ?? bail('an open test');
-            if (this.peek() === ']]') { this.at += 2; break; }
-            if ('<>&|()'.includes(c)) { words.push([{ kind: 'lit', text: c, quoted: true }]); this.at += 1; continue; }
-            if (c === ';') bail('a test');
-            words.push(this.word());
-        }
-        return { kind: 'cmd', assigns: [], words, redirects: this.redirects(), text: this.text.slice(from, this.at) };
+        return { kind: 'if', lists, redirects: this.none() };
     }
 
     private simple(): ShellNode
     {
+        if (++this.count.commands > SIMPLE_MAX) bail('too many commands');
         const from = this.at;
         let end = from;
         const assigns: { name: string; value: ShellWord }[] = [];
@@ -225,28 +222,22 @@ class Reader extends Scanner
             const set = words.length ? null : ASSIGNMENT.exec(typed);
             if (set) { assigns.push({ name: set[1] as string, value: this.assigned(word, set[0].length) }); continue; }
             // `name+=`, `name[..]=`: a value changed in place.
-            if (!words.length && /^[A-Za-z_]\w*(?:\+=|\[[^\]]*\]\+?=)/.test(typed)) bail('a value changed in place');
+            if (!words.length && /^[A-Za-z_]\w*(?:\+=|\[)/.test(typed)) bail('a value changed in place');
             words.push(word);
         }
         if (!words.length && !assigns.length) bail('a command with no word');
         return { kind: 'cmd', assigns, words, redirects, text: this.text.slice(from, end) };
     }
 
-    // The value of `name=value`; a `~` after the `=` is the home folder.
+    // The value of `name=value`: the word past its name and `=`, which were plain text.
     private assigned(word: ShellWord, skip: number): ShellWord
     {
         if (this.text[this.at] === '(') bail('an array');
-        // The name and its `=` were plain text, so the word opens with an unquoted piece that holds them.
-        const tail = (word[0] as Extract<Segment, { kind: 'lit' }>).text.slice(skip);
-        const value: ShellWord = [...(tail ? [{ kind: 'lit' as const, text: tail, quoted: false }] : []), ...word.slice(1)];
-        const first = value[0];
-        if (first && first.kind === 'lit' && !first.quoted && first.text.startsWith('~'))
-        {
-            if (!/^~(?:\/|$)/.test(first.text) || (first.text === '~' && value.length > 1)) bail('a ~name');
-            value.splice(0, 1, { kind: 'var', name: 'HOME', quoted: true }, { kind: 'lit', text: first.text.slice(1), quoted: false });
-        }
-        return value;
+        const first = word[0];
+        if (!first || first.kind !== 'lit' || first.quoted) return bail('a name that is no plain text');
+        const tail = first.text.slice(skip);
+        return [...(tail ? [{ kind: 'lit' as const, text: tail, quoted: false }] : []), ...word.slice(1)];
     }
 }
 
-export const readShell = (command: string): ShellNode => new Reader(command, 0).whole();
+export const readShell = (command: string): ShellNode => new Reader(command, 0, { words: 0, commands: 0 }).whole();
