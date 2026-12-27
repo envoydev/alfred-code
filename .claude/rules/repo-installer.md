@@ -301,7 +301,14 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   it through a link) and over every member's
   memory folder that is not the child's own (`ancestorAccess`, `editDenyRule`, `//c/...` on Windows; release 3 - such a
   deny matches the requested path or the file it resolves to, and on macOS and Linux one written through a symlinked
-  folder matches its real location too from Claude Code 2.1.268: the permissions docs, 'Symlinks', G4); then
+  folder matches its real location too from Claude Code 2.1.268: the permissions docs, 'Symlinks', G4). Those rows open
+  the linked folders alone, so it also syncs `permissions.allow` to ONE row, `Read(//<workspace root>/**)` for the
+  topmost linked member, any file under it read with no prompt, and `permissions.deny` to a
+  `Read(//<root>/**/<pattern>)` row per `SECRET_DENY` pattern (`readRules`; a project's own secret rows reach no folder
+  above it). Never the root as an additional directory: in acceptEdits mode that writes there unasked. No row where
+  there is no linked member, the root is a file system root or is or holds the home folder, its path holds `*?[]{}()!`
+  (or a `\` outside Windows), or it cannot be resolved; the allow row is written after the denies and only beside them.
+  A child that leaves or is ignored loses both at once (`dropReadGrant`, `workspace-read-grant.mts`). Then
   `mcpHint` prints one `mcp <name>:` line per member's local-scope server this project cannot see - a hint, never a
   copy (D8; an earlier release's copies stay as the user's registrations, only their record goes). Joining prunes
   the child's own seeds a member answers, and every installer run in a joined child that writes `variables.json` (and the

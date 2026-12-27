@@ -45,6 +45,8 @@ export type Ancestors = string[] & { ignored?: string | null, cut?: string[] };
 export type Prepared = { on: boolean, parent: Member | null, members: Member[], ignores: Ignore[], parentLines: string[] | null, ownPrior: string[] | null | undefined, fileRoot?: string | null | undefined, garbage?: boolean };
 export type PrepareOptions = { projectRoot: string, env?: Env, args: { action?: string, printPlan?: boolean, parentPlan?: string }, sourceDir: string, rt?: typeof runtime, log?: Log, note?: Log, tmpDir?: string, dataRoot?: string | null | undefined, manifest?: { renamed?: Parameters<typeof inheritKept>[2], retired?: Parameters<typeof inheritKept>[3] } };
 export type RecordWordOptions = { projectRoot: string, dataRoot?: string | null | undefined, parentLines: string[], ignores?: Ignore[], drops?: string[], adds?: string[], log?: Log };
+// the workspace root's read row and the secret denies that go with it
+export type ReadRules = { allow: string[], deny: string[] };
 // what the access rows read of the workspace
 export type AccessView = { ignores?: Ignore[] | undefined, members?: (Pick<Member, 'root' | 'dataRoot'> & { view?: { ignores?: Ignore[] | undefined } | undefined })[] | undefined };
 // the account file's local-scope entry of one folder, and its user-scope servers

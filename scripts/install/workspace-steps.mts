@@ -160,7 +160,7 @@ export function workspaceStep(ctx: Ctx): { created: boolean }
     // An unusable local file (installHooksAndRules' localBad) gets no row; carryMemberRows keeps what the ledger named.
     const sync = (arrayPath: string, list: string[]) => (!ctx.localBad && (list.length || recorded(arrayPath))
         ? syncMembers({ file: path.join(ctx.claudeDir, 'settings.local.json'), arrayPath, want: uniqSorted(list), prior, log: ctx.log, note: ctx.note, report: ctx.report })
-        : { rows: {}, created: false });
+        : { rows: {}, created: false, refused: false });
     const r = sync('claudeMdExcludes', want);
     // The `skillOverrides` rows of the last run still in the file ride in this stamp; the run's last step (child-hide.mts syncSkillKeys) brings the keys themselves up to date.
     const k = { rows: ctx.localBad ? {} : carriedRows(path.join(ctx.claudeDir, 'settings.local.json'), prior) };
@@ -170,7 +170,9 @@ export function workspaceStep(ctx: Ctx): { created: boolean }
     const access = ancestorAccess(ctx, w);
     const a = sync('permissions.additionalDirectories', access.dirs);
     const n = sync('permissions.deny', access.deny);
-    if (!ctx.localBad) ctx.workspaceRows = { ...r.rows, ...d.rows, ...a.rows, ...n.rows, ...k.rows };
+    // Written after the denies, and only beside them: a deny list the run could not write leaves the child its prompt.
+    const g = sync('permissions.allow', n.refused ? [] : access.allow);
+    if (!ctx.localBad) ctx.workspaceRows = { ...r.rows, ...d.rows, ...a.rows, ...n.rows, ...g.rows, ...k.rows };
     mcpHint(ctx);
     if (w.members.length)
     {
@@ -179,5 +181,5 @@ export function workspaceStep(ctx: Ctx): { created: boolean }
             ? ownPicksAfter({ prior: w.ownPrior, final, parentLines: w.parentLines, added: ctx.userAdds || [], blind: Boolean(ctx.workspaceBlind) })
             : null;
     }
-    return { created: Boolean(r.created || d.created || a.created || n.created) };
+    return { created: Boolean(r.created || d.created || a.created || n.created || g.created) };
 }

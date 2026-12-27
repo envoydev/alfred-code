@@ -9,6 +9,7 @@ import test from 'node:test';
 import * as rt from '../scripts/install/runtime.mts';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import * as wsLib from '../scripts/install/workspace.mts';
+import { SECRET_DENY } from '../scripts/install/alfred-code-lists.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { POSIX_ONLY, outAt, present, stepAt, treeHash } from '../scripts/seed-sandbox.mts';
 import { acct, at, join, json, ledgerRowsOf, scenario, update, type JsonFile, type Permissions } from './install-workspace-fixture.mts';
@@ -110,7 +111,8 @@ test('a joined child gets its root\'s store as an added directory with an Edit d
     assert.deepStrictEqual([...present(got.perms.additionalDirectories, 'the additional directories')].sort(), ['/mine', got.docs, got.store, got.home].sort(), outAt(r.outs, 1));
     const denies = present(got.perms.deny, 'the deny list');
     assert.ok(denies.includes(denyFor(got.store)) && denies.includes(denyFor(got.docs)));
-    assert.deepStrictEqual([got.dirs, got.deny], [3, 4], 'the user\'s entry is no row; docs, store, the .claude home (and memory) are the stack\'s');
+    // Four Edit denies, and beside the root's read row one Read deny per secret pattern (install-workspace-read-grant).
+    assert.deepStrictEqual([got.dirs, got.deny], [3, 4 + SECRET_DENY.length], 'the user\'s entry is no row; docs, store, the .claude home (and memory) are the stack\'s');
     assert.deepStrictEqual(stepAt(r.steps, 2).perms, got.perms, 'the update keeps them');
     assert.strictEqual(stepAt(r.steps, 3).hash, stepAt(r.steps, 2).hash, 'a second update changes nothing');
 });

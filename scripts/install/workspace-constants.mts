@@ -67,5 +67,9 @@ export const AGENTS_FOUND = /\(cc-plugin-agents-md\): AGENTS\.md, \.claude[\\/]A
 export const KEYCHAIN_STUB = '#!/bin/sh\ncase "$1" in find-*) exit 44;; esac\nexit 1\n';
 // The probe's own limit: one CLI start, logged out.
 export const PROBE_TIMEOUT_MS = 90000;
+// The characters a permission rule reads as a pattern (a backslash escapes one): a root holding one gets no read row.
+export const READ_PATTERN_CHARS = /[*?[\]{}()!\\]/;
+// A SECRET_DENY entry, its pattern captured.
+export const READ_RULE = /^Read\((.+)\)$/;
 // Windows keeps a probe folder locked a moment after claude exits, so its removal is tried again.
 export const PROBE_REMOVE = Object.freeze({ recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

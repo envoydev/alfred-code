@@ -9,6 +9,6 @@ export const SKILL_SHOWN = 'on';
 // A ledger row of one key: `<object path>{<sha256 of the key>}`. The row's value is the hash of the JSON text of the key's value.
 export const KEY_PATH = /^(skillOverrides)\{([0-9a-f]{64})\}$/;
 // A ledger row of one list member: `<list path>[<sha256 of the member>]`.
-export const MEMBER_PATH = /^(claudeMdExcludes|permissions\.additionalDirectories|permissions\.deny|disabledMcpjsonServers)\[([0-9a-f]{64})\]$/;
+export const MEMBER_PATH = /^(claudeMdExcludes|permissions\.additionalDirectories|permissions\.deny|permissions\.allow|disabledMcpjsonServers)\[([0-9a-f]{64})\]$/;
 // The one row the ledger always writes last in settings.local.json (alfred-code-ledger.mts ledgerOf), so a re-rendered line keeps its order.
 export const LAST_ROW = 'autoMemoryDirectory';
