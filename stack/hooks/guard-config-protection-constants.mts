@@ -46,6 +46,9 @@ export const ROBOCOPY_REMOVES = /^\/(?:mir|purge)$/i;
 export const ROBOCOPY_LISTS = /^\/l$/i;
 export const COMMAND_SWITCH: Record<string, RegExp> = { cmd: /^\/[ck]$/i, powershell: /^-(?:c|command)$/i, pwsh: /^-(?:c|command)$/i };
 export const HERE_WORD = /^(?:\$PWD|\$\{PWD\}|%CD%)$/i;
+// The names a `find` pattern may spell that are protected files themselves, and the words that make its action a rename.
+export const FIND_PROTECTED: ReadonlySet<string> = new Set([WATCHED_NAMES.settings, WATCHED_NAMES.local, '.mcp.json', 'variables.json', CLAUDE_DIR]);
+export const FIND_EXEC = /^-(?:exec|execdir|ok|okdir)$/;
 
 // What the archive readers and the source readers take at most; past a limit the content counts as unread.
 export const ARCHIVE_MAX = 32 * 1024 * 1024;

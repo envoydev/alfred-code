@@ -1989,7 +1989,9 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     zip, read in the hook - `--strip-components`, `-P`, unzip's `-j`; `tarPlan` / `unzipPlan`, and `scanShell`'s `landing`
     option reports an extract with no destination as one into the working folder), `dd` by its `if=`. A `robocopy` with
     `/MIR` or `/PURGE` (not `/L`) takes every watched path under its destination, whatever its source holds, `cmd /c`
-    and `powershell -c` text included (`robocopyMirror`). Content this hook
+    and `powershell -c` text included (`robocopyMirror`). A `find ... -exec mv` whose `-name` is a protected name
+    itself (`settings.json`, `settings.local.json`, `.mcp.json`, `variables.json`, `.claude`, a leading `*` aside) from
+    the project root, above it or a config folder asks (`findRename`). Content this hook
     CANNOT read asks the same question: a source the shell computes, a missing file no earlier step of the command fills,
     another compressor, a link inside an archive, a download, by `-o` or by its own `>` (what `curl` writes does not exist yet) - so a download and
     extract in the project root asks, the stated cost. A source an earlier step fills is judged on what the command

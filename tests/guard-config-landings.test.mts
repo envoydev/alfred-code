@@ -111,6 +111,23 @@ rows('disableAllHooks set to $false is no switch-off', [
     [powershell('$j.disableAllHooks = $true'), 'ask'],
     [powershell('$j.disableAllHooks = $false -eq 1'), 'ask'],
 ], 'PowerShell');
+// A find rename matched by name takes the protected file wherever it stands under the start folder.
+rows('a find rename of a protected name from the project root asks, as the written-out one does', [
+    ["find . -name settings.json -exec mv {} {}.bak \\;", 'ask'],
+    ["find . -name .mcp.json -exec mv {} {}.bak \\;", 'ask'],
+    ["find . -type f -name variables.json -execdir mv '{}' '{}.old' ';'", 'ask'],
+    ["find . -name '*.claude' -exec mv {} {}.bak \\;", 'ask'],
+    ["find \"$PWD\" -iname SETTINGS.LOCAL.JSON -exec git mv {} {}.bak \\;", 'ask'],
+    ["cd dist && find .. -name settings.json -exec mv {} {}.bak \\;", 'ask'],
+    ["find .claude -name settings.json -exec mv {} {}.bak \\;", 'ask'],
+    ["find dist -name settings.json -exec mv {} {}.bak \\;", PASS],
+    ["find . -name '*.json' -exec mv {} {}.bak \\;", PASS],
+    ["find . -name '*.md' -exec mv {} {}.bak \\;", PASS],
+    ["find . -type f -exec mv {} {}.bak \\;", PASS],
+    ["find . -name settings.json -exec cat {} \\;", PASS],
+    ["find . -name settings.json", PASS],
+    ["find . -not -name settings.json -exec mv {} {}.bak \\;", PASS],
+]);
 // `robocopy <dir> . /MIR` deletes what the source lacks and overwrites the rest: the guard files under the destination go.
 const MIRRORS: Array<[string, unknown]> = [
     ['robocopy tpl . /MIR', 'ask'],

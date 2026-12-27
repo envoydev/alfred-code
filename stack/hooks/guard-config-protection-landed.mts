@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { reader, zlib } from './guard-config-protection-base.mts';
-import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, COMMAND_SWITCH, DROP_INS_MAX, HERE_WORD, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, ROBOCOPY_LISTS, ROBOCOPY_REMOVES, SCRIPT_DEPTH, WATCHED_NAMES } from './guard-config-protection-constants.mts';
+import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, COMMAND_SWITCH, DROP_INS_MAX, FIND_EXEC, FIND_PROTECTED, HERE_WORD, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, ROBOCOPY_LISTS, ROBOCOPY_REMOVES, SCRIPT_DEPTH, WATCHED_NAMES } from './guard-config-protection-constants.mts';
 import { archiveBytes, endsOff, entryKey, foldCase, folderNumbers, real, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import { NOTHING_OFF, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
@@ -139,6 +139,34 @@ export function robocopyMirror(command: string, cwd: string, depth = 0): Hit | n
     for (const l of landedAt(path.resolve(at || cwd, norm(dest)), null, { any: true, recursive: true })) {
       const hit = judgeLanded(l, { how: 'a robocopy mirror' });
       if (hit) return hit;
+    }
+  }
+  return null;
+}
+// `find . -name settings.json -exec mv {} {}.bak \;` renames every protected file of that name: the pattern is the file,
+// and no path in the text names it. Read where the pattern is a protected name itself (a leading `*` aside) and a start
+// folder is the project root, a folder above it, or a config folder; a broader pattern (`*.json`) stays unread.
+export function findRename(command: string, cwd: string): Hit | null {
+  if (!/\bfind\b/.test(command)) return null;
+  const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
+  const cds = reader().scanShell(command, { cwd, landing: true }).cds;
+  const root = foldCase(real(guardConfigProtectionState.ROOT));
+  for (const call of reader().commandWords(command)) {
+    if (call.name !== 'find') continue;
+    const words = call.argv;
+    const renames = words.some((w, i) => FIND_EXEC.test(w) && (/(?:^|\/)mv$/.test(words[i + 1] || '') || (words[i + 1] === 'git' && words[i + 2] === 'mv')));
+    const named = words.find((w, i) => /^-i?name$/.test(words[i - 1] || '') && !/^(?:!|-not)$/.test(words[i - 2] || '') && FIND_PROTECTED.has(w.replace(/^\*/, '').toLowerCase()));
+    if (!renames || !named) continue;
+    const at = reader().anchorAt(cds, call.at, cwd, norm);
+    const first = words.findIndex((w) => /^(?:-(?![HLP]$)|!|\()/.test(w));
+    for (const start of words.slice(0, first < 0 ? words.length : first).filter((w) => !/^-[HLP]$/.test(w))) {
+      const spelled = start.replace(HERE_WORD, '.');
+      if (/[$`]/.test(spelled) || (at === null && !path.isAbsolute(spelled))) continue;
+      const abs = foldCase(real(path.resolve(at || cwd, norm(spelled))));
+      const isConfig = abs.split('/').some((part) => part === CLAUDE_DIR || part === '.alfred');
+      if (abs !== root && under(abs, root) === null && !(isConfig && under(root, abs) !== null)) continue;
+      const shown = named.replace(/^\*/, '');
+      return { abs: path.join(abs, shown), shown, added: [], twins: [], all: false, unread: 'a find rename, which takes every file of that name' };
     }
   }
   return null;
