@@ -36,12 +36,20 @@ export const QUOTED_WORD = /^(?:'[^']*'|"[^"]*")$/;
 // A word `echo` prints as it stands: no glob, variable, redirect or substitution in it.
 export const PLAIN_TEXT = /^[^*?[\]{}()$`<>\\'"~]+$/;
 // A step back up from a folder the command named (namedFolders). Text that can skip, repeat or nest a command, `${L}` apart:
-export const BLOCK_SYNTAX = /(?:^|[\s;&|])(?:if|then|else|for|while|until|do|done|case|esac|function|select|trap)(?=$|[\s;&|])|[(){}`]/;
+export const BLOCK_WORDS = /(?:^|[\s;&|(])(?:if|then|else|for|while|until|do|done|case|esac|function|select|trap)(?=$|[\s;&|)])/;
+export const SUBSTITUTION = /[$<>]\(|`/;
+export const QUOTED_SPANS = /\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"/g;
+// a relative folder written out, for a `cd` from a folder that is known
+export const PLAIN_DIR = /^(?![-~/])[\w./-]+$/;
 export const BRACED_NAME = /\$\{[A-Za-z_]\w*\}/g;
 // the verbs that set a variable or move the shell where this reading does not see it
 export const UNSEEN_VERBS = new Set(['.', 'source', 'eval', 'unset', 'read', 'mapfile', 'readarray', 'getopts', 'popd', 'pushd']);
-// what may stand after the named `cd`: verbs that only read, their input redirects, /dev/null and fd copies
+// in a script with no writes handed in, all that may stand after the named `cd`: verbs that only read, their input redirects, /dev/null and fd copies
 export const READING_VERBS = new Set(['cd', 'ls', 'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'wc', 'stat', 'diff', 'cmp', 'cut', 'tr', 'echo', 'printf', 'pwd', 'true', ':', 'test', '[']);
+// a `..` segment anywhere in a word, and the flag a path may be attached to (`-C..`, `--work-tree=../x`)
+export const CLIMBS = /(?:^|[\\/\s=;'"]|^-\w)\.\.(?:$|[\\/\s;'"])/;
+export const LEADING_FLAG = /^(?:--?[\w-]+=|-[A-Za-z](?=\.))/;
+export const FED_VERBS = new Set(['xargs', 'parallel']);
 export const INPUT_REDIRECT = /^<(?!>)/;
 export const FD_WORD = /^[12-]$/;
 export const NO_LINE_END = /[&|\\]$/;
@@ -51,7 +59,7 @@ export const PWD_WORD = /^("?)\$(?:PWD|\{PWD\})\1$/;
 export const LITERAL_VALUE = /^(?:'([^']*)'|"((?:[^"$`\\]|\\(?![$`"\\\n]))*)"|([^\s$`'"\\*?[\]{}~;&|<>()]+))$/;
 export const ABSOLUTE_VALUE = /^(?:\/|[A-Za-z]:[\\/])/;
 // `cd "$L/sub"`, `cd $L/sub`, `cd "${L}/sub"`: the quote, the name and the literal rest
-export const CD_NAMED = /^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})(\/[^"'$`\\*?[\]{}\s]*|\/[^"$`\\*?[\]{}]*(?="))\1$/;
+export const CD_NAMED = /^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})((?:\/[^"'$`\\*?[\]{}\s]*|\/[^"$`\\*?[\]{}]*(?="))?)\1$/;
 // what an unquoted expansion would split or glob
 export const SPLITS = /[\s*?[\]]/;
 // `${name=word}` and `${name:=word}`, which give the name a value.
