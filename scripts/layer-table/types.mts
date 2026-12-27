@@ -52,6 +52,7 @@ export interface Row
   toolUseID?: string;
   attachment?: { toolUseID?: string; blockingError?: unknown };
   blockingError?: unknown;
+  toolUseResult?: { answers?: Record<string, unknown> } | string;
 }
 // A walk step: a tool_use block, or a typed reply where the user typed one.
 interface TypedReply

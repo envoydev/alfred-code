@@ -5,7 +5,7 @@ import type { Walk } from './types.mts';
 import { answeredAsk } from './walk.mts';
 
 // `text` is the block's own text, `route` the next step a prompt names, `branch` the row's detail.
-interface Denial
+export interface Denial
 {
   text: string;
   route: string;
