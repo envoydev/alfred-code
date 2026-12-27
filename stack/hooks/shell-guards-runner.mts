@@ -196,6 +196,8 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
                 loaded = await import(pathToFileURL(code).href + '?run=' + (++guardRuns));
                 const older = loaded !== null && 'ran' in loaded && !('LOADED_WHOLE' in loaded);
                 if (ENDS_AT_LOAD.has(guardOf(file)) || (source.includes('.LOADED_WHOLE') && !older && loaded?.LOADED_WHOLE !== true)) loaded = null;
+                // an entry that asks for `ran` itself (the credential guard's) takes a command without it for unloaded here too
+                if (loaded && source.includes("'ran' in module.exports") && !('ran' in loaded)) loaded = null;
             }
             catch (importError)
             {
