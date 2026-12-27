@@ -32,15 +32,14 @@ function carried(pattern: string, at: string): string | null
 }
 
 // One segment of a pattern as a test of one folder name. A glob that does not compile matches every name, so its rule
-// is judged as reaching further rather than less far.
+// is judged as reaching further rather than less far. Braces are plain text, as Claude Code 2.1.358 reads them.
 function segmentTest(segment: string, flags: string): (name: string) => boolean
 {
-    const source = segment.replace(/\*|\?|\[[!^]?([^\]]*)\]|\{([^{}]*)\}|[.+^$()|[\]{}\\]/g, (found: string, set?: string, choice?: string) =>
+    const source = segment.replace(/\*|\?|\[[!^]?([^\]]*)\]|[.+^$()|[\]{}\\]/g, (found: string, set?: string) =>
     {
         if (found === '*') return '[^/]*';
         if (found === '?') return '[^/]';
         if (set !== undefined) return `[${/^\[[!^]/.test(found) ? '^' : ''}${set}]`;
-        if (choice !== undefined) return `(?:${choice.split(',').map((one) => one.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('|')})`;
         return `\\${found}`;
     });
     try { const re = new RegExp(`^${source}$`, flags); return (name) => re.test(name); }
@@ -58,9 +57,10 @@ function matches(pattern: string[], names: string[], flags: string): boolean
 }
 
 // What a carried pattern does to the child's own folder. `covers`: it takes the folder whole - it matches the folder, one
-// above it, or everything in one of those. `inside`: every path it names lies under the folder. `reaches`: a path spelled
-// from above that can match both under the folder and elsewhere. `apart`: it leaves the folder alone, or its `**` starts
-// at or above the folder, so it names a kind of file and not the child.
+// above it, or everything in one of those. `inside`: every path it names lies under the folder, which the pattern spells
+// name for name in the same letter case, no name holding a glob character. `reaches`: a path spelled from above that can
+// match both under the folder and elsewhere, or the folder in another letter case where case is ignored. `apart`: it
+// leaves the folder alone, or its `**` starts at or above the folder, so it names a kind of file and not the child.
 function ownFolder(mapped: string, place: ReadPlace): 'covers' | 'inside' | 'reaches' | 'apart'
 {
     const flags = place.platform === 'linux' ? '' : 'i';
@@ -71,7 +71,9 @@ function ownFolder(mapped: string, place: ReadPlace): 'covers' | 'inside' | 'rea
     const last = pattern.at(-1);
     const forms = last === '*' || last === '**' ? [pattern, pattern.slice(0, -1)] : [pattern];
     if (forms.some((form) => onPath.some((names) => matches(form, names, flags)))) return 'covers';
-    if (child.every((name, i) => same(pattern[i] ?? '', name))) return 'inside';
+    // A name with `*`, `?` or `[` reads as a glob, so equal text does not say the pattern names that folder alone.
+    if (child.every((name, i) => same(pattern[i] ?? '', name) && !/[*?[]/.test(name)))
+        return child.every((name, i) => pattern[i] === name) ? 'inside' : 'reaches';
     const deep = pattern.indexOf('**');
     if (deep >= 0 && deep <= child.length && pattern.slice(0, deep).every((segment, i) => same(segment, child[i] ?? ''))) return 'apart';
     const touches = child.every((name, i) => (deep >= 0 && i >= deep) || segmentTest(pattern[i] ?? '', flags)(name));

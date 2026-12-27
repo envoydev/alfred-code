@@ -27,12 +27,14 @@ function writeSettings(folder: string, files: Files): void
         else fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
     }
 }
-function accessOf(files: Files = {}, { env = {} as Record<string, string>, child = 'api', mid = {} as Files } = {})
+// `link`: a symbolic link of that name in `<work>`, leading to `<work>`.
+function accessOf(files: Files = {}, { env = {} as Record<string, string>, child = 'api', mid = {} as Files, link = '' } = {})
 {
     const work = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'ws-rules-')));
     try
     {
         const ws = path.join(work, 'ws');
+        if (link) fs.symlinkSync(work, path.join(work, link));
         fs.mkdirSync(path.join(ws, child), { recursive: true });
         writeSettings(ws, files);
         if (Object.keys(mid).length) writeSettings(path.join(ws, 'mid'), mid);
@@ -313,13 +315,57 @@ test('a deny that lies wholly inside the child\'s folder is not carried, and the
 
 test('no read row where a deny covers the child\'s folder whole or reaches into it from outside', () =>
 {
-    for (const rule of ['api/**', 'api', 'api/', '/api', 'api/*', '/api/**/*', './api', '**/api/**', '//**/ws/**', '/*', '*/private/**', '/a*/x.txt', '/{api,web}/x'])
+    for (const rule of ['api/**', 'api', 'api/', '/api', 'api/*', '/api/**/*', './api', '**/api/**', '//**/ws/**', '/*', '*/private/**', '/a*/x.txt'])
     {
         const { access } = accessOf({ 'settings.json': deny(`Read(${rule})`) });
         assert.deepStrictEqual([access.allow, access.reads], [[], []], rule);
         assert.ok(String(access.why).includes(`Read(${rule})`), `${rule}: ${access.why}`);
         assert.match(String(access.why), /this project's own folder/, rule);
     }
+});
+
+test('a child whose name reads as a class does not hide a deny of the sibling that class matches', () =>
+{
+    const { ws, access } = accessOf({ 'settings.json': deny('Read([ab]/private/**)') }, { child: '[ab]' });
+    assert.deepStrictEqual(access.allow, [allowRow(ws)], access.why);
+    assert.ok(access.reads.includes(`Read(${spelledOf(ws)}/[ab]/private/**)`), access.reads.join('\n'));
+});
+
+test('no read row where the child\'s name reads as a glob that matches itself', POSIX_ONLY, () =>
+{
+    const { access } = accessOf({ 'settings.json': deny('Read(a*b/private/**)') }, { child: 'a*b' });
+    assert.deepStrictEqual([access.allow, access.reads], [[], []]);
+    assert.match(String(access.why), /Read\(a\*b\/private\/\*\*\).*this project's own folder/);
+});
+
+test('a folder above the child whose name reads as a class does not make a top rule an inside one', () =>
+{
+    const { ws, access } = accessOf({ 'settings.json': deny('Read([id]/api/private/**)') }, { child: path.join('[id]', 'api') });
+    assert.deepStrictEqual(access.allow, [allowRow(ws)], access.why);
+    assert.ok(access.reads.includes(`Read(${spelledOf(ws)}/[id]/api/private/**)`), access.reads.join('\n'));
+});
+
+// macOS and Windows compare names with letter case ignored; Linux does not, and there the rule names a sibling.
+test('a deny that spells the child\'s folder in another case leaves no read row where case is ignored', () =>
+{
+    const { ws, access } = accessOf({ 'settings.json': deny('Read(API/private/**)') });
+    if (process.platform === 'linux') { assert.deepStrictEqual(access.allow, [allowRow(ws)], access.why); return; }
+    assert.deepStrictEqual([access.allow, access.reads], [[], []]);
+    assert.match(String(access.why), /Read\(API\/private\/\*\*\).*this project's own folder/);
+});
+
+test('braces are plain text, as Claude Code reads them: the rule is carried and ends nothing', () =>
+{
+    const { ws, access } = accessOf({ 'settings.json': deny('Read({api,web}/private/**)') });
+    assert.deepStrictEqual(access.allow, [allowRow(ws)], access.why);
+    assert.ok(access.reads.includes(`Read(${spelledOf(ws)}/{api,web}/private/**)`), access.reads.join('\n'));
+});
+
+test('a `~/` deny inside the child is left out where the home folder is reached through a link', POSIX_ONLY, () =>
+{
+    const { ws, access } = accessOf({ 'settings.json': deny('Read(~/ws/api/private/**)') }, { env: { HOME: 'h' }, link: 'h' });
+    assert.deepStrictEqual(access.allow, [allowRow(ws)], access.why);
+    assert.deepStrictEqual([...access.reads].sort(), secretRows(spelledOf(ws)).sort());
 });
 
 test('an any-depth deny names a kind of file and is carried', () =>

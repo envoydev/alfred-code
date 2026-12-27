@@ -38,6 +38,13 @@ function folderSettings(dir: string): RootSettings[]
     });
 }
 
+// A folder by its real path, or as given where it cannot be resolved.
+function realFolder(dir: string): string
+{
+    try { return fs.realpathSync.native(dir); }
+    catch { return dir; }
+}
+
 // Every folder above the child that the read row of `top` opens, nearest first: each folder from the child's parent up to
 // `top`, linked or not, and each linked member's real root.
 function foldersAbove(child: string, top: string, members: NonNullable<AccessView['members']>): string[]
@@ -65,7 +72,7 @@ function rootReadRules(project: string, members: NonNullable<AccessView['members
         if (path.parse(real).root === real || kept.some((folder) => isAtOrBelow(key, realKey(folder)))) return none;
         const child = fs.realpathSync.native(project);
         return readRules(real, process.platform, foldersAbove(child, real, members).flatMap(folderSettings),
-            { child, home: env.HOME || os.homedir(), platform: process.platform });
+            { child, home: realFolder(env.HOME || os.homedir()), platform: process.platform });
     }
     catch { return none; }
 }
