@@ -66,6 +66,7 @@ node "$TMP/repo/scripts/typed-selection.js" --for <command> --words "<the words 
 | `orphan:` | it stays; the close names it and the reason |
 | `takes:` | `uninstall` alone: it goes with the drop |
 | `out:` | an answer took it out of the line - name it in the close |
+| `still out:` / `still in:` | `init` alone: an earlier answer moved it for an item a later one took out - name it in the close |
 | `flags:` | `update` alone: the installer call's `--add` and `--drop` words |
 | `ask <kind>:` | put that kind's question below |
 | `settled: none` | nothing of the line is left - the command says how it goes on |

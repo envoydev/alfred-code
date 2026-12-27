@@ -218,13 +218,22 @@ export function resolve(input: ResolveInput): Resolved
     const home = (row: Row, text: string): string => (inherited && holds(inherited, row) ? ` - ${text}` : '');
     const asks = KINDS.flatMap((kind) => open[kind].map((row) => `ask ${kind}: ${said(row)} - ${row.why}`));
     const takes = (row: Placed): string => `takes: ${said(row)} - ${needing.get(said(row))?.by.map((d) => `requires ${said(d)}`).join(', ') ?? 'agreed'}`;
+    // init's picks are written between the calls, so a row an earlier answer moved for an item a later one took out stays where it went.
+    const gave = init && second && asks.length === 0 ? names.line.filter((r) => word(memory.out, r)) : [];
+    const forGone = (row: Row, verb: Placed['verb']): boolean => gave.some((g) => g.verb === verb && (verb === 'drop' ? reaching(graph, [row], g).length > 0 : reaching(graph, [g], row).length > 0));
+    const stillOut = memory.agreed.filter((r) => r.verb === 'drop' && !holds(base, r) && forGone(r, 'drop') && !gone.some((d) => reaching(graph, [r], d).length > 0));
+    const stillIn = memory.agreed.filter((r) => r.verb === 'add' && holds(base, r) && forGone(r, 'add') && reaching(graph, rowsOf(after), r).length === 0);
+    const left = [
+        ...(stillOut.length > 0 ? [`still out: ${stillOut.map(said).join(', ')} - agreed for a drop your answer took out`] : []),
+        ...(stillIn.length > 0 ? [`still in: ${stillIn.map(said).join(', ')} - added for an item your answer took out`] : []),
+    ];
     return {
         lines: [
             ...names.lines, `settled: ${settled.join(', ')}`,
             ...added.map((r) => `add: ${said(r)}${home(r, 'ignored here')}`),
             ...drops.map((r) => `drop: ${said(r)}${home(r, 'from root')}`),
             ...taken.map((r) => (command === 'uninstall' ? takes(r) : `drop: ${said(r)}${home(r, 'from root')}`)),
-            ...still, ...outs, ...orphans.map((o) => `orphan: ${o.category} ${o.name} - ${o.why}`), ...asks, `asks: ${asks.length}`,
+            ...still, ...outs, ...left, ...orphans.map((o) => `orphan: ${o.category} ${o.name} - ${o.why}`), ...asks, `asks: ${asks.length}`,
         ],
         asks: asks.length,
         // Once the files are written they hold what 'Your line' chose, so a later change of the same row is asked about again.

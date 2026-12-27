@@ -121,6 +121,25 @@ test('init: \'The later answer\' keeps the pick and drops the typed row out of t
     const later = run(dir, 'init', 'drop csharp skill', ['--selection', '$D/raw.json', '--agreed', 'clash']);
     assert.strictEqual(later.lines.at(-1), 'asks: 0', later.lines.join('\n'));
     assert.deepStrictEqual([later.sel('raw.json').rules, later.sel('dropped.json').skills], [['csharp-conventions'], []]);
+    // The two agents agreed for that drop alone are still unpicked, and the result says so.
+    assert.deepStrictEqual(starts(later, 'still '), ['still out: agent aspnet-implementer, agent aspnet-verifier - agreed for a drop your answer took out']);
+    assert.deepStrictEqual(starts(run(dir, 'init', 'drop csharp skill', ['--selection', '$D/raw.json']), 'still '), starts(later, 'still '), 'and each later call');
+});
+
+test('init: a needed row added for an item the later answer takes out stays picked, and the result says so', () =>
+{
+    const dir = folder();
+    // The sqlite skill settles the skills layer, so the need of the typed agent is asked there.
+    const words = 'add sqlite skill wpf-verifier agent';
+    const first = run(dir, 'init', words);
+    assert.ok(first.lines.includes('ask needs: skill dotnet-wpf - agent wpf-verifier'), first.lines.join('|'));
+    const raw = run(dir, 'init', words, ['--agreed', 'needs']).sel('raw.json');
+    fs.writeFileSync(path.join(dir, 'raw.json'), JSON.stringify({ ...raw, agents: (raw.agents ?? []).filter((a) => a !== 'wpf-verifier') }));
+    const clash = run(dir, 'init', words, ['--selection', '$D/raw.json']);
+    assert.ok(starts(clash, 'ask clash: ').length === 1 && starts(clash, 'still ').length === 0, clash.lines.join('|'));
+    const later = run(dir, 'init', words, ['--selection', '$D/raw.json', '--agreed', 'clash']);
+    assert.ok(later.sel('raw.json').skills?.includes('dotnet-wpf'));
+    assert.deepStrictEqual(starts(later, 'still '), ['still in: skill dotnet-wpf - added for an item your answer took out']);
 });
 
 test('init in a child: a parent row the line drops goes to ignores.txt and to no selection', () =>

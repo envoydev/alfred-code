@@ -42,6 +42,11 @@ test('a parent that cannot be read: one text for every command, a drop stops and
         assert.ok(flat(body(file)).includes('\'A parent that cannot be read\' in `typed-change.md`'), file);
 });
 
+test('the line that names what an earlier answer left behind is in the table of printed lines', () =>
+{
+    assert.ok(change.includes('| `still out:` / `still in:` | `init` alone: an earlier answer moved it for an item a later one took out - name it in the close |'));
+});
+
 test('the parent of a joined child is read in three calls, for the commands that have not read it', () =>
 {
     const at = change.indexOf('## The parent of a joined child - `update` and `validate`');
