@@ -1456,7 +1456,7 @@ test('group D wording: the no-repo root, the scope, git hygiene, nothing to offe
     assert.ok(place.includes("- 'Rename to <other>' - git mv at the root, in .claude/ and in each part that holds one, so history follows; a file already named <other> is never overwritten"), 'F20');
     assert.ok(!place.includes('(web/<have>)'), 'F20 example path gone');
     const configure = ref('commands/configure.md');
-    assert.ok(configure.includes("grep -E '^(workspace: parent |role: )'"), 'F23 step 1');
+    assert.ok(configure.includes("grep -E '^(workspace: parent |role: |!!)'"), 'F23 step 1');
     assert.match(flat(configure), /`role:` line matching `root of \(\\d\+\)`/, 'F23 step 1 names the match');
     const note = 'The <n> project(s) below get this change when /alfred-code:update runs here.';
     const close = "'Nothing is pending on this run - these are yours to run when you choose.'";

@@ -1,8 +1,11 @@
 // uninstall with a typed selection: the head, the one confirmation the gate knows, and the two steps of apply-selection.md it reads.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import test from 'node:test';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 import { REMOVE_ASK, REMOVE_PICK } from '../scripts/layer-table/typed-constants.mts';
+import { releaseExport, seedRun, skipWithout } from '../scripts/seed-sandbox.mts';
 import { call, result, runBash, typed } from './layer-table-gate-fixture.mts';
 import { everySend } from './typed-walk-answers-fixture.mts';
 import { approved, body, flat, headOf } from './typed-walk-fixture.mts';
@@ -10,6 +13,8 @@ import { approved, body, flat, headOf } from './typed-walk-fixture.mts';
 const file = body('commands/uninstall.md');
 const section = file.slice(file.indexOf('## A line with items'), file.indexOf('## 2. Confirm once'));
 const text = flat(section);
+/** The `grep -E` of the read-back call: the installer prints a rename under its own `==> ` head. */
+const RENAMED = /grep -E '([^']*renamed: )' "\$TMP\/plan\.out"/.exec(section)?.[1] ?? '';
 
 test('uninstall: the head; a line with items never reaches the seed', () =>
 {
@@ -32,10 +37,31 @@ test('the sentences that keep a typed line from doing more than it says', () =>
 
 test('an older install: the items the refresh renames are read, named in the question and in the close', () =>
 {
-    assert.ok(section.includes('2>&1 ; grep -E \'^renamed: \' "$TMP/plan.out" ; node "$TMP/repo/scripts/workspace.js" status'), 'the read-back call reads them');
+    assert.ok(section.includes('2>&1 ; grep -E \'^(==> )?renamed: \' "$TMP/plan.out" ; node "$TMP/repo/scripts/workspace.js" status'), 'the read-back call reads them');
     for (const part of ['A `renamed: <kind> <old> -> <new>` line: the refresh takes `<old>` away and brings `<new>`', 'the question and the close name each pair'])
         assert.ok(text.includes(part), part);
     assert.ok(askBlocks(section)[0]?.question.includes('<; renamed: <old> becomes <new>>'));
+});
+
+// The pattern against what the installer really prints: a v3.10.0 holds a skill a later release renamed.
+test('the pattern of the read-back finds the renamed lines of a real 3.10.0 install', skipWithout('v3.10.0'), () =>
+{
+    const old = releaseExport('v3.10.0') ?? '';
+    const now = path.join(import.meta.dirname, '..');
+    const installer = (dir: string): string => path.join(dir, 'scripts', 'install', 'alfred-code.js');
+    const { outs } = seedRun(['install', 'update'], 'skill markdown-style\nskill mode-output-scorer\n', {
+        plugins: JSON.stringify([{ id: 'alfred-code@envoydev', version: '3.10.0', scope: 'project', enabled: true }]),
+        seed: [installer(old), installer(now)], source: [old, now], args: [['--scope', 'project'], ['--scope', 'project', '--installed-only', '--print-plan']],
+    });
+    const found = spawnSync('grep', ['-E', RENAMED], { input: outs[1], encoding: 'utf8' }).stdout;
+    assert.match(found, /renamed: skill mode-output-scorer -> mode-output-scoring/, outs[1]);
+});
+
+test('the status read of a typed uninstall lets a warning line through', () =>
+{
+    const status = 'node "$TMP/repo/scripts/workspace.js" status --root . > "$TMP/workspace.out" 2>&1 ; grep -E \'^(workspace: parent |!!)\' "$TMP/workspace.out"';
+    assert.ok(section.includes(status) && approved(status));
+    assert.ok(!file.includes('grep \'^workspace: parent \''), 'the whole uninstall reads the status whole, its !! lines with it');
 });
 
 test('a removal adds no need: a blocker of an item that stays is listed, and the run goes on', () =>

@@ -43,6 +43,9 @@ could not be read, so a drop cannot be settled here - nothing was changed' with 
 there is one, and remove `$TMP` as every exit does. With adds alone, go on without `--inherited` and say that the parent's
 rows could not be marked.
 
+A `!!` line that names `.alfred/workspace.json` with no folder before it is this project's own record, not a parent: run the
+call below without `--inherited`. It stops a drop with its own sentence, which names the file.
+
 ## The call
 
 ```bash

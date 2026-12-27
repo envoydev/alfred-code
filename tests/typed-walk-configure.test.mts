@@ -47,6 +47,20 @@ test('the line that names what an earlier answer left behind is in the table of 
     assert.ok(change.includes('| `still out:` / `still in:` | `init` alone: an earlier answer moved it for an item a later one took out - name it in the close |'));
 });
 
+test('this project\'s own record that cannot be parsed is not a parent: the call is made and says so itself', () =>
+{
+    const text = flat(body('references/typed-change.md'));
+    assert.ok(text.includes('A `!!` line that names `.alfred/workspace.json` with no folder before it is this project\'s own record, not a parent: run the call below without `--inherited`. It stops a drop with its own sentence, which names the file'));
+});
+
+test('configure: the status read lets a warning line through,and a line of drops alone runs past a blocker of what stays', () =>
+{
+    const file = body('commands/configure.md');
+    assert.ok(file.includes('grep -E \'^(workspace: parent |role: |!!)\' "$TMP/workspace.out"'));
+    assert.ok(flat(file).includes('Where the line holds drops alone, a `blocker:` line is a need of an item that stays, since a removal adds none: list it with its fix and go on, in place of that step\'s \'Never run past a blocker\'; with an add in the line a blocker still stops the run'));
+    assert.ok(!flat(file).includes('step 10\'s check runs - a blocker still stops the run -'));
+});
+
 test('the parent of a joined child is read in three calls, for the commands that have not read it', () =>
 {
     const at = change.indexOf('## The parent of a joined child - `update` and `validate`');

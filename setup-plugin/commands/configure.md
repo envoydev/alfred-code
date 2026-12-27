@@ -44,7 +44,9 @@ asks by hand to add one skill (2026-12-08).
 - **A dropped plugin and a `- from root` row** go by 'What the installer call does not do' of `typed-change.md`, in place
   of step 11's `claude plugin uninstall` and its ignore call. An added item in `own_copies` goes by its line there too.
 - **The asks the change did not name take their keep option:** step 8 is skipped and step 9 keeps the permission mode;
-  step 10's check runs - a blocker still stops the run - and its pins ask takes 'Keep them'; step 11's place and name
+  step 10's check runs and its pins ask takes 'Keep them'. Where the line holds drops alone, a `blocker:` line is a need of
+  an item that stays, since a removal adds none: list it with its fix and go on, in place of that step's 'Never run past a
+  blocker'; with an add in the line a blocker still stops the run. Step 11's place and name
   asks keep the `answer=` of step 1's lines. On `answer=none`, or with no such line, no flag is passed and the file
   stays where it is. Step 12 is skipped. The git hygiene offer of the post-check is not taken.
 - **The close** names each `add:` and `drop:` row, each ask not put with the option it took, in one line, and that
@@ -138,7 +140,7 @@ comparable banner by banner; the content varies, the skeleton never does.
   `--print-plan` run writes nothing:
 
   ```bash
-  node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only --print-plan --plan-out "$TMP/installed.json" > "$TMP/plan.out" 2>&1 ; node "$TMP/repo/scripts/workspace.js" status --root . > "$TMP/workspace.out" 2>&1 ; grep -E '^(workspace: parent |role: )' "$TMP/workspace.out"
+  node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only --print-plan --plan-out "$TMP/installed.json" > "$TMP/plan.out" 2>&1 ; node "$TMP/repo/scripts/workspace.js" status --root . > "$TMP/workspace.out" 2>&1 ; grep -E '^(workspace: parent |role: |!!)' "$TMP/workspace.out"
   ```
 
   A `role:` line matching `root of (\d+)` means that many projects below - a root or a middle project (the Post-check's

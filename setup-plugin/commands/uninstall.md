@@ -48,7 +48,7 @@ before the question of point 4 is answered.
    ```
 
    ```bash
-   node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only --print-plan --plan-out "$TMP/installed.json" > "$TMP/plan.out" 2>&1 ; grep -E '^renamed: ' "$TMP/plan.out" ; node "$TMP/repo/scripts/workspace.js" status --root . | grep '^workspace: parent '
+   node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only --print-plan --plan-out "$TMP/installed.json" > "$TMP/plan.out" 2>&1 ; grep -E '^(==> )?renamed: ' "$TMP/plan.out" ; node "$TMP/repo/scripts/workspace.js" status --root . > "$TMP/workspace.out" 2>&1 ; grep -E '^(workspace: parent |!!)' "$TMP/workspace.out"
    ```
 
    A `renamed: <kind> <old> -> <new>` line: the refresh takes `<old>` away and brings `<new>`, as on an older install; the
@@ -114,7 +114,7 @@ and prints one line per seed the ledger records (one on almost every install) - 
 AGENTS.md or CLAUDE.md the stack seeded, still exactly as it wrote it), `instructions-seed: <path> edited` (the project's
 own now, kept unasked) - or `instructions-seed: none`. The same call reads the workspace, also writing nothing: append
 `; node "${CLAUDE_PLUGIN_ROOT}/scripts/workspace.js" children --root . ; node "${CLAUDE_PLUGIN_ROOT}/scripts/workspace.js"
-status --root . | grep '^workspace: parent '`. Each `child: <rel><TAB>ok` is a project installed as this one's child, and
+status --root .`. Each `child: <rel><TAB>ok` is a project installed as this one's child, and
 `workspace: parent <rel>` the folder this one is a child of.
 
 Then put ONE AskUserQuestion - the confirmation, and on any `unedited` line the seed question as a second question in the same
