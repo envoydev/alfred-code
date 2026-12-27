@@ -232,7 +232,7 @@ export function valuesOf(file: string, { every = false }: { every?: boolean } = 
   const json = jsonDoc(text, file);
   const open = every && (JSON_CONFIG.test(String(file)) || realOf(file) === realOf(pathMod.join(accountDir(), 'settings.json')));
   const labels = TRANSLATION_PATH.test(String(file));
-  // a list of what is left, never a call per level: a document nested 3,000 deep overflowed the call stack
+  // a list of what is left, never a call per level, so the depth of a document does not matter
   const walk = (from: unknown, name: string, under: string, whole: boolean): void => {
     const left: Array<[unknown, string, string, boolean]> = [[from, name, under, whole]];
     for (let next = left.pop(); next; next = left.pop()) {

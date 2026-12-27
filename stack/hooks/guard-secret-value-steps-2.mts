@@ -148,9 +148,10 @@ export function redactedRun(ctx: SecretValueContext): void {
       parsed = true;
       body = JSON.stringify(walk(doc), null, 2) + '\n';
     } catch {
-      // a document nested past the stack: the text passes below miss what the walk masks by its place, so nothing of it is shown
+      // no view could be built from the parsed document: nothing of it is shown
       if (parsed) {
-        process.stdout.write(`# ${fileArg}: nested too deep - no redacted view is built. Presence of one key: node "${ENTRY_FILE}" --presence "${file}" KEY\n`);
+        // a filtered view's stdout goes through the command's own filter, which would drop the reason
+        (filtered ? process.stderr : process.stdout).write(`# ${fileArg}: nested too deep - no redacted view is built. Presence of one key: node "${ENTRY_FILE}" --presence "${file}" KEY\n`);
         process.exit(0);
       }
       // SG1-F2: a `.json` / `.jsonc` no lenient read parses (a truncated file) - each `"key": "value"` pair's value masked

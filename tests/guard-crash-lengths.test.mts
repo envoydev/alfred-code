@@ -10,8 +10,8 @@ isolateHookSuite({ ownTmp: true });
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const VALUE = 'quiet' + 'value77';
-const LONG = 130000; // past what one call takes as arguments
-const DEEP = 20000; // past what one call per level of nesting reaches
+const LONG = 130000; // a very long list
+const DEEP = 20000; // a very deep document
 const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'long-lists-')));
 const [dir, home] = [path.join(top, 'proj'), path.join(top, 'home')]; // the home beside the project, never in it
 test.after(() => fs.rmSync(top, { recursive: true, force: true }));
@@ -30,7 +30,7 @@ test('a value of a file behind a very long chain of folder steps is still masked
   assert.ok(r.stdout.includes('<set (12 chars)>'), 'the printed value is masked');
 });
 
-test('a delete of plugin code in a nested find script of very many words asks, the guard stood down', () => {
+test('a delete of plugin code in a nested find script of very many words asks', () => {
   const target = put('../home/.claude/plugins/cache/x/a.js', 'x\n');
   for (const words of [2, LONG]) {
     const command = `find . -exec bash -c 'bash -c "rm ${target} ${'a '.repeat(words)}" _ "$1"' _ {} \\;`;
@@ -46,6 +46,13 @@ test('the redacted view of a JSON nested past the stack shows no value', () => {
     assert.ok(!r.stdout.includes(VALUE), `${name}: no value in the view`);
     assert.match(r.stdout, /nested too deep - no redacted view is built/, `${name}: the view says why`);
   }
+});
+
+test('a filtered view that cannot be built says so on stderr, where the filter cannot drop it', () => {
+  const r = run('guard-secret-value.js', null, ['--redacted', put('filtered.json', nested(`"password":"${VALUE}"`)), '--note-to-stderr']);
+  assert.strictEqual(r.status, 0, r.stderr.slice(0, 200));
+  assert.match(r.stderr, /nested too deep - no redacted view is built/, 'the reason is on stderr');
+  assert.strictEqual(r.stdout, '', 'nothing for the filter to read');
 });
 
 test('the masker reads a JSON nested past the stack, after a call and after a failed one', () => {
