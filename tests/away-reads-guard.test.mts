@@ -85,19 +85,23 @@ test('a long command, a thousand stars and a long script are judged in under a s
         matcher: `cd ${w.app}/long; cat ${'*a'.repeat(128)}*a*b`,
         script: `sed '1${' '.repeat(20_000)}z' ${w.app}/a.txt`,
     };
-    // The hook with no judging at all is the floor on a loaded machine.
-    const start = performance.now();
-    call(w, bash(`cat ${w.app}/a.txt`));
-    const floor = performance.now() - start;
+    // Each row is measured against itself with the mode off, so a machine that other work keeps busy slows both.
+    const settings = path.join(w.fx.proj, '.claude', 'settings.local.json');
+    const timed = (command: string, mode: Record<string, string>): { took: number; done: number } =>
+    {
+        fs.writeFileSync(settings, JSON.stringify({ env: mode }));
+        const from = performance.now();
+        const { done } = call(w, bash(command), mode);
+        return { took: performance.now() - from, done };
+    };
     for (const [name, command] of Object.entries(rows))
     {
-        const from = performance.now();
-        const { done } = call(w, bash(command));
-        const took = performance.now() - from;
-        t.diagnostic(`${name}: ${Math.round(took)} ms, a plain read ${Math.round(floor)} ms`);
-        assert.strictEqual(done, 0, name);
-        // A stuck matcher takes minutes; the factor over the floor is room for a machine that other suites keep busy.
-        assert.ok(took < Math.max(1000, floor * 5),`${name}: ${Math.round(took)} ms (a plain read takes ${Math.round(floor)})`);
+        const off = timed(command, { ALFRED_CODE_AUTO_RUN: '0' });
+        const away = timed(command, AWAY);
+        t.diagnostic(`${name}: ${Math.round(away.took)} ms away, ${Math.round(off.took)} ms off`);
+        assert.strictEqual(away.done, 0, name);
+        // A stuck matcher takes minutes, so twice the time and half a second is room enough.
+        assert.ok(away.took < off.took * 2 + 500, `${name}: ${Math.round(away.took)} ms away against ${Math.round(off.took)} ms off`);
     }
 })());
 
