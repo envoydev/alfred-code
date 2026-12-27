@@ -1430,7 +1430,14 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     session, never a setting such as 'Offer a fresh session') closing with no non-empty fence is held once, `resume-block` -
     and so is a close POINTING at a resume block above (`RESUME_ABOVE_RE`) with no fence in it or since the typed turn (the
     2026-10-17 usage audit: task-solve's compaction ask promised 'the paste-ready block above', now 'the resume block ends
-    this turn'). Audit
+    this turn'). **The answer
+    stays in view** (every Stop hold, `guard-stop-contract-pending-constants.mts`): the user sees only what the turn ends
+    on, so each hold's text carries one of three sentences - `WHOLE_ANSWER` where the next message ends the turn,
+    `ANSWER_BEFORE_ASK` where the next step is a question to the user (the whole answer as text right before it, in the
+    same message), `ANSWER_AGAIN` where a run goes on - and a parked list added to a hold that already asks drops its
+    own. A seat's holds are exempt. `tests/stop-hold-texts.test.mts` walks every hold site, so a new one fails until it
+    is listed with its sentence or its reason. The blind-approval wait counts the rows of the ask's own message before
+    the read that judges, so a row landing between the two is judged. Audit
     2026-10-10 C15 widened both halves from measured misses, each replayed over the bundles' turn-ending closes: the
     offer shapes ('Say 'commit' when ...', 'I can X if you want', 'If you want ..., I can', 'I can X next, or',
     'My recommendation is to ... Otherwise'), `pushed` as done, a 'Not run:' label, 'never ran', 'still open', an open
@@ -2181,8 +2188,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     every project while no project had the check on (hooks review 2026-10-16); git also sees a shell `sed -i` the
     old list never did. Outside a git work tree, or with no marker and no readable start, nothing is this turn's. Then
     it runs ONE scoped check per nearest root (a solution `tsconfig.json`, `"files": []` with references, stands for the configs it names beside it, but for one that references another project itself) - the project's own `tsc --noEmit -p` for TypeScript, `dotnet build --no-restore
-    -v q` for C# - and hands the first 20 error lines back as a block, once per turn (its own continuation Stop
-    passes). A missing compiler or a timeout is a pass, and so is a C# project never restored (every error line
+    -v q` for C# - and hands the first 20 error lines back as a block, ending on `WHOLE_ANSWER`, once per turn (its own
+    continuation Stop passes). A missing compiler or a timeout is a pass, and so is a C# project never restored (every error line
     `NETSDK1004`, which `--no-restore` cannot get past) or a TypeScript project that references one never built (`TS6305`), each written as one `mode: probe` row (audit 2026-10-08). It starts
     no process of its own (the user's ruling of 2026-10-16: a node start every Stop, in every project, to read a switch
     that is off): `history-session.js`'s Stop runs its `stopCheck` in-process with the check's OWN gates (`HOOKS_OFF`,

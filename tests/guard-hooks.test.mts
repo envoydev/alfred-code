@@ -344,7 +344,7 @@ test('swap 1 rotate: an exposure the secret guard asked about is consented, any 
   const ledger = path.join(root, '.alfred', 'statistics', 'hook-blocks', 's1.jsonl');
   const rows = (...list: Row[]) => { fs.mkdirSync(path.dirname(ledger), { recursive: true }); fs.writeFileSync(ledger, list.map((r) => JSON.stringify(r) + '\n').join('')); };
   const askRow = (id: string, over: Row = {}) => ({ ts: new Date().toISOString(), hook: 'guard-secret-value.js', tool: 'Read', mode: 'ask', tool_use_id: id, reason: 'ask: read', ...over });
-  const asksRotation = (why: string) => { const r = stop(); assert.equal(r.status, 2, why); assert.match(r.stderr, /Rotate it now/); };
+  const asksRotation = (why: string) => { const r = stop(); assert.equal(r.status, 2, why); assert.match(r.stderr, /Rotate it now/); assert.match(r.stderr, /Put your whole last answer again as text right before the question/); assert.ok(r.stderr.length <= 900, `${r.stderr.length} characters`); };
   asksRotation('a shape in a tool result, no ledger');
   rows(askRow('toolu_other'));
   asksRotation('an ask row for another call');

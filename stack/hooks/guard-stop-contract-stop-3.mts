@@ -10,6 +10,7 @@ import { insideGitWorkTree } from './guard-stop-contract-machine.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { GIT_PUSH_RE, GIT_STATE_RE, MEASURED_RE } from './guard-stop-contract-auto-ask-constants.mts';
 import { AUTO_CONTINUE_CAP } from './guard-stop-contract-credentials-constants.mts';
+import { WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
 import { askedExposure, rotateAskAnswered, secretExposure, secretInSession } from './guard-stop-contract-exposure.mts';
 import { isRunStamp, typedStopSinceStamp } from './guard-stop-contract-prompts.mts';
 import { claimMarker, lastBlockCtx, logDir, projectRoot, sessionName } from './guard-stop-contract-state.mts';
@@ -40,7 +41,8 @@ export function scoringStopText(ctx: StopContractContext): string {
     if (userCommandHandoff(ctx, text) || liveBackgroundWork(ctx) === true) return hold;
     const nth = countAutoContinue(ctx, stamp.session, fs.statSync(marker).mtimeMs);
     if (nth >= AUTO_CONTINUE_CAP) { autoCapRow(ctx, nth, marker); return hold; }
-    return `${hold}\n${autoContinueText(ctx, marker)}`;
+    // the run's half ends on the request for the answer: once is enough
+    return `${hold.replace(`\n${WHOLE_ANSWER}\n`, '\n')}\n${autoContinueText(ctx, marker)}`;
   } catch { return hold; }
 }
 
