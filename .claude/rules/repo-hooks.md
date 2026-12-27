@@ -482,7 +482,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   command on either - 44 aborted scans in one session; in `auto` permission mode a call with
   `dangerouslyDisableSandbox` cannot be changed: the session's first is denied at every guard level and the command
   given back quoted, later ones run as written); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
-  `tail -f` / `-F` / `--follow` - and on the PowerShell tool a `while` / `do` loop that runs `Start-Sleep` or a
+  `tail -f` / `-F` / `--follow`, unless the command puts that group, loop, `nohup`, shell or tail behind a `&` with no
+  later `wait` or `fg` (`backgroundJobs`) - and on the PowerShell tool a `while` / `do` loop that runs `Start-Sleep` or a
   `Get-Content -Wait`, read with its strings and comments blanked, a sleep counted between the loop's own brackets alone, and no bound (hooks audit 2026-11-29 B13-RG1) - is
   blocked, naming `run_in_background` and the Monitor tool (a `while read` loop, a
   background run and `timeout`s that SUM to 120s or less pass - one `timeout 60` per poll in an unbounded loop summed to

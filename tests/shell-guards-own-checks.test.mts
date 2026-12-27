@@ -156,6 +156,30 @@ test('a body the parse reads counts: fed to a shell, unquoted, or written to a f
   for (const command of [note("bash <<'EOF'", 300_000), note('cat > notes.md <<EOF', 300_000), note("cat <<'EOF' | sh", 300_000), note("cat > b.sh <<'EOF'", 300_000, '\nsh b.sh')])
     assert.match(own(dir, command).text, TOO_LONG, command.slice(0, 40));
 });
+test('a loop the command itself puts in the background is no foreground wait', () => {
+  const dir = project('poll-');
+  for (const command of [
+    'while true; do date >> t.log; sleep 2; done &',
+    'until test -f f; do sleep 2; done > w.log 2>&1 &\necho started',
+    '(until grep -q READY run.log; do sleep 5; done; echo ok) &',
+    '{ while true; do sleep 5; done; } >/dev/null 2>&1 &',
+    'nohup sh -c "while true; do date; sleep 2; done" > "w.log" 2>&1 &',
+    'tail -f run.log > copy.log &',
+  ]) assert.equal(own(dir, command).verdict, 0, command);
+  for (const command of [
+    'while true; do sleep 2; done & wait',
+    '(until test -f f; do sleep 2; done) &\nwait $!',
+    'nohup sh -c "while true; do sleep 2; done" &\nfg',
+    'while true; do sleep 2; done && echo ok',
+    'until test -f f; do sleep 2; done; sleep 1 &',
+    'while true; do sleep 5 & wait; done',
+    '(sleep 1 &); until test -f f; do sleep 2; done',
+    'until test -f f; do sleep 2; done |& cat',
+    'until test -f f; do sleep 2; done &> w.log',
+    'until test -f f; do sleep 2; done 2>&1',
+    'echo "x ) &"; until test -f f; do sleep 2; done',
+  ]) assert.equal(own(dir, command).verdict, 'ask', command);
+});
 test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is blocked, naming the background routes', () => {
   const dir = project('poll-');
   const r = own(dir, 'until grep -q READY run.log; do sleep 5; done');

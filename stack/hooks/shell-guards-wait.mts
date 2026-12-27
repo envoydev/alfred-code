@@ -1,6 +1,6 @@
 // shell-guards-wait.mts - the foreground waits the dispatcher blocks: the poll loop of a shell and the PowerShell sleep and follow loops.
 // A part of the dispatcher shell-guards-command.mts: it keeps no state and does no work at load.
-import { DO_WORD, DONE_WORD, LOOP_KEYWORD, PS_COMMENT_AT, PS_FOLLOW, PS_TOKEN, READ_LOOP, SLEEP_WORD } from './shell-guards-wait-constants.mts';
+import { BACKGROUND_AMP, BACKGROUND_SIMPLE, DO_WORD, DONE_WORD, LOOP_KEYWORD, LOOP_TOKEN, PS_COMMENT_AT, PS_FOLLOW, PS_TOKEN, READ_LOOP, REJOIN_WORD, SLEEP_WORD, TRAILING_REDIRECT } from './shell-guards-wait-constants.mts';
 import { LOOP_MAX_CHARS } from './shell-guards-constants.mts';
 
 // ---- the poll loop ------------------------------------------------------------------------------
@@ -29,6 +29,56 @@ export function pollLoopIn(text: string): boolean
         return after(DONE_WORD, text, sleepEnd) >= 0;
     }
     return false;
+}
+
+// ---- a job the command puts in the background --------------------------------------------------
+// Where the bracket closing at `end` opens; -1 for none.
+function openerOf(code: string, end: number): number
+{
+    const [open, close] = code[end] === ')' ? ['(', ')'] : ['{', '}'];
+    for (let i = end, depth = 0; i >= 0; i--)
+    {
+        if (code[i] === close) depth++;
+        else if (code[i] === open && --depth === 0) return i;
+    }
+    return -1;
+}
+// Where the loop whose `done` closes `text` begins; -1 for none.
+function loopStart(text: string): number
+{
+    const tokens = [...text.matchAll(LOOP_TOKEN)].reverse();
+    let depth = 0;
+    let isAtDo = false;
+    for (const token of tokens)
+    {
+        if (isAtDo) { if (token[0] !== 'do' && token[0] !== 'done') return token.index; }
+        else if (token[0] === 'done') depth++;
+        else if (token[0] === 'do' && --depth === 0) isAtDo = true;
+    }
+    return -1;
+}
+// The spans of `code` (quotes blanked) that run behind a `&` and are never waited for again: a group, a loop, or a
+// lone nohup, shell or tail. What stands before them, an `&&` list included, keeps its own reading.
+export function backgroundJobs(code: string): Array<[number, number]>
+{
+    const jobs: Array<[number, number]> = [];
+    for (const amp of code.matchAll(BACKGROUND_AMP))
+    {
+        if (REJOIN_WORD.test(code.slice(amp.index + 1))) continue;
+        let text = code.slice(0, amp.index).trimEnd();
+        while (TRAILING_REDIRECT.test(text)) text = text.replace(TRAILING_REDIRECT, '').trimEnd();
+        const end = text.length - 1;
+        let start = -1;
+        if (text.endsWith(')') || /[;\n&][ \t]*\}$/.test(text)) start = openerOf(text, end);
+        else if (/(?<![\w-])done$/.test(text)) start = loopStart(text);
+        else
+        {
+            const simple = BACKGROUND_SIMPLE.exec(text);
+            if (simple) start = text.length - (simple[1] ?? '').length;
+        }
+        if (start >= 0) jobs.push([start, amp.index]);
+    }
+    return jobs;
 }
 
 // THE POWERSHELL WAIT (hooks audit 2026-11-29 B13-RG1): a foreground PowerShell call holds the turn as a Bash one does, so

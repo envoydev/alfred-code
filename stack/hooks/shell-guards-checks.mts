@@ -11,7 +11,7 @@ import { blockResult, firstLine, ledgerRow } from './shell-guards-merge.mts';
 import { readOnlySeatWrite } from './shell-guards-seat.mts';
 import { sedNote } from './shell-guards-sed.mts';
 import type { GuardResult, Hso, LedgerFields, OwnCall, OwnChecks, Prelude, ReadCommand, ShellWrites, Word } from './shell-guards-types.mts';
-import { pollLoopIn, powershellWait } from './shell-guards-wait.mts';
+import { backgroundJobs, pollLoopIn, powershellWait } from './shell-guards-wait.mts';
 import { bashToolShell, edited, zshEdits } from './shell-guards-zsh.mts';
 const require = createRequire(import.meta.url);
 
@@ -130,21 +130,35 @@ function isBounded(words: Word[]): boolean
     const limits = words.filter((w) => /^g?timeout$/.test(w.name)).map((w) => timeoutSeconds(w.argv));
     return limits.length > 0 && limits.every(Number.isFinite) && limits.reduce((a, b) => a + b, 0) <= WAIT_MAX_S;
 }
-// Whether a command holds the turn until something else happens: a loop that sleeps, a follow (`timeout 280 tail -f` is the same
-// wait), or either in the script a shell is handed.
-function waits({ masked, spans, words }: ReadCommand): boolean
+// The text with each span turned to spaces, its newlines kept, so every index still stands where it did.
+function blanked(text: string, spans: ReadonlyArray<[number, number]>): string
 {
-    if (words.some((w) => w.name === 'tail' && w.argv.some((a) => /^-[A-Za-z0-9]*[fF][A-Za-z0-9]*$|^--follow(?:=|$)/.test(a)))) return true;
-    const chars = masked.split('');
+    const chars = text.split('');
     for (const [a, b] of spans) for (let i = a; i < b && i < chars.length; i++) if (chars[i] !== '\n') chars[i] = ' ';
+    return chars.join('');
+}
+// Whether a command holds the turn until something else happens: a loop that sleeps, a follow (`timeout 280 tail -f` is the same
+// wait), or either in the script a shell is handed. A job the command puts in the background holds nothing.
+function waits({ command, sw }: OwnCall, read: ReadCommand): boolean
+{
+    let code = blanked(read.masked, read.spans);
+    let { words } = read;
+    const jobs = read.masked.length === command.length ? backgroundJobs(code) : [];
+    if (jobs.length)
+    {
+        code = blanked(code, jobs);
+        try { words = sw.commandWords(blanked(command, jobs)); } catch { /* every word judged */ }
+    }
+    if (words.some((w) => w.name === 'tail' && w.argv.some((a) => /^-[A-Za-z0-9]*[fF][A-Za-z0-9]*$|^--follow(?:=|$)/.test(a)))) return true;
     const scripts = words.filter((w) => /^(?:ba|z|da|k)?sh$/.test(w.name)).map((w) => w.argv[w.argv.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a)) + 1] || '').filter(Boolean);
     // a command past LOOP_MAX_CHARS is not judged for a loop, as before the linear scan
-    return [chars.join(''), ...scripts].some((text) => text.length <= LOOP_MAX_CHARS && pollLoopIn(text));
+    return [code, ...scripts].some((text) => text.length <= LOOP_MAX_CHARS && pollLoopIn(text));
 }
 // -- the poll loop on the Bash tool (a Monitor command IS the background watch) --
-function refuseWait({ payload, tool, input, out, row }: OwnCall, read: ReadCommand): void
+function refuseWait(call: OwnCall, read: ReadCommand): void
 {
-    if (tool !== 'Bash' || input.run_in_background === true || isBounded(read.words) || !waits(read)) return;
+    const { payload, tool, input, out, row } = call;
+    if (tool !== 'Bash' || input.run_in_background === true || isBounded(read.words) || !waits(call, read)) return;
     out.results.push(blockResult(payload, FOREGROUND_WAIT, SELF_FILE, 'route', FOREGROUND_WAIT_ROUTE));
     row(waitRow);
 }
