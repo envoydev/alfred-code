@@ -10,8 +10,9 @@ export type Kind = 'needs' | 'takes' | 'clash';
 /** One typed name; `layer` is the layer word that covers it, null with none. */
 export interface Typed { verb: Verb; name: string; layer: Layer | null }
 export interface Row { layer: Layer; name: string }
-/** A typed name in its layer. */
-export interface Placed extends Row { verb: Verb }
+/** A typed name in its layer. `table` marks init's later answer that is a change the user made in a table. `held` marks an agreed
+ *  row init has written to raw.json, so its absence there is such a change. */
+export interface Placed extends Row { verb: Verb; table?: true; held?: true }
 /** A row an ask is about, the rows it hangs on, and the words its line gives after the dash. */
 export interface Asked extends Placed { by: Placed[]; why: string }
 /** A row a later answer added or dropped, with its line in the accepted file. */
@@ -36,7 +37,7 @@ export interface Memory
     agreed: Placed[];
     /** The typed rows an answer took out of the line. */
     out: Placed[];
-    /** The later rows 'Your line' left out. */
+    /** The later rows 'Your line' left out. A table change stays here only while another ask is open. */
     left: Placed[];
     /** The layers the line settles, once a call ended with no ask open; null before. */
     settled: Layer[] | null;
@@ -75,4 +76,8 @@ export interface Resolved
     drops: Placed[];
     /** The later answers that stand. */
     later: Later[];
+    /** init alone: the typed adds a table took out and 'Your line' puts back. */
+    restored: Row[];
+    /** init alone: the typed adds 'The later answer' gave up for a table change, to take out of raw.json. */
+    removed: Row[];
 }

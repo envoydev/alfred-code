@@ -156,9 +156,10 @@ function answer(argv: string[]): string[]
         {
             // Settled layers hold their marked rows with the line applied; a walked layer holds what its answers picked.
             const parentRow = (row: Row): boolean => inherited !== null && holds(inherited, row);
-            const stand = [...rowsOf(again ?? marks).filter((r) => again !== null || made.settled.includes(r.layer)), ...made.adds]
-                .filter((r) => !within(made.drops, r) && !within(made.memory.left, r) && !parentRow(r));
-            const back = [...made.memory.out, ...made.memory.agreed].filter((r) => !within(made.drops, r));
+            const stand = [...rowsOf(again ?? marks).filter((r) => again !== null || made.settled.includes(r.layer)), ...made.adds, ...made.restored]
+                .filter((r) => !within(made.drops, r) && !within(made.memory.left, r) && !within(made.removed, r) && !parentRow(r));
+            // A typed add that left the line takes no ignore back: the user's table ignored it.
+            const back = [...made.memory.out.filter((r) => r.verb === 'drop'), ...made.memory.agreed, ...made.restored].filter((r) => !within(made.drops, r));
             const ignores = [...ignored.filter((r) => !within(back, r)), ...[...made.drops, ...made.memory.left].filter(parentRow)];
             writeText(beside(FILE.raw), json(selectionOf(stand)));
             writeText(beside(FILE.dropped), json(selectionOf(made.drops)));

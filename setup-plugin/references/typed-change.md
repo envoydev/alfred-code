@@ -129,8 +129,8 @@ No item is named <name>. Which one did you mean?
 - 'Leave it out' - the rest of your line goes on
 ```
 
-'Walk the areas instead': remove `typed.json`, `raw.json`, `dropped.json` and `accepted.txt` from `$TMP`, and go on as a run
-with nothing typed. 'Stop here': remove `$TMP` and end, nothing changed; where it was the marked option, show the command's
+'Walk the areas instead': remove nothing - the script has cleared the files it writes for the walk, and no other step reads
+`typed.json`. Make no further call of it, and go on as a run with nothing typed. 'Stop here': remove `$TMP` and end, nothing changed; where it was the marked option, show the command's
 usage line, `usage: /alfred-code:<command> [add|drop <names> [<layer>] ...]`.
 
 `ask two-layers`:
@@ -165,6 +165,10 @@ Your line and a later answer do not fit: <each pair - the later row and the type
 - 'Your line (Recommended)' - <the later rows> stay as they were
 - 'The later answer' - <the typed rows> are taken out of your line
 ```
+
+Where every `ask clash:` line says `in a table`, 'The later answer (Recommended)' comes first and 'Your line' is not marked:
+the later answer is the user's own pick of that very row. A line that says `which needs it` names two rows: the question
+names both, and 'The later answer' drops both.
 
 ## What the installer call does not do - in all five commands
 
