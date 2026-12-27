@@ -24,7 +24,7 @@ export function readingOf(read: GitRead): Reading
     if (!held) READINGS.set(read, (held = { bindings: new Map(), fillings: new Map(), hidden: null, stands: new Map() }));
     return held;
 }
-function bindingOf(read: GitRead, name: string): Binding
+export function bindingOf(read: GitRead, name: string): Binding
 {
     const { bindings } = readingOf(read);
     let binding = bindings.get(name);

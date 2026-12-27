@@ -1,6 +1,52 @@
 // Where one command ends and the next starts in a text, and the bodies of its command substitutions. It reads the text alone.
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { MESSAGE_SPAN_PREFIX } from './guard-catastrophic-rm-constants.mts';
+import { GH_SPAN_PREFIX, LATER_STEP_RE, MESSAGE_DOC_RE, MESSAGE_SPAN_PREFIX, OPENER_REST_RE, PIPED_SCRIPT, PRINTED_DOC_RE, PRINT_SPAN_PREFIX, SEARCH_SPAN_PREFIX, SENDS_ON_RE, SPAN_PREFIX_MAX } from './guard-catastrophic-rm-constants.mts';
+
+const CUTS = [';', '|', '&', '\n'];
+const holdsCut = (text: string): boolean => CUTS.some((mark) => text.includes(mark));
+// The command with each quoted text nothing runs as x characters (audit 2026-12-25, B14-5): a commit message, a search's
+// pattern, the words `gh` sends, and what echo or printf prints where the whole command sends no output on. A text with no
+// separator in it is no second command and stays.
+export function dataBlanked(text: string): string
+{
+    const spans = reader().quotedSpans(text);
+    const held = spans.filter(([from, to]) => holdsCut(text.slice(from, to)));
+    if (!held.length) return text;
+    const chars = text.split('');
+    for (const [from, to] of spans) chars.fill('x', from, to);
+    const bare = chars.join('');
+    const [feedsShell, sendsOn] = [PIPED_SCRIPT.test(bare), SENDS_ON_RE.test(bare)];
+    const out = text.split('');
+    for (const [from, to] of held)
+    {
+        const near = bare.slice(Math.max(0, from - SPAN_PREFIX_MAX), from);
+        const cut = Math.max(...CUTS.map((mark) => near.lastIndexOf(mark)));
+        if (cut < 0 && from > SPAN_PREFIX_MAX) continue;
+        const before = text.slice(from - near.length + cut + 1, from);
+        if (MESSAGE_SPAN_PREFIX.test(before) || GH_SPAN_PREFIX.test(before)
+            || (!feedsShell && SEARCH_SPAN_PREFIX.test(before)) || (!sendsOn && PRINT_SPAN_PREFIX.test(before))) out.fill('x', from + 1, to - 1);
+    }
+    return out.join('');
+}
+// Whether no step behind a printed heredoc can run its text: the rest of the opener's own command, then each later step.
+function isLeftAlone(text: string, openEnd: number, lineEnd: number, end: number): boolean
+{
+    const [own = '', ...later] = `${text.slice(openEnd, lineEnd)}\n${text.slice(end)}`.split(/[;&|\n]/);
+    return OPENER_REST_RE.test(own) && later.every((step) => LATER_STEP_RE.test(step));
+}
+// The command without what only a person reads (B14-6): the body of a heredoc that is printed, a comment and the texts above.
+export function prose(text: string): string
+{
+    const docs = reader().heredocsOf(text).filter((doc) =>
+    {
+        const before = text.slice(0, doc.index);
+        if (doc.index > SPAN_PREFIX_MAX) return false;
+        return MESSAGE_DOC_RE.test(before) ? !text.slice(doc.openEnd, doc.lineEnd).includes('|') : PRINTED_DOC_RE.test(before) && isLeftAlone(text, doc.openEnd, doc.lineEnd, doc.end);
+    });
+    return dataBlanked(reader().blankComments(docs.length ? reader().blankHeredocs(text, docs) : text));
+}
+// Whether a separator stands inside a quoted text: the cuts then leave halves of it.
+export const cutsQuotes = (text: string): boolean => reader().quotedSpans(text).some(([from, to]) => holdsCut(text.slice(from, to)));
 
 // Split at the shell's separators (`;`, `|`, `&`, `&&`, `||`, a newline), kept at the odd indexes, except the ones inside a commit message: a message saying
 // `a; rm -rf ..` is text, not a second command. Every other separator splits, quoted or not.

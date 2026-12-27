@@ -111,6 +111,68 @@ export const GIT_OPTS: Record<string, GitSpec> = {
     clean: { short: 'e', value: ['exclude'], flags: ['force', 'dry-run', 'quiet', 'interactive'] },
 };
 
+// ---- the words of a discard, as git gets them -------------------------------------------------------------------
+// The verbs whose words can be paths.
+export const PATH_VERBS: ReadonlySet<unknown> = new Set(['checkout', 'restore', 'clean']);
+// gitPlan and readLoss read a word with a `$` as the whole tree.
+export const UNKNOWN_WORD = '$';
+// A word whose every `$` is a character: in single quotes, or behind a backslash.
+export const LITERAL_DOLLAR_RE = /^(?:'[^']*'|"(?:[^"\\$`]|\\\$)*"|(?:[^\\$'"`]|\\\$)*)$/;
+// What git reads in a path as more than a character.
+export const PATHSPEC_SPECIAL_RE = /^:|[*?[\]\\]/;
+export const WHOLE_USE_RE = /^\$(?:\{([A-Za-z_]\w*)(?:\[[@*]\])?\}|([A-Za-z_]\w*))$/;
+export const VAR_NAME_RE = /\$\{?([A-Za-z_]\w*)/g;
+// An array item with a key of its own, or with anything the shell runs or cuts at.
+export const INDEXED_ITEM_RE = /^#|^\[[^\]]*\]=|[()`<>;&|]/;
+export const OWN_FOLDER_RE = /^(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)(?=\/)/;
+export const BRACE_LIST_RE = /^([\s\S]*?)(?<!\$)\{([^{}]*,[^{}]*)\}([\s\S]*)$/;
+export const BRACE_RANGE_RE = /(?<!\$)\{[^{},]*\.\.[^{},]*\}/g;
+export const QUOTED_RE = /\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g;
+// git's own lists of files, by the flags that leave them a plain list. Any other flag leaves the list unread.
+export const GIT_LISTERS: ReadonlyMap<string | null, RegExp> = new Map([
+    ['diff', /^(?:--name-only|-z|--cached|--staged|--relative|--no-renames|--merge-base|--diff-filter=[A-Za-z]+)$/],
+    ['ls-files', /^(?:-[mdocz]+|--modified|--deleted|--others|--cached|--exclude-standard|--full-name)$/],
+]);
+export const GIT_FILE_VERBS: ReadonlySet<string | null> = new Set(['diff', 'ls-files', 'status']);
+export const FILE_LISTERS: ReadonlySet<string> = new Set(['find', 'gfind', 'fd', 'fdfind']);
+// The runners beside xargs and find that put a file name into the command they are given.
+export const CARRIES_FILES: ReadonlySet<string> = new Set(['parallel', 'fd', 'fdfind']);
+// How many characters of names a carrier hands a call are asked about one by one; past it the call is the whole tree.
+export const FED_MAX = 16000;
+export const PRINT_SPLIT_RE = /\s+|\\[nt0]/;
+export const XARGS_HOLE_RE = /^-[0rtpox]*[IJ](.*)$/;
+export const XARGS_VALUE_RE = /^(?:-[0rtpox]*[adELnPs]|--(?:arg-file|delimiter|eof|max-args|max-chars|max-lines|max-procs))$/;
+export const XARGS_FILE_RE = /^(?:-[0rtpox]*a|--arg-file)/;
+// The carriers whose words were read, taken out before LOOPED_RE looks for a loop.
+export const CARRIER_WORDS_RE = /(?<![\w-])xargs(?![\w-])|\s-exec(?:dir)?(?![\w-])/g;
+// The find words that run, print or read something else than the paths it found, those that join tests, and a plain name.
+export const FIND_RUNS_RE = /^-(?:exec(?:dir)?|ok(?:dir)?|f?printf|files0-from|f)$/;
+export const FIND_MIXED: ReadonlySet<string> = new Set(['-o', '-or', '!', '-not', '(', ')', ',']);
+export const FIND_NAME_RE = /^(?=.*\w)[\w.*? +@-]+$/;
+
+// ---- the texts nothing runs --------------------------------------------------------------------------------------
+// The text before a quoted span that a search takes as its pattern (rg's --pre and git grep's -O take a command), and
+// before one that `gh` sends to a pull request, an issue or a release.
+export const SEARCH_SPAN_PREFIX = /^\s*(?:[ef]?grep|rg|git\s+(?:-C\s+\S+\s+)*(?:grep|log))\s(?![\s\S]*(?:--pre|--hostname-bin|--open|-[A-Za-z]*O))[\s\S]*$/;
+export const GH_SPAN_PREFIX = /^\s*gh\s+(?:pr|issue|release)\s[\s\S]*\s(?:--(?:body|title|notes|comment)(?:=|\s+)|-[btnc]\s*)$/;
+export const PRINT_SPAN_PREFIX = /^\s*(?:echo|printf)\s/;
+// What takes a printed text further than the screen: a pipe, a substitution, a redirect but one to /dev/null or a descriptor.
+export const SENDS_ON_RE = /(?<!\|)\|(?!\|)|`|\$\(|<|>(?!&[12](?!\d)|\s*\/dev\/null(?![\w/.-]))/;
+export const SPAN_PREFIX_MAX = 2000;
+// The text before a heredoc that is only printed, to the screen or to a file, with no substitution open before it; and before one that is a message.
+export const PRINTED_DOC_RE = /^(?:[^(`]*[;&|\n])?\s*(?:cat|tee|git\s+commit)\b[^;&|(`\n]*$/;
+export const MESSAGE_DOC_RE = /(?:^|[;&|\n])\s*(?:git\s+(?:commit|tag|merge)|gh\s+(?:pr|issue|release))(?:\s[^;&|(`\n]*)?\s(?:-[A-Za-z]*m|--message|--body|--notes|-[bn])(?:=|\s+)"?\$\(\s*cat\s*$/;
+// A step behind a printed heredoc that surely runs none of its text: any other step may read the file it went to.
+export const LATER_STEP_RE = /^\s*(?:(?:git\s+(?:add|commit|status|diff|log|push)|gh\s+(?:pr|issue|release)|cat|ls|wc)\b[^$`<>(]*)?$/;
+export const OPENER_REST_RE = /^[^$`<(]*$/;
+// PowerShell's block comment.
+export const PS_COMMENT_RE = /<#[\s\S]*?#>/g;
+// A delete that is the segment's own command: `eval rm "a / b"` reads its words twice.
+export const OWN_REMOVE_RE = /^\s*(?:sudo\s+)?(?:\S*\/)?(?:rm|remove-item|ri|del|erase|rd|rmdir)\s/i;
+export const COMPUTED_WORD_RE = /[$<>]\(|`|\$['"]/;
+// One word as written, quotes and all: a quoted or an escaped space ends none.
+export const WHOLE_WORD_RE = /(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\\[\s\S]|\S)+/g;
+
 // The state files that say an operation is in progress, by the verb whose `--abort` ends it.
 export const ABORTS: Record<string, string[]> = { merge: ['MERGE_HEAD'], 'cherry-pick': ['CHERRY_PICK_HEAD'], revert: ['REVERT_HEAD'], rebase: ['rebase-merge', 'rebase-apply'], am: ['rebase-apply'] };
 // How many of a loss's rows the ask lists.

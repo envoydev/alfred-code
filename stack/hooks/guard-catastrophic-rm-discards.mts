@@ -8,28 +8,15 @@ import { reader } from './guard-catastrophic-rm-base.mts';
 import { ABORTS, CD_CHAIN, CD_JOINED,DIFF_AS_READ, LOSS_VERBS, MOVES_RE, OVER_CAP_READS } from './guard-catastrophic-rm-constants.mts';
 import { gitIn, onDisk } from './guard-catastrophic-rm-effects.mts';
 import { gitPlan, readLoss, unreadWhy } from './guard-catastrophic-rm-loss.mts';
-import type { Consent, GitCall, GitRead, Group, Loss, Payload, Plan } from './guard-catastrophic-rm-types.mts';
+import { argvsOf, wordValue } from './guard-catastrophic-rm-path-words.mts';
+import type { Consent, GitCall, GitRead, Group, Loss, Payload, Plan, Refuse } from './guard-catastrophic-rm-types.mts';
 const require = createRequire(import.meta.url);
 
-// What a git that gives no answer means to the caller: a timed-out read ends the call there, any other failure returns.
-type Refuse = (error: unknown) => void;
 const unread = (why: string): Loss => ({ kind: 'tree', rows: [why], named: false });
 const topOf = (gitCwd: string): string | null => { try { return gitIn(gitCwd)(['rev-parse', '--show-toplevel']).trim(); } catch { return null; } };
 
-// A pathspec variable the same command assigned a LITERAL before the call is that literal (hooks review 2026-10-16,
-// sessions 5e550114 and 5e550113: `F=src/big.ts; sed -i ... $F; npm test; git checkout -- $F` was judged as the whole
-// tree and named a dirty file the command never touched). A loop or `read` variable, a `$(...)` value and an unset
-// name stay unknowable - the whole tree.
-export function argvOf(read: GitRead, call: GitCall): string[]
-{
-    return (call.argv || []).map((word: string) => (!/\$/.test(word) || !read.literalAt ? word : word.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m: string, braced: string | undefined, bare: string | undefined) =>
-    {
-        const name = (braced || bare) as string;
-        if (new RegExp(`\\bfor\\s+${name}\\b|\\bread\\b[^;&|\\n]*\\b${name}\\b|\\b${name}\\+=`).test(read.command)) return m;
-        const value = read.literalAt(name, call.at);
-        return value === null || value === '' ? m : value;
-    })));
-}
+// A call's words, each variable the command gave a literal put in (wordValue).
+export const argvOf = (read: GitRead, call: GitCall): string[] => (call.argv || []).map((word) => wordValue(read, word, call.at));
 
 // An abort of an operation really in progress in that repo (its state file is there now), kept by the repo's top level: the
 // reset after it is judged without that operation's rows (readLoss).
@@ -94,9 +81,12 @@ function overCapLosses(read: GitRead, calls: GitCall[], shellDir: string, refuse
     {
         const gitCwd = read.callDir(call);
         readOnce(wholeTree, gitCwd);
-        let own: Plan | null = null;
-        try { own = gitPlan(call.sub as string, argvOf(read, call), () => false); } catch { /* no plan of its own: the whole tree stands */ }
-        if (own && own.kind !== 'tree') readOnce(own, gitCwd);
+        for (const argv of argvsOf(read, call, null).argvs)
+        {
+            let own: Plan | null = null;
+            try { own = gitPlan(call.sub as string, argv, () => false); } catch { /* no plan of its own: the whole tree stands */ }
+            if (own && own.kind !== 'tree') readOnce(own, gitCwd);
+        }
     }
     // Text the reader could not read (an alias git cannot answer, a subcommand xargs supplies, text past the scan budget
     // that names git) is judged as a whole-tree discard where the shell runs, as the scan budget promises
@@ -105,13 +95,15 @@ function overCapLosses(read: GitRead, calls: GitCall[], shellDir: string, refuse
     return losses;
 }
 
-// What the command's git calls lose. `whole`: every destructive call was read within the scan budget.
-export function readDiscards(read: GitRead, shellDir: string, refuse: Refuse): { losses: Loss[], whole: boolean }
+// What the command's git calls lose. `whole`: every destructive call was read within the scan budget. `listed`: something
+// carries one of them, and each word it hands over was read.
+export function readDiscards(read: GitRead, shellDir: string, refuse: Refuse): { losses: Loss[], whole: boolean, listed: boolean }
 {
     const losses: Loss[] = [];
     const budget = reader().newRun().budget;
     const overCap: GitCall[] = [];
     const aborted: Set<string | null> = new Set();
+    let listed = false;
     for (const call of read.calls)
     {
         const verb = call.sub;
@@ -119,16 +111,20 @@ export function readDiscards(read: GitRead, shellDir: string, refuse: Refuse): {
         if (states && (call.argv || []).includes('--abort')) { noteAbort(states, read.callDir(call), aborted); continue; }
         if (!verb || !LOSS_VERBS.has(verb)) continue; // `git add`, `git status`, `git log`: nothing to lose, no git spawned
         if (!budget.judge()) { overCap.push(call); continue; }
-        const argv = argvOf(read, call);
+        const judged = argvsOf(read, call, refuse);
+        listed ||= judged.listed;
         const alone = folderAlone(read, call);
         // `cd nope; git checkout -- .` stays where the shell is when the cd fails; behind `cd x &&` git runs in x or not at
         // all, so a folder an earlier step makes (`git clone u x && cd x && ...`) is not the shell's own
         const moved = read.callDir(call);
-        const gitCwd = !alone && argv.includes('.') && !onDisk(moved) && !CD_JOINED.test(read.command.slice(0, call.at)) ? shellDir : moved;
-        for (const item of lossOfCall(verb, argv, gitCwd, aborted, refuse, alone)) losses.push(item);
+        for (const argv of judged.argvs)
+        {
+            const gitCwd = !alone && argv.includes('.') && !onDisk(moved) && !CD_JOINED.test(read.command.slice(0, call.at)) ? shellDir : moved;
+            for (const item of lossOfCall(verb, argv, gitCwd, aborted, refuse, alone)) losses.push(item);
+        }
     }
     for (const item of overCapLosses(read, overCap, shellDir, refuse)) losses.push(item);
-    return { losses, whole: overCap.length === 0 && read.unreadAt < 0 };
+    return { losses, whole: overCap.length === 0 && read.unreadAt < 0, listed };
 }
 
 // A discard the user's own typed word asked for, or one that loses only this session's own lines, runs unasked

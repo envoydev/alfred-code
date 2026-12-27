@@ -1,10 +1,10 @@
 // The recursive deletes of one command, and the target the ask names: read from the text segment by segment, and from the
 // parsed command with its variables and its own `cd`.
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { LISTERS, LIST_ITEM_RE, OPENING_SENTENCE_END, REMOVE_VERBS, TARGET_NAME_MAX, VALUE_PARAMS } from './guard-catastrophic-rm-constants.mts';
+import { COMPUTED_WORD_RE, LISTERS, LIST_ITEM_RE, OPENING_SENTENCE_END, OWN_REMOVE_RE, REMOVE_VERBS, TARGET_NAME_MAX, VALUE_PARAMS, WHOLE_WORD_RE } from './guard-catastrophic-rm-constants.mts';
 import { findWipes } from './guard-catastrophic-rm-find.mts';
 import { isCatastrophic, isTopLevelDir, targetWipes, wipes } from './guard-catastrophic-rm-paths.mts';
-import { splitOutsideMessages, substitutionBodies } from './guard-catastrophic-rm-spans.mts';
+import { cutsQuotes, splitOutsideMessages, substitutionBodies } from './guard-catastrophic-rm-spans.mts';
 import type { GitRead } from './guard-catastrophic-rm-types.mts';
 
 // A recursive flag: --recursive (GNU takes any prefix of it), a short cluster of rm's own letters containing r/R (-r, -R,
@@ -19,10 +19,11 @@ function hasRecursive(args: string[]): boolean
 
 // A segment's command word and its arguments, past leading env-assignments and benign prefixes, so the
 // verb must be the segment's COMMAND, not an argument to another program (no false positive on
-// `echo rm -rf /` or a commit msg).
-function commandOf(seg: string): { cmd: string, args: string[] }
+// `echo rm -rf /` or a commit msg). `whole`: no cut fell inside a quote, so a delete's quoted text is one word (`rm -rf "a / b"`).
+function commandOf(seg: string, whole: boolean = false): { cmd: string, args: string[] }
 {
-    const tokens = seg.trim().split(/\s+/).filter(Boolean);
+    const written = whole && /["']/.test(seg) && OWN_REMOVE_RE.test(seg) && !COMPUTED_WORD_RE.test(seg) ? seg.match(WHOLE_WORD_RE) : null;
+    const tokens: string[] = written ?? seg.trim().split(/\s+/).filter(Boolean);
     // past a body's keyword, a group's opener, assignments and shell-writes.mts's one wrapper list (it tidies `tokens` in place)
     const i = reader().commandIndex(tokens);
     return { cmd: tokens[i] || '', args: tokens.slice(i + 1) };
@@ -59,9 +60,10 @@ export function isCatastrophicRm(command: string, powershell: boolean = false): 
     // the separators are kept (odd indexes) so a pipe can hand its listing to the remove after it.
     // Best-effort: a target the shell computes falls through to allow.
     const parts = splitOutsideMessages(reader().groupsAsCuts(command)); // a subshell or group's parens are cuts
+    const whole = !cutsQuotes(command);
     for (let k = 0; k < parts.length; k += 2)
     {
-        let { cmd, args } = commandOf(parts[k] as string);
+        let { cmd, args } = commandOf(parts[k] as string, whole);
         let verb = cmd.toLowerCase();
         // `cmd /c <command>` (Git Bash spells it `//c`) runs its command: read it as a wrapper (audit 2026-10-20 H6:
         // `cmd /c rd /s /q C:\` passed). A quoted command line is read as the command.
