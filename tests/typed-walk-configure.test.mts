@@ -25,6 +25,23 @@ test('the five asks open with the words the gate reads, and their options are th
     assert.ok(WALK_INSTEAD.test('Walk the areas instead') && change.includes('\'Walk the areas instead\''));
 });
 
+test('a parent that cannot be read: one text for every command, a drop stops and adds go on', () =>
+{
+    const text = flat(change);
+    for (const part of [
+        '**A parent that cannot be read** - for every command that reads it, `configure` and `uninstall` included.',
+        'a `parent-read:` other than 0', 'a `!!` line of the status call that ends in `is not valid JSON`',
+        'With a `drop` or `remove` in the line, stop: print \'The parent at <rel> could not be read, so a drop cannot be settled here - nothing was changed\' with the last line of `"$TMP/parent.out"`',
+        'With adds alone, go on without `--inherited` and say that the parent\'s rows could not be marked.',
+        'an exit 1 why a file could not be read or why a drop is not settled',
+        'name `/alfred-code:validate` with nothing typed',
+    ]) assert.ok(text.includes(part), part);
+    const status = 'node "$TMP/repo/scripts/workspace.js" status --root . > "$TMP/workspace.out" 2>&1 ; grep -E \'^(workspace: parent |!!)\' "$TMP/workspace.out"';
+    assert.ok(change.includes(`${status}\n`) && approved(status));
+    for (const file of ['commands/configure.md', 'commands/uninstall.md'])
+        assert.ok(flat(body(file)).includes('\'A parent that cannot be read\' in `typed-change.md`'), file);
+});
+
 test('the parent of a joined child is read in three calls, for the commands that have not read it', () =>
 {
     const at = change.indexOf('## The parent of a joined child - `update` and `validate`');

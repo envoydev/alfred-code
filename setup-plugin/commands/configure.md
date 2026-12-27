@@ -146,7 +146,8 @@ comparable banner by banner; the content varies, the skeleton never does.
   "$TMP/repo/scripts/stack-select.js" --inherited-check "$TMP/parent.json" ; echo "parent-read: $?"` with that word as
   `<scope>`. Every `--table` call of the walk adds `--inherited
   "$TMP/parent.json"`, so its rows read `from root` and `ignored` (`references/walk.md`). A `parent-read:` other than 0
-  walks without it and says the inherited rows could not be marked.
+  walks without it and says the inherited rows could not be marked; a typed line goes by 'A parent that cannot be read' in
+  `typed-change.md`.
 
   Then read the two offers this run may ask about, with no compare: `node "$TMP/repo/scripts/update-preflight.js"
   --offers --root .` prints an

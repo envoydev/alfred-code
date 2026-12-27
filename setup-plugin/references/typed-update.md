@@ -28,7 +28,7 @@ say that nothing of the line is left, and go on as a plain refresh.
   printed `asks: 0`.
 - **The installer call** takes the words of that second `flags:` line as printed, in place of the taken offers' own `--add`.
   `flags: none` adds nothing. The flags of `renamed` and `was-off` rows, and of a not taken `parent-held` offer in another
-  layer, stay beside them.
+  layer, stay beside them. A `was-off` row that the line adds passes no `--drop`: the drop would win over your add.
 - **A dropped plugin,** after that call: 'What the installer call does not do' of `typed-change.md`.
 
 The report names each `add:` and `drop:` row and each offer left out.

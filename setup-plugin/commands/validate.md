@@ -146,7 +146,8 @@ say that nothing of the line is left, and go on as with nothing typed. The line 
 
 - **A layer on the `settled:` line** prints its banner and its table as a report, then one line,
   `<its add: and drop: rows> (your request)`: its reconcile ask is not put, and nothing else of that layer is added or
-  removed. The close names its other rows. Every other layer is reconciled as written.
+  removed. A judgment row of such a layer is reported and not offered. The close names its other rows. Every other layer is
+  reconciled as written.
 - **Step 9:** No judgment row undoes the line - neither a drop of an item it adds nor an add of one it drops.
 - **Step 10** adds the later answers under the lines the script wrote, never over them, and then runs the call again with
   `--accepted "$TMP/accepted.txt"`. The second call is always made, whatever was accepted: the guard holds step 10 until

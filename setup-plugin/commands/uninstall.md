@@ -60,7 +60,8 @@ before the question of point 4 is answered.
    ```
 
 3. **The line.** Read `"$TMP/repo/setup-plugin/references/typed-change.md"` with one `cat`, and run its call as `--for uninstall`,
-   in a child with `--inherited "$TMP/parent.json"`. Its `takes:` rows go with the drop and open no question. With `asks: 0` and
+   in a child with `--inherited "$TMP/parent.json"`, by its 'A parent that cannot be read' in `typed-change.md` where point 2's
+   read of the parent failed. Its `takes:` rows go with the drop and open no question. With `asks: 0` and
    no `drop:` line there is nothing to remove: say why, from the `already:` and `locked:` lines, and end. An answer that
    leaves no name ends the run too. Nothing was removed.
 4. **One question.** First the copies that hold the user's own edits:

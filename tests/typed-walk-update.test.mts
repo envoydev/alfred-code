@@ -26,6 +26,22 @@ test('typed-update.md: the first call before the offers, the second one always, 
     assert.ok(!walk.includes('The user names items to add or drop -> that is the sibling'));
 });
 
+test('a was-off row that the line adds passes no drop, and the read-back before the first call writes nothing to the project', () =>
+{
+    const text = flat(body('references/typed-update.md'));
+    assert.ok(text.includes('A `was-off` row that the line adds passes no `--drop`: the drop would win over your add.'));
+    assert.ok(text.includes('The flags of `renamed` and `was-off` rows'));
+    assert.match(body('references/typed-update.md'), /^node "\$TMP\/repo\/scripts\/install\/alfred-code\.js" update [^\n]*--installed-only --print-plan --plan-out "\$TMP\/installed\.json" > "\$TMP\/plan\.out" 2>&1$/m);
+});
+
+test('the lines the script wrote are kept at both places of validate that write them', () =>
+{
+    const text = flat(body('commands/validate.md'));
+    assert.ok(text.includes('adds the later answers under the lines the script wrote, never over them'));
+    assert.ok(text.includes('On a line with items keep the lines the script wrote there, and make the second call of \'A line with items\' now.'));
+    assert.ok(text.includes('A judgment row of such a layer is reported and not offered.'));
+});
+
 test('the run-dir gate runs each call of a typed update with no prompt', () =>
 {
     const call = (more: string): string => `node "$TMP/repo/scripts/typed-selection.js" --for update --words "add sqlite skill"${more} --installed "$TMP/installed.json"`;

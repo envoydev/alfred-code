@@ -22,7 +22,7 @@ work out by hand what a word means, what an item needs or what a drop takes with
 `init`, `configure` and `uninstall` have read it already. Its rows are what `- from root` is marked by:
 
 ```bash
-node "$TMP/repo/scripts/workspace.js" status --root . | grep '^workspace: parent '
+node "$TMP/repo/scripts/workspace.js" status --root . > "$TMP/workspace.out" 2>&1 ; grep -E '^(workspace: parent |!!)' "$TMP/workspace.out"
 ```
 
 On `workspace: parent none` there is no parent: leave `--inherited` out below. On `workspace: parent <rel>` read the parent's
@@ -36,7 +36,12 @@ set, `<scope>` being the word the first of these two calls prints:
 (cd "<rel>" && node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only --print-plan --plan-out "$TMP/parent.json" > "$TMP/parent.out" 2>&1)
 ```
 
-Where one of them fails, go on without `--inherited` and say that the parent's rows could not be marked.
+**A parent that cannot be read** - for every command that reads it, `configure` and `uninstall` included. It is one of: a
+call that fails, a `parent-read:` other than 0, or a `!!` line of the status call that ends in `is not valid JSON`, `<rel>`
+then being the word behind `parent` in that line. With a `drop` or `remove` in the line, stop: print 'The parent at <rel>
+could not be read, so a drop cannot be settled here - nothing was changed' with the last line of `"$TMP/parent.out"`, where
+there is one, and remove `$TMP` as every exit does. With adds alone, go on without `--inherited` and say that the parent's
+rows could not be marked.
 
 ## The call
 
@@ -66,11 +71,12 @@ node "$TMP/repo/scripts/typed-selection.js" --for <command> --words "<the words 
 | `settled: none` | nothing of the line is left - the command says how it goes on |
 | `asks: 0` | the files are written, or the flags printed: go on |
 
-An exit 2 prints the usage line and what was wrong, an exit 1 why a file could not be read. Paste it, remove `$TMP` and end
-the turn. Nothing was written.
+An exit 2 prints what was wrong, with the usage line where the words were, an exit 1 why a file could not be read or why a
+drop is not settled. Paste it, remove `$TMP` and end the turn. Nothing was written.
 
 An added item that the project holds as its own copy - its name in the read-back's `own_copies`, a `kept` line of the install
-log - stays the user's file. Say so in one line, and name `/alfred-code:validate`, which can move it aside.
+log - stays the user's file. Say so in one line, and name `/alfred-code:validate` with nothing typed, which can move it
+aside.
 
 An added `skill habits-dev-time` brings no experience ask: a typed line puts no question beyond the ones below. Where the
 command does not put that ask itself, run this after the installer call:
