@@ -61,7 +61,7 @@ The log holds every author's commits. From here on only the user's commits count
 With no `user.` line, say that git has no name for the user here. Print the authors above the ask, numbered, by name, and ask this alone first, with the header `Dev time`. Never guess one:
 
 ```ask
-Git has no name for you in this repository. Which of the authors above are you? Several go in as free text, by number.
+Git has no name for you in this repository. Which of the listed authors are you? Several go in as free text, by number.
 - 'None of them (Recommended)' - only the uncommitted changes and this session count
 - 'Author 1' - <its count>
 - 'Author 2' - <its count>
@@ -152,7 +152,7 @@ TEXT
 
 ## 3. The four questions - one call, before any analysis
 
-Put all of them in ONE AskUserQuestion call, the first with the header `Dev time`. The first option of each is the marked one. Where the tool takes fewer than four questions, the commit question goes last, in a second call. Only where the tool is absent, ask the same in one plain-text message and wait.
+Put all of them in ONE AskUserQuestion call, the first with the header `Dev time`. The first option of each is the marked one. Where the tool takes fewer than four questions, the commit question goes last, in a second call with the header `Dev time`. Only where the tool is absent, ask the same in one plain-text message and wait.
 
 **No text of the project stands in a question or an option**: no commit subject, branch name, file name or ticket title. An unattended run reads each word of the ask, and one 'merge' or 'delete' in a commit subject leaves the whole ask undone. In the reply above the ask, print one line per ticket: its id and its newest commit or session work. An id whose letters are a word, such as `BILL-8` or `DELETE-7`, goes in as 'Ticket 1', numbered as in those lines.
 
@@ -166,7 +166,7 @@ Which work should the estimate cover? Also possible, as free text: <the scopes n
 - 'Everything done in this session' - this branch alone, with investigation, documents and tickets
 ```
 
-**Tickets**, `multiSelect: true`, the branch's ticket first. More than four found: offer the four with the newest work and name the others in the question's text, by id alone. An option is the id and its count: '4 commits here', or 'work of this session' where it has none. With one ticket or none, leave this question out and say in the scope question which ticket is used, by id.
+**Tickets**, `multiSelect: true`, the branch's ticket first. More than four found: offer the four with the newest work and name the others in the question's text, by id alone. An option is the id and its count: '4 commits here', or 'work of this session' where it has none. With none, leave this question out. With one ticket, leave this question out; the scope question then reads, whole: 'Which work should the estimate cover? Also possible, as free text: <the scopes not listed>. The ticket used is <ticket>.'
 
 ```ask
 Which tickets? Also found, as free text: <the ids of the others found>.
@@ -174,12 +174,12 @@ Which tickets? Also found, as free text: <the ids of the others found>.
 - '<the next ticket>' - <its count>
 ```
 
-**Commit message.** With a clean tree 'No' comes first and is marked; with changes in the tree 'Yes' does.
+**Commit message.** With a clean tree 'No message' comes first and is marked; with changes in the tree 'Write the message' does. The labels stand as written: a bare 'Yes' here would read as the user's word to commit.
 
 ```ask
 Do you need a commit message for this work?
-- 'No (Recommended)' - the tree is clean
-- 'Yes' - plain text, one sentence on each line
+- 'No message (Recommended)' - the tree is clean
+- 'Write the message' - plain text, one sentence on each line
 ```
 
 **The dev-log's estimate.**

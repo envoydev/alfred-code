@@ -182,3 +182,21 @@ test('no prelude part imports a presence reader but from the presence module', (
             .filter((match) => /\b(?:userAway|heardLately|awayNow|unattended|unattendedStrict)\b/.test(match[1] ?? '')).map(() => name));
     assert.deepStrictEqual(found, []);
 });
+
+// ---- a reader that cannot read ----------------------------------------------------------------------------------------------
+test('where the saved word cannot be read, an exported present still counts and an exported away does not', async () =>
+{
+    // the new prelude beside a mode-settings.mts that has no presenceHeld, as a 3.28.0 copy of it has none
+    const dir = fs.mkdtempSync(path.join(TMP, 'old-settings-'));
+    fs.cpSync(HOOKS, dir, { recursive: true });
+    const real = pathToFileURL(path.join(HOOKS, 'mode-settings.mts')).href;
+    const kept = Object.keys(await import(real)).filter((name) => name !== 'presenceHeld' && name !== 'default');
+    fs.writeFileSync(path.join(dir, 'mode-settings.mts'), `export { ${kept.join(', ')} } from ${JSON.stringify(real)};\n`);
+    const old = require(path.join(dir, 'hook-prelude.mts')) as typeof P;
+    for (const [word, want] of [['present', 'present'], ['away', 'clock'], ['', 'clock']] as const)
+    {
+        const root = project(saved(word || undefined));
+        const env = { ...process.env, CLAUDE_PROJECT_DIR: root, [RUN]: '1', [WHO]: word };
+        assert.strictEqual(old.presenceOf(inputOf(root, NEW()), env), want, word || 'none');
+    }
+});

@@ -8,6 +8,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { foreignWords } from '../scripts/hook-test-env.mts';
 import { OWN_FILES_WORDS } from '../stack/hooks/quality-run-constants.mts';
+import { DEV_TIME_ASKS } from '../stack/hooks/guard-stop-contract-auto-ask-constants.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 import { transcript as fixtureTranscript } from './auto-run-fixture.mts';
 import { HOOK, TMP, type Question, type Project, PARK_LEAD, DECIDE, REPEAT, COVERED, project, q, typedRow, toolUse, toolResult, classifierDenial, MINUTE, typedAgo, append, send, decision, reason, answers, rowsOf, kinds, live, parkText, assertParked, COMMIT_WHY, HOLD_TAIL } from './auto-run-asks-fixture.mts';
 
@@ -586,4 +588,133 @@ test('the project ask is parked where the transcript cannot say when the user wa
     const t = typedAgo();
     fs.appendFileSync(t, `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(64 * 1024) }] } })}\n`.repeat(140));
     assert.strictEqual(decision(send(p, 'proj-unread', [q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true)], t)), 'deny');
+});
+
+// ------------------------------------------------------------------ the questions of a time estimate (habits-dev-time)
+const olderBy = (minutes: number): string =>
+{
+    const old = fixtureTranscript(TMP, []);
+    fs.writeFileSync(old, fs.readFileSync(old, 'utf8').trim().split('\n').map((l) => JSON.stringify({ ...JSON.parse(l), timestamp: new Date(Date.now() - minutes * MINUTE).toISOString() })).join('\n') + '\n');
+    return old;
+};
+const SKIP = 'Skip - do not ask again (Recommended)';
+const timeAsk = (header: string): Question[] => (header.startsWith('Dev')
+    ? [q('Which work should the estimate cover?', ['Current changes (Recommended)', 'Whole story'], false, 'd', header),
+        q('Which tickets?', ['ABC-101 (Recommended)', 'ABC-102'], true), q('Do you need a commit message for this work?', ['No message (Recommended)', 'Write the message']),
+        q('Which estimate goes into the dev-log?', ['Without AI assistance (Recommended)', 'With 25% AI assistance'])]
+    : [q('What is your development experience?', [SKIP, 'Full-stack developer, 8 years'], false, 'd', header), q('How long have you worked on this project?', [SKIP, '5 years'])]);
+const PROFILE_SKIPS = { 'What is your development experience?': SKIP, 'How long have you worked on this project?': SKIP };
+
+for (const header of ['Dev time', 'Profile'])
+{
+    test(`the ${header} questions of a time estimate show to a user heard lately, and wait on the ledger`, () =>
+    {
+        const sid = `time-${header.replace(' ', '-')}`;
+        const p = live(sid);
+        const r = send(p, sid, timeAsk(header), typedAgo());
+        assert.notStrictEqual(decision(r), 'deny', r.stdout);
+        assert.strictEqual(answers(r), null);
+        assert.strictEqual(kinds(p, sid, 'auto-ask-waits').length, 1);
+    });
+}
+
+// Each mode against the two headers and a near one. A call is shown, decided by the run (denied), or answered with its marked options.
+test('the time questions under each mode, with each header and a near one', () =>
+{
+    const word = (p: Project, value: string): void =>
+    {
+        fs.mkdirSync(path.join(p.root, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: value } }));
+    };
+    const rows: [string, () => Project, () => string, [string, string, string]][] = [
+        ['mode off', project, typedAgo, ['shown', 'shown', 'shown']],
+        ['bare on, a minute', () => live('time-m'), typedAgo, ['shown', 'shown', 'answered']],
+        ['bare on, an hour', () => live('time-h'), () => olderBy(60), ['decided', 'answered', 'answered']],
+        ['on present', () => { const p = live('time-p'); word(p, 'present'); return p; }, () => olderBy(60), ['shown', 'shown', 'shown']],
+        ['on away', () => { const p = live('time-a'); word(p, 'away'); return p; }, typedAgo, ['decided', 'answered', 'answered']],
+    ];
+    const got = rows.map(([name, make, heard]) =>
+    {
+        const sid = { 'mode off': 'time-o', 'bare on, a minute': 'time-m', 'bare on, an hour': 'time-h', 'on present': 'time-p', 'on away': 'time-a' }[name] as string;
+        return [name, ['Dev time', 'Profile', 'Profiles'].map((header) =>
+        {
+            const r = send(make(), sid, timeAsk(header), heard());
+            if (decision(r) === 'deny') return reason(r) === DECIDE ? 'decided' : `denied: ${reason(r)}`;
+            if (answers(r) === null) return 'shown';
+            assert.deepStrictEqual(answers(r), PROFILE_SKIPS, `${name} ${header}`);
+            assert.match(r.stdout, /auto-mode answered this ask/);
+            return 'answered';
+        })];
+    });
+    assert.deepStrictEqual(got, rows.map(([name, , , want]) => [name, want]));
+});
+
+test('a call that nobody can answer goes the old way, a time question and the project ask alike', () =>
+{
+    const project1 = [q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true)];
+    for (const [name, env] of [['unattended', { ALFRED_CODE_UNATTENDED: '1' }], ['print', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }]] as const)
+    {
+        for (const [ask, questions] of [['projects', project1], ['profile', timeAsk('Profile')], ['time', timeAsk('Dev time')]] as const)
+        {
+            const sid = `nobody-${name}-${ask}`;
+            const p = live(sid);
+            const r = send(p, sid, questions, typedAgo(), env);
+            assert.ok(decision(r) === 'deny' || answers(r) !== null, `${name} ${ask}: ${r.stdout}`);
+        }
+    }
+});
+
+test('a header without the text of the skill\'s first question goes the old way', () =>
+{
+    for (const header of ['Profile', 'Dev time'])
+    {
+        const sid = `time-text-${header.replace(' ', '-')}`;
+        const question = 'Which layout should the profile page use?';
+        assert.deepStrictEqual(answers(send(live(sid), sid, [q(question, ['Two columns (Recommended)', 'One column'], false, 'd', header)], typedAgo())), { [question]: 'Two columns (Recommended)' }, header);
+    }
+    // each header holds its own questions
+    const sid = 'time-crossed';
+    assert.strictEqual(answers(send(live(sid), sid, timeAsk('Profile').map((one) => ({ ...one, header: 'Dev time' })), typedAgo())) === null, false);
+});
+
+test('the texts that show a time ask are the ones SKILL.md words', () =>
+{
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-dev-time', 'SKILL.md'), 'utf8');
+    const [author, development, projectTime, scope, , commit] = askBlocks(skill).map((block) => block.question);
+    assert.match(skill, /the commit question goes last, in a second call with the header `Dev time`/);
+    const worded: [string, string | undefined][] = [['Dev time', scope], ['Dev time', author], ['Dev time', commit], ['Profile', development], ['Profile', projectTime]];
+    const texts = [...DEV_TIME_ASKS].flatMap(([header, list]) => list.map((text) => [header, text] as const));
+    assert.strictEqual(texts.length, worded.length);
+    for (const [header, question] of worded) assert.ok(texts.some(([h, text]) => h === header && question?.startsWith(text)), `${header}: ${question}`);
+});
+
+test('the scope question of one ticket, as SKILL.md words it, and the commit question in its own call show to a person', () =>
+{
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-dev-time', 'SKILL.md'), 'utf8');
+    const sentence = /leave this question out; the scope question then reads, whole: '([^\n]+)'$/m.exec(skill)?.[1] ?? '';
+    assert.strictEqual(sentence, 'Which work should the estimate cover? Also possible, as free text: <the scopes not listed>. The ticket used is <ticket>.');
+    const asks = [sentence.replace('<the scopes not listed>', 'issue investigation').replace('<ticket>', 'ABC-101'), 'Do you need a commit message for this work?'];
+    for (const [i, question] of asks.entries())
+    {
+        const sid = `time-own-${i}`;
+        const r = send(live(sid), sid, [q(question, ['No message (Recommended)', 'Write the message'], false, 'd', 'Dev time')], typedAgo());
+        assert.notStrictEqual(decision(r), 'deny', r.stdout);
+        assert.strictEqual(answers(r), null, question);
+    }
+});
+
+test('a header on another question of the call, and one in another case, go the old way', () =>
+{
+    for (const [name, first, second] of [['case', 'dev time', 'H'], ['second', 'H', 'Dev time']] as const)
+    {
+        const p = live(`time-${name}`);
+        const r = send(p, `time-${name}`, [q('Which way?', ['Go on (Recommended)', 'Stop'], false, 'd', first), q('Which depth?', ['Short (Recommended)', 'Long'], false, 'd', second)], typedAgo());
+        assert.deepStrictEqual(answers(r), { 'Which way?': 'Go on (Recommended)', 'Which depth?': 'Short (Recommended)' }, name);
+    }
+});
+
+test('a classifier denial parks the time questions too', () =>
+{
+    const p = live('time-denied');
+    assertParked(p, 'time-denied', send(p, 'time-denied', timeAsk('Profile'), typedAgo([toolUse('d1'), classifierDenial('d1')])), /classifier denied/);
 });

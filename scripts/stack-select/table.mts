@@ -2,7 +2,7 @@
 import { USER_OFF_WINS } from '../install/plugins-command.mts';
 import { LOCKED_HOOKS } from '../install/selection-constants.mts';
 import { computeClosure, withAlways } from './closure.mts';
-import { CALL_QUESTIONS, CALL_ROWS, LAYER_CATEGORY, LOCKED_STATUS, ONE_ROW_LABEL, QUESTION_ROWS, TRUNCATION_NOTE } from './constants.mts';
+import { CALL_QUESTIONS, CALL_ROWS, DROPPED_WHY, LAYER_CATEGORY, LOCKED_STATUS, ONE_ROW_LABEL, QUESTION_ROWS, TRUNCATION_NOTE, UNMARKED_STATUS } from './constants.mts';
 import { tableLines } from './layout.mts';
 import type { Graph, Layer, Row4, Selection, TableOptions, TableRow } from './types.mts';
 
@@ -56,6 +56,8 @@ export function tableRows(graph: Graph, layer: string | undefined, opts?: TableO
     // not hold is `ignored` - the walk turns an unpick of the first into an ignore line, a pick of the second into its removal.
     const inherited = opts.inherited ? new Set(opts.inherited[layer] || []) : null;
     const fromRoot = (name: string) => Boolean(inherited && inherited.has(name));
+    // A FRESH walk's typed drop (scripts/typed-selection/): the row loses its mark, and the user can still pick it.
+    const dropped = new Set(installed ? [] : (opts.dropped || {})[layer] || []);
     const orphanSet = new Set((opts.orphans || []).filter(o => o.category === layer.slice(0, -1)).map(o => o.name));
     const orphanWhy: Record<string, string> = {};
     for (const o of opts.orphans || []) if (o.category === layer.slice(0, -1)) orphanWhy[o.name] = o.why;
@@ -82,6 +84,7 @@ export function tableRows(graph: Graph, layer: string | undefined, opts?: TableO
         }
         else if (dependencyPlugins.has(name)) { status = 'dependency'; why = dependencyWhy(name); }
         else if (reasons[name]) { status = 'required'; why = reasons[name]; }
+        else if (dropped.has(name)) { status = fromRoot(name) ? 'ignored' : '-'; why = DROPPED_WHY; }
         else if (fromRoot(name)) { status = 'from root'; why = noteOf(name) || '-'; }
         else
         {
@@ -110,7 +113,7 @@ export function tableRows(graph: Graph, layer: string | undefined, opts?: TableO
 function countsLine(list: TableRow[], installed: boolean): string
 {
     const n = (f: (row: TableRow) => boolean) => list.filter(f).length;
-    if (!installed) return `counts: ${n((r) => r.status !== '-')} marked (${n((r) => LOCKED_STATUS.includes(r.status))} locked), ${n((r) => r.status === '-')} unmarked`;
+    if (!installed) return `counts: ${n((r) => !UNMARKED_STATUS.includes(r.status))} marked (${n((r) => LOCKED_STATUS.includes(r.status))} locked), ${n((r) => UNMARKED_STATUS.includes(r.status))} unmarked`;
     const inst = (r: TableRow) => ['yes', 'from root', 'locked'].includes(r.status);
     const droppable = (r: TableRow) => inst(r) && r.status !== 'locked' && !r.held;
     return `counts: ${n(inst)} installed (${n(droppable)} droppable, ${n((r) => inst(r) && !droppable(r))} locked), `
@@ -121,8 +124,8 @@ function countsLine(list: TableRow[], installed: boolean): string
 // call with every row in exactly one. A side of over 16 rows keeps the grouping by the table's labels (a whole call).
 export function dealSides<Row extends { status: string; held: boolean }>(rows: Row[], mode: string): { add: Row[]; drop: Row[] }
 {
-    if (mode === 'fresh') return { add: rows.filter((r) => r.status === '-'), drop: rows.filter((r) => r.status !== '-' && !LOCKED_STATUS.includes(r.status)) };
-    if (mode === 'add') return { add: rows.filter((r) => ['-', 'ignored'].includes(r.status)), drop: [] };
+    if (mode === 'fresh') return { add: rows.filter((r) => UNMARKED_STATUS.includes(r.status)), drop: rows.filter((r) => !UNMARKED_STATUS.includes(r.status) && !LOCKED_STATUS.includes(r.status)) };
+    if (mode === 'add') return { add: rows.filter((r) => UNMARKED_STATUS.includes(r.status)), drop: [] };
     return { add: [], drop: rows.filter((r) => ['yes', 'from root'].includes(r.status) && !r.held) };
 }
 

@@ -4,6 +4,7 @@ import { auditFiles, fileVoidLine, redirectsStdout } from './audit-redirects.mts
 import { AUDIT_PROOF, AUDIT_RE, AUDIT_ROWS_NAMED, LAST_LINE_REPORTS, MARKER, MAX_DENIALS, NO_OUTPUT, PRINTED, TABLE_RE, WS_PLAN_HEADER, WS_PLAN_PROOF, WS_PLAN_RE } from './constants.mts';
 import { blockingRecords, layersAsked, recorded, resultText } from './transcript.mts';
 import type { Block, Printed, Row, TableSpec, ToolInput, Voided } from './types.mts';
+import { TYPED_ASK } from '../typed-selection/constants.mts';
 import { tableAlone } from './walk.mts';
 
 // What the check knows beside the rows: the judged ask's id and input, the prelude's reading of an ask the idle timeout
@@ -151,9 +152,15 @@ function voidOf(table: TableSpec, { texts, tableId, tableCmd, files, output }: L
   };
 }
 
+// The five asks of a typed selection carry their rows in the question, so no table precedes them (setup-plugin/references/typed-change.md).
+const isTypedAsk = (input: ToolInput | undefined): boolean => {
+  const questions = Array.isArray(input?.questions) ? input.questions : [];
+  return questions.length > 0 && questions.every((q) => Object.values(TYPED_ASK).some((re) => typeof q?.question === 'string' && re.test(q.question)));
+};
 // The paste check: a void, `{ printed }` for a table the gate printed under its own call (it was on screen when the user
 // answered, 2026-11-10), or null.
 export function unpasted(rows: string[], facts: PasteFacts): Printed | Voided | null {
+  if (isTypedAsk(facts.input)) return null;
   const found = latestTable(rows, facts);
   const { table, tableId } = found;
   if (!table) return null;

@@ -21,7 +21,7 @@ export const MODE_FLAGS: Readonly<Record<keyof typeof MODE, { value: readonly st
         bool: [FLAG.keepPins, FLAG.memoryCopy],
     },
     report: { value: [FLAG.reportFor, FLAG.log, FLAG.delta], bool: [] },
-    final: { value: [FLAG.installed, FLAG.accepted, FLAG.out], bool: [] },
+    final: { value: [FLAG.installed, FLAG.accepted, FLAG.out, FLAG.graph], bool: [] },
 };
 export const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>] [--grouped]
        node scripts/apply-plan.js plan --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json> --scope <scope> --delta-out <file>
@@ -29,7 +29,7 @@ export const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> 
             [--memory <v> [--memory-copy]] [--seats-route <v>] [--agents <list>] [--agents-mine <list|team>] [--kept-for-child '<line>']... [--other-changes <n>|none]
        (--other-changes: a count, or none)
        node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>
-       node scripts/apply-plan.js final --installed <installed.json> --accepted <accepted.txt> --out <final.json>`;
+       node scripts/apply-plan.js final --installed <installed.json> --accepted <accepted.txt> --out <final.json> [--graph <file>]`;
 
 /** `--other-changes none` is what the walk's text leads to for no accepted row: it counts as 0. */
 export const NO_OTHER_CHANGES = 'none';

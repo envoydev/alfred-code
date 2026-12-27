@@ -260,6 +260,91 @@ test('awayNow: thousands of answers with no call cost no more than the same rows
     assert.ok(got < 5 * control + 500, `${Math.round(got)} ms against ${Math.round(control)} ms`);
 });
 
+// ---- the typed present and away over the clock -----------------------------------------------------------------------------
+const { parkAct, parkedFile } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+type Run = ReturnType<typeof autoRun>;
+// A live run with the saved word; '' saves none, which is the clock.
+function held(word: string, ageMs: number, extra: Payload = {}): Run
+{
+    const run = autoRun(ageMs, { tool_input: { command: 'git push' }, ...extra });
+    const dir = path.join(run.env.CLAUDE_PROJECT_DIR, '.claude');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1', ...(word ? { ALFRED_CODE_AUTO_RUN_PRESENCE: word } : {}) } }));
+    return run;
+}
+// The same call parked `ageMs` ago.
+function parked(run: Run, ageMs = 5 * MINUTE_MS): Run
+{
+    parkAct(run.input, { guard: 'guard-x', cls: 'critical', reason: 'made up' }, run.env);
+    const seen = `${parkedFile(run.input, run.env)}.seen`;
+    const rows = fs.readFileSync(seen, 'utf8').split('\n').filter(Boolean).map((line) => JSON.stringify({ ...JSON.parse(line) as object, ts: new Date(Date.now() - ageMs).toISOString() }));
+    fs.writeFileSync(seen, `${rows.join('\n')}\n`);
+    return run;
+}
+const laterRow = (run: Run, content: string, ageMs = MINUTE_MS): Run => { appendRows(String(run.input.transcript_path), [typedRow(content, Date.now() - ageMs)]); return run; };
+const later = (run: Run, rows: object[]): Run => { appendRows(String(run.input.transcript_path), rows); return run; };
+
+test('guardMode: under the typed present the user is asked, what cannot be asked is denied, and nothing is parked', () =>
+{
+    const rows: ReadonlyArray<readonly [string, Payload, Record<string, string>, string, string]> = [
+        ['critical', {}, {}, 'critical', 'ask'],
+        ['routine', {}, {}, 'routine', 'ask'],
+        ['critical, level low', {}, { ALFRED_CODE_GUARD_LEVEL: 'low' }, 'critical', 'ask'],
+        ['routine, level low', {}, { ALFRED_CODE_GUARD_LEVEL: 'low' }, 'routine', 'ask'],
+        ['critical, level high', {}, { ALFRED_CODE_GUARD_LEVEL: 'high' }, 'critical', 'ask'],
+        ['route', {}, {}, 'route', 'deny'],
+        ['dontAsk', { permission_mode: 'dontAsk' }, {}, 'critical', 'deny'],
+        ['bypassPermissions', { permission_mode: 'bypassPermissions' }, {}, 'critical', 'deny'],
+        ['a seat', { agent_id: 'a1' }, {}, 'routine', 'deny'],
+        ['SubagentHandback', { tool_name: 'SubagentHandback' }, {}, 'critical', 'deny'],
+        ['prompts switched off', {}, { ALFRED_CODE_GUARD_ASK: '0' }, 'routine', 'deny'],
+        ['launched unattended: nobody is there', {}, { ALFRED_CODE_UNATTENDED: '1' }, 'critical', 'park'],
+    ];
+    for (const [name, extra, env, cls, want] of rows)
+    {
+        const run = held('present', 30 * MINUTE_MS, extra);
+        assert.strictEqual(guardMode(run.input, { ...run.env, ...env }, cls), want, name);
+    }
+});
+
+test('guardMode: under the typed away an act parked before the user\'s newest word is asked once they are back', () =>
+{
+    const NEW = MINUTE_MS;
+    const rows: ReadonlyArray<readonly [string, () => Run, string, Record<string, string>, string]> = [
+        ['away, a new prompt, never parked', () => held('away', NEW), 'critical', {}, 'park'],
+        ['away, a new prompt, routine, never parked', () => held('away', NEW), 'routine', {}, 'park'],
+        ['parked 5 minutes ago, a typed row 1 minute ago', () => parked(held('away', NEW)), 'critical', {}, 'ask'],
+        ['the same, routine', () => parked(held('away', NEW)), 'routine', {}, 'ask'],
+        ['after a queued human message', () => later(parked(held('away', 30 * MINUTE_MS)), [queuedRow(NEW)]), 'critical', {}, 'ask'],
+        ['after an answered ask', () => later(parked(held('away', 30 * MINUTE_MS)), answerRows(NEW)), 'critical', {}, 'ask'],
+        ['the newer word is auto-run on away alone', () => laterRow(parked(held('away', 30 * MINUTE_MS)), 'auto-run on away'), 'critical', {}, 'park'],
+        ['the word is older than the park', () => parked(held('away', 9 * MINUTE_MS)), 'critical', {}, 'park'],
+        ['level low', () => parked(held('away', NEW)), 'critical', { ALFRED_CODE_GUARD_LEVEL: 'low' }, 'park'],
+        ['a seat', () => parked(held('away', NEW, { agent_id: 'a1' })), 'critical', {}, 'park'],
+    ];
+    for (const [name, make, cls, env, want] of rows)
+    {
+        const run = make();
+        assert.strictEqual(guardMode(run.input, { ...run.env, ...env }, cls), want, name);
+    }
+});
+
+test('guardMode: on without a word judges as before', () =>
+{
+    const rows: ReadonlyArray<readonly [string, () => Run, string, string]> = [
+        ['an old prompt, critical', () => held('', 30 * MINUTE_MS), 'critical', 'park'],
+        ['a new prompt, routine, parked before the word', () => parked(held('', MINUTE_MS)), 'routine', 'ask'],
+        ['routine, never parked', () => held('', MINUTE_MS), 'routine', 'park'],
+        ['routine, a switch typed alone after the park', () => laterRow(parked(held('', 30 * MINUTE_MS)), 'auto-run on'), 'routine', 'ask'],
+        ['routine, an answer alone after the park', () => later(parked(held('', 30 * MINUTE_MS)), answerRows(MINUTE_MS)), 'routine', 'park'],
+    ];
+    for (const [name, make, cls, want] of rows)
+    {
+        const run = make();
+        assert.strictEqual(guardMode(run.input, run.env, cls), want, name);
+    }
+});
+
 test('guardMode: a plugin walk under auto-run asks the user, never parks', () =>
 {
     const run = present({}, ['/alfred-code:update']);

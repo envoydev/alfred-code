@@ -6,7 +6,8 @@ import { layout, docsRootEnv, projectRoot } from './guard-fresh-session-start-ba
 import { addContext, ledgerRow } from './guard-fresh-session-start-block.mts';
 import { AUTO_ON, MODE_TYPO_RE, PLAN_TAIL_BYTES, SCORING_GRAMMAR } from './guard-fresh-session-start-constants.mts';
 import { readTail } from './guard-fresh-session-start-files.mts';
-import { AUTO_EXTRA, AUTO_ON_AWAY, AUTO_ON_HINT, AUTO_ON_PRESENT } from './mode-words-constants.mts';
+import { ASK_FIRST_LINE, AUTO_EXTRA, AUTO_ON_AWAY, AUTO_ON_HINT, AUTO_ON_PRESENT } from './mode-words-constants.mts';
+import type { Presence } from './hook-prelude-presence.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import { planStatusEngine } from './guard-fresh-session-start-ticks.mts';
 import type { ApprovalStamp, Prelude, ModeFlags, WriteResult } from './guard-fresh-session-start-types.mts';
@@ -116,6 +117,16 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
   return `[mode] auto-compact is ON: no fresh-session ask is made. From the next launch of claude - a /clear keeps the window this launch read - Claude Code compacts at ${
     windowOf ? `${Math.round(windowOf / 1000)}k on ${id}` : 'its own point'}${ms.said((r as WriteResult))}${windowNote}`;
 }
+// Who is there under auto-run, for this hook's texts: a prelude that cannot say reads as the clock.
+export function whoIsThere(): Presence {
+  try { return (require('./hook-prelude.mts') as Prelude).presenceOf(guardFreshSessionStartState.payload); }
+  catch { return 'clock'; }
+}
+// The typed prompt asks to be asked before a choice (the stop contract's own reading of it).
+function wantsAsking(prompt: string): boolean {
+  try { return (require('./guard-stop-contract-credentials.mts') as typeof import('./guard-stop-contract-credentials.mts')).asksForQuestions(prompt, true); }
+  catch { return false; }
+}
 export function modePrompt() {
   const sid = String(guardFreshSessionStartState.payload.session_id || '');
   const prompt = String(guardFreshSessionStartState.payload.prompt || '');
@@ -164,10 +175,11 @@ export function modePrompt() {
       const rel = relToRoot(root, markerFile);
       ledgerRow({ mode: 'auto', kind: 'auto-input', reason: 'auto-run kept: a prompt typed mid-run is input to the run' });
       lines.push('auto-run stays ON: the user typed this message while the run goes on, so it is INPUT to the run - answer '
-        + 'or apply it, then carry on with the run\'s next step; each ask takes its (Recommended) option or is parked, whoever is at the terminal. If this message '
+        + `or apply it, then carry on with the run's next step; ${whoIsThere() === 'present' ? 'put each choice of theirs through the question tool' : 'each ask takes its (Recommended) option or is parked, whoever is at the terminal'}. If this message `
         + `asks to stop or pause the run, print its close with its \`Done:\` and \`Left for you:\` lines - the Stop hook then removes ${rel}, which ends this run; never delete it yourself or ask the user to; auto-run stays on until /alfred-code:mode:auto-run off.`);
     }
   }
+  if (wantsAsking(prompt) && whoIsThere() === 'present') lines.push(ASK_FIRST_LINE);
   if (lines.length) addContext('UserPromptSubmit', lines.join('\n'));
   return Boolean(flags.mode) || lines.length > 0;
 }

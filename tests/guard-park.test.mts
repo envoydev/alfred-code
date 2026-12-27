@@ -54,7 +54,7 @@ const GUARD_FILE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard
 const MINUTE_MS = 60 * 1000;
 const GUARD = 'guard-cross-project-write';
 const REASON = 'Blocked: x.\nmore text.';
-const GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a prompt. Never hand them a '! ' command.";
+const GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. First look for another honest way to finish the task; a way never reaches this effect by another route. When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a prompt. Never hand them a '! ' command.";
 let counter = 0;
 const typedRow = (content: unknown, at: number) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(at).toISOString(), message: { role: 'user', content } });
 function transcript(ageMs: number)
