@@ -98,6 +98,13 @@ test('a read-only seat may run the read form of a git verb that writes', () => {
     'git notes --ref show add -m x', 'git replace a b', 'git replace -d a', 'git prune', 'git worktree prune', 'git worktree add -n ../x', 'git commit -n -m x', 'git commit -m --dry-run', 'git commit -am --dry-run',
     'git push -o --dry-run', 'git push --dry-run --no-dry-run', 'git commit --dry-run --no-dry -m x', 'git push -n $EXTRA', 'git push -n {--no-dry-run,origin}', 'git push -n --exec=./run.sh', 'git symbolic-ref $EXTRA', 'git symbolic-ref {HEAD,refs/heads/x}', 'git add -n $EXTRA', 'git add -- -n', 'git merge -n feature', 'git reset -h HEAD', 'git rebase --abort', 'git stash'])
     assert.equal(fire(c), 'ask', `${c} writes`);
+  // git clean takes the last of -n, --dry-run and --no-dry-run, cut short too, and -e eats the rest of its cluster or the next word
+  for (const c of ['git clean -nfd --no-dry-run', 'git clean -fd -en', 'git clean -f -e -n', 'git clean -f --exclude -n', 'git clean --dry-run --no-dry-run -f',
+    'git clean -n --no-d -f', 'git clean -n $EXTRA', 'git clean -n {--no-dry-run,-f}', 'git clean -f -n -e $EXTRA'])
+    assert.equal(fire(c), 'ask', `${c} writes`);
+  for (const c of ['git clean -n', 'git clean -nd', 'git clean -fdn', 'git clean --dry-run', 'git clean -f --dry', 'git clean -n -e x', 'git clean -fnex',
+    'git clean --no-dry-run --dry-run', "git clean -n -e '*.env'", 'git clean -n -- "$dir"'])
+    assert.equal(fire(c), 0, `${c} reads`);
 });
 // audit 2026-10-21 H5: the `[[ ]]` / `(( ))` scan ran a lazy match from every opener to the end of the text when no
 // closer followed - 64 / 105 / 260 ms at 10K / 20K / 40K openers, past the 100 s dispatcher budget near 400K (and

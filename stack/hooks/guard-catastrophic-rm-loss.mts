@@ -1,6 +1,6 @@
 // What one git call would destroy: its argv read as git reads it, then git's own answer read as rows. Pure: git is handed in.
 // (shell-writes.mts `gitText` reads the words, the `-C` / `-c` options and the alias; a call's verb and argv come from it.)
-import { GIT_OPTS, GIT_OVERFLOW, OVERFLOW_ROW, STASH_READ_SUBS, TOO_LONG_CODES, TOO_LONG_ROW } from './guard-catastrophic-rm-constants.mts';
+import { GIT_OPTS, GIT_OVERFLOW, OVERFLOW_ROW, SPECIAL_RE, STASH_READ_SUBS, TOO_LONG_CODES, TOO_LONG_ROW, UNREADABLE_RE } from './guard-catastrophic-rm-constants.mts';
 import type { GitCall, GitEntry, GitRun, GitSpec, Loss, Plan } from './guard-catastrophic-rm-types.mts';
 
 // An output past the buffer is killed with a signal too (ENOBUFS): no timeout, since a retry overflows again.
@@ -65,6 +65,35 @@ function parseGitArgs(args: string[], spec: GitSpec)
     return { entries, pos, paths, has, values, count };
 }
 
+// Whether git reads these `clean` words as a dry run: the last of `-n`, `--dry-run` and `--no-dry-run` wins, each cut as
+// short as git takes it, and `-e` eats the rest of its cluster or the next word. A word the shell builds is no dry run,
+// though a pattern's own `*`, `?` or `[` is not one: it cannot turn into a flag. The read-only seat check reads it too.
+export function cleanDryRun(args: readonly string[]): boolean
+{
+    let dry = false;
+    for (let k = 0; k < args.length; k++)
+    {
+        const word = args[k] as string;
+        if (word === '--' || word === '--end-of-options') break;
+        if (UNREADABLE_RE.test(word) || (SPECIAL_RE.test(word) && !/^(?:-e|--exclude=)/.test(word))) return false;
+        const long = word.startsWith('--') ? word.split('=')[0] as string : '';
+        let takesNext = false;
+        if (long.length > 2 && '--dry-run'.startsWith(long)) dry = true;
+        else if (long.length > 5 && '--no-dry-run'.startsWith(long)) dry = false;
+        else if (long.length > 2 && '--exclude'.startsWith(long)) takesNext = !word.includes('=');
+        else if (/^-[^-]/.test(word))
+        {
+            const e = word.indexOf('e');
+            if ((e < 0 ? word : word.slice(0, e)).includes('n')) dry = true;
+            takesNext = e === word.length - 1;
+        }
+        if (!takesNext) continue;
+        const value = args[++k] ?? '';
+        if (UNREADABLE_RE.test(value) || value.includes('{')) return false;
+    }
+    return dry;
+}
+
 // What ONE git call would destroy, as a plan `readLoss` (below) answers - or null when the call
 // is no destructive form at all. `isRev(word)` says whether a word names a commit or tree: git's own
 // rule for `checkout <tree-ish> <paths>` written without `--`.
@@ -107,7 +136,7 @@ export function gitPlan(verb: string, args: string[], isRev: (word: string) => b
     if (verb === 'clean')
     {
         const force = p.count('-f', '--force');
-        if (!force || p.has('-n', '--dry-run')) return null;
+        if (!force || cleanDryRun(args)) return null;
         // The dry run of the SAME call is exactly what it removes. -q and -i are left out: quiet prints
         // nothing, interactive would wait on a prompt. Every -f is kept: a second one reaches nested repos.
         const dry = ['-c', 'core.quotePath=false', 'clean', '-n'];

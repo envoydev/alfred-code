@@ -4,6 +4,7 @@ import fs, { type Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pushDryRun } from './forge-remote.mts';
+import { cleanDryRun } from './guard-catastrophic-rm-loss.mts';
 import { DRY_RUN_OFF, DRY_RUN_VERBS, FLAG_WITHOUT_VALUE, READ_ONLY_SEAT, SEAT_GIT_WRITES, SHELL_BUILT, SHORT_DRY_RUN, SYMBOLIC_REF_READ_FLAG } from './shell-guards-constants.mts';
 import type { GitRead, Payload, SeatWrite, ShellWrites } from './shell-guards-types.mts';
 
@@ -60,6 +61,7 @@ function gitReads(sub: string, argv: string[]): boolean
 {
     const first = argv[0] ?? '';
     if (first === '--help' || (argv.length === 1 && first === '-h')) return true;
+    if (sub === 'clean') return cleanDryRun(argv);
     if (argv.some((a) => SHELL_BUILT.test(a))) return false;
     if (sub === 'push') return pushDryRun(argv);
     if (sub === 'symbolic-ref')
@@ -90,7 +92,6 @@ function gitWrites(sub: string, argv: string[], sw: ShellWrites): boolean
     if (gitReads(sub, argv)) return false;
     // bisect moves HEAD and the tree; its log, visualize / view and terms only read (audit 2026-10-21 agents T1-2)
     if (sub === 'bisect') return !/^(?:log|visualize|view|terms|help)$/.test(argv[0] || '');
-    if (sub === 'clean' && argv.some((a) => a === '--dry-run' || /^-[A-Za-z]*n[A-Za-z]*$/.test(a))) return false;
     if (sub === 'apply' && argv.some((a) => /^--(?:check|stat|numstat|summary)$/.test(a)) && !argv.some((a) => /^--(?:apply|index|cached)$/.test(a))) return false;
     if (sub === 'worktree' && argv[0] === 'list') return false;
     return sw.gitMutates(sub, argv) || SEAT_GIT_WRITES.has(sub) || (sub === 'reflog' && /^(?:expire|delete)$/.test(argv[0] || ''));

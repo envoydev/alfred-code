@@ -1057,13 +1057,22 @@ test('guard-catastrophic-rm: the catastrophic-target matrix', () => {
     'echo rm -rf /', 'rm -rf ./build 2>&1', 'rm -rf /usr/', 'find . -name "*.o" -delete']) {
     assert.equal(rm(c), 0, `must allow: ${c}`);
   }
-  // `/tmp/*` expands to what /tmp holds (audit 2026-10-30 HK-08..11), and on Linux os.tmpdir() IS /tmp, so this suite's
-  // own project root sits in it - a folder holding the project is caught, the H6 rule. The verdict follows the disk.
-  const real = (p: string) => { try { return fs.realpathSync(p); } catch { return p; } };
-  const tmpRoot = real('/tmp');
-  const holdsProtected = [process.env.CLAUDE_PROJECT_DIR, os.homedir(), process.cwd()]
-    .some((p) => p && (real(p) + path.sep).startsWith(tmpRoot + path.sep));
-  assert.equal(rm('rm -rf /tmp/*'), holdsProtected ? 'ask' : 0, `rm -rf /tmp/* ${holdsProtected ? 'holds the project, the home dir or the cwd' : 'holds none of them'}`);
+  // `/tmp/*` expands to what /tmp holds (audit 2026-10-30 HK-08..11): a folder holding the project or the home dir is
+  // caught, the H6 rule. Each case names both itself, so where this checkout lies decides nothing.
+  const outside = path.join(path.parse(HOOKS).root, 'rm-matrix-nowhere');
+  const root = path.parse(HOOKS).root;
+  const fire = (project: string, home: string) => verdictOf(hookSpawn([path.join(HOOKS, 'guard-catastrophic-rm.js')], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf /tmp/*' }, cwd: root }),
+    encoding: 'utf8', cwd: root, env: { ...process.env, CLAUDE_PROJECT_DIR: project, HOME: home, USERPROFILE: home },
+  }));
+  assert.equal(fire(outside, outside), 0, 'rm -rf /tmp/* holds neither');
+  if (process.platform === 'win32') return; // no /tmp to hold anything
+  const held = fs.mkdtempSync('/tmp/rm-matrix-');
+  try {
+    assert.equal(fire(held, outside), 'ask', 'rm -rf /tmp/* holds the project');
+    assert.equal(fire(outside, held), 'ask', 'rm -rf /tmp/* holds the home dir');
+  }
+  finally { fs.rmSync(held, { recursive: true, force: true }); }
 });
 
 // 2.1.6 audit (guards:S3): a repository's .git holds the unpushed commits, the stashes and the reflog - nothing recovers them.
@@ -1671,6 +1680,20 @@ test('guard-catastrophic-rm: git clean -x / -X is judged on the ignored files it
   }
   for (const c of ['git clean -fd', 'git clean -n -fdx', 'git clean -fdx --dry-run', 'git clean -fdx -e .env -e .claude -e .alfred'])
     assert.equal(rm(c).status, 0, `the ignored file stays: ${c}`);
+});
+
+test('guard-catastrophic-rm: a git clean is a dry run only where git reads one', () => {
+  // git takes the last of -n, --dry-run and --no-dry-run, cut short too, and -e eats the rest of its cluster or the next word
+  const dir = cleanRepo();
+  fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '.claude/\n.alfred/\n');
+  fs.writeFileSync(path.join(dir, 'new.txt'), 'untracked\n');
+  const rm = rmAt(dir);
+  for (const c of ['git clean -nfd --no-dry-run', 'git clean -f --dry-run --no-dry-run', 'git clean -n --no-dry -f', 'git clean -n --no-d -f',
+    'git clean -fd -en', 'git clean -f -e -n', 'git clean -f --exclude -n', 'git clean -f -n $X', 'git clean -f --dry-run "$FLAG"'])
+    assert.equal(rm(c).status, 'ask', `it deletes: ${c}`);
+  for (const c of ['git clean -nfd', 'git clean -fdn', 'git clean -f --dry', 'git clean -f --no-dry-run -n', 'git clean -f --no-dry-run --dry-run',
+    'git clean -fnex', 'git clean -f -n -e x', "git clean -f -n -e '*.env'", "git clean -f -n --exclude='*.env'", 'git clean -f -n -- "$dir"'])
+    assert.equal(rm(c).status, 0, `it only lists: ${c}`);
 });
 
 test('guard-catastrophic-rm: the discard spellings are read from the git argv, flags anywhere', () => {
