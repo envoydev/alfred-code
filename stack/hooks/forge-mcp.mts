@@ -112,7 +112,9 @@ export function classifyMcp(c: Compiled, toolName: string, input: unknown, serve
     if (!other.length || other.some((w) => c.nounOf.get(w) === 'ref' || c.nounOf.get(w) === 'file' || c.nounOf.get(w) === 'change')) return result(BRANCH, 'known', 'mcp', label, extra);
     return null;
   }
-  if (!verb) return done(unknownOf(nouns, 'mcp', `${label}: names a forge object but no known verb`, extra));
+  // A bare 'pull' downloads ('git_pull', 'pull_image') where nothing else names a change request.
+  const downloads = nouns.change === 'pull' && extra.change === null && ![...toolWords, ...selectorWords].some((w) => w !== 'pull' && c.nounOf.get(w) === 'change');
+  if (!verb) return done(unknownOf(downloads ? { ...nouns, change: undefined } : nouns, 'mcp', `${label}: names a forge object but no known verb`, extra));
   const concept = conceptOf(verb.cls, nouns, true);
   return concept ? done(result(concept, 'known', 'mcp', label, extra)) : null;
 }

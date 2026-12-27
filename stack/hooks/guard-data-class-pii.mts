@@ -174,9 +174,7 @@ function globsOf(line: string): string[] {
 
 export function pathState(rel: string | null | undefined, lists: SensitiveLists | null | undefined): 'cleared' | 'listed' | null {
   if (rel === null || rel === undefined) return null;
-  const usable = (g: string) => !g.includes('..') && !g.startsWith('/');
-  const hit = (globs: string[] | null | undefined) => (globs || []).filter(usable).some((g) => globMatch(g, rel));
-  if (hit(lists && lists.cleared)) return 'cleared';
+  if ((lists?.cleared || []).flatMap(globsOf).some((g) => globMatch(g, rel))) return 'cleared';
   if ((lists?.listed || []).flatMap(globsOf).some((g) => globMatch(g, rel))) return 'listed';
   return null;
 }

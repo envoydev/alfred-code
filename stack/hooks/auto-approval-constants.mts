@@ -38,6 +38,8 @@ export const SMALL_THING_RE = /^(?:\s+about)?\s+(?:(?:the|that|this|those|these|
 export const CHANGED_MIND_RE = /\bchang(?:e|ed|ing) (?:my|our) mind\b/i;
 // a message that only praises the plan, says it was read or asks to see it: the whole message, nothing beside it
 export const ONLY_LOOKS_RE = /^\s*(?:(?:ok|okay|so|great|thanks|cool)\b[\s,.!-]*)*(?:(?:(?:that['’]?s )?(?:a )?(?:nice|good|great|solid|clear|excellent) plan|the plan (?:looks|is|seems|reads) (?:(?:very|really) )?(?:good|great|solid|fine|nice|clear)|i(?:['’]ve| have)? (?:just )?(?:read|seen|checked|reviewed) (?:the|your|this|that) plan|(?:(?:can|could) (?:you|i) )?(?:show|send|open|link|give|see)(?: me)? (?:the|your|this|that) plan(?: (?:page|file|link))?))(?:[\s,.!-]*\b(?:thanks|thank you|please))?[\s.!?]*$/i;
+// a whole message that approves the plan
+export const ONLY_APPROVES_RE = /^\s*(?:(?:ok|okay|yes|yeah|yep|great|good|perfect|thanks)\b[\s,.!-]*)*(?:(?:the |this |that |your )?plan(?: is|['\u2019]s)? approved|(?:i )?approved? (?:the|this|that|your) plan)(?:[\s,.!-]*\b(?:thanks|thank you|please))?[\s.!]*$/i;
 // 'wait, what is in task 3?' is a question, as the ask gate reads it: the word that opens it is no stop. Behind that word
 // only a question that opens with a question word holds nothing: 'wait, did I say yes?' is a stop.
 export const ASKING_LEAD_RE = /^\s*(?:(?:wait|hold on|hang on)\b[\s,.!-]*)+(?=\S)/i;

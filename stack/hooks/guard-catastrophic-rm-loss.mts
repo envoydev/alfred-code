@@ -153,9 +153,10 @@ export function readLoss(plan: Plan, run: GitRun, opAborted: boolean = false): L
     // The PATHSPEC the command actually names. The gate used to ask only 'is the tree dirty', which made
     // its own prescribed escape - 'name the ONE file to revert instead of the whole tree' - unreachable:
     // `git restore .gitignore` was denied with all seven dirty files listed, six of which the command
-    // never touched (measured live, twice in one session). `.` is the whole tree spelled as a path, and
-    // an unexpanded variable is unknowable - both fall back to the whole-tree check rather than a guess.
-    const whole = !plan.paths.length || plan.paths.some((a) => a === '.' || /\$/.test(a));
+    // never touched (measured live, twice in one session). An unexpanded variable is unknowable and falls back to the
+    // whole-tree check rather than a guess. `.` is the folder git runs in, which git reads itself: after a `cd` or a `-C`
+    // it is not the whole tree (audit 2026-12-25).
+    const whole = !plan.paths.length || plan.paths.some((a) => /\$/.test(a));
     const spec = whole ? [] : plan.paths;
     // -z: NUL-separated records, never C-quoted, so a non-ASCII name reads as written (the quoted
     // "caf\303\251.txt" never matched the target's ls-tree, and the untracked copy was overwritten).
@@ -195,6 +196,6 @@ export function readLoss(plan: Plan, run: GitRun, opAborted: boolean = false): L
     return [{
         kind: 'tree',
         rows: lost.map((r) => `${r.xy} ${r.orig ? `${r.orig} -> ` : ''}${r.file}`),
-        named: spec.length > 0,
+        named: spec.length > 0 && !spec.includes('.'),
     }];
 }

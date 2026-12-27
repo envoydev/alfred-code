@@ -1,0 +1,80 @@
+// The discards the rm guard lets by because nothing of the user's is lost (guard-catastrophic-rm-loss.mts and
+// guard-catastrophic-rm-discards.mts): `.` in a clean folder, and the session's own line in a file with an accent. Each row drives the hook as its own process; the command is
+// read as text and never run.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
+import { realLong } from '../scripts/test-paths.mts';
+
+isolateHookSuite({ ownTmp: true });
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-catastrophic-rm.js');
+type Row = Record<string, unknown>;
+
+// A repository with two changed files (`a.txt`, `pkg/b.txt`) and a clean folder beside them.
+function repo(): string
+{
+    const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'rm-discards-')));
+    const git = (...a: string[]) => assert.equal(spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).status, 0, a.join(' '));
+    const put = (rel: string, text: string) => { const file = path.join(dir, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+    git('init', '-q', '-b', 'main'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test'); git('config', 'core.autocrlf', 'false');
+    for (const rel of ['a.txt', 'pkg/b.txt', 'my folder/x y.txt']) put(rel, 'one\ntwo\n');
+    git('add', '-A'); git('commit', '-qm', 'seed');
+    put('a.txt', 'one\nTWO\n'); put('pkg/b.txt', 'one\nTWO\n');
+    return dir;
+}
+const DIR = repo();
+test.after(() => fs.rmSync(DIR, { recursive: true, force: true }));
+
+function judge(command: string, dir: string = DIR, extra: Row = {}): unknown
+{
+    const run = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, session_id: 'rm-discards', cwd: dir, ...extra }), encoding: 'utf8', cwd: dir, timeout: 60000, env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
+    assert.equal(run.status, 0, `${command}: exit ${run.status} ${String(run.stderr).slice(0, 200)}`);
+    return verdictOf(run);
+}
+const PASS = 0;
+
+test('`.` is judged in the folder git runs in', () =>
+{
+    for (const [command, want] of [
+        ['cd "my folder" && git checkout -- .', PASS],
+        ['git -C "my folder" restore .', PASS],
+        ['cd pkg && git checkout -- .', 'ask'],
+        ['git -C pkg restore .', 'ask'],
+        ['git checkout -- .', 'ask'],
+        ['git restore .', 'ask'],
+    ] as Array<[string, unknown]>) assert.equal(judge(command), want, command);
+});
+test('the session\'s own line reverts unasked in a file with an accent, whatever the diff settings say', () =>
+{
+    const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'rm-own-')));
+    try
+    {
+        const git = (...a: string[]) => assert.equal(spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).status, 0, a.join(' '));
+        const file = path.join(dir, 'caf\u00e9.js');
+        const log = path.join(dir, '..', `${path.basename(dir)}.jsonl`);
+        git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test'); git('config', 'core.autocrlf', 'false');
+        fs.writeFileSync(file, 'const a = 1;\n');
+        git('add', '-A'); git('commit', '-qm', 'seed');
+        const input = { file_path: file, old_string: 'const a = 1;', new_string: 'const a = 1;\nconsole.log("P");' };
+        fs.writeFileSync(file, 'const a = 1;\nconsole.log("P");\n');
+        fs.writeFileSync(log, `${[
+            { type: 'user', message: { role: 'user', content: 'fix it' } },
+            { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'Edit', input }] } },
+            { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'ok', is_error: false }] }, toolUseResult: {} },
+        ].map((row) => JSON.stringify(row)).join('\n')}\n`);
+        const revert = () => judge('git checkout -- caf\u00e9.js', dir, { transcript_path: log });
+        assert.equal(revert(), PASS, 'an accent in the name');
+        git('config', 'diff.noprefix', 'true');
+        assert.equal(revert(), PASS, 'diff.noprefix');
+        git('config', 'diff.noprefix', 'false'); git('config', 'diff.mnemonicPrefix', 'true');
+        assert.equal(revert(), PASS, 'diff.mnemonicPrefix');
+        fs.writeFileSync(file, 'const a = 2;\nconsole.log("P");\n');
+        assert.equal(revert(), 'ask', "a line the session did not write is the user's");
+        fs.rmSync(log, { force: true });
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

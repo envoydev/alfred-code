@@ -111,6 +111,8 @@ export const ABORTS: Record<string, string[]> = { merge: ['MERGE_HEAD'], 'cherry
 export const ROWS_SHOWN = 10;
 // How many distinct calls past the scan budget are still read.
 export const OVER_CAP_READS = 16;
+// The settings that keep a diff's file names as own-lines.mts reads them, whatever the user's git config says.
+export const DIFF_AS_READ = ['-c', 'core.quotePath=false', '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false'];
 export const OVERFLOW_ROW = 'git printed more than the guard reads - not judged';
 // A git call with more words than the system starts a program with: E2BIG, and ENAMETOOLONG on Windows. Past about 125,000
 // words Node throws a RangeError of its own before it asks the system.

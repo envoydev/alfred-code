@@ -74,7 +74,8 @@ export function briefTargets(prompt: unknown, base?: string): string[] | null
     const out = new Set<string>();
     for (const m of text.matchAll(/\bgit(?:\s+-C\s+\S+)?\s+diff\b([^\n;&|)`]*)/g))
     {
-        const words = (m[1] ?? '').trim().split(/\s+/).filter(Boolean);
+        // the command ends where its sentence does: 'Run git diff. Then report.'
+        const words = ((m[1] ?? '').split(/[.,:!?](?=\s|$)/)[0] ?? '').trim().split(/\s+/).filter(Boolean);
         if (words.includes('--') || words.includes('--no-index') || words.some((w) => w.includes('..'))) continue;
         const given = words.filter((w) => !w.startsWith('-'));
         if (given.length > 1) continue;

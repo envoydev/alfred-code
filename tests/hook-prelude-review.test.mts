@@ -80,6 +80,7 @@ test('briefTargets: a whole-change git diff, else the paths a brief names that e
     assert.strictEqual(t('Read the git diff.'), null, 'the stop of the sentence names no folder');
     assert.deepStrictEqual(t('Review git diff src/a.ts.'), [path.join(dir, 'src', 'a.ts')], 'nor is it part of the path');
     assert.deepStrictEqual(t('check src/a.ts:12 and (src/b.ts).'), [path.join(dir, 'src', 'a.ts'), path.join(dir, 'src', 'b.ts')], 'paths with a line suffix or punctuation');
+    for (const p of ['Run git diff. Then report.', 'run git diff, then read src/a.ts']) assert.strictEqual(t(p), null, `the command ends where its sentence does: ${p}`);
     assert.deepStrictEqual(t('look at notes.md, e.g. the intro'), [path.join(dir, 'notes.md')], 'a bare file name that exists');
     assert.deepStrictEqual(t('the src/ folder'), [path.join(dir, 'src')], 'a folder');
     assert.deepStrictEqual(t('review the parser change'), [], 'no path and no diff: nothing');

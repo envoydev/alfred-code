@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { ABORTS, LOSS_VERBS, OVER_CAP_READS } from './guard-catastrophic-rm-constants.mts';
+import { ABORTS, DIFF_AS_READ, LOSS_VERBS, OVER_CAP_READS } from './guard-catastrophic-rm-constants.mts';
 import { gitIn, onDisk } from './guard-catastrophic-rm-effects.mts';
 import { gitPlan, readLoss, unreadWhy } from './guard-catastrophic-rm-loss.mts';
 import type { Consent, GitCall, GitRead, Group, Loss, Payload, Plan } from './guard-catastrophic-rm-types.mts';
@@ -137,10 +137,10 @@ export function discardConsented(payload: Payload, groups: Group[], losses: Loss
                 // The index the stash saved is a third copy unless it equals the base or the tree (review F10).
                 const same = (a: string, b: string) => { try { run(['diff', '--quiet', a, b]); return true; } catch { return false; } };
                 if (!same(`${ref}^1`, `${ref}^2`) && !same(`${ref}^2`, ref)) return null;
-                return { top, diff: run(['stash', 'show', '-p', '--no-color', '--no-ext-diff', ref]) };
+                return { top, diff: run([...DIFF_AS_READ, 'stash', 'show', '-p', '--no-color', '--no-ext-diff', ref]) };
             }
             const file = (consent.TREE_ROW_RE.exec(row) as RegExpExecArray)[3];
-            return { top, diff: run(['diff', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', `:(top)${file}`]) };
+            return { top, diff: run([...DIFF_AS_READ, 'diff', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', `:(top)${file}`]) };
         }
         catch { return null; }
     };

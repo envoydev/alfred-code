@@ -2,7 +2,7 @@
 // A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
 import path from 'node:path';
 import type { Cand, Cmd, CommandWord, GitCall, Parsed, PsRow, Redir, Tok, WritesOpts, WriteTarget } from './shell-writes-types.mts';
-import { COPY_VERBS, FS_CHANGE, GIT_READ_STASH, GIT_VALUE_LONG, IN_PLACE, PS_MOVE, PS_OUT, PS_PATH_PARAMS, PS_REMOVE, PS_VALUE_PARAMS, PS_WRITE, SED_SCRIPT, SED_SCRIPT_ARG, SED_SUFFIX, SHRED_VALUE, WRITE_REDIRS } from './shell-writes-constants.mts';
+import { COPY_VERBS, FS_CHANGE, FS_VALUE, GIT_READ_STASH, GIT_VALUE_LONG, IN_PLACE, PS_MOVE, PS_OUT, PS_PATH_PARAMS, PS_REMOVE, PS_VALUE_PARAMS, PS_WRITE, SED_SCRIPT, SED_SCRIPT_ARG, SED_SUFFIX, WRITE_REDIRS } from './shell-writes-constants.mts';
 import { blankComments, blankHeredocs, isVar, joinContinuations } from './shell-writes-quote.mts';
 import { parseShell } from './shell-writes-walk.mts';
 import { FOLDS_CASE } from './shell-writes-tok.mts';
@@ -154,9 +154,11 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     // them from (audit 2026-10-10, session 5e550101: COMPACT-STATE listed '+x' as a file written)
     let skip = (name === 'chmod' || name === 'chown') && !c.argv.some((a) => a.startsWith('--reference'));
     let count = false;
+    let ended = false; // past `--` each word is a file, one spelled like an option too
     for (const a of c.argv) {
       if (count) { count = false; continue; }
-      if (name === 'shred' && SHRED_VALUE.has(a)) { count = true; continue; }
+      if (a === '--') ended = true;
+      if (!ended && FS_VALUE[name]?.test(a)) { count = true; continue; }
       // `chmod -x f` / `chmod -w f`: a mode spelled like a flag
       if (skip && name === 'chmod' && /^-[rwxXst]+$/.test(a)) { skip = false; continue; }
       if (!plain(a) || SED_SCRIPT.test(a)) continue;

@@ -11,7 +11,7 @@ export type SwitchTarget = { branch?: string | undefined, detached?: boolean, pr
 export interface GitRead
 {
   failed?: string;
-  parsed?: { cmds?: Array<{ words: Array<{ raw: string, s: number }> }> } | null;
+  parsed?: { command?: string, cmds?: Array<{ words: Array<{ raw: string, s: number }> }> } | null;
   calls: GitCall[];
   orderOf: (a: number, b: number) => number;
   callDir: (call: { at: number, dirs: unknown[] }) => string;

@@ -88,6 +88,25 @@ test('diff lines are read by hunk state; a header the reader cannot read is no d
   assert.equal(ownLines.diffLines('diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n@@ -1 +1 @@\n+x\n'), null, 'review F8');
 });
 
+// Audit 2026-12-25 B7-4: a header with a space read as no diff, so a revert of the session's own line in such a folder asked.
+test('a path with a space is read where both sides of the header name it', () => {
+  const read = (head: string) => [...ownLines.diffLines(`diff --git ${head}\n@@ -1 +1,2 @@\n x\n+y\n`)?.keys() ?? ['none']];
+  assert.deepEqual(read('a/my dir/app.js b/my dir/app.js'), ['my dir/app.js']);
+  assert.deepEqual(read('a/x b/y b/x b/y'), ['x b/y'], 'a path that holds the separator');
+  assert.deepEqual(read('a/old.js b/new.js'), ['new.js'], 'a plain rename as before');
+  assert.deepEqual(read('a/my old.js b/my new.js'), ['none'], 'a rename with a space cannot be cut');
+  const { dir, git } = repo();
+  const file = path.join(dir, 'my dir', 'app.js');
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, 'const a = 1;\n');
+  git('add', '-A'); git('commit', '-qm', 'spaced');
+  fs.writeFileSync(file, 'const a = 1;\nconsole.log("PROBE");\n');
+  const own = transcript(dir, [typed('fix it'), edit(file, 'const a = 1;', 'const a = 1;\nconsole.log("PROBE");')]);
+  assert.equal(runRm(dir, 'git checkout -- "my dir/app.js"', own).status, 0, "only the run's own line is lost");
+  fs.writeFileSync(file, 'const a = 1;\nconsole.log("PROBE");\nconst userLine = 9;\n');
+  assert.equal(runRm(dir, 'git checkout -- "my dir/app.js"', own).status, 'ask', 'a line the user wrote is in the loss');
+});
+
 test('the typed word clears a stash drop only after the model proposed that entry', () => {
   const { dir, git } = repo();
   fs.writeFileSync(path.join(dir, 'app.js'), 'const a = 1;\nconst b = 3;\n');

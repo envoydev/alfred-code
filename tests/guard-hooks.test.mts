@@ -2383,6 +2383,7 @@ test('guard-unapproved-dispatch: the caller and definition shapes need a code na
   // the replayed false positives - plain words after the shape
   assert.equal(disp('Explore', 'find the definition of done in the CONTRIBUTING docs'), 0, 'definition of a plain word');
   assert.equal(disp('Explore', 'locate the component responsible for the page header'), 0, 'a kind word before prose');
+  assert.equal(disp('Explore', 'Locate the component\nReturn the paths', { session_id: 'disp-lines' }), 0, 'the next line opens a sentence of its own');
   assert.equal(disp('Explore', 'list the call sites of the deprecated logger'), 0, 'call sites of plain words');
   assert.equal(disp('Explore', 'who calls the nightly job and when'), 0, 'who calls plain words');
   // a real symbol hunt in each shape still blocks
@@ -5913,6 +5914,11 @@ test('audit 2026-10-30 HK-12, HK-15: a chained switch, a configured refspec, gh 
     'git checkout other && git push -f',
     'echo "git switch main && git push -f"',
   ]) allows(c, 'HK-12 twin');
+  // a dry run sends nothing; the last word on it decides, and a push option holds no flag
+  for (const c of ['git push --dry-run --force origin main', 'git push -nf origin main', 'git push --delete -n origin main', 'git push --mirror --dry-run origin']) allows(c, 'a dry run');
+  for (const c of ['git push --dry-run --no-dry-run -f origin main', 'git push -f -onotify origin main', 'git push -f -o --dry-run origin main', 'git push -n origin main; git push -f origin main',
+    'git push -fo --dry-run origin main', 'git push --rep --dry-run -f origin main', 'git push --dry-run --no-dry -f origin main', 'git push --dry-run $EXTRA -f origin main',
+    'git push -n {--no-dry-run,origin} main -f', 'git push -n --exec=./run.sh -f origin main', 'git push --dry -f origin main']) blocks(c, 'no dry run');
   // HK-15: a forced refspec from config, and the other force routes
   for (const c of [
     'git -c remote.origin.push=+HEAD:main push',
@@ -5951,6 +5957,9 @@ test('audit 2026-10-30 HK-12, HK-15: a chained switch, a configured refspec, gh 
   for (const c of ['git push --all origin', 'git push --branches origin', 'git push --prune origin feature', 'gh api -i repos/o/r/git/refs/heads/main', 'gh api -iX DELETE repos/o/r/git/refs/heads/feature']) allows(c, 'another spelling');
   // from a checkout of main, switching away first leaves nothing protected
   git('checkout', '-q', 'main');
+  for (const c of ['git rebase main feature && git push --force-with-lease', 'git rebase --onto trunk main feature && git push -f']) allows(c, 'a rebase of a feature branch, from main');
+  for (const c of ['git rebase main feature; git push -f', 'git rebase main feature || git push -f', 'git rebase main feature && npm test; git push -f', 'true || git rebase main feature && git push -f',
+    '! git rebase main feature && git push -f', 'git rebase main nosuch && git push -f', 'git rebase feature main && git push -f']) blocks(c, 'a rebase that may leave HEAD on main');
   allows('git switch feature && git push --force', 'HK-12 twin from main');
   blocks('git push --force', 'control: a bare force on main');
   // a rebase that names its branch leaves HEAD on it

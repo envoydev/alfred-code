@@ -71,10 +71,14 @@ export const SCRIPT_PREFIXES: readonly string[] = ['test:', 'lint:'];
 // A word that makes a package script outward: it publishes, installs or talks to a host.
 export const OUTWARD_WORDS: readonly string[] = ['push', 'publish', 'deploy', 'release', 'install', 'curl', 'wget', 'ssh', 'scp'];
 export const OUTWARD_RE = new RegExp(`\\b(?:${OUTWARD_WORDS.join('|')})\\b`, 'i');
+// The build configuration named Release: the value of a configuration flag, or cargo's own switch. It is a way to compile, no act. A bare
+// `-c` is a configuration for the build tools named here alone (`sh -c release` runs a program).
+export const RELEASE_BUILD = /(?<=\b(?:dotnet|swift|ng|nx)\s[^&|;\n]*\s)-c(?:\s+|=)release(?=\s|$)|(?<=\s)--?configuration(?:\s+|=)release(?=\s|$)|(?<=\s)[-/]p(?:roperty)?:configuration=release(?=\s|$)|--release(?=\s|$)(?<=\bcargo\s+(?:build|test|check|clippy)\b[^&|;\n]*\s--release)/gi;
+export const namesOutward = (text: string): boolean => OUTWARD_RE.test(text.replace(RELEASE_BUILD, ' '));
 // A copy of capture-awareness's pair: the run book's names, newest first. A test holds the two equal.
 export const RUN_BOOK_NAMES: readonly string[] = ['RUN-AND-DEBUG-AWARENESS.md', 'PROJECT-AWARENESS.md'];   // the second is the legacy name
 // Under the root, the stack's own helper scripts. The receipt helper lives in the commit checkpoint skill.
-export const HELPERS: readonly string[] = ['.claude/hooks/plan-status.js', '.claude/hooks/handoff.js'];
+export const HELPERS: readonly string[] = ['.claude/hooks/plan-status.js', '.claude/hooks/handoff.js', '.claude/hooks/quality-run.js'];
 export const RECEIPT_TAIL = 'habits-commit-checkpoint/scripts/receipt.js';
 export const SKILLS_UNDER_ROOT = '.claude/skills';
 

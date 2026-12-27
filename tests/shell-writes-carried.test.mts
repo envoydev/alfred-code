@@ -13,6 +13,26 @@ const r11Subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): st
 const r11Carried = (c: string) => shell.carriedScripts(c).map((s) => s.text);
 const r11Read = (c: string) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
 
+// Audit 2026-12-25 B6-6: the packages a pnpm pattern can name are read, and so is a call from inside one of them.
+test('carriedScripts: a workspace pattern reads the script of each package there is', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'pkg-pattern-'));
+  fs.mkdirSync(path.join(dir, 'packages', 'a'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ workspaces: ['packages/*'], scripts: { build: 'echo root' } }));
+  fs.writeFileSync(path.join(dir, 'packages', 'a', 'package.json'), JSON.stringify({ name: 'a', scripts: { build: 'echo a' } }));
+  // a pnpm pattern picks among the packages there are: each one's script is read, and the call is not left unread as a workspace
+  // the reader could not resolve - the commit guard refused `pnpm --filter 'a...' run lint` as a push
+  const run = shell.newRun();
+  for (const c of ["pnpm --filter 'a...' build", "pnpm --filter './packages/*' run build", "pnpm --filter '[origin/main]' run build"])
+    assert.deepStrictEqual(shell.carriedScripts(c, { cwd: dir, files: true, run }).map((s) => s.text), ['echo root', 'echo a'], c);
+  assert.deepStrictEqual(shell.carriedScripts('pnpm --filter a run build', { cwd: path.join(dir, 'packages', 'a'), files: true, run }).map((s) => s.text), ['echo a'], 'from inside a package');
+  assert.deepStrictEqual(shell.carriedScripts('npm run -w a -w . build', { cwd: dir, files: true, run }).map((s) => s.text), ['echo a', 'echo root'], 'each workspace named');
+  assert.deepStrictEqual(run.unread, []);
+  const alone = fs.mkdtempSync(path.join(TMP, 'pkg-alone-'));
+  fs.writeFileSync(path.join(alone, 'package.json'), JSON.stringify({ scripts: { build: 'echo root' } }));
+  const lost = shell.carriedScripts("pnpm --filter 'a...' run lint", { cwd: alone, files: true, run: shell.newRun() });
+  assert.strictEqual(lost.unread?.length, 1, 'a pattern where no workspace was found stays unread');
+});
+
 test('carriedScripts: a print counts at its own substitution\'s level only - a nested one is already in place (review 11, 1)', () => {
   // the inner echo's `"` was read as a quote opening over the push; nesting doubled the text at each level
   assert.deepStrictEqual(r11Subs(`eval "$(echo "x=1 # $(echo '"') " ; echo "git push")"`), ['push']);

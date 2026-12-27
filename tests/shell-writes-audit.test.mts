@@ -189,6 +189,20 @@ test('audit 2026-10-30 HK-01: the --with-sensitive runner is a carrier - its lin
   assert.deepStrictEqual(shell.sensitiveRuns(`bash -c 'node ${g} --with-sensitive -- "cat .env"'`).map((s) => s.text), ['cat .env'], 'nested in a carried script');
 });
 
+// Audit 2026-12-25 B6-12: `truncate -s 0 f` named `0` as a file it writes, and `mkdir -m 700 d` named `700`.
+test('the value of an option is no file a filesystem verb changes', () => {
+  const targets = (c: string) => shell.scanShell(c).targets.map((t) => t.raw);
+  assert.deepStrictEqual(targets('truncate -s 0 ../sib/f'), ['../sib/f']);
+  assert.deepStrictEqual(targets('truncate --size 0 f g'), ['f', 'g']);
+  assert.deepStrictEqual(targets('mkdir -p -m 700 d'), ['d']);
+  assert.deepStrictEqual(targets('mkdir --mode 700 d'), ['d']);
+  assert.deepStrictEqual(targets('touch -r /etc/hosts f'), ['f'], 'a file read for its time is not written');
+  assert.deepStrictEqual(targets('touch -t 202601010000 f'), ['f']);
+  assert.deepStrictEqual(targets('shred -n 3 f'), ['f']);
+  assert.deepStrictEqual(targets('touch -a f'), ['f']);
+  for (const c of ['touch -- -d ../sib/f', 'mkdir -- -m ../sib/f', 'truncate -s 0 -- -r ../sib/f', 'touch -d now -- ../sib/f']) assert.deepStrictEqual(targets(c), ['../sib/f'], `${c}: past -- no word is an option`);
+  assert.deepStrictEqual(targets('mkdir -p a b'), ['a', 'b']);
+});
 // The 2026-10-30 gate's Windows leg: bash keeps a backslash inside double quotes unless it escapes `$`, a backtick, `"`,
 // `\` or a newline, so `pwsh -Command "[IO.File]::WriteAllText('C:\x\sib\f.txt', 'x')"` hands PowerShell the path as
 // written. The script reader dropped every backslash there and read a relative name inside the project (HK-14 passed).

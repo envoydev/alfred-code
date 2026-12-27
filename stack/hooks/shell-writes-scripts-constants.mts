@@ -14,6 +14,8 @@ export const BUN_BUILTIN = 'build'; // bun's own bundler; pnpm and yarn run the 
 export const NPM_STRANGE = /^(?:--dir|--cwd|--filter|-F|-r|--recursive)$/;
 export const NPM_NO_WORKSPACES = /^(?:-ws|--workspaces)=false$/;
 export const PKG_VALUE_OPTION = /^--(?:loglevel|registry|userconfig|cache|reporter)$/;
+// a pnpm filter that is no one package's name or folder
+export const WS_PATTERN = /\.\.\.|[*!^[\]{}]/;
 // How many folders up a package.json or a `.git` is looked for.
 export const MAX_PARENTS = 64;
 export const MAX_WORKSPACE_DIRS = 256;

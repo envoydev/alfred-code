@@ -473,7 +473,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `alfred-code:`-prefixed: `*-verifier`, `*-solution-designer`, `*-analyzer`, `integration-reviewer`, `security-auditor`,
   `evidence-gatherer`, `issue-diagnoser-*`) is denied a literal shell write target outside the OS temp dirs and `/dev`
   (`scanShell`'s targets, PowerShell's write cmdlets included) and every git call that moves the index, the tree, a ref or
-  a stash (`gitMutates` plus the plumbing; `stash list`, `clean -n`, `apply --check` read) - audit 2026-10-20 A-T1: a
+  a stash (`gitMutates` plus the plumbing; `stash list`, `clean -n`, `apply --check` read, and so does each listing, dry run and help page, `gitReads`) - audit 2026-10-20 A-T1: a
   verifier's `git reset -q` unstaged a user's `git rm`; a target the shell expands at run time passes, and implementers,
   resolvers and the main session are never judged (`readOnlySeatWrite`, one `read-only-seat` block row); under zsh (`CLAUDE_CODE_SHELL`, else `$SHELL`) a tool-owned glob
   (`--include=` / `--exclude=` / `--exclude-dir=`, `-name` / `-path` and their `i` forms, a brace list expanded one
@@ -600,11 +600,11 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     the file is absent it reads the raw text and asks only about a push that forces or deletes (`askUnread`). An option's
     value is never a refspec (`-o ci.skip`, `--repo x`), a `-d` inside a short cluster deletes (`-ud`), and a wildcard
     destination, `--all` or `--branches`, forced or under `--prune`, names every branch (audits 2026-10-08, 2026-12-25). The remote's DEFAULT branch is protected
-    beside main / master / develop - read from `refs/remotes/<remote>/HEAD` (clone or `git remote set-head` sets it; no
+    beside main / master / develop (a `--dry-run` sends nothing and passes) - read from `refs/remotes/<remote>/HEAD` (clone or `git remote set-head` sets it; no
     network), and only for a force or a delete, so an ordinary push spawns no git; no recorded remote HEAD, no default. The
     text says the push is the user's to decide and is run again after their next message, so the guard can ask them, never a
     way around. Audit 2026-10-30 HK-12 / HK-15: HEAD is the branch checked out when the
-    push runs - each `git switch` / `checkout`, and a `git rebase <upstream> <branch>` of a protected branch, before it in the same checkout moves it (a path checkout moves nothing), so
+    push runs - each `git switch` / `checkout`, and a `git rebase <upstream> <branch>` of a protected branch, before it in the same checkout moves it (a path checkout moves nothing, a rebase that names a branch moves it for a push behind `&&`), so
     `git switch main && git push --force` blocks; a bare push takes the refspec its own `-c` or an earlier `git config`
     sets (`remote.<r>.push`, `remote.<r>.mirror`); and a forced `send-pack`, a `gh api` PATCH with force or a DELETE of a
     protected ref and `gh repo sync --force` of a protected or the default branch block too (`gitText` exposes
@@ -1058,7 +1058,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     of a session's agents may run at once - default 5, `0` no cap, at most 50, anything not a whole number read as 5
     (`agent-cap.mts capOf`). `agent-cap.mts` is a module the three hooks require inside a try (`HOOK_MODULES`, copied on
     the copy route), so a copy without it runs unchanged. A PreToolUse payload carries no list of running agents, so the
-    session keeps one in `<data root>/state/sessions/`: `AGENT-CAP-<sid>-P-<tool_use_id>` (a dispatch not started, 60s; one the dispatch guard ASKED about stays, marked `asked: true` with its `tool_use_id`, and counts for at most 10 minutes (`ASKED_MS`, a user may take minutes to answer the prompt) or until `toolResultOf` (`hook-prelude.mts`, the transcript tail's result of that id; a seat's dispatch reads the seat's own transcript) finds a result - a decline or any error result releases it at the next count, a start takes it over - so a fan-out wider than the cap cannot run over an ask the user answers within the bound; one answered later has lost its slot),
+    session keeps one in `<data root>/state/sessions/`: `AGENT-CAP-<sid>-P-<tool_use_id>` (a dispatch not started, 60s - at the cap a built-in `web-fetch` call only until the transcript holds its answer, since Claude Code runs our start and stop hooks for no such agent, `countNow`; one the dispatch guard ASKED about stays, marked `asked: true` with its `tool_use_id`, and counts for at most 10 minutes (`ASKED_MS`, a user may take minutes to answer the prompt) or until `toolResultOf` (`hook-prelude.mts`, the transcript tail's result of that id; a seat's dispatch reads the seat's own transcript) finds a result - a decline or any error result releases it at the next count, a start takes it over - so a fan-out wider than the cap cannot run over an ask the user answers within the bound; one answered later has lost its slot),
     `-R-<agent_id>` (a started agent, counted while its own `at` or its transcript's mtime is under 12 minutes old; after
     its SubagentStop only when the transcript moved more than 5 s past it - a hold sent it back (a hand-back's own hook rows land up to 3.65 s after it) - and kept 2 minutes so a
     resume finds it; a file a counted one names as `parent` counts too), `.lock` (exclusive create, 20ms retries, 1.5s
@@ -1932,7 +1932,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     a `CLAUDE_CONFIG_DIR` outside HOME is judged only in part (its account dir asks on a Grep, its `projects/` does
     not, and a Read there is never in the zone); words past the 512th, paths past the 64th and scripts past the 8th fail open;
     `rm -rf` of another project's memory asks with 'reads' wording; `-m` as a prose flag skips the word after it on every verb but `du`, `df`, `wc`, `sort` and `ls`;
-    `rg -rf <file>` over-asks; a `CLAUDE_PLUGIN_ROOT` set to the account dir would open other projects' memory (Claude Code never sets it so); a glob that reaches only the own memory asks, since its fixed prefix is `projects/`. Update step:
+    a `CLAUDE_PLUGIN_ROOT` set to the account dir would open other projects' memory (Claude Code never sets it so); a glob that reaches only the own memory asks, since its fixed prefix is `projects/`. Update step:
     none (the plugin replaces the hook files; the copy route re-copies `cross-read.mts` on each run). The user's list: Update step: reader - the guard keeps reading `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` from the env as before and reads an unconverted old variables file as no key; the copy route re-copies `variables-trust.mts` and `guard-cross-project-write-allow.mts` (both in `HOOK_MODULES`) on each run.
     The config dir's allowance stops at the RECORD (final review 2026-10-30 FC: a Write, an Edit or a shell append to a transcript passed, and the rows other hooks read back could be forged): a write to or removal of a `*.jsonl` under `<config dir>/projects/` (`CLAUDE_CONFIG_DIR`, else `~/.claude`) or of the payload's own `transcript_path` wherever it lives - a removal of a folder holding one (a bounded walk, 5,000 entries, past which it holds one), a copy or move into a folder holding one directly, a project-relative name when a transcript sits in the project - is blocked - an ask where a person can answer, a deny where nobody can - with no allowance route (`recordAt`, branch `transcript`); memory and `settings.json` stay open; a Read, a grep and a copy OUT are no write, and the read half asks for another project's transcript as for any read past the workspace.
     A PATH THE USER TYPED opened writes from 2026-11-03 to 2026-11-25 (usage audit U20); it left with the other chat-yes openers (a typed
@@ -2101,8 +2101,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `Write` and `NotebookEdit` inside the root and off Claude Code's protected-path list, the data root and the awareness
     folder; read-only shell calls (`Bash` only - a PowerShell call always parks) whose every operand is a file inside the
     root; `npm test`, `node --test` and a build, test or lint package script; the run book's build, test and lint commands;
-    the stack's `plan-status.js` and `handoff.js`; the local git calls of the wip route (`git restore --staged -- <files inside the root>` and `git branch -d <a wip branch>` for the commit-did-not-land route included). Each class is a table row in
-    `tests/permission-park.test.mts`. RESIDUAL: the script-body filter (no outward word in a script and its `pre` and `post`) reads `package.json` when
+    the stack's `plan-status.js`, `handoff.js` and `quality-run.js`; the local git calls of the wip route (`git restore --staged -- <files inside the root>` and `git branch -d <a wip branch>` for the commit-did-not-land route included). Each class is a table row in
+    `tests/permission-park.test.mts`. RESIDUAL: the script-body filter (no outward word in a script and its `pre` and `post`; the build configuration Release is none - `-c Release`, `-p:Configuration=Release`, cargo's `--release`) reads `package.json` when
     `npm test` runs, and `package.json` is an allowed Write, so it guards only scripts the model did not write - the same power an edited test file
     run by `npm test` already gives (the spec's accepted cost). The wip pass of the commit gate takes `git add -- <named files>` beside the commit and no other add.
     The ask-rule read: any `ask` rule in any scope - the account file (`CLAUDE_CONFIG_DIR` or `~/.claude`), the project's
@@ -2526,7 +2526,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `/dev/fd/N`, `/proc/self/fd/N`) is never opened (the hook's own stdin is drained) and a non-file is refused by stat
     before any open a FIFO would block (final review M2). A value joined to its flag reads as one behind it (`-XPUT`, `--method=PUT`, curl's `-sd`, PowerShell's `-Method:Put`), and a repo flag before the verb changes nothing (`gh pr -R o/r merge 3`). Nothing is ledgered: the act ledger (`ACTS-<session>.jsonl`) and the ref watch that read it left in
     complexity stage 1 (B9, 0 fires in 442 sessions); files an older release wrote under `<data root>/state/forge/` stay,
-    inert. A forge publish act chained behind a
+    inert. A bare `pull` with no verb and no change number downloads (`docker pull nginx`, `git pull origin main`); a call to a server on this machine is a forge call only by a forge's path (`repos`, `projects`, `_apis`) or a known change-request act; a call whose first flag is `--help` is none, and `gh pr merge --disable-auto` merges nothing. A forge publish act chained behind a
     push is gated as if it stood alone (E-batch 4b, a side review of fn-9): it needs the receipt when the push moves
     nothing (a dry run, nothing ahead - the denial names the chained act); a merge behind it is refused under a reviewed
     head (R015 below) and passes under a waiver.

@@ -168,6 +168,14 @@ test('pathState: a path outside the project and a glob reaching outside give not
   assert.equal(pathState('a.pdf', parseSensitivePaths('../x/*\n/abs/*')), null);
 });
 
+// Audit 2026-12-25 B10-5: a line that takes a folder off the list covered nothing in it.
+test('pathState: a line with a ! before a folder clears what is under it', () => {
+  const state = (line: string, rel: string) => pathState(rel, parseSensitivePaths(line));
+  assert.equal(state('!hr/', 'hr/list.txt'), 'cleared');
+  assert.equal(state('!export..old.csv', 'export..old.csv'), 'cleared', 'two dots inside a name are no step up');
+  assert.equal(state('hr/\n!hr/', 'hrx/list.txt'), null, 'another folder is not cleared');
+});
+
 test('windows path matches a slash glob', () => {
   const normalized = 'clients\\a.pdf'.replace(/\\/g, '/');
   assert.equal(pathState(normalized, parseSensitivePaths('Clients/*.PDF')), 'listed');

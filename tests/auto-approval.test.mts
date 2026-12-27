@@ -490,6 +490,14 @@ test('the reviewer\'s 25 messages each have their verdict', () =>
     assert.deepStrictEqual(got, VERDICTS.flatMap(([verdict, texts]) => texts.map((text) => [text, verdict])));
 });
 
+test('a message that only approves the plan takes nothing back', () =>
+{
+    const yes = ['plan approved', 'yes, the plan is approved', 'approve the plan', 'I approve the plan.', 'approved the plan, thanks', 'ok, billing approved', 'I approve this plan', 'pls build the plan'];
+    assert.deepStrictEqual(yes.filter((text) => takenBack(text, 'billing') !== ''), []);
+    for (const text of ['is the plan approved', 'the plan is not approved', 'I did not approve the plan', 'the plan is approved but not yet', 'who approved the plan', 'I approve the plan, but change task 2'])
+        assert.notStrictEqual(takenBack(text, 'billing'), '', text);
+});
+
 test('a wider no and a withdrawn yes stay stops', () =>
 {
     for (const text of ['never mind', 'never mind the plan', 'never mind, leave it', 'never mind the approval', 'I changed my mind', 'I changed my mind about the plan',

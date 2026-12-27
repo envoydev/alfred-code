@@ -2,14 +2,23 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ApiCall, Compiled, CurlConfig, ForgeResult, Transport } from './forge-types.mts';
-import { ANNOTATE, MERGE, METHODS, READ } from './forge-constants.mts';
+import { ANNOTATE, BRANCH, MERGE, METHODS, READ, RELEASE } from './forge-constants.mts';
 import { armedBy, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
 
 
 // ---- the API route -------------------------------------------------------------------------------------------------
 // One HTTP call: its method, its path (lower-cased, no host or query), the body when it is visible on the call, and
 // whether a body comes from a file or stdin the hook cannot read.
-export function classifyApi(c: Compiled, { method, url, body, bodyHidden }: ApiCall, transport: Transport): ForgeResult | null {
+export function classifyApi(c: Compiled, call: ApiCall, transport: Transport): ForgeResult | null {
+  const r = readApi(c, call, transport);
+  return r && onThisMachine(String(call.url || '')) && (r.strength === 'unknown' || r.concept === BRANCH || r.concept === RELEASE) ? null : r;
+}
+// A server on this machine is a program under work unless its path is a forge's: its tags, branches and releases are its own
+// data, and only a change-request act that reads as known still counts there.
+const LOOPBACK = /^https?:\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:[/?#]|$)/i;
+const FORGE_PATH = /\/(?:repos|repositories|projects|_apis)\//i;
+const onThisMachine = (url: string): boolean => LOOPBACK.test(url) && !FORGE_PATH.test(url);
+function readApi(c: Compiled, { method, url, body, bodyHidden }: ApiCall, transport: Transport): ForgeResult | null {
   const m = String(method || 'GET').toUpperCase();
   let p = String(url || '').replace(/^[a-z]+:\/\/[^/]+/i, '').replace(/[?#].*$/, '').toLowerCase();
   if (p && !p.startsWith('/')) p = `/${p}`;

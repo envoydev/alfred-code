@@ -1,6 +1,6 @@
 // guard-protected-force-push-head.mts - the branch a push's words and HEAD name when it runs, after every switch before it in the command.
 // Logic alone: what it asks git and the disk comes in as `repo`.
-import { CURRENT_BRANCH, CURRENT_SUB, PROTECTED, REBASE_VALUE, SPELLINGS_MAX, SWITCH_NEW } from './guard-protected-force-push-constants.mts';
+import { ALL_PASSED, CURRENT_BRANCH, CURRENT_SUB, MAY_SKIP, PROTECTED, REBASE_VALUE, SPELLINGS_MAX, SWITCH_NEW } from './guard-protected-force-push-constants.mts';
 import { unquote } from './guard-protected-force-push-refs.mts';
 import type { Cursor, GitCall, GitRead, HeadState, RepoReads, SwitchTarget } from './guard-protected-force-push-types.mts';
 
@@ -184,6 +184,14 @@ function rebaseTarget(call: GitCall): SwitchTarget | null
 
     return branch === undefined ? null : { branch, verify: true };
 }
+// Whether `push` runs only after this rebase went through: `&&` alone stands between the two, and nothing before the rebase can skip it.
+function wentThrough(read: GitRead, call: { at: number }, push: { at: number }): boolean
+{
+    const text = read.parsed?.command ?? '';
+    const between = text.slice(call.at, push.at).replace(/\\\r?\n|(?<=&&)\s+/g, ' ');
+
+    return ALL_PASSED.test(between) && !MAY_SKIP.test(text.slice(0, call.at));
+}
 function protectedRebase(call: GitCall): SwitchTarget | null
 {
     const t = rebaseTarget(call);
@@ -258,6 +266,12 @@ function replayHead(read: GitRead, push: { at: number }, dir: string, repo: Repo
         const cDir = read.callDir(c);
         if (repo.checkoutOf(cDir) !== key)
         {
+            continue;
+        }
+        const landsOn = c.sub === 'rebase' && wentThrough(read, c, push) ? rebaseTarget(c)?.branch : undefined;
+        if (landsOn && !PROTECTED.includes(landsOn) && repo.namesBranch(cDir, landsOn))
+        {
+            cur = { kind: 'branch', name: landsOn };
             continue;
         }
         if (c.sub === 'rebase' && rebased && cur === rebased.to)

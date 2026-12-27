@@ -85,6 +85,20 @@ test('agents T1-2: a read-only seat may not bisect the project; a bisect read an
   assert.equal(verdictOf(fire(`git -C ${wt} commit -m x`)), 'ask', 'a commit in a worktree of the project');
   assert.equal(verdictOf(fire(`git -C ${path.join(dir, '.claude')} bisect start`)), 'ask', 'a subdirectory of the project');
 });
+// hooks audit 2026-12-25 B13-1, B13-2: the review skills send a seat to `git symbolic-ref` for the default branch, and the
+// denial itself names a dry run as the read form.
+test('a read-only seat may run the read form of a git verb that writes', () => {
+  const dir = project('seat-reads-');
+  const fire = (command: string) => verdictOf(run(DISPATCH, { ...bashPayload(command, dir), agent_id: 'a1', agent_type: 'alfred-code:security-auditor' }, { cwd: dir, env: { CLAUDE_PROJECT_DIR: dir } }));
+  for (const c of ['git symbolic-ref --short refs/remotes/origin/HEAD', 'git symbolic-ref -q HEAD', 'git notes', 'git notes show HEAD', 'git notes --ref=review list', 'git notes --ref review show',
+    'git replace', 'git replace -l', 'git prune -n', 'git worktree prune --dry-run', 'git add -n .', 'git add -A --dry-run', 'git commit --dry-run', 'git commit -a --dry-run', 'git rm -n a.txt',
+    'git rm -rn .', 'git mv -n a.txt z.txt', 'git push --dry-run', 'git push -n origin feature', 'git rebase --show-current-patch', 'git am --show-current-patch=diff', 'git checkout --help', 'git reset -h'])
+    assert.equal(fire(c), 0, `${c} reads`);
+  for (const c of ['git symbolic-ref HEAD refs/heads/x', 'git symbolic-ref -d HEAD', 'git symbolic-ref --delete HEAD', 'git symbolic-ref -m why HEAD refs/heads/x', 'git notes add -m x', 'git notes --ref=review add -m x',
+    'git notes --ref show add -m x', 'git replace a b', 'git replace -d a', 'git prune', 'git worktree prune', 'git worktree add -n ../x', 'git commit -n -m x', 'git commit -m --dry-run', 'git commit -am --dry-run',
+    'git push -o --dry-run', 'git push --dry-run --no-dry-run', 'git commit --dry-run --no-dry -m x', 'git push -n $EXTRA', 'git push -n {--no-dry-run,origin}', 'git push -n --exec=./run.sh', 'git symbolic-ref $EXTRA', 'git symbolic-ref {HEAD,refs/heads/x}', 'git add -n $EXTRA', 'git add -- -n', 'git merge -n feature', 'git reset -h HEAD', 'git rebase --abort', 'git stash'])
+    assert.equal(fire(c), 'ask', `${c} writes`);
+});
 // audit 2026-10-21 H5: the `[[ ]]` / `(( ))` scan ran a lazy match from every opener to the end of the text when no
 // closer followed - 64 / 105 / 260 ms at 10K / 20K / 40K openers, past the 100 s dispatcher budget near 400K (and
 // `onFailure: block` then blocks the call). With no closer in the text there is no test to find.

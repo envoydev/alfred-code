@@ -28,12 +28,15 @@ function aliasOf(c: Compiled, nouns: string[], word: string): Verb | null {
   const cls = VERB_ORDER.find((v) => (own[v] || []).includes(word));
   return cls ? { cls, word } : null;
 }
+const isVerb = (c: Compiled, nouns: string[], word: string): boolean => c.verbOf.has(word) || !!aliasOf(c, nouns, word);
+// 'pull' alone with no verb and no change number behind it is the program's own verb: it downloads ('docker pull nginx', 'git pull origin main').
+const downloads = (c: Compiled, nouns: string[], word: string | undefined): boolean => nouns.length === 1 && nouns[0] === 'pull' && !!word && !isVerb(c, nouns, word) && !NUMBER_RE.test(word);
 // Where the verb stands: past one sub-group word, which names a sub-resource (a pipeline's variable, a release's asset)
 // and so never moves a ref. A skip never lands on a merge or a push - `yarn run build git push` is a script's arguments.
 function verbSlot(c: Compiled, nouns: string[], lead: string[], next: number): number {
   const word = lead[next];
   const after = lead[next + 1];
-  const exact = (w: string): boolean => c.verbOf.has(w) || !!aliasOf(c, nouns, w);
+  const exact = (w: string): boolean => isVerb(c, nouns, w);
   if (!word || !after || exact(word) || NUMBER_RE.test(word) || !exact(after)) return next;
   const cls = (aliasOf(c, nouns, after) || { cls: c.verbOf.get(after) }).cls;
   return cls === 'merge' || cls === 'push' ? next : next + 1;
@@ -68,7 +71,7 @@ function classifyCli(c: Compiled, name: string, typed: string[]): ForgeResult | 
   const flagsAt = argv.findIndex((a) => isFlag(a));
   const lead = flagsAt < 0 ? argv : argv.slice(0, flagsAt);
   const object = objectOf(c, lead);
-  if (!object.nouns.length) return null;
+  if (!object.nouns.length || downloads(c, object.nouns, lead[object.next])) return null;
   const at = verbSlot(c, object.nouns, lead, object.next);
   const { verb, word, nouns } = readVerb(c, object.nouns, lead[at]);
   const classes: Nouns = {};
@@ -84,7 +87,10 @@ function classifyCli(c: Compiled, name: string, typed: string[]): ForgeResult | 
     if (word && !NUMBER_RE.test(word) && !/[=/.:A-Z]/.test(word)) return result(MERGE, 'unknown', 'shell', `${label}: '${word}' is no known verb for a change request`, extra);
     return classes.release ? null : result(watches ? WATCH : READ, 'known', 'shell', `${label}: a bare change-request noun lists or shows`, extra);
   }
+  // The first flag alone says it: the call prints its help, or takes an armed merge back.
+  if (rest[0] === '--help' || (rest.length === 1 && rest[0] === '-h')) return null;
   let cls = verb.cls;
+  if (cls === 'merge' && name === 'gh' && rest[0] === '--disable-auto') cls = 'annotate';
   if (cls === 'read' && watches) cls = 'watch';
   else if ((cls === 'create' || cls === 'write') && mergesByFlags(c, argv, flagWords)) cls = 'merge';
   const { release, ref, change, review, annotation, pipeline } = classes;
