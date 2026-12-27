@@ -214,6 +214,8 @@ test('typed-init.md: where each call stands and what a settled layer prints', ()
     // The installer runs at step 10, and the time skill's ask is one of init's own steps: a settled layer does not take it away.
     assert.ok(text.includes('after step 10\'s installer call'), 'the installer call is step 10\'s');
     assert.ok(text.includes('with `habits-dev-time` among the picks'), 'the experience ask stands');
+    assert.ok(text.includes('and ` - <d> dropped` only where the line drops in that layer'), 'the dropped count of a settled layer');
+    assert.ok(flat(body('references/typed-change.md')).includes('\'The later answer\' drops both'), 'a row the needing one names');
 });
 
 test('the run-dir gate runs each call of a typed init with no prompt', () =>

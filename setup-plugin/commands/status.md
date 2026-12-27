@@ -69,7 +69,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/status-tables.js" --root . --areas general
 
 ## 3. One question - what else to show
 
-With a typed `areas:` line this step is skipped. One AskUserQuestion multi-select (the tool caps a question at four options, so the areas ship in
+With a typed `areas:` line this step is skipped.
+
+One AskUserQuestion multi-select (the tool caps a question at four options, so the areas ship in
 this FIXED grouping; AskUserQuestion has no pre-selection, and Claude Code reads a submit
 with nothing ticked as unanswered, so showing every area is its own first option); a typed answer names single
 area numbers:

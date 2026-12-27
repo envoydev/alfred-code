@@ -48,8 +48,11 @@ before the question of point 4 is answered.
    ```
 
    ```bash
-   node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only --print-plan --plan-out "$TMP/installed.json" > "$TMP/plan.out" 2>&1 ; node "$TMP/repo/scripts/workspace.js" status --root . | grep '^workspace: parent '
+   node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only --print-plan --plan-out "$TMP/installed.json" > "$TMP/plan.out" 2>&1 ; grep -E '^renamed: ' "$TMP/plan.out" ; node "$TMP/repo/scripts/workspace.js" status --root . | grep '^workspace: parent '
    ```
+
+   A `renamed: <kind> <old> -> <new>` line: the refresh takes `<old>` away and brings `<new>`, as on an older install; the
+   question and the close name each pair.
 
    On `workspace: parent <rel>` this project is a joined child: read the parent's set too, `<scope>` being the word the first
    of these two calls prints:
@@ -80,7 +83,7 @@ before the question of point 4 is answered.
    off here, it stays for your other projects)' at user scope.
 
    ```ask
-   Remove <n> items from this project? Goes: <the named items>, and with them <what requires them, or nothing more>. The rest of the stack stays and is refreshed: <version now> to <version of the snapshot><; your edits in <items> are overwritten>.
+   Remove <n> items from this project? Goes: <the named items>, and with them <what requires them, or nothing more>. The rest of the stack stays and is refreshed: <version now> to <version of the snapshot><; renamed: <old> becomes <new>><; your edits in <items> are overwritten>.
    - 'Keep them (Recommended)' - nothing changes
    - 'Remove these <n>' - these go, and the installer writes every other installed item anew
    ```
@@ -95,7 +98,8 @@ before the question of point 4 is answered.
    ```
 
    Run its step 10 over `$TMP/raw.json`, with `--hooks-answered` where the line drops a hook; its pins ask takes 'Keep them', so
-   `--keep-pins` goes on the plan call. A blocker ends the run. Then its step 11 from 'First, is there anything to do?' to
+   `--keep-pins` goes on the plan call. A `blocker:` line there is a need of an item that stays, since a removal adds none:
+   list it with its fix and go on, in place of that step's 'Never run past a blocker'. Then its step 11 from 'First, is there anything to do?' to
    the `report` call: the plan, a child's ignores, the installer call. No name, place or placement ask. The script of point 3
    is not called again.
    A `- from root` row and a dropped plugin go by 'What the installer call does not do' of `typed-change.md`, in place of that

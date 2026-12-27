@@ -21,6 +21,29 @@ test('uninstall: the head; a line with items never reaches the seed', () =>
         assert.ok(text.includes(part), part);
 });
 
+test('the sentences that keep a typed line from doing more than it says', () =>
+{
+    const whole = flat(file);
+    for (const part of ['**A line with words never becomes a whole uninstall.**', 'stop the run before the first tool call'])
+        assert.ok(whole.includes(part), part);
+    for (const part of ['\'Keep them\' ends the run', 'with `--hooks-answered` where the line drops a hook', 'in a child with `--inherited "$TMP/parent.json"`', '`<n>` counts the `drop:` and `takes:` rows'])
+        assert.ok(text.includes(part), part);
+});
+
+test('an older install: the items the refresh renames are read, named in the question and in the close', () =>
+{
+    assert.ok(section.includes('2>&1 ; grep -E \'^renamed: \' "$TMP/plan.out" ; node "$TMP/repo/scripts/workspace.js" status'), 'the read-back call reads them');
+    for (const part of ['A `renamed: <kind> <old> -> <new>` line: the refresh takes `<old>` away and brings `<new>`', 'the question and the close name each pair'])
+        assert.ok(text.includes(part), part);
+    assert.ok(askBlocks(section)[0]?.question.includes('<; renamed: <old> becomes <new>>'));
+});
+
+test('a removal adds no need: a blocker of an item that stays is listed, and the run goes on', () =>
+{
+    assert.ok(text.includes('A `blocker:` line there is a need of an item that stays, since a removal adds none: list it with its fix and go on, in place of that step\'s \'Never run past a blocker\'.'));
+    assert.ok(!text.includes('A blocker ends the run'));
+});
+
 test('the confirmation is the ask the gate waits for, keeping marked first', () =>
 {
     const [ask, ...more] = askBlocks(section);
