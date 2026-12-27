@@ -991,6 +991,12 @@
               "kind": "word"
             }
           ],
+          "--inherited": [
+            {
+              "kind": "runDir",
+              "suffix": "parent.json"
+            }
+          ],
           "--inherited-check": [
             {
               "kind": "runDir",
@@ -1162,7 +1168,17 @@
           ],
           "--for": [
             {
+              "kind": "literal",
+              "value": "init"
+            },
+            {
               "kind": "word"
+            }
+          ],
+          "--found": [
+            {
+              "kind": "runDir",
+              "suffix": "found.json"
             }
           ],
           "--inherited": [
@@ -1183,6 +1199,12 @@
               "suffix": "typed.json"
             }
           ],
+          "--recs": [
+            {
+              "kind": "runDir",
+              "suffix": "repo/meta/recommendations.json"
+            }
+          ],
           "--refused": [
             {
               "kind": "literal",
@@ -1197,6 +1219,17 @@
               "value": "takes"
             }
           ],
+          "--selection": [
+            {
+              "kind": "runDir",
+              "suffix": "raw.json"
+            }
+          ],
+          "--stacks": [
+            {
+              "kind": "word"
+            }
+          ],
           "--words": [
             {
               "kind": "phrase"
@@ -1205,7 +1238,6 @@
         },
         "required": [
           "--for",
-          "--installed",
           "--out",
           "--words"
         ]
