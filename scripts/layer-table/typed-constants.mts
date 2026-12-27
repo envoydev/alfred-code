@@ -38,6 +38,12 @@ export const UNINSTALL_WORD = /(?<![\w./:-])uninstall(?![\w./-])/;
 
 /** The installer's removal of named items: on a typed line, a command that names the installer and holds it writes, however the call is written. */
 export const DROP_WORD = /--drop\b/;
+/** Each `--drop` of a command with the word behind it, its quotes included; empty where none follows. */
+export const DROP_VALUE_RE = /--drop(?![\w-])(?:=|[^\S\n])*((?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|[^\s"'\\;|&<>()])*)/g;
+/** A plugin the plan keeps switched off: the installer call passes it as a `--drop` of its own. */
+export const KEEP_PARKED_RE = /^keep-parked (.+?)\s*$/gm;
+/** The agreeing label with the number of rows it covers. */
+export const REMOVE_COUNT_RE = /^Remove these (\d+)\b/;
 /** Where the installer is named with no folder of its own, as from `cd .../scripts/install`; group 1 is what stands before. */
 export const BARE_INSTALLER = /(^|[\s"'])(?:\.[\\/])?(?=alfred-code\.js)/g;
 /** The second command a typed uninstall sometimes joins to the installer call. */

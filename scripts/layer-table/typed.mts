@@ -12,7 +12,7 @@ import { installerCalls } from './installer-call.mts';
 import { selectionCalls, type SelectionCall } from './selection-call.mts';
 import { layerTableState } from './state.mts';
 import { resultText } from './transcript.mts';
-import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, BARE_INSTALLER, CONSENT_WALKS, DROP_WORD, FOR_FLAG, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, PLUGIN_UNINSTALL, REMOVE_ASK, REMOVE_PICK, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
+import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, BARE_INSTALLER, CONSENT_WALKS, DROP_VALUE_RE, DROP_WORD, FOR_FLAG, KEEP_PARKED_RE, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, PLUGIN_UNINSTALL, REMOVE_ASK, REMOVE_COUNT_RE, REMOVE_PICK, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
 import type { Block, Row } from './types.mts';
 
 type Writer = Exclude<Command, 'status'>;
@@ -21,8 +21,8 @@ interface Question { question: string; options: Option[] }
 interface Step { command: string; result: string | null; failed: boolean; typed: boolean; questions: Question[]; answers: Record<string, string> | null }
 /** The newest typed setup command, the words after its name and the steps since; a compaction between them changes nothing. */
 export interface TypedWalk { command: Writer; words: string; steps: Step[]; far?: boolean }
-/** `asked` and `dropped`: the rows the result's `ask takes` and `drop` lines name. */
-interface Run { at: number; asks: number | null; settled: string; asked: string[]; dropped: string[]; accepted: boolean; selection: boolean }
+/** `asked`, `dropped` and `taken`: the rows the result's `ask takes`, `drop` and `takes` lines name. */
+interface Run { at: number; asks: number | null; settled: string; asked: string[]; dropped: string[]; taken: string[]; accepted: boolean; selection: boolean }
 export interface TypedState
 {
   command: Writer;
@@ -171,7 +171,7 @@ const runOf = (s: Step, call: SelectionCall, at: number): Run => {
   const result = s.failed ? '' : s.result ?? '';
   const asks = /^asks: (\d+)\s*$/m.exec(result)?.[1];
   return { at, asks: asks === undefined ? null : Number(asks), settled: /^settled: (.*)$/m.exec(s.result ?? '')?.[1]?.trim() ?? '',
-    asked: rowsOn(result, 'ask takes'), dropped: rowsOn(result, 'drop'), accepted: call.paths.has(ACCEPTED_FLAG), selection: call.paths.has(SELECTION_FLAG) };
+    asked: rowsOn(result, 'ask takes'), dropped: rowsOn(result, 'drop'), taken: rowsOn(result, 'takes'), accepted: call.paths.has(ACCEPTED_FLAG), selection: call.paths.has(SELECTION_FLAG) };
 };
 
 /** The state of a typed walk. `catalog` null is one that cannot be read: it settles no layer, and the consent hold stands all the same. */
@@ -265,8 +265,29 @@ export function typedStep(state: TypedState, cmd: string): Denial | null {
     if (command === 'uninstall' && !lasting && spent('the typed line is not settled')) return NOT_CONFIRMED;
     if (lasting || !spent('the typed line is not settled')) return notSettled(need, lasting);
   }
-  if (command === 'uninstall' && !REMOVE_PICK.test(optionPicked(steps.slice((newest?.at ?? steps.length) + 1), REMOVE_ASK) ?? '')) return NOT_CONFIRMED;
-  return null;
+  return command === 'uninstall' ? removalStep(steps.slice((newest?.at ?? steps.length) + 1), newest, cmd) : null;
+}
+
+/** A typed uninstall's writing step: the yes is for the rows the newest result printed, in number, and each `--drop` is one of them. */
+function removalStep(since: Step[], newest: Run | null, cmd: string): Denial | null {
+  const picked = optionPicked(since, REMOVE_ASK) ?? '';
+  if (!REMOVE_PICK.test(picked)) return NOT_CONFIRMED;
+  const rows = [...(newest?.dropped ?? []), ...(newest?.taken ?? [])];
+  if (Number(REMOVE_COUNT_RE.exec(picked)?.[1]) !== rows.length) return unconfirmedRows(`'${picked}' was picked and the newest result names ${rows.length}`, rows);
+  if (!dropsBy(cmd)) return null;
+  const parked = since.filter((s) => !s.failed && !held(s) && APPLY_PLAN_RE.test(s.command)).flatMap((s) => [...(s.result ?? '').matchAll(KEEP_PARKED_RE)].map((m) => m[1] ?? ''));
+  const values = [...cmd.replace(/\\\r?\n/g, ' ').matchAll(DROP_VALUE_RE)].map((m) => (m[1] ?? '').replace(/\\([\s\S])|["']/g, '$1'));
+  const extra = values.find((v) => !rows.includes(v) && !parked.includes(v));
+  return extra === undefined ? null : unconfirmedRows(`--drop '${extra}' names no drop: or takes: row of the newest result`, rows);
+}
+
+function unconfirmedRows(why: string, rows: string[]): Denial {
+  return {
+    text: `${MARKER}: the removal is not confirmed - ${why}. Put the question again with each of them: ${rows.join(', ')}. ` +
+      `Drop those alone, or settle the line again first. ${NO_VALVE}\n`,
+    route: 'put the \'Remove <n> items from this project?\' question of uninstall.md with every drop: and takes: row, and pass --drop for those rows alone',
+    branch: 'typed uninstall',
+  };
 }
 
 const CALL = 'the call of typed-change.md (`node "$TMP/repo/scripts/typed-selection.js" --for <command> --words "<the words>" ...`)';

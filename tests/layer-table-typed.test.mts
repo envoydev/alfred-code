@@ -164,7 +164,7 @@ test('a malformed row of any kind frees nothing and stops nothing', () =>
     const TAKES = 'Dropping csharp takes 1 more with it: rule csharp-conventions - requires csharp. Go on?';
     const agreed = 'node "$TMP/repo/scripts/typed-selection.js" --for init --words "drop csharp skill" --agreed takes';
     const cases: [string, () => Row[], () => Row[], string][] = [
-        [PLAN, () => [head('uninstall', 'drop dotnet-wpf skill'), ...sel('drop dotnet-wpf skill', 'settled: skills\nasks: 0', 'uninstall')], () => ask(REMOVE, 'Remove these 1', [['Keep them (Recommended)', 'x'], ['Remove these 1', 'y']]), 'typed uninstall'],
+        [PLAN, () => [head('uninstall', 'drop dotnet-wpf skill'), ...sel('drop dotnet-wpf skill', 'settled: skills\ndrop: skill dotnet-wpf\nasks: 0', 'uninstall')], () => ask(REMOVE, 'Remove these 1', [['Keep them (Recommended)', 'x'], ['Remove these 1', 'y']]), 'typed uninstall'],
         [agreed, () => [head('init', 'drop csharp skill'), ...sel('drop csharp skill', 'settled: skills\nasks: 1', 'init')], () => ask(TAKES, 'Drop them all together', [['Keep csharp (Recommended)', 'x'], ['Drop them all together', 'y']]), 'typed takes'],
         [PLAN, () => [head('configure', 'add sqlite skill')], () => sel('add sqlite skill', 'settled: skills\nasks: 0'), 'typed line'],
     ];

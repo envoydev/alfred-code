@@ -193,7 +193,8 @@ test('every documented call of the other scripts runs after a settled typed line
     for (const [command, file] of TEXTS)
     {
         const words = command === 'uninstall' ? 'sqlite' : 'add sqlite skill';
-        const rows = [head(command, words), ...read(command, words, 'settled: skills\nasks: 0', ' --accepted "$TMP/accepted.txt"'),
+        // A documented `--drop '<line>'` is filled to `item`, so the confirmed row of the removal is that word.
+        const rows = [head(command, words), ...read(command, words, `settled: skills\n${command === 'uninstall' ? 'drop: item\n' : ''}asks: 0`, ' --accepted "$TMP/accepted.txt"'),
             ...(command === 'uninstall' ? asked('Remove 1 item from this project? Goes: sqlite.', 'Remove these 1', ['Keep them (Recommended)', 'Remove these 1']) : [])];
         // The whole uninstall is the bare command's alone.
         for (const call of documented(file).filter((c) => !/alfred-code\.js" uninstall\b/.test(c)))
@@ -204,6 +205,37 @@ test('every documented call of the other scripts runs after a settled typed line
     }
     assert.ok(ran > 30, `${ran} calls read from the texts`);
     assert.deepStrictEqual(held, []);
+});
+
+const NAMED = 'the removal is not confirmed';
+const removalOf = (rows: string, label: string, ...between: Row[]): Row[] => [head('uninstall', 'sqlite'), ...read('uninstall', 'sqlite', `settled: skills\n${rows}\nasks: 0`), ...between,
+    ...asked(`Remove ${label} items from this project? Goes: x.`, `Remove these ${label}`, ['Keep them (Recommended)', `Remove these ${label}`])];
+const dropping = (...words: string[]): string => installer('update', ` --installed-only ${words.join(' ')}`);
+const drop = (...lines: string[]): string => dropping(...lines.map((l) => `--drop '${l}'`));
+
+test('a typed uninstall: the yes covers the rows the newest result printed, in number and by name', () =>
+{
+    const one = removalOf('drop: skill csharp - from root', '1');
+    is(one, drop('skill csharp'), 'ok');
+    is(one, drop('skill csharp', 'skill angular', 'rule x'), NAMED, 'two rows nobody was asked about');
+    is(one, drop('skill sqlite'), NAMED, 'a row nobody named');
+    for (const form of ['--drop=skill', '--drop "$X"', '--drop']) is(one, dropping(form), NAMED, form);
+    is([...one, ...thrice(drop('skill sqlite'), NAMED)], drop('skill sqlite'), NAMED, 'no valve');
+    const two = 'drop: skill csharp\ntakes: rule csharp-conventions - requires skill csharp';
+    is(removalOf(two, '2'), drop('skill csharp', 'rule csharp-conventions'), 'ok');
+    is(removalOf(two, '2'), dropping('--drop="skill csharp"', '--drop "rule csharp-conventions"'), 'ok', 'each way the installer takes a value');
+    is(removalOf(two, '1'), drop('skill csharp'), NAMED, 'the question named fewer than the result');
+    is(removalOf(two, '1'), PLAN, NAMED, 'and no step of the removal runs on it');
+    assert.match(runBash(removalOf(two, '1'), PLAN).stderr, /Put the question again with each of them: skill csharp, rule csharp-conventions/);
+});
+
+test('a typed uninstall: a parked plugin the plan keeps off is a --drop of its own and passes', () =>
+{
+    const planned: Row[] = [call('plan', 'Bash', { command: PLAN }), result('plan', 'run: x\nkeep-parked plugin parked')];
+    const question = asked('Remove 1 item from this project? Goes: csharp.', 'Remove these 1', ['Keep them (Recommended)', 'Remove these 1']);
+    const rows = [head('uninstall', 'csharp'), ...read('uninstall', 'csharp', 'settled: skills\ndrop: skill csharp\nasks: 0'), ...question, ...planned];
+    is(rows, drop('skill csharp', 'plugin parked'), 'ok');
+    is(rows, drop('skill csharp', 'plugin other'), NAMED);
 });
 
 test('the denial of a whole uninstall names the file that holds steps 10 and 11', () =>

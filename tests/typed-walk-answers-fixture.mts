@@ -53,7 +53,8 @@ const step = (name: string, input: unknown, result: object, more: object = {}): 
 function reading(ask: Walked, answers: Answer[]): string | null
 {
     const walk = walkReads(ask, answers);
-    const open = ask.does.includes('step') ? 'settled: skills\nasks: 0' : 'asks: 1';
+    // An uninstall's confirmation covers the rows of the result, so it prints one.
+    const open = ask.does.includes('step') ? `settled: skills\n${ask.command === 'uninstall' ? 'drop: skill dotnet-wpf\n' : ''}asks: 0` : 'asks: 1';
     const rows = [
         { type: 'user', message: { content: `/alfred-code:${ask.command} ${ask.words}` } },
         ...step('Bash', { command: `${SCRIPT} --for ${ask.command} --words "${ask.words}"` }, { content: open }),

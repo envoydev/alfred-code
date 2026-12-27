@@ -115,7 +115,7 @@ test('a consent is a whole option, and the newest one: a text that opens like it
     is(after('Drop them all together', 'Keep csharp (Recommended)'), agreed, held, 'the user changed it');
     is(after('Keep csharp (Recommended)', 'Drop them all together'), agreed, 'ok');
     is(after('Drop them all together', 'not sure'), agreed, 'ok');
-    const goes = [head('uninstall', 'dotnet-wpf'), ...read('uninstall', 'dotnet-wpf', 'settled: skills\nasks: 0')];
+    const goes = [head('uninstall', 'dotnet-wpf'), ...read('uninstall', 'dotnet-wpf', 'settled: skills\ndrop: skill dotnet-wpf\nasks: 0')];
     const remove: [string, string][] = [['Keep them (Recommended)', 'x'], ['Remove these 1', 'y']];
     const then = (...answers: string[]): Row[] => [...goes, ...answers.flatMap((a) => ask(REMOVE, a, remove))];
     is(then('Remove these 1 but not the skill'), PLAN, 'the removal is not confirmed');
