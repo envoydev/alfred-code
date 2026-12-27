@@ -9,6 +9,7 @@ import { AUTO_SELF_RE, AUTO_SKILL_RE, BOUNDARY_TAIL_BYTES, FLOW_CHAIN, POINTER_M
 import { markerDir, readTail, transcriptLines } from './guard-fresh-session-start-files.mts';
 import { writeAutoStamp, relToRoot } from './guard-fresh-session-start-mode.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
+import { isTypedCandidate, rowOf, typedRowText } from './hook-prelude-transcript.mts';
 import { isHumanTurn } from './guard-fresh-session-start-ticks.mts';
 import type { Flow, Prelude, ContentBlock, PointerRow, ApprovalStamp } from './guard-fresh-session-start-types.mts';
 const require = createRequire(import.meta.url);
@@ -78,6 +79,23 @@ const pluginHeads = (base: string, bare: string, folder = '') => [
   nodePath.join(base, 'setup-plugin', 'skills', bare, 'SKILL.md'), nodePath.join(base, 'commands', folder, `${bare}.md`),
   nodePath.join(base, 'setup-plugin', 'commands', folder, `${bare}.md`),
 ];
+// The newest typed message holds `/<skill>` right after attached files (`@path`): Claude Code then runs no command, and
+// the words are the user's. Nothing else counts - not a name later in the message, in a paste, or in an older message.
+export function typedAfterFiles(skill: string): boolean {
+  try {
+    const bare = (name: string) => name.replace(/^\/?(?:alfred-code:)?/, '');
+    const rows = readTail(guardFreshSessionStartState.payload.transcript_path as string, BOUNDARY_TAIL_BYTES).text.split('\n');
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (!isTypedCandidate(rows[i] as string)) continue;
+      const row = rowOf(rows[i] as string);
+      const text = typedRowText(row);
+      if (!text) continue;
+      const found = /^\s*(?:@(?:"[^"\n]*"|\S+)\s+)+(\/\S+)/.exec(text);
+      return Boolean(found && bare(found[1] as string) === bare(skill));
+    }
+  } catch { /* no transcript - the plain refusal */ }
+  return false;
+}
 export function skillHeads(root: string, skill: string): string[] {
   const bare = skill.replace(/^.*:/, '');
   const cfg = process.env.CLAUDE_CONFIG_DIR || nodePath.join(process.env.HOME || process.env.USERPROFILE || '', '.claude');

@@ -6582,3 +6582,42 @@ test('L2-30: no spawn of node in this file runs without hookSpawn and its timeou
   assert.deepStrictEqual(bare, [], 'every node spawn uses hookSpawn');
   assert.match(source, /const SPAWN_TIMEOUT_MS = 30000;/);
 });
+
+// A typed `/name` that stands after attached files runs no command, so the model calls the skill. The call stays refused
+// (Claude Code refuses it too); the text says to read the file, since the words ARE the user's.
+test('guard-fresh-session-start: a user-only skill typed after attached files is refused with its file to read', () =>
+{
+    const root = fs.mkdtempSync(path.join(TMP, 'dmi-files-'));
+    const dir = path.join(root, '.claude', 'skills', 'loop-quality');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: loop-quality\ndescription: a test skill\ndisable-model-invocation: true\n---\n\nbody\n');
+    const row = (content: unknown, extra: object = {}) => JSON.stringify({ type: 'user', message: { role: 'user', content }, ...extra });
+    let n = 0;
+    const call = (...rows: string[]) =>
+    {
+        const file = path.join(root, `t${++n}.jsonl`);
+        fs.writeFileSync(file, rows.join('\n') + '\n');
+        return runIn('guard-fresh-session-start.js',
+            { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, cwd: root, session_id: `dmi-files-${n}`, transcript_path: file },
+            { env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+    };
+    const answered = row([{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }]);
+    const typed = call(row('@"a.md" @"b c.md" @src/x.ts /loop-quality now'), answered);
+    assert.equal(typed.status, 'deny', 'the call itself stays refused');
+    assert.match(typed.stderr, /after attached files/);
+    assert.match(typed.stderr, /Read .*SKILL\.md/);
+    for (const [what, ...rows] of [
+        ['another command', row('@"a.md" /loop-coverage')],
+        ['a name in the middle of a sentence', row('@"a.md" why does /loop-quality fail?')],
+        ['pasted text that names it', row('<pasted_content id="1">\n@"a.md" /loop-quality\n</pasted_content>')],
+        ['an older message', row('@"a.md" /loop-quality'), row('wait, not yet')],
+        ['a row nobody typed', row('@"a.md" /loop-quality', { isMeta: true })],
+        ['a longer name', row('@"a.md" /loop-quality-all')],
+    ] as const)
+    {
+        const got = call(...rows);
+        assert.equal(got.status, 'deny', what);
+        assert.match(got.stderr, /hand the turn back/, what);
+        assert.doesNotMatch(got.stderr, /after attached files/, what);
+    }
+});
