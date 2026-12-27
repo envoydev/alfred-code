@@ -268,8 +268,8 @@ function replayHead(read: GitRead, push: { at: number }, dir: string, repo: Repo
         {
             continue;
         }
-        // help and `--exec` leave HEAD where it was or move it, and a `git branch` before the push may rename the branch
-        const sure = c.sub === 'rebase' && !c.argv.some((a) => /^(?:--he|--ex|-[A-Za-z]*[hx])/.test(a)) && !read.calls.some((o) => o.sub === 'branch' && o.at > c.at && o.at < push.at);
+        // help and `--exec` leave HEAD where it was or move it, and a `git branch` or `symbolic-ref` before the push may rename or move it
+        const sure = c.sub === 'rebase' && !c.argv.some((a) => /^(?:--he|--ex|-[A-Za-z]*[hx])/.test(a)) && !read.calls.some((o) => (o.sub === 'branch' || o.sub === 'symbolic-ref') &&o.at > c.at && o.at < push.at);
         const landsOn = sure && wentThrough(read, c, push) ? rebaseTarget(c)?.branch : undefined;
         if (landsOn && !PROTECTED.includes(landsOn) && repo.namesBranch(cDir, landsOn))
         {

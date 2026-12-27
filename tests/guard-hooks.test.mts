@@ -5988,7 +5988,8 @@ test('audit 2026-10-30 HK-12, HK-15: a chained switch, a configured refspec, gh 
   for (const c of ['git rebase main feature; git push -f', 'git rebase main feature || git push -f', 'git rebase main feature && npm test; git push -f', 'true || git rebase main feature && git push -f',
     '! git rebase main feature && git push -f', 'git rebase main nosuch && git push -f', 'git rebase feature main && git push -f']) blocks(c, 'a rebase that may leave HEAD on main');
   for (const c of ['git rebase --help main feature && git push -f', 'git rebase -h main feature && git push -f', 'git rebase --exec "git checkout main" main feature && git push -f',
-    "git rebase -x 'git checkout main' main feature && git push -f", 'git rebase main feature && git branch -M main && git push -f']) blocks(c, 'a rebase that may not leave HEAD on the feature');
+    "git rebase -x 'git checkout main' main feature && git push -f", 'git rebase main feature && git branch -M main && git push -f',
+    'git rebase main feature && git symbolic-ref HEAD refs/heads/main && git push -f']) blocks(c, 'a rebase that may not leave HEAD on the feature');
   // only the text reaches the hook: no push runs
   for (const c of ['cat f | xargs git push -nf origin main', 'xargs git push --dry-run --force origin main < f', 'cat f | parallel git push -nf origin main']) blocks(c, 'a carried push gets words nobody read');
   allows('git switch feature && git push --force', 'HK-12 twin from main');
