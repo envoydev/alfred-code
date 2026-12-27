@@ -146,7 +146,7 @@ export function closeRead(text: unknown): string {
 }
 
 // A close prints an act in its own form: backticks and quotes are dropped and space runs joined on both sides.
-const plainAct = (text: string) => text.replace(/[`'"\u2018\u2019\u201c\u201d]/g, '').replace(/\s+/g, ' ');
+export const plainAct = (text: string) => text.replace(/[`'"\u2018\u2019\u201c\u201d]/g, '').replace(/\s+/g, ' ');
 // The scripts and file paths an act names: a word with a `/` or an extension, long enough to be its own.
 const pathWords = (act: string) => plainAct(act).split(' ').filter((w) => w.length <= PARKED_WORD_CHARS).map((w) => w.replace(/^--?[\w-]+=/, '').replace(/^[(]+|[),.:;]+$/g, ''))
   .filter((w) => !w.startsWith('-') && w.length >= PARKED_PATH_CHARS && (w.includes('/') || /\.[A-Za-z0-9]{1,8}$/.test(w)));

@@ -991,6 +991,12 @@
               "kind": "word"
             }
           ],
+          "--inherited": [
+            {
+              "kind": "runDir",
+              "suffix": "parent.json"
+            }
+          ],
           "--inherited-check": [
             {
               "kind": "runDir",
@@ -1131,6 +1137,130 @@
         },
         "required": [
           "--seed-versioning"
+        ]
+      }
+    },
+    "scripts/typed-selection.js": {
+      "": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--accepted": [
+            {
+              "kind": "runDir",
+              "suffix": "accepted.txt"
+            }
+          ],
+          "--agreed": [
+            {
+              "kind": "literal",
+              "value": "clash"
+            },
+            {
+              "kind": "literal",
+              "value": "needs"
+            },
+            {
+              "kind": "literal",
+              "value": "takes"
+            }
+          ],
+          "--for": [
+            {
+              "kind": "literal",
+              "value": "init"
+            },
+            {
+              "kind": "word"
+            }
+          ],
+          "--found": [
+            {
+              "kind": "runDir",
+              "suffix": "found.json"
+            }
+          ],
+          "--inherited": [
+            {
+              "kind": "runDir",
+              "suffix": "parent.json"
+            }
+          ],
+          "--installed": [
+            {
+              "kind": "runDir",
+              "suffix": "installed.json"
+            }
+          ],
+          "--out": [
+            {
+              "kind": "runDir",
+              "suffix": "typed.json"
+            }
+          ],
+          "--recs": [
+            {
+              "kind": "runDir",
+              "suffix": "repo/meta/recommendations.json"
+            }
+          ],
+          "--refused": [
+            {
+              "kind": "literal",
+              "value": "clash"
+            },
+            {
+              "kind": "literal",
+              "value": "needs"
+            },
+            {
+              "kind": "literal",
+              "value": "takes"
+            }
+          ],
+          "--selection": [
+            {
+              "kind": "runDir",
+              "suffix": "raw.json"
+            }
+          ],
+          "--stacks": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--words": [
+            {
+              "kind": "phrase"
+            }
+          ]
+        },
+        "required": [
+          "--for",
+          "--out",
+          "--words"
+        ]
+      },
+      "answer": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--asked": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--typed": [
+            {
+              "kind": "phrase"
+            }
+          ]
+        },
+        "required": [
+          "--asked",
+          "--typed"
         ]
       }
     },

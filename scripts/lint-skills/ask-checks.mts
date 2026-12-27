@@ -10,7 +10,7 @@ export function lintSetupAskPresence(files: AskFile[]): string[]
     {
         const f = files.find((x) => x.file === rel);
         const bytes = f ? Buffer.byteLength(f.text, 'utf8') : 0;
-        if (bytes > max) findings.push(`${rel.split('/').pop()} is ${bytes} bytes, past its pin of ${max} - init reads it in one cat; trim it, or move the new part into a reference of its own`);
+        if (bytes > max) findings.push(`${rel.split('/').pop()} is ${bytes} bytes, past its pin of ${max} - a walk reads it in one cat; trim it, or move the new part into a reference of its own`);
     }
     for (const [rel, pinned] of Object.entries(SETUP_ASK_TEMPLATES))
     {

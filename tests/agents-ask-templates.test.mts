@@ -4,9 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { askBlocks } from '../scripts/ask-blocks.mts';
+import { configureText } from './configure-text-fixture.mts';
 
 const read = (...rel: string[]): string => fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', ...rel), 'utf8');
-const flat = (...rel: string[]): string => read(...rel).replace(/\s*\n\s*/g, ' ');
+// configure.md is read with its steps 10 and 11 in place: they are a file of their own.
+const flat = (...rel: string[]): string => (rel[1] === 'configure.md' ? configureText() : read(...rel)).replace(/\s*\n\s*/g, ' ');
 const BLOCKS = askBlocks(read('references', 'agents-ask.md'));
 const KEEP = 'Keep as it is (Recommended)';
 const HERE = 'Choose for this machine only';

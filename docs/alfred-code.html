@@ -466,9 +466,9 @@ claude plugin install alfred-code@envoydev --scope local
       </ol>
       <div class="branch-cap">Later</div>
       <div class="branch">
-        <div class="step"><b><code>/alfred-code:update</code></b><span>compares the stamp with the newest release and refreshes what changed; asks only about a new item</span></div>
-        <div class="step"><b><code>/alfred-code:configure</code></b><span>adds or removes skills, agents, rules, hooks and plugins, area by area</span></div>
-        <div class="step"><b><code>/alfred-code:validate</code></b><span>matches the install to the project again when its stacks changed</span></div>
+        <div class="step"><b><code>/alfred-code:update</code></b><span>compares the stamp with the newest release and refreshes what changed; asks only about a new item, and adds or drops the names you type after it</span></div>
+        <div class="step"><b><code>/alfred-code:configure</code></b><span>adds or removes skills, agents, rules, hooks and plugins, area by area - or by the names you type after it</span></div>
+        <div class="step"><b><code>/alfred-code:validate</code></b><span>matches the install to the project again when its stacks changed; adds or drops the names you type after it</span></div>
         <div class="step"><b><code>/alfred-code:status</code></b><span>read-only: what is installed, whether it runs, what gets used</span></div>
         <div class="step" style="--c:var(--repair)"><b><code>/alfred-code:uninstall</code></b><span>removes exactly what the stamp recorded, nothing of yours</span></div>
       </div>
@@ -1168,11 +1168,14 @@ claude plugin install alfred-code@envoydev --scope local
       <thead><tr><th style="width:30%">Command</th><th>What it does</th></tr></thead>
       <tbody>
         <tr><td><code>/alfred-code:init</code></td><td class="desc">First install: scan the project, recommend, install what you keep - then, after the restart, the one-time finish (language servers, status line, first docs).</td></tr>
-        <tr><td><code>/alfred-code:update</code></td><td class="desc">Move to the newest release fast: no selection questions, unless the release adds an item this install would not otherwise carry.</td></tr>
+        <tr><td><code>/alfred-code:update</code></td><td class="desc">Move to the newest release fast: no selection questions, unless the release adds an item this install would not otherwise carry. Item names after it are added or dropped on the way.</td></tr>
         <tr><td><code>/alfred-code:configure</code></td><td class="desc">Add or remove skills, agents, rules, hooks and plugins: what is installed, what an update would bring, then the areas you pick.</td></tr>
-        <tr><td><code>/alfred-code:validate</code></td><td class="desc">Match the install to the project again: detect its real stacks and walk what no longer fits.</td></tr>
+        <tr><td><code>/alfred-code:validate</code></td><td class="desc">Match the install to the project again: detect its real stacks and walk what no longer fits. Item names after it are added or dropped with that walk.</td></tr>
         <tr><td><code>/alfred-code:status</code></td><td class="desc">Read-only: version, scope, docs root, what is enabled, whether each plugin runs, and what gets used.</td></tr>
         <tr><td><code>/alfred-code:uninstall</code></td><td class="desc">Remove the stack from this project - exactly what the install ledger in the stamp recorded, nothing of yours.</td></tr>
+        <tr><td><code>/alfred-code:&lt;init|update|configure|validate&gt; add|drop &lt;names&gt; [&lt;layer&gt;]</code></td><td class="desc">The line answers the layers it names: no table and no question for them, but for an item yours needs or one a drop takes with it.</td></tr>
+        <tr><td><code>/alfred-code:uninstall &lt;names&gt; [&lt;layer&gt;]</code></td><td class="desc">Remove those items alone, after one confirmation; the stack stays.</td></tr>
+        <tr><td><code>/alfred-code:status &lt;layers or names&gt;</code></td><td class="desc">Show those areas with no question.</td></tr>
         <tr><td><code>/alfred-code:mode:auto-run on|off</code></td><td class="desc">Each question takes its recommended option, until off - new sessions included.</td></tr>
         <tr><td><code>/alfred-code:mode:scoring on|off [level] [level [stall] | stall &lt;n&gt; | rounds &lt;n&gt; | &lt;n&gt;]</code></td><td class="desc">A fresh grader scores plans and root-cause verdicts before they are released, until off.</td></tr>
         <tr><td><code>/alfred-code:mode:auto-compact on|off</code></td><td class="desc">No fresh-session question: a long session compacts and goes on, until off.</td></tr>

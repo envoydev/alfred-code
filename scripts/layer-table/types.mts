@@ -52,6 +52,7 @@ export interface Row
   toolUseID?: string;
   attachment?: { toolUseID?: string; blockingError?: unknown };
   blockingError?: unknown;
+  toolUseResult?: { answers?: Record<string, unknown> } | string;
 }
 // A walk step: a tool_use block, or a typed reply where the user typed one.
 interface TypedReply
@@ -93,7 +94,6 @@ export interface Walk
 {
   walk: string | undefined;
   compacted: boolean;
-  change: boolean;
   uses: Use[];
   results: Record<string, string>;
   failed: Record<string, boolean>;
