@@ -180,7 +180,7 @@ export function stashMoves(command: string, base: string, root: string): string[
     }
     for (const f of files) out.add(toPosix(path.relative(root, path.resolve(dir, f))));
   }
-  return [...out].filter((p) => p && p !== '..' && !p.startsWith('../'));
+  return [...out].filter((p) => p && p !== '..' && !p.startsWith('../') && !path.isAbsolute(p));
 }
 export function recordMoved(root: string, input: HookInput, moved: string[]) {
   if (docsOff('ask') || !moved.length) return;

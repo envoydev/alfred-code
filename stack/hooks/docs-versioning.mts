@@ -170,7 +170,7 @@ export function docFiles(ctx: DocsCtx) {
 // every one passes a file that came from docFiles/domainFiles, from findFile, or composed under
 // domainDir, so it is already inside a domain. Kept rather than deleted because the alternative for a
 // file from somewhere else is relKey measuring from undefined - a wrong path instead of a legacy one.
-const climbsOut = (rel: string): boolean => rel === '..' || rel.startsWith(`..${path.sep}`);
+const climbsOut = (rel: string): boolean => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
 export const fileDomain = (ctx: DocsCtx, file: string) => domains(ctx).find((d) => !climbsOut(path.relative(domainDir(ctx, d), file))) || mapDomain(ctx);
 const fileDomainDir = (ctx: DocsCtx, file: string) => domainDir(ctx, fileDomain(ctx, file));
 export const relKey = (ctx: DocsCtx, file: string) => path.relative(fileDomainDir(ctx, file), file).replace(/\.md$/, '').split(path.sep).join('/');

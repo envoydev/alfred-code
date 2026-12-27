@@ -77,7 +77,7 @@ function linkOnTheWay(file: string, root: string | undefined): boolean
     if (!root) return false;
     const top = path.resolve(root);
     const rel = path.relative(top, given);
-    if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`)) return false;
+    if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return false;
     for (let dir = path.dirname(given); dir !== top && path.dirname(dir) !== dir; dir = path.dirname(dir)) if (isLink(dir)) return true;
     return false;
 }

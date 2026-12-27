@@ -54,3 +54,25 @@ test('no script, hook or skill takes a name that starts with two dots for a step
             (/\.startsWith\((['"`])\.\.\1\)/.test(line) ? [`${path.relative(REPO, file).split(path.sep).join('/')}:${i + 1}`] : [])));
     assert.deepStrictEqual(bare, []);
 });
+
+// From one Windows drive to another the relative path is the other drive's own absolute path, which starts with no `..`.
+// These readers take no path flavour, so the spelling is held: a line that tests for a step up tests for an absolute path too.
+test('no reader takes a path on another Windows drive for one inside its folder', () =>
+{
+    assert.ok(path.win32.isAbsolute(path.win32.relative('C:\\a', 'D:\\b')), 'the case these lines stand for');
+    const sites: Record<string, number> = {
+        'stack/hooks/docs-session-domains.mts': 1, 'stack/hooks/docs-session-pretool.mts': 1, 'stack/hooks/docs-versioning.mts': 1,
+        'stack/hooks/docs-files.mts': 1, 'stack/hooks/docs-session-ledger.mts': 1, 'stack/hooks/docs-session-record.mts': 1,
+        'stack/hooks/docs-session-targets.mts': 2, 'stack/hooks/variables-trust.mts': 1, 'stack/hooks/guard-ungated-commit-places.mts': 1,
+        'stack/skills/capture-awareness/scripts/awareness-io.mts': 1,
+    };
+    const wrong: string[] = [];
+    for (const [file, count] of Object.entries(sites))
+    {
+        // the one line left out builds the prefixes a ref may start with, and decides nothing about a folder
+        const tests = fs.readFileSync(path.join(REPO, file), 'utf8').split('\n').filter((line) => /[=!]== '\.\.'/.test(line) && !line.includes('`./${rel}/`'));
+        const guarded = tests.filter((line) => /isAbsolute\(/.test(line)).length;
+        if (tests.length !== count || guarded !== count) wrong.push(`${file}: ${guarded} of ${tests.length} tests an absolute path, ${count} expected`);
+    }
+    assert.deepStrictEqual(wrong, []);
+});

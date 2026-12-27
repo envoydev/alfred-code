@@ -183,7 +183,7 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   // said nothing about the section that governs the target - preferences-session.js hands them over itself.
   let prefsDir: string | null = null;
   try { prefsDir = docs.domainDir('preferences'); } catch {}
-  const climbsOut = (rel: string): boolean => rel === '..' || rel.startsWith(`..${path.sep}`);
+  const climbsOut = (rel: string): boolean => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
   const notPrefs = (f: string | null | undefined): boolean => !prefsDir || !f || climbsOut(path.relative(prefsDir, f));
   const prefsRef = (c: string): boolean => {
     if (!prefsDir) return false;
