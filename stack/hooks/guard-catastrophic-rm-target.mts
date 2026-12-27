@@ -96,7 +96,8 @@ export function isCatastrophicRm(command: string, powershell: boolean = false): 
                 && !lister.args.some((a) => VALUE_PARAMS.test(a)))
             {
                 const targets = pathArgs(lister.args, powershell);
-                if (wipes(targets.length ? targets : ['.'])) return true;
+                // a listing goes through a link, so each target is its content
+                if (wipes(targets.length ? targets.map((t) => `${t}/`) : ['.'])) return true;
             }
             continue;
         }

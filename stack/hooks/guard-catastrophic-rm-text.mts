@@ -5,7 +5,7 @@ import type { Group, Loss } from './guard-catastrophic-rm-types.mts';
 export const wipeText = (target: string, route: string): string =>
     `Blocked: this command recursively deletes \`${target}\`.\n` +
     'The rule blocks a recursive rm of a catastrophic, unrecoverable target (/, ~, $HOME, the cwd, the project or a folder holding ' +
-    'it, a bare *, a .git directory or anything in it, or several top-level system dirs at once - read after the command\'s ' +
+    'it, a folder on your outside list, a bare *, a .git directory or anything in it, or several top-level system dirs at once - read after the command\'s ' +
     'own cd and the variables it sets) - or an unfiltered find -delete / -exec rm, a piped Remove-Item, or a runtime\'s ' +
     'recursive delete (rmtree, rmSync recursive, rm_rf, Directory.Delete), over one - the filesystem has no reflog. A house ' +
     'rule enforced here, no prose copy to consult. ' +

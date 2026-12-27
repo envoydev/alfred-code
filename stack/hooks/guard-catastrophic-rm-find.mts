@@ -1,6 +1,6 @@
 // A literal `find` that deletes what it walks, read as find reads its expression.
 import path from 'node:path';
-import { FIND_EXEC, FIND_EXEC_END, FIND_LEAD, FIND_TEST_VALUE, FIND_WIDE, FIND_WIDE_VALUE } from './guard-catastrophic-rm-constants.mts';
+import { FIND_EXEC, FIND_EXEC_END, FIND_FOLLOWS, FIND_LEAD, FIND_TEST_VALUE, FIND_WIDE, FIND_WIDE_VALUE } from './guard-catastrophic-rm-constants.mts';
 import { unquote, wipes } from './guard-catastrophic-rm-paths.mts';
 
 // The expression as find reads it, one item per primary: '(' / ')', 'or' (`-o`, `-or`, `,`), 'delete' (`-delete`,
@@ -69,9 +69,12 @@ export function findWipes(args: string[]): boolean
         i += args[i] === '-D' ? 2 : 1;
     }
     const starts: string[] = [];
+    // told to follow links, find walks what a start leads to: the start is its content
+    const follows = args.slice(0, i).some((a) => FIND_FOLLOWS.test(a)) || args.includes('-follow');
     while (i < args.length && !/^(?:-|\\?[()!])/.test(unquote(args[i] as string))) starts.push(args[i++] as string);
     const items = findItems(args, i);
-    if (!items.includes('delete') || !wipes(starts.length ? starts : ['.'])) return false;
+    const walked = follows ? starts.map((s) => `${s}/`) : starts;
+    if (!items.includes('delete') || !wipes(walked.length ? walked : ['.'])) return false;
     let depth = 0;
     let balanced = true;
     let topOr = false;

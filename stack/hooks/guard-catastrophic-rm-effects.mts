@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { DEADLINE_MS, GIT_MAX_BUFFER, GIT_TIMEOUT_MS, TREE_BUFFER } from './guard-catastrophic-rm-constants.mts';
+import { reader } from './guard-catastrophic-rm-base.mts';
+import { DATA_ALIAS_PREFIX, DEADLINE_MS, GIT_MAX_BUFFER, GIT_TIMEOUT_MS, TREE_BUFFER } from './guard-catastrophic-rm-constants.mts';
 import type { GitRun, GitSafe, Payload } from './guard-catastrophic-rm-types.mts';
 const require = createRequire(import.meta.url);
 
@@ -51,6 +52,70 @@ export function treesAt(dir: string): string[]
     if (isLinkedTree(dir)) return [dir];
     try { return fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => path.join(dir, entry.name)).filter(isLinkedTree); }
     catch { return []; }
+}
+
+// The checkout that owns a project folder, by real path: a session in a sub-folder has the whole checkout to delete in.
+export function checkoutOf(project: string): string
+{
+    if (!project) return '';
+    try
+    {
+        const layout = require('./layout.mts') as typeof import('./layout.mts');
+        const { checkout } = layout.projectRootOf(project);
+        return realOf(layout.holdsRecord(checkout) ? checkout : project);
+    }
+    catch { return realOf(project); }
+}
+
+const unaliased = (file: string): string => (process.platform === 'darwin' ? file.replace(DATA_ALIAS_PREFIX, '') || '/' : file);
+// One entry of the outside list by real path, or '' for none. A relative entry of the VARIABLE opens a folder in the outside guard, read against
+// the hook's own folder (`resolveOn`, its reader too); one in the KEY opens nothing there. `~\` is the Windows spelling of `~/`.
+function entryFolder(raw: unknown, fromKey: boolean, project: string): string
+{
+    try
+    {
+        const written = (raw as string).trim();
+        if (!written) return '';
+        const native = unaliased(reader().nativePath(homed(WINDOWS ? written.replace(/^~\\/, '~/') : written)));
+        if (fromKey && !path.isAbsolute(native)) return '';
+        return unaliased(realOf(reader().resolveOn(native, project)));
+    }
+    catch { return ''; } // this entry alone is dropped
+}
+
+// The folders the user lists as open past the workspace: ALFRED_CODE_ALLOW_WRITE_OUTSIDE and the project's AllowWriteOutside key. A folder under
+// `root` is left out, being the project's to delete in. An entry the outside guard refuses (a link, a tracked variables.json) stays in, since
+// here a folder only ADDS an ask. So a missing layout part, a throw or a broken variables.json may give no folder from the key and never stops
+// the guard: the outside guard opens nothing from such a key either.
+export function listedFolders(project: string, root: string): string[]
+{
+    const variable = String(process.env.ALFRED_CODE_ALLOW_WRITE_OUTSIDE || '').split(path.delimiter).map((raw) => entryFolder(raw, false, project));
+    let key: string[] = [];
+    try
+    {
+        if (project) key = (require('./layout.mts') as typeof import('./layout.mts')).allowOutsideOf(project).entries.map((raw) => entryFolder(raw, true, project));
+    }
+    catch { /* no folder from the key */ }
+    const fold = (file: string): string => (WINDOWS ? file.toLowerCase() : file);
+    return [...variable, ...key].filter((dir) => dir && (!root || !within(fold(dir), fold(root))));
+}
+
+// Whether the project's workspace lists a member outside the project's own chain. False on any failure.
+export function hasWorkspaceMembers(project: string): boolean
+{
+    try { return Boolean(project) && (require('./layout.mts') as typeof import('./layout.mts')).hasMembers(project); }
+    catch { return false; }
+}
+// Whether a folder is such a member, by the layout engine's own test of the file in it. False on any failure.
+export function isWorkspaceMember(dir: string, project: string): boolean
+{
+    try
+    {
+        const member = (require('./layout.mts') as typeof import('./layout.mts')).memberOf(path.join(dir, 'file'), project);
+        const fold = (file: string): string => (WINDOWS ? file.toLowerCase() : file);
+        return member !== null && fold(realOf(member.root)) === fold(dir);
+    }
+    catch { return false; }
 }
 
 // The three folders a delete may not name, as they are on disk; '' for one the call does not have.

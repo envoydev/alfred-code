@@ -613,7 +613,16 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     literal `find <target> -delete` / `-exec rm` with no filter test before the action in its `-o` branch, or a piped `Get-ChildItem <target> | Remove-Item`
     with `-Recurse` on either side - 2.1.5 M1; read past any wrapper of shell-writes.mts's list, an `if` / `do` body, a subshell
     or group (`(cd d && rm -rf x)`, `{ ...; }`, `! rm`, whose parens `groupsAsCuts` reads as cuts), `bash -c`,
-    a heredoc into a shell and `eval`; `xargs rm` fed a listing and `find -exec sh -c` stay out of model), and
+    a heredoc into a shell and `eval`; `xargs rm` fed a listing and `find -exec sh -c` stay out of model; a folder on the user's outside list and a workspace
+    member are such a target as the project is, whole or `/*` only, never a delete inside one or a folder that only holds one. Both
+    are read lazily, for a target the home, project and cwd anchors did not settle (`isOutsideFolder`), and on macOS and Linux a link
+    named by itself is no match - it goes as a link, while `link/`, `link/*`, `link/.`, `link/x/..`, a piped listing of the link
+    and a `find -L` / `-H` / `-follow` from it ask; on Windows the bare link asks too, since PowerShell 5.1 and Git Bash's `rm`
+    can go through a junction. Its limits: a member with no install stamp, a folder that only holds members,
+    `rm -rf "$(realpath <link>)"` and `rsync --delete` onto a link pass. The list is the variable, relative entries read
+    against the hook's own folder as the outside guard reads them, and the `AllowWriteOutside` key, whole or `~` paths only, by
+    real path, less what lies under the owning checkout. The outside guard's refusals of a link entry or a tracked file are not
+    applied, since this only adds an ask. A member is `memberOf`'s answer (`hasMembers` first)), and
     EVERY git call in the command, read from its argv by `gitText` (the same wrappers, bodies, scripts and aliases as the
     force-push guard; only the six verbs that can lose work spawn git, and past `SCAN_LIMITS.gitJudged` the rest of a command reads
     as one whole-tree discard, so N `git add` calls cost no git and the count never lets a discard through - seam M3, m4;

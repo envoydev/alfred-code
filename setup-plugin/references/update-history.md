@@ -1662,6 +1662,11 @@ status and validate name the item.
 - A write by Claude that adds a folder to either list asks you first, 'No' recommended. Removing a folder passes.
 - To turn it off, remove the key. `guard-cross-project-write` in `ALFRED_CODE_HOOKS_OFF` stands the guard down; a write into the installed plugins' code still asks.
 
+A listed folder is also protected from a whole delete, as the project is: a recursive delete of the folder itself or of
+everything in it asks you, and a subagent is denied. This holds for both lists, and for a whole workspace member. A
+delete inside such a folder runs as before, except of a folder you list in its own right. On macOS and Linux a link to
+one is removed as a link with no ask; on Windows it asks.
+
 Nothing to do in an installed project beyond the update.
 
 ## after 3.28.0 - one developer's own agents choice in a team project
