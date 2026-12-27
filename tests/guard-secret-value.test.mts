@@ -3078,6 +3078,37 @@ test('review C1: a PostToolUse call with a missing, empty or broken helper is wi
   }
 });
 
+// The shell reader is read tolerantly: a guard still runs without it, so one that loads without a function the guard
+// calls is a missing one.
+test('a missing, empty, broken or partial shell reader is a missing one', () => {
+  const v = 'Zq4' + 'reader'.repeat(2);
+  const project = fs.realpathSync.native(fs.mkdtempSync(path.join(TMP, 'reader-')));
+  fs.mkdirSync(path.join(project, 'sub'));
+  for (const file of ['.env', 'sub/.env']) fs.writeFileSync(path.join(project, file), `PLAIN_NAME=${v}\n`);
+  const spoils: [string, (file: string) => void][] = [
+    ['removed', (file) => fs.rmSync(file)],
+    ['emptied', (file) => fs.writeFileSync(file, '')],
+    ['a syntax error', (file) => fs.writeFileSync(file, 'const (\n')],
+    ['partial', (file) => fs.writeFileSync(file, 'export const nativePath = (p) => p;\n')],
+  ];
+  for (const [how, spoil] of spoils) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'broken-reader-'));
+    fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+    spoil(path.join(dir, 'shell-writes.mts'));
+    const call = (event: string, command: string) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { encoding: 'utf8', cwd: project,
+      env: { ...process.env, CLAUDE_PROJECT_DIR: project, ALFRED_CODE_DOCS_PATH: '' },
+      input: JSON.stringify({ hook_event_name: event, tool_name: 'Bash', cwd: project, tool_input: { command, ...(event === 'PreToolUse' ? { run_in_background: true } : {}) },
+        ...(event === 'PostToolUse' ? { tool_response: { stdout: `${v}\n`, stderr: '', interrupted: false, isImage: false } } : {}) }) });
+    const plain = call('PostToolUse', 'cat .env');
+    assert.strictEqual(plain.status, 0, `${how}: ${plain.stderr}`);
+    assert.strictEqual(JSON.parse(plain.stdout).hookSpecificOutput.updatedToolOutput.stdout, `${SET(v)}\n`, `${how}: the named file is still read`);
+    assert.match(call('PostToolUse', 'cd sub && cat .env').stdout, /output withheld: the masker failed/, `${how}: a command that moves the shell`);
+    const before = call('PreToolUse', 'cat .env');
+    assert.notStrictEqual(before.status, 1, `${how}: the check before the call does not crash`);
+    assert.match(before.stdout, /"permissionDecision":"ask"/, `${how}: a print no masker covers is asked about`);
+  }
+});
+
 // Review I1: a password inside a value under a credential name is collected on its own, the plain name and the numbered one.
 test('review I1: a password inside a value of a named file is masked where it prints alone', () => {
   const fx = maskFixture();

@@ -82,8 +82,74 @@ test('a folder that cannot be told from the text is looked for in the project', 
 });
 
 test('more files of one name than the masker reads withholds the output, with the reason', () => {
-  const at = fixture(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`p${i}/.env`, env(100 + i)])));
+  const at = fixture(Object.fromEntries(Array.from({ length: 210 }, (_, i) => [`p${i}/.env`, env(100 + i)])));
   assert.match(shown(at, 'cd "$ELSEWHERE" && cat .env', env(100)), /output withheld: .*cd .*folder/);
   assert.strictEqual(shown(at, 'cd "$ELSEWHERE" && npm test', 'all good\n'), 'all good\n', 'no credential file is named');
   assert.strictEqual(shown(at, 'cd p1 && cat .env', env(101)), masked(101), 'a folder the text names is read alone');
+});
+
+// a call of the shell route before it runs, where no masker follows it
+function refused(at: { dir: string, house: string }, command: string, tool = 'Bash'): boolean {
+  const r = run(at, { hook_event_name: 'PreToolUse', tool_name: tool, permission_mode: 'default', tool_input: { command, ...(tool === 'Bash' ? { run_in_background: true } : {}) } });
+  assert.notStrictEqual(r.status, 1, r.stderr.slice(0, 300));
+  return legacyBlock(r).status === 2;
+}
+
+test('a word the reader throws on withholds the output', () => {
+  const at = fixture({ '.env': env(10) });
+  const preload = path.join(top, 'throwing-reader.cjs');
+  fs.writeFileSync(preload, "const M = require('node:module'); const load = M._load;\nM._load = function (id, ...rest) { const out = load.call(this, id, ...rest); if (!/shell-writes\\.mts$/.test(String(id))) return out;\n  return { ...out, nativePath: (p) => { if (String(p).includes('unreadable')) throw new Error('no'); return out.nativePath(p); } }; };\n");
+  assert.match(shown(at, 'cat unreadable.txt .env', env(10), ['--require', preload]), /output withheld: the masker failed/);
+});
+
+test('a heredoc body that no shell runs is data, and one a shell runs is read', () => {
+  const at = fixture({ '.env': env(1001), 'deep/.env': env(11), ...Object.fromEntries(Array.from({ length: 210 }, (_, i) => [`p${i}/.env`, env(1000 + i)])) });
+  for (const command of ['cat <<EOF > setup.sh\ncd build\nEOF\ncat .env', "cat <<'EOF' > setup.sh\ncd build\nEOF\ncat .env"]) assert.strictEqual(shown(at, command, env(1001)), masked(1001), command);
+  for (const command of ['bash <<EOF\ncd deep && cat .env\nEOF', 'ssh host bash <<EOF\ncd deep && cat .env\nEOF', 'cat <<EOF | sh\ncd deep && cat .env\nEOF', 'cat <<EOF\n$(cd deep && cat .env)\nEOF']) assert.strictEqual(shown(at, command, env(11)), masked(11), command);
+});
+
+test('the project walk reads 200 files of one name and withholds past them', () => {
+  const at = fixture(Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`p${i}/.env`, env(2000 + i)])));
+  assert.strictEqual(shown(at, 'cd "$ELSEWHERE" && cat .env', env(2199)), masked(2199));
+  fs.mkdirSync(path.join(at.dir, 'one-more'));
+  fs.writeFileSync(path.join(at.dir, 'one-more', '.env'), env(9));
+  assert.match(shown(at, 'cd "$ELSEWHERE" && cat .env', env(2199)), /output withheld: .*too large to search for the file\. Do not repeat the command/);
+});
+
+test('a folder nobody can enter is passed over, and one that can be entered and not listed withholds', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const at = fixture({ 'deep/.env': env(12), 'shut/x': '', 'blind/x': '' });
+  fs.chmodSync(path.join(at.dir, 'shut'), 0o000);
+  try {
+    assert.strictEqual(shown(at, 'cd "$ELSEWHERE" && cat .env', env(12)), masked(12));
+    fs.chmodSync(path.join(at.dir, 'blind'), 0o111);
+    assert.match(shown(at, 'cd "$ELSEWHERE" && cat .env', env(12)), /output withheld: /);
+  } finally {
+    for (const d of ['shut', 'blind']) fs.chmodSync(path.join(at.dir, d), 0o755);
+  }
+});
+
+test('a credential name written before the unknown folder, or holding a blank, is looked for', () => {
+  const at = fixture({ 'deep/.env': env(13), 'my dir/.env.local': env(14) });
+  assert.strictEqual(shown(at, 'F=.env; cd "$ELSEWHERE" && cat "$F"', env(13)), masked(13));
+  assert.strictEqual(shown(at, 'cd "$ELSEWHERE" && cat "my dir/.env.local"', env(14)), masked(14));
+});
+
+test('a script nested past the depth that is read withholds the output of a command that moves the shell', () => {
+  const at = fixture({ 'deep/.env': env(15) });
+  const handed = (script: string) => `bash -c '${script.replace(/'/g, "'\\''")}'`;
+  assert.match(shown(at, handed(handed(handed(handed('cd deep && cat .env')))), env(15)), /output withheld: /);
+  assert.strictEqual(shown(at, handed(handed(handed('cd deep && cat .env'))), env(15)), masked(15));
+});
+
+test('the check of a call no masker follows reads the folders the text spells out', () => {
+  const keyed = `API_KEY=${value('keyed')}\n`;
+  const at = fixture({ 'deep/.env': keyed, '.git/HEAD': 'ref: refs/heads/main\n' }, { 'far/.env': keyed });
+  for (const tool of ['Bash', 'PowerShell', 'Monitor']) {
+    for (const command of ['D=deep; cd "$D" && cat .env', 'cd ~ && cd far && cat .env', 'cd ~/far && cat .env', 'cd "$PWD/deep" && cat .env', 'cd "$CLAUDE_PROJECT_DIR/deep" && cat .env']) {
+      assert.ok(refused(at, command, tool), `${tool}: ${command}`);
+    }
+    for (const command of ['npm run dev', 'npx vitest --watch', 'docker compose up -d', 'D=deep; cd "$D" && npm run dev', 'cd "$ELSEWHERE" && docker compose up -d']) {
+      assert.ok(!refused(at, command, tool), `${tool}: ${command}`);
+    }
+  }
 });

@@ -198,7 +198,7 @@ export const spentMs = () => Math.round(process.uptime() * 1000);
 const JSON_CONFIG = /(?:^|[\\/])(?:\.mcp\.json|\.claude[\\/]settings[^\\/]*\.json)$/i;
 // Cursor spells the event `postToolUse` (ruling 15)
 export const eventIs = (p: Payload, name: string) => { const e = String(p.hook_event_name || ''); return e.charAt(0).toUpperCase() + e.slice(1) === name; };
-export const WITHHELD_UNSEEN = 'The command ran. Check the files it changed before you run it again. output withheld: a cd leads to a folder the guard cannot tell from the command, and the project holds more than it reads for that. Run the read again with the folder written out.';
+export const WITHHELD_UNSEEN = 'The command ran. Check the files it changed before you run it again. output withheld: a cd leads to a folder the guard cannot tell, and the project is too large to search for the file. Do not repeat the command for its output: print what you need alone, with the folder written out.';
 // Observation of names, never a parse: script strings are included. Each different word once, with no limit by count.
 export const commandNames = (command: unknown) => [...new Set(String(command).split(/[\s"'`=:;|&<>(),]+/))].filter(Boolean);
 export const pathFragments = (command: unknown) => commandNames(command).filter((f) => /[/.~]/.test(f));

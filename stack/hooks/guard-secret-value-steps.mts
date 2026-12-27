@@ -11,6 +11,7 @@ import type { LedgerDetail, ParsedShell, Payload, ToolResponse, ValueSource } fr
 import { ENTRY_FILE } from './guard-secret-value-base.mts';
 import { WITHHELD, WITHHELD_FAILED, WITHHELD_UNSEEN, appendRow, commandNames, maskText, pathFragments, spentMs, valuesOf } from './guard-secret-value-collect.mts';
 import { credentialByName } from './guard-secret-value-text.mts';
+import { spelledCds } from './guard-secret-value-scan.mts';
 import { accountDir, candidatePaths, realOf } from './guard-secret-value-paths.mts';
 import { MASK_MIN, OUTPUT_MASK_MIN, dataRootRel, denyStores, secretChain, sensitiveChain, sensitiveFile } from './guard-secret-value-stores.mts';
 import { KEY_FILE, SECRET_KEY_RE, STORE_VALUE_MIN, baseOf, holdsCredential, isPlaceholder, isSampleValue, unnumbered } from './guard-secret-value-words.mts';
@@ -67,11 +68,12 @@ function ledgerRow(ctx: SecretValueContext, mode: string, detail: LedgerDetail) 
 // A word that moves the shell. Where a command holds one, the folders it reads from are part of the answer, so a failure
 // to follow them goes up and the output is withheld.
 const MOVES_SHELL = /(?:^|[\s;&|(){}<>`"'=!\\])(?:cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)(?=$|[\s;&|()<>{}`"'])/i;
-const SCRIPT_DEPTH = 3; // scripts handed to a shell inside scripts
-const WALK_DIRS = 4000; // folders the project walk lists
-const LOST_FILES = 16;  // files it reads for one command
+const SCRIPT_DEPTH = 3;   // how deep nested scripts are read
+const WALK_DIRS = 30000;  // folders the project walk lists
+const LOST_FILES = 200;   // files it reads for one command
 const WALK_SKIP: ReadonlySet<string> = new Set(['.git', 'node_modules']);
-type Cd = ParsedShell['cds'][number] & { 1?: string | undefined, end?: number | undefined, popd?: boolean | undefined };
+// a heredoc whose opener line names one of these may hand its body to a shell
+const BODY_SHELL = /(?:^|[\s;&|(){}<>`"'=/\\])(?:(?:ba|z|da|k|c|tc|fi)?sh|pwsh|powershell|ssh|su|sudo|source|eval|\$\{?SHELL\}?)(?:\.exe)?(?=$|[\s;&|()<>`"'])/i;
 // A credential file's name as a word gives it: `open` where a glob follows it
 type Wanted = { name: string, open: boolean };
 
@@ -92,55 +94,63 @@ function wantedName(word: string): Wanted | null {
 // Whether a file of the project is one a wanted name can mean
 function meansFile(file: string, { name, open }: Wanted): boolean {
   const at = `/${file.split(pathMod.sep).join('/')}`;
-  if (!open) return at.endsWith(`/${name}`);
+  // a blank before the name too: a folder named with one is split into two words
+  const tail = (end: string, whole: string) => whole.endsWith(`/${end}`) || whole.endsWith(` ${end}`);
+  if (!open) return tail(name, at);
   const cut = name.lastIndexOf('/') + 1;
   const base = at.lastIndexOf('/') + 1;
-  return at.slice(0, base).endsWith(`/${name.slice(0, cut)}`) && at.slice(base).startsWith(name.slice(cut)) && credentialByName(file);
+  return (cut === 0 || tail(name.slice(0, cut), at.slice(0, base))) && at.slice(base).startsWith(name.slice(cut)) && credentialByName(file);
 }
 
-// The cds of one text, each target as the shell would spell it: a variable the text sets, `~`, a `cd` with no target
-function spelledCds(P: ParsedShell, from: string, project: string): Cd[] {
-  const vars = guardSecretValueState.shellWrites.shellVars(P, { cwd: from, home: guardSecretValueState.HOME, project });
-  const bare: Map<number, Cd> = new Map();
-  for (const cmd of P.cmds) for (const c of cmd.cands) {
-    if (c.name.toLowerCase() !== 'cd' || (c.argv.length && c.argv[0] !== '--')) continue;
-    const index = (cmd.words[c.at] as { s: number }).s;
-    bare.set(index, { 1: String(c.argv[1] ?? '~'), index, end: cmd.end });
+// The text with each heredoc body that is data blanked, its length kept: a body a shell may run stays, and so does each
+// substitution the shell expands inside an unquoted one.
+function withoutData(text: string): string {
+  const shell = guardSecretValueState.shellWrites;
+  const docs = shell.heredocsOf(text);
+  const data = docs.filter((h) => !BODY_SHELL.test(text.slice(h.lineStart, h.lineEnd)));
+  if (!data.length) return text;
+  const out = shell.blankHeredocs(text, data).split('');
+  for (const h of data) {
+    if (shell.heredocVerbatim(text, h)) continue;
+    const body = text.slice(h.bodyStart, h.bodyEnd);
+    for (const { from, to } of shell.heredocSubstitutions(body)) {
+      for (let i = h.bodyStart + Math.max(0, from - (body[from - 1] === '`' ? 1 : 2)); i <= h.bodyStart + to && i < h.bodyEnd; i++) out[i] = text[i] as string;
+    }
   }
-  const cds = (P.cds as Cd[]).filter((c) => !bare.has(c.index)).concat([...bare.values()]).sort((a, b) => a.index - b.index);
-  return cds.map((c) => {
-    if (c.popd || !/[$`~%*?[{]/.test(String(c[1]))) return c;
-    const text = vars.expand(String(c[1]), c.index);
-    return { ...c, 1: candidatePaths(text)[0] ?? text };
-  });
+  return out.join('');
 }
 
 // Adds to `dirs` each folder a `cd` of the command leads to, the scripts it hands a shell included, and to `wanted` the
-// credential names that follow a `cd` whose folder cannot be told. No program is started and no file is read.
+// credential names the command holds, where a folder cannot be told. No program is started and no file is read.
 function cdFolders(command: string, cwd: string, project: string, dirs: (string | null)[], wanted: Map<string, Wanted>): void {
   const shell = guardSecretValueState.shellWrites;
   const queue = [{ text: command, from: cwd, depth: 0 }];
+  const lost: Set<string> = new Set(); // the texts holding a `cd` whose folder cannot be told
   for (const { text, from, depth } of queue) { // the scripts found join the list being read
-    const P = shell.parseShell(text) as ParsedShell;
+    const P = shell.parseShell(withoutData(text)) as ParsedShell;
     const cds = spelledCds(P, from, project);
-    let lost = -1;
     for (const c of cds) {
       const to = shell.anchorAt(cds, c.index + 1, from);
       if (to !== null && isDir(to)) dirs.push(to);
-      else if (lost < 0) lost = c.index;
+      else lost.add(text);
     }
-    if (lost >= 0) for (const word of commandNames(text.slice(lost))) { const w = wantedName(word); if (w) wanted.set(`${w.open} ${w.name}`, w); }
     if (P.tooDeep) throw new Error('the command nests deeper than the reader follows');
-    if (depth >= SCRIPT_DEPTH) continue;
     const run = shell.newRun({});
     const scripts = shell.carriedScripts(text, { cwd: from, files: false, run });
-    for (const s of scripts) queue.push({ text: s.text, from: s.cwd || from, depth: depth + 1 });
     if (run.budget.over() || run.unread.some((u) => u.why.startsWith('the reader failed'))) throw new Error('a script of the command stayed unread');
+    if (scripts.length && depth >= SCRIPT_DEPTH) throw new Error('scripts are nested deeper than they are read');
+    for (const s of scripts) queue.push({ text: s.text, from: s.cwd || from, depth: depth + 1 });
   }
+  // the whole command's names, wherever they stand: a variable set before the `cd` still names the file after it
+  if (!lost.size) return;
+  for (const text of lost.add(command)) for (const word of commandNames(text)) { const w = wantedName(word); if (w) wanted.set(`${w.open} ${w.name}`, w); }
 }
 
-// The files of the wanted names under the project's root; null where it holds more than is read, or a folder that
-// cannot be listed
+// Whether the command could enter a folder: one it cannot holds nothing it prints
+const entered = (dir: string) => { try { fs.accessSync(dir, fs.constants.X_OK); return true; } catch { return false; } };
+
+// The files of the wanted names under the project's root; null where it holds more than is read, or a folder that can
+// be entered and not listed
 function filesNamed(project: string, wanted: Wanted[]): string[] | null {
   const found: string[] = [];
   const dirs = [project];
@@ -149,7 +159,7 @@ function filesNamed(project: string, wanted: Wanted[]): string[] | null {
     const dir = dirs[i] as string;
     let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) {
-      if (/^(?:ENOENT|ENOTDIR)$/.test(String((e as { code?: unknown }).code))) continue;
+      if (/^(?:ENOENT|ENOTDIR)$/.test(String((e as { code?: unknown }).code)) || !entered(dir)) continue;
       return null;
     }
     for (const entry of entries) {
@@ -187,7 +197,9 @@ function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = tru
   const wanted: Map<string, Wanted> = new Map();
   // a failure on a command that stays put leaves the cwd and the project, which are where it reads
   try { cdFolders(command, cwd, project, dirs, wanted); } catch (e) { if (every && MOVES_SHELL.test(command)) throw e; }
-  const named = [...new Set(pathFragments(command).flatMap((f) => { try { return candidatePaths(f); } catch { return []; } }))];
+  // a word that cannot be read may name the file, so the replacement path withholds
+  const pathsOf = (f: string) => { try { return candidatePaths(f); } catch (e) { if (every) throw e; return []; } };
+  const named = [...new Set(pathFragments(command).flatMap(pathsOf))];
   for (const n of named) for (const d of [cwd, project]) { const at = pathMod.resolve(d, n); if (dirs.length < 16 && isDir(at)) dirs.push(at); }
   const present = (d: string | null): d is string => Boolean(d);
   const dirList = [...new Set(dirs.filter(present))];

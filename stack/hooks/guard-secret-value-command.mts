@@ -71,9 +71,18 @@ const homeDir = () => { try { return os.homedir() || process.env.HOME || ''; } c
 // The module itself too: its one variable reader (`shellVars`, audit 2026-10-30 a0) expands what KNOWN_VARS does not bind.
 // null while the module is absent, and in an import that does not run the hook: shell-writes.mts loads hook-prelude.mts,
 // whose load applies the project's variables to process.env. The shell route below reads `!shellWrites` before it uses any of it.
+// A module that loads without one of the functions the guard calls, an empty one among them, counts as absent.
+const READERS = ['nativePath', 'isShellTool', 'parseShell', 'scanShell', 'commandWords', 'carriedScripts', 'newRun', 'anchorAt', 'shellVars',
+  'heredocsOf', 'blankHeredocs', 'heredocSubstitutions', 'heredocVerbatim', 'printedFiles', 'dequote'] as const;
 guardSecretValueState.shellWrites = null as unknown as typeof import('./shell-writes.mts');
 if (IS_MAIN) {
-  try { guardSecretValueState.shellWrites = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts'); ({ nativePath: guardSecretValueState.nativePath } = guardSecretValueState.shellWrites); } catch { /* an install without it */ }
+  try {
+    const shell = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts');
+    if (READERS.every((name) => typeof shell[name] === 'function')) {
+      guardSecretValueState.shellWrites = shell;
+      ({ nativePath: guardSecretValueState.nativePath } = shell);
+    }
+  } catch { /* an install without it */ }
 }
 guardSecretValueState.HOME = homeDir();
 guardSecretValueState.payload = undefined!; // set below; resolveFile reads its cwd
@@ -257,7 +266,8 @@ const refuse = (cls: string, msg: string, route?: string) => blockCall(guardSecr
 // shipped beside this hook on both routes. A copy that runs before it lands judges by the payload's shape - a
 // string `command` - so a protective gate never goes quiet for want of a module.
 let isShellTool: (name?: unknown) => boolean = () => typeof input.command === 'string';
-try { ({ isShellTool } = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts')); } catch { /* see above */ }
+if (guardSecretValueState.shellWrites) ({ isShellTool } = guardSecretValueState.shellWrites);
+else try { const shell = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts'); if (typeof shell.isShellTool === 'function') ({ isShellTool } = shell); } catch { /* see above */ }
 // SHORT-LIVED LINKS (hook-prelude.mts shortLivedLinks, the user's ruling 2026-10-14): a token in a link's query whose
 // link states an hour or less - a Jira media `?token=<JWT>`, an S3 presigned URL - is that link's own capability, and a
 // FETCH of it sends it only to the host that issued it. So a command whose every step naming such a token is a fetch OF
@@ -268,7 +278,7 @@ let shortLivedLinks: (raw: string) => ShortLink[] = () => [];
 let withoutShortLived: (text: string) => string = (text) => text;
 try {
   const prelude = require(pathMod.join(import.meta.dirname, 'hook-prelude.mts')) as typeof import('./hook-prelude.mts');
-  if (typeof prelude.shortLivedLinks === 'function') ({ shortLivedLinks, withoutShortLived } = prelude);
+  if (typeof prelude.shortLivedLinks === 'function' && typeof prelude.withoutShortLived === 'function') ({ shortLivedLinks, withoutShortLived } = prelude);
 } catch { /* blocks as before */ }
 function shortLivedFetch(raw: string): ShortLink[] | null {
   const links = shortLivedLinks(raw);
@@ -383,7 +393,7 @@ function askOrDeny(file: string, key: string) {
   const what = `holds a credential under \`${key}\``;
   const presence = `node "${ENTRY_FILE}" --presence "${file}" [KEY ...]`;
   let nobody = true; // no prelude reads as nobody: deny
-  try { nobody = !(require('./hook-prelude.mts') as Prelude).canAsk(guardSecretValueState.payload, process.env); } catch { /* no prelude: deny */ }
+  try { const p = require('./hook-prelude.mts') as Prelude; nobody = !p.canAsk(guardSecretValueState.payload, process.env) || typeof p.blockVerdict !== 'function'; } catch { /* no prelude: deny */ }
   if (nobody) refuse('route', `Blocked: Read of ${file}, which ${what} - nobody can answer an ask here, and the value would enter the transcript permanently. Presence: ${presence}; the user opens the file.\n`, presence);
   // The exit wrapper writes this block's ONE row - the decision, the class and the call id - with this branch as its detail;
   // the stop contract reads an ask there as the consent to the Read (askedExposure).
