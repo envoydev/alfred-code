@@ -89,8 +89,18 @@ export const GIT_TIMEOUT_ROUTE = 'run the same command again';
 // The only text before a git call that surely moves it: `cd <plain folder> &&`, once or more, from the start of the
 // command; and any word that may move the shell at all.
 export const CD_CHAIN = /^\s*(?:cd[ \t]+(?:"[^"$`\\\n]*"|'[^'\n]*'|(?!-)[^\s;&|()<>"'$`\\{}]+)[ \t]*&&\s*)+$/;
-// The last `cd` of the text joined to what follows by `&&`.
-export const CD_JOINED = /(?<![\w-])cd[ \t]+(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]+)[ \t]*&&(?![\s\S]*(?<![\w-])cd[ \t])/;
+// The last `cd` of the text and its folder, and what tells whether it holds for the text after it: a leading
+// `set -e`, an `&&` right behind it, the quoted words, joined lines and whole groups that end no chain, and the
+// separators that do. A folder the same text makes is filled in for `%`.
+export const CD_LAST = /(?<![\w-])cd[ \t]+("[^"\n]*"|'[^'\n]*'|[^\s;&|]+)(?![\s\S]*(?<![\w-])cd[ \t])/;
+export const ERREXIT = /^\s*set[ \t]+(?:-[a-z]*e[a-z]*|-o[ \t]+errexit)\b/i;
+export const CHAINED = /^[ \t]*&&/;
+export const QUOTED_WORD = /"(?:\\.|[^"\\])*"|'[^']*'/g;
+export const JOINED_LINE = /\\\n|(?<=&&|\|)[ \t]*\n/g;
+export const WHOLE_GROUP = /\([^()]*\)|\{[^{}]*\}/g;
+export const OPEN_GROUP = /[({][\s\S]*$/;
+export const CHAIN_BREAK = /;|\n|\|\||(?<![&<>])&(?![&>])/;
+export const MADE_FOLDER = '(?<![\\w-])(?:mkdir|git[ \\t]+(?:clone|init|worktree[ \\t]+add))\\b[^;&|\\n]*[ \\t]["\']?%["\']?(?![\\w./-])';
 export const MOVES_RE =/(?:^|[\s;&|({`"'])(?:cd|pushd|popd)(?![\w-])/;
 // The verbs `gitPlan` can find a loss in - any other git call has nothing to lose and spawns nothing.
 export const LOSS_VERBS = new Set(['checkout', 'restore', 'reset', 'switch', 'clean', 'stash']);

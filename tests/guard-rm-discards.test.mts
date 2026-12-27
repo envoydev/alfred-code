@@ -76,6 +76,17 @@ test('behind a `cd` to a missing folder a discard of a named path is judged wher
     for (const command of ['cd nope && git checkout -- a.txt', 'git clone u x && cd x && git reset --hard', 'cd nope; git checkout -- clean.txt', 'cd nope; git status'])
         assert.equal(judge(command), PASS, command);
 });
+test('a `cd` that cannot move holds for its own `&&` chain alone', () =>
+{
+    for (const command of ['cd nope && ls; git checkout -- a.txt', 'cd nope && ls\ngit checkout -- a.txt', 'cd nope && ls || git checkout -- a.txt', 'cd nope && (ls; ls); git reset --hard'])
+        assert.equal(judge(command), 'ask', command);
+    for (const command of [
+        'set -e; cd nope; git reset --hard', 'set -euo pipefail\ncd nope\ngit checkout -- a.txt',
+        'cd nope && ls && git checkout -- a.txt', 'cd nope &&\n  git checkout -- a.txt', 'cd nope && git commit -m "a; b" && git reset --hard',
+        'cd nope && (git fetch; git reset --hard)', 'cd nope && { ls; git reset --hard; }',
+        'mkdir -p t; cd t; git init && git reset --hard', 'git clone u x\ncd x\ngit reset --hard', 'git worktree add ../wt3 feature; cd ../wt3; git checkout -- .',
+    ]) assert.equal(judge(command), PASS, command);
+});
 test('the session\'s own line reverts unasked in a file with an accent, whatever the diff settings say', () =>
 {
     const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'rm-own-')));

@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { ABORTS, CD_CHAIN, CD_JOINED,DIFF_AS_READ, LOSS_VERBS, MOVES_RE, OVER_CAP_READS } from './guard-catastrophic-rm-constants.mts';
+import { ABORTS, CD_CHAIN, CD_LAST, CHAINED, CHAIN_BREAK, DIFF_AS_READ, ERREXIT, JOINED_LINE, LOSS_VERBS, MADE_FOLDER, MOVES_RE, OPEN_GROUP, OVER_CAP_READS, QUOTED_WORD, WHOLE_GROUP } from './guard-catastrophic-rm-constants.mts';
 import { gitIn, onDisk } from './guard-catastrophic-rm-effects.mts';
 import { gitPlan, readLoss, unreadWhy } from './guard-catastrophic-rm-loss.mts';
 import { argvsOf, wordValue } from './guard-catastrophic-rm-path-words.mts';
@@ -39,6 +39,21 @@ function folderAlone(read: GitRead, call: GitCall): boolean
     // `xargs` and `parallel` add pathspecs nobody read
     if (call.xargs || call.via === 'runner' || call.dirs.some((dir) => /[$`]/.test(dir))) return false;
     return CD_CHAIN.test(before) || (call.dirs.length > 0 && !MOVES_RE.test(before));
+}
+
+// Whether the shell surely stands in the folder of the last `cd` of `before`, or runs nothing, when the text there ends:
+// a `cd` that fails stops an errexit shell and its own `&&` chain, and a folder the text makes is there by then.
+function cdHolds(before: string): boolean
+{
+    const cd = CD_LAST.exec(before);
+    if (!cd) return false;
+    const folder = (cd[1] as string).replace(/^["']|["']$/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (ERREXIT.test(before) || new RegExp(MADE_FOLDER.replace('%', () => folder)).test(before.slice(0, cd.index))) return true;
+    const rest = before.slice(cd.index + cd[0].length);
+    if (!CHAINED.test(rest)) return false;
+    let chain = rest.replace(QUOTED_WORD, '""').replace(JOINED_LINE, ' ');
+    for (let last = ''; last !== chain;) { last = chain; chain = chain.replace(WHOLE_GROUP, ' '); }
+    return !CHAIN_BREAK.test(chain.replace(OPEN_GROUP, ''));
 }
 
 function lossOfCall(verb: string, argv: string[], gitCwd: string, aborted: Set<string | null>, refuse: Refuse, alone: boolean): Loss[]
@@ -117,7 +132,7 @@ export function readDiscards(read: GitRead, shellDir: string, refuse: Refuse): {
         // `cd nope; git checkout -- a.txt` stays where the shell is when the cd fails; behind `cd x &&` git runs in x or not
         // at all, so a folder an earlier step makes (`git clone u x && cd x && ...`) is not the shell's own
         const moved = read.callDir(call);
-        const gitCwd = !alone && !onDisk(moved) && !CD_JOINED.test(read.command.slice(0, call.at)) ? shellDir : moved;
+        const gitCwd = !alone && !onDisk(moved) && !cdHolds(read.command.slice(0, call.at)) ? shellDir : moved;
         for (const argv of judged.argvs)
         {
             for (const item of lossOfCall(verb, argv, gitCwd, aborted, refuse, alone)) losses.push(item);
