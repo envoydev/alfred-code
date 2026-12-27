@@ -84,6 +84,66 @@ for (const reader of ['shell-writes.mts', 'hook-prelude.mts'])
             }
         });
 
+// With any part of the prelude gone the cross-project guard judges from its entry alone: a read that resolves inside the project
+// passes, anything that may lead out asks.
+const DAMAGE: Record<string, (file: string) => void> = {
+    absent: (file) => fs.rmSync(file),
+    empty: (file) => fs.writeFileSync(file, ''),
+    cut: (file) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').slice(0, Math.floor(fs.statSync(file).size / 2))),
+};
+const hooksCopy = (): string =>
+{
+    const tree = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-')));
+    const hooks = path.join(tree, 'stack', 'hooks');
+    fs.cpSync(HOOKS, hooks, { recursive: true });
+    fs.cpSync(path.join(HOOKS, '..', '..', 'package.json'), path.join(tree, 'package.json'));
+    return hooks;
+};
+const PARTS = fs.readdirSync(HOOKS).filter((name) => /^hook-prelude.*\.mts$/.test(name));
+
+test('each prelude part absent, empty or cut: a shell read outside the project never passes', () =>
+{
+    const hooks = hooksCopy();
+    const fx = fixture();
+    const read = bash(`cat ${fx.put('shared/data/notes.md')}`);
+    const shell = path.join(hooks, 'shell-guards.js');
+    for (const part of PARTS)
+        for (const [how, damage] of Object.entries(DAMAGE))
+        {
+            const file = path.join(hooks, part);
+            const whole = fs.readFileSync(file);
+            damage(file);
+            for (const extra of [{}, { payload: { agent_id: 'seat-1' } }])
+                assert.ok(['ask', 'deny'].includes(verdict(fx, shell, session(fx, [], { auto: false, prompt: 'go on' }), read, extra)), `${part} ${how}`);
+            fs.writeFileSync(file, whole);
+        }
+});
+
+test('without the prelude only a read that stays inside the project passes', () =>
+{
+    const hooks = hooksCopy();
+    fs.rmSync(path.join(hooks, 'hook-prelude-host.mts'));
+    const fx = fixture();
+    const notes = fx.put('shared/data/notes.md');
+    fs.mkdirSync(path.join(fx.proj, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(fx.proj, 'src', 'a.ts'), 'x\n');
+    fs.symlinkSync(path.dirname(notes), path.join(fx.proj, 'out'), 'junction');
+    const s = session(fx, [], { auto: false, prompt: 'go on' });
+    const shell = path.join(hooks, 'guard-cross-project-write.js');
+    const run = (command: string): string =>
+    {
+        const got = spawnSync(process.execPath, [shell], { cwd: fx.proj, encoding: 'utf8', env: { ...process.env, HOME: fx.home, USERPROFILE: fx.home, CLAUDE_PROJECT_DIR: fx.proj },
+            input: JSON.stringify({ cwd: fx.proj, session_id: s.sid, hook_event_name: 'PreToolUse', ...bash(command) }) });
+        return /"permissionDecision":"(\w+)"/.exec(got.stdout)?.[1] ?? String(got.status);
+    };
+    const out = notes.replace(/\\/g, '/');
+    for (const command of [`cat ${out}`, 'cat ../../shared/data/notes.md', 'cat ~/shared/data/notes.md', 'cat out/notes.md', `grep -f${out} x src`, 'grep -fout/notes.md x src',
+        `git diff --no-index src/a.ts ${out}`, `grep --file=${out} x src`, 'grep -R x .', 'rg --follow x .', 'cat ./*/notes.md', "cat '..'/../shared/data/notes.md", 'cat ..\\..\\shared\\data\\notes.md'])
+        assert.strictEqual(run(command), 'ask', command);
+    for (const command of ['cat src/a.ts', 'ls -la', 'ls', 'pwd', 'git status', 'git log --oneline -5', 'grep -rn x src', 'head -20 src/a.ts', 'git diff HEAD~1 -- src/a.ts'])
+        assert.strictEqual(run(command), '0', command);
+});
+
 // With the shared reader broken the guard reads the raw text, and a forced worktree removal is a harm it names there too.
 for (const how of ['absent', 'throwing'])
     test(`shell-writes.mts ${how}: a forced worktree removal asks`, () =>
@@ -137,8 +197,6 @@ for (const module of MODULES)
                     verdict(fx, file, s, edit(notes)),
                 ];
                 // quality-args.mts is no module of the unasked routes: without it the write into the run's own worktree (act 4) still passes.
-                // Without any part of the prelude the read guard does not load, so a shell read outside the project (act 1) passes.
-                const unread = (i: number): boolean => module.startsWith('hook-prelude-') && i === 1;
-                got.forEach((one, i) => assert.ok(one === 'ask' || one === 'deny' || (module === 'quality-args.mts' && i === 4) || unread(i), `auto ${auto}, act ${i}: ${one}`));
+                got.forEach((one, i) => assert.ok(one === 'ask' || one === 'deny' || (module === 'quality-args.mts' && i === 4), `auto ${auto}, act ${i}: ${one}`));
             }
         });

@@ -114,10 +114,10 @@ test('a command passes a broken install only where it is one plain command that 
     const s = session(fx, [], { auto: false, prompt: 'go on' });
     const verdict = (call: Call): string => String(verdictOf(ran(fx, hooks, ENTRY, s.sid, call)));
     fs.symlinkSync(fx.other, path.join(fx.proj, 'away'), 'junction');
-    for (const command of ['pwd', 'cat a.txt', 'head -5 a', 'tail a', 'grep "a b" c', 'rg foo', 'wc -l a', 'git status', 'git diff --stat', 'git show HEAD', 'ls -la ../x'])
+    for (const command of ['pwd', 'cat a.txt', 'head -5 a', 'tail a', 'grep "a b" c', 'rg foo', 'wc -l a', 'git status', 'git diff --stat', 'git show HEAD', 'ls -la x'])
         assert.strictEqual(verdict(bash(command)), '0', command);
     for (const command of ['find . -delete', 'sed -i s/a/b/ x', 'ls && rm x', 'ls | sh', 'ls &', 'cat < a', 'cat `x`', 'cat $(x)', 'cat $X', 'ls (x)', 'ls {a,b}', 'ls\nrm x',
-        'git log --output x', 'git diff --outpu=../x', 'git diff "--out"put=../x', 'git -C .. status', 'git commit -m x', 'rg --pre=sh x', 'lsof', 'echo x'])
+        'git log --output x', 'git diff --outpu=../x', 'git diff "--out"put=../x', 'git -C .. status', 'git commit -m x', 'rg --pre=sh x', 'lsof', 'echo x', 'ls -la ../x', 'cat away/a'])
         assert.strictEqual(verdict(bash(command)), 'ask', command);
     for (const call of [{ tool_name: 'Write', tool_input: { file_path: '../x' } }, { tool_name: 'Write', tool_input: { file_path: '~/x' } },
         { tool_name: 'Write', tool_input: { file_path: 'away/../x' } }, { tool_name: 'Grep', tool_input: { pattern: 'a' } },

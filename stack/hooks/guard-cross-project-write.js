@@ -70,8 +70,8 @@ function askWithoutCommand()
     process.exit(0);
 }
 
-// One command that only reads: no second command, redirect, expansion, group or `--output`, and no `rg --pre`, which
-// runs a program.
+// One command that only reads, and reads inside the project: no second command, redirect, expansion, group or `--output`,
+// and no `rg --pre`, which runs a program.
 /** @param {any} payload */
 function onlyReads(payload)
 {
@@ -79,27 +79,51 @@ function onlyReads(payload)
     const words = command.replace(/["'\\]/g, '');
     return /^[ \t]*(?:ls|pwd|cat|head|tail|grep|rg|wc|git[ \t]+(?:status|diff|log|show))(?:[ \t]|$)/.test(command)
         && !/[;&|<>`$()[\]{}\r\n]/.test(command)
-        && !/(?:^|[ \t])--(?:ou(?:t(?:p(?:u(?:t[\w-]*)?)?)?)?|pre(?:-glob)?)(?=[=\s]|$)/.test(words);
+        && !/(?:^|[ \t])--(?:ou(?:t(?:p(?:u(?:t[\w-]*)?)?)?)?|pre(?:-glob)?)(?=[=\s]|$)/.test(words)
+        && readsInside(payload, command);
+}
+
+// Every word behind the command name, and every `--flag=value`, taken as a path from the call's folder: all of them inside the
+// project. A backslash, a glob, a flag that holds a path or follows links, and a PowerShell list can lead out unseen.
+/** @param {any} payload @param {string} command */
+function readsInside(payload, command)
+{
+    if (/[\\*?]/.test(command)) return false;
+    const [name, ...rest] = command.trim().split(/[ \t]+/).map((word) => word.replace(/["']/g, ''));
+    const flags = rest.filter((word) => word.startsWith('-'));
+    const leads = /[\/~]|\.\.|^--(?:fol|der)|^-[A-Za-z]*[RS]/;
+    const search = name === 'grep' || name === 'rg';
+    if (flags.some((flag) => leads.test(flag) || (search && /^-[A-Za-z]*f./.test(flag)) || (name === 'rg' && /^-[A-Za-z]*L/.test(flag)))) return false;
+    if (payload.tool_name === 'PowerShell' && rest.some((word) => word.includes(','))) return false;
+    const values = rest.map((word) => (word.startsWith('-') ? word.slice(word.indexOf('=') + 1 || word.length) : word)).filter(Boolean);
+    // `.` first: a command that names no path reads the folder it runs in
+    return !values.some((word) => word.startsWith('=')) && allInside(String(payload.cwd || ''), ['.', ...values]);
 }
 
 // Every path the file tool names, inside the project as the disk has it. No project or no path is not inside.
 /** @param {any} payload */
 function staysInside(payload)
 {
-    const path = require('node:path');
     const input = payload.tool_input || {};
     const named = [input.file_path, input.notebook_path, input.path, input.source, input.destination].filter((one) => one !== undefined);
     // a Glob's pattern can leave its own folder
     if (payload.tool_name === 'Glob' && /^[\\/~]|^[A-Za-z]:|\.\./.test(String(input.pattern))) return false;
+    return named.length > 0 && allInside(String(payload.cwd || ''), named);
+}
+
+/** @param {string} base @param {unknown[]} named */
+function allInside(base, named)
+{
+    const path = require('node:path');
     const root = String(process.env.CLAUDE_PROJECT_DIR || '');
-    if (!root || !named.length) return false;
+    if (!root) return false;
     try
     {
         const project = onDisk(root, root);
         return named.every((one) =>
         {
             if (typeof one !== 'string' || !one || one.startsWith('~')) return false;
-            const rel = path.relative(project, onDisk(String(payload.cwd || ''), one));
+            const rel = path.relative(project, onDisk(base, one));
             return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
         });
     }
