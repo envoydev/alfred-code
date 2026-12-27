@@ -53,6 +53,7 @@ test('the scoring backstop holds with exit 2 in-process as it does spawned', asy
   const inproc = await inProcess(HOOK, stop('hold-inprocess'), { env: envWith(scoring), cwd: ROOT });
   assert.strictEqual(inproc.status, 2);
   assert.match(inproc.stderr, /^Stop: this request owes a grade/);
+  assert.match(inproc.stderr, /Send your whole last answer again with this fixed, as the last text of this turn/, 'the grade line must not stand alone as the answer');
 });
 
 // W2.6: a Stop that owes a grade under a live auto-run run held twice, once for the grade and once for the open run. One Stop

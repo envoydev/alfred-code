@@ -63,6 +63,12 @@ test('a quoted auto line with no ledger row gets the note (C16, N01)', () =>
     assert.ok(context.includes(NOTE), `note: ${context}`);
 });
 
+test('the note asks for the whole answer again, as the last text', () =>
+{
+    const { context } = stop('Fixed the lint run.\n\nauto: Commit now? -> Commit now\n');
+    assert.match(context, /Then send your whole last answer again, as the last text of this turn/);
+});
+
 test('an unquoted lowercase auto line with no row gets the note', () =>
 {
     const { r, context } = stop('Fixed the lint run.\n\nauto: Commit now? -> Commit now\n');

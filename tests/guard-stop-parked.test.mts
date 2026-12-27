@@ -310,7 +310,7 @@ test('the parked hold asks for the whole answer again, the list at its end', () 
     const p = project();
     park(p, 'txt', [ACT_ONE]);
     const held = stop(p, 'txt', PLAIN_CLOSE);
-    for (const part of ['Send your whole last answer again with this fixed: the user sees only the new message.', 'at the end of that answer', "write 'not needed any more' beside an act that no longer applies"])
+    for (const part of ['Send your whole last answer again with this fixed, as the last text of this turn: the user sees only the new message.','at the end of that answer', "write 'not needed any more' beside an act that no longer applies"])
         assert.ok(held.stderr.includes(part), held.stderr);
 });
 

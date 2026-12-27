@@ -29,7 +29,7 @@ export const DECIDE = 'Not asked - auto-run is on. Decide it yourself: take the 
 export const REPEAT = 'Not asked again - stop asking: write the park line for this act under Left for you (or take your own pick for a decide ask) and go on.';
 export const COVERED = 'Not asked - the user already gave the OK for it: do it without an ask.';
 // how each auto-run Stop hold text ends
-export const HOLD_TAIL = '\nWrite such a \'Left for you\' line as \'<act> - needs your OK: reply "<exact words>"\'. Send your whole last answer again with this fixed: the user sees only the new message.';
+export const HOLD_TAIL = '\nWrite such a \'Left for you\' line as \'<act> - needs your OK: reply "<exact words>"\'. Send your whole last answer again with this fixed, as the last text of this turn: the user sees only the new message.';
 
 export function project(): Project
 {
