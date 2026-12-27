@@ -36,7 +36,7 @@ export type Prelude = Pick<PreludeModule, 'envOf' | 'standDown' | 'cursorStandDo
   & Partial<Pick<PreludeModule, 'harnessPrompt' | 'scoringState' | 'askTimeoutMarker' | 'askTimedOut'>>;
 export type ModesPrelude = Prelude & Pick<PreludeModule, 'scoringState' | 'SCORING_PHRASES' | 'scoringNotedFile' | 'scoringHeldFile' | 'sweepStale'
   | 'sweepScoringFolders' | 'autoRunRefusal' | 'approvalStamp' | 'modeFlags' | 'stackNamed' | 'hookDisabled'>
-  & Partial<Pick<PreludeModule, 'autoRunFor' | 'pluginWalkNow' | 'compactCause' | 'guardLevel'>>;
+  & Partial<Pick<PreludeModule, 'autoRunFor' | 'pluginWalkNow' | 'compactCause' | 'guardLevel' | 'presenceOf'>>;
 // What the command file hands the modes (communication-reminder-switches.mts): the prelude, the project and its ledger.
 export interface ModesHost { prelude: ModesPrelude; root: string; ledgerRow: (row: Record<string, unknown>) => void }
 export interface ContentBlock { type?: string; text?: string }

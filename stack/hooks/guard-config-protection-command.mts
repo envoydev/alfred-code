@@ -273,10 +273,13 @@ function guardOffShell(): Hit | null {
     }
     const abs = resolveWord(t.raw);
     if (!abs) continue;
-    if (DOWNLOADS.has(verb)) {
+    // `curl URL > f` is the same download as `curl -o f URL`: the program whose own output this redirect takes
+    const fetched = verb !== '>' ? [verb].find((name) => DOWNLOADS.has(name))
+      : scan.cmds?.find((cmd) => cmd.redirs.some((redir) => redir.at === t.index && !redir.op.includes('>>')))?.cands.map((cand) => cand.name.toLowerCase()).find((name) => DOWNLOADS.has(name));
+    if (fetched) {
       // what a download writes does not exist when the hook fires
       const landed = isDirAt(abs) || /[\\/]$/.test(String(t.raw)) ? landedAt(abs, null, { any: true }) : landedAt(abs, null);
-      for (const l of landed) { const hit = judgeLanded(l, { how: `a ${verb} download` }); if (hit) return hit; }
+      for (const l of landed) { const hit = judgeLanded(l, { how: `a ${fetched} download` }); if (hit) return hit; }
       continue;
     }
     const twin = twinAt(abs);

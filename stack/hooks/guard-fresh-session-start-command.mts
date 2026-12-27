@@ -51,7 +51,8 @@ import { AUTO_SELF_RE, AUTO_SKILL_RE, BUILTIN_REVIEW, FRONTMATTER_BYTES, HOLD_TO
 import { compactStart, idleVerdict, recordCompaction, writeCompactState } from './guard-fresh-session-start-entry.mts';
 import { skillHeads, autoModeStart, gatedStepHold } from './guard-fresh-session-start-flow.mts';
 import { compactHoldFile, armAskGap, compactHold, armTick, idleGapOffer } from './guard-fresh-session-start-hold.mts';
-import { modePrompt, standingHere, standingFile, lasts } from './guard-fresh-session-start-mode.mts';
+import { modePrompt, standingHere, standingFile, lasts, whoIsThere } from './guard-fresh-session-start-mode.mts';
+import { OTHER_WAY_ASK, OTHER_WAY_ITEM,OWN_LIMIT_LINE, PRESENT_ASKS, PRESENT_OUTWARD } from './mode-words-constants.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import { planCall, planStatusEngine, askGapArm, tickCall, humanTurn, paysAt } from './guard-fresh-session-start-ticks.mts';
 import type { Payload, Prelude, Fresh } from './guard-fresh-session-start-types.mts';
@@ -372,29 +373,39 @@ if (auto && !auto.marker && !auto.markerFailed) {
 }
 if (auto) {
   const m = auto.marker;
-  const contract = (auto.markerFailed ? '!! the run marker could not be written - each ask still takes its (Recommended) option or is parked, but no hook sends a turn back between steps; tell the user so in one line.\n' : '')
-    + `auto-run is ON for this /${auto.run} run: ${standingHere() ? `auto-run is on for this checkout, new sessions included (${standingFile()})`
-      : `auto-run is on for this session (${auto.file} holds the user's words)`}${m ? `, and ${m} marks this run` : ''}. `
-    + 'Nobody answers until the run ends, whoever is at the terminal: an ask is answered, parked or yours to decide. '
+  const who = whoIsThere();
+  const present = who === 'present';
+  // item (1)'s two sentences every form keeps: what becomes of a finding, and the one ask before a series of outward acts
+  const finding = (rest: string): string => `A finding the run raises, a MINOR included, is fixed in the run when the fix stays inside the change; ${rest}. A fix covers every path with the same cause, not only the one reported. `;
+  const series = "When the run holds a series of outward acts of one kind (N publishes, N ticket comments), put ONE ask before the first, its question naming them 'outward acts' and listing each act by its target and kind (the page or ticket, and create / update / comment / upload), its recommended option the whole series as listed. The user's pick is the approval a plan or project rule asks for each listed act: each then runs without another ask, its body shown in chat with its dry run before it goes out and read back after; an act on another target or of another kind asks again. A project rule that says each write needs its OWN ask outranks the pick: then ask per act, as before. ";
+  const unanswered = 'Nobody answers until the run ends' + (who === 'clock' ? ', whoever is at the terminal' : '') + ': an ask is answered, parked or yours to decide. '
     + 'Three asks still go to the user: one their own message asked for and, while they are there, the projects of a workspace run and a plan approval their later message holds back. '
     + '(1) Every stop takes its (Recommended) option: an AskUserQuestion whose every question marks one is answered with it by the stop hook; '
     + 'one whose recommended option acts outward (push, merge, deploy, publish, open a PR, post, send, delete a remote, rotate a credential, reset, drop, spend on a billed run) is parked - leave the act undone and list it under Left for you; one that marks no single option is yours to decide, logged as auto:; a pick that holds such an act (\'Hold - push later\') is answered; '
     + "a guard's security ask (a credential shown, work discarded, a write outside the project, a protective guard switched off) is never auto-run's to allow: take its safe option and list the act for the user in the close; "
     + "the (Recommended) option is the user's own choice where they stated one in this session - your case against it goes in the question text and the close - and it carries the run on to its end: never one that holds, stops or leaves for later a step the run may still take itself, or hands it to the user. "
-    + 'A finding the run raises, a MINOR included, is fixed in the run when the fix stays inside the change; only one that needs the user\'s decision or an outward act goes to the close. A fix covers every path with the same cause, not only the one reported. '
+    + finding('only one that needs the user\'s decision or an outward act goes to the close')
     + "write every AskUserQuestion's questions and labels in English while auto-run is on - the hook reads English only and an ask it cannot read is parked - and the rest of the run in the user's language. "
-    + "When the run holds a series of outward acts of one kind (N publishes, N ticket comments), put ONE ask before the first, its question naming them 'outward acts' and listing each act by its target and kind (the page or ticket, and create / update / comment / upload), its recommended option the whole series as listed. The user's pick is the approval a plan or project rule asks for each listed act: each then runs without another ask, its body shown in chat with its dry run before it goes out and read back after; an act on another target or of another kind asks again. A project rule that says each write needs its OWN ask outranks the pick: then ask per act, as before. "
+    + series;
+  const failed = `!! the run marker could not be written - ${present ? 'each ask still goes to the user' : 'each ask still takes its (Recommended) option or is parked'}, but no hook sends a turn back between steps; tell the user so in one line.\n`;
+  const contract = (auto.markerFailed ? failed : '')
+    + `auto-run is ON for this /${auto.run} run: ${standingHere() ? `auto-run is on for this checkout, new sessions included (${standingFile()})`
+      : `auto-run is on for this session (${auto.file} holds the user's words)`}${m ? `, and ${m} marks this run` : ''}. `
+    + (present ? `(1) ${PRESENT_ASKS} ${finding('one that needs the user\'s decision or an outward act is put to them')}${series}` : unanswered)
     + (m ? `(2) Do not end a turn between steps: the Stop hook sends you back while ${m} stands. ` : '(2) Do not end a turn between steps: no run marker stands, so carry each step on in the same turn. ')
     + 'Before any wait - on work, a clock time or the user - start every open step that does not depend on it. A wait on work this session started is a one-line turn end; the harness wakes you when it lands. '
-    + "(3) Commit through the usual gates; never push, merge, deploy or send anything out, unless the user's own pick in this run approved that exact act (the series rule in (1)) - list each other one for the user in the close (an unpushed commit is a Leftovers line, never an ask). Remove what the run made by its literal path, never through a shell variable (`rm -rf $S/x`) - Claude Code's own check refuses that and waits for a person; a debug line the run added to a tracked file comes out with Edit; a revert or a stash drop runs unasked only when every line it loses came from this session's own Edit or Write, else it asks the user. "
+    + (present ? PRESENT_OUTWARD : "(3) Commit through the usual gates; never push, merge, deploy or send anything out, unless the user's own pick in this run approved that exact act (the series rule in (1)) - list each other one for the user in the close (an unpushed commit is a Leftovers line, never an ask). ")
+    + "Remove what the run made by its literal path, never through a shell variable (`rm -rf $S/x`) - Claude Code's own check refuses that and waits for a person; a debug line the run added to a tracked file comes out with Edit; a revert or a stash drop runs unasked only when every line it loses came from this session's own Edit or Write, else it asks the user. "
     + '(4) The fresh-session offers are off and the fresh-session hand-off is never taken or recommended: the session compacts at its auto-compact window and the run goes on from its own state files. '
     + "(5) A `--mode-*` token in the arguments is a retired flag, not a target - leave it out. "
     + `(6) The stamp is the session's approval: never write an APPROVED or AUTO line over it and never delete it - only the user's /alfred-code:mode:auto-run off ends auto-run. An answered ask is the go - carry on in the same turn. `
     + (m ? `(7) When the whole run is finished, print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the Stop hook removes ${m}, which ends this run; never delete it yourself and never ask the user to; ` : '(7) When the whole run is finished, print its close - that ends this run; ')
     + `${lasts()} /alfred-code:mode:auto-run off. `
-    + `(8) A message the user types mid-run is input to the run: take it in and carry on; if it asks to stop the run, print its close as (7) says.`
-    + (permissionModeLine ? ` Permissions line - say it word for word in your route line: ${permissionModeLine(guardFreshSessionStartState.payload.permission_mode)}` : '')
-    + (AUTO_SELF_RE.test(auto.run) ? ` ${solveFlowLine()}` : '');
+    + `(8) A message the user types mid-run is input to the run: take it in and carry on; if it asks to stop the run, print its close as (7) says. `
+    + (present ? OTHER_WAY_ASK : OTHER_WAY_ITEM)
+    + (who === 'away' ? ` ${OWN_LIMIT_LINE}` : '')
+    + (permissionModeLine ? ` Permissions line - say it word for word in your route line: ${permissionModeLine(guardFreshSessionStartState.payload.permission_mode, who)}` : '')
+    + (AUTO_SELF_RE.test(auto.run) ? ` ${solveFlowLine(who)}` : '');
   if (SAY) expansionOut(contract);
   process.exit(0);
 }

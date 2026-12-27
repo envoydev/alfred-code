@@ -262,8 +262,9 @@ export function readAutoRun(ctx: StopContractContext): void {
   // A typed stop since the stamp ends the answers too (A2d): the user is back, and the next ask goes to them.
   const runStopped = autoStampHere && !walkHere && typedStopSinceStamp(ctx, stampCutoffMs(ctx, askStamp, ctx.payload));
   ctx.autoRun = autoStampHere && !walkHere && !runStopped;
-  // Under auto-run an ask is answered, parked or left to the run whoever is at the terminal (the user's field ruling, 2026-12-19, D1): it replaced
-  // the 2026-12-09 away-only reading. Asks only - every guard keeps its own `awayNow()` test.
+  // Under auto-run an ask is answered, parked or left to the run whoever is at the terminal unless the user typed `present`, whose
+  // asks routeAutoAsk leaves to them (the user's field ruling, 2026-12-19, D1: it replaced the 2026-12-09 away-only reading). Asks
+  // only - every guard keeps its own `awayNow()` test.
   ctx.autoAnswer = ctx.autoRun;
   if (runStopped) ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-stopped', reason: 'auto-run answers no ask after the user typed a stop - it goes to the user until the next run starts' });
   if (walkHere) ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-walk-asks', reason: `auto-run answers no ask inside a plugin's ${walkHere} walk - it goes to the user` });
