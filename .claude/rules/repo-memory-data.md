@@ -84,7 +84,7 @@ The stores and what each holds, where the docs root and the data root live, and 
 - **One data root for the project's data, always `.alfred`** (2.1.0, the user's decision of 2026-09-29; fixed by the
   user's ruling of 2026-11-11, so no settings file names a path) - `.alfred` at the project root, beside `.claude/`.
   A RUNTIME reader (a hook, a copied engine, a skill script, a repo tool) answers `.alfred` and reads no settings
-  file; the env reader `layout-plans.mts dataRoot`, pinned as `data-root-reader` at 20 homes, keeps only an ABSOLUTE
+  file; the env reader `layout-plans.mts dataRoot`, pinned as `data-root-reader` at 21 homes, keeps only an ABSOLUTE
   `ALFRED_CODE_DATA_PATH` (a test harness's scratch) and reads every relative value as `.alfred`. The INSTALLER
   SIDE (the installer, `update-preflight.js`, `scripts/workspace.js`, `install/variables.mts`, `init-plan.js`,
   `git-hygiene.js`, `stamp-docs-root.js`) asks the ONE reader `data-root.mts dataRootOf({ projectDir, stampFile })`:

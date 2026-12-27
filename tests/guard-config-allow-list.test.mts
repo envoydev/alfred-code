@@ -53,6 +53,7 @@ test('a judge that throws asks on every switch-off name the judges watch', async
         ['ALFRED_CODE_AUTO_RUN', write('ALFRED_CODE_AUTO_RUN')],
         ['a copied twin path', shell('cp x .claude/hooks/shell-guards.js')],
         ['claude plugin disable alfred-code', shell('claude plugin disable alfred-code')],
+        ['claude plugin rm of any plugin', shell('claude plugin rm x@m')], ['the same on a continued line', shell('claude plugin \\\n rm x@m')],
         ['the project settings.json', { tool_name: 'Write', tool_input: { file_path: path.join(root, '.claude', 'settings.json'), content: 'x' } }],
         ['the project settings.local.json', { tool_name: 'Write', tool_input: { file_path: path.join(root, '.claude', 'settings.local.json'), content: 'x' } }],
         ['the account settings.json', { tool_name: 'Write', tool_input: { file_path: path.join(account, 'settings.json'), content: 'x' } }],
@@ -68,7 +69,9 @@ test('a judge that throws asks on every switch-off name the judges watch', async
     {
         for (const name of PROTECTIVE_GUARDS) assert.ok(SWITCH_NAMES.some((re: RegExp) => re.test(name)), `${name} is on the list`);
     });
-    for (const [name, payload] of [['a source file', write('x')], ['an ls', shell('ls')], ['a settings-like name that is not one', { tool_name: 'Write', tool_input: { file_path: path.join(root, 'my-settings.txt'), content: 'a project named alfred-code' } }]] as Array<[string, Payload]>)
+    for (const [name, payload] of [['a source file', write('x')], ['an ls', shell('ls')], ['a settings-like name that is not one', { tool_name: 'Write', tool_input: { file_path: path.join(root, 'my-settings.txt'), content: 'a project named alfred-code' } }],
+        ['a shell rm after a cd into plugins', shell('cd plugins; rm x')], ['the same with &&', shell('cd plugins && rm -rf x')],
+        ['the same on a new line', shell('cd plugins\nrm x')], ['two words of an ls', shell('ls plugins rm')]] as Array<[string, Payload]>)
         await t.test(`a payload naming none of them passes: ${name}`, () => assert.strictEqual(judgeSwitch(payload, throws), null));
     await t.test('a judge that does not throw keeps its answer', () =>
     {

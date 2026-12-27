@@ -41,8 +41,8 @@ function project(name: string, enabledAt: Record<string, unknown> = {}): Project
     ALFRED_CODE_HOOK_LOG_DIR: path.join(root, 'log') };
   return { root, home, env };
 }
-const run = (p: Project, command: string) => {
-  const r = runHook('guard-config-protection.js', { session_id: 'scopes-sess', cwd: p.root, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } },
+const run = (p: Project, command: string, tool = 'Bash') => {
+  const r = runHook('guard-config-protection.js', { session_id: 'scopes-sess', cwd: p.root, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command } },
     { env: p.env, cwd: p.root });
   return { ask: blockText(r) !== null && blockText(r) !== undefined && blockText(r) !== '', text: blockText(r) || '', stdout: r.stdout, status: r.status };
 };
@@ -106,6 +106,104 @@ test('B1: the user scope that keeps the core is read from the account folder, an
   const r = run(p, `claude plugin uninstall ${CORE}`);
   assert.equal(r.ask, false, `a user-scope removal while the project scope keeps it: ${r.text}`);
   assert.match(noteOf(r), /project scope/);
+});
+
+// System audit 2026-12-27: `claude plugin disable` with no `--scope` writes at the first of local, project and user that names the
+// plugin, `disable --all` does so for every plugin, and `rm` is an alias of `uninstall`. The guard read the first two as the user scope and
+// the third not at all, so a core on at local or project scope went off with no ask.
+const cp = 'claude plugin';
+const LOCAL = { local: ON };
+const PROJECT = { project: ON };
+const USER = { user: ON };
+type Row = [string, Record<string, unknown>, string, string?];
+const judged = (rows: Row[], ask: boolean): void => {
+  for (const [why, enabledAt, command, tool] of rows) {
+    const r = run(project('acts', enabledAt), command, tool);
+    assert.equal(r.ask, ask, `${why}: ${JSON.stringify(Object.keys(enabledAt))} ${command}`);
+    if (ask) assert.match(r.text, /every Alfred Code guard/, why);
+  }
+};
+test('a disable with no scope, and disable --all, are read where the CLI writes them: both ask', () => {
+  const installs: Record<string, unknown>[] = [LOCAL, PROJECT, USER, { ...LOCAL, ...USER }, { ...PROJECT, ...USER }, { local: '{ not json', ...PROJECT }];
+  judged(installs.flatMap((at) => [`${cp} disable ${CORE}`, `${cp} disable alfred-code`, `${cp} disable --all`].map((command) => ['no scope typed', at, command] as Row)), true);
+});
+test('plugin rm is the uninstall: it asks at every scope, and passes where another scope keeps the core', () => {
+  judged([
+    ['rm', LOCAL, `${cp} rm ${CORE} --scope local`], ['rm', PROJECT, `${cp} rm alfred-code -s project`], ['rm', USER, `${cp} rm ${CORE}`],
+    ['rm gives nothing to enable', USER, `${cp} rm ${CORE} && ${cp} enable ${CORE}`],
+  ], true);
+  judged([['kept at local', { ...LOCAL, ...USER }, `${cp} rm ${CORE}`], ['a reinstall', USER, `${cp} rm ${CORE} && ${cp} install ${CORE}`], ['another plugin', LOCAL, `${cp} rm other@m`]], false);
+});
+test('what gives the core nothing back asks: an enable after an uninstall, in another folder, behind || or at a scope that loses', () => {
+  judged([
+    ['uninstall, then enable', USER, `${cp} uninstall ${CORE} && ${cp} enable ${CORE}`],
+    ['the same at one typed scope', PROJECT, `${cp} remove ${CORE} -s project && ${cp} enable ${CORE} -s project`],
+    ['uninstall, then a bare enable', LOCAL, `${cp} uninstall ${CORE} --scope local && ${cp} enable ${CORE}`],
+    ['another folder', LOCAL, `${cp} disable ${CORE} && cd /tmp && ${cp} enable ${CORE}`],
+    ['another folder, typed scope', PROJECT, `${cp} disable ${CORE} --scope project && cd /tmp && ${cp} enable ${CORE}`],
+    ['another folder, --all', PROJECT, `${cp} disable --all && pushd /tmp && ${cp} enable ${CORE}`],
+    ['a subshell of its own folder', LOCAL, `${cp} disable ${CORE} && (cd /tmp && ${cp} enable ${CORE})`],
+    ['another folder, both scopes typed', PROJECT, `${cp} disable ${CORE} --scope project && cd /tmp && ${cp} enable ${CORE} --scope project`],
+    ['a reinstall in another folder', PROJECT, `${cp} uninstall ${CORE} -s project && cd /tmp && ${cp} install ${CORE} -s project`],
+    ['behind ||', LOCAL, `${cp} disable ${CORE} || ${cp} enable ${CORE}`],
+    ['the local false outranks it', LOCAL, `${cp} disable ${CORE} && ${cp} install ${CORE}`],
+    ['the local false outranks it', { ...LOCAL, ...USER }, `${cp} disable ${CORE} && ${cp} enable ${CORE} --scope user`],
+    ['asked before, asks still', LOCAL, `${cp} disable ${CORE} --scope local && ${cp} enable ${CORE}`],
+  ], true);
+});
+test('a core that ends on passes with no ask, and with no note on a scope nobody typed', () => {
+  const kept: Row[] = [LOCAL, PROJECT, USER, { ...LOCAL, ...USER }].flatMap((at) => [
+    ['off and on', at, `${cp} disable ${CORE} && ${cp} enable ${CORE}`], ['all off, the core on', at, `${cp} disable --all && ${cp} enable ${CORE}`],
+  ] as Row[]);
+  judged([...kept,
+    ['on at the scope it was on at', LOCAL, `${cp} disable ${CORE} && ${cp} enable ${CORE} --scope local`], ['the same', PROJECT, `${cp} disable ${CORE} && ${cp} enable ${CORE} --scope project`],
+    ['the enable runs whatever the disable gave', LOCAL, `${cp} disable ${CORE}; ${cp} enable ${CORE}`], ['the same', PROJECT, `${cp} disable ${CORE} || true; ${cp} enable ${CORE}`],
+    ['a pipe and a || before the && change nothing', LOCAL, `${cp} disable ${CORE} | cat && ${cp} enable ${CORE}`],
+    ['the user scope is the same in every folder', USER, `${cp} disable ${CORE} && cd /tmp && ${cp} enable ${CORE}`],
+    ['a subshell of another folder that has ended', PROJECT, `${cp} disable ${CORE} && (cd sub && ls) && ${cp} enable ${CORE}`],
+    ['the folder changed before both', LOCAL, `cd sub && ${cp} disable ${CORE} && ${cp} enable ${CORE}`],
+    ['a reinstall', PROJECT, `${cp} uninstall ${CORE} -s project && ${cp} install ${CORE} -s project`], ['another plugin', LOCAL, `${cp} disable other@m`],
+  ], false);
+  assert.equal(noteOf(run(project('no-note', LOCAL), `${cp} disable ${CORE} && ${cp} enable ${CORE} --scope local`)), '');
+  assert.match(noteOf(run(project('note', { ...LOCAL, ...USER }), `${cp} disable ${CORE} --scope user`)), /local scope/);
+});
+const D = `${cp} disable ${CORE}`;
+const E = `${cp} enable ${CORE}`;
+const PS = 'PowerShell';
+test('an act inside parentheses, a substitution or a PowerShell block is read, and so is what gives the core back there', () => {
+  judged([
+    ['a subshell', LOCAL, `(${D})`], ['a subshell', USER, `(${cp} uninstall ${CORE})`], ['a substitution', LOCAL, `X=$(${D})`],
+    ['backticks', USER, `X=\`${D}\``], ['a block', PROJECT, `if ($?) { ${D} }`, PS], ['a line break after ||', LOCAL, `${D} ||\n ${E}`],
+  ], true);
+  judged([
+    ['both in one subshell', LOCAL, `(cd sub && ${D} && ${E})`], ['a subshell that ends on ||', LOCAL, `(${D} || true)\n${E}`],
+    ['the enable in a block', PROJECT, `${D}; if ($?) { ${E} }`, PS], ['the call operator', PROJECT, `& ${D}; & ${E}`, PS],
+  ], false);
+});
+test('a folder change is read behind an assignment, a backslash and with no blank', () => {
+  judged([['an assignment', PROJECT, `${D} && A=1 cd /tmp && ${E}`], ['a backslash', PROJECT, `${D} && \\cd /tmp && ${E}`], ['no blank', PROJECT, `${D}; cd..; ${E}`, PS]], true);
+});
+test('a scope attached to -s is read: it asks where that scope holds the core, takes no ask away and gives no wrong note', () => {
+  const at: [string, Record<string, unknown>][] = [['local', LOCAL], ['project', PROJECT], ['user', USER]];
+  judged([...at.flatMap(([scope, on]) => ['uninstall', 'disable'].map((verb) => [`${verb} at ${scope}`, on, `${cp} ${verb} ${CORE} -s${scope}`] as Row)),
+    ['asked before, asks still', USER, `${cp} uninstall ${CORE} -slocal`]], true);
+  const kept = run(project('attached', { ...LOCAL, ...USER }), `${cp} uninstall ${CORE} -slocal`);
+  assert.equal(kept.ask, false, 'the user scope keeps it');
+  assert.equal(noteOf(kept), '', 'no note that the local scope keeps it');
+});
+test('a rm beside another removal takes no ask away', () => {
+  judged([
+    ['local false, user on', { local: { [CORE]: false }, ...USER }, `${cp} uninstall ${CORE} --scope project && ${cp} rm ${CORE} --scope local`],
+    ['project false', { ...LOCAL, project: { [CORE]: false }, ...USER }, `${cp} uninstall ${CORE} --scope local; ${cp} rm ${CORE} --scope project`],
+  ], true);
+});
+test('a command line of 4,000 off-and-on pairs is judged once for the core, not once for each pair', () => {
+  const p = project('long', LOCAL);
+  const before = process.cpuUsage();
+  const r = run(p, `${Array(4000).fill(`${D} && ${E}`).join(' && ')} && ${D}`);
+  const { user, system } = process.cpuUsage(before);
+  assert.equal(r.ask, true, 'the last act leaves it off');
+  assert.ok((user + system) / 1e6 < 6, `${(user + system) / 1e6} s of CPU time`);
 });
 
 test('B1: removing the last scope that keeps the core still asks, for each of user, project and local', () => {

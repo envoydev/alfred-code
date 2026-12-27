@@ -2,12 +2,13 @@
 
 ## What this repo is
 
-The single source of truth for the house coding-agent setup - Claude Code today, Cursor later - not an
+The single source of truth for the house coding-agent setup - Claude Code in full, Cursor in part - not an
 application. It holds what is applied to *other* projects: house-style skills, the base instruction
 template, hook scripts, convention rules, agents, and the installer that wires skills / hooks /
-plugins into each project. It will serve Cursor as well as Claude Code later; today no other repo
-mirrors it. Consuming projects pull from here; a change made only inside a consuming project is
-throwaway.
+plugins into each project. A project names the agents it serves (`--agents`, saved as `Agents`); where that
+names `cursor`, the installer also writes each picked rule as `.cursor/rules/<rule>.mdc`
+(`scripts/install/cursor-rules/`). No other repo mirrors this one. Consuming projects pull from here; a change
+made only inside a consuming project is throwaway.
 
 **The goal every change serves: Sonnet at high / xhigh effort, run through this stack, does better
 work than Opus at high effort without it.** Skills, rules, hooks, agents, docs structures and scripts
@@ -147,9 +148,10 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   policy and the locked-server row) - prints each part, and fails over 80,000 chars (raised from 70,000 on
   2026-10-13 when the seats' tools lists began to count - 76,449 measured, 21,955 of it the lists, 9,109 once the lists
   were generated as one grant per server on 2026-10-14, `scripts/seat-tools.mts`; lowered from
-  160,000 on 2026-09-29, about 40% over the measured total; 50,007 on 2026-10-06 (2.1.7): pathless rules 23,759, agent
-  descriptions 12,532, skill descriptions 11,886 with 13 manual-only skipped, capabilities fixed text
-  1,830 - the pilot-3 trim cut each rule clause to its imperative plus a one-line reason, the stories
+  160,000 on 2026-09-29, about 40% over the measured total; 63,484 on 2026-12-27 (3.29.0): pathless rules 29,266, agent
+  descriptions 13,122, their tools lists 6,920, skill descriptions 11,976 with 9 manual-only skipped, capabilities
+  fixed text 2,200 - lint prints today's; the pilot-3
+  trim cut each rule clause to its imperative plus a one-line reason, the stories
   moving to `docs/baseline-rules-evidence.md`, and the 2.1.2 cap below cut the skill descriptions from
   50,719; the whole-file count it replaced read 51,473 and missed the generated rule). A rule moved into the
   baseline set or a grown description is costed against it. `/alfred-code:status` reports an install's
@@ -164,7 +166,8 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   (<https://code.claude.com/docs/en/skills> - read the figure at use, never pin it here). Measured on a
   TypeScript install, 200K window, Claude Code 2.1.284: '39 skills, 19901 chars > 8000 budget' before the cap,
   '39 skills, 10781 chars' after it (the drop is exactly the 9,120 chars the stack's 24 listed descriptions
-  lost) - the stack's share now ~4.3K, the other 15 entries (~6.5K) not the stack's to trim. The authoring
+  lost), the other 15 entries (~6.5K) not the stack's to trim. The stack's share there is 4,610 chars in 27 entries on
+  2026-12-27, and the installer seeds `skillListingBudgetFraction: 0.02`, twice Claude Code's default. The authoring
   method is this repo's own `skill-authoring` skill.
 
 ## Maintenance gotchas
@@ -183,5 +186,5 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   (`task-solve`, `-cross`, `issue-diagnoser`) carry theirs in SKILL.md at a count pinned in
   `ASK_FLOW_TEMPLATES`, so one stop dropped back to prose goes red (pilot 3: 18 of 40 flow asks had no mark,
   and the approver took the first option each time). The init / configure walk's layer asks are templates too (`setup-plugin/references/walk.md` and `references/init-install.md`, pinned in `SETUP_ASK_TEMPLATES`): each layer's first ask is a single-select (keep the marked rows / pick / add every / only the locked rows) and 'Pick' opens ONE call of up to 4 multi-select questions grouped from the table's own labels, so no per-row change is typed.
-- Skills will serve Cursor too: a skill body stays platform-neutral (conditionals like 'INLINE when no
+- Skills serve Cursor too: a skill body stays platform-neutral (conditionals like 'INLINE when no
   dispatch'), never forked per platform.

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { layout, prelude, reader, shell } from './guard-config-protection-base.mts';
-import { CARRIED_FILES_MAX, CARRIED_FILE_MAX, CLAUDE_DIR, CORE_FALSE_RE, CORE_PLUGIN, DISABLE_ALL_KEY, ENABLED_PLUGINS_KEY, HOOKS_OFF_SUFFIX, PLUGIN_OFF_VERBS, WATCHED_NAMES } from './guard-config-protection-constants.mts';
+import { CARRIED_FILES_MAX, CARRIED_FILE_MAX, CLAUDE_DIR, CORE_FALSE_RE, CORE_PLUGIN, DISABLE_ALL_KEY, ENABLED_PLUGINS_KEY, HOOKS_OFF_SUFFIX, PLUGIN_OFF_VERBS, PLUGIN_RM_VERB, WATCHED_NAMES } from './guard-config-protection-constants.mts';
 import { appliedChange, foldCase, offListText, real, stripJsonc } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Edit, Hit, Payload, Prelude, Scan, SettingsState, State, ToolInput, Watched, WatchedFile } from './guard-config-protection-types.mts';
@@ -122,8 +122,8 @@ function wiredTwins(data: { hooks?: unknown } | null | undefined): Set<string> {
 // THE PLUGIN SWITCH-OFF (SYS-01b; a side agent's note, the user's design of 2026-11-03): `enabledPlugins` holding the core
 // `alfred-code@<key>` at false - or a file that enabled it no longer enabling it, since a dropped key loads nothing
 // (docs/plugin-cli-evidence.md S29) - stands EVERY Alfred Code guard down from the next session, wider than any off-list
-// entry; so do `claude plugin disable|uninstall|remove` of the core and `disable --all` (pluginCliOff, guard-config-protection-landed.mts). The same ask.
-// A reinstall or re-enable of the core later in the same command is no switch-off (the
+// entry; so do `claude plugin disable|uninstall|remove|rm` of the core and `disable --all` (pluginCliOff, guard-config-protection-landed.mts). The same ask.
+// A reinstall of the core, or an enable after a disable, later in the same command is no switch-off (the
 // update notes' same-version re-release). Ceilings: a scoped `claude plugin marketplace remove` of the core's marketplace,
 // and a dropped key on a route that cannot parse the file it leaves (a fragment, a shell write by name).
 export const isCoreId = (k: unknown): boolean => (String(k).split('@')[0] as string).toLowerCase() === CORE_PLUGIN;
@@ -300,7 +300,7 @@ export function watchList(): Array<{ w: string, at: string, kind: string }> {
 // ---- A JUDGE THAT THROWS (fail closed) ------------------------------------------------------------------------------------------
 // Every name a judge above keys on, built from that judge's own constant: the off-list key (its bare suffix too), each protective guard as
 // namedState reads it, disableAllHooks, enabledPlugins, the core's key named false, the auto-run key, a copied twin's hook path,
-// `claude plugin(s) disable|uninstall|remove`, the names of the files settingsAt watches and of the folders they sit in (`.claude`, the data root's folder: a
+// `claude plugin(s) disable|uninstall|remove|rm`, the names of the files settingsAt watches and of the folders they sit in (`.claude`, the data root's folder: a
 // copy, extract, move or removal of a folder lands or drops the files in it), every guard a copied twin can stand down, and the outside allow list's key, variable and file.
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordOf = (name: string): RegExp => new RegExp(`(?<![\\w-])${escaped(name)}(?![\\w-])`, 'i');
@@ -312,7 +312,8 @@ export const SWITCH_NAMES: readonly RegExp[] = [
   ...TWIN_GUARDED.map(wordOf),
   new RegExp(DISABLE_ALL_KEY), new RegExp(ENABLED_PLUGINS_KEY), new RegExp(CORE_FALSE_RE.source, 'i'), new RegExp(AUTO_RUN_KEY),
   new RegExp(TWIN_RE.source, 'i'),
-  new RegExp(`\\bplugins?\\W+(?:${[...PLUGIN_OFF_VERBS].join('|')})\\b`, 'i'),
+  new RegExp(`\\bplugins?\\W+(?:${[...PLUGIN_OFF_VERBS].filter((verb) => verb !== PLUGIN_RM_VERB).join('|')})\\b`, 'i'),
+  new RegExp(`\\bclaude\\S*\\s+plugins?\\s+(?:\\\\\\s+)?${PLUGIN_RM_VERB}\\b`, 'i'),
   ...Object.values(WATCHED_NAMES).map((n) => new RegExp(`(?<![\\w-])${escaped(n)}`, 'i')),
   wordOf(CLAUDE_DIR),
   ...ALLOW_NAMES,

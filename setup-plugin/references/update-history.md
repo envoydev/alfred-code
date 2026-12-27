@@ -1837,3 +1837,13 @@ An earlier run may have left one in this project's `.claude/settings.local.json`
 To change it, run `/alfred-code:configure` and at step 9 choose `default`, `plan`, `acceptEdits` or `dontAsk`. To drop it, delete `permissions.defaultMode` from `.claude/settings.local.json` by hand.
 
 **`/alfred-code:update` now stops on any word after its name** but `--docs-versioning git|local` or a request for it. To add or drop an item, use `/alfred-code:configure`.
+
+## after 3.28.0 - switching the core plugin off now asks on a project or local install
+
+**`claude plugin disable alfred-code` with no `--scope`, and `claude plugin disable --all`, now ask on a project or local
+install.** So do `claude plugin rm`, an `uninstall` that only an `enable` follows, and any of these in brackets or in `$(...)`.
+Before, the config guard read a missing scope as user and said that the guards stay up, and the CLI then switched them off.
+Answer the ask: yes only where you want every guard off. A `disable` and an `enable` of the core in one command, joined by
+`&&`, still pass, and so does a reinstall at one scope.
+
+Nothing to do in an installed project beyond the update.

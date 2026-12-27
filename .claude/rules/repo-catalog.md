@@ -157,5 +157,5 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   (`agent-capabilities`, `related-context`, `architecture`, `run-book`) are MOVED with their content kept
   (`selection.moveGeneratedRules`, before the docs-root re-stamp) because their captures never re-run by themselves - a
   file already there under the new name wins and the old one is named; `meta/migrations.json` is not the route, its file
-  entries are remove-only and applied by the update command. Readers that outlive the update carry both names for
-  the 2.x line (`memory.js` related-projects, the preflight's policy-rev row). A new rule is named `alfred-<job>.md`.
+  entries are remove-only and applied by the update command. A reader that outlives the update carries both names for
+  the 2.x line (the preflight's policy-rev row). A new rule is named `alfred-<job>.md`.

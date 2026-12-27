@@ -102,8 +102,8 @@ The first time: **init**, restart, **init** again. After that: **update** when a
 Type each command with its `alfred-code:` part. Another plugin can use the same short name - alfred-mods has its own
 `init`, `configure` and `update` - and then a bare `/init`, `/configure` or `/update` reaches only one of the two.
 
-Not sure which one? Type `/alfred-code` and it names the command to run. Three more commands switch a mode on
-until you switch it off: see [Modes](#modes). To go back to an earlier release - every project on the machine moves
+Not sure which one? Type `/alfred-code` and it names the command to run. Four more commands set a mode that stays
+until you change it: see [Modes](#modes). To go back to an earlier release - every project on the machine moves
 with it: [`docs/rolling-back.md`](docs/rolling-back.md).
 
 ## Workflows
@@ -132,14 +132,15 @@ More on the two task flows: [`docs/solve-skills-guide.md`](docs/solve-skills-gui
 
 ## Modes
 
-A mode is a switch you type once. Type its command alone on a line, with `on` or `off`. It stays on - in this
-session and every new one in the same checkout - until you type its `off`:
+A mode is a switch you type once. Type its command alone on a line, with `on` or `off` (`guard-level` takes a
+level). It holds - in this session and every new one in the same checkout - until you type another:
 
 | Command | What it does |
 | --- | --- |
 | `/alfred-code:mode:auto-run on` | Each question takes its recommended option, so runs go on without you. No fresh-session question either: the session compacts instead |
 | `/alfred-code:mode:scoring on` | A fresh grader scores plans and root-cause verdicts before they are released. `on 80` also sets the pass level (60 to 100, default 80) |
 | `/alfred-code:mode:auto-compact on` | Only stops the fresh-session question: a long session compacts and goes on |
+| `/alfred-code:mode:guard-level high` | How much a guard asks: `high` asks wherever a person can answer, `medium` (the default) only before an act that cannot be undone, `low` parks such an act at once under auto-run |
 
 ```text
 /alfred-code:mode:auto-run on
@@ -150,10 +151,12 @@ A mode command with no word after it says whether that mode is on. A new session
 line, and each prompt shows them (`Modes ON: auto-run, scoring 80 rounds 3, auto-compact`).
 
 **Where a mode is kept.** In the `env` of the checkout's own `.claude/settings.local.json`, which git never shares, so
-a teammate's clone starts with every mode off. A project below its repository's top uses the top's file, and a git
-worktree uses its main checkout's. The four keys are `ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`,
-`ALFRED_CODE_SCORING` and `ALFRED_CODE_SCORING_LEVEL`; `/alfred-code:configure` shows them but changes them only
-through the commands.
+a mode you set never reaches a teammate's clone. One mode is on from the install: scoring, for plan files
+(`"Scoring": "1"` in `.alfred/variables.json`), until you type its `off`. A project below its repository's top uses
+the top's file, and a git worktree uses its main checkout's. The keys are `ALFRED_CODE_AUTO_RUN`,
+`ALFRED_CODE_AUTO_COMPACT`, `ALFRED_CODE_GUARD_LEVEL`, `ALFRED_CODE_SCORING` and the five that start with
+`ALFRED_CODE_SCORING_` (`LEVEL`, `ROUNDS`, `END`, `STALL`, `FLOOR`); `/alfred-code:configure` shows them but changes
+them only through the commands.
 
 **Auto-run.** `auto-run on` puts every session in the checkout under auto-run, a second window included. Nothing
 outward happens unasked: no push, merge, deploy or publish. A guard's question (a discard, a write outside the

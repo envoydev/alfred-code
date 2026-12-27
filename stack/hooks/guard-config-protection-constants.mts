@@ -22,7 +22,9 @@ export const HOOKS_OFF_KEY = `ALFRED_CODE_${HOOKS_OFF_SUFFIX}`;
 
 export const CORE_PLUGIN = 'alfred-code';
 // The verbs of `claude plugin <verb>` that switch a plugin off (pluginCliOff, in -landed.mts, reads them).
-export const PLUGIN_OFF_VERBS = new Set(['disable', 'uninstall', 'remove']);
+// `rm` is the alias that is a shell command too, so SWITCH_NAMES (-switches.mts) reads it apart.
+export const PLUGIN_RM_VERB = 'rm';
+export const PLUGIN_OFF_VERBS = new Set(['disable', 'uninstall', 'remove', PLUGIN_RM_VERB]);
 export const DISABLE_ALL_KEY = 'disableAllHooks';
 export const ENABLED_PLUGINS_KEY = 'enabledPlugins';
 // The core's key named `false`, by text: `"alfred-code@envoydev": false`, `["alfred-code@envoydev"] = false`, PowerShell's `$false`.
@@ -48,6 +50,9 @@ export const CARRIED_FILE_MAX = 1024 * 1024;
 
 export const CLAUDE_BIN = /^claude(?:\.exe|\.cmd)?$/i;
 export const PLUGIN_ON_VERBS = new Set(['install', 'i', 'enable']);
+// A part of a command line that changes the folder, in bash (`A=1 cd`, `\cd`) and in PowerShell (`cd..`): a plugin
+// act after it reads another project's settings.
+export const FOLDER_CHANGE = /^[\s({&!]*(?:(?:if|then|else|do|while|until|builtin|command)\s+|\w+=\S*\s+)*\\?(?:cd|chdir|sl|set-location|pushd|push-location|popd|pop-location)(?=$|[\s)}\\/]|\.\.)/i;
 // Claude Code's precedence, the highest scope first.
 export const PLUGIN_SCOPE_ORDER: readonly string[] = Object.freeze(['local', 'project', 'user']);
 

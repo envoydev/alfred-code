@@ -6413,7 +6413,7 @@
       ]
     },
     "credential-literal-shapes": {
-      "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses. The stop contract copies it to redact what it logs, hook-prelude.js to mask a parked act (redactShapes), memory.js to redact what the session start injects, and instrument-tool-usage.js to mask its detail hints.",
+      "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses. The stop contract copies it to redact what it logs, hook-prelude.js to mask a parked act (redactShapes), history.js to redact the text it stores and prints, and instrument-tool-usage.js to mask its detail hints.",
       "owner": {
         "file": "stack/hooks/guard-secret-value-words.mts",
         "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
@@ -6463,7 +6463,7 @@
       ]
     },
     "env-reader": {
-      "_note": "hook-prelude.js's envOf(env, suffix) reads the stack's ALFRED_CODE_* setting and is the ONE implementation every ordinary hook requires; the three engines (docs.js, memory.js, history.js) and data-root.mts (read by the installer and plugin-root scripts) ship without the prelude beside them on at least one route, so each carries its own byte-identical inline copy instead of a require. A change to the reader is five edits, not one.",
+      "_note": "hook-prelude.js's envOf(env, suffix) reads the stack's ALFRED_CODE_* setting and is the ONE implementation every ordinary hook requires; the engines docs.js and history.js, the layout module, data-root.mts (read by the installer and plugin-root scripts) and five skill scripts ship without the prelude beside them on at least one route, so each carries its own inline copy, the body byte-identical, instead of a require. A change to the reader is ten edits - the owner and the nine sites below - not one.",
       "owner": {
         "file": "stack/hooks/hook-prelude-gates.mts",
         "marker": "function envOf(env: Record<string, unknown>, suffix: string): unknown\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"

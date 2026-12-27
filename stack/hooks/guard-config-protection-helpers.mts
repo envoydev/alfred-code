@@ -1,8 +1,8 @@
 // guard-config-protection-helpers.mts - what the parts of guard-config-protection-command.mts share and that reads no state cell: the text an edit or a sed leaves, real paths, a copy's sources, an archive's bytes and entry names.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ARCHIVE_MAX, EXPAND_ARCHIVE_PARAMS, EXPAND_VALUE_PARAMS, GLOB_SOURCES_MAX, HOOKS_OFF_KEY } from './guard-config-protection-constants.mts';
-import type { Edit, Resolver, ToolInput } from './guard-config-protection-types.mts';
+import { ARCHIVE_MAX, EXPAND_ARCHIVE_PARAMS, EXPAND_VALUE_PARAMS, FOLDER_CHANGE, GLOB_SOURCES_MAX, HOOKS_OFF_KEY, PLUGIN_OFF_VERBS, PLUGIN_SCOPE_ORDER } from './guard-config-protection-constants.mts';
+import type { Edit, PluginAct, Resolver, ToolInput } from './guard-config-protection-types.mts';
 
 // JSONC's comments and trailing commas removed OUTSIDE strings. Two string-aware passes, so a `//` or `/*` inside a
 // string (`"https://..."`) and a `,}` inside one stay text. A string ends at its closing quote or, unterminated, at
@@ -156,4 +156,54 @@ export function expandArchiveAsUnzip(argv: string[]): string[] {
   }
   const source = archive !== null ? archive : positional[0];
   return source ? [source] : [];
+}
+// Numbers the folder each part of a command line runs in, parts given in order with their quoted text masked: a folder change
+// starts a new number, and one made in a subshell ends with it. A folder is never followed: `cd -` and `popd` start a new one too.
+export function folderNumbers(): (part: string) => number {
+  const outside: number[] = [];
+  let folder = 0;
+  let made = 0;
+  const parens = (text: string) => { for (const ch of text) { if (ch === '(') outside.push(folder); else if (ch === ')') folder = outside.pop() ?? folder; } };
+  return (part) => {
+    const lead = (/^[\s({&!]*/.exec(part) as RegExpExecArray)[0].length;
+    parens(part.slice(0, lead));
+    if (FOLDER_CHANGE.test(part)) folder = made += 1;
+    const here = folder;
+    parens(part.slice(lead));
+    return here;
+  };
+}
+// Whether the acts of one command line can leave a core off that is on, run in order on what each scope says of it (`held`: true,
+// false, undefined where it names none, null where its file does not parse). With no `--scope`, a `disable` or `enable` takes the
+// first of local, project and user that names the core, `disable --all` too, and the other verbs take user. An `enable` gives nothing
+// back where no scope from its own down names the core: after an `uninstall` it writes true at user and installs nothing. The scopes
+// are in code.claude.com/docs/en/plugins/cli-reference; what `--all` and that `enable` write was measured on 2.1.358, 2026-12-27.
+// What gives the core back counts where it runs once the removal has worked - the operator before it, a pipe's apart, is `&&`, `;`
+// or a new line - and, where a removal ran in another folder, at the user scope alone. System audit 2026-12-27: a bare `disable`
+// was read at user and passed with the core on at local.
+export function endsOff(acts: PluginAct[], seps: string[], held: Map<string, boolean | null | undefined>): boolean {
+  const isOn = () => [...held.values()].find((value) => typeof value === 'boolean') === true;
+  const naming = (from = 0) => PLUGIN_SCOPE_ORDER.slice(from).filter((scope) => held.get(scope) !== undefined);
+  if (!isOn()) return false;
+  let last: PluginAct | null = null;
+  const away: number[] = [];
+  for (const act of acts) {
+    const bare = act.verb === 'disable' || act.verb === 'enable' ? naming()[0] : 'user';
+    if (PLUGIN_OFF_VERBS.has(act.verb)) {
+      const scope = act.given ?? bare;
+      if (scope !== undefined && held.has(scope)) held.set(scope, act.verb === 'disable' ? false : undefined);
+      last = act;
+      away.push(act.folder);
+      continue;
+    }
+    const joins = last ? seps.slice(last.at, act.at) : [];
+    while (joins.at(-1) === '|') joins.pop();
+    if (last && !/^(?:&&|[;\n])$/.test(joins.at(-1) ?? '')) continue;
+    const moved = away.some((folder) => folder !== act.folder);
+    const scope = act.given ?? (moved ? 'user' : bare);
+    if (scope === undefined || !held.has(scope) || (moved && scope !== 'user')) continue;
+    if (act.verb === 'install' || naming(PLUGIN_SCOPE_ORDER.indexOf(scope)).length) held.set(scope, true);
+    if (isOn()) away.length = 0;
+  }
+  return !isOn();
 }

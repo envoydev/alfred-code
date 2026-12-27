@@ -17,8 +17,9 @@ paths:
 The twenty-one hooks folded into the core plugin: gates, guards, engines and what each one does. Moved here verbatim from the repo `AGENTS.md` so it loads only when you edit these files.
 
 - `stack/hooks/` - twenty-one hooks, folded INTO the core `alfred-code` plugin (2.0.0 - there is no
-  hooks plugin). Nothing is copied or wired per project except the three engines (`docs.js`,
-  `memory.js`, `history.js`) and `model-windows.json` in `.claude/hooks/`, because the skill and seat
+  hooks plugin). Nothing is copied or wired per project except the engines of `HOOK_ENGINES`
+  (`scripts/install/alfred-code-lists.mts`: `docs.js`, `history.js`, `handoff.js`, `plan-status.js`, `plan-time.js`,
+  `quality-run.js` and `secrets-run.js`, each with its `.mts` files) and `model-windows.json` in `.claude/hooks/`, because the skill and seat
   bodies run `node .claude/hooks/docs.js` (and the history block points at `history.js
   rulings`); `plan-status.js` (PF1, 3.12) is copied the same way, since the plan skills write a plan folder's
   `status.json` through `node .claude/hooks/plan-status.js`, and `plan-time.js` (with its `plan-time-*.mts` siblings) beside it keeps the `## Time` section and the `.alfred-mods/plans/<slug>.json` plan file of a superpowers plan in a project with no claude-kit, through the pure module `plan-status-time.mts`. The core's hooks block is GENERATED from the manifest's `hooks[]` table after the core's
@@ -552,7 +553,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   GIT FROM A HOOK (audit 2026-10-20 H2): a hook runs before the permission prompt, often in a repository the model only
   named, and the read, rm and commit guards ran that repository's own `core.fsmonitor` program (replayed). Every git a hook
   spawns goes through `hook-prelude-git.mts gitSafe(argv, opts)` - `-c core.fsmonitor=false` and `GIT_OPTIONAL_LOCKS=0` - or,
-  in the engines copied without the prelude (`docs.js`, `history.js`, `memory.js`) and `check-turn-build.js` /
+  in the engines copied without the prelude (`docs.js`, `history.js`) and `check-turn-build.js` /
   `shell-writes.mts`, spells the same two inline; the rm, force-push and commit guards keep an inline twin for a missing
   prelude, and a sweep in `tests/hook-prelude-process.test.mts` fails a git spawn that does neither. Known ceiling: a repository-local
   `filter.*.clean` still runs inside a status refresh (the secret guard's probe alone checks for one).
@@ -922,7 +923,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     (`.sensitive-data` before item 3, 2026-10-25: both names read for 2.x, `.secrets` first; a `.secrets` is the store only
     where its path, as written or real, ends in `<data root>/.secrets`, so a project's own one elsewhere - nektos/act's
     default `--secret-file` - is neither masked by name nor refused by mention, `isDataRootSecrets`; both names and the data root
-    in any letter case, since a case-insensitive disk opens `.ALFRED/.SECRETS` too - final review 2026-10-25 C2), a dotenv the user fills by hand, in the checkout the call runs in, else its main worktree (`sensitiveFile`, memory.js
+    in any letter case, since a case-insensitive disk opens `.ALFRED/.SECRETS` too - final review 2026-10-25 C2), a dotenv the user fills by hand, in the checkout the call runs in, else its main worktree (`sensitiveFile`, layout-roots.mts
     `projectRootOf`; the root is always `.alfred` - an absolute `ALFRED_CODE_DATA_PATH`, a harness's scratch, is the one value kept). Its kind is `sensitive` by
     NAME: a Read and a Grep of its content block and `--redacted` of it masks every value, whatever its key (`DB_HOST` too).
     THE OUTPUT MASKER shows a plain store value (A3, the user's pick 'Mask secret-shaped values only', 2026-11-27, its key words widened
@@ -1975,13 +1976,21 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `enabledPlugins` holding the core (`alfred-code@<key>`) at `false` in a watched file, or a watched file that enabled it
     no longer enabling it - a dropped key loads nothing (`docs/plugin-cli-evidence.md` S29): its whole new text read (a
     Write, an applied Edit, a sed, a copy's source; one Claude Code cannot load, or empty, enables nothing), or the file
-    removed (`rm`, a move away, a folder holding it or its `.claude/`) - and `claude plugin disable|uninstall|remove` of the
+    removed (`rm`, a move away, a folder holding it or its `.claude/`) - and `claude plugin disable|uninstall|remove|rm` of the
     core or `disable --all` at a command position (`commandIndex`; in the command and each script it carries, heredoc
     bodies, comments and quoted text blanked, so a commit message or PR body naming the act is prose) stand every Alfred
     Code guard down from the next session: the same ask, its reason naming the act with its options dropped
-    (`claude plugin disable alfred-code@envoydev`). An `install` or `enable` of the same core at the same scope later in the
-    command, joined by `&&` alone, is a reinstall and passes, so the update notes' same-version re-release runs both in one
-    call. Ceilings: a destination or value the shell computes, a runtime script that builds the JSON, a `git checkout` /
+    (`claude plugin disable alfred-code@envoydev`). An `install` of the same core at the same scope later in the
+    command, or an `enable` after a `disable`, joined by `&&` alone, passes, so the update notes' same-version re-release runs
+    both in one call. With no `--scope`, a `disable` (`--all` too) or `enable` is read at the first of local, project and
+    user scope that names the core, where the CLI writes it; `install`, `uninstall` and its aliases `remove` and `rm` default to user.
+    `-slocal` is `--scope local` in the ordered run alone; the first judgment reads it as user, so no ask of today is lost.
+    The acts of one command line, in parentheses and substitutions too, are run in order (`endsOff`), and it asks where
+    the core can end off. An `enable` gives back a `disable`, never an `uninstall`: it then
+    writes `true` at user and installs nothing (measured on 2.1.358, 2026-12-27). After a folder change only the user scope
+    is given back. Ceilings of that order: the branch an `if`, a `||` group or an `exit` takes, a function's body, a folder
+    change in quotes or `eval`, an act in a `bash -c` of its own, judged apart from the rest of the line, an act
+    inside `cmd /c`, `powershell -Command` or `pwsh -c`, and an option before `plugin` (`claude --debug= plugin disable`). Ceilings: a destination or value the shell computes, a runtime script that builds the JSON, a `git checkout` /
     `clone` laying a settings file down, an extract tool other than tar and unzip, a scoped `claude plugin marketplace
     remove` of the core's marketplace, a glob or a deeper folder removed, and a dropped core key from a shell write whose
     content the guard cannot know (a redirect, a `jq` / `sponge` rewrite, `: > file`).

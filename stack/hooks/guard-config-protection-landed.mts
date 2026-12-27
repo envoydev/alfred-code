@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { reader, zlib } from './guard-config-protection-base.mts';
-import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, DROP_INS_MAX, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_SCOPE_ORDER, WATCHED_NAMES } from './guard-config-protection-constants.mts';
-import { archiveBytes, entryKey, foldCase, real, sourcesOf } from './guard-config-protection-helpers.mts';
+import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, DROP_INS_MAX, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, WATCHED_NAMES } from './guard-config-protection-constants.mts';
+import { archiveBytes, endsOff, entryKey, foldCase, folderNumbers, real, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import { NOTHING_OFF, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
 import type { ArchiveEntry, CopyPlan, Hit, Landing, LandingContext, PluginAct, Resolver, Watched } from './guard-config-protection-types.mts';
@@ -247,12 +247,13 @@ export function extractLanded(verb: string, argv: string[], resolveWord: Resolve
   }
   return out;
 }
-// `claude plugin disable|uninstall|remove` of the core, or `disable --all` (SYS-01b): read in the command and in every
+// `claude plugin disable|uninstall|remove|rm` of the core, or `disable --all` (SYS-01b): read in the command and in every
 // script it carries (`bash -c '...'`), at a command position only (`shell-writes.mts` `commandIndex`, past `sudo`, `env`
 // and the rest of the wrapper list; the binary by its path too), with heredoc bodies, comments and quoted text blanked
 // first - a commit message, a PR body or an `echo` naming the act is prose (the fresh review of 2026-11-03: a commit
 // message quoting the command asked). A later `claude plugin install|enable` of the core joined by `&&` alone, at the
-// same scope, is a reinstall and switches nothing off - `||`, `;` or a newline runs it whatever the removal did. Returns
+// same scope, is a reinstall to this first judgment - `||`, `;` or a newline runs it whatever the removal did. `lostIn` then
+// runs the acts in order, and asks after an `uninstall` that only an `enable` follows. Returns
 // the off record, its receipt line the act with its options dropped (`claude plugin disable alfred-code@envoydev`).
 // B1 (session audit 2026-11-27): a removal at one `--scope` leaves the core on when, with the act applied to the settings
 // files the guard already reads, the highest scope (local, then project, then user: Claude Code's precedence) that still
@@ -263,7 +264,9 @@ const PLUGIN_SCOPE_FILES = Object.freeze({
   project: () => path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.settings),
   local: () => path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.local),
 });
-function pluginActs(text: unknown): { acts: PluginAct[], seps: string[] } {
+// `cut` parts the line at `(`, `)` and a backtick too, so the act in `(...)`, `$(...)` or `if ($?) { ... }` is read. Only `lostIn` asks for
+// it: the first judgment would find more acts that give the core back, and drop asks.
+function pluginActs(text: unknown, cut = false): { acts: PluginAct[], seps: string[] } {
   const src = reader().blankComments(reader().blankHeredocs(String(text || '')));
   const chars = src.split('');
   for (const [a, b] of reader().quotedSpans(src)) for (let i = a; i < b; i += 1) chars[i] = 'x';
@@ -271,7 +274,9 @@ function pluginActs(text: unknown): { acts: PluginAct[], seps: string[] } {
   const acts: PluginAct[] = [];
   const seps: string[] = [];
   let from = 0;
+  const folderOf = folderNumbers();
   const read = (seg: string, at: number) => {
+    const folder = folderOf(masked.slice(from, from + seg.length));
     const words = reader().shellWords(seg);
     const k = reader().commandIndex(words);
     if (!CLAUDE_BIN.test(String(words[k] || '').replace(/^.*[\\/]/, '')) || !/^plugins?$/.test(String(words[k + 1] || ''))) return;
@@ -280,21 +285,29 @@ function pluginActs(text: unknown): { acts: PluginAct[], seps: string[] } {
     const args = words.slice(k + 3);
     if (args.some((w) => /^(?:-h|--help)$/.test(w))) return;
     let scope = 'user';
+    let given: string | null = null;
     const ids: string[] = [];
     for (let i = 0; i < args.length; i += 1) {
       const w = (args[i] as string);
-      if (/^(?:--scope|-s)$/.test(w)) { scope = String(args[i + 1] || '').toLowerCase(); i += 1; continue; }
-      if (w.startsWith('--scope=')) { scope = w.slice(8).toLowerCase(); continue; }
+      if (/^(?:--scope|-s)$/.test(w)) { scope = given = String(args[i + 1] || '').toLowerCase(); i += 1; continue; }
+      if (w.startsWith('--scope=')) { scope = given = w.slice(8).toLowerCase(); continue; }
+      // `-slocal`, which the CLI takes (measured on 2.1.358, 2026-12-27). `scope` stays user: the first judgment read it so, and would drop asks.
+      if (/^-s./.test(w)) { given = w.slice(2).toLowerCase(); continue; }
       if (!w.startsWith('-')) ids.push(w);
     }
     const named = ids.find(isCoreId);
     const all = verb === 'disable' && args.some((w) => /^(?:-a|--all)$/.test(w));
-    if (named || all) acts.push({ verb: verb === 'i' ? 'install' : verb, id: named || '--all', scope, at });
+    if (named || all) acts.push({ verb: verb === 'i' ? 'install' : verb, id: named || '--all', scope, given, folder, at });
   };
   // a lone `&` cuts, never the `&` of `2>&1` / `&>`
-  for (const m of masked.matchAll(/&&|\|\||(?<![<>&])&(?![>&])|[;\n|]/g)) {
+  for (const m of masked.matchAll(/&&|\|\||(?<![<>&])&(?![>&])|[;\n|()`]/g)) {
+    const paren = /[()`]/.test(m[0]);
+    if (paren && !cut) continue;
+    // nothing stands before it: PowerShell's call `&`, or a line break after an operator, which a `||` outlives
+    const opens = cut && /^[&\n]$/.test(m[0]) && !masked.slice(from, m.index).trim() && !/[)`]/.test(masked[from - 1] ?? '');
     read(src.slice(from, m.index), seps.length);
-    seps.push(m[0]);
+    if (paren) folderOf(m[0]);
+    else seps.push(opens ? (seps.at(-1) === '||' ? '||' : ';') : m[0]);
     from = m.index + m[0].length;
   }
   read(src.slice(from), seps.length);
@@ -330,25 +343,40 @@ function scopeKeepingCore(act: PluginAct, removals: PluginAct[]): string | null 
   }
   return null;
 }
+// The removal of one command line that can leave the core off where the settings files have it on, or null.
+function lostIn(text: string): PluginAct | null {
+  const { acts, seps } = pluginActs(text, true);
+  const off = acts.filter((a) => PLUGIN_OFF_VERBS.has(a.verb));
+  const valueOf = (scope: string, id: string) => { try { return coreValueAt(scope, id); } catch { return null; } };
+  for (const id of new Set(off.map((a) => a.id))) {
+    const own = acts.filter((a) => a.id === '--all' || id === '--all' || sameCore(a.id, id));
+    if (endsOff(own, seps, new Map(PLUGIN_SCOPE_ORDER.map((scope) => [scope, valueOf(scope, id)])))) return off.find((a) => a.id === id) ?? null;
+  }
+  return null;
+}
 export function pluginCliOff(texts: string[]): Hit | null {
   const removals: PluginAct[] = [];
+  const offHit = (a: PluginAct): Hit => { const line = `claude plugin ${a.verb} ${a.id}`; return { abs: line, shown: line, added: [], twins: [], all: false, core: true, cli: true }; };
   for (const text of texts) {
     let parsed;
     try { parsed = pluginActs(text); } catch { continue; }
     const { acts, seps } = parsed;
+    const lost = lostIn(text);
+    if (lost) return offHit(lost);
     for (let i = 0; i < acts.length; i += 1) {
       const a = (acts[i] as PluginAct);
       if (!PLUGIN_OFF_VERBS.has(a.verb)) continue;
       const back = acts.slice(i + 1).some((b) => PLUGIN_ON_VERBS.has(b.verb) && b.id !== '--all' && b.scope === a.scope
         && (a.id === '--all' || sameCore(a.id, b.id)) && seps.slice(a.at, b.at).every((sp) => sp === '&&'));
-      if (!back) removals.push(a);
+      if (!back && a.verb !== PLUGIN_RM_VERB) removals.push(a);
     }
   }
   for (const a of removals) {
     const line = `claude plugin ${a.verb} ${a.id}`;
     const keeper = Object.hasOwn(PLUGIN_SCOPE_FILES, a.scope) ? scopeKeepingCore(a, removals) : null;
+    if (keeper && (a.given ?? (a.verb === 'disable' ? null : 'user')) !== a.scope) continue;
     if (keeper) { guardConfigProtectionState.coreKeptNote = guardConfigProtectionState.coreKeptNote || `alfred-code: \`${line} --scope ${a.scope}\` leaves the core on at ${keeper} scope, so the guards stay up.`; continue; }
-    return { abs: line, shown: line, added: [], twins: [], all: false, core: true, cli: true };
+    return offHit(a);
   }
   return null;
 }

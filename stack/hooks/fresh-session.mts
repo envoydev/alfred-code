@@ -3,7 +3,7 @@
 // session runs in, and what a resume would recover. An ENGINE, copied beside the hooks and never wired: a hook requires it
 // from its own directory, so the plugin cache and a copied install find it the same way, and model-windows.json is read
 // from beside it.
-// Ships beside hook-prelude.mts on both routes (never among the three engines copied alone), so the
+// Ships beside hook-prelude.mts on both routes (never among the engines copied alone), so the
 // import is unconditional, the same assumption every other cross-file require here already makes.
 import * as prelude from './hook-prelude.mts';
 import { harnessText } from './fresh-session-asks.mts';

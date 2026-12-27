@@ -17,7 +17,7 @@ export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean
 export type Landing = { w: string, at: string, kind: string, from?: string | null, deep?: boolean, src?: string | null, text?: string | null };
 export type LandingContext = { how?: string, carried?: (src: string) => State | null };
 export type ArchiveEntry = { type: string, read: () => string | null };
-export type PluginAct = { verb: string, id: string, scope: string, at: number };
+export type PluginAct = { verb: string, id: string, scope: string, given: string | null, folder: number, at: number };
 export type ScanTarget = { verb?: string, raw?: string, index: number, argv?: string[], what?: string };
 export type Scan = { cds: unknown, targets: ScanTarget[], expandVars: (text: string, at: number) => string };
 export type CopyPlan = { sources: string[], dest: string | null, intoDir: boolean, fileDest: boolean, recursive: boolean, parents: boolean, symbolic: boolean };
