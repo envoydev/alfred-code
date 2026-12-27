@@ -1,6 +1,6 @@
 ---
 description: "Refresh an existing Alfred Code install to the newest release, fast. Every installed item and stack plugin moves to the release's own content and pins, and what the stack retired or renamed since is pruned, the MCP servers an earlier release registered included, each with its add-back line. It asks only when the release adds an item, or when a root, the instruction file or the projects joined below need a decision, and confirms once before any migration removal. Your own files and the generated rules are never touched. NOT for choosing items to add or drop - that is /alfred-code:configure; not a first install - that is /alfred-code:init."
-argument-hint: "[--docs-versioning git|local]"
+argument-hint: "[--docs-versioning git|local] [add|drop <names> [<layer>] ...]"
 disable-model-invocation: true
 ---
 
@@ -23,14 +23,17 @@ this session goes ahead on whatever tier it finds, with no line. An unattended l
 has nobody to switch it: on the expensive tier make the first call `printenv ALFRED_CODE_UNATTENDED`
 (a call of its own), and when it prints `1` log `unattended: tier -> run here` and go on instead of stopping; no output is not unattended.
 
-**The argument, checked before the snapshot is resolved.** This command reads one thing after its name, the docs
+**The argument, checked before the snapshot is resolved.** This command reads two things after its name. One is the docs
 versioning: `--docs-versioning <value>` or `--docs-versioning=<value>`, or words that ask for it ('switch docs
 versioning to git'). The value is `git` or `local` in any letter case - lower-case it, as the installer does; step 3
-passes it on. With nothing after the name, or a bare `--docs-versioning`, nothing is passed and the run is a plain
-refresh. Anything else ends the run here - another value of it, another flag, or any other words, a lone `git` or
-`local` included: print `usage: /alfred-code:update [--docs-versioning git|local]`, then one line naming what was typed,
-and end the turn. Where the words add or drop an item, that line names `/alfred-code:configure`, which does it. Why here:
-the installer refuses a wrong value too, but only at step 3, after step 2's answers may have been written.
+passes it on. The other is a line with items, `add sqlite skill` or `drop csharp-conventions rule`: it answers the layers
+it names, and `typed-update.md` says how the run takes it. The flag may stand beside it, the request in words may not.
+With nothing after the name, or a bare `--docs-versioning`, nothing is passed and the run is a plain refresh. Anything
+else ends the run here - another value of it, another flag, a lone `git` or `local`, the docs request in words beside an
+item, any other words that hold no `add`, `drop` or `remove` verb, or a character outside letters, digits, spaces and
+`. _ : @ , = + -`: print `usage: /alfred-code:update [--docs-versioning git|local] [add|drop <names> [<layer>] ...]`,
+then one line naming what was typed, and end the turn. Why here: the installer refuses a wrong value too, but only at
+step 3, after step 2's answers may have been written.
 
 **This run needs NO conversation context**, so it is the cheapest thing in the stack to move -
 but only out of a session that is actually loaded, and the measuring is the hook's, never yours.
@@ -84,7 +87,8 @@ call:
 2. **Preconditions, and the walk** - two calls, each with no chain, so the plugin approves each: first
    `node "$TMP/repo/scripts/install/stamp.js" state .`, then
    `cat "${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/update-walk.md"`. Act on the word per the walk's step 1; the walk
-   holds steps 1-3 and the Do-not list.
+   holds steps 1-3 and the Do-not list. Where items were typed after the command's name, a third:
+   `cat "${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/typed-change.md" "${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/typed-update.md"`.
 3. **The delta** - the walk's step 2: ONE preflight call, then its asks (new items, the data root, the docs root, the instruction
    file's name, whether the projects joined below update too) before the installer runs. A non-empty prune list takes `update-slow-path.md`'s steps 4-5.
 4. **The refresh** - step 3's installer call (10-minute timeout, exit code read), then its ONE post-install grep. The

@@ -768,14 +768,13 @@ test('configure takes a typed change after its name, and asks nothing the change
 });
 
 // The walk reads one argument off the invocation. The menu shows it, and anything else stops before the snapshot, not at the installer.
-test('update shows its one argument in the menu, and stops on anything else before the snapshot', () =>
+test('update shows its two arguments in the menu, and stops on anything else before the snapshot', () =>
 {
     const body = cmdBody('update');
     const text = flat(body);
-    assert.match(body, /^argument-hint: "\[--docs-versioning git\|local\]"$/m);
+    assert.match(body, /^argument-hint: "\[--docs-versioning git\|local\] \[add\|drop <names> \[<layer>\] \.\.\.\]"$/m);
     assert.match(text, /words that ask for it \('switch docs versioning to git'\)/, 'a request in words still passes');
-    assert.match(text, /Anything else ends the run here - another value of it, another flag, or any other words, a lone `git` or `local` included: print `usage: \/alfred-code:update \[--docs-versioning git\|local\]`/);
-    assert.match(text, /Where the words add or drop an item, that line names `\/alfred-code:configure`/);
+    assert.match(text, /Anything else ends the run here - another value of it, another flag, a lone `git` or `local`, the docs request in words beside an item, any other words that hold no `add`, `drop` or `remove` verb/);
     assert.match(text, /then `\/alfred-code:update <typed>` again, runs it for about a third; `\/alfred-code:update <typed>` again on this model runs it here', `<typed>` being what the user typed after the name, word for word/, 'the gate keeps the argument');
     assert.match(text, /\| fresh session \| give the paste-ready one-liner - `\/alfred-code:update <typed>`/, 'and so does the fresh-session one-liner');
     const check = body.indexOf('**The argument, checked before the snapshot is resolved.**');

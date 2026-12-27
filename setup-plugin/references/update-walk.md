@@ -22,8 +22,8 @@ this command is its route - step 2's preflight prints `no-stamp`, `changed: unkn
 any older install's; the installer logs `no stamp: an unstamped legacy install`, reads the picks off disk
 (each old name under its new one; a project's own skill is never one, never overwritten, and named), prunes
 the old copies and writes the stamp. `installed` / `initialised` -> go on. Every scope keeps the stamp, the library copies and the settings in the project's `.claude/`.
-The user names items to add or drop -> that is the sibling
-`/alfred-code:configure` command, not this one. One installer on every OS (step 3).
+Typed items -> `typed-update.md` first; items named later in
+the run are `/alfred-code:configure`'s. One installer on every OS (step 3).
 
 ## 2. Compute the delta since the stamp - ONE call
 
@@ -269,9 +269,8 @@ Then:
 - Never delete anything the upstream diff or the migrations catalog did not name - user-authored
   skills/agents/rules/hooks, the generated rule (`alfred-awareness.md`) and the awareness docs
   appear in neither, so they stay.
-- Never install an addition the step-2 ask did not take, and never remove an MCP or plugin the
-  diff did not retire - dropping by choice, and adopting what the release did not add, is
-  the sibling `configure` command.
+- Never install an addition neither the step-2 ask nor the typed line took, and never remove an MCP or
+  plugin neither the diff retired nor the line drops - any other choice is the sibling `configure` command.
 - Never skip the step-4 confirm before deletions, never run past a blocker, and never leave
   `$TMP` behind. Do not commit anything on the user's behalf.
 - Never re-derive in chat what a script already computed: no re-listing installed items on the
