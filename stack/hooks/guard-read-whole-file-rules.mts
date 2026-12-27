@@ -41,6 +41,27 @@ const fileVersion = (abs: string, lineCount: number): string => { try { return `
 // 15% read at 90%), and a shell span (`sed -n a,bp`, `head`, `tail`, `awk 'NR>=a && NR<=b'`) is a row like a Read's:
 // the cap was per route, and `sed -n` / `awk NR` read the rest of a file the Read half had just refused (5e550065,
 // 5e550025, 5e550039, 5e550066).
+// A port reads whole files: one that the card of a task in progress names in full is past the cap (audit of 2026-12-27). The
+// plan, its state and its card are read by plan-status's own readers; anything that fails keeps the cap.
+function namedByRunningCard(abs: string): boolean {
+  try {
+    const { payload, anchorDirs } = guardReadWholeFileState;
+    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || anchorDirs[0] || process.cwd();
+    const rel = pathMod.relative(realPathOf(root), abs).split(pathMod.sep).join('/');
+    const { planFiles } = require('./layout-plans.mts') as typeof import('./layout-plans.mts');
+    const { readStatus } = require('./plan-status-store.mts') as typeof import('./plan-status-store.mts');
+    const { cardOf } = require('./plan-status-plan.mts') as typeof import('./plan-status-plan.mts');
+    const { cardPaths } = require('./plan-status-wip.mts') as typeof import('./plan-status-wip.mts');
+    return planFiles(root).some((plan) => {
+      const read = plan.dir ? readStatus(plan.dir) : null;
+      if (!read || !read.ok) return false;
+      const running = read.status.tasks.filter((task) => task.status === 'in_progress');
+      if (!running.length) return false;
+      const markdown = fs.readFileSync(plan.md, 'utf8');
+      return running.some((task) => cardPaths(cardOf(markdown, task.id)).includes(rel));
+    });
+  } catch { return false; }
+}
 export function rangeCap(abs: string, shown: string, lineCount: number, a: number, b: number) {
   const fileKey = realPathOf(abs);
   const ver = fileVersion(fileKey, lineCount);
@@ -81,7 +102,7 @@ export function rangeCap(abs: string, shown: string, lineCount: number, a: numbe
   } catch { /* no log - this range alone */ }
   if (!mine) { prior = merged; merged = mergeIn(merged, a, b); }
   const covered = coverOf(merged);
-  if (covered <= lineCount * CAP || b - a + 1 <= SMALL_RANGE_LINES || edited || rangeCapExempt()) return;
+  if (covered <= lineCount * CAP || b - a + 1 <= SMALL_RANGE_LINES || edited || rangeCapExempt() || namedByRunningCard(fileKey)) return;
   // A file the working tree ADDS is under review whole - a verifier seat left half of a new 251-line test file unread
   // behind this cap (audit 2026-10-10, session 5e550060) - so its ranges complete it. A changed file names its diff.
   const state = treeState(fileKey);

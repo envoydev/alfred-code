@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Behavior tests for the range cap of guard-read-whole-file.js on a file that changed since the actor last read it: the
 // ranges of a file being worked on are not counted against the cap. A touch, another file, another actor and a file not
-// read before keep it.
+// read before keep it. A file that the card of a task in progress names is past it too (a port reads whole files).
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, legacyBlock } from '../scripts/hook-test-env.mts';
 import { spawnCommand } from '../scripts/install/runtime.mts';
 import { realLong } from '../scripts/test-paths.mts';
+import { planFolder } from './plan-folder-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
 
@@ -75,4 +76,26 @@ test('a file only touched, never read before, or changed for another actor keeps
   edit(fresh);
   assert.equal(read(fresh, s, 1, 600).status, 0);
   capped(read(fresh, s, 601, 800), 'no read before the change');
+});
+
+test('a file the card of a task in progress names in full is read past the cap', () => {
+  const [named, other, later] = ['port/named.ts', 'port/other.ts', 'port/later.ts'].map((rel) => { fs.mkdirSync(path.join(ROOT, 'port'), { recursive: true }); return committed(rel); }) as [string, string, string];
+  const plan = planFolder(ROOT, 'port', { cards: 2, approve: true, start: ['1'] });
+  const home = path.join(process.env.ALFRED_CODE_DOCS_PATH as string, 'work', 'plans', 'port');
+  fs.cpSync(plan.dir, home, { recursive: true });
+  const md = path.join(home, 'port.md');
+  fs.writeFileSync(md, fs.readFileSync(md, 'utf8')
+    .replace('### Task 1 - slice 1\n', '### Task 1 - slice 1\n\n- files: `port/named.ts` (modify) - the port, port (read)\n')
+    .replace('### Task 2 - slice 2\n', '### Task 2 - slice 2\n\n- files: `port/later.ts` (modify) - next\n'));
+  const past = (file: string) => {
+    const s = sid();
+    assert.equal(read(file, s, 1, 300).status, 0);
+    assert.equal(read(file, s, 301, 600).status, 0);
+    return read(file, s, 601, 800);
+  };
+  assert.equal(past(named).status, 0, 'the card of the task in progress names it');
+  capped(past(other), 'a file no card names');
+  capped(past(later), 'the card of a task not begun');
+  fs.rmSync(home, { recursive: true });
+  capped(past(named), 'no plan');
 });
