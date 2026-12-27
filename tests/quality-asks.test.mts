@@ -50,6 +50,7 @@ const NO_HOLDS: Record<string, [boolean, boolean]> = {
     'The feature is done and verified; the diff is uncommitted. Commit it on this machine?': [true, false],
     '<sha> on <branch> (<N> commits) is not pushed to <remote><; merge <A> before <B> - why>.': [false, true],
     'You asked for this push: <sha> to <remote>.': [false, true],
+    'Do you need a commit message for this work?': [false, false],
     'The lanes landed and the final gate signed off; the diff is uncommitted. Commit it on this machine?': [true, false],
     '<N> upgrade stage(s) landed, uncommitted (<suite green | stopped at stage <k>>). Commit them on this machine?': [true, false],
 };
