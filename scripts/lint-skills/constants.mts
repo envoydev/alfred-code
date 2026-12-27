@@ -102,6 +102,8 @@ export const NON_SKILL_TOKENS = new Set([
     // npm flags, npmrc keys, and package names in the npm skill - tool identifiers, not skills.
     'ignore-scripts',
     'min-release-age',
+    'allow-file',
+    'allow-directory',
     'default-days',
     'run-s',
     'run-p',
