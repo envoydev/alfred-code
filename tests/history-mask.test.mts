@@ -75,6 +75,15 @@ test('a ruling, a Resume: line, a label and a doc keep their words', () => {
     'fix(auth): password reset form', `the password ${W}`, 'ask jane.doe@corp.io, card 4111 1111 1111 1111',
   ]) assert.strictEqual(masked(text), text);
 });
+test('a decimal fraction is kept, and a card after a full stop and a space goes', () => {
+  for (const text of ['the ratio is 0.4111111111111111', 'mean 12.5105105105105100']) assert.strictEqual(maskedTurn(text), text);
+  for (const card of ['4111111111111111', '5555555555554444', '378282246310005']) {
+    for (const text of [`card ${card}`, `No. ${card}`, `Done. ${card} next`]) assert.ok(!maskedTurn(text).includes(card), maskedTurn(text));
+  }
+});
+test('a card after a number and a point goes, unless one plain number and a bare run read as a fraction', () => {
+  for (const [text, value] of [['7.4539 1488 0343 6467', '1488 0343'], ['acct7.4539148803436467', '4539148803436467'], ['12.50.4539148803436467', '4539148803436467']] as const) assert.ok(!maskedTurn(text).includes(value), maskedTurn(text));
+});
 test('everywhere: token shapes, URL user info, webhooks and key blocks go', () => {
   for (const [text, value] of [
     [`Resume: paste ${long('ghp_')}`, long('ghp_')], [`postgres://app:${V}@db/x`, V], [`https://hooks.slack.com/services/T0/B0/${V}`, V],

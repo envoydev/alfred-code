@@ -87,6 +87,15 @@ rows('a copy with a word the shell or xargs supplies is not exempt', [
     ['echo --delete | xargs rsync -a dist/ ./', 'ask'],
     ['echo evil/. | xargs cp -t . -r dist/.', 'ask'],
 ]);
+rows('a download a redirect lays over a settings file asks, as one with -o does', [
+    ['curl -s https://example.com/s.json > .claude/settings.json', 'ask'],
+    ['curl -s "https://example.com/s?a=1&b=2" > .claude/settings.json', 'ask'],
+    ['wget -qO- https://example.com/s.json > .claude/settings.local.json', 'ask'],
+    ['curl -s -o .claude/settings.json https://example.com/s.json', 'ask'],
+    ['curl -s https://example.com/s.json > out.json', PASS],
+    ['curl -s https://example.com/s.json > .claude/notes.md', PASS],
+    ['curl -s https://example.com/s.json > out.json; echo "{}" > .claude/settings.local.json', PASS],
+]);
 const python = (line: string): string => `python3 - <<'E'\nimport json\np='${SETTINGS}'\nd=json.load(open(p))\n${line}\njson.dump(d,open(p,'w'))\nE`;
 rows('disableAllHooks set to false by Python is no switch-off', [
     [python("d['disableAllHooks']=False"), PASS],
