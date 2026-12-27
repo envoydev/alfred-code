@@ -174,9 +174,15 @@ function globsOf(line: string): string[] {
 
 export function pathState(rel: string | null | undefined, lists: SensitiveLists | null | undefined): 'cleared' | 'listed' | null {
   if (rel === null || rel === undefined) return null;
-  if ((lists?.cleared || []).flatMap(globsOf).some((g) => globMatch(g, rel))) return 'cleared';
-  if ((lists?.listed || []).flatMap(globsOf).some((g) => globMatch(g, rel))) return 'listed';
-  return null;
+  const cleared = lists?.cleared || [];
+  const hits = (line: string): boolean => globsOf(line).some((g) => globMatch(g, rel));
+  // As git ignores: a `!` line's own glob clears; a `!` folder undoes the listed line naming that same folder, never a
+  // part of a wider listed one (`hr/**` + `!docs` keeps hr/docs listed).
+  if (cleared.some((line) => globsOf(line).length > 0 && globMatch(line, rel))) return 'cleared';
+  const folder = (line: string): string | undefined => globsOf(line).at(-1);
+  const undone = new Set(cleared.map(folder));
+  if ((lists?.listed || []).some((line) => !undone.has(folder(line)) && hits(line))) return 'listed';
+  return cleared.some(hits) ? 'cleared' : null;
 }
 
 function counts(c: PiiCounts): string {

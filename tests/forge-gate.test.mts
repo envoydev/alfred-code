@@ -155,7 +155,8 @@ test('a pull with a number or a merge flag, a call that leaves this machine and 
     bash('curl -X POST http://localhost:3000/api/tags --next -X POST https://git.example.test/api/tags'),
     bash('curl -X POST http://localhost:3000/api/tags --url https://git.example.test/api/tags'),
     bash('curl -X POST http://localhost:3000/api/tags git.example.test/api/tags'),
-    bash('curl -X POST http://localhost:3000/api/tags "$OTHER"')]) {
+    bash('curl -X POST http://localhost:3000/api/tags "$OTHER"'),
+    bash('gh pr merge --help --help=false'), bash('gh pr merge --disable-auto --disable-auto=false 3')]) {
     assert.notStrictEqual(verdictOfHook(runRaw(dir, { ...p, permission_mode: 'default' })), 0, JSON.stringify(p));
   }
 });

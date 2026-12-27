@@ -91,9 +91,11 @@ function classifyCli(c: Compiled, name: string, typed: string[]): ForgeResult | 
     return classes.release ? null : result(watches ? WATCH : READ, 'known', 'shell', `${label}: a bare change-request noun lists or shows`, extra);
   }
   // The first flag alone says it: the call prints its help, or takes an armed merge back.
-  if (rest[0] === '--help' || (rest.length === 1 && rest[0] === '-h')) return null;
+  // A later `--help=` or `--disable-auto=` takes it back.
+  const takenBack = (flag: string): boolean => rest.some((a) => a.startsWith(`${flag}=`));
+  if ((rest[0] === '--help' && !takenBack('--help')) || (rest.length === 1 && rest[0] === '-h')) return null;
   let cls = verb.cls;
-  if (cls === 'merge' && name === 'gh' && rest[0] === '--disable-auto') cls = 'annotate';
+  if (cls === 'merge' && name === 'gh' && rest[0] === '--disable-auto' && !takenBack('--disable-auto')) cls = 'annotate';
   if (cls === 'read' && watches) cls = 'watch';
   else if ((cls === 'create' || cls === 'write') && mergesByFlags(c, argv, flagWords)) cls = 'merge';
   const { release, ref, change, review, annotation, pipeline } = classes;

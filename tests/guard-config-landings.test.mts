@@ -84,8 +84,14 @@ const python = (line: string): string => `python3 - <<'E'\nimport json\np='${SET
 rows('disableAllHooks set to false by Python is no switch-off', [
     [python("d['disableAllHooks']=False"), PASS],
     [python("d['disableAllHooks']=True"), 'ask'],
-    [python("d['disableAllHooks']=False\nd['disableAllHooks']=True"), 'ask'],]);
+    [python("d['disableAllHooks']=False\nd['disableAllHooks']=True"), 'ask'],
+    [python("d['disableAllHooks']=False or True"), 'ask'],
+    [python("d['disableAllHooks']=False if d else True"), 'ask'],
+    [python("d['disableAllHooks']=False;x=1"), PASS],
+]);
 const powershell = (line: string): string => `$j = Get-Content ${SETTINGS} | ConvertFrom-Json; ${line}; $j | ConvertTo-Json | Set-Content ${SETTINGS}`;
 rows('disableAllHooks set to $false is no switch-off', [
     [powershell('$j.disableAllHooks = $false'), PASS],
-    [powershell('$j.disableAllHooks = $true'), 'ask'],], 'PowerShell');
+    [powershell('$j.disableAllHooks = $true'), 'ask'],
+    [powershell('$j.disableAllHooks = $false -eq 1'), 'ask'],
+], 'PowerShell');

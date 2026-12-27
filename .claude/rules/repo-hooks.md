@@ -993,7 +993,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     project code inside the machine. It asks before a Read of a data dump (its name, more than 100 KB untracked, or 20 personal-data
     values in the first 512 KB) or of an untracked business document, and before an outside query that carries a tracked path, a name the
     project declares or code lines, with the tokens to remove. Where nobody can answer it denies, with no word of the list. The project's
-    `.alfred/.sensitive-paths` holds a glob or a folder a line; a `!` before a path or a glob clears it (`!hr/**`). A git search past 4 s passes the query and writes
+    `.alfred/.sensitive-paths` holds a glob or a folder a line; a `!` before a path or a glob clears it (`!hr/**`, and `!hr/` clears what is under `hr/`; as in git, a `!` folder never clears a part of a wider listed one). A git search past 4 s passes the query and writes
     one `egress-unjudged` row. Not judged, on record: a shell read, a Grep (`docs/data-class-guard-evidence.md` has the counts).
   - `guard-unapproved-dispatch.js` (PreToolUse `Task|Agent|SendMessage`, `SubagentStart`, `SubagentStop`) - blocks an `*-implementer` dispatch (bare or
     `alfred-code:`-prefixed; a foreign plugin's is not the flow's seat) without its plan's gate file (written on explicit approval or an AUTO waiver) -
@@ -2526,7 +2526,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `/dev/fd/N`, `/proc/self/fd/N`) is never opened (the hook's own stdin is drained) and a non-file is refused by stat
     before any open a FIFO would block (final review M2). A value joined to its flag reads as one behind it (`-XPUT`, `--method=PUT`, curl's `-sd`, PowerShell's `-Method:Put`), and a repo flag before the verb changes nothing (`gh pr -R o/r merge 3`). Nothing is ledgered: the act ledger (`ACTS-<session>.jsonl`) and the ref watch that read it left in
     complexity stage 1 (B9, 0 fires in 442 sessions); files an older release wrote under `<data root>/state/forge/` stay,
-    inert. A bare `pull` with no verb and no change number downloads (`docker pull nginx`, `git pull origin main`); a call to a server on this machine is a forge call only by a forge's path (`repos`, `projects`, `_apis`) or a known change-request act; a call whose first flag is `--help` is none, and `gh pr merge --disable-auto` merges nothing. A forge publish act chained behind a
+    inert. A bare `pull` with no verb, no number in a later word and no merge flag downloads (`docker pull nginx`, `git pull origin main`); over MCP it also takes no selector, no number and no tool word of its own. A call whose every URL is a server on this machine is a forge call only by a forge's path (`repos`, `projects`, `_apis`) or a known change-request act; a call whose first flag is `--help` is none, and `gh pr merge --disable-auto` merges nothing - neither where a later `--help=` or `--disable-auto=` takes it back. A forge publish act chained behind a
     push is gated as if it stood alone (E-batch 4b, a side review of fn-9): it needs the receipt when the push moves
     nothing (a dry run, nothing ahead - the denial names the chained act); a merge behind it is refused under a reviewed
     head (R015 below) and passes under a waiver.
