@@ -84,6 +84,29 @@ for (const [name, before, after, stops] of PRESENCE_ROWS)
         }
     });
 }
+// A script or a move names the file and no key, so what it leaves cannot be read: stopped where a presence word is saved.
+const SWAP = `.replace('"present"','"away"')`;
+const nodeSwap = `node -e "const fs=require('fs');const p='${LOCAL}';fs.writeFileSync(p,fs.readFileSync(p,'utf8')${SWAP.replace(/"/g, '\\"')})"`;
+const pythonSwap = `python3 - <<'E'\np='${LOCAL}'\ns=open(p).read().replace('present','away')\nopen(p,'w').write(s)\nE`;
+const jqMove = `jq '.env |= with_entries(if .value == "present" then .value = "away" else . end)' ${LOCAL} > .claude/t.json && mv .claude/t.json ${LOCAL}`;
+const sortCopy = `sed 's/present/away/' ${LOCAL} > .claude/t.json; cp .claude/t.json ${LOCAL}`;
+test('who answers under auto-run: a script or a move that names the file and no key is stopped where a word is saved', () =>
+{
+    const p = project('presence-script');
+    p.file(LOCAL, mode(on('present')));
+    for (const command of [nodeSwap, pythonSwap, jqMove, sortCopy])
+    {
+        const got = call(p, 'Bash', { command });
+        assert.ok(STOPS.includes(String(got.verdict)), `${command}: ${got.text.slice(0, 300)}`);
+    }
+    for (const command of [`node -p "require('./${LOCAL}').env"`, `node -e "console.log(require('fs').readFileSync('${LOCAL}','utf8'))"`, `jq .env ${LOCAL} > .claude/copy.json`])
+        assert.equal(call(p, 'Bash', { command }).verdict, PASS, command);
+    const plain = project('presence-script-none');
+    plain.file(LOCAL, mode({ X: 'a' }));
+    for (const command of [nodeSwap, jqMove])
+        assert.equal(call(plain, 'Bash', { command }).verdict, PASS, `no word saved: ${command}`);
+});
+
 test('who answers under auto-run: a sed that names the key and no value is stopped', () =>
 {
     const p = project('presence-sed');

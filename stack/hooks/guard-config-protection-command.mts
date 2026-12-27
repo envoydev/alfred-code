@@ -295,6 +295,8 @@ function guardOffShell(): Hit | null {
     const after = ddIn ? merged([carriedNow(), stateOf(readOr(resolveWord(ddIn.slice(3)) || ''))]) : carriedNow();
     const hit = switchedOff(file, before, after);
     if (hit) return hit;
+    // a script's result is not in the command, so a saved presence word may be turned without its key being named
+    if (verb === 'interpreter' && before.presence) return { ...file, added: [], twins: [], all: false, unread: 'a script whose result this hook cannot read' };
   }
   return null;
 }
