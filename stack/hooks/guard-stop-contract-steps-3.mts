@@ -8,7 +8,7 @@ import type { AssistantRow, ParkedState, Payload, Usage } from './guard-stop-con
 import { heldMarkTime, listedAct, messageOf, parkedClear, readTail } from './guard-stop-contract-io.mts';
 import { DEFER_ANSWER_RE } from './guard-stop-contract-closes-constants.mts';
 import { closeLabel } from './guard-stop-contract-credentials.mts';
-import { PARKED_LEAD, PARKED_TAIL, RUN_CLOSE_PAIRS } from './guard-stop-contract-credentials-constants.mts';
+import { PARKED_LEAD, PARKED_NAME_CHARS, PARKED_TAIL, RUN_CLOSE_PAIRS } from './guard-stop-contract-credentials-constants.mts';
 import { PARKED_TAIL_PRESENT, WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
 import { isTypedTurn, resultText, rowText } from './guard-stop-contract-rows.mts';
 import { ANSWER_RESULT_RE, CLASSIFIER_DENIAL_KIND, CLASSIFIER_DENIAL_RE, CLASSIFIER_TAIL_BYTES, STOP_FEEDBACK_RE } from './guard-stop-contract-rows-constants.mts';
@@ -141,15 +141,28 @@ function doneSplit(body: string, acts: string[]): { list: string[]; rest: string
   }
   return { list, rest };
 }
+// Whether `line` is a cut of `act`: from where the act starts in it, the two agree for PARKED_NAME_CHARS characters or more, and there
+// the line ends or shows a cut mark. A line that goes on differently is another act's.
+function cutOf(line: string, act: string): boolean {
+  const whole = plainAct(act);
+  const text = plainAct(line);
+  const at = text.indexOf(whole.slice(0, PARKED_NAME_CHARS));
+  if (whole.length <= PARKED_NAME_CHARS || at < 0) return false;
+  const tail = text.slice(at);
+  return [...tail.matchAll(awayWords().CUT_MARK_RE)].map((mark) => mark.index).concat(tail.length).some((end) => {
+    const kept = tail.slice(0, end).trimEnd();
+    return kept.length >= PARKED_NAME_CHARS && whole.startsWith(kept);
+  });
+}
 // The done acts the list names. A line names the longest act it holds whole, as printed first, so an act whose text opens another's is
-// not named by the other's line. A line that holds none whole names by the first characters (actNamed) only where one act fits.
+// not named by the other's line. A line that holds none whole names the act it is a cut of, only where one act fits.
 function namedDone(body: string, acts: string[]): Set<string> {
   const named = new Set<string>();
   const longest = [...new Set(acts)].sort((a, b) => b.length - a.length);
   for (const line of doneSplit(body, acts).list) {
     const plain = plainAct(line);
     const whole = longest.find((act) => line.includes(act)) ?? longest.find((act) => plain.includes(plainAct(act)));
-    const fits = whole === undefined ? longest.filter((act) => actNamed(line, '', act, [])) : [whole];
+    const fits = whole === undefined ? longest.filter((act) => cutOf(line, act)) : [whole];
     if (fits.length === 1) named.add(fits[0] as string);
   }
   return named;
@@ -254,8 +267,14 @@ function donePart(ctx: StopContractContext, input: Payload, text: string): strin
     const lines = rows.filter((row) => !named.has(doneAct(row)))
       .map((row) => `- ${doneAct(row)} (${row.guard || 'guard'})${row.times > 1 ? ` - ${row.times} times` : ''}`);
     if (!lines.length) return '';
-    const { DONE_LEAD, DONE_LINES_MAX } = awayWords();
-    const shown = lines.length > DONE_LINES_MAX ? [...lines.slice(0, DONE_LINES_MAX), `- and ${lines.length - DONE_LINES_MAX} more`] : lines;
+    const { DONE_CHARS_MAX, DONE_LEAD, DONE_LINES_MAX } = awayWords();
+    // As many lines as both caps take, so a cut of the hook's output never hides a listed line.
+    let fit = 0;
+    for (let size = -1; fit < Math.min(lines.length, DONE_LINES_MAX); fit += 1) {
+      size += 1 + (lines[fit] as string).length;
+      if (size > DONE_CHARS_MAX) break;
+    }
+    const shown = fit < lines.length ? [...lines.slice(0, fit), `- and ${lines.length - fit} more`] : lines;
     return `Print this list in the close, word for word:\n${DONE_LEAD}\n${shown.join('\n')}`;
   } catch { return ''; }
 }

@@ -504,6 +504,48 @@ test('a long act cut short in the close is named only where one act fits the cut
     assert.deepStrictEqual(two.named(), [`${DEEP}/a.ts`, `${DEEP}/b.ts`]);
 });
 
+test('the line of an act already cleared names no other act that opens alike', () =>
+{
+    const run = runOf('away', [row(`${DEEP}/a.ts`, { tool_use_id: 'a' })]);
+    assert.strictEqual(run.hold(listOf(`${DEEP}/a.ts`)), '');
+    fs.writeFileSync(doneFile(run.input), `${JSON.stringify(row(`${DEEP}/second-file.ts`, { tool_use_id: 'b' }))}\n`);
+    assert.ok(run.hold(listOf(`${DEEP}/a.ts`)).includes(`- ${DEEP}/second-file.ts (${GUARD})`));
+    assert.deepStrictEqual(run.named(), [`${DEEP}/second-file.ts`]);
+});
+
+for (const mark of ['...', '\u2026', ' [...]'])
+{
+    test(`a line cut with '${mark}' after 90 characters names its one act`, () =>
+    {
+        const run = runOf('away', [row(`${DEEP}/a.ts`)]);
+        assert.strictEqual(run.hold(`${PLAIN}\n${away.DONE_LEAD}\n- ${DEEP.slice(0, 90)}${mark} (${GUARD})`), '');
+    });
+}
+
+test('a line that stops short of 80 characters, or goes on differently, names no long act', () =>
+{
+    for (const said of [`${DEEP.slice(0, 79)}...`, `${DEEP}/b.ts (${GUARD})`, `${DEEP.slice(0, 90)} and more`])
+    {
+        const run = runOf('away', [row(`${DEEP}/a.ts`)]);
+        assert.ok(run.hold(listOf(said).replace(` (${GUARD})`, '')).includes(`${DEEP}/a.ts`), said);
+    }
+});
+
+// 30 lines of 299 characters join to 8999.
+for (const [name, longer, shown] of [['one under', 0, 30], ['one over', 2, 29]] as const)
+{
+    test(`a list of 9,000 characters, ${name}: ${shown} lines`, () =>
+    {
+        const size = 299 - GUARD.length - 5;
+        const rows = Array.from({ length: 30 }, (_v, i) => row(`ls ../${String(i).padStart(2, '0')}`.padEnd(size + (i === 29 ? longer : 0), 'x'), { tool_use_id: `t${i}` }));
+        const text = runOf('away', rows).hold();
+        const list = text.split('\n').filter((line) => line.startsWith('- ls '));
+        assert.strictEqual(list.length, shown, text);
+        assert.strictEqual(list.join('\n').length, shown === 30 ? 8999 : 29 * 300 - 1);
+        assert.strictEqual(text.includes('\n- and 1 more'), shown === 29, text);
+    });
+}
+
 test('a second guard\'s line of one long act names no other act', () =>
 {
     const run = runOf('away', [row(`${DEEP}/long-name.ts`, { tool_use_id: 'a' }), row(`${DEEP}/b.ts`, { tool_use_id: 'b' })]);

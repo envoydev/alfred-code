@@ -13,6 +13,9 @@ export const PRESET_STOPS = /^(?:COMPOSE_|DOCKER_|GIT_(?!(?:EDITOR|SEQUENCE_EDIT
 export const AWAY_DONE_PREFIX = 'AWAY-DONE-';
 export const AWAY_WAYS_PREFIX = 'AWAY-WAYS-';
 export const DONE_LINES_MAX = 40;
+export const DONE_CHARS_MAX = 9000;
+// Where a close cut a listed line short.
+export const CUT_MARK_RE = /(?=\.\.\.|\u2026|\[\.\.\.\])/g;
 export const DONE_LEAD = 'Done alone while you were away:';
 export const WAY_OUT = 'To be asked instead: type auto-run on present.';
 // A line that still belongs to the done list under its label: an item of it, or a blank line. A label ends the list, unless the line
