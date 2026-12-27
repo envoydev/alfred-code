@@ -37,7 +37,10 @@ worktree), before anything is downloaded:
 Only where item names were typed: steps 2 to 4 below are not run. Every exit cleans up as step 5 says. Nothing is written
 before the question of point 4 is answered.
 
-1. **Resolve the snapshot** as step 3's first paragraph says, a `seed=shell` line included.
+1. **Resolve the snapshot** as step 3's first paragraph says, a `seed=shell` line included. Then check for
+   the file point 5 reads, `head -1 "$TMP/repo/setup-plugin/references/apply-selection.md"`. On 'No such file', remove `$TMP`, print
+   'The downloaded copy is older than the plugin - nothing was changed. Update the alfred-code plugin under
+   /plugin, restart Claude Code and type /alfred-code:uninstall again', and end the turn.
 2. **Read the install back.** The first call prints the scope word, `<scope>` below. The second writes nothing outside `$TMP`:
 
    ```bash

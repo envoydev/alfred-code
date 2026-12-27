@@ -1,7 +1,7 @@
 // Steps 10 and 11 are one file of the snapshot: configure.md and uninstall.md read it with one `cat`, and neither states them again.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { approved, body } from './typed-walk-fixture.mts';
+import { approved, body, flat } from './typed-walk-fixture.mts';
 
 const CAT = 'cat "$TMP/repo/setup-plugin/references/apply-selection.md"';
 const HEADINGS = ['## 10. Prerequisite check', '## 11. Update + removals'];
@@ -28,6 +28,19 @@ test('configure.md holds a pointer alone: one call, no step text, nothing twice'
     const steps = body('references/apply-selection.md');
     assert.ok(!/\$TMP\/repo\/scripts\/permission-mode\.js" set --root \. acceptEdits/.test(steps));
     assert.ok(steps.includes('`configure.md`\'s step 11 holds the call'));
+});
+
+test('a snapshot without the file stops both commands before anything is written, with what to run', () =>
+{
+    const check = 'head -1 "$TMP/repo/setup-plugin/references/apply-selection.md"';
+    for (const [file, name, before] of [['commands/configure.md', 'configure', '- **Which joined children this run includes**'], ['commands/uninstall.md', 'uninstall', '2. **Read the install back.**']] as const)
+    {
+        const text = body(file);
+        const at = text.indexOf(check);
+        assert.ok(at > 0 && at < text.indexOf(before), `${name}: the check stands before the run goes on`);
+        assert.ok(flat(text).includes(`'The downloaded copy is older than the plugin - nothing was changed. Update the alfred-code plugin under /plugin, restart Claude Code and type /alfred-code:${name} again'`), name);
+    }
+    assert.ok(approved(check));
 });
 
 test('both commands read the file with the one call, and the run-dir gate takes it', () =>

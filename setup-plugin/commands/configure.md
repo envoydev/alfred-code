@@ -114,6 +114,9 @@ comparable banner by banner; the content varies, the skeleton never does.
   to configure yet. `worktree-of-installed <main>` -> print exactly 'This is a git worktree of <main>, which holds the install - run /alfred-code:configure from there' and stop - a worktree shares that checkout's install, and nothing is written into this tree, or into that one from here. `legacy-unstamped` (a legacy copy-route install that never wrote a stamp) -> stop and route to `/alfred-code:update`,
   which reads its picks off disk and writes the stamp; configure runs after it. `installed` / `initialised` -> go on. Every scope keeps the stamp, the library copies and the
   settings in the project's `.claude/`, so there is one mode.
+- **The copy holds steps 10 and 11.** Run `head -1 "$TMP/repo/setup-plugin/references/apply-selection.md"`. On 'No such
+  file', remove `$TMP`, print 'The downloaded copy is older than the plugin - nothing was changed. Update the alfred-code plugin
+  under /plugin, restart Claude Code and type /alfred-code:configure again', and end the turn.
 - **The context gate.** This run needs no conversation context, so a loaded session is worth leaving. Run the state call with the gate behind it, in one Bash call: `; node "$TMP/repo/scripts/context-gate.js" --walk configure`. After the state word it prints one `context:` line. Read the line only on `installed` / `initialised`.
   - On `ask`, put the ask through AskUserQuestion, quoting the line's figure: run in a fresh session (Recommended), or run here. A turn where the fresh-session hook already injected that ask gets the ask whatever the line says.
   - On `skip`, start step 1 with no word about it.
