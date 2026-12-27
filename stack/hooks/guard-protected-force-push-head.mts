@@ -198,6 +198,26 @@ function protectedRebase(call: GitCall): SwitchTarget | null
     return t && PROTECTED.includes(t.branch as string) ? t : null;
 }
 
+// The protected branch a `git symbolic-ref HEAD refs/heads/<name>` or a `git branch -m` / `-M` leaves HEAD on, else null:
+// neither is a switch, and each left the push naming the branch before it. A move to any other name is not replayed, so
+// no push that asked passes for it.
+function movedOnto(call: GitCall, current: () => string | null | undefined): string | null
+{
+    const named: string[] = [];
+    let renames = false;
+    for (let i = 0; i < call.argv.length; i++)
+    {
+        const w = (call.argv[i] as string);
+        if (call.sub === 'symbolic-ref' && w === '-m') i++;
+        else if (w === '--move' || (call.sub === 'branch' && /^-[A-Za-z]*[mM]/.test(w))) renames = true;
+        else if (!w.startsWith('-')) named.push(unquote(w));
+    }
+    let to: string | undefined;
+    if (call.sub === 'symbolic-ref') to = named.length === 2 && named[0] === 'HEAD' ? /^refs\/heads\/(.+)$/.exec(named[1] as string)?.[1] : undefined;
+    else if (renames) to = named.length === 1 ? named[0] : named.length === 2 && named[0] === current() ? named[1] : undefined;
+    return to !== undefined && PROTECTED.includes(to) ? to : null;
+}
+
 // The branch HEAD names when `push` runs in `dir`: every switch before it in that checkout replayed in run order, once
 // per point (review 19, F3: a switch to a held branch asks where HEAD was when it was bound, so eighteen `BR=$(git branch
 // --show-current); ... git checkout "$BR"` rounds took 15s). A point asked while it is being replayed names no branch.
@@ -254,7 +274,8 @@ function replayHead(read: GitRead, push: { at: number }, dir: string, repo: Repo
     let rebased: { from: Cursor, to: Cursor } | null = null; // the rebase that moved HEAD to a protected branch, and HEAD before it
     for (const c of callsInRunOrder(read))
     {
-        if ((!c.gh && c.sub !== 'switch' && c.sub !== 'checkout' && c.sub !== 'rebase') || read.orderOf(c.at, push.at) >= 0)
+        const moves = c.sub === 'branch' || c.sub === 'symbolic-ref';
+        if ((!c.gh && !moves && c.sub !== 'switch' && c.sub !== 'checkout' && c.sub !== 'rebase') || read.orderOf(c.at, push.at) >= 0)
         {
             continue;
         }
@@ -266,6 +287,12 @@ function replayHead(read: GitRead, push: { at: number }, dir: string, repo: Repo
         const cDir = read.callDir(c);
         if (repo.checkoutOf(cDir) !== key)
         {
+            continue;
+        }
+        if (moves)
+        {
+            const to = movedOnto(c, () => (cur.kind === 'current' ? repo.currentBranch(dir) : cur.kind === 'branch' ? cur.name : null));
+            if (to) cur = { kind: 'branch', name: to };
             continue;
         }
         // help and `--exec` leave HEAD where it was or move it, and a `git branch` or `symbolic-ref` before the push may rename or move it
