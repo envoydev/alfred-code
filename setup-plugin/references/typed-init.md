@@ -25,8 +25,8 @@ On `settled: none` it writes no selection. Say that nothing of the line is left,
 ## Steps 4 to 8 - a settled layer beside a walked one
 
 - **A layer of the `settled:` line is answered.** Print its banner with one line, and no table and no ask:
-  `[step 6/10 - skills] <n> marked + <k> of your line (your request) · next: hooks`, `<n>` and `<k>` counted from `raw.json`
-  and the `add:` lines.
+  `[step 6/10 - skills] <n> marked + <k> of your line - <d> dropped (your request) · next: hooks` - `<k>` the layer's `add:`
+  rows, `<n>` its rows in `raw.json` less `<k>`, and ` - <d> dropped` only where the line drops in that layer.
 - **Every other layer is walked as `walk.md` says.** Its table call takes the dropped rows too:
 
   ```bash
@@ -43,7 +43,9 @@ On `settled: none` it writes no selection. Say that nothing of the line is left,
 
 ## Before step 9 - the second call
 
-Where any layer was walked, run the call again with `--selection "$TMP/raw.json"`, after the last layer's answer. A pick that
-needs a row the line drops opens the 'Your line and a later answer' question, one that needs another row of a settled layer
-the 'Your items need' one. At `asks: 0` go on with step 9: the script has written `raw.json`, `dropped.json` and `ignores.txt`
-with the answers in them. With all five layers settled there is no second call.
+Where any layer was walked, run the call again with `--selection "$TMP/raw.json"`, after the last layer's answer, and again
+after each reopened table (a blocker's 'Drop the affected items' reopens a settled layer too), before step 9 runs again.
+Three changes open the 'Your line and a later answer' question: a pick that needs a row the line drops, a row of your line
+taken out in a table, and a dropped row picked there. A pick that needs another row of a settled layer opens the 'Your items
+need' one. At `asks: 0` go on with step 9: the script has written `raw.json`, `dropped.json` and `ignores.txt` with the
+answers in them. With all five layers settled and no table reopened there is no second call.

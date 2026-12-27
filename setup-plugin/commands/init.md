@@ -12,8 +12,10 @@ that installed it. The BOOTSTRAP phase - this same command, typed again in the n
 records decide which phase this run is; nothing else does.
 
 **The words after the name, checked before any call.** `/alfred-code:init add sqlite skill` answers the layers it names,
-and the install phase asks about the others. A flag, words that hold no `add`, `drop` or `remove` verb, or a character
-outside letters, digits, spaces and `. _ : @ , = + -` stop the run before the first tool call. Print this line:
+and the install phase asks about the others. A flag, words that hold no `add`, `drop` or `remove` verb, a verb with no name
+after it, a word that limits or turns the line (`keep`, `not`, `no`, `without`, `except`, `but`, `instead`, `dont`, `don't`,
+`never`, `leave`, `retain`, `excluding`, `than`), or a character outside letters, digits, spaces and `. _ : @ , = + -` stop
+the run before the first tool call. Print this line:
 `usage: /alfred-code:init [add|drop <names> [<layer>] ...]`
 then one line naming what was typed, and end the turn. A script reads the rest of the line and stops on the same line.
 

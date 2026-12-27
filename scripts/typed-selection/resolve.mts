@@ -39,7 +39,8 @@ function answered(memory: Memory, line: readonly Placed[], agreed: readonly Kind
             add(kind === 'clash' ? next.out : next.agreed, kind === 'clash' ? by : open);
             if (kind === 'takes') add(next.out, line.filter((r) => r.verb === 'add' && within(open, r)));
         }
-        else if (refused.includes(kind) && kind === 'clash') add(next.left, open);
+        else if (refused.includes(kind) && kind === 'clash')
+            for (const r of open) { if (!word(next.left, r)) next.left.push(r.table ? { ...verbed(r.verb, r), table: true } : verbed(r.verb, r)); }
         else if (refused.includes(kind)) { add(next.out, by.filter((r) => word(line, r))); add(next.left, by.filter((r) => !word(line, r))); }
     }
     return next;
@@ -54,6 +55,22 @@ function lockOf(graph: Graph, always: ResolveInput['always'], row: Row): string 
     if (holds(base, row)) return carried;
     const holder = reaching(graph, rowsOf(base), row)[0];
     return holder ? `required by the always-on ${said(holder)}` : null;
+}
+
+// init's second call: the settled layers were written with the line applied, so a typed row that reads otherwise is a change the user
+// made in a table since. A row every install carries is in no selection, and a parent's row is read from ignores.txt.
+function tableChanges(input: ResolveInput, line: readonly Placed[], carried: Selection): Placed[]
+{
+    const { base, inherited, ignored, always, graph } = input;
+    return line.flatMap((row): Placed[] =>
+    {
+        if (row.verb === 'add' ? holds(carried, row) || (row.layer === 'hooks' && LOCKED_HOOKS.includes(row.name)) : lockOf(graph, always, row) !== null) return [];
+        const parents = inherited !== null && holds(inherited, row);
+        const held = parents ? !within(ignored, row) || holds(base, row) : holds(base, row);
+        if (row.verb === 'drop') return held ? [{ ...verbed('add', row), table: true }] : [];
+        const out = parents ? within(ignored, row) : !holds(base, row);
+        return out ? [{ ...verbed('drop', row), table: true }] : [];
+    });
 }
 
 interface Named { lines: string[]; asks: string[]; line: Placed[] }
@@ -82,7 +99,7 @@ export function resolve(input: ResolveInput): Resolved
     const names = named(graph, input.typed);
     const memory = answered(input.memory, names.line, input.agreed, input.refused);
     const stop = (lines: string[], asks: number, over: Partial<Memory>): Resolved =>
-        ({ lines: [...lines, `asks: ${asks}`], asks, memory: { ...memory, ...over }, settled: [], adds: [], drops: [], later: [] });
+        ({ lines: [...lines, `asks: ${asks}`], asks, memory: { ...memory, ...over }, settled: [], adds: [], drops: [], later: [], restored: [] });
     // The names first: a closure over a line with a hole in it would ask about rows the corrected name may bring.
     if (names.asks.length > 0) return stop([...names.lines, ...names.asks], names.asks.length, {});
     const line = names.line.filter((r) => !word(memory.out, r));
@@ -93,15 +110,18 @@ export function resolve(input: ResolveInput): Resolved
 
     const init = command === 'init';
     const second = input.later !== null;
+    const carried = withAlways({}, always);
     // The accepted file holds the first call's own rows too: what is left after them is what the later answers changed.
-    const later = (input.later ?? []).filter((r) => !word(names.line, r) && !word(memory.agreed, r) && !word(memory.left, r));
+    const answeredLater = (input.later ?? []).filter((r) => !word(names.line, r) && !word(memory.agreed, r) && !word(memory.left, r));
+    const changes = init && second && memory.settled !== null ? tableChanges(input, line, carried).filter((r) => !word(memory.left, r)) : [];
+    const later = [...answeredLater, ...changes];
+    const leftOut = memory.left.filter((r) => !r.table);
     // What a joined child has of its parent. init counts every row. A child's read-back names what it has but the rules, which load from
     // the parent's own files; any other row it lacks and does not ignore arrives with the next installer run.
     const arriving = without(inherited ? rowsOf(inherited) : [], input.ignored);
     const parent = init ? arriving : arriving.filter((r) => r.layer === 'rules');
     const before = selectionOf([...rowsOf(input.marks ?? base), ...(init && inherited ? rowsOf(inherited) : parent)]);
-    const now = selectionOf(without([...rowsOf(base), ...parent], [...later.filter((r) => r.verb === 'drop'), ...(init ? memory.left : [])]));
-    const carried = withAlways({}, always);
+    const now = selectionOf(without([...rowsOf(base), ...parent], [...later.filter((r) => r.verb === 'drop'), ...(init ? leftOut : [])]));
     const expected = computeClosure(graph, withAlways(before, always));
 
     const adds: Placed[] = [];
@@ -147,11 +167,11 @@ export function resolve(input: ResolveInput): Resolved
         for (const row of memory.agreed)
             if (row.verb === 'drop' && holds(before, row) && !holds(now, row) && gone.some((d) => reaching(graph, [row], d).length > 0)) taken.push(row);
     for (const row of later.filter((r) => r.verb === 'add' && within(gone, r)))
-        open.clash.push({ ...verbed('add', row), by: line.filter((r) => r.verb === 'drop' && same(r, row)), why: 'your line drops it' });
+        open.clash.push({ ...row, by: line.filter((r) => r.verb === 'drop' && same(r, row)), why: row.table ? 'you picked it in a table; your line drops it' : 'your line drops it' });
     for (const row of later.filter((r) => r.verb === 'drop'))
     {
         const by = [...line.filter((r) => r.verb === 'add' && same(r, row)), ...reaching(graph, line.filter((r) => r.verb === 'add'), row).map((r) => verbed('add', r))];
-        if (by.length > 0) open.clash.push({ ...verbed('drop', row), by, why: `needed by ${by.map(said).join(', ')} of your line` });
+        if (by.length > 0) open.clash.push({ ...row, by, why: row.table ? 'you took it out in a table; your line adds it' : `needed by ${by.map(said).join(', ')} of your line` });
     }
 
     // What the line pulls in and nobody named. In init a row of a layer still to be walked is shown there as required.
@@ -184,7 +204,9 @@ export function resolve(input: ResolveInput): Resolved
             ...still, ...outs, ...orphans.map((o) => `orphan: ${o.category} ${o.name} - ${o.why}`), ...asks, `asks: ${asks.length}`,
         ],
         asks: asks.length,
-        memory: { ...memory, open, settled: asks.length === 0 ? settled : memory.settled },
+        // Once the files are written they hold what 'Your line' chose, so a later change of the same row is asked about again.
+        memory: { ...memory, open, settled: asks.length === 0 ? settled : memory.settled, left: asks.length === 0 ? leftOut : memory.left },
         settled, adds: added, drops: init ? [...dropped, ...absent] : dropped, later,
+        restored: asks.length === 0 ? memory.left.filter((r) => r.table && r.verb === 'drop') : [],
     };
 }
