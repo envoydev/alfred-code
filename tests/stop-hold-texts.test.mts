@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 import * as C from '../stack/hooks/guard-stop-contract-pending-constants.mts';
 import { SUMMARY_LAST } from '../stack/hooks/docs-session-constants.mts';
 
@@ -13,8 +14,8 @@ const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const CLOSED = /secret|shell-writes-state|shell-writes-find|guard-cross-project-write-command/;
 const hookFiles = fs.readdirSync(HOOKS).filter((name) => name.endsWith('.mts') && !CLOSED.test(name));
 const read = (name: string) => fs.readFileSync(path.join(HOOKS, name), 'utf8');
-const code = (name: string) => read(name).replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, '').replace(/\/\*[^\n]*?\*\//g, '')
-  .replace(/^[ \t]*\/\/.*$/gm, '').replace(/[ \t]+\/\/ [^'"`\n]*$/gm, '');
+// the compiler's own reading of what is a comment: an apostrophe or a slash in one is no string and no regex
+const code = (name: string) => ts.transpileModule(read(name), { fileName: name, compilerOptions: { removeComments: true, target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true } }).outputText;
 
 // The exits and block writes that hold a Stop, a SubagentStop or a seat's hand-back, per file.
 const SITES: Record<string, number> = {
@@ -23,10 +24,10 @@ const SITES: Record<string, number> = {
   'docs-session-stop.mts': 1,
   'docs-session-seats.mts': 1,
 };
-// The writes to stderr of the stop contract, per part.
+// The writes to stderr of the stop contract (`process.stderr.write` and `writeSync(2, ...)`), per part.
 const WRITES: Record<string, number> = {
   'guard-stop-contract-command.mts': 6,
-  'guard-stop-contract-stop-1.mts': 3,
+  'guard-stop-contract-stop-1.mts': 4,
   'guard-stop-contract-stop-2.mts': 7,
 };
 
@@ -69,7 +70,7 @@ const TEXTS: Record<string, { says: RegExp } | { why: string }> = {
   SHELL_TAKES_TEXT: { why: 'a pattern, not a text' },
 };
 
-const counted = (part: string, files: string[], source: (name: string) => string) => {
+const counted = (part: string | RegExp, files: string[], source: (name: string) => string) => {
   const found: Record<string, number> = {};
   for (const name of files) { const n = source(name).split(part).length - 1; if (n) found[name] = n; }
   return found;
@@ -77,7 +78,7 @@ const counted = (part: string, files: string[], source: (name: string) => string
 
 test('every Stop hold site and every write of the stop contract is a counted one: a new hold joins the list above', () => {
   assert.deepStrictEqual(counted('guard-ask: Stop hold', hookFiles, read), SITES);
-  assert.deepStrictEqual(counted('process.stderr.write(', hookFiles.filter((n) => n.startsWith('guard-stop-contract')), code), WRITES);
+  assert.deepStrictEqual(counted(/process\.stderr\.write\(|\bwriteSync\(2,/g, hookFiles.filter((n) => n.startsWith('guard-stop-contract')), code), WRITES);
 });
 
 test('every hold id the stop contract records has its row', () => {
@@ -101,7 +102,7 @@ test('every named text of a Stop hook has its row', () => {
   const wrong: string[] = [];
   const seen = new Set<string>();
   for (const name of hookFiles.filter((n) => /^(?:guard-stop-contract|docs-session|check-turn-build)/.test(n))) {
-    for (const m of code(name).matchAll(/\b(?:const|let)\s+([A-Z][A-Z_]*_(?:TEXT|NOTE))\b[^\n]*/g)) {
+    for (const m of code(name).matchAll(/\b(?:const|let)\s+([A-Z][A-Z_]*_(?:TEXT|NOTE))\b[\s\S]*?;\n/g)) {
       const [line, id = ''] = m;
       const row = TEXTS[id];
       seen.add(id);

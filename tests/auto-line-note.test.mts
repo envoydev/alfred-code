@@ -45,7 +45,7 @@ function stop(reply: string, { marker = null, rows = [], typedAfterRows = false,
     const lines: unknown[] = [{ type: 'user', timestamp: at, message: { role: 'user', content: 'go' } }];
     if (typedAfterRows) lines.push({ type: 'user', timestamp: at, message: { role: 'user', content: 'why did you pick that?' } });
     lines.push(...seed);
-    lines.push({ type: 'assistant', timestamp: at, message: { id: `m${n}`,role: 'assistant', content: [{ type: 'text', text: reply }] } });
+    lines.push({ type: 'assistant', timestamp: at, message: { id: `m${n}`, role: 'assistant', content: [{ type: 'text', text: reply }] } });
     fs.writeFileSync(t, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
     const r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', cwd: root,
         input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: root, transcript_path: t, last_assistant_message: reply, ...extra }),

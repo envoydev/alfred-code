@@ -8,7 +8,7 @@ import type { HookInput, PreferencesSession, Docs, State, ToolInput, Owner, AskR
 import { createRequire } from 'node:module';
 import { MAIN_ACTOR, READ, UNKNOWN_INTERPRETER_WRITE, UNKNOWN_SOURCE_WRITE } from './docs-session-constants.mts';
 import { docsOff, gateOf, loadAgent, loadState, saveState, toPosix, unWorktree } from './docs-session-store.mts';
-import { claimed, log,planDirsOf, recordMoved, recordRun, recordWrite, stashMoves } from './docs-session-record.mts';
+import { claimed, log, planDirsOf, recordMoved, recordRun, recordWrite, stashMoves } from './docs-session-record.mts';
 import { durableDocFiles, durableOf, isRecomputedRef } from './docs-session-domains.mts';
 import { blockRow, blockWrite, unattendedRow } from './docs-session-block.mts';
 import { anchoredTargets, coveringTargets, interpreterPathWords, isUnknown, pluginStateOnly, relative, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-targets.mts';
