@@ -11,7 +11,7 @@ export interface Answers
 export interface CheckOptions { repo: string; selection: string; hooksAnswered: boolean; graph?: string; detected?: Detected; grouped?: boolean }
 export type ReportKind = keyof typeof REPORT_PATTERNS;
 export interface ReportOptions { log: string; delta: string; for: ReportKind }
-export interface FinalOptions { installed: string; accepted: string; out: string }
+export interface FinalOptions { installed: string; accepted: string; out: string; graph?: string }
 export interface PlanOptions { repo: string; installed: string; selectionTxt: string; picked: string; scope: string; root?: string; deltaOut: string; answers: Answers }
 export type Parsed = ({ mode: typeof MODE.check } & CheckOptions) | ({ mode: typeof MODE.plan } & PlanOptions) | ({ mode: typeof MODE.report } & ReportOptions) | ({ mode: typeof MODE.final } & FinalOptions);
 
