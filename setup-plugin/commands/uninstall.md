@@ -82,6 +82,10 @@ before the question of point 4 is answered.
    A plugin carries its scope from the read-back beside its name: '(uninstalled)' at project or local scope, '(switched
    off here, it stays for your other projects)' at user scope.
 
+   `<the named items>` is each `drop:` and `takes:` row's name as the script prints it, and every one stands there: the plugin's
+   gate reads the names, and a question without one confirms nothing. With more than 12 rows, print the rows in your message
+   first and write 'the <n> listed above' there.
+
    ```ask
    Remove <n> items from this project? Goes: <the named items>, and with them <what requires them, or nothing more>. The rest of the stack stays and is refreshed: <version now> to <version of the snapshot><; renamed: <old> becomes <new>><; your edits in <items> are overwritten>.
    - 'Keep them (Recommended)' - nothing changes

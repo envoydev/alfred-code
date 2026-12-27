@@ -55,11 +55,13 @@ function reading(ask: Walked, answers: Answer[]): string | null
     const walk = walkReads(ask, answers);
     // An uninstall's confirmation covers the rows of the result, so it prints one.
     const open = ask.does.includes('step') ? `settled: skills\n${ask.command === 'uninstall' ? 'drop: skill dotnet-wpf\n' : ''}asks: 0` : 'asks: 1';
+    // The walk fills the template's own words for the rows before it puts the question.
+    const question = ask.question.replace('<the named items>', 'dotnet-wpf');
     const rows = [
         { type: 'user', message: { content: `/alfred-code:${ask.command} ${ask.words}` } },
         ...step('Bash', { command: `${SCRIPT} --for ${ask.command} --words "${ask.words}"` }, { content: open }),
-        ...answers.flatMap((answer) => step('AskUserQuestion', { questions: [{ question: ask.question, options: ask.labels.map((label) => ({ label, description: 'x' })) }] },
-            { content: 'x', is_error: answer === REFUSED }, answer === REFUSED ? {} : { toolUseResult: { answers: typeof answer === 'string' ? { [ask.question]: answer } : {} } })),
+        ...answers.flatMap((answer) => step('AskUserQuestion', { questions: [{ question, options: ask.labels.map((label) => ({ label, description: 'x' })) }] },
+            { content: 'x', is_error: answer === REFUSED }, answer === REFUSED ? {} : { toolUseResult: { answers: typeof answer === 'string' ? { [question]: answer } : {} } })),
     ];
     const typed = typedWalk(rows.map((r) => JSON.stringify(r)));
     assert.ok(typed);

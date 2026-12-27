@@ -168,6 +168,10 @@ Dropping <name> takes <k> more with it: <each item - what it requires>. Go on?
 - 'Drop them all together' - <name> and the <k> named here go
 ```
 
+`<each item>` is each `ask takes:` row's name as the script prints it, and every one stands there: the plugin's gate reads
+the names, and an answer to a question without one agrees to nothing. With more than 12 rows, print the rows in your message
+first and write 'the <k> listed above' there.
+
 `ask clash` - a second call's alone:
 
 ```ask
