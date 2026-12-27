@@ -10,6 +10,7 @@ export const LEFTOVER_KEYS = ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_DATA_PATH'];
 export const SECRET_KEY_PATTERN = '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$';
 export const STACK_KEY_RE = /^ALFRED_CODE_[A-Za-z0-9_]+$/;
 export const ASKED_BY_AGENTS_ROW = 'asked by the agents row';
+export const ASKED_BY_EXPERIENCE_ASK = 'asked by the experience ask';
 export const UPDATE_COMMAND = '/alfred-code:update';
 
 /** The mode each mode key belongs to (`/alfred-code:mode:<command>`), and what the user types after it to set that key. */

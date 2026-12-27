@@ -3,14 +3,12 @@ import path from 'node:path';
 import * as plugins from './plugins-command.mts';
 import { readJson } from './json-file.mts';
 import { DOCS_ROOT_RULE } from './copy-constants.mts';
+import { SECRET_DENY } from './secret-deny-constants.mts';
 
 export const { CORE_DEP_PLUGINS } = plugins;
-// permissions.deny, the Read-tool half of the credential gate. A bare name matches at any depth (code.claude.com/docs/en/permissions)
-// and never reaches a command that reads a file without naming it, so guard-secret-value.js stays the shell's gate. `.secrets` is the project's own store
-// under the data root (stack/mcp/data-root.mts), `.sensitive-data` its name before the rename - both denied, since an
-// install keeps the old name until its second update. RETIRED_DENY are the four ACCOUNT-settings entries releases up to
-// 0.2.62 wrote; they are dropped on every run, by exact string.
-export const SECRET_DENY = ['Read(.env)', 'Read(.env.*)', 'Read(*.pem)', 'Read(*.pfx)', 'Read(*.p12)', 'Read(*.key)', 'Read(.secrets)', 'Read(.sensitive-data)'];
+// SECRET_DENY is the secret-file half (secret-deny-constants.mts). RETIRED_DENY are the four ACCOUNT-settings entries
+// releases up to 0.2.62 wrote; they are dropped on every run, by exact string.
+export { SECRET_DENY };
 // The tool denies 2.5.0 to 2.10.0 wrote, in both route spellings: the memory server's unused tools and Playwright MCP's
 // browser_run_code_unsafe. No run writes one now; each stays a SHIPPED deny, so the ledger pass lifts an earlier run's row.
 export const MEMORY_SERVER = 'alfred-memory';

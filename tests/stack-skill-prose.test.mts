@@ -197,7 +197,7 @@ test('M120: the npm baseline check expects key-prefixed output and names the too
     // audit 2026-10-30 SKS-11: the npm 11 check moved to references/npm11-baseline.md
     const text = squash(read('stack/skills/npm/references/npm11-baseline.md'));
     assert.doesNotMatch(text, /must echo `true 7 none true`/);
-    assert.match(text, /`ignore-scripts=true`, `min-release-age=7`, `allow-git=none`, `engine-strict=true` with no/);
+    assert.match(text, /`ignore-scripts=true`, `min-release-age=7`, `allow-git=none`, `allow-remote=none`, `allow-file=none`, `engine-strict=true` with no/);
     assert.match(text, /`npm warn Unknown project config`/);
     assert.match(squash(skill('npm')), /`npm warn Unknown project config`/, 'the npm 12 check names the too-old signal too');
 });
@@ -386,3 +386,34 @@ test('SKS10: the capacitor-release first stop is an ask template the lint can ho
     assert.deepStrictEqual(lintAskTemplates([{ file: 'capacitor-release/SKILL.md', text }]), []);
     assert.match(text, /^- 'Dry run only \(Recommended\)' - /m);
 });
+
+// docs.npmjs.com/cli/v11 and v12, using-npm/config: allow-remote and allow-file came in npm 11.14.0; v12 defaults
+// allow-remote to none and leaves allow-file at all.
+test('the npm baselines shut tarball urls and local tarballs off', () =>
+{
+    const text = squash(read('stack/skills/npm/references/npm11-baseline.md'));
+    assert.match(text, /allow-git=none allow-remote=none allow-file=none engine-strict=true/);
+    assert.match(text, /npm 11\.14\.0/);
+    assert.match(text, /The six-line baseline:/);
+    assert.match(text, /Write the six lines\./);
+    assert.match(text, /`npm config get ignore-scripts min-release-age allow-git allow-remote allow-file engine-strict`/);
+    assert.match(text, /`ignore-scripts=true`, `min-release-age=7`, `allow-git=none`, `allow-remote=none`, `allow-file=none`, `engine-strict=true` with no/);
+    assert.match(text, /a dependency from a tarball URL or a local `file:` tarball no longer installs/);
+    assert.match(text, /a registry whose tarballs sit on another host or port than the registry itself/);
+    assert.match(text, /`npm ci` with a lockfile whose `resolved` names another registry host/);
+    assert.match(text, /`EALLOWREMOTE`/);
+    assert.match(text, /`root` does not help there[^.]*\. Leave the `allow-remote` line out and say why, or fix the lockfile's host/);
+    const hub = squash(skill('npm'));
+    assert.match(hub, /min-release-age=7 allow-file=none engine-strict=true/);
+    assert.match(hub, /a six-line baseline \(`ignore-scripts=true`, `min-release-age=7`, `allow-git=none`, `allow-remote=none`, `allow-file=none`, `engine-strict=true`\)/);
+    assert.match(read('docs/alfred-code.html'), /allow-git=none, allow-remote=none, allow-file=none/);
+});
+
+test('the cross flow puts its mode ask on a standard or cross task alone', () =>
+{
+    const text = squash(skill('task-solve-cross'));
+    assert.match(text, /When dispatch is available and the size is standard or cross, the scoping verdict IS the mode ask/);
+    assert.match(text, /Delivering a standard or cross verdict and continuing into design/);
+    const reference = (name: string) => squash(read(`stack/skills/task-solve-cross/references/${name}.md`));
+    assert.match(reference('evidence'), /When dispatch is available and the size is standard or cross, the scoping verdict IS the mode/);
+    assert.match(reference('execution-modes'), /asks ONE question up front, via the AskUserQuestion tool, when dispatch is available \(a flow that sizes its task asks only for a standard or cross one\)/);});

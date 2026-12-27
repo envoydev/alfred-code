@@ -10,5 +10,5 @@ export const realOf = (p: string): string => { try { return fs.realpathSync(p); 
 export const shown = (projectRoot: string, abs: string): string =>
 {
     const rel = path.relative(projectRoot, abs);
-    return (rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : abs).split(path.sep).join('/');
+    return (rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) ? rel : abs).split(path.sep).join('/');
 };

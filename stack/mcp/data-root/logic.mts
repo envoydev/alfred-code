@@ -53,7 +53,7 @@ export function targetOf(cls: string, root: string = DATA_ROOT_DEFAULT, name: st
 export function docsInsideRoot({ root, docsPath }: { root: string, docsPath: string }): string
 {
     const rel = path.posix.relative(relOf(root), relOf(docsPath));
-    return rel && !rel.startsWith('..') && !path.posix.isAbsolute(rel) ? rel : '';
+    return rel && rel !== '..' && !rel.startsWith('../') && !path.posix.isAbsolute(rel) ? rel : '';
 }
 // `scope` project or user re-includes the stack's variables (workspace roles and variables, D6): those scopes share their
 // settings, so the team shares the variables file too - the names in `reinclude` (default variables.json; a caller adds the old

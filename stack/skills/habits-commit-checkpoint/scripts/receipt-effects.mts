@@ -69,7 +69,7 @@ export function locate(): Ctx
     const dataRel = dataRoot();
     const docsAbs = path.resolve(root, settingOf(root, 'DOCS_PATH') || `${dataRel}/docs`);
     const stateAbs = path.join(path.resolve(root, dataRel), 'state');
-    const inTop = (abs: string): string | null => { const rel = path.relative(top, real(abs)).split(path.sep).join('/'); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `${rel}/` : null; };
+    const inTop = (abs: string): string | null => { const rel = path.relative(top, real(abs)).split(path.sep).join('/'); return rel && rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel) ? `${rel}/` : null; };
     const ownPrefixes = [docsAbs, stateAbs, path.join(path.resolve(root, dataRel), 'statistics')].map(inTop).filter((prefix) => prefix !== null);
     // 2.8.0: the receipts live in <data root>/state/approvals/ (stack/hooks/layout.mts), where the guard reads them first
     return { top, root, docsAbs, approvalsAbs: path.join(stateAbs, 'approvals'), sessionsAbs: path.join(stateAbs, 'sessions'), ownPrefixes, git: gitIn(top) };

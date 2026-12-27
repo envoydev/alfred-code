@@ -6,7 +6,7 @@ import { DATA_ROOT_DEFAULT } from '../../stack/mcp/data-root.mts';
 import { LAYOUT_MOVES, flowKind, type LayoutMove } from '../../stack/hooks/layout.mts';
 import type { LayoutDone, LayoutGroup, LayoutPlan, LayoutResult, Log } from './docs-types.mts';
 import { STATE_GIT_MS } from './docs-constants.mts';
-import { relPosix } from '../core/paths.mts';
+import { isInside, relPosix } from '../core/paths.mts';
 import { docsBaseOf, rawHeld } from './docs-text.mts';
 import { appendRows, holdsRaw, pruneEmptied, rawStaysOut } from './docs-disk.mts';
 import { isDirectory } from '../core/disk-reads.mts';
@@ -18,7 +18,7 @@ import { OS_LITTER } from '../../stack/hooks/docs-session-constants.mts';
 function trackedIgnoredState(projectRoot: string, dataBase: string): string[]
 {
     const rel = relPosix(projectRoot, dataBase);
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return [];
+    if (!rel || !isInside(projectRoot, dataBase)) return [];
     const git = (args: string[], input?: string) => rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', '-C', projectRoot, ...args],
         { encoding: 'utf8', timeout: STATE_GIT_MS, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, ...(input === undefined ? { stdio: ['ignore', 'pipe', 'ignore'] } : { input, stdio: ['pipe', 'pipe', 'ignore'] }) });
     const listed = git(['ls-files', '-z', '--', `${rel}/state`, `${rel}/statistics`]);

@@ -13,7 +13,7 @@ export const VARIABLE_KEYS = Object.freeze([
     'ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', 'ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', 'ALFRED_CODE_AUTO_COMPACT',
     'ALFRED_CODE_MAXIMUM_RUN_AGENTS', 'ALFRED_CODE_MEMORY', 'ALFRED_CODE_AGENTS', 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS',
     'ALFRED_CODE_FRESH_SESSION_PAYBACK', 'ALFRED_CODE_WORKSPACE', 'ALFRED_CODE_ROOT_SKILLS', 'ALFRED_CODE_GUARD_ASK',
-    'ALFRED_CODE_PLAN_PAGE',
+    'ALFRED_CODE_PLAN_PAGE', 'ALFRED_CODE_DEVELOPMENT_EXPERIENCE', 'ALFRED_CODE_PROJECT_EXPERIENCE',
 ]);
 // Env name -> JSON key, written out. The rule: drop ALFRED_CODE_, split at `_`, capitalise each part's first letter and lower the
 // rest; a part that starts with a digit stays as written (`1M`, `300K`). layout-variables.test.mts holds this to jsonNameOf and the catalog.
@@ -29,6 +29,7 @@ export const VARIABLE_JSON_NAMES: Readonly<Record<string, string>> = Object.free
     ALFRED_CODE_FRESH_SESSION_AFTER_HOURS: 'FreshSessionAfterHours', ALFRED_CODE_FRESH_SESSION_PAYBACK: 'FreshSessionPayback',
     ALFRED_CODE_WORKSPACE: 'Workspace', ALFRED_CODE_ROOT_SKILLS: 'RootSkills', ALFRED_CODE_GUARD_ASK: 'GuardAsk',
     ALFRED_CODE_GUARD_LEVEL: 'GuardLevel', ALFRED_CODE_PLAN_PAGE: 'PlanPage',
+    ALFRED_CODE_DEVELOPMENT_EXPERIENCE: 'DevelopmentExperience', ALFRED_CODE_PROJECT_EXPERIENCE: 'ProjectExperience',
 });
 // The keys stored as arrays; layout-variables.test.mts holds them to the `"list": true` rows of meta/environment.json.
 export const LIST_KEYS: readonly string[] = Object.freeze(['ALFRED_CODE_AGENTS', 'ALFRED_CODE_SCORING_OUTPUTS']);
@@ -38,9 +39,16 @@ export const OLD_KEYS: Readonly<Record<string, string>> = Object.freeze({
     ALFRED_CODE_SCORING: 'ALFRED_CODE_SCORER', ALFRED_CODE_SCORING_LEVEL: 'ALFRED_CODE_SCORER_LEVEL',
     ALFRED_CODE_SCORING_OUTPUTS: 'ALFRED_CODE_SCORER_OUTPUTS', ALFRED_CODE_SCORING_ROUNDS: 'ALFRED_CODE_SCORER_ROUNDS',
 });
-// Never taken from a member: the chain cannot decide the switch that gates it. The docs mode left this set when a child
-// began to inherit it from its workspace root (workspace versioning, D1).
-export const MEMBER_NEVER = new Set(['ALFRED_CODE_WORKSPACE']);
+// ---- the two experience values (habits-dev-time) ----
+// Free text about one developer. Its own value stands in settings.local.json at every scope, a team's in the variables file, and a report shows its length alone.
+export const PROJECT_EXPERIENCE_KEY = 'ALFRED_CODE_PROJECT_EXPERIENCE';
+export const EXPERIENCE_KEYS: readonly string[] = Object.freeze(['ALFRED_CODE_DEVELOPMENT_EXPERIENCE', PROJECT_EXPERIENCE_KEY]);
+export const EXPERIENCE_MAX = 200;
+/** The word a developer's skip is saved as. */
+export const EXPERIENCE_UNKNOWN = 'unknown';
+// Never taken from a member: the chain cannot decide the switch that gates it, and the time with one project says nothing of another. The docs
+// mode left this set when a child began to inherit it from its workspace root (workspace versioning, D1).
+export const MEMBER_NEVER = new Set(['ALFRED_CODE_WORKSPACE', PROJECT_EXPERIENCE_KEY]);
 // Read through the chain like any key, yet no join or W1 prune removes a child's own value of it (D3): the value decides
 // whether the child's docs files are tracked, so only an `ignore env` line may take the inheritance away.
 export const CHAIN_PRUNE_NEVER = new Set(['ALFRED_CODE_DOCS_VERSIONING']);
@@ -83,8 +91,9 @@ export const ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE = 'AllowWriteOutside is ignored: git
 // An item is absolute or `~`-rooted on some platform: a `~`, `/`, a drive letter or a UNC prefix. The guard narrows it by platform.
 export const ALLOW_OUTSIDE_ITEM = /^(?:~(?:[\\/]|$)|\/|[A-Za-z]:[\\/]|\\\\)/;
 export const ALLOW_OUTSIDE_SHOWN = 80;
-// A control character (NUL and a tab included), DEL, and the Unicode line breaks NEL, LS and PS: none stands in a one-line folder path.
-export const CONTROL_CHAR = /[\x00-\x1f\x7f\u0085\u2028\u2029]/;
+// C0 (NUL and a tab included), DEL, C1, the Unicode line breaks LS and PS, and the bidirectional controls, which turn the text a reader
+// sees: none stands in a one-line folder path or experience text.
+export const CONTROL_CHAR = /[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/;
 export const ALLOW_REFUSED_ROOT = 'a filesystem root';
 export const ALLOW_REFUSED_HOME = 'the home folder or a folder above it';
 export const ALLOW_REFUSED_ACCOUNT = 'a Claude account folder or a folder that holds one';

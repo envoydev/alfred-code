@@ -7,12 +7,12 @@ import { createRequire } from 'node:module';
 import type { AssistantRow, Block, Fresh, Prelude } from './guard-stop-contract-types.mts';
 import { subagentOwnTools, unrecordedAutoLines } from './guard-stop-contract-io.mts';
 import { blankLines, closeProse, doneProse, handsBack, handsBackAhead, nothingPending, onlyHandoffPending, pendingProse } from './guard-stop-contract-pending.mts';
-import { DECISION_OFFER_RE, DELIVERABLE_HANDOFF_RE, DIFF_HOLD_RE, DONE_RE, GATED_STEP_RE, LEFT_ADVICE, PENDING_RE, QUOTED_OUTPUT_RE, WAITER_RE, WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
+import { ANSWER_AGAIN, DECISION_OFFER_RE, DELIVERABLE_HANDOFF_RE, DIFF_HOLD_RE, DONE_RE, GATED_STEP_RE, LEFT_ADVICE, PENDING_RE, QUOTED_OUTPUT_RE, WAITER_RE, WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
 import { CLOCK_HOURS, USER_ONLY_RE } from './guard-stop-contract-prose-ask-constants.mts';
 import { openingQuestion, typedQuestion } from './guard-stop-contract-typed.mts';
 import { STATUS_QUESTION_RE } from './guard-stop-contract-typed-constants.mts';
 import { fencedPasteShown, latinShare } from './guard-stop-contract-closes.mts';
-import { AUTO_LINE_NOTE, DEFERRED_BY_YOU_LINE_RE, DEFERRED_BY_YOU_RE, NEUTRAL_LATIN_SHARE, RESUME_HANDOFF_RE, WAIT_CLAIM_RE } from './guard-stop-contract-closes-constants.mts';
+import { AUTO_LINE_FACT, AUTO_LINE_NOTE, DEFERRED_BY_YOU_LINE_RE, DEFERRED_BY_YOU_RE, NEUTRAL_LATIN_SHARE, RESUME_HANDOFF_RE, WAIT_CLAIM_RE } from './guard-stop-contract-closes-constants.mts';
 import { credentialTodo } from './guard-stop-contract-credentials.mts';
 import { AUTO_CONTINUE_CAP, ROTATE_RE } from './guard-stop-contract-credentials-constants.mts';
 import { missingFields, progressOf } from './guard-stop-contract-flow.mts';
@@ -175,7 +175,7 @@ export function sweepAndScore(ctx: StopContractContext): void {
           ctx.scoringHold = `Stop: this request owes a grade - ${owed} - and the close carries no Scored: line the loop wrote. `
             + `${unbacked ? 'The Scored: line here has no rounds.log release behind it; only the line scorecard.js next prints after the loop counts. ' : ''}`
             + 'Run the mode-output-scoring loop on that output now and close with the Scored: line `next` prints; '
-            + 'where no seat can grade, its Fallback (a SELF grade) applies. Held once for this request.\n';
+            + `where no seat can grade, its Fallback (a SELF grade) applies. Held once for this request.\n${WHOLE_ANSWER}\n`;
         }
       }
     } catch { /* fail-open: the backstop never breaks a Stop */ }
@@ -250,7 +250,7 @@ export function readClose(ctx: StopContractContext): void {
           // exit 0: context the turn goes on with; exit 2: the Stop is held for another reason, so the note joins the block reason on stderr
           try {
             if (code === 0) fs.writeSync(1, JSON.stringify({ hookSpecificOutput: { hookEventName: 'Stop', additionalContext: AUTO_LINE_NOTE } }));
-            else if (code === 2) fs.writeSync(2, `\n${AUTO_LINE_NOTE}\n`);
+            else if (code === 2) fs.writeSync(2, `\n${AUTO_LINE_FACT}\n`);
           } catch { /* a lost note costs nothing */ }
         });
       }
@@ -439,15 +439,15 @@ export function autoCapRow(ctx: StopContractContext, nth: number, autoMarker: st
 
 // The 'run not closed' text of holdOpenRun's hold; also the second half of the scoring hold's joint Stop (stop-3 scoringStopText).
 export function autoContinueText(ctx: StopContractContext, autoMarker: string | null): string {
-  // A typed question the turn answered without changing anything is held like any close (branch review G2): the answer is out
-  // already, so the text keeps it and does not ask for it again.
+  // A typed question the turn answered without changing anything is held like any close (branch review G2). The user sees only
+  // the message that ends the turn, so the answer they asked for goes out again there; a short note alone would hide it.
   const answered = (() => { try { return !ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx); } catch { return false; } })();
-  return (answered ? 'Your answer to the user\'s question stands - do not repeat it. A question does not end the run.\n' : '')
+  return (answered ? 'Your answer to the user\'s question stands. A question does not end the run.\n' : '')
     + `auto-run is on and its run is not closed (${autoMarker} stands). This is a note to the model,\n`
     + 'not a question to the user: go on with the run\'s next step now, or close the run.\n'
     + 'Take each stop\'s (Recommended) option and decide what you can yourself; an act that needs the user\'s OK is left undone and listed under \'Left for you\', never put as an ask. If the run is finished,\n'
     + `print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the hook then removes ${autoMarker}, which ends this run; never delete it yourself and never ask the user to; ${(() => { try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).autoLasts(process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || ''); } catch { return 'auto-run stays on for the session until'; } })()}\n`
-    + '/alfred-code:mode:auto-run off. If it waits on work this session started, end the turn with one line saying so; if the next\n'
+    + '/alfred-code:mode:auto-run off. If it waits on work this session started, say so in one line and end the turn; if the next\n'
     + 'step needs the user - an ask that must wait, or an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - leave it undone and list it under \'Left for you\' in the close (for a series, one line covering the rest of it), go on with the steps that do not depend on it, and never restate it in prose.\n'
-    + (answered ? LEFT_ADVICE : `${LEFT_ADVICE} ${WHOLE_ANSWER}`);
+    + `${LEFT_ADVICE} ${answered ? ANSWER_AGAIN : WHOLE_ANSWER}`;
 }

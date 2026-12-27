@@ -11,7 +11,7 @@ npm's dominant risk is the supply chain: self-replicating worm campaigns (Shai-H
 
 Use for consuming and publishing packages: package.json / package-lock.json / .npmrc work, npm install/ci/publish questions, dependency updates or vulnerability reports, supply-chain concerns, 'set up npm for this repo'.
 
-Covers lockfile and npm ci discipline, the supply-chain baseline (npm 12 `allowScripts` approvals or npm 11 ignore-scripts, min-release-age, allow-git, OIDC publishing), honest npm-audit gating, peer-conflict resolution, and ESM-first publishing.
+Covers lockfile and npm ci discipline, the supply-chain baseline (npm 12 `allowScripts` approvals or npm 11 ignore-scripts, min-release-age, allow-git, allow-remote, allow-file, OIDC publishing), honest npm-audit gating, peer-conflict resolution, and ESM-first publishing.
 
 Not for language-level TypeScript style or a framework's own conventions - those are their own skills where the project has them - or for authoring CI pipelines beyond npm's own steps, which is the pipeline-authoring skill's ground.
 
@@ -20,10 +20,11 @@ Not for language-level TypeScript style or a framework's own conventions - those
 - **Commit `package-lock.json`; install with `npm ci` in every non-interactive context** - CI, Docker, reproducible local resets. `npm ci` installs strictly from the lockfile and fails on package.json drift; `npm install` is only for intentionally changing dependencies. Lockfile merge conflict: resolve package.json, regenerate with `npm install` (or `--package-lock-only`) - never hand-edit, never delete-and-regenerate blindly (that discards the pinned integrity hashes).
 - **Project `.npmrc` baseline** (committed, non-secret). Read `npm -v` first: npm 12 moved dependency install scripts behind an approval list, so the baseline branches on the major.
 
-  **npm >= 12** - dependency install scripts are blocked by default unless the root package.json's `allowScripts` approves them, and `allow-git=none` / `allow-remote=none` are already the defaults:
+  **npm >= 12** - dependency install scripts are blocked by default unless the root package.json's `allowScripts` approves them, and `allow-git=none` / `allow-remote=none` are already the defaults. `allow-file` is not: without the line a dependency from a local tarball still installs.
 
   ```ini
   min-release-age=7
+  allow-file=none
   engine-strict=true
   ```
 
@@ -39,12 +40,12 @@ Not for language-level TypeScript style or a framework's own conventions - those
      - 'Leave npm config as it is' - nothing is written
      ```
 
-  4. Write the two lines, then `npm install-scripts approve <name> ...` for the vetted list - it writes pinned `pkg@version` entries into `allowScripts`, so a new version comes back to step 2.
-  5. Verify: `npm install-scripts ls` no longer names a vetted package, and `npm config get min-release-age engine-strict` shows `min-release-age=7` and `engine-strict=true` with no `npm warn Unknown project config` line above them.
+  4. Write the three lines, then `npm install-scripts approve <name> ...` for the vetted list - it writes pinned `pkg@version` entries into `allowScripts`, so a new version comes back to step 2.
+  5. Verify: `npm install-scripts ls` no longer names a vetted package, and `npm config get min-release-age allow-file engine-strict` shows `min-release-age=7`, `allow-file=none` and `engine-strict=true` with no `npm warn Unknown project config` line above them.
   6. `npm rebuild <name>` runs the newly approved scripts the install skipped; later installs run them on their own (measured on npm 12.2.0, as is the `ignore-scripts=true` override above).
   7. Close on the project's build and test run with their result lines quoted, never on the config echo alone.
 
-  **npm 11.10 - 11.x** - a four-line baseline (`ignore-scripts=true`, `min-release-age=7`, `allow-git=none`, `engine-strict=true`) with its own landing steps: read `references/npm11-baseline.md` before writing `.npmrc` there.
+  **npm 11.10 - 11.x** - a six-line baseline (`ignore-scripts=true`, `min-release-age=7`, `allow-git=none`, `allow-remote=none`, `allow-file=none`, `engine-strict=true`) with its own landing steps: read `references/npm11-baseline.md` before writing `.npmrc` there.
 - **`dependencies` vs `devDependencies` discipline.** Build/test-only tooling (typescript, CLIs, linters, bundlers, test libs) goes in devDependencies; production images install with `npm ci --omit=dev`. Misclassification bloats the attack surface, the image, and the SBOM.
 - **Pin Node**: `.nvmrc` + `engines.node`; CI reads `node-version-file: '.nvmrc'` with `cache: 'npm'` so dev and CI match exactly.
 - **Scope internal packages** (`@yourorg/...`), map the scope to the private registry in `.npmrc` (`@yourorg:registry=...`), and reserve the scope on public npm - closes dependency confusion. Never commit auth tokens; CI injects `${NODE_AUTH_TOKEN}` or, better, uses OIDC and has no token at all.

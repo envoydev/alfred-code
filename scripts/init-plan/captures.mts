@@ -1,5 +1,6 @@
 // The capture rows: which awareness parts run here, and the path each is read from.
 import path from 'node:path';
+import { isInside } from '../core/paths.mts';
 import { CAPTURE, CAPTURES } from './constants.mts';
 import type { Capture, CaptureRow, Inventory } from './types.mts';
 
@@ -11,7 +12,7 @@ import type { Capture, CaptureRow, Inventory } from './types.mts';
 export function shownPath(root: string, file: string, pathApi: typeof path = path): string
 {
     const relative = pathApi.relative(root, file);
-    return (relative.startsWith('..') || pathApi.isAbsolute(relative) ? file : relative).split(pathApi.sep).join('/');
+    return (isInside(root, file, pathApi) ? relative : file).split(pathApi.sep).join('/');
 }
 
 /** What the rows are judged from: the inventory, the docs folder, the bare-workspace verdict and two reads of the disk. */

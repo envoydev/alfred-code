@@ -24,7 +24,7 @@ function placeShown(projectRoot: string, abs: string, home: string = os.homedir(
     const under = (dir: string): string | null =>
     {
         const rel = path.relative(real(dir), at);
-        return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : null;
+        return rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : null;
     };
     const inProject = under(projectRoot);
     if (inProject !== null) return inProject;

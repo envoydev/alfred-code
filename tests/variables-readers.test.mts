@@ -66,6 +66,8 @@ const ALLOWED: Record<string, string> = {
     'stack/skills/mode-output-scoring/scripts/scorecard-effects.mts:SCORING_END': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
     'stack/skills/mode-output-scoring/scripts/scorecard-effects.mts:SCORING_STALL': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
     'stack/skills/mode-output-scoring/scripts/scorecard-effects.mts:SCORING_FLOOR': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
+    ...Object.fromEntries(['DEVELOPMENT_EXPERIENCE', 'PROJECT_EXPERIENCE']
+        .map((k) => [`stack/skills/habits-dev-time/scripts/profile-constants.mts:${k}`, 'the key names profile.js writes: it is the one writer of a developer\'s own value, and reads the shared one through layout.variablesOf'])),
     'stack/hooks/mode-settings.mts:AUTO_COMPACT': 'writeModes writes the mode file itself - the mode block is the user\'s typed mode, read there by design (mode commands v2), held by mode-settings.test.mts',
     'stack/hooks/mode-settings.mts:env-lookup': 'autoRunHeld and writeModes read the mode file\'s own env - the mode file is the mode\'s one home, held by mode-settings.test.mts',
     'scripts/install/modes.mts:AUTO_COMPACT': 'refresh reads the mode file\'s own key to copy a team 1 once, the loader\'s values (layout.variablesOf) for the team\'s, held by install-modes.test.mts',

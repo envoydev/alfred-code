@@ -185,7 +185,7 @@ export function staleLocalMemory(root: string, { platform = process.platform, ho
         };
         const dir = valueOf(file);
         if (!dir) return null;
-        const holds = (inner: string) => { const rel = path.relative(realpathOrSelf(dir), realpathOrSelf(inner)); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+        const holds = (inner: string) => { const rel = path.relative(realpathOrSelf(dir), realpathOrSelf(inner)); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
         if (holds(root) || holds(home) || tracked(file)) return null;
         let rootSets = false;
         try { rootSets = !!valueOf(rootFile); } catch { rootSets = false; }

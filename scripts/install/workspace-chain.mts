@@ -5,7 +5,7 @@ import * as dataRootMod from '../../stack/mcp/data-root.mts';
 import * as workspaceFile from '../../stack/hooks/workspace-file.mts';
 import * as brand from './brand.mts';
 import { CHAIN_DEPTH } from './workspace-constants.mts';
-import { relPosix } from '../core/paths.mts';
+import { isInside, relPosix } from '../core/paths.mts';
 import { readWorkspace, realOf, realKey } from './workspace-record.mts';
 import type { Chain, Env, Member } from './workspace-types.mts';
 import { isDirectory } from '../core/disk-reads.mts';
@@ -15,8 +15,9 @@ export const isStamped = (dir: string): boolean => fs.existsSync(path.join(dir, 
 // Whether `dir` is a strict ancestor of `folder`, both by their real place.
 export function isAbove(dir: string, folder: string): boolean
 {
-    const rel = path.relative(realKey(dir), realKey(folder));
-    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+    const above = realKey(dir);
+    const key = realKey(folder);
+    return key !== above && isInside(above, key);
 }
 
 // The project's ancestors through its `parent` lines, nearest first. A hop counts only to a real strict ancestor that
