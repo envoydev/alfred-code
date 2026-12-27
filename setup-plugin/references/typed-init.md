@@ -46,6 +46,6 @@ On `settled: none` it writes no selection. Say that nothing of the line is left,
 Where any layer was walked, run the call again with `--selection "$TMP/raw.json"`, after the last layer's answer, and again
 after each reopened table (a blocker's 'Drop the affected items' reopens a settled layer too), before step 9 runs again.
 Three changes open the 'Your line and a later answer' question: a pick that needs a row the line drops, a row of your line
-taken out in a table, and a dropped row picked there. A pick that needs another row of a settled layer opens the 'Your items
-need' one. At `asks: 0` go on with step 9: the script has written `raw.json`, `dropped.json` and `ignores.txt` with the
+taken out in a table (or a row it needs that you agreed to add), and a dropped row picked there. A needed row and its item
+both taken out go with no question. A pick that needs another row of a settled layer opens the 'Your items need' one. At `asks: 0` go on with step 9: the script has written `raw.json`, `dropped.json` and `ignores.txt` with the
 answers in them. With all five layers settled and no table reopened there is no second call.

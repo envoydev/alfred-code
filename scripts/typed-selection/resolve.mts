@@ -36,6 +36,10 @@ function answered(memory: Memory, line: readonly Placed[], agreed: readonly Kind
         const by = open.flatMap((row) => row.by);
         if (agreed.includes(kind))
         {
+            // A needed row a table took out, given up with the items that need it, is agreed no longer.
+            if (kind === 'clash') next.agreed = next.agreed.filter((a) => !open.some((r) => r.table && r.verb === 'drop' && same(a, r)));
+            // A typed row that goes for a table change may still stand in raw.json: its `table` mark takes it from there.
+            if (kind === 'clash') for (const r of open.filter((o) => o.table)) for (const b of r.by) { if (!word(next.out, b)) next.out.push({ ...verbed(b.verb, b), table: true }); }
             add(kind === 'clash' ? next.out : next.agreed, kind === 'clash' ? by : open);
             if (kind === 'takes') add(next.out, line.filter((r) => r.verb === 'add' && within(open, r)));
         }
@@ -99,29 +103,44 @@ export function resolve(input: ResolveInput): Resolved
     const names = named(graph, input.typed);
     const memory = answered(input.memory, names.line, input.agreed, input.refused);
     const stop = (lines: string[], asks: number, over: Partial<Memory>): Resolved =>
-        ({ lines: [...lines, `asks: ${asks}`], asks, memory: { ...memory, ...over }, settled: [], adds: [], drops: [], later: [], restored: [] });
+        ({ lines: [...lines, `asks: ${asks}`], asks, memory: { ...memory, ...over }, settled: [], adds: [], drops: [], later: [], restored: [], removed: [] });
     // The names first: a closure over a line with a hole in it would ask about rows the corrected name may bring.
     if (names.asks.length > 0) return stop([...names.lines, ...names.asks], names.asks.length, {});
-    const line = names.line.filter((r) => !word(memory.out, r));
+    let line = names.line.filter((r) => !word(memory.out, r));
+    const init = command === 'init';
+    const second = input.later !== null;
+    const carried = withAlways({}, always);
+    const written = init && second && memory.settled !== null;
+    let changes = written ? tableChanges(input, line, carried).filter((r) => !word(memory.left, r)) : [];
+    // The needed rows an earlier answer added and a table took out since.
+    const lost = written ? memory.agreed.filter((r) => r.held && !holds(base, r) && !word(memory.left, verbed('drop', r))) : [];
+    // A typed add taken out together with a row it needs is the user's own act on both: it leaves the line and nothing is asked.
+    const both = changes.filter((c) => c.verb === 'drop' && lost.some((y) => holds(computeClosure(graph, selectionOf([c])), y)));
+    memory.out.push(...both.map((r) => verbed('add', r)));
+    line = line.filter((r) => !word(memory.out, r));
+    changes = without(changes, both) as Placed[];
     // What the answers took out of the line is told, so no typed name goes unseen.
     const outs = names.line.filter((r) => word(memory.out, r)).map((r) => `out: ${r.verb} ${said(r)} - your answer left it out`);
     if (line.length === 0 && memory.settled === null) return stop([...names.lines, 'settled: none', ...outs], 0, { settled: [] });
     const settled = memory.settled ?? layersOf(line);
 
-    const init = command === 'init';
-    const second = input.later !== null;
-    const carried = withAlways({}, always);
+    // A needed row taken out on its own is asked about with the typed items that need it; with none it is agreed no longer.
+    const adding = line.filter((r) => r.verb === 'add');
+    const asked = lost.filter((y) => reaching(graph, adding, y).length > 0);
+    memory.agreed = without(memory.agreed, lost.filter((y) => !within(asked, y))) as Placed[];
+    changes.push(...asked.map((y): Placed => ({ ...verbed('drop', y), table: true })));
+
     // The accepted file holds the first call's own rows too: what is left after them is what the later answers changed.
     const answeredLater = (input.later ?? []).filter((r) => !word(names.line, r) && !word(memory.agreed, r) && !word(memory.left, r));
-    const changes = init && second && memory.settled !== null ? tableChanges(input, line, carried).filter((r) => !word(memory.left, r)) : [];
     const later = [...answeredLater, ...changes];
     const leftOut = memory.left.filter((r) => !r.table);
+    const removed = memory.out.filter((r) => r.table && r.verb === 'add');
     // What a joined child has of its parent. init counts every row. A child's read-back names what it has but the rules, which load from
     // the parent's own files; any other row it lacks and does not ignore arrives with the next installer run.
     const arriving = without(inherited ? rowsOf(inherited) : [], input.ignored);
     const parent = init ? arriving : arriving.filter((r) => r.layer === 'rules');
     const before = selectionOf([...rowsOf(input.marks ?? base), ...(init && inherited ? rowsOf(inherited) : parent)]);
-    const now = selectionOf(without([...rowsOf(base), ...parent], [...later.filter((r) => r.verb === 'drop'), ...(init ? leftOut : [])]));
+    const now = selectionOf(without([...rowsOf(base), ...parent], [...later.filter((r) => r.verb === 'drop'), ...(init ? [...leftOut, ...removed] : [])]));
     const expected = computeClosure(graph, withAlways(before, always));
 
     const adds: Placed[] = [];
@@ -171,7 +190,9 @@ export function resolve(input: ResolveInput): Resolved
     for (const row of later.filter((r) => r.verb === 'drop'))
     {
         const by = [...line.filter((r) => r.verb === 'add' && same(r, row)), ...reaching(graph, line.filter((r) => r.verb === 'add'), row).map((r) => verbed('add', r))];
-        if (by.length > 0) open.clash.push({ ...row, by, why: row.table ? 'you took it out in a table; your line adds it' : `needed by ${by.map(said).join(', ')} of your line` });
+        const why = !row.table ? `needed by ${by.map(said).join(', ')} of your line`
+            : within(asked, row) ? `you took it out in a table; your line adds ${by.map(said).join(', ')}, which needs it` : 'you took it out in a table; your line adds it';
+        if (by.length > 0) open.clash.push({ ...row, by, why });
     }
 
     // What the line pulls in and nobody named. In init a row of a layer still to be walked is shown there as required.
@@ -183,6 +204,8 @@ export function resolve(input: ResolveInput): Resolved
     {
         if (within(picks, row) || holds(expected, row) || holds(carried, row) || within(goes, row) || row.layer === 'hooks') continue;
         if (init && !settled.includes(row.layer)) continue;
+        // A row whose clash is open is asked about there and nowhere else.
+        if (within(asked, row)) continue;
         const need = verbed('add', row);
         if (word(memory.agreed, need)) joins.push(need);
         else open.needs.push({ ...need, by: reaching(graph, init ? picks : adds, row).map((r) => verbed('add', r)), why: (after.reasons[row.name] ?? '').replace(/^required by /, '') });
@@ -205,8 +228,10 @@ export function resolve(input: ResolveInput): Resolved
         ],
         asks: asks.length,
         // Once the files are written they hold what 'Your line' chose, so a later change of the same row is asked about again.
-        memory: { ...memory, open, settled: asks.length === 0 ? settled : memory.settled, left: asks.length === 0 ? leftOut : memory.left },
+        memory: { ...memory, open, settled: asks.length === 0 ? settled : memory.settled, left: asks.length === 0 ? leftOut : memory.left,
+            agreed: init && asks.length === 0 ? memory.agreed.map((r): Placed => (within(added, r) ? { ...r, held: true } : r)) : memory.agreed,
+            out: asks.length === 0 ? memory.out.map((r) => verbed(r.verb, r)) : memory.out },
         settled, adds: added, drops: init ? [...dropped, ...absent] : dropped, later,
-        restored: asks.length === 0 ? memory.left.filter((r) => r.table && r.verb === 'drop') : [],
+        restored: asks.length === 0 ? memory.left.filter((r) => r.table && r.verb === 'drop') : [], removed,
     };
 }

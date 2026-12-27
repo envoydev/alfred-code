@@ -167,7 +167,8 @@ Your line and a later answer do not fit: <each pair - the later row and the type
 ```
 
 Where every `ask clash:` line says `in a table`, 'The later answer (Recommended)' comes first and 'Your line' is not marked:
-the later answer is the user's own pick of that very row.
+the later answer is the user's own pick of that very row. A line that says `which needs it` names two rows: the question
+names both, and 'The later answer' drops both.
 
 ## What the installer call does not do - in all five commands
 

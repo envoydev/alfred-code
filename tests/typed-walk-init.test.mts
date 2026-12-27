@@ -105,6 +105,61 @@ test('an answer to a table change is kept while another ask is open', () =>
     assert.ok(has(run.sel('raw.json'), 'skills', 'dotnet-wpf'));
 });
 
+// wpf-verifier needs the skill dotnet-wpf, which the aspnet set does not carry; the rule wpf-conventions needs it too.
+const NEEDS = 'add sqlite skill and wpf-verifier agent';
+const NEEDED_OUT = 'ask clash: skill dotnet-wpf - you took it out in a table; your line adds agent wpf-verifier, which needs it';
+function needsRun()
+{
+    const run = initRun(NEEDS);
+    run.first();
+    assert.strictEqual(run.first('--agreed', 'needs').at(-1), 'asks: 0');
+    assert.strictEqual(run.second().at(-1), 'asks: 0', 'untouched, nothing is asked');
+    return run;
+}
+const pair = (run: ReturnType<typeof initRun>): boolean[] => [has(run.sel('raw.json'), 'skills', 'dotnet-wpf'), has(run.sel('raw.json'), 'agents', 'wpf-verifier')];
+
+test('a needed row taken out in a reopened table is asked about with the item that needs it', () =>
+{
+    for (const [answer, stays] of [['--agreed', false], ['--refused', true]] as const)
+    {
+        const run = needsRun();
+        run.table('skills', 'dotnet-wpf', false);
+        assert.deepStrictEqual(run.second().slice(-2), [NEEDED_OUT, 'asks: 1']);
+        assert.deepStrictEqual(pair(run), [false, true], 'nothing moves while the ask is open');
+        assert.strictEqual(run.second(answer, 'clash').at(-1), 'asks: 0');
+        assert.deepStrictEqual(pair(run), [stays, stays], answer);
+        assert.strictEqual(run.second().at(-1), 'asks: 0', `${answer}: the answer stands`);
+        assert.deepStrictEqual(pair(run), [stays, stays], `${answer}, again`);
+    }
+});
+
+test('a needed row and the typed item that needs it, both taken out: nothing is asked and nothing comes back', () =>
+{
+    const run = needsRun();
+    run.table('skills', 'dotnet-wpf', false);
+    run.table('agents', 'wpf-verifier', false);
+    const lines = run.second();
+    assert.strictEqual(lines.at(-1), 'asks: 0', lines.join('\n'));
+    assert.ok(lines.includes('out: add agent wpf-verifier - your answer left it out'));
+    assert.deepStrictEqual(pair(run), [false, false]);
+    run.second();
+    assert.deepStrictEqual(pair(run), [false, false], 'and stays so');
+});
+
+test('a needed row another picked item needs too: the typed pair goes, then the need is asked for that item', () =>
+{
+    for (const [answer, kept] of [['--agreed', true], ['--refused', false]] as const)
+    {
+        const run = needsRun();
+        run.table('rules', 'wpf-conventions', true);
+        run.table('skills', 'dotnet-wpf', false);
+        assert.deepStrictEqual(run.second().slice(-2), [NEEDED_OUT, 'asks: 1']);
+        assert.deepStrictEqual(run.second('--agreed', 'clash').slice(-2), ['ask needs: skill dotnet-wpf - rule wpf-conventions', 'asks: 1']);
+        assert.strictEqual(run.second(answer, 'needs').at(-1), 'asks: 0');
+        assert.deepStrictEqual([...pair(run), has(run.sel('raw.json'), 'rules', 'wpf-conventions')], [kept, false, kept], answer);
+    }
+});
+
 test('in a child the change to a parent row is read from ignores.txt', () =>
 {
     const parent = { skills: ['dotnet-diagnostics', 'sqlite'], agents: [], rules: [], hooks: [], plugins: [] };
