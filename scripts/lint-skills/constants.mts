@@ -315,6 +315,7 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
 export const SETUP_SIZE_PINS = {
     'setup-plugin/references/init-install.md': 30491, 'setup-plugin/references/walk.md': 29999,
     'setup-plugin/references/typed-change.md': 29999, 'setup-plugin/references/typed-init.md': 29999,
+    'setup-plugin/references/typed-update.md': 29999,
 };
 // An option that tells the user to TYPE INTO OTHER returns only its label, so the text never arrives - the stop contract
 // denies such an ask on its first send (guard-stop-contract-command.mts OTHER_RE). The templates taught exactly that ('say what
