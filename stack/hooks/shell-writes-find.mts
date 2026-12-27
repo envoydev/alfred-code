@@ -308,7 +308,7 @@ function scriptTargets(run: { script: string; params: string[] }, writes: Writes
       if (inner.chain.includes('xargs') && (FED_WRITES.has(inner.name) || (inner.name === 'sed' && argv.some((a) => a.startsWith('-i'))))) found.push(fed);
       writes(cmd, inner, found, { finds: true, nest: nest + 1 });
       const nested = inner.via === 'find' ? undefined : scriptOf(inner);
-      if (nested) found.push(...scriptTargets({ script: nested.script, params: nested.params.map((p) => standsFor(p, s)) }, writes, index, nest + 1, inMatch));
+      if (nested) for (const t of scriptTargets({ script: nested.script, params: nested.params.map((p) => standsFor(p, s)) }, writes, index, nest + 1, inMatch)) found.push(t);
     }
     for (const t of found) {
       if (t.unread) { out.push({ ...t, index }); continue; }

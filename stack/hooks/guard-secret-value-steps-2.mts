@@ -80,23 +80,27 @@ export function presenceRun(ctx: SecretValueContext): void {
     return `${k}=set (${String(v).length} chars)`;
   };
   // No KEY: a settings.json's env block, or a dotenv, as before; any other JSON lists every string leaf as a path.
-  const leaves = (node: JsonObject, prefix: string, acc: string[]): string[] => {
-    for (const [k, v] of Object.entries(node)) {
-      const p = prefix ? `${prefix}.${k}` : k;
-      if (typeof v === 'string') acc.push(p);
-      else if (v !== null && typeof v === 'object') leaves(v as JsonObject, p, acc);
+  // A list of what is left, never a call per level; each leaf's own value is kept, since a lookup by a deep path costs its cube.
+  const leafValues: string[] = [];
+  const leaves = (from: JsonObject): string[] => {
+    const acc: string[] = [];
+    const left: Array<[string, unknown]> = [['', from]];
+    for (let next = left.pop(); next; next = left.pop()) {
+      const [at, node] = next;
+      if (typeof node === 'string') { acc.push(at); leafValues.push(node); }
+      else if (node !== null && typeof node === 'object') for (const [k, v] of Object.entries(node).reverse()) left.push([at ? `${at}.${k}` : k, v]);
     }
     return acc;
   };
   const names = keys.length ? keys
-    : doc && entries === doc ? leaves(doc, '', [])
+    : doc && entries === doc ? leaves(doc)
       : listed || Object.keys(entries).filter((k) => typeof entries[k] === 'string');
   // A key NAME can hold a credential shape (`users.ghp_...`), and a lockfile has thousands of leaves (review M5):
   // a printed name is masked, and the keyless listing stops at LEAF_CAP with a count.
   const LEAF_CAP = 200;
   const masked = (k: string) => k.replace(SECRET_SHAPE_G, (m) => `<credential-shaped, ${m.length} chars>`);
   const shown = keys.length ? names : names.slice(0, LEAF_CAP);
-  for (const k of shown) { const line = describe(k, lookup(k)); out.push(masked(k) + line.slice(k.length)); }
+  for (const [i, k] of shown.entries()) { const line = describe(k, leafValues.length && !own(entries, k) ? { found: true, v: leafValues[i] } : lookup(k)); out.push(masked(k) + line.slice(k.length)); }
   if (shown.length < names.length) out.push(`# ${names.length - shown.length} more string leaves not listed - name a KEY to read one`);
   process.stdout.write(out.length ? out.join('\n') + '\n' : '');
   process.exit(0);
@@ -126,6 +130,7 @@ export function redactedRun(ctx: SecretValueContext): void {
     let masked = 0;
     const mask = (v: string) => { masked++; return `<set (${v.length} chars)>`; };
     let body: string;
+    let parsed = false;
     try {
       const walk = (node: unknown, parent: string = ''): unknown => {
         if (typeof node === 'string') return SECRET_SHAPE.test(node) || PEM_PRIVATE.test(node) ? mask(node) : maskEmbedded(node, mask);
@@ -140,8 +145,14 @@ export function redactedRun(ctx: SecretValueContext): void {
       // strict, else - a `.json` / `.jsonc` - the lenient read, re-emitted without its comments (SG1-F2)
       const doc = jsonDoc(text, file);
       if (doc === undefined) throw new Error('no JSON document');
+      parsed = true;
       body = JSON.stringify(walk(doc), null, 2) + '\n';
     } catch {
+      // a document nested past the stack: the text passes below miss what the walk masks by its place, so nothing of it is shown
+      if (parsed) {
+        process.stdout.write(`# ${fileArg}: nested too deep - no redacted view is built. Presence of one key: node "${ENTRY_FILE}" --presence "${file}" KEY\n`);
+        process.exit(0);
+      }
       // SG1-F2: a `.json` / `.jsonc` no lenient read parses (a truncated file) - each `"key": "value"` pair's value masked
       // in place as the walk above masks a leaf by its key; the format pass then masks shapes and embedded passwords
       const pairsMasked = JSONISH_FILE.test(String(file))
