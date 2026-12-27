@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { foreignWords } from '../scripts/hook-test-env.mts';
+import { approvalOverNothingShown } from '../stack/hooks/guard-stop-contract-blind.mts';
 import { HOOKS, asResult, transcript, assistantRow, logEnv, close, fgBash, closeOver, reviewAgent, askIn, oneQ, type Row, type Env, type Result } from './guard-stop-fresh-fixture.mts';
 
 // Card item 10 (A10, a field session): an approval ask was denied as 'not shown since the user's last message' while the SAME
@@ -66,7 +67,25 @@ test('W2.4: no text row is still denied', async () => {
   assert.equal(none.status, 'ask', 'no row at all');
   assert.ok(none.ms < 5000, `${none.ms} ms`);
 });
-// Audit 2026-10-11, session 5e550009: 'The staged plan is ready ... Execute it stage by stage?' with no text block since the
+// The count the wait compares with is taken before the read that judges: a row that lands between the two is judged, never
+// only counted. The row lands as the first read of the transcript closes.
+test('W2.4: a row that lands right after the first read is still judged', () => {
+  const typed = { type: 'user', message: { role: 'user', content: 'upgrade the framework' } };
+  const tp = transcript('between-reads', [typed, w24Ask]);
+  const close = fs.closeSync;
+  let landed = false;
+  fs.closeSync = (fd: number) => {
+    close(fd);
+    if (!landed) { landed = true; fs.appendFileSync(tp, `${JSON.stringify(w24Text)}\n`); }
+  };
+  try {
+    const ctx = { payload: { transcript_path: tp, tool_use_id: 'tu-w24' }, POINTER_ABOVE_RE: /\babove\b/i } as unknown as Parameters<typeof approvalOverNothingShown>[0];
+    const verdict = approvalOverNothingShown(ctx, [{ question: 'The staged plan is ready: 6 implementation stages. Execute it stage by stage?', options: [] }]);
+    assert.ok(landed, 'the transcript was read');
+    assert.equal(verdict, null, 'the text of the ask\'s own message is shown');
+  } finally { fs.closeSync = close; }
+});
+// Audit 2026-10-11, session 5e550009:'The staged plan is ready ... Execute it stage by stage?' with no text block since the
 // prompt, and 'Post this simplified comment ... as shown' after the user's edit request - both approved unseen.
 test('guard-stop-contract: an approval ask over nothing the chat showed since the typed turn is sent back once', () => {
   const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
