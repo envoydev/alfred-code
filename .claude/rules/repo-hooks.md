@@ -2471,14 +2471,16 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     last reply (1200), both scrubbed, the newest 40, the oldest dropped to keep a record under 100 KB (all 200 under 20 MB).
     Whose row is typed is `typed-request.mts`, shared with the last-reply check. `show` prints the turns and `find` reads
     them; `last`, `rulings`, the start block and `/alfred-code:collect-session` never carry them (nor the `transcript`
-    path `find` reads to leave the turn under way out).
+    path `find` reads to leave the turn under way out). The turns are saved only where git ignores the record or no
+    repository holds it (`keptOutOfGit`); otherwise the record is written without them. With no session id in the
+    environment, a save in the middle of a turn can answer that turn's own search.
     `history.js find <words>` (`history-find.mts`, ranked by `history-find-match.mts`; loaded by that verb alone) prints at
     most 12 rows of what the project already holds: the docs root, the data root's plans and the history records of the
     project and its workspace members, the project's tracked Markdown and its memory folders (`layout.memoryDirsOf`; a
     folder that is the home or holds it or the project is none). A file `.alfred/.sensitive-paths` lists
     (`layout-sensitive.mts`, the data-class guard's own reader), a file over 1 MB, a link that leaves the project (or the
     memory folder), the running session's newest turn and a list that cannot be read all leave text out; its one child process is `git ls-files`. Its git
-    calls run lock-free (`GIT_OPTIONAL_LOCKS=0`) at 1.5s each, so five stay inside the 10s timeout (audit 2026-10-08);
+    calls run lock-free (`GIT_OPTIONAL_LOCKS=0`) at 1.5s each, so a pass's six (the sixth `keptOutOfGit`'s) stay inside 10s (audit 2026-10-08);
     at `SessionStart` it injects the last
     `ALFRED_CODE_HISTORY` records of the SAME branch (a count since 2026-10-21, item 10: seeded 3, at most 10, `history-command.mts
     historyCount`) in at most 150 chars plus 150 per record (600 at the seed - a flat 200 per record left no room for one

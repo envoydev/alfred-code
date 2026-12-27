@@ -11,7 +11,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { folderPlanOf, layout, planStatus, recordFile, scrub } from './history-base.mts';
 import { BLOCK_FRAME, BLOCK_PER_SESSION, COMMITS_KEPT, DAY_MS, DIRTY_KEPT, EDIT_TOOL, HISTORY_MAX, HISTORY_SEED, RECORDS_KEPT, RECORD_DAYS, RULINGS_KEPT, RULINGS_READ, SHELL_TOOL } from './history-constants.mts';
-import { blocks, git, readNewRows, stamps } from './history-reads.mts';
+import { blocks, git, keptOutOfGit, readNewRows, stamps } from './history-reads.mts';
 import type { StopPayload, ToolBlock, Tracked, TranscriptRow } from './history-types.mts';
 import { lastForBranch } from './history-start.mts';
 import { fitted, turnsAfter } from './history-turns.mts';
@@ -84,8 +84,11 @@ export function upsert(root: string, payload: StopPayload): Tracked | null {
     }
     const { rows, next } = readNewRows(String(payload.transcript_path || ''), Number(entry.offset) || 0);
     digest(rows, entry, root);
-    entry.turns = turnsAfter(entry.turns || [], rows);
-    if (payload.transcript_path) entry.transcript = String(payload.transcript_path);
+    // Chat words stay out of git: a record git could commit holds none, one saved earlier included.
+    if (keptOutOfGit(file)) {
+      entry.turns = turnsAfter(entry.turns || [], rows);
+      if (payload.transcript_path) entry.transcript = String(payload.transcript_path);
+    } else { delete entry.turns; delete entry.transcript; }
     entry.offset = next;
     entry.branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']) || entry.branch;
     entry.headSha = git(root, ['rev-parse', 'HEAD']);

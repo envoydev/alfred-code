@@ -44,7 +44,8 @@ export function turnsAfter(turns: Turn[], rows: (TranscriptRow | null)[]): Turn[
 
 // The record with its oldest turns dropped until it is under its size.
 export function fitted(entry: Tracked, bytesOf: (text: string) => number): Tracked {
-  const turns = (entry.turns || []).slice();
+  if (!entry.turns) return entry;
+  const turns = entry.turns.slice();
   let out: Tracked = { ...entry, turns };
   while (turns.length && bytesOf(JSON.stringify(out, null, 1)) > RECORD_BYTES_MAX) { turns.shift(); out = { ...entry, turns }; }
   return out;

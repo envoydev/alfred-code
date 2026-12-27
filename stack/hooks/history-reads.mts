@@ -14,6 +14,25 @@ export const git = (root: string, args: string[]): string => {
   try { return execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd: root, timeout: GIT_MS, maxBuffer: GIT_OUTPUT_MAX, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }).toString().trimEnd(); } // trimEnd, never trim: the first porcelain row starts with a space that is part of its status column
   catch { return ''; }
 };
+// A `.git` in `dir` or above it, up to the filesystem root: a repository at the home can commit too.
+function inRepository(dir: string): boolean {
+  for (let at = dir; ; at = path.dirname(at)) {
+    try { if (fs.lstatSync(path.join(at, '.git'), { throwIfNoEntry: false })) return true; }
+    catch { return true; }   // a folder that cannot be asked counts as one
+    if (path.dirname(at) === at) return false;
+  }
+}
+
+// Whether a record may hold a chat's words: git ignores it, or no repository is there to commit it. Where git says it is not
+// ignored, or cannot say (no git, a broken repository, a timeout), it may not.
+export function keptOutOfGit(file: string): boolean {
+  try {
+    const dir = fs.realpathSync.native(path.dirname(file));
+    if (!inRepository(dir)) return true;
+    execFileSync('git', ['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', path.basename(file)], { cwd: dir, timeout: GIT_MS, stdio: 'ignore', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true });
+    return true;   // exit 0: ignored; 1 (not ignored) and 128 (an error) throw
+  } catch { return false; }
+}
 // Only the bytes after `offset`, only whole lines; a half-written last line waits for the next pass.
 export function readNewRows(transcriptPath: string, offset: number): NewRows {
   let size = 0;

@@ -31,7 +31,9 @@ The stores and what each holds, where the docs root and the data root live, and 
     the run's close, never committed - the EPHEMERAL bus, never a place for what should outlast the run.
   - The session HISTORY (`<data root>/state/history/`, `history-session.js`) - machine-local and never shared: what
     each session did, what was asked and answered, and what the user ruled, script-written, read back at the next start
-    on the same branch - a record, not memory. `history.js find <words>` searches the records beside the docs, the
+    on the same branch - a record, not memory. What was asked and answered is saved only where git ignores the record, or
+    no repository is there (`history-reads.mts keptOutOfGit`, one `git check-ignore` per pass); where git says it is not
+    ignored, or cannot say, the record is written without it. `history.js find <words>` searches the records beside the docs, the
     memory folders and the tracked Markdown.
   Which repos are related lives in `<docs-path>/awareness/RELATED-PROJECTS-AWARENESS.md` (the `/capture-awareness`
   skill, imported by the generated `alfred-awareness.md`), not memory.
