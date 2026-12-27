@@ -524,6 +524,21 @@ test('a state folder that cannot be written is refused with its reason', () =>
   assert.strictEqual(read(dir, 'a.ts'), SPLIT);
 });
 
+test('a css file with a modifier class is restored, and one with a custom property is named as not judged, with the reason', () =>
+{
+  const bem = '.btn--big:hover {\n  color: red;\n}\n';
+  const custom = ':root {\n  --m: 1px  2px;\n}\n';
+  const dir = repo({ 'b.css': bem, 'm.css': custom });
+  put(dir, 'b.css', '.btn--big:hover { color: red; }\n');
+  put(dir, 'm.css', custom.replace('1px  2px', '1px 2px'));
+  const run = restored(dir, 'b.css', 'm.css');
+  assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+  assert.strictEqual(read(dir, 'b.css'), bem);
+  assert.strictEqual(read(dir, 'm.css'), custom.replace('1px  2px', '1px 2px'));
+  assert.match(run.stdout, /not judged: m\.css - it holds a CSS custom property/);
+  assert.doesNotMatch(run.stdout, /not judged: b\.css/);
+});
+
 test('the skill\'s comparison is byte for byte the hook\'s', () =>
 {
   assert.strictEqual(fs.readFileSync(path.join(SCRIPTS, 'layout-edit-compare.mts'), 'utf8'),

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Refusal } from './receipt-args.mts';
-import { kindOf, layoutOnly, readable } from './layout-edit-compare.mts';
+import { holdsCustomProperty, kindOf, layoutOnly, readable } from './layout-edit-compare.mts';
 import type { Ctx } from './receipt-types.mts';
 
 const JUDGED_MAX_BYTES = 200 * 1024;
@@ -80,7 +80,7 @@ function layoutHunks(file: string, head: string, side: string, hunks: Hunk[]): H
         const before = oldLines.slice(h.oldAt, h.oldAt + h.oldCount).join('');
         const after = newLines.slice(h.newAt, h.newAt + h.newCount).join('');
         const applied = [...oldLines.slice(0, h.oldAt), ...newLines.slice(h.newAt, h.newAt + h.newCount), ...oldLines.slice(h.oldAt + h.oldCount)].join('');
-        return layoutOnly(before, after, file, { edgesSeen: true, asMarkup }) &&layoutOnly(head, applied, file, { whole: true });
+        return layoutOnly(before, after, file, { edgesSeen: true, asMarkup }) && layoutOnly(head, applied, file, { whole: true });
     });
 }
 
@@ -116,6 +116,11 @@ function judge(ctx: Ctx, file: string, index: boolean, unjudged: Set<string>): S
     const found = hunksOf(ctx, index ? ['--cached', 'HEAD'] : ['HEAD'], file);
     try
     {
+        if (holdsCustomProperty(head, file) || holdsCustomProperty(text, file))
+        {
+            unjudged.add(`${file} - it holds a CSS custom property, whose spaces are text`);
+            return null;
+        }
         if (readable(head, file) && readable(text, file))
         {
             const hunks = layoutHunks(file, head, text, found);

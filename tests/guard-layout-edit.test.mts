@@ -160,6 +160,13 @@ test('a text line that starts with a code word, a doubted slash after a brace, a
   denied('a.css', 'a::after { content: "\\f101"; }', 'a::after {\n  content: "\\f101";\n}', 'an escape inside a string');
 });
 
+test('a class with two dashes is no custom property, and a custom property\'s value is kept', () =>
+{
+  denied('a.css', '.btn--big:hover {\n  color: red;\n}', '.btn--big:hover { color: red; }', 'a modifier class');
+  passes([['a.css', ':root {\n  --m: 1px  2px;\n}', ':root {\n  --m: 1px 2px;\n}', 'a custom property'],
+    ['a.css', '/* a */--m: 1px  2px;', '/* a */--m: 1px 2px;', 'right after a comment']]);
+});
+
 test('a long run of dashes is judged in well under a second', async () =>
 {
   const { layoutOnly } = await import(path.join(HOOKS, 'layout-edit-compare.mts')) as typeof import('../stack/hooks/layout-edit-compare.mts');

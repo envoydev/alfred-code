@@ -277,8 +277,10 @@ function gapMatters(tokens: Token[], at: number, lang: string): boolean
     return !CSS_LOOSE.has(a.text) && !CSS_LOOSE.has(b.text) && !(a.text === ':' && declares(tokens, at - 1));
 }
 // A custom property keeps its value's spaces as they are written. A name is read once, from its start, so a long run of dashes costs one pass.
-const PROPERTY_NAME = /(?<![^\s:;{}])([^\s:;{}]+)\s*:/g;
-const hasCustomProperty = (text: string): boolean => [...text.matchAll(PROPERTY_NAME)].some((m) => (m[1] as string).includes('--'));
+const PROPERTY_NAME = /(?<![^\s:;{}(),/])([^\s:;{}(),/]+)\s*:/g;
+const hasCustomProperty = (text: string): boolean => [...text.matchAll(PROPERTY_NAME)].some((m) => (m[1] as string).startsWith('--'));
+// Whether a file is left unjudged for the custom property it holds, so that the commit check can say so.
+export const holdsCustomProperty = (text: string, file: string): boolean => KINDS[kindOf(file) ?? ''] === 'css' && hasCustomProperty(text);
 
 // Text that reads as words, not as code: it may sit inside a string or an element this fragment does not show.
 function looksLikeProse(tokens: Token[], lang: string): boolean
