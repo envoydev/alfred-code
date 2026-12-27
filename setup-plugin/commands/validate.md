@@ -1,5 +1,5 @@
 ---
-description: "RECONCILE an existing Alfred Code install to THIS project - detect its stacks, then offer to remove what an absent stack brought and add what a detected stack is missing, layer by layer and on your consent, with a cited judgment review and an install audit at the end. NOT for picking items by hand - that is the sibling configure command; a refresh is update, a first install init."
+description: "RECONCILE an existing Alfred Code install to THIS project - detect its stacks, then offer to remove what an absent stack brought and add what a detected stack is missing, layer by layer and on your consent, with a cited judgment review and an install audit at the end. Takes item names to add or drop; picking by area is the sibling configure command; a refresh is update, a first install init."
 argument-hint: "[add|drop <names> [<layer>] ...]"
 disable-model-invocation: true
 ---

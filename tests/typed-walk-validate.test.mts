@@ -43,6 +43,29 @@ const start = (accepted: string): void =>
     assert.strictEqual(read().at(-1), 'asks: 0');
     fs.appendFileSync(at('accepted.txt'), accepted);
 };
+// A joined child: the rules load from the parent's own files, so its read-back names none, and the parent's set is the one thing that does.
+test('update and validate: a drop over a parent that could not be read stops, and an add does not', () =>
+{
+    fs.writeFileSync(at('installed.json'), JSON.stringify({ root: dir, rules: [], agents: [], skills: ['csharp'], hooks: [], plugins: [], mcps: [] }));
+    fs.writeFileSync(at('parent.json'), JSON.stringify({ rules: ['csharp-conventions'], agents: [], skills: ['csharp', 'dotnet-testing'], hooks: [], plugins: [], mcps: [], blind: true }));
+    const typed = (command: string, words: string): { status: number | null; stdout: string; stderr: string } => spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'scripts', 'typed-selection.js'),
+        '--for', command, '--words', words, '--installed', at('installed.json'), '--inherited', at('parent.json'), '--out', at('typed.json')], { encoding: 'utf8' });
+    for (const command of ['update', 'validate'])
+        for (const words of ['drop csharp-conventions rule', 'drop dotnet-testing skill'])
+        {
+            const r = typed(command, words);
+            assert.deepStrictEqual([r.status, r.stdout], [2, ''], `${command} ${words}: ${r.stdout}`);
+            assert.match(r.stderr, /^typed-selection: the parent could not be read \(the plan is blind[^\n]*\) - the drop in your line is not settled, and nothing was written\n$/, `${command} ${words}`);
+        }
+    for (const command of ['update', 'validate'])
+    {
+        // One memory file serves one command.
+        fs.rmSync(at('typed.json'), { force: true });
+        const r = typed(command, 'add sqlite skill');
+        assert.deepStrictEqual([r.status, r.stdout.trimEnd().split('\n').at(-1)], [0, 'asks: 0'], command);
+    }
+});
+
 test('a typed layer beside a reconciled one: final.json holds both', () =>
 {
     start('+ agent security-auditor\n');

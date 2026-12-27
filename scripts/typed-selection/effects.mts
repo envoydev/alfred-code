@@ -49,12 +49,14 @@ function objectOf(inputs: Inputs, flag: string): Record<string, unknown>
     return value;
 }
 
-// A parent read-back with a doubt marks nothing, as in the tables (stack-select/selection-modes.mts tableOptions).
-function parentOf(inputs: Inputs): Selection | null
+// A parent read-back with a doubt marks nothing, as in the tables (stack-select/selection-modes.mts tableOptions). A drop is not settled over
+// one: a parent's row the child does not hold itself would read as `already:` while it still loads.
+function parentOf(inputs: Inputs, drops: boolean): Selection | null
 {
     if (!inputs.arg('--inherited')) return null;
     const value = objectOf(inputs, '--inherited');
     const doubt = planDoubt(value);
+    if (doubt && drops) throw new Stop(`typed-selection: the parent could not be read (${doubt}) - the drop in your line is not settled, and nothing was written`, EXIT.usage);
     if (doubt) console.error(`!! inherited: ${doubt} - no row is marked from root`);
     return doubt ? null : normalizeRecord(value);
 }
@@ -140,7 +142,7 @@ function answer(argv: string[]): string[]
     if (!out) throw new Stop('typed-selection: this command needs --out <file>', EXIT.usage);
     const beside = (name: string): string => path.join(path.dirname(path.resolve(out)), name);
     const always = snapshotRecs().always ?? {};
-    const inherited = parentOf(inputs);
+    const inherited = parentOf(inputs, parsed.typed.some((t) => t.verb === 'drop'));
     const memory = memoryOf(out, command);
     const answers = { agreed: kindsOf(argv, '--agreed'), refused: kindsOf(argv, '--refused') };
     const common = { graph, command, typed: parsed.typed, memory, ...answers, always, inherited };
