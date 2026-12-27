@@ -38,8 +38,8 @@ export function project(): Project
     fs.mkdirSync(approvals, { recursive: true });
     return { root, gate: path.join(approvals, 'APPROVAL'), blocks: path.join(root, '.alfred', 'statistics', 'hook-blocks'), logDir: fs.mkdtempSync(path.join(TMP, 'log-')) };
 }
-export const q = (question: string, labels: string[], multiSelect = false, description = 'd'): Question =>
-    ({ question, header: 'H', multiSelect, options: labels.map((label) => ({ label, description })) });
+export const q = (question: string, labels: string[], multiSelect = false, description = 'd', header = 'H'): Question =>
+    ({ question, header, multiSelect, options: labels.map((label) => ({ label, description })) });
 export const typedRow = (text: string): Row => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'text', text }] } });
 export const toolUse = (id: string, name = 'Bash'): Row => ({ type: 'assistant', entrypoint: 'cli', message: { id: `m${nextId()}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input: { command: 'true' } }] } });
 export const toolResult = (id: string): Row => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });

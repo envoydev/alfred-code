@@ -58,6 +58,25 @@ const NO_DROP = 'or run it with no drop.';
 const FIX_FILE = `Fix that file by hand and type the command again, ${NO_DROP}`;
 const recordName = (root: string, file: string): string => relPosix(path.resolve(root), file);
 
+// The record reader calls a refused read garbage too, so the file is read again for the error that names it.
+function readError(file: string): string | null
+{
+    try { fs.readFileSync(file); return null; }
+    catch (err) { return (err as NodeJS.ErrnoException).code ?? 'unknown'; }
+}
+function brokenWhy(root: string, file: string): string
+{
+    const code = readError(file);
+    return `${recordName(root, file)} ${code ? `could not be read (${code})` : 'is not valid JSON'}`;
+}
+// A child's record that reads as holding no parent only because nothing could be read from it: the from-root rows would be lost unsaid.
+function parentless(own: ReturnType<typeof readWorkspace>): string | null
+{
+    if (own.view.parent || !own.file || own.state !== 'ok') return null;
+    if (own.problems.some((p) => p.startsWith('invalid parent '))) return 'its parent is no path';
+    return !own.view.role && own.source === 'json' && fs.readFileSync(own.file, 'utf8').trim() === '' ? 'it is empty' : null;
+}
+
 // Only 'not found' is no install. isStamped reads every refusal as none, which its installer callers rest on, so the code is asked here.
 function stampRefusal(parent: string): { held: boolean; code: string | null }
 {
@@ -77,7 +96,13 @@ function unsettledParent(root: string): Unsettled | null
     const own = readWorkspace(root);
     if (own.file && own.state === 'garbage')
     {
-        const why = `${recordName(root, own.file)} is not valid JSON`;
+        const why = brokenWhy(root, own.file);
+        return { why: `this project's record ${why}`, next: FIX_FILE, note: `${why} - no row is marked from root`, own: true };
+    }
+    const none = parentless(own);
+    if (none && own.file)
+    {
+        const why = `${recordName(root, own.file)} names no parent it can be read for (${none})`;
         return { why: `this project's record ${why}`, next: FIX_FILE, note: `${why} - no row is marked from root`, own: true };
     }
     const member = chain(root).members[0];
@@ -89,7 +114,7 @@ function unsettledParent(root: string): Unsettled | null
     const stamp = stampRefusal(parent);
     if (stamp.code) return { ...unread, why: `the parent at ${named} could not be checked (${stamp.code})`, next: `Fix what refuses the read of that folder and type the command again, ${NO_DROP}` };
     const record = stamp.held ? readWorkspace(parent) : null;
-    return record?.file && record.state === 'garbage' ? { ...unread, why: `the parent's record ${recordName(root, record.file)} is not valid JSON`, next: FIX_FILE } : null;
+    return record?.file && record.state === 'garbage' ? { ...unread, why: `the parent's record ${brokenWhy(root, record.file)}`, next: FIX_FILE } : null;
 }
 
 const notSettled = (why: string, next: string): Stop => new Stop(`typed-selection: ${why}, so the drop in your line is not settled - nothing was changed. ${next}`, EXIT.failed);

@@ -12,6 +12,17 @@ function bareOf(text: string, spans: [number, number][] = reader().quotedSpans(t
     for (const [from, to] of spans) chars.fill('x', from, to);
     return chars.join('');
 }
+// Where the last separator before a place stands, -1 with none; for places asked in rising order, so the text is read once.
+function cutsBefore(bare: string): (from: number) => number
+{
+    let at = 0;
+    let last = -1;
+    return (from) =>
+    {
+        for (; at < from; at++) if (CUTS.includes(bare[at] as string)) last = at;
+        return last;
+    };
+}
 // Whether a commit message is only kept: no function or alias, nothing that runs a text, and no `$_`. A quoted program name
 // (`| "sh"`) is read, so only the quoted texts of more than one word are taken out.
 export function keepsMessages(text: string): boolean
@@ -21,7 +32,8 @@ export function keepsMessages(text: string): boolean
     const bare = bareOf(text, spans);
     if (DEFINES_RE.test(bare) || LAST_WORD_RE.test(text) || EDITOR_NAMED_RE.test(seen.replace(/['"\\]/g, ''))) return false;
     // only what stands behind the first message can run it, unless a loop or a background step stands before it
-    const first = spans.find(([from]) => MESSAGE_SPAN_PREFIX.test(text.slice(Math.max(...CUTS.map((mark) => bare.lastIndexOf(mark, from - 1))) + 1, from)));
+    const cutAt = cutsBefore(bare);
+    const first = spans.find(([from]) => MESSAGE_SPAN_PREFIX.test(text.slice(cutAt(from) + 1, from)));
     const behind = first && !RUNS_LATER_RE.test(seen.slice(0, first[0]));
     // the `x` keeps the cut from reading as the start of a step
     return !FEEDS_SHELL_RE.test((behind ? `x${seen.slice(first[1])}` : seen).replace(/['"\\]/g, ''));
@@ -48,12 +60,13 @@ export function dataBlanked(text: string): string
     const bare = bareOf(text, spans);
     const [keeps, data, piped] = [keepsMessages(text), staysData(text, bare, spans), PIPE_RE.test(bare)];
     const out = text.split('');
+    const cutAt = cutsBefore(bare);
     for (const [from, to] of held)
     {
-        const near = bare.slice(Math.max(0, from - SPAN_PREFIX_MAX), from);
-        const cut = Math.max(...CUTS.map((mark) => near.lastIndexOf(mark)));
-        if (cut < 0 && from > SPAN_PREFIX_MAX) continue;
-        const before = text.slice(from - near.length + cut + 1, from);
+        const cut = cutAt(from);
+        // a step that starts further back than this is not read
+        if (from > SPAN_PREFIX_MAX && cut < from - SPAN_PREFIX_MAX) continue;
+        const before = text.slice(cut + 1, from);
         // a quoted option before the pattern (`--o"p=...`) is read with its quotes off
         const pattern = SEARCH_SPAN_PREFIX.test(before.replace(/['"\\]/g, '')) && PATTERN_WORD_RE.test(before) && !OPTION_TEXT_RE.test(text.slice(from, to));
         if ((keeps && MESSAGE_SPAN_PREFIX.test(before))
